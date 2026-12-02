@@ -6,7 +6,8 @@ tableOfContents:
 ---
 
 `mb` is the command line for a Metrics Book project. It works locally on a
-checkout and reaches deployed data through the API. The CLI is not on PyPI yet.
+checkout and reaches deployed data through the API. Install it with
+`uv tool install metrics-book`.
 Every command takes `--json` to print one JSON document. See the
 [output format](/docs/reference/cli/output/) and
 [refusal codes](/docs/reference/cli/refusal-codes/).

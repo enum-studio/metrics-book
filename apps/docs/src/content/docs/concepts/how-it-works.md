@@ -5,7 +5,7 @@ description: The parts of Metrics Book, how data gets from a source to an answer
 
 Metrics Book runs as a set of containers on one VM. Only one of them, the `api`, faces the internet. Data moves one way: [dlt](https://dlthub.com) loads it, [dbt](https://www.getdbt.com) transforms it, and [anfra](https://anfra.ai) answers questions from the result.
 
-Metrics Book is not released yet. The data path, database-managed people access, catalog, connector, remote CLI, stored query results, operating tools and web screens are implemented. Published release artifacts are not available yet.
+Version 0.1.0 is the first release. The [changelog](/docs/changelog/) lists what it includes.
 
 ## The stack
 

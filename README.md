@@ -4,7 +4,7 @@
 
 An all-in-one BI platform your coding agent sets up and runs. Standards, templates and checks on every change keep its work right, from source to answer.
 
-**Status: not released yet.** The stack is being built in phases, and the first release is 0.1. The design is in [docs/specs/2026-10-25-open-data-stack.md](docs/specs/2026-10-25-open-data-stack.md). Nothing in the quickstart below installs today.
+**Status: 0.1.0, the first release.** The [changelog](apps/docs/src/content/docs/changelog.md) lists what it includes and its known limits. The design is in [docs/specs/2026-10-25-open-data-stack.md](docs/specs/2026-10-25-open-data-stack.md).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/hero-dark.png">
@@ -111,7 +111,7 @@ anfra's compiler and query runner are closed binaries from Holistics.[^closed] E
 
 ## Quickstart
 
-**Not released yet.** `metrics-book` is not on PyPI and the images are not published. These are the commands as they will work at 0.1. You need [uv](https://docs.astral.sh/uv/) and Docker.
+You need [uv](https://docs.astral.sh/uv/) and Docker Engine 28 or newer.
 
 ```bash
 uv tool install metrics-book        # the CLI, command mb

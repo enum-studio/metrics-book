@@ -76,7 +76,7 @@ The sign-off and the commit's author are public once the pull request is open, a
 
 ## Releases
 
-Releases use semantic versions: patches fix bugs, minor versions add compatible features, and major versions break compatibility. A breaking project-format change must ship its `mb upgrade` migration and migration test in a major version. Release packaging, `mb upgrade`, `mb verify-baseline` and `mb verify` are implemented. The first public release has not shipped; see [Upgrading versions](apps/docs/src/content/docs/guides/upgrading.md) for the release artifacts. Anything deprecated keeps working, with a warning, for one minor version.
+Releases use semantic versions: patches fix bugs, minor versions add compatible features, and major versions break compatibility. A breaking project-format change must ship its `mb upgrade` migration and migration test in a major version. Release packaging, `mb upgrade`, `mb verify-baseline` and `mb verify` are implemented. A maintainer tags each release; see [Upgrading versions](apps/docs/src/content/docs/guides/upgrading.md) for the release artifacts. Anything deprecated keeps working, with a warning, for one minor version.
 
 ## Who decides
 

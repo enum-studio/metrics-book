@@ -1,65 +1,66 @@
 ---
 title: Changelog
-description: What each release of Metrics Book changes, newest first. Before 0.1, what is built so far.
+description: What each release of Metrics Book changes, newest first, and what an existing project must do to upgrade.
 ---
 
-Each release gets an entry here, newest first, with what it adds, what it changes and what an existing project must do to upgrade. Before a release is tagged, `release.py prepare` writes its entry from merged pull requests for review. The release workflow uses that reviewed entry for the GitHub release and what `mb upgrade` shows. Metrics Book follows [semantic versioning](https://semver.org): a change an existing project would fail is a major version, with an `mb upgrade` migration.
+Each release gets an entry here, newest first, with what it adds, what it changes and what an existing project must do to upgrade. Before a release is tagged, `release.py prepare` writes its entry from merged pull requests for review. The release workflow uses that reviewed entry for the GitHub release and what `mb upgrade` shows. Metrics Book follows [semantic versioning](https://semver.org): a change an existing project would fail is a major version, with an `mb upgrade` migration. The [design](https://github.com/enum-studio/metrics-book/blob/main/docs/specs/2026-10-25-open-data-stack.md) describes every phase in full, with the reasons behind each decision.
 
-## Unreleased: 0.1
+## Unreleased
 
-Review digests, project readers and images now select the same supported
-definition files. Project checks refuse page and write definitions that would
-otherwise be ignored. Use `.yml` files: pages may nest, while action, record,
-connection and alert definitions live directly in their respective folders.
-Existing development projects may change digest with this core update.
-Rebuild the jobs and API images and obtain fresh sync review evidence before
-re-enabling an approved sync. The project format remains unreleased, so this
-change needs no format migration.
+Nothing yet.
 
-Column policy tags are explicit. At runtime only the tags a column's YAML
-declares are masked: nothing is inherited through column lineage, in the
-catalog, syncs or previews. A project that relied on inheritance now fails
-`mb check` with `policy_tags.lineage_untagged` on each derived column that
-lacks the tag. For each tagged source column, run
-`mb tags apply <tag> <source>.<table>.<column> --downstream`, review the diff,
-and run `mb check` again. A derived column that no longer carries the value
-states `meta: { declassify: { <tag>: "<reason>" } }` instead. A column
-`mb check` cannot trace takes every tag upstream of its model until it states
-each one, and a model whose output columns it cannot name needs an enforced
-contract. `mb check` now compiles the project offline when a column carries a
-tag. Nothing is released, so this needs no `mb upgrade` migration.
+## 0.1.0 (2026-12-02)
 
-Syncs now send every column that carries a policy tag with the tag's mask. An
-existing sync without `unmask` keeps passing
-`mb check`, but its tagged columns are sent masked from this update on. To send
-a tag's real values, add `unmask: [<tag>]` to the sync in `syncs.yml`, have it
-reviewed, and let the sync's service account unmask the tag in
-`access/policies/policy_tag.yaml`. A sync with a `sha256` or `sha256_number`
-mask needs `SYNC_MASKING_KEY`, which `mb secrets provision` and
-`mb secrets generate` now make, or a person sets with `mb secrets set`.
+The first release. Project format 1.
 
-A primary key carrying a tag the sync does not unmask is refused
-(`sync.key_masked`): unmask the tag or choose another key. A failed sync's
-retained package now records the masks it was packaged under. A package
-retained before this update holds none, so it cannot be resumed: discard it
-with `mb sync discard <sync> --expect <failed run>` and send a fresh run.
+Install the CLI with `uv tool install metrics-book`, then run `mb init <name>`
+to make a project pinned to core 0.1.0. The [quickstart](/docs/quickstart/)
+runs the whole stack on your machine with the e-commerce template. The core
+images are `ghcr.io/enum-studio/metrics-book-api:0.1.0` and
+`ghcr.io/enum-studio/metrics-book-jobs:0.1.0`, for amd64 and arm64, with SBOM
+and provenance attestations. The release workflow signs them with cosign;
+[verify a released core image](/docs/deploy/#verify-a-released-core-image)
+shows the command.
 
-The first release has not shipped. The commands in the [quickstart](/docs/quickstart/) describe the intended published installation. Updated 25 November 2026.
+### What 0.1.0 includes
 
-The development tree includes the data runner, DuckDB and Postgres warehouses,
-governed catalog and MCP connector, remote CLI commands, People access,
-team curation, monitoring and backup recovery. Docs, deployment guides,
-agent evaluations and release packaging are implemented. These are development
-features, not a claim that release validation has passed.
+- **The data path.** dlt pipelines load your sources, dbt transforms them, and
+  the marts land in DuckDB, or in Postgres if you choose it.
+- **Governed metrics.** anfra holds the metric definitions in your project's
+  git repository. Every data request is decided by Cerbos before it reaches
+  anfra and is written to an audit log, whether it comes from the web app, the
+  CLI, MCP or a service account.
+- **One API with an MCP connector.** Claude, or any MCP client, searches the
+  catalog and queries governed metrics. The `mb` CLI reads the same catalog
+  and data remotely with a person's device login or a service account.
+- **People access and team curation.** Admins assign roles and curate teams in
+  the People screen or with `mb access` and `mb curation`. Every change is
+  audited.
+- **Column policy tags and masking.** A project declares its own tags in
+  `access/policy_tags.yml`. Tagged columns are masked at every exit unless
+  Cerbos lets the reader unmask the tag.
+- **Pages.** Project-defined pages, entity views, reusable blocks, records and
+  actions, previews, presentation mode, and exports to PDF, PowerPoint and
+  Markdown. Notifications reach people by email and Slack.
+- **Syncs.** Send a published mart to another tool under the same access
+  decisions and audit, with tagged columns masked unless the sync unmasks them.
+- **Operating tools.** Monitoring and alerts, backups with a restore proof,
+  `mb ops`, and read-only deployment checks with `mb verify-baseline` and
+  `mb verify`.
+- **The e-commerce template.** Sample data, models, metrics and pages,
+  labelled as sample data everywhere they are copied and removable with
+  `mb templates remove ecommerce`.
+- **Built for agents.** Every command takes `--json`, a refusal carries a
+  stable code and a suggestion that would pass, and a change across several
+  files shows as a diff with `--dry-run`.
 
-Pages adds project-defined pages, entity views, reusable blocks, records and
-actions, page previews, presentation mode, and PDF, PowerPoint and Markdown
-exports. Notification delivery supports email and Slack. The e-commerce template
-includes page definitions and removable sample data.
+### Known limits
 
-Public-release work remains: integration of outstanding fixes, independent
-security review, the coordinated release proof, public-demo acceptance and
-operator deployment checks. BigQuery and Snowflake remain early access
-warehouse options, not supported choices for this release.
-
-The [design](https://github.com/enum-studio/metrics-book/blob/main/docs/specs/2026-10-25-open-data-stack.md) describes every phase in full, with the reasons behind each decision.
+- BigQuery and Snowflake are [early access](/docs/deploy/warehouses/), not
+  supported warehouses.
+- The VM guide has end-to-end coverage on DuckDB and Postgres. The Dokploy,
+  Coolify and Railway guides have not yet been run on live accounts.
+- There is no Kubernetes chart.
+- `mb build` does not verify image signatures. Run `cosign verify` yourself.
+- anfra's compiler and query runner are closed binaries from Holistics. The
+  stack reaches anfra through one module.

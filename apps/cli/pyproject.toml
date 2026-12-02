@@ -59,6 +59,12 @@ dependencies = [
 bigquery = ["dbt-bigquery==1.12.3"]
 snowflake = ["dbt-snowflake==1.12.4"]
 
+[project.urls]
+Homepage = "https://metricsbook.io"
+Documentation = "https://metricsbook.io/docs/"
+Repository = "https://github.com/enum-studio/metrics-book"
+Changelog = "https://metricsbook.io/docs/changelog/"
+
 [project.scripts]
 mb = "metrics_book.cli:main"
 

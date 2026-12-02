@@ -6,8 +6,8 @@ description: Choose a deployment target and prepare a project, its secrets and i
 Deploy a separate project repository with the core version it pins.
 Start with the shared steps below, then follow your target's guide.
 The operator runs every step on a production host or in a production account. The agent prepares the project and its pull request, then checks production read-only.
-The CLI and images are not published yet; these steps build from source.
-Release packaging, `mb upgrade`, `mb verify-baseline` and `mb verify` are implemented. The first public release has not shipped; see [Upgrading versions](/docs/guides/upgrading/) for the release artifacts.
+These steps build the images from a reviewed core checkout at the version the project pins.
+Each release also publishes signed images and the CLI; see [Upgrading versions](/docs/guides/upgrading/) for the release artifacts.
 See [the changelog](/docs/changelog/) for what is built.
 For an open sample instance, follow the [public demo runbook](https://github.com/enum-studio/metrics-book/blob/main/docs/operations/public-demo.md).
 Its flood, enrollment and origin checks remain go-live gates.
@@ -192,7 +192,7 @@ The [operating guide](/docs/guides/operating/) covers operational evidence and m
 
 ## Verify a released core image
 
-This command works starting with the first public release; no signed release image is available yet.
+Every release from 0.1.0 signs its api and jobs images.
 Replace VERSION with that release and repeat for the jobs image.
 `mb build` does not verify signatures for you.
 

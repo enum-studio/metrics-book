@@ -18,7 +18,7 @@ Your pipelines, transforms, semantic definitions, terms and access policies stay
 
 ## Upgrade the project
 
-Install the CLI at the target core version first. Until packages are published, install it from a locally built core checkout at that version. Start from a clean project git tree.
+Install the CLI at the target core version first, for example `uv tool install metrics-book==0.1.0`, or build it from a core checkout at that version. Start from a clean project git tree.
 
 ```bash
 mb upgrade 0.1.0 --dry-run --json
@@ -43,4 +43,4 @@ Remake a public demo on a fresh volume instead of upgrading it; follow the [demo
 
 The release workflow builds versioned api and jobs images for amd64 and arm64 with SBOM and provenance attestations. Tags publish the images, sign their manifests with cosign, publish the CLI wheel to PyPI and attach the wheel and versioned docs archive to a GitHub release. Manual workflow runs build without publishing.
 
-The first public release has not shipped. Keyless signing, registry visibility and PyPI publishing still need proof from that release. See the [changelog](/docs/changelog/) and [CLI commands](/docs/reference/cli/commands/) for the current interface.
+See the [changelog](/docs/changelog/) for what each release changes and [CLI commands](/docs/reference/cli/commands/) for the current interface.
