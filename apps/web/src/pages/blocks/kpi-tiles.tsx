@@ -15,6 +15,7 @@ import { brandQuery } from "../../shell/brand";
 import { Loading } from "../../shell/states";
 import type { MetricRef } from "../data";
 import type { PageFilters } from "../filters";
+import { partSource, useBlockRead, type PartSource } from "../page-read";
 import { PreviewIdentity } from "../preview-context";
 import {
   usePageMetricDescriptors,
@@ -38,6 +39,7 @@ export const tileData = (
   metric: MetricRef,
   props: BlockProps,
   descriptor?: PageMetricRead,
+  source?: PartSource,
 ) =>
   tileQuery(
     metric,
@@ -45,6 +47,7 @@ export const tileData = (
     props.parameter,
     props.inputs.sparkline === true,
     descriptor,
+    source,
   );
 
 /**
@@ -124,16 +127,22 @@ function Tile({
   props,
   brand,
   viewer,
+  source,
+  waiting = false,
 }: {
   metric: MetricRef;
   props: BlockProps;
   brand: NumberBrand;
   viewer: PageViewer | null | undefined;
+  /** The tile's parts in the page read, when the page has one. */
+  source?: PartSource;
+  /** The page read has not started: nothing to read yet. */
+  waiting?: boolean;
 }) {
   const descriptor = usePageMetricRead(viewer, metric);
-  const query = tileData(metric, props, descriptor ?? undefined);
+  const query = tileData(metric, props, descriptor ?? undefined, source);
   const { data, error } = useQuery(
-    descriptor === null ? { ...query, enabled: false } : query,
+    descriptor === null || waiting ? { ...query, enabled: false } : query,
   );
   return (
     <TileView
@@ -385,6 +394,7 @@ export default function KpiTiles(props: BlockProps) {
   const previewIdentity = useContext(PreviewIdentity);
   const viewer = usePageViewer(true);
   const viewerFailure = usePageViewerFailure();
+  const read = useBlockRead();
   const metrics = metricRefs(props.inputs.metrics);
   if (metrics.length === 0)
     return <BlockEmpty>This block names no metric.</BlockEmpty>;
@@ -394,9 +404,22 @@ export default function KpiTiles(props: BlockProps) {
   if (brand === undefined) return <Loading what="the tiles" />;
   return (
     <div className="kpi-tiles grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[repeat(auto-fit,minmax(14rem,1fr))]">
-      {previewIdentity === undefined &&
-      props.inputs.query_together === true &&
-      metrics.length > 1 ? (
+      {read !== undefined ? (
+        // The page read merges what one query can answer: each tile reads its own parts.
+        metrics.map((metric, index) => (
+          <Tile
+            key={`${metric.dataset}.${metric.metric}`}
+            metric={metric}
+            props={props}
+            brand={brand}
+            viewer={viewer}
+            source={partSource(read ?? undefined, `tile:${String(index)}`)}
+            waiting={read === null}
+          />
+        ))
+      ) : previewIdentity === undefined &&
+        props.inputs.query_together === true &&
+        metrics.length > 1 ? (
         <GroupedTiles
           metrics={metrics}
           props={props}

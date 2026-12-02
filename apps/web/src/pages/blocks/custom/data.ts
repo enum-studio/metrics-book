@@ -20,6 +20,7 @@ import { accountQueryReference } from "../../../api/account-reference";
 import { statementQuery } from "../statement/data";
 import { trendAnnotations } from "../data";
 import type { PreviewViewer } from "../../preview-context";
+import { partSource, readKeyed, type BlockRead } from "../../page-read";
 import { metricRef, metricRefs, type BlockProps } from "../types";
 
 function requireViewer(viewer: PageViewer | null) {
@@ -43,21 +44,26 @@ export const customDataQuery = (
   previewIdentity?: PreviewViewer,
   viewer: PageViewer | null = null,
   descriptors?: PageMetricDescriptors,
+  /** The block's place in the page read, whose parts a built-in block's data comes from. */
+  read?: BlockRead,
 ) =>
   queryOptions({
-    queryKey: [
-      "pages",
-      "custom-data",
-      props.inputs,
-      props.filters,
-      props.parameter,
-      props.recordTypes,
-      props.areas,
-      props.hasNaming,
-      previewIdentity,
-      descriptors,
-      viewer,
-    ],
+    ...readKeyed(
+      [
+        "pages",
+        "custom-data",
+        props.inputs,
+        props.filters,
+        props.parameter,
+        props.recordTypes,
+        props.areas,
+        props.hasNaming,
+        previewIdentity,
+        descriptors,
+        viewer,
+      ],
+      partSource(read, "custom"),
+    ),
     retry: false,
     queryFn: async ({ client }) => {
       const { inputs } = props;
@@ -130,7 +136,9 @@ export const customDataQuery = (
         case "statement":
           return {
             datasets: {},
-            data: await client.query(statementQuery(props)),
+            data: await client.query(
+              statementQuery(props, partSource(read, "statement")),
+            ),
           };
         case "prose":
         case "areas":
@@ -217,6 +225,7 @@ export const customDataQuery = (
               key,
               viewer ?? undefined,
               descriptors,
+              partSource(read, "table"),
             ),
           );
           const columns = columnsOf(inputs).filter(
@@ -287,9 +296,14 @@ export const customDataQuery = (
           return {
             datasets: {},
             data: await Promise.all(
-              metricRefs(inputs.metrics).map((ref) =>
+              metricRefs(inputs.metrics).map((ref, index) =>
                 client.query(
-                  tileData(ref, props, metricScope(viewer, ref, descriptors)),
+                  tileData(
+                    ref,
+                    props,
+                    metricScope(viewer, ref, descriptors),
+                    partSource(read, `tile:${String(index)}`),
+                  ),
                 ),
               ),
             ),
@@ -300,13 +314,14 @@ export const customDataQuery = (
           return {
             datasets: {},
             data: await Promise.all(
-              metricRefs(inputs.metrics).map(async (ref) => {
+              metricRefs(inputs.metrics).map(async (ref, index) => {
                 const trend = await client.query(
                   trendData(
                     ref,
                     props,
                     undefined,
                     metricScope(viewer, ref, descriptors),
+                    partSource(read, `trend:${String(index)}`),
                   ),
                 );
                 if (
@@ -337,7 +352,12 @@ export const customDataQuery = (
             datasets: {},
             data: [
               await client.query(
-                noticeData(ref, props, metricScope(viewer, ref, descriptors)),
+                noticeData(
+                  ref,
+                  props,
+                  metricScope(viewer, ref, descriptors),
+                  partSource(read, "notice"),
+                ),
               ),
             ],
           };

@@ -9,6 +9,7 @@ import { usePageMetricDescriptors, usePageViewer } from "../../viewer";
 import { scopedInput, type BlockProps } from "../types";
 import { PreviewFrame, PreviewIdentity } from "../../preview-context";
 import { blockPlugin } from "./bridge";
+import { useBlockRead } from "../../page-read";
 import { customDataQuery } from "./data";
 
 export function blockDefinition(script: string): string {
@@ -125,14 +126,24 @@ export default function CustomBlock(props: BlockProps) {
   const hideMemberBlock = (alerts || records) && !signedIn;
   const unresolved = viewer === undefined || (metrics && viewer === null);
   const descriptors = usePageMetricDescriptors(viewer);
+  // A built-in block drawn by a script reads its data from the page read as
+  // the block itself would; a custom block reads its own datasets.
+  const blockRead = useBlockRead();
+  const read =
+    metrics || block === "statement" || block === "table"
+      ? blockRead
+      : undefined;
   const query = customDataQuery(
     props,
     previewIdentity,
     viewer ?? null,
     descriptors,
+    read ?? undefined,
   );
   const content = useQuery(
-    unresolved || hideMemberBlock ? { ...query, enabled: false } : query,
+    unresolved || hideMemberBlock || read === null
+      ? { ...query, enabled: false }
+      : query,
   );
   if (hideMemberBlock) return null;
   if (unresolved) return <Loading what="the custom block" />;

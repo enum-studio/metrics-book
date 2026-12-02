@@ -5,8 +5,10 @@ import { metricQuery, operands } from "../../../catalog/metric/queries";
 import { MetricLink } from "../../../catalog/metric/sheet-link";
 import { Loading } from "../../../shell/states";
 import { sentence } from "../../../shell/text";
+import { useBlockRead } from "../../page-read";
 import {
   figureFilters,
+  figureSource,
   GuideFigure,
   isHidden,
   NotVisible,
@@ -120,6 +122,7 @@ function Sum({ reference, props }: { reference: Target; props: BlockProps }) {
   // no figure is drawn until the answers are in and the terms known to be visible.
   const terms = detail.data?.where_it_sits?.children ?? [];
   const viewer = usePageViewer(true);
+  const read = useBlockRead();
   const reads = usePageMetricReads(
     viewer,
     terms.map((term) => ({
@@ -129,17 +132,21 @@ function Sum({ reference, props }: { reference: Target; props: BlockProps }) {
   );
   const answers = useQueries({
     queries: terms.map((term, index) => {
+      const target = {
+        dataset: term.dataset ?? reference.dataset,
+        metric: term.metric,
+      };
       const query = tileQuery(
-        {
-          dataset: term.dataset ?? reference.dataset,
-          metric: term.metric,
-        },
+        target,
         figureFilters(props.filters, props.filtered === true),
         props.parameter,
         false,
         reads[index] ?? undefined,
+        figureSource(read ?? undefined, target),
       );
-      return reads[index] === null ? { ...query, enabled: false } : query;
+      return reads[index] === null || read === null
+        ? { ...query, enabled: false }
+        : query;
     }),
   });
   const error = detail.error ?? tree.error;

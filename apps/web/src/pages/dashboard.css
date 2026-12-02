@@ -118,11 +118,8 @@
   grid-column: 1 / -1;
 }
 
-.dashboard-metrics
-  > [data-block]:not([data-awaiting-viewport], :focus):has(> .kpi-tiles),
-.dashboard-metrics
-  > [data-block]:not([data-awaiting-viewport], :focus)
-  > .kpi-tiles {
+.dashboard-metrics > [data-block]:not(:focus):has(> .kpi-tiles),
+.dashboard-metrics > [data-block]:not(:focus) > .kpi-tiles {
   display: contents;
 }
 

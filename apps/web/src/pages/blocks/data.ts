@@ -6,9 +6,16 @@ import {
   metricValueData,
   metricRows,
   numberCell,
+  valueData,
   type MetricRef,
   type PageMetricDescriptor,
 } from "../data";
+import {
+  pagePart,
+  readKeyed,
+  type PartSource,
+  type QueryAnswer,
+} from "../page-read";
 import type { PageFilters, Range } from "../filters";
 import type { PageMetricRead, PageViewer } from "../viewer";
 import type { Direction } from "../../charts/change";
@@ -61,15 +68,13 @@ async function metricSeriesData(
   input: PageFilters["input"],
   reviewedDate?: string | null,
 ) {
-  const answer = await metricRows(
-    client,
-    signal,
-    ref,
-    range,
-    input,
-    grain,
-    reviewedDate,
+  return seriesData(
+    await metricRows(client, signal, ref, range, input, grain, reviewedDate),
   );
+}
+
+/** A series answer as a block reads it: one point per grain step; none when the metric has no date field. */
+function seriesData(answer: QueryAnswer | null) {
   if (answer === null) return { points: [], columns: [], rows: [] };
   const bucket = answer.result.fields.indexOf("bucket");
   const value = answer.result.fields.indexOf("value");
@@ -89,23 +94,48 @@ const scope = (filters: PageFilters, parameter: Parameter) => ({
   key: [filters.range, filters.comparison, filters.input, parameter],
 });
 
-/** A tile's totals, comparison and weekly sparkline, with the comparison period's weekly points when the page compares, through the query service. */
+/**
+ * One of a block's parts from the page read, as the block's own query would
+ * answer it; no answer when the metric has no date field, which the read
+ * plans no query for either.
+ */
+const fromPart = (
+  client: QueryClient,
+  signal: AbortSignal,
+  source: PartSource,
+  part: string,
+  date: string | null,
+) =>
+  date === null
+    ? Promise.resolve(null)
+    : pagePart(client, source, `${source.name}:${part}`, signal);
+
+/**
+ * A tile's totals, comparison and weekly sparkline, with the comparison
+ * period's weekly points when the page compares, through the query service;
+ * from the page read's parts when `source` names them (`tile:<index>` or a
+ * guide figure's `figure:<dataset>.<metric>`).
+ */
 export const tileQuery = (
   ref: MetricRef,
   filters: PageFilters,
   parameter: Parameter,
   sparkline: boolean,
   descriptor?: PageMetricRead,
+  source?: PartSource,
 ) =>
   queryOptions({
-    queryKey: [
-      "pages",
-      "tile",
-      ref,
-      scope(filters, parameter).key,
-      sparkline,
-      ...(descriptor === undefined ? [] : [descriptor]),
-    ],
+    ...readKeyed(
+      [
+        "pages",
+        "tile",
+        ref,
+        scope(filters, parameter).key,
+        sparkline,
+        ...(descriptor === undefined ? [] : [descriptor]),
+      ],
+      source,
+    ),
     retry: false,
     queryFn: async ({ client, signal }) => {
       const { input } = scope(filters, parameter);
@@ -114,39 +144,22 @@ export const tileQuery = (
         (await metricDefinition(client, ref, descriptor?.viewer));
       const { label, format, direction, hero } = tileDefinition(metric, ref);
       const date = metric.values?.date ?? null;
+      const scalar = (range: Range, part: string) =>
+        source === undefined
+          ? metricValueData(client, signal, ref, range, input, date)
+          : fromPart(client, signal, source, part, date).then(valueData);
+      const series = (range: Range, part: string) =>
+        source === undefined
+          ? metricSeriesData(client, signal, ref, range, "week", input, date)
+          : fromPart(client, signal, source, part, date).then(seriesData);
       const [value, comparison, spark, previousSpark] = await Promise.all([
-        metricValueData(client, signal, ref, filters.range, input, date),
+        scalar(filters.range, "current"),
         filters.comparison === null
           ? null
-          : metricValueData(
-              client,
-              signal,
-              ref,
-              filters.comparison,
-              input,
-              date,
-            ),
-        sparkline
-          ? metricSeriesData(
-              client,
-              signal,
-              ref,
-              filters.range,
-              "week",
-              input,
-              date,
-            )
-          : null,
+          : scalar(filters.comparison, "comparison"),
+        sparkline ? series(filters.range, "spark") : null,
         sparkline && filters.comparison !== null
-          ? metricSeriesData(
-              client,
-              signal,
-              ref,
-              filters.comparison,
-              "week",
-              input,
-              date,
-            )
+          ? series(filters.comparison, "previous_spark")
           : null,
       ]);
       const summary: TileSummary = {
@@ -355,17 +368,22 @@ export const trendQuery = (
   grain: Grain,
   compare: boolean,
   descriptor?: PageMetricRead,
+  /** The page read's `trend:<index>` parts, when the block reads them. */
+  source?: PartSource,
 ) =>
   queryOptions({
-    queryKey: [
-      "pages",
-      "trend",
-      ref,
-      scope(filters, parameter).key,
-      grain,
-      compare,
-      ...(descriptor === undefined ? [] : [descriptor]),
-    ],
+    ...readKeyed(
+      [
+        "pages",
+        "trend",
+        ref,
+        scope(filters, parameter).key,
+        grain,
+        compare,
+        ...(descriptor === undefined ? [] : [descriptor]),
+      ],
+      source,
+    ),
     retry: false,
     queryFn: async ({ client, signal }) => {
       const { input } = scope(filters, parameter);
@@ -388,26 +406,14 @@ export const trendQuery = (
             suggestion: `Add datasets.${ref.dataset}.date in semantic/metric_values.yml`,
           },
         );
+      const series = (range: Range, part: string) =>
+        source === undefined
+          ? metricSeriesData(client, signal, ref, range, grain, input, date)
+          : fromPart(client, signal, source, part, date).then(seriesData);
       const [current, previous] = await Promise.all([
-        metricSeriesData(
-          client,
-          signal,
-          ref,
-          filters.range,
-          grain,
-          input,
-          date,
-        ),
+        series(filters.range, "current"),
         compare && filters.comparison !== null
-          ? metricSeriesData(
-              client,
-              signal,
-              ref,
-              filters.comparison,
-              grain,
-              input,
-              date,
-            )
+          ? series(filters.comparison, "comparison")
           : null,
       ]);
       return {
@@ -427,29 +433,38 @@ export const noticeQuery = (
   filters: PageFilters,
   parameter: Parameter,
   descriptor?: PageMetricRead,
+  /** The page read's `notice` part, when the block reads it. */
+  source?: PartSource,
 ) =>
   queryOptions({
-    queryKey: [
-      "pages",
-      "notice",
-      ref,
-      scope(filters, parameter).key,
-      ...(descriptor === undefined ? [] : [descriptor]),
-    ],
+    ...readKeyed(
+      [
+        "pages",
+        "notice",
+        ref,
+        scope(filters, parameter).key,
+        ...(descriptor === undefined ? [] : [descriptor]),
+      ],
+      source,
+    ),
     retry: false,
     queryFn: async ({ client, signal }) => {
       const metric =
         descriptor?.metric ??
         (await metricDefinition(client, ref, descriptor?.viewer));
       const { format } = metric;
-      const value = await metricValueData(
-        client,
-        signal,
-        ref,
-        filters.range,
-        scope(filters, parameter).input,
-        metric.values?.date ?? null,
-      );
+      const date = metric.values?.date ?? null;
+      const value =
+        source === undefined
+          ? await metricValueData(
+              client,
+              signal,
+              ref,
+              filters.range,
+              scope(filters, parameter).input,
+              date,
+            )
+          : valueData(await fromPart(client, signal, source, "current", date));
       return { format, value: value.value, data: value };
     },
   });

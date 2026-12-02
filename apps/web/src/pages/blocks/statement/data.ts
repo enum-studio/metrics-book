@@ -5,6 +5,7 @@ import {
   statementQuery as statementAql,
 } from "@metrics-book/charts/page-queries";
 import { pageRead } from "../../data";
+import { pagePart, readKeyed, type PartSource } from "../../page-read";
 import { scopedInput, type BlockProps } from "../types";
 
 /** The built-in and custom statement headers use the same resolved view. */
@@ -16,16 +17,13 @@ export function statementData({ inputs, parameter, filters }: BlockProps) {
   };
 }
 
-/** A declared display dimension labels the stable entity key through the governed API. */
-export const statementQuery = (props: BlockProps) =>
+/** A declared display dimension labels the stable entity key through the governed API, or through the page read's `statement` part. */
+export const statementQuery = (props: BlockProps, source?: PartSource) =>
   queryOptions({
-    queryKey: [
-      "pages",
-      "statement",
-      props.inputs,
-      props.parameter,
-      props.filters,
-    ],
+    ...readKeyed(
+      ["pages", "statement", props.inputs, props.parameter, props.filters],
+      source,
+    ),
     retry: false,
     queryFn: async ({ client, signal }) => {
       const view = statementData(props);
@@ -37,18 +35,21 @@ export const statementQuery = (props: BlockProps) =>
           "pages.statement_label",
           "The statement label needs a declared entity dimension and dataset.",
         );
-      const answer = await pageRead(client, signal, () =>
-        read(
-          api.POST("/api/v1/query", {
-            signal,
-            body: {
-              dataset,
-              ...statementAql(label),
-              input: scopedInput(props.filters.input, props.parameter),
-            },
-          }),
-        ),
-      );
+      const answer =
+        source === undefined
+          ? await pageRead(client, signal, () =>
+              read(
+                api.POST("/api/v1/query", {
+                  signal,
+                  body: {
+                    dataset,
+                    ...statementAql(label),
+                    input: scopedInput(props.filters.input, props.parameter),
+                  },
+                }),
+              ),
+            )
+          : await pagePart(client, source, "statement", signal);
       if (answer.total_rows > 1)
         throw new ApiError(
           422,

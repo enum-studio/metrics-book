@@ -19,6 +19,7 @@ import {
 } from "../../viewer";
 import type { AreaMetric } from "../../../book/area-api";
 import { directionOfTag, tileQuery } from "../data";
+import { partSource, useBlockRead, type BlockRead } from "../../page-read";
 
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -154,10 +155,15 @@ export function changeOf(
   return change === null ? null : changePill(change, direction, brand);
 }
 
+/** A guide figure's parts in the page read: `figure:<dataset>.<metric>`. */
+export const figureSource = (read: BlockRead | undefined, metric: MetricRef) =>
+  partSource(read, `figure:${metric.dataset}.${metric.metric}`);
+
 /**
  * One metric's value over the guide period and its change on the same period
- * last year, through the query service as a tile reads it. On a page with a
- * filter bar (`filtered`) it reads the page's filters instead.
+ * last year, through the query service as a tile reads it, or from the page
+ * read's parts on an open page. On a page with a filter bar (`filtered`) it
+ * reads the page's filters instead.
  */
 export function GuideFigure({
   metric,
@@ -180,15 +186,17 @@ export function GuideFigure({
   const viewer = usePageViewer(true);
   const viewerFailure = usePageViewerFailure();
   const descriptor = usePageMetricRead(viewer, metric);
+  const read = useBlockRead();
   const query = tileQuery(
     metric,
     filters,
     parameter,
     false,
     descriptor ?? undefined,
+    figureSource(read ?? undefined, metric),
   );
   const { data, error } = useQuery(
-    descriptor === null ? { ...query, enabled: false } : query,
+    descriptor === null || read === null ? { ...query, enabled: false } : query,
   );
   const hidden = isHidden(error);
   useEffect(() => {

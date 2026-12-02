@@ -24,6 +24,7 @@ import {
   tableQuery,
   type TableRow,
 } from "./data";
+import { partSource, useBlockRead } from "../../page-read";
 import {
   usePageMetricDescriptors,
   usePageViewer,
@@ -49,6 +50,7 @@ export default function Table(props: BlockProps) {
     privateViewer === null
       ? undefined
       : page?.record_types?.find((type) => type.entity === inputs.rows)?.key;
+  const read = useBlockRead();
   const query = tableQuery(
     inputs,
     filters,
@@ -56,9 +58,10 @@ export default function Table(props: BlockProps) {
     recordKey,
     viewer ?? undefined,
     descriptors,
+    partSource(read ?? undefined, "table"),
   );
   const answer = useQuery(
-    viewer == null ? { ...query, enabled: false } : query,
+    viewer == null || read === null ? { ...query, enabled: false } : query,
   );
   const search = useLocation({ select: (location) => location.search });
   const navigate = useNavigate({ from: "/pages/$" });
