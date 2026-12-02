@@ -4,14 +4,74 @@
 
 An all-in-one BI platform your coding agent sets up and runs. Standards, templates and checks on every change keep its work right, from source to answer.
 
-**Status: not released yet.** The stack is being built in phases, and the first release is 0.1. The design is in [docs/specs/2026-10-25-open-data-stack.md](docs/specs/2026-10-25-open-data-stack.md). Nothing in the quickstart below installs today.
+**[Open the live demo](https://demo.metricsbook.io/)** · [Website](https://metricsbook.io/) · [Docs](https://metricsbook.io/docs/) · [Pricing](https://metricsbook.io/pricing/)
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/hero-dark.png">
-  <img src="docs/assets/readme/hero-light.png" width="640" alt="Four layers on one server: dlt loads your data; dbt builds models in DuckDB; anfra runs the agreed metrics; a sales report, a reorder tool and agents read those metrics; reverse ETL can send marts back out via dlt to another tool once a pinned adapter is added.">
-</picture>
+**Status: the first release, 0.1, isn't out yet.** The live demo runs the sample project on sample data, open to anyone with no sign-in. A clone of this repository runs the same stack on your machine: see [Run it from a clone](#run-it-from-a-clone).
 
-## Right every time, so your agent can do the work that matters
+<a href="https://demo.metricsbook.io/"><img src="apps/site/public/shots/overview-1280.webp" width="800" alt="The Management overview page in the live demo: four headline numbers, period and comparison filters, and monthly net sales against the prior year."></a>
+
+Works with Claude Code, Codex, Cursor and any MCP client.
+
+## Give your agent a platform, not a blank repository
+
+Left alone, an agent decides names, layers and tests again in every session. Metrics Book gives it a project format, written standards, templates and checks, so every change lands the same way. [See what your agent builds](https://metricsbook.io/build/).
+
+- **Project format.** `mb init` makes the project: a folder for each layer, the settings in `stack.yml` and an `AGENTS.md` that Claude Code, Codex and Cursor all read.
+- **Standards.** Naming, SQL, modelling and pipeline standards come with the project, at the version it runs. Your house style is one file, `conventions.yml`.
+- **Templates and skills.** The e-commerce template is a working slice from source to page, labelled and removable. Skills take the agent through each job, from a new source to a tested metric.
+- **Checks.** `mb check` runs the checks a change calls for: schemas, naming, lint, types and tests. A refusal names the field, the rule and a value that would pass.
+- **Branches and review.** A change lives on a branch, and nothing goes live until a person merges its pull request.
+
+```console
+$ mb brand name "Northwind Outdoor Group Sales and Margin Review" --json
+{
+  "command": "brand name",
+  "ok": false,
+  "refusals": [{
+    "code": "name_length",
+    "field": "brand.name",
+    "value": "47 characters",
+    "rule": "1 to 40 characters",
+    "suggestion": "Northwind Outdoor Group Sales and Margin"
+  }],
+  ...
+}
+```
+
+The command exits 1, and the agent reads the suggestion and tries again.
+
+## Read the numbers your team runs on
+
+What your agent builds, your team opens: [dashboards](https://metricsbook.io/read/dashboards/), [goals](https://metricsbook.io/read/goals/), a [metric catalog](https://metricsbook.io/read/catalog/) and [guides](https://metricsbook.io/read/guides/), all reading the same governed metrics. Each is a file in your project. An alert tells a metric's owner when it moves, and every page exports to PDF, PowerPoint and Markdown, with its tables as CSV. [See what your team reads](https://metricsbook.io/read/).
+
+## Ask over MCP, the CLI or the API
+
+The [MCP connector](https://metricsbook.io/ask/mcp/), the [`mb` CLI](https://metricsbook.io/ask/cli/), the [REST API](https://metricsbook.io/ask/api/) and [data apps](https://metricsbook.io/ask/apps/) ask one query service, so every tool gets the same number. Each asks as you, so your agent sees only what you may see. The agent reads a metric's definition before it queries:
+
+```text
+search      { "query": "net sales" }
+get_metric  { "name": "total_net_sales_excl_vat" }
+query       ecommerce_sales by sales_channel
+```
+
+[Syncs](https://metricsbook.io/ask/syncs/) will send published marts to another tool's API, reviewed in git. No adapter ships yet. [See every way to ask](https://metricsbook.io/ask/).
+
+## Plan with budgets and notes beside every metric
+
+The team a metric names sets its [budget](https://metricsbook.io/plan/budgets/) for each month, quarter or year, and every reader gets that plan. [Notes](https://metricsbook.io/plan/notes/) say why a number moved: they are marked on the metric's chart, and agents read them with its values. [See how planning works](https://metricsbook.io/plan/).
+
+## Govern what your agent reads
+
+An agent works fast, so the guard rails are built in. People sign in as themselves, and an agent asks as the person using it. [See how access is governed](https://metricsbook.io/govern/).
+
+- **[Access](https://metricsbook.io/govern/access/).** Cerbos decides who may read each dataset on every request, from policies in git.
+- **[Audit log](https://metricsbook.io/govern/audit/).** Every request, allowed or refused, is on record before an answer goes out.
+- **[Masking](https://metricsbook.io/govern/masking/).** Personal columns come back hashed unless a policy lets the reader see them.
+- **[Your server](https://metricsbook.io/govern/server/).** The whole stack runs on one Linux VM, with only the API facing the internet.
+
+No screen or tool writes a metric, a policy or a pipeline. Each change is a pull request a person merges.
+
+## Your agent is smart enough. It needs numbers it can trust.
 
 An agent that is right 9 times in 10 can draft a report, and you still check every number. The tenth one looks just like the other nine, and the decision built on it goes wrong with it. An agent that is right every time can reorder stock, price a product or close the month. Here every answer comes from one agreed definition: the same question gets the same number, or the agent says it can't answer.
 
@@ -24,37 +84,38 @@ An agent that is right 9 times in 10 can draft a report, and you still check eve
 
 **Answers in seconds, not weeks.** In a survey of 801 data experts, 55% said a request takes 1 to 4 weeks.[^sigma] At Anthropic, agents on a semantic layer answer about 95% of internal analytics questions, at about 95% accuracy. Without skills, Claude's accuracy on Anthropic's evals stayed under 21%.[^anthropic]
 
-**Hand over the work with real upside.** Because the numbers hold, your agent can run the reorder list, the refund queue and the month-end check, on the same metrics as every report. Each change is a pull request you review.
+## Pay for one server, not for every question
 
-## No surprise bill at the end of the month
-
-Agents ask far more often than people: on MotherDuck, agents ran 29 times more queries than humans.[^motherduck] A cloud warehouse bills every one. BigQuery bills at least 10 MB per table in each query,[^google] and Snowflake bills a full minute each time a warehouse starts.[^snowflake] Your server is sized for your busiest hour, and its price is fixed. Set your own data and questions below.
+Agents ask far more often than people: on MotherDuck, agents ran 29 times more queries than humans.[^motherduck] A cloud warehouse bills every one. BigQuery bills at least 10 MB per table in each query,[^google] and Snowflake bills a full minute each time a warehouse starts.[^snowflake] Your server is sized for your busiest hour, and its price is fixed.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/bill-dark.png">
   <img src="docs/assets/readme/bill-light.png" width="800" alt="At 1 TB and 3,000 questions a day, the chart compares a month on your own server, BigQuery and Snowflake. The server bill stays flat while cloud query bills grow.">
 </picture>
 
-A cloud warehouse bills the demand side: every query it answers. Agents ask far more questions than people do, so that bill grows with them, while a server is sized for your busiest hour and costs the same however many questions fit in it. At public list prices read on 27 October 2026, on 1 TB of data, BigQuery and Snowflake cost 5 to 37 times as much as one server sized for the work at 300 questions a day, and 12 to 37 times as much at 3,000. A mistake costs time instead of money: an agent stuck in a loop for a month takes BigQuery on-demand from $853 to $37,522 on the same data, while on a server things get slow and the bill stays the same. The cases, the method and every source are in [apps/docs/src/content/docs/cost.mdx](apps/docs/src/content/docs/cost.mdx), and `pnpm --filter @metrics-book/docs costs` reruns the figures.[^cost]
+A cloud warehouse bills the demand side: every query it answers. Agents ask far more questions than people do, so that bill grows with them, while a server is sized for your busiest hour and costs the same however many questions fit in it. At public list prices read on 27 October 2026, on 1 TB of data, BigQuery and Snowflake cost 5 to 37 times as much as one server sized for the work at 300 questions a day, and 12 to 37 times as much at 3,000. A mistake costs time instead of money: an agent stuck in a loop for a month takes BigQuery on-demand from $853 to $37,522 on the same data, while on a server things get slow and the bill stays the same. The cases, the method and every source are on [What it costs](https://metricsbook.io/docs/cost/), and `pnpm --filter @metrics-book/docs costs` reruns the figures.[^cost]
 
-## Your agent finds the insights, in numbers you trust
+## Built on open source you already trust
 
-Ask in plain words and get an answer you can act on. "Net sales" means one thing in every chat.
+Each part is a tool picked for one job, open source apart from anfra's compiler and query runner. Metrics Book connects them, secures them and makes them work for an agent. These projects deserve the credit:
+
+- **[dlt](https://github.com/dlt-hub/dlt)** by dltHub (Apache-2.0) loads your sources. A pipeline is plain Python, its sources are maintained, Shopify among them, and you can write your own. Every source dlt can load is on [Integrations](https://metricsbook.io/integrations/).
+- **[dbt Core](https://github.com/dbt-labs/dbt)** by dbt Labs (Apache-2.0) turns raw data into the tables your metrics read. Models are SQL files with tests of their own, in a form agents write well.
+- **[DuckDB](https://github.com/duckdb/duckdb)** by the DuckDB Foundation and DuckDB Labs (MIT) stores and queries the data. A warehouse's speed on one VM, with no bill per query.
+- **[anfra](https://github.com/holistics/anfra)** by Holistics (Apache-2.0) holds the metrics as code and runs the reports. One definition for every chart and every agent. Its compiler and query runner ship as binaries from Holistics' private repositories.[^closed]
+- **[PostgreSQL](https://www.postgresql.org)** with **[pgvector](https://github.com/pgvector/pgvector)** (PostgreSQL licence) is the app database and search, in one query with the access filter.
+- **[sqlglot](https://sqlglot.com)** by Toby Mao (MIT) reads the SQL behind each model for column lineage.
+- **[Hono](https://hono.dev)** (MIT), **[Better Auth](https://better-auth.com)** (MIT) and **[Cerbos](https://www.cerbos.dev)** (Apache-2.0) are the API, sign-in for people and agents, and access per dataset.
+- **[Astro](https://astro.build)** and **[Starlight](https://starlight.astro.build)** (MIT) build the website and the docs.
+
+DuckDB is the default warehouse, and Postgres is supported: the warehouse end-to-end tests run on both. BigQuery and Snowflake are early access: built, and not yet run against a real account. The full list, with the reasons in more detail, is on [Built on open source](https://metricsbook.io/docs/project/built-on-open-source/).
+
+## Run the whole stack on one server
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/agent-dark.png">
-  <img src="docs/assets/readme/agent-light.png" width="800" alt="An illustrated Claude Code chat: search finds net sales, get_metric reads what the metric is, when to use it and its formula, and query returns the sales channels with your access and an audit record.">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/hero-dark.png">
+  <img src="docs/assets/readme/hero-light.png" width="640" alt="Four layers on one server: dlt loads your data; dbt builds models in DuckDB; anfra runs the agreed metrics; a sales report, a reorder tool and agents read those metrics; reverse ETL can send marts back out via dlt to another tool once a pinned adapter is added.">
 </picture>
-
-## Why Agent First BI
-
-BI is moving from something people build and read to something agents maintain and read. Agents such as Claude Code now work through data well enough to find the insights, with a person steering. A few reports still show where you stand at a glance; the deeper questions go to the agent.
-
-That changes the stack underneath. Cloud warehouses and BI tools charge a service margin for work built around people. An open stack on your own server has long been cheaper at scale, but it needed a skilled person to run it. Now an agent can. So Metrics Book runs four code-first tools on one virtual machine: dlt to load, DuckDB to store and query, dbt to transform, and anfra for the semantic layer, with an MCP connector in front.
-
-It fits a company with up to tens of terabytes of data. With petabytes, or hundreds of thousands of users, build it another way.
-
-## The stack
 
 ```
                       internet
@@ -82,34 +143,26 @@ It fits a company with up to tens of terabytes of data. With petabytes, or hundr
                  cadvisor, postgres_exporter, gatus
 ```
 
-Every process is a container in `stack/compose.yml`. Only `api` is reachable from outside. The drawing shows the default `duckdb` warehouse; the warehouse is a choice in config, and Postgres is tested as the second one.
+Every process is a container in `stack/compose.yml`. Only `api` is reachable from outside. The drawing shows the default `duckdb` warehouse; the warehouse is a choice in config.
 
-## Built on
-
-Metrics Book is built on these open-source projects, and they deserve the credit. What each does here, and why we chose it:
-
-- **[dlt](https://dlthub.com/docs)** by dltHub (Apache-2.0) loads your sources. Code first, with maintained connectors and room for your own.
-- **[DuckDB](https://duckdb.org)** by the DuckDB Foundation and DuckDB Labs (MIT) stores and queries the data. A warehouse's speed on one VM, with no bill per query.
-- **[dbt Core](https://www.getdbt.com)** by dbt Labs (Apache-2.0) transforms it into models. The most used tool for the job, and agents write it well.
-- **[anfra](https://anfra.ai)** by Holistics (Apache-2.0) holds the metrics as code and runs the reports. One definition for every chart and every agent. Its compiler and query runner ship as binaries from Holistics' private repositories.[^closed]
-- **[PostgreSQL](https://www.postgresql.org)** with **[pgvector](https://github.com/pgvector/pgvector)** (PostgreSQL licence) is the app database and search, in one query with the access filter.
-- **[sqlglot](https://sqlglot.com)** by Toby Mao (MIT) reads the SQL behind each model for column lineage.
-- **[Hono](https://hono.dev)** (MIT), **[Better Auth](https://better-auth.com)** (MIT) and **[Cerbos](https://www.cerbos.dev)** (Apache-2.0) are the API, sign-in for people and agents, and access per dataset.
-- **[Astro](https://astro.build)** and **[Starlight](https://starlight.astro.build)** (MIT) build the website and the docs.
-
-The full list, with sources and the reasons in more detail: [apps/docs/src/content/docs/project/built-on-open-source.md](apps/docs/src/content/docs/project/built-on-open-source.md).
-
-## Who it is for
-
-- **Teams that want governed metrics in git.** One definition per metric, with a description an agent can read, instead of the same number defined again in each dashboard.
-- **People who direct an agent and know the outcome, not dbt.** The agent asks in business words ("Are cancelled orders an order?") and takes the technical decisions to the standards in [docs/standards/](docs/standards/).
-- **Teams that want Claude connected to their data.** Access is decided per dataset, metric and report, and every query is audited.
-
-Each deployment serves one organisation. Dataset owners can [bind rows to values assigned to a user or service account](docs/decisions/row_permissions.md). Definitions live in git. Scheduled report delivery remains outside v1.
+It fits a company with up to tens of terabytes of data. With petabytes, or hundreds of thousands of users, build it another way. [Why agent-first BI](https://metricsbook.io/docs/why/) says when it fits and when it does not.
 
 anfra's compiler and query runner are closed binaries from Holistics.[^closed] Everything in this repository is Apache-2.0, and the stack reaches anfra through one module, so a replacement touches one place.
 
-## Quickstart
+## Run it from a clone
+
+This works today. You need [uv](https://docs.astral.sh/uv/), git and Docker Engine 28 or newer.
+
+```bash
+git clone https://github.com/enum-studio/metrics-book.git
+cd metrics-book
+uv sync
+uv run mb dev up
+```
+
+`uv sync` installs the `mb` CLI into the checkout's `.venv`. `mb dev up` builds the images from your checkout and runs the sample project in `examples/ecommerce/`, with sample data and a development sign-in. It prints the URL of the web app and of the MCP connector. Watch the sample data load with `uv run mb dev logs jobs`, and stop the stack with `uv run mb dev down`.
+
+## Start your own project
 
 **Not released yet.** `metrics-book` is not on PyPI and the images are not published. These are the commands as they will work at 0.1. You need [uv](https://docs.astral.sh/uv/) and Docker.
 
@@ -121,32 +174,41 @@ mb templates install ecommerce      # the e-commerce template, with sample data
 mb dev up                           # the whole stack in Docker; prints the preview URL
 ```
 
-The template's data is sample data, labelled as such everywhere and removable with `mb templates remove ecommerce`.
+The template's data is sample data, labelled as such everywhere and removable with `mb templates remove ecommerce`. The [quickstart](https://metricsbook.io/docs/quickstart/) walks through each step.
 
-## Core and projects
+This repository is the core: the api, the web app, the docs, the runner, the CLI, the templates and the stack definition. It is released as versioned images and the `metrics-book` package. Each organisation keeps its own setup in a project repository made by `mb init`: its sources, models, metrics, reports and access policy. A project is pinned to a core version and upgrades with `mb upgrade`, without merging code. The two never share a git history. [Core and projects](https://metricsbook.io/docs/concepts/core-and-projects/) explains the split.
 
-This repository is the core: the api, the web app, the docs, the runner, the CLI, the templates and the stack definition. It is released as versioned images and the `metrics-book` package.
+## Run it yourself for free, or have it set up
 
-Each organisation keeps its own setup in a project repository made by `mb init`: its sources, models, metrics, reports and access policy. A project is pinned to a core version and upgrades with `mb upgrade`, without merging code. The two never share a git history.
+Metrics Book is free under Apache-2.0, with every feature and no paid tier. It runs on a server you own, with your data on it, and costs only the server, plus embeddings if you turn them on. If you want it running on your data without doing it yourself, [Enum Studio](https://enumstudio.com), the company that builds Metrics Book, sets it up. See [Pricing](https://metricsbook.io/pricing/).
 
-## Documentation
+## Read the docs
 
+The docs are at [metricsbook.io/docs](https://metricsbook.io/docs/), and a running stack serves the same docs at `/docs`. Start with:
+
+- [Quickstart](https://metricsbook.io/docs/quickstart/): a project on your machine.
+- [Why agent-first BI](https://metricsbook.io/docs/why/): and when it does not fit.
+- [What it costs](https://metricsbook.io/docs/cost/): one server against a warehouse bill.
+- [Security model](https://metricsbook.io/docs/concepts/security/): how data and access are kept.
+- [Changelog](https://metricsbook.io/docs/changelog/): what is built so far.
+
+In this repository:
+
+- [AGENTS.md](AGENTS.md): the rules, the layout and how to check a change, for agents and people.
 - [docs/specs/2026-10-25-open-data-stack.md](docs/specs/2026-10-25-open-data-stack.md): the design, with the reasons.
 - [docs/standards/](docs/standards/): naming, dbt, dlt, formatting, linting, types and tests.
 - [docs/security/](docs/security/): the threat model and the rules agents keep.
-- [AGENTS.md](AGENTS.md): the rules, the layout and how to check a change, for agents and people.
-- `docs/decisions/`: one file per part, with each decision and when it stops being right.
-- [apps/site/](apps/site/) and [apps/docs/](apps/docs/): metricsbook.io, the landing page and the docs (Starlight), in the look shared with Power BI Metrics Book ([packages/tokens/](packages/tokens/)). A running stack will serve the same docs at `/docs`. See [DEPLOY.md](DEPLOY.md) for deployment targets and their guides.
+- [docs/decisions/](docs/decisions/): one file per part, with each decision and when it stops being right.
+- [DEPLOY.md](DEPLOY.md): deployment targets and their guides.
+- [apps/site/](apps/site/) and [apps/docs/](apps/docs/): the source of metricsbook.io and its docs.
 
-## Contributing and security
+## Contribute
 
-Read [CONTRIBUTING.md](CONTRIBUTING.md) before you open a pull request. Report a vulnerability privately, as [SECURITY.md](SECURITY.md) describes. Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
+Read [CONTRIBUTING.md](CONTRIBUTING.md) before you open a pull request. Ask questions in [GitHub Discussions](https://github.com/enum-studio/metrics-book/discussions). Report a vulnerability privately, as [SECURITY.md](SECURITY.md) describes. Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
 
-## Licence
+## Use it under Apache-2.0
 
-Built and maintained by [enumstudio](https://enumstudio.com). Enum Studio ApS is the company behind Metrics Book and holds the copyright.
-
-Apache-2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+Built and maintained by [Enum Studio](https://enumstudio.com). Enum Studio ApS is the company behind Metrics Book and holds the copyright. Metrics Book is Apache-2.0: see [LICENSE](LICENSE) and [NOTICE](NOTICE).
 
 Every number in this README has a footnote below with its source, sample and caveat.
 
