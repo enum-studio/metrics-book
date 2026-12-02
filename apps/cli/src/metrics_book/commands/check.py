@@ -18,6 +18,7 @@ from metrics_book.checks.changes import (
     staged_files,
 )
 from metrics_book.checks.container_cpu import progress_status
+from metrics_book.checks.containers import container_budget
 from metrics_book.checks.durations import (
     duration_warnings,
     load_cpu_ledger,
@@ -59,6 +60,7 @@ from metrics_book.checks.runner import (
     format_result,
     inherited_cpus,
     subprocess_runner,
+    usable_cpus,
 )
 from metrics_book.checks.services import borrowed
 from metrics_book.commands import JsonOption, project_unusable
@@ -293,6 +295,11 @@ def command(
     gets the smaller of its default workers and half the slots, with --jobs
     too; MB_TEST_WORKERS_<SUITE> overrides that.
     MB_CHECK_CPUS caps the available CPUs at a positive integer for nested runs.
+    A check that starts containers, such as an e2e group, carries
+    container_cpus: the CPU limits of the services its compose files keep up.
+    Running checks' container_cpus stay within container_budget, twice the
+    CPUs, or MB_CHECK_CONTAINER_CPUS; a check that does not fit waits while
+    checks without containers keep starting. --json reports both.
     Failed checks retain findings in full, including Semgrep file, line, rule
     and what (message), and test_failed entries naming tests even at a deadline.
 
@@ -399,6 +406,12 @@ def command(
             suggestion="Use --jobs 4, or --jobs 1 to run serially",
             exit_code=2,
         )
+    if budget is not None:
+        machine_cpus = budget.cpus
+    else:
+        usable = usable_cpus()[0]
+        machine_cpus = min(usable, inherited_cpus() or usable)
+    containers_budget = container_budget(machine_cpus)
     if staged and everything:
         raise refuse(
             codes.USAGE_CONFLICT,
@@ -724,6 +737,7 @@ def command(
                 details={
                     "dry_run": True,
                     "budget": parsed_jobs,
+                    **({} if project else {"container_budget": containers_budget}),
                     **({"budget_basis": asdict(budget)} if budget is not None else {}),
                     **light_details,
                     **convention_details,
@@ -747,6 +761,7 @@ def command(
                             ),
                             "after": sorted(each.after),
                             "resources": sorted(each.resources),
+                            "container_cpus": each.container_cpus,
                         }
                         for each in shown
                     ],
@@ -833,6 +848,7 @@ def command(
             run_id=run_id,
             expected_seconds=scheduling_seconds,
             expected_cpus=expected_cpus,
+            container_budget=containers_budget,
         )
     completed_names = {each.name for each in results}
     not_run = [each.name for each in planned if each.name not in completed_names]
@@ -923,6 +939,8 @@ def command(
             "triggered": triggered,
             "not_run": not_run,
             "budget": parsed_jobs,
+            # A project's output keeps its keys (rule 16); it starts no stacks.
+            **({} if project else {"container_budget": containers_budget}),
             **({"budget_basis": asdict(budget)} if budget is not None else {}),
             "duration_ms": duration_ms,
             "load": load,

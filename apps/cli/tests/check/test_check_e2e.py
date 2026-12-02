@@ -21,12 +21,15 @@ def fake_in_place(fake_runner: FakeRunner, monkeypatch: pytest.MonkeyPatch) -> N
 def core(repository: Repository) -> Repository:
     """A repository with the core's end-to-end folder."""
     repository.write("stack/e2e/test_end_to_end.py", "x = 1\n")
-    repository.write(
+    core = Path(__file__).resolve().parents[4]
+    # The selection and the compose files its groups name for their stacks.
+    for path in (
         "stack/e2e/e2e_selection.py",
-        (
-            Path(__file__).resolve().parents[4] / "stack/e2e/e2e_selection.py"
-        ).read_text(),
-    )
+        "examples/ecommerce/compose.yml",
+        "stack/compose.yml",
+        "apps/api/test/compose.yml",
+    ):
+        repository.write(path, (core / path).read_text())
     repository.commit("the end-to-end test")
     return repository
 
@@ -169,7 +172,8 @@ def test_e2e_ranking_uses_expected_seconds() -> None:
 def test_e2e_plan_reads_the_checked_root(core: Repository) -> None:
     core.write(
         "stack/e2e/e2e_selection.py",
-        "GROUP_SECONDS = {'branch_group': 321}\nOWN_CASE_MODULES = ()\n",
+        "GROUP_SECONDS = {'branch_group': 321}\nOWN_CASE_MODULES = ()\n"
+        "GROUP_STACKS = {'branch_group': None}\n",
     )
     result = CliRunner().invoke(app, ["check", "--all", "--e2e", "--dry-run", "--json"])
     assert result.exit_code == 0, result.output

@@ -91,6 +91,38 @@ GROUP_SECONDS = {
 }
 
 
+# The compose file of the stack each group keeps up, one at a time, and the
+# profiles it turns on; None starts no stack. mb check admits a group by that
+# file's CPU limits (architecture D13). Stacks are copies of examples/ecommerce;
+# railway runs the same services with docker run.
+PROJECT_COMPOSE = "examples/ecommerce/compose.yml"
+MONITORING = ("restarts_only",)
+GROUP_STACKS: dict[str, tuple[str, tuple[str, ...]] | None] = {
+    "reverse_etl_legacy_duckdb": (PROJECT_COMPOSE, ()),
+    "reverse_etl_sync_duckdb": (PROJECT_COMPOSE, MONITORING),
+    "reverse_etl_sync_postgres": (PROJECT_COMPOSE, MONITORING),
+    "main_duckdb": (PROJECT_COMPOSE, MONITORING),
+    "anfra_upgrade_duckdb": (PROJECT_COMPOSE, MONITORING),
+    "ops_duckdb": (PROJECT_COMPOSE, MONITORING),
+    "monitoring_duckdb": (PROJECT_COMPOSE, MONITORING),
+    "ops_diagnostics_postgres": (PROJECT_COMPOSE, MONITORING),
+    "ops_prune_postgres": (PROJECT_COMPOSE, MONITORING),
+    "scale_1_postgres": (PROJECT_COMPOSE, MONITORING),
+    "previews_postgres": (PROJECT_COMPOSE, ()),
+    "sample_postgres": (PROJECT_COMPOSE, ()),
+    "scale_1_duckdb": (PROJECT_COMPOSE, MONITORING),
+    "bootstrap_failure": (PROJECT_COMPOSE, ()),
+    "test_demo_project": ("stack/compose.yml", ()),
+    "test_upgrade_from_wheel": ("apps/api/test/compose.yml", ()),
+    # Each case builds on the shared testkit Postgres; no stack of its own.
+    "test_own_source": None,
+    "railway": (PROJECT_COMPOSE, ()),
+    # Runs mb check --all on a project copy; its scanners come and go.
+    "template_removal": None,
+    "no_stack": None,
+}
+
+
 def case_group(module: str, test: str) -> str:
     """One case's xdist group. xdist reads a name ending in "]" as no group."""
     return f"{module}::{test.replace('[', '_').replace(']', '')}"

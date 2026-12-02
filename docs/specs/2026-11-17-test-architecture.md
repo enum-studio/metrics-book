@@ -273,6 +273,25 @@ Reason: in the 24 November 2026 full run on a 12-CPU Linux test VM under load 40
 Only five of 35 xdist groups started before the single 1,800 second check expired, and no_stack's 215 cases never ran.
 It stops being right if one group's process cannot finish within its deadline; split that group's state or share its setup.
 
+### D13. Checks that start stacks are admitted by their compose CPU limits (2 December 2026)
+
+Each check carries `container_cpus`: the CPU limits of the containers it keeps up at once, read from the compose files it starts (`checks/containers.py`).
+A service counts when no profile hides it, one-shot services that others wait for with `service_completed_successfully` do not, and replicas multiply.
+Every e2e group names its compose file and profiles in `GROUP_STACKS` beside `GROUP_SECONDS` in `stack/e2e/e2e_selection.py`, and `test_e2e_selection.py` checks them against each group's monitoring.
+The project stack holds 7.5 CPUs of limits, and 9.5 with the monitoring profile.
+The scheduler keeps the running checks' container CPUs within the container budget, twice the CPUs the slot budget counts, or `MB_CHECK_CONTAINER_CPUS`.
+A container check that does not fit waits, later container checks queue behind it, and checks without containers keep starting, so light checks flow beside the stacks.
+A check heavier than the budget starts once no other container check runs.
+Slots, the hold and resources apply as before; an e2e group still costs one slot for its controller.
+`--dry-run --json` gives each check's `container_cpus` and the `container_budget`, and `apps/cli/scripts/simulate_full_run.py` predicts the run with them (`--container-cpus` to try another budget).
+
+Reason: on 1 December 2026 the 12-CPU test VM ran eight e2e groups at once, 64 CPUs of limits, at one slot each.
+Load stayed at 40 to 48 with 3 to 5 percent idle, the containers drew 7 to 10 CPUs and the rest went to the controllers, nested `mb check` runs and image builds, and 12 checks failed at their 1,800 second deadline.
+Limits are ceilings: on 25 November four own-source workers drew 2.8 busy CPUs.
+Twice the CPUs admits two monitored stacks or three plain ones on that VM.
+The simulator puts the full run at about 83 minutes on 9 slots with the planned group seconds; the planned work does not fit 30 minutes on 12 CPUs by scheduling alone, and the scheduler's job is that every check finishes within its deadline.
+It stops being right when a quiet VM run, load logged, shows the stacks leave CPUs idle or still drive load past the CPU count; then the budget's factor follows that run.
+
 ## Recorded durations and targets
 
 [The build guide's duration ledger](../build/README.md#check-duration-ledger) owns the recorded durations, counts and their sources.

@@ -113,6 +113,10 @@ class Invocation:
     after: frozenset[str] = frozenset()
     soft_after: frozenset[str] = frozenset()
     """Like `after`, but only for the checks that are planned."""
+    container_cpus: float = 0.0
+    """The CPU limits of the containers the check keeps running at once, read
+    from the compose files it starts; the scheduler keeps their sum over running
+    checks within the container budget."""
 
 
 def with_soft_dependencies(planned: Sequence[Invocation]) -> list[Invocation]:
