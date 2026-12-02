@@ -1,5 +1,11 @@
-import { beforeAll, describe, expect, it } from "vitest";
-import { warmAnfraFixture } from "../../test/anfra-fixture.js";
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import {
+  type AnfraFixture,
+  startPostgresWarehouseAnfraFixture,
+  warmAnfraFixture,
+} from "../../test/anfra-fixture.js";
+import { roleUrl, superuserUrl } from "../../test/database.js";
 import { MASKS, tagPolicy, type TagPolicy } from "../services/masking.js";
 import {
   bindPlan,
@@ -357,6 +363,8 @@ describe("a year-masked date (G3a-M2)", () => {
       `select date_part('year', ${date}) as y ${from} group by date_part('year', ${date})`,
       // anfra's year grain of a timestamp.
       `SELECT STRFTIME(CAST ( (DATE_TRUNC ( 'year', (CAST ( ${stamp} AS timestamptz )) AT TIME ZONE 'Etc/UTC' )) AT TIME ZONE 'Etc/UTC' AS timestamptz ) AT TIME ZONE 'Etc/UTC', '%c.%f') AS "y", COUNT(*) AS "n" ${from} GROUP BY 1`,
+      // The same on Postgres, which formats with to_char.
+      `SELECT TO_CHAR(CAST ( (DATE_TRUNC ( 'year', (CAST ( ${stamp} AS timestamptz )) AT TIME ZONE 'Etc/UTC' )) AT TIME ZONE 'Etc/UTC' AS timestamptz ) AT TIME ZONE 'Etc/UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US') AS "y", COUNT(*) AS "n" ${from} GROUP BY 1`,
     ]) {
       const checked = await verifyMaskedPlan(text, tags);
       expect(checked[0]).toMatchObject({
@@ -370,6 +378,10 @@ describe("a year-masked date (G3a-M2)", () => {
     for (const text of [
       `select ${date} as d, count(*) as n ${from} group by 1`,
       `select date_trunc('month', ${date}) as d ${from} group by 1`,
+      // to_char keeps a year key only when it formats one, with a constant.
+      `select to_char(${stamp}, 'YYYY') as d, count(*) as n ${from} group by 1`,
+      `select to_char(date_trunc('year', ${stamp}), "${orders}"."order_id"::text) as d ${from} group by 1`,
+      `select to_char(date_trunc('month', ${stamp}), 'YYYY-MM') as d ${from} group by 1`,
     ])
       await expect(verifyMaskedPlan(text, tags)).rejects.toMatchObject({
         code: "masked_field_use",
@@ -402,6 +414,101 @@ describe("a year-masked date (G3a-M2)", () => {
         },
       ),
     ).rejects.toMatchObject({ code: "masked_field_use" });
+  });
+});
+
+// On 1 December 2026 every timestamp breakdown on a Postgres warehouse was
+// refused for every caller: anfra formats a timestamp with to_char there,
+// which the binder's function list, built from DuckDB plans, lacked.
+describe("anfra's Postgres plans of a timestamp", () => {
+  const timestamp = `${orders}.order_created_timestamp`;
+  const plans = {
+    output: `explore { dimensions { t: ${timestamp} } measures { n: count(${orders}.order_id) } }`,
+    year: `explore { dimensions { y: ${timestamp} | year() } measures { n: count(${orders}.order_id) } }`,
+  };
+  const compiled = new Map<keyof typeof plans, string>();
+  let serving: AnfraFixture | undefined;
+  beforeAll(async () => {
+    const dbname = new URL(roleUrl("api_rw")).pathname.slice(1);
+    const owner = new pg.Client({ connectionString: superuserUrl() });
+    await owner.connect();
+    try {
+      const connected = await owner.query<{ name: string }>(
+        "select current_database() as name",
+      );
+      if (
+        !/^api_[a-f0-9]{32}_worker_\d+$/u.test(dbname) ||
+        connected.rows[0]?.name !== dbname
+      )
+        throw new Error("Requires the isolated API worker database");
+      await owner.query(
+        "do $$ begin execute format('grant connect on database %I to warehouse_reader', current_database()); end $$",
+      );
+    } finally {
+      await owner.end();
+    }
+    serving = await startPostgresWarehouseAnfraFixture(dbname);
+    for (const [name, aql] of Object.entries(plans))
+      compiled.set(
+        name as keyof typeof plans,
+        (await serving.engine.compile({ dataset: "ecommerce_sales", aql })).sql,
+      );
+  }, 180_000);
+  afterAll(() => serving?.close());
+  const columns = new Map([["order_created_timestamp", ["birth"]]]);
+  const tags = (masked: boolean): PlanTags => ({
+    table: (relation) => (relation.name === orders ? columns : undefined),
+    byName: columns,
+    masked: new Map(
+      masked
+        ? [
+            [
+              "birth",
+              tagPolicy("birth", "A person's birth date.", {
+                mask: "year",
+                aggregates: "count_only",
+              }),
+            ],
+          ]
+        : [],
+    ),
+  });
+
+  it("formats the timestamp with to_char", () => {
+    for (const plan of compiled.values())
+      expect(plan).toMatch(/to_char\s*\(/iu);
+  });
+  it("binds every name, so a caller with nothing masked is served", async () => {
+    for (const plan of compiled.values()) {
+      const { tree } = await planNames(plan);
+      const binding = bindPlan(tree, (relation) =>
+        relation.name === orders
+          ? {
+              mart: orders,
+              columns: new Set(["order_created_timestamp", "order_id"]),
+            }
+          : undefined,
+      );
+      expect(binding).not.toHaveProperty("unbound");
+      await expect(verifyMaskedPlan(plan, tags(false))).resolves.toBeDefined();
+    }
+  });
+  it("passes the year grain as a year key and refuses the timestamp itself", async () => {
+    const checked = await verifyMaskedPlan(
+      compiled.get("year") ?? "",
+      tags(true),
+    );
+    expect(checked[0]).toMatchObject({
+      name: "y",
+      masked: ["birth"],
+      yearKey: true,
+    });
+    await expect(
+      verifyMaskedPlan(compiled.get("output") ?? "", tags(true)),
+    ).rejects.toMatchObject({
+      code: "masked_field_use",
+      value: "birth",
+    });
   });
 });
 
