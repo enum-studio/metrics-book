@@ -87,10 +87,11 @@ export type PagePlanAnswer = z.infer<typeof pagePlanAnswer>;
 export type PageReadLine =
   | { block: string; part: string; answer: QueryAnswer }
   | { block: string; part: string; error: z.infer<typeof refusal> }
+  /** The read stopped here: an anonymous read's next line would pass its bytes. */
+  | { error: z.infer<typeof refusal> }
   | {
       done: true;
       queries: number;
-      kept_answers: number;
       timings: {
         query: number;
         dataset: string;
@@ -98,6 +99,14 @@ export type PageReadLine =
         timings: QueryTimings;
       }[];
     };
+
+/** A line about one block's part: its answer or its refusal. */
+export type PagePartLine = Extract<PageReadLine, { block: string }>;
+
+/** The line an anonymous read stops with once its next line would pass its bytes. */
+const stopLine = (bytes: number): PageReadLine => ({
+  error: refusalOf(demoResultTooLarge(bytes)),
+});
 
 /** A refusal as a part's line carries it: its status, code and why. */
 export const refusalOf = (error: ServiceError): z.infer<typeof refusal> => ({
@@ -166,6 +175,8 @@ type Deps = {
   datasets: Pick<DatasetCatalog, "rowRules">;
   limiter: RateLimiter;
   now?: () => Date;
+  /** The bytes an anonymous read may send, its stop line included. */
+  anonymousAnswerBytes?: number;
 };
 
 export function createPageRead(deps: Deps) {
@@ -349,14 +360,27 @@ export function createPageRead(deps: Deps) {
     responseSignal?: AbortSignal,
   ) {
     const anonymous = principal.kind === "anonymous";
+    const cap = deps.anonymousAnswerBytes ?? ANONYMOUS_ANSWER_BYTES;
+    // Room for the line that stops the read, whatever bytes it reports.
+    const stopBytes =
+      Buffer.byteLength(JSON.stringify(stopLine(Number.MAX_SAFE_INTEGER))) + 1;
     const sent = { bytes: 0, overflow: false };
+    // Stops the queries still running once the read stops.
+    const stopped = new AbortController();
+    const signal = responseSignal
+      ? AbortSignal.any([responseSignal, stopped.signal])
+      : stopped.signal;
     const send = async (line: PageReadLine) => {
+      if (sent.overflow) return;
       if (anonymous) {
-        sent.bytes += Buffer.byteLength(JSON.stringify(line)) + 1;
-        if (sent.bytes > ANONYMOUS_ANSWER_BYTES) {
+        const bytes = Buffer.byteLength(JSON.stringify(line)) + 1;
+        if (sent.bytes + bytes + stopBytes > cap) {
           sent.overflow = true;
+          stopped.abort();
+          await emit(stopLine(sent.bytes + bytes));
           return;
         }
+        sent.bytes += bytes;
       }
       await emit(line);
     };
@@ -365,6 +389,7 @@ export function createPageRead(deps: Deps) {
     const timings: Extract<PageReadLine, { done: true }>["timings"] = [];
     const run = (query: PlannedQuery, index: number) => async () => {
       if (sent.overflow) return;
+      signal.throwIfAborted();
       try {
         await payPrepaidBatch(prepaid, principal, query.dataset);
         // Each answer's lease ends once its parts are sent.
@@ -383,10 +408,7 @@ export function createPageRead(deps: Deps) {
             },
             {
               requestId,
-              responseSignal: AbortSignal.any([
-                child.signal,
-                ...(responseSignal ? [responseSignal] : []),
-              ]),
+              responseSignal: AbortSignal.any([child.signal, signal]),
               prepaid,
             },
           );
@@ -406,6 +428,8 @@ export function createPageRead(deps: Deps) {
           child.abort();
         }
       } catch (error) {
+        // A query the stop cut short has nothing left to send.
+        if (stopped.signal.aborted) return;
         if (!(error instanceof ServiceError)) throw error;
         for (const part of query.parts)
           await send({
@@ -418,15 +442,9 @@ export function createPageRead(deps: Deps) {
     const work = planned.map(run);
     if (anonymous) await anonymousLanes(principal, work);
     else await inPool(work, ANFRA_QUERIES_IN_FLIGHT + 1);
-    if (sent.overflow) throw demoResultTooLarge(sent.bytes);
+    if (sent.overflow) return;
     timings.sort((left, right) => left.query - right.query);
-    await emit({
-      done: true,
-      queries: planned.length,
-      // Kept answers report themselves once the query service marks them.
-      kept_answers: 0,
-      timings,
-    });
+    await send({ done: true, queries: planned.length, timings });
   }
 }
 export type PageRead = ReturnType<typeof createPageRead>;

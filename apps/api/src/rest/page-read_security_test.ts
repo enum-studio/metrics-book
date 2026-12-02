@@ -1,4 +1,7 @@
 import { randomUUID } from "node:crypto";
+import { once } from "node:events";
+import { Server } from "node:http";
+import { serve } from "@hono/node-server";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { alertFixture, NOW } from "../../test/alerts-fixture.js";
 import {
@@ -20,12 +23,18 @@ import { anonymousMayReach, anonymousPrincipal } from "../access/anonymous.js";
 import type { PageCatalog } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
 import { createApp } from "../app.js";
+import { ANONYMOUS_LIMITS } from "../config.js";
+import { createAnonymousLimits } from "../http/anonymous-limits.js";
 import { apiKeyRuntime } from "../auth/api-keys.js";
 import type { SemanticEngine } from "../semantic/engine.js";
 import { scalarAql } from "@metrics-book/charts/page-queries";
 import { verifyRowPlan } from "../semantic/row-plan.js";
 import { maskingKey, tagPolicy } from "../services/masking.js";
-import { createPageRead, type PageReadLine } from "../services/page-read.js";
+import {
+  createPageRead,
+  type PagePartLine,
+  type PageReadLine,
+} from "../services/page-read.js";
 import { createPageService } from "../services/pages.js";
 import { createQueryResultStore } from "../services/query-results-store.js";
 import { createQueryService, type DatasetCatalog } from "../services/query.js";
@@ -76,7 +85,10 @@ const page = (
 const pages: PageCatalog = {
   shell: {
     groups: [
-      { name: "Sales", pages: ["sales/overview", "sales/gross"] },
+      {
+        name: "Sales",
+        pages: ["sales/overview", "sales/gross", "sales/long"],
+      },
       { name: "Finance", pages: ["finance/costs"] },
     ],
     filters: [
@@ -90,6 +102,14 @@ const pages: PageCatalog = {
     page("sales/overview", "everyone", [SALES]),
     page("sales/gross", "everyone", [GROSS]),
     page("finance/costs", ["finance_viewer"], [COGS]),
+    // Five tile blocks: the first screen's four merge into one query and the
+    // fifth runs on its own after them.
+    {
+      ...page("sales/long", "everyone", [SALES]),
+      sections: Array.from({ length: 5 }, () => ({
+        blocks: [{ kpi_tiles: { metrics: [SALES] } }],
+      })),
+    },
   ],
   actions: [],
   record_types: [],
@@ -177,8 +197,21 @@ const ownQueries = () =>
     tagPolicies: () => Promise.resolve(policies),
   });
 
-/** The read and the app around it, over `datasets` and an engine that keeps each query's SQL. */
-function services(rules: readonly RowRule[] = []) {
+/**
+ * The read and the app around it, over `datasets` and an engine that keeps
+ * each query's SQL. `before` may hold the engine's `n`th query (from 0) until
+ * its promise settles or the query's signal aborts.
+ */
+function services(
+  rules: readonly RowRule[] = [],
+  {
+    before,
+    anonymousAnswerBytes,
+  }: {
+    before?: (n: number) => Promise<unknown> | undefined;
+    anonymousAnswerBytes?: number;
+  } = {},
+) {
   const datasets: DatasetCatalog = {
     ...fixture.datasets,
     semanticSourceDigest: fixtureSemanticDigest(),
@@ -186,6 +219,7 @@ function services(rules: readonly RowRule[] = []) {
     rowJoins: () => JOINS,
   };
   const sql: string[] = [];
+  let calls = 0;
   const queries = createQueryService({
     pool,
     results: createQueryResultStore(pool),
@@ -197,6 +231,22 @@ function services(rules: readonly RowRule[] = []) {
       queryRows: async (
         ...request: Parameters<SemanticEngine["queryRows"]>
       ) => {
+        const held = before?.(calls++);
+        if (held !== undefined) {
+          const { signal } = request[1];
+          await Promise.race([
+            held,
+            new Promise((_, reject) => {
+              signal.addEventListener(
+                "abort",
+                () => {
+                  reject(signal.reason as Error);
+                },
+                { once: true },
+              );
+            }),
+          ]);
+        }
         const answer = await engine.queryRows(...request);
         sql.push(answer.sql);
         return answer;
@@ -222,6 +272,7 @@ function services(rules: readonly RowRule[] = []) {
     datasets,
     limiter: createRateLimiter(pool, { limit: 1000, windowSeconds: 86400 }),
     now: () => NOW,
+    ...(anonymousAnswerBytes !== undefined && { anonymousAnswerBytes }),
   });
   const app = (auth = fixture.built.auth) =>
     createApp({
@@ -252,9 +303,7 @@ async function readLines(
   return { plan: started.plan, lines, sql };
 }
 const parts = (lines: readonly PageReadLine[]) =>
-  lines.filter(
-    (line): line is Exclude<PageReadLine, { done: true }> => !("done" in line),
-  );
+  lines.filter((line): line is PagePartLine => "block" in line);
 const ndjson = async (response: Response) =>
   (await response.text())
     .split("\n")
@@ -289,8 +338,9 @@ describe("who may read a page's data", () => {
     expect(lines).toEqual([
       expect.objectContaining({ block: "0.0", part: "tile:0:current" }),
       expect.objectContaining({ block: "0.0", part: "tile:0:comparison" }),
-      expect.objectContaining({ done: true, queries: 1, kept_answers: 0 }),
+      expect.objectContaining({ done: true, queries: 1 }),
     ]);
+    expect(lines.at(-1)).not.toHaveProperty("kept_answers");
     for (const line of lines.slice(0, 2))
       expect(line).toMatchObject({
         answer: { result: { fields: ["value"] } },
@@ -509,5 +559,193 @@ describe("each planned query", () => {
       }),
     ]);
     expect(lines.at(-1)).toMatchObject({ done: true, queries: 1 });
+  });
+});
+
+describe("an anonymous visitor's read", () => {
+  // One slot per address, so a free slot for the visitor's address means the
+  // read gave its own back.
+  const cleanups: (() => Promise<void>)[] = [];
+  afterEach(async () => {
+    for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+  });
+
+  /** The read's app with the demo on, served on a real socket. */
+  async function anonymousServer(options: Parameters<typeof services>[1] = {}) {
+    const auth = fixture.built.auth;
+    const saved = {
+      anonymous: auth.anonymous,
+      anonymousLimits: auth.anonymousLimits,
+    };
+    const limits = createAnonymousLimits(
+      { ...ANONYMOUS_LIMITS, slotsPerAddress: 1 },
+      () => Promise.resolve({ bavail: 900, blocks: 1000 }),
+    );
+    // The address admission charges, as the app resolves it.
+    const admitted: string[] = [];
+    const run = limits.run.bind(limits);
+    limits.run = (address, ...rest) => {
+      admitted.push(address);
+      return run(address, ...rest);
+    };
+    // The disk sample starts closed and opens on its first reading.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    auth.anonymous = { version: 1, roles: ["viewer"] };
+    auth.anonymousLimits = limits;
+    cleanups.push(() => {
+      limits.close();
+      Object.assign(auth, saved);
+      return Promise.resolve();
+    });
+    const target = services([], options).app(auth);
+    cleanups.push(() => {
+      target.authenticate.close();
+      return Promise.resolve();
+    });
+    const server = serve({
+      fetch: target.fetch,
+      hostname: "127.0.0.1",
+      port: 0,
+    });
+    if (!(server instanceof Server)) throw new Error("Expected HTTP/1");
+    cleanups.push(async () => {
+      server.closeAllConnections();
+      await new Promise<void>((resolve) =>
+        server.close(() => {
+          resolve();
+        }),
+      );
+    });
+    await once(server, "listening");
+    const address = server.address();
+    if (address === null || typeof address === "string")
+      throw new Error("No listener");
+    return {
+      read: (path: string, signal?: AbortSignal) =>
+        fetch(
+          `http://127.0.0.1:${String(address.port)}/api/v1/pages/${path}/read`,
+          {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: "{}",
+            ...(signal && { signal }),
+          },
+        ),
+      /** Whether the visitor's address holds its one admission slot now. */
+      holds() {
+        const [visitor] = new Set(admitted);
+        if (visitor === undefined || admitted.some((each) => each !== visitor))
+          throw new Error(`Expected one admitted address: ${String(admitted)}`);
+        const release = limits.tryHold(visitor);
+        if (release === undefined) return true;
+        release();
+        return false;
+      },
+    };
+  }
+  /** Each NDJSON line as it arrives. */
+  async function* arriving(response: Response) {
+    const body = response.body as ReadableStream<Uint8Array> | null;
+    if (body === null) throw new Error("No body");
+    const decoder = new TextDecoder();
+    const reader = body.getReader();
+    let rest = "";
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return;
+      rest += decoder.decode(value, { stream: true });
+      for (let end = rest.indexOf("\n"); end >= 0; end = rest.indexOf("\n")) {
+        yield JSON.parse(rest.slice(0, end)) as PageReadLine;
+        rest = rest.slice(end + 1);
+      }
+    }
+  }
+  async function eventually(check: () => boolean) {
+    const deadline = Date.now() + 10_000;
+    while (!check()) {
+      if (Date.now() > deadline) throw new Error("Timed out");
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+  }
+
+  it("streams the top of the page before the last query ends and holds admission until the done line", async () => {
+    const last = Promise.withResolvers<undefined>();
+    const demo = await anonymousServer({
+      before: (n) => (n === 1 ? last.promise : undefined),
+    });
+    const response = await demo.read("sales/long");
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toContain(
+      "application/x-ndjson",
+    );
+    const lines = arriving(response);
+    // The first screen's query has answered; the fifth block's still waits.
+    const first = await lines.next();
+    expect(first.value).toMatchObject({
+      block: "0.0",
+      part: "tile:0:current",
+      answer: { result: { fields: ["value"] } },
+    });
+    expect(demo.holds()).toBe(true);
+    last.resolve(undefined);
+    const rest: PageReadLine[] = [];
+    for await (const line of lines) rest.push(line);
+    expect(rest.at(-1)).toEqual({
+      done: true,
+      queries: 2,
+      timings: expect.any(Array) as unknown,
+    });
+    expect(parts(rest).map((line) => line.block)).toContain("4.0");
+    await eventually(() => !demo.holds());
+  });
+
+  it("returns its admission once when the client leaves mid stream", async () => {
+    const last = Promise.withResolvers<undefined>();
+    const demo = await anonymousServer({
+      before: (n) => (n === 1 ? last.promise : undefined),
+    });
+    const client = new AbortController();
+    const response = await demo.read("sales/long", client.signal);
+    expect(response.status).toBe(200);
+    const lines = arriving(response);
+    expect((await lines.next()).value).toMatchObject({ block: "0.0" });
+    expect(demo.holds()).toBe(true);
+    client.abort();
+    await lines.return(undefined).catch(() => undefined);
+    // The held query ends with the response, so the slot comes back while
+    // the fifth block's query would still be waiting.
+    await eventually(() => !demo.holds());
+    last.resolve(undefined);
+    // Returned exactly once: the address holds its one slot, not two.
+    const again = await demo.read("sales/overview");
+    expect(again.status).toBe(200);
+    await again.text();
+    await eventually(() => !demo.holds());
+  });
+
+  it("stops with an error line before its next line would pass the byte cap", async () => {
+    const cap = 2_000;
+    const demo = await anonymousServer({ anonymousAnswerBytes: cap });
+    const response = await demo.read("sales/long");
+    expect(response.status).toBe(200);
+    const text = await response.text();
+    expect(Buffer.byteLength(text)).toBeLessThanOrEqual(cap);
+    const lines = text
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as PageReadLine);
+    expect(parts(lines).length).toBeGreaterThan(0);
+    expect(lines.some((line) => "done" in line)).toBe(false);
+    expect(lines.at(-1)).toEqual({
+      error: expect.objectContaining({
+        status: 400,
+        code: "demo_result_too_large",
+        field: "answer_bytes",
+        value: expect.any(Number) as unknown,
+        rule: expect.any(String) as unknown,
+        suggestion: expect.any(String) as unknown,
+      }) as unknown,
+    });
+    await eventually(() => !demo.holds());
   });
 });

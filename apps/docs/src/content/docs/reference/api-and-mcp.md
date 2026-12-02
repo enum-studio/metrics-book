@@ -98,7 +98,7 @@ The answer is NDJSON, one line per block part as its query lands:
 ```json
 {"block":"0.0","part":"tile:0:current","answer":{"result":{"fields":["value"],"records":[["30899.3359"]]},"columns":[{"name":"value"}]}}
 {"block":"0.0","part":"tile:0:comparison","error":{"status":403,"code":"masked_field_use","message":"..."}}
-{"done":true,"queries":1,"kept_answers":0,"timings":[{"query":0,"dataset":"ecommerce_sales","priority":0,"timings":{"steps":[],"end_ms":212}}]}
+{"done":true,"queries":1,"timings":[{"query":0,"dataset":"ecommerce_sales","priority":0,"timings":{"steps":[],"end_ms":212}}]}
 ```
 
 `block` is the block's place, section then block, counted from 0. `part` names
@@ -108,8 +108,11 @@ what the block reads: `tile:<n>:current`, `tile:<n>:comparison`,
 equations and area blocks, `figure:<dataset>.<metric>:current` and
 `:comparison`. Each `answer` has the shape the block's own `POST /query` answer
 has. A refused part carries its refusal; the rest of the Page still reads. The
-last line counts the queries run and gives anfra's timings for each. An
-anonymous visitor gets all lines at once, after the last query.
+last line counts the queries run and gives anfra's timings for each. Lines
+arrive as their queries land, top of the Page first, for every caller. An
+anonymous visitor's read carries at most 1 MiB: once the next line would pass
+that, it stops with one line, `{"error":{"code":"demo_result_too_large",...}}`,
+and no last line.
 
 With `"plan": true` the API answers JSON instead and runs nothing: each planned
 query's `dataset`, `aql`, `priority` and the `parts` it serves, and the parts

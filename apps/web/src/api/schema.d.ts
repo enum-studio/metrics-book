@@ -22217,7 +22217,7 @@ export interface operations {
       };
     };
     responses: {
-      /** @description One read of the page's data: with "plan": true the planned queries, run nothing; otherwise NDJSON, one {block, part, answer} or {block, part, error} line per part as its query lands, then {done: true, queries, kept_answers, timings}. */
+      /** @description One read of the page's data: with "plan": true the planned queries, run nothing; otherwise NDJSON, one {block, part, answer} or {block, part, error} line per part as its query lands, then {done: true, queries, timings}. An anonymous read stops with an error line once its next line would pass the anonymous answer bytes. */
       200: {
         headers: {
           [name: string]: unknown;

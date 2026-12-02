@@ -10,10 +10,10 @@ import {
   pagePlanAnswer,
   pageReadInput,
   type PageRead,
-  type PageReadLine,
 } from "../services/page-read.js";
+import { holdAnonymousAdmission } from "../http/anonymous-limits.js";
 import {
-  bufferedQueryResponse,
+  streamedQueryResponse,
   withQueryResponse,
 } from "../http/query-response.js";
 import { pageMetricDescriptor } from "../services/catalog-shapes.js";
@@ -177,7 +177,7 @@ export function pageRoutes(
         responses: {
           200: {
             description:
-              'One read of the page\'s data: with "plan": true the planned queries, run nothing; otherwise NDJSON, one {block, part, answer} or {block, part, error} line per part as its query lands, then {done: true, queries, kept_answers, timings}.',
+              'One read of the page\'s data: with "plan": true the planned queries, run nothing; otherwise NDJSON, one {block, part, answer} or {block, part, error} line per part as its query lands, then {done: true, queries, timings}. An anonymous read stops with an error line once its next line would pass the anonymous answer bytes.',
             content: {
               "application/json": { schema: resolver(pagePlanAnswer) },
               "application/x-ndjson": { schema: resolver(z.string()) },
@@ -189,46 +189,50 @@ export function pageRoutes(
       validate("query", emptyQuery),
       validate("json", pageReadInput),
       (c) =>
-        withQueryResponse(c.env, c.req.raw.signal, (responseSignal) =>
-          answer(c, async () => {
-            const principal = c.get("principal");
-            const input = c.req.valid("json");
-            const started = await read.start(
-              principal,
-              c.req.valid("param").path,
-              input,
-              c.get("requestId"),
-            );
-            if (input.plan)
-              return c.json(started.plan, 200, { "cache-control": "no-store" });
-            const signal = responseSignal ?? c.req.raw.signal;
-            const line = (each: PageReadLine) => `${JSON.stringify(each)}\n`;
-            // An anonymous read holds its admission until its last query, so
-            // its lines are sent together once they are all in.
-            if (principal.kind === "anonymous") {
-              const lines: string[] = [];
-              await started.run((each) => {
-                lines.push(line(each));
-              }, signal);
-              return bufferedQueryResponse(Buffer.from(lines.join("")), NDJSON);
-            }
-            const encoder = new TextEncoder();
-            const stream = new TransformStream<Uint8Array, Uint8Array>();
-            const writer = stream.writable.getWriter();
-            started
-              .run(async (each) => {
-                await writer.write(encoder.encode(line(each)));
-              }, signal)
-              .then(
-                () => writer.close(),
-                (error: unknown) => writer.abort(error),
-              )
-              .catch(() => undefined);
-            return new Response(stream.readable, {
-              status: 200,
-              headers: NDJSON,
-            });
-          }),
+        withQueryResponse(
+          c.env,
+          c.req.raw.signal,
+          (responseSignal) =>
+            answer(c, async () => {
+              const input = c.req.valid("json");
+              const started = await read.start(
+                c.get("principal"),
+                c.req.valid("param").path,
+                input,
+                c.get("requestId"),
+              );
+              if (input.plan)
+                return c.json(started.plan, 200, {
+                  "cache-control": "no-store",
+                });
+              // Every caller's lines stream as their queries land, top of the
+              // page first. An anonymous visitor's admission and query lanes
+              // stay held until the stream ends: after the done line, on a
+              // client abort or on a failure. Nothing below can fail first.
+              const stream = streamedQueryResponse(
+                NDJSON,
+                responseSignal ?? c.req.raw.signal,
+              );
+              const release = holdAnonymousAdmission();
+              started
+                .run(
+                  (each) => stream.write(`${JSON.stringify(each)}\n`),
+                  stream.signal,
+                )
+                .then(
+                  () => {
+                    stream.close();
+                  },
+                  (error: unknown) => {
+                    stream.abort(error);
+                  },
+                )
+                .finally(release)
+                .catch(() => undefined);
+              return stream.response;
+            }),
+          // The stream applies the send rule to the client's reading alone.
+          { shouldLimitSend: () => false },
         ),
     );
   return routes;

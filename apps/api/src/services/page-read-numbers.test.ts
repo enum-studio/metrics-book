@@ -26,6 +26,7 @@ import { loadPageCatalog, type PageCatalog } from "../access/page-catalog.js";
 import type { PageAsk } from "./page-plan.js";
 import {
   createPageRead,
+  type PagePartLine,
   type PageReadCatalog,
   type PageReadLine,
 } from "./page-read.js";
@@ -330,8 +331,7 @@ it("gives every part of every example page the number its own query gives", asyn
       }
     }
     const answered = lines.filter(
-      (line): line is Exclude<PageReadLine, { done: true }> =>
-        !("done" in line),
+      (line): line is PagePartLine => "block" in line,
     );
     expect(
       answered.map((line) => `${line.block} ${line.part}`).sort(),

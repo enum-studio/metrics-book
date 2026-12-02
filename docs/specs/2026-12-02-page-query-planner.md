@@ -132,10 +132,15 @@ blocks further down start as lanes free.
 
 The answer is NDJSON. Each line is one block's part: the block's id, what it
 asked for, and its rows or its refusal, in the same shape the block reads
-today. A final line reports the read's totals: queries run, kept answers
-used, and each query's compile and run time from anfra's own timings.
-A block renders as soon as its parts arrive; the page never waits for the
-slowest block.
+today. A final line reports the read's totals: queries run and each
+query's compile and run time from anfra's own timings. A block renders as
+soon as its parts arrive; the page never waits for the slowest block.
+
+Every caller's read streams, an anonymous visitor's too. A visitor's
+admission slot and query lanes stay held until the stream ends: after the
+final line, on a client abort or on a failure. Their stream carries at most
+the anonymous answer bytes (1 MiB); once the next line would pass that, the
+read stops with one error line, `demo_result_too_large`, and no final line.
 
 ### D5. One path for the screen, exports and previews
 
@@ -186,8 +191,11 @@ storage-layout change.
    (`page-asks.ts`), the block query builders shared with the browser
    (`packages/charts/src/page-queries.ts`), the same-numbers test
    (`page-read-numbers.test.ts`) and the route's security test
-   (`apps/api/src/rest/page-read_security_test.ts`). `mb pages plan`, the
-   security review and the threat model entry remain.
+   (`apps/api/src/rest/page-read_security_test.ts`). Step 2b is built: an
+   anonymous read streams with its admission held for the stream's life and
+   the byte cap on the stream, `mb pages plan`
+   (`apps/cli/src/metrics_book/commands/pages.py`) and the threat model
+   entry. The security review remains.
 3. The web blocks read from the stream.
 4. Exports and previews read through it; goals streams.
 
