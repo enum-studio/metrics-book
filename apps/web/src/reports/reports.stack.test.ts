@@ -640,9 +640,17 @@ it("retries a real query limit once, then shows it when the limit still holds", 
       /You have reached the query limit.*Try again in \d+ seconds/,
     );
   } finally {
-    await context.close();
-    await pool.query("delete from query_rate");
-    await pool.end();
+    // The limit is cleared even when the browser fails to close, so the
+    // tests after this one start with their full allowance.
+    try {
+      await context.close();
+    } finally {
+      try {
+        await pool.query("delete from query_rate");
+      } finally {
+        await pool.end();
+      }
+    }
   }
 }, 150_000);
 
