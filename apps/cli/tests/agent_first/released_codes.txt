@@ -86,6 +86,7 @@ brand.font_not_font
 brand.font_too_large
 brand.font_too_many
 brand.font_twice
+brand.icon_wide_logo
 brand.labels
 brand.logo.text
 brand.look_key

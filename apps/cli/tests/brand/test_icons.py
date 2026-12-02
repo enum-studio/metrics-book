@@ -1,18 +1,24 @@
+import json
 import struct
 from pathlib import Path
 
-from brand_support import HARBOR, png, svg
+import pytest
+from brand_support import HARBOR, make_project, png, svg
 
-from metrics_book.brand.assets import effective
+from metrics_book.brand.__main__ import main as brand_main
+from metrics_book.brand.assets import effective, project_files
 from metrics_book.brand.icons import (
     TILE_CONTRAST,
     TILE_RADIUS,
     generate_icons,
+    icon_source,
+    icon_warnings,
     render_icons,
     tile_colours,
     tile_files,
 )
 from metrics_book.brand.png import read
+from metrics_book.output import codes
 from metrics_book.palettes.colour import contrast
 from metrics_book.palettes.resolve import resolve
 
@@ -59,12 +65,71 @@ def test_the_favicon_is_one_tile_for_light_and_dark_tabs() -> None:
     assert f'fill="{ink}" mask="url(#mark)"' in favicon
 
 
-def test_a_project_mark_in_any_colour_is_drawn_in_the_accent_ink() -> None:
-    icon = read(render_icons(effective({"mark.svg": svg()}), HARBOR)["icon-192.png"])
-    middle = 4 * (96 * 192 + 96)
+def pixel(data: bytes, x: int, y: int) -> bytes:
+    icon = read(data)
+    n = 4 * (y * icon.width + x)
+    return icon.rgba()[n : n + 4]
 
-    # The mark is a blue square; the tile draws its shape in the white ink.
-    assert icon.rgba()[middle : middle + 4] == bytes((255, 255, 255, 255))
+
+BLUE = bytes((42, 120, 214, 255))
+WHITE = bytes((255, 255, 255, 255))
+
+
+def logo(width: int, colour: str = "#2a78d6") -> bytes:
+    return svg(width, 10, f'<rect width="{width}" height="10" fill="{colour}"/>')
+
+
+def test_no_files_give_the_core_tile() -> None:
+    assert icon_source(effective({}, HARBOR), HARBOR)[0] == "core"
+
+
+def test_a_project_mark_keeps_its_own_colours_on_the_surface() -> None:
+    files = effective({"mark.svg": svg(), "logo.svg": logo(40)}, HARBOR)
+    icon = render_icons(files, HARBOR)["icon-192.png"]
+
+    assert icon_source(files, HARBOR) == ("mark", ("mark.svg", svg()))
+    # The blue square stays blue, on the white surface, not an ink silhouette.
+    assert pixel(icon, 96, 96) == BLUE
+    assert pixel(icon, 10, 96) == WHITE
+    assert "mask" not in render_icons(files, HARBOR)["favicon.svg"].decode()
+
+
+def test_a_project_with_only_a_logo_gets_icons_drawn_from_it() -> None:
+    files = effective({"logo.svg": logo(20)}, HARBOR)
+    icons = render_icons(files, HARBOR)
+    other = render_icons(effective({"logo.svg": logo(20, "#1f9e6e")}, HARBOR), HARBOR)
+
+    assert icon_source(files, HARBOR)[0] == "logo"
+    assert pixel(icons["icon-192.png"], 96, 96) == BLUE
+    # A changed logo changes every tab.
+    assert icons["favicon.svg"] != other["favicon.svg"]
+    assert icons["favicon.ico"] != other["favicon.ico"]
+
+
+def test_a_logo_wider_than_2_to_1_warns_and_a_mark_silences_it() -> None:
+    (warning,) = icon_warnings({"logo.svg": logo(40)})
+
+    assert warning.code == codes.BRAND_ICON_WIDE_LOGO
+    assert warning.value == "4.0:1"
+    assert "mb brand mark" in (warning.suggestion or "")
+    assert icon_warnings({"logo.svg": logo(20)}) == []
+    assert icon_warnings({"logo.svg": logo(40), "mark.svg": svg()}) == []
+    assert icon_warnings({}) == []
+
+
+def test_mb_check_shows_the_wide_logo_as_a_warning_that_passes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = make_project(tmp_path, {"logo.svg": logo(40)})
+
+    assert brand_main([str(root / "brand/logo.svg")]) == 0
+    (line,) = capsys.readouterr().out.splitlines()
+    finding = json.loads(line)
+    assert finding["severity"] == "warning"
+    assert finding["code"] == codes.BRAND_ICON_WIDE_LOGO
+    assert finding["file"] == "brand/logo.svg"
+    # mb build reads the same files and reports the same warning in its details.
+    assert icon_warnings(project_files(root))[0].code == codes.BRAND_ICON_WIDE_LOGO
 
 
 def test_the_tile_keeps_the_mark_3_to_1_from_its_ground() -> None:

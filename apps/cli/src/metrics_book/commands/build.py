@@ -1,9 +1,12 @@
 """mb build: the project's images, tagged with its commit."""
 
+from dataclasses import asdict
 from typing import Annotated, Literal
 
 import typer
 
+from metrics_book.brand.assets import project_files
+from metrics_book.brand.icons import icon_warnings
 from metrics_book.commands import JsonOption
 from metrics_book.commands.dev import (
     DEV_CODES,
@@ -16,7 +19,7 @@ from metrics_book.dev.images import build_images, validate_project_build
 from metrics_book.dev.process import Executor, SubprocessExecutor
 from metrics_book.output import codes
 from metrics_book.output.refusal import refuse
-from metrics_book.output.result import Result, emit, refusing
+from metrics_book.output.result import Result, emit, refusing, sentence
 from metrics_book.project import ProjectError, as_refusal
 from metrics_book.project.warehouse_traits import warehouse_gateway
 from metrics_book.secrets import SecretsError
@@ -112,6 +115,17 @@ def command(
         raise stack_refused(error) from error
     environment = images.environment()
     details: dict[str, object] = {"images": dict(environment)}
+    # The brand already passed its checks; what is left is advice, such as
+    # icons drawn from a logo too wide to read at 16px.
+    refusals = [
+        check.refusal()
+        for check in icon_warnings(project_files(workspace.project.root))
+    ]
+    if refusals:
+        details["warnings"] = [asdict(refusal) for refusal in refusals]
+        if not json_output:
+            for refusal in refusals:
+                typer.echo(f"warning: {sentence(refusal)}", err=True)
     if warehouse_gateway(workspace.project.stack.warehouse.type):
         environment["COMPOSE_FILE"] = "compose.yml:compose.warehouse_gateway.yml"
         details["compose_file"] = environment["COMPOSE_FILE"]

@@ -317,6 +317,7 @@ and add a line under Changes. Do not delete the row.
 | `local_uri_invalid` | current |
 | `locale_invalid` | current |
 | `mark_not_square` | current |
+| `brand.icon_wide_logo` | current |
 | `marts.build_failed` | current |
 | `marts.date_unordered` | current |
 | `marts.differ` | current |
