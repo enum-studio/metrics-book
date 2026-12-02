@@ -461,9 +461,8 @@ function Glyph({ icon: Icon }: { icon: typeof Bell }) {
   );
 }
 
-/** Metric tiles across the width; two to a row below 768 px. */
-const TILE_GRID =
-  "grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,15rem),1fr))] max-md:grid-cols-2";
+/** Metric tiles: two to a row up to 1279 px, four from 1280 px, so eight are 4 + 4. */
+const TILE_GRID = "grid grid-cols-2 gap-3 min-w-0 xl:grid-cols-4 [&>*]:min-w-0";
 
 /**
  * The key numbers: the metrics the project names for its home, in its order,

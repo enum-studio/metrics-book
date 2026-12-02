@@ -717,6 +717,46 @@ it("shows a pinned metric's value, change on last year and trend, sharing the va
   ).toBe("3");
 });
 
+describe("a pinned tile's value by width", () => {
+  const seed = (cache: QueryClient) => {
+    asPerson({ pins: [metricPin("m0", 0)] })(cache);
+    cache.setQueryData(metricQuery("shop.m0").queryKey, definition("m0"));
+    cache.setQueryData(
+      valuesQuery("shop.m0", resolveView(BLOCK, {})).queryKey,
+      answer("106713.81", 0.125),
+    );
+  };
+  const width = (wide: boolean) =>
+    vi.stubGlobal("matchMedia", () => ({
+      matches: wide,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }));
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("shows the compact value below 768 px, the full value in its title and name", async () => {
+    width(false);
+    await open(seed);
+    const value = tile("m0")?.querySelector("[data-home-headline]");
+    const full = formatValue("106713.81", "#,##0", BRAND);
+    const compact = value?.querySelector("[aria-hidden]")?.textContent;
+    expect(compact).not.toBe(full);
+    expect(compact?.length).toBeLessThan(full.length);
+    expect(value?.getAttribute("title")).toBe(full);
+    expect(value?.querySelector(".sr-only")?.textContent).toBe(full);
+  });
+
+  it("shows the full value from 768 px up", async () => {
+    width(true);
+    await open(seed);
+    const value = tile("m0")?.querySelector("[data-home-headline]");
+    expect(value?.textContent).toBe(formatValue("106713.81", "#,##0", BRAND));
+    expect(value?.getAttribute("title")).toBeNull();
+  });
+});
+
 it("says No value, and leaves a tile without a number while its read is pending or after it failed", async () => {
   await open((cache) => {
     asPerson({

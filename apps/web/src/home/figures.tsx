@@ -4,7 +4,7 @@ import {
   type NumberBrand,
 } from "@metrics-book/charts";
 import { useQuery } from "@tanstack/react-query";
-import { useMemo } from "react";
+import { useMemo, useSyncExternalStore } from "react";
 import { queryRetryDelay, rateLimitRetry } from "../api/query-retry";
 import {
   metricQuery,
@@ -15,8 +15,25 @@ import {
 } from "../catalog/values/queries";
 import { comparisonLabel, periodLabel } from "../catalog/values/breakdown";
 import { LineView } from "../charts/line";
+import { compactValue } from "../pages/blocks/kpi-tiles";
 import { brandQuery } from "../shell/brand";
 import { tileReads } from "./tile-reads";
+
+const WIDE = "(min-width: 768px)";
+const subscribeWide = (listener: () => void) => {
+  if (typeof window.matchMedia !== "function") return () => undefined;
+  const media = window.matchMedia(WIDE);
+  if (!("addEventListener" in media)) return () => undefined;
+  media.addEventListener("change", listener);
+  return () => {
+    media.removeEventListener("change", listener);
+  };
+};
+const isWide = () =>
+  typeof window.matchMedia !== "function" || window.matchMedia(WIDE).matches;
+
+/** True from 768 px up, where a tile has room for the full value. */
+const useWide = () => useSyncExternalStore(subscribeWide, isWide, () => true);
 
 type Verdict = "better" | "worse" | "flat" | null;
 
@@ -104,6 +121,17 @@ export function PinnedFigure({
   const answer = values.data;
   // The catalog's format, as the values page formats its headline.
   const format = metric.data?.format ?? answer?.format ?? null;
+  const wide = useWide();
+  const raw = answer?.headline.value ?? null;
+  const full =
+    raw === null || brand.data === undefined
+      ? "No value"
+      : formatValue(raw, format, brand.data);
+  // Below 768 px a long value shows compact, the full one in title and name.
+  const short =
+    wide || raw === null || brand.data === undefined
+      ? null
+      : compactValue(Number(raw), format, brand.data);
   return (
     <span className="mt-1 flex w-full min-w-0 flex-col gap-1">
       <span
@@ -112,10 +140,19 @@ export function PinnedFigure({
       >
         {answer !== undefined && brand.data !== undefined && (
           <>
-            <span className="look-numbers text-title leading-7 font-semibold tabular-nums">
-              {answer.headline.value === null
-                ? "No value"
-                : formatValue(answer.headline.value, format, brand.data)}
+            <span
+              className="look-numbers min-w-0 text-title leading-7 font-semibold tabular-nums [overflow-wrap:anywhere]"
+              data-home-headline
+              title={short === null ? undefined : full}
+            >
+              {short === null ? (
+                full
+              ) : (
+                <>
+                  <span aria-hidden="true">{short}</span>
+                  <span className="sr-only">{full}</span>
+                </>
+              )}
             </span>
             <Change
               change={answer.headline.change}
