@@ -364,8 +364,8 @@ def _date_order_failures(
             node["name"],
             "ends unordered; end it with `select * from final order by <date>`, "
             "where <date> is the column the semantic layer joins to the date "
-            "dimension. On BigQuery or Snowflake, which prune by partition or "
-            "cluster rather than row order, turn models.date_ordered_prefixes "
+            "dimension. On a warehouse that prunes by partition or cluster "
+            "rather than row order, turn models.date_ordered_prefixes "
             "off in conventions.yml and set partition_by or cluster_by on the "
             "date instead (docs/standards/performance.md, Storage)",
             DATE_ORDER_RULE,
