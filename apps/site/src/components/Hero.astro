@@ -22,7 +22,7 @@ import Thread from "./Thread.astro";
           <a class="btn btn-secondary" href={LINKS.docs}>Read the docs</a>
         </div>
       </div>
-      <div class="art">
+      <div class="art" data-glow="home">
         <figure class="session" data-session>
           <p class="session-top"><b>Claude Code</b><span class="mono">acme_metrics</span></p>
           <div class="session-body">
@@ -98,41 +98,13 @@ import Thread from "./Thread.astro";
     margin-top: var(--space-8);
   }
 
-  /* The picture: soft greens from the accent, the brightest top left. */
+  /* The picture: the soft greens of the glow panel (data-glow="home" in
+     site.css), the brightest top left. */
   .art {
     display: grid;
     place-items: center;
     aspect-ratio: 1 / 1;
     overflow: hidden;
-    border-radius: var(--radius-sheet);
-    /* On paper the greens sit on the soft green, with a pale corner bottom
-       right; in dark they sit on the surface. */
-    background:
-      radial-gradient(
-        70% 60% at 12% 8%,
-        light-dark(
-          color-mix(in oklab, var(--accent) 32%, var(--accent-soft)),
-          color-mix(in oklab, var(--accent) 38%, var(--surface))
-        ),
-        transparent 70%
-      ),
-      radial-gradient(
-        60% 60% at 92% 96%,
-        light-dark(var(--surface), color-mix(in oklab, var(--accent) 6%, var(--surface))),
-        transparent 70%
-      ),
-      radial-gradient(
-        60% 50% at 88% 6%,
-        light-dark(
-          color-mix(in oklab, var(--accent) 8%, var(--accent-soft)),
-          color-mix(in oklab, var(--accent) 16%, var(--surface))
-        ),
-        transparent 70%
-      ),
-      light-dark(
-        color-mix(in oklab, var(--accent) 6%, var(--accent-soft)),
-        color-mix(in oklab, var(--accent) 14%, var(--surface))
-      );
   }
   .session {
     width: 84%;

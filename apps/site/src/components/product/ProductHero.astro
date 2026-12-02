@@ -2,7 +2,9 @@
 // The top of a product page: a small eyebrow that names the part, a
 // left-aligned headline, one sentence, one button and an optional text link
 // (`link`, such as the part's docs page) on the left; on the right a real
-// capture or the file behind it in the soft grey panel. The `with` slot takes a short "works with" strip under both.
+// capture or the file behind it on a glow panel (data-glow in site.css), whose
+// glows sit where the page's group puts them, so the Read pages differ from
+// the Ask pages. The `with` slot takes a short "works with" strip under both.
 // Below 960px the words come first and the picture follows.
 import { LINKS } from "../../links";
 
@@ -19,6 +21,8 @@ interface Props {
 
 const { eyebrow, title, cta = { label: "Open the live demo", href: LINKS.demo }, link } = Astro.props;
 const lines = typeof title === "string" ? [title] : title;
+/** The page's group, the first part of its path, such as "read". */
+const group = Astro.url.pathname.split("/").filter(Boolean)[0] ?? "";
 ---
 
 <section class="hero" aria-labelledby="hero-h">
@@ -35,7 +39,7 @@ const lines = typeof title === "string" ? [title] : title;
           {link && <a class="text-link" href={link.href}>{link.label}</a>}
         </div>
       </div>
-      <div class="panel show"><slot name="show" /></div>
+      <div class="panel show" data-glow={group}><slot name="show" /></div>
     </div>
     {
       Astro.slots.has("with") && (
