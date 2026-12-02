@@ -977,7 +977,13 @@ export function createApp(
   if (deps.pageService !== undefined)
     app.route(
       "/api/v1",
-      pageRoutes(authenticate, resources.api, deps.pageService, deps.pageRead),
+      pageRoutes(
+        authenticate,
+        resources.api,
+        deps.pageService,
+        deps.pageRead,
+        deps.logger,
+      ),
     );
   if (deps.actionService !== undefined)
     app.route(

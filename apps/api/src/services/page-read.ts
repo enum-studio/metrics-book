@@ -5,6 +5,8 @@ import type { Principal } from "../access/principal.js";
 import { anonymousLanes } from "../http/anonymous-limits.js";
 import {
   ANONYMOUS_ANSWER_BYTES,
+  ANONYMOUS_PAGE_DEADLINE_MS,
+  demoRefusal,
   demoResultTooLarge,
 } from "../http/anonymous-refusals.js";
 import { ANFRA_QUERIES_IN_FLIGHT } from "../semantic/engine.js";
@@ -87,7 +89,10 @@ export type PagePlanAnswer = z.infer<typeof pagePlanAnswer>;
 export type PageReadLine =
   | { block: string; part: string; answer: QueryAnswer }
   | { block: string; part: string; error: z.infer<typeof refusal> }
-  /** The read stopped here: an anonymous read's next line would pass its bytes. */
+  /**
+   * The read stopped here: an anonymous read's next line would pass its
+   * bytes, or its deadline ended.
+   */
   | { error: z.infer<typeof refusal> }
   | {
       done: true;
@@ -106,6 +111,17 @@ export type PagePartLine = Extract<PageReadLine, { block: string }>;
 /** The line an anonymous read stops with once its next line would pass its bytes. */
 const stopLine = (bytes: number): PageReadLine => ({
   error: refusalOf(demoResultTooLarge(bytes)),
+});
+
+/** The line an anonymous read stops with once its deadline ends. */
+const deadlineLine = (ms: number): PageReadLine => ({
+  error: refusalOf(
+    demoRefusal(
+      "demo_busy",
+      ms,
+      `An anonymous page read ends within ${String(ms)} ms.`,
+    ),
+  ),
 });
 
 /** A refusal as a part's line carries it: its status, code and why. */
@@ -177,6 +193,8 @@ type Deps = {
   now?: () => Date;
   /** The bytes an anonymous read may send, its stop line included. */
   anonymousAnswerBytes?: number;
+  /** How long an anonymous read may run before it stops; tests shorten it. */
+  anonymousDeadlineMs?: number;
 };
 
 export function createPageRead(deps: Deps) {
@@ -361,15 +379,29 @@ export function createPageRead(deps: Deps) {
   ) {
     const anonymous = principal.kind === "anonymous";
     const cap = deps.anonymousAnswerBytes ?? ANONYMOUS_ANSWER_BYTES;
-    // Room for the line that stops the read, whatever bytes it reports.
+    const deadlineMs = deps.anonymousDeadlineMs ?? ANONYMOUS_PAGE_DEADLINE_MS;
+    // Room for the line that stops the read, whatever stops it.
     const stopBytes =
-      Buffer.byteLength(JSON.stringify(stopLine(Number.MAX_SAFE_INTEGER))) + 1;
-    const sent = { bytes: 0, overflow: false };
+      Math.max(
+        Buffer.byteLength(JSON.stringify(stopLine(Number.MAX_SAFE_INTEGER))),
+        Buffer.byteLength(JSON.stringify(deadlineLine(deadlineMs))),
+      ) + 1;
+    const sent = { bytes: 0, overflow: false, late: false };
     // Stops the queries still running once the read stops.
     const stopped = new AbortController();
     const signal = responseSignal
       ? AbortSignal.any([responseSignal, stopped.signal])
       : stopped.signal;
+    // An anonymous read runs at most `deadlineMs`: then its queries stop
+    // and, once they settle, it ends with the deadline's line.
+    const deadline = anonymous
+      ? setTimeout(() => {
+          if (sent.overflow) return;
+          sent.overflow = true;
+          sent.late = true;
+          stopped.abort();
+        }, deadlineMs)
+      : undefined;
     const send = async (line: PageReadLine) => {
       if (sent.overflow) return;
       if (anonymous) {
@@ -384,8 +416,6 @@ export function createPageRead(deps: Deps) {
       }
       await emit(line);
     };
-    for (const { block, part, error } of refused)
-      await send({ block, part, error: refusalOf(error) });
     const timings: Extract<PageReadLine, { done: true }>["timings"] = [];
     const run = (query: PlannedQuery, index: number) => async () => {
       if (sent.overflow) return;
@@ -439,9 +469,16 @@ export function createPageRead(deps: Deps) {
           });
       }
     };
-    const work = planned.map(run);
-    if (anonymous) await anonymousLanes(principal, work);
-    else await inPool(work, ANFRA_QUERIES_IN_FLIGHT + 1);
+    try {
+      for (const { block, part, error } of refused)
+        await send({ block, part, error: refusalOf(error) });
+      const work = planned.map(run);
+      if (anonymous) await anonymousLanes(principal, work);
+      else await inPool(work, ANFRA_QUERIES_IN_FLIGHT + 1);
+    } finally {
+      clearTimeout(deadline);
+    }
+    if (sent.late) await emit(deadlineLine(deadlineMs));
     if (sent.overflow) return;
     timings.sort((left, right) => left.query - right.query);
     await send({ done: true, queries: planned.length, timings });

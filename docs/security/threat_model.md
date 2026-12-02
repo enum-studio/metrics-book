@@ -732,13 +732,21 @@ file and grants no read or write operation.
   than one such key and says to start again from an empty one (`db:test:down`,
   `mb dev reset`); it retires nothing. Key rotation, when added, replaces that
   index (the plan owed in `docs/decisions/auth.md`). Queries are limited per
-  principal in the service layer (`query_rate`). One goals read takes one
-  token, not one per query: `prepayRead` in `services/query.ts` takes it and
-  returns a receipt that `queryDataset` honours only for the principal it was
-  minted for, kept in a module-private WeakMap, so a forged receipt pays its
-  own token. Only `services/goals.ts` imports it; no route or MCP tool does, and
-  `goals_security_test.ts` fails if another file mentions it. Every query of the
-  read still gets its Cerbos decision, row rules, masking and `audit_event`.
+  principal in the service layer (`query_rate`). A goals read and a page
+  read pay by batch, not by query: `openPrepaidRead` in `services/query.ts`
+  takes the opening token and returns a receipt that `queryDataset` honours
+  only for the principal it was minted for, kept in a module-private WeakMap,
+  so a forged receipt pays its own token; `payPrepaidBatch` draws one more
+  token for each batch after the first. Two services import them, each under
+  its own cap on queries: `services/goals.ts`, at most 120 queries a read
+  (`MAX_GOAL_QUERIES`), a batch per dataset and date, and
+  `services/page-read.ts`, at most 40 (`MAX_PAGE_QUERIES`), a batch per
+  dataset. So a signed-in principal pays one limiter token for each distinct
+  dataset a page read queries. An anonymous caller's limiter tokens are taken
+  by admission instead. No route or MCP tool imports them, and
+  `goals_security_test.ts` fails if any other file mentions them. Every query
+  of either read still gets its Cerbos decision, row rules, masking and
+  `audit_event`.
 - People: sign-in through Google, Microsoft or a generic OIDC provider; a
   person without a current database grant is refused at the
   callback, before an account exists. The dev sign-in exists only when
@@ -2975,7 +2983,9 @@ the route in `apps/api/src/rest/pages.ts`.
   more with `page.too_many_queries` before any query runs. It pays rate-limit
   tokens by batch (`openPrepaidRead`): the opening token pays the first
   dataset and each further dataset draws one more, as a goals read does.
-  `"plan": true` runs nothing and pays no token.
+  `"plan": true` runs nothing and draws no limiter token for a signed-in
+  caller. An anonymous caller's plan is still a page read to admission: it
+  takes the address's query token like any other read of the route.
 - **Admission is held for the stream's life.** An anonymous read's queries run
   on its admission lanes (`anonymousLanes`), one query a lane under the
   one-query rule. The request's own slot stays held after the handler returns,
@@ -2985,7 +2995,20 @@ the route in `apps/api/src/rest/pages.ts`.
   settle. The stream applies the query send rule to the client's reading:
   after the 5-second grace a client must take 256 KiB a second of what waits
   for it, or the read aborts. Time spent waiting for queries does not count,
-  so a slow query cannot be mistaken for a slow reader.
+  so a slow query cannot be mistaken for a slow reader. The plan and every
+  refusal are ordinary JSON answers and keep the default query send rule.
+- **An anonymous read ends within 15 seconds.** Its whole run, refused parts
+  and queries included, has one deadline (`ANONYMOUS_PAGE_DEADLINE_MS`, the
+  page export's too). When it passes, the running queries stop, and once they
+  settle the read ends with one `demo_busy` line and no done line, and its
+  admission comes back. A signed-in read has no such deadline: each of its
+  queries keeps the engine's own.
+- **A failure after the stream starts is logged.** No error answer can follow
+  the 200, so the route logs it, with the request id, the error's kind, its
+  `code` when it is a refusal and its stack frames for an unexpected one,
+  then cuts the body short. It logs neither the error's message, which could
+  quote a value, nor any line. A client that left or read too slowly is
+  logged at info.
 - **The byte cap is on the stream.** An anonymous read sends at most 1 MiB
   (`ANONYMOUS_ANSWER_BYTES`), its last line included. When the next line
   would pass it, the read stops the remaining queries and ends with one
@@ -2997,8 +3020,15 @@ the route in `apps/api/src/rest/pages.ts`.
   `GET /pages/{path}`, the metrics and datasets through the catalog routes,
   and the same AQL a block's own query sends from the browser. The plan is
   decided and audited as the read is, so a caller who may not open the page
-  gets its refusal instead. It would stop being acceptable if a page could
-  hold a query its readers may not otherwise see.
+  gets its refusal instead. The plan's shape also shows whether a dataset
+  carries row rules: there, asks merge only when they share a date range, so
+  a page's scalars for different periods stay separate queries. That tells a
+  reader that a dataset has a rule, the same for every reader, and nothing of
+  what it keeps: the plan holds no row values and no attribute values. Which
+  datasets carry row rules is set in the project's dataset catalog in git, a
+  definition rather than a secret, so it is accepted. It
+  would stop being acceptable if a page could hold a query its readers may
+  not otherwise see, or if the plan carried a row rule's values.
 
 #### Column policy tags on the query path, 28 November 2026
 

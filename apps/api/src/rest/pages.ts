@@ -4,6 +4,7 @@ import { z } from "zod";
 import { action, navigationTeams, recordType } from "../access/page-catalog.js";
 import { answer } from "../admin/routes.js";
 import type { Authenticate, Resource } from "../auth/authenticate.js";
+import type { Logger } from "../log.js";
 import { catalogArea } from "../access/page-catalog.js";
 import type { createPageService } from "../services/pages.js";
 import {
@@ -17,6 +18,7 @@ import {
   withQueryResponse,
 } from "../http/query-response.js";
 import { pageMetricDescriptor } from "../services/catalog-shapes.js";
+import { ServiceError } from "../services/service-error.js";
 import { pageDataFreshness } from "../services/page-freshness.js";
 import {
   describe,
@@ -137,7 +139,8 @@ export function pageRoutes(
   authenticate: Authenticate,
   resource: Resource,
   pages: ReturnType<typeof createPageService>,
-  read?: PageRead,
+  read: PageRead | undefined,
+  logger: Logger,
 ) {
   const routes = new Hono<RestEnv>();
   const credential: MiddlewareHandler<RestEnv> = async (c, next) => {
@@ -194,18 +197,22 @@ export function pageRoutes(
       validate("param", reportInput),
       validate("query", emptyQuery),
       validate("json", pageReadInput),
-      (c) =>
-        withQueryResponse(
+      (c) => {
+        // The plan and every refusal keep the default send rule; only the
+        // streamed answer applies its own, to the client's reading alone.
+        let streaming = false;
+        return withQueryResponse(
           c.env,
           c.req.raw.signal,
           (responseSignal) =>
             answer(c, async () => {
               const input = c.req.valid("json");
+              const requestId = c.get("requestId");
               const started = await read.start(
                 c.get("principal"),
                 c.req.valid("param").path,
                 input,
-                c.get("requestId"),
+                requestId,
               );
               if (input.plan)
                 return c.json(started.plan, 200, {
@@ -230,16 +237,48 @@ export function pageRoutes(
                     stream.close();
                   },
                   (error: unknown) => {
+                    logStreamFailure(logger, requestId, stream.signal, error);
                     stream.abort(error);
                   },
                 )
                 .finally(release)
                 .catch(() => undefined);
+              streaming = true;
               return stream.response;
             }),
-          // The stream applies the send rule to the client's reading alone.
-          { shouldLimitSend: () => false },
-        ),
+          { shouldLimitSend: () => !streaming },
+        );
+      },
     );
   return routes;
+}
+
+/**
+ * Logs a read that failed after its stream started, where no error answer
+ * can follow. A client that left or read too slowly is routine; anything
+ * else is an error. Only the error's kind, code and stack frames are logged:
+ * never its message, which could quote a value, and never a line.
+ */
+function logStreamFailure(
+  logger: Logger,
+  requestId: string,
+  signal: AbortSignal,
+  error: unknown,
+) {
+  const left = signal.aborted;
+  const fields = {
+    request_id: requestId,
+    error: error instanceof Error ? error.name : typeof error,
+    ...(error instanceof ServiceError && { code: error.code }),
+    ...(!left &&
+      error instanceof Error &&
+      error.stack !== undefined && {
+        stack: error.stack
+          .split("\n")
+          .filter((line) => /^\s+at /.test(line))
+          .join("\n"),
+      }),
+  };
+  if (left) logger.info("page read stopped by its client", fields);
+  else logger.error("page read failed mid stream", fields);
 }

@@ -2,7 +2,15 @@ import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { Server } from "node:http";
 import { serve } from "@hono/node-server";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { alertFixture, NOW } from "../../test/alerts-fixture.js";
 import {
   fixtureSemanticDigest,
@@ -10,6 +18,7 @@ import {
 } from "../../test/anfra-fixture.js";
 import { person } from "../../test/catalog-fixture.js";
 import { logger } from "../../test/log-sink.js";
+import { createLogger, type Logger } from "../log.js";
 import {
   authorizer,
   BASE,
@@ -41,6 +50,29 @@ import { createQueryResultStore } from "../services/query-results-store.js";
 import { createQueryService, type DatasetCatalog } from "../services/query.js";
 import { createRateLimiter } from "../services/rate-limit.js";
 import type { RowJoin, RowRule } from "../services/row-scope.js";
+
+// Each page read's send rule as its route hands it over, read once the
+// route answers: the real withQueryResponse still runs every request.
+const sendRules = vi.hoisted(
+  () => [] as { status: number; limited: boolean }[],
+);
+vi.mock("../http/query-response.js", async (importOriginal) => {
+  const real =
+    await importOriginal<typeof import("../http/query-response.js")>();
+  return {
+    ...real,
+    withQueryResponse: async (
+      ...args: Parameters<typeof real.withQueryResponse>
+    ) => {
+      const response = await real.withQueryResponse(...args);
+      sendRules.push({
+        status: response.status,
+        limited: args[3]?.shouldLimitSend?.() ?? true,
+      });
+      return response;
+    },
+  };
+});
 
 // POST /api/v1/pages/{path}/read (docs/specs/2026-12-02-page-query-planner.md,
 // D1), on real Postgres, Cerbos and anfra: the route checks its own
@@ -208,9 +240,16 @@ function services(
   {
     before,
     anonymousAnswerBytes,
+    anonymousDeadlineMs,
+    log = logger,
+    failEmit,
   }: {
     before?: (n: number) => Promise<unknown> | undefined;
     anonymousAnswerBytes?: number;
+    anonymousDeadlineMs?: number;
+    log?: Logger;
+    /** Throws this from the route's sink after the first line it sends. */
+    failEmit?: Error;
   } = {},
 ) {
   const datasets: DatasetCatalog = {
@@ -274,16 +313,33 @@ function services(
     limiter: createRateLimiter(pool, { limit: 1000, windowSeconds: 86400 }),
     now: () => NOW,
     ...(anonymousAnswerBytes !== undefined && { anonymousAnswerBytes }),
+    ...(anonymousDeadlineMs !== undefined && { anonymousDeadlineMs }),
   });
+  const routed: typeof pageRead =
+    failEmit === undefined
+      ? pageRead
+      : {
+          async start(...args) {
+            const started = await pageRead.start(...args);
+            return {
+              ...started,
+              run: (emit, signal) =>
+                started.run(async (line) => {
+                  await emit(line);
+                  throw failEmit;
+                }, signal),
+            };
+          },
+        };
   const app = (auth = fixture.built.auth) =>
     createApp({
       pool,
       auth,
       apiKeys: apiKeyRuntime(pool),
-      logger,
+      logger: log,
       gitSha: "test",
       pageService,
-      pageRead,
+      pageRead: routed,
     });
   return { pageRead, app, sql };
 }
@@ -427,8 +483,70 @@ describe("who may read a page's data", () => {
     const { lines } = await readLines(visitor, "sales/overview");
     expect(parts(lines).map((line) => "answer" in line)).toEqual([true, true]);
     await expect(readLines(visitor, "finance/costs")).rejects.toMatchObject({
-      status: expect.any(Number) as number,
+      status: 404,
+      code: "page_not_found",
     });
+    await expect(
+      readLines(visitor, "finance/no-such-page"),
+    ).rejects.toMatchObject({ status: 404, code: "page_not_found" });
+  });
+});
+
+describe("the route around the stream", () => {
+  it("keeps the default send rule for the plan and a refusal, and leaves only the stream to its own", async () => {
+    const target = services().app();
+    const viewer = await signIn(fixture.built, ["viewer"]);
+    const headers = { cookie: viewer, origin: BASE };
+    sendRules.length = 0;
+    const plan = await read(target, "sales/overview", headers, { plan: true });
+    expect(plan.status).toBe(200);
+    await plan.text();
+    const refused = await read(target, "finance/costs", headers);
+    expect(refused.status).toBe(404);
+    await refused.text();
+    const streamed = await read(target, "sales/overview", headers);
+    expect(streamed.status).toBe(200);
+    await streamed.text();
+    expect(sendRules).toEqual([
+      { status: 200, limited: true },
+      { status: 404, limited: true },
+      { status: 200, limited: false },
+    ]);
+  });
+
+  it("logs a failure after the stream started without its message or any line", async () => {
+    const lines: string[] = [];
+    const secret = "row-value-4711";
+    const target = services([], {
+      log: createLogger("debug", (line) => lines.push(line)),
+      failEmit: new Error(`the sink broke\non ${secret}`),
+    }).app();
+    const viewer = await signIn(fixture.built, ["viewer"]);
+    const response = await read(target, "sales/overview", {
+      cookie: viewer,
+      origin: BASE,
+    });
+    expect(response.status).toBe(200);
+    // The body is cut short: no done line follows.
+    await expect(response.text()).rejects.toThrow();
+    const reads = () =>
+      lines
+        .map((line) => JSON.parse(line) as { msg: string })
+        .filter(({ msg }) => msg.startsWith("page read"));
+    await expect.poll(() => reads().length).toBeGreaterThan(0);
+    expect(reads()).toEqual([
+      {
+        time: expect.any(String) as unknown,
+        level: "error",
+        msg: "page read failed mid stream",
+        request_id: expect.any(String) as unknown,
+        error: "Error",
+        stack: expect.stringContaining("page-read_security_test") as unknown,
+      },
+    ]);
+    const text = lines.join("\n");
+    expect(text).not.toContain(secret);
+    expect(text).not.toContain("tile:0:current");
   });
 });
 
@@ -724,6 +842,42 @@ describe("an anonymous visitor's read", () => {
     await eventually(() => !demo.holds());
   });
 
+  it("stops with the deadline's line once it runs past its deadline and returns its admission", async () => {
+    const held = Promise.withResolvers<undefined>();
+    const deadlineMs = 300;
+    const demo = await anonymousServer({
+      before: () => held.promise,
+      anonymousDeadlineMs: deadlineMs,
+    });
+    const started = performance.now();
+    const response = await demo.read("sales/long");
+    expect(response.status).toBe(200);
+    const lines = (await response.text())
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as PageReadLine);
+    // Every query was held, so the deadline's line is the only one.
+    expect(lines).toEqual([
+      {
+        error: {
+          status: 429,
+          code: "demo_busy",
+          message: "The public demo is busy. Retry shortly.",
+          field: "anonymous_requests",
+          value: deadlineMs,
+          rule: `An anonymous page read ends within ${String(deadlineMs)} ms.`,
+          suggestion: expect.any(String) as unknown,
+        },
+      },
+    ]);
+    // The held queries stopped with the read instead of their own deadline.
+    expect(performance.now() - started).toBeLessThan(
+      ANONYMOUS_LIMITS.deadlineMs,
+    );
+    await eventually(() => !demo.holds());
+    held.resolve(undefined);
+  });
+
   it("stops with an error line before its next line would pass the byte cap", async () => {
     const cap = 2_000;
     const demo = await anonymousServer({ anonymousAnswerBytes: cap });
@@ -748,6 +902,27 @@ describe("an anonymous visitor's read", () => {
       }) as unknown,
     });
     await eventually(() => !demo.holds());
+  });
+});
+
+describe("a signed-in read", () => {
+  it("has no anonymous deadline: it reads to its done line", async () => {
+    const { pageRead } = services([], {
+      anonymousDeadlineMs: 1,
+      before: () => new Promise((resolve) => setTimeout(resolve, 100)),
+    });
+    const started = await pageRead.start(
+      person(["viewer"]),
+      "sales/overview",
+      {},
+      randomUUID(),
+    );
+    const lines: PageReadLine[] = [];
+    await started.run((line) => {
+      lines.push(line);
+    });
+    expect(parts(lines).map((line) => "answer" in line)).toEqual([true, true]);
+    expect(lines.at(-1)).toMatchObject({ done: true, queries: 1 });
   });
 });
 
