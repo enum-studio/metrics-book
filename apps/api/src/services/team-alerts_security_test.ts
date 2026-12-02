@@ -557,6 +557,8 @@ it("rejects unsupported credentials and MCP without consent before a write", asy
         alert_rules: [],
         reference_date: "2026-11-30",
         conditions: [],
+        format: "pdf",
+        filters: [],
       },
     },
   ])

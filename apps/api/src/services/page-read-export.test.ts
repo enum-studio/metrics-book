@@ -12,6 +12,7 @@ const scope: NonNullable<Principal["page_export"]> = {
   record_sources: {},
   alert_rules: [],
   reference_date: "2026-11-30",
+  format: "pdf",
   conditions: [
     { dataset: "sales", condition: "orders.ordered_at >= @date(2026-11-01)" },
     { dataset: "finance", condition: "ledger.booked_at >= @date(2026-11-01)" },

@@ -18,6 +18,10 @@ import type { Principal } from "../access/principal.js";
 import { queryInput } from "../rest/validation.js";
 import { pageReadInput } from "../services/page-read.js";
 
+// Hono's `validate("json")` pattern, exactly: the route parses a body as
+// JSON only when its Content-Type matches this.
+const jsonContentType =
+  /^application\/([a-z-.]+\+)?json(;\s*[a-zA-Z0-9-]+=([^;]+))*$/iu;
 const digest = (token: string) => createHash("sha256").update(token).digest();
 const refused = () =>
   new HTTPException(401, {
@@ -132,6 +136,10 @@ export function createPageExportRender(auth: Auth) {
         // The export's own read reads the export's filters and entity only:
         // the page answers it with the export's own principal below, so
         // Cerbos, the audit and the pinned periods apply as to a block's query.
+        // The route reads the body only under a JSON Content-Type and reads
+        // any other as no filters, so the check refuses what it would skip.
+        if (!jsonContentType.test(c.req.header("content-type") ?? ""))
+          throw refused();
         let body: unknown;
         try {
           body = await c.req.json<unknown>();

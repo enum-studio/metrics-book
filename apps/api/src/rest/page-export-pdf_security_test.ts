@@ -588,6 +588,18 @@ it.each(["pdf", "pptx"])(
     for (const [path, body, method] of refused)
       statuses.push([path, (await post(path, body, method)).status]);
     expect(statuses).toEqual(refused.map(([path]) => [path, 401]));
+    // The export's own read with its own body, under a Content-Type the
+    // route would read as no filters at all.
+    for (const type of ["text/plain", "application/json-seq"])
+      expect(
+        (
+          await from(app, "/api/v1/pages/sales/overview/read", {
+            method: "POST",
+            headers: { ...headers, "content-type": type },
+            body: JSON.stringify(own),
+          })
+        ).status,
+      ).toBe(401);
     expect(reads).toEqual([]);
     const response = await post("/api/v1/pages/sales/overview/read", own);
     expect(response.status).toBe(200);
@@ -662,6 +674,57 @@ it("answers an unfiltered export's own page read as its own results, pinned", as
     [export_id],
   );
   expect(results.rows.length).toBe(reads.length);
+});
+
+it("refuses a page block whose dataset the export did not pin, and never queries it", async () => {
+  const reads: Parameters<QueryService["queryDataset"]>[1][] = [];
+  const app = application(undefined, { onRead: (input) => reads.push(input) });
+  const { export_id } = await queue("pdf", app, {});
+  const render = createPageExportRender(fixture.built.auth);
+  const { access_token } = await render.exchange(await claim(export_id));
+  // The page now draws a block on a dataset the export's query datasets
+  // leave out, as when the page changed after the export was asked for.
+  const { rows } = await pool.query<{ required_filters: unknown }>(
+    "select required_filters from page_export where id=$1",
+    [export_id],
+  );
+  const scopes = z
+    .array(z.record(z.string(), z.unknown()))
+    .parse(rows[0]?.required_filters)
+    .map((entry) =>
+      "query_datasets" in entry ? { ...entry, query_datasets: [] } : entry,
+    );
+  await migrator.query(
+    "update page_export set required_filters=$2::jsonb where id=$1",
+    [export_id, JSON.stringify(scopes)],
+  );
+  const response = await from(app, "/api/v1/pages/sales/overview/read", {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${access_token}`,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({}),
+  });
+  expect(response.status).toBe(200);
+  const lines = (await response.text())
+    .split("\n")
+    .filter((line) => line !== "")
+    .map((line): unknown => JSON.parse(line));
+  expect(lines.at(-1)).toMatchObject({ done: true });
+  const parts = lines.slice(0, -1);
+  expect(parts.length).toBeGreaterThan(0);
+  for (const line of parts)
+    expect(line).toMatchObject({
+      block: "0.0",
+      error: { status: 403, code: "forbidden" },
+    });
+  expect(reads).toEqual([]);
+  const results = await pool.query(
+    "select 1 from query_result where page_export_id=$1",
+    [export_id],
+  );
+  expect(results.rows).toEqual([]);
 });
 
 async function pinnedConditions(exportId: string) {

@@ -3064,6 +3064,8 @@ the route in `apps/api/src/rest/pages.ts`.
   and its queries keep the bounds of its block queries: its datasets, its
   filters and its pinned periods ("Page PDF and PowerPoint export render
   credentials"). A query outside them is refused for its parts before it runs.
+  The body is checked only under a JSON Content-Type, the one the route
+  reads; any other is refused, since the route would read it as no filters.
 - **Accepted: the plan shows the page's queries.** `"plan": true` and
   `mb pages plan` show each planned query's dataset, priority, the blocks it
   serves and its AQL. That is the page's datasets, metrics, date fields and
@@ -8442,6 +8444,21 @@ some blocks to their own queries (trend tabs past the first, a table keyed
 to records) and interactions still use it. This stops being right if the
 read gained a body field that could reach data the export's own blocks
 cannot.
+
+The credential checks the body only when its Content-Type matches the
+route's JSON validator exactly (`application/json`, or a `+json` type, with
+parameters). The route reads a body under any other type as empty, which
+is the page's default filters, so the credential refuses it rather than
+judge a body the route will not read. Accepted: the bearer may send `"plan": true`. That
+answer runs no query and shows the export page's planned queries, each with
+its dataset, the blocks it serves and its AQL, only for queries inside the
+export's bounds; a query outside them is listed as refused, without its AQL.
+It is the same page the export already renders, with the same filters, so it
+shows nothing the bearer's block queries do not already send. Accepted: each
+render writes two page-view audit rows, one for the runner's plan check and
+one for the read. Both are decided by Cerbos as the requester, so the audit
+shows two views of the page for one export. This stops being right if the
+audit is used to count page views.
 
 ### Guarded delivery of declared actions
 

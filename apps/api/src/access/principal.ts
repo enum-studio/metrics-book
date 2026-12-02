@@ -51,13 +51,13 @@ export type Principal = {
     alert_rules: string[];
     reference_date: string;
     /** The export's format; its page read plans only the blocks the format draws. */
-    format?: string;
+    format: string;
     conditions: { dataset: string; condition: string }[];
     /**
      * The dimension and entity filters each query of the export's page read
      * must carry; the renderer's credential always sets them.
      */
-    filters?: {
+    filters: {
       field: string;
       operator: string;
       values: (string | boolean)[];

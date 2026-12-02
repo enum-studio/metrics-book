@@ -20,7 +20,7 @@ export function exportScoped(
     const filters = query.input?.filters ?? [];
     const carried =
       scope.query_datasets.includes(query.dataset) &&
-      (scope.filters ?? []).every((required) =>
+      scope.filters.every((required) =>
         filters.some((actual) => sameFilter(actual, required)),
       );
     if (!carried) {
