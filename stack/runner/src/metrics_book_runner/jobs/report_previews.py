@@ -609,7 +609,7 @@ class BrowserRequests:
         except json.JSONDecodeError:
             body = None
         if not isinstance(body, dict) or not set(body) <= {"filters", "parameter"}:
-            self.last_failure = "preview_dataset_undeclared"
+            self.last_failure = "preview_request_blocked"
             route.abort()
             return
         plan = self.fetch(route, request, post_data=json.dumps({**body, "plan": True}))
@@ -653,7 +653,19 @@ class BrowserRequests:
                     each = json.loads(line)
                 except (ValueError, RecursionError):
                     continue
-                answer = each.get("answer") if isinstance(each, dict) else None
+                if not isinstance(each, dict):
+                    continue
+                # A part's refusal keeps its own cause, as a block's own
+                # query's failed answer does.
+                error = each.get("error")
+                if isinstance(error, dict) and self.last_failure is None:
+                    status = error.get("status")
+                    code = error.get("code")
+                    self.last_failure = query_failure_code(
+                        status if isinstance(status, int) else 0,
+                        code if isinstance(code, str) else None,
+                    )
+                answer = each.get("answer")
                 result = answer.get("result_id") if isinstance(answer, dict) else None
                 if isinstance(result, str):
                     self.result_ids.add(result)

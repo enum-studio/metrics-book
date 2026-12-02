@@ -229,7 +229,7 @@ def test_a_page_read_body_beyond_filters_and_entity_is_refused(
     calls: list[str] = []
     policy.handle(read_route(body, {"queries": []}, [], calls))
     assert calls == ["abort"]
-    assert policy.last_failure == "preview_dataset_undeclared"
+    assert policy.last_failure == "preview_request_blocked"
 
 
 def test_a_declared_page_read_runs_once_and_keeps_its_result_ids(
@@ -253,9 +253,54 @@ def test_a_declared_page_read_runs_once_and_keeps_its_result_ids(
     )
     policy.handle(route)
     assert calls == ["plan", "read", "fulfill"]
-    assert policy.last_failure is None
+    # A refused part fails the render, as a block's own refused query does.
+    assert policy.last_failure == "preview_query_failed"
     assert policy.result_ids == {result}
     assert route.sent == [
         {"filters": {"period": "last_30_days"}, "plan": True},
         {"filters": {"period": "last_30_days"}},
     ]
+
+
+@pytest.mark.parametrize(
+    ("errors", "code"),
+    [
+        ([{"status": 502, "code": "engine_unavailable"}], "preview_query_unavailable"),
+        ([{"status": 429, "code": "rate_limited"}], "preview_query_rate_limited"),
+        ([{"status": 400, "code": "engine_query_failed"}], "preview_query_failed"),
+        (
+            [
+                {"status": 429, "code": "rate_limited"},
+                {"status": 502, "code": "engine_unavailable"},
+            ],
+            "preview_query_rate_limited",
+        ),
+    ],
+    ids=["unavailable", "rate-limited", "query-failed", "first-wins"],
+)
+def test_a_page_read_part_refusal_keeps_its_own_code(
+    tmp_path: Path, errors: list[dict[str, object]], code: str
+) -> None:
+    (tmp_path / "lock.json").write_text("[]")
+    policy = BrowserRequests(
+        "http://api:3000", "t", tmp_path, ("sales",), "page", page="sales/overview"
+    )
+    calls: list[str] = []
+    result = "12345678-1234-4234-8234-123456789abc"
+    route = read_route(
+        {},
+        {"queries": [{"dataset": "sales"}]},
+        [
+            {"block": "0.0", "part": "value", "answer": {"result_id": result}},
+            *(
+                {"block": f"0.{index + 1}", "part": "value", "error": error}
+                for index, error in enumerate(errors)
+            ),
+            {"done": True, "queries": 1, "timings": []},
+        ],
+        calls,
+    )
+    policy.handle(route)
+    assert calls == ["plan", "read", "fulfill"]
+    assert policy.last_failure == code
+    assert policy.result_ids == {result}
