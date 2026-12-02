@@ -47,6 +47,15 @@ Fillers supply a contract through `transform/macros/staging_adapters.sql`.
 Build source ids and foreign ids with `{{ adapter_id('<source>', '<column>') }}`
 to keep sources apart. Ad spend keeps platform campaign ids; see `sql.md` (Keys).
 
+## Aggregate mart names
+
+An aggregate mart is `agg_<package>__<objects>_<grain>`: the package and
+objects of the fact it sums, then the grain in business words, such as
+`agg_orders_base__order_lines_daily_channel`. It follows the form of a fact,
+`fct_<package>__<objects>`, so the package reads the same in both. Its file is
+in `models/<package>/aggregates/`. When one may be added is in `modeling.md`
+(An aggregate mart, only when measured).
+
 ## Metric names
 
 A metric's key says what kind of number it is, then what it counts, then its
