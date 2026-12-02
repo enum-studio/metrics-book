@@ -416,6 +416,12 @@ file and grants no read or write operation.
   and sees `everyone` pages and pages whose audience lists a role in the
   project's `access/anonymous.yml`, as with reports. Test:
   `pages_security_test.ts`.
+- `POST /api/v1/pages/{path}/read` (page read, 2 December 2026) checks its own
+  credential before validation, decides the page as `GET /pages/{path}` does
+  and runs each planned query through the query service. The public demo's
+  anonymous caller reaches it through `isPageReadRequest` on the door list
+  (`apps/api/src/access/anonymous.ts`). "The page read, 2 December 2026"
+  below holds the rest. Test: `page-read_security_test.ts`.
 - `GET /api/v1/metrics/{name}/values`, including CSV, SVG and PNG, checks
   its own API-resource token, API key or browser session before validation.
   An MCP-audience token gets 401; a removed person's session gets 403.
@@ -2924,6 +2930,68 @@ compile instead of two.
   reader with given rule values asked a given query. That is activity, never
   data, as with the embeddings cache (B6); it stops being acceptable if a
   query's text or input itself becomes secret.
+
+#### The page read, 2 December 2026
+
+Spec: `docs/specs/2026-12-02-page-query-planner.md`. `POST
+/api/v1/pages/{path}/read` reads a page's data in one request: the api turns
+its blocks into queries, merges the numbers one query can answer, and streams
+one NDJSON line per block part as each query lands, top of the page first.
+Code: `apps/api/src/services/page-read.ts`, `page-asks.ts`, `page-plan.ts` and
+the route in `apps/api/src/rest/pages.ts`.
+- **A new door for the demo.** The route is a POST an anonymous visitor may
+  reach (`isPageReadRequest` in `anonymousMayReach`). Admission counts it as a
+  query request: it takes the address's query token, passes the capacity
+  check and reads its body under the body readers' caps, as `POST /query`
+  does. It reads; it changes no definition, access or curation (rule 6).
+- **Every query is an ordinary query.** The page is decided as reading it
+  is, then each planned query goes through `queryDataset` with the read's
+  request id: its own Cerbos decision, its own `audit_event` pair and a
+  `link_query` row tying it to the read, the row-plan proof and the masking
+  plan check on its compiled SQL, the per-reader masking of its answer, and
+  whatever the query service keeps for any query (the kept compile of a
+  governed query, the stored result). A part refused by its query carries
+  that refusal; the rest of the page still reads.
+- **AQL comes from page definitions only.** The body holds the page's filter
+  values, an entity value and `plan`. Filters the page does not declare are
+  ignored; period and comparison come from fixed lists and become computed
+  dates. Dimension filter values and the entity value reach the query only as
+  structured `input` filters, never as AQL text, the same input a block's own
+  `POST /query` sends. The AQL is built by the builders the browser uses
+  (`packages/charts/src/page-queries.ts`) from the page's blocks and the
+  catalog's dates.
+- **Row-ruled datasets keep plain selects.** On a dataset with row rules,
+  asks merge only when they share one date range, and the merged query is a
+  plain filtered select with no filtered measures, which the row-plan proof
+  accepts as before. The planner never emits a filtered measure there.
+- **Bounds.** A read runs at most 40 queries and refuses a page that needs
+  more with `page.too_many_queries` before any query runs. It pays rate-limit
+  tokens by batch (`openPrepaidRead`): the opening token pays the first
+  dataset and each further dataset draws one more, as a goals read does.
+  `"plan": true` runs nothing and pays no token.
+- **Admission is held for the stream's life.** An anonymous read's queries run
+  on its admission lanes (`anonymousLanes`), one query a lane under the
+  one-query rule. The request's own slot stays held after the handler returns,
+  until the stream ends: after the done line, on a client abort or on a
+  failure, and it comes back exactly once (`holdAnonymousAdmission`). A client
+  that leaves aborts the running queries, so the slot returns when they
+  settle. The stream applies the query send rule to the client's reading:
+  after the 5-second grace a client must take 256 KiB a second of what waits
+  for it, or the read aborts. Time spent waiting for queries does not count,
+  so a slow query cannot be mistaken for a slow reader.
+- **The byte cap is on the stream.** An anonymous read sends at most 1 MiB
+  (`ANONYMOUS_ANSWER_BYTES`), its last line included. When the next line
+  would pass it, the read stops the remaining queries and ends with one
+  `demo_result_too_large` line and no done line.
+- **Accepted: the plan shows the page's queries.** `"plan": true` and
+  `mb pages plan` show each planned query's dataset, priority, the blocks it
+  serves and its AQL. That is the page's datasets, metrics, date fields and
+  AQL shapes, which the same caller already reads: the page's blocks through
+  `GET /pages/{path}`, the metrics and datasets through the catalog routes,
+  and the same AQL a block's own query sends from the browser. The plan is
+  decided and audited as the read is, so a caller who may not open the page
+  gets its refusal instead. It would stop being acceptable if a page could
+  hold a query its readers may not otherwise see.
 
 #### Column policy tags on the query path, 28 November 2026
 
@@ -6689,8 +6757,8 @@ admission, so it frees its slot after its current query. Another request
 from that address arriving meanwhile waits as at its share. Each lane keeps
 the one-query rule, every query takes its token, and the query the
 admission paid for is shared by all lanes. An anonymous read outside
-admission runs one query at a time, and the goals service is the only caller
-of `anonymousLanes`. MCP `get_goals` uses the same service and so uses lanes
+admission runs one query at a time, and the goals and page read services are
+the only callers of `anonymousLanes`. MCP `get_goals` uses the same service and so uses lanes
 too: its first lane is the request's own context, so concurrent items of an
 anonymous MCP batch still share that context's fanout refusal, and its extra
 lanes stay under the address cap. The cases live in

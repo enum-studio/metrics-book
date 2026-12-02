@@ -25,6 +25,7 @@ import type { Principal } from "../access/principal.js";
 import { createApp } from "../app.js";
 import { ANONYMOUS_LIMITS } from "../config.js";
 import { createAnonymousLimits } from "../http/anonymous-limits.js";
+import { streamedQueryResponse } from "../http/query-response.js";
 import { apiKeyRuntime } from "../auth/api-keys.js";
 import type { SemanticEngine } from "../semantic/engine.js";
 import { scalarAql } from "@metrics-book/charts/page-queries";
@@ -747,5 +748,48 @@ describe("an anonymous visitor's read", () => {
       }) as unknown,
     });
     await eventually(() => !demo.holds());
+  });
+});
+
+describe("the stream's send rule", () => {
+  const rule = { graceMs: 50, minimumBytesPerSecond: 1000 };
+  const pause = (ms: number) =>
+    new Promise((resolve) => setTimeout(resolve, ms));
+
+  it("aborts the read when the client stops taking lines", async () => {
+    const stream = streamedQueryResponse(
+      {},
+      new AbortController().signal,
+      rule,
+    );
+    // Nobody reads the body, so the first write waits past its allowance.
+    await expect(stream.write("x".repeat(10))).rejects.toMatchObject({
+      name: "AbortError",
+    });
+    expect(stream.signal.aborted).toBe(true);
+    await expect(stream.write("{}\n")).rejects.toMatchObject({
+      name: "AbortError",
+    });
+  });
+
+  it("does not count time spent waiting for queries", async () => {
+    const stream = streamedQueryResponse(
+      {},
+      new AbortController().signal,
+      rule,
+    );
+    const body = stream.response.body;
+    if (body === null) throw new Error("No body");
+    const reader = body.getReader();
+    for (let line = 0; line < 3; line++) {
+      // A query far slower than the grace, then a line the client takes.
+      await pause(120);
+      const read = reader.read();
+      await stream.write("{}\n");
+      expect((await read).done).toBe(false);
+    }
+    expect(stream.signal.aborted).toBe(false);
+    stream.close();
+    expect((await reader.read()).done).toBe(true);
   });
 });
