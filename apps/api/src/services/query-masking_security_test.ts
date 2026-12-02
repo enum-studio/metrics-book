@@ -24,6 +24,7 @@ import { createQueryService } from "./query.js";
 import { readRunsInForce, RUNS_IN_FORCE } from "./lineage-flags.js";
 import { requestMasking } from "./query-masking.js";
 import { createQueryResultStore } from "./query-results-store.js";
+import { type QueryAnswerCache, queryAnswerCache } from "./query-answers.js";
 import { createRateLimiter } from "./rate-limit.js";
 
 // Spec decisions 3, 4 and 6 on real Postgres, Cerbos and anfra: the caller
@@ -92,6 +93,9 @@ function services(
   compileAs?: string,
   // The engine the service calls, as a test wraps it (switchDuringQuery).
   inner: SemanticEngine = engine,
+  // Kept answers. Off unless a case is about them, so every other case
+  // counts what anfra runs for each request.
+  queryAnswers: QueryAnswerCache = queryAnswerCache({ bytes: 0 }),
 ) {
   const asked = { rows: 0, compiles: 0 };
   const counted: SemanticEngine = {
@@ -120,6 +124,7 @@ function services(
     limiter: createRateLimiter(pool, { limit: 1000, windowSeconds: 86400 }),
     publicBaseUrl: new URL(BASE),
     maskingKey: key,
+    queryAnswers,
     ...(!catalog && {
       tagPolicies: () =>
         Promise.resolve(
@@ -2295,5 +2300,197 @@ describe("a governed query compiled once", () => {
     expect(answer.masked_fields).toEqual([
       expect.objectContaining({ field: "c", mask: "sha256" }),
     ]);
+  });
+});
+
+describe("a query answer kept in memory", () => {
+  const answering = (inner: SemanticEngine = engine) =>
+    services(sha256, [], false, undefined, inner, queryAnswerCache());
+  const hashed = (records: readonly unknown[][]) =>
+    records.length > 0 &&
+    records.every(
+      ([value]) =>
+        value === null ||
+        (typeof value === "string" && /^h_[0-9a-f]{16}$/.test(value)),
+    );
+  const clearValues = (records: readonly unknown[][]) =>
+    records.some(
+      ([value]) => typeof value === "string" && !value.startsWith("h_"),
+    );
+  const audited = async (principal: Principal) =>
+    (
+      await pool.query<{ status: string }>(
+        "select status from audit_event where principal_id = $1 and action = 'query' order by id",
+        [principal.id],
+      )
+    ).rows.map((row) => row.status);
+
+  it("answers a repeated query without anfra, and decides, audits and masks every ask", async () => {
+    const served = await serveFlaggedRun(migrator);
+    try {
+      const { queries, asked } = answering();
+      const first = viewer();
+      const second = viewer();
+      const a = await queries.queryDataset(first, {
+        dataset,
+        aql: byCustomer,
+        limit: 20,
+      });
+      const b = await queries.queryDataset(second, {
+        dataset,
+        aql: byCustomer,
+        limit: 20,
+      });
+      expect(asked).toEqual({ rows: 1, compiles: 1 });
+      expect(b.result.records).toEqual(a.result.records);
+      expect(hashed(b.result.records)).toBe(true);
+      expect(b.masked_fields).toEqual([
+        expect.objectContaining({ field: "c", tag: "pii", mask: "sha256" }),
+      ]);
+      // Rule 5: the kept answer was decided and audited for the second
+      // caller as a run would be.
+      expect(await audited(first)).toHaveLength(1);
+      expect(await audited(second)).toHaveLength(1);
+      // A caller Cerbos refuses gets nothing from the kept answer.
+      const nobody = caller([]);
+      const refused = await refusal(
+        queries.queryDataset(nobody, { dataset, aql: byCustomer, limit: 20 }),
+      );
+      expect(refused).toMatchObject({ status: expect.any(Number) as number });
+      expect(asked).toEqual({ rows: 1, compiles: 1 });
+    } finally {
+      await served.drop();
+    }
+  });
+
+  it("never gives a masked reader the answer a clear reader filled", async () => {
+    const served = await serveFlaggedRun(migrator);
+    try {
+      const { queries, asked } = answering();
+      const clear = await queries.queryDataset(reader(), {
+        dataset,
+        aql: byCustomer,
+        limit: 20,
+      });
+      expect(clearValues(clear.result.records)).toBe(true);
+      const masked = await queries.queryDataset(viewer(), {
+        dataset,
+        aql: byCustomer,
+        limit: 20,
+      });
+      // Another mask set: anfra runs it again, and the viewer's rows are
+      // masked as on any run.
+      expect(asked.rows).toBe(2);
+      expect(hashed(masked.result.records)).toBe(true);
+      expect(clearValues(masked.result.records)).toBe(false);
+      expect(masked.masked_fields).toEqual([
+        expect.objectContaining({ field: "c", tag: "pii", mask: "sha256" }),
+      ]);
+      // And the other way round: a clear reader after a masked one reads
+      // its own run, in the clear.
+      const again = await queries.queryDataset(reader(), {
+        dataset,
+        aql: byCustomer,
+        limit: 20,
+      });
+      expect(asked.rows).toBe(3);
+      expect(clearValues(again.result.records)).toBe(true);
+    } finally {
+      await served.drop();
+    }
+  });
+
+  it("masks a kept answer for its reader even when the answer was filled under the same mask set", async () => {
+    const served = await serveFlaggedRun(migrator);
+    try {
+      const { queries, asked } = answering();
+      const ask = () =>
+        queries.queryDataset(viewer(), {
+          dataset,
+          aql: byCustomer,
+          limit: 20,
+        });
+      const first = await ask();
+      const second = await ask();
+      expect(asked.rows).toBe(1);
+      // Rows are kept as anfra sent them; each reader's are masked on the
+      // way out, with the same keyed hashes a run gives.
+      expect(hashed(first.result.records)).toBe(true);
+      expect(second.result.records).toEqual(first.result.records);
+    } finally {
+      await served.drop();
+    }
+  });
+
+  it("serves no kept answer after a publish", async () => {
+    const first = await serveFlaggedRun(migrator);
+    let second: Awaited<ReturnType<typeof serveFlaggedRun>> | undefined;
+    try {
+      const { queries, asked } = answering();
+      const ask = () =>
+        queries.queryDataset(viewer(), {
+          dataset,
+          aql: byCustomer,
+          limit: 20,
+        });
+      await ask();
+      await ask();
+      expect(asked.rows).toBe(1);
+      second = await serveFlaggedRun(migrator);
+      await ask();
+      expect(asked.rows).toBe(2);
+      await ask();
+      expect(asked.rows).toBe(2);
+    } finally {
+      await second?.drop();
+      await first.drop();
+    }
+  });
+
+  it("keeps no answer while a publish is pending", async () => {
+    const served = await serveFlaggedRun(migrator);
+    const pending = await serveFlaggedRun(migrator, {}, { pending: true });
+    try {
+      const { queries, asked } = answering();
+      const ask = () =>
+        queries.queryDataset(viewer(), {
+          dataset,
+          aql: byCustomer,
+          limit: 20,
+        });
+      await ask();
+      await ask();
+      expect(asked.rows).toBe(2);
+    } finally {
+      await pending.drop();
+      await served.drop();
+    }
+  });
+
+  it("keeps no answer of a run whose streamed SQL differed from the SQL proved for it", async () => {
+    const served = await serveFlaggedRun(migrator);
+    try {
+      const skewed: SemanticEngine = {
+        ...engine,
+        queryRows: (principal, input, onBatch) =>
+          engine.queryRows(
+            principal,
+            { ...input, aql: input.aql.replace("n:", "m:") },
+            onBatch,
+          ),
+      };
+      const { queries, asked } = answering(skewed);
+      const ask = () =>
+        queries.queryDataset(viewer(), {
+          dataset,
+          aql: byCustomer,
+          limit: 20,
+        });
+      await ask();
+      await ask();
+      expect(asked).toEqual({ rows: 2, compiles: 2 });
+    } finally {
+      await served.drop();
+    }
   });
 });

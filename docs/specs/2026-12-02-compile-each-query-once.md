@@ -4,7 +4,8 @@ Status: design note for #4, 2 December 2026. Built as proposed below, after
 the probe ran on the test VM on 2 December: both premises hold on the path that
 governed queries take, with the key holding the day. The code is
 `apps/api/src/services/compiled-sql.ts` and its use in `query.ts`. The bounds
-are a first guess until the hit rate over a demo session is counted.
+are a first guess until the hit rate over a demo session is counted. The api
+also keeps answers, so a repeated query skips anfra: "Kept answers" below.
 
 ## The cost
 
@@ -149,8 +150,36 @@ rules join the input as `query.ts` joins them.
 another for one definition read, about 47 ms. Batching them is independent of
 the compile cache. #10 does it.
 
+## Kept answers
+
+Built 2 December 2026 (`apps/api/src/services/query-answers.ts`). anfra's
+compile is most of a query's time: on the demo, 180 to 690 ms to compile and
+10 to 150 ms to run each goals query. Kept SQL saves the api's own compile,
+but anfra still compiles to run. So the api also keeps the answer, and a
+repeated query skips anfra.
+
+anfra's own query cache does not replace this. Its key is computed during
+the compile, so a hit still compiles; it saves only the run.
+
+- **Key.** The compiled SQL's key, with the row limit and byte cap. The runs
+  in force are in it, so a publish or rollback invalidates every entry, and
+  nothing is kept while a switch is pending.
+- **Mask set.** An entry names the mask set of the reader whose run filled
+  it. It serves only a reader whose own decided mask set is the same, after
+  that reader's proofs ran on the kept SQL and its masking was decided on
+  the kept header.
+- **Per request.** Cerbos, `audit_event`, both proofs and the masking of every
+  row run as on a run. Only anfra is skipped.
+- **Bounds.** 500 entries, 32 MiB charged at eight bytes a character of the
+  rows' JSON, an hour each. The hour bounds memory, not freshness: the key
+  already changes with a publish, a deploy and the UTC day.
+
 ## When this stops being right
 
 When anfra compiles AQL once per query itself, or its `compiled` event waits for
 the caller before it runs. Then the API can prove the streamed SQL alone, before
 execution.
+
+Kept answers stop being right when a served generation's rows can change
+without a publish, such as a warehouse that a source writes to between runs.
+Then the key needs that warehouse's own version, or answers are not kept.

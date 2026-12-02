@@ -56,23 +56,41 @@ export function compiledSqlCache(
     now?: () => number;
   } = {},
 ) {
-  const limit = options.entries ?? COMPILED_SQL_ENTRIES;
-  const ttlMs = options.ttlMs ?? COMPILED_SQL_TTL_MS;
-  const budget = options.bytes ?? COMPILED_SQL_BYTES;
+  return boundedCache<string>({
+    entries: options.entries ?? COMPILED_SQL_ENTRIES,
+    ttlMs: options.ttlMs ?? COMPILED_SQL_TTL_MS,
+    bytes: options.bytes ?? COMPILED_SQL_BYTES,
+    charge: (sql) => sql.length * 2,
+    ...(options.now && { now: options.now }),
+  });
+}
+
+/**
+ * An in-memory map, bounded by entries and by charged bytes, the least
+ * recently used out first, whose entries live at most `ttlMs` from when they
+ * were set. A value charged over an eighth of the bytes is never kept.
+ */
+export function boundedCache<T>(options: {
+  entries: number;
+  ttlMs: number;
+  bytes: number;
+  charge: (value: T) => number;
+  now?: () => number;
+}) {
+  const { entries: limit, ttlMs, bytes: budget, charge } = options;
   const now = options.now ?? Date.now;
   // A Map iterates in insertion order: a read moves its entry to the end.
-  const entries = new Map<string, { sql: string; at: number }>();
+  const entries = new Map<string, { value: T; at: number; charged: number }>();
   let held = 0;
-  const charge = (sql: string) => sql.length * 2;
   const drop = (key: string) => {
     const entry = entries.get(key);
     if (entry === undefined) return;
     entries.delete(key);
-    held -= charge(entry.sql);
+    held -= entry.charged;
   };
   return {
-    /** The SQL kept for a key, while it is younger than the TTL. */
-    get(key: string): string | undefined {
+    /** The value kept for a key, while it is younger than the TTL. */
+    get(key: string): T | undefined {
       const entry = entries.get(key);
       if (entry === undefined) return undefined;
       if (now() - entry.at >= ttlMs) {
@@ -81,14 +99,15 @@ export function compiledSqlCache(
       }
       entries.delete(key);
       entries.set(key, entry);
-      return entry.sql;
+      return entry.value;
     },
-    /** Keeps the SQL, unless it alone takes more than an eighth of the budget. */
-    set(key: string, sql: string) {
+    /** Keeps the value, unless it alone takes more than an eighth of the budget. */
+    set(key: string, value: T) {
       drop(key);
-      if (charge(sql) * 8 > budget) return;
-      entries.set(key, { sql, at: now() });
-      held += charge(sql);
+      const charged = charge(value);
+      if (charged * 8 > budget) return;
+      entries.set(key, { value, at: now(), charged });
+      held += charged;
       for (const oldest of entries.keys()) {
         if (entries.size <= limit && held <= budget) break;
         drop(oldest);

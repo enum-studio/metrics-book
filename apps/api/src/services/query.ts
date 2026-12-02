@@ -97,6 +97,14 @@ import {
   type CompiledSqlCache,
   utcDayOf,
 } from "./compiled-sql.js";
+import {
+  answerRecorder,
+  maskSetOf,
+  queryAnswerCache,
+  queryAnswerKey,
+  type QueryAnswerCache,
+  servedGeneration,
+} from "./query-answers.js";
 
 /** Where a dataset's attributes (its AML tags and template) come from. */
 export interface DatasetCatalog {
@@ -132,6 +140,8 @@ export type QueryDeps = {
   tagPolicies?: TagPolicies;
   /** Governed queries' compiled SQL; one per service by default. */
   compiledSql?: CompiledSqlCache;
+  /** Answers as anfra sent them, before masking; one per service by default. */
+  queryAnswers?: QueryAnswerCache;
   /** The clock the compiled SQL's UTC day is read from. */
   now?: () => number;
 };
@@ -852,6 +862,9 @@ export function createQueryService(
   // Compiled SQL lives with the service, as definitions do; its key also
   // holds the served AML, the runs in force and the UTC day.
   const compiledSql = deps.compiledSql ?? compiledSqlCache();
+  // Answers too, keyed as compiled SQL is and by the limits they were read
+  // under; each also names the mask set of the reader that filled it.
+  const queryAnswers = deps.queryAnswers ?? queryAnswerCache();
   const now = deps.now ?? Date.now;
   // Definitions change on redeploy, so successful reads live with this service.
   const governedNames = new Map<string, ReadonlySet<string>>();
@@ -2067,27 +2080,53 @@ export function createQueryService(
               const differs: boolean[] = [];
               const plan = warningPlan(aql, input);
               let executionVerified = !verifyAll;
+              const rowLimit = limit ?? ROW_CAP.default;
+              const maxBytes =
+                principal.kind === "anonymous"
+                  ? ANONYMOUS_LIMITS.answerBytes
+                  : RESULT_MAX_BYTES;
+              const compiledRequest =
+                inForce === undefined
+                  ? undefined
+                  : {
+                      dataset,
+                      aql,
+                      input,
+                      semanticSourceDigest:
+                        catalog.semanticSourceDigest ?? null,
+                      runs: inForce.stamp,
+                      utcDay: utcDayOf(now()),
+                    };
+              // An answer is kept and served only while one generation is
+              // served: a publish or rollback changes the runs in force, so
+              // its key, and a pending one keeps nothing.
+              const answerKey =
+                compiledRequest !== undefined &&
+                servedGeneration(compiledRequest.runs)
+                  ? queryAnswerKey({
+                      ...compiledRequest,
+                      limit: rowLimit,
+                      maxBytes,
+                    })
+                  : null;
+              const keptAnswer =
+                answerKey === null ? undefined : queryAnswers.get(answerKey);
               // A governed query is proved before anfra runs it. Its SQL
-              // comes from the cache when the same request compiled within
-              // the TTL; anfra then compiles it once, to run it.
+              // comes from a kept answer or the cache when the same request
+              // ran or compiled within the TTL; anfra then compiles it once,
+              // to run it, unless the kept answer serves.
               let proved:
                 { sql: string; key: string | null; kept: boolean } | undefined;
               // Whether anfra streamed the SQL proved before it ran.
               const stream = { matched: false };
               if (verifyAll) {
                 const key =
-                  inForce === undefined
+                  compiledRequest === undefined
                     ? null
-                    : compiledSqlKey({
-                        dataset,
-                        aql,
-                        input,
-                        semanticSourceDigest:
-                          catalog.semanticSourceDigest ?? null,
-                        runs: inForce.stamp,
-                        utcDay: utcDayOf(now()),
-                      });
-                const kept = key === null ? undefined : compiledSql.get(key);
+                    : compiledSqlKey(compiledRequest);
+                const kept =
+                  keptAnswer?.sql ??
+                  (key === null ? undefined : compiledSql.get(key));
                 const sql =
                   kept ??
                   (
@@ -2102,65 +2141,109 @@ export function createQueryService(
                 // On a hit as on a fresh compile: this request's own proof.
                 await verifyAll(sql);
               }
-              const streamed = await engine.queryRows(
-                principal,
-                {
-                  dataset,
-                  aql,
-                  input,
-                  limit: limit ?? ROW_CAP.default,
-                  signal: deadline,
-                  ...(verifyAll && {
-                    verifyPlan: async (sql: string) => {
-                      stream.matched = sql === proved?.sql;
-                      // Kept SQL must be the SQL anfra runs. Otherwise the
-                      // answer is refused and the SQL dropped, so the next
-                      // ask compiles afresh: a deploy, a publish or UTC
-                      // midnight came between. A fresh compile that anfra
-                      // compiles differently to run is proved again below,
-                      // as before, and never kept.
-                      if (!stream.matched && proved?.kept) {
-                        if (proved.key) compiledSql.delete(proved.key);
-                        logger.warn(
-                          "anfra ran SQL other than the kept SQL proved for it",
-                          { dataset, reason: "compiled_plan_changed" },
-                        );
-                        throw compiledPlanChanged();
-                      }
-                      await verifyAll(sql);
-                      executionVerified = true;
-                    },
-                  }),
-                  onHeader: async (header: QueryColumn[], fields: string[]) => {
-                    await confirmRuns();
-                    await masking?.header(header, fields);
+              const onHeader = async (
+                header: QueryColumn[],
+                fields: string[],
+              ) => {
+                await confirmRuns();
+                await masking?.header(header, fields);
+              };
+              let recorder: ReturnType<typeof answerRecorder> | undefined;
+              const onBatch = async (
+                received: (string | boolean | null)[][],
+                signal: AbortSignal,
+              ) => {
+                if (!executionVerified) throw notFound("not_found");
+                // Kept as anfra sent it; every reader's rows are masked below.
+                recorder?.add(received);
+                // Masked here, before the batch is kept, stored or paged.
+                const rows = masking ? masking.mask(received) : received;
+                signal.throwIfAborted();
+                const active = await openWriter();
+                if (signal.aborted || lease.signal.aborted) {
+                  await active.abort();
+                  signal.throwIfAborted();
+                  lease.signal.throwIfAborted();
+                }
+                await active.append(rows);
+                signal.throwIfAborted();
+                for (const row of rows) {
+                  firstRow ??= row;
+                  row.forEach((cell, index) => {
+                    if (cell !== firstRow?.[index]) differs[index] = true;
+                  });
+                }
+              };
+              // A kept answer serves this reader only after the reader's own
+              // proof passed on the kept SQL (above), its own masking was
+              // decided on the kept header, and its mask set is the one the
+              // answer was read under. Its rows are masked for this reader on
+              // the way out, as a run's are. Otherwise anfra runs the query.
+              let replayed:
+                Awaited<ReturnType<typeof engine.queryRows>> | undefined;
+              if (keptAnswer !== undefined) {
+                await onHeader(structuredClone(keptAnswer.queryColumns), [
+                  ...keptAnswer.fields,
+                ]);
+                if (maskSetOf(masking?.stored() ?? null) === keptAnswer.mask) {
+                  executionVerified = true;
+                  for (const rows of keptAnswer.batches) {
+                    deadline.throwIfAborted();
+                    await onBatch(
+                      rows.map((row) => [...row]),
+                      deadline,
+                    );
+                  }
+                  replayed = {
+                    columns: structuredClone(keptAnswer.columns),
+                    queryColumns: structuredClone(keptAnswer.queryColumns),
+                    fields: [...keptAnswer.fields],
+                    sql: keptAnswer.sql,
+                    has_more: keptAnswer.has_more,
+                    timings: { steps: [], end_ms: 0 },
+                  };
+                }
+              }
+              if (replayed === undefined && answerKey !== null)
+                recorder = answerRecorder();
+              const streamed =
+                replayed ??
+                (await engine.queryRows(
+                  principal,
+                  {
+                    dataset,
+                    aql,
+                    input,
+                    limit: rowLimit,
+                    signal: deadline,
+                    ...(verifyAll && {
+                      verifyPlan: async (sql: string) => {
+                        stream.matched = sql === proved?.sql;
+                        // Kept SQL must be the SQL anfra runs. Otherwise the
+                        // answer is refused and the SQL dropped, so the next
+                        // ask compiles afresh: a deploy, a publish or UTC
+                        // midnight came between. A fresh compile that anfra
+                        // compiles differently to run is proved again below,
+                        // as before, and never kept.
+                        if (!stream.matched && proved?.kept) {
+                          if (proved.key) compiledSql.delete(proved.key);
+                          if (answerKey !== null)
+                            queryAnswers.delete(answerKey);
+                          logger.warn(
+                            "anfra ran SQL other than the kept SQL proved for it",
+                            { dataset, reason: "compiled_plan_changed" },
+                          );
+                          throw compiledPlanChanged();
+                        }
+                        await verifyAll(sql);
+                        executionVerified = true;
+                      },
+                    }),
+                    onHeader,
+                    maxBytes,
                   },
-                  maxBytes:
-                    principal.kind === "anonymous"
-                      ? ANONYMOUS_LIMITS.answerBytes
-                      : RESULT_MAX_BYTES,
-                },
-                async (received, signal) => {
-                  if (!executionVerified) throw notFound("not_found");
-                  // Masked here, before the batch is kept, stored or paged.
-                  const rows = masking ? masking.mask(received) : received;
-                  signal.throwIfAborted();
-                  const active = await openWriter();
-                  if (signal.aborted || lease.signal.aborted) {
-                    await active.abort();
-                    signal.throwIfAborted();
-                    lease.signal.throwIfAborted();
-                  }
-                  await active.append(rows);
-                  signal.throwIfAborted();
-                  for (const row of rows) {
-                    firstRow ??= row;
-                    row.forEach((cell, index) => {
-                      if (cell !== firstRow?.[index]) differs[index] = true;
-                    });
-                  }
-                },
-              );
+                  onBatch,
+                ));
               // anfra compiled the proved SQL again for this run: keep it.
               // Only a fresh compile is kept, so an entry lives at most its
               // TTL from the compile, however often it is read.
@@ -2239,6 +2322,25 @@ export function createQueryService(
               // anfra has read every row: confirm again before the answer
               // is kept, so a switch that began during the read refuses it.
               await confirmRuns();
+              // Keep what anfra answered, unmasked, with the mask set of this
+              // reader: only once the run's streamed SQL was proved, and for
+              // a governed query, was the SQL proved before it ran.
+              if (
+                recorder !== undefined &&
+                answerKey !== null &&
+                (verifyAll === undefined ||
+                  (executionVerified && stream.matched))
+              ) {
+                const answer = recorder.kept({
+                  sql: streamed.sql,
+                  mask: maskSetOf(masking?.stored() ?? null),
+                  columns: structuredClone(streamed.columns),
+                  queryColumns: structuredClone(streamed.queryColumns),
+                  fields: [...streamed.fields],
+                  has_more: streamed.has_more,
+                });
+                if (answer !== undefined) queryAnswers.set(answerKey, answer);
+              }
               const active = await openWriter();
               deadline.throwIfAborted();
               const stored = await active.finish(sha256(streamed.sql));
