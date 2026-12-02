@@ -190,9 +190,12 @@ def _rows(arguments: list[str], ids: Iterable[str]) -> Iterator[list[Any]]:
 
 
 def _time(text: object) -> datetime:
-    if not isinstance(text, str):
-        raise DevError(f"Docker reported a creation time that is not text: {text!r}")
-    return datetime.fromisoformat(text)
+    """A creation time Docker reported. One it left empty or wrote in a form
+    mb cannot read counts as now, so that object is too young to remove."""
+    try:
+        return datetime.fromisoformat(str(text))
+    except ValueError:
+        return datetime.now(UTC)
 
 
 def _size(text: str) -> int:
@@ -244,38 +247,83 @@ def free_disk(path: Path) -> FreeDisk:
     )
 
 
-def _hold(lock: Path, stack: ExitStack) -> bool:
-    """Take the clone's lock until the clean ends, so no run starts in a clone
-    being removed; False when a run holds it. A clone from the older flow has
-    no lock file yet: the reaper makes it, owned like the folder, since it
-    may run as root and the run that next opens it does not."""
-    descriptor = os.open(lock, os.O_RDONLY | os.O_CREAT, 0o644)
-    folder = lock.parent.stat()
-    if os.geteuid() == 0:
+def _hold(lock: Path, stack: ExitStack | None) -> bool:
+    """Whether no run holds the clone's lock. With stack, the lock is taken
+    until the clean ends, so no run starts in a clone being removed, and a
+    clone from the older flow, which has no lock file, gets one owned like
+    the folder, since the reaper may run as root and the next run does not.
+    Without stack, a dry run, the lock is only tried and nothing is made.
+    O_NOFOLLOW: a link planted at the lock's path is refused, not followed."""
+    flags = os.O_RDONLY | os.O_NOFOLLOW | (os.O_CREAT if stack is not None else 0)
+    try:
+        descriptor = os.open(lock, flags, 0o644)
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
+    if stack is not None and os.geteuid() == 0:
+        folder = lock.parent.stat()
         os.fchown(descriptor, folder.st_uid, folder.st_gid)
     try:
         fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
         os.close(descriptor)
         return False
-    stack.callback(os.close, descriptor)
+    if stack is None:
+        os.close(descriptor)
+    else:
+        stack.callback(os.close, descriptor)
     return True
 
 
+def _modified(path: Path) -> datetime | None:
+    try:
+        return datetime.fromtimestamp(path.stat().st_mtime, UTC)
+    except OSError:
+        return None
+
+
 def _older(path: Path, hours: float, now: datetime) -> bool:
-    modified = datetime.fromtimestamp(path.stat().st_mtime, UTC)
-    return _hours(modified, now) >= hours
+    modified = _modified(path)
+    return modified is not None and _hours(modified, now) >= hours
+
+
+def last_activity(clone: Path) -> datetime:
+    """When anything last happened in a clone. Its own folder's time changes
+    only when a top-level entry does, so this also reads where git, uv and a
+    test run write: .git, its index and HEAD log, .venv, and
+    .metrics_book/state with each folder in it."""
+    state = clone / ".metrics_book/state"
+    try:
+        inside = [Path(entry.path) for entry in os.scandir(state)]
+    except OSError:
+        inside = []
+    candidates = [
+        clone,
+        clone / ".git",
+        clone / ".git/index",
+        clone / ".git/logs/HEAD",
+        clone / ".venv",
+        clone / ".metrics_book",
+        state,
+        *inside,
+    ]
+    return max(
+        (found for path in candidates if (found := _modified(path)) is not None),
+        default=datetime.now(UTC),
+    )
 
 
 def finished_checkouts(
-    root: Path, older_than_hours: float, stack: ExitStack, now: datetime
+    root: Path, older_than_hours: float, stack: ExitStack | None, now: datetime
 ) -> list[tuple[Path, Reason]]:
     """Per-commit clones under root whose run has ended, each locked on stack.
 
     Done: results/<sha>/<run>/summary.json is written, or the older flow's
     <sha>.check.json is older than older_than_hours. Abandoned: no results,
-    untouched for older_than_hours, and no run holds <sha>.lock, as a run cut
-    off by a reboot leaves it."""
+    nothing done in it (last_activity) for older_than_hours, and no run holds
+    <sha>.lock, as a run cut off by a reboot leaves it. plan() then keeps any
+    clone a container still uses."""
     finished: list[tuple[Path, Reason]] = []
     for path in sorted(root.iterdir()):
         if not (COMMIT.fullmatch(path.name) and path.is_dir()):
@@ -286,7 +334,9 @@ def finished_checkouts(
             legacy.is_file() and _older(legacy, older_than_hours, now)
         ):
             reason = "checkout_done"
-        elif not legacy.exists() and _older(path, older_than_hours, now):
+        elif (
+            not legacy.exists() and _hours(last_activity(path), now) >= older_than_hours
+        ):
             reason = "checkout_abandoned"
         if reason and _hold(root / f"{path.name}.lock", stack):
             finished.append((path, reason))
@@ -344,10 +394,22 @@ def _containers() -> list[_Container]:
     return found
 
 
-def _mounted_elsewhere(clone: Path, containers: list[_Container]) -> bool:
-    """Whether a container that is not the clone's own test object bind-mounts
-    a path in it: a stack deployed from a clone, such as a demo, keeps it."""
+def _in_use(clone: Path, reason: Reason, containers: list[_Container]) -> bool:
+    """Whether a container still uses a clone, which then stays.
+
+    Any clone stays while a container that is not its own test object
+    bind-mounts a path in it, as a stack deployed from a clone does, or while
+    one of its own running containers has an owner process that is alive. An
+    abandoned clone stays while any container at all carries its label."""
     own = str(clone.resolve())
+    mine = [c for c in containers if c.labels.get(CHECKOUT) == own]
+    if reason == "checkout_abandoned" and mine:
+        return True
+    if any(
+        c.running and (owner := c.labels.get(OWNER)) and not owner_gone(owner)
+        for c in mine
+    ):
+        return True
     return any(
         source == own or source.startswith(own + "/")
         for container in containers
@@ -466,11 +528,9 @@ def _measure(docker_root: Path, settings: Settings) -> FreeDisk | None:
 def plan(
     settings: Settings, now: datetime | None = None, stack: ExitStack | None = None
 ) -> Outcome:
-    """What a clean would remove now, without removing anything. Each finished
-    clone stays locked on stack until it closes; without one, until plan ends."""
-    if stack is None:
-        with ExitStack() as own:
-            return plan(settings, now, own)
+    """What a clean would remove now, without removing anything. With stack,
+    each finished clone stays locked on it until it closes. Without one, as
+    in a dry run, the locks are only tried and no lock file is made."""
     now = now or datetime.now(UTC)
     docker_root, test_host = _daemon()
     measured = _measure(docker_root, settings)
@@ -498,7 +558,7 @@ def plan(
             if settings.checkouts
             else []
         )
-        if not _mounted_elsewhere(path, containers)
+        if not _in_use(path, why, containers)
     ]
     done = {str(path.resolve()) for path, _ in finished}
     images_bytes, volumes_bytes, records, cache_total = _usage()
@@ -516,7 +576,9 @@ def plan(
     removed_containers: set[str] = set()
     for container in containers:
         why = reason(container.labels, container.created)
-        if why == "stale" and container.running:
+        # A path missing here may exist where the container was started, such
+        # as a devcontainer's, so a running one goes only once its owner has.
+        if why in ("stale", "checkout_gone") and container.running:
             owner = container.labels.get(OWNER)
             why = "owner_gone" if owner and owner_gone(owner) else None
         if why is None:
@@ -621,7 +683,7 @@ def plan(
                 str(path),
                 path.name,
                 _tree_bytes(path),
-                _hours(datetime.fromtimestamp(path.stat().st_mtime, UTC), now),
+                _hours(last_activity(path), now),
                 why,
             )
         )
@@ -629,12 +691,17 @@ def plan(
 
 
 def _cache_time(record: dict[str, str]) -> datetime:
+    """When a build cache record was last used. The df listing prints Go's
+    time format, 2026-12-01 20:50:01.45 +0000 UTC; a time it leaves out or
+    writes otherwise counts as now, so that record counts as busy."""
     text = record.get("LastUsedAt") or record.get("CreatedAt") or ""
-    # The df listing prints Go's time format: 2026-12-01 20:50:01.45 +0000 UTC.
-    date, clock, offset = text.split()[:3]
-    return datetime.strptime(
-        f"{date} {clock.split('.')[0]} {offset}", "%Y-%m-%d %H:%M:%S %z"
-    )
+    try:
+        date, clock, offset = text.split()[:3]
+        return datetime.strptime(
+            f"{date} {clock.split('.')[0]} {offset}", "%Y-%m-%d %H:%M:%S %z"
+        )
+    except ValueError:
+        return datetime.now(UTC)
 
 
 def _until(hours: float) -> str:
@@ -656,7 +723,10 @@ def _remove(item: Item) -> None:
     elif item.kind == "build_cache":
         _docker("builder", "prune", "--force", f"--filter={item.id}")
     else:
-        shutil.rmtree(item.id)
+        clone = Path(item.id)
+        shutil.rmtree(clone)
+        # Its lock file goes too; the clean still holds the lock it opened.
+        (clone.parent / f"{clone.name}.lock").unlink(missing_ok=True)
 
 
 def clean(settings: Settings, *, dry_run: bool) -> Outcome:

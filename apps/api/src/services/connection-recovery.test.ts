@@ -13,6 +13,7 @@ import { z } from "zod";
 import { BOTTLE_ROLES } from "@metrics-book/charts";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import {
+  CHECKOUT_LABEL,
   warmAnfraFixture,
   type AnfraFixture,
 } from "../../test/anfra-fixture.js";
@@ -290,7 +291,7 @@ pg.Pool = class extends OriginalPool {
   );
   const image = prepared.stdout.trim();
   await writeFile(join(STATE, "build.log"), prepared.stderr);
-  await docker("network", "create", NETWORK);
+  await docker("network", "create", "--label", CHECKOUT_LABEL, NETWORK);
   network = true;
   await docker(
     "network",
@@ -341,6 +342,8 @@ pg.Pool = class extends OriginalPool {
     [
       "run",
       "--detach",
+      "--label",
+      CHECKOUT_LABEL,
       "--name",
       NAME,
       "--publish",

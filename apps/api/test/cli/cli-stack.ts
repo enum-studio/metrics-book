@@ -77,6 +77,7 @@ import { createTeamCuration } from "../../src/services/team-curation.js";
 import { createServiceAccountKeys } from "../../src/services/service-account-keys.js";
 import {
   warmAnfraFixture,
+  CHECKOUT_LABEL,
   RUN_LABEL,
   type AnfraFixture,
 } from "../anfra-fixture.js";
@@ -249,6 +250,8 @@ export async function startOpsRecoveryWorker(root: string, gitSha: string) {
         "run",
         "--detach",
         "--rm",
+        "--label",
+        CHECKOUT_LABEL,
         ...(runId ? ["--label", `${RUN_LABEL}=${runId}`] : []),
         "--name",
         name,

@@ -235,8 +235,18 @@ if [ "$os" = Linux ] && [ -x "$docker_init" ]; then
 const { existsSync, readFileSync } = require("node:fs");
 const [wanted, current] = process.argv.slice(2);
 const settings = existsSync(current) ? JSON.parse(readFileSync(current, "utf8")) : {};
-const merged = { ...settings, ...JSON.parse(readFileSync(wanted, "utf8")) };
-process.stdout.write(JSON.stringify(merged, null, 2));
+// Objects such as builder and log-opts merge key by key; lists such as labels
+// keep what is there and add what is missing.
+const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+const merge = (have, add) => {
+  if (Array.isArray(have) && Array.isArray(add))
+    return [...have, ...add.filter((item) => !have.includes(item))];
+  if (!isObject(have) || !isObject(add)) return add;
+  const merged = { ...have };
+  for (const [key, value] of Object.entries(add)) merged[key] = merge(have[key], value);
+  return merged;
+};
+process.stdout.write(JSON.stringify(merge(settings, JSON.parse(readFileSync(wanted, "utf8"))), null, 2));
 EOF
   )
   if [ "$wanted" != "$(cat "$daemon_json" 2> /dev/null)" ]; then

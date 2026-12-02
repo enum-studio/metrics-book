@@ -3,10 +3,11 @@
 # container, run a proof or a full run of one commit in it, keep the results
 # and remove what the run left. stack/dev/README.md says how to set a VM up.
 #
-#   stack/dev/test-vm.sh install              build the test image, start it
+#   stack/dev/test-vm.sh install [--yes]      build the test image, start it
 #   stack/dev/test-vm.sh proof SHA -- CMD...  run CMD in a clone of SHA
 #   stack/dev/test-vm.sh full SHA             mb check --all --e2e --json
 #   stack/dev/test-vm.sh clean [OPTIONS]      mb dev clean, e.g. --dry-run --json
+#   stack/dev/test-vm.sh migrate              once: remove pre-label api test stacks
 #
 # Every run keeps results/<sha>/<kind>-<time>/ under the checkouts folder:
 # summary.json and summary.txt (exit code, duration, free disk before and
@@ -41,7 +42,7 @@ die() {
 }
 
 usage() {
-  sed -n '6,9p' "${BASH_SOURCE[0]}" | sed 's/^# *//' >&2
+  sed -n '6,10p' "${BASH_SOURCE[0]}" | sed 's/^# *//' >&2
   exit 2
 }
 
@@ -73,22 +74,33 @@ sync_tools() {
 }
 
 install() {
+  local confirmed=no
+  [ "${1:-}" = --yes ] && confirmed=yes
   check_layout
   [ -d "$source_repository" ] || die "$source_repository does not exist: git clone --mirror the repository there (stack/dev/README.md)"
-  local lock
-  for lock in "$checkouts"/*.lock; do
-    [ -e "$lock" ] || continue
-    if ! flock --nonblock "$lock" true; then
-      die "a run holds $lock; replacing the container would stop it. Wait for it to end, then retry"
-    fi
-  done
-  docker build --file "$tools/stack/dev/test.Dockerfile" --tag "$container" "$tools"
-  local returning=
+  refuse_while_running "replacing the container would stop it"
+  local running=no returning='' address=''
   if [ "$(docker inspect --format '{{.State.Running}}' "$container" 2> /dev/null)" = true ]; then
+    running=yes
+    local data
+    data=$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/var/lib/docker"}}{{.Name}}{{end}}{{end}}' "$container")
+    [ "$data" = metrics-book-test-docker ] ||
+      die "$container keeps its Docker data on '${data:-no volume}', not metrics-book-test-docker; replacing it would lose every inner image, container and volume. Move the data to that volume first"
+    address=$(docker inspect --format '{{.NetworkSettings.IPAddress}}' "$container")
+    local stacks
+    stacks=$(inner_stacks)
+    if [ -n "$stacks" ] && [ "$confirmed" = no ]; then
+      # shellcheck disable=SC2086 # one name a word
+      die "these inner containers are not test objects, and install stops them until the new container starts them again, about a minute:$(printf ' %s' $stacks). Run install --yes when that outage is fine"
+    fi
+  fi
+  docker build --file "$tools/stack/dev/test.Dockerfile" --tag "$container" "$tools"
+  if [ "$running" = yes ]; then
     returning=$(inner_restarting)
     stop_inner_daemon
+    docker stop --time 60 "$container" > /dev/null
   fi
-  docker rm --force "$container" > /dev/null 2>&1 || true
+  docker rm "$container" > /dev/null 2>&1 || true
   docker run --detach --init --privileged --restart unless-stopped \
     --cgroupns=private \
     --ulimit core=1:1 \
@@ -104,6 +116,53 @@ install() {
   say "$container is up; it runs mb dev clean every hour from $tools"
   # shellcheck disable=SC2086 # one argument per name
   [ -z "$returning" ] || wait_for_inner $returning
+  local now
+  now=$(docker inspect --format '{{.NetworkSettings.IPAddress}}' "$container")
+  if [ -n "$address" ] && [ "$now" != "$address" ]; then
+    die "$container was at $address on Docker's bridge and is now at $now: point whatever on the host reaches the inner stacks there, such as the demo's proxy, at $now"
+  fi
+}
+
+refuse_while_running() {
+  local lock
+  for lock in "$checkouts"/*.lock; do
+    [ -e "$lock" ] || continue
+    if ! flock --nonblock "$lock" true; then
+      die "a run holds $lock; $1. Wait for it to end, then retry"
+    fi
+  done
+}
+
+# Once, on a VM set up before the test labels: the api test stacks made then
+# (Compose projects mb_api_test_*) and their networks carry no label, so
+# mb dev clean never removes them, and their fixed subnets make later stacks
+# fail with "Pool overlaps with other one on this address space".
+migrate() {
+  check_layout
+  refuse_while_running "a run may be using an api test stack"
+  local project network
+  for project in $(docker exec "$container" docker ps --all \
+    --filter label=com.docker.compose.project \
+    --format '{{.Label "com.docker.compose.project"}} {{.Label "org.metrics-book.test-checkout"}}' |
+    awk '$1 ~ /^mb_api_test_/ && NF == 1 { print $1 }' | sort -u); do
+    say "removing the unlabelled api test stack $project"
+    docker exec "$container" docker compose --project-name "$project" down --volumes --remove-orphans
+  done
+  for network in $(docker exec "$container" docker network ls --filter name=mb_api_test_ \
+    --format '{{.Name}} {{.Label "org.metrics-book.test-checkout"}}' |
+    awk 'NF == 1 { print $1 }'); do
+    docker exec "$container" docker network rm "$network" > /dev/null ||
+      say "kept $network: a container still uses it"
+  done
+  say "migrated; test-vm.sh clean removes the rest"
+}
+
+# Running inner containers that are not test objects, or that are kept:
+# stacks such as the demo, which install takes down for a minute.
+inner_stacks() {
+  docker exec "$container" docker ps \
+    --format '{{.Names}} {{.Label "org.metrics-book.test-checkout"}}{{.Label "metrics-book.api-run"}} {{.Label "docker-stack-reaper.keep"}}' |
+    awk 'NF == 1 || $NF == "true" { print $1 }'
 }
 
 # The inner containers running now that the new daemon starts again by
@@ -135,7 +194,7 @@ stop_inner_daemon() {
     docker exec --user 0 "$container" pgrep -x dockerd > /dev/null || return 0
     sleep 1
   done
-  say "the inner daemon did not stop within $waited seconds; replacing the container anyway"
+  die "the inner daemon did not stop within $waited seconds; nothing was replaced. Read docker exec $container tail /var/log/dockerd.log"
 }
 
 # Waits until every named inner container runs again on the new daemon.
@@ -159,6 +218,9 @@ wait_for_inner() {
 json_string() {
   local text=${1//\\/\\\\}
   text=${text//\"/\\\"}
+  text=${text//$'\n'/\\n}
+  text=${text//$'\r'/\\r}
+  text=${text//$'\t'/\\t}
   printf '"%s"' "$text"
 }
 
@@ -253,6 +315,8 @@ stop_run() {
 
 finish() {
   local exit_code=$?
+  # Every step below runs even when one before it fails.
+  set +e
   trap '' PIPE
   trap - EXIT INT TERM HUP
   # A run that stopped before the command started counts as failed.
@@ -303,7 +367,15 @@ utc() {
 
 case "${1:-}" in
   install)
-    install
+    case "$#:${2:-}" in
+      1: | 2:--yes) ;;
+      *) usage ;;
+    esac
+    install "${2:-}"
+    ;;
+  migrate)
+    [ $# -eq 1 ] || usage
+    migrate
     ;;
   proof)
     [ $# -ge 4 ] && [ "$3" = -- ] || usage

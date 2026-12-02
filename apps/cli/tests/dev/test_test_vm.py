@@ -42,18 +42,36 @@ case "$*" in
 esac
 """
 # The outer daemon, with a test container whose inner daemon runs the demo.
+# The outer daemon runs metrics-book-test, whose own daemon runs the demo
+# (no test label), a kept stack, a test object and an api test stack made
+# before the labels. The bridge address comes from STUB_ADDRESS_AFTER once
+# the container is replaced, and the data volume from STUB_DATA.
 INSTALL_DOCKER = """#!/bin/sh
 printf 'docker %s\\n' "$*" >> "$STUB_LOG"
 case "$*" in
   "inspect --format {{.State.Running}} metrics-book-test") echo true ;;
+  *"{{range .Mounts}}"*) echo "${STUB_DATA-metrics-book-test-docker}" ;;
+  *"{{.NetworkSettings.IPAddress}} metrics-book-test")
+    if grep -q '^docker run ' "$STUB_LOG"; then
+      echo "${STUB_ADDRESS_AFTER:-172.17.0.2}"
+    else
+      echo 172.17.0.2
+    fi ;;
+  *"docker ps --format"*)
+    printf 'demo-api  \\nkept-db /srv/old true\\ntest-api /srv/checkouts/x \\n' ;;
   *"docker ps --quiet") printf 'id1\\nid2\\n' ;;
   *RestartPolicy*) printf '/demo-api unless-stopped\\n/scratch no\\n' ;;
   *"pgrep -x dockerd") exit 1 ;;
   *"{{.State.Running}} demo-api") echo true ;;
+  *"docker ps --all --filter label=com.docker.compose.project"*)
+    printf 'mb_api_test_old \\nmb_api_test_old \\nmb_api_test_new /srv/x\\ndemo \\n' ;;
+  *"docker network ls"*)
+    printf 'mb_api_test_old_default \\nmb_api_test_new_default /srv/x\\n' ;;
 esac
 """
 FLOCK = """#!/bin/sh
 printf 'flock %s\\n' "$*" >> "$STUB_LOG"
+[ "$1" != --unlock ] || exit "${STUB_UNLOCK_STATUS:-0}"
 """
 
 
@@ -66,6 +84,7 @@ def run_vm(
     source: Path | None = None,
     signal_after_start: bool = False,
     docker: str = DOCKER,
+    extra: dict[str, str] | None = None,
 ) -> tuple[subprocess.CompletedProcess[str], Path, list[str]]:
     """With source, the real git clones from it; otherwise a stand-in does.
     With signal_after_start the run sleeps until the script gets TERM, which
@@ -100,6 +119,7 @@ def run_vm(
         "STUB_MISSING": str(missing),
         "STUB_RUN_PID": str(tmp_path / "run.pid"),
         "STUB_SLEEP": "30" if signal_after_start else "",
+        **(extra or {}),
     }
     if signal_after_start:
         process = subprocess.Popen(
@@ -270,13 +290,130 @@ def test_install_stops_the_inner_stacks_cleanly_and_waits_for_them_to_return(
 ) -> None:
     """The demo runs on the test container's own daemon. Replacing the
     container must stop it as a shutdown would, so it starts again."""
-    result, _, calls = run_vm(repo_root, tmp_path, "install", docker=INSTALL_DOCKER)
+    result, _, calls = run_vm(
+        repo_root, tmp_path, "install", "--yes", docker=INSTALL_DOCKER
+    )
 
     assert result.returncode == 0, result.stderr
     order = [
-        next(i for i, call in enumerate(calls) if marker in call)
-        for marker in ("pkill -TERM -x dockerd", "rm --force", "docker run ")
+        next(i for i, call in enumerate(calls) if call.startswith(marker))
+        for marker in (
+            "docker build ",
+            "docker exec --user 0 metrics-book-test pkill -TERM -x dockerd",
+            "docker stop --time 60 metrics-book-test",
+            "docker rm metrics-book-test",
+            "docker run ",
+        )
     ]
     assert order == sorted(order)
+    assert not [call for call in calls if "kill" in call and "TERM" not in call]
+    assert not [call for call in calls if "rm --force" in call or "rm -f" in call]
     assert "back up after 1 seconds: demo-api" in result.stderr
     assert "scratch has no restart policy" in result.stderr
+
+
+def test_install_refuses_to_stop_the_demo_without_yes(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    """Stacks that are not test objects, or are kept, go down for about a
+    minute; install names them and stops nothing unless told --yes."""
+    result, _, calls = run_vm(repo_root, tmp_path, "install", docker=INSTALL_DOCKER)
+
+    assert result.returncode == 1
+    assert "demo-api kept-db" in result.stderr
+    assert "test-api" not in result.stderr
+    assert "install --yes" in result.stderr
+    assert not [
+        call
+        for call in calls
+        if call.startswith(("docker build", "docker stop", "docker rm", "docker run"))
+    ]
+    assert not [call for call in calls if "pkill" in call]
+
+
+def test_install_refuses_a_container_whose_data_is_not_on_the_volume(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    result, _, calls = run_vm(
+        repo_root,
+        tmp_path,
+        "install",
+        "--yes",
+        docker=INSTALL_DOCKER,
+        extra={"STUB_DATA": ""},
+    )
+
+    assert result.returncode == 1
+    assert "not metrics-book-test-docker" in result.stderr
+    assert not [
+        call
+        for call in calls
+        if call.startswith(("docker stop", "docker rm", "docker run"))
+    ]
+
+
+def test_install_says_where_the_container_moved_on_the_bridge(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    """Whatever on the host reaches the demo, such as its proxy, points at the
+    container's bridge address; a new address must not pass silently."""
+    result, _, _ = run_vm(
+        repo_root,
+        tmp_path,
+        "install",
+        "--yes",
+        docker=INSTALL_DOCKER,
+        extra={"STUB_ADDRESS_AFTER": "172.17.0.3"},
+    )
+
+    assert result.returncode == 1
+    assert "was at 172.17.0.2" in result.stderr
+    assert "now at 172.17.0.3" in result.stderr
+
+
+def test_migrate_removes_only_unlabelled_api_test_stacks(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    result, _, calls = run_vm(repo_root, tmp_path, "migrate", docker=INSTALL_DOCKER)
+
+    assert result.returncode == 0, result.stderr
+    downs = [call for call in calls if " compose " in call]
+    assert downs == [
+        "docker exec metrics-book-test docker compose --project-name "
+        "mb_api_test_old down --volumes --remove-orphans"
+    ]
+    removed = [call for call in calls if "network rm" in call]
+    assert removed == [
+        "docker exec metrics-book-test docker network rm mb_api_test_old_default"
+    ]
+
+
+def test_a_step_of_finish_that_fails_does_not_skip_the_rest(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    """finish runs as an EXIT trap under set -e: one failing step must not
+    skip the reaper, the summary or the run's exit status after it."""
+    result, checkouts, calls = run_vm(
+        repo_root,
+        tmp_path,
+        "proof",
+        SHA,
+        "--",
+        "true",
+        status=3,
+        extra={"STUB_UNLOCK_STATUS": "1"},
+    )
+
+    assert result.returncode == 3, result.stderr
+    assert [call for call in calls if "dev clean" in call]
+    assert summary(checkouts, "proof")["exit_code"] == 3
+
+
+def test_a_command_with_tabs_and_newlines_still_writes_valid_json(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    _, checkouts, _ = run_vm(
+        repo_root, tmp_path, "proof", SHA, "--", "printf", "a\tb\nc\r", 'q"\\'
+    )
+
+    assert summary(checkouts, "proof")["command"] == 'printf a\tb\nc\r q"\\'

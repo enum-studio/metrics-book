@@ -633,6 +633,43 @@ def test_the_test_image_caps_buildkit_cache_at_50_gb(repo_root: Path) -> None:
     assert command[option + 1] == "/etc/docker/daemon.json"
 
 
+def test_setup_adds_to_an_existing_daemon_json_without_dropping_settings(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    """A devcontainer's daemon.json may hold labels, builder or log settings
+    of its own: setup.sh adds the test host's and keeps the rest."""
+    setup = (repo_root / "stack/dev/setup.sh").read_text()
+    script = re.search(r"<< 'EOF'\n(const \{ existsSync.*?)\nEOF\n", setup, re.S)
+    assert script, "setup.sh no longer merges daemon.json with node"
+    current = tmp_path / "daemon.json"
+    current.write_text(
+        json.dumps(
+            {
+                "labels": ["team=data"],
+                "builder": {"gc": {"enabled": False, "policy": []}},
+                "log-opts": {"max-size": "5m", "compress": "true"},
+                "dns": ["192.0.2.1"],
+            }
+        )
+    )
+    merged = subprocess.run(
+        ["node", "-", str(repo_root / "stack/dev/test-daemon.json"), str(current)],
+        input=script.group(1),
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert json.loads(merged.stdout) == {
+        "labels": ["team=data", "org.metrics-book.test-host=true"],
+        "builder": {
+            "gc": {"enabled": True, "policy": [], "defaultMaxUsedSpace": "50GB"}
+        },
+        "log-driver": "json-file",
+        "log-opts": {"max-size": "10m", "max-file": "3", "compress": "true"},
+        "dns": ["192.0.2.1"],
+    }
+
+
 def test_the_devcontainer_has_docker_in_docker_node_24_and_python_3_13(
     repo_root: Path,
 ) -> None:

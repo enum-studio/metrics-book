@@ -9,6 +9,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -165,6 +166,13 @@ export function checkoutName(): string {
 
 /** The label every warm container of one Vitest run carries. */
 export const RUN_LABEL = "metrics-book.api-run";
+
+/**
+ * The label mb dev clean reads: which checkout made a container, volume or
+ * network. A leaked object whose checkout is gone, or older than its limit,
+ * is removed; one without it never is.
+ */
+export const CHECKOUT_LABEL = `org.metrics-book.test-checkout=${realpathSync(CHECKOUT)}`;
 
 function engineFor(url: URL): SemanticEngine {
   return createSemanticEngine({
@@ -445,9 +453,11 @@ async function launch(options: {
     if (options.repositoryVolume) {
       // Keep repeated compiler file checks inside Docker rather than the host mount.
       volume = name;
-      run("docker", ["volume", "create", volume]);
+      run("docker", ["volume", "create", "--label", CHECKOUT_LABEL, volume]);
       seed = run("docker", [
         "create",
+        "--label",
+        CHECKOUT_LABEL,
         "--name",
         `${name}-seed`,
         "--network",
@@ -481,7 +491,10 @@ async function launch(options: {
       "--name",
       name,
       ...(options.network ? ["--network", options.network] : []),
-      ...(options.labels ?? []).flatMap((label) => ["--label", label]),
+      ...[CHECKOUT_LABEL, ...(options.labels ?? [])].flatMap((label) => [
+        "--label",
+        label,
+      ]),
       "--publish",
       "127.0.0.1::7878",
       "--read-only",

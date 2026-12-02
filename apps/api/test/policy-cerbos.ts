@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
 import { z } from "zod";
-import { checkoutName, RUN_LABEL } from "./anfra-fixture.js";
+import { checkoutName, CHECKOUT_LABEL, RUN_LABEL } from "./anfra-fixture.js";
 
 const CHECKOUT = fileURLToPath(new URL("../../../", import.meta.url));
 const CONFIG = join(CHECKOUT, "stack/cerbos/config.yaml");
@@ -77,6 +77,8 @@ export function startPolicyCerbos(options: {
       "--init",
       "--name",
       name,
+      "--label",
+      CHECKOUT_LABEL,
       ...(runId ? ["--label", `${RUN_LABEL}=${runId}`] : []),
       "--read-only",
       "--user=10001:10001",

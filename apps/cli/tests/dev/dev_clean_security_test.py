@@ -230,7 +230,7 @@ def test_only_old_labelled_objects_nothing_uses_are_listed(
     }
 
 
-def test_a_running_container_goes_only_when_its_owner_or_checkout_is_gone(
+def test_a_running_container_goes_only_when_its_owner_is_gone(
     docker: FakeDocker, tmp_path: Path
 ) -> None:
     checkout = tmp_path / "checkout"
@@ -242,6 +242,7 @@ def test_a_running_container_goes_only_when_its_owner_or_checkout_is_gone(
         Running=True,
         Labels=labels(checkout) | {OWNER: "gone"},
     )
+    # A path missing here may be another machine's, as a devcontainer's is.
     docker.container(
         "checkout-gone",
         "image",
@@ -250,12 +251,19 @@ def test_a_running_container_goes_only_when_its_owner_or_checkout_is_gone(
         Labels={CHECKOUT: str(tmp_path / "deleted")},
     )
     docker.container(
+        "checkout-and-owner-gone",
+        "image",
+        OLD,
+        Running=True,
+        Labels={CHECKOUT: str(tmp_path / "deleted"), OWNER: "gone"},
+    )
+    docker.container(
         "api-stack", "image", OLD, Running=True, Labels={CHECKOUT: str(checkout)}
     )
 
     assert planned(docker) == {
         "owner-gone": "owner_gone",
-        "checkout-gone": "checkout_gone",
+        "checkout-and-owner-gone": "owner_gone",
     }
 
 
@@ -374,7 +382,6 @@ def test_finished_clones_go_with_every_object_labelled_with_them(
         "main",
         "results",
         f"{running}.lock",
-        f"{done}.lock",
     }
     assert docker.containers == {}
 
@@ -594,3 +601,64 @@ def test_a_clone_another_stack_mounts_stays_with_its_objects(
         "its-test": "checkout_done",
         str(clone.resolve()): "checkout_done",
     }
+
+
+def make_clone(root: Path, sha: str, *, results: bool, hours: float) -> Path:
+    clone = root / sha
+    (clone / ".metrics_book/state").mkdir(parents=True)
+    if results:
+        (root / "results" / sha / "proof-1").mkdir(parents=True)
+        (root / "results" / sha / "proof-1" / "summary.json").write_text("{}")
+    when = (NOW - timedelta(hours=hours)).timestamp()
+    for path in (clone / ".metrics_book/state", clone / ".metrics_book", clone):
+        os.utime(path, (when, when))
+    return clone
+
+
+def test_a_clone_still_worked_in_or_used_is_not_abandoned(
+    docker: FakeDocker, tmp_path: Path
+) -> None:
+    """A run started by hand, with no lock, writes below the clone's top
+    folder and leaves containers carrying its label."""
+    root = tmp_path / "checkouts"
+    idle = make_clone(root, "1" * 40, results=False, hours=30)
+    busy = make_clone(root, "2" * 40, results=False, hours=30)
+    (busy / ".metrics_book/state/docker-runs").mkdir()
+    labelled = make_clone(root, "3" * 40, results=False, hours=30)
+    docker.container(
+        "stopped-test", "image", OLD, Labels={CHECKOUT: str(labelled.resolve())}
+    )
+    owned = make_clone(root, "4" * 40, results=True, hours=30)
+    docker.container(
+        "live-run",
+        "image",
+        OLD,
+        Running=True,
+        Labels={CHECKOUT: str(owned.resolve()), OWNER: "1"},
+    )
+
+    # The old stopped test container goes now; its clone waits a round.
+    assert planned(docker, checkouts=root.resolve()) == {
+        "stopped-test": "stale",
+        str(idle.resolve()): "checkout_abandoned",
+    }
+
+
+def test_a_dry_run_makes_no_lock_file_and_a_linked_lock_is_refused(
+    docker: FakeDocker, tmp_path: Path
+) -> None:
+    root = tmp_path / "checkouts"
+    plain = make_clone(root, "5" * 40, results=True, hours=30)
+    linked = make_clone(root, "6" * 40, results=True, hours=30)
+    (root / f"{linked.name}.lock").symlink_to(tmp_path / "elsewhere")
+
+    assert planned(docker, checkouts=root.resolve()) == {
+        str(plain.resolve()): "checkout_done"
+    }
+    assert not (root / f"{plain.name}.lock").exists()
+    assert not (tmp_path / "elsewhere").exists()
+
+
+def test_times_docker_leaves_out_count_as_now() -> None:
+    assert clean._hours(clean._time(""), NOW) < 1
+    assert clean._hours(clean._cache_time({"LastUsedAt": "soon"}), NOW) < 1

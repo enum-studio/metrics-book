@@ -128,15 +128,45 @@ a worktree: a worktree's `.git` points outside the mount.
 A stack can run on the container's own daemon beside the tests, as the
 public demo does. Replacing the container keeps it: the inner daemon's images,
 containers and volumes live on the `metrics-book-test-docker` volume, which
-the new container mounts again. `install` stops the inner daemon first, as a
-host shutdown would, so every inner container gets SIGTERM and Postgres
-shuts down cleanly. Then it starts the new container, whose daemon starts
-again each container with the restart policy `always` or `unless-stopped`,
-as every service in `stack/compose.yml` has. `install` waits up to three
-minutes until each of those runs again, names them, and fails naming any
-that did not. A container without such a policy stays stopped, and `install`
-names it first. The cleanup never touches such a stack: its objects carry no
-test label, and a clone a running container bind-mounts is never removed.
+the new container mounts again. `install` checks that the running container
+keeps its data on that volume and refuses otherwise, since replacing it would
+lose every inner image, container and volume.
+
+Replacing the container takes such a stack down for about a minute. When one
+runs (an inner container with no test label, or one labelled
+`docker-stack-reaper.keep=true`), `install` names it and stops nothing;
+`install --yes` accepts the outage. It builds the image first, then stops the
+inner daemon as a host shutdown would, so every inner container gets SIGTERM
+and Postgres shuts down cleanly, waiting up to two minutes for it. Then it
+stops the container with a 60 second grace and starts the new one, whose
+daemon starts again each container with the restart policy `always` or
+`unless-stopped`, as every service in `stack/compose.yml` has. `install`
+waits up to three minutes until each of those runs again, names them, and
+fails naming any that did not. A container without such a policy stays
+stopped, and `install` names it first.
+
+Something on the host may reach an inner stack through the container's
+address on Docker's bridge, as the demo's proxy does. A new container usually
+gets the same address, but not always, so `install` compares the address
+before and after and fails naming both when it moved: point the proxy at the
+new one.
+
+The cleanup never touches such a stack: its objects carry no test label, and
+a clone a running container bind-mounts is never removed.
+
+### Once, on a VM set up before the test labels
+
+Api test stacks made before the labels (Compose projects `mb_api_test_*`)
+and their networks carry none, so `mb dev clean` never removes them, and
+their fixed subnets make later stacks fail with "Pool overlaps with other one
+on this address space". Remove them once, while no run is going:
+
+```bash
+/srv/checkouts/main/stack/dev/test-vm.sh migrate
+```
+
+It downs each unlabelled `mb_api_test_*` project with its volumes and removes
+the unlabelled `mb_api_test_*` networks left. It touches nothing else.
 
 The private cgroup namespace keeps controller setup inside the test container.
 On cgroup v2, the entrypoint refuses to move processes or enable controllers
