@@ -222,6 +222,7 @@ def remote_refusal(
                 *codes.TEAM_ALERT_CODES,
                 codes.PAGES_EXPORT_NOT_YET,
                 codes.PAGES_EXPORT_OFF,
+                codes.PAGE_TOO_MANY_QUERIES,
             ):
                 code = api_error
             safe_field = _text(body["field"], sensitive_forms, percent_patterns)

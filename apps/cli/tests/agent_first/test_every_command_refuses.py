@@ -135,6 +135,7 @@ REMOTE_ARGV = {
     "alerts create": "alerts create shop.sales --label test --above 1",
     "alerts remove": "alerts remove 00000000-0000-4000-8000-000000000001",
     "page export": "page export missing --markdown --out page.md",
+    "pages plan": "pages plan missing",
     "actions status": "actions status 00000000-0000-4000-8000-000000000001",
     "notifications settings": "notifications settings",
     "notifications set": "notifications set --channel inbox",
