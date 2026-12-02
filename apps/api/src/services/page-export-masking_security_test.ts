@@ -24,6 +24,7 @@ import { createAlertService } from "./alerts.js";
 import { maskingKey, tagPolicy } from "./masking.js";
 import { createPageExports } from "./page-exports.js";
 import { createPageMarkdown } from "./page-markdown.js";
+import { createPageRead, type PageReadLine } from "./page-read.js";
 import { createPageService } from "./pages.js";
 import { createQueryService } from "./query.js";
 import { createQueryResultStore } from "./query-results-store.js";
@@ -234,7 +235,15 @@ function exports(
       now: () => NOW,
     }),
   });
-  return { pageExports, queries, alerts };
+  const pageRead = createPageRead({
+    pages: pageService,
+    catalog: fixture.catalog,
+    queries,
+    datasets: { rowRules: () => [] },
+    limiter: createRateLimiter(pool, { limit: 1000, windowSeconds: 86400 }),
+    now: () => NOW,
+  });
+  return { pageExports, queries, alerts, pageRead };
 }
 
 // The renderer's principal: the requester, narrowed to what the export pinned.
@@ -454,6 +463,43 @@ describe("a page export", () => {
     // The file shows pii masked, as the requester sees it: released.
     const released = await pageExports.get(viewer, exportId);
     expect(released.file).not.toBeNull();
+  });
+
+  it("keeps a masked requester's export masked when it reads through the page read", async () => {
+    const { pageExports, pageRead } = exports();
+    const viewer = await exporter(["viewer"]);
+    const exportId = await queued(pageExports, viewer, "sales/customers");
+    const principal = await renderer(viewer, exportId);
+    if (principal.page_export === undefined) throw new Error("No export");
+    const started = await pageRead.start(
+      {
+        ...principal,
+        page_export: { ...principal.page_export, format: "pdf" },
+      },
+      "sales/customers",
+      {},
+      randomUUID(),
+    );
+    const lines: PageReadLine[] = [];
+    await started.run((line) => {
+      lines.push(line);
+    });
+    expect(lines.at(-1)).toMatchObject({ done: true });
+    const answers = lines.flatMap((line) =>
+      "answer" in line ? [line.answer] : [],
+    );
+    expect(answers.length).toBeGreaterThan(0);
+    for (const answer of answers) {
+      expect(answer.masked_fields?.map((each) => each.tag)).toEqual(["pii"]);
+      const column = answer.result.fields.indexOf(
+        answer.masked_fields?.[0]?.field ?? "",
+      );
+      // Every value is a keyed hash; a missing customer stays missing.
+      const values = answer.result.records.map((row) => row[column]);
+      expect(values.some((value) => typeof value === "string")).toBe(true);
+      for (const value of values)
+        if (value !== null) expect(value).toMatch(/^h_[0-9a-f]{16}$/u);
+    }
   });
 
   it("never releases the file of a row that was not done when the poll began", async () => {
