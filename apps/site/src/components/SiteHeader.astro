@@ -11,6 +11,7 @@
 // The filled tile, as in the favicon and the share image (Martin, 2 December 2026).
 import mark from "@enum-studio/tokens/tile.svg?raw";
 import { LINKS, repositoryLink } from "../links";
+import Logo from "./Logo.astro";
 import ThemeSwitch from "./ThemeSwitch.astro";
 
 interface Props {
@@ -186,7 +187,10 @@ const chevron =
     <div class="end">
       <slot name="tools" />
       <ThemeSwitch />
-      {repository && <a class="plain github" href={repository}>GitHub</a>}
+      {repository && <a class="plain github" href={repository}>
+            <Logo name="GitHub" size={16} />
+            GitHub
+          </a>}
       <a class="btn btn-primary btn-small" href={LINKS.demo}><span class="long">Open the live demo</span><span class="short">Live demo</span></a>
       {
         phoneMenu && (
