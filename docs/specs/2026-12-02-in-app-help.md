@@ -153,8 +153,8 @@ guides, because to a reader both are guides.
   are stable: once `hide:` and `replaces:` name them (A4) they are part of
   the project format. Renaming or removing one is a major version under rule
   16, with an `mb upgrade` migration that rewrites `hide:` and `replaces:`.
-- A dev command, `pnpm --filter @metrics-book/docs app-guides`, compiles
-  every `use/` page into a guide page:
+- `apps/cli/src/metrics_book/app_guides.py` compiles every `use/` page into
+  a guide page:
   - `page:` is the title and `subtitle:` the description;
   - `kind: guide` and `audience: everyone`;
   - one section per H2, holding one `prose` block;
@@ -165,11 +165,11 @@ guides, because to a reader both are guides.
     as they are; A9 changes only its classes.
 
   The result is committed as `apps/cli/src/metrics_book/assets/app_guides/`,
-  with `screens`, `feature` and `order` kept beside each page, so the CLI
-  wheel carries it. An `apps/docs` vitest runs the compiler and fails when
-  the folder differs, since the compiler is Node and the Python fast suite
-  has none. Writers run the command after editing a `use/` page, as they run
-  `mb fmt`.
+  with `screens`, `feature` and `order` in its `index.json`, so the CLI wheel
+  carries it. `apps/cli/scripts/sync_assets.py` writes it, as it writes every
+  other copy the core keeps of its own files, and its check fails when the
+  folder differs from its source. Writers run that script after editing a
+  `use/` page. The compiler is Python so the check needs no Node.
 - `mb build` adds the app guides to the project's page catalog under the
   reserved path `metrics-book/<slug>`, such as `metrics-book/goals`. From
   there on they are pages like any other:
@@ -331,14 +331,15 @@ their own (A3) and passes `mb check --all`.
 | `pages.reserved_path` | A project page under `pages/metrics-book/` | Move it, with a free path named |
 | `pages.app_guide_too_long` | A project app guide over 3 minutes | Split it by screen, with the minutes of each section |
 
-**Fast suite:**
+**CLI tests (`apps/cli/tests/test_app_guides.py` and the asset sync):**
 
+- `assets/app_guides/` is what the compiler makes of `use/`.
 - Every core app guide is 3 minutes or less.
+- The compiler refuses a page it cannot turn into a guide: an H1, an image,
+  raw HTML, `[[...]]`, a link other than `use/` or `app:`, and wrong
+  frontmatter.
 
 **Docs (`apps/docs` vitest, beside `conventions.test.ts`):**
-
-- **Sync.** `apps/cli/src/metrics_book/assets/app_guides/` matches what the
-  compiler makes of `use/`.
 
 - **Frontmatter.** Every `use/` page has `title`, `description`, `screens` and
   `order`, and its `feature` is a known value.
@@ -534,12 +535,12 @@ Its reading time does not change, because the words are the same.
 | Wave | Area | Work |
 |---|---|---|
 | T | packages/tokens, apps/docs | `prose.css` moved out of `docs.css` and exported; the `MarkdownContent` override; the test that keeps reading rules out of `docs.css`; a tokens version bump |
-| A | apps/docs | The `use/` folder and its 12 guides, `readers.md` linking the group, the sidebar group, the `app:` remark plugin, the `app-guides` compile command, and the sync, frontmatter, Markdown and voice tests |
-| B | apps/cli, templates | The committed `assets/app_guides/` and its length test; `mb build` adding them under `metrics-book/`; the `using` key and the seven refusals; the template's example guide and its start guide's titles and callout; `mb pages --help` documenting `using` |
+| A | apps/docs | The `use/` folder and its 12 guides, `readers.md` linking the group, the sidebar group, the `app:` remark plugin, the compiler in `app_guides.py` with its committed output and tests, the asset sync, and the frontmatter, Markdown and voice tests |
+| B | apps/cli, templates | `mb build` adding them under `metrics-book/`; the `using` key and the seven refusals; the template's example guide and its start guide's titles and callout; `mb pages --help` documenting `using` |
 | C | apps/api | `getShell`'s `using` list and the book group it adds when a project has none; the book answer's "Using Metrics Book" group; `get_page("book")`; the tool description line; the security test cases |
 | D | apps/web | The Overview group, `/book/using`, the left column's sub-link, the guide header's eyebrow, the Metrics Book in every project, each screen's help link, the guide look (A9: `prose.css` imported, `MarkdownContent`'s `look` prop, the header, section titles and `.panel` on the figure blocks, "On this page"), and the coverage and order tests |
 
-T and A can start at once. B needs A's compiler and guides, and C needs B's
+T and A can start at once. B needs A's compiled guides, and C needs B's
 catalog entries. D's look needs T, and the rest of D builds on C's answer
 shape, which this spec fixes, so D can start against a stub.
 The 12 guides in A are the most work. They go through the site's copy review,
