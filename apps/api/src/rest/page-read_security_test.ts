@@ -519,7 +519,8 @@ describe("the route around the stream", () => {
     const secret = "row-value-4711";
     const target = services([], {
       log: createLogger("debug", (line) => lines.push(line)),
-      failEmit: new Error(`the sink broke\non ${secret}`),
+      // The second line looks like a stack frame and must still stay out.
+      failEmit: new Error(`the sink broke\n    at ${secret}`),
     }).app();
     const viewer = await signIn(fixture.built, ["viewer"]);
     const response = await read(target, "sales/overview", {

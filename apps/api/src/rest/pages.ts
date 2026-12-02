@@ -237,8 +237,11 @@ export function pageRoutes(
                     stream.close();
                   },
                   (error: unknown) => {
-                    logStreamFailure(logger, requestId, stream.signal, error);
-                    stream.abort(error);
+                    try {
+                      logStreamFailure(logger, requestId, stream.signal, error);
+                    } finally {
+                      stream.abort(error);
+                    }
                   },
                 )
                 .finally(release)
@@ -273,12 +276,23 @@ function logStreamFailure(
     ...(!left &&
       error instanceof Error &&
       error.stack !== undefined && {
-        stack: error.stack
-          .split("\n")
-          .filter((line) => /^\s+at /.test(line))
-          .join("\n"),
+        stack: stackFrames(error.stack, String(error)),
       }),
   };
   if (left) logger.info("page read stopped by its client", fields);
   else logger.error("page read failed mid stream", fields);
+}
+
+/**
+ * The frames of a stack without its header, which repeats the error's name
+ * and message: the message could quote a value, even on a line that looks
+ * like a frame. A stack that does not start with its header gives nothing.
+ */
+function stackFrames(stack: string, header: string) {
+  if (!stack.startsWith(header)) return "";
+  return stack
+    .slice(header.length)
+    .split("\n")
+    .filter((line) => /^\s+at /.test(line))
+    .join("\n");
 }
