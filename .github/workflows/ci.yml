@@ -57,6 +57,9 @@ jobs:
           package-manager-cache: false
       # Node 24 ships corepack, which installs the pnpm that package.json pins.
       - run: corepack enable && pnpm install --frozen-lockfile
+      # astro:content's types are generated, not committed; without them ESLint
+      # reads the docs collection as `any`.
+      - run: pnpm --dir apps/docs exec astro sync
       - run: pnpm lint
       - run: pnpm --dir apps/api typecheck
       - run: pnpm --dir apps/web typecheck
