@@ -1,3 +1,4 @@
+import { tableRecordKey } from "@metrics-book/charts/page-queries";
 import { queryOptions } from "@tanstack/react-query";
 import { reportDataset } from "../../../reports/data";
 import { datasetQuery } from "../../../catalog/dataset/queries";
@@ -212,11 +213,11 @@ export const customDataQuery = (
         case "table": {
           const privateViewer =
             viewer === null || viewer === "anonymous" ? null : viewer;
-          const key =
-            privateViewer === null
-              ? undefined
-              : props.recordTypes?.find((type) => type.entity === inputs.rows)
-                  ?.key;
+          const key = tableRecordKey(
+            inputs,
+            props.recordTypes,
+            privateViewer === null,
+          );
           const result = await client.query(
             tableQuery(
               inputs,

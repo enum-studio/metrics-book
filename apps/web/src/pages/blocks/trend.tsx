@@ -4,6 +4,7 @@ import {
   relativeChange,
   type NumberBrand,
 } from "@metrics-book/charts";
+import { trendTabPlanned } from "@metrics-book/charts/page-queries";
 import { useQuery } from "@tanstack/react-query";
 import { ChartLine, Table } from "lucide-react";
 import { useNavigate, useLocation } from "@tanstack/react-router";
@@ -176,15 +177,22 @@ function TrendLine({
   const viewerFailure = usePageViewerFailure();
   const descriptor = usePageMetricRead(scope, metric);
   const read = useBlockRead();
+  // The page read answers the tab the trend opens on. Another tab reads on
+  // its own once the reader opens it, as a table's next page does.
+  const planned = trendTabPlanned(props.inputs, index);
   const query = trendData(
     metric,
     props,
     grain,
     descriptor ?? undefined,
-    partSource(read ?? undefined, `trend:${String(index)}`),
+    planned
+      ? partSource(read ?? undefined, `trend:${String(index)}`)
+      : undefined,
   );
   const trend = useQuery(
-    descriptor === null || read === null ? { ...query, enabled: false } : query,
+    descriptor === null || (planned && read === null)
+      ? { ...query, enabled: false }
+      : query,
   );
   const viewer = !annotate || scope === "anonymous" ? null : scope;
   const notes = useQuery({

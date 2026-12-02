@@ -9,6 +9,7 @@ import {
 import {
   ANONYMOUS_TABLE_ROWS,
   columnsOf,
+  readPlansTable,
   tableQuery as tableAql,
 } from "@metrics-book/charts/page-queries";
 import type { PageFilters } from "../../filters";
@@ -132,15 +133,14 @@ export const tableQuery = (
           return { answer, rows, rawRows };
         };
         // The page read plans the table's query without a record key: a
-        // record key that changes the query is read here, as before.
+        // record key that changes the query is read here, and the read,
+        // deciding by the same rule, plans nothing for it.
         const planned =
           source !== undefined &&
-          (recordKey === undefined ||
-            tableAql(inputs, detail, {
-              ...options,
-              recordKey: undefined,
-              date: definitions[0]?.values?.date ?? null,
-            })?.aql === aql);
+          readPlansTable(inputs, detail, {
+            ...options,
+            date: definitions[0]?.values?.date ?? null,
+          });
         const { answer, rows, rawRows } = planned
           ? await pagePart(client, source, "table", signal).then((first) =>
               first.next_cursor === null

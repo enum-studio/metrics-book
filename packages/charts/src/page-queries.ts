@@ -1,4 +1,8 @@
-import { guideRanges, rangeFilter, type Range } from "@metrics-book/charts/page-filters";
+import {
+  guideRanges,
+  rangeFilter,
+  type Range,
+} from "@metrics-book/charts/page-filters";
 
 // The AQL each page block sends for its data, shared by the browser, which
 // sends it per block today, and the api's page read, which plans it
@@ -53,6 +57,22 @@ export function figureRanges(
   if (filtered) return { range: page.range, comparison: page.comparison };
   return guideRanges(today);
 }
+
+/** A block a project's script draws (`draw:`) instead of the built-in drawing. */
+export const drawnByScript = (inputs: Readonly<Record<string, unknown>>) =>
+  inputs.draw !== undefined;
+
+/**
+ * Whether the page read answers a trend's metric at `index`. The trend shows
+ * its first metric when the page opens, and its chosen metric lives only in
+ * the browser, so the read plans that tab alone; any other tab reads on its
+ * own once opened. A script gets every metric's series, so a drawn trend has
+ * every tab planned.
+ */
+export const trendTabPlanned = (
+  inputs: Readonly<Record<string, unknown>>,
+  index: number,
+) => index === 0 || drawnByScript(inputs);
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -270,4 +290,38 @@ export function tableQuery(
     limit: options.anonymous ? ANONYMOUS_TABLE_ROWS + 1 : 50_000,
     page_size: 1000,
   };
+}
+
+/**
+ * The record key a table's rows carry for a reader: the key of the page's
+ * record type for the rows' entity, for a signed-in reader only.
+ */
+export const tableRecordKey = (
+  inputs: Readonly<Record<string, unknown>>,
+  recordTypes:
+    | readonly { entity?: string | undefined; key?: string | undefined }[]
+    | undefined,
+  anonymous: boolean,
+): string | undefined =>
+  anonymous
+    ? undefined
+    : recordTypes?.find((type) => type.entity === inputs.rows)?.key;
+
+/**
+ * Whether the page read answers a table's first page. The read plans the
+ * table without a record key, so a record key that changes the query leaves
+ * the table to read its own, and the read plans nothing for it.
+ */
+export function readPlansTable(
+  inputs: Readonly<Record<string, unknown>>,
+  schema: TableSchema,
+  options: Parameters<typeof tableQuery>[2],
+): boolean {
+  if (options.recordKey === undefined) return true;
+  const keyed = tableQuery(inputs, schema, options);
+  const plain = tableQuery(inputs, schema, {
+    ...options,
+    recordKey: undefined,
+  });
+  return keyed?.aql === plain?.aql;
 }

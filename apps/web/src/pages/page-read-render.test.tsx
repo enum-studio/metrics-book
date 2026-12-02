@@ -53,11 +53,30 @@ const answer = (value: number) => ({
 const READ = "/api/v1/pages/sales%2Foverview/read";
 const line = (value: unknown) => `${JSON.stringify(value)}\n`;
 
+/** A series answer: one point per bucket. */
+const series = (points: readonly (readonly [string, number])[]) => ({
+  ...answer(0),
+  columns: [],
+  result: { fields: ["bucket", "value"], records: points.map((p) => [...p]) },
+});
+
 /**
- * Opens a page of a tile block above a notice block. Its read answers from a
- * body the test writes to; any other data request fails the test.
+ * Opens a page of a tile block above a notice block, or of the blocks given.
+ * Its read answers from a body the test writes to; any other data request
+ * fails the test unless `query` answers `/api/v1/query`.
  */
-async function openPage() {
+async function openPage({
+  at = "/pages/sales/overview",
+  blocks = [
+    { kpi_tiles: { metrics: [SALES] } },
+    { notice: { metric: ORDERS, text: "Orders so far: {value}." } },
+  ],
+  query,
+}: {
+  at?: string;
+  blocks?: Page["sections"][number]["blocks"];
+  query?: (body: unknown) => unknown;
+} = {}) {
   const encoder = new TextEncoder();
   let control!: ReadableStreamDefaultController<Uint8Array>;
   const body = new ReadableStream<Uint8Array>({
@@ -71,7 +90,10 @@ async function openPage() {
     // Recording the visit is no data read.
     if (path === "/api/v1/me/recents")
       return new Response(null, { status: 204 });
-    requests.push({ path, body: await request.json() });
+    const sent: unknown = await request.json();
+    requests.push({ path, body: sent });
+    if (path === "/api/v1/query" && query !== undefined)
+      return Response.json(query(sent));
     if (path !== READ) throw new Error(`The page asked for ${path}`);
     return new Response(body, {
       headers: { "content-type": "application/x-ndjson" },
@@ -86,19 +108,12 @@ async function openPage() {
         "shop.orders": { ...DESCRIBED, label: "Orders" },
       },
     },
-    sections: [
-      {
-        blocks: [
-          { kpi_tiles: { metrics: [SALES] } },
-          { notice: { metric: ORDERS, text: "Orders so far: {value}." } },
-        ],
-      },
-    ],
+    sections: [{ blocks }],
   };
-  await openAt("/pages/sales/overview", (client) => {
+  await openAt(at, (client) => {
     client.setQueryData(pageQuery(PAGE.path).queryKey, page);
     // The page's read and the blocks' own queries run; the rest is seeded.
-    for (const name of ["read", "tile", "notice"])
+    for (const name of ["read", "tile", "notice", "trend"])
       client.setQueryDefaults(["pages", name], { enabled: true });
   });
   return {
@@ -172,4 +187,64 @@ it("fails the blocks still waiting with the read's stop, and keeps the blocks th
   });
   expect(tile()).toBe("1,200");
   expect(page.requests).toHaveLength(1);
+});
+
+it("draws a trend's first tab from the read, and reads another tab on its own once opened", async () => {
+  const queried: unknown[] = [];
+  const page = await openPage({
+    at: "/pages/sales/overview?trend.0.0.view=table",
+    blocks: [
+      {
+        trend: {
+          metrics: [SALES, ORDERS],
+          compare: false,
+          annotations: false,
+        },
+      },
+    ],
+    query: (body) => {
+      queried.push(body);
+      return series([["2026-10-01", 77]]);
+    },
+  });
+  await vi.waitFor(() => {
+    expect(page.requests).toHaveLength(1);
+  });
+  const rows = () =>
+    [...document.querySelectorAll("[data-block=trend] tbody tr")].map(
+      (row) => row.textContent,
+    );
+  await page.write(
+    line({
+      block: "0.0",
+      part: "trend:0:current",
+      answer: series([
+        ["2026-10-01", 1200],
+        ["2026-10-02", 1300],
+      ]),
+    }) + line({ done: true, queries: 1, timings: [] }),
+  );
+  await vi.waitFor(() => {
+    expect(rows().join(" ")).toContain("1,300");
+  });
+  // The first tab came from the read alone.
+  expect(page.requests.map((request) => request.path)).toEqual([READ]);
+  const tab = [...document.querySelectorAll("[role=tab]")].find(
+    (each) => each.getAttribute("title") === "orders",
+  );
+  if (!(tab instanceof HTMLElement)) throw new Error("No orders tab");
+  act(() => {
+    tab.click();
+  });
+  await vi.waitFor(() => {
+    expect(rows().join(" ")).toContain("77");
+  });
+  // One query of its own for the tab the read did not plan, and no second read.
+  expect(page.requests.map((request) => request.path)).toEqual([
+    READ,
+    "/api/v1/query",
+  ]);
+  expect(queried).toHaveLength(1);
+  expect(queried[0]).toHaveProperty("dataset", "shop");
+  expect(JSON.stringify(queried[0])).toContain("value: orders");
 });

@@ -3,6 +3,7 @@ import { useQueries, useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { formatValue } from "@metrics-book/charts";
+import { tableRecordKey } from "@metrics-book/charts/page-queries";
 import { brandQuery } from "../../../shell/brand";
 import { DataRow, DataTable, type Column } from "../../../shell/data-table";
 import { Loading } from "../../../shell/states";
@@ -46,10 +47,11 @@ export default function Table(props: BlockProps) {
   const declared = columnsOf(inputs).filter(
     (column) => privateViewer !== null || column.kind !== "record",
   );
-  const recordKey =
-    privateViewer === null
-      ? undefined
-      : page?.record_types?.find((type) => type.entity === inputs.rows)?.key;
+  const recordKey = tableRecordKey(
+    inputs,
+    page?.record_types,
+    privateViewer === null,
+  );
   const read = useBlockRead();
   const query = tableQuery(
     inputs,

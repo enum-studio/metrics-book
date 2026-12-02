@@ -2,10 +2,14 @@ import type { QueryInput, Range } from "@metrics-book/charts/page-filters";
 import { trendGrain } from "@metrics-book/charts/page-filters";
 import {
   columnsOf,
+  drawnByScript,
+  readPlansTable,
   seriesAql,
   statementLabel,
   statementQuery,
   tableQuery,
+  tableRecordKey,
+  trendTabPlanned,
   type TableSchema,
 } from "@metrics-book/charts/page-queries";
 import type { OwnAsk, PageAsk, ScalarAsk } from "./page-plan.js";
@@ -52,6 +56,8 @@ export type PageReadContext = {
   anonymous: boolean;
   /** The project's areas, for a metrics block's reading order. */
   areas?: readonly { name: string }[];
+  /** The page's record types the reader may see, whose keys a table's rows may carry. */
+  recordTypes?: readonly { entity?: string; key?: string }[];
 };
 
 /** A part the read answers with a refusal without running a query. */
@@ -95,9 +101,12 @@ export function scopedInput(
 }
 
 /**
- * Every query-backed part of a page, top of the page first. Blocks that read
- * nothing through the query service (prose, records, alerts, bridge,
- * drivers, custom, glossary, naming, metric lists and cards) ask nothing.
+ * Every query-backed part of a page that the page's first render reads, top
+ * of the page first. Blocks that read nothing through the query service
+ * (prose, records, alerts, bridge, drivers, custom, glossary, naming, metric
+ * lists and cards) ask nothing. Nor do the parts the browser reads on its
+ * own: a trend tab other than the first, a guide block's figures when a
+ * script draws it, and a table whose record key changes its query.
  */
 export async function pageAsks(
   context: PageReadContext,
@@ -211,12 +220,22 @@ export async function pageAsks(
     } else if (kind === "trend") {
       const grain = trendGrain(inputs.grain, range);
       for (const [index, ref] of refsOf(inputs.metrics).entries()) {
+        if (!trendTabPlanned(inputs, index)) continue;
         const name = `trend:${String(index)}`;
-        const date = await refusing(`${name}:current`, dateOf(ref));
-        if (date === null)
-          throw new RefusedAsk(
-            `${name}:current`,
-            new ServiceError(
+        // A tab's refusal is its own; the trend's other tabs still read.
+        let date: string | null;
+        try {
+          date = await refusing(`${name}:current`, dateOf(ref));
+        } catch (error) {
+          if (!(error instanceof RefusedAsk)) throw error;
+          refused.push({ ...at, part: error.part, error: error.cause });
+          continue;
+        }
+        if (date === null) {
+          refused.push({
+            ...at,
+            part: `${name}:current`,
+            error: new ServiceError(
               400,
               "metric_values.not_offered",
               `Add datasets.${ref.dataset}.date in semantic/metric_values.yml to draw this trend.`,
@@ -227,7 +246,9 @@ export async function pageAsks(
                 suggestion: `Add datasets.${ref.dataset}.date in semantic/metric_values.yml`,
               },
             ),
-          );
+          });
+          continue;
+        }
         asks.push(series(`${name}:current`, ref, date, range, grain));
         if (inputs.compare !== false && comparison !== null)
           asks.push(series(`${name}:comparison`, ref, date, comparison, grain));
@@ -238,7 +259,8 @@ export async function pageAsks(
       const date = await refusing("notice:current", dateOf(ref));
       if (date !== null) asks.push(scalar("notice:current", ref, date, range));
     } else if (kind === "table") {
-      asks.push(own("table", await refusing("table", tableAsk(inputs))));
+      const table = await refusing("table", tableAsk(inputs));
+      if (table !== null) asks.push(own("table", table));
     } else if (kind === "statement") {
       const { label, dataset } = inputs;
       if (label === undefined || context.parameter === null) return;
@@ -259,6 +281,13 @@ export async function pageAsks(
           ),
         );
       asks.push(own("statement", { dataset, ...statementQuery(label) }));
+    } else if (
+      drawnByScript(inputs) &&
+      (kind === "equation" || kind === "areas" || kind === "metrics")
+    ) {
+      // The script gets the metric's definition and the catalog tree, never
+      // a figure value, so a drawn guide block reads no figures.
+      return;
     } else if (kind === "equation") {
       const root = refOf(inputs.metric);
       if (root === undefined) return;
@@ -299,7 +328,10 @@ export async function pageAsks(
     }
   }
 
-  /** A table's own query, on the first dataset that holds its rows, as the browser finds it. */
+  /**
+   * A table's own query, on the first dataset that holds its rows, as the
+   * browser finds it; null when the browser reads the table itself.
+   */
   async function tableAsk(inputs: Readonly<Record<string, unknown>>) {
     const metrics = columnsOf(inputs).filter(
       (column) => column.kind === "metric",
@@ -321,6 +353,13 @@ export async function pageAsks(
           : await dateOf({ dataset, metric: first.name });
       const built = tableQuery(inputs, schema, { ...options, date });
       if (built === null) continue;
+      const recordKey = tableRecordKey(
+        inputs,
+        context.recordTypes,
+        context.anonymous,
+      );
+      if (!readPlansTable(inputs, schema, { ...options, date, recordKey }))
+        return null;
       return {
         dataset,
         aql: built.aql,

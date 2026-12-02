@@ -198,6 +198,68 @@ describe("a page's blocks as asks", () => {
     ]);
   });
 
+  it("asks only the tab a trend opens on, since the chosen tab never reaches the read", async () => {
+    const dates: string[] = [];
+    const { asks, refused } = await pageAsks(
+      context([{ trend: { metrics: [SALES, ORDERS, NODATE] } }]),
+      {
+        ...lookups,
+        date: (ref) => {
+          dates.push(ref.metric);
+          return lookups.date(ref);
+        },
+      },
+    );
+    expect(asks.map((ask) => ask.part)).toEqual([
+      "trend:0:current",
+      "trend:0:comparison",
+    ]);
+    expect(refused).toEqual([]);
+    // A tab the read does not plan is not even looked up.
+    expect(dates).toEqual(["net_sales"]);
+  });
+
+  it("asks every tab of a trend a script draws, since the script gets every series", async () => {
+    const { asks } = await pageAsks(
+      context([
+        { trend: { metrics: [SALES, ORDERS], compare: false, draw: "steps" } },
+      ]),
+      lookups,
+    );
+    expect(asks.map((ask) => ask.part)).toEqual([
+      "trend:0:current",
+      "trend:1:current",
+    ]);
+  });
+
+  it("refuses only the tab of a metric without a date and still asks the trend's other tabs", async () => {
+    const { asks, refused } = await pageAsks(
+      context([
+        { trend: { metrics: [SALES, NODATE, ORDERS], draw: "steps" } },
+        { trend: { metrics: [NODATE, SALES] } },
+      ]),
+      lookups,
+    );
+    expect(refused).toMatchObject([
+      {
+        block: "0.0",
+        part: "trend:1:current",
+        error: { code: "metric_values.not_offered" },
+      },
+      {
+        block: "0.1",
+        part: "trend:0:current",
+        error: { code: "metric_values.not_offered" },
+      },
+    ]);
+    expect(asks.map((ask) => `${ask.block} ${ask.part}`)).toEqual([
+      "0.0 trend:0:current",
+      "0.0 trend:0:comparison",
+      "0.0 trend:2:current",
+      "0.0 trend:2:comparison",
+    ]);
+  });
+
   it("asks a table's own query on the dataset that holds its rows", async () => {
     const { asks } = await pageAsks(
       context(
@@ -226,6 +288,37 @@ describe("a page's blocks as asks", () => {
         page_size: 1000,
       },
     ]);
+  });
+
+  it("asks nothing for a table whose record key changes its query, which the browser reads itself", async () => {
+    const table = {
+      table: {
+        rows: "orders.id",
+        columns: [{ metric: "net_sales", dataset: "sales" }],
+      },
+    };
+    const recordTypes = [{ entity: "orders.id", key: "orders.order_ref" }];
+    const keyed = await pageAsks(context([table], { recordTypes }), lookups);
+    expect(keyed).toEqual({ asks: [], refused: [] });
+    // A visitor has no record key, and a key equal to the rows' own changes nothing.
+    expect(
+      (
+        await pageAsks(
+          context([table], { recordTypes, anonymous: true }),
+          lookups,
+        )
+      ).asks,
+    ).toMatchObject([{ part: "table" }]);
+    expect(
+      (
+        await pageAsks(
+          context([table], {
+            recordTypes: [{ entity: "orders.id", key: "orders.id" }],
+          }),
+          lookups,
+        )
+      ).asks,
+    ).toMatchObject([{ part: "table" }]);
   });
 
   it("refuses a table whose rows no dataset holds", async () => {
@@ -317,6 +410,18 @@ describe("a page's blocks as asks", () => {
       "figure:sales.orders:current",
       "figure:sales.orders:comparison",
     ]);
+  });
+
+  it("asks no figures for a guide block a script draws, since its script gets none", async () => {
+    const { asks } = await pageAsks(
+      context([
+        { equation: { metric: SALES, draw: "sum" } },
+        { areas: { draw: "map" } },
+        { metrics: { area: "sales", draw: "list" } },
+      ]),
+      lookups,
+    );
+    expect(asks).toEqual([]);
   });
 
   it("asks nothing of blocks that read no query, and numbers blocks by their page position", async () => {

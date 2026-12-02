@@ -183,7 +183,8 @@ type Deps = {
       Pick<
         PageAnswer,
         "sections" | "filter_definitions" | "filters" | "parameter" | "areas"
-      >
+      > &
+        Partial<Pick<PageAnswer, "record_types">>
     >;
   };
   catalog: PageReadCatalog;
@@ -229,6 +230,7 @@ export function createPageRead(deps: Deps) {
               },
         anonymous: principal.kind === "anonymous",
         areas: page.areas,
+        recordTypes: page.record_types,
       },
       lookups,
     );
