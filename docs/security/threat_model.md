@@ -6799,11 +6799,13 @@ with 429. 1,200 is ten cold visits. A flood of asset requests is still capped
 per address and answers 429 `demo_rate_limited` past it; a request whose only
 cookies are not the session cookie is charged like any anonymous one, and only
 a request carrying the session cookie leaves admission to the asset route's own
-session check. Only a GET or HEAD of `/assets/<name>` takes from it, where the
+session check, and a session cookie that does not verify is answered 401
+without the file. Only a GET or HEAD of `/assets/<name>` takes from it, where the
 name is one plain segment with a content hash and a type the build writes, and
-holds no `..` (`isAssetRequest` in `spa/spa.ts`). It is checked on the decoded
-path, so a reserved escape such as `%2F` or `%23` is never an asset. A look-alike such as
-`/assets/../api/v1/me`, `/assets/x.js/extra` or `/api/v1/assets/...`,
+holds no `..` (`isAssetRequest` in `spa/spa.ts`). Hono decodes the path with
+`decodeURI`, which keeps reserved escapes such as `%2F` and `%23` encoded, and
+`%` is not a plain character, so neither is ever an asset. A look-alike such as
+`/assets/..app-12345678.js`, `/assets/x.js/extra` or `/api/v1/assets/...`,
 screens, `/report-frame`, `/brand/*` and the API take from the request
 allowance. Each `/api/v1/query`
 call is also a request, so the request allowance (120) binds it first; MCP
