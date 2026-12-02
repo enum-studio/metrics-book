@@ -13,8 +13,9 @@ Fork the repository, clone your fork and create a branch for your task. Read the
 You need:
 
 - [uv](https://docs.astral.sh/uv/), which installs Python 3.13 for you
-- Node 24 and pnpm 11
-- Docker, for `mb dev up` and the tests that need Postgres, Cerbos or anfra. The light set runs without it (`mb check --no-docker`).
+- Node 24 and pnpm 11. Run `corepack enable` once, and Node 24's Corepack installs the pnpm version `package.json` pins.
+- Docker, for `mb dev up`, the tests that need Postgres, Cerbos or anfra, and `mb fmt`, which runs shfmt from its pinned image. The light set runs without it (`mb check --no-docker`), but `mb fmt` and the pre-commit hook fail on shfmt until Docker is running.
+- For the secrets and agent-settings tests, which the light set leaves out: `sops`, `age` and the Codex CLI at the version [docs/build/README.md](docs/build/README.md#toolchain) pins. A test that needs one of them fails with the command that installs it.
 
 Then, from the repository root:
 
@@ -23,19 +24,19 @@ uv sync
 pnpm install --frozen-lockfile
 ```
 
-`uv sync` installs the `mb` CLI and the runner from this checkout, with the formatters, linters and test tools. Run Python tools as `uv run <tool>`.
+`uv sync` installs the `mb` CLI and the runner from this checkout into `.venv`, with the formatters, linters and test tools. It does not put `mb` on your `PATH`: run it as `uv run mb <command>`, like any Python tool (`uv run <tool>`), or activate the environment with `source .venv/bin/activate` and type `mb`. The commands on this page use `uv run`.
 
-`mb dev up` starts the whole stack in Docker, built from your checkout and run on `examples/ecommerce/`, with sample data. Ports, the compose project name and volumes come from a hash of the checkout's path, so several checkouts can run side by side. Stop it with `mb dev down`, or throw the data away with `mb dev reset`.
+`uv run mb dev up` starts the whole stack in Docker, built from your checkout and run on `examples/ecommerce/`, with sample data. Ports, the compose project name and volumes come from a hash of the checkout's path, so several checkouts can run side by side. Stop it with `uv run mb dev down`, or throw the data away with `uv run mb dev reset`.
 
 Development uses sample data and the `env` secrets provider with `.env.local`, which git ignores. Never put production data or a production key in a checkout. If you need a real source, use that system's test account and your own development key.
 
 ### Check your change
 
 ```bash
-mb fmt             # applies every formatter
-mb check --dry-run --json  # selected tests, reasons and tests left for area runs
-mb check                  # the light set for your change
-mb check --no-docker       # the light set when Docker is unavailable or in use
+uv run mb fmt                     # applies every formatter
+uv run mb check --dry-run --json  # selected tests, reasons and tests left for area runs
+uv run mb check                   # the light set for your change
+uv run mb check --no-docker       # the light set when Docker is unavailable or in use
 ```
 
 Install the pre-commit hook with `pnpm exec lefthook install`. It runs `mb fmt --check` and `mb check --staged` before each commit. Run the light set on your branch. If `mb check --no-docker` left tests out, say which in the pull request. Add the area's checks for changes to dbt models, API routes or security tests. You do not need a full run before review: maintainers run it before merging.
