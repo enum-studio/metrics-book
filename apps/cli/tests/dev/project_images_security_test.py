@@ -97,6 +97,15 @@ def project_images(
             command[command.index("--tag") + 1] = built[service] = (
                 f"{name}-{service}:{tag}-i1x3v"
             )
+            # The api image builds FROM the project's jobs image, which jobs'
+            # command (built first) just tagged as this test's own.
+            if service == "api" and "jobs" in built:
+                command[:] = [
+                    f"JOBS_IMAGE={built['jobs']}"
+                    if part.startswith("JOBS_IMAGE=")
+                    else part
+                    for part in command
+                ]
             build(command)
     return built
 
