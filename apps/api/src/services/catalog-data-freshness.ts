@@ -26,13 +26,16 @@ type Observation = {
 // the opposite direction from ordinary lineage.
 //
 // A node is eligible only when every dataset it belongs to is visible,
-// unrestricted and not row-scoped. `blocked` judges every membership in one
-// hash join over `visible`, and `eligible` drops those nodes by id, which is
-// visible's key, through one hashed subplan. A correlated subquery here
-// scanned the unindexed `visible` once per node, a cost that grew with the
-// square of the catalog. `not in` rather than an anti join keeps the
-// planner's estimate of `eligible` near its size; an anti join's estimate of
-// one row turned the walk below into nested loops.
+// unrestricted and not row-scoped. `cleared` judges every membership in one
+// hash join over `visible` and keeps a node only when all of its memberships
+// pass, grouped by id. A grouped aggregate sorts or spills to disk when it
+// outgrows memory, so it stays near n log n whatever Postgres's hash memory;
+// a `not in` subplan was hashed only while the planner's estimate of the
+// blocked list fit in hash memory, and past it rescanned that list for every
+// node. A correlated subquery before that scanned the unindexed `visible`
+// once per node. Joining on the grouped ids keeps the planner's estimate of
+// `eligible` near its size; an anti join's estimate of one row turned the
+// walk below into nested loops.
 export const DATA_FRESHNESS_STATEMENT = `with recursive visible as materialized (
     select id,kind,name,label,attrs,datasets
       from catalog_node
@@ -41,20 +44,21 @@ export const DATA_FRESHNESS_STATEMENT = `with recursive visible as materialized 
        and kind in ('metric','dataset','model','dimension','dbt_model','dbt_column',
                     'source','resource','raw_table','raw_column')
        and not (attrs @> '{"hidden": true}'::jsonb)
-  ), blocked as materialized (
+  ), cleared as materialized (
     select v.id
       from visible v
       cross join unnest(v.datasets) as membership(name)
       left join visible policy on policy.id = 'dataset:' || membership.name
-     where membership.name is null or membership.name <> all($4::text[])
-        or policy.kind is distinct from 'dataset'
-        or policy.name is distinct from membership.name
-        or policy.attrs->'row_scoped' is distinct from 'false'::jsonb
+     group by v.id
+    having bool_and(membership.name is not null
+                    and coalesce(membership.name = any($4::text[]), false)
+                    and policy.kind is not distinct from 'dataset'
+                    and policy.name is not distinct from membership.name
+                    and policy.attrs->'row_scoped' is not distinct from 'false'::jsonb)
   ), eligible as materialized (
     select v.* from visible v
-     where cardinality(v.datasets) > 0
-       and exists (select 1 from visible where attrs->>'freshness_run_id' = $6)
-       and v.id not in (select id from blocked)
+      join cleared using (id)
+     where exists (select 1 from visible where attrs->>'freshness_run_id' = $6)
   ), dependencies as materialized (
     select e.child_id as node_id, e.parent_id as input_id
       from catalog_edge e
