@@ -1,4 +1,5 @@
 import { rangeFilter, type Range } from "@metrics-book/charts/page-filters";
+import { scalarAql as blockScalarAql } from "@metrics-book/charts/page-queries";
 import type { QueryTransforms } from "../semantic/query-input.js";
 import { ServiceError } from "./service-error.js";
 
@@ -65,7 +66,7 @@ export type PlannedQuery = {
 
 /** The exact query a lone scalar's block runs today. */
 const scalarAql = (ask: ScalarAsk) =>
-  `explore { measures { value: ${ask.metric} } filters { ${rangeFilter(ask.date, ask.range)} } }`;
+  blockScalarAql(ask.metric, ask.date, ask.range);
 
 /**
  * Plans a page's asks: scalars on one dataset, date field and input merge

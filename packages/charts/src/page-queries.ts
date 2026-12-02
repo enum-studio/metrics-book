@@ -1,0 +1,273 @@
+import { guideRanges, rangeFilter, type Range } from "./page-filters.js";
+
+// The AQL each page block sends for its data, shared by the browser, which
+// sends it per block today, and the api's page read, which plans it
+// (docs/specs/2026-12-02-page-query-planner.md). One text in both places is
+// what lets a test prove the planned page gives every block the same number.
+
+export type Grain = "day" | "week" | "month";
+
+/** One metric over one range: the scalar a tile, notice or guide figure reads. */
+export const scalarAql = (metric: string, date: string, range: Range) =>
+  `explore { measures { value: ${metric} } filters { ${rangeFilter(date, range)} } }`;
+
+/** One metric's points over a range, one per grain step: a sparkline or a trend line. */
+export const seriesAql = (
+  metric: string,
+  date: string,
+  range: Range,
+  grain: Grain,
+) =>
+  `explore { dimensions { bucket: ${date} | ${grain}() } measures { value: ${metric} } filters { ${rangeFilter(date, range)} } sorts { bucket asc } }`;
+
+/** Several metrics of one dataset over one range, `value_0` onwards in request order: a tile group. */
+export const scalarsAql = (
+  metrics: readonly string[],
+  date: string,
+  range: Range,
+) =>
+  `explore { measures { ${metrics.map((metric, index) => `value_${String(index)}: ${metric}`).join(", ")} } filters { ${rangeFilter(date, range)} } }`;
+
+/** A statement's label: the display dimension of the page's entity, at most two rows. */
+export const statementQuery = (label: string) => ({
+  aql: `explore { dimensions { entity_name: ${label} } }`,
+  limit: 2,
+  page_size: 2,
+});
+
+/** Whether a statement label names a declared entity dimension, `model.field`. */
+export const statementLabel = (label: unknown): label is string =>
+  typeof label === "string" &&
+  /^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/u.test(label);
+
+/**
+ * The ranges a guide figure reads: the page's own on a page with a filter bar
+ * (`filtered`), else the guide period, the last 90 days against the same days
+ * a year before.
+ */
+export function figureRanges(
+  page: { range: Range; comparison: Range | null },
+  filtered: boolean,
+  today: string,
+): { range: Range; comparison: Range | null } {
+  if (filtered) return { range: page.range, comparison: page.comparison };
+  return guideRanges(today);
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+const inputsOf = (value: unknown): Record<string, unknown> =>
+  isRecord(value) ? value : {};
+
+export type TableColumn = {
+  name: string;
+  kind: "dimension" | "metric" | "record";
+  bar: boolean;
+  dataset?: string;
+  type?: string;
+  show?: unknown;
+};
+
+/** A table block's columns: its rows dimension first, then each declared column. */
+export const columnsOf = (
+  inputs: Readonly<Record<string, unknown>>,
+): TableColumn[] => {
+  const columns: unknown[] = Array.isArray(inputs.columns)
+    ? inputs.columns
+    : [];
+  return [inputs.rows, ...columns].flatMap((value: unknown): TableColumn[] => {
+    if (typeof value === "string")
+      return [{ name: value, kind: "dimension", bar: false }];
+    const column = inputsOf(value);
+    if (typeof column.metric === "string")
+      return [
+        {
+          name: column.metric,
+          kind: "metric",
+          bar: column.bar === true,
+          dataset:
+            typeof column.dataset === "string" ? column.dataset : undefined,
+        },
+      ];
+    if (typeof column.dimension === "string")
+      return [{ name: column.dimension, kind: "dimension", bar: false }];
+    if (typeof column.record === "string")
+      return [
+        {
+          name: `record:${column.record}${column.show === "count" ? "_count" : ""}`,
+          kind: "record",
+          bar: false,
+          type: column.record,
+          show: column.show,
+        },
+      ];
+    return [];
+  });
+};
+
+/** Explore groups field references; a computed segment needs an ad hoc dimension first. */
+export function segmentDimension(field: string, alias: string) {
+  const parts = field.split(".");
+  parts[parts.length - 1] = `page_segment_${alias}`;
+  const reference = parts.join(".");
+  return {
+    reference,
+    declaration: `dimension ${reference} = coalesce(${field}, '');`,
+  };
+}
+
+/**
+ * One output name per field, in order: the field's own last name part, so the
+ * table's CSV heads its columns with names a person recognises. A name taken
+ * earlier, or one that is not a plain identifier, gets a numbered fallback.
+ */
+export function readableAliases(names: readonly string[]): string[] {
+  const taken = new Set<string>();
+  return names.map((name, index) => {
+    const last = (name.split(".").at(-1) ?? "").toLowerCase();
+    const stem = /^[a-z][a-z0-9_]*$/.test(last)
+      ? last
+      : `column_${String(index + 1)}`;
+    let alias = stem;
+    for (let n = 2; taken.has(alias); n++) alias = `${stem}_${String(n)}`;
+    taken.add(alias);
+    return alias;
+  });
+}
+
+/**
+ * The public demo refuses any answer over 1 MiB, and a row-level table over a
+ * year easily passes that, so an anonymous viewer reads this many rows and is
+ * told the table is cut.
+ */
+export const ANONYMOUS_TABLE_ROWS = 2_000;
+
+/** What a table needs of its dataset: its models' fields and its dimensions. */
+export type TableSchema = {
+  models: readonly {
+    name: string;
+    fields: readonly { name: string; primary_key?: boolean }[];
+  }[];
+  dimensions: readonly { name: string }[];
+};
+
+export type TableField = {
+  name: string;
+  alias: string;
+  expr: string;
+  declaration?: string;
+};
+
+/**
+ * A table block's query on one dataset, or null when the dataset does not
+ * hold the block's rows dimension. `date` is the first metric column's date
+ * field, null when it has none or the table has no metric.
+ */
+export function tableQuery(
+  inputs: Readonly<Record<string, unknown>>,
+  schema: TableSchema,
+  options: {
+    /** The page is for one entity. */
+    entity: boolean;
+    recordKey?: string;
+    anonymous: boolean;
+    date: string | null;
+    range: Range;
+  },
+): {
+  aql: string;
+  key: string;
+  aliases: TableField[];
+  measures: TableField[];
+  limit: number;
+  page_size: number;
+} | null {
+  const columns = columnsOf(inputs);
+  const metrics = columns.filter((column) => column.kind === "metric");
+  const model = schema.models.find((entry) =>
+    entry.fields.some((field) => `${entry.name}.${field.name}` === inputs.rows),
+  );
+  if (!model && !schema.dimensions.some((field) => field.name === inputs.rows))
+    return null;
+  const qualify = (name: string) =>
+    name.includes(".") || !model ? name : `${model.name}.${name}`;
+  const entityRows =
+    options.entity ||
+    typeof inputs.link === "string" ||
+    (Array.isArray(inputs.actions) && inputs.actions.length > 0) ||
+    columns.some((column) => column.kind === "record");
+  const primaryKey = entityRows
+    ? model?.fields.find((field) => field.primary_key)?.name
+    : undefined;
+  const key = options.recordKey ?? qualify(primaryKey ?? String(inputs.rows));
+  const segments = inputsOf(inputs.segments);
+  const mine = options.anonymous ? undefined : segments.mine;
+  const dimensions = [
+    ...new Set([
+      ...columns
+        .filter((column) => column.kind === "dimension")
+        .map((column) => column.name),
+      key,
+      ...Object.keys(segments).filter((name) => name !== "mine"),
+      ...(typeof mine === "string" ? [mine] : []),
+    ]),
+  ];
+  // The query's output names head the CSV download, so they read as words.
+  const outputs = readableAliases([
+    ...dimensions,
+    ...metrics.map((column) => column.name),
+  ]);
+  const output = (index: number) => {
+    const alias = outputs[index];
+    if (alias === undefined)
+      throw new Error(
+        `The table has no output name for field ${String(index)}.`,
+      );
+    return alias;
+  };
+  const aliases = dimensions.map((name, index): TableField => {
+    const alias = output(index);
+    const segment =
+      Object.hasOwn(segments, name) || mine === name
+        ? segmentDimension(qualify(name), alias)
+        : undefined;
+    return {
+      name,
+      alias,
+      expr: segment?.reference ?? qualify(name),
+      ...(segment !== undefined && { declaration: segment.declaration }),
+    };
+  });
+  const measures = metrics.map((column, index) => ({
+    name: column.name,
+    alias: output(dimensions.length + index),
+    expr: column.name,
+  }));
+  // A cut table keeps the highest keys first, with every other dimension
+  // breaking ties, so each visit keeps the same rows.
+  const keyAlias = aliases.find((field) => field.name === key)?.alias;
+  const order =
+    options.anonymous && keyAlias !== undefined
+      ? ` sorts { ${[
+          `${keyAlias} desc`,
+          ...aliases
+            .filter((field) => field.alias !== keyAlias)
+            .map((field) => `${field.alias} asc`),
+        ].join(", ")} }`
+      : "";
+  const aql = [
+    ...aliases.flatMap((field) =>
+      field.declaration === undefined ? [] : [field.declaration],
+    ),
+    `explore { dimensions { ${aliases.map((field) => `${field.alias}: ${field.expr}`).join(", ")} } ${measures.length ? `measures { ${measures.map((field) => `${field.alias}: ${field.expr}`).join(", ")} }` : ""} ${options.date === null ? "" : `filters { ${rangeFilter(options.date, options.range)} }`}${order} }`,
+  ].join("\n");
+  return {
+    aql,
+    key,
+    aliases,
+    measures,
+    // One row past the cap tells a cut table from one that fits.
+    limit: options.anonymous ? ANONYMOUS_TABLE_ROWS + 1 : 50_000,
+    page_size: 1000,
+  };
+}

@@ -27,6 +27,7 @@
   "src/services/metric-values-ruled.test.ts",
   "src/services/metric-values-shown.test.ts",
   "src/services/my-metrics.test.ts",
+  "src/services/page-asks.test.ts",
   "src/services/page-export-periods.test.ts",
   "src/services/page-export-scope.test.ts",
   "src/services/page-markdown.test.ts",

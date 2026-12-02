@@ -1,0 +1,362 @@
+import type { QueryInput, Range } from "@metrics-book/charts/page-filters";
+import { trendGrain } from "@metrics-book/charts/page-filters";
+import {
+  columnsOf,
+  seriesAql,
+  statementLabel,
+  statementQuery,
+  tableQuery,
+  type TableSchema,
+} from "@metrics-book/charts/page-queries";
+import type { OwnAsk, PageAsk, ScalarAsk } from "./page-plan.js";
+import { ServiceError } from "./service-error.js";
+
+// A page's blocks as the asks the planner merges
+// (docs/specs/2026-12-02-page-query-planner.md, D1 and D2): each block asks
+// for what it reads today, through the same builders the browser uses.
+
+export type MetricRef = { dataset: string; metric: string };
+
+/** A catalog metric a guide block may list, with the tags it selects by. */
+export type ListedMetric = MetricRef & {
+  /** The metric's area: the first part of its domain, empty without one. */
+  area: string;
+  tier: string | null;
+  tags: readonly string[];
+};
+
+/** What the asks need from the catalog, each read as the reader may see it. */
+export type PageLookups = {
+  /** The metric's values date field, null when it has none. */
+  date(ref: MetricRef): Promise<string | null>;
+  /** The terms of the sum the metric heads, for an equation block. */
+  terms(ref: MetricRef): Promise<MetricRef[]>;
+  /** Every dataset the reader may describe, for a table that names none. */
+  datasets(): Promise<string[]>;
+  schema(dataset: string): Promise<TableSchema>;
+  /** The catalog's metrics the reader may see, for the guide blocks that list them. */
+  metrics(): Promise<ListedMetric[]>;
+};
+
+export type PageReadContext = {
+  sections: readonly {
+    blocks: readonly Readonly<
+      Record<string, Readonly<Record<string, unknown>>>
+    >[];
+  }[];
+  /** The page's applied filters: its period, comparison and dimension filters. */
+  filters: { range: Range; comparison: Range | null; input: QueryInput };
+  /** The ranges guide figures read (`figureRanges`). */
+  figures: { range: Range; comparison: Range | null };
+  parameter: { dimension: string; value: string } | null;
+  anonymous: boolean;
+  /** The project's areas, for a metrics block's reading order. */
+  areas?: readonly { name: string }[];
+};
+
+/** A part the read answers with a refusal without running a query. */
+export type RefusedPart = {
+  block: string;
+  part: string;
+  priority: number;
+  error: ServiceError;
+};
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+const refOf = (value: unknown): MetricRef | undefined =>
+  isRecord(value) &&
+  typeof value.metric === "string" &&
+  typeof value.dataset === "string"
+    ? { metric: value.metric, dataset: value.dataset }
+    : undefined;
+const refsOf = (value: unknown): MetricRef[] =>
+  Array.isArray(value) ? value.flatMap((each) => refOf(each) ?? []) : [];
+const tag = (metric: ListedMetric, family: string) =>
+  metric.tags
+    .find((value) => value.startsWith(`${family}:`))
+    ?.slice(family.length + 1);
+const buildingBlock = (metric: ListedMetric) =>
+  tag(metric, "role") === "building_block";
+
+/** The dimension filters with the page's entity as one more, as `scopedInput` builds them in the browser. */
+export function scopedInput(
+  input: QueryInput,
+  parameter: PageReadContext["parameter"],
+): QueryInput {
+  if (parameter === null) return input;
+  return {
+    ...input,
+    filters: [
+      ...input.filters,
+      { field: parameter.dimension, operator: "is", values: [parameter.value] },
+    ],
+  };
+}
+
+/**
+ * Every query-backed part of a page, top of the page first. Blocks that read
+ * nothing through the query service (prose, records, alerts, bridge,
+ * drivers, custom, glossary, naming, metric lists and cards) ask nothing.
+ */
+export async function pageAsks(
+  context: PageReadContext,
+  lookups: PageLookups,
+): Promise<{ asks: PageAsk[]; refused: RefusedPart[] }> {
+  const asks: PageAsk[] = [];
+  const refused: RefusedPart[] = [];
+  const input = scopedInput(context.filters.input, context.parameter);
+  const { range, comparison } = context.filters;
+  const dates = new Map<string, Promise<string | null>>();
+  const dateOf = (ref: MetricRef) => {
+    const key = `${ref.dataset}.${ref.metric}`;
+    let date = dates.get(key);
+    if (date === undefined) {
+      date = lookups.date(ref);
+      dates.set(key, date);
+    }
+    return date;
+  };
+  let listed: Promise<ListedMetric[]> | undefined;
+  const listedMetrics = () => (listed ??= lookups.metrics());
+
+  let priority = 0;
+  for (const [sectionIndex, section] of context.sections.entries())
+    for (const [blockIndex, entry] of section.blocks.entries()) {
+      const at = {
+        block: `${String(sectionIndex)}.${String(blockIndex)}`,
+        priority: priority++,
+      };
+      for (const [kind, inputs] of Object.entries(entry))
+        // A refusal belongs to its part; the rest of the page still reads.
+        try {
+          await blockAsks(kind, inputs, at);
+        } catch (error) {
+          if (!(error instanceof RefusedAsk)) throw error;
+          refused.push({ ...at, part: error.part, error: error.cause });
+        }
+    }
+  return { asks, refused };
+
+  async function blockAsks(
+    kind: string,
+    inputs: Readonly<Record<string, unknown>>,
+    at: { block: string; priority: number },
+  ) {
+    const scalar = (
+      part: string,
+      ref: MetricRef,
+      date: string,
+      over: Range,
+    ): ScalarAsk => ({
+      ...at,
+      kind: "scalar",
+      part,
+      dataset: ref.dataset,
+      date,
+      metric: ref.metric,
+      range: over,
+      input,
+    });
+    const own = (
+      part: string,
+      ask: Omit<OwnAsk, keyof typeof at | "kind" | "part" | "input">,
+    ): OwnAsk => ({
+      ...at,
+      kind: "own",
+      part,
+      input,
+      ...ask,
+    });
+    const series = (
+      part: string,
+      ref: MetricRef,
+      date: string,
+      over: Range,
+      grain: "day" | "week" | "month",
+    ) =>
+      own(part, {
+        dataset: ref.dataset,
+        aql: seriesAql(ref.metric, date, over, grain),
+        limit: 1000,
+        page_size: 1000,
+      });
+    /** A guide figure: the metric over the figure period and its comparison. */
+    async function figure(ref: MetricRef) {
+      const name = `figure:${ref.dataset}.${ref.metric}`;
+      const date = await refusing(`${name}:current`, dateOf(ref));
+      if (date === null) return;
+      asks.push(scalar(`${name}:current`, ref, date, context.figures.range));
+      if (context.figures.comparison !== null)
+        asks.push(
+          scalar(`${name}:comparison`, ref, date, context.figures.comparison),
+        );
+    }
+
+    if (kind === "kpi_tiles") {
+      for (const [index, ref] of refsOf(inputs.metrics).entries()) {
+        const name = `tile:${String(index)}`;
+        const date = await refusing(`${name}:current`, dateOf(ref));
+        if (date === null) continue;
+        asks.push(scalar(`${name}:current`, ref, date, range));
+        if (comparison !== null)
+          asks.push(scalar(`${name}:comparison`, ref, date, comparison));
+        if (inputs.sparkline !== true) continue;
+        asks.push(series(`${name}:spark`, ref, date, range, "week"));
+        if (comparison !== null)
+          asks.push(
+            series(`${name}:previous_spark`, ref, date, comparison, "week"),
+          );
+      }
+    } else if (kind === "trend") {
+      const grain = trendGrain(inputs.grain, range);
+      for (const [index, ref] of refsOf(inputs.metrics).entries()) {
+        const name = `trend:${String(index)}`;
+        const date = await refusing(`${name}:current`, dateOf(ref));
+        if (date === null)
+          throw new RefusedAsk(
+            `${name}:current`,
+            new ServiceError(
+              400,
+              "metric_values.not_offered",
+              `Add datasets.${ref.dataset}.date in semantic/metric_values.yml to draw this trend.`,
+              undefined,
+              {
+                field: `datasets.${ref.dataset}.date`,
+                rule: "A trend needs a date field",
+                suggestion: `Add datasets.${ref.dataset}.date in semantic/metric_values.yml`,
+              },
+            ),
+          );
+        asks.push(series(`${name}:current`, ref, date, range, grain));
+        if (inputs.compare !== false && comparison !== null)
+          asks.push(series(`${name}:comparison`, ref, date, comparison, grain));
+      }
+    } else if (kind === "notice") {
+      const ref = refOf(inputs.metric);
+      if (ref === undefined) return;
+      const date = await refusing("notice:current", dateOf(ref));
+      if (date !== null) asks.push(scalar("notice:current", ref, date, range));
+    } else if (kind === "table") {
+      asks.push(own("table", await refusing("table", tableAsk(inputs))));
+    } else if (kind === "statement") {
+      const { label, dataset } = inputs;
+      if (label === undefined || context.parameter === null) return;
+      if (!statementLabel(label) || typeof dataset !== "string")
+        throw new RefusedAsk(
+          "statement",
+          new ServiceError(
+            400,
+            "invalid_query",
+            "The statement label needs a declared entity dimension and dataset.",
+            undefined,
+            {
+              field: "label",
+              rule: "A statement label is model.field, with a dataset.",
+              suggestion:
+                "Name the entity's display dimension and its dataset.",
+            },
+          ),
+        );
+      asks.push(own("statement", { dataset, ...statementQuery(label) }));
+    } else if (kind === "equation") {
+      const root = refOf(inputs.metric);
+      if (root === undefined) return;
+      const terms = await refusing(
+        `figure:${root.dataset}.${root.metric}:current`,
+        lookups.terms(root),
+      );
+      for (const ref of [...terms, root]) await figure(ref);
+    } else if (kind === "areas") {
+      const metrics = (await refusing("figures", listedMetrics())).filter(
+        (metric) => !buildingBlock(metric),
+      );
+      const names = [...new Set(metrics.map((metric) => metric.area))].filter(
+        Boolean,
+      );
+      const selected = names.filter(
+        (name) => !Array.isArray(inputs.areas) || inputs.areas.includes(name),
+      );
+      for (const name of selected)
+        for (const metric of metrics)
+          if (
+            metric.area === name &&
+            metric.tier === "north_star" &&
+            tag(metric, "importance") === "critical"
+          )
+            await figure(metric);
+    } else if (kind === "metrics") {
+      // Every metric the block may show, also those behind "Show all": they
+      // merge into the same scalar queries, so the click reads nothing.
+      const metrics = await refusing("figures", listedMetrics());
+      for (const metric of metrics)
+        if (
+          metric.area === inputs.area &&
+          !buildingBlock(metric) &&
+          !metric.metric.startsWith("plan_")
+        )
+          await figure(metric);
+    }
+  }
+
+  /** A table's own query, on the first dataset that holds its rows, as the browser finds it. */
+  async function tableAsk(inputs: Readonly<Record<string, unknown>>) {
+    const metrics = columnsOf(inputs).filter(
+      (column) => column.kind === "metric",
+    );
+    const first = metrics.at(0);
+    const names = first?.dataset ? [first.dataset] : await lookups.datasets();
+    for (const dataset of names) {
+      const schema = await lookups.schema(dataset);
+      const options = {
+        entity: context.parameter !== null,
+        anonymous: context.anonymous,
+        range: context.filters.range,
+      };
+      if (tableQuery(inputs, schema, { ...options, date: null }) === null)
+        continue;
+      const date =
+        first === undefined
+          ? null
+          : await dateOf({ dataset, metric: first.name });
+      const built = tableQuery(inputs, schema, { ...options, date });
+      if (built === null) continue;
+      return {
+        dataset,
+        aql: built.aql,
+        limit: built.limit,
+        page_size: built.page_size,
+      };
+    }
+    throw new ServiceError(
+      400,
+      "invalid_query",
+      "The table's row dimension is not in an available dataset.",
+      undefined,
+      {
+        field: "rows",
+        rule: "A table's rows name a dimension of a dataset you may read.",
+        suggestion: "Name a dimension of the table's metric's dataset.",
+      },
+    );
+  }
+}
+
+class RefusedAsk extends Error {
+  constructor(
+    readonly part: string,
+    override readonly cause: ServiceError,
+  ) {
+    super(cause.message);
+  }
+}
+
+/** The lookup's value, or the part's refusal when the catalog refuses it. */
+async function refusing<T>(part: string, value: Promise<T>): Promise<T> {
+  try {
+    return await value;
+  } catch (error) {
+    if (error instanceof ServiceError) throw new RefusedAsk(part, error);
+    throw error;
+  }
+}

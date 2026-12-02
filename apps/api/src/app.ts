@@ -30,6 +30,7 @@ import type { createNotificationSettings } from "./services/notification-setting
 import { myMetricsRoutes } from "./rest/my-metrics.js";
 import { goalsRoutes } from "./rest/goals.js";
 import type { GoalsService } from "./services/goals.js";
+import type { PageRead } from "./services/page-read.js";
 import type { MyMetrics } from "./services/my-metrics.js";
 import { notificationRoutes } from "./rest/notifications.js";
 import type {
@@ -50,7 +51,11 @@ import { demoRefusal } from "./http/anonymous-limits.js";
 import { deleteCookie, getCookie } from "hono/cookie";
 import { getCookies } from "better-auth/cookies";
 import { anonymousPrincipal } from "./access/anonymous.js";
-import { anonymousMayReach, isPageExportRequest } from "./access/anonymous.js";
+import {
+  anonymousMayReach,
+  isPageExportRequest,
+  isPageReadRequest,
+} from "./access/anonymous.js";
 import type { AccessManagement } from "./services/access-management.js";
 import type { TeamCuration } from "./services/team-curation.js";
 import { curationRoutes } from "./rest/curation.js";
@@ -222,6 +227,8 @@ export type AppDeps = {
   alertService?: Pick<ReturnType<typeof createAlertService>, "evaluate">;
   pageExports?: PageExports;
   pageService?: ReturnType<typeof createPageService>;
+  /** POST /api/v1/pages/{path}/read: a page's data, planned and streamed. */
+  pageRead?: PageRead;
   recordService?: RecordService;
   actionService?: ActionService;
   reportPreviews?: ReturnType<typeof createReportPreviews>;
@@ -514,6 +521,7 @@ export function createApp(
       const query =
         c.req.path === "/api/v1/query" ||
         isPageExportRequest(c.req.method, c.req.path) ||
+        isPageReadRequest(c.req.method, c.req.path) ||
         /^\/api\/v1\/metrics\/[^/]+\/values$/.test(c.req.path) ||
         /^\/api\/v1\/metrics\/[^/]+\/[^/]+\/(?:bridge|drivers)$/.test(
           c.req.path,
@@ -969,7 +977,7 @@ export function createApp(
   if (deps.pageService !== undefined)
     app.route(
       "/api/v1",
-      pageRoutes(authenticate, resources.api, deps.pageService),
+      pageRoutes(authenticate, resources.api, deps.pageService, deps.pageRead),
     );
   if (deps.actionService !== undefined)
     app.route(

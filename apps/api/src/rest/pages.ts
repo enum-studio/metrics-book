@@ -1,10 +1,21 @@
 import { Hono, type MiddlewareHandler } from "hono";
+import { describeRoute, resolver } from "hono-openapi";
 import { z } from "zod";
 import { action, navigationTeams, recordType } from "../access/page-catalog.js";
 import { answer } from "../admin/routes.js";
 import type { Authenticate, Resource } from "../auth/authenticate.js";
 import { catalogArea } from "../access/page-catalog.js";
 import type { createPageService } from "../services/pages.js";
+import {
+  pagePlanAnswer,
+  pageReadInput,
+  type PageRead,
+  type PageReadLine,
+} from "../services/page-read.js";
+import {
+  bufferedQueryResponse,
+  withQueryResponse,
+} from "../http/query-response.js";
 import { pageMetricDescriptor } from "../services/catalog-shapes.js";
 import { pageDataFreshness } from "../services/page-freshness.js";
 import {
@@ -110,10 +121,17 @@ const pageAnswer = z.object({
   ),
 });
 
+const NDJSON = {
+  "content-type": "application/x-ndjson; charset=utf-8",
+  "cache-control": "no-store",
+  "x-content-type-options": "nosniff",
+};
+
 export function pageRoutes(
   authenticate: Authenticate,
   resource: Resource,
   pages: ReturnType<typeof createPageService>,
+  read?: PageRead,
 ) {
   const routes = new Hono<RestEnv>();
   const credential: MiddlewareHandler<RestEnv> = async (c, next) => {
@@ -149,5 +167,69 @@ export function pageRoutes(
         ),
       ),
   );
+  if (read !== undefined)
+    routes.post(
+      "/pages/:path{.+?}/read",
+      credential,
+      describe("read_page", pagePlanAnswer),
+      describeRoute({
+        operationId: "read_page",
+        responses: {
+          200: {
+            description:
+              'One read of the page\'s data: with "plan": true the planned queries, run nothing; otherwise NDJSON, one {block, part, answer} or {block, part, error} line per part as its query lands, then {done: true, queries, kept_answers, timings}.',
+            content: {
+              "application/json": { schema: resolver(pagePlanAnswer) },
+              "application/x-ndjson": { schema: resolver(z.string()) },
+            },
+          },
+        },
+      }),
+      validate("param", reportInput),
+      validate("query", emptyQuery),
+      validate("json", pageReadInput),
+      (c) =>
+        withQueryResponse(c.env, c.req.raw.signal, (responseSignal) =>
+          answer(c, async () => {
+            const principal = c.get("principal");
+            const input = c.req.valid("json");
+            const started = await read.start(
+              principal,
+              c.req.valid("param").path,
+              input,
+              c.get("requestId"),
+            );
+            if (input.plan)
+              return c.json(started.plan, 200, { "cache-control": "no-store" });
+            const signal = responseSignal ?? c.req.raw.signal;
+            const line = (each: PageReadLine) => `${JSON.stringify(each)}\n`;
+            // An anonymous read holds its admission until its last query, so
+            // its lines are sent together once they are all in.
+            if (principal.kind === "anonymous") {
+              const lines: string[] = [];
+              await started.run((each) => {
+                lines.push(line(each));
+              }, signal);
+              return bufferedQueryResponse(Buffer.from(lines.join("")), NDJSON);
+            }
+            const encoder = new TextEncoder();
+            const stream = new TransformStream<Uint8Array, Uint8Array>();
+            const writer = stream.writable.getWriter();
+            started
+              .run(async (each) => {
+                await writer.write(encoder.encode(line(each)));
+              }, signal)
+              .then(
+                () => writer.close(),
+                (error: unknown) => writer.abort(error),
+              )
+              .catch(() => undefined);
+            return new Response(stream.readable, {
+              status: 200,
+              headers: NDJSON,
+            });
+          }),
+        ),
+    );
   return routes;
 }

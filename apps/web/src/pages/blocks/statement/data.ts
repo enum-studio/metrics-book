@@ -1,5 +1,9 @@
 import { queryOptions } from "@tanstack/react-query";
 import { api, ApiError, read } from "../../../api/client";
+import {
+  statementLabel,
+  statementQuery as statementAql,
+} from "@metrics-book/charts/page-queries";
 import { pageRead } from "../../data";
 import { scopedInput, type BlockProps } from "../types";
 
@@ -27,11 +31,7 @@ export const statementQuery = (props: BlockProps) =>
       const view = statementData(props);
       const { label, dataset } = props.inputs;
       if (label === undefined || props.parameter === null) return view;
-      if (
-        typeof label !== "string" ||
-        !/^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/u.test(label) ||
-        typeof dataset !== "string"
-      )
+      if (!statementLabel(label) || typeof dataset !== "string")
         throw new ApiError(
           422,
           "pages.statement_label",
@@ -43,9 +43,7 @@ export const statementQuery = (props: BlockProps) =>
             signal,
             body: {
               dataset,
-              aql: `explore { dimensions { entity_name: ${label} } }`,
-              limit: 2,
-              page_size: 2,
+              ...statementAql(label),
               input: scopedInput(props.filters.input, props.parameter),
             },
           }),
