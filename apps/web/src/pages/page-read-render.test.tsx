@@ -372,3 +372,81 @@ it("draws Present's step from the page's one read, each block by its place in th
   expect(page.requests).toEqual([{ path: READ, body: {} }]);
   vi.unstubAllGlobals();
 });
+
+it.each([
+  ["failed", 2],
+  ["stale", 2],
+  ["fresh", 1],
+] as const)(
+  "reads the page again when Present opens on a %s live read only if it failed or went stale",
+  async (state, reads) => {
+    const sections: Page["sections"] = [
+      { blocks: [{ kpi_tiles: { metrics: [SALES] } }] },
+    ];
+    const done =
+      line({ block: "0.0", part: "tile:0:current", answer: answer(1200) }) +
+      line({ block: "0.0", part: "tile:0:comparison", answer: answer(1000) }) +
+      line({ done: true, queries: 1, timings: [] });
+    const requests: string[] = [];
+    served.answer = (request) => {
+      const path = new URL(request.url).pathname;
+      if (path === "/api/v1/me/recents")
+        return Promise.resolve(new Response(null, { status: 204 }));
+      if (path !== READ) throw new Error(`The page asked for ${path}`);
+      requests.push(path);
+      // The first read stops before its last line when it is to fail.
+      const text =
+        requests.length === 1 && state === "failed"
+          ? line({ block: "0.0", part: "tile:0:current", answer: answer(1) })
+          : done;
+      return Promise.resolve(
+        new Response(text, {
+          headers: { "content-type": "application/x-ndjson" },
+        }),
+      );
+    };
+    vi.stubGlobal("matchMedia", () => ({ matches: false }));
+    const page: Page = {
+      ...PAGE,
+      exports: ["present"],
+      metric_descriptors: {
+        viewer: "person:viewer",
+        items: { "shop.net_sales": { ...DESCRIBED, label: "Net sales" } },
+      },
+      sections,
+    };
+    const { router, client } = await openAt("/pages/sales/overview", (seed) => {
+      seed.setQueryData(pageQuery(PAGE.path).queryKey, page);
+      for (const name of ["read", "tile"])
+        seed.setQueryDefaults(["pages", name], { enabled: true });
+      seed.setQueryData(presentQuery(page, {}, "light").queryKey, {
+        format: "present",
+        page: PAGE.path,
+      });
+    });
+    const read = () =>
+      client
+        .getQueryCache()
+        .findAll({ queryKey: ["pages", "read"] })
+        .at(0)?.state;
+    await vi.waitFor(() => {
+      expect(read()?.fetchStatus).toBe("idle");
+    });
+    expect(read()?.status).toBe(state === "failed" ? "error" : "success");
+    if (state === "stale") vi.setSystemTime(new Date(Date.now() + 31_000));
+    await act(async () => {
+      await router.navigate({
+        to: "/pages/$",
+        params: { _splat: PAGE.path },
+        search: { export: "present" },
+      });
+    });
+    await vi.waitFor(() => {
+      expect(requests).toHaveLength(reads);
+      expect(read()?.fetchStatus).toBe("idle");
+      expect(tile()).toBe("1,200");
+    });
+    expect(read()?.status).toBe("success");
+    vi.unstubAllGlobals();
+  },
+);

@@ -237,9 +237,28 @@ export const pageReadQuery = (
         );
       return snapshot;
     },
-    staleTime: (query) =>
-      query.state.data?.phase === "reading" ? 0 : FRESH_MS,
+    staleTime: (query) => readStaleTime(query.state.data),
   });
+
+const readStaleTime = (snapshot: PageReadSnapshot | undefined) =>
+  snapshot?.phase === "reading" ? 0 : FRESH_MS;
+
+/**
+ * Reads the page again when its read failed or went stale and nothing is
+ * reading it now. Present keeps the live page's read, whose observer is
+ * already open, so opening Present would otherwise show it as it is.
+ */
+export function refreshRead(client: QueryClient, key: PageReadKey) {
+  const query = client
+    .getQueryCache()
+    .find<PageReadSnapshot>({ queryKey: key, exact: true });
+  if (query === undefined || query.state.fetchStatus !== "idle") return;
+  if (
+    query.state.status === "error" ||
+    query.isStaleByTime(readStaleTime(query.state.data))
+  )
+    void client.invalidateQueries({ queryKey: key, exact: true });
+}
 
 /** Reads an NDJSON body line by line, handing each parsed line on as it arrives. */
 export async function readLines(

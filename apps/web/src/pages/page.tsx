@@ -1,5 +1,5 @@
-import { useQuery } from "@tanstack/react-query";
-import { useMemo } from "react";
+import { hashKey, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useMemo } from "react";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { ApiError } from "../api/client";
 import { MetricAlertAction } from "../settings/metric-alert-action";
@@ -21,7 +21,7 @@ import { ExportMenu } from "./export-menu";
 import { exportFormat } from "./export-formats";
 import { pageAlertChoices } from "./metric-alert-choices";
 import { ClearFilters, usePageFilters, useSharedFilters } from "./use-filters";
-import { PageReadContext, pageReadQuery } from "./page-read";
+import { PageReadContext, pageReadQuery, refreshRead } from "./page-read";
 import { usePageViewer } from "./viewer";
 import { ViewTabs } from "./views";
 
@@ -89,6 +89,16 @@ export default function PageScreen() {
       enabled: false,
     }),
   });
+  // Present opens on the live page's read: a failed or stale one reads again.
+  const client = useQueryClient();
+  const presenting = search.export === "present";
+  const readKey = readOptions.queryKey;
+  const readHash = hashKey(readKey);
+  useEffect(() => {
+    if (presenting) refreshRead(client, readKey);
+    // Only on opening Present or a new key, which the hash names; a new
+    // key's read starts on its own and is left to run.
+  }, [presenting, client, readHash]);
   const error = page.error ?? shell.error;
   if (error instanceof ApiError && error.status === 403)
     return <RefusalState error={error} />;

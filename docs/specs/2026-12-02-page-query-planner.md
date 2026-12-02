@@ -215,8 +215,9 @@ storage-layout change.
    export renderer's credential reaches its own page's read
    (`exportReadPath`), which keeps the export's datasets, filters and pinned
    periods (`apps/api/src/services/page-read-export.ts`), and the jobs
-   renderer admits the same read after checking its plan's datasets. Step 4b,
-   goals, remains.
+   renderer admits the same read after checking its plan's datasets. The
+   Markdown export and MCP `get_page` still run each block's own queries;
+   moving them onto the read is a later step. Step 4b, goals, remains.
 
 ## When this stops being right
 
