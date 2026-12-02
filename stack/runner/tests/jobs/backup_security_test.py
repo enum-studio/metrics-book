@@ -85,6 +85,8 @@ BACKUP_IN = frozenset(
         "team_alert_editor_set",
         "team_home",
         "team_home_item",
+        "home_preference",
+        "recent_visit",
         "access_assignment",
         "access_state",
         "audit_event",

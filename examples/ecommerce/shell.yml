@@ -20,3 +20,24 @@ filters:
   - name: channel
     dimension: fct_orders_base__orders.channel
   # template:ecommerce@1 shell filters end
+home:
+  metrics: [
+      # template:ecommerce@1 shell home begin
+      # prettier-ignore
+      "ecommerce_sales.total_net_sales_excl_vat",
+      # prettier-ignore
+      "ecommerce_profit.total_expected_contribution_profit_excl_vat",
+      # prettier-ignore
+      "ecommerce_sales.number_of_orders",
+      # prettier-ignore
+      "ecommerce_sales.average_order_value_excl_vat",
+      # prettier-ignore
+      "ecommerce_customers.number_of_new_customers",
+      # prettier-ignore
+      "ecommerce_marketing.customer_acquisition_cost_excl_vat",
+      # prettier-ignore
+      "ecommerce_site.conversion_rate",
+      # prettier-ignore
+      "ecommerce_returns.return_rate_value",
+      # template:ecommerce@1 shell home end
+    ]

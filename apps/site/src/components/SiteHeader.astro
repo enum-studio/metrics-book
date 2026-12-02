@@ -8,8 +8,10 @@
 // page that exists: an item with nothing real behind it is left out. The public docs (apps/docs) render this header too: `wide` lets the
 // bar span the window beside their sidebar, and the `tools` slot takes their
 // search. The theme switch sits at the end on every page and at every width.
-import mark from "@enum-studio/tokens/mark.svg?raw";
+// The filled tile, as in the favicon and the share image (Martin, 2 December 2026).
+import mark from "@enum-studio/tokens/tile.svg?raw";
 import { LINKS, repositoryLink } from "../links";
+import Logo from "./Logo.astro";
 import ThemeSwitch from "./ThemeSwitch.astro";
 
 interface Props {
@@ -185,7 +187,10 @@ const chevron =
     <div class="end">
       <slot name="tools" />
       <ThemeSwitch />
-      {repository && <a class="plain github" href={repository}>GitHub</a>}
+      {repository && <a class="plain github" href={repository}>
+            <Logo name="GitHub" size={16} />
+            GitHub
+          </a>}
       <a class="btn btn-primary btn-small" href={LINKS.demo}><span class="long">Open the live demo</span><span class="short">Live demo</span></a>
       {
         phoneMenu && (
@@ -282,9 +287,12 @@ const chevron =
   }
   .mark {
     display: flex;
-    color: var(--mark);
     flex: none;
-    width: 1.25rem;
+    width: 1.5rem;
+  }
+  .mark :global(svg) {
+    width: 100%;
+    height: auto;
   }
   .name {
     font-size: var(--type-body);

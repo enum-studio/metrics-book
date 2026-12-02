@@ -26137,6 +26137,12 @@ export interface operations {
               }[];
               teams?: string[];
             }[];
+            home?: {
+              metrics: {
+                dataset: string;
+                metric: string;
+              }[];
+            };
           };
         };
       };

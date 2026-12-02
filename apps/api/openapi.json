@@ -45658,6 +45658,29 @@
                         "type": "object"
                       },
                       "type": "array"
+                    },
+                    "home": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "metrics": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "dataset": {
+                                "type": "string"
+                              },
+                              "metric": {
+                                "type": "string"
+                              }
+                            },
+                            "required": ["metric", "dataset"],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "required": ["metrics"],
+                      "type": "object"
                     }
                   },
                   "required": ["groups", "filters", "exports", "csv"],

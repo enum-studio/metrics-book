@@ -55,7 +55,12 @@ def test_each_tab_group_has_one_caption_outside_its_tabs() -> None:
 def test_licence_links_go_to_each_licence(tool: str, key: str, licence: str) -> None:
     oss = HTML.split('id="oss"')[1].split("</section>")[0]
     rows = {
-        text(name): row
+        # The name as read out: its logo or letter tile is aria-hidden.
+        text(
+            re.sub(
+                r'<span[^>]*aria-hidden="true"[^>]*>.*?</span>', "", name, flags=re.S
+            )
+        ): row
         for row, name in re.findall(
             r'(<div class="line".*?<a class="name"[^>]*>(.*?)</a>.*?</span>)',
             oss,
