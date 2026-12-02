@@ -1,4 +1,8 @@
-import { guideRanges, rangeFilter, type Range } from "@metrics-book/charts/page-filters";
+import {
+  guideRanges,
+  rangeFilter,
+  type Range,
+} from "@metrics-book/charts/page-filters";
 
 // The AQL each page block sends for its data, shared by the browser, which
 // sends it per block today, and the api's page read, which plans it
