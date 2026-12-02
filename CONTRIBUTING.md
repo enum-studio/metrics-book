@@ -39,6 +39,8 @@ uv run mb check                   # the light set for your change
 uv run mb check --no-docker       # the light set when Docker is unavailable or in use
 ```
 
+`mb check` measures your change from the merge base of your branch and your local `main`. Keep that `main` at the upstream one, or the light set also selects everything merged since it last moved: add the remote once with `git remote add upstream https://github.com/enum-studio/metrics-book.git`, then run `git fetch upstream` and `git branch -f main upstream/main` before you branch or check.
+
 Install the pre-commit hook with `pnpm exec lefthook install`. It runs `mb fmt --check` and `mb check --staged` before each commit. Run the light set on your branch. If `mb check --no-docker` left tests out, say which in the pull request. Add the area's checks for changes to dbt models, API routes or security tests. You do not need a full run before review: maintainers run it before merging.
 
 ### Test tiers
