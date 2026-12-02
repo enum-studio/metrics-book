@@ -559,3 +559,38 @@ def test_abandoned_and_older_flow_clones_go_only_once_old_enough(
     }
 
     assert reasons == {abandoned: "checkout_abandoned", legacy_old: "checkout_done"}
+
+
+def test_a_clone_another_stack_mounts_stays_with_its_objects(
+    docker: FakeDocker, tmp_path: Path
+) -> None:
+    """The demo runs on the test host's daemon; were it deployed from a clone,
+    removing that clone would pull the files out from under it."""
+    root = tmp_path / "checkouts"
+    sha = "a" * 40
+    clone = root / sha
+    (root / "results" / sha / "proof-1").mkdir(parents=True)
+    (root / "results" / sha / "proof-1" / "summary.json").write_text("{}")
+    clone.mkdir()
+    docker.container(
+        "demo-api",
+        "demo-api",
+        OLD,
+        Running=True,
+        Labels={},
+        Mounts=[{"Type": "bind", "Source": str(clone.resolve() / "secrets")}],
+    )
+    docker.container(
+        "its-test",
+        "image",
+        YOUNG,
+        Labels={CHECKOUT: str(clone.resolve())},
+        Mounts=[{"Type": "bind", "Source": str(clone.resolve())}],
+    )
+
+    assert planned(docker, checkouts=root.resolve()) == {}
+    del docker.containers["demo-api"]
+    assert planned(docker, checkouts=root.resolve()) == {
+        "its-test": "checkout_done",
+        str(clone.resolve()): "checkout_done",
+    }

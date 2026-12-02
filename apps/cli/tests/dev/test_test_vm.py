@@ -41,6 +41,17 @@ case "$*" in
   "init --quiet "*) mkdir -p "$3" ;;
 esac
 """
+# The outer daemon, with a test container whose inner daemon runs the demo.
+INSTALL_DOCKER = """#!/bin/sh
+printf 'docker %s\\n' "$*" >> "$STUB_LOG"
+case "$*" in
+  "inspect --format {{.State.Running}} metrics-book-test") echo true ;;
+  *"docker ps --quiet") printf 'id1\\nid2\\n' ;;
+  *RestartPolicy*) printf '/demo-api unless-stopped\\n/scratch no\\n' ;;
+  *"pgrep -x dockerd") exit 1 ;;
+  *"{{.State.Running}} demo-api") echo true ;;
+esac
+"""
 FLOCK = """#!/bin/sh
 printf 'flock %s\\n' "$*" >> "$STUB_LOG"
 """
@@ -54,6 +65,7 @@ def run_vm(
     missing: int = 0,
     source: Path | None = None,
     signal_after_start: bool = False,
+    docker: str = DOCKER,
 ) -> tuple[subprocess.CompletedProcess[str], Path, list[str]]:
     """With source, the real git clones from it; otherwise a stand-in does.
     With signal_after_start the run sleeps until the script gets TERM, which
@@ -68,7 +80,7 @@ def run_vm(
     (tmp_path / "docker-root").mkdir()
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    stand_ins = {"docker": DOCKER, "flock": FLOCK}
+    stand_ins = {"docker": docker, "flock": FLOCK}
     if source == tmp_path / "source.git":
         stand_ins["git"] = GIT
     for name, body in stand_ins.items():
@@ -251,3 +263,20 @@ def test_a_run_stopped_with_no_terminal_still_stops_cleans_and_reports(
     kill = next(i for i, call in enumerate(calls) if "kill -TERM" in call)
     assert any("mb dev clean" in call for call in calls[kill:])
     assert summary(checkouts, "proof")["exit_code"] != 0
+
+
+def test_install_stops_the_inner_stacks_cleanly_and_waits_for_them_to_return(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    """The demo runs on the test container's own daemon. Replacing the
+    container must stop it as a shutdown would, so it starts again."""
+    result, _, calls = run_vm(repo_root, tmp_path, "install", docker=INSTALL_DOCKER)
+
+    assert result.returncode == 0, result.stderr
+    order = [
+        next(i for i, call in enumerate(calls) if marker in call)
+        for marker in ("pkill -TERM -x dockerd", "rm --force", "docker run ")
+    ]
+    assert order == sorted(order)
+    assert "back up after 1 seconds: demo-api" in result.stderr
+    assert "scratch has no restart policy" in result.stderr

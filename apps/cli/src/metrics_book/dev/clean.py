@@ -124,6 +124,7 @@ class _Container:
     labels: dict[str, str]
     volumes: frozenset[str]
     networks: frozenset[str]
+    binds: frozenset[str]
 
 
 @dataclass(frozen=True)
@@ -333,9 +334,26 @@ def _containers() -> list[_Container]:
                     for network in (networks or {}).values()
                     if isinstance(network, dict) and network.get("NetworkID")
                 ),
+                frozenset(
+                    str(mount["Source"])
+                    for mount in mounts or []
+                    if isinstance(mount, dict) and mount.get("Type") == "bind"
+                ),
             )
         )
     return found
+
+
+def _mounted_elsewhere(clone: Path, containers: list[_Container]) -> bool:
+    """Whether a container that is not the clone's own test object bind-mounts
+    a path in it: a stack deployed from a clone, such as a demo, keeps it."""
+    own = str(clone.resolve())
+    return any(
+        source == own or source.startswith(own + "/")
+        for container in containers
+        if container.labels.get(CHECKOUT) != own
+        for source in container.binds
+    )
 
 
 def _listed(kind: str, *filters: str) -> list[str]:
@@ -472,14 +490,18 @@ def plan(
     ):
         return Outcome((), (), 0, measured, None, True)
     old = settings.older_than_hours
-    finished = (
-        finished_checkouts(settings.checkouts, old, stack, now)
-        if settings.checkouts
-        else []
-    )
+    containers = _containers()
+    finished = [
+        (path, why)
+        for path, why in (
+            finished_checkouts(settings.checkouts, old, stack, now)
+            if settings.checkouts
+            else []
+        )
+        if not _mounted_elsewhere(path, containers)
+    ]
     done = {str(path.resolve()) for path, _ in finished}
     images_bytes, volumes_bytes, records, cache_total = _usage()
-    containers = _containers()
     items: list[Item] = []
 
     def reason(labels: dict[str, str], created: datetime) -> Reason | None:

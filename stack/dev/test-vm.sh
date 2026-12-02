@@ -83,6 +83,11 @@ install() {
     fi
   done
   docker build --file "$tools/stack/dev/test.Dockerfile" --tag "$container" "$tools"
+  local returning=
+  if [ "$(docker inspect --format '{{.State.Running}}' "$container" 2> /dev/null)" = true ]; then
+    returning=$(inner_restarting)
+    stop_inner_daemon
+  fi
   docker rm --force "$container" > /dev/null 2>&1 || true
   docker run --detach --init --privileged --restart unless-stopped \
     --cgroupns=private \
@@ -97,6 +102,58 @@ install() {
     "$container" > /dev/null
   sync_tools
   say "$container is up; it runs mb dev clean every hour from $tools"
+  # shellcheck disable=SC2086 # one argument per name
+  [ -z "$returning" ] || wait_for_inner $returning
+}
+
+# The inner containers running now that the new daemon starts again by
+# itself: those whose restart policy is always or unless-stopped, such as
+# every service of a stack started from stack/compose.yml.
+inner_restarting() {
+  local ids
+  ids=$(docker exec "$container" docker ps --quiet)
+  [ -n "$ids" ] || return 0
+  # shellcheck disable=SC2086 # one argument per id
+  docker exec "$container" docker inspect \
+    --format '{{.Name}} {{.HostConfig.RestartPolicy.Name}}' $ids |
+    awk '$2 == "always" || $2 == "unless-stopped" { sub("^/", "", $1); print $1 }'
+  # shellcheck disable=SC2086
+  docker exec "$container" docker inspect \
+    --format '{{.Name}} {{.HostConfig.RestartPolicy.Name}}' $ids |
+    awk '$2 != "always" && $2 != "unless-stopped" { sub("^/", "", $1); print $1 }' |
+    while read -r name; do say "$name has no restart policy and stays stopped"; done
+}
+
+# Stops the inner daemon the way a host shutdown would: dockerd stops each
+# container with SIGTERM, so databases shut down cleanly, and a daemon
+# shutdown is not a person's stop, so unless-stopped containers start again.
+stop_inner_daemon() {
+  say "stopping the inner Docker daemon and its containers"
+  docker exec --user 0 "$container" pkill -TERM -x dockerd || true
+  local waited
+  for waited in $(seq 120); do
+    docker exec --user 0 "$container" pgrep -x dockerd > /dev/null || return 0
+    sleep 1
+  done
+  say "the inner daemon did not stop within $waited seconds; replacing the container anyway"
+}
+
+# Waits until every named inner container runs again on the new daemon.
+wait_for_inner() {
+  local name missing waited
+  for waited in $(seq 180); do
+    missing=
+    for name in "$@"; do
+      [ "$(docker exec "$container" docker inspect --format '{{.State.Running}}' "$name" 2> /dev/null)" = true ] ||
+        missing="$missing $name"
+    done
+    if [ -z "$missing" ]; then
+      say "back up after $waited seconds: $*"
+      return 0
+    fi
+    sleep 1
+  done
+  die "not running again after $waited seconds:$missing; read docker exec $container docker logs <name>"
 }
 
 json_string() {

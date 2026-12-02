@@ -125,6 +125,19 @@ docker run --detach --init --privileged --restart unless-stopped \
 `/srv/checkouts` holds one clone per commit, owned by uid 1000. A clone, not
 a worktree: a worktree's `.git` points outside the mount.
 
+A stack can run on the container's own daemon beside the tests, as the
+public demo does. Replacing the container keeps it: the inner daemon's images,
+containers and volumes live on the `metrics-book-test-docker` volume, which
+the new container mounts again. `install` stops the inner daemon first, as a
+host shutdown would, so every inner container gets SIGTERM and Postgres
+shuts down cleanly. Then it starts the new container, whose daemon starts
+again each container with the restart policy `always` or `unless-stopped`,
+as every service in `stack/compose.yml` has. `install` waits up to three
+minutes until each of those runs again, names them, and fails naming any
+that did not. A container without such a policy stays stopped, and `install`
+names it first. The cleanup never touches such a stack: its objects carry no
+test label, and a clone a running container bind-mounts is never removed.
+
 The private cgroup namespace keeps controller setup inside the test container.
 On cgroup v2, the entrypoint refuses to move processes or enable controllers
 unless `/proc/self/cgroup` names its private root (`0::/`). Keep the explicit
