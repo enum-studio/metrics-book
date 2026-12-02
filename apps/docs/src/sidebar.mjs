@@ -5,6 +5,22 @@
 // skills, DEPLOY.md and the tests link them. astro.config.mjs reads this, and
 // so does /docs/llms.txt, so the index for agents follows the same order.
 
+/** The "Using Metrics Book" pages, in each page's `order`. */
+export const USE_PAGES = [
+  "find-your-way",
+  "dashboards",
+  "metrics",
+  "metrics-book",
+  "goals",
+  "budgets",
+  "notes",
+  "saved",
+  "questions",
+  "alerts",
+  "your-agent",
+  "hidden-values",
+];
+
 export const FEATURES = [
   "access",
   "api",
@@ -34,6 +50,12 @@ export const SIDEBAR = [
       "get-started/readers",
       { label: "Start on one VM", slug: "guides/one-vm" },
     ],
+  },
+  {
+    // The app's guides for readers (docs/specs/2026-12-02-in-app-help.md):
+    // the app shows the same pages in its Metrics Book, in this order.
+    label: "Using Metrics Book",
+    items: USE_PAGES.map((name) => `use/${name}`),
   },
   {
     label: "Concepts",

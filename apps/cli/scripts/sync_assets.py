@@ -1,8 +1,9 @@
 """Keeps the copies the core holds of its own files equal to their sources.
 
-The CLI ships stack/compose.yml, the files it binds, docs/standards/*.md,
-.semgrep/rules/*.yml, the formatter and linter configs and the core's agent tool
-configs and devcontainer in metrics_book/assets, and the Dockerfiles and dev
+The CLI ships the docs' app guides compiled into guide pages,
+stack/compose.yml, the files it binds, docs/standards/*.md,
+.semgrep/rules/*.yml, the formatter and linter configs and the core's agent
+tool configs and devcontainer in metrics_book/assets, and the Dockerfiles and dev
 overlay in metrics_book/dev/shipped; examples/ecommerce holds the files mb
 manages in a project, the Claude Code settings a project gets (the core's
 deny list, a project's allow list), and the default access policies and tests
@@ -26,6 +27,8 @@ from posixpath import normpath
 
 from packaging.markers import Marker
 
+from metrics_book.app_guides import SOURCE as APP_GUIDE_SOURCE
+from metrics_book.app_guides import compile_folder
 from metrics_book.assets import ASSETS
 from metrics_book.checks.tools import ASSETS_MOUNT, GITLEAKS_HISTORY_RULES
 from metrics_book.definition_digest import PATHS
@@ -138,7 +141,9 @@ COPIED_FOLDERS = (
 # Folders whose every file, at any depth, is a copy, so a file there without a
 # source is stale. All of stack/ ships into each project, not only the folders
 # copied whole.
+APP_GUIDES = ASSETS / "app_guides"
 ASSET_FOLDERS = (
+    APP_GUIDES,
     ASSETS / "standards",
     ASSETS / "semgrep",
     ASSETS / "stack",
@@ -287,6 +292,9 @@ def expected_assets() -> dict[Path, str]:
     image_ignore = ASSETS / "config/trivyignore.yaml"
     expected[image_ignore] = image_ignore.read_text()
     expected[ASSETS / "jobs_constraints.txt"] = jobs_constraints()
+    # The docs' "Using Metrics Book" pages as the guide pages mb build lists.
+    for name, text in compile_folder(REPOSITORY / APP_GUIDE_SOURCE).items():
+        expected[APP_GUIDES / name] = text
     images = re.findall(
         r"^FROM python:([0-9]+\.[0-9]+)-slim@sha256:",
         (REPOSITORY / "stack/runner/Dockerfile").read_text(),

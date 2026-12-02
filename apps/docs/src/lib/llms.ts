@@ -32,9 +32,14 @@ function outsideCode(body: string): string {
   return body.replace(/^(```|~~~)[^\n]*\n[\s\S]*?^\1[^\n]*$/gm, "");
 }
 
+/** A link to an app screen (app:/goals) keeps its words: the docs have no app. */
+function withoutAppLinks(body: string): string {
+  return body.replace(/(?<!!)\[([^\]]+)\]\(app:[^)\s]*\)/g, "$1");
+}
+
 /** The page body an agent can read: MDX imports and components left out. */
 export function markdownBody(page: DocsPage, renderedUrl: string): string {
-  if (!page.mdx) return page.body.trim();
+  if (!page.mdx) return withoutAppLinks(page.body).trim();
   const prose = page.body
     .replace(/^import\s.+$/gm, "")
     .replace(/^<[A-Z][\s\S]*?\/>\s*$/gm, "")

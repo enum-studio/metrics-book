@@ -1,0 +1,39 @@
+---
+title: Look up a metric
+description: The catalog, a metric's page, its values and where it comes from.
+screens: ["/catalog", "/catalog/*"]
+order: 3
+---
+
+## Every metric has one entry in the catalog
+
+The [Catalog](app:/catalog) lists the metrics by area. Open "View all" on an area to see each of its metrics, or use [Search](app:/search) when you know the name.
+
+## A metric's page says what it measures and when to use it
+
+The Overview tab opens with the parts that stop a wrong reading:
+
+- **What it measures**, in plain words;
+- **When to use** it, and **Not the same as**, for the metrics it is easy to mix up;
+- **Caveats**, set apart;
+- **How it is computed**.
+
+Below them, folded, are Why it matters, Decisions it drives, Moves with, Built from, Related metrics and Changes. A section nobody has written yet says "Not written yet". The line at the top counts how many are written.
+
+The side column says whether you can trust today's number, who owns the metric, how to read it and which pages use it.
+
+## See its values over any period
+
+The Values tab shows the numbers for a date range you pick. Group them by a period, break them down by a dimension, and compare them with another period. "Download CSV" gives you the rows.
+
+## See where it comes from
+
+The Built from fold shows the chain from the dataset back to the source the data came from. "Open full lineage" draws all of it.
+
+## Follow it, save it or ask about it
+
+- **Follow** sends you its alerts. See [Get alerts](/docs/use/alerts/).
+- **Save** keeps it in your [Saved](/docs/use/saved/) list.
+- **Ask the owner** in its Questions section. See [Ask a question](/docs/use/questions/).
+
+If a metric's page says "This metric does not exist, or you do not have access to it", read [Why a number is hidden](/docs/use/hidden-values/).
