@@ -162,7 +162,13 @@ import { reportRoutes } from "./rest/reports.js";
 import { reportPreviewRoutes } from "./rest/report-previews.js";
 import type { createReportPreviews } from "./services/report-previews.js";
 import { answer } from "./admin/routes.js";
-import { isScreenPath, NO_SPA, type Spa, spaRoutes } from "./spa/spa.js";
+import {
+  isAssetRequest,
+  isScreenPath,
+  NO_SPA,
+  type Spa,
+  spaRoutes,
+} from "./spa/spa.js";
 import type { CatalogService } from "./services/catalog.js";
 import type { createSearchService } from "./services/search.js";
 import type { createPageService } from "./services/pages.js";
@@ -488,9 +494,11 @@ export function createApp(
           const limits = deps.auth.anonymousLimits;
           if (limits === null)
             throw new Error("Anonymous access needs its admission limits");
+          // The build's hashed files have their own allowance, so a rich
+          // page's assets leave the request allowance to screens and data.
           limits.take(
             failureBucket(clientAddress(c, (await deps.auth.$context).options)),
-            "requests",
+            isAssetRequest(c.req.method, c.req.path) ? "assets" : "requests",
           );
           if (!hasCredential && anonymousMayReach(c.req.method, c.req.path))
             c.set("principal", anonymousPrincipal(anonymous, "api"));

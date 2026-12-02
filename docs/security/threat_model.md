@@ -6791,7 +6791,18 @@ No flood is run through Cloudflare. Agents hold no deployment write credential.
 
 The public sample demo protects server capacity, while Cerbos and the audit
 still decide and record data access. Anonymous requests allow 120 per minute
-per address, queries 180, CSVs five; IPv6 shares a /64. Each `/api/v1/query`
+per address, queries 180, CSVs five; IPv6 shares a /64. The SPA's hashed build
+files take from their own allowance instead, `ANONYMOUS_LIMITS.assets`, 1,200
+per minute per address: a cold visit to a rich page loads 108 of them, which
+spent the whole request allowance and refused the page's own `/report-frame`
+with 429. 1,200 is ten cold visits. A flood of asset requests is still capped
+per address and answers 429 `demo_rate_limited` past it. Only a GET or HEAD of
+`/assets/<name>` takes from it, where the name is one plain segment with a
+content hash and a type the build writes, and holds no `..` and no encoded
+character (`isAssetRequest` in `spa/spa.ts`). A look-alike such as
+`/assets/../api/v1/me`, `/assets/x.js/extra` or `/api/v1/assets/...`,
+screens, `/report-frame`, `/brand/*` and the API take from the request
+allowance. Each `/api/v1/query`
 call is also a request, so the request allowance (120) binds it first; MCP
 batches and goals reads run many queries in one request and can reach 180.
 Four data reads run at once, with 20 waiting for at most two seconds before
