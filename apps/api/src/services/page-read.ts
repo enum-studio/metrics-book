@@ -9,8 +9,9 @@ import {
 } from "../http/anonymous-refusals.js";
 import { ANFRA_QUERIES_IN_FLIGHT } from "../semantic/engine.js";
 import type { QueryTimings } from "../semantic/types.js";
-import type { CatalogService } from "./catalog.js";
-import type { MetricAnswer } from "./catalog-shapes.js";
+import type { TableSchema } from "@metrics-book/charts/page-queries";
+import type { PageMetricDescriptor } from "./catalog-shapes.js";
+import type { CatalogTreeWithDates } from "./catalog-tree.js";
 import { descriptorMetricNames } from "./page-metric-names.js";
 import {
   pageAsks,
@@ -20,7 +21,7 @@ import {
   type RefusedPart,
 } from "./page-asks.js";
 import { partAnswer, planPage, type PlannedQuery } from "./page-plan.js";
-import type { createPageService } from "./pages.js";
+import type { PageAnswer } from "./pages.js";
 import {
   openPrepaidRead,
   payPrepaidBatch,
@@ -109,12 +110,58 @@ export const refusalOf = (error: ServiceError): z.infer<typeof refusal> => ({
   ...(error.suggestion !== null && { suggestion: error.suggestion }),
 });
 
-type Deps = {
-  pages: Pick<ReturnType<typeof createPageService>, "getPage">;
-  catalog: Pick<
-    CatalogService,
-    "getMetric" | "pageMetricDescriptors" | "catalogTree" | "getDataset"
+/** What the read needs of the page and catalog services, each as the reader may see it. */
+export type PageReadCatalog = {
+  getMetric(
+    principal: Principal,
+    input: { name: string },
+  ): Promise<{
+    values?: { date: string | null } | null;
+    where_it_sits?: {
+      children: readonly { dataset?: string; metric: string }[];
+    } | null;
+  }>;
+  pageMetricDescriptors(
+    principal: Principal,
+    names: readonly string[],
+  ): Promise<Record<string, Pick<PageMetricDescriptor, "values">>>;
+  catalogTree(
+    principal: Principal,
+    input: { value_dates: true },
+  ): Promise<
+    Pick<CatalogTreeWithDates, "value_dates"> & {
+      datasets: readonly { name: string }[];
+      domains: readonly {
+        name: string | null;
+        metrics: readonly {
+          name: string;
+          dataset: string;
+          tier: string | null;
+          tags?: string[];
+        }[];
+      }[];
+    }
   >;
+  getDataset(
+    principal: Principal,
+    input: { name: string },
+  ): Promise<TableSchema>;
+};
+
+type Deps = {
+  pages: {
+    getPage(
+      principal: Principal,
+      path: string,
+      requestId?: string,
+    ): Promise<
+      Pick<
+        PageAnswer,
+        "sections" | "filter_definitions" | "filters" | "parameter" | "areas"
+      >
+    >;
+  };
+  catalog: PageReadCatalog;
   queries: Pick<QueryService, "queryDataset" | "weekStarts">;
   datasets: Pick<DatasetCatalog, "rowRules">;
   limiter: RateLimiter;
@@ -159,7 +206,7 @@ export function createPageRead(deps: Deps) {
     const planned = planPage(asks, {
       ruled: (dataset) => (deps.datasets.rowRules?.(dataset) ?? []).length > 0,
     });
-    return { input, planned, refused };
+    return { input, asks, planned, refused };
   }
 
   /** The catalog reads the asks need, each as this principal may see it, each once. */
@@ -168,8 +215,8 @@ export function createPageRead(deps: Deps) {
     sections: Parameters<typeof descriptorMetricNames>[0],
   ): PageLookups {
     let descriptors:
-      ReturnType<CatalogService["pageMetricDescriptors"]> | undefined;
-    const metrics = new Map<string, Promise<MetricAnswer>>();
+      ReturnType<PageReadCatalog["pageMetricDescriptors"]> | undefined;
+    const metrics = new Map<string, ReturnType<PageReadCatalog["getMetric"]>>();
     const metric = (ref: MetricRef) => {
       const name = `${ref.dataset}.${ref.metric}`;
       let answer = metrics.get(name);
@@ -179,7 +226,7 @@ export function createPageRead(deps: Deps) {
       }
       return answer;
     };
-    let tree: ReturnType<CatalogService["catalogTree"]> | undefined;
+    let tree: ReturnType<PageReadCatalog["catalogTree"]> | undefined;
     const catalogTree = () =>
       (tree ??= deps.catalog.catalogTree(principal, { value_dates: true }));
     return {
@@ -210,19 +257,7 @@ export function createPageRead(deps: Deps) {
       async datasets() {
         return (await catalogTree()).datasets.map((dataset) => dataset.name);
       },
-      async schema(name) {
-        const answer = await deps.catalog.getDataset(principal, { name });
-        return {
-          models: answer.models.map((model) => ({
-            name: model.name,
-            fields: model.fields.map((field) => ({
-              name: field.name,
-              primary_key: field.primary_key,
-            })),
-          })),
-          dimensions: answer.dimensions,
-        };
-      },
+      schema: (name) => deps.catalog.getDataset(principal, { name }),
       async metrics() {
         const answer = await catalogTree();
         return answer.domains.flatMap(({ name, metrics: listed }) =>
@@ -251,7 +286,7 @@ export function createPageRead(deps: Deps) {
       raw: PageReadInput,
       requestId: string,
     ) {
-      const { input, planned, refused } = await prepare(
+      const { input, asks, planned, refused } = await prepare(
         principal,
         path,
         raw,
@@ -282,6 +317,8 @@ export function createPageRead(deps: Deps) {
         : await openPrepaidRead(deps.limiter, principal);
       return {
         plan,
+        /** The asks the plan answers, each with the query its block runs on its own. */
+        asks,
         run: (
           emit: (line: PageReadLine) => Promise<void> | void,
           responseSignal?: AbortSignal,
