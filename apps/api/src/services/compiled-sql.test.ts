@@ -1,0 +1,92 @@
+import { describe, expect, it } from "vitest";
+import {
+  COMPILED_SQL_ENTRIES,
+  compiledSqlCache,
+  compiledSqlKey,
+  type CompiledSqlRequest,
+  utcDayOf,
+} from "./compiled-sql.js";
+
+const filter = { field: "orders.country", operator: "is", values: ["DK"] };
+const input = { filters: [filter], conditions: [], sorts: [], dateDrills: [] };
+const request: CompiledSqlRequest = {
+  dataset: "ecommerce_sales",
+  aql: "explore { measures { total_net_sales_excl_vat } }",
+  input,
+  semanticSourceDigest: "a".repeat(64),
+  runs: "served:run_1@2026-12-02T08:00:00Z",
+  utcDay: "2026-12-02",
+};
+
+describe("compiledSqlKey", () => {
+  it("changes with everything the SQL is compiled from", () => {
+    const key = compiledSqlKey(request);
+    expect(key).toMatch(/^[0-9a-f]{64}$/);
+    expect(compiledSqlKey({ ...request })).toBe(key);
+    for (const changed of [
+      { dataset: "ecommerce_profit" },
+      { aql: `${request.aql} ` },
+      { input: undefined },
+      { input: { ...input, filters: [{ ...filter, values: ["SE"] }] } },
+      { semanticSourceDigest: "b".repeat(64) },
+      { semanticSourceDigest: null },
+      { runs: "served:run_2@2026-12-02T09:00:00Z" },
+      { utcDay: "2026-12-03" },
+    ] satisfies Partial<CompiledSqlRequest>[])
+      expect(compiledSqlKey({ ...request, ...changed })).not.toBe(key);
+  });
+
+  it("reads the day in UTC", () => {
+    expect(utcDayOf(Date.UTC(2026, 11, 2, 23, 59, 59))).toBe("2026-12-02");
+    expect(utcDayOf(Date.UTC(2026, 11, 3, 0, 0, 0))).toBe("2026-12-03");
+  });
+});
+
+describe("compiledSqlCache", () => {
+  it("keeps SQL until its TTL, then forgets it", () => {
+    let now = 0;
+    const cache = compiledSqlCache({ ttlMs: 1000, now: () => now });
+    cache.set("k", "select 1");
+    now = 999;
+    expect(cache.get("k")).toBe("select 1");
+    now = 1000;
+    expect(cache.get("k")).toBeUndefined();
+    expect(cache.size).toBe(0);
+    expect(cache.bytes).toBe(0);
+  });
+
+  it("drops the least recently used entry past its count", () => {
+    const cache = compiledSqlCache({ entries: 2 });
+    cache.set("a", "select a");
+    cache.set("b", "select b");
+    expect(cache.get("a")).toBe("select a");
+    cache.set("c", "select c");
+    expect(cache.get("b")).toBeUndefined();
+    expect(cache.get("a")).toBe("select a");
+    expect(cache.get("c")).toBe("select c");
+    expect(cache.size).toBe(2);
+  });
+
+  it("keeps its SQL within its bytes, and never one SQL over an eighth of them", () => {
+    const cache = compiledSqlCache({ bytes: 800 });
+    cache.set("big", "x".repeat(51));
+    expect(cache.get("big")).toBeUndefined();
+    for (const name of ["a", "b", "c", "d", "e", "f", "g", "h", "i"])
+      cache.set(name, "x".repeat(50));
+    expect(cache.bytes).toBeLessThanOrEqual(800);
+    expect(cache.size).toBe(8);
+    expect(cache.get("a")).toBeUndefined();
+    expect(cache.get("i")).toBe("x".repeat(50));
+  });
+
+  it("forgets a deleted or replaced entry's bytes", () => {
+    const cache = compiledSqlCache();
+    cache.set("k", "select 1");
+    cache.set("k", "select 22");
+    expect(cache.bytes).toBe("select 22".length * 2);
+    cache.delete("k");
+    expect(cache.get("k")).toBeUndefined();
+    expect(cache.bytes).toBe(0);
+    expect(COMPILED_SQL_ENTRIES).toBe(1000);
+  });
+});

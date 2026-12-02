@@ -17,6 +17,7 @@
   "src/services/budget-input.test.ts",
   "src/services/catalog-models.test.ts",
   "src/services/catalog-tree.test.ts",
+  "src/services/compiled-sql.test.ts",
   "src/services/delivery-configuration.test.ts",
   "src/services/goals-data.test.ts",
   "src/services/lineage-untagged.test.ts",

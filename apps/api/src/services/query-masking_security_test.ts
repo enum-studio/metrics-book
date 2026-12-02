@@ -2167,3 +2167,85 @@ describe("a year-masked date in Explore (G3a-M2)", () => {
     );
   });
 });
+
+// docs/specs/2026-12-02-compile-each-query-once.md: a governed query's SQL is
+// compiled once and kept; every request still proves it before anfra runs it,
+// and anfra must run the SQL that was proved.
+describe("a governed query compiled once", () => {
+  it("compiles a repeated query once, and proves and masks it for each reader", async () => {
+    const { queries, asked } = services();
+    const ask = (principal: Principal) =>
+      queries.queryDataset(principal, { dataset, aql: byCustomer, limit: 20 });
+    const first = await ask(viewer());
+    const again = await ask(viewer());
+    const clear = await ask(reader());
+    expect(asked).toEqual({ rows: 3, compiles: 1 });
+    for (const masked of [first, again]) {
+      expect(masked.masked_fields).toEqual([
+        expect.objectContaining({ field: "c", tag: "pii", mask: "sha256" }),
+      ]);
+      expect(
+        masked.result.records.every(
+          ([value]) =>
+            value === null ||
+            (typeof value === "string" && /^h_[0-9a-f]{16}$/.test(value)),
+        ),
+      ).toBe(true);
+    }
+    expect(clear.masked_fields).toBeUndefined();
+    expect(
+      clear.result.records.some(
+        ([value]) => typeof value === "string" && !value.startsWith("h_"),
+      ),
+    ).toBe(true);
+  });
+
+  it("keeps no plan the proof refuses", async () => {
+    const { queries, asked } = services(
+      sha256,
+      [],
+      false,
+      `explore { dimensions { k: ${orders}.shipping_country_code } measures { n: count(${orders}.order_id) } filters { sql_truefalse('starts_with', sql_text('COLUMNS', '^customer_id$'), 'c_1') } }`,
+    );
+    for (let i = 0; i < 2; i++)
+      expect(
+        await refusal(
+          queries.queryDataset(viewer(), { dataset, aql: byCustomer }),
+        ),
+      ).toMatchObject({ status: 403, code: "masked_field_use" });
+    expect(asked).toEqual({ rows: 0, compiles: 2 });
+  });
+
+  it("answers 503 when anfra runs SQL other than the proved SQL, then compiles afresh", async () => {
+    // anfra compiles the run differently from the kept SQL, as a deploy or
+    // UTC midnight between the two would: here, another alias.
+    let skew = false;
+    const skewed: SemanticEngine = {
+      ...engine,
+      queryRows: (principal, input, onBatch) =>
+        engine.queryRows(
+          principal,
+          skew ? { ...input, aql: input.aql.replace("n:", "m:") } : input,
+          onBatch,
+        ),
+    };
+    const { queries, asked } = services(sha256, [], false, undefined, skewed);
+    const ask = () =>
+      queries.queryDataset(viewer(), { dataset, aql: byCustomer, limit: 20 });
+    await ask();
+    expect(asked).toEqual({ rows: 1, compiles: 1 });
+    skew = true;
+    expect(await refusal(ask())).toMatchObject({
+      status: 503,
+      code: "unavailable",
+    });
+    expect(asked).toEqual({ rows: 2, compiles: 1 });
+    // The kept SQL is gone: the next ask compiles again, and answers.
+    skew = false;
+    const answer = await ask();
+    expect(asked).toEqual({ rows: 3, compiles: 2 });
+    expect(answer.masked_fields).toEqual([
+      expect.objectContaining({ field: "c", mask: "sha256" }),
+    ]);
+  });
+});

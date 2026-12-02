@@ -91,6 +91,12 @@ import {
 import { describedMetricTexts, metricText } from "./metric-text.js";
 import { visibleDatasets } from "./visibility.js";
 import type { RateLimiter } from "./rate-limit.js";
+import {
+  compiledSqlCache,
+  compiledSqlKey,
+  type CompiledSqlCache,
+  utcDayOf,
+} from "./compiled-sql.js";
 
 /** Where a dataset's attributes (its AML tags and template) come from. */
 export interface DatasetCatalog {
@@ -124,6 +130,10 @@ export type QueryDeps = {
   maskingKey?: Buffer;
   /** Where tag policies come from; the catalog's policy_tag nodes by default. */
   tagPolicies?: TagPolicies;
+  /** Governed queries' compiled SQL; one per service by default. */
+  compiledSql?: CompiledSqlCache;
+  /** The clock the compiled SQL's UTC day is read from. */
+  now?: () => number;
 };
 
 export type QueryInput = {
@@ -825,6 +835,10 @@ export function createQueryService(
   } = deps;
   const tagPolicies = deps.tagPolicies ?? catalogTagPolicies(pool);
   const logger = deps.logger ?? createLogger("warn");
+  // Compiled SQL lives with the service, as definitions do; its key also
+  // holds the served AML, the runs in force and the UTC day.
+  const compiledSql = deps.compiledSql ?? compiledSqlCache();
+  const now = deps.now ?? Date.now;
   // Definitions change on redeploy, so successful reads live with this service.
   const governedNames = new Map<string, ReadonlySet<string>>();
   const definitions = new Map<string, ShowDataset>();
@@ -2039,14 +2053,35 @@ export function createQueryService(
               const differs: boolean[] = [];
               const plan = warningPlan(aql, input);
               let executionVerified = !verifyAll;
+              // A governed query is proved before anfra runs it. Its SQL
+              // comes from the cache when the same request compiled within
+              // the TTL; anfra then compiles it once, to run it.
+              let proved: { sql: string; key: string | null } | undefined;
               if (verifyAll) {
-                const candidate = await engine.compile({
-                  dataset,
-                  aql,
-                  input,
-                  signal: deadline,
-                });
-                await verifyAll(candidate.sql);
+                const key =
+                  inForce === undefined
+                    ? null
+                    : compiledSqlKey({
+                        dataset,
+                        aql,
+                        input,
+                        semanticSourceDigest:
+                          catalog.semanticSourceDigest ?? null,
+                        runs: inForce.stamp,
+                        utcDay: utcDayOf(now()),
+                      });
+                const sql =
+                  (key === null ? undefined : compiledSql.get(key)) ??
+                  (
+                    await engine.compile({
+                      dataset,
+                      aql,
+                      input,
+                      signal: deadline,
+                    })
+                  ).sql;
+                proved = { sql, key };
+                await verifyAll(sql);
               }
               const streamed = await engine.queryRows(
                 principal,
@@ -2058,6 +2093,17 @@ export function createQueryService(
                   signal: deadline,
                   ...(verifyAll && {
                     verifyPlan: async (sql: string) => {
+                      // The SQL anfra runs is the SQL proved before it ran.
+                      // Otherwise nothing is kept, and the next try compiles
+                      // afresh: a publish, a deploy or UTC midnight between.
+                      if (sql !== proved?.sql) {
+                        if (proved?.key) compiledSql.delete(proved.key);
+                        logger.warn(
+                          "anfra ran SQL other than the SQL proved for it",
+                          { dataset, reason: "compiled_plan_changed" },
+                        );
+                        throw unavailable();
+                      }
                       await verifyAll(sql);
                       executionVerified = true;
                     },
@@ -2092,6 +2138,9 @@ export function createQueryService(
                   }
                 },
               );
+              // anfra compiled the proved SQL again for this run: keep it.
+              if (executionVerified && proved?.key)
+                compiledSql.set(proved.key, proved.sql);
               deadline.throwIfAborted();
               if (rowScope === null)
                 await deps.evidence?.record({

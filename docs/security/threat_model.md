@@ -2885,6 +2885,32 @@ from runtime resolution to the merge.
   --downstream` and `--upstream` write the tag along the lineage, all or none,
   and list what they cannot trace under `needs_review` instead of writing it.
 
+#### One compile for a governed query, 2 December 2026
+
+Spec: `docs/specs/2026-12-02-compile-each-query-once.md`. A query with row
+rules or policy tags is proved on its compiled SQL before anfra runs it, and
+anfra compiles it again to run it. The api keeps the first compile's SQL
+(`apps/api/src/services/compiled-sql.ts`), so a repeated query costs anfra one
+compile instead of two.
+- **What is kept.** SQL only: never a decision, a mask or a row. The key is a
+  SHA-256 of the dataset, the AQL, the input with the row rules' filters
+  joined, the served semantic source digest, the runs in force and the UTC
+  day. It holds no principal: two readers with the same rule values send the
+  same input and get the same SQL.
+- **Every request proves it.** The row-plan check and the masking plan check
+  run on the kept SQL before anfra runs anything, for each request, as on a
+  fresh compile. SQL is kept only after a run whose streamed SQL was proved.
+- **anfra runs the SQL that was proved.** The streamed `compiled` SQL must
+  equal the SQL proved before the run, or the answer is refused with 503,
+  no row is kept and the kept SQL is dropped. Before, nothing compared the two
+  compiles; each was only proved on its own. anfra starts the run as it
+  announces the SQL, so a mismatch costs one run on the warehouse, as a
+  differing second compile could before.
+- **Bounds.** Per api process, in memory: 1,000 entries, 16 MiB and 10
+  minutes each at most. A caller who may query can fill it with distinct
+  queries, no faster than their rate limit and admission lanes let them run
+  queries, and the oldest entries go first.
+
 #### Column policy tags on the query path, 28 November 2026
 
 Spec: `docs/specs/2026-11-28-column-policy-tags-and-masking.md`, decisions
