@@ -416,12 +416,19 @@ async function passingLeaves({
 // One stack per warehouse. The denials and the passing leaves each get the
 // whole test timeout, so neither waits on the other's worker runs.
 describe("ops job leaves on duckdb", () => {
+  let opening: Promise<JobLeaves> | undefined;
   let leaves: JobLeaves | undefined;
   beforeAll(async () => {
-    leaves = await openJobLeaves("duckdb");
+    opening = openJobLeaves("duckdb");
+    leaves = await opening;
   }, 240_000);
+  // Close through the promise: a timed-out beforeAll leaves the start running,
+  // and the stack it finishes must still close.
   afterAll(async () => {
-    await leaves?.close();
+    await opening?.then(
+      (opened) => opened.close(),
+      () => undefined,
+    );
   });
 
   it("refuse a service account, a read token and an ops reader before any work", async () => {
@@ -436,12 +443,19 @@ describe("ops job leaves on duckdb", () => {
 });
 
 describe("ops job leaves on postgres", () => {
+  let opening: Promise<JobLeaves> | undefined;
   let leaves: JobLeaves | undefined;
   beforeAll(async () => {
-    leaves = await openJobLeaves("postgres");
+    opening = openJobLeaves("postgres");
+    leaves = await opening;
   }, 240_000);
+  // Close through the promise: a timed-out beforeAll leaves the start running,
+  // and the stack it finishes must still close.
   afterAll(async () => {
-    await leaves?.close();
+    await opening?.then(
+      (opened) => opened.close(),
+      () => undefined,
+    );
   });
 
   it("expose real worker outcomes with enforced permissions", async () => {
