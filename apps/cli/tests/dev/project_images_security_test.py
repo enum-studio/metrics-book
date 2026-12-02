@@ -84,6 +84,10 @@ def project_images(
 ) -> dict[str, str]:
     from testkit.reports import install_reports
 
+    # The api image builds FROM the project's jobs image. Without jobs here its
+    # build arg keeps the generator's placeholder tag, which Docker tries to pull.
+    if "api" in services and "jobs" not in services:
+        raise ValueError("an api image needs the project's jobs image built too")
     install_reports(root)
     workspace = locate(root)
     pinned = base_images(root / "compose.yml")
@@ -97,6 +101,15 @@ def project_images(
             command[command.index("--tag") + 1] = built[service] = (
                 f"{name}-{service}:{tag}-i1x3v"
             )
+            # The api image builds FROM the project's jobs image, which jobs'
+            # command (built first) just tagged as this test's own.
+            if service == "api":
+                command[:] = [
+                    f"JOBS_IMAGE={built['jobs']}"
+                    if part.startswith("JOBS_IMAGE=")
+                    else part
+                    for part in command
+                ]
             build(command)
     return built
 
@@ -254,7 +267,7 @@ def database_images(
 ) -> Iterator[dict[str, str]]:
     root = tmp_path_factory.mktemp("database") / "project"
     shutil.copytree(Path(__file__).resolve().parents[4] / "examples/ecommerce", root)
-    built = project_images(root, core, "database_config", tag, services=("api",))
+    built = project_images(root, core, "database_config", tag, services=("api", "jobs"))
     yield built
     docker("rmi", "--force", *built.values())
 
