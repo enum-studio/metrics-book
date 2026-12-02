@@ -5,6 +5,7 @@ import zipfile
 from pathlib import Path
 
 import pytest
+import testkit
 import yaml
 from cli_support import Shipped, installed_wheel
 
@@ -222,11 +223,11 @@ def test_a_project_job_cannot_share_the_unknown_endpoint(tmp_path: Path) -> None
     from metrics_book.monitoring_config import monitoring_content
     from metrics_book.project import ProjectError
 
-    project = init_project(tmp_path / "project", "monitoring_fixture")
-    jobs = project.root / "jobs"
+    root = testkit.project(tmp_path / "project", "monitoring_fixture")
+    jobs = root / "jobs"
     jobs.mkdir(exist_ok=True)
     (jobs / "unknown.py").write_text("def run() -> None:\n    pass\n")
     with pytest.raises(ProjectError) as raised:
-        monitoring_content(project.root, {}, verify_rules=False)
+        monitoring_content(root, {}, verify_rules=False)
     assert raised.value.field == "jobs/unknown.py"
     assert raised.value.suggestion
