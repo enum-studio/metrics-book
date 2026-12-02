@@ -439,6 +439,9 @@ export function createAppRouter(queryClient: QueryClient) {
       if (header && key !== undefined) startMorph(key, header);
     }
     const transition = document.startViewTransition(update);
+    // A transition another navigation skips, or one a hidden tab aborts,
+    // rejects ready: the page has still updated, so that is not an error.
+    transition.ready.catch(() => undefined);
     void transition.finished.then(clearMorph, clearMorph);
     return transition.updateCallbackDone;
   };
