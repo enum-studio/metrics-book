@@ -382,6 +382,7 @@ describe("a year-masked date (G3a-M2)", () => {
       `select to_char(${stamp}, 'YYYY') as d, count(*) as n ${from} group by 1`,
       `select to_char(date_trunc('year', ${stamp}), "${orders}"."order_id"::text) as d ${from} group by 1`,
       `select to_char(date_trunc('month', ${stamp}), 'YYYY-MM') as d ${from} group by 1`,
+      `select to_char(timezone('Europe/Copenhagen', date_trunc('year', ${stamp})), 'YYYY') as d ${from} group by 1`,
     ])
       await expect(verifyMaskedPlan(text, tags)).rejects.toMatchObject({
         code: "masked_field_use",
