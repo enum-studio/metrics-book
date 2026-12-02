@@ -749,6 +749,8 @@ def backup_case(
         "--network",
         f"container:{database.container}",
         "--read-only",
+        # As stack/compose.yml runs the worker: it refuses a hard core limit of 0.
+        "--ulimit=core=1",
         "--cap-drop=ALL",
         "--user=1001:1000",
         "--security-opt=no-new-privileges",
