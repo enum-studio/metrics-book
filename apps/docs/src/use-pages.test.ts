@@ -90,6 +90,9 @@ describe("the Using Metrics Book pages", () => {
         expect(text, where).not.toMatch(/!\[/);
         expect(text, where).not.toMatch(/<[A-Za-z/!]/);
         expect(text, where).not.toContain("[[");
+        // A quote opening on a symbol, such as "+ Filter", renders as two
+        // closing quotes: name such a label in bold instead.
+        expect(text, where).not.toMatch(/(^|\s)"[^\sA-Za-z0-9]/);
         expect(text, where).not.toMatch(/^\s*(```|~~~)/);
         expect(text, where).not.toMatch(/^\s*\[[^\]]+\]:/);
         expect(text, where).not.toMatch(/(?<![(\w])(https?:\/\/|www\.)/);
