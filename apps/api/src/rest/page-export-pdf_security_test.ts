@@ -600,6 +600,16 @@ it.each(["pdf", "pptx"])(
           })
         ).status,
       ).toBe(401);
+    // And with no Content-Type at all, which the route also reads as {}.
+    expect(
+      (
+        await from(app, "/api/v1/pages/sales/overview/read", {
+          method: "POST",
+          headers: { authorization: headers.authorization },
+          body: JSON.stringify(own),
+        })
+      ).status,
+    ).toBe(401);
     expect(reads).toEqual([]);
     const response = await post("/api/v1/pages/sales/overview/read", own);
     expect(response.status).toBe(200);
@@ -717,7 +727,7 @@ it("refuses a page block whose dataset the export did not pin, and never queries
   for (const line of parts)
     expect(line).toMatchObject({
       block: "0.0",
-      error: { status: 403, code: "forbidden" },
+      error: { status: 403, code: "forbidden", field: "dataset" },
     });
   expect(reads).toEqual([]);
   const results = await pool.query(
