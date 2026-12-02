@@ -10,10 +10,13 @@ from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
 
+import psycopg
 import pytest
 import testkit
 import yaml
 from e2e_support import MB, run
+from psycopg.sql import SQL, Identifier
+from sqlglot import exp
 from templates_support import add_awkward_source, snapshot
 from testkit.postgres import PASSWORDS, Database
 
@@ -232,7 +235,48 @@ def build(
         yield harness
 
 
+def make_record_tables(harness: Harness) -> None:
+    """Make raw_records as the chain's load job does: typed and empty before
+    the first budget. A build here runs without the chain, and the template's
+    planning models read raw_records.budget as it is."""
+    harness.dbt("parse")
+    manifest = json.loads((harness.target / "manifest.json").read_text())
+    records = {
+        key: source
+        for key, source in manifest["sources"].items()
+        if source["source_name"] == "records"
+    }
+    assert records, "the template declares no records source"
+    url = harness.env.get("WAREHOUSE_DATABASE_URL")
+    if url is None:
+        harness.create_empty_sources({"sources": records})
+        return
+    with psycopg.connect(url) as connection:
+        for source in records.values():
+            schema, table = source["schema"], source["identifier"]
+            connection.execute(
+                SQL("create schema if not exists {}").format(Identifier(schema))
+            )
+            columns = SQL(", ").join(
+                SQL("{} {}").format(
+                    Identifier(name),
+                    SQL(
+                        exp.DataType.build(column["data_type"], dialect="duckdb").sql(
+                            dialect="postgres"
+                        )
+                    ),
+                )
+                for name, column in source["columns"].items()
+            )
+            connection.execute(
+                SQL("create table if not exists {} ({})").format(
+                    Identifier(schema, table), columns
+                )
+            )
+
+
 def dbt_build(harness: Harness) -> None:
+    make_record_tables(harness)
     harness.dbt(
         "build", "--select", "path:models", "--exclude", "package:dbt_project_evaluator"
     )
