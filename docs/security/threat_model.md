@@ -412,7 +412,13 @@ file and grants no read or write operation.
   replaces it, but that person's pages never read it. Sign-out and the start
   or end of a view remove the entry. A badge or
   block naming a dataset the person may not describe is left out, and a
-  section it empties. The public demo's anonymous caller reaches both routes
+  section it empties. The home's key numbers (shell.yml `home.metrics`) are
+  filtered by the same describe decision as the catalog tree, so the shell
+  names no metric of a hidden dataset. Each home tile with a number makes
+  one read through the values route, the anonymous visitor's included, and
+  is decided and audited there like any values read; the browser paces
+  them two at a time and retries a 429 after its `Retry-After`, at most
+  three times. The public demo's anonymous caller reaches both routes
   and sees `everyone` pages and pages whose audience lists a role in the
   project's `access/anonymous.yml`, as with reports. Test:
   `pages_security_test.ts`.
@@ -502,7 +508,8 @@ file and grants no read or write operation.
   takes one demo query token per read; once the allowance refuses, the
   answer stops reading and the rest read null instead of a 429. The
   template's book overview reads its guide and area headlines, which span
-  at most 8 datasets: 16 tokens of the default 60 a minute. `get_page`'s
+  at most 8 datasets: 16 tokens of the default 180 a minute
+  (`ANONYMOUS_LIMITS.queries`). `get_page`'s
   book and area Markdown shows the same values.
   Tests: `book.test.ts` and `metric-explain_security_test.ts`.
 - A metric's formula and AQL are withheld together, as `null` with

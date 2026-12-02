@@ -22,29 +22,60 @@ from metrics_book.templates.lock import sha256
 from metrics_book.templates.paths import project_path
 
 SHELL = "shell.yml"
-SECTIONS = ("groups", "filters")
+SECTIONS = ("groups", "filters", "home")
+# What install adds to a shell without a home, and removal takes away again.
+HOME = "home:\n  metrics: []\n"
+# Where each section's sequence sits: the home's key numbers are home.metrics.
+PATHS = {"groups": ("groups",), "filters": ("filters",), "home": ("home", "metrics")}
+
+
+def _value(document: dict[str, Any] | None, section: str) -> Any:
+    value: Any = document
+    for key in PATHS[section]:
+        value = value.get(key) if isinstance(value, dict) else None
+    return value
+
+
+def _entries(document: dict[str, Any] | None, section: str) -> list[Any]:
+    return _value(document, section) or []
+
+
+def _key(entry: Any) -> str:
+    """A group or filter is owned by its name, a key number by itself."""
+    return entry if isinstance(entry, str) else entry["name"]
+
+
+def _node(document: yaml.Node | None, section: str) -> yaml.Node | None:
+    node = document
+    for key in PATHS[section]:
+        if not isinstance(node, yaml.MappingNode):
+            return None
+        node = next((value for k, value in node.value if k.value == key), None)
+    return node
 
 
 def shell_block(document: dict[str, Any], names: dict[str, set[str]]) -> bytes:
     for section in SECTIONS:
         selected = [
-            entry["name"]
-            for entry in document.get(section, [])
-            if entry["name"] in names[section]
+            _key(entry)
+            for entry in _entries(document, section)
+            if _key(entry) in names[section]
         ]
         if len(selected) != len(set(selected)):
             raise TemplateError(f"shell.yml: ambiguous template ownership in {section}")
-    return json.dumps(
-        {
-            section: [
-                entry
-                for entry in document.get(section, [])
-                if entry["name"] in names[section]
-            ]
-            for section in SECTIONS
-        },
-        sort_keys=True,
-    ).encode()
+    block: dict[str, Any] = {
+        section: [
+            entry
+            for entry in _entries(document, section)
+            if _key(entry) in names[section]
+        ]
+        for section in SECTIONS
+    }
+    home = block.pop("home")
+    if home:
+        # Shaped as in shell.yml; without key numbers the digest is unchanged.
+        block["home"] = {"metrics": home}
+    return json.dumps(block, sort_keys=True).encode()
 
 
 def _names(template_id: str, edits: Sequence[str]) -> dict[str, set[str]]:
@@ -97,7 +128,8 @@ def _span(text: str, template_id: str, section: str) -> tuple[int, int] | None:
     start, end = blocks[0].span()
     padding = blocks[0].group().rsplit("\n", 1)[-1]
     preceding = text[:start].rsplit("\n", 1)[-1]
-    if padding and preceding.strip() and not re.search(rf"{section}:\s*\[", preceding):
+    key = PATHS[section][-1]
+    if padding and preceding.strip() and not re.search(rf"{key}:\s*\[", preceding):
         # A formatted collection with project entries retains its closing indent.
         end -= len(padding)
     return start, end
@@ -110,27 +142,32 @@ def _splice(text: str, template: Template, source: dict[str, Any]) -> str:
         if span is not None:
             old_body = "\n".join(text[span[0] : span[1]].splitlines()[2:-1]).strip()
             text = text[: span[0]] + text[span[1] :]
-        entries = source.get(section, [])
+        depth = 2 * len(PATHS[section])
+        entries = _entries(source, section)
         if not entries:
             remaining = parse_yaml(SHELL, text)
-            if span is not None and remaining.get(section) is None:
-                text = text[: span[0]] + "\n  []\n" + text[span[0] :]
+            if span is not None and _value(remaining, section) is None:
+                text = text[: span[0]] + f"\n{' ' * depth}[]\n" + text[span[0] :]
+            if span is not None and section == "home" and HOME in text:
+                # What install added for an absent home goes again with it.
+                start = text.index(HOME)
+                if start == 0 or text[start - 1] == "\n":
+                    text = text[:start] + text[start + len(HOME) :]
             continue
-        document = yaml.compose(text)
-        node = (
-            next((value for key, value in document.value if key.value == section), None)
-            if document
-            else None
-        )
+        node = _node(yaml.compose(text), section)
         if node is None:
-            text += (
-                "" if not text or text.endswith("\n") else "\n"
-            ) + f"{section}: []\n"
-            document = yaml.compose(text)
-            node = next(value for key, value in document.value if key.value == section)
+            if section == "home" and "home" in (parse_yaml(SHELL, text) or {}):
+                raise TemplateError("shell.yml: home must list metrics: []")
+            text += ("" if not text or text.endswith("\n") else "\n") + (
+                HOME if section == "home" else f"{section}: []\n"
+            )
+            node = _node(yaml.compose(text), section)
         if not isinstance(node, yaml.SequenceNode):
-            raise TemplateError(f"shell.yml: {section} must be a sequence")
-        indent = 4 if node.flow_style else 2
+            raise TemplateError(
+                f"shell.yml: {'.'.join(PATHS[section])} must be a sequence"
+            )
+        indent = depth + 2 if node.flow_style else depth
+        pad = " " * (depth + 2)
         label = (
             f"{' ' * indent}# template:{template.id}@{template.version} shell {section}"
         )
@@ -139,11 +176,11 @@ def _splice(text: str, template: Template, source: dict[str, Any]) -> str:
             position = span[0] if span is not None else node.end_mark.index - 1
             prefix = old_body.startswith(",") if span is not None else bool(node.value)
             # Flow entries keep their generated text when the project runs Prettier.
-            body = ("    ,\n" if prefix else "") + "".join(
-                "    # prettier-ignore\n    " + json.dumps(entry) + ",\n"
+            body = (f"{pad},\n" if prefix else "") + "".join(
+                f"{pad}# prettier-ignore\n{pad}" + json.dumps(entry) + ",\n"
                 for entry in entries
             )
-            closing = "  " if text[position:].startswith("]") else ""
+            closing = " " * depth if text[position:].startswith("]") else ""
         else:
             position = span[0] if span is not None else node.end_mark.index
             body = "".join(
@@ -178,17 +215,17 @@ def _checked_text(
             # A name outside the physical block must never be claimed by --force.
             outside = text[: span[0]] + text[span[1] :]
             outside_document = parse_yaml(SHELL, outside) or {}
-            outside_entries = outside_document.get(section, []) or []
+            outside_entries = _entries(outside_document, section)
             if [
                 entry
-                for entry in document.get(section, [])
-                if entry["name"] not in names[section]
+                for entry in _entries(document, section)
+                if _key(entry) not in names[section]
             ] != outside_entries:
                 raise TemplateError(
                     f"shell.yml: move project-owned {section} entries "
                     "outside the template block"
                 )
-            if any(entry["name"] in names[section] for entry in outside_entries):
+            if any(_key(entry) in names[section] for entry in outside_entries):
                 raise TemplateError(
                     f"shell.yml: ambiguous template ownership in {section}"
                 )
@@ -207,14 +244,14 @@ def reconcile_shell(
     text = _checked_text(root, template, edits)
     names = _names(template.id, edits)
     wanted_names = {
-        section: {entry["name"] for entry in source.get(section, [])}
+        section: {_key(entry) for entry in _entries(source, section)}
         for section in SECTIONS
     }
     existing = _read(root)
     for section in SECTIONS:
         if any(
-            entry["name"] in wanted_names[section] - names[section]
-            for entry in existing.get(section, [])
+            _key(entry) in wanted_names[section] - names[section]
+            for entry in _entries(existing, section)
         ):
             raise TemplateError(
                 f"shell.yml: refuse to replace an unlabelled {section} entry"
@@ -249,7 +286,7 @@ def shell_problems(root: Path, template: Template, edits: Sequence[str]) -> list
     _checked_text(root, template, edits)
     names = _names(template.id, edits)
     wanted_names = {
-        section: {entry["name"] for entry in source.get(section, [])}
+        section: {_key(entry) for entry in _entries(source, section)}
         for section in SECTIONS
     }
     wanted = shell_block(source, wanted_names)

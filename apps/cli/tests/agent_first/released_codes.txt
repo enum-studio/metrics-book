@@ -451,6 +451,9 @@ semantic.tag_value
 serving_directory_unsafe
 serving_manifest_unsupported
 serving_retirement_unreadable
+shell.home_metric_repeated
+shell.home_metric_unknown
+shell.home_metrics_too_many
 shell.unknown_default
 sign_in_line_control_character
 sign_in_line_length

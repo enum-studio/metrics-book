@@ -21,6 +21,7 @@ import { type Tree, treeQuery } from "../api/catalog";
 import { ownHomeQuery } from "../api/curation";
 import { followsQuery } from "../catalog/metric/ownership";
 import { inboxCountQuery } from "../inbox/data";
+import { shellQuery } from "../pages/data";
 import { personalCountQuery } from "../questions/data";
 import {
   pinsQuery,
@@ -93,7 +94,8 @@ export default function Home() {
   if (me.error !== null) return <ErrorState error={me.error} />;
   if (me.data === undefined) return <Loading what="your home" />;
   // Pins, ownership and questions belong to a person's own sign-in: the demo's
-  // visitor, a service account and an admin viewing as someone read the team's pages.
+  // visitor, a service account and an admin viewing as someone read the key
+  // numbers and the team's pages.
   const own =
     me.data.kind === "person" &&
     viewing.data === null &&
@@ -107,6 +109,7 @@ export default function Home() {
         <PersonHome email={me.data.email} />
       ) : (
         <div className="mt-6 grid gap-8">
+          <KeyNumbers />
           <TeamSection />
         </div>
       )}
@@ -171,6 +174,10 @@ function PersonHome({ email }: { email: string }) {
     followed.length === 0;
   // Yours and Following share a row from 1280 px; either alone takes the width.
   const pair = mine.length > 0 && followed.length > 0;
+  // A metric pin draws a number; without one, the project's key numbers do.
+  const numbered = (pins.data?.items ?? []).some(
+    (pin) => pin.kind === "metric" && pin.state === "ok" && pin.href !== null,
+  );
   return (
     <>
       {fresh && (
@@ -185,6 +192,7 @@ function PersonHome({ email }: { email: string }) {
           kinds={home.data?.attention ?? DEFAULT_ATTENTION}
           health={health}
         />
+        {!numbered && <KeyNumbers />}
         <Pinned onUnpinned={notice.show} />
         <Recent items={recent} />
         <Yours email={email} wide={!pair} health={health} />
@@ -453,6 +461,65 @@ function Glyph({ icon: Icon }: { icon: typeof Bell }) {
   );
 }
 
+/** Metric tiles: two to a row up to 1279 px, four from 1280 px, so eight are 4 + 4. */
+const TILE_GRID = "grid grid-cols-2 gap-3 min-w-0 xl:grid-cols-4 [&>*]:min-w-0";
+
+/**
+ * The key numbers: the metrics the project names for its home, in its order,
+ * else its `tier:north_star` metrics in catalog order; at most VALUE_TILES,
+ * and only metrics the reader's catalog tree lists. A named metric the tree
+ * does not list is skipped.
+ */
+function keyNumbers(
+  where: ReturnType<typeof locate>,
+  named: readonly { dataset: string; metric: string }[] | undefined,
+) {
+  const leads =
+    named === undefined
+      ? [...where.values()].filter((metric) => metric.tier === "north_star")
+      : named.flatMap((each) => {
+          const metric = where.get(`${each.dataset}.${each.metric}`);
+          return metric === undefined ? [] : [metric];
+        });
+  return leads.slice(0, VALUE_TILES);
+}
+
+/**
+ * Key numbers: what the project leads its home with, as tiles with a value,
+ * its change on last year and a trend. It gives a home with no pinned metric
+ * numbers at a glance: the demo's visitor, a service account, an admin
+ * viewing as someone, and a person who has pinned no metric. Each number is
+ * the values read a pinned tile makes; a refused read leaves its tile empty.
+ * Absent when there is no key number to show.
+ */
+function KeyNumbers() {
+  const tree = useQuery(treeQuery);
+  const shell = useQuery(shellQuery);
+  if (tree.data === undefined || shell.isPending) return null;
+  const leads = keyNumbers(locate(tree.data), shell.data?.home?.metrics);
+  if (leads.length === 0) return null;
+  return (
+    <HomeSection id="key-numbers" title="Key numbers">
+      <ul className={TILE_GRID}>
+        {leads.map((metric, place) => {
+          const target = `${metric.dataset}.${metric.name}`;
+          return (
+            <li key={target} className="flex min-w-0" data-key-number={target}>
+              <MetricTile
+                label={metricLabel(metric)}
+                target={target}
+                href={`/catalog/metrics/${encodeURIComponent(metric.dataset)}/${encodeURIComponent(metric.name)}`}
+                metric={metric}
+                value={place}
+              />
+            </li>
+          );
+        })}
+      </ul>
+    </HomeSection>
+  );
+}
+
 /**
  * Pinned (H1a): metric tiles in a grid, a pin whose target moved or was
  * removed as a tile with Unpin, then every other pin as one line of named
@@ -480,10 +547,12 @@ function Pinned({
     (pin) => pin.state !== "ok" || pin.kind === "metric",
   );
   // The first metric tiles in pin order draw a number; the rest are plain.
-  const valued = new Set(
+  // Their reads queue after the key numbers', which stand above them.
+  const valued = new Map(
     tiles
       .filter((pin) => pin.state === "ok" && pin.href !== null)
-      .slice(0, VALUE_TILES),
+      .slice(0, VALUE_TILES)
+      .map((pin, index) => [pin, VALUE_TILES + index]),
   );
   const links = ordered.filter(
     (pin) => pin.state === "ok" && pin.kind !== "metric",
@@ -499,7 +568,7 @@ function Pinned({
   return (
     <HomeSection id="pins" title="Pinned" count={pins.length}>
       {tiles.length > 0 && (
-        <ul className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,15rem),1fr))] max-md:grid-cols-2">
+        <ul className={TILE_GRID}>
           {tiles.map((pin) => (
             <li
               key={`${pin.kind}:${pin.target}`}
@@ -508,10 +577,12 @@ function Pinned({
             >
               {pin.state === "ok" && pin.href !== null ? (
                 <MetricTile
-                  pin={pin}
+                  label={pin.label}
+                  target={pin.target}
                   href={pin.href}
                   metric={where?.get(pin.target)}
-                  value={valued.has(pin)}
+                  value={valued.get(pin) ?? null}
+                  menu
                 />
               ) : (
                 <GoneTile pin={pin} />
@@ -551,37 +622,46 @@ function Pinned({
 }
 
 /**
- * A pinned metric: its name, area and summary, and on the first tiles its
+ * A metric tile: its name, area and summary, and on the first tiles its
  * value, change on last year and trend. With a number, the summary shows
- * from 768 px; on a phone the number says enough.
+ * from 768 px; on a phone the number says enough. A pinned tile leaves room
+ * for its pin menu.
  */
 function MetricTile({
-  pin,
+  label,
+  target,
   href,
   metric,
   value,
+  menu = false,
 }: {
-  pin: Pin;
+  label: string;
+  /** `dataset.name`, as pins name a metric. */
+  target: string;
   href: string;
   metric?: Located;
-  value: boolean;
+  /** The tile's place in the home's read order; null draws no number. */
+  value: number | null;
+  menu?: boolean;
 }) {
   return (
     <Link
       to={href}
-      className={`${CARD} flex-col items-start gap-1 py-3.5 pr-11`}
+      className={`${CARD} flex-col items-start gap-1 py-3.5 ${menu ? "pr-11" : ""}`}
     >
       <span className="grid size-8 place-items-center rounded-nav-item bg-accent-soft text-accent">
         <ChartLine size={17} strokeWidth={1.75} aria-hidden="true" />
       </span>
-      <span className="font-medium">{pin.label}</span>
+      <span className="font-medium">{label}</span>
       {metric !== undefined && (
         <span className="text-meta text-ink-muted">{metric.area}</span>
       )}
-      {value && <PinnedFigure target={pin.target} label={pin.label} />}
+      {value !== null && (
+        <PinnedFigure target={target} label={label} place={value} />
+      )}
       {metric?.summary != null && metric.summary !== "" && (
         <span
-          className={`line-clamp-2 text-meta text-ink-secondary ${value ? "max-md:hidden" : ""}`}
+          className={`line-clamp-2 text-meta text-ink-secondary ${value !== null ? "max-md:hidden" : ""}`}
         >
           {metric.summary}
         </span>
