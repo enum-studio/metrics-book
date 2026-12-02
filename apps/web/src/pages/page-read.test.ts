@@ -398,3 +398,27 @@ it("aborts the old read and starts a new one when the filters change", async () 
   await started(reads, 2);
   unsubscribe();
 });
+
+it("fails the read on a line it cannot read and stops reading the body", async () => {
+  const reads = serveReads();
+  const client = new QueryClient();
+  const result = settled(
+    client.query(pageReadQuery("sales/overview", {}, null)),
+  );
+  const stream = await started(reads, 0);
+  stream.write(
+    line({ block: "0.0", part: "tile:0:current", answer: answer(1) }),
+  );
+  stream.write('{"block":"0.1"}\n');
+  const failure = await result;
+  expect(
+    "error" in failure &&
+      failure.error instanceof ApiError &&
+      failure.error.kind,
+  ).toBe("page_read.unreadable");
+  // The answer before it stays; the body is no longer read.
+  expect(client.getQueryData(KEY)?.parts.size).toBe(1);
+  expect(() => {
+    stream.write(line({ done: true, queries: 1, timings: [] }));
+  }).toThrow();
+});

@@ -232,34 +232,36 @@ export async function readLines(
   const reader = body.getReader();
   const decoder = new TextDecoder();
   const lines = lineSplitter();
-  try {
-    for (;;) {
-      let chunk: ReadableStreamReadResult<Uint8Array>;
+  const hand = async (texts: readonly string[]) => {
+    for (const text of texts) {
+      let line: PageReadLine;
       try {
-        chunk = await reader.read();
+        line = parseLine(text);
       } catch (error) {
-        signal.throwIfAborted();
-        throw new ApiError(
-          0,
-          "unreachable",
-          "The connection broke while the page's data was arriving. Check your connection, then try again.",
-          { cause: error },
-        );
+        // Nothing after a line this page cannot read is read: the body stops.
+        await reader.cancel();
+        throw error;
       }
-      if (chunk.done) break;
-      for (const line of lines.push(
-        decoder.decode(chunk.value, { stream: true }),
-      ))
-        onLine(parseLine(line));
+      onLine(line);
     }
-    for (const line of lines.push(decoder.decode()).concat(lines.end()))
-      onLine(parseLine(line));
-  } finally {
-    // Stops the body when a line could not be read or the read was left.
-    await reader.cancel().catch((error: unknown) => {
-      if (!(error instanceof Error)) throw error;
-    });
+  };
+  for (;;) {
+    let chunk: ReadableStreamReadResult<Uint8Array>;
+    try {
+      chunk = await reader.read();
+    } catch (error) {
+      signal.throwIfAborted();
+      throw new ApiError(
+        0,
+        "unreachable",
+        "The connection broke while the page's data was arriving. Check your connection, then try again.",
+        { cause: error },
+      );
+    }
+    if (chunk.done) break;
+    await hand(lines.push(decoder.decode(chunk.value, { stream: true })));
   }
+  await hand([...lines.push(decoder.decode()), ...lines.end()]);
 }
 
 /** Which fetch of which read a block's data comes from. */
