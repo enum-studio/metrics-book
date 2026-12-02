@@ -42,6 +42,7 @@ class WireReply:
 
 _ALLOWED = {
     "get_quality",
+    "read_page",
     "export_page",
     "get_page_export",
     "test_alert",

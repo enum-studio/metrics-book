@@ -779,6 +779,9 @@ PAGES_RESERVED_PATH: Final = "pages.reserved_path"
 PAGES_BRIDGE_NEEDS_SUM: Final = "pages.bridge_needs_sum"
 PAGES_DRIVERS_NEEDS_PRODUCT: Final = "pages.drivers_needs_product"
 SHELL_UNKNOWN_DEFAULT: Final = "shell.unknown_default"
+SHELL_HOME_METRIC_UNKNOWN: Final = "shell.home_metric_unknown"
+SHELL_HOME_METRIC_REPEATED: Final = "shell.home_metric_repeated"
+SHELL_HOME_METRICS_TOO_MANY: Final = "shell.home_metrics_too_many"
 
 ACTION_NOT_FOUND: Final = "action_not_found"
 ACTIONS_BATCH_DUPLICATE: Final = "actions.batch_duplicate"
@@ -858,6 +861,7 @@ AREAS_METRIC_DOMAIN: Final = "areas.metric_domain"
 
 PAGES_EXPORT_NOT_YET: Final = "pages.export_not_yet"
 PAGES_EXPORT_OFF: Final = "pages.export_off"
+PAGE_TOO_MANY_QUERIES: Final = "page.too_many_queries"
 
 NOTIFICATIONS_SECRET_MISSING: Final = "notifications.secret_missing"
 

@@ -155,8 +155,10 @@ const OTHER_AGGREGATES = new Set([
  * Built on 28 November 2026 by compiling every metric of the ecommerce
  * template alone and at each grain with a comparison and a total, and every
  * golden query, through the anfra fixture: anfra emitted abs, avg, count,
- * date_trunc, extract, max, min, mod, percentile_cont and sum. The year
- * grain of a timestamp adds strftime and timezone. The rest are the native
+ * date_trunc, extract, max, min, mod, percentile_cont and sum. anfra
+ * formats a timestamp's output with strftime on DuckDB and to_char on
+ * Postgres, in a time zone (timezone); its year grain wraps a year key in
+ * them. The rest are the native
  * names of anfra's typed AQL functions (its math, text, null, date and
  * window function references): ceil, floor, round, trunc, sign, sqrt, pow,
  * exp, ln, log10, log2, concat, find, mid, len, the pads,
@@ -214,6 +216,7 @@ export const MASKED_PLAN_FUNCTIONS: ReadonlySet<string> = new Set([
   "extract",
   "timezone",
   "strftime",
+  "to_char",
   "date_diff",
   // Windows.
   "row_number",
@@ -704,7 +707,8 @@ function yearKey(
   const fn = fold(word(name.at(-1)));
   const argumentList = list(call.args ?? []);
   if (argumentList.length !== 2) return undefined;
-  if (fn === "timezone" || fn === "strftime") {
+  // strftime (DuckDB) and to_char (Postgres) take the value, then the format.
+  if (fn === "timezone" || fn === "strftime" || fn === "to_char") {
     const [zone, inner] =
       fn === "timezone" ? argumentList : [argumentList[1], argumentList[0]];
     if (

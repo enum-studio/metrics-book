@@ -72,6 +72,17 @@
         ]
       }
     },
+    "home": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "metrics": {
+          "type": "array",
+          "description": "The home's key numbers, as dataset.metric names in the order they show; at most 8. Without it the home shows the tier:north_star metrics.",
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
     "exports": {
       "type": "array",
       "uniqueItems": true,

@@ -190,6 +190,7 @@ export const SERVICE_CODES = [
   "goals.plan_unavailable",
   "goals.split_not_offered",
   "goals.too_many_queries",
+  "page.too_many_queries",
   ...RECORD_CODES,
   "records.too_many_keys",
   "records.split_binding_conflict",

@@ -242,7 +242,7 @@ it("lets every query of a signed-in caller's read settle before it fails", async
   expect(await outcome).toEqual({ error: new Error("refused"), running: 0 });
 });
 
-it("is called by the goals service alone", () => {
+it("is called by the goals and page read services alone", () => {
   const src = fileURLToPath(new URL("../", import.meta.url));
   const files = (readdirSync(src, { recursive: true }) as string[]).filter(
     (file) => file.endsWith(".ts") && !file.endsWith("_security_test.ts"),
@@ -253,7 +253,11 @@ it("is called by the goals service alone", () => {
     )
     .map((file) => relative(src, join(src, file)))
     .sort();
-  expect(callers).toEqual(["http/anonymous-limits.ts", "services/goals.ts"]);
+  expect(callers).toEqual([
+    "http/anonymous-limits.ts",
+    "services/goals.ts",
+    "services/page-read.ts",
+  ]);
 });
 
 it("runs a signed-in caller's queries all at once", async () => {

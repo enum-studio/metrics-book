@@ -49,7 +49,11 @@ export default function TermList() {
         className="mt-4 flex flex-wrap gap-x-2.5 gap-y-1 border-b border-border pb-3"
       >
         {letters.map(([letter]) => (
-          <a key={letter} href={`#${letter}`} className="link">
+          <a
+            key={letter}
+            href={`#${letter}`}
+            className="link pointer-coarse:inline-flex pointer-coarse:size-(--tap) pointer-coarse:items-center pointer-coarse:justify-center"
+          >
             {letter}
           </a>
         ))}

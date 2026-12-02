@@ -80,7 +80,9 @@ The check rests on two facts, not on the record being complete:
   Row and field access, COLLATE, named arguments and parameters refuse.
 - **Functions.** `BOUND_PLAN_FUNCTIONS`: `MASKED_PLAN_FUNCTIONS`, which holds
   every function the recorded anfra plans and the end-to-end suite call,
-  plus `btrim` (how `TRIM(x)` parses) and the native functions anfra's AQL
+  `to_char` among them (anfra formats a timestamp with `strftime` on DuckDB
+  and `to_char` on Postgres; the recorded plans were DuckDB's, so a Postgres
+  timestamp was refused until 2 December 2026), plus `btrim` (how `TRIM(x)` parses) and the native functions anfra's AQL
   reference shows its passthrough calling (`concat_ws`, `convert_tz`, `date`,
   `date_add`, `date_sub`, `group_concat`, `listagg`, `regexp_like`,
   `starts_with`, `string_agg`). Each reads only its arguments, which are

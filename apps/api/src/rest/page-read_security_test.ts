@@ -1,0 +1,971 @@
+import { randomUUID } from "node:crypto";
+import { once } from "node:events";
+import { Server } from "node:http";
+import { serve } from "@hono/node-server";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { alertFixture, NOW } from "../../test/alerts-fixture.js";
+import {
+  fixtureSemanticDigest,
+  warmAnfraFixture,
+} from "../../test/anfra-fixture.js";
+import { person } from "../../test/catalog-fixture.js";
+import { logger } from "../../test/log-sink.js";
+import { createLogger, type Logger } from "../log.js";
+import {
+  authorizer,
+  BASE,
+  from,
+  migrator,
+  pool,
+  signIn,
+  withApiKeys,
+} from "../../test/service-account.js";
+import { anonymousMayReach, anonymousPrincipal } from "../access/anonymous.js";
+import type { PageCatalog } from "../access/page-catalog.js";
+import type { Principal } from "../access/principal.js";
+import { createApp } from "../app.js";
+import { ANONYMOUS_LIMITS } from "../config.js";
+import { createAnonymousLimits } from "../http/anonymous-limits.js";
+import { streamedQueryResponse } from "../http/query-response.js";
+import { apiKeyRuntime } from "../auth/api-keys.js";
+import type { SemanticEngine } from "../semantic/engine.js";
+import { scalarAql } from "@metrics-book/charts/page-queries";
+import { verifyRowPlan } from "../semantic/row-plan.js";
+import { maskingKey, tagPolicy } from "../services/masking.js";
+import {
+  createPageRead,
+  type PagePartLine,
+  type PageReadLine,
+} from "../services/page-read.js";
+import { createPageService } from "../services/pages.js";
+import { createQueryResultStore } from "../services/query-results-store.js";
+import { createQueryService, type DatasetCatalog } from "../services/query.js";
+import { createRateLimiter } from "../services/rate-limit.js";
+import type { RowJoin, RowRule } from "../services/row-scope.js";
+
+// Each page read's send rule as its route hands it over, read once the
+// route answers: the real withQueryResponse still runs every request.
+const sendRules = vi.hoisted(
+  () => [] as { status: number; limited: boolean }[],
+);
+vi.mock("../http/query-response.js", async (importOriginal) => {
+  const real =
+    await importOriginal<typeof import("../http/query-response.js")>();
+  return {
+    ...real,
+    withQueryResponse: async (
+      ...args: Parameters<typeof real.withQueryResponse>
+    ) => {
+      const response = await real.withQueryResponse(...args);
+      sendRules.push({
+        status: response.status,
+        limited: args[3]?.shouldLimitSend?.() ?? true,
+      });
+      return response;
+    },
+  };
+});
+
+// POST /api/v1/pages/{path}/read (docs/specs/2026-12-02-page-query-planner.md,
+// D1), on real Postgres, Cerbos and anfra: the route checks its own
+// credential and decides the page as reading it does, for an anonymous
+// visitor, a person and a service account. Every planned query is decided
+// and audited on its own, linked to the read; a row-ruled dataset's queries
+// stay plain filtered selects the row-plan proof accepts; a merged query's
+// masking is decided per reader as each part's own query's is.
+
+const SALES = {
+  dataset: "ecommerce_sales",
+  metric: "total_net_sales_excl_vat",
+};
+const COGS = {
+  dataset: "ecommerce_profit",
+  metric: "total_cost_of_goods_sold_excl_vat",
+};
+const GROSS = {
+  dataset: "ecommerce_sales",
+  metric: "total_gross_sales_excl_vat",
+};
+const METRIC = `metric:${SALES.dataset}.${SALES.metric}`;
+const page = (
+  path: string,
+  audience: PageCatalog["pages"][number]["audience"],
+  metrics: { dataset: string; metric: string }[],
+): PageCatalog["pages"][number] => ({
+  path,
+  title: path,
+  subtitle: "",
+  parent: null,
+  subpages: [],
+  tab: path,
+  kind: "dashboard",
+  audience,
+  parameter: null,
+  dimension: null,
+  filters: ["period", "compare"],
+  exports: [],
+  csv: false,
+  sections: [{ blocks: [{ kpi_tiles: { metrics } }] }],
+});
+const pages: PageCatalog = {
+  shell: {
+    groups: [
+      {
+        name: "Sales",
+        pages: ["sales/overview", "sales/gross", "sales/long"],
+      },
+      { name: "Finance", pages: ["finance/costs"] },
+    ],
+    filters: [
+      { name: "period", kind: "period", default: "last_30_days" },
+      { name: "compare", kind: "compare", default: "prior_year" },
+    ],
+    exports: [],
+    csv: false,
+  },
+  pages: [
+    page("sales/overview", "everyone", [SALES]),
+    page("sales/gross", "everyone", [GROSS]),
+    page("finance/costs", ["finance_viewer"], [COGS]),
+    // Five tile blocks: the first screen's four merge into one query and the
+    // fifth runs on its own after them.
+    {
+      ...page("sales/long", "everyone", [SALES]),
+      sections: Array.from({ length: 5 }, () => ({
+        blocks: [{ kpi_tiles: { metrics: [SALES] } }],
+      })),
+    },
+  ],
+  actions: [],
+  record_types: [],
+  connections: [],
+  alert_rules: [],
+};
+const COUNTRY: RowRule = {
+  field: "fct_orders_base__orders.shipping_country_code",
+  attribute: "markets",
+  table: "marts.fct_orders_base__orders",
+  column: "shipping_country_code",
+};
+const JOINS: RowJoin[] = [
+  {
+    from_table: "marts.fct_orders_base__order_lines",
+    from_column: "order_id",
+    to_table: "marts.fct_orders_base__orders",
+    to_column: "order_id",
+  },
+];
+// A sum over a fin column runs, and its value reaches the reader masked.
+const masking = (aggregates: "allowed" | "count_only") =>
+  new Map([
+    [
+      "fin",
+      tagPolicy("fin", "Confidential figures.", {
+        mask: "sha256_number",
+        aggregates,
+      }),
+    ],
+  ]);
+let policies = masking("allowed");
+
+let fixture: Awaited<ReturnType<typeof alertFixture>>;
+let engine: SemanticEngine;
+beforeAll(async () => {
+  fixture = await alertFixture();
+  engine = (await warmAnfraFixture()).engine;
+  // Gross sales is one sum over order lines joined to the orders that carry
+  // the country rule, so the row-plan proof accepts its plain select.
+  await migrator.query(
+    "insert into catalog_node(id,kind,layer,name,dataset,datasets,attrs) select $1,'metric','semantic',$2,dataset,datasets,jsonb_set(attrs,'{values,date}',to_jsonb($3::text)) from catalog_node where id=$4 on conflict (id) do nothing",
+    [
+      `metric:${GROSS.dataset}.${GROSS.metric}`,
+      GROSS.metric,
+      "fct_orders_base__orders.order_created_date",
+      METRIC,
+    ],
+  );
+}, 180_000);
+afterEach(async () => {
+  policies = masking("allowed");
+  await migrator.query(
+    "update catalog_node set attrs = attrs - 'policy_tags' - 'policy_tags_own' where id = $1",
+    [METRIC],
+  );
+  await migrator.query(
+    "update catalog_node set attrs=jsonb_set(attrs,'{row_scoped}','false'::jsonb) where id='dataset:ecommerce_sales'",
+  );
+});
+afterAll(async () => {
+  await migrator.query("delete from catalog_node where id=$1", [
+    `metric:${GROSS.dataset}.${GROSS.metric}`,
+  ]);
+  await fixture.close();
+});
+
+/** A query service as the read's, for a part's own per-block query. */
+const ownQueries = () =>
+  createQueryService({
+    pool,
+    results: createQueryResultStore(pool),
+    catalog: {
+      ...fixture.datasets,
+      semanticSourceDigest: fixtureSemanticDigest(),
+      rowRules: () => [],
+      rowJoins: () => JOINS,
+    },
+    authorizer,
+    audit: fixture.audit,
+    engine,
+    limiter: createRateLimiter(pool, { limit: 1000, windowSeconds: 86400 }),
+    publicBaseUrl: new URL(BASE),
+    maskingKey: maskingKey("4e".repeat(32)),
+    tagPolicies: () => Promise.resolve(policies),
+  });
+
+/**
+ * The read and the app around it, over `datasets` and an engine that keeps
+ * each query's SQL. `before` may hold the engine's `n`th query (from 0) until
+ * its promise settles or the query's signal aborts.
+ */
+function services(
+  rules: readonly RowRule[] = [],
+  {
+    before,
+    anonymousAnswerBytes,
+    anonymousDeadlineMs,
+    log = logger,
+    failEmit,
+  }: {
+    before?: (n: number) => Promise<unknown> | undefined;
+    anonymousAnswerBytes?: number;
+    anonymousDeadlineMs?: number;
+    log?: Logger;
+    /** Throws this from the route's sink after the first line it sends. */
+    failEmit?: Error;
+  } = {},
+) {
+  const datasets: DatasetCatalog = {
+    ...fixture.datasets,
+    semanticSourceDigest: fixtureSemanticDigest(),
+    rowRules: (name) => (name === "ecommerce_sales" ? rules : []),
+    rowJoins: () => JOINS,
+  };
+  const sql: string[] = [];
+  let calls = 0;
+  const queries = createQueryService({
+    pool,
+    results: createQueryResultStore(pool),
+    catalog: datasets,
+    authorizer,
+    audit: fixture.audit,
+    engine: {
+      ...engine,
+      queryRows: async (
+        ...request: Parameters<SemanticEngine["queryRows"]>
+      ) => {
+        const held = before?.(calls++);
+        if (held !== undefined) {
+          const { signal } = request[1];
+          await Promise.race([
+            held,
+            new Promise((_, reject) => {
+              signal.addEventListener(
+                "abort",
+                () => {
+                  reject(signal.reason as Error);
+                },
+                { once: true },
+              );
+            }),
+          ]);
+        }
+        const answer = await engine.queryRows(...request);
+        sql.push(answer.sql);
+        return answer;
+      },
+    },
+    limiter: createRateLimiter(pool, { limit: 1000, windowSeconds: 86400 }),
+    publicBaseUrl: new URL(BASE),
+    maskingKey: maskingKey("4e".repeat(32)),
+    tagPolicies: () => Promise.resolve(policies),
+  });
+  const pageService = createPageService({
+    pool,
+    pages,
+    authorizer,
+    catalog: datasets,
+    catalogService: fixture.catalog,
+    audit: fixture.audit,
+  });
+  const pageRead = createPageRead({
+    pages: pageService,
+    catalog: fixture.catalog,
+    queries,
+    datasets,
+    limiter: createRateLimiter(pool, { limit: 1000, windowSeconds: 86400 }),
+    now: () => NOW,
+    ...(anonymousAnswerBytes !== undefined && { anonymousAnswerBytes }),
+    ...(anonymousDeadlineMs !== undefined && { anonymousDeadlineMs }),
+  });
+  const routed: typeof pageRead =
+    failEmit === undefined
+      ? pageRead
+      : {
+          async start(...args) {
+            const started = await pageRead.start(...args);
+            return {
+              ...started,
+              run: (emit, signal) =>
+                started.run(async (line) => {
+                  await emit(line);
+                  throw failEmit;
+                }, signal),
+            };
+          },
+        };
+  const app = (auth = fixture.built.auth) =>
+    createApp({
+      pool,
+      auth,
+      apiKeys: apiKeyRuntime(pool),
+      logger: log,
+      gitSha: "test",
+      pageService,
+      pageRead: routed,
+    });
+  return { pageRead, app, sql };
+}
+
+/** Reads a page through the service, as the route runs it: its plan and every line. */
+async function readLines(
+  principal: Principal,
+  path: string,
+  requestId = randomUUID(),
+  rules: readonly RowRule[] = [],
+) {
+  const { pageRead, sql } = services(rules);
+  const started = await pageRead.start(principal, path, {}, requestId);
+  const lines: PageReadLine[] = [];
+  await started.run((line) => {
+    lines.push(line);
+  });
+  return { plan: started.plan, lines, sql };
+}
+const parts = (lines: readonly PageReadLine[]) =>
+  lines.filter((line): line is PagePartLine => "block" in line);
+const ndjson = async (response: Response) =>
+  (await response.text())
+    .split("\n")
+    .filter(Boolean)
+    .map((line): unknown => JSON.parse(line));
+const read = (
+  target: ReturnType<ReturnType<typeof services>["app"]>,
+  path: string,
+  headers: Record<string, string>,
+  body: unknown = {},
+) =>
+  from(target, `/api/v1/pages/${path}/read`, {
+    method: "POST",
+    headers: { "content-type": "application/json", ...headers },
+    body: JSON.stringify(body),
+  });
+
+describe("who may read a page's data", () => {
+  it("streams a person's page and refuses a page their roles do not open", async () => {
+    const { app } = services();
+    const target = app();
+    const viewer = await signIn(fixture.built, ["viewer"]);
+    const allowed = await read(target, "sales/overview", {
+      cookie: viewer,
+      origin: BASE,
+    });
+    expect(allowed.status).toBe(200);
+    expect(allowed.headers.get("content-type")).toContain(
+      "application/x-ndjson",
+    );
+    const lines = await ndjson(allowed);
+    expect(lines).toEqual([
+      expect.objectContaining({ block: "0.0", part: "tile:0:current" }),
+      expect.objectContaining({ block: "0.0", part: "tile:0:comparison" }),
+      expect.objectContaining({ done: true, queries: 1 }),
+    ]);
+    expect(lines.at(-1)).not.toHaveProperty("kept_answers");
+    for (const line of lines.slice(0, 2))
+      expect(line).toMatchObject({
+        answer: { result: { fields: ["value"] } },
+      });
+
+    const refused = await read(target, "finance/costs", {
+      cookie: viewer,
+      origin: BASE,
+    });
+    expect([403, 404]).toContain(refused.status);
+    expect(refused.headers.get("content-type")).toContain("application/json");
+
+    const finance = await signIn(fixture.built, ["finance_viewer"]);
+    expect(
+      (await read(target, "finance/costs", { cookie: finance, origin: BASE }))
+        .status,
+    ).toBe(200);
+  });
+
+  it("answers a person's plan without running it", async () => {
+    const { app, sql } = services();
+    const viewer = await signIn(fixture.built, ["viewer"]);
+    const answer = await read(
+      app(),
+      "sales/overview",
+      { cookie: viewer, origin: BASE },
+      { plan: true },
+    );
+    expect(answer.status).toBe(200);
+    const plan: unknown = await answer.json();
+    expect(plan).toMatchObject({
+      queries: [
+        {
+          dataset: "ecommerce_sales",
+          priority: 0,
+          parts: [
+            { block: "0.0", part: "tile:0:current" },
+            { block: "0.0", part: "tile:0:comparison" },
+          ],
+        },
+      ],
+      refused: [],
+    });
+    expect(JSON.stringify(plan)).toContain("| where(");
+    expect(sql).toEqual([]);
+  });
+
+  it("refuses a read without a credential when the demo is off", async () => {
+    const { app } = services();
+    expect((await read(app(), "sales/overview", {})).status).toBe(401);
+  });
+
+  it("reads a service account's page with its key and refuses one its roles do not open", async () => {
+    const keys = await withApiKeys({ roles: ["viewer"] });
+    const { key } = await keys.make();
+    const { app } = services();
+    const target = app(keys.built.auth);
+    const authorization = { authorization: `Bearer ${key}` };
+    const allowed = await read(target, "sales/overview", authorization);
+    expect(allowed.status).toBe(200);
+    expect(await ndjson(allowed)).toContainEqual(
+      expect.objectContaining({ done: true, queries: 1 }),
+    );
+    expect([403, 404]).toContain(
+      (await read(target, "finance/costs", authorization)).status,
+    );
+  });
+
+  it("opens the read door to an anonymous visitor and decides their page as reading it does", async () => {
+    expect(anonymousMayReach("POST", "/api/v1/pages/sales/overview/read")).toBe(
+      true,
+    );
+    expect(anonymousMayReach("PUT", "/api/v1/pages/sales/overview/read")).toBe(
+      false,
+    );
+    expect(anonymousMayReach("POST", "/api/v1/pages/sales/overview")).toBe(
+      false,
+    );
+    const visitor = anonymousPrincipal(
+      { version: 1, roles: ["viewer"] },
+      "api",
+    );
+    const { lines } = await readLines(visitor, "sales/overview");
+    expect(parts(lines).map((line) => "answer" in line)).toEqual([true, true]);
+    await expect(readLines(visitor, "finance/costs")).rejects.toMatchObject({
+      status: 404,
+      code: "page_not_found",
+    });
+    await expect(
+      readLines(visitor, "finance/no-such-page"),
+    ).rejects.toMatchObject({ status: 404, code: "page_not_found" });
+  });
+});
+
+describe("the route around the stream", () => {
+  it("keeps the default send rule for the plan and a refusal, and leaves only the stream to its own", async () => {
+    const target = services().app();
+    const viewer = await signIn(fixture.built, ["viewer"]);
+    const headers = { cookie: viewer, origin: BASE };
+    sendRules.length = 0;
+    const plan = await read(target, "sales/overview", headers, { plan: true });
+    expect(plan.status).toBe(200);
+    await plan.text();
+    const refused = await read(target, "finance/costs", headers);
+    expect(refused.status).toBe(404);
+    await refused.text();
+    const streamed = await read(target, "sales/overview", headers);
+    expect(streamed.status).toBe(200);
+    await streamed.text();
+    expect(sendRules).toEqual([
+      { status: 200, limited: true },
+      { status: 404, limited: true },
+      { status: 200, limited: false },
+    ]);
+  });
+
+  it("logs a failure after the stream started without its message or any line", async () => {
+    const lines: string[] = [];
+    const secret = "row-value-4711";
+    const target = services([], {
+      log: createLogger("debug", (line) => lines.push(line)),
+      // The second line looks like a stack frame and must still stay out.
+      failEmit: new Error(`the sink broke\n    at ${secret}`),
+    }).app();
+    const viewer = await signIn(fixture.built, ["viewer"]);
+    const response = await read(target, "sales/overview", {
+      cookie: viewer,
+      origin: BASE,
+    });
+    expect(response.status).toBe(200);
+    // The body is cut short: no done line follows.
+    await expect(response.text()).rejects.toThrow();
+    const reads = () =>
+      lines
+        .map((line) => JSON.parse(line) as { msg: string })
+        .filter(({ msg }) => msg.startsWith("page read"));
+    await expect.poll(() => reads().length).toBeGreaterThan(0);
+    expect(reads()).toEqual([
+      {
+        time: expect.any(String) as unknown,
+        level: "error",
+        msg: "page read failed mid stream",
+        request_id: expect.any(String) as unknown,
+        error: "Error",
+        stack: expect.stringContaining("page-read_security_test") as unknown,
+      },
+    ]);
+    const text = lines.join("\n");
+    expect(text).not.toContain(secret);
+    expect(text).not.toContain("tile:0:current");
+  });
+});
+
+describe("each planned query", () => {
+  it("is decided and audited on its own, linked to the read, beside the page decision", async () => {
+    const requestId = randomUUID();
+    const { plan } = await readLines(
+      person(["viewer"]),
+      "sales/overview",
+      requestId,
+    );
+    const linked = await migrator.query<{ resource_id: string }>(
+      "select resource_id from audit_event where request_id=$1 and action='link_query'",
+      [requestId],
+    );
+    expect(linked.rows).toHaveLength(plan.queries.length);
+    for (const { resource_id } of linked.rows) {
+      const own = await migrator.query<{ status: string }>(
+        "select status from audit_event where request_id::text=$1 and action='query' order by at",
+        [resource_id],
+      );
+      expect(own.rows.map((row) => row.status)).toEqual(["decided", "ok"]);
+    }
+    const decided = await migrator.query(
+      "select 1 from audit_event where request_id=$1 and action='view' and resource_kind='page' and decision='allow'",
+      [requestId],
+    );
+    expect(decided.rows).toHaveLength(1);
+  });
+
+  it("stays a plain filtered select on a row-ruled dataset, which the row-plan proof accepts", async () => {
+    await migrator.query(
+      "update catalog_node set attrs=jsonb_set(attrs,'{row_scoped}','true'::jsonb) where id='dataset:ecommerce_sales'",
+    );
+    const denmark = { ...person(["viewer"]), attributes: { markets: ["DK"] } };
+    const { plan, lines, sql } = await readLines(
+      denmark,
+      "sales/gross",
+      randomUUID(),
+      [COUNTRY],
+    );
+    // The period and the comparison are one query each, never filtered measures.
+    expect(plan.queries).toHaveLength(2);
+    for (const query of plan.queries) expect(query.aql).not.toContain("where(");
+    expect(parts(lines).map((line) => "answer" in line)).toEqual([true, true]);
+    expect(sql).toHaveLength(2);
+    for (const each of sql)
+      await expect(
+        verifyRowPlan(each, [{ ...COUNTRY, values: ["DK"] }], JOINS),
+      ).resolves.toBeUndefined();
+  });
+
+  it("decides a merged query's masking per reader exactly as each part's own query", async () => {
+    // A merged scalar query holds only measures. Over a masked column an
+    // aggregate the tag allows runs unmasked and any other is refused, so
+    // each part must match its own query's answer, masked_fields included.
+    await migrator.query(
+      `update catalog_node set attrs = attrs || '{"policy_tags":["fin"],"policy_tags_own":["fin"]}'::jsonb where id = $1`,
+      [METRIC],
+    );
+    const queries = ownQueries();
+    for (const reader of [
+      person(["viewer"]),
+      person(["viewer", "fin_reader"]),
+    ]) {
+      const { plan, lines } = await readLines(reader, "sales/overview");
+      expect(plan.queries).toHaveLength(1);
+      expect(plan.queries[0]?.aql).toContain("| where(");
+      const { pageRead } = services();
+      const started = await pageRead.start(
+        reader,
+        "sales/overview",
+        {},
+        randomUUID(),
+      );
+      expect(parts(lines)).toHaveLength(2);
+      for (const ask of started.asks) {
+        if (ask.kind !== "scalar") throw new Error("Expected scalar asks");
+        const own = await queries.queryDataset(reader, {
+          dataset: ask.dataset,
+          aql: scalarAql(ask.metric, ask.date, ask.range),
+          input: ask.input,
+        });
+        const line = parts(lines).find((each) => each.part === ask.part);
+        if (line === undefined || !("answer" in line))
+          throw new Error(`${ask.part} was not answered`);
+        expect(line.answer.result).toEqual(own.result);
+        expect(line.answer.masked_fields).toEqual(own.masked_fields);
+        expect(own.result.records[0]?.[0]).not.toBeNull();
+      }
+    }
+  });
+
+  it("refuses each part as its own query is refused when its mask forbids the sum", async () => {
+    policies = masking("count_only");
+    await migrator.query(
+      `update catalog_node set attrs = attrs || '{"policy_tags":["fin"],"policy_tags_own":["fin"]}'::jsonb where id = $1`,
+      [METRIC],
+    );
+    const viewer = person(["viewer"]);
+    const { lines } = await readLines(viewer, "sales/overview");
+    const { pageRead } = services();
+    const started = await pageRead.start(
+      viewer,
+      "sales/overview",
+      {},
+      randomUUID(),
+    );
+    for (const ask of started.asks)
+      if (ask.kind === "scalar")
+        await expect(
+          ownQueries().queryDataset(viewer, {
+            dataset: ask.dataset,
+            aql: scalarAql(ask.metric, ask.date, ask.range),
+            input: ask.input,
+          }),
+        ).rejects.toMatchObject({ status: 403, code: "masked_field_use" });
+    expect(parts(lines)).toEqual([
+      expect.objectContaining({
+        part: "tile:0:current",
+        error: expect.objectContaining({
+          status: 403,
+          code: "masked_field_use",
+        }) as unknown,
+      }),
+      expect.objectContaining({
+        part: "tile:0:comparison",
+        error: expect.objectContaining({ code: "masked_field_use" }) as unknown,
+      }),
+    ]);
+    expect(lines.at(-1)).toMatchObject({ done: true, queries: 1 });
+  });
+});
+
+describe("an anonymous visitor's read", () => {
+  // One slot per address, so a free slot for the visitor's address means the
+  // read gave its own back.
+  const cleanups: (() => Promise<void>)[] = [];
+  afterEach(async () => {
+    for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+  });
+
+  /** The read's app with the demo on, served on a real socket. */
+  async function anonymousServer(options: Parameters<typeof services>[1] = {}) {
+    const auth = fixture.built.auth;
+    const saved = {
+      anonymous: auth.anonymous,
+      anonymousLimits: auth.anonymousLimits,
+    };
+    const limits = createAnonymousLimits(
+      { ...ANONYMOUS_LIMITS, slotsPerAddress: 1 },
+      () => Promise.resolve({ bavail: 900, blocks: 1000 }),
+    );
+    // The address admission charges, as the app resolves it.
+    const admitted: string[] = [];
+    const run = limits.run.bind(limits);
+    limits.run = (address, ...rest) => {
+      admitted.push(address);
+      return run(address, ...rest);
+    };
+    // The disk sample starts closed and opens on its first reading.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    auth.anonymous = { version: 1, roles: ["viewer"] };
+    auth.anonymousLimits = limits;
+    cleanups.push(() => {
+      limits.close();
+      Object.assign(auth, saved);
+      return Promise.resolve();
+    });
+    const target = services([], options).app(auth);
+    cleanups.push(() => {
+      target.authenticate.close();
+      return Promise.resolve();
+    });
+    const server = serve({
+      fetch: target.fetch,
+      hostname: "127.0.0.1",
+      port: 0,
+    });
+    if (!(server instanceof Server)) throw new Error("Expected HTTP/1");
+    cleanups.push(async () => {
+      server.closeAllConnections();
+      await new Promise<void>((resolve) =>
+        server.close(() => {
+          resolve();
+        }),
+      );
+    });
+    await once(server, "listening");
+    const address = server.address();
+    if (address === null || typeof address === "string")
+      throw new Error("No listener");
+    return {
+      read: (path: string, signal?: AbortSignal) =>
+        fetch(
+          `http://127.0.0.1:${String(address.port)}/api/v1/pages/${path}/read`,
+          {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: "{}",
+            ...(signal && { signal }),
+          },
+        ),
+      /** Whether the visitor's address holds its one admission slot now. */
+      holds() {
+        const [visitor] = new Set(admitted);
+        if (visitor === undefined || admitted.some((each) => each !== visitor))
+          throw new Error(`Expected one admitted address: ${String(admitted)}`);
+        const release = limits.tryHold(visitor);
+        if (release === undefined) return true;
+        release();
+        return false;
+      },
+    };
+  }
+  /** Each NDJSON line as it arrives. */
+  async function* arriving(response: Response) {
+    const body = response.body as ReadableStream<Uint8Array> | null;
+    if (body === null) throw new Error("No body");
+    const decoder = new TextDecoder();
+    const reader = body.getReader();
+    let rest = "";
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return;
+      rest += decoder.decode(value, { stream: true });
+      for (let end = rest.indexOf("\n"); end >= 0; end = rest.indexOf("\n")) {
+        yield JSON.parse(rest.slice(0, end)) as PageReadLine;
+        rest = rest.slice(end + 1);
+      }
+    }
+  }
+  async function eventually(check: () => boolean) {
+    const deadline = Date.now() + 10_000;
+    while (!check()) {
+      if (Date.now() > deadline) throw new Error("Timed out");
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+  }
+
+  it("streams the top of the page before the last query ends and holds admission until the done line", async () => {
+    const last = Promise.withResolvers<undefined>();
+    const demo = await anonymousServer({
+      before: (n) => (n === 1 ? last.promise : undefined),
+    });
+    const response = await demo.read("sales/long");
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toContain(
+      "application/x-ndjson",
+    );
+    const lines = arriving(response);
+    // The first screen's query has answered; the fifth block's still waits.
+    const first = await lines.next();
+    expect(first.value).toMatchObject({
+      block: "0.0",
+      part: "tile:0:current",
+      answer: { result: { fields: ["value"] } },
+    });
+    expect(demo.holds()).toBe(true);
+    last.resolve(undefined);
+    const rest: PageReadLine[] = [];
+    for await (const line of lines) rest.push(line);
+    expect(rest.at(-1)).toEqual({
+      done: true,
+      queries: 2,
+      timings: expect.any(Array) as unknown,
+    });
+    expect(parts(rest).map((line) => line.block)).toContain("4.0");
+    await eventually(() => !demo.holds());
+  });
+
+  it("returns its admission once when the client leaves mid stream", async () => {
+    const last = Promise.withResolvers<undefined>();
+    const demo = await anonymousServer({
+      before: (n) => (n === 1 ? last.promise : undefined),
+    });
+    const client = new AbortController();
+    const response = await demo.read("sales/long", client.signal);
+    expect(response.status).toBe(200);
+    const lines = arriving(response);
+    expect((await lines.next()).value).toMatchObject({ block: "0.0" });
+    expect(demo.holds()).toBe(true);
+    client.abort();
+    await lines.return(undefined).catch(() => undefined);
+    // The held query ends with the response, so the slot comes back while
+    // the fifth block's query would still be waiting.
+    await eventually(() => !demo.holds());
+    last.resolve(undefined);
+    // Returned exactly once: the address holds its one slot, not two.
+    const again = await demo.read("sales/overview");
+    expect(again.status).toBe(200);
+    await again.text();
+    await eventually(() => !demo.holds());
+  });
+
+  it("stops with the deadline's line once it runs past its deadline and returns its admission", async () => {
+    const held = Promise.withResolvers<undefined>();
+    const deadlineMs = 300;
+    const demo = await anonymousServer({
+      before: () => held.promise,
+      anonymousDeadlineMs: deadlineMs,
+    });
+    const started = performance.now();
+    const response = await demo.read("sales/long");
+    expect(response.status).toBe(200);
+    const lines = (await response.text())
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as PageReadLine);
+    // Every query was held, so the deadline's line is the only one.
+    expect(lines).toEqual([
+      {
+        error: {
+          status: 429,
+          code: "demo_busy",
+          message: "The public demo is busy. Retry shortly.",
+          field: "anonymous_requests",
+          value: deadlineMs,
+          rule: `An anonymous page read ends within ${String(deadlineMs)} ms.`,
+          suggestion: expect.any(String) as unknown,
+        },
+      },
+    ]);
+    // The held queries stopped with the read instead of their own deadline.
+    expect(performance.now() - started).toBeLessThan(
+      ANONYMOUS_LIMITS.deadlineMs,
+    );
+    await eventually(() => !demo.holds());
+    held.resolve(undefined);
+  });
+
+  it("stops with an error line before its next line would pass the byte cap", async () => {
+    const cap = 2_000;
+    const demo = await anonymousServer({ anonymousAnswerBytes: cap });
+    const response = await demo.read("sales/long");
+    expect(response.status).toBe(200);
+    const text = await response.text();
+    expect(Buffer.byteLength(text)).toBeLessThanOrEqual(cap);
+    const lines = text
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as PageReadLine);
+    expect(parts(lines).length).toBeGreaterThan(0);
+    expect(lines.some((line) => "done" in line)).toBe(false);
+    expect(lines.at(-1)).toEqual({
+      error: expect.objectContaining({
+        status: 400,
+        code: "demo_result_too_large",
+        field: "answer_bytes",
+        value: expect.any(Number) as unknown,
+        rule: expect.any(String) as unknown,
+        suggestion: expect.any(String) as unknown,
+      }) as unknown,
+    });
+    await eventually(() => !demo.holds());
+  });
+});
+
+describe("a signed-in read", () => {
+  it("has no anonymous deadline: it reads to its done line", async () => {
+    const { pageRead } = services([], {
+      anonymousDeadlineMs: 1,
+      before: () => new Promise((resolve) => setTimeout(resolve, 100)),
+    });
+    const started = await pageRead.start(
+      person(["viewer"]),
+      "sales/overview",
+      {},
+      randomUUID(),
+    );
+    const lines: PageReadLine[] = [];
+    await started.run((line) => {
+      lines.push(line);
+    });
+    expect(parts(lines).map((line) => "answer" in line)).toEqual([true, true]);
+    expect(lines.at(-1)).toMatchObject({ done: true, queries: 1 });
+  });
+});
+
+describe("the stream's send rule", () => {
+  const rule = { graceMs: 50, minimumBytesPerSecond: 1000 };
+  const pause = (ms: number) =>
+    new Promise((resolve) => setTimeout(resolve, ms));
+
+  it("aborts the read when the client stops taking lines", async () => {
+    const stream = streamedQueryResponse(
+      {},
+      new AbortController().signal,
+      rule,
+    );
+    // Nobody reads the body, so the first write waits past its allowance.
+    await expect(stream.write("x".repeat(10))).rejects.toMatchObject({
+      name: "AbortError",
+    });
+    expect(stream.signal.aborted).toBe(true);
+    await expect(stream.write("{}\n")).rejects.toMatchObject({
+      name: "AbortError",
+    });
+  });
+
+  it("does not count time spent waiting for queries", async () => {
+    const stream = streamedQueryResponse(
+      {},
+      new AbortController().signal,
+      rule,
+    );
+    const body = stream.response.body;
+    if (body === null) throw new Error("No body");
+    const reader = body.getReader();
+    for (let line = 0; line < 3; line++) {
+      // A query far slower than the grace, then a line the client takes.
+      await pause(120);
+      const read = reader.read();
+      await stream.write("{}\n");
+      expect((await read).done).toBe(false);
+    }
+    expect(stream.signal.aborted).toBe(false);
+    stream.close();
+    expect((await reader.read()).done).toBe(true);
+  });
+});

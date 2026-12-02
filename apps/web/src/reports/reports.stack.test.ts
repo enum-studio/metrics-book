@@ -541,7 +541,8 @@ const FLASH_DATED = 9;
 /**
  * Fills the user's query limit in the database's current minute, the window the
  * api counts in, with at least 10 s of it left, so the next click is refused
- * however long the page took to load.
+ * however long the page took to load. Only the query bucket: a page view also
+ * counts a recent_visit bucket for the same person.
  */
 async function fillQueryLimit(pool: ReturnType<typeof deadlinedPool>) {
   const { rows } = await pool.query<{ left: string }>(
@@ -551,10 +552,10 @@ async function fillQueryLimit(pool: ReturnType<typeof deadlinedPool>) {
   if (left < 10)
     await new Promise((resolve) => setTimeout(resolve, left * 1000 + 100));
   await pool.query(
-    "delete from query_rate where window_start < (select max(window_start) from query_rate)",
+    "delete from query_rate where bucket = 'query' and window_start < (select max(window_start) from query_rate where bucket = 'query')",
   );
   await pool.query(
-    "update query_rate set count = 60, window_start = to_timestamp(floor(extract(epoch from now()) / 60) * 60)",
+    "update query_rate set count = 60, window_start = to_timestamp(floor(extract(epoch from now()) / 60) * 60) where bucket = 'query'",
   );
 }
 
@@ -580,7 +581,7 @@ it("retries a real query limit once, then shows it when the limit still holds", 
     });
     await fillQueryLimit(pool);
     await pool.query(
-      "insert into query_rate (principal_kind, principal_id, window_start, count) select principal_kind, principal_id, window_start + interval '1 minute', $1 from query_rate",
+      "insert into query_rate (bucket, principal_kind, principal_id, window_start, count) select bucket, principal_kind, principal_id, window_start + interval '1 minute', $1 from query_rate where bucket = 'query'",
       [60],
     );
     const attempts: {
@@ -639,9 +640,17 @@ it("retries a real query limit once, then shows it when the limit still holds", 
       /You have reached the query limit.*Try again in \d+ seconds/,
     );
   } finally {
-    await context.close();
-    await pool.query("delete from query_rate");
-    await pool.end();
+    // The limit is cleared even when the browser fails to close, so the
+    // tests after this one start with their full allowance.
+    try {
+      await context.close();
+    } finally {
+      try {
+        await pool.query("delete from query_rate");
+      } finally {
+        await pool.end();
+      }
+    }
   }
 }, 150_000);
 

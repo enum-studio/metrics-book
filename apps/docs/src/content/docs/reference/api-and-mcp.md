@@ -79,6 +79,46 @@ sign-in; `mb questions ask` uses it.
 
 No MCP tool writes or deletes a metric, term, report, policy or pipeline. Ops tools are not part of the connector.
 
+## A page's data in one read
+
+`POST /pages/{path}/read` reads every number a Page shows in one request. Send
+the Page's filters as its address holds them, and an entity Page's `parameter`:
+
+```json
+{ "filters": { "period": "last_30_days", "compare": "prior_year" } }
+```
+
+The API decides the Page as `GET /pages/{path}` does, turns each block into the
+queries it needs, merges the numbers one query can answer, and runs the queries
+top of the Page first. Each query is decided, audited and masked for you as a
+`POST /query` is, and linked in the audit to the read's request id.
+
+The answer is NDJSON, one line per block part as its query lands:
+
+```json
+{"block":"0.0","part":"tile:0:current","answer":{"result":{"fields":["value"],"records":[["30899.3359"]]},"columns":[{"name":"value"}]}}
+{"block":"0.0","part":"tile:0:comparison","error":{"status":403,"code":"masked_field_use","message":"..."}}
+{"done":true,"queries":1,"timings":[{"query":0,"dataset":"ecommerce_sales","priority":0,"timings":{"steps":[],"end_ms":212}}]}
+```
+
+`block` is the block's place, section then block, counted from 0. `part` names
+what the block reads: `tile:<n>:current`, `tile:<n>:comparison`,
+`tile:<n>:spark`, `tile:<n>:previous_spark`, `trend:<n>:current`,
+`trend:<n>:comparison`, `notice:current`, `table`, `statement` and, for
+equations and area blocks, `figure:<dataset>.<metric>:current` and
+`:comparison`. Each `answer` has the shape the block's own `POST /query` answer
+has. A refused part carries its refusal; the rest of the Page still reads. The
+last line counts the queries run and gives anfra's timings for each. Lines
+arrive as their queries land, top of the Page first, for every caller. An
+anonymous visitor's read carries at most 1 MiB: once the next line would pass
+that, it stops with one line, `{"error":{"code":"demo_result_too_large",...}}`,
+and no last line.
+
+With `"plan": true` the API answers JSON instead and runs nothing: each planned
+query's `dataset`, `aql`, `priority` and the `parts` it serves, and the parts
+refused before any query. A Page that needs more than 40 queries is refused with
+`page.too_many_queries`, naming the blocks to move to a sub page.
+
 ## Today's query answer
 
 Queries accept AQL and a dataset name. Raw SQL is refused. The default row cap is 1,000; an explicit `limit` may request up to 50,000.

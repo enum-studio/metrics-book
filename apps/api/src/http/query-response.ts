@@ -112,3 +112,75 @@ export async function withQueryResponse(
     throw error;
   }
 }
+
+/**
+ * A response body written piece by piece as work lands, such as a page read's
+ * lines. The send rule of a query answer applies to the time spent waiting for
+ * the client to take what was written, not to the time spent waiting for the
+ * work: after `graceMs` of waiting, the client must have taken
+ * `minimumBytesPerSecond` for each second it kept a write waiting. A write past
+ * that fails and aborts `signal`, so the work stops and the stream ends.
+ */
+export function streamedQueryResponse(
+  headers: Record<string, string>,
+  responseSignal: AbortSignal,
+  {
+    graceMs = QUERY_SEND_GRACE_MS,
+    minimumBytesPerSecond = QUERY_MINIMUM_SEND_BYTES_PER_SECOND,
+    now = () => performance.now(),
+  }: Omit<QueryResponseOptions, "shouldLimitSend"> = {},
+) {
+  const stopped = new AbortController();
+  const signal = AbortSignal.any([responseSignal, stopped.signal]);
+  const stream = new TransformStream<Uint8Array, Uint8Array>();
+  const writer = stream.writable.getWriter();
+  const encoder = new TextEncoder();
+  let sent = 0;
+  let waited = 0;
+  return {
+    response: new Response(stream.readable, { status: 200, headers }),
+    /** Aborts when the client leaves or falls behind. */
+    signal,
+    async write(text: string) {
+      signal.throwIfAborted();
+      const chunk = encoder.encode(text);
+      const allowance =
+        graceMs + ((sent + chunk.byteLength) * 1000) / minimumBytesPerSecond;
+      const started = now();
+      const written = writer.write(chunk);
+      written.catch(() => undefined);
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        await Promise.race([
+          written,
+          new Promise<never>((_, reject) => {
+            timer = setTimeout(
+              () => {
+                const error = new DOMException(
+                  "The client took the answer too slowly.",
+                  "AbortError",
+                );
+                stopped.abort(error);
+                reject(error);
+              },
+              Math.max(0, allowance - waited),
+            );
+          }),
+        ]);
+      } finally {
+        clearTimeout(timer);
+        waited += now() - started;
+      }
+      sent += chunk.byteLength;
+    },
+    /** Ends the body after its last piece. */
+    close() {
+      writer.close().catch(() => undefined);
+    },
+    /** Ends the body with `error`, so the client sees it cut short. */
+    abort(error: unknown) {
+      stopped.abort(error);
+      writer.abort(error).catch(() => undefined);
+    },
+  };
+}

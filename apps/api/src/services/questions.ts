@@ -1436,7 +1436,7 @@ export function createQuestions(deps: {
     },
     /**
      * The verified answers on one resource the caller may see, newest first:
-     * the Definition tab and "Answered before". A hidden resource answers
+     * the Overview tab and "Answered before". A hidden resource answers
      * like a missing one.
      */
     async answersOn(
