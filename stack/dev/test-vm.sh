@@ -80,7 +80,15 @@ install() {
   [ -d "$source_repository" ] || die "$source_repository does not exist: git clone --mirror the repository there (stack/dev/README.md)"
   refuse_while_running "replacing the container would stop it"
   local state running=no returning='' address='' pinned=''
-  state=$(docker inspect --format '{{.State.Running}}' "$container" 2> /dev/null) || state=absent
+  # Only Docker's "No such object" means there is no container; any other
+  # failure, such as an unreachable daemon, stops install before it changes
+  # anything.
+  if ! state=$(docker inspect --format '{{.State.Running}}' "$container" 2>&1); then
+    case $state in
+      *[Nn]"o such object"* | *[Nn]"o such container"*) state=absent ;;
+      *) die "cannot inspect $container, so install changed nothing: $state" ;;
+    esac
+  fi
   if [ "$state" != absent ]; then
     # docker inspect reads a stopped container too: its data must be on the
     # volume either way, or docker rm takes every inner image and volume.
@@ -230,22 +238,26 @@ migrate() {
   check_layout
   refuse_while_running "a run may be using an api test object"
   local cutoff ids listing name
-  cutoff=$(utc "$(($(date +%s) - 6 * 3600))")
+  # Seconds since the epoch; every creation time is converted to the same.
+  cutoff=$(($(date +%s) - 6 * 3600))
   ids=$(inner ps --all --quiet) || die "cannot list the inner containers; nothing was migrated"
   if [ -n "$ids" ]; then
     # shellcheck disable=SC2086 # one argument per id
-    listing=$(inner inspect --format '{{.Name}}{{"\t"}}{{.Created}}{{"\t"}}{{index .Config.Labels "org.metrics-book.test-checkout"}}{{"\t"}}{{index .Config.Labels "metrics-book.api-run"}}{{"\t"}}{{index .Config.Labels "com.docker.compose.project"}}' $ids) ||
+    listing=$(inner inspect --format '{{.Name}}{{"\t"}}{{.Created}}{{"\t"}}{{index .Config.Labels "org.metrics-book.test-checkout"}}{{"\t"}}{{index .Config.Labels "metrics-book.api-run"}}{{"\t"}}{{index .Config.Labels "com.docker.compose.project"}}{{"\t"}}{{index .Config.Labels "docker-stack-reaper.keep"}}' $ids) ||
       die "cannot read the inner containers; nothing was migrated"
-    # An api test stack goes whole, once its newest container is old enough.
-    for name in $(printf '%s\n' "$listing" | awk -F '\t' -v cutoff="$cutoff" '
-      $3 == "" && $5 ~ /^mb_api_test_/ { if ($2 > newest[$5]) newest[$5] = $2 }
-      END { for (project in newest) if (old(newest[project])) print project }
-      function old(created) { return substr(created, 1, 19) < substr(cutoff, 1, 19) }' | sort); do
+    # An api test stack goes whole, once its newest container is old enough
+    # and none of its containers is kept.
+    for name in $(printf '%s\n' "$listing" | awk -F '\t' -v cutoff="$cutoff" "$leftover_awk"'
+      $3 == "" && $5 ~ /^mb_api_test_/ {
+        seen[$5] = 1
+        if ($6 == "true" || !old($2)) young[$5] = 1
+      }
+      END { for (project in seen) if (!(project in young)) print project }' | sort); do
       say "removing the unlabelled api test stack $name"
       inner compose --project-name "$name" down --volumes --remove-orphans
     done
     for name in $(printf '%s\n' "$listing" | awk -F '\t' -v cutoff="$cutoff" "$leftover_awk"'
-      $3 == "" && $5 !~ /^mb_api_test_/ && old($2) && ($4 != "" || leftover(name($1)) || name($1) ~ /^mb_anfra_.*-seed$/) { print name($1) }'); do
+      $3 == "" && $6 != "true" && $5 !~ /^mb_api_test_/ && old($2) && ($4 != "" || leftover(name($1)) || name($1) ~ /^mb_anfra_.*-seed$/) { print name($1) }'); do
       say "removing the unlabelled test container $name"
       inner rm --force --volumes "$name" > /dev/null
     done
@@ -253,30 +265,54 @@ migrate() {
   ids=$(inner volume ls --quiet --filter dangling=true) ||
     die "cannot list the inner volumes; nothing more was migrated"
   if [ -n "$ids" ]; then
+    # CreatedAt carries the daemon's own offset, such as +01:00; old() reads it.
     # shellcheck disable=SC2086 # one argument per name
-    listing=$(inner volume inspect --format '{{.Name}}{{"\t"}}{{.CreatedAt}}{{"\t"}}{{index .Labels "org.metrics-book.test-checkout"}}' $ids) ||
+    listing=$(inner volume inspect --format '{{.Name}}{{"\t"}}{{.CreatedAt}}{{"\t"}}{{index .Labels "org.metrics-book.test-checkout"}}{{"\t"}}{{index .Labels "docker-stack-reaper.keep"}}' $ids) ||
       die "cannot read the inner volumes; nothing more was migrated"
     for name in $(printf '%s\n' "$listing" | awk -F '\t' -v cutoff="$cutoff" "$leftover_awk"'
-      $3 == "" && old($2) && ($1 ~ /^(mb_api_test_|mb_anfra_)/ || leftover($1)) { print $1 }'); do
+      $3 == "" && $4 != "true" && old($2) && ($1 ~ /^(mb_api_test_|mb_anfra_)/ || leftover($1)) { print $1 }'); do
       inner volume rm "$name" > /dev/null || say "kept the volume $name: a container still uses it"
     done
   fi
   ids=$(inner network ls --quiet) || die "cannot list the inner networks; nothing more was migrated"
+  # A network's .Created prints as Go's time.Time ("2006-01-02 15:04:05 +0000
+  # UTC"), not RFC 3339, so it is formatted here.
   # shellcheck disable=SC2086 # one argument per id
-  listing=$(inner network inspect --format '{{.Name}}{{"\t"}}{{.Created}}{{"\t"}}{{index .Labels "org.metrics-book.test-checkout"}}' $ids) ||
+  listing=$(inner network inspect --format '{{.Name}}{{"\t"}}{{.Created.UTC.Format "2006-01-02T15:04:05Z"}}{{"\t"}}{{index .Labels "org.metrics-book.test-checkout"}}{{"\t"}}{{index .Labels "docker-stack-reaper.keep"}}' $ids) ||
     die "cannot read the inner networks; nothing more was migrated"
   for name in $(printf '%s\n' "$listing" | awk -F '\t' -v cutoff="$cutoff" "$leftover_awk"'
-    $3 == "" && old($2) && ($1 ~ /^(mb_api_test_|mb-.*-connection-)/ || leftover($1)) { print $1 }'); do
+    $3 == "" && $4 != "true" && old($2) && ($1 ~ /^(mb_api_test_|mb-.*-connection-)/ || leftover($1)) { print $1 }'); do
     inner network rm "$name" > /dev/null || say "kept the network $name: a container still uses it"
   done
   say "migrated; test-vm.sh clean removes the rest"
 }
 
-# awk functions for migrate: old(created) compares an RFC 3339 time with the
-# cutoff to the second; leftover(name) matches the pre-label test stacks'
-# names. Hex runs are spelled out: older mawk has no {n} repetition.
+# awk functions for migrate. old(created) converts an RFC 3339 time with
+# any offset (Z, +01:00) to seconds since the epoch and compares it with the
+# cutoff; a time it cannot read counts as young, so its object stays.
+# leftover(name) matches the pre-label test stacks' names. Hex runs are
+# spelled out, and no gawk function is used: older mawk has neither.
 leftover_awk='
-  function old(created) { return created != "" && substr(created, 1, 19) < substr(cutoff, 1, 19) }
+  function old(created,  seconds) { seconds = epoch(created); return seconds >= 0 && seconds < cutoff }
+  function epoch(time,  year, month, rest, offset, era, years, days) {
+    if (time !~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]/) return -1
+    year = substr(time, 1, 4) + 0
+    month = substr(time, 6, 2) + 0
+    rest = substr(time, 20)
+    sub(/^[.][0-9]+/, "", rest)
+    if (rest == "Z") offset = 0
+    else if (rest ~ /^[+-][0-9][0-9]:[0-9][0-9]$/) {
+      offset = substr(rest, 2, 2) * 3600 + substr(rest, 5, 2) * 60
+      if (substr(rest, 1, 1) == "-") offset = -offset
+    } else return -1
+    # Days since 1970-01-01, from the civil date (Howard Hinnant).
+    if (month <= 2) year--
+    era = int(year / 400)
+    years = year - era * 400
+    days = years * 365 + int(years / 4) - int(years / 100) + int((153 * (month > 2 ? month - 3 : month + 9) + 2) / 5) + substr(time, 9, 2) - 1
+    days = era * 146097 + days - 719468
+    return days * 86400 + substr(time, 12, 2) * 3600 + substr(time, 15, 2) * 60 + substr(time, 18, 2) - offset
+  }
   function name(raw) { sub("^/", "", raw); return raw }
   function hex(count,  pattern) { while (count-- > 0) pattern = pattern "[0-9a-f]"; return pattern }
   function leftover(object) {

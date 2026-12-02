@@ -201,7 +201,9 @@ A run on the older scripts takes no lock and makes the same names, so
 `mb_api_test_*` project only when its newest container is. It downs each such
 project with its volumes, removes such containers with their anonymous
 volumes, and removes such unused volumes and networks. It touches nothing
-labelled and nothing else, and stops at the first listing that fails. Objects
+labelled, nothing labelled `docker-stack-reaper.keep=true` and nothing else,
+and stops at the first listing that fails. Creation times are compared in UTC,
+whatever offset Docker prints them with. Objects
 younger than six hours stay for a later `migrate`.
 
 The private cgroup namespace keeps controller setup inside the test container.

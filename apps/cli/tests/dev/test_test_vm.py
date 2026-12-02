@@ -8,7 +8,7 @@ import shutil
 import signal
 import subprocess
 import time
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -45,7 +45,8 @@ esac
 # The outer daemon runs metrics-book-test, whose own daemon runs the demo
 # (no test label), a kept stack, a test object and api test objects made
 # before the labels. Settings:
-#   STUB_STATE                the container's State.Running, or absent
+#   STUB_STATE                the container's State.Running, absent, or error
+#   STUB_OLD*, STUB_YOUNG*    creation times in Docker's formats (stamp())
 #   STUB_DATA                 the volume at /var/lib/docker
 #   STUB_ADDRESS_BEFORE/AFTER the bridge address before and after docker run
 #   STUB_BINDS                inner containers' bind mounts, tab-separated
@@ -57,7 +58,12 @@ INSTALL_DOCKER = """#!/bin/sh
 printf 'docker %s\\n' "$*" >> "$STUB_LOG"
 case "$*" in
   "inspect --format {{.State.Running}} metrics-book-test")
-    [ "${STUB_STATE:-true}" != absent ] || exit 1
+    case "${STUB_STATE:-true}" in
+      absent) echo 'Error: No such object: metrics-book-test' >&2; exit 1 ;;
+      error)
+        echo 'Cannot connect to the Docker daemon. Is the docker daemon running?' >&2
+        exit 1 ;;
+    esac
     echo "${STUB_STATE:-true}" ;;
   *'.Destination "/var/lib/docker"'*) echo "${STUB_DATA-metrics-book-test-docker}" ;;
   *'.NetworkSettings.Networks "bridge"'*)
@@ -91,7 +97,10 @@ case "$*" in
   *"pgrep -x dockerd") exit "${STUB_PGREP_STATUS:-1}" ;;
   *"{{.State.Running}} demo-api") echo true ;;
   *'.Config.Labels "com.docker.compose.project"'*)
-    row() { printf '%s\\t%s\\t%s\\t%s\\t%s\\n' "$@"; }
+    row() { printf '%s\\t%s\\t%s\\t%s\\t%s\\t%s\\n' "$@"; }
+    row /mb_api_test_kept-cerbos-1 "$STUB_OLD" '' '' mb_api_test_kept
+    row /mb_api_test_kept-postgres-1 "$STUB_OLD" '' '' mb_api_test_kept true
+    row /mb_e2e_kept-postgres-1 "$STUB_OLD" '' '' mb_e2e_kept true
     row /mb_api_test_old-postgres-1 "$STUB_OLD" '' '' mb_api_test_old
     row /mb_api_test_live-cerbos-1 "$STUB_YOUNG" '' '' mb_api_test_live
     row /mb_api_test_live-postgres-1 "$STUB_OLD" '' '' mb_api_test_live
@@ -115,26 +124,36 @@ case "$*" in
     row /scratch "$STUB_OLD" '' '' '' ;;
   *"docker volume ls --quiet --filter dangling=true") echo v1 ;;
   *"docker volume inspect"*)
-    row() { printf '%s\\t%s\\t%s\\n' "$@"; }
+    # CreatedAt carries the daemon's offset.
+    row() { printf '%s\\t%s\\t%s\\t%s\\n' "$@"; }
     row mb_api_test_old_postgres_data "$STUB_OLD" ''
     row mb_anfra_old_warm_1 "$STUB_OLD" ''
     row mb_anfra_new_warm_2 "$STUB_OLD" /srv/x
-    row mb_e2e_abc_pgdata "$STUB_OLD" ''
+    row mb_e2e_abc_pgdata "$STUB_OLD_EAST" ''
     row mb_e2e_live_pgdata "$STUB_YOUNG" ''
+    row mb_e2e_west_pgdata "$STUB_FIVE_HOURS_WEST" ''
+    row mb_e2e_kept_pgdata "$STUB_OLD" '' true
     row mb_018301f9_pgdata "$STUB_OLD" '' ;;
   *"docker network ls --quiet")
     [ -z "${STUB_LISTING_FAILS:-}" ] || exit 1
     echo n1 ;;
   *"docker network inspect"*)
-    row() { printf '%s\\t%s\\t%s\\n' "$@"; }
-    row mb_api_test_old_default "$STUB_OLD" ''
-    row mb_api_test_live_default "$STUB_YOUNG" ''
-    row mb_api_test_new_default "$STUB_OLD" /srv/x
-    row mb-repo-connection-1 "$STUB_OLD" ''
-    row mb_e2e_abc_default "$STUB_OLD" ''
-    row preview_0123456789abcdef0123456789abcdef_gw0_cli_1_default "$STUB_OLD" ''
-    row mb_018301f9_default "$STUB_OLD" ''
-    row bridge "$STUB_OLD" '' ;;
+    # A network's plain .Created prints as Go's time.Time.
+    case "$*" in
+      *'.Created.UTC.Format'*) old=$STUB_OLD_Z young=$STUB_YOUNG_Z ;;
+      *) old=$STUB_OLD_GO young=$STUB_YOUNG_GO ;;
+    esac
+    row() { printf '%s\\t%s\\t%s\\t%s\\n' "$@"; }
+    row mb_api_test_old_default "$old" ''
+    row mb_api_test_live_default "$young" ''
+    row mb_api_test_new_default "$old" /srv/x
+    row mb-repo-connection-1 "$old" ''
+    row mb-repo-connection-2 "$young" ''
+    row mb_e2e_abc_default "$old" ''
+    row mb_e2e_kept_default "$old" '' true
+    row preview_0123456789abcdef0123456789abcdef_gw0_cli_1_default "$old" ''
+    row mb_018301f9_default "$old" ''
+    row bridge "$old" '' ;;
 esac
 """
 FLOCK = """#!/bin/sh
@@ -152,10 +171,21 @@ def replaced(calls: list[str]) -> list[str]:
     return [call for call in calls if call.startswith(REPLACING)]
 
 
-def stamp(hours: float) -> str:
-    """A Docker creation time that many hours ago, as Docker writes it."""
+def stamp(hours: float, style: str = "nano", offset: int = 0) -> str:
+    """A creation time that many hours ago, in one of Docker's formats: a
+    container's .Created, a volume's .CreatedAt in the daemon's offset,
+    seconds as migrate formats a network's, or a network's raw .Created."""
     then = datetime.now(UTC) - timedelta(hours=hours)
-    return then.strftime("%Y-%m-%dT%H:%M:%S.123456789Z")
+    if style == "offset":
+        return then.astimezone(timezone(timedelta(hours=offset))).isoformat(
+            timespec="seconds"
+        )
+    formats = {
+        "nano": "%Y-%m-%dT%H:%M:%S.123456789Z",
+        "seconds": "%Y-%m-%dT%H:%M:%SZ",
+        "go": "%Y-%m-%d %H:%M:%S.303643503 +0000 UTC",
+    }
+    return then.strftime(formats[style])
 
 
 def run_vm(
@@ -204,6 +234,13 @@ def run_vm(
         "STUB_SLEEP": "30" if signal_after_start else "",
         "STUB_OLD": stamp(hours=30),
         "STUB_YOUNG": stamp(hours=1),
+        "STUB_OLD_Z": stamp(hours=30, style="seconds"),
+        "STUB_YOUNG_Z": stamp(hours=1, style="seconds"),
+        "STUB_OLD_GO": stamp(hours=30, style="go"),
+        "STUB_YOUNG_GO": stamp(hours=1, style="go"),
+        "STUB_OLD_EAST": stamp(hours=30, style="offset", offset=1),
+        # Five hours ago is young, though its local time reads ten hours ago.
+        "STUB_FIVE_HOURS_WEST": stamp(hours=5, style="offset", offset=-5),
         **(extra or {}),
     }
     if signal_after_start:
@@ -746,3 +783,24 @@ def test_install_starts_a_container_that_does_not_exist_yet(
 
     assert result.returncode == 0, result.stderr
     assert [call for call in calls if call.startswith("docker run ")]
+
+
+def test_install_changes_nothing_when_docker_cannot_say_whether_it_exists(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    """Only "No such object" means there is no container. Any other failure
+    must not look like a fresh host, where install starts without checks."""
+    result, _, calls = run_vm(
+        repo_root,
+        tmp_path,
+        "install",
+        "--yes",
+        docker=INSTALL_DOCKER,
+        extra={"STUB_STATE": "error"},
+    )
+
+    assert result.returncode == 1
+    assert "cannot inspect metrics-book-test" in result.stderr
+    assert "Cannot connect to the Docker daemon" in result.stderr
+    assert not [call for call in calls if call.startswith("docker build")]
+    assert not replaced(calls)
