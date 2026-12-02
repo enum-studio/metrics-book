@@ -4,8 +4,8 @@
 // engagement with Enum Studio, reached through its contact page (no address on
 // the page). Search runs without embeddings unless a project names a provider
 // in stack.yml, so the embeddings are a choice. Each card follows the same
-// rows, so their buttons line up: what it is, one line, the next step, then
-// what is in it. The release line is the closing panel's, shared with every
+// rows, as most pricing pages do: who runs it, the package's name, who it is
+// for, the price, one button, then what it includes. The release line is the closing panel's, shared with every
 // page. test_product_pages.py holds the page's links and wording.
 import Closing from "../components/Closing.astro";
 import Page from "../components/Page.astro";
@@ -57,35 +57,43 @@ const faq = [
     </div>
   </section>
 
-  <section class="plans" aria-label="Two ways to start">
+  <section class="plans" aria-label="Packages">
     <div class="wrap">
       <div class="cards">
         <div class="panel plan" id="open-source">
-          <p class="kind">Open source</p>
-          <h2>Free forever</h2>
-          <p class="line">Every feature, under Apache 2.0, on a server you own.</p>
+          <p class="kind">Run by you</p>
+          <h2>Open Source</h2>
+          <p class="for">For teams whose agent sets it up and runs it on their own server.</p>
+          <p class="price"><b>Free</b> forever, under Apache 2.0</p>
           <div class="go">
             <a class="btn btn-primary" href={LINKS.quickstart}>Read the quickstart</a>
-            <a class="btn btn-secondary" href={LINKS.demo}>Open the live demo</a>
           </div>
-          <ul class="steps">
-            <li>Your data stays on your server</li>
-            <li>Your agent builds it, and mb check tests every change</li>
-            <li>
-              <span>You pay only for the server, and for embeddings if you turn them on. <a href={LINKS.cost}>See what it costs</a></span>
-            </li>
-            {repository && <li><span>Every line of code is <a href={repository}>on GitHub</a></span></li>}
-          </ul>
+          <div class="includes">
+            <p class="list-head">Includes:</p>
+            <ul class="steps">
+              <li>Every feature, with no paid tier and no feature gates</li>
+              <li>Runs on a server you own, with your data on it</li>
+              <li>Your agent builds it, and mb check tests every change</li>
+              <li>
+                <span>Costs only the server, and embeddings if you turn them on. <a href={LINKS.cost}>See what it costs</a></span>
+              </li>
+              {repository && <li><span>Every line of code <a href={repository}>on GitHub</a></span></li>}
+            </ul>
+          </div>
         </div>
 
         <div class="panel plan" id="implementation">
-          <p class="kind">Implementation</p>
-          <h2>Enum Studio sets it up on your data</h2>
-          <p class="line">Tell Enum Studio about your sources, and it delivers a working project you own.</p>
+          <p class="kind">Set up by Enum Studio</p>
+          <h2>Implementation</h2>
+          <p class="for">For teams that want it running on their data, set up by the people who build it.</p>
+          <p class="price"><b>Custom</b> pricing</p>
           <div class="go">
             <a class="btn btn-primary" href={LINKS.enumStudioContact}>Contact Enum Studio</a>
           </div>
-          <ul class="steps">{implementation.map((step) => <li>{step}</li>)}</ul>
+          <div class="includes">
+            <p class="list-head">Everything in Open Source, plus:</p>
+            <ul class="steps">{implementation.map((step) => <li>{step}</li>)}</ul>
+          </div>
         </div>
       </div>
     </div>
@@ -119,7 +127,7 @@ const faq = [
   .plans {
     margin-top: clamp(3rem, 6vw, 5rem);
   }
-  /* Each card spans the same five rows, so the buttons and lists line up. */
+  /* Each card spans the same six rows, so prices, buttons and lists line up. */
   .cards {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -129,7 +137,7 @@ const faq = [
   }
   .plan {
     display: grid;
-    grid-row: span 5;
+    grid-row: span 6;
     grid-template-rows: subgrid;
     row-gap: 0;
     padding: clamp(1.5rem, 3.5vw, 2.75rem);
@@ -144,33 +152,44 @@ const faq = [
     margin-top: var(--space-2);
     font-size: var(--type-section-small);
     line-height: 1.1;
-    text-wrap: balance;
   }
-  .line {
+  .for {
     margin: var(--space-3) 0 0;
     font-size: var(--type-body);
     text-wrap: pretty;
   }
+  .price {
+    margin: var(--space-6) 0 0;
+    font-size: var(--type-body);
+  }
+  .price b {
+    margin-right: 0.25em;
+    color: var(--ink);
+    font-size: var(--type-section-small);
+    font-weight: 600;
+    letter-spacing: -0.02em;
+  }
   .go {
     display: flex;
-    flex-wrap: wrap;
-    align-content: start;
-    gap: var(--space-3);
     margin-top: var(--space-6);
   }
-  .plan .steps {
-    margin: var(--space-6) 0 0;
+  .go .btn {
+    flex: 1 1 100%;
+  }
+  .includes {
+    margin-top: var(--space-6);
     padding-top: var(--space-6);
     border-top: 1px solid var(--line);
+  }
+  .list-head {
+    margin: 0 0 var(--space-4);
+    font-size: var(--type-ui);
+    font-weight: 600;
+    color: var(--ink);
   }
   @media (max-width: 767px) {
     .cards {
       grid-template-columns: minmax(0, 1fr);
-    }
-  }
-  @media (max-width: 639px) {
-    .go .btn {
-      flex: 1 1 100%;
     }
   }
 </style>
