@@ -52,6 +52,7 @@ IMAGE_FORMAT: Final = "image_format"
 IMAGE_MISSING: Final = "image_missing"
 CONTRAST: Final = "brand.contrast"
 MARK_NOT_SQUARE: Final = "mark_not_square"
+BRAND_ICON_WIDE_LOGO: Final = "brand.icon_wide_logo"
 SOCIAL_SIZE: Final = "social_size"
 ASSET_CONFLICT: Final = "asset_conflict"
 

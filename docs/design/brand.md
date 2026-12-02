@@ -72,16 +72,49 @@ organisation has no vector logo.
 ## Icons, made from the mark
 
 The project keeps one square mark. `mb build` makes every icon from it, so no
-one hand-makes sixteen sizes and none of them drift:
+one hand-makes sixteen sizes and none of them drift.
+
+The icons come from the project's own mark, else its own logo, else the core's
+mark. Replacing only the logo (`mb brand logo`) therefore changes every tab too,
+and a project never shows the Metrics Book mark beside its own name.
+
+- **A project's own mark or logo** keeps its own colours, as its brand has them.
+  It is drawn contained in the square, on the palette's light `surface`, at 80%
+  of the side (94% at 16 px). A logo keeps its proportions, so a wide one fits
+  its width and reads small. When the icons come from a logo wider than 2:1,
+  `mb check` and `mb build` warn with `brand.icon_wide_logo`, the measured ratio
+  and the fix: add a square mark with `mb brand mark <file>`. It is a warning,
+  never a refusal.
+- **The core's mark** is the tile: its shape in the palette's `accent-ink` on a
+  filled square of its `accent`, drawn through an alpha mask. Mark and tile are
+  at least 3:1 apart. A palette's `accent-ink` already passes 4.5:1 on its
+  `accent`; where it would not, the tile draws the mark in white or black,
+  whichever is further from the accent. The corner and the mark's share match
+  `packages/tokens/tile.svg`, metricsbook.io's favicon: a radius of 6/32 of the
+  side, and the mark framed from 7 to 25 of 32. At 16 px the mark is drawn
+  larger, so the frame's lines fall on whole pixels.
+
+Every icon comes from the light mode (the dark one for a project of dark mode
+only), one drawing for light and dark tabs. A browser tab takes its colour from
+the browser's theme or the site's tint, never from the page's
+`prefers-color-scheme`, so an icon that swaps colour with the page can vanish
+into a dark or coloured tab; each icon brings its own ground. iOS and Android cut
+their own corners, so the touch and maskable icons are square, filled to the
+edge.
 
 | File | Size | Used by |
 |---|---|---|
-| `favicon.svg` | vector | browsers that take SVG; carries the dark mark under `prefers-color-scheme: dark` |
-| `favicon.ico` | 16, 32, 48 | every other browser |
-| `apple-touch-icon.png` | 180 | iOS home screen, on the palette's `surface` |
-| `icon-192.png`, `icon-512.png` | 192, 512 | the web app manifest |
-| `icon-maskable-512.png` | 512 | Android, the mark inside the 80% safe zone |
+| `favicon.svg` | vector | browsers that take SVG; rounded |
+| `favicon.ico` | 16, 32, 48 | every other browser; rounded |
+| `apple-touch-icon.png` | 180 | iOS home screen; square, filled to the edge |
+| `icon-192.png`, `icon-512.png` | 192, 512 | the web app manifest; rounded |
+| `icon-maskable-512.png` | 512 | Android; square, the mark inside the 80% safe zone |
 | `social.png` | 1200 x 630 | made from the logo on the palette's `page` when the project gives none |
+
+metricsbook.io and the docs serve `packages/tokens/tile.svg` as their
+`favicon.svg`, beside a `favicon.ico` and an `apple-touch-icon.png` that
+`apps/cli/scripts/site_icons.py` draws from it with the same code; a test
+refuses a copy that has drifted from the tile.
 
 The connector uses them too. The MCP server's `serverInfo` carries the brand's
 name as `title` and the icons in `icons`, as protocol 2025-11-25 allows, so
