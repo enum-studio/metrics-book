@@ -9,6 +9,7 @@ import { auditedRead } from "./audited-read.js";
 import {
   flattenGoals,
   goalRows,
+  allSettledOrFirstFailure,
   goalLookups,
   goalPeriod,
   lastYear,
@@ -256,7 +257,7 @@ export function createGoalsService(deps: {
         // Switch roots follow the same visibility rule; plan names grant no data permission.
         // A budget goal's plan is looked up only once its own metric is
         // readable, so a hidden goal costs no plan decision or audit row.
-        await Promise.all([
+        await allSettledOrFirstFailure([
           ...all.map((node) =>
             visible(node.metric).then((seen) =>
               seen && node.target.kind === "budget"
