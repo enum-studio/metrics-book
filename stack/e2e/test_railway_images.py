@@ -27,6 +27,7 @@ from test_end_to_end import HISTORY_MONTHS, RAW_SUMS, to_the_cent
 
 from metrics_book.checks.tools import words
 from metrics_book.dev.images import project_images
+from metrics_book.project.domains import load_domains
 
 PREFIX = e2e_name("railway")
 
@@ -415,6 +416,15 @@ def test_railway_images_run_without_shared_files_or_baked_passwords(
         assert len(expected) > HISTORY_MONTHS
         assert actual == expected
         decision_url = published("cerbos", 3592) + "/api/check/resources"
+        # What the api sends for a dataset (apps/api/src/access/catalog.ts): its
+        # domain and that domain's flags from access/domains.yml, and its tags.
+        sales = load_domains(root)["sales"]
+        sales_attributes = {
+            "tags": ["domain:sales"],
+            "domain": sales.name,
+            "restricted": sales.restricted,
+            "declared": True,
+        }
         decision = httpx.post(
             decision_url,
             json={
@@ -425,7 +435,7 @@ def test_railway_images_run_without_shared_files_or_baked_passwords(
                         "resource": {
                             "kind": "dataset",
                             "id": "ecommerce_sales",
-                            "attr": {"tags": ["domain:sales"]},
+                            "attr": sales_attributes,
                         },
                         "actions": ["query"],
                     }
@@ -444,7 +454,7 @@ def test_railway_images_run_without_shared_files_or_baked_passwords(
                         "resource": {
                             "kind": "dataset",
                             "id": "ecommerce_sales",
-                            "attr": {"tags": ["domain:sales"]},
+                            "attr": sales_attributes,
                         },
                         "actions": ["query"],
                     }
