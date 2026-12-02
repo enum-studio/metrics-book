@@ -1,9 +1,10 @@
 # Compile each governed query once
 
-Status: design note for #4, 2 December 2026. Proposed, not built. The probe
-ran on the test VM on 2 December: both premises hold on the path that governed
-queries take, with the key holding the day (below). What remains before code
-is the hit rate over a demo session.
+Status: design note for #4, 2 December 2026. Built as proposed below, after
+the probe ran on the test VM on 2 December: both premises hold on the path that
+governed queries take, with the key holding the day. The code is
+`apps/api/src/services/compiled-sql.ts` and its use in `query.ts`. The bounds
+are a first guess until the hit rate over a demo session is counted.
 
 ## The cost
 
@@ -56,7 +57,8 @@ same request before.
 
 - **Key.** The SHA-256 of the dataset, the AQL and the full input, with the
   row rules' filters already joined (the input `query.ts` sends). Add the
-  served semantic source digest, so a deploy changes every key.
+  served semantic source digest, so a deploy changes every key, and the runs
+  in force, so a publish or a rollback does.
   - Add the UTC calendar day. anfra compiles a relative date such as
     `last 7 days` to that day's literal dates, in UTC since the API sends no
     time zone, so the same request compiles differently on the next day.
@@ -66,19 +68,27 @@ same request before.
 - **Value.** The compiled SQL only. Never a decision, a mask or a row.
 - **On a hit.** `verifyAll(cachedSql)` runs before `/core.query`, exactly as
   today, so this request proves its SQL before execution.
-- **On the stream.** `verifyPlan` proves the streamed SQL as now. It also
-  requires the streamed SQL to equal the SQL proved before execution. A
-  mismatch drops every batch, evicts the key and answers 503.
-  - Today nothing checks that the two compiles agree. This check makes "the
-    SQL proved before execution is the SQL that ran" a fact, cache or no
-    cache.
+- **On the stream.** `verifyPlan` proves the streamed SQL as now. On a hit
+  it also requires the streamed SQL to equal the kept SQL. A mismatch drops
+  every batch, evicts the key and answers 503 `compiled_plan_changed`.
+  - A fresh compile whose run anfra compiles differently is served as before
+    this change: the streamed SQL is proved before any row is kept, and
+    nothing is kept. A shape anfra compiled differently on every call (a
+    sub-day relative time, if it resolves to the second) would otherwise
+    answer 503 every time; the probe covers only whole days.
   - It compares with the stream only. The JSON page is another SQL (below),
     and no governed query is proved or run through it.
   - A relative date query whose two calls fall on both sides of UTC midnight
-    compiles two days, so it answers 503 once, where today it would run.
-- **Bounds.** Per process, in memory, at most 1,000 entries, least recently
-  used out first. Each entry lives at most 10 minutes. The api is stateless,
-  so a restart costs one compile per query and nothing else.
+    compiles two days, and is served as a fresh compile, without being kept.
+- **Bounds.** Per process, in memory, at most 1,000 entries and 16 MiB of
+  SQL counted at two bytes a character, least recently used out first. One
+  SQL over an eighth of that (1 Mi characters) is not kept. Each entry lives
+  at most 10 minutes. The api is stateless, so a restart costs one
+  compile per query and nothing else.
+- **What is kept, and when.** SQL is kept only after a run that proved it
+  and whose streamed SQL equalled it. A plan a proof refused on its first
+  compile is never kept. A kept plan another reader's proof refuses stays
+  kept: each request proves it again.
 - **Anonymous demo queries share the cache.** Their key holds no principal
   either, so the demo's repeated pages gain the most. A demo visitor can fill
   the cache with distinct queries, but only up to its bound, and no more than
@@ -131,7 +141,7 @@ rules join the input as `query.ts` joins them.
 3. **How often does a page repeat a query?** Not measured yet. Count the
    cache's hit rate over one demo session of the public pages, from the API's
    own query log. It shows whether 1,000 entries and 10 minutes are the right
-   bounds. This is the last step before code.
+   bounds; the cache is built with them as a first guess.
 
 ## The smaller cost in #4
 

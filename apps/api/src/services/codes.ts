@@ -252,6 +252,7 @@ export const SERVICE_CODES = [
   "api_key_not_allowed",
   "api_key_not_found",
   "busy",
+  "compiled_plan_changed",
   "connection_not_found",
   "engine_query_failed",
   "engine_unavailable",

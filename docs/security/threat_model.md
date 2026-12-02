@@ -2885,6 +2885,46 @@ from runtime resolution to the merge.
   --downstream` and `--upstream` write the tag along the lineage, all or none,
   and list what they cannot trace under `needs_review` instead of writing it.
 
+#### One compile for a governed query, 2 December 2026
+
+Spec: `docs/specs/2026-12-02-compile-each-query-once.md`. A query with row
+rules or policy tags is proved on its compiled SQL before anfra runs it, and
+anfra compiles it again to run it. The api keeps the first compile's SQL
+(`apps/api/src/services/compiled-sql.ts`), so a repeated query costs anfra one
+compile instead of two.
+- **What is kept.** SQL only: never a decision, a mask or a row. The key is a
+  SHA-256 of the dataset, the AQL, the input with the row rules' filters
+  joined, the served semantic source digest, the runs in force and the UTC
+  day. It holds no principal: two readers with the same rule values send the
+  same input and get the same SQL.
+- **Every request proves it.** The row-plan check and the masking plan check
+  run on the kept SQL before anfra runs anything, for each request, as on a
+  fresh compile. A reader whose proof refuses a kept plan is refused before
+  anfra runs it, whoever's run kept it.
+- **What may be kept.** SQL is kept only after a run that proved it and
+  whose streamed `compiled` SQL equalled it. A plan a proof refused on its
+  first compile is never kept.
+- **anfra runs the kept SQL.** On a hit, the streamed `compiled` SQL must
+  equal the kept SQL, or the answer is refused with 503
+  `compiled_plan_changed`, no row is kept and the kept SQL is dropped. anfra
+  starts the run as it announces the SQL, so such a mismatch costs one run on
+  the warehouse before the stream's own proof refuses or admits its rows.
+- **A fresh compile is as before.** When anfra compiles the run differently
+  from a fresh compile (a deploy or UTC midnight between the two calls, or a
+  shape anfra compiles differently each time), the streamed SQL is proved
+  before any row is kept, as before this change, and nothing is kept.
+- **Bounds.** Per api process, in memory: 1,000 entries, 16 MiB and 10
+  minutes each at most. A caller who may query can fill it with distinct
+  queries, no faster than their rate limit and admission lanes let them run
+  queries, and the oldest entries go first.
+- **Accepted: a hit is faster.** A hit skips about 135 ms of compile, so a
+  caller who may query a governed dataset can tell from the time whether the
+  same dataset, AQL and input ran in the last 10 minutes. The input holds the
+  row rules' filters, so a caller without row rules can probe whether a
+  reader with given rule values asked a given query. That is activity, never
+  data, as with the embeddings cache (B6); it stops being acceptable if a
+  query's text or input itself becomes secret.
+
 #### Column policy tags on the query path, 28 November 2026
 
 Spec: `docs/specs/2026-11-28-column-policy-tags-and-masking.md`, decisions
