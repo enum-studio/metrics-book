@@ -14,6 +14,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from metrics_book.assets import ASSETS
+from metrics_book.checks.astro_types import SYNCS as ASTRO_SYNCS
 from metrics_book.checks.files import (
     in_node_repository,
     is_dbt_sql,
@@ -368,6 +369,9 @@ for name, area, command, applies_to in CHECKS:
             # error on an undefined group never comes first.
             after=frozenset({"domains_groups"})
             if name == "sqlfluff_lint"
+            # tsc and eslint read Astro's generated types (astro_types.py).
+            else ASTRO_SYNCS
+            if name in {"tsc", "eslint"}
             else frozenset(),
             package_resources=TEST_RESOURCES if name in {"pytest", "vitest"} else {},
             package_services=TEST_SERVICES if name in {"pytest", "vitest"} else {},
