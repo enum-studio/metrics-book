@@ -285,6 +285,23 @@ export const planKey = (key: string) => {
 export const MAX_GOAL_LOOKUPS = 4;
 
 /**
+ * Every value, once all the work has settled; the first failure otherwise.
+ * A started lookup writes its own audit row, so the read waits for all of
+ * them before it answers, failed or not, and none runs on after the answer.
+ */
+export async function allSettledOrFirstFailure<T>(
+  work: readonly Promise<T>[],
+): Promise<T[]> {
+  const settled = await Promise.allSettled(work);
+  const values: T[] = [];
+  for (const outcome of settled) {
+    if (outcome.status === "rejected") throw outcome.reason;
+    values.push(outcome.value);
+  }
+  return values;
+}
+
+/**
  * Looks up each key once, at most `open` at a time; a later ask of the same
  * key waits on the first. Once a lookup fails the read has failed, so no
  * waiting lookup starts and each answers with that failure.

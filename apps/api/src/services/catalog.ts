@@ -111,6 +111,7 @@ import {
   type TreeEdge,
 } from "./metric-facts.js";
 import type { ModelTestsAnswer } from "./model-tests.js";
+import { slots } from "./slots.js";
 import {
   getLabel,
   type LabelDeps,
@@ -260,6 +261,16 @@ export interface ReadPool {
   connect(): Promise<Queryable & { release(error?: Error): void }>;
 }
 
+/**
+ * Catalog snapshots holding a connection at once. The pool main hands the
+ * catalog has pg's default 10 connections; six for snapshots leave four for the
+ * statements a request runs beside them, so several goals reads at once queue
+ * here instead of waiting out the pool's two-second connection timeout.
+ */
+export const SNAPSHOT_LIMIT = 6;
+/** A snapshot waits this long for its turn, as long as a statement may run. */
+export const SNAPSHOT_WAIT_MS = 5_000;
+
 export type CatalogDeps = {
   /** The deadlined pool: a request waits on it, and a stalled database fails it with 503. */
   pool: ReadPool;
@@ -274,6 +285,10 @@ export type CatalogDeps = {
   pages?: PageCatalog;
   /** The deployed commit, which an alert rule's source is checked against. */
   commit: string;
+  /** How many catalog snapshots hold a connection at once (SNAPSHOT_LIMIT). */
+  snapshotLimit?: number;
+  /** How long a snapshot waits for its turn before answering 503 (SNAPSHOT_WAIT_MS). */
+  snapshotWaitMs?: number;
   /** The model tests service, for the trust a metric's page shows. */
   modelTests?: (
     principal: Principal,
@@ -445,12 +460,24 @@ const anchorOf = (
 };
 
 export function createCatalogService(deps: CatalogDeps): CatalogService {
-  return catalogService(deps);
+  // One limit for the process: every service forPrincipal and withReports
+  // derive shares it, so concurrent goals reads queue on the same six slots.
+  return catalogService(
+    deps,
+    undefined,
+    slots(
+      deps.snapshotLimit ?? SNAPSHOT_LIMIT,
+      deps.snapshotWaitMs ?? SNAPSHOT_WAIT_MS,
+    ),
+  );
 }
 
 function catalogService(
   deps: CatalogDeps,
-  scoped?: { principal: Principal; read: () => Promise<CatalogVisibility> },
+  scoped:
+    | { principal: Principal; read: () => Promise<CatalogVisibility> }
+    | undefined,
+  snapshots: ReturnType<typeof slots>,
 ): CatalogService {
   const { pool, authorizer, catalog, audit } = deps;
   const labelDeps = (
@@ -502,28 +529,41 @@ function catalogService(
         }
       },
     });
-    let client: Awaited<ReturnType<ReadPool["connect"]>>;
+    // A snapshot holds its connection through its Cerbos calls, so only a
+    // few run at once and the rest of the pool stays free for the request's
+    // other statements; the others wait their turn rather than the pool's.
+    let free: () => void;
     try {
-      client = await pool.connect();
+      free = await snapshots.hold();
     } catch (cause) {
       throw unavailable(cause);
     }
     try {
-      const db = guarded(client);
-      await db.query("begin isolation level repeatable read read only");
-      return await work(db);
+      let client: Awaited<ReturnType<ReadPool["connect"]>>;
+      try {
+        client = await pool.connect();
+      } catch (cause) {
+        throw unavailable(cause);
+      }
+      try {
+        const db = guarded(client);
+        await db.query("begin isolation level repeatable read read only");
+        return await work(db);
+      } finally {
+        // A client that cannot roll back is not given back to the pool.
+        await client.query("rollback").then(
+          () => {
+            client.release();
+          },
+          (cause: unknown) => {
+            client.release(
+              cause instanceof Error ? cause : new Error(String(cause)),
+            );
+          },
+        );
+      }
     } finally {
-      // A client that cannot roll back is not given back to the pool.
-      await client.query("rollback").then(
-        () => {
-          client.release();
-        },
-        (cause: unknown) => {
-          client.release(
-            cause instanceof Error ? cause : new Error(String(cause)),
-          );
-        },
-      );
+      free();
     }
   }
 
@@ -827,21 +867,25 @@ function catalogService(
   const service: CatalogService = {
     forPrincipal(principal) {
       let allowed: Promise<CatalogVisibility> | undefined;
-      return catalogService(deps, {
-        principal,
-        read: () =>
-          (allowed ??= visibleCatalog(
-            authorizer,
-            catalog,
-            deps.reports,
-            principal,
-          )),
-      });
+      return catalogService(
+        deps,
+        {
+          principal,
+          read: () =>
+            (allowed ??= visibleCatalog(
+              authorizer,
+              catalog,
+              deps.reports,
+              principal,
+            )),
+        },
+        snapshots,
+      );
     },
     withReports: (reports) =>
       deps.reports === reports
         ? service
-        : createCatalogService({ ...deps, reports }),
+        : catalogService({ ...deps, reports }, undefined, snapshots),
     pageMetricDescriptors(principal, names) {
       return serve(
         principal,
