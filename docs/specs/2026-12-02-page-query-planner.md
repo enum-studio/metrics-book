@@ -1,6 +1,7 @@
 # Page query planner, 2 December 2026
 
-Status: proposal. Martin asked on 2 December 2026 for every page to load as
+Status: approved by Nora on 2 December 2026, with the conditions folded in
+below; built in the four steps under Delivery. Martin asked on 2 December 2026 for every page to load as
 fast as the stack allows, with no work for the person or agent who writes
 it: the fewest queries, all in parallel, the top of the page compiled first,
 and answers kept. Kept answers shipped separately
@@ -32,6 +33,17 @@ Each block of a report page fetches its own data from the browser
 The example project's overview page runs 11 queries on first load; its
 acquisition and profit pages run 12; the money guide about 12.
 
+## What anfra 0.24 offers
+
+Nothing that batches or merges explores. Its query operations are
+`core.query` and `core.query.compile`, one explore each
+(`docs/designs/commands-and-api.md` at v0.24.0). Its Data Apps send each
+query separately (`docs/designs/data-apps.md`), and pre-aggregates are an
+extension point its query cache design proposes, not built
+(`docs/designs/query-cache.md`). `query_together` is Metrics Book's own web
+merge. So the planner merges in the api, in one explore per query, the way
+the goals read already does.
+
 ## Decisions
 
 ### D1. One read per page, planned on the server
@@ -47,6 +59,27 @@ A block's data is described by what it shows (metrics, grain, dimensions,
 sorts, limits), never by AQL a client sends, so the read adds no new way to
 query: every planned query goes through `queryDataset`, decided by Cerbos,
 written to `audit_event`, proved, masked and kept as any query is (rule 5).
+
+**Audit.** Each planned query writes the rows `queryDataset` writes today, one
+`decided` and one outcome row per planned query, linked to the read's own
+request id with a `link_query` row (the parent link aggregate reads already
+use). The read itself writes one row for the page decision. So the audit
+shows each query a page ran and the read that ran it.
+
+**Row rules and masking.** A row-ruled dataset never gets filtered measures;
+a security test proves on the compiled SQL that its planned queries are
+plain filtered selects the row-plan proof accepts. A merged query is masked
+per reader as any query is; a security test proves a masked reader gets
+every masked column of a merged query masked.
+
+**The old routes stay.** `/api/v1/query`, the metric routes and the
+per-block reads stay for MCP, the API, the CLI and any browser mid-deploy.
+They are the public query API, so they do not go; the web stops using them
+for page blocks.
+
+**A new route.** `POST /api/v1/pages/{path}/read` gets a security review, a
+threat model entry, and an authorization test for an anonymous visitor, a
+person and a service account.
 
 ### D2. Fewest queries: merge by what anfra can answer in one explore
 
@@ -72,6 +105,14 @@ The planner turns blocks into asks and merges asks that one explore answers:
 A merge never crosses datasets, date fields or dimension filters, and never
 joins asks of different priority bands (D3) when that would make a top
 query larger.
+
+**Same numbers.** A merged query gives every block exactly the number its own
+query gives today. The outer date filter widens to the span of the merged
+periods, and each measure filters to its own period inside it, so no row
+outside a period reaches a measure. A test reads every block of every example
+page through the planner and through today's per-block read and requires the
+same answer, comparison values included. A merge that changes a number is a
+bug, never an `expected_changes`.
 
 ### D3. The top of the page first
 
@@ -99,11 +140,18 @@ of for every block's own reads.
 
 ### D6. Nothing for authors to declare
 
-The planner needs no hint in page YAML. `query_together` stays valid, so
-every existing project passes (rule 16), and does nothing. An agent writing
-a page sees the plan with `mb pages plan <path> --json`: each query, its
-dataset, the blocks it serves, its priority, and with `--measure` against a
-running stack, its compile and run time.
+The planner needs no hint in page YAML. `query_together` stays valid and
+does nothing: an existing project's `mb check` passes unchanged (rule 16),
+and the schema describes it as kept for compatibility.
+
+An agent writing a page sees the plan with `mb pages plan <path> --json`
+against a running stack: each query, its dataset, the blocks it serves, its
+priority, and with `--measure`, its compile and run time from anfra's
+timings. It asks the read route for the plan without running it
+(`"plan": true`), so the plan is decided and audited as the read is, and it
+refuses with the usual codes (`page.not_found`, `page.too_many_queries`,
+`forbidden`), field, measured value, rule and suggestion. It is documented in
+`mb pages plan --help` and the project's `AGENTS.md` managed block.
 
 ### D7. Bounds
 
@@ -123,12 +171,13 @@ storage-layout change.
 
 ## Delivery
 
-1. The planner and `mb pages plan`, with unit tests of the merge and
-   priority rules, and a security test that every planned query is decided,
-   audited and masked per reader.
-2. The read endpoint and its stream, with an authorization test.
-3. The web blocks read from the stream; exports and previews follow.
-4. Goals streams.
+1. The planner, a pure module in `apps/api/src/services/`, with unit tests of
+   the merge, period and priority rules. This spec ships with it.
+2. The read route and its stream, `"plan": true` and `mb pages plan`; the
+   same-numbers test over every example page; the security tests for row
+   rules, masking and authorization; the security review and threat model.
+3. The web blocks read from the stream.
+4. Exports and previews read through it; goals streams.
 
 ## When this stops being right
 
