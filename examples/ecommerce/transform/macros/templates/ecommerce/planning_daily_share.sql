@@ -3,7 +3,9 @@
    DuckDB 1.5), so a negative budget gets the same daily shares on both warehouses. DuckDB gets a
    function, not its // operator, because the SQL linter parses a function call in every dialect.
    BigQuery's DIV truncates toward zero too; it takes numeric for every decimal, since a BigQuery
-   NUMERIC allows at most 29 integer digits. #}
+   NUMERIC allows at most 29 integer digits. Snowflake's / on two integers returns a decimal, which
+   the cast to decimal(18, 0) would round half away from zero (7 over 2 is 4), so trunc() takes it
+   toward zero first (3, and -3 for -7 over 2), as on the other warehouses. #}
 {% macro planning_daily_share(value, days) -%}
     {{ return(adapter.dispatch("planning_daily_share")(value, days)) }}
 {%- endmacro %}
@@ -36,4 +38,7 @@
 {%- endmacro %}
 {% macro duckdb__planning_integer_division(numerator, denominator) -%}
     divide({{ numerator }}, {{ denominator }})
+{%- endmacro %}
+{% macro snowflake__planning_integer_division(numerator, denominator) -%}
+    trunc({{ numerator }} / {{ denominator }})
 {%- endmacro %}
