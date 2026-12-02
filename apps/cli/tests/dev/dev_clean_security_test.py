@@ -652,13 +652,46 @@ def test_a_dry_run_makes_no_lock_file_and_a_linked_lock_is_refused(
     linked = make_clone(root, "6" * 40, results=True, hours=30)
     (root / f"{linked.name}.lock").symlink_to(tmp_path / "elsewhere")
 
-    assert planned(docker, checkouts=root.resolve()) == {
+    # Through clean(), as mb dev clean --dry-run calls it.
+    outcome = clean.clean(settings(checkouts=root.resolve()), dry_run=True)
+
+    assert {item.id: item.reason for item in outcome.items} == {
         str(plain.resolve()): "checkout_done"
     }
     assert not (root / f"{plain.name}.lock").exists()
     assert not (tmp_path / "elsewhere").exists()
+    assert plain.exists()
 
 
 def test_times_docker_leaves_out_count_as_now() -> None:
     assert clean._hours(clean._time(""), NOW) < 1
     assert clean._hours(clean._cache_time({"LastUsedAt": "soon"}), NOW) < 1
+
+
+def test_an_api_fixture_goes_once_its_vitest_run_is_gone(
+    docker: FakeDocker, tmp_path: Path
+) -> None:
+    """The api fixtures carry the checkout, the run and the Vitest process
+    as owner. A leaked one goes once that process has; then nothing holds
+    its clone, which goes on the next clean."""
+    root = tmp_path / "checkouts"
+    clone = make_clone(root, "7" * 40, results=False, hours=30)
+    fixture = {CHECKOUT: str(clone.resolve()), clean.API_RUN: "run-1"}
+    docker.container(
+        "live-anfra", "anfra", OLD, Running=True, Labels=fixture | {OWNER: "1"}
+    )
+
+    assert planned(docker, checkouts=root.resolve()) == {}
+
+    docker.container(
+        "leaked-anfra", "anfra", OLD, Running=True, Labels=fixture | {OWNER: "gone"}
+    )
+    del docker.containers["live-anfra"]
+
+    assert planned(docker, checkouts=root.resolve()) == {"leaked-anfra": "owner_gone"}
+
+    del docker.containers["leaked-anfra"]
+
+    assert planned(docker, checkouts=root.resolve()) == {
+        str(clone.resolve()): "checkout_abandoned"
+    }

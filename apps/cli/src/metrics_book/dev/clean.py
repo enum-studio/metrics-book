@@ -733,10 +733,13 @@ def clean(settings: Settings, *, dry_run: bool) -> Outcome:
     """Remove what plan() lists, in dependency order, and report what stayed.
 
     A removal that fails stays in `kept` with Docker's or the file system's
-    error; the rest go on."""
+    error; the rest go on. A dry run makes no lock file and holds no lock:
+    it only tries each clone's existing lock for an instant."""
+    if dry_run:
+        return plan(settings)
     with ExitStack() as stack:
         planned = plan(settings, stack=stack)
-        if dry_run or planned.skipped:
+        if planned.skipped:
             return planned
         return _apply(planned)
 

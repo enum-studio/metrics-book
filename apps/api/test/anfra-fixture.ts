@@ -172,7 +172,25 @@ export const RUN_LABEL = "metrics-book.api-run";
  * network. A leaked object whose checkout is gone, or older than its limit,
  * is removed; one without it never is.
  */
-export const CHECKOUT_LABEL = `org.metrics-book.test-checkout=${realpathSync(CHECKOUT)}`;
+const CHECKOUT_LABEL = `org.metrics-book.test-checkout=${realpathSync(CHECKOUT)}`;
+
+/**
+ * The labels every test object of this checkout carries: the checkout and,
+ * under Vitest, the run's owner process (vitest.config.ts). mb dev clean
+ * removes a running container only once its owner is gone.
+ */
+export function testLabels(): string[] {
+  const owner = process.env.MB_API_RUN_OWNER;
+  return [
+    CHECKOUT_LABEL,
+    ...(owner ? [`org.metrics-book.test-owner=${owner}`] : []),
+  ];
+}
+
+/** testLabels() as docker --label arguments. */
+export function testLabelArguments(): string[] {
+  return testLabels().flatMap((label) => ["--label", label]);
+}
 
 function engineFor(url: URL): SemanticEngine {
   return createSemanticEngine({
@@ -453,11 +471,10 @@ async function launch(options: {
     if (options.repositoryVolume) {
       // Keep repeated compiler file checks inside Docker rather than the host mount.
       volume = name;
-      run("docker", ["volume", "create", "--label", CHECKOUT_LABEL, volume]);
+      run("docker", ["volume", "create", ...testLabelArguments(), volume]);
       seed = run("docker", [
         "create",
-        "--label",
-        CHECKOUT_LABEL,
+        ...testLabelArguments(),
         "--name",
         `${name}-seed`,
         "--network",
@@ -491,7 +508,7 @@ async function launch(options: {
       "--name",
       name,
       ...(options.network ? ["--network", options.network] : []),
-      ...[CHECKOUT_LABEL, ...(options.labels ?? [])].flatMap((label) => [
+      ...[...testLabels(), ...(options.labels ?? [])].flatMap((label) => [
         "--label",
         label,
       ]),

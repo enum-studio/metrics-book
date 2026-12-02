@@ -128,17 +128,29 @@ a worktree: a worktree's `.git` points outside the mount.
 A stack can run on the container's own daemon beside the tests, as the
 public demo does. Replacing the container keeps it: the inner daemon's images,
 containers and volumes live on the `metrics-book-test-docker` volume, which
-the new container mounts again. `install` checks that the running container
-keeps its data on that volume and refuses otherwise, since replacing it would
-lose every inner image, container and volume.
+the new container mounts again. Before it stops anything, `install` refuses
+when the running container keeps its data elsewhere, since replacing it would
+lose every inner image, container and volume. It also refuses when an inner
+container that is not a test object bind-mounts a path outside
+`/var/lib/docker`, `/home/vscode/.cache` and the checkouts folder: such a
+path, for example a stack's `./cerbos/config.yaml`, `./postgres/init` or a
+`BACKUP_PATH`, lives in the old container's own file system, `docker rm`
+deletes it, and the stack would not come back. Move it under the checkouts
+folder first.
 
 Replacing the container takes such a stack down for about a minute. When one
 runs (an inner container with no test label, or one labelled
 `docker-stack-reaper.keep=true`), `install` names it and stops nothing;
-`install --yes` accepts the outage. It builds the image first, then stops the
-inner daemon as a host shutdown would, so every inner container gets SIGTERM
-and Postgres shuts down cleanly, waiting up to two minutes for it. Then it
-stops the container with a 60 second grace and starts the new one, whose
+`install --yes` accepts the outage. It builds the image first and checks the
+run locks again, since a run may have started during the build. Then it stops
+the inner daemon as a host shutdown would, so every inner container gets
+SIGTERM and Postgres shuts down cleanly, waiting up to two minutes for it. It
+counts the daemon as stopped only when `pgrep` finds none; any other answer,
+such as a failed `docker exec`, stops `install` before it replaces anything.
+If the daemon does not stop, the inner stacks may already be down:
+`docker restart --time 60 metrics-book-test` starts the daemon again, and with
+it every container set to restart. Otherwise `install` stops the container
+with a 60 second grace and starts the new one, whose
 daemon starts again each container with the restart policy `always` or
 `unless-stopped`, as every service in `stack/compose.yml` has. `install`
 waits up to three minutes until each of those runs again, names them, and
@@ -147,26 +159,34 @@ stopped, and `install` names it first.
 
 Something on the host may reach an inner stack through the container's
 address on Docker's bridge, as the demo's proxy does. A new container usually
-gets the same address, but not always, so `install` compares the address
-before and after and fails naming both when it moved: point the proxy at the
-new one.
+gets the same address, but not always, and `install` cannot keep it: it only
+detects a move. It reads the address before it stops anything, refuses when
+there is none, compares it right after the new container starts, and fails
+naming both when it moved, before waiting for the inner stacks: point the
+proxy at the new address.
 
 The cleanup never touches such a stack: its objects carry no test label, and
 a clone a running container bind-mounts is never removed.
 
 ### Once, on a VM set up before the test labels
 
-Api test stacks made before the labels (Compose projects `mb_api_test_*`)
-and their networks carry none, so `mb dev clean` never removes them, and
-their fixed subnets make later stacks fail with "Pool overlaps with other one
-on this address space". Remove them once, while no run is going:
+Api test objects made before the labels carry none, so `mb dev clean` never
+removes them. The Compose projects `mb_api_test_*` hold fixed subnets that
+make later stacks fail with "Pool overlaps with other one on this address
+space". The standalone fixtures (warm anfra, Cerbos, VictoriaMetrics) carry
+only `metrics-book.api-run`, and the connection recovery test's container and
+network carry nothing. Remove them once, while no run is going:
 
 ```bash
 /srv/checkouts/main/stack/dev/test-vm.sh migrate
 ```
 
-It downs each unlabelled `mb_api_test_*` project with its volumes and removes
-the unlabelled `mb_api_test_*` networks left. It touches nothing else.
+It downs each unlabelled `mb_api_test_*` project with its volumes. It removes
+the unlabelled containers that carry `metrics-book.api-run` or are named
+`mb-*-connection-*`. It removes the unused unlabelled `mb_api_test_*` and
+`mb_anfra_*` volumes and the unlabelled `mb_api_test_*` and
+`mb-*-connection-*` networks. It touches nothing else, and stops at the first
+listing that fails.
 
 The private cgroup namespace keeps controller setup inside the test container.
 On cgroup v2, the entrypoint refuses to move processes or enable controllers

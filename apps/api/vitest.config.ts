@@ -23,6 +23,9 @@ const STATE = "../../.metrics_book/state";
 mkdirSync(STATE, { recursive: true });
 // Nested Vitest invocations must not tear down their parent's databases.
 process.env.MB_API_RUN_ID = randomUUID().replaceAll("-", "");
+// The run's containers carry this process as their owner: mb dev clean
+// removes a running one only once the process that would remove it is gone.
+process.env.MB_API_RUN_OWNER = String(process.pid);
 // The scheduler sets --maxWorkers. Each worker gets its own database and its
 // own Cerbos replica, so the test stack scales with this number.
 const { values } = parseArgs({

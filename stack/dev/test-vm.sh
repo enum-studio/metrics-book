@@ -7,7 +7,7 @@
 #   stack/dev/test-vm.sh proof SHA -- CMD...  run CMD in a clone of SHA
 #   stack/dev/test-vm.sh full SHA             mb check --all --e2e --json
 #   stack/dev/test-vm.sh clean [OPTIONS]      mb dev clean, e.g. --dry-run --json
-#   stack/dev/test-vm.sh migrate              once: remove pre-label api test stacks
+#   stack/dev/test-vm.sh migrate              once: remove pre-label api test objects
 #
 # Every run keeps results/<sha>/<kind>-<time>/ under the checkouts folder:
 # summary.json and summary.txt (exit code, duration, free disk before and
@@ -86,16 +86,26 @@ install() {
     data=$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/var/lib/docker"}}{{.Name}}{{end}}{{end}}' "$container")
     [ "$data" = metrics-book-test-docker ] ||
       die "$container keeps its Docker data on '${data:-no volume}', not metrics-book-test-docker; replacing it would lose every inner image, container and volume. Move the data to that volume first"
-    address=$(docker inspect --format '{{.NetworkSettings.IPAddress}}' "$container")
+    local lost
+    lost=$(lost_binds) || die "cannot list the inner containers' bind mounts; nothing was stopped"
+    # shellcheck disable=SC2086 # one container:path a word
+    [ -z "$lost" ] ||
+      die "these inner containers bind-mount paths that live only in $container's own file system, which docker rm deletes:$(printf ' %s' $lost). Move each under $checkouts, /var/lib/docker or /home/vscode/.cache, which the new container mounts again, then retry; nothing was stopped"
+    address=$(bridge_address)
+    [ -n "$address" ] ||
+      die "$container has no address on Docker's bridge network; install compares it before and after to catch a move, so it stops nothing without one"
     local stacks
-    stacks=$(inner_stacks)
+    stacks=$(inner_stacks) || die "cannot list the inner containers; nothing was stopped"
     if [ -n "$stacks" ] && [ "$confirmed" = no ]; then
       # shellcheck disable=SC2086 # one name a word
       die "these inner containers are not test objects, and install stops them until the new container starts them again, about a minute:$(printf ' %s' $stacks). Run install --yes when that outage is fine"
     fi
+    say "$container is at $address on Docker's bridge. install tells you if the new container gets another address; it cannot keep the old one"
   fi
   docker build --file "$tools/stack/dev/test.Dockerfile" --tag "$container" "$tools"
   if [ "$running" = yes ]; then
+    # The build can take minutes, and a run may have started meanwhile.
+    refuse_while_running "it started during the build, and replacing the container would stop it"
     returning=$(inner_restarting)
     stop_inner_daemon
     docker stop --time 60 "$container" > /dev/null
@@ -112,15 +122,53 @@ install() {
     --volume metrics-book-test-cache:/home/vscode/.cache \
     --volume "$checkouts:$checkouts" \
     "$container" > /dev/null
+  local now=''
+  [ -z "$address" ] || now=$(bridge_address)
   sync_tools
   say "$container is up; it runs mb dev clean every hour from $tools"
+  if [ "$now" != "$address" ]; then
+    die "$container was at $address on Docker's bridge and is now at ${now:-no address}: point whatever on the host reaches the inner stacks, such as the demo's proxy, at the new address. The inner containers start again by themselves"
+  fi
   # shellcheck disable=SC2086 # one argument per name
   [ -z "$returning" ] || wait_for_inner $returning
-  local now
-  now=$(docker inspect --format '{{.NetworkSettings.IPAddress}}' "$container")
-  if [ -n "$address" ] && [ "$now" != "$address" ]; then
-    die "$container was at $address on Docker's bridge and is now at $now: point whatever on the host reaches the inner stacks there, such as the demo's proxy, at $now"
-  fi
+}
+
+# The container's address on Docker's default bridge, or nothing.
+bridge_address() {
+  docker inspect --format '{{with index .NetworkSettings.Networks "bridge"}}{{.IPAddress}}{{end}}' "$container"
+}
+
+# Bind mounts of inner containers that read a path the new container does not
+# get back, as "<container>:<path>". Paths under /var/lib/docker, the cache and
+# the checkouts folder survive; anything else lives in the old container's own
+# file system and goes with docker rm. Test objects are left out: the reaper
+# removes them anyway.
+lost_binds() {
+  local ids
+  ids=$(docker exec "$container" docker ps --all --quiet) || return 1
+  [ -n "$ids" ] || return 0
+  # shellcheck disable=SC2086 # one argument per id
+  docker exec "$container" docker inspect --format \
+    '{{.Name}}{{"\t"}}{{index .Config.Labels "org.metrics-book.test-checkout"}}{{index .Config.Labels "metrics-book.api-run"}}{{"\t"}}{{index .Config.Labels "docker-stack-reaper.keep"}}{{range .Mounts}}{{if eq .Type "bind"}}{{"\t"}}{{.Source}}{{end}}{{end}}' \
+    $ids |
+    awk -F '\t' -v checkouts="$checkouts" '
+      BEGIN {
+        count = 3
+        roots[1] = "/var/lib/docker"
+        roots[2] = "/home/vscode/.cache"
+        roots[3] = checkouts
+      }
+      $2 != "" && $3 != "true" { next }
+      {
+        name = $1
+        sub("^/", "", name)
+        for (field = 4; field <= NF; field++) {
+          safe = 0
+          for (root = 1; root <= count; root++)
+            if ($field == roots[root] || index($field, roots[root] "/") == 1) safe = 1
+          if (!safe) print name ":" $field
+        }
+      }'
 }
 
 refuse_while_running() {
@@ -133,28 +181,50 @@ refuse_while_running() {
   done
 }
 
-# Once, on a VM set up before the test labels: the api test stacks made then
-# (Compose projects mb_api_test_*) and their networks carry no label, so
-# mb dev clean never removes them, and their fixed subnets make later stacks
-# fail with "Pool overlaps with other one on this address space".
+# Once, on a VM set up before the test labels: the api test objects made then
+# carry no label, so mb dev clean never removes them. The Compose projects
+# mb_api_test_* hold fixed subnets that make later stacks fail with "Pool
+# overlaps with other one on this address space"; the standalone fixtures
+# (warm anfra, Cerbos, VictoriaMetrics) carry only metrics-book.api-run, and
+# the connection recovery test's container and network carry nothing.
 migrate() {
   check_layout
-  refuse_while_running "a run may be using an api test stack"
-  local project network
-  for project in $(docker exec "$container" docker ps --all \
-    --filter label=com.docker.compose.project \
-    --format '{{.Label "com.docker.compose.project"}} {{.Label "org.metrics-book.test-checkout"}}' |
-    awk '$1 ~ /^mb_api_test_/ && NF == 1 { print $1 }' | sort -u); do
-    say "removing the unlabelled api test stack $project"
-    docker exec "$container" docker compose --project-name "$project" down --volumes --remove-orphans
+  refuse_while_running "a run may be using an api test object"
+  local listing name
+  listing=$(inner ps --all --filter label=com.docker.compose.project \
+    --format '{{.Label "com.docker.compose.project"}} {{.Label "org.metrics-book.test-checkout"}}') ||
+    die "cannot list the inner containers; nothing more was migrated"
+  for name in $(printf '%s\n' "$listing" | awk '$1 ~ /^mb_api_test_/ && NF == 1 { print $1 }' | sort -u); do
+    say "removing the unlabelled api test stack $name"
+    inner compose --project-name "$name" down --volumes --remove-orphans
   done
-  for network in $(docker exec "$container" docker network ls --filter name=mb_api_test_ \
-    --format '{{.Name}} {{.Label "org.metrics-book.test-checkout"}}' |
-    awk 'NF == 1 { print $1 }'); do
-    docker exec "$container" docker network rm "$network" > /dev/null ||
-      say "kept $network: a container still uses it"
+  listing=$(inner ps --all --format '{{.ID}} {{.Names}} {{.Label "org.metrics-book.test-checkout"}}{{.Label "com.docker.compose.project"}}') ||
+    die "cannot list the inner containers; nothing more was migrated"
+  local api_run
+  api_run=$(inner ps --all --quiet --filter label=metrics-book.api-run) ||
+    die "cannot list the inner containers; nothing more was migrated"
+  for name in $(printf '%s\n' "$listing" | awk -v api_run="${api_run//$'\n'/ }" '
+    BEGIN { split(api_run, ids); for (i in ids) owned[ids[i]] = 1 }
+    NF == 2 && ($1 in owned || $2 ~ /^mb-.*-connection-/) { print $2 }'); do
+    say "removing the unlabelled api test container $name"
+    inner rm --force --volumes "$name" > /dev/null
+  done
+  listing=$(inner volume ls --filter dangling=true --format '{{.Name}} {{.Label "org.metrics-book.test-checkout"}}') ||
+    die "cannot list the inner volumes; nothing more was migrated"
+  for name in $(printf '%s\n' "$listing" | awk 'NF == 1 && $1 ~ /^(mb_api_test_|mb_anfra_)/ { print $1 }'); do
+    inner volume rm "$name" > /dev/null || say "kept the volume $name: a container still uses it"
+  done
+  listing=$(inner network ls --format '{{.Name}} {{.Label "org.metrics-book.test-checkout"}}') ||
+    die "cannot list the inner networks; nothing more was migrated"
+  for name in $(printf '%s\n' "$listing" | awk 'NF == 1 && $1 ~ /^(mb_api_test_|mb-.*-connection-)/ { print $1 }'); do
+    inner network rm "$name" > /dev/null || say "kept the network $name: a container still uses it"
   done
   say "migrated; test-vm.sh clean removes the rest"
+}
+
+# docker on the test container's own daemon.
+inner() {
+  docker exec "$container" docker "$@"
 }
 
 # Running inner containers that are not test objects, or that are kept:
@@ -186,15 +256,32 @@ inner_restarting() {
 # Stops the inner daemon the way a host shutdown would: dockerd stops each
 # container with SIGTERM, so databases shut down cleanly, and a daemon
 # shutdown is not a person's stop, so unless-stopped containers start again.
+# Only pgrep's exit 1, no dockerd left, counts as stopped: a missing pgrep or
+# a failed exec would otherwise let docker stop SIGKILL a running daemon.
 stop_inner_daemon() {
   say "stopping the inner Docker daemon and its containers"
-  docker exec --user 0 "$container" pkill -TERM -x dockerd || true
+  local status=0
+  docker exec --user 0 "$container" pkill -TERM -x dockerd || status=$?
+  # pkill: 0 signalled, 1 no dockerd to signal.
+  case $status in
+    0 | 1) ;;
+    *) die "cannot signal the inner Docker daemon (exit $status); nothing was stopped or replaced" ;;
+  esac
   local waited
   for waited in $(seq 120); do
-    docker exec --user 0 "$container" pgrep -x dockerd > /dev/null || return 0
-    sleep 1
+    status=0
+    docker exec --user 0 "$container" pgrep -x dockerd > /dev/null || status=$?
+    case $status in
+      1) return 0 ;;
+      0) sleep 1 ;;
+      *) die "cannot tell whether the inner Docker daemon stopped (pgrep exit $status). Nothing was replaced, but the inner stacks may be down. $(restart_hint)" ;;
+    esac
   done
-  die "the inner daemon did not stop within $waited seconds; nothing was replaced. Read docker exec $container tail /var/log/dockerd.log"
+  die "the inner Docker daemon did not stop within $waited seconds. Nothing was replaced, but the inner stacks are stopping or down. $(restart_hint)"
+}
+
+restart_hint() {
+  printf '%s' "Read docker exec $container tail /var/log/dockerd.log, then bring them back with docker restart --time 60 $container: its entrypoint starts the daemon, which starts every container set to restart"
 }
 
 # Waits until every named inner container runs again on the new daemon.
@@ -216,11 +303,17 @@ wait_for_inner() {
 }
 
 json_string() {
-  local text=${1//\\/\\\\}
+  local text=${1//\\/\\\\} code char
   text=${text//\"/\\\"}
   text=${text//$'\n'/\\n}
   text=${text//$'\r'/\\r}
   text=${text//$'\t'/\\t}
+  # Every other control character is invalid in a JSON string as it is.
+  for code in {1..31}; do
+    printf -v char '%b' "\\0$(printf '%03o' "$code")"
+    [[ $text == *"$char"* ]] || continue
+    text=${text//"$char"/$(printf '\\u%04x' "$code")}
+  done
   printf '"%s"' "$text"
 }
 
