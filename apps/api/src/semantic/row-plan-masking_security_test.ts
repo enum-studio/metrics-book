@@ -445,6 +445,20 @@ describe("anfra's Postgres plans of a timestamp", () => {
       await owner.query(
         "do $$ begin execute format('grant connect on database %I to warehouse_reader', current_database()); end $$",
       );
+      // The fixture's warm-up counts number_of_orders, so the orders mart
+      // needs rows; the columns are row-plan_security_test.ts's and the
+      // timestamp under test.
+      await owner.query("create schema if not exists marts");
+      await owner.query(
+        "create table marts.fct_orders_base__orders (order_id int primary key, shipping_country_code text, is_cancelled_order boolean default false, order_created_date date default '2027-01-01', channel text default 'paid_search', order_created_timestamp timestamptz default '2027-01-01T10:00:00Z')",
+      );
+      await owner.query(
+        "insert into marts.fct_orders_base__orders (order_id, shipping_country_code) values (1,'DK'),(2,'SE')",
+      );
+      await owner.query("grant usage on schema marts to warehouse_reader");
+      await owner.query(
+        "grant select on all tables in schema marts to warehouse_reader",
+      );
     } finally {
       await owner.end();
     }
