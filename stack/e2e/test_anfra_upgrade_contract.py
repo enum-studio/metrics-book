@@ -149,6 +149,33 @@ await dispatch([0, 1, 2, 3, 4, 5], async index => {
         read_snapshot_batch('{"records":[[0,1],[0,2]],"failed":null}', ["a"])
 
 
+def test_dispatch_says_why_the_lowest_failed_query_failed() -> None:
+    script = """
+await dispatch([0, 1, 2], async (index, request) => {
+  if (index === 1) throw new Error("anfra answered 500");
+  if (index === 2) throw new Error("later failure");
+  return index;
+});
+"""
+    result = subprocess.check_output(
+        ["node", "--input-type=module", "-e", DISPATCH_SCRIPT + script], text=True
+    )
+    assert json.loads(result)["reason"] == "Error: anfra answered 500"
+    assert read_snapshot_batch(result, list("abc"))[1] == "b"
+
+
+def test_a_failed_snapshot_names_the_query_and_the_reason(tmp_path: Path) -> None:
+    stack = Mock()
+    stack.compose.return_value = (
+        '{"records":[[0,"1.0000"]],"failed":1,"reason":"TimeoutError"}'
+    )
+    queries = {key: {"query": key} for key in "ab"}
+    with pytest.raises(
+        AssertionError, match=r"anfra snapshot query failed: b \(TimeoutError\)"
+    ):
+        capture_snapshot(stack, tmp_path / "numbers.json", "anfra", "script", queries)
+
+
 def test_snapshot_tracks_completed_queries_and_keeps_prior_stages(
     tmp_path: Path,
 ) -> None:
