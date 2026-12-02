@@ -68,6 +68,13 @@
   color: var(--mb-ink-muted);
 }
 
+/* On touch the section's name is a 44px target to fold it. */
+@media (pointer: coarse) {
+  .report-section-toggle {
+    min-block-size: var(--tap);
+  }
+}
+
 .report-section-toggle[aria-expanded="false"] svg {
   transform: rotate(-90deg);
 }
