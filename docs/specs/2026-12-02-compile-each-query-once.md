@@ -68,22 +68,27 @@ same request before.
 - **Value.** The compiled SQL only. Never a decision, a mask or a row.
 - **On a hit.** `verifyAll(cachedSql)` runs before `/core.query`, exactly as
   today, so this request proves its SQL before execution.
-- **On the stream.** `verifyPlan` proves the streamed SQL as now. It also
-  requires the streamed SQL to equal the SQL proved before execution. A
-  mismatch drops every batch, evicts the key and answers 503.
-  - Today nothing checks that the two compiles agree. This check makes "the
-    SQL proved before execution is the SQL that ran" a fact, cache or no
-    cache.
+- **On the stream.** `verifyPlan` proves the streamed SQL as now. On a hit
+  it also requires the streamed SQL to equal the kept SQL. A mismatch drops
+  every batch, evicts the key and answers 503 `compiled_plan_changed`.
+  - A fresh compile whose run anfra compiles differently is served as before
+    this change: the streamed SQL is proved before any row is kept, and
+    nothing is kept. A shape anfra compiled differently on every call (a
+    sub-day relative time, if it resolves to the second) would otherwise
+    answer 503 every time; the probe covers only whole days.
   - It compares with the stream only. The JSON page is another SQL (below),
     and no governed query is proved or run through it.
   - A relative date query whose two calls fall on both sides of UTC midnight
-    compiles two days, so it answers 503 once, where today it would run.
+    compiles two days, and is served as a fresh compile, without being kept.
 - **Bounds.** Per process, in memory, at most 1,000 entries and 16 MiB of
-  SQL, least recently used out first. One SQL over 2 MiB is not kept. Each
-  entry lives at most 10 minutes. The api is stateless, so a restart costs one
+  SQL counted at two bytes a character, least recently used out first. One
+  SQL over an eighth of that (1 Mi characters) is not kept. Each entry lives
+  at most 10 minutes. The api is stateless, so a restart costs one
   compile per query and nothing else.
-- **What is kept, and when.** SQL is kept only after a run whose streamed SQL
-  equalled it and was proved. A plan a proof refuses is never kept.
+- **What is kept, and when.** SQL is kept only after a run that proved it
+  and whose streamed SQL equalled it. A plan a proof refused on its first
+  compile is never kept. A kept plan another reader's proof refuses stays
+  kept: each request proves it again.
 - **Anonymous demo queries share the cache.** Their key holds no principal
   either, so the demo's repeated pages gain the most. A demo visitor can fill
   the cache with distinct queries, but only up to its bound, and no more than

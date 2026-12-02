@@ -2899,17 +2899,31 @@ compile instead of two.
   same input and get the same SQL.
 - **Every request proves it.** The row-plan check and the masking plan check
   run on the kept SQL before anfra runs anything, for each request, as on a
-  fresh compile. SQL is kept only after a run whose streamed SQL was proved.
-- **anfra runs the SQL that was proved.** The streamed `compiled` SQL must
-  equal the SQL proved before the run, or the answer is refused with 503,
-  no row is kept and the kept SQL is dropped. Before, nothing compared the two
-  compiles; each was only proved on its own. anfra starts the run as it
-  announces the SQL, so a mismatch costs one run on the warehouse, as a
-  differing second compile could before.
+  fresh compile. A reader whose proof refuses a kept plan is refused before
+  anfra runs it, whoever's run kept it.
+- **What may be kept.** SQL is kept only after a run that proved it and
+  whose streamed `compiled` SQL equalled it. A plan a proof refused on its
+  first compile is never kept.
+- **anfra runs the kept SQL.** On a hit, the streamed `compiled` SQL must
+  equal the kept SQL, or the answer is refused with 503
+  `compiled_plan_changed`, no row is kept and the kept SQL is dropped. anfra
+  starts the run as it announces the SQL, so such a mismatch costs one run on
+  the warehouse before the stream's own proof refuses or admits its rows.
+- **A fresh compile is as before.** When anfra compiles the run differently
+  from a fresh compile (a deploy or UTC midnight between the two calls, or a
+  shape anfra compiles differently each time), the streamed SQL is proved
+  before any row is kept, as before this change, and nothing is kept.
 - **Bounds.** Per api process, in memory: 1,000 entries, 16 MiB and 10
   minutes each at most. A caller who may query can fill it with distinct
   queries, no faster than their rate limit and admission lanes let them run
   queries, and the oldest entries go first.
+- **Accepted: a hit is faster.** A hit skips about 135 ms of compile, so a
+  caller who may query a governed dataset can tell from the time whether the
+  same dataset, AQL and input ran in the last 10 minutes. The input holds the
+  row rules' filters, so a caller without row rules can probe whether a
+  reader with given rule values asked a given query. That is activity, never
+  data, as with the embeddings cache (B6); it stops being acceptable if a
+  query's text or input itself becomes secret.
 
 #### Column policy tags on the query path, 28 November 2026
 

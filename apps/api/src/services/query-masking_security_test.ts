@@ -2216,7 +2216,55 @@ describe("a governed query compiled once", () => {
     expect(asked).toEqual({ rows: 0, compiles: 2 });
   });
 
-  it("answers 503 when anfra runs SQL other than the proved SQL, then compiles afresh", async () => {
+  it("proves a kept plan again for each reader, and refuses it before anfra runs it", async () => {
+    // A reviewed definition may filter on a tagged column: the caller's AQL
+    // names none, and anfra compiles and runs the definition's plan.
+    const definition = `explore { dimensions { k: ${orders}.shipping_country_code } measures { n: count(${orders}.order_id) } filters { ${orders}.customer_id != 'c_0' } }`;
+    const defined: SemanticEngine = {
+      ...engine,
+      compile: (input) => engine.compile({ ...input, aql: definition }),
+      queryRows: (principal, input, onBatch) =>
+        engine.queryRows(principal, { ...input, aql: definition }, onBatch),
+    };
+    const { queries, asked } = services(sha256, [], false, undefined, defined);
+    await queries.queryDataset(reader(), {
+      dataset,
+      aql: byCustomer,
+      limit: 20,
+    });
+    expect(asked).toEqual({ rows: 1, compiles: 1 });
+    // The viewer's ask is a hit: its own proof refuses the kept plan, and
+    // anfra runs nothing.
+    expect(
+      await refusal(
+        queries.queryDataset(viewer(), { dataset, aql: byCustomer }),
+      ),
+    ).toMatchObject({ status: 403, code: "masked_field_filter" });
+    expect(asked).toEqual({ rows: 1, compiles: 1 });
+  });
+
+  it("answers as before, and keeps nothing, when anfra runs a fresh compile differently", async () => {
+    const skewed: SemanticEngine = {
+      ...engine,
+      queryRows: (principal, input, onBatch) =>
+        engine.queryRows(
+          principal,
+          { ...input, aql: input.aql.replace("n:", "m:") },
+          onBatch,
+        ),
+    };
+    const { queries, asked } = services(sha256, [], false, undefined, skewed);
+    const ask = () =>
+      queries.queryDataset(viewer(), { dataset, aql: byCustomer, limit: 20 });
+    const first = await ask();
+    expect(first.masked_fields).toEqual([
+      expect.objectContaining({ field: "c", mask: "sha256" }),
+    ]);
+    await ask();
+    expect(asked).toEqual({ rows: 2, compiles: 2 });
+  });
+
+  it("answers 503 when anfra runs SQL other than the kept SQL, then compiles afresh", async () => {
     // anfra compiles the run differently from the kept SQL, as a deploy or
     // UTC midnight between the two would: here, another alias.
     let skew = false;
@@ -2237,7 +2285,7 @@ describe("a governed query compiled once", () => {
     skew = true;
     expect(await refusal(ask())).toMatchObject({
       status: 503,
-      code: "unavailable",
+      code: "compiled_plan_changed",
     });
     expect(asked).toEqual({ rows: 2, compiles: 1 });
     // The kept SQL is gone: the next ask compiles again, and answers.

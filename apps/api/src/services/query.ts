@@ -277,6 +277,20 @@ const MAX_LINK = 2048;
 type DatasetAction =
   "describe" | "query" | "read_query_result" | "download_query_result";
 
+/** Kept SQL that anfra no longer compiles the same way: a retry compiles afresh. */
+const compiledPlanChanged = () =>
+  new ServiceError(
+    503,
+    "compiled_plan_changed",
+    "The query's definitions or published data changed while it ran. Retry in a few seconds.",
+    5,
+    {
+      field: "aql",
+      rule: "anfra runs the SQL proved for the query before it ran.",
+      suggestion: "Retry in a few seconds.",
+    },
+  );
+
 const auditError = (error: unknown) =>
   error instanceof AnfraQueueTimeout
     ? error.cancelled
@@ -2056,7 +2070,10 @@ export function createQueryService(
               // A governed query is proved before anfra runs it. Its SQL
               // comes from the cache when the same request compiled within
               // the TTL; anfra then compiles it once, to run it.
-              let proved: { sql: string; key: string | null } | undefined;
+              let proved:
+                { sql: string; key: string | null; kept: boolean } | undefined;
+              // Whether anfra streamed the SQL proved before it ran.
+              const stream = { matched: false };
               if (verifyAll) {
                 const key =
                   inForce === undefined
@@ -2070,8 +2087,9 @@ export function createQueryService(
                         runs: inForce.stamp,
                         utcDay: utcDayOf(now()),
                       });
+                const kept = key === null ? undefined : compiledSql.get(key);
                 const sql =
-                  (key === null ? undefined : compiledSql.get(key)) ??
+                  kept ??
                   (
                     await engine.compile({
                       dataset,
@@ -2080,7 +2098,8 @@ export function createQueryService(
                       signal: deadline,
                     })
                   ).sql;
-                proved = { sql, key };
+                proved = { sql, key, kept: kept !== undefined };
+                // On a hit as on a fresh compile: this request's own proof.
                 await verifyAll(sql);
               }
               const streamed = await engine.queryRows(
@@ -2093,16 +2112,20 @@ export function createQueryService(
                   signal: deadline,
                   ...(verifyAll && {
                     verifyPlan: async (sql: string) => {
-                      // The SQL anfra runs is the SQL proved before it ran.
-                      // Otherwise nothing is kept, and the next try compiles
-                      // afresh: a publish, a deploy or UTC midnight between.
-                      if (sql !== proved?.sql) {
-                        if (proved?.key) compiledSql.delete(proved.key);
+                      stream.matched = sql === proved?.sql;
+                      // Kept SQL must be the SQL anfra runs. Otherwise the
+                      // answer is refused and the SQL dropped, so the next
+                      // ask compiles afresh: a deploy, a publish or UTC
+                      // midnight came between. A fresh compile that anfra
+                      // compiles differently to run is proved again below,
+                      // as before, and never kept.
+                      if (!stream.matched && proved?.kept) {
+                        if (proved.key) compiledSql.delete(proved.key);
                         logger.warn(
-                          "anfra ran SQL other than the SQL proved for it",
+                          "anfra ran SQL other than the kept SQL proved for it",
                           { dataset, reason: "compiled_plan_changed" },
                         );
-                        throw unavailable();
+                        throw compiledPlanChanged();
                       }
                       await verifyAll(sql);
                       executionVerified = true;
@@ -2139,7 +2162,7 @@ export function createQueryService(
                 },
               );
               // anfra compiled the proved SQL again for this run: keep it.
-              if (executionVerified && proved?.key)
+              if (executionVerified && stream.matched && proved?.key)
                 compiledSql.set(proved.key, proved.sql);
               deadline.throwIfAborted();
               if (rowScope === null)
