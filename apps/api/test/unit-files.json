@@ -34,6 +34,7 @@
   "src/services/page-metric-names.test.ts",
   "src/services/page-plan.test.ts",
   "src/services/quality-input.test.ts",
+  "src/services/query-answers.test.ts",
   "src/services/record-keys.test.ts",
   "src/services/slots.test.ts",
   "test/unit-project.test.ts"
