@@ -8,6 +8,7 @@ import shutil
 import signal
 import subprocess
 import time
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -44,16 +45,20 @@ esac
 # The outer daemon runs metrics-book-test, whose own daemon runs the demo
 # (no test label), a kept stack, a test object and api test objects made
 # before the labels. Settings:
+#   STUB_STATE                the container's State.Running, or absent
 #   STUB_DATA                 the volume at /var/lib/docker
 #   STUB_ADDRESS_BEFORE/AFTER the bridge address before and after docker run
 #   STUB_BINDS                inner containers' bind mounts, tab-separated
 #   STUB_PKILL_STATUS, STUB_PGREP_STATUS  their exit statuses
 #   STUB_LOCK_DURING_BUILD    a run takes a lock while the image builds
 #   STUB_LISTING_FAILS        listing the inner networks fails
+#   STUB_SYNC_STATUS          uv sync's exit status
 INSTALL_DOCKER = """#!/bin/sh
 printf 'docker %s\\n' "$*" >> "$STUB_LOG"
 case "$*" in
-  "inspect --format {{.State.Running}} metrics-book-test") echo true ;;
+  "inspect --format {{.State.Running}} metrics-book-test")
+    [ "${STUB_STATE:-true}" != absent ] || exit 1
+    echo "${STUB_STATE:-true}" ;;
   *'.Destination "/var/lib/docker"'*) echo "${STUB_DATA-metrics-book-test-docker}" ;;
   *'.NetworkSettings.Networks "bridge"'*)
     if grep -q '^docker run ' "$STUB_LOG"; then
@@ -77,25 +82,59 @@ case "$*" in
     printf 'demo-api  \\nkept-db /srv/old true\\ntest-api /srv/checkouts/x \\n' ;;
   *"docker ps --all --quiet") printf 'id1\\nid2\\nid3\\n' ;;
   *"docker ps --quiet") printf 'id1\\nid2\\n' ;;
+  *PortBindings*)
+    printf '%s\\n' '/demo-proxy 172.17.0.2 172.17.0.2' '/demo-api 127.0.0.1' \\
+      '/scratch' ;;
+  *"uv sync"*) exit "${STUB_SYNC_STATUS:-0}" ;;
   *RestartPolicy*) printf '/demo-api unless-stopped\\n/scratch no\\n' ;;
   *"pkill -TERM -x dockerd") exit "${STUB_PKILL_STATUS:-0}" ;;
   *"pgrep -x dockerd") exit "${STUB_PGREP_STATUS:-1}" ;;
   *"{{.State.Running}} demo-api") echo true ;;
-  *"docker ps --all --filter label=com.docker.compose.project"*)
-    printf 'mb_api_test_old \\nmb_api_test_old \\nmb_api_test_new /srv/x\\ndemo \\n' ;;
-  *"docker ps --all --quiet --filter label=metrics-book.api-run")
-    printf 'a1\\nc3\\ne5\\n' ;;
-  *"docker ps --all --format"*)
-    printf '%s\\n' 'a1 mb_anfra_old_warm_1 ' 'b2 mb-repo-connection-1 ' \
-      'c3 mb_anfra_new_warm_2 /srv/x' 'd4 demo-api demo' \
-      'e5 mb_cerbos_old_policy_1 ' 'f6 scratch ' ;;
-  *"docker volume ls --filter dangling=true"*)
-    printf '%s\\n' 'mb_api_test_old_postgres_data ' 'mb_anfra_old_warm_1 ' \
-      'mb_anfra_new_warm_2 /srv/x' 'demo_pgdata ' ;;
-  *"docker network ls"*)
+  *'.Config.Labels "com.docker.compose.project"'*)
+    row() { printf '%s\\t%s\\t%s\\t%s\\t%s\\n' "$@"; }
+    row /mb_api_test_old-postgres-1 "$STUB_OLD" '' '' mb_api_test_old
+    row /mb_api_test_live-cerbos-1 "$STUB_YOUNG" '' '' mb_api_test_live
+    row /mb_api_test_live-postgres-1 "$STUB_OLD" '' '' mb_api_test_live
+    row /mb_api_test_new-postgres-1 "$STUB_OLD" /srv/x '' mb_api_test_new
+    row /mb_anfra_old_warm_1 "$STUB_OLD" '' run-1 ''
+    row /mb_anfra_live_warm_1 "$STUB_YOUNG" '' run-2 ''
+    row /mb-repo-connection-1 "$STUB_OLD" '' '' ''
+    row /mb_cerbos_old_policy_1 "$STUB_OLD" '' '' ''
+    row /mb_anfra_old_1-seed "$STUB_OLD" '' '' ''
+    row /mb_anfra_new_2-seed "$STUB_OLD" /srv/x '' ''
+    row /mb_e2e_abc-postgres-1 "$STUB_OLD" '' '' mb_e2e_abc
+    row /mb_e2e_live-postgres-1 "$STUB_YOUNG" '' '' mb_e2e_live
+    row /mb_runner_test_x_gw0_cerbos "$STUB_OLD" '' '' ''
+    row /preview_0123456789abcdef0123456789abcdef_gw0_cli_1_anfra "$STUB_OLD" '' '' \\
+      preview_0123456789abcdef0123456789abcdef_gw0_cli_1
+    row /preview_abc_gw0_cli_1_anfra "$STUB_OLD" '' '' preview_abc_gw0_cli_1
+    row /mb_p12_codex_merge__x_relay_arm64_anfra "$STUB_OLD" '' '' ''
+    row /mb-0123456789abcdef0123456789abcdef01234567-gw2-scanner-1 "$STUB_OLD" '' '' ''
+    row /mb-short-gw2-scanner-1 "$STUB_OLD" '' '' ''
+    row /mb_018301f9-api-1 "$STUB_OLD" '' '' mb_018301f9
+    row /scratch "$STUB_OLD" '' '' '' ;;
+  *"docker volume ls --quiet --filter dangling=true") echo v1 ;;
+  *"docker volume inspect"*)
+    row() { printf '%s\\t%s\\t%s\\n' "$@"; }
+    row mb_api_test_old_postgres_data "$STUB_OLD" ''
+    row mb_anfra_old_warm_1 "$STUB_OLD" ''
+    row mb_anfra_new_warm_2 "$STUB_OLD" /srv/x
+    row mb_e2e_abc_pgdata "$STUB_OLD" ''
+    row mb_e2e_live_pgdata "$STUB_YOUNG" ''
+    row mb_018301f9_pgdata "$STUB_OLD" '' ;;
+  *"docker network ls --quiet")
     [ -z "${STUB_LISTING_FAILS:-}" ] || exit 1
-    printf '%s\\n' 'mb_api_test_old_default ' 'mb_api_test_new_default /srv/x' \
-      'mb-repo-connection-1 ' 'bridge ' 'demo_default ' ;;
+    echo n1 ;;
+  *"docker network inspect"*)
+    row() { printf '%s\\t%s\\t%s\\n' "$@"; }
+    row mb_api_test_old_default "$STUB_OLD" ''
+    row mb_api_test_live_default "$STUB_YOUNG" ''
+    row mb_api_test_new_default "$STUB_OLD" /srv/x
+    row mb-repo-connection-1 "$STUB_OLD" ''
+    row mb_e2e_abc_default "$STUB_OLD" ''
+    row preview_0123456789abcdef0123456789abcdef_gw0_cli_1_default "$STUB_OLD" ''
+    row mb_018301f9_default "$STUB_OLD" ''
+    row bridge "$STUB_OLD" '' ;;
 esac
 """
 FLOCK = """#!/bin/sh
@@ -111,6 +150,12 @@ REPLACING = ("docker stop", "docker rm", "docker run")
 
 def replaced(calls: list[str]) -> list[str]:
     return [call for call in calls if call.startswith(REPLACING)]
+
+
+def stamp(hours: float) -> str:
+    """A Docker creation time that many hours ago, as Docker writes it."""
+    then = datetime.now(UTC) - timedelta(hours=hours)
+    return then.strftime("%Y-%m-%dT%H:%M:%S.123456789Z")
 
 
 def run_vm(
@@ -157,6 +202,8 @@ def run_vm(
         "STUB_MISSING": str(missing),
         "STUB_RUN_PID": str(tmp_path / "run.pid"),
         "STUB_SLEEP": "30" if signal_after_start else "",
+        "STUB_OLD": stamp(hours=30),
+        "STUB_YOUNG": stamp(hours=1),
         **(extra or {}),
     }
     if signal_after_start:
@@ -405,6 +452,11 @@ def test_install_says_where_the_container_moved_on_the_bridge(
     assert result.returncode == 1
     assert "was at 172.17.0.2" in result.stderr
     assert "now at 172.17.0.3" in result.stderr
+    assert (
+        "stay down until their stack publishes on the new address: demo-proxy."
+        in result.stderr
+    )
+    assert "demo-api." not in result.stderr
     assert [call for call in calls if "uv sync" in call]
     assert not [call for call in calls if "{{.State.Running}} demo-api" in call]
 
@@ -434,7 +486,8 @@ def test_install_refuses_while_a_stack_binds_a_path_docker_rm_would_delete(
     old container's own file system. Test objects are left out."""
     checkouts = (tmp_path / "checkouts").resolve()
     binds = (
-        f"/demo-api\t\t\t{checkouts}/demo/cerbos\t/srv/demo/postgres/init\n"
+        f"/demo-api\t\t\t{checkouts}/demo/cerbos\t/srv/demo/postgres/init"
+        "\t/dev/null\t/dev/shm/x\t/devices/x\n"
         "/proxy\t\t\t/etc/proxy\n"
         "/kept\t/elsewhere\ttrue\t/opt/kept\n"
         f"/test-x\t{checkouts}/x\t\t/tmp/scratch/x\n"
@@ -451,7 +504,8 @@ def test_install_refuses_while_a_stack_binds_a_path_docker_rm_would_delete(
 
     assert result.returncode == 1
     assert (
-        f"demo-api:/srv/demo/postgres/init proxy:/etc/proxy kept:/opt/kept "
+        "demo-api:/srv/demo/postgres/init demo-api:/dev/shm/x demo-api:/devices/x "
+        "proxy:/etc/proxy kept:/opt/kept "
         f"near:{checkouts}-old/x." in result.stderr
     )
     assert "test-x" not in result.stderr
@@ -505,9 +559,13 @@ def test_install_checks_the_locks_again_after_the_build(
     assert not replaced(calls)
 
 
-def test_migrate_removes_only_unlabelled_api_test_objects(
+def test_migrate_removes_only_old_unlabelled_test_objects(
     repo_root: Path, tmp_path: Path
 ) -> None:
+    """Objects from before the labels go once they are six hours old. A run on
+    the older scripts takes no lock and makes the same names now, so a
+    younger one stays, and so does a whole api stack with any young member.
+    Nothing labelled and nothing of the demo is touched."""
     result, _, calls = run_vm(repo_root, tmp_path, "migrate", docker=INSTALL_DOCKER)
 
     assert result.returncode == 0, result.stderr
@@ -521,15 +579,30 @@ def test_migrate_removes_only_unlabelled_api_test_objects(
             "mb_anfra_old_warm_1",
             "mb-repo-connection-1",
             "mb_cerbos_old_policy_1",
+            "mb_anfra_old_1-seed",
+            "mb_e2e_abc-postgres-1",
+            "mb_runner_test_x_gw0_cerbos",
+            "preview_0123456789abcdef0123456789abcdef_gw0_cli_1_anfra",
+            "mb_p12_codex_merge__x_relay_arm64_anfra",
+            "mb-0123456789abcdef0123456789abcdef01234567-gw2-scanner-1",
         )
     ]
     assert [call for call in calls if "volume rm" in call] == [
         f"{inner}volume rm {name}"
-        for name in ("mb_api_test_old_postgres_data", "mb_anfra_old_warm_1")
+        for name in (
+            "mb_api_test_old_postgres_data",
+            "mb_anfra_old_warm_1",
+            "mb_e2e_abc_pgdata",
+        )
     ]
     assert [call for call in calls if "network rm" in call] == [
         f"{inner}network rm {name}"
-        for name in ("mb_api_test_old_default", "mb-repo-connection-1")
+        for name in (
+            "mb_api_test_old_default",
+            "mb-repo-connection-1",
+            "mb_e2e_abc_default",
+            "preview_0123456789abcdef0123456789abcdef_gw0_cli_1_default",
+        )
     ]
     assert "migrated" in result.stderr
 
@@ -587,3 +660,89 @@ def test_every_control_character_is_escaped_in_the_summary(
     _, checkouts, _ = run_vm(repo_root, tmp_path, "proof", SHA, "--", "echo", command)
 
     assert summary(checkouts, "proof")["command"] == f"echo {command}"
+
+
+def test_a_moved_address_is_reported_even_when_uv_sync_fails(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    result, _, _ = run_vm(
+        repo_root,
+        tmp_path,
+        "install",
+        "--yes",
+        docker=INSTALL_DOCKER,
+        extra={"STUB_ADDRESS_AFTER": "172.17.0.3", "STUB_SYNC_STATUS": "1"},
+    )
+
+    assert result.returncode == 1
+    assert "now at 172.17.0.3" in result.stderr
+    assert "uv sync in" in result.stderr
+
+
+def test_install_replaces_a_stopped_container_only_when_told_yes(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    """A stopped container cannot be looked inside, so its stacks' binds
+    and published addresses go unchecked; install says so and stops."""
+    result, _, calls = run_vm(
+        repo_root,
+        tmp_path,
+        "install",
+        docker=INSTALL_DOCKER,
+        extra={"STUB_STATE": "false"},
+    )
+
+    assert result.returncode == 1
+    assert "exists but is stopped" in result.stderr
+    assert "install --yes" in result.stderr
+    assert not replaced(calls)
+
+    (tmp_path / "calls.log").unlink()
+    for folder in ("checkouts", "bin", "docker-root", "source.git"):
+        shutil.rmtree(tmp_path / folder)
+    result, _, calls = run_vm(
+        repo_root,
+        tmp_path,
+        "install",
+        "--yes",
+        docker=INSTALL_DOCKER,
+        extra={"STUB_STATE": "false"},
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert [call for call in calls if call.startswith(REPLACING)] == [
+        call for call in calls if call.startswith(("docker rm", "docker run"))
+    ]
+    assert not [call for call in calls if " exec " in call and "uv sync" not in call]
+
+
+def test_install_refuses_a_stopped_container_whose_data_is_not_on_the_volume(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    result, _, calls = run_vm(
+        repo_root,
+        tmp_path,
+        "install",
+        "--yes",
+        docker=INSTALL_DOCKER,
+        extra={"STUB_STATE": "false", "STUB_DATA": ""},
+    )
+
+    assert result.returncode == 1
+    assert "not metrics-book-test-docker" in result.stderr
+    assert not replaced(calls)
+
+
+def test_install_starts_a_container_that_does_not_exist_yet(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    result, _, calls = run_vm(
+        repo_root,
+        tmp_path,
+        "install",
+        docker=INSTALL_DOCKER,
+        extra={"STUB_STATE": "absent"},
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert [call for call in calls if call.startswith("docker run ")]

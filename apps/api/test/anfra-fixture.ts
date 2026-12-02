@@ -175,15 +175,26 @@ export const RUN_LABEL = "metrics-book.api-run";
 const CHECKOUT_LABEL = `org.metrics-book.test-checkout=${realpathSync(CHECKOUT)}`;
 
 /**
- * The labels every test object of this checkout carries: the checkout and,
- * under Vitest, the run's owner process (vitest.config.ts). mb dev clean
- * removes a running container only once its owner is gone.
+ * The labels every test object of this checkout carries: the checkout, and
+ * the owner whose end lets mb dev clean remove a running one. Started from a
+ * Python test session (MB_TEST_DOCKER_*), as the report preview fixture is,
+ * an object carries that session's run, owner and check run, as its own
+ * objects do (test_resources.py), so the session's cleanup removes it.
+ * Under Vitest alone, the owner is the Vitest process (vitest.config.ts).
  */
 export function testLabels(): string[] {
-  const owner = process.env.MB_API_RUN_OWNER;
+  const session = process.env.MB_TEST_DOCKER_CHECKOUT
+    ? {
+        "org.metrics-book.test-run": process.env.MB_TEST_DOCKER_RUN_ID,
+        "org.metrics-book.test-owner": process.env.MB_TEST_DOCKER_OWNER,
+        "org.metrics-book.check-run": process.env.MB_CHECK_DOCKER_RUN_ID,
+      }
+    : { "org.metrics-book.test-owner": process.env.MB_API_RUN_OWNER };
   return [
     CHECKOUT_LABEL,
-    ...(owner ? [`org.metrics-book.test-owner=${owner}`] : []),
+    ...Object.entries(session)
+      .filter((entry): entry is [string, string] => Boolean(entry[1]))
+      .map(([key, value]) => `${key}=${value}`),
   ];
 }
 

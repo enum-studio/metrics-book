@@ -129,14 +129,21 @@ A stack can run on the container's own daemon beside the tests, as the
 public demo does. Replacing the container keeps it: the inner daemon's images,
 containers and volumes live on the `metrics-book-test-docker` volume, which
 the new container mounts again. Before it stops anything, `install` refuses
-when the running container keeps its data elsewhere, since replacing it would
-lose every inner image, container and volume. It also refuses when an inner
-container that is not a test object bind-mounts a path outside
-`/var/lib/docker`, `/home/vscode/.cache` and the checkouts folder: such a
-path, for example a stack's `./cerbos/config.yaml`, `./postgres/init` or a
-`BACKUP_PATH`, lives in the old container's own file system, `docker rm`
+when the container, running or stopped, keeps its data elsewhere, since
+replacing it would lose every inner image, container and volume. It also
+refuses when an inner container that is not a test object bind-mounts a path
+outside `/var/lib/docker`, `/home/vscode/.cache` and the checkouts folder:
+such a path, for example a stack's `./cerbos/config.yaml`, `./postgres/init`
+or a `BACKUP_PATH`, lives in the old container's own file system, `docker rm`
 deletes it, and the stack would not come back. Move it under the checkouts
-folder first.
+folder first. Device files such as `/dev/null`, which `stack/compose.yml`
+binds for a key file that is not set, are fine; `/dev/shm` and `/dev/mqueue`
+are not.
+
+A stopped container cannot be looked inside, so `install` cannot check its
+stacks' bind mounts or addresses. It refuses one: start it with
+`docker start metrics-book-test` and run `install` again, or replace it
+unchecked with `install --yes`.
 
 Replacing the container takes such a stack down for about a minute. When one
 runs (an inner container with no test label, or one labelled
@@ -163,30 +170,39 @@ gets the same address, but not always, and `install` cannot keep it: it only
 detects a move. It reads the address before it stops anything, refuses when
 there is none, compares it right after the new container starts, and fails
 naming both when it moved, before waiting for the inner stacks: point the
-proxy at the new address.
+proxy at the new address. It also names the inner containers that publish
+ports on the old address, as the demo's proxies do: they cannot start until
+their stack publishes on the new one.
 
 The cleanup never touches such a stack: its objects carry no test label, and
 a clone a running container bind-mounts is never removed.
 
 ### Once, on a VM set up before the test labels
 
-Api test objects made before the labels carry none, so `mb dev clean` never
-removes them. The Compose projects `mb_api_test_*` hold fixed subnets that
-make later stacks fail with "Pool overlaps with other one on this address
-space". The standalone fixtures (warm anfra, Cerbos, VictoriaMetrics) carry
-only `metrics-book.api-run`, and the connection recovery test's container and
-network carry nothing. Remove them once, while no run is going:
+Test objects made before the labels carry none, so `mb dev clean` never
+removes them:
+
+- the api's Compose projects `mb_api_test_*`, whose fixed subnets make later
+  stacks fail with "Pool overlaps with other one on this address space";
+- the api fixtures: warm anfra, Cerbos and VictoriaMetrics carry only
+  `metrics-book.api-run`, and anfra's seed container and the connection
+  recovery test's container and network carry nothing;
+- the Python test layer's stacks: `mb_e2e_*`, `mb_runner_test_*`, the preview
+  stacks `preview_<32 hex>_gw*`, `mb_p12_*` and `mb-<commit>-gw<n>-*`.
+
+Remove them once:
 
 ```bash
 /srv/checkouts/main/stack/dev/test-vm.sh migrate
 ```
 
-It downs each unlabelled `mb_api_test_*` project with its volumes. It removes
-the unlabelled containers that carry `metrics-book.api-run` or are named
-`mb-*-connection-*`. It removes the unused unlabelled `mb_api_test_*` and
-`mb_anfra_*` volumes and the unlabelled `mb_api_test_*` and
-`mb-*-connection-*` networks. It touches nothing else, and stops at the first
-listing that fails.
+A run on the older scripts takes no lock and makes the same names, so
+`migrate` removes only objects created more than six hours ago, and an
+`mb_api_test_*` project only when its newest container is. It downs each such
+project with its volumes, removes such containers with their anonymous
+volumes, and removes such unused volumes and networks. It touches nothing
+labelled and nothing else, and stops at the first listing that fails. Objects
+younger than six hours stay for a later `migrate`.
 
 The private cgroup namespace keeps controller setup inside the test container.
 On cgroup v2, the entrypoint refuses to move processes or enable controllers

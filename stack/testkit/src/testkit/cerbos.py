@@ -48,7 +48,8 @@ def start_cerbos(base: Path) -> Iterator[Cerbos]:
     service["user"] = f"{os.getuid()}:{os.getgid()}"
     service["ports"] = ["127.0.0.1::3592"]
     # The source's labels name an environment variable only pnpm test sets.
-    service["labels"] = resource_labels() or {CHECKOUT_LABEL: str(CHECKOUT.resolve())}
+    labels = resource_labels() or {CHECKOUT_LABEL: str(CHECKOUT.resolve())}
+    service["labels"] = labels
     service["volumes"] = [
         str((source.parent / mount.split(":", 1)[0]).resolve())
         + ":"
@@ -58,7 +59,15 @@ def start_cerbos(base: Path) -> Iterator[Cerbos]:
     folder = base / "cerbos-server"
     folder.mkdir()
     config = folder / "compose.yml"
-    config.write_text(yaml.safe_dump({"services": {"cerbos": service}}))
+    # Compose makes the project's default network; it carries the labels too.
+    config.write_text(
+        yaml.safe_dump(
+            {
+                "services": {"cerbos": service},
+                "networks": {"default": {"labels": labels}},
+            }
+        )
+    )
     compose = (
         "compose",
         "--file",

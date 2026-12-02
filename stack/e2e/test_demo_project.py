@@ -22,6 +22,7 @@ from e2e_support import CORE_ROOT, docker_builds, docker_endpoint, run
 from metrics_book.checks.changes import all_files
 from metrics_book.dev.brand_image import stage_brand
 from metrics_book.dev.identity import derive_dev_identity
+from metrics_book.dev.test_resources import compose_ownership
 from metrics_book.remote.key_material import generate_key
 
 STATE = CORE_ROOT / ".metrics_book/state/demo-project"
@@ -480,13 +481,15 @@ def demo(installed_wheel: Path, docker_engine: None) -> Iterator[Demo]:
                 project_name,
                 "--env-file",
                 str(host_env),
-                "-f",
-                "compose.yml",
-                "-f",
+                "--file",
+                str(root / "compose.yml"),
+                "--file",
                 str(override),
-                "-f",
+                "--file",
                 str(network_override),
             ]
+            # Its containers, networks and volumes carry the session's labels.
+            compose += compose_ownership(root, tuple(compose))
             command([*compose, "up", "-d", "--wait"], root, environment)
             status = command(
                 [*compose, "ps", "--format", "json", "restore"], root, environment

@@ -12,6 +12,8 @@ from types import ModuleType
 import pytest
 import testkit
 
+from metrics_book.dev.test_resources import owned_arguments
+
 
 @contextmanager
 def startup_cleanup(failure: BaseException | None) -> Iterator[ExitStack]:
@@ -69,7 +71,13 @@ def test_privileged_secrets_shell_runs_the_jobs_root_to_worker_path(
     try:
         for volume in volumes:
             subprocess.run(
-                ["docker", "volume", "create", volume],
+                [
+                    "docker",
+                    "volume",
+                    "create",
+                    *owned_arguments(("volume", "create"))[2:],
+                    volume,
+                ],
                 check=True,
                 capture_output=True,
                 text=True,
@@ -79,6 +87,7 @@ def test_privileged_secrets_shell_runs_the_jobs_root_to_worker_path(
             [
                 "docker",
                 "run",
+                *owned_arguments(("run",))[1:],
                 "--rm",
                 "--ulimit=core=1:1",
                 f"--name={name}",
@@ -161,7 +170,13 @@ def test_jobs_drops_root_before_a_project_shell_startup_file(
     (tmp_path / "python3").chmod(0o755)
     volume = name + "_marts"
     subprocess.run(
-        ["docker", "volume", "create", volume],
+        [
+            "docker",
+            "volume",
+            "create",
+            *owned_arguments(("volume", "create"))[2:],
+            volume,
+        ],
         check=True,
         capture_output=True,
         text=True,
@@ -171,6 +186,7 @@ def test_jobs_drops_root_before_a_project_shell_startup_file(
             [
                 "docker",
                 "run",
+                *owned_arguments(("run",))[1:],
                 "--rm",
                 "--ulimit=core=1:1",
                 f"--name={name}",

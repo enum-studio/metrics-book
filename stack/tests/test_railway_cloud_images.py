@@ -20,6 +20,7 @@ from metrics_book.dev.images import (
     base_images,
     project_build_commands,
 )
+from metrics_book.dev.test_resources import owned_arguments
 from metrics_book.dev.workspace import Workspace
 from metrics_book.project import load_project, parse_yaml
 
@@ -213,7 +214,10 @@ def test_railway_cloud_image(
 
     def docker(*argv: str, check: bool = True) -> CompletedProcess[str]:
         result: CompletedProcess[str] = subprocess.run(
-            ["docker", *argv], capture_output=True, text=True, check=False
+            ["docker", *owned_arguments(argv)],
+            capture_output=True,
+            text=True,
+            check=False,
         )
         if check:
             assert result.returncode == 0, result.stdout + result.stderr

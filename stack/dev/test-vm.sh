@@ -7,7 +7,7 @@
 #   stack/dev/test-vm.sh proof SHA -- CMD...  run CMD in a clone of SHA
 #   stack/dev/test-vm.sh full SHA             mb check --all --e2e --json
 #   stack/dev/test-vm.sh clean [OPTIONS]      mb dev clean, e.g. --dry-run --json
-#   stack/dev/test-vm.sh migrate              once: remove pre-label api test objects
+#   stack/dev/test-vm.sh migrate              once: remove pre-label test objects
 #
 # Every run keeps results/<sha>/<kind>-<time>/ under the checkouts folder:
 # summary.json and summary.txt (exit code, duration, free disk before and
@@ -79,13 +79,21 @@ install() {
   check_layout
   [ -d "$source_repository" ] || die "$source_repository does not exist: git clone --mirror the repository there (stack/dev/README.md)"
   refuse_while_running "replacing the container would stop it"
-  local running=no returning='' address=''
-  if [ "$(docker inspect --format '{{.State.Running}}' "$container" 2> /dev/null)" = true ]; then
-    running=yes
+  local state running=no returning='' address='' pinned=''
+  state=$(docker inspect --format '{{.State.Running}}' "$container" 2> /dev/null) || state=absent
+  if [ "$state" != absent ]; then
+    # docker inspect reads a stopped container too: its data must be on the
+    # volume either way, or docker rm takes every inner image and volume.
     local data
     data=$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/var/lib/docker"}}{{.Name}}{{end}}{{end}}' "$container")
     [ "$data" = metrics-book-test-docker ] ||
       die "$container keeps its Docker data on '${data:-no volume}', not metrics-book-test-docker; replacing it would lose every inner image, container and volume. Move the data to that volume first"
+  fi
+  if [ "$state" = false ] && [ "$confirmed" = no ]; then
+    die "$container exists but is stopped, so install cannot look inside it: it cannot check the inner stacks' bind mounts or which of them publish on its address. Start it with docker start $container and run install again, or run install --yes to replace it unchecked"
+  fi
+  if [ "$state" = true ]; then
+    running=yes
     local lost
     lost=$(lost_binds) || die "cannot list the inner containers' bind mounts; nothing was stopped"
     # shellcheck disable=SC2086 # one container:path a word
@@ -94,6 +102,7 @@ install() {
     address=$(bridge_address)
     [ -n "$address" ] ||
       die "$container has no address on Docker's bridge network; install compares it before and after to catch a move, so it stops nothing without one"
+    pinned=$(published_on "$address") || die "cannot list the inner containers' published ports; nothing was stopped"
     local stacks
     stacks=$(inner_stacks) || die "cannot list the inner containers; nothing was stopped"
     if [ -n "$stacks" ] && [ "$confirmed" = no ]; then
@@ -122,13 +131,20 @@ install() {
     --volume metrics-book-test-cache:/home/vscode/.cache \
     --volume "$checkouts:$checkouts" \
     "$container" > /dev/null
-  local now=''
-  [ -z "$address" ] || now=$(bridge_address)
+  if [ -n "$address" ]; then
+    local now
+    now=$(bridge_address)
+    if [ "$now" != "$address" ]; then
+      local stay=''
+      # shellcheck disable=SC2086 # one name a word
+      [ -z "$pinned" ] || stay=" These inner containers publish ports on $address and stay down until their stack publishes on the new address:$(printf ' %s' $pinned)."
+      say "$container was at $address on Docker's bridge and is now at ${now:-no address}: point whatever on the host reaches the inner stacks, such as the demo's proxy, at the new address.$stay The other inner containers start again by themselves"
+      sync_tools || say "uv sync in $tools failed too; run install again once the address is settled"
+      exit 1
+    fi
+  fi
   sync_tools
   say "$container is up; it runs mb dev clean every hour from $tools"
-  if [ "$now" != "$address" ]; then
-    die "$container was at $address on Docker's bridge and is now at ${now:-no address}: point whatever on the host reaches the inner stacks, such as the demo's proxy, at the new address. The inner containers start again by themselves"
-  fi
   # shellcheck disable=SC2086 # one argument per name
   [ -z "$returning" ] || wait_for_inner $returning
 }
@@ -138,11 +154,29 @@ bridge_address() {
   docker inspect --format '{{with index .NetworkSettings.Networks "bridge"}}{{.IPAddress}}{{end}}' "$container"
 }
 
+# Inner containers that publish a port on ADDRESS, the test container's own
+# address: they cannot start on a container that has another one.
+published_on() {
+  local ids
+  ids=$(docker exec "$container" docker ps --all --quiet) || return 1
+  [ -n "$ids" ] || return 0
+  # shellcheck disable=SC2086 # one argument per id
+  docker exec "$container" docker inspect --format \
+    '{{.Name}}{{range $port, $bindings := .HostConfig.PortBindings}}{{range $bindings}} {{.HostIp}}{{end}}{{end}}' \
+    $ids |
+    awk -v address="$1" '{
+      for (field = 2; field <= NF; field++)
+        if ($field == address) { name = $1; sub("^/", "", name); print name; next }
+    }'
+}
+
 # Bind mounts of inner containers that read a path the new container does not
 # get back, as "<container>:<path>". Paths under /var/lib/docker, the cache and
-# the checkouts folder survive; anything else lives in the old container's own
-# file system and goes with docker rm. Test objects are left out: the reaper
-# removes them anyway.
+# the checkouts folder survive, and so do device files such as /dev/null, which
+# stack/compose.yml binds for a key file that is not set; /dev/shm and
+# /dev/mqueue are the container's own. Anything else lives in the old
+# container's own file system and goes with docker rm. Test objects are left
+# out: the reaper removes them anyway.
 lost_binds() {
   local ids
   ids=$(docker exec "$container" docker ps --all --quiet) || return 1
@@ -163,7 +197,7 @@ lost_binds() {
         name = $1
         sub("^/", "", name)
         for (field = 4; field <= NF; field++) {
-          safe = 0
+          safe = index($field, "/dev/") == 1 && $field !~ /^\/dev\/(shm|mqueue)(\/|$)/
           for (root = 1; root <= count; root++)
             if ($field == roots[root] || index($field, roots[root] "/") == 1) safe = 1
           if (!safe) print name ":" $field
@@ -181,46 +215,77 @@ refuse_while_running() {
   done
 }
 
-# Once, on a VM set up before the test labels: the api test objects made then
-# carry no label, so mb dev clean never removes them. The Compose projects
-# mb_api_test_* hold fixed subnets that make later stacks fail with "Pool
-# overlaps with other one on this address space"; the standalone fixtures
-# (warm anfra, Cerbos, VictoriaMetrics) carry only metrics-book.api-run, and
-# the connection recovery test's container and network carry nothing.
+# Once, on a VM set up before the test labels: test objects made then carry
+# no test label, so mb dev clean never removes them. Among them:
+# - the api's Compose projects mb_api_test_*, whose fixed subnets make later
+#   stacks fail with "Pool overlaps with other one on this address space";
+# - the api fixtures: warm anfra, Cerbos and VictoriaMetrics carry only
+#   metrics-book.api-run, and anfra's seed container and the connection
+#   recovery test's container and network carry nothing;
+# - the Python test layer's stacks: mb_e2e_*, mb_runner_test_*, the preview
+#   stacks preview_<32 hex>_gw*, mb_p12_* and mb-<commit>-gw<n>-*.
+# A run on the older scripts takes no lock and makes the same names today,
+# so only objects created more than six hours ago go.
 migrate() {
   check_layout
   refuse_while_running "a run may be using an api test object"
-  local listing name
-  listing=$(inner ps --all --filter label=com.docker.compose.project \
-    --format '{{.Label "com.docker.compose.project"}} {{.Label "org.metrics-book.test-checkout"}}') ||
-    die "cannot list the inner containers; nothing more was migrated"
-  for name in $(printf '%s\n' "$listing" | awk '$1 ~ /^mb_api_test_/ && NF == 1 { print $1 }' | sort -u); do
-    say "removing the unlabelled api test stack $name"
-    inner compose --project-name "$name" down --volumes --remove-orphans
-  done
-  listing=$(inner ps --all --format '{{.ID}} {{.Names}} {{.Label "org.metrics-book.test-checkout"}}{{.Label "com.docker.compose.project"}}') ||
-    die "cannot list the inner containers; nothing more was migrated"
-  local api_run
-  api_run=$(inner ps --all --quiet --filter label=metrics-book.api-run) ||
-    die "cannot list the inner containers; nothing more was migrated"
-  for name in $(printf '%s\n' "$listing" | awk -v api_run="${api_run//$'\n'/ }" '
-    BEGIN { split(api_run, ids); for (i in ids) owned[ids[i]] = 1 }
-    NF == 2 && ($1 in owned || $2 ~ /^mb-.*-connection-/) { print $2 }'); do
-    say "removing the unlabelled api test container $name"
-    inner rm --force --volumes "$name" > /dev/null
-  done
-  listing=$(inner volume ls --filter dangling=true --format '{{.Name}} {{.Label "org.metrics-book.test-checkout"}}') ||
+  local cutoff ids listing name
+  cutoff=$(utc "$(($(date +%s) - 6 * 3600))")
+  ids=$(inner ps --all --quiet) || die "cannot list the inner containers; nothing was migrated"
+  if [ -n "$ids" ]; then
+    # shellcheck disable=SC2086 # one argument per id
+    listing=$(inner inspect --format '{{.Name}}{{"\t"}}{{.Created}}{{"\t"}}{{index .Config.Labels "org.metrics-book.test-checkout"}}{{"\t"}}{{index .Config.Labels "metrics-book.api-run"}}{{"\t"}}{{index .Config.Labels "com.docker.compose.project"}}' $ids) ||
+      die "cannot read the inner containers; nothing was migrated"
+    # An api test stack goes whole, once its newest container is old enough.
+    for name in $(printf '%s\n' "$listing" | awk -F '\t' -v cutoff="$cutoff" '
+      $3 == "" && $5 ~ /^mb_api_test_/ { if ($2 > newest[$5]) newest[$5] = $2 }
+      END { for (project in newest) if (old(newest[project])) print project }
+      function old(created) { return substr(created, 1, 19) < substr(cutoff, 1, 19) }' | sort); do
+      say "removing the unlabelled api test stack $name"
+      inner compose --project-name "$name" down --volumes --remove-orphans
+    done
+    for name in $(printf '%s\n' "$listing" | awk -F '\t' -v cutoff="$cutoff" "$leftover_awk"'
+      $3 == "" && $5 !~ /^mb_api_test_/ && old($2) && ($4 != "" || leftover(name($1)) || name($1) ~ /^mb_anfra_.*-seed$/) { print name($1) }'); do
+      say "removing the unlabelled test container $name"
+      inner rm --force --volumes "$name" > /dev/null
+    done
+  fi
+  ids=$(inner volume ls --quiet --filter dangling=true) ||
     die "cannot list the inner volumes; nothing more was migrated"
-  for name in $(printf '%s\n' "$listing" | awk 'NF == 1 && $1 ~ /^(mb_api_test_|mb_anfra_)/ { print $1 }'); do
-    inner volume rm "$name" > /dev/null || say "kept the volume $name: a container still uses it"
-  done
-  listing=$(inner network ls --format '{{.Name}} {{.Label "org.metrics-book.test-checkout"}}') ||
-    die "cannot list the inner networks; nothing more was migrated"
-  for name in $(printf '%s\n' "$listing" | awk 'NF == 1 && $1 ~ /^(mb_api_test_|mb-.*-connection-)/ { print $1 }'); do
+  if [ -n "$ids" ]; then
+    # shellcheck disable=SC2086 # one argument per name
+    listing=$(inner volume inspect --format '{{.Name}}{{"\t"}}{{.CreatedAt}}{{"\t"}}{{index .Labels "org.metrics-book.test-checkout"}}' $ids) ||
+      die "cannot read the inner volumes; nothing more was migrated"
+    for name in $(printf '%s\n' "$listing" | awk -F '\t' -v cutoff="$cutoff" "$leftover_awk"'
+      $3 == "" && old($2) && ($1 ~ /^(mb_api_test_|mb_anfra_)/ || leftover($1)) { print $1 }'); do
+      inner volume rm "$name" > /dev/null || say "kept the volume $name: a container still uses it"
+    done
+  fi
+  ids=$(inner network ls --quiet) || die "cannot list the inner networks; nothing more was migrated"
+  # shellcheck disable=SC2086 # one argument per id
+  listing=$(inner network inspect --format '{{.Name}}{{"\t"}}{{.Created}}{{"\t"}}{{index .Labels "org.metrics-book.test-checkout"}}' $ids) ||
+    die "cannot read the inner networks; nothing more was migrated"
+  for name in $(printf '%s\n' "$listing" | awk -F '\t' -v cutoff="$cutoff" "$leftover_awk"'
+    $3 == "" && old($2) && ($1 ~ /^(mb_api_test_|mb-.*-connection-)/ || leftover($1)) { print $1 }'); do
     inner network rm "$name" > /dev/null || say "kept the network $name: a container still uses it"
   done
   say "migrated; test-vm.sh clean removes the rest"
 }
+
+# awk functions for migrate: old(created) compares an RFC 3339 time with the
+# cutoff to the second; leftover(name) matches the pre-label test stacks'
+# names. Hex runs are spelled out: older mawk has no {n} repetition.
+leftover_awk='
+  function old(created) { return created != "" && substr(created, 1, 19) < substr(cutoff, 1, 19) }
+  function name(raw) { sub("^/", "", raw); return raw }
+  function hex(count,  pattern) { while (count-- > 0) pattern = pattern "[0-9a-f]"; return pattern }
+  function leftover(object) {
+    return object ~ /^(mb_e2e_|mb_runner_test_|mb_p12_|mb-.*-connection-)/ ||
+      object ~ /^mb_cerbos_.*_policy_/ ||
+      object ~ ("^preview_" hex(32) "_gw") ||
+      object ~ ("^mb-" hex(40) "-gw[0-9]+-")
+  }
+'
 
 # docker on the test container's own daemon.
 inner() {
