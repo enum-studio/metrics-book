@@ -20,6 +20,7 @@ from metrics_book.project import STACK_FILE, parse_yaml
 from metrics_book.project.inputs import definition_inputs, project_file_findings
 from metrics_book.project.pages import (
     COMPARISONS,
+    HOME_METRICS,
     PERIODS,
     block_catalog,
     entity_parameter,
@@ -357,6 +358,45 @@ def check_pages(
                         codes.SHELL_UNKNOWN_DEFAULT,
                         "The default must be supported by this filter kind",
                     )
+
+        home_metrics = shell.value.get("home", {}).get("metrics", [])
+        if len(home_metrics) > HOME_METRICS:
+            refuse_at(
+                shell,
+                ("home", "metrics"),
+                codes.SHELL_HOME_METRICS_TOO_MANY,
+                len(home_metrics),
+                f"The home shows at most {HOME_METRICS} key numbers",
+                f"Keep the first {HOME_METRICS} and remove "
+                + ", ".join(home_metrics[HOME_METRICS:]),
+            )
+        # The catalog lists no hidden metric, so the home names none.
+        catalogued = {
+            f"{block.name}.{field.name}"
+            for block in blocks
+            if block.kind == "dataset"
+            for field in block.fields
+            if field.kind == "metric" and not field.hidden
+        }
+        for i, name in enumerate(home_metrics):
+            if name in home_metrics[:i]:
+                refuse_at(
+                    shell,
+                    ("home", "metrics", i),
+                    codes.SHELL_HOME_METRIC_REPEATED,
+                    name,
+                    "A key number shows once on the home",
+                    f"Remove the second {name}",
+                )
+            else:
+                reference(
+                    shell,
+                    ("home", "metrics", i),
+                    name,
+                    catalogued,
+                    codes.SHELL_HOME_METRIC_UNKNOWN,
+                    "A key number is a dataset.metric the catalog lists",
+                )
 
     for document in documents:
         if document is shell:

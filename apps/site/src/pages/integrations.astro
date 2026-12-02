@@ -37,13 +37,15 @@ const list = (names: string[]) => `${names.slice(0, -1).join(", ")} and ${names.
 <Page title={title} description={description} path="/integrations/">
   <section class="hero" aria-labelledby="page-h">
     <div class="wrap">
-      <p class="eyebrow">Integrations</p>
-      <h1 id="page-h">Every source dlt can load</h1>
-      <p class="lede">
-        Metrics Book loads your data with <a href={DLT.source}>dlt</a>, so its {DLT.sources.length} sources are yours: shops,
-        ads, CRMs, databases and any REST API. Beside them: the warehouses your data lives in, the agents that read it and
-        every destination dlt writes to.
-      </p>
+      <div class="lead" data-glow="integrations">
+        <p class="eyebrow">Integrations</p>
+        <h1 id="page-h">Every source dlt can load</h1>
+        <p class="lede">
+          Metrics Book loads your data with <a href={DLT.source}>dlt</a>, so its {DLT.sources.length} sources are yours:
+          shops, ads, CRMs, databases and any REST API. Beside them: the warehouses your data lives in, the agents that read
+          it and every destination dlt writes to.
+        </p>
+      </div>
     </div>
   </section>
 
@@ -249,8 +251,12 @@ const list = (names: string[]) => `${names.slice(0, -1).join(", ")} and ${names.
 
 <style>
   .hero {
-    padding-top: clamp(3.5rem, 8vw, 7rem);
+    padding-top: clamp(1.5rem, 4vw, 3rem);
     text-align: center;
+  }
+  /* The page's lead picture is its headline, on a glow panel (site.css). */
+  .lead {
+    padding: clamp(3rem, 7vw, 5.5rem) clamp(1.25rem, 4vw, 3rem);
   }
   .eyebrow {
     margin: 0 0 var(--space-4);
