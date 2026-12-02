@@ -573,3 +573,34 @@ def test_removal_checks_remaining_pages_with_the_page_resolver(
     assert refusal["value"]
     assert refusal["suggestion"]
     assert snapshot(project) == before
+
+
+@pytest.mark.parametrize("flow", [True, False])
+def test_template_key_numbers_are_a_labelled_block_removal_takes_away(
+    tmp_path: Path, repo_root: Path, flow: bool
+) -> None:
+    project = testkit.project(tmp_path / "project")
+    assert install(project).exit_code == 0
+    shell = project / "shell.yml"
+    template = yaml.safe_load((repo_root / "templates/ecommerce/shell.yml").read_text())
+    metrics = template["home"]["metrics"]
+    assert yaml.safe_load(shell.read_text())["home"]["metrics"] == metrics
+    edits = lock_edits(project) or []
+    assert all(f"shell_home:ecommerce:{name}" in edits for name in metrics)
+    if not flow:
+        # A person can choose a block list without changing template entries.
+        text = shell.read_text()
+        listed = "".join(f"    - {name}\n" for name in metrics)
+        shell.write_text(
+            text[: text.index("home:")]
+            + "home:\n  metrics:\n    # template:ecommerce@1 shell home begin\n"
+            + listed
+            + "    # template:ecommerce@1 shell home end\n"
+        )
+    assert install(project, "--check").exit_code == 0
+    removed = run_templates("remove", project)
+    assert removed.exit_code == 0, removed.output
+    load_project(project)
+    # The home install added goes; a home the person shaped stays, empty.
+    left = yaml.safe_load(shell.read_text()).get("home")
+    assert left == (None if flow else {"metrics": []})

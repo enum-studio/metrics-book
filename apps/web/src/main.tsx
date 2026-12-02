@@ -8,7 +8,7 @@ import { RouterProvider } from "@tanstack/react-router";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { createAppRouter } from "./router";
-import { queryRetry } from "./api/query-retry";
+import { queryRetry, queryRetryDelay } from "./api/query-retry";
 import { onSessionEnd } from "./api/session-ended";
 import { startTheme } from "./shell/theme";
 import "./styles.css";
@@ -21,7 +21,11 @@ const queryClient = new QueryClient({
   queryCache: new QueryCache({ onError: sessionEnded }),
   mutationCache: new MutationCache({ onError: sessionEnded }),
   defaultOptions: {
-    queries: { staleTime: 30_000, retry: queryRetry },
+    queries: {
+      staleTime: 30_000,
+      retry: queryRetry,
+      retryDelay: queryRetryDelay,
+    },
   },
 });
 const leave = onSessionEnd(queryClient);
