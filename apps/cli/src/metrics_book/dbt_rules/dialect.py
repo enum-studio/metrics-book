@@ -22,7 +22,7 @@ from sqlglot import exp
 from sqlglot.errors import SqlglotError
 from sqlglot.tokenizer_core import TokenType
 
-from metrics_book.dbt_profile import stand_in_target
+from metrics_book.dbt_profile import STAND_IN_ENVIRONMENT, stand_in_target
 from metrics_book.dbt_rules.harness import (
     Harness,
     HarnessError,
@@ -263,7 +263,7 @@ def project_refusals(
             if dialect == "snowflake":
                 harness = replace(
                     harness,
-                    env={**harness.env, "SNOWFLAKE_DISABLE_PLATFORM_DETECTION": "true"},
+                    env={**harness.env, **STAND_IN_ENVIRONMENT},
                 )
                 harness.dbt("parse")
                 parsed = json.loads((harness.target / "manifest.json").read_text())

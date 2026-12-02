@@ -114,7 +114,12 @@ edge.
 metricsbook.io and the docs serve `packages/tokens/tile.svg` as their
 `favicon.svg`, beside a `favicon.ico` and an `apple-touch-icon.png` that
 `apps/cli/scripts/site_icons.py` draws from it with the same code; a test
-refuses a copy that has drifted from the tile.
+refuses a copy that has drifted from the tile. The preview a shared link to
+either shows, `apps/site/public/og.png` (1200 x 630), and the copy a person
+uploads as GitHub's repository social preview, `og-github.png` (1280 x 640),
+come from `apps/cli/scripts/site_social.py`: the tile, the name, the front
+page's headline and a crop of the overview screenshot, in Inter. A test refuses
+either when it differs from the script's output.
 
 The connector uses them too. The MCP server's `serverInfo` carries the brand's
 name as `title` and the icons in `icons`, as protocol 2025-11-25 allows, so

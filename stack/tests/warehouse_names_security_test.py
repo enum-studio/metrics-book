@@ -21,8 +21,13 @@ ALLOWLIST = (
     "apps/cli/src/metrics_book/anfra_check/dialect.py",
     "stack/project/jobs.Dockerfile",
     "apps/cli/src/metrics_book/dev/shipped/project/jobs.Dockerfile",
-    # This bundled SQL standard documents the portable forms for each warehouse.
+    # These bundled standards document the portable forms and the storage
+    # layout for each warehouse.
     "apps/cli/src/metrics_book/assets/standards/sql.md",
+    "apps/cli/src/metrics_book/assets/standards/performance.md",
+    # dbt_project_evaluator's own per-adapter column types, which a project's
+    # dbt_project.yml must set; vars cannot call dbt's type macros.
+    "apps/cli/src/metrics_book/assets/project/transform_dbt_project.yml",
 )
 # A generated copy of warehouses/publish_materialization.json, kept equal by
 # sync_assets.py --check and the test below, read generically by the CLI. It is exempt

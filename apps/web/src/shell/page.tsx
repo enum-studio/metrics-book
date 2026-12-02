@@ -62,7 +62,11 @@ export function Breadcrumbs({
                 className={repeats && index === 1 ? "max-lg:hidden" : ""}
               />
             )}
-            <Link {...link} className="truncate hover:text-ink hover:underline">
+            {/* On touch the padding makes a 44 px target; the negative margin keeps the trail where it was. */}
+            <Link
+              {...link}
+              className="truncate hover:text-ink hover:underline pointer-coarse:-my-3 pointer-coarse:py-3"
+            >
               {label}
             </Link>
           </li>
