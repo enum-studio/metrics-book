@@ -159,15 +159,16 @@ guides, because to a reader both are guides.
   - one section per H2, holding one `prose` block;
   - a link to another `use/` page becomes that guide's page address, and an
     `app:/goals` link becomes the internal link `/goals`. The app's Markdown
-    component, which keeps only http, https and mailto links and drops
-    images, therefore receives nothing it would strip, and it does not
-    change.
+    component keeps only http, https and mailto links and drops images, so it
+    receives nothing it would strip. Its URL handling and element rules stay
+    as they are; A9 changes only its classes.
 
   The result is committed as `apps/cli/src/metrics_book/assets/app_guides/`,
   with `screens`, `feature` and `order` kept beside each page, so the CLI
-  wheel carries it. A fast-suite test runs the compiler and fails when the
-  folder differs. Writers run the command after editing a `use/` page, as
-  they run `mb fmt`.
+  wheel carries it. An `apps/docs` vitest runs the compiler and fails when
+  the folder differs, since the compiler is Node and the Python fast suite
+  has none. Writers run the command after editing a `use/` page, as they run
+  `mb fmt`.
 - `mb build` adds the app guides to the project's page catalog under the
   reserved path `metrics-book/<slug>`, such as `metrics-book/goals`. From
   there on they are pages like any other:
@@ -178,10 +179,11 @@ guides, because to a reader both are guides.
 - They are listed, not copied. A project holds no file for them, so bumping
   the core pin refreshes them with the next build, and `mb upgrade` has
   nothing to migrate.
-- A project page may not use the `metrics-book/` path. `metrics-book` joins
-  `book` and `book/areas` in the existing reserved list
-  (`PAGES_RESERVED_PATH` in `apps/cli/src/metrics_book/semantic_rules/pages.py`),
-  and `pages.reserved_path` refuses a page under it.
+- A project page may not use the `metrics-book/` path. Today
+  `apps/cli/src/metrics_book/semantic_rules/pages.py` refuses a page whose
+  path is `book` or matches `BOOK_AREA_PATH`, with the code
+  `PAGES_RESERVED_PATH`. That check extends to `metrics-book` and every path
+  under it, with the same code.
 - Why compile instead of rendering Markdown in the app: compiled pages
   reuse every part the guides spec built, including the frame, the sheet,
   `get_page`, reading time and the decisions. Writers still work in plain
@@ -212,23 +214,26 @@ the two kinds apart by grouping, not by a second section.
   app guide shows "Using Metrics Book" above its title, plus its minutes. That
   eyebrow is the one visible difference.
 - **The Metrics Book is always there.** The core's app guides always exist,
-  so the Metrics Book shows in every project. With no book group, Overview
-  holds only "Using Metrics Book". This changes G1, where the section showed
-  only with a book group.
+  so the Metrics Book shows in every project. When `shell.yml` has no book
+  group, `getShell` adds one, named "Metrics Book", with no business guides
+  and every core app guide. Overview then holds only "Using Metrics Book".
+  This changes G1, where the section showed only with a book group.
 - **Each screen's help link.** A screen with an app guide shows a "Help for
-  this page" icon button in its header actions. It opens that screen's guide:
-  the project's replacement if there is one, otherwise the core guide whose
-  `screens:` match the route. A screen with no guide shows no button.
+  this page" icon button in its header actions. It opens the guide whose
+  `screens` match the route. A replacement carries the screens of the core
+  guide it replaces, so it takes that link. A project's added app guide has
+  no screens. A screen with no guide shows no button.
 - **Hidden features.** An app guide whose `feature:` the project has off is
   left out everywhere, its replacement too. For example, the Goals guide is
   gone when no plan is deployed.
 - **The shell carries the group.** `getShell` copies only a group's `name`,
   `teams` and `book` today, and it drops a group with no visible page. The
-  book group gains `using`: the app guides' paths after `hide:`,
-  `replaces:`, the feature rule and the reader's page decisions are applied.
-  A book group with `pages: []` and app guides is not dropped. `useBookPlace`
-  then marks "Using Metrics Book" current on any of those paths, as it marks
-  the book on a business guide.
+  book group gains `using`, a list of `{ path, title, screens }`. It holds
+  what remains after `hide:`, `replaces:`, the feature rule and the reader's
+  page decisions are applied. The empty-group filter keeps a book group that
+  has app guides but no business guides. `useBookPlace` then marks "Using
+  Metrics Book" current on any of those paths, as it marks the book on a
+  business guide. The help link reads `screens` from the same list.
 
 ### A4. Maintainers add, replace or hide guides of either kind
 
@@ -259,26 +264,25 @@ optional key on the book group:
   excludes a replacement, that place stays empty and the screen shows no
   help link. The core guide does not come back: the project replaced it
   because it was wrong for them.
-- **No book group.** A project that has no book group but wants only
-  `using:` writes a book group with `pages: []`.
+- **No book group.** A project with no book group gets every core app
+  guide (A3). To change them it writes a book group with `pages: []` and a
+  `using:` key. `pages: []` is already valid in the schema.
 
 **Project format.** One optional key, `using`, on the book group in
 `shell.schema.json`. Every existing project passes unchanged, so under rule
-16 this is a minor version with no `mb upgrade` migration. Two changes come
-with it:
-
-- the reserved `metrics-book/` path for pages;
-- `pages: []` allowed on the book group.
-
-Neither refuses a project that passes today. A project that uses `using:`
+16 this is a minor version with no `mb upgrade` migration. It comes with the
+reserved `metrics-book/` path for pages, which refuses no project that
+passes today. A project that uses `using:`
 needs a core at least that new, which its pin already guarantees.
 
 **Template.** The e-commerce template ships one example app guide,
 `pages/guides/how-we-work-here.yml`, in `using.pages`. It takes about 2
 minutes: who to ask for access, which dashboards each of the shop's teams
 starts from, and where the Metrics Book is. It carries the template label
-(rule 9). Removing the template leaves `using.pages` empty, which is allowed,
-and the project passes `mb check --all`.
+(rule 9). Removing the template removes all its shell groups, the book group
+included (`apps/cli/src/metrics_book/templates/shell.py`), so the example
+guide goes with it. The project then falls back to the core app guides on
+their own (A3) and passes `mb check --all`.
 
 ### A5. Agents read the same guides
 
@@ -303,8 +307,8 @@ and the project passes `mb check --all`.
   in 15 minutes", so they do not count against its 11 minutes.
 - Each app guide has its own limit of 3 minutes, computed by the same
   `reading_time.py`:
-  - for a core guide, a fast-suite test over `assets/app_guides/` fails on
-    one over 3 minutes and names it;
+  - for a core guide, a fast-suite test reads the committed YAML in
+    `assets/app_guides/` and fails on one over 3 minutes, naming it;
   - for a project guide in `using.pages`, `pages.app_guide_too_long`
     refuses one over 3 minutes, with the measured minutes and a suggestion
     to split it by screen.
@@ -327,11 +331,12 @@ and the project passes `mb check --all`.
 
 **Fast suite:**
 
-- `assets/app_guides/` matches what the compiler makes of
-  `apps/docs/src/content/docs/use/`.
 - Every core app guide is 3 minutes or less.
 
 **Docs (`apps/docs` vitest, beside `conventions.test.ts`):**
+
+- **Sync.** `apps/cli/src/metrics_book/assets/app_guides/` matches what the
+  compiler makes of `use/`.
 
 - **Frontmatter.** Every `use/` page has `title`, `description`, `screens` and
   `order`, and its `feature` is a known value.
@@ -383,9 +388,13 @@ docs' look the only one, kept in one place.
 
 **One stylesheet, in the tokens package.**
 
-- `packages/tokens/prose.css`, exported as `@enum-studio/tokens/prose.css`,
-  holds the reading rules scoped to `.prose`. They move out of `docs.css`
-  unchanged in value:
+- `packages/tokens/prose.css` holds the reading rules scoped to `.prose`.
+  It is exported as `@enum-studio/tokens/prose.css`, listed in the package's
+  `files`, and named in `packages/tokens/AGENTS.md` under "What is here".
+- Each rule keeps the docs' `:not(:where(.not-content *))` exclusion, so it
+  never styles a Starlight component inside the content, such as the Steps
+  list, a link card or tabs.
+- **These rules move out of `docs.css` with the same values:**
   - reading text at `--type-body`, line height 1.7, `--ink-2`;
   - H2 at `--type-heading`, weight 600, with `2 x --space-6` above, and H3
     at the body size;
@@ -393,18 +402,19 @@ docs' look the only one, kept in one place.
   - links in `--accent`, underlined at 40% of it;
   - lists with `--ink-3` markers;
   - inline code on `--raised`;
-  - a callout, which is a Markdown blockquote or `.callout`: the grey panel
-    at `--radius-sheet`, with no border;
+  - a blockquote as the grey panel at `--radius-card`, with no border;
   - a table as a card on `--shadow-sheet` with a `--raised` header, which
-    scrolls inside itself on a phone;
-  - `.panel`, the docs' card, for a figure the app draws.
+    scrolls inside itself on a phone.
+- **These rules are new:**
+  - `.callout`, the blockquote's panel, for a block that is not a quote;
+  - `.panel`, a grey card at `--radius-sheet` like the docs' cards, for a
+    figure the app draws.
 - Every value is a token, so dark mode needs no rule of its own. `tokens.css`
   already switches on `data-theme`, which the docs' theme switch and the
   app's own theme setting each set.
 - The package's rule holds: a change to the look is one pull request in
   `packages/tokens`, then a version bump in each product, never a patch in
-  one app's CSS. A draft of the file, and the mock pages below that use it,
-  are in the notes folder.
+  one app's CSS. The mock pages below use a draft of the file.
 
 **The docs wear it.** A Starlight `MarkdownContent` override adds `prose`
 to the content wrapper. `docs.css` keeps only Starlight's own parts: the
@@ -510,24 +520,26 @@ Its reading time does not change, because the words are the same.
 - `get_page`'s output and its tool description change, so the change gets a
   security review (agents rule 3). No boundary moves, so
   `docs/security/threat_model.md` is unchanged.
-- An app guide's Markdown goes through the `prose` block's renderer
-  unchanged, which `markdown_security_test.tsx` covers. The compiler turns
-  `app:` links into internal paths before that, and the docs test refuses
-  raw HTML and images at the source, so the component needs no new scheme
-  or element.
+- An app guide's Markdown goes through the `prose` block's renderer.
+  A9 changes only that component's classes. Its URL handling and element
+  rules stay as they are, and `markdown_security_test.tsx` still covers
+  them. The compiler turns `app:` links into internal paths first, and the
+  docs test refuses raw HTML and images at the source, so the component
+  needs no new scheme or element.
 
 ## Waves
 
 | Wave | Area | Work |
 |---|---|---|
 | T | packages/tokens, apps/docs | `prose.css` moved out of `docs.css` and exported; the `MarkdownContent` override; the test that keeps reading rules out of `docs.css`; a tokens version bump |
-| A | apps/docs | The `use/` folder and its 12 guides, `readers.md` linking the group, the sidebar group, the `app:` remark plugin, the `app-guides` compile command, and the frontmatter, Markdown and voice tests |
-| B | apps/cli, templates | The committed `assets/app_guides/` and its sync and length tests; `mb build` adding them under `metrics-book/`; the `using` key and the seven refusals; the template's example guide and its start guide's titles and callout; `mb pages --help` documenting `using` |
-| C | apps/api | The book answer's "Using Metrics Book" group; `get_page("book")`; the tool description line; the security test cases |
+| A | apps/docs | The `use/` folder and its 12 guides, `readers.md` linking the group, the sidebar group, the `app:` remark plugin, the `app-guides` compile command, and the sync, frontmatter, Markdown and voice tests |
+| B | apps/cli, templates | The committed `assets/app_guides/` and its length test; `mb build` adding them under `metrics-book/`; the `using` key and the seven refusals; the template's example guide and its start guide's titles and callout; `mb pages --help` documenting `using` |
+| C | apps/api | `getShell`'s `using` list and the book group it adds when a project has none; the book answer's "Using Metrics Book" group; `get_page("book")`; the tool description line; the security test cases |
 | D | apps/web | The Overview group, `/book/using`, the left column's sub-link, the guide header's eyebrow, the Metrics Book in every project, each screen's help link, the guide look (A9: `prose.css` imported, `MarkdownContent`'s `look` prop, the header, section titles and `.panel` on the figure blocks, "On this page"), and the coverage and order tests |
 
-T, A and B's compiler can start at once, and D's look needs T. C needs B's catalog entries. D builds
-on C's answer shape, which this spec fixes, so D can start against a stub.
+T and A can start at once. B needs A's compiler and guides, and C needs B's
+catalog entries. D's look needs T, and the rest of D builds on C's answer
+shape, which this spec fixes, so D can start against a stub.
 The 12 guides in A are the most work. The site's copy review applies to them
 as it does to the product pages.
 
