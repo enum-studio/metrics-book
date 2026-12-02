@@ -1,0 +1,146 @@
+# Compile each governed query once
+
+Status: design note for #4, 2 December 2026. Proposed, not built. The probe
+ran on the test VM on 2 December: both premises hold on the path that governed
+queries take, with the key holding the day (below). What remains before code
+is the hit rate over a demo session.
+
+## The cost
+
+Every governed query on a dataset with row rules or policy tags is compiled
+by anfra twice. On the public demo (warm), that is about
+135 ms of a 370 ms query, and about 0.7 s on a page of 11 charts.
+
+1. `query.ts` calls `/core.query.compile` and proves the SQL with `verifyAll`
+   (the row-plan verifier and the masking proof) before anything runs.
+2. It then calls `/core.query`, which compiles the same AQL again inside
+   anfra, streams a `compiled` event with that SQL, and runs it. The API proves
+   the streamed SQL again in `verifyPlan` before it keeps any batch.
+
+## What must hold
+
+- **Rule 4.** Raw SQL never reaches anfra, so the API cannot send the SQL it
+  proved back to be run.
+- **Rule 5, and the threat model's row policies line.** "The API verifies
+  protected queries against the declared field and assigned values before
+  execution" (`docs/security/threat_model.md`, row policies).
+- **The masking spec.** The masking proof holds on the SQL anfra runs. It is
+  never skipped, and it is proved on compiled SQL.
+
+## What the pinned anfra does
+
+anfra 0.24.0, from its source at the tag:
+
+- **It has no compile cache per query.** anfra-node caches the compiled AML
+  program, on disk and in memory (`docs/designs/sidecars.md`, "anfra-node's
+  compile cache"). Each query's AQL is still compiled to SQL on every call.
+  The result cache in `docs/designs/query-cache.md` is a proposal, not built.
+- **It runs the SQL as soon as it announces it.** `execute` in
+  `internal/command/query/run.go` sends the `compiled` event, then hands the
+  SQL to its data source at once. It does not wait for the caller, so an API
+  that verifies only the streamed SQL verifies it after the warehouse has
+  started.
+
+So the second direction in #4, one call that both proves and runs, would
+give up "verified before execution". A refused plan would still return no row,
+since the API drops every batch it has not proved. But the warehouse would
+already have run the query. That costs a billed scan on BigQuery, opens a
+timing channel, and contradicts the threat model. It is not an option without
+an anfra change, such as a `compiled` event that waits for the caller's go
+ahead. That change would be the upstream request worth filing.
+
+## Proposal: a compile cache in the API
+
+Keep both proofs. Skip only the first anfra call when the API has compiled the
+same request before.
+
+- **Key.** The SHA-256 of the dataset, the AQL and the full input, with the
+  row rules' filters already joined (the input `query.ts` sends). Add the
+  served semantic source digest, so a deploy changes every key.
+  - Add the UTC calendar day. anfra compiles a relative date such as
+    `last 7 days` to that day's literal dates, in UTC since the API sends no
+    time zone, so the same request compiles differently on the next day.
+  - The key does not hold the principal. Two readers with the same rule values
+    send the same input and get the same SQL.
+  - Verification is per request, as now, so a cache hit never skips a proof.
+- **Value.** The compiled SQL only. Never a decision, a mask or a row.
+- **On a hit.** `verifyAll(cachedSql)` runs before `/core.query`, exactly as
+  today, so this request proves its SQL before execution.
+- **On the stream.** `verifyPlan` proves the streamed SQL as now. It also
+  requires the streamed SQL to equal the SQL proved before execution. A
+  mismatch drops every batch, evicts the key and answers 503.
+  - Today nothing checks that the two compiles agree. This check makes "the
+    SQL proved before execution is the SQL that ran" a fact, cache or no
+    cache.
+  - It compares with the stream only. The JSON page is another SQL (below),
+    and no governed query is proved or run through it.
+  - A relative date query whose two calls fall on both sides of UTC midnight
+    compiles two days, so it answers 503 once, where today it would run.
+- **Bounds.** Per process, in memory, at most 1,000 entries, least recently
+  used out first. Each entry lives at most 10 minutes. The api is stateless,
+  so a restart costs one compile per query and nothing else.
+- **Anonymous demo queries share the cache.** Their key holds no principal
+  either, so the demo's repeated pages gain the most. A demo visitor can fill
+  the cache with distinct queries, but only up to its bound, and no more than
+  their admission lanes already allow them to run.
+
+Saving: about 135 ms on every repeat of a query in the cache's lifetime, such
+as a dashboard opened twice, or two readers with the same rules. The first
+open of a page is unchanged.
+
+## What the probe found
+
+`apps/api/src/semantic/compile-once-probe.test.ts` runs against the warm anfra
+fixture, so it needs Docker:
+
+```bash
+pnpm --dir apps/api exec vitest run src/semantic/compile-once-probe.test.ts
+```
+
+It ran on the test VM on 2 December, against anfra 0.24.0. The first version
+asserted both premises as written and failed in 13 of its 15 cases. Every
+failure is explained below, and the probe now asserts what anfra does.
+
+It reads six query shapes: a bare measure, a measure by month, a fixed date
+range under one row rule, the values view with a comparison, the values view
+with a picked member, and the ruled values view under two row rule values. Row
+rules join the input as `query.ts` joins them.
+
+1. **The stream compiles the same SQL as `/core.query.compile`, byte for
+   byte.** This holds for all six shapes, read at 1 and at 1,000 rows. It is
+   the path every governed query takes: `query.ts` compiles, proves, then
+   streams with `queryRows`, which sends no `page_size` and stops reading at
+   its limit.
+   - **The JSON page is another SQL.** With `page_size`, anfra orders the
+     query by every output column, extending its own `ORDER BY` if it has
+     one, and adds a `LIMIT` one past the page (`LIMIT 2` for a page of 1).
+     Without that ordering and limit, the two are the same.
+   - Nothing proves a governed query on the page path, and the cache never
+     serves or compares it.
+2. **A query compiles to the same SQL every time within one UTC day.**
+   - **Fixed dates:** two compiles more than a second apart give the same SQL,
+     for all six shapes. The first version's failures here were the probe's
+     own: it refused any date of the last 400 days, and the shapes' own
+     filters are of August and September 2026.
+   - **Relative dates** (`last 7 days`, `today`, `this month`) compile to
+     literal dates of the day they run, in UTC. For example, `last 7 days`
+     compiled on 2 December reads `>= '2026-11-25'` and `< '2026-12-02'`.
+     Two compiles and the stream give the same SQL within the day.
+   - So the key holds the UTC day, and a relative query costs one compile a
+     day. Sending our own `seeds.referenceTime` is not needed.
+3. **How often does a page repeat a query?** Not measured yet. Count the
+   cache's hit rate over one demo session of the public pages, from the API's
+   own query log. It shows whether 1,000 entries and 10 minutes are the right
+   bounds. This is the last step before code.
+
+## The smaller cost in #4
+
+`getMetric` in `catalog.ts` makes about 19 `catalog_node` lookups one after
+another for one definition read, about 47 ms. Batching them is independent of
+the compile cache. #10 does it.
+
+## When this stops being right
+
+When anfra compiles AQL once per query itself, or its `compiled` event waits for
+the caller before it runs. Then the API can prove the streamed SQL alone, before
+execution.
