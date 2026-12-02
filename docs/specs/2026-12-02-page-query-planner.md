@@ -91,10 +91,15 @@ The planner turns blocks into asks and merges asks that one explore answers:
   answers both.
 - **Scalars merge across blocks.** Tiles, notices, guide figures and equation
   terms on one dataset, one date field and the same dimension filters share
-  one query, whatever block they sit in.
-- **Series merge by grain.** Trends on one dataset, date field and grain share
-  one query, bucketed over the span of their windows, each window's measure
-  filtered to its own dates.
+  one query, whatever block they sit in. A scalar answers one row whatever
+  its filters, so the merge cannot add or drop a row. A scalar alone in its
+  group runs as the exact query its block runs today.
+- **Series do not merge yet.** A trend's period and comparison bucketed over
+  their span would list a bucket that only the other window has rows in, and
+  a filtered count gives 0 where a filtered sum gives null, so neither the
+  rows nor the values can be told apart exactly. Each series window stays its
+  own query, run in page order. Series merge once a test proves bucket
+  membership exact for every metric of the example pages.
 - **Tables, statements and custom blocks do not merge.** A table runs its own
   query and pages its result as today. A custom block's script keeps its
   frame and declared datasets.

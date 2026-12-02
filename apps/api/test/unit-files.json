@@ -31,6 +31,7 @@
   "src/services/page-export-scope.test.ts",
   "src/services/page-markdown.test.ts",
   "src/services/page-metric-names.test.ts",
+  "src/services/page-plan.test.ts",
   "src/services/quality-input.test.ts",
   "src/services/record-keys.test.ts",
   "src/services/slots.test.ts",
