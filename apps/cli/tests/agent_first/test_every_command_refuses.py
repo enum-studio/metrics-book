@@ -45,6 +45,7 @@ REFUSALS = [
     ("dev reset", 2, NOT_A_PROJECT),
     ("dev logs api", 2, NOT_A_PROJECT),
     ("dev run chain", 2, NOT_A_PROJECT),
+    ("dev clean --checkouts missing", 1, "dev.refused"),
     ("init . --name Acme", 1, "init.name_invalid"),
     ("templates show nosuch", 1, "template.unknown"),
     ("templates guide nosuch", 1, "template.unknown"),

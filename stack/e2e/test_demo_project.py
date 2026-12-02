@@ -487,6 +487,9 @@ def demo(installed_wheel: Path, docker_engine: None) -> Iterator[Demo]:
                 "-f",
                 str(network_override),
             ]
+            # No test labels: docs/operations/public-demo.md keeps a proof's
+            # volumes and never removes one by script, and a label would let
+            # the session's cleanup and mb dev clean remove them.
             command([*compose, "up", "-d", "--wait"], root, environment)
             status = command(
                 [*compose, "ps", "--format", "json", "restore"], root, environment

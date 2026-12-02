@@ -6,6 +6,8 @@ from types import ModuleType
 import pytest
 import testkit
 
+from metrics_book.dev.test_resources import owned_arguments
+
 REPOSITORY = Path(__file__).resolve().parents[2]
 PREFIX = f"mb-{REPOSITORY.name}-packages"
 HASH = "9618695a6ec4f50412e7072e5d78910a00b4111d0b9b549e4a3d60bc321e7807"
@@ -20,7 +22,11 @@ NO_SYSTEM_PIP = (
 
 def docker(*args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        ["docker", *args], cwd=REPOSITORY, text=True, capture_output=True, check=False
+        ["docker", *owned_arguments(args)],
+        cwd=REPOSITORY,
+        text=True,
+        capture_output=True,
+        check=False,
     )
 
 

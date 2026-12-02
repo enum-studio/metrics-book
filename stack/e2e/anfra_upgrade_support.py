@@ -356,7 +356,7 @@ def engine_versions(stack: E2eStack) -> Iterator[dict[str, str]]:
             timeout=30,
         ).splitlines()
         if containers:
-            run(["docker", "rm", "--force", *containers], timeout=30)
+            run(["docker", "rm", "--force", "--volumes", *containers], timeout=30)
 
     with (
         TemporaryDirectory(prefix="mb_anfra_upgrade_") as directory,
