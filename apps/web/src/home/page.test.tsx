@@ -1103,6 +1103,167 @@ it("reads definitions and values for the first 8 metric tiles only, and neither 
   expect(definitions).toHaveLength(8);
 });
 
+describe("Key numbers", () => {
+  const leading = (name: string, tier: string | null) => ({
+    ...metric(name),
+    tier,
+  });
+  // Ten north stars between a driver and a guardrail, across two areas.
+  const LEADING: Tree = {
+    ...TREE,
+    domains: [
+      {
+        name: "sales",
+        metrics: [
+          leading("d0", "driver"),
+          ...["n0", "n1", "n2", "n3", "n4"].map((name) =>
+            leading(name, "north_star"),
+          ),
+          leading("g0", "guardrail"),
+        ],
+      },
+      {
+        name: "costs",
+        metrics: ["n5", "n6", "n7", "n8", "n9"].map((name) =>
+          leading(name, "north_star"),
+        ),
+      },
+    ],
+  };
+  const withLeads = (cache: QueryClient) => {
+    cache.setQueryData(treeQuery.queryKey, LEADING);
+  };
+  const keyHrefs = () => hrefs("[data-home-section=key-numbers] a");
+
+  it("leads the visitor's home with one tile per north star metric, in catalog order, at most 8", async () => {
+    await open((cache) => {
+      cache.setQueryData(meQuery.queryKey, DEMO);
+      withLeads(cache);
+      cache.setQueryData(metricQuery("shop.n0").queryKey, definition("n0"));
+      cache.setQueryData(
+        valuesQuery("shop.n0", resolveView(BLOCK, {})).queryKey,
+        answer("1234", 0.125, ["1", "2", "3"]),
+      );
+    });
+    expect(sections()).toEqual(["key-numbers", "team"]);
+    expect(document.querySelector("#home-key-numbers")?.textContent).toBe(
+      "Key numbers",
+    );
+    expect(keyHrefs()).toEqual(
+      ["n0", "n1", "n2", "n3", "n4", "n5", "n6", "n7"].map(
+        (name) => `/catalog/metrics/shop/${name}`,
+      ),
+    );
+    const first = document.querySelector("[data-key-number='shop.n0']");
+    expect(first?.textContent).toContain("Metric n0");
+    expect(first?.textContent).toContain(formatValue("1234", "#,##0", BRAND));
+    expect(
+      first?.querySelector("[data-home-change]")?.getAttribute("data-verdict"),
+    ).toBe("better");
+    expect(first?.querySelector("[data-line]")).not.toBeNull();
+    // The visitor cannot pin, so a tile has no menu.
+    expect(document.querySelector("button")).toBeNull();
+  });
+
+  it("leaves a tile empty when its values read is refused, and keeps the page", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+      const request = input instanceof Request ? input : new Request(input);
+      const path = new URL(request.url).pathname;
+      if (/^\/api\/v1\/metrics\/shop\.n\d+$/u.test(path))
+        return Promise.resolve(
+          Response.json(definition(path.split(".").at(-1) ?? "")),
+        );
+      return Promise.resolve(
+        Response.json(
+          { code: "access.denied", message: "Refused." },
+          { status: 403 },
+        ),
+      );
+    });
+    await open(
+      (cache) => {
+        cache.setQueryData(meQuery.queryKey, DEMO);
+        withLeads(cache);
+      },
+      "/",
+      true,
+    );
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(sections()).toEqual(["key-numbers", "team"]);
+    const values = [
+      ...document.querySelectorAll(
+        "[data-home-section=key-numbers] [data-home-value]",
+      ),
+    ].map((value) => value.getAttribute("data-home-value"));
+    expect(values).toEqual(Array.from({ length: 8 }, () => "none"));
+    expect(document.querySelector("[role=alert]")).toBeNull();
+  });
+
+  it("shows a person with no pins the key numbers between the line on pinning and the team", async () => {
+    await open((cache) => {
+      asPerson({ team: [TEAM] })(cache);
+      withLeads(cache);
+    });
+    expect(sections()).toEqual(["key-numbers", "team-finance"]);
+    expect(document.querySelector("[data-home-pin-hint]")).not.toBeNull();
+    expect(keyHrefs()).toHaveLength(8);
+    expect(
+      document.querySelector("[data-home-section=key-numbers] button"),
+    ).toBeNull();
+  });
+
+  it("shows a person whose pins hold no metric the key numbers above Pinned", async () => {
+    await open((cache) => {
+      asPerson({
+        pins: [
+          {
+            kind: "page",
+            target: "finance/profit",
+            position: 0,
+            label: "Profit",
+            href: "/pages/finance/profit",
+            state: "ok",
+          },
+        ],
+      })(cache);
+      withLeads(cache);
+    });
+    expect(sections()).toEqual(["key-numbers", "pins", "team"]);
+  });
+
+  it("leaves them out for a person with a pinned metric", async () => {
+    await open((cache) => {
+      asPerson({ pins: [metricPin("m0", 0)] })(cache);
+      withLeads(cache);
+    });
+    expect(sections()).not.toContain("key-numbers");
+    expect(sections()).toContain("pins");
+  });
+
+  it("leaves them out when no metric is a north star", async () => {
+    await open((cache) => {
+      cache.setQueryData(meQuery.queryKey, DEMO);
+      cache.setQueryData(treeQuery.queryKey, {
+        ...LEADING,
+        domains: LEADING.domains.map((domain) => ({
+          ...domain,
+          metrics: domain.metrics.map((each) => ({
+            ...each,
+            tier: "driver",
+          })),
+        })),
+      });
+    });
+    expect(sections()).toEqual(["team"]);
+    act(() => root?.unmount());
+    document.body.replaceChildren();
+    await open(asPerson());
+    expect(sections()).toEqual(["team"]);
+  });
+});
+
 const visited = (
   kind: RecentItem["kind"],
   target: string,
