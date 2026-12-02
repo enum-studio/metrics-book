@@ -2,6 +2,7 @@
 
 import os
 import time
+from contextlib import suppress
 from dataclasses import asdict, replace
 from datetime import UTC, datetime
 from difflib import get_close_matches
@@ -51,6 +52,8 @@ from metrics_book.checks.report import (
     report,
     run_planned,
     sample_load,
+    summary_table,
+    total_tests,
 )
 from metrics_book.checks.runner import (
     CheckResult,
@@ -347,7 +350,13 @@ def command(
     check with a started line and no result was still running. Each test
     suite's junit lands beside the file as <run_id>-<index>.xml when it ends.
     With --json, stderr names the progress file first and then each check's
-    start and end, in seconds since the run began. At start, the run keeps
+    start and end, in seconds since the run began. A test check (pytest,
+    Vitest) carries tests: total, passed, failed, errors and skipped, read
+    from its junit; its end line and result line show them, and the run's
+    tests adds them up. Without --json, a terminal shows the running checks
+    on one redrawn line, and other output gets a plain start line on stderr.
+    Every run ends with one table of every check: status, test counts and
+    seconds; on stdout, or on stderr beside --json. At start, the run keeps
     the 10 newest progress files and unfinished files owned by live processes.
     PIDs in file names and run_id are zero-padded to 10 digits.
     --dry-run leaves progress files alone.
@@ -902,6 +911,10 @@ def command(
             f"busy {busy_cpus} CPUs, load max {max(load)}",
             err=True,
         )
+    # The closing table goes where the run's log goes: stderr beside --json.
+    with suppress(BrokenPipeError):
+        typer.echo("\n" + summary_table(results, not_run, duration_ms), err=json_output)
+    totals = total_tests(results)
     report(
         "check",
         results,
@@ -925,6 +938,7 @@ def command(
             "budget": parsed_jobs,
             **({"budget_basis": asdict(budget)} if budget is not None else {}),
             "duration_ms": duration_ms,
+            "tests": asdict(totals) if totals is not None else None,
             "load": load,
             "busy_cpus": busy_cpus,
             "services": services.services,

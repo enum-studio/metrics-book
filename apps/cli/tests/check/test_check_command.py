@@ -35,7 +35,8 @@ def test_a_passing_run_prints_one_line_per_check_and_exits_zero(
 ) -> None:
     result = CliRunner().invoke(app, ["check", "--area"])
 
-    lines = result.stdout.strip().splitlines()
+    finished, table = result.stdout.strip().split("\n\n")
+    lines = finished.splitlines()
     assert result.exit_code == 0
     assert {line.split(": ")[0] for line in lines} >= {
         "ruff_check",
@@ -44,6 +45,28 @@ def test_a_passing_run_prints_one_line_per_check_and_exits_zero(
         "pytest apps/cli",
     }
     assert all(re.fullmatch(r".+: pass  python  \d+\.\ds", line) for line in lines)
+    # Then one table row per check, and a line that adds them up.
+    header, *rows, total = table.splitlines()
+    assert header.split() == [
+        "check",
+        "status",
+        "passed",
+        "failed",
+        "errors",
+        "skipped",
+        "time",
+    ]
+    # Results print as they finish; the table is in plan order.
+    assert sorted(row.split("  ")[0] for row in rows) == sorted(
+        line.split(": ")[0] for line in lines
+    )
+    assert re.fullmatch(rf"{len(lines)} checks: {len(lines)} passed; \d+\.\ds", total)
+    # Without a terminal, each start is a plain line on stderr.
+    assert {
+        line.split("] start ")[1]
+        for line in result.stderr.splitlines()
+        if "] start " in line
+    } == {line.split(": ")[0] for line in lines}
 
 
 def test_a_failing_check_exits_non_zero_and_shows_its_output(
@@ -72,6 +95,9 @@ def test_json_is_the_only_thing_on_stdout_and_has_the_documented_shape(
     assert document["critical_path"] in by_name
     assert all(entry["started_ms"] >= 0 for entry in by_name.values())
     assert isinstance(document["duration_ms"], int) and document["duration_ms"] >= 0
+    # The fake runner writes no junit, so no check counted tests.
+    assert document["tests"] is None
+    assert all("tests" not in entry for entry in by_name.values())
     assert (result.exit_code, document["passed"], document["ok"]) == (1, False, False)
     assert all(
         set(entry)

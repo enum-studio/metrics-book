@@ -2,13 +2,16 @@
 
 import json
 import os
+import shutil
+import sys
+import time
 from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager, suppress
 from dataclasses import asdict, replace
 from datetime import datetime
 from pathlib import Path
 from threading import Event, Lock, Thread
-from typing import NoReturn
+from typing import NoReturn, TextIO
 
 import typer
 
@@ -19,6 +22,7 @@ from metrics_book.checks.runner import (
     FinishObserver,
     Runner,
     StartObserver,
+    TestCounts,
     completed_checks,
     format_result,
 )
@@ -81,31 +85,153 @@ def run_planned(
     With a progress file, each check appends a started line when it starts and
     its result the moment it ends, so a killed run keeps what it learned. With
     --json, stderr shows each start and end with seconds since the run began.
+    Without --json, a progress file also shows what is running: on a terminal,
+    one line under the results that is redrawn as checks start and end;
+    otherwise, each start as a plain line on stderr.
     """
     results: dict[int, CheckResult] = {}
     on_start = on_finish = None
+    planned = list(planned)
+    running = None
     if progress is not None:
         planned = [
             _test_report(each, progress.parent / f"{run_id}-{index}.xml")
             for index, each in enumerate(planned)
         ]
         on_start, on_finish = _progress_observers(progress, run_id, log=json_output)
-    for index, outcome in completed_checks(
-        planned,
-        runner,
-        root,
-        jobs=jobs,
-        run_started=run_started,
-        reap_created=reap_created,
-        on_start=on_start,
-        on_finish=on_finish,
-        expected_seconds=expected_seconds,
-        expected_cpus=expected_cpus,
-    ):
-        results[index] = outcome
         if not json_output:
-            typer.echo(format_result(outcome, prefix=prefix_output))
+            running = RunningLine(
+                sys.stdout if interactive(sys.stdout) else None,
+                len(planned),
+                time.perf_counter() if run_started is None else run_started,
+            )
+            on_start, on_finish = running.observe(on_start, on_finish)
+    try:
+        for index, outcome in completed_checks(
+            planned,
+            runner,
+            root,
+            jobs=jobs,
+            run_started=run_started,
+            reap_created=reap_created,
+            on_start=on_start,
+            on_finish=on_finish,
+            expected_seconds=expected_seconds,
+            expected_cpus=expected_cpus,
+        ):
+            results[index] = outcome
+            if running is not None:
+                running.echo(format_result(outcome, prefix=prefix_output))
+            elif not json_output:
+                typer.echo(format_result(outcome, prefix=prefix_output))
+    finally:
+        if running is not None:
+            running.close()
     return [results[index] for index in sorted(results)]
+
+
+def interactive(stream: TextIO) -> bool:
+    """Whether a redrawn line suits the stream: a terminal that is not dumb."""
+    try:
+        return stream.isatty() and os.environ.get("TERM", "") != "dumb"
+    except (AttributeError, ValueError):
+        return False
+
+
+class RunningLine:
+    """Shows which checks are running while mb check runs.
+
+    On a terminal, the last line names the running checks with how long each
+    has run, and is redrawn each second and as checks start and end; results
+    print above it. Without a terminal, each start is one plain line on
+    stderr, and nothing is redrawn.
+    """
+
+    def __init__(self, terminal: TextIO | None, total: int, run_started: float):
+        self.terminal = terminal
+        self.total = total
+        self.run_started = run_started
+        self.running: dict[str, float] = {}
+        self.done = 0
+        self.lock = Lock()
+        self.stopped = Event()
+        self.shown = False
+        self.ticker: Thread | None = None
+        if terminal is not None:
+            self.ticker = Thread(target=self._tick, daemon=True)
+            self.ticker.start()
+
+    def observe(
+        self, on_start: StartObserver | None, on_finish: FinishObserver | None
+    ) -> tuple[StartObserver, FinishObserver]:
+        def started(invocation: Invocation, started_ms: int, order: int) -> None:
+            if on_start is not None:
+                on_start(invocation, started_ms, order)
+            with self.lock:
+                self.running[invocation.name] = time.perf_counter()
+                if self.terminal is None:
+                    with suppress(BrokenPipeError):
+                        typer.echo(
+                            f"[{started_ms / 1000:8.1f}s] start {invocation.name}",
+                            err=True,
+                        )
+                else:
+                    self._draw()
+
+        def finished(result: CheckResult, stopped: bool) -> None:
+            if on_finish is not None:
+                on_finish(result, stopped)
+            with self.lock:
+                self.running.pop(result.name, None)
+                self.done += 1
+                if self.terminal is not None:
+                    self._draw()
+
+        return started, finished
+
+    def echo(self, text: str) -> None:
+        with self.lock:
+            self._clear()
+            typer.echo(text, file=self.terminal)
+            if self.terminal is not None:
+                self._draw()
+
+    def close(self) -> None:
+        self.stopped.set()
+        if self.ticker is not None:
+            self.ticker.join()
+        with self.lock:
+            self._clear()
+
+    def _tick(self) -> None:
+        while not self.stopped.wait(1):
+            with self.lock:
+                self._draw()
+
+    def _clear(self) -> None:
+        if self.terminal is not None and self.shown:
+            self.terminal.write("\r\x1b[2K")
+            self.terminal.flush()
+            self.shown = False
+
+    def _draw(self) -> None:
+        if self.terminal is None or self.stopped.is_set():
+            return
+        now = time.perf_counter()
+        names = ", ".join(
+            f"{name} {now - since:.0f}s"
+            for name, since in sorted(self.running.items(), key=lambda item: item[1])
+        )
+        line = (
+            f"running {len(self.running)}, done {self.done} of {self.total},"
+            f" {now - self.run_started:.0f}s: {names or 'waiting'}"
+        )
+        width = shutil.get_terminal_size().columns - 1
+        if len(line) > width:
+            line = line[: max(0, width - 3)] + "..."
+        self.terminal.write("\r\x1b[2K" + line)
+        self.terminal.flush()
+        self.shown = True
 
 
 def _progress_observers(
@@ -153,7 +279,8 @@ def _progress_observers(
                 "duration_seconds": result.duration_ms / 1000,
             },
             f"[{ended:8.1f}s] end {result.name}: {status}"
-            f" after {result.duration_ms / 1000:.1f}s{cpu}",
+            + (f" ({result.tests.describe()})" if result.tests is not None else "")
+            + f" after {result.duration_ms / 1000:.1f}s{cpu}",
         )
 
     return on_start, on_finish
@@ -284,7 +411,8 @@ def result_entry(result: CheckResult, check: Check) -> dict[str, object]:
             if key not in {"completed_at", "exit_code"}
             and (key != "findings" or value)
             and (
-                key not in {"partial_dataflow", "partial_parsing"} or value is not None
+                key not in {"partial_dataflow", "partial_parsing", "tests"}
+                or value is not None
             )
         },
         **asdict(check),
@@ -320,3 +448,78 @@ def progress_in_use(path: Path) -> bool:
         # A live writer may still be appending the last JSON line.
         return True
     return not (isinstance(last, dict) and last.get("status") == "finished")
+
+
+def total_tests(results: Iterable[CheckResult]) -> TestCounts | None:
+    """The test counts of every test check added up; None when none ran."""
+    counted = [each.tests for each in results if each.tests is not None]
+    if not counted:
+        return None
+    return TestCounts(
+        *(
+            sum(getattr(each, field) for each in counted)
+            for field in ("total", "passed", "failed", "errors", "skipped")
+        )
+    )
+
+
+def summary_table(
+    results: list[CheckResult], not_run: Iterable[str], duration_ms: int
+) -> str:
+    """One row per check in plan order: status, test counts and seconds.
+
+    Plain text with no colour or redrawing, so a log reads the same as a
+    terminal. A check that is not a test check shows `-` for its counts; one
+    the run never started shows `not run`. The last line adds it all up.
+    """
+    header = ("check", "status", "passed", "failed", "errors", "skipped", "time")
+    rows = [
+        (
+            each.name,
+            "pass" if each.passed else "FAIL",
+            *(
+                (
+                    f"{each.tests.passed:,}",
+                    f"{each.tests.failed:,}",
+                    f"{each.tests.errors:,}",
+                    f"{each.tests.skipped:,}",
+                )
+                if each.tests is not None
+                else ("-",) * 4
+            ),
+            f"{each.duration_ms / 1000:.1f}s",
+        )
+        for each in results
+    ]
+    missing = list(not_run)
+    rows += [(name, "not run", "", "", "", "", "") for name in missing]
+    widths = [max(len(row[column]) for row in [header, *rows]) for column in range(7)]
+
+    def line(row: tuple[str, ...]) -> str:
+        cells = [
+            cell.ljust(width) if column < 2 else cell.rjust(width)
+            for column, (cell, width) in enumerate(zip(row, widths, strict=True))
+        ]
+        return "  ".join(cells).rstrip()
+
+    failed = sum(not each.passed for each in results)
+    status = ", ".join(
+        part
+        for part in (
+            f"{len(results) - failed} passed",
+            f"{failed} failed" if failed else "",
+            f"{len(missing)} not run" if missing else "",
+        )
+        if part
+    )
+    totals = total_tests(results)
+    tests = f"; tests: {totals.describe()}" if totals is not None else ""
+    checks = len(results) + len(missing)
+    noun = "check" if checks == 1 else "checks"
+    return "\n".join(
+        [
+            line(header),
+            *map(line, rows),
+            f"{checks} {noun}: {status}{tests}; {duration_ms / 1000:.1f}s",
+        ]
+    )
