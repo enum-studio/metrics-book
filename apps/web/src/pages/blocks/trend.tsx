@@ -4,7 +4,7 @@ import {
   relativeChange,
   type NumberBrand,
 } from "@metrics-book/charts";
-import { trendTabPlanned } from "@metrics-book/charts/page-queries";
+import { partNames, trendTabPlanned } from "@metrics-book/charts/page-queries";
 import { useQuery } from "@tanstack/react-query";
 import { ChartLine, Table } from "lucide-react";
 import { useNavigate, useLocation } from "@tanstack/react-router";
@@ -185,9 +185,7 @@ function TrendLine({
     props,
     grain,
     descriptor ?? undefined,
-    planned
-      ? partSource(read ?? undefined, `trend:${String(index)}`)
-      : undefined,
+    planned ? partSource(read ?? undefined, partNames.trend(index)) : undefined,
   );
   const trend = useQuery(
     descriptor === null || (planned && read === null)

@@ -22,6 +22,7 @@ import { exportFormat } from "./export-formats";
 import { pageAlertChoices } from "./metric-alert-choices";
 import { ClearFilters, usePageFilters, useSharedFilters } from "./use-filters";
 import { PageReadContext, pageReadQuery } from "./page-read";
+import { usePageViewer } from "./viewer";
 import { ViewTabs } from "./views";
 
 const route = getRouteApi("/shell/wide/pages/$");
@@ -67,16 +68,25 @@ export default function PageScreen() {
     format === undefined &&
     search.export !== "present" &&
     page.data !== undefined;
+  // The read names who reads: another person, or viewing as one, never
+  // shares a read. It waits for the account, so it starts once.
+  const viewer = usePageViewer(true);
   const readOptions = pageReadQuery(
     path,
     ownFilters,
     page.data?.parameter?.value ?? null,
+    viewer ?? null,
   );
   useQuery({
     ...readOptions,
     // Blocks listen to the read themselves; the page only starts it.
     notifyOnChangeProps: [],
-    ...(!(reading && shared.settled && values !== undefined) && {
+    ...(!(
+      reading &&
+      shared.settled &&
+      values !== undefined &&
+      viewer !== undefined
+    ) && {
       enabled: false,
     }),
   });

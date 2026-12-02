@@ -58,6 +58,32 @@ export function figureRanges(
   return guideRanges(today);
 }
 
+/** A period of a metric's part in a page read. */
+export type PartPeriod = "current" | "comparison" | "spark" | "previous_spark";
+
+/**
+ * The names a page read gives a block's parts. The planner names its asks
+ * with these and the browser asks for its parts with them, so the two sides
+ * cannot drift apart. A metric's part is its prefix and a period:
+ * `tile:0:current`, `figure:shop.orders:comparison`.
+ */
+export const partNames = {
+  tile: (index: number) => `tile:${String(index)}`,
+  trend: (index: number) => `trend:${String(index)}`,
+  figure: (ref: { dataset: string; metric: string }) =>
+    `figure:${ref.dataset}.${ref.metric}`,
+  notice: "notice",
+  table: "table",
+  statement: "statement",
+  /**
+   * A guide block's own refusal, when the catalog refuses the list its
+   * figures come from: every figure of that block fails with it.
+   */
+  figures: "figures",
+  /** One period of a metric's part. */
+  period: (prefix: string, period: PartPeriod) => `${prefix}:${period}`,
+} as const;
+
 /** A block a project's script draws (`draw:`) instead of the built-in drawing. */
 export const drawnByScript = (inputs: Readonly<Record<string, unknown>>) =>
   inputs.draw !== undefined;

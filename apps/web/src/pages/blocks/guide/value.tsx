@@ -4,7 +4,7 @@ import {
   relativeChange,
   type NumberBrand,
 } from "@metrics-book/charts";
-import { figureRanges } from "@metrics-book/charts/page-queries";
+import { figureRanges, partNames } from "@metrics-book/charts/page-queries";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { ApiError } from "../../../api/client";
@@ -157,7 +157,7 @@ export function changeOf(
 
 /** A guide figure's parts in the page read: `figure:<dataset>.<metric>`. */
 export const figureSource = (read: BlockRead | undefined, metric: MetricRef) =>
-  partSource(read, `figure:${metric.dataset}.${metric.metric}`);
+  partSource(read, partNames.figure(metric));
 
 /**
  * One metric's value over the guide period and its change on the same period

@@ -3,7 +3,7 @@ import { useQueries, useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { formatValue } from "@metrics-book/charts";
-import { tableRecordKey } from "@metrics-book/charts/page-queries";
+import { partNames, tableRecordKey } from "@metrics-book/charts/page-queries";
 import { brandQuery } from "../../../shell/brand";
 import { DataRow, DataTable, type Column } from "../../../shell/data-table";
 import { Loading } from "../../../shell/states";
@@ -60,7 +60,7 @@ export default function Table(props: BlockProps) {
     recordKey,
     viewer ?? undefined,
     descriptors,
-    partSource(read ?? undefined, "table"),
+    partSource(read ?? undefined, partNames.table),
   );
   const answer = useQuery(
     viewer == null || read === null ? { ...query, enabled: false } : query,

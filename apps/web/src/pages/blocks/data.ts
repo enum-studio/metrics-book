@@ -1,3 +1,4 @@
+import { partNames, type PartPeriod } from "@metrics-book/charts/page-queries";
 import { queryOptions, type QueryClient } from "@tanstack/react-query";
 import { api, ApiError, read } from "../../api/client";
 import {
@@ -103,12 +104,12 @@ const fromPart = (
   client: QueryClient,
   signal: AbortSignal,
   source: PartSource,
-  part: string,
+  part: PartPeriod,
   date: string | null,
 ) =>
   date === null
     ? Promise.resolve(null)
-    : pagePart(client, source, `${source.name}:${part}`, signal);
+    : pagePart(client, source, partNames.period(source.name, part), signal);
 
 /**
  * A tile's totals, comparison and weekly sparkline, with the comparison
@@ -144,11 +145,11 @@ export const tileQuery = (
         (await metricDefinition(client, ref, descriptor?.viewer));
       const { label, format, direction, hero } = tileDefinition(metric, ref);
       const date = metric.values?.date ?? null;
-      const scalar = (range: Range, part: string) =>
+      const scalar = (range: Range, part: PartPeriod) =>
         source === undefined
           ? metricValueData(client, signal, ref, range, input, date)
           : fromPart(client, signal, source, part, date).then(valueData);
-      const series = (range: Range, part: string) =>
+      const series = (range: Range, part: PartPeriod) =>
         source === undefined
           ? metricSeriesData(client, signal, ref, range, "week", input, date)
           : fromPart(client, signal, source, part, date).then(seriesData);
@@ -406,7 +407,7 @@ export const trendQuery = (
             suggestion: `Add datasets.${ref.dataset}.date in semantic/metric_values.yml`,
           },
         );
-      const series = (range: Range, part: string) =>
+      const series = (range: Range, part: PartPeriod) =>
         source === undefined
           ? metricSeriesData(client, signal, ref, range, grain, input, date)
           : fromPart(client, signal, source, part, date).then(seriesData);

@@ -3,6 +3,7 @@ import { trendGrain } from "@metrics-book/charts/page-filters";
 import {
   columnsOf,
   drawnByScript,
+  partNames,
   readPlansTable,
   seriesAql,
   statementLabel,
@@ -10,6 +11,7 @@ import {
   tableQuery,
   tableRecordKey,
   trendTabPlanned,
+  type PartPeriod,
   type TableSchema,
 } from "@metrics-book/charts/page-queries";
 import type { OwnAsk, PageAsk, ScalarAsk } from "./page-plan.js";
@@ -192,40 +194,47 @@ export async function pageAsks(
       });
     /** A guide figure: the metric over the figure period and its comparison. */
     async function figure(ref: MetricRef) {
-      const name = `figure:${ref.dataset}.${ref.metric}`;
-      const date = await refusing(`${name}:current`, dateOf(ref));
+      const name = partNames.figure(ref);
+      const current = partNames.period(name, "current");
+      const date = await refusing(current, dateOf(ref));
       if (date === null) return;
-      asks.push(scalar(`${name}:current`, ref, date, context.figures.range));
+      asks.push(scalar(current, ref, date, context.figures.range));
       if (context.figures.comparison !== null)
         asks.push(
-          scalar(`${name}:comparison`, ref, date, context.figures.comparison),
+          scalar(
+            partNames.period(name, "comparison"),
+            ref,
+            date,
+            context.figures.comparison,
+          ),
         );
     }
 
     if (kind === "kpi_tiles") {
       for (const [index, ref] of refsOf(inputs.metrics).entries()) {
-        const name = `tile:${String(index)}`;
-        const date = await refusing(`${name}:current`, dateOf(ref));
+        const name = partNames.tile(index);
+        const part = (period: PartPeriod) => partNames.period(name, period);
+        const date = await refusing(part("current"), dateOf(ref));
         if (date === null) continue;
-        asks.push(scalar(`${name}:current`, ref, date, range));
+        asks.push(scalar(part("current"), ref, date, range));
         if (comparison !== null)
-          asks.push(scalar(`${name}:comparison`, ref, date, comparison));
+          asks.push(scalar(part("comparison"), ref, date, comparison));
         if (inputs.sparkline !== true) continue;
-        asks.push(series(`${name}:spark`, ref, date, range, "week"));
+        asks.push(series(part("spark"), ref, date, range, "week"));
         if (comparison !== null)
           asks.push(
-            series(`${name}:previous_spark`, ref, date, comparison, "week"),
+            series(part("previous_spark"), ref, date, comparison, "week"),
           );
       }
     } else if (kind === "trend") {
       const grain = trendGrain(inputs.grain, range);
       for (const [index, ref] of refsOf(inputs.metrics).entries()) {
         if (!trendTabPlanned(inputs, index)) continue;
-        const name = `trend:${String(index)}`;
+        const name = partNames.trend(index);
         // A tab's refusal is its own; the trend's other tabs still read.
         let date: string | null;
         try {
-          date = await refusing(`${name}:current`, dateOf(ref));
+          date = await refusing(partNames.period(name, "current"), dateOf(ref));
         } catch (error) {
           if (!(error instanceof RefusedAsk)) throw error;
           refused.push({ ...at, part: error.part, error: error.cause });
@@ -234,7 +243,7 @@ export async function pageAsks(
         if (date === null) {
           refused.push({
             ...at,
-            part: `${name}:current`,
+            part: partNames.period(name, "current"),
             error: new ServiceError(
               400,
               "metric_values.not_offered",
@@ -249,24 +258,35 @@ export async function pageAsks(
           });
           continue;
         }
-        asks.push(series(`${name}:current`, ref, date, range, grain));
+        asks.push(
+          series(partNames.period(name, "current"), ref, date, range, grain),
+        );
         if (inputs.compare !== false && comparison !== null)
-          asks.push(series(`${name}:comparison`, ref, date, comparison, grain));
+          asks.push(
+            series(
+              partNames.period(name, "comparison"),
+              ref,
+              date,
+              comparison,
+              grain,
+            ),
+          );
       }
     } else if (kind === "notice") {
       const ref = refOf(inputs.metric);
       if (ref === undefined) return;
-      const date = await refusing("notice:current", dateOf(ref));
-      if (date !== null) asks.push(scalar("notice:current", ref, date, range));
+      const part = partNames.period(partNames.notice, "current");
+      const date = await refusing(part, dateOf(ref));
+      if (date !== null) asks.push(scalar(part, ref, date, range));
     } else if (kind === "table") {
-      const table = await refusing("table", tableAsk(inputs));
-      if (table !== null) asks.push(own("table", table));
+      const table = await refusing(partNames.table, tableAsk(inputs));
+      if (table !== null) asks.push(own(partNames.table, table));
     } else if (kind === "statement") {
       const { label, dataset } = inputs;
       if (label === undefined || context.parameter === null) return;
       if (!statementLabel(label) || typeof dataset !== "string")
         throw new RefusedAsk(
-          "statement",
+          partNames.statement,
           new ServiceError(
             400,
             "invalid_query",
@@ -280,7 +300,9 @@ export async function pageAsks(
             },
           ),
         );
-      asks.push(own("statement", { dataset, ...statementQuery(label) }));
+      asks.push(
+        own(partNames.statement, { dataset, ...statementQuery(label) }),
+      );
     } else if (
       drawnByScript(inputs) &&
       (kind === "equation" || kind === "areas" || kind === "metrics")
@@ -292,14 +314,14 @@ export async function pageAsks(
       const root = refOf(inputs.metric);
       if (root === undefined) return;
       const terms = await refusing(
-        `figure:${root.dataset}.${root.metric}:current`,
+        partNames.period(partNames.figure(root), "current"),
         lookups.terms(root),
       );
       for (const ref of [...terms, root]) await figure(ref);
     } else if (kind === "areas") {
-      const metrics = (await refusing("figures", listedMetrics())).filter(
-        (metric) => !buildingBlock(metric),
-      );
+      const metrics = (
+        await refusing(partNames.figures, listedMetrics())
+      ).filter((metric) => !buildingBlock(metric));
       const names = [...new Set(metrics.map((metric) => metric.area))].filter(
         Boolean,
       );
@@ -317,7 +339,7 @@ export async function pageAsks(
     } else if (kind === "metrics") {
       // Every metric the block may show, also those behind "Show all": they
       // merge into the same scalar queries, so the click reads nothing.
-      const metrics = await refusing("figures", listedMetrics());
+      const metrics = await refusing(partNames.figures, listedMetrics());
       for (const metric of metrics)
         if (
           metric.area === inputs.area &&

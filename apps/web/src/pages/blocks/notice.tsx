@@ -1,4 +1,5 @@
 import { formatValue } from "@metrics-book/charts";
+import { partNames } from "@metrics-book/charts/page-queries";
 import { useQuery } from "@tanstack/react-query";
 import { brandQuery } from "../../shell/brand";
 import { Loading } from "../../shell/states";
@@ -39,7 +40,7 @@ function Sentence({
     metric,
     { filters, parameter },
     descriptor ?? undefined,
-    partSource(read ?? undefined, "notice"),
+    partSource(read ?? undefined, partNames.notice),
   );
   const notice = useQuery(
     descriptor === null || read === null ? { ...query, enabled: false } : query,

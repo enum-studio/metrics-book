@@ -1,4 +1,4 @@
-import { tableRecordKey } from "@metrics-book/charts/page-queries";
+import { partNames, tableRecordKey } from "@metrics-book/charts/page-queries";
 import { queryOptions } from "@tanstack/react-query";
 import { reportDataset } from "../../../reports/data";
 import { datasetQuery } from "../../../catalog/dataset/queries";
@@ -21,7 +21,12 @@ import { accountQueryReference } from "../../../api/account-reference";
 import { statementQuery } from "../statement/data";
 import { trendAnnotations } from "../data";
 import type { PreviewViewer } from "../../preview-context";
-import { partSource, readKeyed, type BlockRead } from "../../page-read";
+import {
+  partSource,
+  queryPart,
+  readKeyed,
+  type BlockRead,
+} from "../../page-read";
 import { metricRef, metricRefs, type BlockProps } from "../types";
 
 function requireViewer(viewer: PageViewer | null) {
@@ -66,7 +71,7 @@ export const customDataQuery = (
       partSource(read, "custom"),
     ),
     retry: false,
-    queryFn: async ({ client }) => {
+    queryFn: async ({ client, signal }) => {
       const { inputs } = props;
       if (inputs.block === "custom") {
         if (!Array.isArray(inputs.datasets))
@@ -137,8 +142,11 @@ export const customDataQuery = (
         case "statement":
           return {
             datasets: {},
-            data: await client.query(
-              statementQuery(props, partSource(read, "statement")),
+            data: await queryPart(
+              client,
+              statementQuery(props, partSource(read, partNames.statement)),
+              read,
+              signal,
             ),
           };
         case "prose":
@@ -218,7 +226,8 @@ export const customDataQuery = (
             props.recordTypes,
             privateViewer === null,
           );
-          const result = await client.query(
+          const result = await queryPart(
+            client,
             tableQuery(
               inputs,
               props.filters,
@@ -226,8 +235,10 @@ export const customDataQuery = (
               key,
               viewer ?? undefined,
               descriptors,
-              partSource(read, "table"),
+              partSource(read, partNames.table),
             ),
+            read,
+            signal,
           );
           const columns = columnsOf(inputs).filter(
             (column) => privateViewer !== null || column.kind !== "record",
@@ -298,13 +309,16 @@ export const customDataQuery = (
             datasets: {},
             data: await Promise.all(
               metricRefs(inputs.metrics).map((ref, index) =>
-                client.query(
+                queryPart(
+                  client,
                   tileData(
                     ref,
                     props,
                     metricScope(viewer, ref, descriptors),
-                    partSource(read, `tile:${String(index)}`),
+                    partSource(read, partNames.tile(index)),
                   ),
+                  read,
+                  signal,
                 ),
               ),
             ),
@@ -316,14 +330,17 @@ export const customDataQuery = (
             datasets: {},
             data: await Promise.all(
               metricRefs(inputs.metrics).map(async (ref, index) => {
-                const trend = await client.query(
+                const trend = await queryPart(
+                  client,
                   trendData(
                     ref,
                     props,
                     undefined,
                     metricScope(viewer, ref, descriptors),
-                    partSource(read, `trend:${String(index)}`),
+                    partSource(read, partNames.trend(index)),
                   ),
+                  read,
+                  signal,
                 );
                 if (
                   viewer === null ||
@@ -352,13 +369,16 @@ export const customDataQuery = (
           return {
             datasets: {},
             data: [
-              await client.query(
+              await queryPart(
+                client,
                 noticeData(
                   ref,
                   props,
                   metricScope(viewer, ref, descriptors),
-                  partSource(read, "notice"),
+                  partSource(read, partNames.notice),
                 ),
+                read,
+                signal,
               ),
             ],
           };

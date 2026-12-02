@@ -1,6 +1,7 @@
 import { queryOptions } from "@tanstack/react-query";
 import { api, ApiError, read } from "../../../api/client";
 import {
+  partNames,
   statementLabel,
   statementQuery as statementAql,
 } from "@metrics-book/charts/page-queries";
@@ -49,7 +50,7 @@ export const statementQuery = (props: BlockProps, source?: PartSource) =>
                 }),
               ),
             )
-          : await pagePart(client, source, "statement", signal);
+          : await pagePart(client, source, partNames.statement, signal);
       if (answer.total_rows > 1)
         throw new ApiError(
           422,

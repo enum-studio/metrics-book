@@ -18,6 +18,7 @@ import { treeQuery } from "../api/catalog";
 import { pageQuery, shellQuery, type Page, type Shell } from "./data";
 import type { FilterSearch } from "./filters";
 import { pageReadQuery, startSnapshot, type PartSource } from "./page-read";
+import type { PageViewer } from "./viewer";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 beforeEach(() => {
@@ -165,9 +166,16 @@ export function seedRead(
     filters = {},
     parameter = null,
     path = PAGE.path,
-  }: { filters?: FilterSearch; parameter?: string | null; path?: string } = {},
+    viewer = "person:viewer",
+  }: {
+    filters?: FilterSearch;
+    parameter?: string | null;
+    path?: string;
+    /** Who reads: the account `openAt` signs in as, unless a test changes it. */
+    viewer?: PageViewer | null;
+  } = {},
 ) {
-  const key = pageReadQuery(path, filters, parameter).queryKey;
+  const key = pageReadQuery(path, filters, parameter, viewer).queryKey;
   const snapshot = { ...startSnapshot(), phase: "done" as const, queries: 0 };
   client.setQueryData(key, snapshot);
   return (block: string, name: string): PartSource => ({

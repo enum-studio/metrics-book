@@ -1,6 +1,9 @@
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { afterEach, expect, it, vi } from "vitest";
 import { ApiError } from "../api/client";
+import { partNames } from "@metrics-book/charts/page-queries";
+import { customDataQuery } from "./blocks/custom/data";
+import { pageFilters } from "./filters";
 import {
   lineSplitter,
   pagePart,
@@ -89,6 +92,9 @@ function serveReads() {
   return reads;
 }
 
+/** Who reads, in every read below unless a test says otherwise. */
+const VIEWER = "person:a";
+
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 /** The read the page started as its `index`th, once its request arrives. */
@@ -116,7 +122,9 @@ it("holds a line split across chunks until its end arrives", () => {
 it("reads a character whose bytes are split across chunks", async () => {
   const reads = serveReads();
   const client = new QueryClient();
-  const result = client.query(pageReadQuery("sales/overview", {}, null));
+  const result = client.query(
+    pageReadQuery("sales/overview", {}, null, VIEWER),
+  );
   const stream = await started(reads, 0);
   const bytes = new TextEncoder().encode(
     line({
@@ -188,7 +196,7 @@ it("parses an answer, a refusal, a stop line and the done line", () => {
   );
 });
 
-const KEY = pageReadQuery("sales/overview", {}, null).queryKey;
+const KEY = pageReadQuery("sales/overview", {}, null, VIEWER).queryKey;
 
 /** A block's place in the read the client holds under `key`. */
 function blockIn(
@@ -212,7 +220,7 @@ it("keeps each part as it lands: an answer resolves its block, a refusal fails i
   const client = new QueryClient();
   const observer = new QueryObserver(
     client,
-    pageReadQuery("sales/overview", {}, null),
+    pageReadQuery("sales/overview", {}, null, VIEWER),
   );
   const unsubscribe = observer.subscribe(() => undefined);
   const stream = await started(reads, 0);
@@ -267,7 +275,9 @@ it("keeps each part as it lands: an answer resolves its block, a refusal fails i
 it("fails every part still pending with the stop line's refusal, and keeps what landed", async () => {
   const reads = serveReads();
   const client = new QueryClient();
-  const result = client.query(pageReadQuery("sales/overview", {}, null));
+  const result = client.query(
+    pageReadQuery("sales/overview", {}, null, VIEWER),
+  );
   const stream = await started(reads, 0);
   const signal = new AbortController().signal;
   const later = settled(
@@ -319,7 +329,7 @@ it("fails the pending parts when the read itself fails or its body ends early", 
   const client = new QueryClient();
   const observer = new QueryObserver(
     client,
-    pageReadQuery("sales/overview", {}, null),
+    pageReadQuery("sales/overview", {}, null, VIEWER),
   );
   const unsubscribe = observer.subscribe(() => undefined);
   await vi.waitFor(() => {
@@ -344,7 +354,9 @@ it("fails the pending parts when the read itself fails or its body ends early", 
 
   const reads = serveReads();
   const cut = new QueryClient();
-  const result = settled(cut.query(pageReadQuery("sales/overview", {}, null)));
+  const result = settled(
+    cut.query(pageReadQuery("sales/overview", {}, null, VIEWER)),
+  );
   const stream = await started(reads, 0);
   stream.write(
     line({ block: "0.0", part: "tile:0:current", answer: answer(1) }),
@@ -356,26 +368,35 @@ it("fails the pending parts when the read itself fails or its body ends early", 
   ).toBe("page_read.incomplete");
 });
 
-it("aborts the old read and starts a new one when the filters change", async () => {
+it("aborts the old read and starts a new one when the filters change, and the old stream writes nothing more", async () => {
   const reads = serveReads();
   const client = new QueryClient();
-  const observer = new QueryObserver(
-    client,
-    pageReadQuery("sales/overview", { period: "last_7_days" }, null),
+  const week = pageReadQuery(
+    "sales/overview",
+    { period: "last_7_days" },
+    null,
+    VIEWER,
   );
+  const month = pageReadQuery(
+    "sales/overview",
+    { period: "last_30_days" },
+    null,
+    VIEWER,
+  );
+  const observer = new QueryObserver(client, week);
   const unsubscribe = observer.subscribe(() => undefined);
   const first = await started(reads, 0);
   first.write(
     line({ block: "0.0", part: "tile:0:current", answer: answer(1) }),
   );
-  const old = blockIn(
-    client,
-    "0.1",
-    pageReadQuery("sales/overview", { period: "last_7_days" }, null).queryKey,
+  await vi.waitFor(() => {
+    expect(client.getQueryData(week.queryKey)?.parts.size).toBe(1);
+  });
+  const old = blockIn(client, "0.1", week.queryKey);
+  const waiting = settled(
+    pagePart(client, old, "notice:current", new AbortController().signal),
   );
-  observer.setOptions(
-    pageReadQuery("sales/overview", { period: "last_30_days" }, null),
-  );
+  observer.setOptions(month);
   await started(reads, 1);
   expect(reads[0]?.signal.aborted).toBe(true);
   expect(reads.map((read) => read.body)).toEqual([
@@ -384,26 +405,59 @@ it("aborts the old read and starts a new one when the filters change", async () 
   ]);
   // The new read is a new generation; the old one's waiting parts never land.
   expect(
-    blockIn(
-      client,
-      "0.1",
-      pageReadQuery("sales/overview", { period: "last_30_days" }, null)
-        .queryKey,
-    ).read.generation,
+    blockIn(client, "0.1", month.queryKey).read.generation,
   ).toBeGreaterThan(old.read.generation);
+  const left = await waiting;
+  expect(
+    "error" in left && left.error instanceof DOMException && left.error.name,
+  ).toBe("AbortError");
   // Back on the old filters, the cut-short read is stale and reads again.
-  observer.setOptions(
-    pageReadQuery("sales/overview", { period: "last_7_days" }, null),
-  );
+  observer.setOptions(week);
   await started(reads, 2);
+  const fresh = blockIn(client, "0.1", week.queryKey).read.generation;
+  expect(fresh).toBeGreaterThan(old.read.generation);
+  // The old stream answers late: none of it lands over the new read.
+  first.write(
+    line({ block: "0.1", part: "notice:current", answer: answer(2) }),
+  );
+  first.write(line({ done: true, queries: 2, timings: [] }));
+  await flush();
+  await flush();
+  const now = client.getQueryData(week.queryKey);
+  expect(now?.generation).toBe(fresh);
+  expect(now?.phase).toBe("reading");
+  expect(now?.parts.size).toBe(0);
   unsubscribe();
+});
+
+it("starts its own read for another viewer, never reusing one person's answers", async () => {
+  const reads = serveReads();
+  const client = new QueryClient();
+  const first = client.query(pageReadQuery("sales/overview", {}, null, VIEWER));
+  const stream = await started(reads, 0);
+  stream.write(line({ block: "0.0", part: "table", answer: answer(1) }));
+  stream.write(line({ done: true, queries: 1, timings: [] }));
+  stream.close();
+  expect((await first).phase).toBe("done");
+  const second = settled(
+    client.query(pageReadQuery("sales/overview", {}, null, "person:b")),
+  );
+  const other = await started(reads, 1);
+  expect(reads).toHaveLength(2);
+  expect(
+    client.getQueryData(
+      pageReadQuery("sales/overview", {}, null, "person:b").queryKey,
+    )?.parts.size,
+  ).toBe(0);
+  other.close();
+  await second;
 });
 
 it("fails the read on a line it cannot read and stops reading the body", async () => {
   const reads = serveReads();
   const client = new QueryClient();
   const result = settled(
-    client.query(pageReadQuery("sales/overview", {}, null)),
+    client.query(pageReadQuery("sales/overview", {}, null, VIEWER)),
   );
   const stream = await started(reads, 0);
   stream.write(
@@ -421,4 +475,184 @@ it("fails the read on a line it cannot read and stops reading the body", async (
   expect(() => {
     stream.write(line({ done: true, queries: 1, timings: [] }));
   }).toThrow();
+});
+
+const STATEMENT_BLOCK = {
+  inputs: {
+    block: "statement",
+    label: "partners.name",
+    dataset: "shop",
+    draw: "statement.js",
+  },
+  filters: pageFilters([], {}, { today: "2026-12-02", weekStarts: "monday" }),
+  parameter: { name: "partner", dimension: "partners.partner", value: "acme" },
+  width: "full",
+  theme: "light",
+} as const;
+
+/** The block queries a drawn block runs inside its own, by their kind. */
+const innerQueries = (client: QueryClient, kind: string) =>
+  client.getQueryCache().findAll({ queryKey: ["pages", kind] });
+
+it("settles a drawn block's waiting part when its read is cancelled mid-stream, and leaves nothing fetching", async () => {
+  const reads = serveReads();
+  const client = new QueryClient();
+  const page = new QueryObserver(
+    client,
+    pageReadQuery("sales/overview", {}, null, VIEWER),
+  );
+  const leavePage = page.subscribe(() => undefined);
+  const stream = await started(reads, 0);
+  const drawn = new QueryObserver(
+    client,
+    customDataQuery(
+      STATEMENT_BLOCK,
+      undefined,
+      null,
+      undefined,
+      blockIn(client, "0.0"),
+    ),
+  );
+  const leaveBlock = drawn.subscribe(() => undefined);
+  await vi.waitFor(() => {
+    expect(
+      innerQueries(client, "statement").map((query) => query.state.fetchStatus),
+    ).toEqual(["fetching"]);
+  });
+  // The reader leaves mid-stream: React Query cancels the read and puts it
+  // back to its last snapshot, still "reading" but fetching no more.
+  leavePage();
+  expect(reads[0]?.signal.aborted).toBe(true);
+  await vi.waitFor(() => {
+    expect(drawn.getCurrentResult().status).toBe("error");
+  });
+  expect(drawn.getCurrentResult().error?.name).toBe("AbortError");
+  expect(
+    innerQueries(client, "statement").map((query) => query.state.fetchStatus),
+  ).toEqual(["idle"]);
+  expect(client.getQueryCache().hasListeners()).toBe(false);
+  leaveBlock();
+  stream.close();
+});
+
+it("cancels a drawn block's inner part reads when the block's own query is cancelled", async () => {
+  const reads = serveReads();
+  const client = new QueryClient();
+  const page = new QueryObserver(
+    client,
+    pageReadQuery("sales/overview", {}, null, VIEWER),
+  );
+  const leavePage = page.subscribe(() => undefined);
+  await started(reads, 0);
+  const drawn = new QueryObserver(
+    client,
+    customDataQuery(
+      STATEMENT_BLOCK,
+      undefined,
+      null,
+      undefined,
+      blockIn(client, "0.0"),
+    ),
+  );
+  const leaveBlock = drawn.subscribe(() => undefined);
+  await vi.waitFor(() => {
+    expect(
+      innerQueries(client, "statement").map((query) => query.state.fetchStatus),
+    ).toEqual(["fetching"]);
+  });
+  // The block leaves while the read goes on: its inner read stops with it.
+  leaveBlock();
+  await vi.waitFor(() => {
+    expect(
+      innerQueries(client, "statement").map((query) => query.state.fetchStatus),
+    ).toEqual(["idle"]);
+  });
+  expect(client.getQueryCache().hasListeners()).toBe(false);
+  expect(client.getQueryData(KEY)?.phase).toBe("reading");
+  leavePage();
+});
+
+it("looks the read up once per waiting part, however many lines land and blocks listen", async () => {
+  const reads = serveReads();
+  const client = new QueryClient();
+  const page = new QueryObserver(
+    client,
+    pageReadQuery("sales/overview", {}, null, VIEWER),
+  );
+  const leavePage = page.subscribe(() => undefined);
+  const stream = await started(reads, 0);
+  // Every block on a page listens to the read's generation.
+  const listening = Array.from({ length: 12 }, () =>
+    new QueryObserver(client, {
+      ...pageReadQuery("sales/overview", {}, null, VIEWER),
+      enabled: false,
+    }).subscribe(() => undefined),
+  );
+  const blocks = Array.from({ length: 12 }, (_, index) =>
+    blockIn(client, `0.${String(index)}`),
+  );
+  const find = vi.spyOn(client.getQueryCache(), "find");
+  const parts = blocks.map((block) =>
+    settled(pagePart(client, block, "table", new AbortController().signal)),
+  );
+  for (const [index, block] of blocks.entries())
+    stream.write(
+      line({ block: block.block, part: "table", answer: answer(index) }),
+    );
+  stream.write(line({ done: true, queries: 12, timings: [] }));
+  stream.close();
+  expect((await Promise.all(parts)).map((part) => "value" in part)).toEqual(
+    blocks.map(() => true),
+  );
+  expect(find).toHaveBeenCalledTimes(blocks.length);
+  for (const stop of listening) stop();
+  leavePage();
+});
+
+it("fails a guide block's figures with the block's own refusal", async () => {
+  const reads = serveReads();
+  const client = new QueryClient();
+  const result = client.query(
+    pageReadQuery("sales/overview", {}, null, VIEWER),
+  );
+  const stream = await started(reads, 0);
+  const figure = settled(
+    pagePart(
+      client,
+      blockIn(client, "0.0"),
+      `${partNames.figure({ dataset: "shop", metric: "orders" })}:current`,
+      new AbortController().signal,
+    ),
+  );
+  stream.write(
+    line({
+      block: "0.0",
+      part: partNames.figures,
+      error: { status: 403, code: "forbidden", message: "Not yours" },
+    }),
+  );
+  const failure = await figure;
+  expect(
+    "error" in failure &&
+      failure.error instanceof ApiError &&
+      failure.error.kind,
+  ).toBe("forbidden");
+  stream.write(line({ done: true, queries: 0, timings: [] }));
+  stream.close();
+  await result;
+});
+
+it("fails a part whose read is not in the cache instead of waiting for it", async () => {
+  const client = new QueryClient();
+  const failure = await settled(
+    pagePart(
+      client,
+      { read: { key: KEY, generation: 1 }, block: "0.0" },
+      "table",
+      new AbortController().signal,
+    ),
+  );
+  expect("error" in failure && String(failure.error)).toContain(
+    "is not in the cache",
+  );
 });

@@ -1,4 +1,6 @@
+import type { QueryClient } from "@tanstack/react-query";
 import { act } from "react";
+import { treeQuery, type Tree } from "../api/catalog";
 import { afterEach, expect, it, vi } from "vitest";
 import { pageQuery, type Page } from "./data";
 import { close, openAt, PAGE } from "./test-open";
@@ -72,10 +74,15 @@ async function openPage({
     { notice: { metric: ORDERS, text: "Orders so far: {value}." } },
   ],
   query,
+  page: extra = {},
+  seed,
 }: {
   at?: string;
   blocks?: Page["sections"][number]["blocks"];
   query?: (body: unknown) => unknown;
+  page?: Partial<Page>;
+  /** Seeds what the blocks read besides the page read, such as the catalog tree. */
+  seed?: (client: QueryClient) => void;
 } = {}) {
   const encoder = new TextEncoder();
   let control!: ReadableStreamDefaultController<Uint8Array>;
@@ -109,12 +116,14 @@ async function openPage({
       },
     },
     sections: [{ blocks }],
+    ...extra,
   };
   await openAt(at, (client) => {
     client.setQueryData(pageQuery(PAGE.path).queryKey, page);
     // The page's read and the blocks' own queries run; the rest is seeded.
     for (const name of ["read", "tile", "notice", "trend"])
       client.setQueryDefaults(["pages", name], { enabled: true });
+    seed?.(client);
   });
   return {
     requests,
@@ -247,4 +256,69 @@ it("draws a trend's first tab from the read, and reads another tab on its own on
   expect(queried).toHaveLength(1);
   expect(queried[0]).toHaveProperty("dataset", "shop");
   expect(JSON.stringify(queried[0])).toContain("value: orders");
+});
+
+it("shows a guide block's own refusal on its figures, not a plan mismatch", async () => {
+  const mismatch = vi
+    .spyOn(console, "error")
+    .mockImplementation(() => undefined);
+  const tree: Tree = {
+    bridge: null,
+    domains: [
+      {
+        name: "sales",
+        metrics: [
+          {
+            dataset: "shop",
+            name: "net_sales",
+            label: "Net sales",
+            tier: "north_star",
+            tags: ["tier:north_star", "importance:critical"],
+            summary: "About net sales",
+          },
+        ],
+      },
+    ],
+    datasets: [],
+    terms: [],
+    truncated: false,
+    catalog: { git_sha: "abc", synced_at: "2026-11-24T00:00:00Z" },
+  };
+  const page = await openPage({
+    blocks: [{ metrics: { area: "sales", show: 10 } }],
+    page: {
+      areas: [
+        {
+          name: "sales",
+          label: "Sales",
+          line: "Orders in",
+          question: "What do customers buy?",
+          order: 1,
+        },
+      ],
+    },
+    seed: (client) => {
+      client.setQueryData(treeQuery.queryKey, tree);
+    },
+  });
+  // The catalog refused the block's metric list, so no figure was planned.
+  await page.write(
+    line({
+      block: "0.0",
+      part: "figures",
+      error: { status: 403, code: "forbidden", message: "Not yours" },
+    }),
+  );
+  await page.write(line({ done: true, queries: 0, timings: [] }));
+  await vi.waitFor(() => {
+    expect(
+      document.querySelector("[data-block=metrics] [data-not-visible]")
+        ?.textContent,
+    ).toBe("Not visible to you");
+  });
+  expect(document.body.textContent).not.toContain("Could not load this value");
+  expect(
+    mismatch.mock.calls.filter((call) => String(call[0]).includes("disagree")),
+  ).toEqual([]);
+  mismatch.mockRestore();
 });

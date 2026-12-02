@@ -1,4 +1,5 @@
 import { formatValue, type NumberBrand } from "@metrics-book/charts";
+import { partNames } from "@metrics-book/charts/page-queries";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useContext, useId, useLayoutEffect, useMemo, useRef } from "react";
@@ -413,7 +414,7 @@ export default function KpiTiles(props: BlockProps) {
             props={props}
             brand={brand}
             viewer={viewer}
-            source={partSource(read ?? undefined, `tile:${String(index)}`)}
+            source={partSource(read ?? undefined, partNames.tile(index))}
             waiting={read === null}
           />
         ))

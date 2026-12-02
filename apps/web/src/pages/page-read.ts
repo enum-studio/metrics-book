@@ -1,13 +1,17 @@
+import { partNames } from "@metrics-book/charts/page-queries";
 import {
   queryOptions,
   useQuery,
   type QueryClient,
+  type QueryExecuteOptions,
+  type QueryKey,
   type QueryState,
 } from "@tanstack/react-query";
 import { createContext, useContext } from "react";
 import { api, ApiError, failed, read } from "../api/client";
 import type { operations } from "../api/schema";
 import type { FilterSearch } from "./filters";
+import type { PageViewer } from "./viewer";
 
 // The page's data in one read (docs/specs/2026-12-02-page-query-planner.md,
 // D1 and D4): `POST /api/v1/pages/{path}/read` plans the page's queries on
@@ -168,27 +172,31 @@ export type PageReadKey = readonly [
   string,
   FilterSearch,
   string | null,
+  PageViewer | null,
 ];
 
 const readKey = (
   path: string,
   filters: FilterSearch,
   parameter: string | null,
-): PageReadKey => ["pages", "read", path, filters, parameter];
+  viewer: PageViewer | null,
+): PageReadKey => ["pages", "read", path, filters, parameter, viewer];
 
 /**
- * The open page's one read, keyed by its path, its own filters and its
- * entity: a change of any starts a new read, and the last read's query
- * loses its observers, which aborts it. A read cut short before its last
- * line is stale at once, so a return to the page reads again.
+ * The open page's one read, keyed by its path, its own filters, its entity
+ * and who reads it (null when the account could not be read): a change of
+ * any starts a new read, and the last read's query loses its observers,
+ * which aborts it. A read cut short before its last line is stale at once,
+ * so a return to the page reads again.
  */
 export const pageReadQuery = (
   path: string,
   filters: FilterSearch,
   parameter: string | null,
+  viewer: PageViewer | null,
 ) =>
   queryOptions({
-    queryKey: readKey(path, filters, parameter),
+    queryKey: readKey(path, filters, parameter, viewer),
     retry: false,
     // The snapshot holds Maps; nothing in it is worth comparing deeply.
     structuralSharing: false,
@@ -208,6 +216,9 @@ export const pageReadQuery = (
       );
       if (body === null) throw unreadable();
       await readLines(body, signal, (line) => {
+        // A cancelled read writes nothing more: a newer fetch of the same
+        // key may already hold the cache, and this line would overwrite it.
+        signal.throwIfAborted();
         snapshot = applyLine(snapshot, line);
         client.setQueryData(queryKey, snapshot);
       });
@@ -299,7 +310,7 @@ export function useBlockRead(): BlockRead | null | undefined {
   if (generation === undefined) return null;
   return { read: { key: options.queryKey, generation }, block };
 }
-const NO_READ = pageReadQuery("", {}, null);
+const NO_READ = pageReadQuery("", {}, null, null);
 
 /** The source for one of the block's parts. */
 export const partSource = (
@@ -332,6 +343,10 @@ export function partOutcome(
   const landed = snapshot.parts.get(partKey(block, part));
   if (landed?.status === "answer") return { answer: landed.answer };
   if (landed?.status === "error") return { error: landed.error };
+  // A guide block whose figure list the catalog refused has no figures
+  // planned at all: each figure fails with the block's own refusal.
+  const whole = snapshot.parts.get(partKey(block, partNames.figures));
+  if (whole?.status === "error") return { error: whole.error };
   if (snapshot.phase === "stopped" && snapshot.stop !== null)
     return { error: snapshot.stop };
   if (snapshot.phase === "done")
@@ -342,6 +357,9 @@ export function partOutcome(
     };
   if (state?.status === "error" && state.fetchStatus === "idle")
     return { error: state.error ?? unreadable() };
+  // A read cancelled mid-stream is put back to its last snapshot, still
+  // reading but no longer fetching: nothing more lands in it.
+  if (state?.fetchStatus === "idle") return { superseded: true };
   return undefined;
 }
 
@@ -357,14 +375,24 @@ export function pagePart(
   signal: AbortSignal,
 ): Promise<QueryAnswer> {
   const cache = client.getQueryCache();
+  // Looked up once: each line notifies every listener, and a scan of the
+  // whole cache per line, part and observer grows with all three.
+  const query = cache.find<PageReadSnapshot>({
+    queryKey: source.read.key,
+    exact: true,
+  });
   return new Promise((resolve, reject) => {
-    const settle = () => {
-      const query = cache.find<PageReadSnapshot>({
-        queryKey: source.read.key,
-        exact: true,
-      });
+    if (query === undefined) {
+      reject(
+        new Error(
+          `The page read for block ${source.block} is not in the cache, so its part ${part} can never land.`,
+        ),
+      );
+      return;
+    }
+    const settle = (state: QueryState<PageReadSnapshot>) => {
       const outcome = partOutcome(
-        query?.state,
+        state,
         source.read.generation,
         source.block,
         part,
@@ -381,12 +409,13 @@ export function pagePart(
           new DOMException("A newer page read replaced this one", "AbortError"),
         );
     };
-    const hash = cache.find({
-      queryKey: source.read.key,
-      exact: true,
-    })?.queryHash;
     const unsubscribe = cache.subscribe((event) => {
-      if (event.query.queryHash === hash) settle();
+      if (event.query !== query) return;
+      if (event.type === "updated") settle(query.state);
+      else if (event.type === "removed") {
+        stop();
+        reject(new DOMException("The page read was dropped", "AbortError"));
+      }
     });
     const abort = () => {
       stop();
@@ -403,9 +432,47 @@ export function pagePart(
     if (signal.aborted) abort();
     else {
       signal.addEventListener("abort", abort, { once: true });
-      settle();
+      settle(query.state);
     }
   });
+}
+
+/**
+ * A block's part query run from inside another block's query, such as a
+ * built-in block a script draws: when the outer query is cancelled, so is
+ * this one, so its part stops waiting and nothing is left fetching. Outside
+ * a page read it is a plain `client.query`; a query no read keys may be
+ * shared, and is never cancelled from here.
+ */
+export async function queryPart<
+  TQueryFnData,
+  TError,
+  TData,
+  TQueryData,
+  TQueryKey extends QueryKey,
+>(
+  client: QueryClient,
+  options: QueryExecuteOptions<
+    TQueryFnData,
+    TError,
+    TData,
+    TQueryData,
+    TQueryKey
+  >,
+  read: BlockRead | undefined,
+  signal: AbortSignal,
+): Promise<TData> {
+  signal.throwIfAborted();
+  if (read === undefined) return client.query(options);
+  const cancel = () => {
+    void client.cancelQueries({ queryKey: options.queryKey, exact: true });
+  };
+  signal.addEventListener("abort", cancel, { once: true });
+  try {
+    return await client.query(options);
+  } finally {
+    signal.removeEventListener("abort", cancel);
+  }
 }
 
 /**

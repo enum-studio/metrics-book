@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  partNames,
   scalarAql,
   seriesAql,
   statementQuery,
@@ -470,5 +471,99 @@ describe("a page's blocks as asks", () => {
     expect(scalarAql(ask.metric, ask.date, ask.range)).toBe(
       scalarAql("net_sales", DATE, range),
     );
+  });
+});
+
+describe("the part names the browser asks for", () => {
+  // The browser builds every part name it waits for with `partNames`. This
+  // pins what the planner sends for a page of every block kind against those
+  // names, so a rename on either side fails here instead of leaving a block
+  // waiting at runtime.
+  it("names every part of a page of every block kind as the browser asks for it", async () => {
+    const parameter = { dimension: "orders.id", value: "42" };
+    const { asks, refused } = await pageAsks(
+      context(
+        [
+          { kpi_tiles: { metrics: [SALES], sparkline: true } },
+          { trend: { metrics: [SALES, ORDERS] } },
+          { notice: { metric: ORDERS } },
+          {
+            table: {
+              rows: "orders.channel",
+              columns: [{ metric: "net_sales", dataset: "sales" }],
+            },
+          },
+          { statement: { label: "orders.customer", dataset: "sales" } },
+          { equation: { metric: SALES } },
+          { metrics: { area: "sales" } },
+        ],
+        { parameter },
+      ),
+      lookups,
+    );
+    const named = asks.map((ask) => `${ask.block} ${ask.part}`);
+    const tile = partNames.tile(0);
+    const trend = partNames.trend(0);
+    const figure = (ref: { dataset: string; metric: string }) =>
+      partNames.figure(ref);
+    expect(named).toEqual([
+      `0.0 ${partNames.period(tile, "current")}`,
+      `0.0 ${partNames.period(tile, "comparison")}`,
+      `0.0 ${partNames.period(tile, "spark")}`,
+      `0.0 ${partNames.period(tile, "previous_spark")}`,
+      `0.1 ${partNames.period(trend, "current")}`,
+      `0.1 ${partNames.period(trend, "comparison")}`,
+      `0.2 ${partNames.period(partNames.notice, "current")}`,
+      `0.3 ${partNames.table}`,
+      `0.4 ${partNames.statement}`,
+      ...[ORDERS, COST, SALES].flatMap((ref) => [
+        `0.5 ${partNames.period(figure(ref), "current")}`,
+        `0.5 ${partNames.period(figure(ref), "comparison")}`,
+      ]),
+      ...[SALES, ORDERS].flatMap((ref) => [
+        `0.6 ${partNames.period(figure(ref), "current")}`,
+        `0.6 ${partNames.period(figure(ref), "comparison")}`,
+      ]),
+    ]);
+    // The names themselves are the wire contract with the browser.
+    expect(named).toEqual([
+      "0.0 tile:0:current",
+      "0.0 tile:0:comparison",
+      "0.0 tile:0:spark",
+      "0.0 tile:0:previous_spark",
+      "0.1 trend:0:current",
+      "0.1 trend:0:comparison",
+      "0.2 notice:current",
+      "0.3 table",
+      "0.4 statement",
+      "0.5 figure:sales.orders:current",
+      "0.5 figure:sales.orders:comparison",
+      "0.5 figure:profit.cost:current",
+      "0.5 figure:profit.cost:comparison",
+      "0.5 figure:sales.net_sales:current",
+      "0.5 figure:sales.net_sales:comparison",
+      "0.6 figure:sales.net_sales:current",
+      "0.6 figure:sales.net_sales:comparison",
+      "0.6 figure:sales.orders:current",
+      "0.6 figure:sales.orders:comparison",
+    ]);
+    expect(refused).toEqual([]);
+  });
+
+  it("names a guide block's refused metric list for the block, which each of its figures takes", async () => {
+    const { asks, refused } = await pageAsks(
+      context([{ metrics: { area: "sales" } }, { areas: {} }]),
+      {
+        ...lookups,
+        metrics: () =>
+          Promise.reject(new ServiceError(403, "forbidden", "Hidden.")),
+      },
+    );
+    expect(asks).toEqual([]);
+    expect(refused.map((part) => `${part.block} ${part.part}`)).toEqual([
+      `0.0 ${partNames.figures}`,
+      `0.1 ${partNames.figures}`,
+    ]);
+    expect(partNames.figures).toBe("figures");
   });
 });

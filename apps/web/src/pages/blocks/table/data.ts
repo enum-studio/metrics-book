@@ -9,6 +9,7 @@ import {
 import {
   ANONYMOUS_TABLE_ROWS,
   columnsOf,
+  partNames,
   readPlansTable,
   tableQuery as tableAql,
 } from "@metrics-book/charts/page-queries";
@@ -142,10 +143,11 @@ export const tableQuery = (
             date: definitions[0]?.values?.date ?? null,
           });
         const { answer, rows, rawRows } = planned
-          ? await pagePart(client, source, "table", signal).then((first) =>
-              first.next_cursor === null
-                ? collect(first)
-                : pageRead(client, signal, () => collect(first)),
+          ? await pagePart(client, source, partNames.table, signal).then(
+              (first) =>
+                first.next_cursor === null
+                  ? collect(first)
+                  : pageRead(client, signal, () => collect(first)),
             )
           : // The query and its pages are one page read. Nothing inside may
             // call pageRead again: nested reads could fill the allowance and stall.

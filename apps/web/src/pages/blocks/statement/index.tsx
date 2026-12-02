@@ -1,3 +1,4 @@
+import { partNames } from "@metrics-book/charts/page-queries";
 import { useQuery } from "@tanstack/react-query";
 import { Loading } from "../../../shell/states";
 import { partSource, useBlockRead } from "../../page-read";
@@ -19,7 +20,7 @@ function LabeledStatement(props: BlockProps) {
   const read = useBlockRead();
   const query = statementQuery(
     props,
-    partSource(read ?? undefined, "statement"),
+    partSource(read ?? undefined, partNames.statement),
   );
   const label = useQuery(read === null ? { ...query, enabled: false } : query);
   if (label.error) return <BlockFailure error={label.error} />;
