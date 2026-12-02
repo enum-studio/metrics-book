@@ -181,6 +181,13 @@ storage-layout change.
 2. The read route and its stream, `"plan": true` and `mb pages plan`; the
    same-numbers test over every example page; the security tests for row
    rules, masking and authorization; the security review and threat model.
+   Step 2a is built: the read route, its stream and `"plan": true`
+   (`apps/api/src/services/page-read.ts`), the blocks as asks
+   (`page-asks.ts`), the block query builders shared with the browser
+   (`packages/charts/src/page-queries.ts`), the same-numbers test
+   (`page-read-numbers.test.ts`) and the route's security test
+   (`apps/api/src/rest/page-read_security_test.ts`). `mb pages plan`, the
+   security review and the threat model entry remain.
 3. The web blocks read from the stream.
 4. Exports and previews read through it; goals streams.
 

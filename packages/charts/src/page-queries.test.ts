@@ -138,11 +138,12 @@ describe("table queries", () => {
 
   it("answers null for a dataset without the rows dimension", () => {
     expect(
-      tableQuery(
-        { rows: "other.thing" },
-        schema,
-        { entity: false, anonymous: false, date: null, range: RANGE },
-      ),
+      tableQuery({ rows: "other.thing" }, schema, {
+        entity: false,
+        anonymous: false,
+        date: null,
+        range: RANGE,
+      }),
     ).toBeNull();
   });
 
