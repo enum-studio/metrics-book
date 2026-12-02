@@ -18,6 +18,7 @@ export const LOGOS: Record<string, string | undefined> = {
   "dbt Core": "dbt",
   DuckDB: "duckdb",
   anfra: "anfra",
+  dlt: "dlt",
   Postgres: "postgresql",
   BigQuery: "bigquery",
   Snowflake: "snowflake",
