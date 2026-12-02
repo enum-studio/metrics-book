@@ -120,7 +120,7 @@ export function consentPage(request: ConsentRequest, brand: Branding) {
         </p>
       </div>
       <p class="meta center">
-        You can end it later under Settings, Connections.
+        You can end it later under Settings, My connected apps.
       </p>`,
   );
 }
