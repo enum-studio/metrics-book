@@ -1,27 +1,51 @@
 ---
 // The Pricing page: the project is open source under Apache 2.0 (LICENSE) and
-// free, with no paid tier; implementation is an engagement with Enum Studio,
-// reached through its contact page (no address on the page). Search runs
-// without embeddings unless a project names a provider in stack.yml, so the
-// embeddings are a choice. The line under the cards is the front page's.
+// free, with no paid tier and no hosted version; implementation is an
+// engagement with Enum Studio, reached through its contact page (no address on
+// the page). Search runs without embeddings unless a project names a provider
+// in stack.yml, so the embeddings are a choice. Each card follows the same
+// rows, so their buttons line up: what it is, one line, the next step, then
+// what is in it. The release line is the closing panel's, shared with every
+// page. test_product_pages.py holds the page's links and wording.
+import Closing from "../components/Closing.astro";
 import Page from "../components/Page.astro";
-import { LINKS } from "../links";
+import Faq from "../components/product/Faq.astro";
+import { LINKS, repositoryLink } from "../links";
 
 const title = "Pricing | Metrics Book";
 const description =
-  "Metrics Book is open source under Apache 2.0 and free forever. Implementation on your data is an engagement with Enum Studio.";
+  "Metrics Book is open source under Apache 2.0 and free forever. Enum Studio sets it up on your data if you want help.";
 
-const free = [
-  "Everything included: no paid tier and no feature gates",
-  "Runs on your own server, with your data on it",
-  "You pay for the server and any embeddings you choose",
+const repository = repositoryLink();
+
+const implementation = [
+  "Your sources connected and loading on a schedule",
+  "Your first metrics defined with the people who own them",
+  "Your first dashboards and goals, built on those metrics",
+  "A project in your own git that your team and agent keep building",
 ];
 
-const help = [
-  "Connecting your sources",
-  "Defining your first metrics with your team",
-  "Building your first pages and goals",
-  "A project your agent can keep building",
+const faq = [
+  {
+    q: "Is there a paid version?",
+    a: "No. Metrics Book is open source under Apache 2.0, with no paid tier and no feature gates. Every feature is in the code you run.",
+  },
+  {
+    q: "Is there a hosted version?",
+    a: "No. Metrics Book runs on a server you own, with your data on it. The live demo is the one hosted copy, on sample data.",
+  },
+  {
+    q: "What does it cost to run?",
+    a: `The server, and embeddings if you turn them on; search works without them. <a href="${LINKS.cost}">What it costs</a> prices one server against BigQuery and Snowflake.`,
+  },
+  {
+    q: "Do I need Enum Studio to use it?",
+    a: "No. Your agent sets it up from the docs and the sample project. Enum Studio is for teams that want it set up for them.",
+  },
+  {
+    q: "What do we keep after an implementation?",
+    a: "The whole project, in your own git and on your own server. Your team and agent keep changing it, and <code>mb check</code> tests every change.",
+  },
 ];
 ---
 
@@ -39,30 +63,37 @@ const help = [
         <div class="panel plan" id="open-source">
           <p class="kind">Open source</p>
           <h2>Free forever</h2>
-          <p class="price"><b>Free</b>, under Apache 2.0</p>
-          <ul class="steps">
-            {free.map((line) => <li>{line}</li>)}
-          </ul>
+          <p class="line">Every feature, under Apache 2.0, on a server you own.</p>
           <div class="go">
-            <a class="btn btn-primary" href={LINKS.demo}>Open the live demo</a>
-            <a class="btn btn-secondary" href={LINKS.cost}>What it costs</a>
+            <a class="btn btn-primary" href={LINKS.quickstart}>Read the quickstart</a>
+            <a class="btn btn-secondary" href={LINKS.demo}>Open the live demo</a>
           </div>
+          <ul class="steps">
+            <li>Your data stays on your server</li>
+            <li>Your agent builds it, and mb check tests every change</li>
+            <li>
+              <span>You pay only for the server, and for embeddings if you turn them on. <a href={LINKS.cost}>See what it costs</a></span>
+            </li>
+            {repository && <li><span>Every line of code is <a href={repository}>on GitHub</a></span></li>}
+          </ul>
         </div>
+
         <div class="panel plan" id="implementation">
           <p class="kind">Implementation</p>
-          <h2>Set up on your data</h2>
-          <p class="price"><b>By Enum Studio</b>, as an engagement</p>
-          <ul class="steps">
-            {help.map((line) => <li>{line}</li>)}
-          </ul>
+          <h2>Enum Studio sets it up on your data</h2>
+          <p class="line">Tell Enum Studio about your sources, and it delivers a working project you own.</p>
           <div class="go">
-            <a class="btn btn-primary" href={LINKS.enumStudioContact}>Contact me</a>
+            <a class="btn btn-primary" href={LINKS.enumStudioContact}>Contact Enum Studio</a>
           </div>
+          <ul class="steps">{implementation.map((step) => <li>{step}</li>)}</ul>
         </div>
       </div>
-      <p class="later">The first release, 0.1, isn't out yet.</p>
     </div>
   </section>
+
+  <Faq items={faq} />
+
+  <Closing />
 </Page>
 
 <style>
@@ -87,8 +118,8 @@ const help = [
   }
   .plans {
     margin-top: clamp(3rem, 6vw, 5rem);
-    margin-bottom: var(--section-y);
   }
+  /* Each card spans the same five rows, so the buttons and lists line up. */
   .cards {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -97,8 +128,10 @@ const help = [
     margin: 0 auto;
   }
   .plan {
-    display: flex;
-    flex-direction: column;
+    display: grid;
+    grid-row: span 5;
+    grid-template-rows: subgrid;
+    row-gap: 0;
     padding: clamp(1.5rem, 3.5vw, 2.75rem);
   }
   .kind {
@@ -111,30 +144,24 @@ const help = [
     margin-top: var(--space-2);
     font-size: var(--type-section-small);
     line-height: 1.1;
+    text-wrap: balance;
   }
-  .price {
-    margin: var(--space-4) 0 var(--space-6);
-    padding-bottom: var(--space-6);
-    border-bottom: 1px solid var(--line);
+  .line {
+    margin: var(--space-3) 0 0;
     font-size: var(--type-body);
-  }
-  .price b {
-    color: var(--ink);
-    font-weight: 600;
-  }
-  .plan .steps {
-    margin-bottom: var(--space-8);
+    text-wrap: pretty;
   }
   .go {
     display: flex;
     flex-wrap: wrap;
+    align-content: start;
     gap: var(--space-3);
-    margin-top: auto;
+    margin-top: var(--space-6);
   }
-  .later {
-    margin: var(--space-8) 0 0;
-    text-align: center;
-    font-size: var(--type-ui);
+  .plan .steps {
+    margin: var(--space-6) 0 0;
+    padding-top: var(--space-6);
+    border-top: 1px solid var(--line);
   }
   @media (max-width: 767px) {
     .cards {
