@@ -244,6 +244,18 @@ def test_models_compile_portably_with_existing_targets_unchanged(
             "with recursive",
         ):
             assert expected in sql, expected
+    # A daily share truncates toward zero on every warehouse (issue 117):
+    # Snowflake's / on two integers returns a decimal, so trunc() takes it to a
+    # whole number before the cast, which would round 3.5 up to 4.
+    daily = models["fct_planning_base__daily_targets"]["compiled_code"]
+    division = {
+        "duckdb": "divide(cast(cast(",
+        "postgres": "as bigint) / cast(",
+        "bigquery": "div(\n",
+        "snowflake": "trunc(cast(cast(",
+    }[kind]
+    assert division in daily, kind
+    assert ("trunc(" in daily) == (kind == "snowflake"), kind
 
 
 def test_duckdb_marts_keep_their_rows_and_values(tmp_path: Path) -> None:
