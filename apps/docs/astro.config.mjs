@@ -6,6 +6,7 @@ import { themeComponents, themeIntegrations } from "./src/light-by-default.mjs";
 import { rewriteDocsLinks } from "./src/rewrite-base.mjs";
 import { configuredBase } from "./src/base.mjs";
 import { SIDEBAR } from "./src/sidebar.mjs";
+import { unlinkApp } from "./src/unlink-app.mjs";
 import { unlinkRepository } from "./src/unlink-repository.mjs";
 
 // The repository's address once it is public. Until then, apps/site's one
@@ -19,7 +20,7 @@ const repository = repositoryLink();
 const PUBLIC_SITE = process.env.MB_DOCS_SITE === "1";
 
 /** @type {NonNullable<NonNullable<import("astro").AstroUserConfig["markdown"]>["rehypePlugins"]>} */
-const rehypePlugins = [];
+const rehypePlugins = [unlinkApp];
 if (!repository) rehypePlugins.push([unlinkRepository, GITHUB]);
 if (process.env.MB_DOCS_BASE !== undefined)
   rehypePlugins.push([rewriteDocsLinks, process.env.MB_DOCS_BASE]);

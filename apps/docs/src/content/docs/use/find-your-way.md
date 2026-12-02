@@ -1,0 +1,30 @@
+---
+title: Find your way around
+description: The left column, the Team switcher, search and the bar at the top on a phone.
+screens: ["/", "/search"]
+order: 1
+---
+
+## The left column holds everything you can open
+
+From the top: Search, Home, the Team switcher, your team's pages in groups, then Resources. Resources holds the Catalog, the [Metrics Book](/docs/use/metrics-book/), Datasets, Terms and the rest of what the numbers are built from.
+
+- Fold a group or Resources by its heading. Your browser remembers it.
+- Drag the column's edge to make it wider. Double-click the edge to reset it.
+- Press `[` to fold the whole column away and again to bring it back.
+
+Your name sits at the bottom and opens [Settings](app:/settings). The button beside it switches between light and dark.
+
+## Pick your team to see its pages first
+
+The Team switcher, labelled Team, narrows the pages to one team's groups. It also decides what Home shows under Your team, and which areas the Metrics Book offers you first. Choose All teams to see everything again.
+
+## Search finds metrics, terms and reports
+
+Press `/` anywhere, or open [Search](app:/search). One box searches metrics, terms, datasets, fields, tables and reports, and the tabs narrow it to one kind. The best match comes first, as Top result.
+
+Press `⌘K`, or `Ctrl+K`, to search and run a command from one box. Press `?` to see every shortcut.
+
+## On a phone, the bar at the top does the same
+
+Below a tablet's width the left column hides behind "Open the navigation". The bar at the top names the section you are in, holds Save and the page's other actions under "More actions", and keeps the Alerts bell and Search in reach.

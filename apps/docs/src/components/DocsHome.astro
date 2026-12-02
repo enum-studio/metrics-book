@@ -27,7 +27,7 @@ const roles = await Promise.all(
     },
     {
       id: "get-started/readers",
-      links: ["features/dashboards", "features/metric-catalog", "guides/notifications", "features/mcp"],
+      links: ["use/find-your-way", "use/dashboards", "use/metrics", "use/your-agent"],
     },
   ].map(async (role) => ({ ...(await page(role.id)), links: await Promise.all(role.links.map(page)) })),
 );
