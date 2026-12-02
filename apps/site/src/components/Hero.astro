@@ -5,6 +5,7 @@
 // step by step while it is in view, unless motion is reduced.
 // test_readme_sync.py holds the README's opening to the h1 and the .lede.
 import { LINKS } from "../links";
+import Logo from "./Logo.astro";
 import Thread from "./Thread.astro";
 ---
 
@@ -54,10 +55,14 @@ import Thread from "./Thread.astro";
     </div>
     <div class="works">
       <span>Works with</span>
-      <b>Claude Code</b>
-      <b>Codex</b>
-      <b>Cursor</b>
-      <b>Any MCP client</b>
+      {
+        ["Claude Code", "Codex", "Cursor", "Any MCP client"].map((name) => (
+          <b>
+            <Logo name={name} size={18} letter />
+            {name}
+          </b>
+        ))
+      }
       <a class="btn btn-secondary btn-small" href={LINKS.connectMcp}>Connect your agent</a>
     </div>
   </div>
@@ -192,14 +197,6 @@ import Thread from "./Thread.astro";
     font-weight: 600;
     color: var(--ink);
     white-space: nowrap;
-  }
-  .works b::before {
-    content: "";
-    flex: none;
-    width: 8px;
-    height: 8px;
-    border-radius: var(--radius-pill);
-    background: var(--accent);
   }
 
   @media (max-width: 959px) {

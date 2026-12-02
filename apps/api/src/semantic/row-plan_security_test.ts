@@ -479,3 +479,44 @@ it("proves a country scope on plan totals and breakdowns without allowing anothe
       verifyRowPlan(sql, [rule], relationships),
     ).rejects.toMatchObject({ status: 403 });
 });
+
+it("proves a kept answer's plan again for each row-scoped ask, before any row leaves", async () => {
+  const serving = await warmAnfraFixture();
+  let runs = 0;
+  const counted = {
+    ...serving,
+    engine: {
+      ...serving.engine,
+      queryRows: (
+        ...args: Parameters<typeof serving.engine.queryRows>
+      ): ReturnType<typeof serving.engine.queryRows> => {
+        runs++;
+        return serving.engine.queryRows(...args);
+      },
+    },
+  };
+  const rule = { ...country };
+  const { queries } = await services([rule], counted);
+  const aql = `explore { dimensions { country: ${country.field} } }`;
+  const dk = reader({ markets: ["DK"] });
+  expect(
+    (await queries.queryDataset(dk, { dataset, aql })).result.records,
+  ).toEqual([["DK"]]);
+  // The same scope again is a hit: the kept answer serves, anfra runs nothing.
+  expect(
+    (await queries.queryDataset(dk, { dataset, aql })).result.records,
+  ).toEqual([["DK"]]);
+  expect(runs).toBe(1);
+  // The rule now names a column the kept plan never filters. The joined
+  // input is the same, so the ask is a hit, and its own row-plan proof
+  // refuses the kept SQL before any row leaves.
+  rule.column = "channel";
+  await expect(
+    queries.queryDataset(dk, { dataset, aql }),
+  ).rejects.toMatchObject({
+    status: 403,
+    code: "forbidden",
+    message: "The semantic query could not prove every row restriction.",
+  });
+  expect(runs).toBe(1);
+});

@@ -1,0 +1,62 @@
+---
+// A vendored logo, inline so it takes the text colour (currentColor) in both
+// themes; anfra's keeps its own two colours. Beside its visible name a logo is
+// decorative and hidden from screen readers; give `alt` only when it stands
+// alone. A name without a logo (src/lib/logos.ts) gets its first letter in a
+// ring of the same size with `letter`, as on /integrations/, or nothing.
+import { letter as first } from "../lib/integrations";
+import { logo } from "../lib/logos";
+
+interface Props {
+  name: string;
+  /** The square's side in pixels. */
+  size?: number;
+  /** The name to read out, only when no visible text names it. */
+  alt?: string;
+  /** Show the name's first letter in a ring when it has no logo. */
+  letter?: boolean;
+}
+
+const { name, size = 20, alt, letter = false } = Astro.props;
+const svg = logo(name);
+---
+
+{
+  svg &&
+    (alt ? (
+      <span class="logo" style={`--logo: ${String(size)}px`} role="img" aria-label={alt} set:html={svg} />
+    ) : (
+      <span class="logo" style={`--logo: ${String(size)}px`} aria-hidden="true" set:html={svg} />
+    ))
+}
+{
+  !svg && letter && (
+    <span class="logo letter" style={`--logo: ${String(size)}px`} aria-hidden="true">
+      {first(name)}
+    </span>
+  )
+}
+
+<style>
+  .logo {
+    display: inline-flex;
+    flex: none;
+    width: var(--logo);
+    height: var(--logo);
+  }
+  .letter {
+    align-items: center;
+    justify-content: center;
+    /* A rounded square like the /integrations/ tile: a ringed C would read as the copyright sign. */
+    border-radius: calc(var(--logo) * 0.25);
+    box-shadow: inset 0 0 0 1.5px var(--line-control);
+    font-size: calc(var(--logo) * 0.5);
+    font-weight: 600;
+    line-height: 1;
+  }
+  .logo :global(svg) {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+</style>
