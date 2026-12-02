@@ -316,6 +316,18 @@ it.each([
   expect(empty?.textContent.length).toBeGreaterThan(title.length + 10);
 });
 
+it.each(["mine", "all"] as const)(
+  "points the empty %s tab to the tab a metric's page has, Overview",
+  async (view) => {
+    await openAt(`/questions?tab=${view}`, (client) => {
+      client.setQueryData(questionsListQuery(view).queryKey, pageOf([]));
+    });
+    const empty = document.querySelector("[data-empty-state]");
+    expect(empty?.textContent).toContain("metric's Overview tab");
+    expect(empty?.textContent).not.toContain("Definition");
+  },
+);
+
 it("shows loading while the list is not there", async () => {
   await openAt("/questions");
   expect(document.querySelector("[data-loading]")?.textContent).toContain(

@@ -24,7 +24,7 @@ const EMPTY: Record<QuestionView, { title: string; hint: string }> = {
   },
   mine: {
     title: "You have not asked anything",
-    hint: "Ask from any metric's Definition tab, or with Ask a question above.",
+    hint: "Ask from any metric's Overview tab, or with Ask a question above.",
   },
   open: {
     title: "No open questions",
@@ -32,7 +32,7 @@ const EMPTY: Record<QuestionView, { title: string; hint: string }> = {
   },
   all: {
     title: "No questions yet",
-    hint: "Ask the owner of a number with Ask a question above, or from a metric's Definition tab.",
+    hint: "Ask the owner of a number with Ask a question above, or from a metric's Overview tab.",
   },
 };
 

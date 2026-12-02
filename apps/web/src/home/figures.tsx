@@ -4,16 +4,36 @@ import {
   type NumberBrand,
 } from "@metrics-book/charts";
 import { useQuery } from "@tanstack/react-query";
-import { useMemo } from "react";
+import { useMemo, useSyncExternalStore } from "react";
+import { queryRetryDelay, rateLimitRetry } from "../api/query-retry";
 import {
   metricQuery,
+  readValues,
   resolveView,
   valuesQuery,
   type Values,
 } from "../catalog/values/queries";
 import { comparisonLabel, periodLabel } from "../catalog/values/breakdown";
 import { LineView } from "../charts/line";
+import { compactValue } from "../pages/blocks/kpi-tiles";
 import { brandQuery } from "../shell/brand";
+import { tileReads } from "./tile-reads";
+
+const WIDE = "(min-width: 768px)";
+const subscribeWide = (listener: () => void) => {
+  if (typeof window.matchMedia !== "function") return () => undefined;
+  const media = window.matchMedia(WIDE);
+  if (!("addEventListener" in media)) return () => undefined;
+  media.addEventListener("change", listener);
+  return () => {
+    media.removeEventListener("change", listener);
+  };
+};
+const isWide = () =>
+  typeof window.matchMedia !== "function" || window.matchMedia(WIDE).matches;
+
+/** True from 768 px up, where a tile has room for the full value. */
+const useWide = () => useSyncExternalStore(subscribeWide, isWide, () => true);
 
 type Verdict = "better" | "worse" | "flat" | null;
 
@@ -52,11 +72,18 @@ function Change({
 export const VALUE_TILES = 8;
 
 /**
- * Each values read is one governed query from the person's 60 a minute, so a
- * tile keeps its answer for 5 minutes and does not read again when the tab
- * comes back into focus.
+ * Each values read is one governed query from the reader's per-minute quota,
+ * so a tile keeps its answer for 5 minutes and does not read again when the
+ * tab comes back into focus. A 429, which the demo's visitor meets when the
+ * query slots are full, is tried again after its Retry-After; any other
+ * failure leaves the tile empty.
  */
-const TILE_CACHE = { staleTime: 5 * 60_000, refetchOnWindowFocus: false };
+const TILE_CACHE = {
+  staleTime: 5 * 60_000,
+  refetchOnWindowFocus: false,
+  retry: rateLimitRetry,
+  retryDelay: queryRetryDelay,
+};
 
 /**
  * The value over the metric's default period and its change on last year.
@@ -64,14 +91,18 @@ const TILE_CACHE = { staleTime: 5 * 60_000, refetchOnWindowFocus: false };
  * reads, then that page's default view with compare set to last year: the two
  * share the values answer when the metric's own default compare is last year.
  * The tile keeps this space while it loads; a failed read leaves it empty. A
- * trend line is drawn from the same answer's current series.
+ * trend line is drawn from the same answer's current series. The values read
+ * waits its turn in the home's tile queue at `place`, two at a time.
  */
 export function PinnedFigure({
   target,
   label,
+  place,
 }: {
   target: string;
   label: string;
+  /** Where the tile stands on the home: lower places read first. */
+  place: number;
 }) {
   const brand = useQuery(brandQuery);
   const metric = useQuery({ ...metricQuery(target), ...TILE_CACHE });
@@ -82,12 +113,25 @@ export function PinnedFigure({
       : { ...resolveView(block, {}), compare: "last_year" as const };
   const values = useQuery({
     ...valuesQuery(target, view ?? {}),
+    queryFn: ({ signal }) =>
+      tileReads(place, () => readValues(target, view ?? {}, signal), signal),
     ...TILE_CACHE,
     enabled: view !== undefined,
   });
   const answer = values.data;
   // The catalog's format, as the values page formats its headline.
   const format = metric.data?.format ?? answer?.format ?? null;
+  const wide = useWide();
+  const raw = answer?.headline.value ?? null;
+  const full =
+    raw === null || brand.data === undefined
+      ? "No value"
+      : formatValue(raw, format, brand.data);
+  // Below 768 px a long value shows compact, the full one in title and name.
+  const short =
+    wide || raw === null || brand.data === undefined
+      ? null
+      : compactValue(Number(raw), format, brand.data);
   return (
     <span className="mt-1 flex w-full min-w-0 flex-col gap-1">
       <span
@@ -96,10 +140,19 @@ export function PinnedFigure({
       >
         {answer !== undefined && brand.data !== undefined && (
           <>
-            <span className="look-numbers text-title leading-7 font-semibold tabular-nums">
-              {answer.headline.value === null
-                ? "No value"
-                : formatValue(answer.headline.value, format, brand.data)}
+            <span
+              className="look-numbers min-w-0 text-title leading-7 font-semibold tabular-nums [overflow-wrap:anywhere]"
+              data-home-headline
+              title={short === null ? undefined : full}
+            >
+              {short === null ? (
+                full
+              ) : (
+                <>
+                  <span aria-hidden="true">{short}</span>
+                  <span className="sr-only">{full}</span>
+                </>
+              )}
             </span>
             <Change
               change={answer.headline.change}

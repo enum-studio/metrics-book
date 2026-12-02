@@ -34,7 +34,7 @@ export function MetricRow({ metric }: { metric: Metric }) {
       ? metric.tier
       : undefined;
   return (
-    <li className="relative -mx-2 flex min-h-8 items-center justify-between gap-3 rounded px-2 py-1 hover:bg-sunken">
+    <li className="relative -mx-2 flex min-h-8 items-center justify-between gap-3 rounded px-2 py-1 hover:bg-sunken pointer-coarse:min-h-(--tap)">
       <Link
         to="/catalog/metrics/$dataset/$metric"
         params={{ dataset: metric.dataset, metric: metric.name }}
@@ -95,7 +95,7 @@ export function AreaPanel({ domain }: { domain: Domain }) {
         <Link
           to="/catalog"
           search={{ area: areaOf(domain) }}
-          className="row-link min-w-0"
+          className="row-link min-w-0 pointer-coarse:min-w-(--tap)"
         >
           {domain.label}
         </Link>
@@ -107,7 +107,7 @@ export function AreaPanel({ domain }: { domain: Domain }) {
           <Link
             to="/catalog"
             search={{ area: areaOf(domain) }}
-            className="link inline-flex items-center gap-0.5 font-medium"
+            className="link inline-flex items-center gap-0.5 font-medium pointer-coarse:min-h-(--tap)"
           >
             View all {metrics.length}
             <ChevronRight size={13} strokeWidth={2} aria-hidden="true" />
@@ -181,7 +181,7 @@ function Overview({ tree }: { tree: Tree }) {
                 terms.length > KEY_ROWS && (
                   <Link
                     to="/catalog/terms"
-                    className="link inline-flex items-center gap-0.5 font-medium"
+                    className="link inline-flex items-center gap-0.5 font-medium pointer-coarse:min-h-(--tap)"
                   >
                     View all {terms.length}
                     <ChevronRight

@@ -55,7 +55,7 @@ export function questionKind(kind: ResourceKind): QuestionKind | null {
 }
 
 /**
- * The Questions section of a Definition tab: verified answers first, then
+ * The Questions section of an Overview tab: verified answers first, then
  * the rest, and the way to ask the owner. The api shows a person only the
  * questions on resources they may see.
  */

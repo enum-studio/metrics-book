@@ -194,6 +194,63 @@ Adding a column to a mart is safe. Changing what an existing column means
 moves the numbers of closed periods, so its pull request lists the metrics
 that move in `expected_changes`.
 
+## An aggregate mart, only when measured
+
+An aggregate mart is a pre-aggregated copy of one fact at a coarser grain, so
+the semantic layer can answer a question from fewer rows. When it pays is in
+`performance.md` (Caching); this section decides what one is. The rules:
+
+1. **Added only when measured.** A query's run, not its compile, is the cost.
+   Show it with anfra's own timings or `mb ops explain query:<audit id>` on the
+   deployment's data size, and record the numbers in the pull request. Fewer
+   queries, storage layout and filters come first, in the order of
+   `performance.md`.
+2. **Where it lives.** In `aggregates/` inside its mart's package, named
+   `agg_<package>__<objects>_<grain>` (`naming.md`), such as
+   `agg_orders_base__order_lines_daily_channel`. It reads its own mart only,
+   never staging or another mart.
+3. **What it holds.** Additive measures only: sum, count, min and max. A ratio
+   or average is stored as its numerator and denominator. A distinct count is
+   never pre-aggregated, because its parts cannot be added back together.
+4. **Proved against its mart.** A dbt test proves that each measure's total
+   over the aggregate equals the mart's, grouped by the aggregate's grain. Write
+   it as a singular test that selects the grain columns where the two sums
+   differ, one test per aggregate, and name the measures it compares. The
+   project has no generic test for it yet; add one when a second aggregate
+   needs the same comparison.
+5. **Built and published with its fact.** It is built in the same run and
+   published in the same generation as its mart, so it is never ahead of or
+   behind the fact.
+6. **Laid out like a fact.** Sorted by its date, then by the dimension filtered
+   most, as `performance.md` (Storage) says for facts.
+7. **Declared in AML.** It is a `PreAggregate` on its dataset, with
+   `time_granularity` on its dimensions, `aggregation_type` on its measures and
+   `persistence: ExternalPersistence { table_name }`. Routing is anfra's: the
+   project writes no routing of its own, and no metric or dataset reads an
+   aggregate directly.
+8. **Kept few.** An aggregate that no planned query would use, or that a
+   coarser aggregate already covers, is removed. More than three on one dataset
+   needs a decision note under `docs/decisions/`.
+
+Intended checks for rule 8, planned, built when anfra routes pre-aggregates:
+`mb check` refuses an aggregate that no planned query uses, one a coarser
+aggregate of the same mart already covers, and a dataset with more than three
+aggregates and no decision note. None exists today.
+
+### What holds today
+
+Add no aggregate mart. anfra 0.24.0 does not route queries to a `PreAggregate`,
+and 0.25.0-rc.2 does not either; the maintainers asked for it in
+[holistics/anfra#185](https://github.com/holistics/anfra/issues/185). An
+aggregate nothing routes to is cost with no reader, and pointing a dataset at
+it would split a metric's definition in two. The rules above are ready for the
+day anfra routes.
+
+This stops being right when the pinned anfra routes a query to a
+`PreAggregate` and a test proves the routed answer equals the fact's. Then
+the first aggregate comes with a measured query (rule 1), and the planned
+checks and the `aggregates/` layer in `sql.md` come with it.
+
 ## How to pick a grain
 
 One grain per model, said first in its description, and the primary key is

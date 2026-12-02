@@ -91,6 +91,16 @@ def stand_in_target(warehouse_type: str) -> Target:
     return targets[warehouse_type]
 
 
+# A parse or compile against a stand-in target sets these: Snowflake's
+# connector otherwise probes cloud metadata endpoints as it loads.
+STAND_IN_ENVIRONMENT = {"SNOWFLAKE_DISABLE_PLATFORM_DETECTION": "true"}
+
+# The dbt packages that hold dbt's own macros and each adapter's.
+ADAPTER_PACKAGES = frozenset(
+    {"dbt", "dbt_duckdb", "dbt_postgres", "dbt_bigquery", "dbt_snowflake"}
+)
+
+
 def write_profile(out_dir: Path, target: Target, target_name: str) -> Path:
     """Writes out_dir/profiles.yml with target as the one output, named
     target_name, and returns it."""

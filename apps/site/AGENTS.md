@@ -48,6 +48,12 @@ verified-sources commit with the pin. It imports dlt's private
 - Every interactive part shows its first state without JavaScript, works
   from the keyboard and holds still under `prefers-reduced-motion`. Tabs
   follow the WAI-ARIA pattern (`src/scripts/tabs.ts`).
+- An outside project, product or company named as a label (a tile, a chip,
+  a card, the stack table) shows its logo from `src/assets/logos/` through
+  `components/Logo.astro`, one colour in the ink. Each file comes from an
+  official source pinned in `SOURCES.md` beside it, rebuilt from its path data;
+  `src/lib/logos_security_test.ts` refuses anything that runs or fetches. A
+  name with no official logo keeps its first-letter tile. Prose stays text.
 - Every address the page links to is in `src/links.ts`; `src/links.test.ts`
   fails when a docs link has no page. A link with nothing real behind it is
   left out.

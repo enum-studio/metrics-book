@@ -49,6 +49,12 @@ const shellAnswer = z.object({
       default: z.json().optional(),
     }),
   ),
+  /**
+   * The key numbers the project leads its home with, in its order, each one
+   * the reader may see. Left out when the project names none: the home then
+   * shows the tier:north_star metrics.
+   */
+  home: z.object({ metrics: z.array(metric) }).optional(),
   exports: exportsAnswer,
   csv: z.boolean(),
 });

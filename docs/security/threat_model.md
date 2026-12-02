@@ -412,7 +412,13 @@ file and grants no read or write operation.
   replaces it, but that person's pages never read it. Sign-out and the start
   or end of a view remove the entry. A badge or
   block naming a dataset the person may not describe is left out, and a
-  section it empties. The public demo's anonymous caller reaches both routes
+  section it empties. The home's key numbers (shell.yml `home.metrics`) are
+  filtered by the same describe decision as the catalog tree, so the shell
+  names no metric of a hidden dataset. Each home tile with a number makes
+  one read through the values route, the anonymous visitor's included, and
+  is decided and audited there like any values read; the browser paces
+  them two at a time and retries a 429 after its `Retry-After`, at most
+  three times. The public demo's anonymous caller reaches both routes
   and sees `everyone` pages and pages whose audience lists a role in the
   project's `access/anonymous.yml`, as with reports. Test:
   `pages_security_test.ts`.
@@ -496,7 +502,8 @@ file and grants no read or write operation.
   takes one demo query token per read; once the allowance refuses, the
   answer stops reading and the rest read null instead of a 429. The
   template's book overview reads its guide and area headlines, which span
-  at most 8 datasets: 16 tokens of the default 60 a minute. `get_page`'s
+  at most 8 datasets: 16 tokens of the default 180 a minute
+  (`ANONYMOUS_LIMITS.queries`). `get_page`'s
   book and area Markdown shows the same values.
   Tests: `book.test.ts` and `metric-explain_security_test.ts`.
 - A metric's formula and AQL are withheld together, as `null` with
@@ -2884,6 +2891,50 @@ from runtime resolution to the merge.
 - **The tool writes what the check asks.** `mb tags apply <tag> <column>
   --downstream` and `--upstream` write the tag along the lineage, all or none,
   and list what they cannot trace under `needs_review` instead of writing it.
+
+#### Kept answers, 2 December 2026
+
+Spec: `docs/specs/2026-12-02-compile-each-query-once.md`, "Kept answers".
+The api keeps a query's answer as anfra sent it, before masking
+(`apps/api/src/services/query-answers.ts`), so a repeated query skips anfra.
+This is the first store of warehouse rows in the api's memory.
+- **What is kept.** The SQL anfra ran, its column header and its rows,
+  unmasked. The key is the compiled SQL's key (dataset, AQL, the input with
+  the row rules' filters joined, the served semantic source digest, the runs
+  in force, the UTC day) and the row limit and byte cap the answer was read
+  under. Each entry also names the mask set of the reader whose run filled
+  it: the tags decided clear and masked, and the tag catalog's digest.
+- **Every request is decided, audited and proved.** Cerbos decides the query
+  and `audit_event` records it before the cache is read (rule 5). The
+  row-plan and masking proofs run on the kept SQL for this reader, and the
+  masking is decided on the kept header, as on a run.
+- **Only the same mask set is served.** A kept answer serves a reader only
+  when the mask set its own decisions produced equals the entry's.
+  Otherwise anfra runs the query, and its answer replaces the entry. Rows
+  are still masked for each reader on the way out, so a fault in the mask
+  set comparison would still mask the rows the reader's own decisions mask.
+- **A publish invalidates every entry.** The runs in force are in the key,
+  so a publish or rollback changes it, and while a switch is pending nothing
+  is kept. Each answer still reads the runs in force again after its header
+  and before it is stored, as a run does.
+- **What may be kept.** Only a run's answer, after its streamed SQL was
+  proved and, for a governed query, equalled the SQL proved before it ran;
+  and only one under an eighth of the budget, whole.
+- **Bounds.** Per api process, in memory only, never on disk: 500 entries,
+  32 MiB charged at eight bytes a character of the rows' JSON, and an hour
+  from the run. No row is logged. The api's heap is the exposure: a process
+  dump or a heap read is now a read of recent answers' rows, unmasked, as it
+  already was of answers in flight.
+- **No digest, nothing kept.** Without the served semantic source digest, a
+  definition change could not change the key, so no answer is kept.
+- **Accepted: a hit is faster.** As for the compiled SQL below, a caller can
+  tell from the time whether a query with the same input ran within the
+  hour. That is activity, never data. The body tells nothing more: a replay
+  returns the run's own `timings`.
+- **Kept rows sit beside answers in flight.** The cache's 32 MiB and each
+  run's recording (at most an eighth of it) are not counted in the answer
+  bytes held for answers in flight; together they stay within the api's
+  memory limit, which the memory probe measures.
 
 #### One compile for a governed query, 2 December 2026
 

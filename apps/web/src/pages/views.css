@@ -95,6 +95,10 @@
     background-clip: content-box;
     opacity: 1;
   }
+
+  .view-tab {
+    block-size: var(--tap);
+  }
 }
 
 .view-sep {
@@ -176,6 +180,13 @@
   font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
+}
+
+/* On touch the chip is as tall as the filter chips beside it: a 44px target. */
+@media (pointer: coarse) {
+  .fresh {
+    block-size: var(--tap);
+  }
 }
 
 .fresh:hover {

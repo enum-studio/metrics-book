@@ -1,6 +1,7 @@
 /* The site, in the shared look (packages/tokens). One white page, one soft
    panel colour, two text colours and the green, which goes only in buttons,
-   chosen states, the hero picture and the closing panel. Every colour, size,
+   chosen states, the glow panels (data-glow) of each page's lead picture and
+   the closing panel. Every colour, size,
    radius and space is a token, or a mix of two tokens where a picture needs a
    shade between them; the few literal sizes below are code text, which the
    tokens leave to each product. The root carries data-corners="round". */
@@ -115,6 +116,97 @@ h3 {
 .panel {
   border-radius: var(--radius-sheet);
   background: var(--raised);
+}
+/* A glow: the front page hero's soft greens, for the few panels that carry a
+   page's lead picture. Three glows on a pale green ground: the brightest, a
+   pale one opposite it and a faint one between. On paper they mix the green
+   into the soft green; in dark they mix it into the surface, so the panel
+   glows instead of turning pale. The value names the page group, which moves
+   the glows (each shape is "size at position"): "home" is the front page and
+   a value with no rule below keeps its places. A panel with its own palette,
+   as the closing panel, sets the colours and shapes itself. */
+:where([data-glow]) {
+  --glow-1: light-dark(
+    color-mix(in oklab, var(--accent) 32%, var(--accent-soft)),
+    color-mix(in oklab, var(--accent) 38%, var(--surface))
+  );
+  --glow-2: light-dark(
+    var(--surface),
+    color-mix(in oklab, var(--accent) 6%, var(--surface))
+  );
+  --glow-3: light-dark(
+    color-mix(in oklab, var(--accent) 8%, var(--accent-soft)),
+    color-mix(in oklab, var(--accent) 16%, var(--surface))
+  );
+  --glow-ground: light-dark(
+    color-mix(in oklab, var(--accent) 6%, var(--accent-soft)),
+    color-mix(in oklab, var(--accent) 14%, var(--surface))
+  );
+  --glow-1-shape: 70% 60% at 12% 8%;
+  --glow-2-shape: 60% 60% at 92% 96%;
+  --glow-3-shape: 60% 50% at 88% 6%;
+  --glow-fade: 70%;
+}
+[data-glow] {
+  border-radius: var(--radius-sheet);
+  background:
+    radial-gradient(
+      var(--glow-1-shape),
+      var(--glow-1),
+      transparent var(--glow-fade)
+    ),
+    radial-gradient(
+      var(--glow-2-shape),
+      var(--glow-2),
+      transparent var(--glow-fade)
+    ),
+    radial-gradient(
+      var(--glow-3-shape),
+      var(--glow-3),
+      transparent var(--glow-fade)
+    ),
+    var(--glow-ground);
+}
+[data-glow="read"] {
+  --glow-1-shape: 70% 60% at 88% 8%;
+  --glow-2-shape: 60% 60% at 8% 96%;
+  --glow-3-shape: 60% 50% at 12% 6%;
+}
+/* The brightest glow on the right, so a caption bottom left stays on the
+   pale one. */
+[data-glow="ask"] {
+  --glow-1-shape: 60% 80% at 100% 40%;
+  --glow-2-shape: 60% 60% at 4% 100%;
+  --glow-3-shape: 60% 50% at 6% 4%;
+}
+[data-glow="build"] {
+  --glow-1-shape: 70% 60% at 88% 92%;
+  --glow-2-shape: 60% 60% at 8% 4%;
+  --glow-3-shape: 60% 50% at 12% 94%;
+}
+[data-glow="govern"] {
+  --glow-1-shape: 80% 60% at 50% 0%;
+  --glow-2-shape: 70% 60% at 50% 100%;
+  --glow-3-shape: 50% 60% at 0% 60%;
+}
+[data-glow="plan"] {
+  --glow-1-shape: 60% 80% at 0% 50%;
+  --glow-2-shape: 60% 80% at 100% 50%;
+  --glow-3-shape: 60% 50% at 70% 0%;
+}
+/* Wide and short, behind words: the glows sit along the top and bottom
+   edges, clear of the headline. */
+[data-glow="integrations"] {
+  --glow-1-shape: 50% 90% at 8% 0%;
+  --glow-2-shape: 40% 90% at 100% 100%;
+  --glow-3-shape: 50% 90% at 92% 0%;
+}
+/* Behind a plan's words and button: the brightest glow sits low, under the
+   list, so the price and the button stay on the pale ground. */
+[data-glow="pricing"] {
+  --glow-1-shape: 80% 45% at 12% 100%;
+  --glow-2-shape: 60% 40% at 92% 0%;
+  --glow-3-shape: 60% 40% at 92% 100%;
 }
 /* A card: page-coloured, lifted off a panel. */
 .card {
