@@ -1,0 +1,19 @@
+# Named actions.yaml: zizmor and GitHub read any action.yaml as a composite action.
+# An action runs for the roles it declares, and for nobody else: admin is not
+# exempt, because an action's roles are the business's own rule. An action
+# whose roles are missing or not a list runs for no one.
+apiVersion: api.cerbos.dev/v1
+resourcePolicy:
+  resource: action
+  version: default
+  rules:
+    - actions: [run]
+      effect: EFFECT_ALLOW
+      roles: ["*"]
+      condition:
+        match:
+          all:
+            of:
+              - expr: has(R.attr.roles)
+              - expr: type(R.attr.roles) == list
+              - expr: hasIntersection(R.attr.roles, P.roles)

@@ -1,0 +1,18 @@
+Model dim_customers {
+  type: 'table'
+  label: 'Customers'
+  data_source_name: 'serve'
+  table_name: '"marts"."dim_customers"'
+
+  dimension customer_id {
+    label: 'Customer ID'
+    type: 'text'
+    primary_key: true
+    definition: @sql {{ #SOURCE.customer_id }};;
+  }
+  dimension country_code {
+    label: 'Country code'
+    type: 'text'
+    definition: @sql {{ #SOURCE.country_code }};;
+  }
+}

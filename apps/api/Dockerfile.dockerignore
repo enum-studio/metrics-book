@@ -1,0 +1,41 @@
+# The context is the repository root; the image needs only the workspace
+# manifests, this package, the chart option, the SPA and docs sources, the
+# site's links file the docs config reads, the site's sources the docs cost page
+# cites (with the stars file they date), and the runner's warehouse resource
+# descriptor.
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!.npmrc
+!apps/api
+!apps/web
+!templates/ecommerce/transform/models/**/*.sql
+!templates/ecommerce/transform/sample_models/**/*.sql
+!apps/docs
+!apps/site/src/links.ts
+!apps/site/src/lib/sources.ts
+!apps/site/src/lib/stars.ts
+!apps/site/src/data/stars.json
+!packages/tokens
+!packages/charts
+!stack/runner/src/metrics_book_runner/warehouses/resource_metadata.json
+apps/api/node_modules
+apps/api/dist
+apps/api/test
+apps/api/**/*.test.ts
+apps/web/node_modules
+apps/docs/node_modules
+apps/docs/dist
+apps/docs/.astro
+apps/web/dist
+packages/tokens/node_modules
+packages/charts/node_modules
+packages/charts/dist
+packages/charts/**/*.test.ts
+apps/web/test-results
+**/__pycache__
+**/.DS_Store
+**/.claude
+**/.agents
+**/.env*

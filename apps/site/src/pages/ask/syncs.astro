@@ -1,0 +1,159 @@
+---
+// /ask/syncs/: syncs, which send a published mart to another tool's API.
+// The core ships no adapter: apps/cli/src/metrics_book/project/sync_adapters.py
+// has ADAPTERS = (), so mb check refuses an enabled sync with
+// sync.adapter_unregistered and nothing reaches a destination today. The page
+// says that first. Everything else comes from the code and its docs:
+// - commands, caps, dry runs and warehouses: apps/docs reference/cli/sync.md;
+// - the adapter contract: sync_adapters.py (PUT or PATCH, one key, 32 KiB
+//   requests, 5 seconds, one at a time) and docs/decisions/reverse_etl.md;
+// - the syncs.yml entry: apps/cli/src/metrics_book/assets/demo_sync_examples.yml
+//   (inventory_snapshots), with its adapter left out because none is
+//   registered.
+// test_ask_pages.py holds the page to ADAPTERS: once it is not empty, the
+// page must stop saying none ships.
+import Closing from "../../components/Closing.astro";
+import Page from "../../components/Page.astro";
+import Code from "../../components/ask/Code.astro";
+import KeyRows from "../../components/ask/KeyRows.astro";
+import Faq from "../../components/product/Faq.astro";
+import FeatureRow from "../../components/product/FeatureRow.astro";
+import FeatureRows from "../../components/product/FeatureRows.astro";
+import Lead from "../../components/product/Lead.astro";
+import ProductHero from "../../components/product/ProductHero.astro";
+import SecurityGrid from "../../components/product/SecurityGrid.astro";
+import WorksWith from "../../components/product/WorksWith.astro";
+import { LINKS } from "../../links";
+
+const title = "Syncs: published marts to another tool | Metrics Book";
+const description =
+  "A sync sends rows from a published mart to one tool's API, reviewed in git and capped per run. The core ships no adapter yet, so a sync can preview its counts but not deliver.";
+
+const commands = `<span class="p">$</span> mb sync list --json
+<span class="p">$</span> mb sync run inventory_snapshots --dry-run --json
+<span class="p"># counts rows and bytes; sends nothing</span>
+<span class="p">$</span> mb sync status inventory_snapshots --json`;
+
+const entry = `- name: inventory_snapshots
+  owner: "@enum-studio"
+  purpose: Share daily available units by variant and warehouse with inventory planners.
+  principal: sync_inventory_snapshots
+  model: model.ecommerce_example.fct_ecommerce_high_level__variant_days
+  columns:
+    variant_day_sk: external_id
+    calendar_date: snapshot_date
+    units_on_hand: available_units
+  primary_key: [variant_day_sk]
+  trigger: manual
+  destination:
+    adapter: <span class="p">…</span>
+    origin: https://inventory.invalid
+    secret_names: [DESTINATION__INVENTORY_SNAPSHOTS__TOKEN]`;
+
+const preview = [
+  ["rows", "the exact rows it would send"],
+  ["bytes", "their size, serialized"],
+  ["fields", "each column and the name it gets"],
+  ["types", "how each value is encoded"],
+  ["requests", "how many requests it would take"],
+] as const;
+
+const caps = [
+  ["Rows a run", "2,000"],
+  ["Bytes a run", "512 KiB"],
+  ["Requests a run", "32"],
+  ["One request", "32 KiB, 5 seconds, one at a time"],
+  ["Method", "PUT or PATCH to one HTTPS origin"],
+] as const;
+
+const faq = [
+  {
+    q: "Can I sync to a tool today?",
+    a: "Not yet. The core ships no adapter, so <code>mb check</code> refuses an enabled sync with <code>sync.adapter_unregistered</code>. Declaring one and previewing its counts work today.",
+  },
+  {
+    q: "Who can run a sync?",
+    a: "A person with permission to operate the stack. Production agents stay read-only, and a sync's definition and recipient change through review in git.",
+  },
+  {
+    q: "What happens when a delivery fails?",
+    a: "Resume it with <code>--resume</code>, which sends the same package again, or discard it. Delivery can repeat but is never exactly once, so a recipient must accept the same upsert twice.",
+  },
+  {
+    q: "Does it work on BigQuery or Snowflake?",
+    a: "No. Syncs run on DuckDB and Postgres. On BigQuery or Snowflake, which are in early access, <code>mb check</code> refuses a sync with <code>sync_warehouse_unsupported</code>.",
+  },
+  {
+    q: "Do personal columns go out?",
+    a: "Tagged columns go out masked unless the sync names the tag to unmask and an access policy allows it.",
+  },
+];
+---
+
+<Page title={title} description={description} path="/ask/syncs/">
+  <ProductHero
+    eyebrow="Syncs"
+    title="Reverse ETL from your governed marts"
+    cta={{ label: "Start with the quickstart", href: LINKS.quickstart }}
+    link={{ label: "Read the sync reference", href: LINKS.syncs }}
+  >
+    A sync sends a mart's rows to one tool's API. The core ships no destination adapter yet, so a sync can only
+    preview.
+    <Code slot="show" terminal name="The sync commands" html={commands}>
+      A dry run reads no destination credential and sends no request.
+    </Code>
+  </ProductHero>
+
+  <Lead id="how" title="Every sync is reviewed in git">
+    A sync names its mart, the columns it sends and the key it upserts on, and runs under its own account.
+    <Code slot="show" name="syncs.yml, an entry from the demo's catalog, shortened" html={entry}>
+      The adapter is left out: no adapter is registered yet.
+    </Code>
+  </Lead>
+
+  <FeatureRows id="features" title="Know what a sync sends before it runs">
+    <Fragment slot="intro">A dry run, hard caps and a plain list of what ships tell you what a sync will do.</Fragment>
+    <FeatureRow id="dry-run" title="Preview a run before it sends">
+      A dry run reports rows, bytes, field mappings and requests, and reads no destination credential.
+      <KeyRows slot="show" name="What a dry run reports" rows={preview} />
+    </FeatureRow>
+    <FeatureRow id="caps" title="Cap every run and repeat it safely">
+      Each run sends at most 2,000 rows, 512 KiB and 32 requests, as upserts on one key.
+      <KeyRows slot="show" name="The limits of a run" rows={caps} code="none" />
+    </FeatureRow>
+    <FeatureRow id="what-ships" title="See what ships today">
+      The declaration, its checks, dry runs, status and the delivery engine ship; destination adapters do not yet.
+      <div slot="show" class="card how">
+        <ul class="steps">
+          <li>syncs.yml, checked by mb check</li>
+          <li>Dry runs: counts, mappings and types</li>
+          <li>Status, resume and discard</li>
+          <li>Masking of tagged columns</li>
+          <li class="wait">An adapter for a destination tool</li>
+          <li class="wait">Syncs on BigQuery and Snowflake</li>
+        </ul>
+      </div>
+    </FeatureRow>
+  </FeatureRows>
+
+  <WorksWith
+    items={[
+      { name: "dlt", role: "Delivers through a destination" },
+      { name: "DuckDB", role: "Publishes the marts a sync reads" },
+      { name: "Postgres", role: "Publishes the marts a sync reads" },
+      "Cerbos",
+    ]}
+  />
+
+  <SecurityGrid />
+
+  <Faq items={faq} />
+
+  <Closing />
+</Page>
+
+<style>
+  .how .steps {
+    padding: var(--space-4) var(--space-4) var(--space-5);
+  }
+</style>

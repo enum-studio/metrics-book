@@ -1,0 +1,54 @@
+# template: ecommerce@1
+page: Site and store funnel
+filters:
+  - period
+  - compare
+sections:
+  - blocks:
+      - kpi_tiles:
+          query_together: true
+          metrics:
+            - number_of_sessions
+            - conversion_rate
+            - average_net_sales_per_session_excl_vat
+            - number_of_store_visits
+  - title: Site funnel over time
+    blocks:
+      - trend:
+          grain: month
+          metrics:
+            - conversion_rate
+            - add_to_cart_rate
+            - reached_checkout_rate
+            - checkout_completion_rate
+  - title: Checkout by device
+    blocks:
+      - table:
+          rows: fct_web_analytics_base__daily_sessions.device
+          columns:
+            - metric: number_of_sessions
+              bar: true
+            - add_to_cart_rate
+            - reached_checkout_rate
+            - conversion_rate
+            - checkout_completion_rate
+  - title: Site traffic by channel
+    blocks:
+      - table:
+          rows: fct_web_analytics_base__daily_sessions.channel
+          columns:
+            - metric: number_of_sessions
+              bar: true
+            - engagement_rate
+            - cart_abandonment_rate
+            - conversion_rate
+  - title: Store visits and conversion
+    blocks:
+      - prose:
+          text: Store conversion compares completed store orders with visits on the same dates. The site funnel counts sessions with a purchase.
+      - trend:
+          grain: month
+          annotations: false
+          metrics:
+            - store_conversion_rate
+            - number_of_store_visits

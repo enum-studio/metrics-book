@@ -1,0 +1,43 @@
+---
+// A small feature in a four-up row: a line icon, a title and one line. The
+// icon is drawn in the ink, never in a tinted square (apps/site/AGENTS.md).
+import { ICONS, type IconName } from "./icons";
+
+interface Props {
+  icon: IconName;
+  title: string;
+}
+
+const { icon, title } = Astro.props;
+---
+
+<div class="small">
+  <span class="icon" aria-hidden="true" set:html={ICONS[icon]} />
+  <h3>{title}</h3>
+  <p><slot /></p>
+</div>
+
+<style>
+  .small {
+    padding: var(--space-2) 0;
+  }
+  .icon {
+    display: flex;
+    width: 24px;
+    height: 24px;
+    color: var(--ink);
+  }
+  .icon :global(svg) {
+    width: 100%;
+    height: 100%;
+  }
+  h3 {
+    margin-top: var(--space-4);
+    font-size: var(--type-body);
+  }
+  p {
+    margin: var(--space-1) 0 0;
+    font-size: var(--type-ui);
+    text-wrap: pretty;
+  }
+</style>

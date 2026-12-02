@@ -1,0 +1,558 @@
+import { datasetAttributes } from "../../test/project-catalog.js";
+import pg from "pg";
+import { afterAll } from "vitest";
+import { cerbosUrl, roleUrl } from "../../test/database.js";
+import { createAuthorizer } from "../access/authorize.js";
+import { createAuditLog } from "../audit/audit-log.js";
+import { randomUUID } from "node:crypto";
+import { expect, it } from "vitest";
+import {
+  BASE,
+  build,
+  from,
+  migrator,
+  pool,
+  signIn,
+} from "../../test/service-account.js";
+import { logger } from "../../test/log-sink.js";
+import { createApp } from "../app.js";
+import { createNotifications, inboxAnswer } from "../services/alert-checks.js";
+const built = build([]);
+const authorizer = createAuthorizer(cerbosUrl());
+const gitSha = "notifications-inbox-test";
+const auditPool = new pg.Pool({ connectionString: roleUrl("audit_writer") });
+const notifications = createNotifications(pool, {
+  gitSha,
+  authorizer,
+  datasets: { names: () => [], attributes: () => Promise.resolve(null) },
+  audit: createAuditLog(auditPool, pool),
+});
+const app = createApp({
+  pool,
+  auth: built.auth,
+  logger,
+  gitSha: "test",
+  notifications,
+});
+async function publishCatalog() {
+  const id = randomUUID();
+  await migrator.query(
+    "insert into catalog_sync(id,git_sha,status,finished_at) values($1,$2,'passed',clock_timestamp())",
+    [id, gitSha],
+  );
+  return id;
+}
+afterAll(async () => {
+  await migrator.query("delete from catalog_sync where git_sha=$1", [gitSha]);
+  await auditPool.end();
+});
+it("requires credentials on every inbox route", async () => {
+  expect((await from(app, "/api/v1/me/notifications")).status).toBe(401);
+  expect((await from(app, "/api/v1/me/notifications/count")).status).toBe(401);
+  expect(
+    (await from(app, "/api/v1/me/notifications/read", { method: "POST" }))
+      .status,
+  ).toBe(401);
+  expect(
+    (
+      await from(app, `/api/v1/me/notifications/${randomUUID()}/read`, {
+        method: "POST",
+      })
+    ).status,
+  ).toBe(401);
+});
+it("lists only the person's notifications and treats another person's id as missing", async () => {
+  const cookie = await signIn(built, ["viewer"]);
+  const other = await signIn(built, ["viewer"]);
+  const session = await built.auth.api.getSession({
+    headers: new Headers({ cookie: other }),
+  });
+  if (!session) throw new Error("Missing person");
+  const id = randomUUID();
+  await migrator.query(
+    "insert into notification(id,recipient_user_id,rule,severity,metric,period,\"group\",withheld,link) values($1,$2,'test','warning','shop.sales','2026-11-16','{}',true,'/catalog/metrics/shop/sales')",
+    [id, session.user.id],
+  );
+  const headers = { cookie, origin: BASE };
+  const ownHeaders = { cookie: other, origin: BASE };
+  const list = await from(app, "/api/v1/me/notifications?unread=true", {
+    headers,
+  });
+  expect(await list.json()).toMatchObject({
+    notifications: [],
+    unread_count: 0,
+  });
+  expect(
+    await (
+      await from(app, "/api/v1/me/notifications/count", { headers })
+    ).json(),
+  ).toEqual({ unread_count: 0 });
+  expect(
+    await (
+      await from(app, "/api/v1/me/notifications/count", { headers: ownHeaders })
+    ).json(),
+  ).toEqual({ unread_count: 1 });
+  const read = (id: string, headers: Record<string, string>) =>
+    from(app, `/api/v1/me/notifications/${id}/read`, {
+      method: "POST",
+      headers,
+    });
+  const hidden = await read(id, headers);
+  const missing = await read(randomUUID(), headers);
+  expect(hidden.status).toBe(404);
+  expect(await hidden.json()).toEqual(await missing.json());
+  expect((await read(id, ownHeaders)).status).toBe(200);
+  expect(
+    (
+      await migrator.query(
+        "select via,roles from audit_event where resource_kind='notification' and resource_id=$1 and action='read'",
+        [id],
+      )
+    ).rows,
+  ).toEqual([{ via: "browser", roles: ["viewer"] }]);
+  expect(
+    await (
+      await from(app, "/api/v1/me/notifications?unread=true", {
+        headers: ownHeaders,
+      })
+    ).json(),
+  ).toMatchObject({ notifications: [], unread_count: 0 });
+});
+
+it("redacts saved numbers and group values when the dataset can no longer be queried", async () => {
+  const cookie = await signIn(built, ["viewer"]);
+  const session = await built.auth.api.getSession({
+    headers: new Headers({ cookie }),
+  });
+  if (!session) throw new Error("Missing person");
+  await migrator.query(`insert into catalog_node(id,kind,layer,name,dataset,datasets,attrs)
+    values('dataset:inbox_private','dataset','semantic','inbox_private','inbox_private',array['inbox_private'],'{"semantic_source_digest":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","row_scoped":false,"tags":["domain:finance"]}')`);
+  await migrator.query(
+    "insert into catalog_node(id,kind,layer,name,dataset,datasets) values('metric:inbox_private.inbox_private_sales','metric','semantic','inbox_private_sales','inbox_private','{inbox_private}')",
+  );
+  const restricted = createNotifications(pool, {
+    gitSha,
+    authorizer,
+    datasets: {
+      names: () => ["inbox_private"],
+      attributes: () => Promise.resolve(datasetAttributes(["domain:finance"])),
+    },
+    audit: createAuditLog(auditPool, pool),
+  });
+  const app = createApp({
+    pool,
+    auth: built.auth,
+    logger,
+    gitSha: "test",
+    notifications: restricted,
+  });
+  const catalogSyncId = await publishCatalog();
+  await migrator.query(
+    "insert into notification(recipient_user_id,rule,severity,metric,period,\"group\",value,change,withheld,link,catalog_sync_id,semantic_source_digest) values($1,'private','warning','inbox_private.inbox_private_sales','2026-11-16','{\"country\":\"DK\"}',100.125,-0.25,false,'/catalog/metrics/inbox_private/inbox_private_sales',$2,repeat('a',64))",
+    [session.user.id, catalogSyncId],
+  );
+  const result = await from(app, "/api/v1/me/notifications", {
+    headers: { cookie, origin: BASE },
+  });
+  expect(await result.json()).toMatchObject({
+    notifications: [
+      {
+        rule: "private",
+        value: null,
+        change: null,
+        group: {},
+        withheld: true,
+        follow_up: null,
+        follow_up_type: null,
+      },
+    ],
+  });
+});
+
+it("preserves authorized stored detail only for the current catalog generation", async () => {
+  const cookie = await signIn(built, ["admin"]);
+  const otherCookie = await signIn(built, ["admin"]);
+  const session = await built.auth.api.getSession({
+    headers: new Headers({ cookie }),
+  });
+  const other = await built.auth.api.getSession({
+    headers: new Headers({ cookie: otherCookie }),
+  });
+  if (!session || !other) throw new Error("Missing person");
+  await migrator.query(`insert into catalog_node(id,kind,layer,name,dataset,datasets,attrs)
+    values('dataset:inbox_permitted','dataset','semantic','inbox_permitted','inbox_permitted',array['inbox_permitted'],'{"semantic_source_digest":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","row_scoped":false,"tags":[]}')`);
+  await migrator.query(
+    "insert into catalog_node(id,kind,layer,name,dataset,datasets) values('metric:inbox_permitted.inbox_permitted_sales','metric','semantic','inbox_permitted_sales','inbox_permitted','{inbox_permitted}')",
+  );
+  await migrator.query(
+    `insert into record_type(name,attach,fields,edit,deployed_at)
+      values('inbox_follow_up','{"metrics":"any","date":"point","narrow_by":[]}',
+      '[{"name":"status","type":"choice","options":["open","done"],"required":true},{"name":"assignee","type":"person"}]',
+      'role',clock_timestamp())`,
+  );
+  const followUp = randomUUID();
+  await migrator.query(
+    `insert into record(id,type,attach_metric,attach_from,created_by,created_by_kind)
+      values($1,'inbox_follow_up','inbox_permitted_sales','2026-11-16','alerts','service_account')`,
+    [followUp],
+  );
+  await migrator.query(
+    `insert into record_version(record_id,version,fields,author)
+      values($1,1,jsonb_build_object('status','open','assignee',$2::text),'alerts')`,
+    [followUp, session.user.id],
+  );
+  const explain = {
+    name: "explain_inbox",
+    label: "Explain and close",
+    entity: "inbox_permitted.date",
+    fields: [{ name: "text", type: "text" as const, required: true }],
+    target: { records: "inbox_follow_up", explanation: "annotation" as const },
+    roles: ["admin"],
+  };
+  const permitted = createNotifications(pool, {
+    gitSha,
+    authorizer,
+    datasets: {
+      names: () => ["inbox_permitted"],
+      attributes: () => Promise.resolve(datasetAttributes([])),
+    },
+    audit: createAuditLog(auditPool, pool),
+    actions: [
+      { ...explain, name: "denied_explanation", roles: ["viewer"] },
+      explain,
+    ],
+  });
+  const app = createApp({
+    pool,
+    auth: built.auth,
+    logger,
+    gitSha: "test",
+    notifications: permitted,
+  });
+  const catalogSyncId = await publishCatalog();
+  await migrator.query(
+    `insert into notification(recipient_user_id,rule,severity,metric,period,"group",value,change,withheld,link,catalog_sync_id,follow_up,semantic_source_digest)
+      select recipient,'permitted','warning','inbox_permitted.inbox_permitted_sales','2026-11-16','{"country":"DK"}',100.125,-0.25,false,'/catalog/metrics/inbox_permitted/inbox_permitted_sales',$2,$3,repeat('a',64)
+      from unnest($1::text[]) as recipients(recipient)`,
+    [[session.user.id, other.user.id], catalogSyncId, followUp],
+  );
+  const result = await from(app, "/api/v1/me/notifications", {
+    headers: { cookie },
+  });
+  expect(await result.json()).toMatchObject({
+    notifications: [
+      {
+        value: "100.125",
+        change: "-0.25",
+        group: { country: "DK" },
+        withheld: false,
+        follow_up_action: { name: explain.name, label: explain.label },
+      },
+    ],
+  });
+  const otherResult = await from(app, "/api/v1/me/notifications", {
+    headers: { cookie: otherCookie },
+  });
+  const otherInbox = inboxAnswer.parse(await otherResult.json());
+  expect(otherInbox).toMatchObject({
+    notifications: [{ follow_up: followUp, withheld: false }],
+  });
+  const otherFirst = otherInbox.notifications[0];
+  expect(otherFirst?.kind).toBe("alert");
+  expect(
+    otherFirst?.kind === "alert" ? otherFirst.follow_up_action : null,
+  ).toBeUndefined();
+  await migrator.query(
+    `update catalog_node set attrs=attrs||'{"row_scoped":true}'::jsonb where id='dataset:inbox_permitted'`,
+  );
+  const scoped = await from(app, "/api/v1/me/notifications", {
+    headers: { cookie },
+  });
+  const inbox = inboxAnswer.parse(await scoped.json());
+  expect(inbox.notifications).toHaveLength(1);
+  expect(inbox.notifications[0]).toMatchObject({
+    group: {},
+    value: null,
+    change: null,
+    withheld: true,
+    follow_up: null,
+    follow_up_type: null,
+  });
+  const first = inbox.notifications[0];
+  expect(first?.kind).toBe("alert");
+  expect(
+    first?.kind === "alert" ? first.follow_up_action : null,
+  ).toBeUndefined();
+  await migrator.query(
+    `update catalog_node set attrs=attrs||'{"row_scoped":false}'::jsonb where id='dataset:inbox_permitted'`,
+  );
+  await publishCatalog();
+  const replaced = await from(app, "/api/v1/me/notifications", {
+    headers: { cookie },
+  });
+  expect(await replaced.json()).toMatchObject({
+    notifications: [
+      {
+        link: "/catalog/metrics/inbox_permitted/inbox_permitted_sales",
+        value: null,
+        change: null,
+        group: {},
+        withheld: true,
+        follow_up: null,
+      },
+    ],
+  });
+});
+
+it("refuses mark-read during impersonation", async () => {
+  const admin = await signIn(built, ["admin"]);
+  const targetCookie = await signIn(built, ["viewer"]);
+  const target = await built.auth.api.getSession({
+    headers: new Headers({ cookie: targetCookie }),
+  });
+  if (!target) throw new Error("Missing target");
+  const started = await from(app, "/api/auth/impersonation/start", {
+    method: "POST",
+    headers: {
+      cookie: admin,
+      origin: BASE,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({ person_id: target.user.id }),
+  });
+  expect(started.status).toBe(200);
+  const cookie = started.headers
+    .getSetCookie()
+    .map((each) => each.split(";")[0])
+    .join("; ");
+  expect(
+    (
+      await from(app, `/api/v1/me/notifications/${randomUUID()}/read`, {
+        method: "POST",
+        headers: { cookie, origin: BASE },
+      })
+    ).status,
+  ).toBe(403);
+  expect(
+    (
+      await from(app, "/api/v1/me/notifications/read", {
+        method: "POST",
+        headers: { cookie, origin: BASE },
+      })
+    ).status,
+  ).toBe(403);
+});
+
+it("marks all and only the caller's unread notifications in one audited transaction", async () => {
+  const cookie = await signIn(built, ["viewer"]);
+  const otherCookie = await signIn(built, ["viewer"]);
+  const session = await built.auth.api.getSession({
+    headers: new Headers({ cookie }),
+  });
+  const other = await built.auth.api.getSession({
+    headers: new Headers({ cookie: otherCookie }),
+  });
+  if (!session || !other) throw new Error("Missing inbox people");
+  await migrator.query(
+    "insert into notification(recipient_user_id,rule,severity,metric,period,\"group\",withheld,link) select id,rule,'warning','shop.sales','2026-11-16','{}',true,'/catalog/metrics/shop/sales' from unnest($1::text[]) as people(id) cross join unnest(array['bulk_one','bulk_two']) as rules(rule)",
+    [[session.user.id, other.user.id]],
+  );
+  const response = await from(app, "/api/v1/me/notifications/read", {
+    method: "POST",
+    headers: { cookie, origin: BASE },
+  });
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({ read: true });
+  expect(
+    (
+      await pool.query(
+        "select recipient_user_id, count(*)::int as count from notification where recipient_user_id=any($1) and read_at is null group by recipient_user_id",
+        [[session.user.id, other.user.id]],
+      )
+    ).rows,
+  ).toEqual([{ recipient_user_id: other.user.id, count: 2 }]);
+  expect(
+    (
+      await pool.query(
+        "select principal_id,roles,via,action,decision from audit_event where request_id=$1 and action='read_all'",
+        [response.headers.get("x-request-id")],
+      )
+    ).rows,
+  ).toEqual([
+    {
+      principal_id: session.user.id,
+      roles: ["viewer"],
+      via: "browser",
+      action: "read_all",
+      decision: "allow",
+    },
+  ]);
+  await migrator.query(
+    "create function refuse_bulk_read_audit() returns trigger language plpgsql as $$ begin if new.action='read_all' then raise exception 'audit unavailable'; end if; return new; end $$",
+  );
+  await migrator.query(
+    "create trigger refuse_bulk_read_audit before insert on audit_event for each row execute function refuse_bulk_read_audit()",
+  );
+  try {
+    const refused = await from(app, "/api/v1/me/notifications/read", {
+      method: "POST",
+      headers: { cookie: otherCookie, origin: BASE },
+    });
+    expect(refused.status).toBe(503);
+    expect(
+      (
+        await pool.query(
+          "select count(*)::int as count from notification where recipient_user_id=$1 and read_at is null",
+          [other.user.id],
+        )
+      ).rows,
+    ).toEqual([{ count: 2 }]);
+  } finally {
+    await migrator.query("drop trigger refuse_bulk_read_audit on audit_event");
+    await migrator.query("drop function refuse_bulk_read_audit()");
+  }
+});
+
+it.each(["/me/notifications", "/me/notifications/count"])(
+  "audits %s against the caller and request before returning it",
+  async (path) => {
+    const cookie = await signIn(built, ["viewer"]);
+    const session = await built.auth.api.getSession({
+      headers: new Headers({ cookie }),
+    });
+    if (!session) throw new Error("Missing inbox person");
+    const response = await from(app, `/api/v1${path}`, {
+      headers: { cookie, origin: BASE },
+    });
+    expect(response.status).toBe(200);
+    expect(
+      (
+        await pool.query(
+          "select principal_id,resource_id,roles,via,decision from audit_event where request_id=$1 and resource_kind='notifications' and action='view'",
+          [response.headers.get("x-request-id")],
+        )
+      ).rows,
+    ).toEqual([
+      {
+        principal_id: session.user.id,
+        resource_id: session.user.id,
+        roles: ["viewer"],
+        via: "browser",
+        decision: "allow",
+      },
+    ]);
+  },
+);
+
+it("withholds inbox counts when the audit write fails", async () => {
+  const cookie = await signIn(built, ["viewer"]);
+  await migrator.query(
+    "create function refuse_inbox_count_audit() returns trigger language plpgsql as $$ begin if new.resource_kind='notifications' and new.action='view' then raise exception 'audit unavailable'; end if; return new; end $$",
+  );
+  await migrator.query(
+    "create trigger refuse_inbox_count_audit before insert on audit_event for each row execute function refuse_inbox_count_audit()",
+  );
+  try {
+    const response = await from(app, "/api/v1/me/notifications/count", {
+      headers: { cookie, origin: BASE },
+    });
+    expect(response.status).toBe(503);
+    expect(await response.json()).not.toHaveProperty("unread_count");
+  } finally {
+    await migrator.query(
+      "drop trigger refuse_inbox_count_audit on audit_event",
+    );
+    await migrator.query("drop function refuse_inbox_count_audit()");
+  }
+});
+
+it("routes each alert independently and exposes only inbox deliveries in inbox routes", async () => {
+  const cookie = await signIn(built, ["viewer"]);
+  const session = await built.auth.api.getSession({
+    headers: new Headers({ cookie }),
+  });
+  if (!session) throw new Error("Missing person");
+  const recipient = session.user.id;
+  const rules = [
+    "existing",
+    "inherited",
+    "email_only",
+    "slack_only",
+    "muted",
+    "inbox_and_email",
+    "unavailable",
+  ];
+  const { rows } = await migrator.query<{ id: string; rule: string }>(
+    `insert into notification(recipient_user_id,rule,severity,metric,period,"group",withheld,link)
+     select $1,rule,'warning','shop.sales',current_date,'{}',true,'/catalog/metrics/shop/sales'
+     from unnest($2::text[]) as rules(rule) returning id,rule`,
+    [recipient, rules],
+  );
+  const ids = new Map(rows.map(({ id, rule }) => [rule, id]));
+  await migrator.query(
+    `insert into notification_setting(user_id,channels,rule_channels)
+     values($1,array['inbox'],'{"email_only":["email"],"slack_only":["slack"],"muted":[],"inbox_and_email":["inbox","email"],"unavailable":["slack"]}')`,
+    [recipient],
+  );
+  for (const { id, rule } of rows.filter(({ rule }) => rule !== "existing"))
+    await pool.query("select notification_queue($1,$2)", [
+      id,
+      rule === "unavailable" ? ["inbox", "email"] : ["inbox", "email", "slack"],
+    ]);
+  expect(
+    (
+      await migrator.query(
+        `select n.rule,d.channel,d.status from notification n join notification_delivery d on n.id=d.notification_id
+         where n.recipient_user_id=$1 order by n.rule,d.channel`,
+        [recipient],
+      )
+    ).rows,
+  ).toEqual([
+    { rule: "email_only", channel: "email", status: "pending" },
+    { rule: "inbox_and_email", channel: "email", status: "pending" },
+    { rule: "inbox_and_email", channel: "inbox", status: "done" },
+    { rule: "inherited", channel: "inbox", status: "done" },
+    { rule: "slack_only", channel: "slack", status: "pending" },
+  ]);
+  const headers = { cookie, origin: BASE };
+  const listing = inboxAnswer.parse(
+    await (await from(app, "/api/v1/me/notifications", { headers })).json(),
+  );
+  expect(
+    listing.notifications
+      .map((notice) => (notice.kind === "alert" ? notice.rule : notice.kind))
+      .sort(),
+  ).toEqual(["existing", "inbox_and_email", "inherited"]);
+  expect(listing.unread_count).toBe(3);
+  expect(
+    await (
+      await from(app, "/api/v1/me/notifications/count", { headers })
+    ).json(),
+  ).toEqual({ unread_count: 3 });
+  const readPath = "/api/v1/me/notifications";
+  const emailOnly = ids.get("email_only");
+  if (!emailOnly) throw new Error("Missing email-only notification");
+  expect(
+    (
+      await from(app, `${readPath}/${emailOnly}/read`, {
+        headers,
+        method: "POST",
+      })
+    ).status,
+  ).toBe(404);
+  expect(
+    (await from(app, `${readPath}/read`, { headers, method: "POST" })).status,
+  ).toBe(200);
+  expect(
+    (
+      await migrator.query(
+        "select rule from notification where recipient_user_id=$1 and read_at is not null order by rule",
+        [recipient],
+      )
+    ).rows,
+  ).toEqual([
+    { rule: "existing" },
+    { rule: "inbox_and_email" },
+    { rule: "inherited" },
+  ]);
+});

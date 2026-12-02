@@ -1,0 +1,914 @@
+import { createServer, connect, type Socket } from "node:net";
+import { once } from "node:events";
+import { setTimeout as delay } from "node:timers/promises";
+import { ServiceError } from "./query.js";
+import { randomUUID } from "node:crypto";
+import pg from "pg";
+import { afterAll, afterEach, expect, it, vi } from "vitest";
+import { roleUrl } from "../../test/database.js";
+import type { Principal } from "../access/principal.js";
+import {
+  createQueryResultStore,
+  type ResultColumn,
+} from "./query-results-store.js";
+
+const pool = new pg.Pool({ connectionString: roleUrl("api_rw") });
+const admin = new pg.Pool({ connectionString: roleUrl("migrator") });
+const store = createQueryResultStore(pool);
+const owner: Principal = {
+  kind: "person",
+  id: "result-test",
+  roles: [],
+  attributes: {},
+  via: "api",
+  client_id: null,
+};
+const columns: ResultColumn[] = [
+  { name: "amount", type: "number" },
+  { name: "day", type: "date" },
+  { name: "label", type: "string" },
+  { name: "at", type: "timestamp" },
+  { name: "flag", type: "boolean" },
+];
+const create = (resultColumns = columns) =>
+  store.create(owner, {
+    dataset: "sales",
+    aqlHash: "aql",
+    columns: resultColumns,
+  });
+it.each([["1"], ["1", "2026-02-30"], ["1", "2026-01-01T00:00:01Z"]])(
+  "refuses tampered CSV rows: %j",
+  async (...cells) => {
+    const writer = await create(columns.slice(0, 2));
+    await writer.append([["1", "2026-01-01"]]);
+    const { id } = await writer.finish("sql");
+    await admin.query(
+      "update query_result_row set cells = $2 where result_id = $1",
+      [id, JSON.stringify(cells)],
+    );
+    const csv = await store.csv(id, owner);
+    if (!csv) throw new Error("Missing CSV");
+    const reader = csv.body[Symbol.asyncIterator]();
+    try {
+      await expect(reader.next()).rejects.toThrow(
+        /wrong width|not a date at its day's start/,
+      );
+    } finally {
+      await reader.return?.();
+    }
+  },
+);
+
+it("reports the stored ordinal after a CSV byte cut and a row gap", async () => {
+  const writer = await create(columns.slice(0, 2));
+  await writer.append(
+    Array.from({ length: 501 }, () => ["1".repeat(9000), "2026-01-01"]),
+  );
+  const { id } = await writer.finish("sql");
+  await admin.query(
+    "update query_result_row set cells = $2 where result_id = $1 and ordinal = 500",
+    [id, JSON.stringify(["1", "2026-02-30"])],
+  );
+  await admin.query(
+    "delete from query_result_row where result_id = $1 and ordinal = 499",
+    [id],
+  );
+  const csv = await store.csv(id, owner);
+  if (!csv) throw new Error("Missing CSV");
+  const reader = csv.body[Symbol.asyncIterator]();
+  try {
+    expect((await reader.next()).value).toEqual(Buffer.from("amount,day\r\n"));
+    expect((await reader.next()).done).toBe(false);
+    await expect(reader.next()).rejects.toThrow(
+      "stored CSV.result.records[500][1]",
+    );
+  } finally {
+    await reader.return?.();
+  }
+});
+
+it("cuts pages and CSV chunks by cell bytes and resumes at each cut", async () => {
+  const writer = await create([
+    { name: "amount", type: "number" },
+    { name: "label", type: "string" },
+  ]);
+  await writer.append(
+    Array.from({ length: 100 }, (_, n) => [String(n), "x".repeat(99000)]),
+  );
+  const { id } = await writer.finish("sql");
+  const seen: string[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = await store.page(id, owner, {
+      pageSize: 1000,
+      cursor,
+      sort: "amount:desc",
+    });
+    expect(page?.rows.length).toBeGreaterThan(0);
+    expect(Buffer.byteLength(JSON.stringify(page?.rows))).toBeLessThanOrEqual(
+      2 * 1024 * 1024,
+    );
+    seen.push(...(page?.rows.map((row) => String(row[0])) ?? []));
+    cursor = page?.nextCursor ?? undefined;
+  } while (cursor);
+  expect(seen).toEqual(Array.from({ length: 100 }, (_, n) => String(99 - n)));
+  const csv = await store.csv(id, owner);
+  if (!csv) throw new Error("missing CSV");
+  let rows = 0;
+  for await (const chunk of csv.body) {
+    expect(chunk.byteLength).toBeLessThanOrEqual(4 * 1024 * 1024);
+    rows += Buffer.from(chunk).toString().split("\r\n").length - 1;
+  }
+  expect(rows).toBe(101);
+});
+
+it.each(["fresh", "mixed", "retained", "vacuumed"])(
+  "keeps CSV candidate reads near twice the rows sent plus its initial window (%s)",
+  async (statistics) => {
+    const background = async () => {
+      await admin.query(
+        `insert into query_result (principal_kind, principal_id, dataset, aql_hash, sql_hash, columns, total_rows, bytes, expires_at)
+         select 'person', 'csv-background', 'sales', 'aql', 'sql', '[]', 1000, 5000, now() + interval '24 hours' from generate_series(1, 20)`,
+      );
+      await admin.query(
+        `insert into query_result_row (result_id, ordinal, cells, principal_kind, principal_id)
+         select id, ordinal, '["x"]', principal_kind, principal_id from query_result cross join generate_series(0, 999) ordinal
+         where principal_id = 'csv-background'`,
+      );
+    };
+    if (statistics !== "fresh" && statistics !== "vacuumed") await background();
+    const writer = await create([{ name: "label", type: "string" }]);
+    // 127 rows fill a 4 MiB chunk, so the first read of 500 candidates
+    // overshoots and each later window is twice the rows just sent.
+    for (let start = 0; start < 1000; start += 500)
+      await writer.append(
+        Array.from({ length: 500 }, () => ["x".repeat(33000)]),
+      );
+    const { id } = await writer.finish("sql");
+    if (statistics === "vacuumed") await background();
+    if (statistics !== "fresh") await admin.query("analyze query_result_row");
+    if (statistics === "retained" || statistics === "vacuumed")
+      await admin.query("delete from query_result where principal_id = $1", [
+        "csv-background",
+      ]);
+    if (statistics === "vacuumed") await admin.query("vacuum query_result_row");
+    // These counters include a backend's unflushed reads, even from a
+    // previous transaction. Give each measurement its own backend.
+    const readPool = new pg.Pool({
+      connectionString: roleUrl("api_rw"),
+      max: 1,
+    });
+    try {
+      const csv = await createQueryResultStore(readPool).csv(id, owner);
+      if (!csv) throw new Error("Missing CSV");
+      let client: pg.PoolClient | undefined;
+      readPool.once("acquire", (acquired: pg.PoolClient) => {
+        client = acquired;
+      });
+      let reads = 0,
+        sent = -1;
+      for await (const chunk of csv.body) {
+        sent += Buffer.from(chunk).toString().split("\r\n").length - 1;
+        if (!client) throw new Error("Missing CSV connection");
+        const counts = await client.query<{ reads: string }>(
+          "select seq_tup_read + idx_tup_fetch as reads from pg_stat_xact_user_tables where relid = 'query_result_row'::regclass",
+        );
+        reads = Number(counts.rows[0]?.reads);
+      }
+      expect(sent).toBe(1000);
+      expect(reads).toBeGreaterThanOrEqual(sent);
+      expect(reads).toBeLessThanOrEqual(sent * 2 + 500);
+    } finally {
+      await readPool.end();
+    }
+  },
+);
+
+it("refuses a single row above the page cap including Postgres JSON spacing", async () => {
+  const writer = await create();
+  try {
+    await writer.append([["1"]]);
+    await expect(
+      writer.append([["x".repeat(2 * 1024 * 1024 - 8), "x"]]),
+    ).rejects.toMatchObject({ code: "answer_too_large", value: 2097153 });
+  } finally {
+    await writer.abort();
+  }
+  expect(
+    (await admin.query("select count(*) from query_result_row")).rows,
+  ).toEqual([{ count: "0" }]);
+});
+
+it("neutralizes CSV formulas only in string columns", async () => {
+  const types = [
+    "string",
+    "string",
+    "string",
+    "number",
+    "string",
+    "string",
+    "string",
+    "date",
+  ] as const;
+  const writer = await store.create(owner, {
+    dataset: "sales",
+    aqlHash: "aql",
+    columns: types.map((type, n) => ({ name: `c${String(n)}`, type })),
+  });
+  await writer.append([
+    ['=HYPERLINK("x")', "+1", "@a", "-3.5", "-x", "\tA", "\rA", "2026-01-01"],
+  ]);
+  const { id } = await writer.finish("sql");
+  const csv = await store.csv(id, owner);
+  if (!csv) throw new Error("missing CSV");
+  let text = "";
+  for await (const chunk of csv.body) text += Buffer.from(chunk).toString();
+  expect(text).toBe(
+    `c0,c1,c2,c3,c4,c5,c6,c7\r\n"'=HYPERLINK(""x"")",'+1,'@a,-3.5,'-x,'\tA,"'\rA",2026-01-01\r\n`,
+  );
+});
+
+it("caps CSV streams across principals and store instances while pages remain available", async () => {
+  const limited = new pg.Pool({ connectionString: roleUrl("api_rw"), max: 4 });
+  const stores = [
+    createQueryResultStore(limited),
+    createQueryResultStore(limited),
+  ];
+  const readers: AsyncIterator<Uint8Array>[] = [];
+  try {
+    for (const [n, current] of stores.entries()) {
+      const principal = { ...owner, id: `csv-owner-${String(n)}` };
+      const writer = await current.create(principal, {
+        dataset: "sales",
+        aqlHash: "aql",
+        columns: columns.slice(0, 1),
+      });
+      await writer.append([["1"]]);
+      const { id } = await writer.finish("sql");
+      const csv = await current.csv(id, principal);
+      if (!csv) throw new Error("missing CSV");
+      const reader = csv.body[Symbol.asyncIterator]();
+      readers.push(reader);
+      await reader.next();
+    }
+    for (const [n, current] of stores.entries()) {
+      const principal = { ...owner, id: `csv-owner-${String(n)}` };
+      const result = await admin.query<{ id: string }>(
+        "select id from query_result where principal_id = $1",
+        [principal.id],
+      );
+      const id = result.rows[0]?.id ?? "missing";
+      const download = await stores[1 - n]?.csv(id, principal);
+      if (!download) throw new Error("missing CSV");
+      const candidate = download.body[Symbol.asyncIterator]();
+      readers.push(candidate);
+      await expect(candidate.next()).rejects.toMatchObject({
+        status: 429,
+        code: "busy",
+      });
+      expect(
+        (await current.page(id, principal, { pageSize: 1 }))?.rows,
+      ).toEqual([["1"]]);
+    }
+  } finally {
+    for (const reader of readers) await reader.return?.();
+    await limited.end();
+  }
+});
+afterEach(async () => {
+  await admin.query("delete from query_result");
+});
+afterAll(async () => {
+  await Promise.all([pool.end(), admin.end()]);
+});
+
+// Two append batches and pages of 100 cut through every tie group: 52
+// to 54 rows per amount, 35 or 36 per day, 500 per timestamp and 91 nulls.
+const WALKED = 1_000;
+it("walks every row exactly once in each typed order, including ties and nulls", async () => {
+  const writer = await create();
+  for (let start = 0; start < WALKED; start += 500)
+    await writer.append(
+      Array.from({ length: 500 }, (_, offset) => {
+        const n = start + offset;
+        return [
+          n % 11 === 0 ? null : String((n % 17) - 8),
+          `2026-01-${String((n % 28) + 1).padStart(2, "0")}`,
+          String(n),
+          n % 2 ? "2026-01-01T01:00:00+02:00" : "2025-12-31T23:30:00Z",
+          n % 2 === 0,
+        ];
+      }),
+    );
+  const result = await writer.finish("sql");
+  const amount = (n: number, missing: number) =>
+    n % 11 === 0 ? missing : (n % 17) - 8;
+  const orders: Record<string, (a: number, b: number) => number> = {
+    "": (a, b) => a - b,
+    "amount:asc": (a, b) => amount(a, Infinity) - amount(b, Infinity) || a - b,
+    "amount:desc,day:asc": (a, b) =>
+      amount(b, -Infinity) - amount(a, -Infinity) ||
+      (a % 28) - (b % 28) ||
+      a - b,
+    "day:desc": (a, b) => (b % 28) - (a % 28) || a - b,
+    "label:asc": (a, b) =>
+      Buffer.compare(Buffer.from(String(a)), Buffer.from(String(b))),
+    "at:asc,flag:desc": (a, b) => (b % 2) - (a % 2) || a - b,
+  };
+  const expectedIds = new Set(
+    Array.from({ length: WALKED }, (_, n) => String(n)),
+  );
+  for (const [sort, compare] of Object.entries(orders)) {
+    const seen: string[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await store.page(result.id, owner, {
+        cursor,
+        pageSize: 100,
+        sort,
+      });
+      expect(page?.totalRows).toBe(WALKED);
+      expect(page?.columns).toEqual(columns);
+      for (const row of page?.rows ?? []) seen.push(String(row[2]));
+      cursor = page?.nextCursor ?? undefined;
+    } while (cursor !== undefined);
+    expect(seen).toHaveLength(WALKED);
+    expect(new Set(seen)).toEqual(expectedIds);
+    for (let index = 1; index < seen.length; index++)
+      expect(
+        compare(Number(seen[index - 1]), Number(seen[index])),
+      ).toBeLessThan(0);
+  }
+});
+
+it("sorts exact decimals, dates and C text and binds cursors to result and sort", async () => {
+  const writer = await create();
+  await writer.append([
+    ["10", "2026-02-01", "æ", null, true],
+    ["2.000000000000000001", "2026-01-01", "a", null, false],
+    ["2", "2026-01-02", "Z", null, null],
+  ]);
+  const { id } = await writer.finish("sql");
+  for (const [sort, expected] of [
+    ["amount:asc", ["2", "2.000000000000000001", "10"]],
+    ["day:asc", ["2.000000000000000001", "2", "10"]],
+    ["label:asc", ["2", "2.000000000000000001", "10"]],
+  ] as const) {
+    expect(
+      (await store.page(id, owner, { pageSize: 100, sort }))?.rows.map(
+        (row) => row[0],
+      ),
+    ).toEqual(expected);
+  }
+  const first = await store.page(id, owner, {
+    pageSize: 1,
+    sort: "amount:asc",
+  });
+  const cursor = first?.nextCursor ?? "missing";
+  const second = await create();
+  const other = await second.finish("sql");
+  for (const [result, sort] of [
+    [id, "amount:desc"],
+    [other.id, "amount:asc"],
+  ])
+    await expect(
+      store.page(result ?? "", owner, { pageSize: 1, cursor, sort }),
+    ).rejects.toMatchObject({ code: "invalid_cursor", field: "cursor" });
+  for (const sort of [
+    "missing:asc",
+    "amount:sideways",
+    "amount:asc;drop table query_result",
+  ])
+    await expect(
+      store.page(id, owner, { pageSize: 1, sort }),
+    ).rejects.toMatchObject({
+      code: "invalid_sort",
+      field: "sort",
+      value: sort,
+      suggestion: "Use amount:asc,day:asc,label:asc,at:asc,flag:asc.",
+    });
+  await expect(
+    store.page(id, owner, { pageSize: 1, cursor: "broken" }),
+  ).rejects.toMatchObject({ code: "invalid_cursor" });
+});
+
+it("hides another principal and expired results exactly like missing results, and aborts", async () => {
+  const writer = await create();
+  await writer.append([["1", null, null, null, null]]);
+  const { id } = await writer.finish("sql");
+  for (const principal of [
+    { ...owner, id: "someone-else" },
+    { ...owner, kind: "service_account" as const },
+  ]) {
+    for (const target of [id, randomUUID()]) {
+      expect(
+        await store.page(target, principal, {
+          pageSize: 1,
+          sort: "bad",
+          cursor: "bad",
+        }),
+      ).toBeUndefined();
+      expect(await store.csv(target, principal)).toBeUndefined();
+    }
+  }
+  await admin.query(
+    "update query_result set created_at = now() - interval '25 hours', expires_at = now() - interval '1 hour' where id = $1",
+    [id],
+  );
+  expect(await store.page(id, owner, { pageSize: 1 })).toBeUndefined();
+  expect(await store.csv(id, owner)).toBeUndefined();
+  const abandoned = await create();
+  await abandoned.append([["2"]]);
+  await abandoned.abort();
+  expect((await admin.query("select count(*) from query_result")).rows).toEqual(
+    [{ count: "1" }],
+  );
+});
+
+it("streams RFC 4180 CSV over multiple batches without changing values", async () => {
+  const writer = await store.create(owner, {
+    dataset: "sales",
+    aqlHash: "aql",
+    columns: [{ name: 'a,"b', type: "string" }],
+  });
+  await writer.append(
+    Array.from({ length: 1100 }, () => ['æ, "quote"\r\nnext']),
+  );
+  await writer.append([[null], ["2.000000000000000001"], [false]]);
+  const { id } = await writer.finish("sql");
+  const csv = await store.csv(id, owner);
+  expect(csv).toBeDefined();
+  let text = "",
+    chunks = 0;
+  if (csv)
+    for await (const chunk of csv.body) {
+      text += new TextDecoder().decode(chunk);
+      chunks++;
+    }
+  expect(chunks).toBeGreaterThan(2);
+  expect(text).toBe(
+    '"a,""b"\r\n' +
+      '"æ, ""quote""\r\nnext"\r\n'.repeat(1100) +
+      "\r\n2.000000000000000001\r\nfalse\r\n",
+  );
+});
+
+it("deletes an arriving answer past 256 MiB and refuses finish afterwards", async () => {
+  const writer = await create();
+  try {
+    const batch = Array.from({ length: 8 }, () => ["x".repeat(1024 * 1024)]);
+    for (let n = 0; n < 31; n++) await writer.append(batch);
+    await expect(writer.append(batch)).rejects.toMatchObject({
+      code: "answer_too_large",
+      field: "limit",
+      suggestion: "Lower limit or aggregate the query.",
+    });
+    await expect(writer.finish("sql")).rejects.toThrow();
+    expect(
+      (await admin.query("select count(*) from query_result")).rows,
+    ).toEqual([{ count: "0" }]);
+  } finally {
+    await writer.abort();
+  }
+});
+
+it("evicts the owner's oldest at both caps, serializing concurrent finishes", async () => {
+  const seed = async (
+    id: string,
+    principal: string,
+    bytes: number,
+    age: number,
+  ) =>
+    admin.query(
+      `insert into query_result (id, principal_kind, principal_id, dataset, aql_hash, sql_hash, columns, total_rows, bytes, created_at, expires_at) values ($1, 'person', $2, 'sales', 'aql', 'sql', '[]', 0, $3, now() - make_interval(secs => $4), now() - make_interval(secs => $4) + interval '1 day')`,
+      [id, principal, bytes, age],
+    );
+  const oldest = randomUUID();
+  await seed(oldest, owner.id, 256 * 1024 * 1024 - 6, 100);
+  const a = await create(),
+    b = await create();
+  await a.append([["a"]]);
+  await b.append([["b"]]);
+  const gate = await admin.connect();
+  await gate.query(
+    "select pg_advisory_lock(hashtext('metrics_book.query_result_caps'))",
+  );
+  const finishing = Promise.all([a.finish("sql"), b.finish("sql")]);
+  let waiting = 0;
+  try {
+    for (let attempt = 0; attempt < 100 && waiting < 2; attempt++) {
+      const locks = await gate.query<{ count: number }>(
+        "select count(*)::int from pg_locks where locktype = 'advisory' and objid::bigint = (hashtext('metrics_book.query_result_caps')::bigint & 4294967295) and database=(select oid from pg_database where datname=current_database()) and not granted",
+      );
+      waiting = locks.rows[0]?.count ?? 0;
+    }
+  } finally {
+    await gate.query(
+      "select pg_advisory_unlock(hashtext('metrics_book.query_result_caps'))",
+    );
+    gate.release();
+  }
+  const results = await finishing;
+  expect(waiting).toBe(2);
+  expect(
+    (await admin.query("select id from query_result where id = $1", [oldest]))
+      .rowCount,
+  ).toBe(0);
+  expect((await admin.query("select id from query_result")).rowCount).toBe(2);
+  const globalOldest = randomUUID();
+  await seed(
+    globalOldest,
+    "other",
+    2 * 1024 * 1024 * 1024 - results.reduce((n, r) => n + r.bytes, 0),
+    200,
+  );
+  const c = await create();
+  await c.append([["c"]]);
+  await c.finish("sql");
+  expect(
+    (
+      await admin.query("select id from query_result where id = $1", [
+        globalOldest,
+      ])
+    ).rowCount,
+  ).toBe(1);
+  expect((await admin.query("select id from query_result")).rowCount).toBe(3);
+  expect(
+    (
+      await admin.query("select id from query_result where id = $1", [
+        results[0].id,
+      ])
+    ).rowCount,
+  ).toBe(0);
+  expect(
+    (
+      await admin.query(
+        "select bool_and(expires_at = created_at + interval '24 hours') as expiry from query_result where principal_id = 'result-test'",
+      )
+    ).rows,
+  ).toEqual([{ expiry: true }]);
+  await admin.query("delete from query_result");
+  await seed(globalOldest, "other", 2 * 1024 * 1024 * 1024, 200);
+  const alone = await create();
+  await alone.append([["new"]]);
+  const kept = await alone.finish("sql");
+  expect((await admin.query("select id from query_result")).rows).toEqual([
+    { id: kept.id },
+  ]);
+});
+
+it("returns authorization metadata before a lazy CSV and refuses an evicted body before its header", async () => {
+  const writer = await create();
+  await writer.append([["1"]]);
+  const { id } = await writer.finish("sql");
+  const page = await store.page(id, owner, { pageSize: 1 });
+  expect(page?.dataset).toBe("sales");
+  const csv = await store.csv(id, owner);
+  expect(csv).toMatchObject({ dataset: "sales", columns, totalRows: 1 });
+  expect(pool.idleCount).toBe(pool.totalCount);
+  await admin.query("delete from query_result where id = $1", [id]);
+  if (csv === undefined) throw new Error("Missing CSV metadata");
+  await expect(csv.body[Symbol.asyncIterator]().next()).rejects.toBeInstanceOf(
+    ServiceError,
+  );
+});
+
+it("refuses duplicate sort keys cheaply and bounds cursor ordinals", async () => {
+  const writer = await create();
+  await writer.append([["1"], ["2"]]);
+  const { id } = await writer.finish("sql");
+  const acquired = vi.fn();
+  pool.on("acquire", acquired);
+  const query = vi.spyOn(pool, "query");
+  try {
+    await expect(
+      store.page(id, owner, {
+        pageSize: 1,
+        sort: Array(2700).fill("amount:asc").join(","),
+      }),
+    ).rejects.toMatchObject({
+      status: 400,
+      code: "invalid_sort",
+      field: "sort",
+    });
+    // Ownership metadata is read once; invalid ordering never reads result rows.
+    expect(query).not.toHaveBeenCalled();
+    expect(acquired).toHaveBeenCalledTimes(1);
+    expect(pool.idleCount).toBe(pool.totalCount);
+  } finally {
+    pool.removeListener("acquire", acquired);
+    query.mockRestore();
+  }
+  const cursor = Buffer.from(
+    JSON.stringify({ id, sort: "", last: 2_147_483_648 }),
+  ).toString("base64url");
+  await expect(
+    store.page(id, owner, { pageSize: 1, cursor }),
+  ).rejects.toBeInstanceOf(ServiceError);
+});
+
+it("returns malformed ids without acquiring or querying a connection", async () => {
+  const disconnected = new pg.Pool({ connectionString: roleUrl("api_rw") });
+  await disconnected.end();
+  const isolated = createQueryResultStore(disconnected);
+  for (const id of ["", "broken", "00000000-0000-0000-0000-00000000000z"]) {
+    expect(await isolated.page(id, owner, { pageSize: 1 })).toBeUndefined();
+    expect(await isolated.csv(id, owner)).toBeUndefined();
+  }
+});
+
+it("bounds every row read by the finished total_rows", async () => {
+  const writer = await create(columns.slice(0, 1));
+  await writer.append([["1"], ["2"]]);
+  const { id } = await writer.finish("sql");
+  await admin.query("update query_result set total_rows = 1 where id = $1", [
+    id,
+  ]);
+  expect((await store.page(id, owner, { pageSize: 100 }))?.rows).toEqual([
+    ["1"],
+  ]);
+  const csv = await store.csv(id, owner);
+  if (csv === undefined) throw new Error("Missing CSV");
+  let text = "";
+  for await (const chunk of csv.body) text += new TextDecoder().decode(chunk);
+  expect(text).toBe("amount\r\n1\r\n");
+});
+
+it("admits one CSV per principal, leaves the other slot free and releases on cancellation", async () => {
+  const writer = await create(columns.slice(0, 1));
+  await writer.append([["1"]]);
+  const { id } = await writer.finish("sql");
+  const other = { ...owner, id: "other-csv-owner" };
+  const next = await store.create(other, {
+    dataset: "sales",
+    aqlHash: "aql",
+    columns: columns.slice(0, 1),
+  });
+  const secondId = (await next.finish("sql")).id;
+  const one = await store.csv(id, owner),
+    two = await store.csv(secondId, other);
+  if (!one || !two) throw new Error("Missing CSV");
+  const first = one.body[Symbol.asyncIterator](),
+    second = two.body[Symbol.asyncIterator]();
+  try {
+    await first.next();
+    await expect(store.csv(id, owner)).rejects.toMatchObject({
+      code: "busy",
+      field: "csv",
+    });
+    expect((await second.next()).done).toBe(false);
+    expect(await store.csv(id, { ...owner, id: "another" })).toBeUndefined();
+    await first.return?.();
+    const available = await store.csv(id, owner);
+    expect(available?.dataset).toBe("sales");
+  } finally {
+    await first.return?.();
+    await second.return?.();
+  }
+});
+
+it("aborts a stalled writer and returns its connection after engine timeout plus ten seconds", async () => {
+  const dedicated = new pg.Pool({
+    connectionString: roleUrl("api_rw"),
+    max: 1,
+  });
+  const isolated = createQueryResultStore(dedicated, 1);
+  const writer = await isolated.create(owner, {
+    dataset: "sales",
+    aqlHash: "aql",
+    columns,
+  });
+  await writer.append([["1"]]);
+  try {
+    const released = once(dedicated, "release").then(() => true);
+    expect(await Promise.race([released, delay(11_000, false)])).toBe(true);
+    expect(dedicated.idleCount).toBe(1);
+    await expect(writer.finish("sql")).rejects.toThrow("closed");
+  } finally {
+    await writer.abort();
+    await dedicated.end();
+  }
+});
+
+it.each(["rollback", "page", "csv"] as const)(
+  "destroys the client when a real Postgres %s response times out",
+  async (operation) => {
+    const destination = new URL(roleUrl("api_rw"));
+    const upstreamPort = Number(destination.port);
+    let upstream: Socket | undefined, frontend: Socket | undefined;
+    const proxy = createServer((socket) => {
+      frontend = socket;
+      upstream = connect(upstreamPort, destination.hostname);
+      socket.pipe(upstream).pipe(socket);
+    });
+    proxy.listen(0, "127.0.0.1");
+    await once(proxy, "listening");
+    const address = proxy.address();
+    if (address === null || typeof address === "string")
+      throw new Error("Missing proxy port");
+    destination.port = String(address.port);
+    const dedicated = new pg.Pool({
+      connectionString: destination.href,
+      max: 1,
+      query_timeout: 2000,
+    });
+    const isolated = createQueryResultStore(dedicated);
+    const writer =
+      operation === "rollback"
+        ? await isolated.create(owner, {
+            dataset: "sales",
+            aqlHash: "aql",
+            columns,
+          })
+        : undefined;
+    if (!writer) await dedicated.query("select 1");
+    try {
+      if (upstream === undefined)
+        throw new Error("Missing Postgres connection");
+      // Postgres executes the command, but a stalled network loses its response.
+      upstream.pause();
+      const work = writer
+        ? writer.abort()
+        : operation === "page"
+          ? isolated.page(randomUUID(), owner, { pageSize: 1 })
+          : isolated.csv(randomUUID(), owner);
+      await expect(work).rejects.toThrow("Query read timeout");
+      expect(dedicated.totalCount).toBe(0);
+    } finally {
+      await writer?.abort();
+      await dedicated.end();
+      upstream?.destroy();
+      frontend?.destroy();
+      await new Promise<void>((resolve, reject) =>
+        proxy.close((error) => {
+          if (error) reject(error);
+          else resolve();
+        }),
+      );
+    }
+  },
+);
+
+it("recovers CSV connections and admission after Postgres closes abandoned streams", async () => {
+  const writer = await create(columns.slice(0, 1));
+  await writer.append([["1"]]);
+  const { id } = await writer.finish("sql");
+  const dedicated = new pg.Pool({
+    connectionString: roleUrl("api_rw"),
+    max: 4,
+    application_name: "query_result_abandoned_csv",
+  });
+  const failures: Error[] = [];
+  dedicated.on("error", (error) => {
+    failures.push(error);
+  });
+  const isolated = createQueryResultStore(dedicated);
+  const other = { ...owner, id: "abandoned-csv-other" };
+  const next = await createQueryResultStore(pool).create(other, {
+    dataset: "sales",
+    aqlHash: "aql",
+    columns: columns.slice(0, 1),
+  });
+  const otherId = (await next.finish("sql")).id;
+  const one = await isolated.csv(id, owner),
+    two = await isolated.csv(otherId, other);
+  if (!one || !two) throw new Error("Missing CSV");
+  const first = one.body[Symbol.asyncIterator](),
+    second = two.body[Symbol.asyncIterator]();
+  try {
+    await first.next();
+    await second.next();
+    const recovered = new Promise<boolean>((resolve) => {
+      dedicated.on("remove", () => {
+        if (dedicated.totalCount === 0) resolve(true);
+      });
+    });
+    // The server closes idle transactions this way too; no consumer advances either iterator.
+    await pool.query(
+      "select pg_terminate_backend(pid) from pg_stat_activity where application_name = 'query_result_abandoned_csv'",
+    );
+    expect(await Promise.race([recovered, delay(1000, false)])).toBe(true);
+    expect(failures).toHaveLength(2);
+    expect((await isolated.csv(id, owner))?.dataset).toBe("sales");
+  } finally {
+    for (const iterator of [first, second]) {
+      try {
+        await iterator.return?.();
+      } catch (error) {
+        expect(error).toBeInstanceOf(Error);
+      }
+    }
+    await dedicated.end();
+  }
+});
+
+it("keeps a multi-batch append active while an insert outlasts the idle timer", async () => {
+  const gate = await admin.connect();
+  const dedicated = new pg.Pool({
+    connectionString: roleUrl("api_rw"),
+    max: 1,
+  });
+  const isolated = createQueryResultStore(dedicated, 1);
+  const writer = await isolated.create(owner, {
+    dataset: "sales",
+    aqlHash: "aql",
+    columns,
+  });
+  try {
+    await gate.query("begin");
+    await gate.query("lock table query_result_row in share mode");
+    const appending = writer.append(Array.from({ length: 501 }, () => ["1"]));
+    await delay(10_250);
+    await gate.query("rollback");
+    await appending;
+    const result = await writer.finish("sql");
+    expect(result.totalRows).toBe(501);
+    expect(
+      (await isolated.page(result.id, owner, { pageSize: 1000 }))?.rows,
+    ).toHaveLength(501);
+  } finally {
+    await gate.query("rollback");
+    gate.release();
+    await writer.abort();
+    await dedicated.end();
+  }
+});
+
+it("stops the append loop before another batch after abort", async () => {
+  const gate = await admin.connect();
+  const writer = await create();
+  try {
+    await gate.query("begin");
+    await gate.query("lock table query_result_row in share mode");
+    const outcome = writer
+      .append(Array.from({ length: 501 }, () => ["1"]))
+      .then(
+        () => null,
+        (error: unknown) => error,
+      );
+    const aborting = writer.abort();
+    await gate.query("rollback");
+    await aborting;
+    expect(await outcome).toMatchObject({
+      message: "The result writer is closed",
+    });
+  } finally {
+    await gate.query("rollback");
+    gate.release();
+    await writer.abort();
+  }
+});
+
+it("refuses a second concurrent CSV on its first read before any byte", async () => {
+  const writer = await create(columns.slice(0, 1));
+  await writer.append([["1"]]);
+  const { id } = await writer.finish("sql");
+  const downloads = await Promise.all(
+    Array.from({ length: 2 }, () => store.csv(id, owner)),
+  );
+  const iterators = downloads.map((download) => {
+    if (!download) throw new Error("Missing CSV");
+    return download.body[Symbol.asyncIterator]();
+  });
+  const [first, second] = iterators;
+  if (!first || !second) throw new Error("Missing iterator");
+  try {
+    expect((await first.next()).done).toBe(false);
+    await expect(second.next()).rejects.toMatchObject({
+      status: 429,
+      code: "busy",
+      retryAfter: 1,
+    });
+  } finally {
+    for (const iterator of iterators) await iterator.return?.();
+  }
+});
+
+it("maps an exhausted result pool to a retryable unavailable refusal", async () => {
+  const writer = await create();
+  const { id } = await writer.finish("sql");
+  const dedicated = new pg.Pool({
+    connectionString: roleUrl("api_rw"),
+    max: 1,
+  });
+  const held = await dedicated.connect();
+  // The bound concerns exhaustion, not the host's initial connection setup.
+  dedicated.options.connectionTimeoutMillis = 25;
+  const isolated = createQueryResultStore(dedicated);
+  try {
+    for (const call of [
+      () =>
+        isolated.create(owner, { dataset: "sales", aqlHash: "aql", columns }),
+      () => isolated.page(id, owner, { pageSize: 1 }),
+      () => isolated.csv(id, owner),
+    ])
+      await expect(call()).rejects.toMatchObject({
+        status: 503,
+        code: "unavailable",
+        retryAfter: 1,
+      });
+  } finally {
+    held.release();
+    await dedicated.end();
+  }
+});

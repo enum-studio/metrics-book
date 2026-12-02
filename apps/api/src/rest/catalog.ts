@@ -1,0 +1,232 @@
+import { Hono, type MiddlewareHandler } from "hono";
+import type { Principal } from "../access/principal.js";
+import { answer } from "../admin/routes.js";
+import type { Authenticate, Resource } from "../auth/authenticate.js";
+import type { CatalogService } from "../services/catalog.js";
+import {
+  datasetAnswer,
+  lineageAnswer,
+  metricAnswer,
+  termAnswer,
+} from "../services/catalog-shapes.js";
+import {
+  reverseEtlCatalog,
+  sourceCatalog,
+} from "../services/pipeline-catalog.js";
+import { catalogTree } from "../services/catalog-tree.js";
+import {
+  modelFolderAnswer,
+  modelListAnswer,
+} from "../services/catalog-models.js";
+import type { SyncRequests } from "../services/sync-requests.js";
+import type { createSearchService } from "../services/search.js";
+import { searchAnswer } from "../services/search-shapes.js";
+import { labelAnswer, labelsAnswer } from "../services/labels.js";
+import {
+  catalogTreeQuery,
+  describe,
+  emptyQuery,
+  lineageQuery,
+  modelFolderQuery,
+  modelListQuery,
+  nameInput,
+  nodeInput,
+  type RestEnv,
+  searchInput,
+  validate,
+} from "./validation.js";
+
+export function catalogRoutes(
+  authenticate: Authenticate,
+  resource: Resource,
+  catalog: CatalogService,
+  search: ReturnType<typeof createSearchService>,
+  syncRequests?: SyncRequests,
+) {
+  const routes = new Hono<RestEnv>();
+  /** The running syncs the caller may read, as the syncs route reads them. */
+  const liveSyncNames = (principal: Principal, requestId: string) =>
+    syncRequests &&
+    (async () =>
+      new Set(
+        (await syncRequests.list({ principal, requestId })).syncs,
+      ) as ReadonlySet<string>);
+  const credential: MiddlewareHandler<RestEnv> = async (c, next) => {
+    c.set("principal", await authenticate(c, resource));
+    return next();
+  };
+  routes.get(
+    "/search",
+    credential,
+    describe("search", searchAnswer),
+    validate("query", searchInput),
+    (c) =>
+      answer(c, async () => {
+        const { q, ...options } = c.req.valid("query");
+        return c.json(
+          await search.search(c.get("principal"), { query: q, ...options }),
+        );
+      }),
+  );
+  routes.get(
+    "/catalog/tree",
+    credential,
+    describe("list_catalog_tree", catalogTree),
+    validate("query", catalogTreeQuery),
+    (c) =>
+      answer(c, async () =>
+        c.json(
+          await catalog.catalogTree(c.get("principal"), c.req.valid("query")),
+        ),
+      ),
+  );
+  routes.get(
+    "/catalog/models/folders",
+    credential,
+    describe("list_model_folder", modelFolderAnswer),
+    validate("query", modelFolderQuery),
+    (c) =>
+      answer(c, async () =>
+        c.json(
+          await catalog.modelFolder(c.get("principal"), c.req.valid("query")),
+        ),
+      ),
+  );
+  routes.get(
+    "/catalog/models",
+    credential,
+    describe("list_models", modelListAnswer),
+    validate("query", modelListQuery),
+    (c) =>
+      answer(c, async () =>
+        c.json(
+          await catalog.listModels(c.get("principal"), c.req.valid("query")),
+        ),
+      ),
+  );
+  routes.get(
+    "/catalog/sources",
+    credential,
+    describe("list_catalog_sources", sourceCatalog),
+    validate("query", emptyQuery),
+    (c) =>
+      answer(c, async () =>
+        c.json(await catalog.catalogSources(c.get("principal"))),
+      ),
+  );
+  routes.get(
+    "/catalog/syncs",
+    credential,
+    describe("list_catalog_syncs", reverseEtlCatalog),
+    validate("query", emptyQuery),
+    (c) =>
+      answer(c, async () => {
+        const principal = c.get("principal");
+        return c.json(
+          await catalog.catalogSyncs(
+            principal,
+            syncRequests &&
+              (async () =>
+                new Set(
+                  (
+                    await syncRequests.list({
+                      principal,
+                      requestId: c.get("requestId"),
+                    })
+                  ).syncs,
+                )),
+          ),
+        );
+      }),
+  );
+  routes.get(
+    "/metrics/:name",
+    credential,
+    describe("get_metric", metricAnswer),
+    validate("param", nameInput),
+    validate("query", emptyQuery),
+    (c) =>
+      answer(c, async () =>
+        c.json(
+          await catalog.getMetric(c.get("principal"), c.req.valid("param"), {
+            include: ["trust"],
+          }),
+        ),
+      ),
+  );
+  routes.get(
+    "/datasets/:name",
+    credential,
+    describe("get_dataset", datasetAnswer),
+    validate("param", nameInput),
+    validate("query", emptyQuery),
+    (c) =>
+      answer(c, async () =>
+        c.json(
+          await catalog.getDataset(c.get("principal"), c.req.valid("param")),
+        ),
+      ),
+  );
+  routes.get(
+    "/terms/:name",
+    credential,
+    describe("get_term", termAnswer),
+    validate("param", nameInput),
+    validate("query", emptyQuery),
+    (c) =>
+      answer(c, async () =>
+        c.json(await catalog.getTerm(c.get("principal"), c.req.valid("param"))),
+      ),
+  );
+  routes.get(
+    "/labels",
+    credential,
+    describe("list_labels", labelsAnswer),
+    validate("query", emptyQuery),
+    (c) =>
+      answer(c, async () => {
+        const principal = c.get("principal");
+        return c.json(
+          await catalog.listLabels(
+            principal,
+            liveSyncNames(principal, c.get("requestId")),
+          ),
+        );
+      }),
+  );
+  routes.get(
+    "/labels/:name",
+    credential,
+    describe("get_label", labelAnswer),
+    validate("param", nameInput),
+    validate("query", emptyQuery),
+    (c) =>
+      answer(c, async () => {
+        const principal = c.get("principal");
+        return c.json(
+          await catalog.getLabel(
+            principal,
+            c.req.valid("param"),
+            liveSyncNames(principal, c.get("requestId")),
+          ),
+        );
+      }),
+  );
+  routes.get(
+    "/lineage/:node",
+    credential,
+    describe("trace_lineage", lineageAnswer),
+    validate("param", nodeInput),
+    validate("query", lineageQuery),
+    (c) =>
+      answer(c, async () =>
+        c.json(
+          await catalog.traceLineage(c.get("principal"), {
+            ...c.req.valid("param"),
+            ...c.req.valid("query"),
+          }),
+        ),
+      ),
+  );
+  return routes;
+}

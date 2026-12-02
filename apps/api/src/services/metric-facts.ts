@@ -1,0 +1,287 @@
+import type { CatalogPage, PageCatalog } from "../access/page-catalog.js";
+import { pageResourceOf } from "../access/page-catalog.js";
+import type { Authorizer } from "../access/authorize.js";
+import type { Principal } from "../access/principal.js";
+import { areaShown, inArea } from "./area-rule.js";
+import { catalogTag } from "./catalog-tree.js";
+import type { ModelTestsAnswer } from "./model-tests.js";
+import { visibleSections } from "./pages.js";
+import type { DatasetCatalog } from "./query.js";
+import { authorizeInChunks, visibleDatasets } from "./visibility.js";
+
+/** The facts the metric definition page shows beside its sections (guides G6). */
+export type TreeEdge = {
+  operator: "sum" | "product" | "ratio";
+  children: (
+    | {
+        visible: true;
+        dataset: string;
+        metric: string;
+        label: string | null;
+        date: string | null;
+        sign: 1 | -1;
+      }
+    | { visible: false }
+  )[];
+};
+
+/**
+ * The metric's own sum, product and ratio edges as one reader may see them.
+ * An edge with any child this reader may not see answers only that it is
+ * there, with no visible sibling, as the tree and `where_it_sits` withhold an
+ * incomplete edge.
+ */
+export function treeEdgesOf(
+  edges: readonly {
+    operator: "sum" | "product" | "ratio" | "influences";
+    children: TreeEdge["children"];
+  }[],
+): TreeEdge[] {
+  return edges.flatMap((edge) =>
+    edge.operator === "influences"
+      ? []
+      : [
+          {
+            operator: edge.operator,
+            children: edge.children.every((child) => child.visible)
+              ? edge.children
+              : [{ visible: false as const }],
+          },
+        ],
+  );
+}
+
+/** The team of a metric's `budget:<team>` tag, else null. */
+/**
+ * Whether this channel may carry an email: only a person's own browser
+ * session and `mb`, the first-party CLI. MCP, another OAuth client, an API
+ * key, the public demo, an export renderer and an impersonating admin get a
+ * person's name at most (docs/specs/2026-11-07-people-access.md).
+ */
+function emailChannel(principal: Principal): boolean {
+  if (
+    principal.kind !== "person" ||
+    principal.impersonation !== undefined ||
+    principal.page_export !== undefined ||
+    principal.alert_test !== undefined
+  )
+    return false;
+  const connection = principal.connection;
+  if (principal.via === "browser") return connection?.kind === "session";
+  return (
+    (principal.via === "api" || principal.via === "cli") &&
+    principal.client_id === "mb-cli" &&
+    connection?.kind === "oauth" &&
+    connection.id === "mb-cli"
+  );
+}
+
+/**
+ * The technical owner `access/domains.yml` declares for the metric's domain,
+ * as this caller may read it: a team name crosses every channel, an email
+ * only a person's own browser session and `mb`. Undefined leaves it out.
+ */
+export function technicalOwnerFor(
+  principal: Principal,
+  owner: string | null | undefined,
+): string | null | undefined {
+  if (owner === undefined || owner === null || !owner.includes("@"))
+    return owner;
+  return emailChannel(principal) ? owner : undefined;
+}
+
+export function budgetOwnerOf(tags: readonly string[]): string | null {
+  const teams = tags
+    .filter((tag) => tag.startsWith("budget:"))
+    .map((tag) => tag.slice("budget:".length));
+  return teams.length === 1 ? (teams[0] ?? null) : null;
+}
+
+/** Every string a block holds, however deep: prose text, titles, captions. */
+function strings(value: unknown, found: string[] = []): string[] {
+  if (typeof value === "string") found.push(value);
+  else if (Array.isArray(value))
+    for (const entry of value) strings(entry, found);
+  else if (typeof value === "object" && value !== null)
+    for (const entry of Object.values(value)) strings(entry, found);
+  return found;
+}
+
+const LINK = /\[\[([^[\]\n]*)\]\]/gu;
+
+/** Whether any block of the page names the dataset, in a dataset list, a metric reference or a column. */
+function pageReadsDataset(
+  page: Pick<CatalogPage, "sections">,
+  dataset: string,
+): boolean {
+  return page.sections.some(({ blocks }) =>
+    blocks.some((block) =>
+      Object.values(block).some((inputs) =>
+        [
+          ...(inputs.datasets ?? []),
+          inputs.metric?.dataset,
+          ...(inputs.metrics ?? []).map((entry) => entry.dataset),
+          ...(inputs.columns ?? []).map((column) =>
+            typeof column === "object" && "dataset" in column
+              ? column.dataset
+              : undefined,
+          ),
+        ].includes(dataset),
+      ),
+    ),
+  );
+}
+
+/** Whether a page names the metric in a block's metric reference or a prose `[[link]]`. */
+export function pageNames(
+  page: Pick<CatalogPage, "sections">,
+  dataset: string,
+  metric: string,
+): boolean {
+  // A bare `[[key]]` names the metric of that name in the dataset the page
+  // itself reads, never the one of that name in another dataset.
+  const ownDataset = pageReadsDataset(page, dataset);
+  for (const { blocks } of page.sections)
+    for (const block of blocks)
+      for (const inputs of Object.values(block)) {
+        for (const entry of [inputs.metric, ...(inputs.metrics ?? [])])
+          if (entry?.metric === metric && entry.dataset === dataset)
+            return true;
+        for (const column of inputs.columns ?? [])
+          if (
+            typeof column === "object" &&
+            "metric" in column &&
+            column.metric === metric &&
+            column.dataset === dataset
+          )
+            return true;
+        for (const text of strings(inputs))
+          for (const [, key] of text.matchAll(LINK))
+            if (
+              key === `${dataset}.${metric}` ||
+              (key === metric && ownDataset)
+            )
+              return true;
+      }
+  return false;
+}
+
+/**
+ * The pages naming the metric that this reader may see, guides and
+ * dashboards alike. A page is shown to whoever the shell shows it to: Cerbos
+ * decides it on its path, shell group and audience, as `getShell` does.
+ */
+export async function pagesNaming(
+  deps: {
+    pages: PageCatalog;
+    authorizer: Authorizer;
+    catalog: DatasetCatalog;
+  },
+  principal: Principal,
+  dataset: string,
+  metric: string,
+): Promise<{ path: string; title: string; kind: CatalogPage["kind"] }[]> {
+  const inShell = new Set(
+    deps.pages.shell.groups.flatMap((group) =>
+      // The goals app entry is navigation, not a page.
+      group.pages.flatMap((entry) =>
+        typeof entry === "string"
+          ? [entry]
+          : "app" in entry
+            ? []
+            : [entry.page],
+      ),
+    ),
+  );
+  const candidates = deps.pages.pages.filter(
+    (page) => inShell.has(page.path) && pageNames(page, dataset, metric),
+  );
+  if (candidates.length === 0) return [];
+  // A block the page service would drop for this reader names nothing here.
+  const [describable, queryable] = await Promise.all([
+    visibleDatasets(deps.authorizer, deps.catalog, principal),
+    visibleDatasets(deps.authorizer, deps.catalog, principal, "query"),
+  ]);
+  const named = candidates.filter((page) =>
+    pageNames(
+      {
+        sections: visibleSections(
+          page.sections,
+          new Set(describable),
+          new Set(queryable),
+        ),
+      },
+      dataset,
+      metric,
+    ),
+  );
+  if (named.length === 0) return [];
+  const resourceOf = pageResourceOf(deps.pages);
+  const decisions = await authorizeInChunks(
+    deps.authorizer,
+    principal,
+    "view",
+    named.map(resourceOf),
+  );
+  return named.flatMap((page, index) =>
+    decisions[index]
+      ? [{ path: page.path, title: page.title, kind: page.kind }]
+      : [],
+  );
+}
+
+/**
+ * The area a metric belongs to, by the Metrics Book's own rule
+ * (`areaShown` in area-rule.ts): an area owns the metrics whose one `domain:`
+ * tag is the area's name or starts with it and a dot, and it is named only
+ * where the book shows it to this reader. `visibleCount` answers how many of
+ * the area's declared headline metrics the reader may see.
+ */
+export async function areaOfMetric(
+  areas: PageCatalog["areas"],
+  attrs: unknown,
+  visibleCount: (
+    refs: readonly { dataset: string; metric: string }[],
+  ) => Promise<number>,
+): Promise<{ name: string; label: string } | null> {
+  const domain = catalogTag(attrs, "domain");
+  const found = (areas ?? []).find((area) => inArea(domain, area.name));
+  if (found === undefined) return null;
+  // The reader sees this metric, which is one of the area's own.
+  const shown = areaShown(
+    found,
+    found.metrics === undefined ? 0 : await visibleCount(found.metrics),
+    1,
+  );
+  return shown ? { name: found.name, label: found.label } : null;
+}
+
+export type MetricTrust = {
+  tests: {
+    passing: number;
+    failing: number;
+    total: number;
+    last_run_at: string | null;
+  };
+};
+
+/** The latest result of every test the reader may see on each mart the metric reads. */
+export function trustOf(answers: readonly ModelTestsAnswer[]): MetricTrust {
+  const latest = answers.flatMap((answer) =>
+    answer.tests.flatMap((test) => (test.latest === null ? [] : [test.latest])),
+  );
+  return {
+    tests: {
+      passing: latest.filter((result) => result.status === "pass").length,
+      failing: latest.filter(
+        (result) => result.status === "fail" || result.status === "error",
+      ).length,
+      total: latest.length,
+      last_run_at:
+        latest
+          .map((result) => result.recorded_at)
+          .sort()
+          .at(-1) ?? null,
+    },
+  };
+}

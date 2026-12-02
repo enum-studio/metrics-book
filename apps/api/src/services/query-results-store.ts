@@ -1,0 +1,660 @@
+import { demoRefusal, demoResultTooLarge } from "../http/anonymous-limits.js";
+import { ANONYMOUS_LIMITS } from "../config.js";
+import { randomUUID } from "node:crypto";
+import { sql, type SQL } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
+import type { Pool, QueryResultRow } from "pg";
+import { ServiceError } from "./query.js";
+import type { ServiceCode } from "./codes.js";
+import { z } from "zod";
+import type { Principal } from "../access/principal.js";
+import { validateQueryRows } from "../semantic/parse.js";
+import type { StoredMasking } from "./query-masking.js";
+
+export interface ResultColumn {
+  name: string;
+  type: "number" | "string" | "date" | "timestamp" | "boolean";
+}
+type Cell = string | boolean | null;
+export interface ResultWriter {
+  append(rows: readonly (readonly Cell[])[]): Promise<void>;
+  finish(
+    sqlHash: string,
+  ): Promise<{ id: string; totalRows: number; bytes: number }>;
+  abort(): Promise<void>;
+}
+export interface ResultPage {
+  dataset: string;
+  columns: ResultColumn[];
+  rows: Cell[][];
+  totalRows: number;
+  nextCursor: string | null;
+}
+export interface ResultCsv {
+  dataset: string;
+  columns: ResultColumn[];
+  totalRows: number;
+  /** Read the first chunk to acquire admission or throw busy before sending a status. */
+  body: AsyncIterable<Uint8Array>;
+}
+export interface QueryResultStore {
+  create(
+    owner: Principal,
+    meta: {
+      dataset: string;
+      aqlHash: string;
+      columns: ResultColumn[];
+      rowScope?: string | null;
+      /**
+       * The masking decision kept with the answer, read when it is finished:
+       * which tags it shows in the clear and which masked. Every read decides
+       * the tags again for its reader. Null when the catalog carried no tag.
+       */
+      masking?: () => StoredMasking | null;
+    },
+  ): Promise<ResultWriter>;
+  page(
+    id: string,
+    owner: Principal,
+    input: { cursor?: string; pageSize: number; sort?: string },
+  ): Promise<ResultPage | undefined>;
+  csv(id: string, owner: Principal): Promise<ResultCsv | undefined>;
+}
+
+// One arriving answer and one owner's live answers share this storage allowance.
+const OWNER_BYTES = 256 * 1024 * 1024;
+// The shared app database must retain room for the rest of the stack.
+const DEPLOYMENT_BYTES = 2 * 1024 * 1024 * 1024;
+// Bound inserts and cursor fetches independently of the upstream batch size.
+const BATCH_ROWS = 500;
+// Bound a page independently of the full stored answer.
+const MAX_PAGE = 1000;
+export const PAGE_MAX_BYTES = 2 * 1024 * 1024;
+const CSV_CHUNK_BYTES = 4 * 1024 * 1024;
+// Finished answers remain available for the database-enforced retention period.
+const TTL = 24 * 60 * 60;
+// Give the engine deadline ten seconds to close its writer after an interrupted run.
+const WRITER_GRACE_MS = 10_000;
+// A principal cannot occupy every result connection with slow downloads.
+const MAX_CSV = 1;
+const RETRY_AFTER = 1;
+const cursorSchema = z.object({
+  id: z.uuid(),
+  sort: z.string(),
+  last: z.number().int().nonnegative().max(2_147_483_647),
+});
+const SORT_CAST: Record<ResultColumn["type"], (value: SQL) => SQL> = {
+  number: (value) => sql`${value}::numeric`,
+  date: (value) => sql`${value}::date`,
+  timestamp: (value) => sql`${value}::timestamptz`,
+  boolean: (value) => sql`${value}::boolean`,
+  string: (value) => sql`${value} collate "C"`,
+};
+const dialect = new PgDialect();
+// Apply the byte cut in Postgres before any row JSON reaches the API process.
+const boundedRows = (
+  where: SQL,
+  order: SQL[],
+  rows: number,
+  bytes: number,
+) => sql`
+  select cells, ordinal, position, available > position as more from (
+    select cells, ordinal, row_number() over page_order as position,
+      sum(octet_length(cells::text)) over page_order as bytes, count(*) over () as available
+    from (select cells, ordinal from query_result_row where ${where}
+      order by ${sql.join(order, sql`, `)} limit ${rows + 1}) candidates
+    window page_order as (order by ${sql.join(order, sql`, `)} rows unbounded preceding)
+  ) sized where (bytes <= ${bytes} or position = 1) and position <= ${rows} order by position`;
+
+const refusal = (
+  code: ServiceCode,
+  field: string,
+  value: string | number,
+  rule: string,
+  suggestion: string,
+) =>
+  new ServiceError(400, code, `${rule}. ${suggestion}`, undefined, {
+    field,
+    value,
+    rule,
+    suggestion,
+  });
+
+type Stored = {
+  dataset: string;
+  columns: ResultColumn[];
+  total_rows: number;
+  bytes: number;
+};
+const FIND = `select dataset, columns, total_rows, bytes::float8 as bytes from query_result where id = $1 and principal_kind = $2 and principal_id = $3 and expires_at > now()`;
+export const csvLine = (cells: readonly Cell[], columns?: ResultColumn[]) =>
+  cells
+    .map((cell, index) => {
+      let value = cell === null ? "" : String(cell);
+      if (
+        typeof cell === "string" &&
+        (columns?.[index]?.type ?? "string") === "string" &&
+        /^[=+\-@\t\r]/.test(value)
+      )
+        value = "'" + value;
+      return /[",\r\n]/.test(value)
+        ? `"${value.replaceAll('"', '""')}"`
+        : value;
+    })
+    .join(",") + "\r\n";
+
+export function createQueryResultStore(
+  pool: Pool,
+  engineTimeoutMs = 30_000,
+): QueryResultStore {
+  const streams = new Map<string, number>();
+  async function acquire(readOnly?: boolean) {
+    const client = await pool.connect().catch((cause: unknown) => {
+      throw new ServiceError(
+        503,
+        "unavailable",
+        "The result database is unavailable. Retry shortly.",
+        RETRY_AFTER,
+        { cause, suggestion: "Retry after one second." },
+      );
+    });
+    let released = false;
+    let failed: (() => void) | undefined;
+    const report = (error: Error) => {
+      release(error);
+      failed?.();
+      pool.emit("error", error);
+    };
+    client.on("error", report);
+    const release = (error?: Error | boolean) => {
+      if (released) return;
+      released = true;
+      client.removeListener("error", report);
+      client.release(error);
+    };
+    const rollback = async () => {
+      if (released) return;
+      try {
+        await client.query("rollback");
+      } catch (error) {
+        release(true);
+        throw error;
+      }
+      release();
+    };
+    if (readOnly !== undefined) {
+      try {
+        await client.query(
+          readOnly
+            ? "begin isolation level repeatable read read only"
+            : "begin",
+        );
+        await client.query(
+          "set local idle_in_transaction_session_timeout = '60s'",
+        );
+      } catch (error) {
+        await rollback();
+        throw error;
+      }
+    }
+    return {
+      client,
+      release,
+      rollback,
+      onFailure: (handler: () => void) => {
+        failed = handler;
+      },
+      commit: async () => {
+        await client.query("commit");
+        release();
+      },
+    };
+  }
+  async function read<Row extends QueryResultRow>(
+    text: string,
+    values: unknown[],
+  ) {
+    const lease = await acquire();
+    try {
+      return await lease.client.query<Row>(text, values);
+    } catch (error) {
+      lease.release(true);
+      throw error;
+    } finally {
+      lease.release();
+    }
+  }
+  return {
+    async create(owner, meta) {
+      const lease = await acquire(false);
+      const { client } = lease;
+      const id = randomUUID();
+      let totalRows = 0,
+        bytes = 0,
+        closed = false;
+      let timer: ReturnType<typeof setTimeout>;
+      const abort = async () => {
+        if (closed) return;
+        closed = true;
+        clearTimeout(timer);
+        await lease.rollback();
+      };
+      const arm = () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          void abort().catch((error: unknown) => {
+            pool.emit("error", error);
+          });
+        }, engineTimeoutMs + WRITER_GRACE_MS);
+        timer.unref();
+      };
+      arm();
+      const active = () => {
+        if (closed) throw new Error("The result writer is closed");
+      };
+      return {
+        abort,
+        async append(rows) {
+          active();
+          clearTimeout(timer);
+          try {
+            for (let offset = 0; offset < rows.length; offset += BATCH_ROWS) {
+              active();
+              const batch = rows.slice(offset, offset + BATCH_ROWS);
+              const added = batch.reduce((count, row) => {
+                const size = Buffer.byteLength(JSON.stringify(row));
+                if (
+                  owner.kind === "anonymous" &&
+                  bytes + count + size > ANONYMOUS_LIMITS.answerBytes
+                )
+                  throw demoResultTooLarge(bytes + count + size);
+                const rowBytes = size + Math.max(0, row.length - 1);
+                if (rowBytes > PAGE_MAX_BYTES)
+                  throw refusal(
+                    "answer_too_large",
+                    "limit",
+                    rowBytes,
+                    "A row fits within 2 MiB",
+                    "Select narrower columns or aggregate.",
+                  );
+                return count + size;
+              }, 0);
+              if (bytes + added > OWNER_BYTES)
+                throw refusal(
+                  "answer_too_large",
+                  "limit",
+                  bytes + added,
+                  `An answer fits within ${String(OWNER_BYTES)} bytes`,
+                  "Lower limit or aggregate the query.",
+                );
+              // Migration 0016 defers the composite foreign key until finish publishes metadata.
+              await client.query(
+                `insert into query_result_row (result_id,ordinal,cells,principal_kind,principal_id) select $1::uuid, $2::int + ordinal::int - 1, cells, $4, $5 from jsonb_array_elements($3::jsonb) with ordinality as batch(cells, ordinal)`,
+                [id, totalRows, JSON.stringify(batch), owner.kind, owner.id],
+              );
+              totalRows += batch.length;
+              bytes += added;
+            }
+            active();
+            arm();
+          } catch (error) {
+            await abort();
+            throw error;
+          }
+        },
+        async finish(sqlHash) {
+          active();
+          clearTimeout(timer);
+          try {
+            const masking = meta.masking?.() ?? null;
+            // Every finisher sees the previous commit before it measures live storage.
+            await client.query(
+              "select pg_advisory_xact_lock(hashtext('metrics_book.query_result_caps'))",
+            );
+            await client.query(
+              `insert into query_result (id, principal_kind, principal_id, dataset, aql_hash, sql_hash, columns, total_rows, bytes, expires_at, page_export_id,row_scope,masking) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,now() + make_interval(secs => $10),$11,$12,$13)`,
+              [
+                id,
+                owner.kind,
+                owner.id,
+                meta.dataset,
+                meta.aqlHash,
+                sqlHash,
+                JSON.stringify(meta.columns),
+                totalRows,
+                bytes,
+                owner.kind === "anonymous"
+                  ? ANONYMOUS_LIMITS.resultSeconds
+                  : TTL,
+                owner.page_export?.id ?? null,
+                meta.rowScope ?? null,
+                masking === null ? null : JSON.stringify(masking),
+              ],
+            );
+            if (owner.kind === "anonymous")
+              await client.query(
+                "delete from query_result where principal_kind='anonymous' and expires_at <= now()",
+              );
+            await client.query(
+              `delete from query_result where id in (
+              select id from (select id, sum(bytes) over (order by (id = $4) desc, created_at desc, id desc) as held
+                from query_result where principal_kind = $1 and principal_id = $2 and expires_at > now()) live where held > $3)`,
+              [
+                owner.kind,
+                owner.id,
+                owner.kind === "anonymous"
+                  ? ANONYMOUS_LIMITS.resultBytes
+                  : OWNER_BYTES,
+                id,
+              ],
+            );
+            await client.query(
+              `delete from query_result where id in (
+              select id from (select id, coalesce(sum(bytes) over (order by (principal_kind = $1 and principal_id = $2) desc, created_at, id
+                rows between unbounded preceding and 1 preceding), 0) as preceding
+                from query_result where id <> $4 and expires_at > now()) owned
+              where preceding < (select coalesce(sum(bytes), 0) - $3 from query_result where expires_at > now()))`,
+              [owner.kind, owner.id, DEPLOYMENT_BYTES, id],
+            );
+            await lease.commit();
+            closed = true;
+            return { id, totalRows, bytes };
+          } catch (error) {
+            await abort();
+            throw error;
+          }
+        },
+      };
+    },
+    async page(id, owner, input) {
+      if (!z.uuid().safeParse(id).success) return undefined;
+      const [stored] = (await read<Stored>(FIND, [id, owner.kind, owner.id]))
+        .rows;
+      if (stored === undefined) return undefined;
+      const columns = stored.columns;
+      if (
+        !Number.isInteger(input.pageSize) ||
+        input.pageSize < 1 ||
+        input.pageSize > MAX_PAGE
+      )
+        throw refusal(
+          "invalid_limit",
+          "page_size",
+          input.pageSize,
+          `Page size is between 1 and ${String(MAX_PAGE)}`,
+          "Use page_size 100.",
+        );
+      const sort = input.sort ?? "";
+      const used = new Set<string>();
+      const ordering: {
+        expression: SQL;
+        anchor: SQL;
+        descending: boolean;
+      }[] = [];
+      for (const part of sort === "" ? [] : sort.split(",")) {
+        const [name, direction, extra] = part.split(":");
+        const index = columns.findIndex((column) => column.name === name);
+        const column = columns[index];
+        if (
+          column === undefined ||
+          used.has(column.name) ||
+          extra !== undefined ||
+          (direction !== "asc" && direction !== "desc")
+        )
+          throw refusal(
+            "invalid_sort",
+            "sort",
+            sort,
+            "Sort names columns with asc or desc",
+            `Use ${columns.map((column) => `${column.name}:asc`).join(",")}.`,
+          );
+        used.add(column.name);
+        const value = sql`(cells ->> ${index}::int)`;
+        const expression = SORT_CAST[column.type](value);
+        ordering.push({
+          expression,
+          anchor: SORT_CAST[column.type](sql`(anchor.cells ->> ${index}::int)`),
+          descending: direction === "desc",
+        });
+      }
+      ordering.push({
+        expression: sql`ordinal`,
+        anchor: sql`anchor.ordinal`,
+        descending: false,
+      });
+      let after = sql`true`;
+      let anchorJoin = sql``;
+      if (input.cursor !== undefined) {
+        const invalid = () =>
+          refusal(
+            "invalid_cursor",
+            "cursor",
+            input.cursor ?? "",
+            "Cursor belongs to this result and sort",
+            "Start again without cursor.",
+          );
+        let cursor: z.infer<typeof cursorSchema>;
+        try {
+          cursor = cursorSchema.parse(
+            JSON.parse(Buffer.from(input.cursor, "base64url").toString("utf8")),
+          );
+        } catch {
+          throw invalid();
+        }
+        if (cursor.id !== id || cursor.sort !== sort) throw invalid();
+        const [anchor] = (
+          await read<{ ordinal: number | null }>(
+            "select stored_row.ordinal from query_result parent left join query_result_row stored_row on stored_row.result_id = parent.id and stored_row.ordinal = $4 and stored_row.ordinal < parent.total_rows where parent.id = $1 and parent.principal_kind = $2 and parent.principal_id = $3 and parent.expires_at > now()",
+            [id, owner.kind, owner.id, cursor.last],
+          )
+        ).rows;
+        if (anchor === undefined) return undefined;
+        if (anchor.ordinal === null) throw invalid();
+        anchorJoin = sql`join query_result_row anchor on anchor.result_id = parent.id and anchor.ordinal = ${cursor.last}`;
+        const equal: SQL[] = [],
+          greater: SQL[] = [];
+        for (const key of ordering) {
+          const value = key.anchor;
+          const comparison = key.descending
+            ? sql`${key.expression} < ${value}`
+            : sql`${key.expression} > ${value}`;
+          greater.push(
+            sql`(${sql.join([...equal, sql`(${value} is not null and (${comparison} or ${key.expression} is null))`], sql` and `)})`,
+          );
+          equal.push(sql`${key.expression} is not distinct from ${value}`);
+        }
+        after = sql`(${sql.join(greater, sql` or `)})`;
+      }
+      const order = ordering.map((key) =>
+        key.descending
+          ? sql`${key.expression} desc nulls last`
+          : sql`${key.expression} asc nulls last`,
+      );
+      const query = dialect.sqlToQuery(
+        sql`select parent.dataset, parent.total_rows, page.cells, page.ordinal, page.more
+            from query_result parent ${anchorJoin} left join lateral (
+              ${boundedRows(sql`result_id = parent.id and ordinal < parent.total_rows and ${after}`, order, input.pageSize, PAGE_MAX_BYTES)}
+            ) page on true where parent.id = ${id} and parent.principal_kind = ${owner.kind}
+              and parent.principal_id = ${owner.id} and parent.expires_at > now() order by page.position`,
+      );
+      const result = await read<
+        Omit<Stored, "columns"> &
+          (
+            | { cells: Cell[]; ordinal: number; more: boolean }
+            | { cells: null; ordinal: null; more: null }
+          )
+      >(query.sql, query.params);
+      const [current] = result.rows;
+      if (current === undefined) return undefined;
+      const rows = result.rows.flatMap((row) =>
+        row.ordinal === null ? [] : [row],
+      );
+      const last = rows.at(-1);
+      return {
+        dataset: current.dataset,
+        columns,
+        rows: rows.map((row) => row.cells),
+        totalRows: current.total_rows,
+        nextCursor: last?.more
+          ? Buffer.from(
+              JSON.stringify({ id, sort, last: last.ordinal }),
+            ).toString("base64url")
+          : null,
+      };
+    },
+    async csv(id, owner) {
+      if (!z.uuid().safeParse(id).success) return undefined;
+      const [metadata] = (await read<Stored>(FIND, [id, owner.kind, owner.id]))
+        .rows;
+      if (metadata === undefined) return undefined;
+      if (
+        owner.kind === "anonymous" &&
+        metadata.bytes +
+          Buffer.byteLength(
+            csvLine(metadata.columns.map((column) => column.name)),
+          ) >
+          ANONYMOUS_LIMITS.csvBytes
+      )
+        throw demoResultTooLarge(
+          metadata.bytes +
+            Buffer.byteLength(
+              csvLine(metadata.columns.map((column) => column.name)),
+            ),
+          "csv_bytes",
+        );
+      const key = JSON.stringify([owner.kind, owner.id]);
+      const anonymous = owner.kind === "anonymous";
+      const busy = (active: number) =>
+        anonymous
+          ? demoRefusal(
+              "demo_busy",
+              active,
+              "At most four anonymous CSV streams run at once.",
+              30,
+            )
+          : new ServiceError(
+              429,
+              "busy",
+              "Too many concurrent CSV downloads.",
+              RETRY_AFTER,
+              {
+                field: "csv",
+                value: active,
+                rule: "At most 1 CSV stream runs per principal and 2 per deployment",
+                suggestion: "Finish or cancel a CSV stream, then retry.",
+              },
+            );
+      const admit = () => {
+        const active = streams.get(key) ?? 0;
+        if (active >= (anonymous ? ANONYMOUS_LIMITS.csvStreams : MAX_CSV))
+          throw busy(active);
+      };
+      admit();
+      return {
+        dataset: metadata.dataset,
+        columns: metadata.columns,
+        totalRows: metadata.total_rows,
+        body: (async function* () {
+          admit();
+          streams.set(key, (streams.get(key) ?? 0) + 1);
+          let admitted = true;
+          const releaseAdmission = () => {
+            if (!admitted) return;
+            admitted = false;
+            const remaining = (streams.get(key) ?? 1) - 1;
+            if (remaining === 0) streams.delete(key);
+            else streams.set(key, remaining);
+          };
+          let lease: Awaited<ReturnType<typeof acquire>> | undefined;
+          try {
+            // The lazy body starts only after the service authorizes its dataset.
+            lease = await acquire(true);
+            lease.onFailure(releaseAdmission);
+            const { client } = lease;
+            if (!anonymous) {
+              const slots = await client.query<{ admitted: boolean }>(
+                "select case when pg_try_advisory_xact_lock(hashtext('metrics_book.query_result_csv'), 0) then true else pg_try_advisory_xact_lock(hashtext('metrics_book.query_result_csv'), 1) end as admitted",
+              );
+              if (!slots.rows[0]?.admitted) throw busy(2);
+            }
+            const [stored] = (
+              await client.query<Stored>(FIND, [id, owner.kind, owner.id])
+            ).rows;
+            if (stored === undefined)
+              throw new ServiceError(
+                409,
+                "not_ready",
+                "The stored result is no longer available.",
+                undefined,
+                { suggestion: "Run the query again." },
+              );
+            // Only an ordered index scan stops at the candidate limit regardless of statistics.
+            await client.query("set local enable_seqscan = off");
+            await client.query("set local enable_bitmapscan = off");
+            const buffered: Buffer[] = [];
+            const header = Buffer.from(
+              csvLine(stored.columns.map((column) => column.name)),
+            );
+            let csvBytes = header.byteLength;
+            if (anonymous) buffered.push(header);
+            let last = -1,
+              window = BATCH_ROWS;
+            const columns = stored.columns.map((column) => ({
+              name: column.name,
+              semantic_type: column.type === "date" ? column.type : undefined,
+            }));
+            const fields = stored.columns.map((column) => column.name);
+            for (;;) {
+              const query = dialect.sqlToQuery(
+                boundedRows(
+                  sql`result_id = ${id} and ordinal < ${stored.total_rows} and ordinal > ${last}`,
+                  [sql`ordinal`],
+                  window,
+                  CSV_CHUNK_BYTES,
+                ),
+              );
+              const batch = await client.query<{
+                cells: Cell[];
+                ordinal: number;
+              }>(query.sql, query.params);
+              for (const row of batch.rows)
+                validateQueryRows(
+                  columns,
+                  { fields, records: [row.cells] },
+                  "stored CSV",
+                  row.ordinal,
+                );
+              if (!anonymous && last === -1) yield header;
+              const lastRow = batch.rows.at(-1);
+              if (lastRow === undefined) break;
+              last = lastRow.ordinal;
+              window = Math.min(BATCH_ROWS, Math.max(1, batch.rows.length * 2));
+              const chunk = Buffer.from(
+                batch.rows
+                  .map((row) => csvLine(row.cells, stored.columns))
+                  .join(""),
+              );
+              csvBytes += chunk.byteLength;
+              if (anonymous && csvBytes > ANONYMOUS_LIMITS.csvBytes)
+                throw demoResultTooLarge(csvBytes, "csv_bytes");
+              if (anonymous) buffered.push(chunk);
+              else yield chunk;
+            }
+            if (anonymous) {
+              // Slow visitors must not pin an MVCC snapshot and prevent vacuum reuse.
+              await lease.rollback();
+              lease = undefined;
+              for (const chunk of buffered) yield chunk;
+            }
+          } finally {
+            try {
+              if (lease !== undefined) await lease.rollback();
+            } finally {
+              releaseAdmission();
+            }
+          }
+        })(),
+      };
+    },
+  };
+}

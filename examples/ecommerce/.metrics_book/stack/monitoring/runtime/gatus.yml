@@ -1,0 +1,95 @@
+metrics: true
+storage:
+  type: sqlite
+  path: /data/store/gatus.db
+endpoints:
+  - name: health
+    group: api
+    url: http://api:3000/health
+    interval: 30s
+    conditions:
+      - "[STATUS] == 200"
+      - "[BODY].ok == true"
+      - "[BODY].anfra.ok == true"
+external-endpoints:
+  - name: anonymous_prune
+    group: jobs
+    token: ${GATUS_TOKEN}
+    heartbeat:
+      interval: 87060s
+  - name: backup
+    group: jobs
+    token: ${GATUS_TOKEN}
+    heartbeat:
+      interval: 87060s
+  - name: bench
+    group: jobs
+    token: ${GATUS_TOKEN}
+  - name: catalog
+    group: jobs
+    token: ${GATUS_TOKEN}
+  - name: chain
+    group: jobs
+    token: ${GATUS_TOKEN}
+    heartbeat:
+      interval: 4260s
+  - name: expire_query_results
+    group: jobs
+    token: ${GATUS_TOKEN}
+  - name: load
+    group: jobs
+    token: ${GATUS_TOKEN}
+  - name: model_profiles
+    group: jobs
+    token: ${GATUS_TOKEN}
+  - name: noop
+    group: jobs
+    token: ${GATUS_TOKEN}
+  - name: ops_disk
+    group: jobs
+    token: ${GATUS_TOKEN}
+  - name: ops_explain
+    group: jobs
+    token: ${GATUS_TOKEN}
+  - name: page_exports
+    group: jobs
+    token: ${GATUS_TOKEN}
+  - name: policy_tag_lineage
+    group: jobs
+    token: ${GATUS_TOKEN}
+  - name: prune
+    group: jobs
+    token: ${GATUS_TOKEN}
+  - name: publish
+    group: jobs
+    token: ${GATUS_TOKEN}
+  - name: quality_score
+    group: jobs
+    token: ${GATUS_TOKEN}
+  - name: records_orphans
+    group: jobs
+    token: ${GATUS_TOKEN}
+  - name: report_previews
+    group: jobs
+    token: ${GATUS_TOKEN}
+    heartbeat:
+      interval: 4260s
+  - name: restore_test
+    group: jobs
+    token: ${GATUS_TOKEN}
+    heartbeat:
+      interval: 2679060s
+  - name: retention
+    group: jobs
+    token: ${GATUS_TOKEN}
+    heartbeat:
+      interval: 87060s
+  - name: rollback
+    group: jobs
+    token: ${GATUS_TOKEN}
+  - name: transform
+    group: jobs
+    token: ${GATUS_TOKEN}
+  - name: usage
+    group: jobs
+    token: ${GATUS_TOKEN}

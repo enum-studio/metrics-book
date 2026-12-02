@@ -1,0 +1,20 @@
+# This project's stack: the core version it runs on, its warehouse, where its
+# secrets come from, when its jobs run, how search embeds, and the checks it
+# turns off. Project format 1; mb check validates it.
+format: 1
+name: format_fixture
+core: 0.1.0
+warehouse:
+  type: duckdb
+  settings: {}
+secrets:
+  provider: sops
+schedules:
+  - job: chain
+    cron: "0 * * * *"
+    max_wait_seconds: 600
+search:
+  provider: openai
+  model: text-embedding-3-large
+checks:
+  off: []

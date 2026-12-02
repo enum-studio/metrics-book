@@ -1,0 +1,45 @@
+---
+// The frame every page of the site shares: the head, the skip link, the
+// header and the footer. A page passes its title, description and path, and
+// its sections go in the slot. It opens light unless the reader picked dark
+// (ThemeHead.astro). The look is the shared tokens (packages/tokens).
+import SiteFooter from "./SiteFooter.astro";
+import SiteHeader from "./SiteHeader.astro";
+import ThemeHead from "./ThemeHead.astro";
+import "../styles/site.css";
+
+interface Props {
+  title: string;
+  description: string;
+  /** The page's path under the site, such as "/" or "/build/". */
+  path: string;
+}
+
+const { title, description, path } = Astro.props;
+const url = new URL(path, Astro.site);
+---
+
+<!doctype html>
+<html lang="en" data-corners="round" data-theme="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href={url} />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={url} />
+    <meta property="og:type" content="website" />
+    <ThemeHead />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to the content</a>
+    <SiteHeader />
+    <main id="main">
+      <slot />
+    </main>
+    <SiteFooter />
+  </body>
+</html>

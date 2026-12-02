@@ -1,0 +1,1034 @@
+@tag('label:sales')
+@tag('domain:sales')
+@tag('template:ecommerce@1')
+Dataset ecommerce_sales {
+  label: 'Sales'
+  description: '''
+    The revenue bridge: gross sales at list price, less markdowns and promotional discounts, is net sales before refunds, and less refunds is net sales. Also orders, basket size, price per item, full-price share, new and returning customers' sales, and what customers paid at checkout. Answers how much was sold in a day or month, through which sales channel and to which country, and how big and how discounted the orders were.
+
+    Break down by Calendar date of Dates for days and months: it is the UTC day the order was placed. Refunds processed are on the day each was paid instead. Gift cards, cancelled orders and test orders are left out. Amounts are excl VAT, in EUR. Also the budget for net sales and orders, and how far each is from it.
+  '''
+  data_source_name: 'serve'
+  models: [
+    dim_ecommerce_high_level__countries,
+    dim_ecommerce_high_level__channels,
+    fct_planning_base__daily_targets,
+    fct_orders_base__order_lines,
+    fct_orders_base__orders,
+    fct_orders_base__refund_lines,
+    dim_products_base__products,
+    dim_ecommerce_high_level__dates,
+  ]
+  relationships: [
+    relationship(fct_orders_base__orders.shipping_country_code > dim_ecommerce_high_level__countries.shipping_country_code, true, 'one_way'),
+    relationship(fct_planning_base__daily_targets.shipping_country_code > dim_ecommerce_high_level__countries.shipping_country_code, true, 'one_way'),
+    relationship(fct_orders_base__orders.channel > dim_ecommerce_high_level__channels.channel, true, 'one_way'),
+    relationship(fct_planning_base__daily_targets.channel > dim_ecommerce_high_level__channels.channel, true, 'one_way'),
+    relationship(fct_orders_base__order_lines.order_id > fct_orders_base__orders.order_id, true),
+    relationship(fct_orders_base__order_lines.product_id > dim_products_base__products.product_id, true, 'one_way'),
+    relationship(fct_orders_base__orders.order_created_date > dim_ecommerce_high_level__dates.calendar_date, true, 'one_way'),
+    // Refunds meet orders only on the day: through the order they would close a loop with the dates.
+    relationship(fct_orders_base__refund_lines.refund_created_date > dim_ecommerce_high_level__dates.calendar_date, true, 'one_way'),
+    relationship(fct_planning_base__daily_targets.target_date > dim_ecommerce_high_level__dates.calendar_date, true, 'one_way'),
+  ]
+
+  @tag('label:sales')
+  @tag('domain:sales.revenue')
+  @tag('unit:money')
+  @tag('tier:north_star')
+  @tag('direction:higher_is_better')
+  @tag('rollup:sum')
+  @tag('template:ecommerce@1')
+  @tag('importance:critical')
+  @tag('owner:commercial')
+  @tag('budget:finance')
+  metric total_net_sales_excl_vat {
+    label: 'Total net sales excl VAT'
+    type: 'number'
+    format: '[$€]#,##0.00'
+    description: '''
+      **Definition:** What customers paid for items after sale prices, discounts and refunds.
+
+      **When to use:** To see sales.
+      - For checkout, use [[total_order_value_incl_vat]].
+      - For list prices, use [[total_gross_sales_excl_vat]].
+      - For sales before refunds, use [[total_net_sales_before_refunds_excl_vat]].
+      - For Shopify's net sales, which take a refund off on the day it is paid, use [[total_net_sales_before_refunds_excl_vat]] less [[total_refunds_processed_excl_vat]].
+      - **Recent weeks** read high until refunds arrive.
+
+      **Formula:** Sum item sales after discounts less item refunds, on the order's day.
+      - One sold line per row.
+      - Gift cards, cancelled and test orders left out.
+      - Shipping and VAT excluded.
+
+      **Why it matters:** It is the headline sales number: what customers paid for items once sale prices, discounts and refunds are taken off.
+      **Not for:** Reconciling cash receipts or VAT returns. It excludes shipping and VAT and assigns refunds to the original order date, not the payment date.
+      **Also called:** net sales, net revenue, revenue
+      **Not the same as:** [[total_net_sales_before_refunds_excl_vat]] leaves refunds in, so it reads higher until refunds arrive. [[total_order_value_incl_vat]] adds shipping and VAT.
+      **Caveats:** Recent weeks read high until refunds arrive. Gift cards, cancelled and test orders, shipping and VAT are left out.
+      **Decisions:** Commercial compares total sales with plan, then reviews sales channel, shipping country and product category to choose where to investigate a gap.
+      **When it moves:** Commercial checks sales channel and shipping country first, then [[number_of_orders]], [[average_order_value_excl_vat]] and refunds for the same order dates.
+      **Moves with:** [[total_refunds_excl_vat]]: either way, growing sales can increase both refunds and net sales; at fixed sales before refunds, more money paid back leaves less net sales.
+      [[number_of_orders]]: same way, more orders raise net sales at fixed order value and refunds.
+      **Read it by:** dim_ecommerce_high_level__dates.calendar_date, sales_channel, shipping_country_code, product_category, brand, customer_type
+    '''
+    definition: @aql fct_orders_base__order_lines.total_net_sales_excl_vat ;;
+  }
+
+  @tag('label:sales')
+  @tag('domain:sales.revenue')
+  @tag('unit:money')
+  @tag('tier:diagnostic')
+  @tag('direction:higher_is_better')
+  @tag('rollup:sum')
+  @tag('template:ecommerce@1')
+  @tag('importance:high')
+  @tag('owner:commercial')
+  metric total_gross_sales_excl_vat {
+    label: 'Total gross sales excl VAT'
+    type: 'number'
+    format: '[$€]#,##0.00'
+    description: '''
+      **Definition:** The list price of items customers bought, before sale prices, discount codes and refunds.
+
+      **When to use:** To value sold items at full price.
+      - For what customers paid, use [[total_net_sales_excl_vat]].
+      - For Shopify's gross sales, which start at the sale price, take [[total_markdowns_excl_vat]] off this metric.
+
+      **Formula:** Sum quantity times list unit price divided by one plus the VAT rate.
+      - One sold line per row, on the order's day.
+      - Gift cards, cancelled and test orders left out.
+      - Shipping and VAT excluded.
+      - Refunds not subtracted.
+
+      **Why it matters:** It values what was sold at full list price, so it is the base that markdowns and discounts are measured against.
+      **Also called:** gross revenue, sales at full price
+      **Not the same as:** [[total_net_sales_excl_vat]] is what customers paid after price cuts and refunds.
+      **Caveats:** Refunds are not subtracted. Shopify's gross sales start at the sale price, so they read lower: take [[total_markdowns_excl_vat]] off this metric to match them.
+      **Decisions:** Commercial uses it as the full-price base when judging what price cuts cost.
+      **When it moves:** It moves with units sold and list prices. Commercial checks product category and [[number_of_orders]] first.
+      **Moves with:** [[total_discounts_excl_vat]]: either way, list-price sales can grow through volume while the discount share changes independently.
+      **Read it by:** dim_ecommerce_high_level__dates.calendar_date, sales_channel, shipping_country_code, product_category, brand
+    '''
+    definition: @aql fct_orders_base__order_lines.total_gross_sales_excl_vat ;;
+  }
+
+  @tag('label:sales')
+  @tag('domain:sales.discounts')
+  @tag('unit:money')
+  @tag('tier:diagnostic')
+  @tag('direction:lower_is_better')
+  @tag('rollup:sum')
+  @tag('template:ecommerce@1')
+  @tag('importance:medium')
+  @tag('owner:commercial')
+  metric total_markdowns_excl_vat {
+    label: 'Total markdowns excl VAT'
+    type: 'number'
+    format: '[$€]#,##0.00'
+    description: '''
+      **Definition:** What sale prices took off the list price of items customers bought.
+
+      **When to use:** To see what marking prices down cost.
+      - For codes and bundle deals, use [[total_promotional_discounts_excl_vat]].
+      - For both kinds of price cut, use [[total_discounts_excl_vat]].
+      - For markdowns as a share of list-price sales, use [[markdown_rate]].
+
+      **Formula:** Sum list-price sales less sale-price sales, each quantity times its unit price divided by one plus the VAT rate.
+      - One sold line per row, on the order's day.
+      - Gift cards, cancelled and test orders left out.
+      - Shipping and VAT excluded.
+
+      **Why it matters:** Markdown cost helps judge whether clearing stock justifies the margin given up.
+      **Also called:** sale price reductions, price cuts
+      **Not the same as:** [[total_promotional_discounts_excl_vat]] covers codes and bundle deals applied after any sale price, while this covers sale prices only.
+      **Caveats:** Only items sold below list price add to it. Gift cards, cancelled and test orders, shipping and VAT are left out.
+      **Decisions:** Commercial uses it by product category and brand to see where markdown activity costs the most.
+      **When it moves:** Commercial checks product category and brand first, then [[markdown_rate]] to see whether the cost grew faster than sales.
+      **Moves with:** [[markdown_rate]]: either way, a bigger amount can still be a smaller share when sales grow.
+      **Read it by:** dim_ecommerce_high_level__dates.calendar_date, product_category, brand, sales_channel
+    '''
+    definition: @aql fct_orders_base__order_lines.total_markdowns_excl_vat ;;
+  }
+
+  @tag('label:sales')
+  @tag('domain:sales.discounts')
+  @tag('unit:money')
+  @tag('tier:diagnostic')
+  @tag('direction:lower_is_better')
+  @tag('rollup:sum')
+  @tag('template:ecommerce@1')
+  @tag('importance:medium')
+  @tag('owner:commercial')
+  metric total_promotional_discounts_excl_vat {
+    label: 'Total promotional discounts excl VAT'
+    type: 'number'
+    format: '[$€]#,##0.00'
+    description: '''
+      **Definition:** What discount codes and bundle deals took off item prices after any sale price.
+
+      **When to use:** To see what campaigns and codes cost in price.
+      - For sale prices, use [[total_markdowns_excl_vat]].
+      - For both kinds of price cut, use [[total_discounts_excl_vat]].
+
+      **Formula:** Sum sale-price sales less sales after promotional discounts.
+      - Both are quantity times unit price, less the line discount for the latter, divided by one plus VAT rate.
+      - One sold line per row, on the order's day.
+      - Gift cards, cancelled and test orders left out.
+      - Shipping and VAT excluded.
+
+      **Why it matters:** Promotional cost must earn enough additional demand to justify the price concession.
+      **Also called:** promo discounts, voucher discounts
+      **Not the same as:** [[total_markdowns_excl_vat]] covers sale prices, while this covers codes and bundle deals.
+      **Caveats:** Only price taken off items counts; shipping is excluded, so a free shipping code adds nothing here. Gift cards, cancelled and test orders are left out.
+      **Decisions:** Commercial compares promotional reductions by sales channel and shipping country when reviewing what offers cost in item revenue.
+      **When it moves:** Commercial checks sales channel and shipping country first, then [[share_of_orders_with_discount_code]] to see whether code usage changed.
+      **Moves with:** [[share_of_orders_with_discount_code]]: either way, code usage counts orders while the amount depends on item prices and excludes free shipping discounts.
+      **Read it by:** dim_ecommerce_high_level__dates.calendar_date, sales_channel, shipping_country_code, product_category
+    '''
+    definition: @aql fct_orders_base__order_lines.total_promotional_discounts_excl_vat ;;
+  }
+
+  @tag('label:sales')
+  @tag('domain:sales.discounts')
+  @tag('unit:money')
+  @tag('tier:diagnostic')
+  @tag('direction:lower_is_better')
+  @tag('rollup:sum')
+  @tag('template:ecommerce@1')
+  @tag('importance:medium')
+  @tag('owner:commercial')
+  metric total_discounts_excl_vat {
+    label: 'Total discounts excl VAT'
+    type: 'number'
+    format: '[$€]#,##0.00'
+    description: '''
+      **Definition:** The money taken off item list prices through markdowns and promotional discounts.
+
+      **When to use:** To see what price cuts cost.
+      - For their share of list price, use [[discount_rate]].
+      - For money paid back after a sale, use [[total_refunds_excl_vat]].
+      - For sale prices alone, use [[total_markdowns_excl_vat]].
+
+      **Formula:** Sum list-price sales less item sales after discounts, both excl VAT.
+      - One sold line per row, on the order's day.
+      - Gift cards, cancelled and test orders left out.
+      - Shipping excluded.
+
+      **Why it matters:** Total price concessions expose dependence on discounting that sales growth alone can hide.
+      **Also called:** price reductions
+      **Not the same as:** [[discount_rate]] states the same cuts as a share of list price.
+      **Caveats:** Shipping is excluded and refunds are not subtracted.
+      **Decisions:** Commercial uses it to see the total price given away before splitting it into markdown and code cost.
+      **When it moves:** Commercial checks [[total_markdowns_excl_vat]] and [[total_promotional_discounts_excl_vat]] first to see which kind of cut moved, then product category and sales channel.
+      **Read it by:** dim_ecommerce_high_level__dates.calendar_date, sales_channel, shipping_country_code, product_category, brand
+    '''
+    definition: @aql fct_orders_base__order_lines.total_discounts_excl_vat ;;
+  }
+
+  @tag('label:sales')
+  @tag('domain:sales.revenue')
+  @tag('unit:money')
+  @tag('tier:diagnostic')
+  @tag('direction:higher_is_better')
+  @tag('rollup:sum')
+  @tag('template:ecommerce@1')
+  @tag('importance:high')
+  @tag('owner:commercial')
+  metric total_net_sales_before_refunds_excl_vat {
+    label: 'Total net sales before refunds excl VAT'
+    type: 'number'
+    format: '[$€]#,##0.00'
+    description: '''
+      **Definition:** What customers paid for items after sale prices and discounts, before money back.
+
+      **When to use:** To see what orders were worth when placed.
+      - For value per order, use [[average_order_value_excl_vat]].
+      - For sales after money back, use [[total_net_sales_excl_vat]].
+
+      **Formula:** Sum quantity times sale unit price less line discount, divided by one plus VAT rate.
+      - One sold line per row, on the order's day.
+      - Gift cards, cancelled and test orders left out.
+      - Shipping and VAT excluded.
+      - Refunds not subtracted.
+
+      **Why it matters:** A stable order-time baseline separates the strength of new demand from later return behavior.
+      **Also called:** net sales before returns, sales after discounts
+      **Not the same as:** [[total_net_sales_excl_vat]] also takes refunds off.
+      **Caveats:** Refunds are not subtracted, so later refunds do not lower the original order period. Gift cards, cancelled and test orders, shipping and VAT are left out.
+      **Decisions:** Commercial uses it to judge order value on the day orders are placed, before returns change the picture.
+      **When it moves:** Commercial checks sales channel and shipping country first, then [[number_of_orders]] and [[average_order_value_excl_vat]] to separate purchase volume from basket value.
+      **Moves with:** [[average_order_value_excl_vat]]: same way, more sales before refunds raise order value when the order count holds.
+      **Read it by:** dim_ecommerce_high_level__dates.calendar_date, sales_channel, shipping_country_code, product_category, brand, customer_type
+    '''
+    definition: @aql fct_orders_base__order_lines.total_net_sales_before_refunds_excl_vat ;;
+  }
+
+  @tag('label:sales')
+  @tag('domain:sales.revenue')
+  @tag('unit:money')
+  @tag('tier:guardrail')
+  @tag('direction:lower_is_better')
+  @tag('rollup:sum')
+  @tag('template:ecommerce@1')
+  @tag('importance:high')
+  @tag('owner:commercial')
+  metric total_refunds_excl_vat {
+    label: 'Total refunds excl VAT'
+    type: 'number'
+    format: '[$€]#,##0.00'
+    description: '''
+      **Definition:** Money paid back for bought items, for any reason, on the order's day.
+
+      **When to use:** To see what the net sales bridge takes off.
+      - Values end 14 days before the loaded data end to allow returns and refunds against these orders to arrive.
+      - For ledger timing, use [[total_refunds_processed_excl_vat]].
+      - For a forecast, use [[total_expected_returns_excl_vat]].
+      - **Not final** Past months grow as refunds arrive.
+
+      **Formula:** Sum item refunds after subtracting their VAT, on the order's day.
+      - One sold line per row.
+      - Gift cards, cancelled and test orders left out.
+      - Shipping refunds excluded.
+
+      **Why it matters:** Refunds reveal how much apparent sales success is subsequently reversed.
+      **Also called:** money back, returns refunded
+      **Not the same as:** [[total_refunds_processed_excl_vat]] counts the same refunds on the day each was paid.
+      **Caveats:** Values end 14 days before the loaded data end, and past months grow as refunds arrive. Refunds of any reason count; shipping refunds are excluded.
+      **Decisions:** Commercial uses it with the return rates to see whether money paid back rises with sales or faster.
+      **When it moves:** Commercial checks product category and sales channel first, then [[return_rate_value]] for return-related refunds. Other refund reasons can change this total independently.
+      **Read it by:** dim_ecommerce_high_level__dates.calendar_date, sales_channel, shipping_country_code, product_category, brand
+    '''
+    definition: @aql fct_orders_base__order_lines.total_refunds_excl_vat ;;
+  }
+
+  @tag('label:sales')
+  @tag('domain:sales.revenue')
+  @tag('unit:money')
+  @tag('tier:diagnostic')
+  @tag('direction:lower_is_better')
+  @tag('rollup:sum')
+  @tag('template:ecommerce@1')
+  @tag('importance:low')
+  @tag('owner:commercial')
+  metric total_refunds_processed_excl_vat {
+    label: 'Total refunds processed excl VAT'
+    type: 'number'
+    format: '[$€]#,##0.00'
+    description: '''
+      **Definition:** Money paid back for bought items on each refund's payment day.
+
+      **When to use:** To match the books or Shopify's net sales refund timing.
+      - For refunds on the order's day, use [[total_refunds_excl_vat]].
+
+      **Formula:** Sum each refund line's amount less its VAT, on the refund's payment day.
+      - One refunded line per row.
+      - Gift cards, cancelled and test orders left out.
+      - Shipping refunds excluded.
+      - Split by Dates alone.
+      - Order fields such as channel or country repeat the whole day's refunds on each row.
+
+      **Why it matters:** Payment-day refunds explain the timing used by the books and Shopify when they deduct money paid back.
+      **Also called:** refunds paid, refunds by payment date
+      **Not the same as:** [[total_refunds_excl_vat]] counts refunds on the order's day.
+      **Caveats:** Split it by date alone: order fields such as sales channel or shipping country repeat the whole day's refunds on each row. Shipping refunds are excluded.
+      **Decisions:** Commercial uses it when matching net sales to Shopify or the books for a day or month.
+      **When it moves:** It moves with when refunds are paid, not when orders were placed. Commercial checks the days with the largest refunds, then [[total_refunds_excl_vat]] for the same period.
+      **Read it by:** dim_ecommerce_high_level__dates.calendar_date
+    '''
+    definition: @aql fct_orders_base__refund_lines.total_refunds_processed_excl_vat ;;
+  }
+
+  @tag('label:sales')
+  @tag('domain:sales.orders')
+  @tag('unit:count')
+  @tag('tier:driver')
+  @tag('direction:higher_is_better')
+  @tag('rollup:sum')
+  @tag('template:ecommerce@1')
+  @tag('importance:critical')
+  @tag('owner:commercial')
+  @tag('budget:finance')
+  metric number_of_orders {
+    label: 'Number of orders'
+    type: 'number'
+    format: '#,##0'
+    description: '''
+      **Definition:** How many orders customers placed that went ahead.
+
+      **When to use:** To see how often customers bought.
+      - For distinct buyers, use [[number_of_ordering_customers]].
+      - For what each order sold for, use [[average_order_value_excl_vat]].
+
+      **Formula:** Count order IDs.
+      - One order per row, on the day placed, across all sales channels.
+      - Cancelled and test orders left out.
+      - Orders of only gift cards count.
+
+      **Why it matters:** Order volume separates demand growth from changes in basket value.
+      **Also called:** order count, transactions
+      **Not the same as:** [[number_of_ordering_customers]] counts distinct buyers, while this counts orders, so one customer ordering twice is two orders.
+      **Caveats:** Cancelled and test orders are left out, and orders of only gift cards count.
+      **Decisions:** Commercial uses it with order value to tell whether sales moved because customers bought more often or spent more.
+      **When it moves:** Commercial checks sales channel and shipping country first, then [[average_order_value_excl_vat]] to see whether the order count or the order value explains net sales.
+      **Read it by:** dim_ecommerce_high_level__dates.calendar_date, sales_channel, shipping_country_code, customer_type
+    '''
+    definition: @aql fct_orders_base__orders.number_of_orders ;;
+  }
+
+  @tag('label:sales')
+  @tag('domain:sales.orders')
+  @tag('unit:money')
+  @tag('tier:driver')
+  @tag('direction:higher_is_better')
+  @tag('rollup:ratio')
+  @tag('template:ecommerce@1')
+  @tag('importance:critical')
+  @tag('owner:commercial')
+  metric average_order_value_excl_vat {
+    label: 'Average order value excl VAT'
+    type: 'number'
+    format: '[$€]#,##0.00'
+    description: '''
+      **Definition:** The average net sales before refunds of one order.
+
+      **When to use:** To see if customers spend more each time.
+      - For how many items they buy, use [[average_number_of_items_per_order]].
+      - For the price of one item, use [[average_sales_price_excl_vat]].
+      - For an average after refunds, use [[total_net_sales_excl_vat]] divided by [[number_of_orders]].
+      - **Before refunds** This metric uses Shopify's basis and does not fall as refunds arrive.
+
+      **Formula:** [[total_net_sales_before_refunds_excl_vat]] divided by [[number_of_orders]].
+      - One order per row, on the day placed.
+      - Gift cards left out of sales but their orders count.
+      - Cancelled and test orders left out.
+      - Shipping and VAT excluded.
+      - Refunds are not subtracted, so this value does not fall as refunds arrive.
+
+      **Why it matters:** Basket value determines how much revenue each acquisition and fulfillment effort can support.
+      **Not for:** Measuring the money retained after returns. Its sales numerator is before refunds, so it does not fall when an order is refunded.
+      **Also called:** AOV, basket size, average basket value
+      **Not the same as:** [[average_sales_price_excl_vat]] is the price of one item, while this is the value of a whole order.
+      **Caveats:** Refunds are not subtracted, so it does not fall as refunds arrive. Gift cards are left out of sales but their orders count.
+      **Decisions:** Commercial uses it to judge whether basket and price changes lift what each order brings in.
+      **When it moves:** Commercial checks [[average_number_of_items_per_order]] and [[average_sales_price_excl_vat]] first to split basket size from item price, then sales channel and shipping country.
+      **Moves with:** [[average_number_of_items_per_order]]: same way, more items in the basket raise order value when prices hold.
+      **Read it by:** dim_ecommerce_high_level__dates.calendar_date, sales_channel, shipping_country_code, customer_type
+    '''
+    definition: @aql safe_divide(total_net_sales_before_refunds_excl_vat, number_of_orders) ;;
+  }
+
+  @tag('label:sales')
+  @tag('domain:sales.orders')
+  @tag('unit:quantity')
+  @tag('tier:driver')
+  @tag('direction:higher_is_better')
+  @tag('rollup:ratio')
+  @tag('template:ecommerce@1')
+  @tag('importance:medium')
+  @tag('owner:commercial')
+  metric average_number_of_items_per_order {
+    label: 'Average number of items per order'
+    type: 'number'
+    format: '0.00'
+    description: '''
+      **Definition:** How many items one order holds on average.
+
+      **When to use:** To see if customers put more in the basket.
+      - For money per order, use [[average_order_value_excl_vat]].
+
+      **Formula:** Sum sold quantities divided by [[number_of_orders]].
+      - Each unit counts as one item.
+      - One order per row.
+      - Gift cards left out of items but their orders count.
+      - Cancelled and test orders left out.
+
+      **Why it matters:** Basket depth helps assess cross-selling independently of item prices.
+      **Also called:** units per transaction, UPT, basket depth
+      **Not the same as:** [[average_order_value_excl_vat]] measures money per order, while this counts items.
+      **Caveats:** Each unit counts as one item whatever its price. Gift cards are left out of items but their orders count.
+      **Decisions:** Commercial compares basket depth across sales channels when reviewing whether orders contain more items or merely dearer ones.
+      **When it moves:** Commercial checks sales channel and shipping country first, then [[average_sales_price_excl_vat]] to see whether items got cheaper while baskets grew.
+      **Read it by:** dim_ecommerce_high_level__dates.calendar_date, sales_channel, shipping_country_code, customer_type
+    '''
+    definition: @aql safe_divide(fct_orders_base__order_lines.total_number_of_sold_items, number_of_orders) ;;
+  }
+
+  @tag('label:sales')
+  @tag('domain:sales.orders')
+  @tag('unit:money')
+  @tag('tier:diagnostic')
+  @tag('direction:higher_is_better')
+  @tag('rollup:ratio')
+  @tag('template:ecommerce@1')
+  @tag('importance:medium')
+  @tag('owner:commercial')
+  metric average_sales_price_excl_vat {
+    label: 'Average sales price excl VAT'
+    type: 'number'
+    format: '[$€]#,##0.00'
+    description: '''
+      **Definition:** What customers paid for one item on average, before refunds.
+
+      **When to use:** To see if each item sells for more or less.
+      - For money per order, use [[average_order_value_excl_vat]].
+      - For sales before dividing by units, use [[total_net_sales_before_refunds_excl_vat]].
+
+      **Formula:** [[total_net_sales_before_refunds_excl_vat]] divided by total sold quantity.
+      - One sold line per row, on the order's day.
+      - Each unit counts as one item.
+      - Gift cards, cancelled and test orders left out.
+      - Shipping and VAT excluded.
+      - Refunds not subtracted.
+
+      **Why it matters:** Price and product mix can explain revenue changes without any change in items sold.
+      **Also called:** ASP, average selling price, average unit price, average item value
+      **Not the same as:** [[average_order_value_excl_vat]] is money per order, while this is money per item.
+      **Caveats:** Refunds are not subtracted, and each unit counts as one item whatever it is.
+      **Decisions:** Commercial compares product categories and brands before deciding whether a change in average item price needs a pricing or assortment review.
+      **When it moves:** Commercial checks product category and brand mix first, then [[markdown_rate]] to see whether more sale-price items pulled the average down.
+      **Moves with:** [[markdown_rate]]: opposite way, larger markdowns lower the price paid per item at fixed list prices, product mix and promotional discounts.
+      **Read it by:** dim_ecommerce_high_level__dates.calendar_date, product_category, brand, sales_channel, shipping_country_code
+    '''
+    definition: @aql safe_divide(total_net_sales_before_refunds_excl_vat, fct_orders_base__order_lines.total_number_of_sold_items) ;;
+  }
+
+  @tag('label:sales')
+  @tag('domain:sales.discounts')
+  @tag('unit:rate')
+  @tag('tier:guardrail')
+  @tag('direction:lower_is_better')
+  @tag('rollup:ratio')
+  @tag('template:ecommerce@1')
+  @tag('importance:critical')
+  @tag('owner:commercial')
+  metric discount_rate {
+    label: 'Discount rate'
+    type: 'number'
+    format: '0.0%'
+    description: '''
+      **Definition:** The share of list price taken off through sale prices and discount codes.
+
+      **When to use:** To see how hard prices are cut.
+      - For sale prices alone, use [[markdown_rate]].
+      - For the amount taken off prices, use [[total_discounts_excl_vat]].
+
+      **Formula:** [[total_discounts_excl_vat]] divided by [[total_gross_sales_excl_vat]].
+      - One sold line per row, on the order's day.
+      - Gift cards, cancelled and test orders left out.
+      - Shipping and VAT excluded from both sides.
+
+      **Why it matters:** The share of value conceded puts discounting intensity on a comparable basis across periods.
+      **Also called:** discount percentage, average discount, discount penetration
+      **Not the same as:** [[markdown_rate]] counts sale prices only, while this adds codes and bundle deals.
+      **Caveats:** It is a share of list-price sales, so it can rise from deeper cuts or from more items sold on offer. Shipping and VAT are excluded from both sides.
+      **Decisions:** Commercial reads the rate beside orders and net sales before deciding which price reductions need review.
+      **When it moves:** Commercial checks [[markdown_rate]] first, then [[share_of_orders_with_discount_code]], to see whether sale prices or codes moved it.
+      **Moves with:** [[total_net_sales_excl_vat]]: either way, price cuts reduce sales per unit while sold quantities and refunds can change separately.
+      **Read it by:** dim_ecommerce_high_level__dates.calendar_date, sales_channel, shipping_country_code, product_category, brand
+    '''
+    definition: @aql safe_divide(total_discounts_excl_vat, total_gross_sales_excl_vat) ;;
+  }
+
+  @tag('label:sales')
+  @tag('domain:sales.discounts')
+  @tag('unit:rate')
+  @tag('tier:diagnostic')
+  @tag('direction:lower_is_better')
+  @tag('rollup:ratio')
+  @tag('template:ecommerce@1')
+  @tag('importance:medium')
+  @tag('owner:commercial')
+  metric markdown_rate {
+    label: 'Markdown rate'
+    type: 'number'
+    format: '0.0%'
+    description: '''
+      **Definition:** The share of list price taken off through sale prices.
+
+      **When to use:** To see how much of sales is lost to sale prices.
+      - For codes and bundle deals too, use [[discount_rate]].
+      - For cuts on marked-down items only, use [[average_markdown_depth]].
+
+      **Formula:** [[total_markdowns_excl_vat]] divided by [[total_gross_sales_excl_vat]].
+      - One sold line per row, on the order's day.
+      - Gift cards, cancelled and test orders left out.
+      - Shipping and VAT excluded from both sides.
+
+      **Why it matters:** The rate exposes reliance on sale prices, separately from promotional codes.
+      **Also called:** markdown percentage, markdown share, sale price discount rate
+      **Not the same as:** [[discount_rate]] adds codes and bundle deals, while this counts sale prices only. [[average_markdown_depth]] averages only items that were marked down.
+      **Caveats:** The rate is over all list-price sales, so it rises when more items are marked down even if each cut stays the same size.
+      **Decisions:** Commercial uses it by product category and brand to see where markdown activity concentrates.
+      **When it moves:** Commercial checks product category and brand first, then [[share_of_net_sales_at_full_price]] to see whether the sales mix shifted toward marked-down items.
+      **Moves with:** [[average_markdown_depth]]: same way, deeper cuts raise the share lost when the same items are marked down.
+      **Read it by:** dim_ecommerce_high_level__dates.calendar_date, product_category, brand, sales_channel
+    '''
+    definition: @aql safe_divide(total_markdowns_excl_vat, total_gross_sales_excl_vat) ;;
+  }
+
+  @tag('label:sales')
+  @tag('domain:sales.discounts')
+  @tag('unit:rate')
+  @tag('tier:driver')
+  @tag('direction:higher_is_better')
+  @tag('rollup:ratio')
+  @tag('template:ecommerce@1')
+  @tag('importance:high')
+  @tag('owner:commercial')
+  metric share_of_net_sales_at_full_price {
+    label: 'Share of net sales at full price'
+    type: 'number'
+    format: '0.0%'
+    description: '''
+      **Definition:** The share of net sales before refunds from items sold with no markdown.
+
+      **When to use:** To see how much sales need no sale price.
+      - For cut depth, use [[average_markdown_depth]].
+      - For money taken off list prices, use [[markdown_rate]].
+      - For full-price units against available stock, use [[full_price_sell_through_rate]].
+
+      **Formula:** Sum sales after discounts of lines with no markdown divided by [[total_net_sales_before_refunds_excl_vat]].
+      - One sold line per row, on the order's day.
+      - Gift cards, cancelled and test orders left out.
+      - Shipping, VAT and refunds excluded from both sides.
+      - A discount code can still apply to a full-price item.
+
+      **Why it matters:** Full-price demand is evidence that the assortment can sell at its intended economics.
+      **Also called:** full-price share
+      **Not the same as:** [[markdown_rate]] shows how much of list price sale prices took, while this shows the share of sales sold without any.
+      **Caveats:** A discount code can still apply to a full-price item. Shipping, VAT and refunds are excluded from both sides.
+      **Decisions:** Commercial uses it to see whether sales hold up without markdowns.
+      **When it moves:** Commercial checks product category and brand first, then [[markdown_rate]] to see how much the sale prices took.
+      **Moves with:** [[markdown_rate]]: either way, more markdowns can lower the full-price share, but promotional discounts and product mix also change its sales weights.
+      **Read it by:** dim_ecommerce_high_level__dates.calendar_date, product_category, brand, sales_channel
+    '''
+    definition: @aql safe_divide(fct_orders_base__order_lines.total_full_price_net_sales_before_refunds_excl_vat, total_net_sales_before_refunds_excl_vat) ;;
+  }
+
+  @tag('label:sales')
+  @tag('domain:sales.discounts')
+  @tag('unit:rate')
+  @tag('tier:diagnostic')
+  @tag('direction:in_band')
+  @tag('rollup:ratio')
+  @tag('template:ecommerce@1')
+  @tag('importance:low')
+  @tag('owner:commercial')
+  metric average_markdown_depth {
+    label: 'Average markdown depth'
+    type: 'number'
+    format: '0.0%'
+    description: '''
+      **Definition:** How far marked-down items are cut on average.
+
+      **When to use:** To see how deep sale prices go on marked-down items.
+      - For sales without markdowns, use [[share_of_net_sales_at_full_price]].
+      - For markdowns over all list-price sales, use [[markdown_rate]].
+
+      **Formula:** [[total_markdowns_excl_vat]] divided by list-price sales of marked-down units.
+      - One sold line with a markdown per row, on the order's day.
+      - Full-price items, gift cards, cancelled and test orders left out of both sides.
+      - Shipping and VAT excluded.
+
+      **Why it matters:** Deeper markdowns can clear units while damaging the return on the original buying decision.
+      **Also called:** markdown depth, average markdown percentage, average sale price cut
+      **Not the same as:** [[markdown_rate]] spreads the cut over all list-price sales, while this looks only at marked-down items.
+      **Caveats:** Items sold at full price are left out of both sides. No direction is better by itself: a deeper cut can move more items but gives more of the price away.
+      **Decisions:** Commercial compares depth by product category and brand before deciding which marked-down assortment needs review.
+      **When it moves:** Commercial checks product category and brand first, then [[share_of_net_sales_at_full_price]] to distinguish cut depth from the sales mix.
+      **Read it by:** dim_ecommerce_high_level__dates.calendar_date, product_category, brand
+    '''
+    definition: @aql safe_divide(total_markdowns_excl_vat, fct_orders_base__order_lines.total_marked_down_gross_sales_excl_vat) ;;
+  }
+
+  @tag('label:sales')
+  @tag('domain:sales.discounts')
+  @tag('unit:rate')
+  @tag('tier:diagnostic')
+  @tag('direction:lower_is_better')
+  @tag('rollup:ratio')
+  @tag('template:ecommerce@1')
+  @tag('importance:medium')
+  @tag('owner:commercial')
+  metric share_of_orders_with_discount_code {
+    label: 'Share of orders with discount code'
+    type: 'number'
+    format: '0.0%'
+    description: '''
+      **Definition:** The share of orders with any discount code, free shipping included.
+
+      **When to use:** To see how many orders lean on a code.
+      - For the price codes took off, use [[total_promotional_discounts_excl_vat]].
+      - For money off list prices as a share, use [[discount_rate]].
+
+      **Formula:** Count orders with at least one code divided by [[number_of_orders]].
+      - One order per row, on the day placed.
+      - Cancelled and test orders left out.
+      - Gift-card-only orders count.
+      - Free shipping codes count.
+      - No money amount is used.
+
+      **Why it matters:** Code dependence helps distinguish organic buying from demand supported by promotions.
+      **Also called:** discount code usage, promo code share, discount penetration
+      **Not the same as:** [[total_promotional_discounts_excl_vat]] counts the price taken off, while this counts orders.
+      **Caveats:** No money amount is used, so a free shipping code counts as a code. Orders of only gift cards count.
+      **Decisions:** Commercial compares code usage with promotional reductions before deciding which offers need investigation.
+      **When it moves:** Commercial checks sales channel and shipping country first, then [[discount_rate]] to see whether codes also took more off prices.
+      **Read it by:** dim_ecommerce_high_level__dates.calendar_date, sales_channel, shipping_country_code, customer_type
+    '''
+    definition: @aql safe_divide(fct_orders_base__orders.number_of_orders_with_discount_code, number_of_orders) ;;
+  }
+
+  @tag('label:sales')
+  @tag('domain:sales.revenue')
+  @tag('unit:rate')
+  @tag('tier:diagnostic')
+  @tag('direction:neutral')
+  @tag('rollup:ratio')
+  @tag('template:ecommerce@1')
+  @tag('importance:low')
+  @tag('owner:commercial')
+  metric share_of_total_net_sales_excl_vat {
+    label: 'Share of total net sales excl VAT'
+    type: 'number'
+    format: '0.0%'
+    description: '''
+      **Definition:** The part of net sales each row of a breakdown holds.
+
+      **When to use:** To compare parts of the whole, such as each channel's share of a month.
+      - For the amount itself, use [[total_net_sales_excl_vat]].
+
+      **Formula:** [[total_net_sales_excl_vat]] divided by its grand total across all query rows and columns after filters.
+      - Without a breakdown it reads 100%.
+      - One sold line per row, on the order's day.
+      - Gift cards, cancelled and test orders left out.
+      - Shipping and VAT excluded.
+
+      **Why it matters:** Sales concentration identifies the channels or categories whose weakness would matter most.
+      **Also called:** sales mix, share of sales, percent of total sales, revenue share
+      **Not the same as:** [[total_net_sales_excl_vat]] is the amount, while this is its share of the grand total.
+      **Caveats:** The share depends on which rows and filters are in the query, so the same row reads differently when others are added or removed. Without a breakdown it reads 100%.
+      **Decisions:** Commercial uses it to see which sales channel, shipping country or product category carries the sales.
+      **When it moves:** It moves when the mix between rows changes, even when the total stays still. Commercial checks which row gained or lost net sales first.
+      **Read it by:** dim_ecommerce_high_level__dates.calendar_date, sales_channel, shipping_country_code, product_category, brand
+    '''
+    definition: @aql percent_of_total(total_net_sales_excl_vat, 'grand_total') ;;
+  }
+
+  @tag('label:sales')
+  @tag('domain:sales.customers')
+  @tag('unit:money')
+  @tag('tier:driver')
+  @tag('direction:higher_is_better')
+  @tag('rollup:sum')
+  @tag('template:ecommerce@1')
+  @tag('importance:high')
+  @tag('owner:commercial')
+  metric total_new_customer_net_sales_excl_vat {
+    label: 'Total new customer net sales excl VAT'
+    type: 'number'
+    format: '[$€]#,##0.00'
+    description: '''
+      **Definition:** Net sales of identified customers' first orders that went ahead, less refunds.
+
+      **When to use:** To see growth from winning customers.
+      - For repeat sales, use [[share_of_net_sales_from_returning_customers]].
+      - For all orders, use [[total_net_sales_excl_vat]].
+      - For unknown buyers, use Customer type with value `unidentified`.
+      - For the share of orders covered by customer counts, use [[share_of_orders_with_identified_customer]].
+
+      **Formula:** Sum item sales after discounts less refunds where customer type is new.
+      - One sold line per row, on the first order's day.
+      - Unidentified marketplace and store buyers, gift cards, cancelled and test orders left out.
+      - Shipping and VAT excluded.
+
+      **Why it matters:** First-order sales show how much current growth depends on acquiring new customers.
+      **Also called:** new customer revenue, first order sales, nCR
+      **Not the same as:** [[share_of_net_sales_from_returning_customers]] shows sales from customers who ordered again.
+      **Caveats:** Only identified customers count, so marketplace and many store buyers sit in neither new nor returning sales. Refunds are taken off.
+      **Decisions:** Commercial uses it to see whether sales growth depends on winning customers or on customers coming back.
+      **When it moves:** Commercial checks sales channel and shipping country first, then [[number_of_new_customers]] to see whether more customers or bigger first orders moved it.
+      **Moves with:** [[share_of_net_sales_from_returning_customers]]: opposite way, more first-order sales reduce the returning share if returning and unidentified buyers' sales hold steady.
+      **Read it by:** dim_ecommerce_high_level__dates.calendar_date, sales_channel, shipping_country_code, product_category, brand
+    '''
+    definition: @aql fct_orders_base__order_lines.total_new_customer_net_sales_excl_vat ;;
+  }
+
+  @tag('label:sales')
+  @tag('domain:sales.customers')
+  @tag('unit:rate')
+  @tag('tier:driver')
+  @tag('direction:in_band')
+  @tag('rollup:ratio')
+  @tag('template:ecommerce@1')
+  @tag('importance:high')
+  @tag('owner:commercial')
+  metric share_of_net_sales_from_returning_customers {
+    label: 'Share of net sales from returning customers'
+    type: 'number'
+    format: '0.0%'
+    description: '''
+      **Definition:** The share of net sales from identified customers ordering again.
+
+      **When to use:** To see reliance on customers who came back.
+      - For customer counts, use [[returning_customer_rate]].
+      - For the unidentified remainder, use Customer type with value `unidentified`.
+      - **Watch out** Marketplace and many store buyers are unidentified, so this is a share of all sales and cannot reach 100% when those sales are present.
+
+      **Formula:** Sum item sales after discounts less refunds on identified customers' later orders divided by [[total_net_sales_excl_vat]], including unidentified buyers.
+      - One sold line per row, on the order's day.
+      - Gift cards, cancelled and test orders left out.
+      - Shipping and VAT excluded.
+
+      **Why it matters:** Repeat-customer sales indicate how much revenue the existing customer base can sustain.
+      **Also called:** repeat customer revenue share, repeat revenue share
+      **Not the same as:** [[returning_customer_rate]] counts customers, while this counts sales.
+      **Caveats:** It is a share of all sales including unidentified buyers, so unidentified sales dilute the returning share. No direction is better by itself.
+      **Decisions:** Commercial uses it to see whether the shop leans on repeat buyers or must keep winning new customers.
+      **When it moves:** Commercial checks [[total_new_customer_net_sales_excl_vat]] first, then sales channel and shipping country, since sales channels with unidentified buyers dilute the share.
+      **Read it by:** dim_ecommerce_high_level__dates.calendar_date, sales_channel, shipping_country_code, product_category, brand
+    '''
+    definition: @aql safe_divide(fct_orders_base__order_lines.total_returning_customer_net_sales_excl_vat, total_net_sales_excl_vat) ;;
+  }
+
+  @tag('label:sales')
+  @tag('domain:sales.revenue')
+  @tag('unit:money')
+  @tag('tier:diagnostic')
+  @tag('direction:higher_is_better')
+  @tag('rollup:sum')
+  @tag('template:ecommerce@1')
+  @tag('importance:low')
+  @tag('owner:commercial')
+  metric total_order_value_incl_vat {
+    label: 'Total order value incl VAT'
+    type: 'number'
+    format: '[$€]#,##0.00'
+    description: '''
+      **Definition:** What customers paid at checkout after discounts, with shipping and VAT, before refunds.
+
+      **When to use:** To match Triple Whale's order revenue.
+      - For item sales after refunds without shipping and VAT, use [[total_net_sales_excl_vat]].
+      - For item sales per order before refunds, use [[average_order_value_excl_vat]].
+
+      **Formula:** Sum the source order total.
+      - One order per row, on the day placed.
+      - Gift cards count.
+      - Cancelled and test orders left out.
+      - VAT and shipping included.
+      - Refunds not subtracted.
+
+      **Why it matters:** Checkout value reconciles commercial reporting with what customers actually pay.
+      **Also called:** order revenue, total sales, checkout total, gross order value
+      **Not the same as:** [[total_net_sales_excl_vat]] counts items only, after refunds, without shipping and VAT.
+      **Caveats:** Shipping and VAT are included, refunds are not subtracted and gift cards count. Compare those components before reconciling it to net sales.
+      **Decisions:** Commercial uses it when checking the shop's numbers against Triple Whale.
+      **When it moves:** It moves with orders, shipping charges and VAT, so Commercial checks [[number_of_orders]] and shipping country first.
+      **Read it by:** dim_ecommerce_high_level__dates.calendar_date, sales_channel, shipping_country_code, customer_type
+    '''
+    definition: @aql fct_orders_base__orders.total_order_value_incl_vat ;;
+  }
+
+  @tag('label:sales')
+  @tag('domain:sales.revenue')
+  @tag('unit:money')
+  @tag('tier:diagnostic')
+  @tag('direction:neutral')
+  @tag('rollup:sum')
+  @tag('template:ecommerce@1')
+  @tag('importance:low')
+  @tag('owner:commercial')
+  metric total_gift_card_sales_excl_vat {
+    label: 'Total gift card sales excl VAT'
+    type: 'number'
+    format: '[$€]#,##0.00'
+    description: '''
+      **Definition:** What customers paid for gift cards, a liability until spent.
+
+      **When to use:** To see gift cards bought.
+      - For revenue from sold items, use [[total_net_sales_excl_vat]].
+      - **Gift cards** are not revenue until spent.
+
+      **Formula:** Sum gift card quantity times sale unit price less line discount, divided by one plus VAT rate.
+      - One gift card line per row, on the order's day.
+      - Cancelled and test orders left out.
+      - Shipping and VAT excluded.
+      - Refunds not subtracted.
+
+      **Why it matters:** Gift-card receipts create a future obligation and must not be mistaken for earned product revenue.
+      **Also called:** gift card liability added
+      **Not the same as:** [[total_net_sales_excl_vat]] leaves gift cards out.
+      **Caveats:** Refunds are not subtracted. Do not add it to net sales: a gift card is not revenue until spent.
+      **Decisions:** Commercial reviews gift-card sales separately from item revenue when investigating changes in checkout value.
+      **When it moves:** Commercial checks sales channel and shipping country first, then separates the value of gift cards bought from any change in their quantity.
+      **Read it by:** dim_ecommerce_high_level__dates.calendar_date, sales_channel, shipping_country_code
+    '''
+    definition: @aql fct_orders_base__order_lines.total_gift_card_sales_excl_vat ;;
+  }
+
+  @tag('label:sales')
+  @tag('domain:sales.plan')
+  @tag('unit:money')
+  @tag('tier:diagnostic')
+  @tag('direction:higher_is_better')
+  @tag('rollup:sum')
+  @tag('template:ecommerce@1')
+  @tag('importance:medium')
+  @tag('owner:commercial')
+  metric plan_total_net_sales_excl_vat {
+    label: 'Plan total net sales excl VAT'
+    type: 'number'
+    format: '[$€]#,##0.00'
+    description: '''
+      **Definition:** What the shop's period budget plans for net sales.
+
+      **When to use:** To see the target.
+      - For distance from it, use [[plan_variance_of_total_net_sales_excl_vat]].
+      - For actuals, use [[total_net_sales_excl_vat]].
+      - For order counts, use [[plan_number_of_orders]].
+      - **Even daily phasing** misses seasons and weekdays.
+
+      **Formula:** Sum this metric's daily targets within Dates.
+      - One metric, series, split member and day per row.
+      - Period target divided by days, truncated to four decimals; last day takes the remainder.
+      - Partial periods sum selected days.
+      - No dates selects the data's full span.
+      - Unplanned days are blank.
+      - EUR, VAT excluded.
+      - Budget records may split by country and channel. Totals and budgets split at another level appear in the null member, labelled No budget at this level.
+
+      **Why it matters:** It is the net sales target for the period, so actual sales can be judged against it.
+      **Also called:** net sales budget, net sales target
+      **Not the same as:** [[total_net_sales_excl_vat]] is what was sold, while this is what the budget planned.
+      **Caveats:** The period target is spread evenly over the days, so it misses seasons and weekdays. Days with no plan are blank, and country and channel splits follow their conformed dimensions; a total or another split uses the null member, No budget at this level. The page channel filter is on fct_orders_base__orders.channel, so it does not cut this plan; read the plan by dim_ecommerce_high_level__channels.channel instead.
+      **Decisions:** Commercial reads it beside actual net sales to see whether the month is on plan.
+      **When it moves:** Commercial checks selected dates and plan series first, then whether the period budget changed. Trading does not update the plan.
+      **Moves with:** [[plan_variance_of_total_net_sales_excl_vat]]: opposite way, a higher plan leaves the same sales further behind it.
+      **Read it by:** dim_ecommerce_high_level__dates.calendar_date, series, dim_ecommerce_high_level__countries.shipping_country_code, dim_ecommerce_high_level__channels.channel
+    '''
+    definition: @aql fct_planning_base__daily_targets.total_target_value | where(fct_planning_base__daily_targets.metric_name == 'total_net_sales_excl_vat') ;;
+  }
+
+  @tag('label:sales')
+  @tag('domain:sales.plan')
+  @tag('unit:rate')
+  @tag('tier:diagnostic')
+  @tag('direction:higher_is_better')
+  @tag('rollup:ratio')
+  @tag('template:ecommerce@1')
+  @tag('importance:high')
+  @tag('owner:commercial')
+  metric plan_variance_of_total_net_sales_excl_vat {
+    label: 'Plan variance of total net sales excl VAT'
+    type: 'number'
+    format: '0.0%'
+    description: '''
+      **Definition:** How far net sales is from plan as a share of its size, with a positive value meaning ahead of plan.
+
+      **When to use:** To track plan.
+      - For actuals, use [[total_net_sales_excl_vat]].
+      - For targets, use [[plan_total_net_sales_excl_vat]].
+      - For year-on-year change, use a shifted-period report.
+      - **Pre-plan days** read high.
+
+      **Formula:** [[total_net_sales_excl_vat]] less [[plan_total_net_sales_excl_vat]], divided by the plan.
+      - Actual covers all selected days; plan only planned days within Dates.
+      - Actual days meet daily target shares.
+      - Zero plan gives blank.
+      - EUR, VAT excluded.
+      - Other-table fields repeat plan and give wrong rates.
+
+      **Why it matters:** The sales gap identifies when trading performance needs intervention against the agreed plan.
+      **Also called:** plan variance
+      **Not the same as:** [[plan_total_net_sales_excl_vat]] is the target itself, while this is the gap as a share of it.
+      **Caveats:** A positive value means ahead of plan. Days before the plan starts read high. Other-table fields repeat the plan and give wrong rates.
+      **Decisions:** Commercial uses it to decide whether to look into what drives a gap: orders or order value.
+      **When it moves:** Commercial checks [[plan_variance_of_number_of_orders]] to see whether the gap comes from the order count, then splits the period by date to find where it opened.
+      **Moves with:** [[plan_variance_of_number_of_orders]]: either way, order volume can explain a sales gap, but basket value, refunds and the two plans can change separately.
+      **Read it by:** dim_ecommerce_high_level__dates.calendar_date
+    '''
+    definition: @aql safe_divide(total_net_sales_excl_vat - plan_total_net_sales_excl_vat, plan_total_net_sales_excl_vat) ;;
+  }
+
+  @tag('label:sales')
+  @tag('domain:sales.plan')
+  @tag('unit:count')
+  @tag('tier:diagnostic')
+  @tag('direction:higher_is_better')
+  @tag('rollup:sum')
+  @tag('template:ecommerce@1')
+  @tag('importance:medium')
+  @tag('owner:commercial')
+  metric plan_number_of_orders {
+    label: 'Plan number of orders'
+    type: 'number'
+    format: '#,##0'
+    description: '''
+      **Definition:** What the shop's period budget plans for orders.
+
+      **When to use:** To see the target.
+      - For distance from it, use [[plan_variance_of_number_of_orders]].
+      - For actuals, use [[number_of_orders]].
+      - For sales money, use [[plan_total_net_sales_excl_vat]].
+      - **Even daily phasing** misses seasons and weekdays.
+
+      **Formula:** Sum this metric's daily targets within Dates.
+      - One metric, series, split member and day per row.
+      - Period target divided by days, truncated to four decimals; last day takes the remainder.
+      - Partial periods sum selected days.
+      - No dates selects the data's full span.
+      - Unplanned days are blank.
+      - Budget records may split by country and channel. Totals and budgets split at another level appear in the null member, labelled No budget at this level.
+
+      **Why it matters:** It is the order target for the period, so actual orders can be judged against it.
+      **Also called:** order budget, order target
+      **Not the same as:** [[number_of_orders]] is what customers placed, while this is what the budget planned.
+      **Caveats:** The period target is spread evenly over the days, so it misses seasons and weekdays. Days with no plan are blank, and country and channel splits follow their conformed dimensions; a total or another split uses the null member, No budget at this level. The page channel filter is on fct_orders_base__orders.channel, so it does not cut this plan; read the plan by dim_ecommerce_high_level__channels.channel instead.
+      **Decisions:** Commercial reads it beside actual orders to see whether the month is on plan.
+      **When it moves:** Commercial checks selected dates and plan series first, then whether the period budget changed. Trading does not update the plan.
+      **Moves with:** [[plan_variance_of_number_of_orders]]: opposite way, a higher plan leaves the same orders further behind it.
+      **Read it by:** dim_ecommerce_high_level__dates.calendar_date, series, dim_ecommerce_high_level__countries.shipping_country_code, dim_ecommerce_high_level__channels.channel
+    '''
+    definition: @aql fct_planning_base__daily_targets.total_target_value | where(fct_planning_base__daily_targets.metric_name == 'number_of_orders') ;;
+  }
+
+  @tag('label:sales')
+  @tag('domain:sales.plan')
+  @tag('unit:rate')
+  @tag('tier:diagnostic')
+  @tag('direction:higher_is_better')
+  @tag('rollup:ratio')
+  @tag('template:ecommerce@1')
+  @tag('importance:medium')
+  @tag('owner:commercial')
+  metric plan_variance_of_number_of_orders {
+    label: 'Plan variance of number of orders'
+    type: 'number'
+    format: '0.0%'
+    description: '''
+      **Definition:** How far orders is from plan as a share of its size, with a positive value meaning ahead of plan.
+
+      **When to use:** To track plan.
+      - For actuals, use [[number_of_orders]].
+      - For targets, use [[plan_number_of_orders]].
+      - For year-on-year change, use a shifted-period report.
+      - **Pre-plan days** read high.
+
+      **Formula:** [[number_of_orders]] less [[plan_number_of_orders]], divided by the plan.
+      - Actual covers all selected days; plan only planned days within Dates.
+      - Actual days meet daily target shares.
+      - Zero plan gives blank.
+      - Other-table fields repeat plan and give wrong rates.
+
+      **Why it matters:** The order gap separates demand shortfalls from price and basket effects in the sales plan.
+      **Also called:** plan variance
+      **Not the same as:** [[plan_number_of_orders]] is the target itself, while this is the gap as a share of it.
+      **Caveats:** A positive value means ahead of plan. Days before the plan starts read high. Other-table fields repeat the plan and give wrong rates.
+      **Decisions:** Commercial uses it to see whether volume is the reason net sales are off plan.
+      **When it moves:** Commercial checks planned-day coverage first, then reads [[number_of_orders]] by date to find where the volume gap opened.
+      **Read it by:** dim_ecommerce_high_level__dates.calendar_date
+    '''
+    definition: @aql safe_divide(number_of_orders - plan_number_of_orders, plan_number_of_orders) ;;
+  }
+}

@@ -1,0 +1,27 @@
+---
+// A note marker after a claim on the cost page: the number of its source in
+// the list under Sources. `at` tells two markers for one source apart.
+import { costNoteNumber, type CostSourceKey } from "../lib/cost-sources";
+
+interface Props {
+  source: CostSourceKey;
+  at: string;
+}
+const { source, at } = Astro.props;
+const number = String(costNoteNumber(source));
+---
+
+<sup class="note"
+  ><a href={`#source-${number}`} id={`cite-${number}-${at}`} aria-label={`Source ${number}`}>{number}</a></sup
+>
+
+<style>
+  .note {
+    line-height: 0;
+    font-size: var(--type-meta);
+  }
+  .note a {
+    padding-inline: 1px;
+    text-decoration: none;
+  }
+</style>

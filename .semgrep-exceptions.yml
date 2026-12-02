@@ -1,0 +1,56 @@
+- rule: "no-fetch-outside-guarded-fetcher"
+  file: apps/api/src/semantic/engine.ts
+  line: "        const response = await fetch(request);"
+  reason: "The anfra proxy's fetch(request) to the internal anfra service, the one path rule 4 allows; it never takes a user URL. Martin approved on 12 November 2026. 35f8dcd23 (24 November) moved the same call into the streamed-blip retry loop; the line text changed, the request did not."
+- rule: "no-fetch-outside-guarded-fetcher"
+  file: apps/web/src/pages/blocks/custom/frame_security_test.tsx
+  line: "              await fetch(url);"
+  reason: "The sandboxed Chromium frame attempts a fetch to the test's loopback listener. The test requires a TypeError and verifies the listener received zero requests. Martin authorized this test-only exception on 28 November 2026."
+- rule: "python.lang.security.audit.insecure-file-permissions.insecure-file-permissions"
+  file: apps/cli/src/metrics_book/remote/private_dir.py
+  line: "                        os.fchmod(child, 0o700)"
+  reason: "fchmod to 0o700 on a private directory, which tightens permissions. Martin approved on 12 November 2026."
+- rule: "python.lang.security.audit.insecure-file-permissions.insecure-file-permissions"
+  file: apps/cli/src/metrics_book/remote/private_dir.py
+  line: "                    os.fchmod(child, 0o700)"
+  reason: "fchmod to 0o700 on a private directory, which tightens permissions. Martin approved on 12 November 2026."
+- rule: "python.lang.security.audit.insecure-file-permissions.insecure-file-permissions"
+  file: apps/cli/src/metrics_book/host_metrics_install.py
+  line: "            os.fchmod(inner, 0o755)"
+  reason: "fchmod to 0o755 on a folder mb creates for the host metrics collector; node-exporter must list it, so 0o711 does not work. No group or other write; it holds metric files only. Martin approved on 16 November 2026."
+- rule: "no-fetch-outside-guarded-fetcher"
+  file: apps/site/scripts/docs-versions.mjs
+  line: "  fetchFn = fetch,"
+  reason: "Build-time download of a released docs archive for the landing site; the archive is checked against its recorded sha256 before use and never runs in the API. Martin approved on 16 November 2026."
+- rule: "python.lang.security.audit.insecure-file-permissions.insecure-file-permissions"
+  file: stack/runner/src/metrics_book_runner/store_permissions.py
+  line: "                    os.chmod(path, 0o700)  # Close the store before reading its ACL."
+  reason: "chmod to 0o700, owner only, on an untrusted marts store before its ACL is read; replaces the store's former fchmod 0o2770 entry. Martin approved on 22 November 2026."
+- rule: "python.lang.security.audit.insecure-file-permissions.insecure-file-permissions"
+  file: stack/runner/src/metrics_book_runner/store_permissions.py
+  line: "                    os.chmod(path, 0o700)"
+  reason: "chmod to 0o700, owner only, so the owner can clear a noncanonical ACL with the mask closed. Martin approved on 22 November 2026."
+- rule: "python.lang.security.audit.insecure-file-permissions.insecure-file-permissions"
+  file: stack/runner/src/metrics_book_runner/warehouses/__init__.py
+  line: "            os.fchmod(descriptor, SERVING_DIRECTORY_MODE)"
+  reason: "fchmod to SERVING_DIRECTORY_MODE, 0o750, on the serving folder: group read for the reader, no group or other write. Martin approved on 22 November 2026."
+- rule: "python.lang.security.audit.insecure-file-permissions.insecure-file-permissions"
+  file: stack/runner/src/metrics_book_runner/warehouses/duckdb.py
+  line: "        os.fchmod(parent, GENERATION_MODE)"
+  reason: "fchmod to GENERATION_MODE, 0o2750, on a published generation folder: setgid group read for readers, no group or other write. Martin approved on 22 November 2026."
+- rule: "python.lang.security.audit.insecure-file-permissions.insecure-file-permissions"
+  file: stack/runner/tests/warehouses/published_export_security_test.py
+  line: "        os.chmod(folder, 0o755)"
+  reason: "The test plants a loose 0755 folder that publish must refuse with export_changed before copying; no production code. Martin approved on 22 November 2026."
+- rule: "python.lang.security.insecure-hash-algorithms.insecure-hash-algorithm-sha1"
+  file: apps/cli/src/metrics_book/definition_digest.py
+  line: "        blob = hashlib.sha1(b\"blob %d\\0\" % len(data) + data, usedforsecurity=False)"
+  reason: "A git blob id is SHA-1 by definition; marked usedforsecurity=False and never used as a security digest. Martin approved on 22 November 2026."
+- rule: "python.lang.security.audit.network.bind.avoid-bind-to-all-interfaces"
+  file: stack/runner/tests/jobs/preview_image_probe.py
+  line: "    listener = socket.socket(socket.AF_INET, kind)"
+  reason: "A test probe inside a test container's own network namespace. Martin approved on 12 November 2026."
+- rule: "python.lang.security.audit.network.bind.avoid-bind-to-all-interfaces"
+  file: stack/runner/tests/jobs/preview_real_stack_probe.py
+  line: "    listener = socket.socket(socket.AF_INET, kind)"
+  reason: "A test probe inside a test container's own network namespace. Martin approved on 12 November 2026."

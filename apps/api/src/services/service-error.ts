@@ -1,0 +1,94 @@
+import {
+  isNotFoundCode,
+  NOT_FOUND_REFUSALS,
+  type NotFoundCode,
+  type ServiceCode,
+} from "./codes.js";
+
+/** The fields a refusal carries besides its code and message, as the CLI's do. */
+export type RefusalDetail = {
+  team?: string;
+  /** The input that was refused. */
+  field?: string;
+  /** What was measured, when it is safe to say; never set on a not-found code. */
+  value?: string | number | boolean;
+  /** The rule the input broke. */
+  rule?: string;
+  /** What would pass. */
+  suggestion?: string;
+};
+
+/** True only while notFound builds its error: the one way to make a not-found refusal. */
+let buildingNotFound = false;
+
+/**
+ * A refusal an agent can act on. The code is stable and the message says what
+ * to do next; neither says why a dataset is hidden, since a hidden dataset
+ * answers exactly like a missing one. The detail is null where unknown.
+ */
+export class ServiceError extends Error {
+  readonly team: string | undefined;
+  readonly field: string | null;
+  readonly value: string | number | boolean | null;
+  readonly rule: string | null;
+  readonly suggestion: string | null;
+
+  constructor(
+    readonly status: 400 | 403 | 404 | 409 | 429 | 501 | 502 | 503,
+    /** A code from codes.ts. */
+    readonly code: ServiceCode,
+    message: string,
+    /** Seconds to wait before retrying a temporary refusal. */
+    readonly retryAfter?: number,
+    options: RefusalDetail & { cause?: unknown } = {},
+  ) {
+    super(message, "cause" in options ? { cause: options.cause } : undefined);
+    // Every not-found refusal has the same bytes whatever was asked for, so a
+    // hidden item cannot be told from a missing one: only notFound builds one.
+    if (isNotFoundCode(code) && !buildingNotFound)
+      throw new TypeError(`${code} is made by notFound(), and only by it`);
+    this.name = "ServiceError";
+    this.team = options.team;
+    this.field = options.field ?? null;
+    this.value = options.value ?? null;
+    this.rule = options.rule ?? null;
+    this.suggestion = options.suggestion ?? null;
+  }
+}
+
+/**
+ * The refusal for an item that is missing or that the caller may not see, from
+ * the fixed strings of codes.ts. It takes no item and no text, so it cannot
+ * name one, and every use of a code answers with the same bytes.
+ */
+export function notFound(code: NotFoundCode): ServiceError {
+  const { message, field, suggestion } = NOT_FOUND_REFUSALS[code];
+  buildingNotFound = true;
+  try {
+    return new ServiceError(404, code, message, undefined, {
+      field,
+      ...(code === "ops_not_found" && {
+        rule: "Operational evidence must exist and be visible to this caller.",
+      }),
+      suggestion,
+    });
+  } finally {
+    buildingNotFound = false;
+  }
+}
+
+/** The api cannot decide or record a request: a temporary refusal. */
+export const unavailable = (cause?: unknown) =>
+  new ServiceError(
+    503,
+    "unavailable",
+    "The api cannot decide or record this request right now. Retry in a few seconds.",
+    5,
+    {
+      field: "request",
+      value: "unavailable",
+      rule: "Required services and audit persistence must be available.",
+      suggestion: "Retry in a few seconds.",
+      ...(cause === undefined ? {} : { cause }),
+    },
+  );

@@ -1,0 +1,137 @@
+@reference "../../styles.css";
+
+.dataset .diagram {
+  @apply max-h-[44rem] max-w-full overflow-auto rounded border border-border bg-sunken;
+}
+.dataset .diagram > svg {
+  @apply block;
+}
+.dataset .model {
+  @apply overflow-hidden rounded border border-border bg-surface;
+}
+.dataset .model.selected {
+  @apply border-accent;
+}
+.dataset .model-heading {
+  @apply flex h-(--diagram-heading-height) w-full cursor-pointer flex-col justify-center bg-surface-raised px-3 text-left hover:bg-sunken;
+}
+.dataset .model-heading strong,
+.dataset .model-heading code {
+  @apply max-w-full overflow-hidden text-ellipsis whitespace-nowrap;
+}
+.dataset .model-heading code {
+  @apply text-label text-ink-muted;
+}
+.dataset .model-field {
+  @apply flex h-8 items-center gap-2 border-t border-border px-3 text-meta;
+}
+.dataset .model-field > span {
+  @apply shrink-0;
+}
+.dataset .model-field > .model-field-name {
+  @apply min-w-0 flex-1 shrink overflow-hidden text-ellipsis whitespace-nowrap;
+}
+.dataset .model-field > .model-tags {
+  @apply max-w-[40%] shrink flex-nowrap overflow-hidden;
+}
+.dataset .model-tags .badge {
+  @apply text-label whitespace-nowrap;
+}
+
+/* A key's badge: PK on the accent's soft ground, FK outlined. An empty one keeps the names in line. */
+.dataset .key-badge {
+  @apply inline-grid h-4 min-w-6 shrink-0 place-items-center rounded px-1 text-label leading-4 font-semibold;
+}
+.dataset .key-primary {
+  @apply bg-accent-soft text-ink;
+}
+.dataset .key-foreign {
+  @apply border border-border bg-sunken text-ink-secondary;
+}
+.dataset .diagram-legend {
+  @apply flex flex-wrap items-center gap-x-4 gap-y-1;
+}
+.dataset .diagram-legend > span {
+  @apply inline-flex flex-wrap items-center gap-1.5;
+}
+.dataset .legend-dash {
+  @apply inline-block w-5 border-t-[1.5px] border-dashed border-ink-secondary;
+}
+
+/* Below 768 px lines cannot be read: one card per table, its joins in words. */
+.dataset .table-list {
+  @apply grid gap-2 md:hidden;
+}
+.dataset .diagram {
+  @apply max-md:hidden;
+}
+.dataset .table-card {
+  @apply grid gap-1.5 overflow-hidden rounded border border-border bg-surface pb-2.5;
+}
+.dataset .table-card.selected {
+  @apply border-accent;
+}
+.dataset .table-card .model-heading {
+  @apply h-auto min-h-(--tap) py-2;
+}
+.dataset .table-card-joins {
+  @apply grid gap-0.5 px-3 text-meta text-ink-secondary;
+}
+.dataset .table-card-joins li {
+  @apply flex items-start gap-1.5;
+}
+.dataset .table-card-joins svg {
+  @apply mt-[3px] shrink-0;
+}
+.dataset .selected-fields {
+  scroll-margin-top: calc(var(--tap) + var(--space-4));
+}
+.dataset .join-inactive :is(th, td) {
+  @apply text-ink-muted;
+}
+.dataset .model-field code {
+  @apply text-ink-secondary;
+}
+.dataset .model-more {
+  @apply h-8 w-full cursor-pointer border-t border-border px-3 text-left text-meta text-accent;
+}
+.dataset .join path {
+  stroke: var(--mb-chart-axis);
+  stroke-width: 1;
+  fill: none;
+}
+.dataset .join.inactive path {
+  stroke-dasharray: 5 4;
+}
+.dataset .join:hover path {
+  stroke: var(--mb-accent);
+  stroke-width: 2;
+}
+.dataset .join text {
+  @apply fill-ink-secondary look-label text-label;
+}
+.dataset .model-heading:focus-visible,
+.dataset .model-more:focus-visible,
+.dataset .model-lineage:focus-visible {
+  outline-offset: -3px;
+}
+.dataset .model-lineage {
+  @apply block h-8 border-t border-border px-3 text-meta leading-8 text-accent;
+}
+.dataset .field-type {
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+
+.dataset .metric-link {
+  overflow-wrap: anywhere;
+}
+.field-notes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-2);
+  margin-top: 2px;
+  color: var(--mb-ink-muted);
+  font-size: var(--type-meta);
+}

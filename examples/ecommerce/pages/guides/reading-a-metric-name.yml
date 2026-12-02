@@ -1,0 +1,27 @@
+# template: ecommerce@1
+page: Reading a metric name
+subtitle: Every metric key says what kind of number it is, what it counts and how it is cut.
+kind: guide
+audience: everyone
+filters: []
+sections:
+  - title: A name is a sentence
+    blocks:
+      - prose:
+          text: |
+            A metric's key says what kind of number it is, then what it counts, then its qualifiers.
+            So [[total_net_sales_excl_vat]] is a sum of net sales, without VAT.
+            Learn the pattern once and you can read every key.
+      - naming: {}
+  - title: Five rules
+    blocks:
+      - prose:
+          text: |
+            1. **The kind comes first.** `number_of_` counts, `total_` adds up, `average_` takes the mean,
+               and `_rate` says how often something happens.
+            2. **Qualifiers follow in a fixed order.** Deduction stage, then basis, then unit, then VAT.
+            3. **Money always says its VAT.** It ends in `_excl_vat` or `_incl_vat`.
+            4. **A period is never part of a name.** Last year and year to date are the same metric
+               on a shifted period.
+            5. **A different calculation is a different name.** Net sales after returns is its own metric,
+               never a variant of net sales.

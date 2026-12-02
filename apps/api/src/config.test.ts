@@ -1,0 +1,548 @@
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import { parse } from "yaml";
+import { z } from "zod";
+import { accessWith, projectWith } from "../test/access.js";
+import {
+  loadConfig,
+  readAnfraUrl,
+  readAnonymousReadBudget,
+  readCerbosUrl,
+  readDatabaseUrl,
+  readSpaDir,
+} from "./config.js";
+
+const RULE = { email: "ana@example.com", roles: ["admin"] };
+const VALID = {
+  DATABASE_URL: "postgresql://api_rw:secret@postgres:5432/metrics_book",
+  PUBLIC_BASE_URL: "https://metrics.example.com",
+  GIT_SHA: "3b5aa24".padEnd(40, "0"),
+  LOG_LEVEL: "info",
+  AUTH_SECRET: "a".repeat(64),
+  PROJECT_ROOT: projectWith(RULE),
+};
+const TENANT = "8a2b1c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
+const PROVIDERS = {
+  GOOGLE_CLIENT_ID: "google-client",
+  GOOGLE_CLIENT_SECRET: "google-secret",
+  MICROSOFT_CLIENT_ID: "microsoft-client",
+  MICROSOFT_CLIENT_SECRET: "microsoft-secret",
+  MICROSOFT_TENANT_ID: TENANT.toUpperCase(),
+  OIDC_CLIENT_ID: "oidc-client",
+  OIDC_CLIENT_SECRET: "oidc-secret",
+  OIDC_PROVIDER_ID: "okta",
+  OIDC_ISSUER: "https://acme.okta.example/oauth2/default",
+};
+const SECRET_MESSAGE =
+  "AUTH_SECRET must be at least 32 random bytes, as hex or base64url";
+const CHECKOUT = fileURLToPath(new URL("../../../", import.meta.url));
+
+describe("loadConfig", () => {
+  it("reads bounded ordinary demo request and query rates", () => {
+    expect(readAnonymousReadBudget({})).toEqual({
+      requests: 120,
+      queries: 180,
+      bodiesPerAddress: 2,
+    });
+    expect(
+      readAnonymousReadBudget({
+        MB_DEMO_REQUESTS_PER_MINUTE: "360",
+        MB_DEMO_PAGE_READS: "3",
+        MB_DEMO_QUERIES_PER_MINUTE: "240",
+      }),
+    ).toEqual({ requests: 360, queries: 240, bodiesPerAddress: 3 });
+    expect(() => readAnonymousReadBudget({ MB_DEMO_PAGE_READS: "4" })).toThrow(
+      "MB_DEMO_PAGE_READS must be an integer from 1 to 3",
+    );
+    for (const value of ["", "0", "-1", "3.5", "601"])
+      expect(() =>
+        readAnonymousReadBudget({ MB_DEMO_REQUESTS_PER_MINUTE: value }),
+      ).toThrow("MB_DEMO_REQUESTS_PER_MINUTE");
+    expect(() =>
+      readAnonymousReadBudget({ MB_DEMO_QUERIES_PER_MINUTE: "301" }),
+    ).toThrow("MB_DEMO_QUERIES_PER_MINUTE");
+  });
+
+  it("defaults the anonymous disk to root and accepts another location", () => {
+    expect(loadConfig(VALID).anonymousDiskPath).toBe("/");
+    expect(
+      loadConfig({
+        ...VALID,
+        PUBLIC_BASE_URL: "http://127.0.0.1",
+        NODE_ENV: "development",
+        ANONYMOUS_DISK_PATH: "/roomy",
+      }).anonymousDiskPath,
+    ).toBe("/roomy");
+  });
+  it.each([undefined, "production"])(
+    "refuses alternate disks in mode %s",
+    (mode) => {
+      expect(() =>
+        loadConfig({
+          ...VALID,
+          PUBLIC_BASE_URL: "http://127.0.0.1",
+          NODE_ENV: mode,
+          TRUSTED_PROXIES: "127.0.0.1/32",
+          ANONYMOUS_DISK_PATH: "/tmp",
+        }),
+      ).toThrow("ANONYMOUS_DISK_PATH");
+    },
+  );
+  it.each([
+    ["/tmp", VALID.PUBLIC_BASE_URL],
+    ["/tmp", "https://localhost.evil.example"],
+    ["/tmp", "https://127.0.0.1.evil.example"],
+    ["/tmp", "https://127.0.0.1@evil.example"],
+    ["roomy", "http://127.0.0.1"],
+    ["", "http://127.0.0.1"],
+  ])("refuses disk path %s at %s", (path, origin) => {
+    expect(() =>
+      loadConfig({
+        ...VALID,
+        PUBLIC_BASE_URL: origin,
+        NODE_ENV: "development",
+        ANONYMOUS_DISK_PATH: path,
+      }),
+    ).toThrow("ANONYMOUS_DISK_PATH");
+  });
+  it("requires a full evidence SHA and an optional fixed monitoring origin", () => {
+    expect(() => loadConfig({ ...VALID, GIT_SHA: "abcdef0" })).toThrow(
+      "GIT_SHA",
+    );
+    for (const length of [40, 64])
+      expect(
+        loadConfig({ ...VALID, GIT_SHA: "a".repeat(length) }).gitSha,
+      ).toHaveLength(length);
+    expect(
+      loadConfig({ ...VALID, GIT_SHA: "a".repeat(40) }).victoriaMetricsUrl,
+    ).toBeNull();
+    for (const url of [
+      "http://vm:8428/path",
+      "http://user:password@vm:8428",
+      "http://vm:8428/?query=1",
+      "file:///tmp/vm",
+    ])
+      expect(() =>
+        loadConfig({
+          ...VALID,
+          GIT_SHA: "a".repeat(40),
+          VICTORIAMETRICS_URL: url,
+        }),
+      ).toThrow("VICTORIAMETRICS_URL");
+    expect(
+      loadConfig({
+        ...VALID,
+        GIT_SHA: "a".repeat(40),
+        VICTORIAMETRICS_URL: "http://vm:8428",
+      }).victoriaMetricsUrl?.origin,
+    ).toBe("http://vm:8428");
+  });
+  it("reads the external check URL the image bakes from stack.yml", () => {
+    expect(loadConfig(VALID).externalCheckUrl).toBeNull();
+    expect(
+      loadConfig({ ...VALID, MB_EXTERNAL_CHECK_URL: "" }).externalCheckUrl,
+    ).toBeNull();
+  });
+  const externalUrls = z
+    .object({
+      accepted: z.array(z.string()),
+      refused: z.array(z.string()),
+    })
+    .parse(
+      JSON.parse(
+        readFileSync(
+          new URL(
+            "../../cli/tests/project/external_check_url_cases.json",
+            import.meta.url,
+          ),
+          "utf8",
+        ),
+      ),
+    );
+  it.each(externalUrls.accepted)("records external status page %j", (url) => {
+    expect(
+      loadConfig({ ...VALID, MB_EXTERNAL_CHECK_URL: url }).externalCheckUrl,
+    ).toBe(url);
+  });
+  it.each(externalUrls.refused)(
+    "refuses external status page %j without echoing it",
+    (url) => {
+      expect(() =>
+        loadConfig({ ...VALID, MB_EXTERNAL_CHECK_URL: url }),
+      ).toThrow(
+        /^MB_EXTERNAL_CHECK_URL must be an https status-page URL without credentials, query or fragment$/,
+      );
+    },
+  );
+  it("reads a well-formed environment, with PORT defaulting to 3000", () => {
+    const config = loadConfig(VALID);
+    expect(config).toEqual({
+      anonymous: null,
+      anonymousReadBudget: { bodiesPerAddress: 2, requests: 120, queries: 180 },
+      anonymousDiskPath: "/",
+      docsDir: undefined,
+      databaseUrl: VALID.DATABASE_URL,
+      publicBaseUrl: new URL("https://metrics.example.com"),
+      gitSha: VALID.GIT_SHA,
+      victoriaMetricsUrl: null,
+      externalCheckUrl: null,
+      logLevel: "info",
+      port: 3000,
+      authSecret: VALID.AUTH_SECRET,
+      devSignIn: false,
+      developing: false,
+      trustedProxies: [],
+      projectRoot: VALID.PROJECT_ROOT,
+      access: accessWith(),
+      signInProviders: {},
+      search: null,
+    });
+    expect(
+      loadConfig({ ...VALID, TRUSTED_PROXIES: " 127.0.0.1, 10.0.0.0/8 ,::1" })
+        .trustedProxies,
+    ).toEqual(["127.0.0.1", "10.0.0.0/8", "::1"]);
+    expect(loadConfig({ ...VALID, PORT: "8080" }).port).toBe(8080);
+  });
+
+  it.each([
+    "DATABASE_URL",
+    "PUBLIC_BASE_URL",
+    "GIT_SHA",
+    "LOG_LEVEL",
+    "AUTH_SECRET",
+    "PROJECT_ROOT",
+  ])("names %s when it is missing or empty", (name) => {
+    expect(() => loadConfig({ ...VALID, [name]: undefined })).toThrow(
+      `${name} is not set`,
+    );
+    expect(() => loadConfig({ ...VALID, [name]: "" })).toThrow(
+      `${name} is not set`,
+    );
+  });
+
+  it.each([
+    ["DATABASE_URL", "not a url", "DATABASE_URL is not a URL"],
+    [
+      "DATABASE_URL",
+      "mysql://api_rw@db/metrics_book",
+      "DATABASE_URL must be a postgres:// or postgresql:// URL",
+    ],
+    ["PUBLIC_BASE_URL", "metrics.example.com", "PUBLIC_BASE_URL is not a URL"],
+    [
+      "PUBLIC_BASE_URL",
+      "ftp://metrics.example.com",
+      "PUBLIC_BASE_URL must be a http:// or https:// URL",
+    ],
+    ["GIT_SHA", "main", "GIT_SHA must be a commit sha"],
+    [
+      "LOG_LEVEL",
+      "verbose",
+      "LOG_LEVEL must be one of debug, info, warn, error",
+    ],
+    ["PORT", "80a", "PORT must be a whole number from 1 to 65535"],
+    ["PORT", "70000", "PORT must be a whole number from 1 to 65535"],
+    ["AUTH_SECRET", "a".repeat(62), SECRET_MESSAGE],
+    ["AUTH_SECRET", "A".repeat(42), SECRET_MESSAGE],
+    ["AUTH_SECRET", "a+".repeat(32), SECRET_MESSAGE],
+    ["TRUSTED_PROXIES", "10.0.0.1,proxy", ": proxy is neither"],
+    ["TRUSTED_PROXIES", "10.0.0.0/33", ": 10.0.0.0/33 is neither"],
+    ["TRUSTED_PROXIES", "10.0.0.1, 0.0.0.0/0", ": 0.0.0.0/0 would believe"],
+    ["TRUSTED_PROXIES", "::/0", ": ::/0 would believe any client's"],
+    ["TRUSTED_PROXIES", "10.0.0.0/00", ": 10.0.0.0/00 would believe"],
+    ["TRUSTED_PROXIES", "fe80::1%eth0", ": fe80::1%eth0 is neither"],
+    [
+      "TRUSTED_PROXIES",
+      "::ffff:10.0.0.0/104",
+      ": ::ffff:10.0.0.0/104 is neither",
+    ],
+    ["BETTER_AUTH_SECRET", "x", "BETTER_AUTH_SECRET must not be set"],
+    ["BETTER_AUTH_URL", "", "BETTER_AUTH_URL must not be set"],
+    ["ALLOW_DEV_SIGN_IN", "true", "ALLOW_DEV_SIGN_IN must be 1, 0 or unset"],
+    ["GOOGLE_CLIENT_SECRET", "", "GOOGLE_CLIENT_SECRET is not set, though"],
+    ["MICROSOFT_CLIENT_ID", "", "MICROSOFT_CLIENT_ID is not set, though"],
+    ["MICROSOFT_TENANT_ID", undefined, "MICROSOFT_TENANT_ID is not set"],
+    ["MICROSOFT_TENANT_ID", "common", "must be the organisation's tenant id"],
+    ["MICROSOFT_TENANT_ID", "organizations", "a GUID"],
+    ["MICROSOFT_TENANT_ID", "acme.onmicrosoft.com", "a GUID"],
+    ["OIDC_PROVIDER_ID", undefined, "OIDC_PROVIDER_ID is not set"],
+    ["OIDC_PROVIDER_ID", "google", "and not google, microsoft or dev"],
+    ["OIDC_PROVIDER_ID", "dev", "and not google, microsoft or dev"],
+    ["OIDC_PROVIDER_ID", "Okta SSO", "a lowercase name like okta"],
+    ["OIDC_ISSUER", undefined, "OIDC_ISSUER is not set"],
+    ["OIDC_ISSUER", "http://okta.example", "unless its host is loopback"],
+  ])("names %s when it is %j", (name, value, message) => {
+    expect(() => loadConfig({ ...VALID, ...PROVIDERS, [name]: value })).toThrow(
+      message,
+    );
+  });
+
+  it("turns on each provider whose client is set, and only those", () => {
+    expect(loadConfig({ ...VALID, ...PROVIDERS }).signInProviders).toEqual({
+      google: { clientId: "google-client", clientSecret: "google-secret" },
+      microsoft: {
+        clientId: "microsoft-client",
+        clientSecret: "microsoft-secret",
+        tenantId: TENANT,
+      },
+      oidc: {
+        id: "okta",
+        issuer: new URL(PROVIDERS.OIDC_ISSUER),
+        clientId: "oidc-client",
+        clientSecret: "oidc-secret",
+      },
+    });
+    const { GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET } = PROVIDERS;
+    expect(
+      loadConfig({ ...VALID, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET })
+        .signInProviders,
+    ).toEqual({
+      google: {
+        clientId: GOOGLE_CLIENT_ID,
+        clientSecret: GOOGLE_CLIENT_SECRET,
+      },
+    });
+  });
+
+  it("refuses to start with the loader's sentence when an access file is invalid or missing", () => {
+    const project = projectWith(RULE);
+    writeFileSync(
+      join(project, "access/assignments.yml"),
+      "- roles: [admin]\n  team: x\n",
+    );
+    expect(() => loadConfig({ ...VALID, PROJECT_ROOT: project })).toThrow(
+      /^project\.assignments_retired:/,
+    );
+    expect(() =>
+      loadConfig({ ...VALID, PROJECT_ROOT: join(project, "missing") }),
+    ).toThrow("access/service_accounts.yml: not found in");
+  });
+
+  it("takes a secret of 32 bytes as hex or as base64url", () => {
+    const base64url = Buffer.alloc(32, 255).toString("base64url");
+    expect(base64url).toMatch(/^_+8$/);
+    for (const secret of ["0f".repeat(32), base64url])
+      expect(loadConfig({ ...VALID, AUTH_SECRET: secret }).authSecret).toBe(
+        secret,
+      );
+  });
+
+  it("requires TRUSTED_PROXIES in production alone", () => {
+    for (const unset of [undefined, "", " "])
+      expect(() =>
+        loadConfig({
+          ...VALID,
+          NODE_ENV: "production",
+          TRUSTED_PROXIES: unset,
+        }),
+      ).toThrow(
+        "TRUSTED_PROXIES is not set: in production it must name the reverse proxy's address",
+      );
+    for (const mode of ["development", "test", undefined])
+      expect(loadConfig({ ...VALID, NODE_ENV: mode }).trustedProxies).toEqual(
+        [],
+      );
+  });
+
+  it("refuses plain http in production unless the host is loopback", () => {
+    const production = {
+      ...VALID,
+      NODE_ENV: "production",
+      TRUSTED_PROXIES: "127.0.0.1",
+    };
+    expect(() =>
+      loadConfig({
+        ...production,
+        PUBLIC_BASE_URL: "http://metrics.example.com",
+      }),
+    ).toThrow("PUBLIC_BASE_URL must be https://, unless its host is loopback");
+    for (const url of [
+      "https://metrics.example.com",
+      "http://localhost:3000",
+      "http://127.0.0.1:3000",
+      "http://[::1]:3000",
+    ])
+      expect(
+        loadConfig({ ...production, PUBLIC_BASE_URL: url }).publicBaseUrl,
+      ).toEqual(new URL(url));
+    // The audience of every OAuth token: https, or loopback while developing.
+    for (const mode of ["development", "test", undefined])
+      expect(() =>
+        loadConfig({
+          ...VALID,
+          NODE_ENV: mode,
+          PUBLIC_BASE_URL: "http://metrics.example.com",
+        }),
+      ).toThrow(
+        "PUBLIC_BASE_URL must be https://, unless its host is loopback",
+      );
+  });
+});
+
+describe("the dev sign-in's three locks", () => {
+  const LOCAL = "http://localhost:3000";
+  it.each([
+    ["development", "1", LOCAL, true],
+    ["test", "1", "http://127.0.0.1:3000", true],
+    ["production", "1", LOCAL, false],
+    [undefined, "1", LOCAL, false],
+    ["Development", "1", LOCAL, false],
+    ["development", undefined, LOCAL, false],
+    ["test", "", LOCAL, false],
+    ["test", "0", LOCAL, false],
+    ["test", "1", "https://metrics.example.com", false],
+    ["development", "1", "https://localhost.example.com", false],
+  ])(
+    "with NODE_ENV %j, ALLOW_DEV_SIGN_IN %j and PUBLIC_BASE_URL %s, opens it: %j",
+    (mode, flag, url, open) => {
+      const config = loadConfig({
+        ...VALID,
+        NODE_ENV: mode,
+        ALLOW_DEV_SIGN_IN: flag,
+        PUBLIC_BASE_URL: url,
+        TRUSTED_PROXIES: "127.0.0.1",
+      });
+      expect(config.devSignIn).toBe(open);
+    },
+  );
+});
+
+describe("developing", () => {
+  it.each([
+    ["development", true],
+    ["test", true],
+    ["production", false],
+    [undefined, false],
+  ])("with NODE_ENV %j is %j", (mode, developing) => {
+    expect(
+      loadConfig({ ...VALID, NODE_ENV: mode, TRUSTED_PROXIES: "127.0.0.1" })
+        .developing,
+    ).toBe(developing);
+  });
+});
+
+describe("service accounts with source ranges", () => {
+  const project = projectWith(RULE);
+  writeFileSync(
+    join(project, "access/service_accounts.yml"),
+    JSON.stringify([
+      {
+        name: "agent_readonly",
+        owner: "data@example.com",
+        roles: ["ops_reader"],
+        attributes: {},
+        credential_kinds: ["key_pair"],
+        max_key_age_days: 90,
+        source_cidrs: ["10.0.0.0/8"],
+      },
+    ]),
+  );
+
+  it("need TRUSTED_PROXIES, since the api reads no client address without it", () => {
+    expect(() => loadConfig({ ...VALID, PROJECT_ROOT: project })).toThrow(
+      /agent_readonly sets source_cidrs, but TRUSTED_PROXIES is empty/,
+    );
+    const config = loadConfig({
+      ...VALID,
+      PROJECT_ROOT: project,
+      TRUSTED_PROXIES: "127.0.0.1",
+    });
+    expect(config.access.serviceAccounts.has("agent_readonly")).toBe(true);
+  });
+});
+
+describe("readDatabaseUrl", () => {
+  it("reads the variable it is given by name", () => {
+    expect(
+      readDatabaseUrl(
+        {
+          MIGRATOR_DATABASE_URL: "postgres://migrator@db/metrics_book",
+          DATABASE_ALLOWED_HOSTS: "db",
+        },
+        "MIGRATOR_DATABASE_URL",
+      ),
+    ).toBe("postgres://migrator@db/metrics_book");
+    expect(() => readDatabaseUrl({}, "MIGRATOR_DATABASE_URL")).toThrow(
+      "MIGRATOR_DATABASE_URL is not set",
+    );
+  });
+});
+
+describe("the service addresses", () => {
+  it.each([
+    [readCerbosUrl, "CERBOS_URL", "http://cerbos:3592"],
+    [readAnfraUrl, "ANFRA_URL", "http://anfra:7878"],
+  ])("are read from their variable", (read, name, value) => {
+    expect(read({ [name]: value }).href).toBe(`${value}/`);
+    expect(() => read({})).toThrow(`${name} is not set`);
+    expect(() => read({ [name]: "cerbos" })).toThrow(`${name} is not a URL`);
+    expect(() => read({ [name]: "ftp://x" })).toThrow(
+      `${name} must be a http:// or https:// URL`,
+    );
+  });
+
+  it("reads the SPA's folder from SPA_DIR, with no folder of its own", () => {
+    expect(readSpaDir({ SPA_DIR: "/app/apps/web/dist" })).toBe(
+      "/app/apps/web/dist",
+    );
+    expect(() => readSpaDir({})).toThrow("SPA_DIR is not set");
+    expect(() => readSpaDir({ SPA_DIR: "" })).toThrow("SPA_DIR is not set");
+  });
+});
+
+it("reads search settings at startup and refuses an unpriced model", () => {
+  const stack = z
+    .object({
+      search: z.object({
+        provider: z.enum(["openai", "gemini"]),
+        model: z.string(),
+      }),
+    })
+    .parse(
+      parse(
+        readFileSync(join(CHECKOUT, "examples/ecommerce/stack.yml"), "utf8"),
+      ),
+    );
+  expect(
+    loadConfig({
+      ...VALID,
+      MB_SEARCH_PROVIDER: stack.search.provider,
+      MB_SEARCH_MODEL: stack.search.model,
+      OPENAI_API_KEY: "test-only",
+    }).search,
+  ).toEqual({
+    provider: stack.search.provider,
+    model: stack.search.model,
+    apiKey: "test-only",
+  });
+  expect(() =>
+    loadConfig({
+      ...VALID,
+      MB_SEARCH_PROVIDER: "openai",
+      MB_SEARCH_MODEL: "unknown",
+    }),
+  ).toThrow("MB_SEARCH_MODEL");
+});
+
+it("leaves image-baked search settings alone in every shipped Compose file", () => {
+  const compose = z.looseObject({
+    services: z.object({
+      api: z.object({
+        environment: z.record(z.string(), z.unknown()),
+      }),
+    }),
+  });
+  for (const file of [
+    "stack/compose.yml",
+    "stack/dev/compose.dev.yml",
+    "apps/cli/src/metrics_book/assets/compose.yml",
+    "apps/cli/src/metrics_book/dev/shipped/dev/compose.dev.yml",
+    "examples/ecommerce/compose.yml",
+  ]) {
+    const source = readFileSync(join(CHECKOUT, file), "utf8");
+    const api = compose.parse(parse(source)).services.api;
+    expect(api.environment, file).not.toHaveProperty("MB_SEARCH_PROVIDER");
+    expect(api.environment, file).not.toHaveProperty("MB_SEARCH_MODEL");
+  }
+});

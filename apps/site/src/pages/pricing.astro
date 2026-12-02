@@ -1,0 +1,149 @@
+---
+// The Pricing page: the project is open source under Apache 2.0 (LICENSE) and
+// free, with no paid tier; implementation is an engagement with Enum Studio,
+// reached through its contact page (no address on the page). Search runs
+// without embeddings unless a project names a provider in stack.yml, so the
+// embeddings are a choice. The line under the cards is the front page's.
+import Page from "../components/Page.astro";
+import { LINKS } from "../links";
+
+const title = "Pricing | Metrics Book";
+const description =
+  "Metrics Book is open source under Apache 2.0 and free forever. Implementation on your data is an engagement with Enum Studio.";
+
+const free = [
+  "Everything included: no paid tier and no feature gates",
+  "Runs on your own server, with your data on it",
+  "You pay for the server and any embeddings you choose",
+];
+
+const help = [
+  "Connecting your sources",
+  "Defining your first metrics with your team",
+  "Building your first pages and goals",
+  "A project your agent can keep building",
+];
+---
+
+<Page title={title} description={description} path="/pricing/">
+  <section class="intro" aria-labelledby="pricing-h">
+    <div class="wrap">
+      <h1 id="pricing-h">Free to run.<br />Help if you want it.</h1>
+      <p>Metrics Book is open source. Run it yourself, or have Enum Studio set it up on your data.</p>
+    </div>
+  </section>
+
+  <section class="plans" aria-label="Two ways to start">
+    <div class="wrap">
+      <div class="cards">
+        <div class="panel plan" id="open-source">
+          <p class="kind">Open source</p>
+          <h2>Free forever</h2>
+          <p class="price"><b>Free</b>, under Apache 2.0</p>
+          <ul class="steps">
+            {free.map((line) => <li>{line}</li>)}
+          </ul>
+          <div class="go">
+            <a class="btn btn-primary" href={LINKS.demo}>Open the live demo</a>
+            <a class="btn btn-secondary" href={LINKS.cost}>What it costs</a>
+          </div>
+        </div>
+        <div class="panel plan" id="implementation">
+          <p class="kind">Implementation</p>
+          <h2>Set up on your data</h2>
+          <p class="price"><b>By Enum Studio</b>, as an engagement</p>
+          <ul class="steps">
+            {help.map((line) => <li>{line}</li>)}
+          </ul>
+          <div class="go">
+            <a class="btn btn-primary" href={LINKS.enumStudioContact}>Contact me</a>
+          </div>
+        </div>
+      </div>
+      <p class="later">The first release, 0.1, isn't out yet.</p>
+    </div>
+  </section>
+</Page>
+
+<style>
+  .intro {
+    padding-top: clamp(3.5rem, 8vw, 7rem);
+    text-align: center;
+  }
+  h1 {
+    max-width: 48rem;
+    margin: 0 auto;
+    font-size: var(--type-hero);
+    line-height: 1.06;
+    letter-spacing: -0.022em;
+  }
+  .intro p {
+    max-width: 36rem;
+    margin: var(--space-6) auto 0;
+    font-size: var(--type-lede);
+    line-height: 1.4;
+    letter-spacing: -0.01em;
+    text-wrap: pretty;
+  }
+  .plans {
+    margin-top: clamp(3rem, 6vw, 5rem);
+    margin-bottom: var(--section-y);
+  }
+  .cards {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-6);
+    max-width: 62rem;
+    margin: 0 auto;
+  }
+  .plan {
+    display: flex;
+    flex-direction: column;
+    padding: clamp(1.5rem, 3.5vw, 2.75rem);
+  }
+  .kind {
+    margin: 0;
+    font-size: var(--type-ui);
+    font-weight: 500;
+    color: var(--ink-3);
+  }
+  h2 {
+    margin-top: var(--space-2);
+    font-size: var(--type-section-small);
+    line-height: 1.1;
+  }
+  .price {
+    margin: var(--space-4) 0 var(--space-6);
+    padding-bottom: var(--space-6);
+    border-bottom: 1px solid var(--line);
+    font-size: var(--type-body);
+  }
+  .price b {
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .plan .steps {
+    margin-bottom: var(--space-8);
+  }
+  .go {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+    margin-top: auto;
+  }
+  .later {
+    margin: var(--space-8) 0 0;
+    text-align: center;
+    font-size: var(--type-ui);
+  }
+  @media (max-width: 767px) {
+    .cards {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  @media (max-width: 639px) {
+    .go .btn {
+      flex: 1 1 100%;
+    }
+  }
+</style>

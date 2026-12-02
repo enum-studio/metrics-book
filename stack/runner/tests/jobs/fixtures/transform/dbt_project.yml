@@ -1,0 +1,18 @@
+# The dbt project the job tests build: a staging table and a mart over it, and
+# one test on the mart that fails when a run's net sales are negative. The
+# pre-hook is the stack's (macros/profiling.sql links to the file mb init
+# writes), wired the way a dbt_project.yml must wire them.
+name: runner_fixture
+version: "1.0.0"
+config-version: 2
+profile: metrics_book
+
+models:
+  runner_fixture:
+    +pre-hook: "{{ start_profiling() }}"
+    staging:
+      +schema: fixture_staging
+      +materialized: table
+    marts:
+      +schema: fixture_marts
+      +materialized: "{{ 'external' if target.type == 'duckdb' else 'table' }}"

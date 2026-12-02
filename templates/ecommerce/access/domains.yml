@@ -1,0 +1,31 @@
+  # template:ecommerce@1 domains begin
+  # Each dataset's domain; none is restricted. A domain names an owner and decides
+  # access once restricted; a label (labels.yml) only names a topic.
+  customers:
+    owner: data@example.com
+    template: ecommerce@1
+  finance:
+    owner: data@example.com
+    template: ecommerce@1
+  inventory:
+    owner: data@example.com
+    template: ecommerce@1
+  marketing:
+    owner: data@example.com
+    template: ecommerce@1
+  operations:
+    owner: data@example.com
+    template: ecommerce@1
+  profit:
+    owner: data@example.com
+    template: ecommerce@1
+  returns:
+    owner: data@example.com
+    template: ecommerce@1
+  sales:
+    owner: data@example.com
+    template: ecommerce@1
+  site:
+    owner: data@example.com
+    template: ecommerce@1
+  # template:ecommerce@1 domains end

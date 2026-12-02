@@ -1,0 +1,80 @@
+# The light checks a contributor's pull request gets: no secrets, no Docker
+# test stacks, read-only. Maintainers run the full suite (tier 3) before a
+# merge to main (AGENTS.md, How to check). Every job is skipped while the
+# repository is private, so nothing spends private Actions minutes.
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions: {}
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  python:
+    name: Python
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          enable-cache: false
+      - run: uv sync --frozen
+      - name: Lint and format
+        run: |
+          uv run --frozen ruff check .
+          uv run --frozen ruff format --check .
+      - name: Types
+        run: uv run --frozen mypy
+      - name: Fast suite
+        run: >-
+          uv run --frozen pytest -m "not docker"
+          apps/cli/tests/agent_first
+          apps/cli/tests/dev/test_shipped_files.py
+          apps/cli/tests/test_help.py
+
+  typescript:
+    name: TypeScript
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      # Node 24 ships corepack, which installs the pnpm that package.json pins.
+      - run: corepack enable && pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm --dir apps/api typecheck
+      - run: pnpm --dir apps/web typecheck
+      - run: pnpm --dir apps/api test:unit
+
+  workflows:
+    name: Workflows
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The same pinned zizmor image `mb check` runs (checks/tools.py).
+      - run: >-
+          docker run --rm --network none -v "$PWD:/repo:ro" -w /repo
+          ghcr.io/zizmorcore/zizmor:1.31.1@sha256:42d409dbb851d4c5d35a058cf042b828bea1e3f2884378c526eb0974780e18d9
+          --offline --config zizmor.yml --strict-collection --no-ignores -- .github/workflows

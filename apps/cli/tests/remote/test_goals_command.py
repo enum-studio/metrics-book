@@ -1,0 +1,174 @@
+"""Goals reads preserve the API's decimals, visibility and repeated splits."""
+
+import json
+import secrets
+from http.server import BaseHTTPRequestHandler
+from urllib.parse import parse_qs, urlsplit
+
+import pytest
+from transport_security_test import listener, send
+from typer.testing import CliRunner
+
+from metrics_book.cli import app
+from metrics_book.remote.store import LoginToken, write_login
+
+
+def goal(key: str, children: list[dict] | None = None) -> dict:
+    return {
+        "metric": {
+            "key": f"shop.{key}",
+            "dataset": "shop",
+            "name": key,
+            "label": key.title(),
+            "unit": "money",
+            "format": "#,##0.00",
+            "direction": "higher_is_better",
+            "owner": None,
+        },
+        "target": {"kind": "budget", "level": None, "change": None},
+        "so_far": "9007199254740993.01",
+        "target_to_date": "10000000000000000",
+        "full_target": "20000000000000000",
+        "pace": "0.900719925474099301",
+        "landing": "18014398509481986.02",
+        "last_year": None,
+        "status": "off_track",
+        "split": None,
+        # The real answer always says whether the goal could be read in full.
+        "unavailable": False,
+        "children": children or [],
+    }
+
+
+def answer() -> dict:
+    return {
+        "plan": {
+            "key": "company",
+            "year": 2026,
+            "title": "Plan",
+            "objective": "Grow",
+            "file": "goals/2026.yml",
+        },
+        "plans": [
+            {"key": "company", "title": "Plan", "root": "shop.sales", "yours": False}
+        ],
+        "period": {
+            "key": "2026-Q4",
+            "start": "2026-10-01",
+            "end": "2026-12-31",
+            "through": "2026-11-29",
+        },
+        "status_rules": {
+            "at_risk": "0.98",
+            "off_track": "0.93",
+            "band": {"on_track": "0.03", "at_risk": "0.08"},
+        },
+        "summary": {
+            "goals": 2,
+            "on_track": 0,
+            "at_risk": 0,
+            "off_track": 2,
+            "no_status": 0,
+        },
+        "tree": [goal("sales", [goal("orders")])],
+        "guardrails": [],
+        "splits": [
+            {
+                "metric": "shop.sales",
+                "dimension": "country",
+                "budgeted": False,
+                "unavailable": False,
+                "rows": [
+                    {
+                        "value": "DK",
+                        "so_far": "9007199254740993.01",
+                        "last_year": None,
+                        "target_to_date": None,
+                        "full_target": None,
+                        "pace": None,
+                        "landing": None,
+                        "status": None,
+                    }
+                ],
+            }
+        ],
+        "left_out": 1,
+        "csv_url": "/api/v1/goals?format=csv",
+    }
+
+
+@pytest.mark.parametrize("json_output", [False, True])
+def test_goals_show_sends_each_split_and_keeps_exact_numbers(json_output: bool) -> None:
+    seen = []
+
+    def respond(request: BaseHTTPRequestHandler) -> None:
+        parts = urlsplit(request.path)
+        assert parts.path == "/api/v1/goals"
+        seen.append(parse_qs(parts.query))
+        send(request, json.dumps(answer()).encode())
+
+    with listener(respond) as origin:
+        write_login(
+            origin,
+            LoginToken(
+                secrets.token_urlsafe(32),
+                secrets.token_urlsafe(32),
+                4_000_000_000,
+                "metrics:read",
+            ),
+        )
+        arguments = [
+            "goals",
+            "show",
+            "--year",
+            "2026",
+            "--plan",
+            "company",
+            "--period",
+            "2026-Q4",
+            "--split",
+            "shop.sales=country",
+            "--split",
+            "shop.orders=channel",
+            "--url",
+            origin,
+        ]
+        result = CliRunner().invoke(
+            app, [*arguments, *(["--json"] if json_output else [])]
+        )
+    assert result.exit_code == 0, result.stdout
+    assert seen == [
+        {
+            "year": ["2026"],
+            "plan": ["company"],
+            "period": ["2026-Q4"],
+            "split": ["shop.sales:country", "shop.orders:channel"],
+        }
+    ]
+    if json_output:
+        assert json.loads(result.stdout)["data"] == answer()
+    else:
+        assert "9007199254740993.01" in result.stdout
+        assert "  Orders:" in result.stdout
+        assert "2026-Q4, through 2026-11-29" in result.stdout
+        assert "shop.sales by country: No budget at this level" in result.stdout
+        assert "  DK: 9007199254740993.01" in result.stdout
+        assert (
+            "1 goal is left out because you cannot read their metrics." in result.stdout
+        )
+
+
+@pytest.mark.parametrize(
+    "split", ["sales", "sales=", "=country", "sales=country=other"]
+)
+def test_goals_show_refuses_a_malformed_split_before_auth(split: str) -> None:
+    result = CliRunner().invoke(app, ["goals", "show", "--split", split, "--json"])
+    assert result.exit_code == 2
+    assert json.loads(result.stdout)["refusals"][0]["code"] == "usage"
+
+
+def test_goals_show_help_names_the_remote_read() -> None:
+    result = CliRunner().invoke(app, ["goals", "show", "--help"])
+    assert result.exit_code == 0
+    assert "--plan" in result.stdout and "--split" in result.stdout
+    assert "Example:" in result.stdout

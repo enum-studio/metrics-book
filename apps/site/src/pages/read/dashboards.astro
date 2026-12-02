@@ -1,0 +1,239 @@
+---
+// The Dashboards page, on the product template: a page is a short file that
+// names its metrics and blocks, shared filters, rows that open the record
+// behind them, exports, and the commands that make and check a page. Every
+// screen is the live demo on sample data, beside the file in the sample
+// project (examples/ecommerce) that draws it, shortened. Every claim traces to
+// the code and the pages guide (test_product_pages.py holds files and wording).
+import Closing from "../../components/Closing.astro";
+import Page from "../../components/Page.astro";
+import CardGrid from "../../components/product/CardGrid.astro";
+import Faq from "../../components/product/Faq.astro";
+import FeatureCard from "../../components/product/FeatureCard.astro";
+import Follow from "../../components/product/Follow.astro";
+import Lead from "../../components/product/Lead.astro";
+import ProductHero from "../../components/product/ProductHero.astro";
+import SecurityGrid from "../../components/product/SecurityGrid.astro";
+import Shot from "../../components/product/Shot.astro";
+import SmallFeature from "../../components/product/SmallFeature.astro";
+import WorksWith from "../../components/product/WorksWith.astro";
+import { hangingLines } from "../../lib/code";
+import { LINKS } from "../../links";
+
+const title = "Dashboards your agent writes in a file | Metrics Book";
+const description =
+  "A dashboard is a short file that names its metrics and blocks. Your agent writes it, mb check tests it, and it goes live when you merge.";
+
+const page = `page: Management overview
+filters: [period, compare]
+sections:
+- blocks:
+  - <b>kpi_tiles</b>:
+      metrics:
+      - total_net_sales_excl_vat
+      - number_of_orders
+      - number_of_new_customers
+- title: Monthly net sales
+  blocks:
+  - <b>trend</b>:
+      metrics:
+      - total_net_sales_excl_vat
+      grain: month
+      draw: step_chart`;
+
+const shell = `filters:
+  - { name: <b>period</b>, kind: period, default: year_to_date }
+  - { name: <b>compare</b>, kind: compare, default: prior_year }
+  - name: <b>channel</b>
+    dimension: fct_orders_base__orders.channel`;
+
+const orders = `- <b>table</b>:
+    rows: fct_orders_base__orders.order
+    columns:
+      - dimension: order_number
+      - dimension: fulfillment_status
+      - number_of_orders
+      - total_net_sales_excl_vat
+      - record: order_note
+        show: latest
+    search: true
+    csv: true
+    <b>link: operations/[order]</b>
+    <b>actions</b>:
+      - add_order_note`;
+
+const commands = `<span class="p">$</span> mb page add sales/overview \\
+    --title "Sales overview" --dry-run --json
+<span class="p">$</span> mb blocks list --json
+<span class="p">$</span> mb check
+<span class="p">$</span> mb page preview sales/overview --png \\
+    --theme dark --out sales-overview.png --json`;
+
+const formats = ["Present mode", "Markdown", "PDF", "PowerPoint", "Table CSV"];
+
+const faq = [
+  {
+    q: "Which blocks can a dashboard use?",
+    a: "Headline tiles, trends by day, week or month, tables, alerts and notices. <code>mb blocks list --json</code> gives each block's inputs and an example.",
+  },
+  {
+    q: "Who can open a page?",
+    a: "A page's <code>audience</code> decides, and it defaults to everyone. Dataset and row permissions still apply to every number on it, and to every export.",
+  },
+  {
+    q: "Can my team change a dashboard in the browser?",
+    a: "Pages are files in your project. Your agent edits them, <code>mb check</code> tests them, and they go live when you merge. Admins can pin pages to a team's home in the app.",
+  },
+  {
+    q: "Can I draw my own chart?",
+    a: "Yes. Add <code>draw: step_chart</code> to a block and write <code>blocks/step_chart.js</code>. The script draws the data that block was given, in a sandboxed frame; the page still makes the reads.",
+  },
+];
+---
+
+<Page title={title} description={description} path="/read/dashboards/">
+  <ProductHero
+    eyebrow="Dashboards"
+    title="Dashboards your agent builds and tests in a file"
+    link={{ label: "Read the pages guide", href: LINKS.pagesGuide }}
+  >
+    A dashboard is a short file of metrics and blocks. mb check tests it, and it goes live when you merge.
+    <Shot
+      slot="show"
+      shot="overview"
+      eager
+      alt="The Management overview page in the live demo: four headline numbers, period and comparison filters, and monthly net sales against the prior year."
+    />
+  </ProductHero>
+
+  <Lead id="file" title="No SQL in a dashboard, only governed metrics">
+    A page names metrics and blocks, so every number on it means what the catalog says.
+    <Follow slot="thread"><code>total_net_sales_excl_vat</code> is a headline tile and a monthly step chart</Follow>
+    <div class="pair" slot="show">
+      <div class="card file">
+        <p class="file-name">pages/management/overview.yml, shortened</p>
+        <pre tabindex="0" aria-label="pages/management/overview.yml, shortened" set:html={hangingLines(page)} />
+      </div>
+      <figure class="card chart">
+        <picture>
+          <source type="image/avif" srcset="/shots/stepchart-460.avif 460w, /shots/stepchart-920.avif 920w" sizes="(max-width: 959px) 90vw, 560px" />
+          <img
+            src="/shots/stepchart-460.webp"
+            srcset="/shots/stepchart-460.webp 460w, /shots/stepchart-920.webp 920w"
+            sizes="(max-width: 959px) 90vw, 560px"
+            width="920"
+            height="690"
+            loading="lazy"
+            decoding="async"
+            alt="The Monthly net sales chart in the live demo, drawn as steps, against the year before."
+          />
+        </picture>
+        <figcaption>Drawn by <code>blocks/step_chart.js</code></figcaption>
+      </figure>
+    </div>
+  </Lead>
+
+  <CardGrid id="features" title="Every part of a page is a few lines you review" columns={2}>
+    <Fragment slot="intro">Each part below is in your project, and mb check tests it before it ships.</Fragment>
+    <FeatureCard id="filters" title="Set filters once for every page">
+      Period, comparison and channel are declared once in shell.yml. Each page picks the ones it shows.
+      <div class="card file" slot="show">
+        <p class="file-name">shell.yml, shortened</p>
+        <pre tabindex="0" aria-label="shell.yml, shortened" set:html={hangingLines(shell)} />
+      </div>
+    </FeatureCard>
+    <FeatureCard id="rows" title="Open the order behind a row">
+      A row opens the order's own page, shows its latest note and offers the actions the reader's role allows.
+      <div class="card file" slot="show">
+        <p class="file-name">pages/operations/orders.yml, shortened</p>
+        <pre tabindex="0" aria-label="pages/operations/orders.yml, shortened" set:html={hangingLines(orders)} />
+      </div>
+    </FeatureCard>
+    <FeatureCard id="check" title="Build and check from a terminal">
+      Your agent adds a page with a dry run, then reads it back as a PNG, or as Markdown with get_page.
+      <div class="term" slot="show">
+        <pre tabindex="0" aria-label="Adding, checking and previewing a page with mb" set:html={commands} />
+        <p>Every command takes --json and never prompts.</p>
+      </div>
+    </FeatureCard>
+    <FeatureCard id="exports" title="Export any page in five formats">
+      Every page exports by default, with the reader's permissions applied. mb page export gives an agent the files.
+      <div class="card formats" slot="show">
+        <p class="file-name">Export, on every page</p>
+        <ul>{formats.map((format) => <li>{format}</li>)}</ul>
+      </div>
+    </FeatureCard>
+  </CardGrid>
+
+  <CardGrid id="more" columns={4}>
+    <SmallFeature icon="team" title="Group pages by team">Sidebar groups show each team the pages meant for it.</SmallFeature>
+    <SmallFeature icon="home" title="Pin pages to team homes">Admins pin pages, metrics and reports to a team's home.</SmallFeature>
+    <SmallFeature icon="code" title="Draw your own charts">A block can hand its data to a script you write.</SmallFeature>
+    <SmallFeature icon="phone" title="Read every page on a phone">Below 1024px a page stacks into one column.</SmallFeature>
+  </CardGrid>
+
+  <WorksWith
+    items={[
+      { name: "anfra", role: "Answers every number" },
+      { name: "DuckDB", role: "The default warehouse" },
+      { name: "dbt Core", role: "Builds the models it reads" },
+      { name: "Claude Code", role: "Writes and checks pages" },
+      { name: "Codex", role: "Writes and checks pages" },
+      { name: "GitHub", role: "Reviews each change" },
+    ]}
+  />
+
+  <SecurityGrid />
+
+  <Faq items={faq} />
+
+  <Closing />
+</Page>
+
+<style>
+  .pair {
+    display: grid;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    gap: var(--space-6);
+    align-items: start;
+  }
+  .chart {
+    margin: 0;
+    padding: 14px;
+  }
+  .chart img {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+  .chart figcaption {
+    margin-top: var(--space-2);
+    font-size: var(--type-meta);
+  }
+  .chart code {
+    font-size: 12px;
+  }
+  .formats ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    margin: 0;
+    padding: var(--space-4);
+    list-style: none;
+  }
+  .formats li {
+    display: inline-flex;
+    align-items: center;
+    min-height: 36px;
+    padding: 0 var(--space-4);
+    border-radius: var(--radius-pill);
+    background: var(--raised);
+    color: var(--ink);
+    font-size: var(--type-ui);
+  }
+  @media (max-width: 959px) {
+    .pair {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+</style>

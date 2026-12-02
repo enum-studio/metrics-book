@@ -1,0 +1,50 @@
+{
+  "list_reports": [
+    {
+      "path": "sales/daily.html",
+      "link": "/reports/sales/daily.html",
+      "label": "Sales",
+      "description": "Synthetic CLI report.",
+      "audience": ["viewer"],
+      "owner": "test",
+      "endorsed": false,
+      "labels": [],
+      "og_image": null,
+      "folder": {
+        "path": "sales",
+        "label": "sales",
+        "order": 0
+      },
+      "answers": "Synthetic CLI report.",
+      "datasets": ["sales"],
+      "metrics": []
+    }
+  ],
+  "get_report": {
+    "path": "sales/daily.html",
+    "link": "/reports/sales/daily.html",
+    "label": "Sales",
+    "description": "Synthetic CLI report.",
+    "audience": ["viewer"],
+    "owner": "test",
+    "endorsed": false,
+    "labels": [],
+    "og_image": null,
+    "folder": {
+      "path": "sales",
+      "label": "sales",
+      "order": 0
+    },
+    "answers": "Synthetic CLI report.",
+    "datasets": ["sales"],
+    "metrics": []
+  },
+  "get_report_definition": {
+    "path": "sales/daily.html",
+    "html": "<h1>sales/daily.html</h1>",
+    "brand": {
+      "locale": "en-GB",
+      "currency": "EUR"
+    }
+  }
+}

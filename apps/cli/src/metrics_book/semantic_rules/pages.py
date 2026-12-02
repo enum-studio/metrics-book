@@ -1,0 +1,940 @@
+"""References in the shell and built-in page blocks, using the shared AML read."""
+
+import re
+from collections.abc import Iterable, Sequence
+from dataclasses import replace
+from difflib import get_close_matches
+from pathlib import Path
+from urllib.parse import unquote
+
+import yaml
+
+from metrics_book import reading_time
+from metrics_book.assets import ASSETS
+from metrics_book.brand.check import check_brand
+from metrics_book.conventions.exceptions import Exceptions
+from metrics_book.conventions.model import DEFAULTS, Conventions
+from metrics_book.output import codes
+from metrics_book.output.refusal import RefusalError, refuse
+from metrics_book.project import STACK_FILE, parse_yaml
+from metrics_book.project.inputs import definition_inputs, project_file_findings
+from metrics_book.project.pages import (
+    COMPARISONS,
+    PERIODS,
+    block_catalog,
+    entity_parameter,
+    load_shell,
+    parent_page,
+)
+from metrics_book.semantic_rules.aml import AmlBlock
+from metrics_book.semantic_rules.apps import ReportHead
+from metrics_book.semantic_rules.rules import (
+    Problem,
+    markdown_safety_sentences,
+    markdown_tokens,
+    metric_links,
+)
+from metrics_book.semantic_rules.terms import Document, invalid_yaml, read_document
+from metrics_book.templates.library import MANIFEST
+
+# The paths the API answers from the book itself (apps/api/src/services/book.ts).
+BOOK_AREA_PATH = re.compile(r"book/areas/[a-z][a-z0-9_]*")
+
+
+def area_names(root: Path, blocks: Sequence[AmlBlock]) -> set[str]:
+    areas = {p.stem for p in (root / "areas").rglob("*.yml")}
+    return areas or {
+        tag.removeprefix("domain:").split(".")[0]
+        for block in blocks
+        for field in block.fields
+        if field.kind == "metric"
+        for tag in field.tags
+        if tag.startswith("domain:")
+    }
+
+
+def check_pages(
+    root: Path,
+    blocks: Sequence[AmlBlock],
+    *,
+    conventions: Conventions = DEFAULTS,
+    default_style: frozenset[str] = frozenset(),
+    house_style: bool = False,
+    exceptions: Exceptions | None = None,
+) -> list[Problem]:
+    home = root.parent
+    paths = sorted(definition_inputs(home, "pages"))
+    shell_path = home / "shell.yml"
+    scripts, script_problems = block_scripts(home)
+    used_scripts: set[str] = set()
+    pages = {p.relative_to(home / "pages").with_suffix("").as_posix() for p in paths}
+    metrics = {f.name for b in blocks for f in b.fields if f.kind == "metric"}
+    metric_datasets: dict[str, set[str]] = {}
+    for block in blocks:
+        if block.kind == "dataset":
+            for field in block.fields:
+                if field.kind == "metric":
+                    metric_datasets.setdefault(field.name, set()).add(block.name)
+    dimensions = [f for b in blocks for f in b.fields if f.kind == "dimension"]
+    qualified = {f"{f.owner}.{f.name}" for f in dimensions}
+    dimension_names = {f.name for f in dimensions}
+    areas = area_names(root, blocks)
+    files = {
+        kind: {p.stem for p in definition_inputs(home, kind)}
+        for kind in ("records", "actions", "alerts")
+    }
+    tree_roots = set()
+    edge_parents: dict[str, set[str]] = {"sum": set(), "product": set()}
+    for path in root.rglob("metric_tree.yml"):
+        tree = parse_yaml(path.relative_to(home).as_posix(), path.read_text())
+        tree_roots.update(tree["roots"])
+        for edge in tree.get("edges", []):
+            if edge.get("operator") in edge_parents:
+                edge_parents[edge["operator"]].add(edge["parent"])
+    found: list[Problem] = list(script_problems)
+    where: tuple[str | int, ...]
+    terms = {p.stem for p in (home / "terms").rglob("*.md")}
+
+    def refuse_at(
+        document: Document,
+        where: Sequence[str | int],
+        code: str,
+        value: object,
+        rule: str,
+        suggestion: str,
+    ) -> None:
+        found.append(
+            replace(
+                document.problem(where, rule),
+                code=code,
+                value=value,
+                rule=rule,
+                suggestion=suggestion,
+            )
+        )
+
+    def reference(
+        document: Document,
+        where: Sequence[str | int],
+        value: object,
+        choices: Iterable[str],
+        code: str,
+        rule: str = "",
+    ) -> None:
+        choices = sorted(set(choices))
+        if value not in choices:
+            nearest = get_close_matches(str(value), choices, n=1, cutoff=0)
+            refuse_at(
+                document,
+                where,
+                code,
+                value,
+                rule or "Names must exist in the project",
+                nearest[0] if nearest else "Declare a matching name in the project",
+            )
+
+    def dimension(
+        document: Document,
+        where: Sequence[str | int],
+        value: str,
+        model: str | None = None,
+    ) -> None:
+        choices = (
+            qualified
+            if "." in value
+            else {f.name for f in dimensions if model is None or f.owner == model}
+        )
+        reference(document, where, value, choices, codes.PAGES_UNKNOWN_DIMENSION)
+
+    def check_subpages(document: Document) -> None:
+        """P1: a page's sub pages are the files in the folder named after it,
+        listed in its subpages, one level deep."""
+        name = document.path.relative_to(home / "pages").with_suffix("").as_posix()
+        relative = document.path.relative_to(home).as_posix()
+        parent = parent_page(name, pages)
+        listed = document.value.get("subpages", [])
+        if entity_parameter(name) is not None and (listed or parent is not None):
+            # A folder outside every family: a page there would be refused again.
+            above = name.rpartition("/")[0]
+            while above in pages:
+                above = above.rpartition("/")[0]
+            outside = "/".join(["pages", *filter(None, [above]), Path(name).name])
+            refuse_at(
+                document,
+                ("subpages",) if listed else (),
+                codes.PAGES_SUBPAGE_ENTITY,
+                name,
+                "An entity page stands alone: it has no sub pages and is no sub page",
+                f"Remove subpages from {relative} and move its sub pages out "
+                f"of pages/{name}/"
+                if listed
+                else f"Move {relative} to {outside}.yml",
+            )
+            return
+        if parent is not None and (listed or parent_page(parent, pages) is not None):
+            top = parent_page(parent, pages) or parent
+            refuse_at(
+                document,
+                ("subpages",) if listed else (),
+                codes.PAGES_SUBPAGE_NESTED,
+                name,
+                "Sub pages have no sub pages of their own: one level only",
+                f"Remove subpages from {relative}"
+                if listed
+                else f"Move {relative} to pages/{top}/{Path(name).name}.yml "
+                f"and list it in pages/{top}.yml",
+            )
+            return
+        folder = [p for p in pages if p.rpartition("/")[0] == name]
+        for i, stem in enumerate(listed):
+            if f"{name}/{stem}" not in pages:
+                nearest = get_close_matches(
+                    stem, [p.rpartition("/")[2] for p in folder], n=1, cutoff=0
+                )
+                refuse_at(
+                    document,
+                    ("subpages", i),
+                    codes.PAGES_SUBPAGE_MISSING,
+                    stem,
+                    "Each listed sub page is a file in the folder named after "
+                    "its parent",
+                    f"Create pages/{name}/{stem}.yml or remove {stem} from "
+                    f"subpages" + (f"; did you mean {nearest[0]}?" if nearest else ""),
+                )
+        if parent is not None:
+            parent_document = next(
+                (d for d in documents if d.path == home / "pages" / f"{parent}.yml"),
+                None,
+            )
+            stem = Path(name).name
+            if parent_document is not None and stem not in parent_document.value.get(
+                "subpages", []
+            ):
+                refuse_at(
+                    document,
+                    (),
+                    codes.PAGES_SUBPAGE_UNLISTED,
+                    stem,
+                    f"A file in pages/{parent}/ is a sub page of "
+                    f"pages/{parent}.yml, which lists it in subpages",
+                    f"Add {stem} to subpages in pages/{parent}.yml, or move "
+                    f"{relative} out of pages/{parent}/",
+                )
+
+    documents = []
+    if shell_path.exists():
+        paths.insert(0, shell_path)
+    for path in paths:
+        try:
+            document = read_document(path, path.read_text())
+        except yaml.YAMLError as error:
+            found.append(invalid_yaml(path, error, path.read_text(), "document"))
+            continue
+        supported = sorted(
+            name
+            for name, definition in block_catalog().items()
+            if "draw" in definition["properties"]
+        )
+        sections = (
+            document.value.get("sections", [])
+            if isinstance(document.value, dict)
+            else []
+        )
+        if isinstance(sections, list):
+            for i, section in enumerate(sections):
+                entries = section.get("blocks", []) if isinstance(section, dict) else []
+                if not isinstance(entries, list):
+                    continue
+                for j, entry in enumerate(entries):
+                    if not isinstance(entry, dict):
+                        continue
+                    for name, inputs in entry.items():
+                        if (
+                            isinstance(inputs, dict)
+                            and "draw" in inputs
+                            and name not in supported
+                        ):
+                            refuse_at(
+                                document,
+                                ("sections", i, "blocks", j, name, "draw"),
+                                codes.BLOCKS_DRAW_UNSUPPORTED,
+                                name,
+                                "Draw requires the built-in block's shared data reader",
+                                "Use draw on: " + ", ".join(supported),
+                            )
+        if path != shell_path:
+            page_path = path.relative_to(home / "pages").with_suffix("").as_posix()
+            if page_path == "book" or BOOK_AREA_PATH.fullmatch(page_path):
+                refuse_at(
+                    document,
+                    ("page",),
+                    codes.PAGES_RESERVED_PATH,
+                    page_path,
+                    "The paths book and book/areas/<area> belong to the Metrics Book",
+                    "Move the page to another folder, such as guides/"
+                    + page_path.rsplit("/", 1)[-1],
+                )
+        problems = document.schema_problems("shell" if path == shell_path else "page")
+        found.extend(problems)
+        if not problems:
+            documents.append(document)
+    shell = next((d for d in documents if d.path == shell_path), None)
+    filters = {f["name"] for f in shell.value.get("filters", [])} if shell else set()
+    if (home / MANIFEST).is_file() and not (home / STACK_FILE).is_file():
+        # A template contribution is checked in the project mb init supplies.
+        filters.update(
+            entry["name"] for entry in load_shell(ASSETS / "project")["filters"]
+        )
+    if shell:
+        for i, group in enumerate(shell.value.get("groups", [])):
+            for j, entry in enumerate(group["pages"]):
+                if isinstance(entry, dict) and "app" in entry:
+                    continue
+                where = ("groups", i, "pages", j)
+                name = entry if isinstance(entry, str) else entry["page"]
+                reference(
+                    shell,
+                    where if isinstance(entry, str) else (*where, "page"),
+                    name,
+                    pages,
+                    codes.PAGES_UNKNOWN_PAGE,
+                )
+                parent = parent_page(name, pages)
+                if parent is not None:
+                    refuse_at(
+                        shell,
+                        where if isinstance(entry, str) else (*where, "page"),
+                        codes.PAGES_SUBPAGE_IN_SHELL,
+                        name,
+                        "A sub page shows as a tab of its parent and under it in "
+                        "the sidebar, so a shell group lists only the parent",
+                        f"Remove {name} from shell.yml and list {parent} in a "
+                        "group instead",
+                    )
+                if isinstance(entry, dict) and "badge" in entry:
+                    reference(
+                        shell,
+                        (*where, "badge"),
+                        entry["badge"],
+                        metrics,
+                        codes.PAGES_UNKNOWN_METRIC,
+                    )
+        for i, entry in enumerate(shell.value.get("filters", [])):
+            where = ("filters", i)
+            kind = "dimension" if "dimension" in entry else entry["kind"]
+            if kind == "dimension":
+                dimension(shell, (*where, "dimension"), entry["dimension"])
+            elif "default" in entry:
+                value = entry["default"]
+                if kind == "currency":
+                    # Brand owns both the active ISO list and currency suggestions.
+                    if isinstance(value, str):
+                        check = check_brand({"currency": value}, {})[0]
+                        if not check.passed:
+                            refuse_at(
+                                shell,
+                                (*where, "default"),
+                                codes.SHELL_UNKNOWN_DEFAULT,
+                                value,
+                                check.rule,
+                                check.suggestion or "EUR",
+                            )
+                    else:
+                        refuse_at(
+                            shell,
+                            (*where, "default"),
+                            codes.SHELL_UNKNOWN_DEFAULT,
+                            value,
+                            "A currency default is an ISO 4217 code",
+                            "EUR",
+                        )
+                else:
+                    reference(
+                        shell,
+                        (*where, "default"),
+                        value,
+                        PERIODS if kind == "period" else COMPARISONS,
+                        codes.SHELL_UNKNOWN_DEFAULT,
+                        "The default must be supported by this filter kind",
+                    )
+
+    for document in documents:
+        if document is shell:
+            continue
+        parameter = entity_parameter(document.path.stem)
+        if parameter and sum(f.name == parameter for f in dimensions) != 1:
+            matches = sorted(
+                f"{f.owner}.{f.name}" for f in dimensions if f.name == parameter
+            )
+            nearest = get_close_matches(
+                parameter, sorted(dimension_names), n=1, cutoff=0
+            )
+            suggestion = (
+                "Rename one of "
+                + ", ".join(matches)
+                + " so the parameter names exactly one dimension"
+                if matches
+                else nearest[0]
+                if nearest
+                else "Declare one dimension for the entity parameter"
+            )
+            refuse_at(
+                document,
+                (),
+                codes.PAGES_ENTITY_PARAMETER,
+                parameter,
+                "An entity parameter must match exactly one semantic dimension",
+                suggestion,
+            )
+        check_subpages(document)
+        for i, name in enumerate(document.value.get("filters", [])):
+            reference(
+                document, ("filters", i), name, filters, codes.PAGES_UNKNOWN_FILTER
+            )
+        page_exports = document.value.get(
+            "exports",
+            shell.value.get("exports", ["present", "markdown", "pdf", "pptx"])
+            if shell
+            else ["present", "markdown", "pdf", "pptx"],
+        )
+        for i, section in enumerate(document.value["sections"]):
+            for j, entry in enumerate(section["blocks"]):
+                name, inputs = next(iter(entry.items()))
+                where = ("sections", i, "blocks", j, name)
+                if any(
+                    value not in page_exports for value in inputs.get("exports", [])
+                ):
+                    refuse_at(
+                        document,
+                        (*where, "exports"),
+                        codes.PAGES_BLOCK_EXPORT_OFF,
+                        inputs["exports"],
+                        "A block cannot enable a format disabled on its page",
+                        yaml.safe_dump(page_exports, default_flow_style=True).strip(),
+                    )
+                reference(
+                    document, where, name, block_catalog(), codes.PAGES_UNKNOWN_BLOCK
+                )
+                if name not in block_catalog():
+                    continue
+                script_key = "draw" if "draw" in inputs else "script"
+                if script_key in inputs:
+                    script = inputs[script_key]
+                    used_scripts.add(script)
+                    reference(
+                        document,
+                        (*where, script_key),
+                        script,
+                        scripts,
+                        codes.BLOCKS_UNKNOWN_SCRIPT,
+                    )
+                if name == "custom":
+                    for k, dataset in enumerate(inputs["datasets"]):
+                        reference(
+                            document,
+                            (*where, "datasets", k),
+                            dataset,
+                            {b.name for b in blocks if b.kind == "dataset"},
+                            codes.BLOCKS_UNKNOWN_DATASET,
+                        )
+                references = {
+                    "metric": (metrics, codes.PAGES_UNKNOWN_METRIC),
+                    "metrics": (metrics, codes.PAGES_UNKNOWN_METRIC),
+                    "type": (files["records"], codes.PAGES_UNKNOWN_RECORD_TYPE),
+                    "rules": (files["alerts"], codes.PAGES_UNKNOWN_ALERT_RULE),
+                    "area": (areas, codes.PAGES_UNKNOWN_AREA),
+                    "areas": (areas, codes.PAGES_UNKNOWN_AREA),
+                    "actions": (files["actions"], codes.PAGES_UNKNOWN_ACTION),
+                }
+                for key, (choices, code) in references.items():
+                    if key not in inputs:
+                        continue
+                    raw = inputs[key]
+                    values = raw if isinstance(raw, list) else [raw]
+                    for k, value in enumerate(values):
+                        location = (
+                            (*where, key, k) if isinstance(raw, list) else (*where, key)
+                        )
+                        equation = name == "equation" and key == "metric"
+                        operator = {"bridge": "sum", "drivers": "product"}.get(name)
+                        bare = str(value).rsplit(".", 1)[-1]
+                        if (
+                            operator
+                            and key == "metric"
+                            and bare in metrics
+                            and bare not in edge_parents[operator]
+                        ):
+                            nearest = get_close_matches(
+                                bare, sorted(edge_parents[operator]), n=1, cutoff=0
+                            )
+                            refuse_at(
+                                document,
+                                location,
+                                codes.PAGES_BRIDGE_NEEDS_SUM
+                                if operator == "sum"
+                                else codes.PAGES_DRIVERS_NEEDS_PRODUCT,
+                                value,
+                                f"A {name} metric needs a {operator} edge "
+                                "in a metric_tree.yml",
+                                nearest[0]
+                                if nearest
+                                else f"Add a {operator} edge for {bare} "
+                                "to metric_tree.yml",
+                            )
+                        reference(
+                            document,
+                            location,
+                            value,
+                            choices & tree_roots if equation else choices,
+                            code,
+                            "Equation metrics must be roots of a metric_tree.yml"
+                            if equation
+                            else "Names must exist in the project",
+                        )
+                if name == "prose":
+                    for sentence in markdown_safety_sentences(
+                        inputs["text"], relative_prefixes=("/catalog/terms/",)
+                    ):
+                        refuse_at(
+                            document,
+                            (*where, "text"),
+                            "semantic_rule",
+                            inputs["text"],
+                            "Prose must follow the metric Markdown safety rules",
+                            sentence,
+                        )
+                    for metric in sorted(metric_links(inputs["text"])):
+                        reference(
+                            document,
+                            (*where, "text"),
+                            metric,
+                            metrics,
+                            codes.PAGES_UNKNOWN_METRIC,
+                        )
+                    for token in markdown_tokens(inputs["text"]):
+                        if token.type != "link_open":
+                            continue
+                        href = token.attrGet("href")
+                        target = unquote(href) if isinstance(href, str) else ""
+                        prefix = "/catalog/terms/"
+                        if target.startswith(prefix):
+                            key = target.removeprefix(prefix)
+                            if key.startswith("dimension:"):
+                                dimension(
+                                    document,
+                                    (*where, "text"),
+                                    key.removeprefix("dimension:"),
+                                )
+                            else:
+                                reference(
+                                    document,
+                                    (*where, "text"),
+                                    key.removeprefix("term:"),
+                                    terms,
+                                    "semantic_document",
+                                    "Links must name a term in the project",
+                                )
+                if name == "notice" and "{value}" not in inputs["text"]:
+                    refuse_at(
+                        document,
+                        (*where, "text"),
+                        codes.PAGES_NOTICE_VALUE,
+                        inputs["text"],
+                        "Notice text must contain {value}",
+                        inputs["text"] + " {value}",
+                    )
+                if name == "statement" and "label" in inputs:
+                    label_owner = inputs["label"].split(".")[0]
+                    label_datasets = {
+                        b.name
+                        for b in blocks
+                        if b.kind == "dataset"
+                        and (label_owner in b.models or b.name == label_owner)
+                    }
+                    if "dataset" in inputs:
+                        reference(
+                            document,
+                            (*where, "dataset"),
+                            inputs["dataset"],
+                            label_datasets,
+                            codes.BLOCKS_UNKNOWN_DATASET,
+                            "The statement dataset must contain its label dimension",
+                        )
+                    elif len(label_datasets) > 1:
+                        refuse_at(
+                            document,
+                            (*where, "dataset"),
+                            codes.PAGES_ENTITY_PARAMETER,
+                            inputs["label"],
+                            "A statement label shared by datasets "
+                            "requires an explicit dataset",
+                            "Set dataset to " + ", ".join(sorted(label_datasets)),
+                        )
+                    entity_owners = {f.owner for f in dimensions if f.name == parameter}
+                    if parameter is None:
+                        refuse_at(
+                            document,
+                            (*where, "label"),
+                            codes.PAGES_ENTITY_PARAMETER,
+                            inputs["label"],
+                            "A statement label requires an entity page",
+                            "Remove label or move the statement to an entity page",
+                        )
+                    else:
+                        reference(
+                            document,
+                            (*where, "label"),
+                            inputs["label"],
+                            {
+                                f"{f.owner}.{f.name}"
+                                for f in dimensions
+                                if f.owner in entity_owners
+                            },
+                            codes.PAGES_UNKNOWN_DIMENSION,
+                            "The statement label must be a dimension "
+                            "of the page's entity model",
+                        )
+                if name != "table":
+                    continue
+                rows = inputs["rows"]
+                dimension(document, (*where, "rows"), rows)
+                owners = {
+                    f.owner
+                    for f in dimensions
+                    if rows in (f.name, f"{f.owner}.{f.name}")
+                }
+                model = next(iter(owners)) if len(owners) == 1 else None
+                row_datasets = {
+                    block.name
+                    for block in blocks
+                    if block.kind == "dataset"
+                    and (owners.intersection(block.models) or block.name in owners)
+                }
+                table_dataset: str | None = None
+                for k, column in enumerate(inputs.get("columns", [])):
+                    location = (*where, "columns", k)
+                    column_metric = (
+                        column if isinstance(column, str) else column.get("metric")
+                    )
+                    choices = metric_datasets.get(column_metric, set())
+                    if len(choices) == 1 and owners:
+                        dataset = next(iter(choices))
+                        if dataset not in row_datasets or (
+                            table_dataset is not None and dataset != table_dataset
+                        ):
+                            expected = (
+                                table_dataset
+                                or ", ".join(sorted(row_datasets))
+                                or f"a dataset containing {rows}"
+                            )
+                            refuse_at(
+                                document,
+                                location
+                                if isinstance(column, str)
+                                else (*location, "metric"),
+                                codes.PAGES_TABLE_DATASET,
+                                column_metric,
+                                "Table metrics must use one dataset "
+                                "containing the row dimension",
+                                f"Use metrics from {expected}, or move this metric "
+                                "to a separate table or custom block",
+                            )
+                        else:
+                            table_dataset = dataset
+                    if isinstance(column, str):
+                        if column not in metrics:
+                            dimension(document, location, column, model)
+                    elif "metric" in column:
+                        reference(
+                            document,
+                            (*location, "metric"),
+                            column["metric"],
+                            metrics,
+                            codes.PAGES_UNKNOWN_METRIC,
+                        )
+                    elif "dimension" in column:
+                        dimension(
+                            document,
+                            (*location, "dimension"),
+                            column["dimension"],
+                            model,
+                        )
+                    else:
+                        reference(
+                            document,
+                            (*location, "record"),
+                            column["record"],
+                            files["records"],
+                            codes.PAGES_UNKNOWN_RECORD_TYPE,
+                        )
+                for key, value in inputs.get("segments", {}).items():
+                    dimension(
+                        document,
+                        (*where, "segments", key),
+                        value if key == "mine" else key,
+                        model,
+                    )
+                if "link" in inputs:
+                    link = inputs["link"]
+                    reference(
+                        document,
+                        (*where, "link"),
+                        link,
+                        pages,
+                        codes.PAGES_UNKNOWN_PAGE,
+                    )
+                    parameter = entity_parameter(link)
+                    if link in pages and parameter and rows.split(".")[-1] != parameter:
+                        nearest = sorted(
+                            f"{f.owner}.{f.name}"
+                            for f in dimensions
+                            if f.name == parameter
+                        )
+                        refuse_at(
+                            document,
+                            (*where, "rows"),
+                            codes.PAGES_LINK_PARAMETER,
+                            rows,
+                            "A linked entity parameter must match table rows",
+                            nearest[0]
+                            if nearest
+                            else "Choose a page with the rows parameter",
+                        )
+    if shell:
+        found.extend(book_problems(root, shell, documents, blocks))
+    found.extend(area_problems(root, blocks))
+    for name, path in scripts.items():
+        if name not in used_scripts:
+            found.append(
+                Problem(
+                    path,
+                    1,
+                    "Script is unused",
+                    codes.BLOCKS_UNUSED_SCRIPT,
+                    "script",
+                    name,
+                    "Every block script is used by a page",
+                    "Use the script in a page or remove it",
+                )
+            )
+    return found
+
+
+def book_problems(
+    root: Path,
+    shell: Document,
+    documents: Sequence[Document],
+    blocks: Sequence[AmlBlock],
+) -> list[Problem]:
+    """The book group's budget and each area page's: reading time, computed."""
+    found: list[Problem] = []
+    home = root.parent
+    by_page = {
+        d.path.relative_to(home / "pages").with_suffix("").as_posix(): d
+        for d in documents
+        if d.path != shell.path
+    }
+    book = [
+        (i, group)
+        for i, group in enumerate(shell.value.get("groups", []))
+        if group.get("book")
+    ]
+    for i, group in book[1:]:
+        found.append(
+            replace(
+                shell.problem(("groups", i, "book"), "Only one group is the book"),
+                code=codes.PAGES_BOOK_GROUP_REPEATED,
+                field=f"groups.{i}.book",
+                value=group["name"],
+                rule="At most one shell group may set book: true",
+                suggestion=f"Remove book: true from {group['name']}, or from "
+                f"{book[0][1]['name']}",
+            )
+        )
+    if book:
+        i, group = book[0]
+        tenths: dict[str, int] = {}
+        for entry in group["pages"]:
+            name = entry if isinstance(entry, str) else entry["page"]
+            document = by_page.get(name)
+            if document is not None and document.value.get("kind") == "guide":
+                tenths[name] = reading_time.guide_tenths(
+                    document.value,
+                    lambda area: reading_time.metrics_in_area(blocks, area),
+                )
+        total = sum(tenths.values())
+        limit = reading_time.BOOK_LIMIT_MINUTES
+        if total > 600 * limit:
+            guides = {
+                name: reading_time.tenths_to_minutes(each)
+                for name, each in tenths.items()
+            }
+            longest = max(tenths, key=lambda name: tenths[name])
+            # Round the cut up, so 4 s over the budget asks for 0.1 minutes,
+            # never 0.
+            cut = -(-(total - 600 * limit) // 60) / 10
+            found.append(
+                replace(
+                    shell.problem(("groups", i, "pages"), "The book is too long"),
+                    code=codes.PAGES_BOOK_TOO_LONG,
+                    field=f"groups.{i}.pages",
+                    value={
+                        "total_minutes": reading_time.tenths_to_minutes(total),
+                        "guides": guides,
+                    },
+                    rule="The guides of the book group add up to at most "
+                    f"{limit} minutes",
+                    suggestion=f"Cut {_minutes_text(cut)}: "
+                    f"{longest} takes {_minutes_text(guides[longest])}, so remove "
+                    "a block or "
+                    "shorten its prose",
+                )
+            )
+    return found
+
+
+def _minutes_text(value: float) -> str:
+    """`1 minute`, `1.4 minutes`."""
+    return "1 minute" if value == 1 else f"{value:g} minutes"
+
+
+def area_problems(root: Path, blocks: Sequence[AmlBlock]) -> list[Problem]:
+    """Each area page's reading time against its budget."""
+    found: list[Problem] = []
+    for path in sorted((root / "areas").glob("*.yml")):
+        cards = reading_time.area_cards(blocks, path.stem)
+        spent = reading_time.area_minutes(cards)
+        if spent > reading_time.AREA_LIMIT_MINUTES:
+            fits = max(
+                n
+                for n in range(cards + 1)
+                if reading_time.area_minutes(n) <= reading_time.AREA_LIMIT_MINUTES
+            )
+            found.append(
+                Problem(
+                    path,
+                    1,
+                    f"area {path.stem} takes {spent} minutes to read",
+                    codes.PAGES_AREA_TOO_LONG,
+                    "metrics",
+                    {path.stem: spent},
+                    "An area page takes at most "
+                    f"{reading_time.AREA_LIMIT_MINUTES} minutes",
+                    f"Show {fits} {'card' if fits == 1 else 'cards'} in the "
+                    f"{path.stem} area instead of {cards}",
+                )
+            )
+    return found
+
+
+def block_scripts(root: Path) -> tuple[dict[str, Path], list[Problem]]:
+    directory = root / "blocks"
+    found = [
+        Problem(
+            Path(str(p["file"])),
+            0,
+            str(p["what"]),
+            str(p["code"]),
+            str(p["field"]),
+            p["value"],
+            str(p["rule"]),
+            str(p["suggestion"]),
+        )
+        for p in project_file_findings(root)
+        if str(p["field"]).split("/")[0] == "blocks"
+    ]
+    if found or not directory.exists():
+        return {}, found
+    scripts = {}
+    for path in sorted(directory.iterdir()):
+        if not path.is_file() or not re.fullmatch(r"[a-z][a-z0-9_]*\.js", path.name):
+            found.append(
+                Problem(
+                    path,
+                    1,
+                    "Unsupported block file",
+                    codes.BLOCKS_INVALID_FILE,
+                    "blocks",
+                    path.name,
+                    "Only blocks/<snake_case>.js files ship",
+                    "Move this entry outside blocks/",
+                )
+            )
+            continue
+        scripts[path.stem] = path
+        size = path.stat().st_size
+        if size > 256 * 1024:
+            found.append(
+                Problem(
+                    path,
+                    1,
+                    "Block script is too large",
+                    codes.BLOCKS_TOO_LARGE,
+                    "size_bytes",
+                    size,
+                    "Block scripts are at most 262144 bytes",
+                    "Reduce the script to at most 262144 bytes",
+                )
+            )
+            continue
+        try:
+            text = read_block_script(path)
+        except RefusalError as error:
+            refusal = error.refusals[0]
+            found.append(
+                Problem(
+                    path,
+                    1,
+                    refusal.rule,
+                    refusal.code,
+                    refusal.field,
+                    refusal.value,
+                    refusal.rule,
+                    refusal.suggestion or "Save this script as UTF-8",
+                )
+            )
+            continue
+        for line in ReportHead(text).unpinned_scripts:
+            found.append(
+                Problem(
+                    path,
+                    line,
+                    "External script needs integrity",
+                    codes.BLOCKS_INTEGRITY_MISSING,
+                    "integrity",
+                    None,
+                    "Every external script has integrity",
+                    "Add the script's SHA-384 integrity attribute",
+                )
+            )
+        # Browsers cannot enforce SRI on module imports. Use pinned script tags.
+        for match in re.finditer(
+            r"\b(?:import|export)\s*(?:[^;\n]*?\bfrom\s*|\(\s*)?['\"]((?:https?:)?//[^'\"]+)['\"]",
+            text,
+        ):
+            found.append(
+                Problem(
+                    path,
+                    text.count("\n", 0, match.start()) + 1,
+                    "External import has no enforceable integrity",
+                    codes.BLOCKS_INTEGRITY_MISSING,
+                    "integrity",
+                    match[1],
+                    "Every external dependency has browser-enforced integrity",
+                    "Load the library with a script element and SHA-384 integrity",
+                )
+            )
+    return scripts, found
+
+
+def read_block_script(path: Path) -> str:
+    try:
+        return path.read_bytes().decode("utf-8")
+    except UnicodeDecodeError as error:
+        raise refuse(
+            codes.BLOCKS_INVALID_ENCODING,
+            "Block scripts must be UTF-8",
+            field="encoding",
+            value="invalid UTF-8",
+            suggestion="Save this script as UTF-8",
+        ) from error

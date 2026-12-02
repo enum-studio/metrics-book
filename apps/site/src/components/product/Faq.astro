@@ -1,0 +1,78 @@
+---
+// A short FAQ as disclosure items: each question is a <details>, so it opens
+// without JavaScript. Answers are plain sentences from the docs; `a` may hold
+// inline markup such as <code>.
+interface Props {
+  id?: string;
+  title?: string;
+  items: { q: string; a: string }[];
+}
+
+const { id = "faq", title = "FAQs", items } = Astro.props;
+---
+
+<section class="sec" id={id} aria-labelledby={`${id}-h`}>
+  <div class="wrap narrow">
+    <h2 id={`${id}-h`} class="h2 small">{title}</h2>
+    <div class="list">
+      {
+        items.map((item) => (
+          <details>
+            <summary>{item.q}</summary>
+            <p set:html={item.a} />
+          </details>
+        ))
+      }
+    </div>
+  </div>
+</section>
+
+<style>
+  .narrow {
+    max-width: calc(48rem + 2 * var(--page-pad));
+  }
+  h2 {
+    text-align: center;
+  }
+  .list {
+    margin-top: var(--space-8);
+    border-top: 1px solid var(--line);
+  }
+  details {
+    border-bottom: 1px solid var(--line);
+  }
+  summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-4);
+    min-height: 56px;
+    padding: var(--space-3) 0;
+    color: var(--ink);
+    font-weight: 500;
+    cursor: pointer;
+    list-style: none;
+  }
+  summary::-webkit-details-marker {
+    display: none;
+  }
+  summary::after {
+    content: "+" / "";
+    flex: none;
+    font-size: 1.25rem;
+    font-weight: 400;
+    color: var(--ink-3);
+  }
+  details[open] summary::after {
+    content: "\2212" / "";
+  }
+  p {
+    margin: 0 0 var(--space-5);
+    max-width: 40rem;
+    text-wrap: pretty;
+  }
+  p :global(code) {
+    font-size: 0.92em;
+    color: var(--ink);
+  }
+</style>

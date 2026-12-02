@@ -1,0 +1,216 @@
+# The layer's config, merged into each model below (docs/standards/sql.md, Layers).
+anchors:
+  - &layer
+    meta:
+      &layer_meta {
+        metrics_book: { profile_every_hours: 24, profile_on_publish: true },
+      }
+    materialized: "{{ 'external' if target.type == 'duckdb' else 'table' }}"
+    tags: ["template:ecommerce"]
+
+  - &type_string string
+  - &type_date "{{ 'date' if target.type == 'bigquery' else 'date' }}"
+  - &type_bigint "{{ 'int64' if target.type == 'bigquery' else 'bigint' }}"
+  - &type_decimal_18_4 "{{ 'numeric' if target.type == 'bigquery' else 'decimal(18, 4)' }}"
+  - &type_boolean "{{ 'bool' if target.type == 'bigquery' else 'boolean' }}"
+  - &type_timestamp "{{ 'datetime' if target.type == 'bigquery' else 'timestamp' }}"
+
+models:
+  - name: fct_inventory_base__stock_snapshots
+    description: |
+      ### Description
+      One row per Monday, variant and warehouse: how many units were on hand at
+      the weekly count, what each unit cost, and what the stock was worth at
+      cost. It is the record of stock at the start of each week.
+
+      ### Business purpose and context
+      - **Primary domain**: Inventory
+      - **Key stakeholders**: Buying for stock levels and sell-through; finance for the value of stock; operations for items that sell out
+      - **Business need addressed**: How much stock there is, what it is worth and which variants are sold out, week by week
+
+      ### Data overview
+      - **Data grain**: One row per Monday, variant and warehouse
+      - **Coverage and scope**: Both warehouses, the online one and the one holding the stores' stock; every variant from the first Monday it was counted; the full history
+
+      ### Key business rules
+      - **Rules and calculations**: Stock value at cost is the units on hand times the unit cost of the count. A variant is out of stock when the count shows no units on hand
+      - **Edge cases**: There is no row for a variant before its first count, and none for days between counts, so a sale before the first count has no row here. Out of stock is judged per variant and warehouse, so a variant sold out online still counts as in stock while the stores have some
+
+      ### Usage
+      - **Primary use cases**: Stock value, units on hand and share of variants out of stock at a point in time
+      - **Join to**: dim_products_base__variants on variant_id
+      - **Caveats**: Counts are weekly, so stock between two Mondays is not shown. Amounts are in EUR and never rounded
+    config:
+      <<: *layer
+      contract:
+        enforced: true
+      # The date the semantic layer filters on; DuckDB's marts are external
+      # Parquet and take no index (performance.md, Storage).
+      indexes: "{{ [{'columns': ['stock_snapshot_date']}] if target.type == 'postgres' else [] }}"
+      meta:
+        <<: *layer_meta
+        labels: [inventory]
+    columns:
+      - name: stock_snapshot_sk
+        data_type: *type_string
+        description: Unique ID for one count, made from the Monday, the variant and the warehouse.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - unique
+          - not_null
+      - name: stock_snapshot_date
+        data_type: *type_date
+        description: The Monday the stock was counted.
+      - name: variant_id
+        data_type: *type_string
+        description: Unique ID for the variant counted. Join to dim_products_base__variants.
+      - name: warehouse_id
+        data_type: *type_string
+        description: >
+          The warehouse counted. Values: 'wh_cph' (the online warehouse),
+          'wh_stores' (the stock held in the stores).
+      - name: units_on_hand
+        data_type: *type_bigint
+        description: >
+          Units of the variant in the warehouse on the count's day. 0 means sold
+          out; a source that lets stock be oversold can count fewer than 0.
+      - name: unit_cost_excl_vat_eur
+        data_type: *type_decimal_18_4
+        description: What one unit cost to buy on the count's day, excl VAT, in EUR.
+      - name: stock_value_at_cost_excl_vat_eur
+        data_type: *type_decimal_18_4
+        description: >
+          What the units on hand cost to buy, excl VAT, in EUR: units on hand
+          times unit cost.
+      - name: is_out_of_stock
+        data_type: *type_boolean
+        description: >
+          True if the count shows no units on hand: 0, or fewer when stock was
+          oversold. False means at least one unit was on hand.
+
+  - name: fct_inventory_base__stock_receipts
+    description: |
+      ### Description
+      One row per delivery: units of one variant arriving from a supplier into a
+      warehouse, with the day it arrived and what each unit cost. It is the
+      record of stock coming in.
+
+      ### Business purpose and context
+      - **Primary domain**: Inventory
+      - **Key stakeholders**: Buying for what has been bought and when it arrived; finance for the cost of purchases
+      - **Business need addressed**: How many units arrived, when and at what cost, to set against the weekly counts and the units sold
+
+      ### Data overview
+      - **Data grain**: One row per delivery of one variant into one warehouse
+      - **Coverage and scope**: Both warehouses; every supplier; the full history
+
+      ### Key business rules
+      - **Rules and calculations**: None; the model passes through the deliveries as they arrived, each with its UTC day
+      - **Edge cases**: A delivery received after a variant's latest weekly count is not yet in any count. The unit cost is the cost of that delivery, which can differ from the cost in a count
+
+      ### Usage
+      - **Primary use cases**: Units received over a period, and deliveries set against sales for sell-through
+      - **Join to**: dim_products_base__variants on variant_id
+      - **Caveats**: Amounts are in EUR and never rounded. The delivery's cost is per unit, not for the whole delivery
+    config:
+      <<: *layer
+      contract:
+        enforced: true
+      # The date the semantic layer filters on; DuckDB's marts are external
+      # Parquet and take no index (performance.md, Storage).
+      indexes: "{{ [{'columns': ['stock_received_date']}] if target.type == 'postgres' else [] }}"
+      tags: ["template:ecommerce", "no_logic"]
+      meta:
+        <<: *layer_meta
+        labels: [inventory]
+    columns:
+      - name: stock_receipt_id
+        data_type: *type_string
+        description: Unique ID for one delivery.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - unique
+          - not_null
+      - name: variant_id
+        data_type: *type_string
+        description: Unique ID for the variant delivered. Join to dim_products_base__variants.
+      - name: warehouse_id
+        data_type: *type_string
+        description: >
+          The warehouse the units arrived in. Values: 'wh_cph' (the online
+          warehouse), 'wh_stores' (the stock held in the stores).
+      - name: stock_received_timestamp
+        data_type: *type_timestamp
+        description: When the delivery arrived, in UTC.
+      - name: stock_received_date
+        data_type: *type_date
+        description: The UTC day the delivery arrived.
+      - name: received_units
+        data_type: *type_bigint
+        description: Units in the delivery.
+      - name: unit_cost_excl_vat_eur
+        data_type: *type_decimal_18_4
+        description: What one unit of the delivery cost to buy, excl VAT, in EUR.
+      - name: supplier_id
+        data_type: *type_string
+        description: Unique ID for the supplier that sent the delivery.
+      - name: purchase_order_number
+        data_type: *type_string
+        description: The number of the purchase order the delivery was ordered on.
+
+unit_tests:
+  - name: stock_value_is_units_times_unit_cost
+    description: A count is worth its units times what each unit cost, and no stock is worth nothing.
+    model: fct_inventory_base__stock_snapshots
+    config: { tags: ["template:ecommerce"] }
+    given:
+      - input: ref('stg_inventory_base__inventory_snapshots')
+        rows:
+          - {
+              stock_snapshot_sk: sk_1,
+              stock_snapshot_date: 2026-10-05,
+              variant_id: var_1,
+              warehouse_id: wh_cph,
+              units_on_hand: 3,
+              unit_cost_excl_vat_eur: 12.5000,
+            }
+          - {
+              stock_snapshot_sk: sk_2,
+              stock_snapshot_date: 2026-10-05,
+              variant_id: var_2,
+              warehouse_id: wh_stores,
+              units_on_hand: 0,
+              unit_cost_excl_vat_eur: 20.0000,
+            }
+    expect:
+      rows:
+        - { stock_snapshot_sk: sk_1, stock_value_at_cost_excl_vat_eur: 37.5000 }
+        - { stock_snapshot_sk: sk_2, stock_value_at_cost_excl_vat_eur: 0.0000 }
+
+  - name: no_units_on_hand_is_out_of_stock
+    description: A count of 0 units is out of stock and a count of 1 unit is not.
+    model: fct_inventory_base__stock_snapshots
+    config: { tags: ["template:ecommerce"] }
+    given:
+      - input: ref('stg_inventory_base__inventory_snapshots')
+        rows:
+          - {
+              stock_snapshot_sk: sk_1,
+              stock_snapshot_date: 2026-10-05,
+              variant_id: var_1,
+              warehouse_id: wh_cph,
+              units_on_hand: 0,
+              unit_cost_excl_vat_eur: 12.5000,
+            }
+          - {
+              stock_snapshot_sk: sk_2,
+              stock_snapshot_date: 2026-10-05,
+              variant_id: var_2,
+              warehouse_id: wh_cph,
+              units_on_hand: 1,
+              unit_cost_excl_vat_eur: 12.5000,
+            }
+    expect:
+      rows:
+        - { stock_snapshot_sk: sk_1, is_out_of_stock: true }
+        - { stock_snapshot_sk: sk_2, is_out_of_stock: false }

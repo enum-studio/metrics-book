@@ -1,0 +1,97 @@
+@tag('label:returns')
+@tag('label:shopify')
+@tag('template:ecommerce@1')
+Model fct_orders_base__refund_lines {
+  type: 'table'
+  label: 'Refund lines'
+  description: '''One row per order line paid back in a refund, with the money excl VAT and the day and reason of the refund. The one place refunds are counted.'''
+  data_source_name: 'serve'
+  table_name: 'marts.fct_orders_base__refund_lines'
+
+  dimension refund_line_id {
+    label: 'Refund line ID'
+    type: 'text'
+    primary_key: true
+    description: '''Unique ID for one order line paid back in one refund.'''
+    definition: @sql {{ #SOURCE.refund_line_id }};;
+  }
+  dimension refund_id {
+    label: 'Refund ID'
+    type: 'text'
+    description: '''Unique ID for the refund.'''
+    definition: @sql {{ #SOURCE.refund_id }};;
+  }
+  dimension order_id {
+    hidden: true
+    label: 'Order ID'
+    type: 'text'
+    description: '''Unique ID for the order the refund belongs to. Join to fct_orders_base__orders. Defined as a term on fct_orders_base__orders.'''
+    definition: @sql {{ #SOURCE.order_id }};;
+  }
+  dimension order_line_id {
+    hidden: true
+    label: 'Order line ID'
+    type: 'text'
+    description: '''Unique ID for the order line paid back. Join to fct_orders_base__order_lines.'''
+    definition: @sql {{ #SOURCE.order_line_id }};;
+  }
+  dimension refund_created_timestamp {
+    label: 'Refund created timestamp'
+    type: 'datetime'
+    description: '''When the refund was paid, in UTC.'''
+    definition: @sql {{ #SOURCE.refund_created_timestamp }};;
+  }
+  dimension refund_created_date {
+    label: 'Refund created date'
+    type: 'date'
+    description: '''The UTC day the refund was paid.'''
+    definition: @sql {{ #SOURCE.refund_created_date }};;
+  }
+  dimension refund_reason {
+    label: 'Refund reason'
+    type: 'text'
+    description: '''Why the customer was paid back. Values: 'return', 'cancellation' (a line that could not be sent), 'goodwill'.'''
+    definition: @sql {{ #SOURCE.refund_reason }};;
+  }
+  dimension refunded_quantity {
+    label: 'Refunded quantity'
+    type: 'number'
+    description: '''Units paid back.'''
+    definition: @sql {{ #SOURCE.refunded_quantity }};;
+  }
+  dimension refund_excl_vat_eur {
+    label: 'Refund excl VAT EUR'
+    type: 'number'
+    description: '''What the customer was paid back for those units, excl VAT, in EUR.'''
+    definition: @sql {{ #SOURCE.refund_excl_vat_eur }};;
+  }
+  dimension order_created_date {
+    hidden: true
+    label: 'Order created date'
+    type: 'date'
+    description: '''The UTC day the order was placed, which may be long before the refund.'''
+    definition: @sql {{ #SOURCE.order_created_date }};;
+  }
+  dimension is_cancelled_order {
+    hidden: true
+    label: 'Is cancelled order'
+    type: 'truefalse'
+    description: '''True if the order was cancelled before it shipped. False means it went ahead. Defined as a term on fct_orders_base__orders.'''
+    definition: @sql {{ #SOURCE.is_cancelled_order }};;
+  }
+  dimension is_sold_item {
+    hidden: true
+    label: 'Is sold item'
+    type: 'truefalse'
+    description: '''True when the order line paid back is a sold item. False for gift cards and cancelled orders. Defined as a term on fct_orders_base__order_lines.'''
+    definition: @sql {{ #SOURCE.is_sold_item }};;
+  }
+
+  measure total_refunds_processed_excl_vat {
+    hidden: true
+    label: 'Total refunds processed excl VAT'
+    type: 'number'
+    description: '''The money paid back for sold items, for any reason, excl VAT, in EUR: the same refunds as on the order lines, counted on the day each was paid through refund_created_date.'''
+    definition: @aql sum(fct_orders_base__refund_lines.refund_excl_vat_eur) | where(fct_orders_base__refund_lines.is_sold_item == true) ;;
+  }
+}

@@ -1,0 +1,456 @@
+version: 2
+anchors:
+  - &layer
+    materialized: view
+models:
+  - name: stg_orders_base__awkward_orders
+    description: Invented orders for the contract regression.
+    config: { <<: *layer, contract: { enforced: true } }
+    columns:
+      - {
+          name: order_id,
+          data_type: "varchar",
+          description: "Order id in the invented source.",
+          data_tests: [unique, not_null],
+        }
+      - {
+          name: order_dlt_id,
+          data_type: "varchar",
+          description: "Order dlt id in the invented source.",
+        }
+      - {
+          name: order_number,
+          data_type: "bigint",
+          description: "Order number in the invented source.",
+        }
+      - {
+          name: customer_id,
+          data_type: "varchar",
+          description: "Customer id in the invented source.",
+        }
+      - {
+          name: order_created_timestamp,
+          data_type: "timestamp",
+          description: "Order created timestamp in the invented source.",
+        }
+      - {
+          name: order_created_date,
+          data_type: "date",
+          description: "Order created date in the invented source.",
+        }
+      - {
+          name: order_updated_timestamp,
+          data_type: "timestamp",
+          description: "Order updated timestamp in the invented source.",
+        }
+      - {
+          name: sales_channel,
+          data_type: "varchar",
+          description: "Sales channel in the invented source.",
+        }
+      - {
+          name: is_online_shop_order,
+          data_type: "boolean",
+          description: "Is online shop order in the invented source.",
+        }
+      - {
+          name: location_id,
+          data_type: "varchar",
+          description: "Location id in the invented source.",
+        }
+      - {
+          name: landing_utm_source,
+          data_type: "varchar",
+          description: "Landing utm source in the invented source.",
+        }
+      - {
+          name: landing_utm_medium,
+          data_type: "varchar",
+          description: "Landing utm medium in the invented source.",
+        }
+      - {
+          name: landing_utm_campaign,
+          data_type: "varchar",
+          description: "Landing utm campaign in the invented source.",
+        }
+      - {
+          name: currency_code,
+          data_type: "varchar",
+          description: "Currency code in the invented source.",
+        }
+      - {
+          name: shipping_country_code,
+          data_type: "varchar",
+          description: "Shipping country code in the invented source.",
+        }
+      - {
+          name: financial_status,
+          data_type: "varchar",
+          description: "Financial status in the invented source.",
+        }
+      - {
+          name: fulfillment_status,
+          data_type: "varchar",
+          description: "Fulfillment status in the invented source.",
+        }
+      - {
+          name: order_cancelled_timestamp,
+          data_type: "timestamp",
+          description: "Order cancelled timestamp in the invented source.",
+        }
+      - {
+          name: is_cancelled_order,
+          data_type: "boolean",
+          description: "Is cancelled order in the invented source.",
+        }
+      - {
+          name: cancellation_reason,
+          data_type: "varchar",
+          description: "Cancellation reason in the invented source.",
+        }
+      - {
+          name: is_test_order,
+          data_type: "boolean",
+          description: "Is test order in the invented source.",
+        }
+      - {
+          name: subtotal_incl_vat_eur,
+          data_type: "decimal(18, 4)",
+          description: "Subtotal incl vat eur in the invented source.",
+          meta: { unfilled: "The invented source has no value." },
+        }
+      - {
+          name: discounts_incl_vat_eur,
+          data_type: "decimal(18, 4)",
+          description: "Discounts incl vat eur in the invented source.",
+          meta: { unfilled: "The invented source has no value." },
+        }
+      - {
+          name: shipping_price_incl_vat_eur,
+          data_type: "decimal(18, 4)",
+          description: "Shipping price incl vat eur in the invented source.",
+          meta: { unfilled: "The invented source has no value." },
+        }
+      - {
+          name: vat_eur,
+          data_type: "decimal(18, 4)",
+          description: "Vat eur in the invented source.",
+          meta: { unfilled: "The invented source has no value." },
+        }
+      - {
+          name: order_total_incl_vat_eur,
+          data_type: "decimal(18, 4)",
+          description: "Order total incl vat eur in the invented source.",
+          meta: { unfilled: "The invented source has no value." },
+        }
+      - {
+          name: transaction_fee_excl_vat_eur,
+          data_type: "decimal(18, 4)",
+          description: "Transaction fee excl vat eur in the invented source.",
+          meta: { unfilled: "The invented source has no value." },
+        }
+      - {
+          name: channel,
+          data_type: "varchar",
+          description: "Channel in the invented source.",
+        }
+      - {
+          name: is_ad_order,
+          data_type: "boolean",
+          description: "Is ad order in the invented source.",
+        }
+  - name: stg_orders_base__awkward_order_lines
+    description: Invented order lines for the contract regression.
+    config: { <<: *layer, contract: { enforced: true } }
+    columns:
+      - {
+          name: order_line_id,
+          data_type: "varchar",
+          description: "Order line id in the invented source.",
+          data_tests: [unique, not_null],
+        }
+      - {
+          name: order_id,
+          data_type: "varchar",
+          description: "Order id in the invented source.",
+        }
+      - {
+          name: product_id,
+          data_type: "varchar",
+          description: "Product id in the invented source.",
+        }
+      - {
+          name: variant_id,
+          data_type: "varchar",
+          description: "Variant id in the invented source.",
+        }
+      - {
+          name: quantity,
+          data_type: "bigint",
+          description: "Quantity in the invented source.",
+        }
+      - {
+          name: list_unit_price_incl_vat_eur,
+          data_type: "decimal(18, 4)",
+          description: "List unit price incl vat eur in the invented source.",
+        }
+      - {
+          name: unit_price_incl_vat_eur,
+          data_type: "decimal(18, 4)",
+          description: "Unit price incl vat eur in the invented source.",
+        }
+      - {
+          name: discount_incl_vat_eur,
+          data_type: "decimal(18, 4)",
+          description: "Discount incl vat eur in the invented source.",
+        }
+      - {
+          name: vat_rate,
+          data_type: "double precision",
+          description: "Vat rate in the invented source.",
+        }
+      - {
+          name: is_gift_card,
+          data_type: "boolean",
+          description: "Is gift card in the invented source.",
+        }
+  - name: stg_orders_base__awkward_order_discount_codes
+    description: Invented order discount codes for the contract regression.
+    config: { <<: *layer, contract: { enforced: true } }
+    columns:
+      - {
+          name: order_discount_code_id,
+          data_type: "varchar",
+          description: "Order discount code id in the invented source.",
+          data_tests: [unique, not_null],
+        }
+      - {
+          name: order_dlt_id,
+          data_type: "varchar",
+          description: "Order dlt id in the invented source.",
+        }
+      - {
+          name: discount_code,
+          data_type: "varchar",
+          description: "Discount code in the invented source.",
+        }
+      - {
+          name: discount_code_type,
+          data_type: "varchar",
+          description: "Discount code type in the invented source.",
+        }
+      - {
+          name: discount_code_amount_incl_vat_eur,
+          data_type: "decimal(18, 4)",
+          description: "Discount code amount incl vat eur in the invented source.",
+        }
+  - name: stg_orders_base__awkward_refunds
+    description: Invented refunds for the contract regression.
+    config: { <<: *layer, contract: { enforced: true } }
+    columns:
+      - {
+          name: refund_id,
+          data_type: "varchar",
+          description: "Refund id in the invented source.",
+          data_tests: [unique, not_null],
+        }
+      - {
+          name: refund_dlt_id,
+          data_type: "varchar",
+          description: "Refund dlt id in the invented source.",
+        }
+      - {
+          name: order_id,
+          data_type: "varchar",
+          description: "Order id in the invented source.",
+        }
+      - {
+          name: refund_created_timestamp,
+          data_type: "timestamp",
+          description: "Refund created timestamp in the invented source.",
+        }
+      - {
+          name: refund_created_date,
+          data_type: "date",
+          description: "Refund created date in the invented source.",
+        }
+      - {
+          name: refund_reason,
+          data_type: "varchar",
+          description: "Refund reason in the invented source.",
+        }
+      - {
+          name: shipping_refund_incl_vat_eur,
+          data_type: "decimal(18, 4)",
+          description: "Shipping refund incl vat eur in the invented source.",
+        }
+  - name: stg_orders_base__awkward_refund_lines
+    description: Invented refund lines for the contract regression.
+    config: { <<: *layer, contract: { enforced: true } }
+    columns:
+      - {
+          name: refund_line_id,
+          data_type: "varchar",
+          description: "Refund line id in the invented source.",
+          data_tests: [unique, not_null],
+        }
+      - {
+          name: refund_dlt_id,
+          data_type: "varchar",
+          description: "Refund dlt id in the invented source.",
+        }
+      - {
+          name: order_line_id,
+          data_type: "varchar",
+          description: "Order line id in the invented source.",
+        }
+      - {
+          name: refunded_quantity,
+          data_type: "bigint",
+          description: "Refunded quantity in the invented source.",
+        }
+      - {
+          name: refund_incl_vat_eur,
+          data_type: "decimal(18, 4)",
+          description: "Refund incl vat eur in the invented source.",
+        }
+      - {
+          name: refund_vat_eur,
+          data_type: "decimal(18, 4)",
+          description: "Refund vat eur in the invented source.",
+        }
+  - name: stg_orders_base__awkward_returns
+    description: Invented returns for the contract regression.
+    config: { <<: *layer, contract: { enforced: true } }
+    columns:
+      - {
+          name: return_id,
+          data_type: "varchar",
+          description: "Return id in the invented source.",
+          data_tests: [unique, not_null],
+        }
+      - {
+          name: order_id,
+          data_type: "varchar",
+          description: "Order id in the invented source.",
+        }
+      - {
+          name: order_line_id,
+          data_type: "varchar",
+          description: "Order line id in the invented source.",
+        }
+      - {
+          name: return_requested_timestamp,
+          data_type: "timestamp",
+          description: "Return requested timestamp in the invented source.",
+        }
+      - {
+          name: return_requested_date,
+          data_type: "date",
+          description: "Return requested date in the invented source.",
+        }
+      - {
+          name: return_received_timestamp,
+          data_type: "timestamp",
+          description: "Return received timestamp in the invented source.",
+          meta: { unfilled: "The invented source has no value." },
+        }
+      - {
+          name: returned_quantity,
+          data_type: "bigint",
+          description: "Returned quantity in the invented source.",
+        }
+      - {
+          name: return_reason,
+          data_type: "varchar",
+          description: "Return reason in the invented source.",
+        }
+      - {
+          name: return_status,
+          data_type: "varchar",
+          description: "Return status in the invented source.",
+        }
+      - {
+          name: return_resolution,
+          data_type: "varchar",
+          description: "Return resolution in the invented source.",
+        }
+      - {
+          name: return_shipping_cost_excl_vat_eur,
+          data_type: "decimal(18, 4)",
+          description: "Return shipping cost excl vat eur in the invented source.",
+          meta: { unfilled: "The invented source has no value." },
+        }
+      - {
+          name: return_handling_cost_excl_vat_eur,
+          data_type: "decimal(18, 4)",
+          description: "Return handling cost excl vat eur in the invented source.",
+          meta: { unfilled: "The invented source has no value." },
+        }
+  - name: stg_orders_base__awkward_fulfillments
+    description: Invented fulfillments for the contract regression.
+    config: { <<: *layer, contract: { enforced: true } }
+    columns:
+      - {
+          name: fulfillment_id,
+          data_type: "varchar",
+          description: "Fulfillment id in the invented source.",
+          data_tests: [unique, not_null],
+        }
+      - {
+          name: order_id,
+          data_type: "varchar",
+          description: "Order id in the invented source.",
+        }
+      - {
+          name: fulfillment_created_timestamp,
+          data_type: "timestamp",
+          description: "Fulfillment created timestamp in the invented source.",
+          meta: { unfilled: "The invented source has no value." },
+        }
+      - {
+          name: fulfillment_created_date,
+          data_type: "date",
+          description: "Fulfillment created date in the invented source.",
+          meta: { unfilled: "The invented source has no value." },
+        }
+      - {
+          name: carrier,
+          data_type: "varchar",
+          description: "Carrier in the invented source.",
+        }
+      - {
+          name: delivery_status,
+          data_type: "varchar",
+          description: "Delivery status in the invented source.",
+        }
+      - {
+          name: fulfillment_promised_delivery_date,
+          data_type: "date",
+          description: "Fulfillment promised delivery date in the invented source.",
+          meta: { unfilled: "The invented source has no value." },
+        }
+      - {
+          name: fulfillment_delivered_timestamp,
+          data_type: "timestamp",
+          description: "Fulfillment delivered timestamp in the invented source.",
+          meta: { unfilled: "The invented source has no value." },
+        }
+      - {
+          name: fulfillment_delivered_date,
+          data_type: "date",
+          description: "Fulfillment delivered date in the invented source.",
+          meta: { unfilled: "The invented source has no value." },
+        }
+      - {
+          name: shipping_cost_excl_vat_eur,
+          data_type: "decimal(18, 4)",
+          description: "Shipping cost excl vat eur in the invented source.",
+          meta: { unfilled: "The invented source has no value." },
+        }
+      - {
+          name: packaging_cost_excl_vat_eur,
+          data_type: "decimal(18, 4)",
+          description: "Packaging cost excl vat eur in the invented source.",
+          meta: { unfilled: "The invented source has no value." },
+        }

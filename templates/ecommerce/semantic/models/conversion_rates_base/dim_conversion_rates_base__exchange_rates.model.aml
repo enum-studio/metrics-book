@@ -1,0 +1,53 @@
+@tag('label:sales')
+@tag('template:ecommerce@1')
+Model dim_conversion_rates_base__exchange_rates {
+  type: 'table'
+  label: 'Daily exchange rates'
+  description: '''One row per day and currency. The rate is expressed in units of the quoted currency per unit of the base currency.'''
+  data_source_name: 'serve'
+  table_name: 'marts.dim_conversion_rates_base__exchange_rates'
+
+  dimension exchange_rate_sk {
+    label: 'Exchange rate sk'
+    type: 'text'
+    primary_key: true
+    description: '''Unique key for one currency on one day.'''
+    definition: @sql {{ #SOURCE.exchange_rate_sk }};;
+  }
+  dimension exchange_rate_date {
+    label: 'Exchange rate date'
+    type: 'date'
+    description: '''The day on which the rate applies.'''
+    definition: @sql {{ #SOURCE.exchange_rate_date }};;
+  }
+  dimension base_currency_code {
+    label: 'Base currency code'
+    type: 'text'
+    description: '''The currency that rates are quoted against. The sample uses EUR.'''
+    definition: @sql {{ #SOURCE.base_currency_code }};;
+  }
+  dimension currency_code {
+    label: 'Currency code'
+    type: 'text'
+    description: '''The currency whose units the exchange rate measures. The base currency has a rate of 1.'''
+    definition: @sql {{ #SOURCE.currency_code }};;
+  }
+  dimension exchange_rate {
+    label: 'Exchange rate'
+    type: 'number'
+    description: '''Units of the quoted currency per unit of the base currency, such as 7.46 DKK per EUR. Stored to six decimal places.'''
+    definition: @sql {{ #SOURCE.exchange_rate }};;
+  }
+  dimension exchange_rate_published_date {
+    label: 'Exchange rate published date'
+    type: 'date'
+    description: '''The day the source published the rate in force on the rate date.'''
+    definition: @sql {{ #SOURCE.exchange_rate_published_date }};;
+  }
+  dimension is_carried_forward_exchange_rate {
+    label: 'Is carried forward exchange rate'
+    type: 'truefalse'
+    description: '''True when the preceding published rate still applies, for example on a weekend.'''
+    definition: @sql {{ #SOURCE.is_carried_forward_exchange_rate }};;
+  }
+}

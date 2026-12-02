@@ -1,0 +1,80 @@
+import { useQuery } from "@tanstack/react-query";
+import { useContext } from "react";
+import { accountQueryReference } from "../api/account-reference";
+import { PageDefinition } from "./definition-context";
+import type { MetricRef, PageMetricDescriptor } from "./data";
+import { PreviewIdentity, type PreviewViewer } from "./preview-context";
+
+export type SignedInPageViewer =
+  `person:${string}` | `preview:${PreviewViewer}`;
+export type PageViewer = SignedInPageViewer | "anonymous";
+
+/** A cache scope from the effective profile or an isolated preview client. */
+export function usePageViewer(
+  required: boolean,
+): PageViewer | null | undefined {
+  const preview = useContext(PreviewIdentity);
+  const me = useQuery({
+    ...accountQueryReference,
+    enabled: required && preview === undefined,
+  });
+  if (!required) return null;
+  if (preview !== undefined) return `preview:${preview}`;
+  if (me.isError) return null;
+  if (me.data === undefined) return undefined;
+  return me.data.kind === "person" ? `person:${me.data.id}` : "anonymous";
+}
+
+/** Why the profile behind usePageViewer could not load, so a block can say so. */
+export function usePageViewerFailure(): Error | null {
+  const preview = useContext(PreviewIdentity);
+  const me = useQuery({ ...accountQueryReference, enabled: false });
+  return preview === undefined ? me.error : null;
+}
+
+export function usePageMetricDescriptors(
+  viewer: PageViewer | null | undefined,
+) {
+  const descriptors = useContext(PageDefinition)?.metric_descriptors;
+  return descriptors?.viewer === viewer ? descriptors?.items : undefined;
+}
+
+export type PageMetricRead = {
+  viewer: PageViewer;
+  metric?: PageMetricDescriptor;
+};
+
+export function usePageMetricRead(
+  viewer: PageViewer | null | undefined,
+  ref: MetricRef,
+): PageMetricRead | null | undefined {
+  const descriptors = useContext(PageDefinition)?.metric_descriptors;
+  if (descriptors === undefined) return undefined;
+  if (viewer == null) return null;
+  return {
+    viewer,
+    metric:
+      descriptors.viewer === viewer
+        ? descriptors.items[`${ref.dataset}.${ref.metric}`]
+        : undefined,
+  };
+}
+
+/** `usePageMetricRead` for several metrics at once, in the order given. */
+export function usePageMetricReads(
+  viewer: PageViewer | null | undefined,
+  refs: readonly MetricRef[],
+): (PageMetricRead | null | undefined)[] {
+  const descriptors = useContext(PageDefinition)?.metric_descriptors;
+  return refs.map((ref) => {
+    if (descriptors === undefined) return undefined;
+    if (viewer == null) return null;
+    return {
+      viewer,
+      metric:
+        descriptors.viewer === viewer
+          ? descriptors.items[`${ref.dataset}.${ref.metric}`]
+          : undefined,
+    };
+  });
+}

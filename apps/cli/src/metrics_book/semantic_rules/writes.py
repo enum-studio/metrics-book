@@ -1,0 +1,844 @@
+"""Check write declarations against AML and each other's declared limits."""
+
+import json
+import re
+from collections.abc import Iterable, Sequence
+from dataclasses import replace
+from difflib import get_close_matches
+from pathlib import Path
+from typing import Any
+
+from metrics_book.conventions.exceptions import Exceptions
+from metrics_book.conventions.model import DEFAULTS, Conventions
+from metrics_book.project.domain_exposure import POLICIES, POLICIES_SUGGESTION
+from metrics_book.project.metric_values import (
+    expected_range,
+    read_metric_values,
+    resolve,
+)
+from metrics_book.project.owner_policies import owner_policy_gaps
+from metrics_book.project.syncs import origin_problem
+from metrics_book.project.writes import (
+    SCHEMAS,
+    WriteDefinition,
+    connection_secret,
+    read_writes,
+)
+from metrics_book.secrets.errors import SecretsError
+from metrics_book.secrets.manifest import read_entries
+from metrics_book.semantic_rules.aml import AmlBlock, AmlField
+from metrics_book.semantic_rules.rules import Problem
+from metrics_book.semantic_rules.terms import Document, read_document
+from metrics_book.templates.library import MANIFEST as TEMPLATE_MANIFEST
+
+
+def nearest(value: str, choices: Iterable[str], fallback: str) -> str:
+    return next(
+        iter(get_close_matches(value, sorted(choices), n=1, cutoff=0)), fallback
+    )
+
+
+PLAN_MODEL = "fct_planning_base__daily_targets"
+
+
+def split_plan_column(
+    dataset: AmlBlock, models: dict[str, AmlBlock], breakdown: str
+) -> str | None:
+    """The plan contract dimension a breakdown's members join to, if the dataset
+    has an active relationship from one to the breakdown's dimension."""
+    target, _, target_field = breakdown.rpartition(".")
+    for source, source_field, to_model, to_field, active, _, _ in dataset.relationships:
+        if (
+            active
+            and source == PLAN_MODEL
+            and (to_model, to_field) == (target, target_field)
+            and any(f.name == source_field for f in models[PLAN_MODEL].fields)
+        ):
+            return source_field
+    return None
+
+
+def wider(action: dict[str, Any], record: dict[str, Any]) -> str | None:
+    for key, fails in (
+        ("type", action["type"] != record["type"]),
+        (
+            "required",
+            record.get("required", False) and not action.get("required", False),
+        ),
+        (
+            "max",
+            "max" in record and ("max" not in action or action["max"] > record["max"]),
+        ),
+        (
+            "min",
+            "min" in record and ("min" not in action or action["min"] < record["min"]),
+        ),
+        (
+            "options",
+            "options" in record
+            and not set(action.get("options", [])) <= set(record["options"]),
+        ),
+    ):
+        if fails:
+            return f"{key}: {json.dumps(record[key])}"
+    return None
+
+
+def follow_up_status(record: dict[str, Any]) -> bool:
+    return any(
+        field["name"] == "status"
+        and field["type"] == "choice"
+        and {"open", "done"} <= set(field["options"])
+        for field in record["fields"]
+    )
+
+
+def check_writes(
+    root: Path,
+    blocks: Sequence[AmlBlock],
+    *,
+    conventions: Conventions = DEFAULTS,
+    default_style: frozenset[str] = frozenset(),
+    house_style: bool = False,
+    exceptions: Exceptions | None = None,
+) -> list[Problem]:
+    definitions: dict[str, dict[str, WriteDefinition]] = {
+        folder: {} for folder in SCHEMAS
+    }
+    found: list[Problem] = []
+    documents: dict[Path, Document] = {}
+    policy = root.parent / POLICIES / "team_alert.yaml"
+    if (root.parent / "stack.yml").is_file() and not policy.is_file():
+        found.append(
+            Problem(
+                policy,
+                1,
+                "Team alerts require the team_alert policy",
+                "alerts.policies_outdated",
+                "access.policies",
+                "team_alert.yaml",
+                "The reachable team alert API needs its Cerbos policy",
+                "mb access policies sync --dry-run",
+            )
+        )
+
+    def refuse(
+        d: WriteDefinition,
+        code: str,
+        field: str,
+        value: object,
+        rule: str,
+        suggestion: str,
+        area: str | None = None,
+    ) -> None:
+        where: list[str | int] = list(field.split("."))
+        if len(where) > 1 and where[0] in ("fields", "allow"):
+            name_key = "name" if where[0] == "fields" else "operation"
+            for index, entry in enumerate(d.document[where[0]]):
+                if entry[name_key] == where[1]:
+                    where[1] = index
+                    break
+        line = documents[d.path].problem(where, rule).line
+        found.append(
+            Problem(
+                d.path,
+                line,
+                rule,
+                f"{area or d.folder}.{code}",
+                field,
+                value,
+                rule,
+                suggestion,
+            )
+        )
+
+    for folder, schema in SCHEMAS.items():
+        for d in read_writes(root.parent, folder):
+            document = read_document(d.path, d.source)
+            documents[d.path] = document
+            problems = document.schema_problems(schema)
+            found.extend(
+                replace(problem, code=f"{folder}.invalid") for problem in problems
+            )
+            if not problems:
+                definitions[folder][d.name] = d
+    dimensions = {
+        f"{b.name}.{f.name}": f
+        for b in blocks
+        for f in b.fields
+        if f.kind == "dimension"
+    }
+    datasets = {b.name: b for b in blocks if b.kind == "dataset"}
+    metrics = {
+        f.name: b.name
+        for b in datasets.values()
+        for f in b.fields
+        if f.kind == "metric"
+    }
+    metrics.update(
+        {
+            f"{b.name}.{f.name}": b.name
+            for b in datasets.values()
+            for f in b.fields
+            if f.kind == "metric"
+        }
+    )
+    records, connections = definitions["records"], definitions["connections"]
+
+    def unknown(
+        d: WriteDefinition, field: str, value: str, known: Iterable[str], kind: str
+    ) -> bool:
+        choices = set(known)
+        if value in choices:
+            return False
+        refuse(
+            d,
+            f"unknown_{kind}",
+            field,
+            value,
+            f"{field} must name an existing {kind.replace('_', ' ')}",
+            nearest(
+                value,
+                choices,
+                f"Declare a {kind.replace('_', ' ')} before referring to it.",
+            ),
+        )
+        return True
+
+    def permits(record: dict[str, Any], metric: str) -> bool:
+        attach = record.get("attach")
+        if not attach:
+            return False
+        allowed = attach["metrics"]
+        return (
+            allowed == "any"
+            or metric in allowed
+            or any(name.split(".")[-1] == metric.split(".")[-1] for name in allowed)
+        )
+
+    def qualified_metrics(names: list[str]) -> set[str]:
+        return {
+            name if "." in name else f"{metrics.get(name)}.{name}" for name in names
+        }
+
+    for folder in ("actions", "records"):
+        for d in definitions[folder].values():
+            names = [f["name"] for f in d.document["fields"]]
+            for name in sorted({n for n in names if names.count(n) > 1}):
+                refuse(
+                    d,
+                    "field_duplicate",
+                    "fields",
+                    name,
+                    "Field names are unique within a definition",
+                    f"Keep one field named {name}.",
+                )
+            for field in d.document["fields"]:
+                if "min" in field and "max" in field and field["min"] > field["max"]:
+                    refuse(
+                        d,
+                        "field_limits",
+                        f"fields.{field['name']}.min",
+                        field["min"],
+                        "min must not exceed max",
+                        f"Set min to at most {field['max']}.",
+                    )
+            if "entity" in d.document:
+                unknown(d, "entity", d.document["entity"], dimensions, "dimension")
+
+    def primary_keys(entity: str) -> list[str]:
+        field = dimensions.get(entity)
+        if field is None:
+            return []
+        model = field.model or field.owner
+        return sorted(
+            name
+            for name, field in dimensions.items()
+            if field.owner == model and field.primary_key
+        )
+
+    metric_fields = {
+        f.name: (b, f)
+        for b in datasets.values()
+        for f in b.fields
+        if f.kind == "metric"
+    }
+
+    def bound_fields(metric: str, key: str) -> list[str]:
+        """The fields a breakdown key binds to in every dataset holding the metric."""
+        name = metric.rsplit(".", 1)[-1]
+        fields: set[str] = set()
+        for b in datasets.values():
+            for f in b.fields:
+                if f.kind != "metric" or f.name != name:
+                    continue
+                resolved = resolve(values, b.name, f"{b.name}.{f.name}").values
+                breakdowns = resolved["breakdowns"]
+                if isinstance(breakdowns, dict) and key in breakdowns:
+                    fields.add(str(breakdowns[key]))
+        return sorted(fields)
+
+    def tag_values(field: AmlField, key: str) -> list[str]:
+        return [
+            tag.split(":", 1)[1]
+            for tag in field.tags
+            if tag.startswith(f"{key}:") and len(tag) > len(key) + 1
+        ]
+
+    def check_owned(
+        d: WriteDefinition,
+        known: dict[str, tuple[AmlBlock, AmlField]],
+    ) -> None:
+        """A type whose owners come from a metric tag, such as budget: every
+        listed metric names its team, has a plan metric and sums over days, and
+        no unlisted metric carries the tag."""
+        doc = d.document
+        keys: list[str] = doc["owners_from"]
+        listed = doc["attach"]["metrics"]
+        if listed == "any":
+            refuse(
+                d,
+                "metrics_any",
+                "attach.metrics",
+                listed,
+                "A type whose owners come from a metric tag lists its metrics",
+                "List the metrics that may have one, such as "
+                "metrics: [total_net_sales_excl_vat].",
+            )
+            return
+        names = {name.rsplit(".", 1)[-1] for name in listed}
+        teams = sorted(
+            {
+                team
+                for _, field in known.values()
+                for key in keys
+                for team in tag_values(field, key)
+            }
+        )
+        for name in listed:
+            found = known.get(name.rsplit(".", 1)[-1])
+            if found is None:
+                continue
+            block, field = found
+            owners = sorted({team for key in keys for team in tag_values(field, key)})
+            if len(owners) > 1:
+                tags = ", ".join(f"@tag('{keys[0]}:{team}')" for team in owners)
+                refuse(
+                    d,
+                    "several_owner_tags",
+                    "attach.metrics",
+                    owners,
+                    f"Every listed metric carries one {keys[0]}: tag, so one "
+                    f"team sets its budget; {field.name} names {len(owners)}",
+                    f"Keep one of {tags} on {field.name}, naming the team that "
+                    "sets it, and remove the others.",
+                    area="budgets",
+                )
+            if not owners:
+                refuse(
+                    d,
+                    "no_owner_tag",
+                    "attach.metrics",
+                    name,
+                    f"Every listed metric carries a {keys[0]}: tag naming the "
+                    "team whose <team>_budget_owner role sets it",
+                    (
+                        f"Tag {field.name} @tag('{keys[0]}:{teams[0]}')"
+                        + (f"; teams in use: {', '.join(teams)}." if teams else ".")
+                        if teams
+                        else f"Tag {field.name} @tag('{keys[0]}:finance'), "
+                        "naming the team that sets it."
+                    ),
+                    area="budgets",
+                )
+            if f"plan_{field.name}" not in known:
+                refuse(
+                    d,
+                    "no_plan_metric",
+                    "attach.metrics",
+                    name,
+                    "Every listed metric has plan_<metric> in the semantic layer",
+                    f"Add plan_{field.name} and plan_variance_of_{field.name} to "
+                    f"{block.name}, or remove {name} from attach.metrics.",
+                    area="budgets",
+                )
+            rollups = [
+                tag.split(":", 1)[1] for tag in field.tags if tag.startswith("rollup:")
+            ]
+            if rollups != ["sum"]:
+                refuse(
+                    d,
+                    "not_additive",
+                    "attach.metrics",
+                    rollups[0] if rollups else None,
+                    f"Every listed metric sums over days (rollup:sum); {name} "
+                    "cannot be spread evenly over a period's days",
+                    f"Remove {name} from attach.metrics; a target level for a "
+                    "rate is a different feature.",
+                    area="budgets",
+                )
+        for key in keys:
+            for _, field in sorted(known.values(), key=lambda each: each[1].name):
+                if field.name in names or not tag_values(field, key):
+                    continue
+                refuse(
+                    d,
+                    "owner_tag_unlisted",
+                    "attach.metrics",
+                    field.name,
+                    f"A metric with a {key}: tag is listed in attach.metrics",
+                    f"Add {field.name} to attach.metrics, or remove its {key}: tag.",
+                    area="budgets",
+                )
+
+    models_by_name = {b.name: b for b in blocks if b.kind == "model"}
+    plan_model = models_by_name.get(PLAN_MODEL)
+    values = read_metric_values(root)
+    for definition in records.values():
+        document = definition.document
+        attached = document.get("attach", {}).get("metrics", [])
+        for metric, requested in document.get("split_by", {}).items():
+            field_name = f"split_by.{metric}"
+            if attached != "any" and metric not in attached:
+                refuse(
+                    definition,
+                    "split_unlisted",
+                    field_name,
+                    metric,
+                    "A split_by metric is listed in attach.metrics",
+                    f"Add {metric} to attach.metrics, or remove {field_name}.",
+                    area="budgets",
+                )
+                continue
+            entry = metric_fields.get(metric.rsplit(".", 1)[-1])
+            if entry is None:
+                continue  # The attached metric's unknown-reference refusal names it.
+            block, field = entry
+            dataset = values.get("datasets", {}).get(block.name, {})
+            breakdowns = dataset.get("breakdowns", {})
+            override = values.get("metrics", {}).get(f"{block.name}.{field.name}", {})
+            offered = sorted(
+                set(breakdowns) & set(override.get("breakdowns", breakdowns))
+            )
+            planned = {
+                key: split_plan_column(block, models_by_name, breakdowns[key])
+                for key in offered
+            }
+            for dimension in requested:
+                # The API refuses a row-limited reader's budget read when the
+                # catalog nodes of one metric bind the key to different fields.
+                bound = bound_fields(metric, dimension)
+                if len(bound) > 1:
+                    refuse(
+                        definition,
+                        "split_binding_conflict",
+                        field_name,
+                        ", ".join(bound),
+                        f"A split key binds to one field in every dataset that "
+                        f"holds {metric}; {dimension} binds to {len(bound)}",
+                        f"Bind the breakdown {dimension} of {metric} to the same "
+                        "model field in every dataset that holds it, in "
+                        "metric_values.yml, or remove the split key.",
+                        area="budgets",
+                    )
+                    continue
+                if dimension in offered:
+                    if plan_model is None or planned[dimension]:
+                        continue
+                    carried = sorted(key for key, column in planned.items() if column)
+                    refuse(
+                        definition,
+                        "split_not_in_plan",
+                        field_name,
+                        dimension,
+                        f"{metric} can split only by a key the plan contract "
+                        f"({PLAN_MODEL}) carries: an active relationship from "
+                        f"a {PLAN_MODEL} dimension to the breakdown's dimension "
+                        f"in {block.name}",
+                        f"Use one of: {', '.join(carried)}."
+                        if carried
+                        else f"Remove {field_name}; the plan contract carries no "
+                        f"key for this metric. Or relate a {PLAN_MODEL} "
+                        f"dimension to {breakdowns[dimension]} in {block.name}.",
+                        area="budgets",
+                    )
+                    continue
+                refuse(
+                    definition,
+                    "split_not_a_dimension",
+                    field_name,
+                    dimension,
+                    f"{metric} can split only by its metric_values.yml breakdown keys",
+                    f"Use one of: {', '.join(offered)}."
+                    if offered
+                    else f"Remove {field_name}; this metric offers no breakdowns.",
+                    area="budgets",
+                )
+
+    by_entity: dict[str, list[WriteDefinition]] = {}
+    for d in records.values():
+        if "entity" in d.document:
+            by_entity.setdefault(d.document["entity"], []).append(d)
+    for entity, types in by_entity.items():
+        keys = sorted({d.document["key"] for d in types})
+        if len(keys) < 2:
+            continue
+        common = nearest(keys[0], set(keys) & set(primary_keys(entity)), keys[0])
+        for d in types:
+            if d.document["key"] != common:
+                refuse(
+                    d,
+                    "entity_key_conflict",
+                    "key",
+                    keys,
+                    f"Record types on {entity} must share one key",
+                    nearest(d.document["key"], [common], common),
+                )
+
+    for d in records.values():
+        doc = d.document
+        if "attach" in doc:
+            attach = doc["attach"]
+            if attach["metrics"] != "any":
+                for metric in attach["metrics"]:
+                    unknown(d, "attach.metrics", metric, metrics, "metric")
+            for dim in attach.get("narrow_by", []):
+                unknown(d, "attach.narrow_by", dim, dimensions, "dimension")
+            if "owners_from" in doc:
+                check_owned(d, metric_fields)
+            # A template ships no policies: the project it is installed into
+            # supplies them and is checked with its own.
+            if (
+                doc.get("edit") == "owner"
+                and not (root.parent / TEMPLATE_MANIFEST).is_file()
+                and (gaps := owner_policy_gaps(root.parent))
+            ):
+                refuse(
+                    d,
+                    "policies_outdated",
+                    "edit",
+                    gaps,
+                    f"{d.name} is written by its metric's owners (edit: owner), "
+                    f"but {POLICIES} lacks the budget_owner role, its rule's "
+                    "output or the writers rule's exclusion of edit: owner, so "
+                    "no owner write is decided as the core decides it",
+                    POLICIES_SUGGESTION,
+                    area="budgets",
+                )
+        else:
+            entity, key = doc["entity"], doc["key"]
+            if (
+                unknown(d, "key", key, dimensions, "dimension")
+                or entity not in dimensions
+            ):
+                continue
+            model = dimensions[entity].model or dimensions[entity].owner
+            keys = primary_keys(entity)
+            key_field = dimensions[key]
+            other_model = (key_field.model or key_field.owner) != model
+            if other_model or not key_field.primary_key:
+                refuse(
+                    d,
+                    "key_other_model" if other_model else "key_not_unique",
+                    "key",
+                    key,
+                    "The key must be a primary key dimension in the entity's AML model",
+                    nearest(
+                        key, keys, f"Declare a primary_key: true dimension in {model}."
+                    ),
+                )
+
+    declared_secrets: set[str] | None = set()
+    if connections:
+        manifest = root.parent / "secrets.yml"
+        try:
+            declared_secrets = (
+                {secret.name for secret in read_entries(manifest)}
+                if manifest.is_file()
+                else None
+            )
+        except SecretsError:
+            declared_secrets = None
+        if declared_secrets is None:
+            for d in connections.values():
+                refuse(
+                    d,
+                    "secrets_invalid",
+                    "secret_names",
+                    "invalid" if manifest.is_file() else "missing",
+                    "Connection secret names require a valid secrets.yml manifest",
+                    "Create or correct secrets.yml using names only, "
+                    "with used_by: [jobs].",
+                )
+    for d in connections.values():
+        doc = d.document
+        if doc["kind"] != "http":
+            refuse(
+                d,
+                "kind_unsupported",
+                "kind",
+                doc["kind"],
+                "Only HTTP connections are supported",
+                "http",
+            )
+        if problem := origin_problem(doc["origin"]):
+            refuse(
+                d,
+                "origin_invalid",
+                "origin",
+                doc["origin"],
+                problem,
+                "https://crm.example.com",
+            )
+        if len(doc["secret_names"]) != 1:
+            refuse(
+                d,
+                "secrets_invalid",
+                "secret_names",
+                len(doc["secret_names"]),
+                "An HTTP connection declares exactly one credential",
+                f"Keep CONNECTION__{d.name.upper()}__TOKEN or "
+                f"CONNECTION__{d.name.upper()}__API_KEY, not both.",
+            )
+        for name in doc["secret_names"]:
+            if not connection_secret(d.name, name):
+                refuse(
+                    d,
+                    "secret_name_invalid",
+                    "secret_names",
+                    name,
+                    "Connection secret names match the upper-cased file stem",
+                    f"CONNECTION__{d.name.upper()}__TOKEN",
+                )
+            elif declared_secrets is not None and name not in declared_secrets:
+                refuse(
+                    d,
+                    "secret_undeclared",
+                    "secret_names",
+                    name,
+                    "Every connection secret name is declared in secrets.yml",
+                    f"Declare {name} in secrets.yml with used_by: [jobs].",
+                )
+        operation_names = [entry["operation"] for entry in doc["allow"]]
+        for name in sorted(
+            {n for n in operation_names if operation_names.count(n) > 1}
+        ):
+            refuse(
+                d,
+                "operation_duplicate",
+                "allow.operation",
+                name,
+                "Operation names are unique in a connection",
+                f"Keep one operation named {name}.",
+            )
+        for entry in doc["allow"]:
+            path = entry["path"]
+            if not re.fullmatch(
+                r"/(?:[A-Za-z0-9._~!$&'()*+,;=:@/-]|\{[a-z][a-z0-9_]*\})*", path
+            ) or any(token in path for token in ("..", "//")):
+                refuse(
+                    d,
+                    "path_invalid",
+                    f"allow.{entry['operation']}.path",
+                    path,
+                    "Paths start with / and have no query, traversal "
+                    "or ambiguous placeholders",
+                    "/tasks",
+                )
+
+    for d in definitions["actions"].values():
+        doc = d.document
+        target = doc["target"]
+        if "records" in target:
+            if unknown(d, "target.records", target["records"], records, "record_type"):
+                continue
+            record = records[target["records"]].document
+            if "attach" not in record and record.get("entity") != doc["entity"]:
+                compatible = [
+                    name
+                    for name, r in records.items()
+                    if r.document.get("entity") == doc["entity"]
+                ]
+                refuse(
+                    d,
+                    "entity_mismatch",
+                    "target.records",
+                    target["records"],
+                    "An action and its record type attach to the same entity",
+                    nearest(
+                        target["records"],
+                        compatible,
+                        "Use a record type on the action's entity.",
+                    ),
+                )
+            field_record = record
+            if explanation := target.get("explanation"):
+                if unknown(
+                    d, "target.explanation", explanation, records, "record_type"
+                ):
+                    continue
+                field_record = records[explanation].document
+                source = record.get("attach")
+                attachment = field_record.get("attach")
+                if (
+                    explanation == target["records"]
+                    or not source
+                    or not follow_up_status(record)
+                    or not attachment
+                    or (
+                        attachment["metrics"] != "any"
+                        and (
+                            source["metrics"] == "any"
+                            or not qualified_metrics(source["metrics"]).issubset(
+                                qualified_metrics(attachment["metrics"])
+                            )
+                        )
+                    )
+                    or (source["date"] == "range" and attachment["date"] == "point")
+                    or any(
+                        field.get("required", False) and field["name"] != "text"
+                        for field in field_record["fields"]
+                    )
+                ):
+                    refuse(
+                        d,
+                        "invalid",
+                        "target.explanation",
+                        explanation,
+                        "An explanation attaches a text annotation to every metric "
+                        "and date accepted by its follow-up type",
+                        "Declare annotation on the follow-up's metrics and dates.",
+                    )
+                    continue
+                if (
+                    len(doc["fields"]) != 1
+                    or doc["fields"][0]["name"] != "text"
+                    or doc["fields"][0]["type"] != "text"
+                    or not doc["fields"][0].get("required", False)
+                ):
+                    refuse(
+                        d,
+                        "invalid",
+                        "fields",
+                        doc["fields"],
+                        "A follow-up explanation requires one text field called text",
+                        "Declare text as type: text with required: true.",
+                    )
+                    continue
+            fields = {f["name"]: f for f in field_record["fields"]}
+            for field in doc["fields"]:
+                name = field["name"]
+                if name not in fields:
+                    refuse(
+                        d,
+                        "field_unknown",
+                        f"fields.{name}",
+                        name,
+                        "Every action field exists on the record type",
+                        nearest(
+                            name, fields, "Declare the field on the record type first."
+                        ),
+                    )
+                elif suggestion := wider(field, fields[name]):
+                    refuse(
+                        d,
+                        "field_wider",
+                        f"fields.{name}",
+                        field,
+                        "Action types and limits must be no wider than the record type",
+                        suggestion,
+                    )
+        else:
+            if unknown(
+                d, "target.connection", target["connection"], connections, "connection"
+            ):
+                continue
+            connection = connections[target["connection"]]
+            operations = {e["operation"]: e for e in connection.document["allow"]}
+            if unknown(
+                d, "target.operation", target["operation"], operations, "operation"
+            ):
+                continue
+            action_fields = {f["name"] for f in doc["fields"]}
+            for name in re.findall(
+                r"\{([^{}]+)\}", operations[target["operation"]]["path"]
+            ):
+                if name not in action_fields:
+                    refuse(
+                        connection,
+                        "path_field_unknown",
+                        f"allow.{target['operation']}.path",
+                        name,
+                        f"Every action using this operation must declare {name}; "
+                        f"{d.name} does not",
+                        f"Add field {name} to actions/{d.name}.yml "
+                        "or remove its placeholder.",
+                    )
+
+    values = read_metric_values(root) if definitions["alerts"] else {}
+    for d in definitions["alerts"].values():
+        doc, metric = d.document, d.document["metric"]
+        missing = unknown(d, "metric", metric, metrics, "metric")
+        dataset = datasets[metrics[metric]] if not missing else None
+        available = {
+            name
+            for name, f in dimensions.items()
+            if dataset and (f.owner in dataset.models or f.owner == dataset.name)
+        }
+        for dim in doc.get("by", []):
+            if (
+                not unknown(d, "by", dim, dimensions, "dimension")
+                and dataset
+                and dim not in available
+            ):
+                refuse(
+                    d,
+                    "dimension_other_dataset",
+                    "by",
+                    dim,
+                    "Alert breakdown dimensions belong to the metric's dataset",
+                    nearest(dim, available, "Omit by to check the total."),
+                )
+        if (
+            dataset
+            and doc["when"].get("outside") == "expected"
+            and expected_range(values, f"{dataset.name}.{metric.rsplit('.', 1)[-1]}")
+            is None
+        ):
+            refuse(
+                d,
+                "expected_range_undeclared",
+                "when.outside",
+                doc["when"]["outside"],
+                f"Set a valid metrics.{dataset.name}.{metric.rsplit('.', 1)[-1]}"
+                ".expected range in semantic/metric_values.yml",
+                "use above or below with a threshold",
+            )
+        if "follow_up" not in doc:
+            continue
+        name = doc["follow_up"]["records"]
+        if unknown(d, "follow_up.records", name, records, "record_type"):
+            continue
+        record = records[name].document
+        if not permits(record, metric) or not follow_up_status(record):
+            compatible = [
+                n
+                for n, r in records.items()
+                if permits(r.document, metric) and follow_up_status(r.document)
+            ]
+            refuse(
+                d,
+                "follow_up_type",
+                "follow_up.records",
+                name,
+                "Follow-up records attach to this metric and have a choice status "
+                "with open and done",
+                nearest(
+                    name,
+                    compatible,
+                    "Use attach: {metrics: any, date: point, narrow_by: []} "
+                    "and declare "
+                    "{name: status, type: choice, options: [open, done]}.",
+                ),
+            )
+    return found

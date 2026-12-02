@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "The frontmatter of a term file in terms/, project format 1",
+  "description": "A term file defines a concept with no field behind it. Its body, after the frontmatter, is the definition.",
+  "type": "object",
+  "required": ["name", "aliases", "related", "owner"],
+  "additionalProperties": false,
+  "properties": {
+    "labels": {
+      "description": "The project's labels on this resource, each declared in labels.yml. Labels organize; they never decide access.",
+      "type": "array",
+      "uniqueItems": true,
+      "maxItems": 20,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]{0,62}$",
+        "patternErrorMessage": "a label is named in snake_case, 1 to 63 characters, like shopify"
+      },
+      "suggestion": "Use labels: [shopify], with each name declared in labels.yml."
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^[A-ZÀ-ÖØ-Þ](.*\\S)?$",
+      "patternErrorMessage": "a term's name is a singular noun in sentence case, like Cohort"
+    },
+    "aliases": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "related": {
+      "description": "The metrics and dimensions the term belongs with, as dataset.field.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+        "patternErrorMessage": "a related entry is dataset.field, like ecommerce_customers.cohort_retention_rate"
+      }
+    },
+    "owner": {
+      "type": "string",
+      "pattern": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$",
+      "patternErrorMessage": "an owner is an email address, like data@example.com"
+    },
+    "template": {
+      "description": "Set on a term copied from a template.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*@[1-9][0-9]*$",
+      "patternErrorMessage": "template is the template and its major version, like ecommerce@1"
+    },
+    "group": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*$",
+      "patternErrorMessage": "group is a lowercase name, like name_patterns",
+      "suggestion": "Use name_patterns or another lowercase group name."
+    }
+  }
+}

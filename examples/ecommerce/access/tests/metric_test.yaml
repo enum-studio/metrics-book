@@ -1,0 +1,26 @@
+name: MetricOwnership
+description: Only admin assigns owners by default; a team tag alone grants no authority.
+principals:
+  admin: { id: admin, roles: [admin] }
+  member: { id: member, roles: [finance_viewer] }
+resources:
+  finance_metric:
+    kind: metric
+    id: ecommerce_sales.total_net_sales_excl_vat
+    attr: { owner_team: finance }
+tests:
+  - name: Assigning requires a policy grant
+    input:
+      principals: [admin, member]
+      resources: [finance_metric]
+      actions: [assign_owner, delete]
+    expected:
+      - principals: [admin]
+        resources: [finance_metric]
+        actions: { assign_owner: EFFECT_ALLOW }
+      - principals: [member]
+        resources: [finance_metric]
+        actions: { assign_owner: EFFECT_DENY }
+      - principals: [admin, member]
+        resources: [finance_metric]
+        actions: { delete: EFFECT_DENY }

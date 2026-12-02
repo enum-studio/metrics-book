@@ -1,0 +1,76 @@
+---
+// A screenshot of the live demo on sample data, from public/shots/ (made by
+// scripts/encode-shots.sh). Wide captures on a tablet and up, framed at 5:4
+// from the right so the app's sidebar falls outside and the screen itself
+// reads larger; the phone capture of the same screen below 640px, as the front
+// page's tour does.
+interface Props {
+  /** The capture's name in public/shots/, such as "overview". */
+  shot: string;
+  alt: string;
+  /** The whole screen at 16:10, sidebar and all, for a large capture. */
+  whole?: boolean;
+  /** Load at once, for a capture above the fold. */
+  eager?: boolean;
+}
+
+const { shot, alt, whole = false, eager = false } = Astro.props;
+---
+
+<figure class:list={["card", "shot", { whole }]}>
+  <picture>
+    <source
+      media="(max-width: 639px)"
+      type="image/avif"
+      srcset={`/shots/${shot}-phone-390.avif 390w, /shots/${shot}-phone-780.avif 780w`}
+      sizes="86vw"
+    />
+    <source
+      media="(max-width: 639px)"
+      type="image/webp"
+      srcset={`/shots/${shot}-phone-390.webp 390w, /shots/${shot}-phone-780.webp 780w`}
+      sizes="86vw"
+    />
+    <source
+      type="image/avif"
+      srcset={`/shots/${shot}-1280.avif 1280w, /shots/${shot}-2560.avif 2560w`}
+      sizes={whole ? "(min-width: 1200px) 1100px, 92vw" : "(min-width: 1200px) 720px, 90vw"}
+    />
+    <img
+      src={`/shots/${shot}-1280.webp`}
+      srcset={`/shots/${shot}-1280.webp 1280w, /shots/${shot}-2560.webp 2560w`}
+      sizes={whole ? "(min-width: 1200px) 1100px, 92vw" : "(min-width: 1200px) 720px, 90vw"}
+      width="1280"
+      height="800"
+      loading={eager ? "eager" : "lazy"}
+      decoding="async"
+      alt={alt}
+    />
+  </picture>
+</figure>
+
+<style>
+  .shot {
+    overflow: hidden;
+    margin: 0;
+  }
+  img {
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 5 / 4;
+    object-fit: cover;
+    object-position: top right;
+  }
+  .whole img {
+    aspect-ratio: 1280 / 800;
+    object-position: top left;
+  }
+  @media (max-width: 639px) {
+    img,
+    .whole img {
+      aspect-ratio: 390 / 470;
+      object-position: top;
+    }
+  }
+</style>

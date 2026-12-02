@@ -1,0 +1,129 @@
+---
+// "Works with" on a product page: the projects and agents this part really
+// runs on, as name tiles in our own type with what each does here. No
+// third-party marks: none are in the repository, and none may be copied
+// without a licence. A page picks its names; a role overrides the default
+// line. test_product_kit.py checks no tile sits alone at any width. The link
+// goes to /integrations/, which lists every one.
+import { LINKS } from "../../links";
+import { WORKS_WITH, type WorksWithName } from "./works-with";
+
+interface Props {
+  /** The names this part runs on, each with its default line or a page's own. */
+  items: (WorksWithName | { name: WorksWithName; role: string })[];
+  id?: string;
+  title?: string;
+}
+
+const { items, id = "works-with", title = "Integrates with your whole stack" } = Astro.props;
+const tiles = items.map((item) =>
+  typeof item === "string" ? { name: item, role: WORKS_WITH[item] } : item,
+);
+
+// Columns that divide the count where one does; otherwise the most columns
+// that leave at least two tiles on the last row, which is centred. Up to five
+// across on a wide screen, three on a tablet, two on a phone; an odd count on
+// a phone stacks in one column, so no tile ever sits alone.
+const columns = (most: number): number => {
+  const count = tiles.length;
+  if (count <= most) return count;
+  for (let n = most; n >= 2; n -= 1) if (count % n === 0) return n;
+  for (let n = most; n >= 2; n -= 1) if (count % n !== 1) return n;
+  return most === 2 ? 1 : most + 1;
+};
+const grid = `--wide: ${String(columns(5))}; --mid: ${String(columns(3))}; --phone: ${String(columns(2))}`;
+---
+
+<section class="sec" id={id} aria-labelledby={`${id}-h`}>
+  <div class="wrap">
+    <div class="head">
+      <h2 id={`${id}-h`} class="h2 small">{title}</h2>
+      {
+        Astro.slots.has("default") && (
+          <p>
+            <slot />
+          </p>
+        )
+      }
+    </div>
+    <ul class="tiles" role="list" style={grid}>
+      {
+        tiles.map((tile) => (
+          <li class="panel tile" data-works-with={tile.name}>
+            <b>{tile.name}</b>
+            <span>{tile.role}</span>
+          </li>
+        ))
+      }
+    </ul>
+    <p class="more"><a href={LINKS.integrations}>See every integration</a></p>
+  </div>
+</section>
+
+<style>
+  .tiles {
+    --columns: var(--wide);
+    --gap: var(--space-4);
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: var(--gap);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .tiles > li {
+    flex: 0 0 calc((100% - (var(--columns) - 1) * var(--gap)) / var(--columns));
+    min-width: 0;
+  }
+  @media (max-width: 959px) {
+    .tiles {
+      --columns: var(--mid);
+    }
+  }
+  .tile {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    padding: var(--space-5) var(--space-6);
+  }
+  b {
+    color: var(--ink);
+    font-size: var(--type-heading);
+    font-weight: 600;
+    line-height: 1.3;
+    letter-spacing: -0.01em;
+  }
+  span {
+    font-size: var(--type-ui);
+    line-height: 1.5;
+  }
+  @media (min-width: 960px) {
+    b {
+      white-space: nowrap;
+    }
+  }
+  @media (max-width: 639px) {
+    .tiles {
+      --columns: var(--phone);
+      --gap: var(--space-3);
+    }
+    .tile {
+      padding: var(--space-4);
+    }
+    b {
+      font-size: var(--type-body);
+    }
+  }
+  .more {
+    margin: var(--space-7) 0 0;
+    text-align: center;
+  }
+  .more a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap);
+    font-weight: 500;
+  }
+</style>

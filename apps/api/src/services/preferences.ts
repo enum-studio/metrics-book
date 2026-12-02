@@ -1,0 +1,154 @@
+import type { Pool } from "pg";
+import { z } from "zod";
+import type { Authorizer } from "../access/authorize.js";
+import type { Principal } from "../access/principal.js";
+import type { AuditLog } from "../audit/audit-log.js";
+import { inputEcho } from "./input-echo.js";
+import { guarded } from "./admin-action.js";
+import { notFound, ServiceError, unavailable } from "./query.js";
+
+export const themeChoice = z.enum(["system", "light", "dark"]);
+export const profile = z.object({
+  kind: z.enum(["person", "anonymous"]),
+  id: z.string(),
+  email: z.string(),
+  name: z.string(),
+  theme: themeChoice,
+  may_admin: z.boolean(),
+  page_read_concurrency: z.number().int().min(1).max(4).optional(),
+});
+type Person = Omit<z.infer<typeof profile>, "may_admin" | "kind">;
+
+export function requireSession(
+  principal: Principal,
+  message = "Use your own signed-in browser session to read or change your preferences.",
+): void {
+  if (principal.kind !== "person" || principal.via !== "browser")
+    throw new ServiceError(403, "forbidden", message);
+}
+
+export const THEME_SUGGESTION =
+  'Send Content-Type: application/json with {"theme":"system"}, {"theme":"light"} or {"theme":"dark"}.';
+const ADMIN_ACTIONS = [
+  "manage_credentials",
+  "revoke_connection",
+  "read_audit",
+  "test_alerts",
+] as const;
+
+export function createPreferences({
+  pool,
+  authorizer,
+  audit,
+  defaultTheme = "system",
+}: {
+  pool: Pool;
+  authorizer: Authorizer;
+  audit: AuditLog;
+  defaultTheme?: "system" | "light" | "dark";
+}) {
+  const session = (principal: Principal, requestId: string) =>
+    guarded(async () => {
+      try {
+        requireSession(principal);
+      } catch (error) {
+        await audit.record({
+          principal,
+          requestId,
+          action: "preferences",
+          resource: { kind: "person", id: principal.id },
+          decision: "deny",
+          status: "forbidden",
+          reason: "session_required",
+        });
+        throw error;
+      }
+    });
+  const preferences = (
+    principal: Principal,
+    requestId: string,
+    change?: { theme: unknown },
+  ) =>
+    guarded(async () => {
+      await session(principal, requestId);
+      const record = (
+        decision: "allow" | "deny",
+        status: string,
+        reason?: string,
+      ) =>
+        audit.record({
+          principal,
+          requestId,
+          action: change === undefined ? "get_me" : "set_preferences",
+          resource: { kind: "person", id: principal.id },
+          decision,
+          status,
+          ...(reason !== undefined && { reason }),
+        });
+      let may_admin: boolean | undefined;
+      try {
+        const decisions = await authorizer.authorize(
+          principal,
+          { admin: ADMIN_ACTIONS, ops: ["read"] },
+          [
+            { kind: "admin", id: "preferences", attr: {} },
+            { kind: "ops", id: "stack", attr: {} },
+          ],
+        );
+        may_admin = decisions.some((allowed) => allowed);
+      } catch (cause) {
+        await record("deny", "unavailable", "authorizer_unavailable");
+        throw unavailable(cause);
+      }
+      await record("allow", "decided", "own_session");
+      let person: (Person & { theme_chosen: boolean }) | undefined;
+      try {
+        ({
+          rows: [person],
+        } =
+          change === undefined
+            ? await pool.query<Person & { theme_chosen: boolean }>(
+                'select id, email, name, theme, theme_chosen from "user" where id = $1',
+                [principal.id],
+              )
+            : await pool.query<Person & { theme_chosen: boolean }>(
+                'update "user" set theme = $1, theme_chosen = true, updated_at = clock_timestamp() where id = $2 returning id, email, name, theme, theme_chosen',
+                [change.theme, principal.id],
+              ));
+        if (person === undefined) throw notFound("not_found");
+      } catch (cause) {
+        const refused =
+          typeof cause === "object" &&
+          cause !== null &&
+          "code" in cause &&
+          ["23514", "23502", "22021"].includes(String(cause.code));
+        const error = refused
+          ? new ServiceError(
+              400,
+              "invalid_body",
+              "Choose system, light or dark for your theme.",
+              undefined,
+              {
+                field: "theme",
+                value: inputEcho(change?.theme),
+                rule: "user_theme_check; theme must not be null and must be valid text",
+                suggestion: THEME_SUGGESTION,
+              },
+            )
+          : cause instanceof ServiceError
+            ? cause
+            : unavailable(cause);
+        await record("allow", error.code);
+        throw error;
+      }
+      await record("allow", "ok");
+      const { theme_chosen, ...profile } = person;
+      return {
+        kind: "person" as const,
+        ...profile,
+        theme: theme_chosen ? profile.theme : defaultTheme,
+        may_admin,
+      };
+    });
+  return Object.assign(preferences, { requireSession: session });
+}

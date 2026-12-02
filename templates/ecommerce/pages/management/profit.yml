@@ -1,0 +1,69 @@
+# template: ecommerce@1
+page: Profit
+subpages:
+  - by-market
+filters:
+  - period
+  - compare
+sections:
+  - blocks:
+      - kpi_tiles:
+          query_together: true
+          metrics:
+            - total_expected_contribution_profit_excl_vat
+            - expected_contribution_margin_rate
+            - gross_margin_rate
+            - average_expected_contribution_profit_per_order_excl_vat
+  - title: Contribution over time
+    blocks:
+      - trend:
+          grain: month
+          metrics:
+            - total_expected_contribution_profit_excl_vat
+            - plan_total_expected_contribution_profit_excl_vat
+            - plan_variance_of_total_expected_contribution_profit_excl_vat
+  - title: From gross sales to net sales
+    blocks:
+      - table:
+          rows: fct_orders_base__orders.sales_channel
+          columns:
+            - metric: total_net_sales_excl_vat
+              bar: true
+            - total_gross_sales_excl_vat
+            - total_discounts_excl_vat
+            - total_net_sales_before_refunds_excl_vat
+            - total_refunds_excl_vat
+      - trend:
+          grain: month
+          annotations: false
+          metrics:
+            - total_markdowns_excl_vat
+            - total_promotional_discounts_excl_vat
+  - title: Costs behind contribution
+    blocks:
+      - prose:
+          text: Compare these amounts by date because marketing spend and orders share a date but have separate channel definitions.
+      - table:
+          rows: dim_ecommerce_high_level__dates.calendar_date
+          columns:
+            - total_gross_profit_excl_vat
+            - total_cost_of_goods_sold_excl_vat
+            - total_shipping_revenue_excl_vat
+            - total_order_costs_excl_vat
+            - total_return_costs_excl_vat
+            - total_expected_return_losses_excl_vat
+            - total_expected_contribution_before_marketing_excl_vat
+      - trend:
+          grain: month
+          annotations: false
+          metrics:
+            - total_marketing_spend_excl_vat
+            - share_of_net_sales_with_cost_recorded
+  - title: What first orders earn
+    blocks:
+      - trend:
+          grain: month
+          annotations: false
+          metrics:
+            - total_first_order_contribution_profit_excl_vat
+            - first_order_contribution_to_acquisition_cost_ratio

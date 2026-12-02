@@ -1,0 +1,52 @@
+---
+// metricsbook.io's header (apps/site), on every page of the public docs, with
+// Starlight's search in its tools slot. The theme switch sits in the footer
+// and in Starlight's phone menu, so the header matches the front page's.
+// Starlight's sidebar button stays where Starlight puts it, at the header's
+// end on a phone.
+import Search from "@astrojs/starlight/components/Search.astro";
+import SiteHeader from "../../../site/src/components/SiteHeader.astro";
+import "../../../site/src/styles/chrome.css";
+---
+
+<SiteHeader wide>
+  <div class="tools" slot="tools"><Search /></div>
+</SiteHeader>
+
+<style>
+  .tools {
+    display: flex;
+    align-items: center;
+    margin-inline-end: var(--space-2);
+  }
+</style>
+
+<style is:global>
+  /* SiteHeader's row is 36px with 16px above and below. Starlight places the
+     sidebar and the page under this height. */
+  :root {
+    --sl-nav-height: 4.25rem;
+  }
+  .page > header.header {
+    padding: 0;
+  }
+  /* From 960px the header shows its menus: over the sidebar, so an open menu
+     is not hidden behind it. */
+  @media (min-width: 60rem) {
+    .page > header.header {
+      z-index: calc(var(--sl-z-index-menu) + 1);
+    }
+  }
+  @media (max-width: 49.99rem) {
+    :root[data-has-sidebar] .page > header.header {
+      padding-inline-end: calc(var(--sl-nav-pad-x) + var(--sl-menu-button-size));
+    }
+  }
+  /* Below 640px there is no room beside the search and the menu button: the
+     phone menu's foot offers the demo instead (PublicMobileMenuFooter.astro). */
+  @media (max-width: 39.99rem) {
+    :root[data-has-sidebar] [data-menus] .end > .btn {
+      display: none;
+    }
+  }
+</style>

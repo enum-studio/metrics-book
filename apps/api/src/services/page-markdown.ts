@@ -1,0 +1,917 @@
+import {
+  guideRanges,
+  pageFilters,
+  rangeFilter,
+  trendGrain,
+  type FilterSearch,
+} from "@metrics-book/charts/page-filters";
+import {
+  ANONYMOUS_ANSWER_BYTES,
+  demoRefusal,
+  demoResultTooLarge,
+} from "../http/anonymous-refusals.js";
+import type { CatalogBlock } from "../access/page-catalog.js";
+import type { Principal } from "../access/principal.js";
+import type { PageAnswer } from "./pages.js";
+import type { QueryService } from "./query.js";
+import { ServiceError } from "./service-error.js";
+import type { CatalogService } from "./catalog.js";
+import type { RecordAnswer, RecordService } from "./records.js";
+import type { createAlertService } from "./alerts.js";
+import type { MetricAnswer } from "./catalog-shapes.js";
+import type { AreaAnswer, BookAnswer } from "./book.js";
+import {
+  explainBridge,
+  explainDrivers,
+  type ExplainReaders,
+  MAX_LINES,
+  rangeValueAql,
+  readValue,
+} from "./metric-explain.js";
+
+const cell = (value: unknown): string => {
+  if (value === null || value === undefined) return "";
+  return (typeof value === "string" ? value : JSON.stringify(value))
+    .replaceAll("|", "\\|")
+    .replaceAll(/\r?\n/g, " ");
+};
+const recordKey = (value: unknown): string | null => {
+  if (value === null || value === undefined) return null;
+  if (
+    typeof value === "string" ||
+    typeof value === "number" ||
+    typeof value === "boolean"
+  )
+    return String(value);
+  throw new Error("A record table key must be a scalar value.");
+};
+const prose = (value: unknown): string => {
+  if (typeof value !== "string")
+    throw new Error("A page prose input is not text");
+  return value;
+};
+const markdownRow = (row: readonly unknown[]) =>
+  `| ${row.map(cell).join(" | ")} |`;
+export const markdownTable = (
+  headers: readonly unknown[],
+  rows: readonly (readonly unknown[])[],
+) => [headers, headers.map(() => "---"), ...rows].map(markdownRow).join("\n");
+
+type Definition = { key: string; definition: string | null };
+
+/** A change as text: one decimal of a percent, or empty without a comparison. */
+export const changeText = (current: unknown, prior: unknown) =>
+  current === null ||
+  current === undefined ||
+  prior === null ||
+  prior === undefined ||
+  Number(prior) === 0
+    ? ""
+    : `${(((Number(current) - Number(prior)) / Math.abs(Number(prior))) * 100).toFixed(1)}%`;
+const share = (value: number | null) =>
+  value === null ? "" : ` (${(value * 100).toFixed(1)}%)`;
+const minutes = (value: number | null) =>
+  value === null ? "" : `, ${String(Math.max(1, Math.round(value)))} min`;
+const fetchPath = (path: string) => `get_page("${path}")`;
+/** ", now 12.5, change 3.0%" for a metric with a value, else nothing. */
+const valueText = (metric: {
+  value: string | null;
+  comparison: string | null;
+}) => {
+  if (metric.value === null) return "";
+  const change = changeText(metric.value, metric.comparison);
+  return `, now ${cell(metric.value)}${change ? `, change ${change}` : ""}`;
+};
+/** The dates the values read, and a note when the cap left values out. */
+const periodText = (answer: {
+  period?: BookAnswer["period"];
+  values_truncated?: boolean;
+}) =>
+  answer.period === undefined
+    ? ""
+    : `Values: ${answer.period.from} to ${answer.period.to}${answer.period.comparison_from === null ? "" : `, change against ${answer.period.comparison_from} to ${String(answer.period.comparison_to)}`}.${answer.values_truncated ? " Some values were not read: the answer reads at most 20 datasets." : ""}`;
+type Unperiodized<T> = Omit<T, "period" | "values_truncated" | "values_read"> &
+  Partial<Pick<BookAnswer, "period" | "values_truncated">>;
+
+/** get_page("book"): the start guide, then the areas, then the other guides, each a path to fetch. */
+export function renderBookMarkdown(book: Unperiodized<BookAnswer>) {
+  const [start, ...others] = book.guides;
+  const guide = (entry: BookAnswer["guides"][number]) =>
+    `- ${entry.title}: ${entry.subtitle}${entry.headline === null || entry.headline.value === null ? "" : ` Headline: \`${entry.headline.dataset}.${entry.headline.metric}\`${valueText(entry.headline)}.`} Read it with ${fetchPath(entry.path)}${minutes(entry.reading_minutes)}.`;
+  return (
+    [
+      "# Metrics Book",
+      "The guides explain how the business works and how its metrics relate. Read the start guide first, then the area your question belongs to.",
+      periodText(book),
+      ...(start ? ["## Start guide", guide(start)] : []),
+      ...(book.areas.length
+        ? [
+            "## Areas",
+            book.areas
+              .map(
+                (area) =>
+                  `- ${area.label}: ${area.line ?? ""} Question: ${area.question}${area.headline.length ? ` Headline: ${area.headline.map((metric) => `${metric.label ?? metric.metric} (\`${metric.dataset}.${metric.metric}\`${valueText(metric)})`).join(", ")}.` : ""} ${String(area.metric_count)} metrics. Read it with ${fetchPath(`book/areas/${area.name}`)}${minutes(area.reading_minutes)}.`,
+              )
+              .join("\n"),
+          ]
+        : []),
+      ...(others.length
+        ? ["## Other guides", others.map(guide).join("\n")]
+        : []),
+    ]
+      .filter(Boolean)
+      .join("\n\n") + "\n"
+  );
+}
+
+/** get_page("book/areas/<area>"): its question, its sum, and its metrics by tier, critical first. */
+export function renderAreaMarkdown(area: Unperiodized<AreaAnswer>) {
+  const sum = area.sum;
+  const sumValue = sum === null ? "" : valueText(sum.metric).slice(2);
+  return (
+    [
+      `# ${area.label}`,
+      area.line ?? "",
+      `Question: ${area.question}`,
+      area.owner ? `Steered by: ${area.owner}.` : "",
+      periodText(area),
+      ...(sum
+        ? [
+            "## Where it sits",
+            `${sum.terms
+              .map((term, index) =>
+                term.visible
+                  ? `${term.sign === -1 ? "- " : index ? "+ " : ""}${term.label}`
+                  : "Not visible to you",
+              )
+              .join(
+                " ",
+              )} = ${sum.metric.label ?? sum.metric.metric}${sumValue ? ` (${sumValue})` : ""}`,
+          ]
+        : []),
+      ...area.tiers.flatMap((tier) => [
+        `## ${tier.heading}`,
+        tier.metrics
+          .map(
+            (metric) =>
+              `- ${metric.label ?? metric.metric} (\`${metric.dataset}.${metric.metric}\`${metric.importance ? `, ${metric.importance}` : ""}${valueText(metric)}): ${metric.summary ?? ""}`,
+          )
+          .join("\n"),
+      ]),
+    ]
+      .filter(Boolean)
+      .join("\n\n") + "\n"
+  );
+}
+export function renderPageMarkdown(
+  page: Pick<PageAnswer, "title" | "subtitle">,
+  filters: string,
+  sections: { title?: string; blocks: string[] }[],
+  metrics: Map<string, Definition>,
+) {
+  return (
+    [
+      `# ${page.title}`,
+      page.subtitle,
+      filters,
+      ...sections.flatMap((section) => [
+        section.title ? `## ${section.title}` : "",
+        ...section.blocks,
+      ]),
+      ...(metrics.size
+        ? [
+            "## Metrics on this page",
+            [...metrics]
+              .map(
+                ([name, metric]) =>
+                  `- ${metric.key} (\`${name}\`): ${metric.definition ?? ""}`,
+              )
+              .join("\n"),
+          ]
+        : []),
+    ]
+      .filter(Boolean)
+      .join("\n\n") + "\n"
+  );
+}
+
+type Deps = {
+  queries: Pick<QueryService, "queryDataset" | "weekStarts">;
+  catalog: Pick<
+    CatalogService,
+    "getMetric" | "catalogTree" | "getTerm" | "getDataset" | "metricEdges"
+  >;
+  records: Pick<RecordService, "listByKeys">;
+  alerts: Pick<ReturnType<typeof createAlertService>, "evaluate">;
+  now?: () => Date;
+};
+const object = (value: unknown): Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value)
+    ? Object.fromEntries(Object.entries(value))
+    : {};
+const refs = (value: unknown): { dataset: string; metric: string }[] => {
+  if (Array.isArray(value)) return value.flatMap(refs);
+  const entry = object(value);
+  return typeof entry.dataset === "string" && typeof entry.metric === "string"
+    ? [{ dataset: entry.dataset, metric: entry.metric }]
+    : Object.values(entry).flatMap(refs);
+};
+
+const ANONYMOUS_EXPORT_DEADLINE_MS = 15_000;
+const ANONYMOUS_EXPORT_WORK = 256;
+
+/** The page's readers all keep the caller's principal, including record and alert reads. */
+export function createPageMarkdown(deps: Deps) {
+  return async function pageMarkdown(
+    principal: Principal,
+    page: PageAnswer,
+    filters: FilterSearch = {},
+    parameter?: string,
+    context?: { requestId: string; responseSignal?: AbortSignal },
+  ) {
+    const anonymous = principal.kind === "anonymous";
+    const deadline = anonymous
+      ? AbortSignal.any([
+          AbortSignal.timeout(ANONYMOUS_EXPORT_DEADLINE_MS),
+          ...(context?.responseSignal ? [context.responseSignal] : []),
+        ])
+      : undefined;
+    let work = 0;
+    let bytes = 0;
+    function reserve(count = 1) {
+      if (!deadline) return;
+      if (deadline.aborted)
+        throw demoRefusal(
+          "demo_busy",
+          work,
+          "The public export deadline ended.",
+        );
+      work += count;
+      if (work > ANONYMOUS_EXPORT_WORK)
+        throw new ServiceError(
+          400,
+          "demo_result_too_large",
+          "The page exceeds the public demo's export work allowance.",
+          undefined,
+          {
+            field: "export_work",
+            value: work,
+            rule: `An anonymous export can perform at most ${String(ANONYMOUS_EXPORT_WORK)} units of work.`,
+            suggestion: "Export a smaller page or sign in.",
+          },
+        );
+    }
+    function countBytes(text: string) {
+      if (!anonymous) return;
+      bytes += Buffer.byteLength(text);
+      if (bytes > ANONYMOUS_ANSWER_BYTES) throw demoResultTooLarge(bytes);
+    }
+    function read<T>(operation: () => Promise<T>): Promise<T> {
+      reserve();
+      return operation();
+    }
+    async function mapReads<T, Result>(
+      entries: readonly T[],
+      operation: (entry: T) => Promise<Result>,
+    ) {
+      if (!anonymous) return Promise.all(entries.map(operation));
+      const results = [];
+      for (const entry of entries) results.push(await operation(entry));
+      return results;
+    }
+    async function query(input: Parameters<QueryService["queryDataset"]>[1]) {
+      reserve();
+      // Release each child answer's lease after reading it; the next query
+      // shares the parent admission but has its own answer and execution ID.
+      if (!deadline) return deps.queries.queryDataset(principal, input);
+      const child = new AbortController();
+      try {
+        return await deps.queries.queryDataset(principal, input, {
+          requestId: context?.requestId,
+          responseSignal: AbortSignal.any([deadline, child.signal]),
+        });
+      } finally {
+        child.abort();
+      }
+    }
+
+    const today = (deps.now?.() ?? new Date()).toISOString().slice(0, 10);
+    const barred = pageFilters(page.filter_definitions ?? [], filters, {
+      today,
+      weekStarts: deps.queries.weekStarts,
+      shown: page.filters,
+    });
+    // A guide has no filter bar: it reads the last 90 days against the same
+    // days a year before (G4), whatever the shell's period filter says.
+    const guide = page.kind === "guide" ? guideRanges(today) : null;
+    const applied =
+      guide === null
+        ? barred
+        : {
+            ...barred,
+            compare: "prior_year" as const,
+            range: guide.range,
+            comparison: guide.comparison,
+          };
+    const input = structuredClone(applied.input);
+    const entity = page.parameter;
+    if (entity)
+      input.filters.push({
+        field: entity.dimension,
+        operator: "is",
+        values: [parameter ?? entity.value],
+      });
+    const metrics = new Map<string, Definition>();
+    const details = new Map<string, MetricAnswer>();
+    async function metric(ref: { dataset: string; metric: string }) {
+      const name = `${ref.dataset}.${ref.metric}`;
+      let detail = details.get(name);
+      if (!detail) {
+        detail = await read(() => deps.catalog.getMetric(principal, { name }));
+        details.set(name, detail);
+      }
+      return detail;
+    }
+    async function value(
+      ref: { dataset: string; metric: string },
+      range: typeof applied.range,
+    ) {
+      const detail = await metric(ref);
+      const date = detail.values?.date;
+      if (!date) return null;
+      const answer = await query({
+        dataset: ref.dataset,
+        aql: `explore { measures { value: ${ref.metric} } filters { ${rangeFilter(date, range)} } }`,
+        input,
+      });
+      return (
+        answer.result.records[0]?.[answer.result.fields.indexOf("value")] ??
+        null
+      );
+    }
+    /** The bridge and drivers read through this page's own reserved, deadlined readers. */
+    const explainReaders: ExplainReaders = {
+      edges: (ref) =>
+        read(() =>
+          deps.catalog.metricEdges(principal, {
+            name: `${ref.dataset}.${ref.metric}`,
+          }),
+        ),
+      movesWith: async (ref) => (await metric(ref)).moves_with ?? [],
+      value: async (ref, range) => {
+        const aql = rangeValueAql(ref, range);
+        if (aql === null) return null;
+        return readValue(await query({ dataset: ref.dataset, aql, input }));
+      },
+    };
+    async function renderBlock(
+      kind: string,
+      inputs: CatalogBlock[string],
+      named: ReturnType<typeof refs>,
+    ): Promise<string | null> {
+      let pending = 0;
+      function checkPending(part: string) {
+        if (!anonymous) return;
+        pending += Buffer.byteLength(part) + 2;
+        if (bytes + pending > ANONYMOUS_ANSWER_BYTES)
+          throw demoResultTooLarge(bytes + pending);
+      }
+      let text = "";
+      if (kind === "prose") text = prose(inputs.text);
+      else if (kind === "kpi_tiles") {
+        const rows = [];
+        for (const ref of named) {
+          const current = await value(ref, applied.range);
+          const prior = applied.comparison
+            ? await value(ref, applied.comparison)
+            : null;
+          const change =
+            current !== null && prior !== null && Number(prior) !== 0
+              ? `${String(((Number(current) - Number(prior)) / Math.abs(Number(prior))) * 100)}%`
+              : "";
+          const row = [ref.metric, current, change];
+          checkPending(markdownRow(row));
+          rows.push(row);
+        }
+        text = markdownTable(["Metric", "Value", "Change"], rows);
+      } else if (kind === "notice" && named[0]) {
+        const current = await value(named[0], applied.range);
+        if (current !== null && Number(current) !== 0)
+          text = prose(inputs.text).replaceAll("{value}", cell(current));
+      } else if (kind === "trend") {
+        const tables: string[] = [];
+        const grain = trendGrain(inputs.grain, applied.range);
+        for (const ref of named) {
+          const detail = await metric(ref);
+          const date = detail.values?.date;
+          if (!date) continue;
+          const ranges = [
+            { label: "Current", range: applied.range },
+            ...(inputs.compare !== false && applied.comparison !== null
+              ? [{ label: "Comparison", range: applied.comparison }]
+              : []),
+          ];
+          for (const { label, range } of ranges) {
+            const answer = await query({
+              dataset: ref.dataset,
+              aql: `explore { dimensions { period: ${date} | ${grain}() } measures { ${ref.metric} } filters { ${rangeFilter(date, range)} } sorts { period asc } }`,
+              input,
+              limit: 1000,
+              page_size: 1000,
+            });
+            const table = `### ${ref.dataset}.${ref.metric} (${label})\n\n${markdownTable(answer.result.fields, answer.result.records)}`;
+            checkPending(table);
+            tables.push(table);
+          }
+        }
+        text = tables.join("\n\n");
+      } else if (kind === "table") {
+        if (typeof inputs.rows !== "string") return null;
+        const first = named[0];
+        const detail = first ? await metric(first) : null;
+        const date = detail?.values?.date;
+        const declaredDataset =
+          typeof inputs.dataset === "string" ? inputs.dataset : first?.dataset;
+        const candidates = declaredDataset
+          ? [declaredDataset]
+          : (
+              await read(() => deps.catalog.catalogTree(principal))
+            ).datasets.map((entry) => entry.name);
+        for (const dataset of candidates) {
+          const schema = await read(() =>
+            deps.catalog.getDataset(principal, { name: dataset }),
+          );
+          const model = schema.models.find((entry) =>
+            entry.fields.some(
+              (field) => `${entry.name}.${field.name}` === inputs.rows,
+            ),
+          );
+          if (
+            !model &&
+            !schema.dimensions.some((field) => field.name === inputs.rows)
+          )
+            continue;
+          const qualify = (field: string) =>
+            field.includes(".") || !model ? field : `${model.name}.${field}`;
+          type Column =
+            | {
+                kind: "dimension" | "metric";
+                name: string;
+                alias: string;
+                expression: string;
+              }
+            | {
+                kind: "record";
+                name: string;
+                type: string;
+                show: "latest" | "count";
+              };
+          const columns = [inputs.rows, ...(inputs.columns ?? [])]
+            .filter(
+              (column) =>
+                !anonymous ||
+                typeof column === "string" ||
+                !("record" in column),
+            )
+            .map((column, index): Column => {
+              const alias = `column_${String(index)}`;
+              if (typeof column === "string" || "dimension" in column) {
+                const field =
+                  typeof column === "string" ? column : column.dimension;
+                return {
+                  kind: "dimension",
+                  name: field,
+                  alias,
+                  expression: qualify(field),
+                };
+              }
+              if ("metric" in column)
+                return {
+                  kind: "metric",
+                  name: column.metric,
+                  alias,
+                  expression: column.metric,
+                };
+              return {
+                kind: "record",
+                name: `record:${column.record}${column.show === "count" ? "_count" : ""}`,
+                type: column.record,
+                show: column.show,
+              };
+            });
+          const recordColumns = columns.filter(
+            (column) => column.kind === "record",
+          );
+          const key =
+            page.record_types.find((type) => type.entity === inputs.rows)
+              ?.key ??
+            qualify(
+              model?.fields.find((field) => field.primary_key)?.name ??
+                inputs.rows,
+            );
+          const dimensions = columns.flatMap((column) =>
+            column.kind === "dimension"
+              ? [`${column.alias}: ${column.expression}`]
+              : [],
+          );
+          if (recordColumns.length) dimensions.push(`record_key: ${key}`);
+          const measures = columns.flatMap((column) =>
+            column.kind === "metric"
+              ? [`${column.alias}: ${column.expression}`]
+              : [],
+          );
+          const answer = await query({
+            dataset,
+            aql: `explore { dimensions { ${dimensions.join(", ")} } ${measures.length ? `measures { ${measures.join(", ")} }` : ""} ${date ? `filters { ${rangeFilter(date, applied.range)} }` : ""} }`,
+            input,
+            limit: 50000,
+            page_size:
+              typeof inputs.page_size === "number" ? inputs.page_size : 50,
+          });
+          const keys = [
+            ...new Set(
+              answer.result.records
+                .map((row) =>
+                  recordKey(row[answer.result.fields.indexOf("record_key")]),
+                )
+                .filter((key) => key !== null),
+            ),
+          ];
+          const records = new Map<string, RecordAnswer[]>();
+          for (const type of new Set(
+            recordColumns.map((column) => column.type),
+          )) {
+            const result = keys.length
+              ? await deps.records.listByKeys(principal, type, keys)
+              : { records: [] };
+            records.set(type, result.records);
+          }
+          const rows = answer.result.records.map((row) =>
+            columns.map((column) => {
+              if (column.kind !== "record")
+                return row[answer.result.fields.indexOf(column.alias)];
+              const key = recordKey(
+                row[answer.result.fields.indexOf("record_key")],
+              );
+              const joined = (records.get(column.type) ?? [])
+                .filter((record) => key !== null && record.key === key)
+                .sort((left, right) =>
+                  right.updated_at.localeCompare(left.updated_at),
+                );
+              return column.show === "count"
+                ? joined.length
+                : joined[0]
+                  ? Object.values(joined[0].fields)
+                      .map((value) =>
+                        typeof value === "string"
+                          ? value
+                          : JSON.stringify(value),
+                      )
+                      .join(" · ")
+                  : "";
+            }),
+          );
+          text = markdownTable(
+            columns.map((column) => column.name),
+            rows,
+          );
+          text += `\n\nFirst ${String(answer.result.records.length)} of ${String(answer.total_rows)} rows.${!anonymous && page.csv && inputs.csv !== false ? ` CSV: /api/v1/query-results/${answer.result_id}.csv` : ""}`;
+          break;
+        }
+      } else if (kind === "alerts") {
+        const rules = Array.isArray(inputs.rules)
+          ? inputs.rules.filter(
+              (name): name is string => typeof name === "string",
+            )
+          : [];
+        const answers = await deps.alerts.evaluate(principal, rules);
+        named.push(
+          ...answers
+            .filter((answer) => answer.groups.some((group) => group.triggered))
+            .map((answer) => answer.metric),
+        );
+        text = answers
+          .flatMap((answer) => [
+            ...answer.groups
+              .filter((group) => group.triggered)
+              .map((group) => `- ${answer.rule}: ${cell(group.value)}`),
+            // A metric masked for the requester evaluates to null: say so.
+            ...(answer.masked_fields ?? []).map(
+              (entry) =>
+                `- ${answer.rule}: ${cell(entry.field)} is masked for you by the policy tag ${cell(entry.tag)}`,
+            ),
+          ])
+          .join("\n");
+      } else if (kind === "statement") {
+        let title = parameter ?? entity?.value ?? "Statement";
+        if (entity && inputs.label !== undefined) {
+          if (
+            typeof inputs.label !== "string" ||
+            !/^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/u.test(inputs.label) ||
+            typeof inputs.dataset !== "string"
+          )
+            throw new ServiceError(
+              400,
+              "invalid_query",
+              "The statement label needs a declared entity dimension and dataset.",
+            );
+          const answer = await query({
+            dataset: inputs.dataset,
+            aql: `explore { dimensions { entity_name: ${inputs.label} } }`,
+            limit: 2,
+            input,
+          });
+          if (answer.total_rows > 1)
+            throw new ServiceError(
+              400,
+              "invalid_query",
+              "The statement label must name one value for this entity key.",
+            );
+          const label: unknown =
+            answer.result.records[0]?.[
+              answer.result.fields.indexOf("entity_name")
+            ];
+          if (typeof label === "string" && label !== "") title = label;
+        }
+        text = `### ${cell(title)}\n\nPeriod: ${applied.range.start} to ${applied.range.end}.`;
+      } else if (kind === "records") {
+        if (anonymous || !entity || typeof inputs.type !== "string")
+          return null;
+        const answer = await deps.records.listByKeys(principal, inputs.type, [
+          parameter ?? entity.value,
+        ]);
+        text = answer.records
+          .map(
+            (record) =>
+              `- ${record.updated_at}: ${Object.entries(record.fields)
+                .map(([key, value]) => `${key}: ${cell(value)}`)
+                .join("; ")}`,
+          )
+          .join("\n");
+      } else if (kind === "equation") {
+        const first = named[0];
+        if (!first) return null;
+        const detail = await metric(first);
+        const children = detail.where_it_sits?.children ?? [];
+        const terms = children.map((child) => ({
+          dataset: child.dataset ?? first.dataset,
+          metric: child.metric,
+        }));
+        text = detail.where_it_sits?.incomplete
+          ? `Not visible to you = ${first.metric}`
+          : children
+              .map(
+                (child, index) =>
+                  `${child.sign === -1 ? "- " : index ? "+ " : ""}${child.metric}`,
+              )
+              .join(" ") + ` = ${first.metric}`;
+        const rows = [];
+        for (const ref of [...terms, first]) {
+          const current = await value(ref, applied.range);
+          const prior = applied.comparison
+            ? await value(ref, applied.comparison)
+            : null;
+          const row = [ref.metric, current, changeText(current, prior)];
+          checkPending(markdownRow(row));
+          rows.push(row);
+        }
+        text += `\n\n${markdownTable(["Metric", "Value", "Change"], rows)}`;
+        named.push(...terms);
+      } else if (kind === "bridge" || kind === "drivers") {
+        const first = named[0];
+        if (!first) return null;
+        const root = await read(() =>
+          deps.catalog.metricEdges(principal, {
+            name: `${first.dataset}.${first.metric}`,
+          }),
+        );
+        const ranges = {
+          current: applied.range,
+          comparison: applied.comparison,
+        };
+        const lines: string[] = [];
+        const add = (line: string) => {
+          checkPending(line);
+          lines.push(line);
+        };
+        if (kind === "bridge") {
+          const answer = await explainBridge(explainReaders, root, ranges);
+          for (const line of answer.lines) {
+            if (!line.visible) {
+              add("- Not visible to you");
+              continue;
+            }
+            const mark =
+              line.kind === "subtotal"
+                ? "(=) "
+                : line.kind === "step"
+                  ? line.sign === -1
+                    ? "(-) "
+                    : "(+) "
+                  : "";
+            add(
+              `- ${mark}${line.label ?? line.metric}: ${cell(line.value)}${share(line.share)}`,
+            );
+            named.push({ dataset: line.dataset, metric: line.metric });
+          }
+          if (answer.truncated)
+            add(
+              `Some lines are left out: a bridge shows at most ${String(MAX_LINES)} lines and six levels.`,
+            );
+        } else {
+          const answer = await explainDrivers(explainReaders, root, ranges);
+          if (answer.sentence) add(answer.sentence);
+          for (const term of answer.terms)
+            if (term.visible)
+              named.push({ dataset: term.dataset, metric: term.metric });
+          if (answer.influences.length) add("### What moves it");
+          for (const influence of answer.influences) {
+            if (!influence.visible) {
+              add("- Not visible to you");
+              continue;
+            }
+            add(
+              `- ${influence.label ?? influence.metric}${influence.direction ? `: ${influence.direction}` : ""}.${influence.reason ? ` ${influence.reason}` : ""}${influence.current !== null ? ` Now ${cell(influence.current)}${influence.prior !== null ? `, change ${changeText(influence.current, influence.prior)}` : ""}.` : ""}`,
+            );
+            named.push({
+              dataset: influence.dataset,
+              metric: influence.metric,
+            });
+          }
+        }
+        text = lines.join("\n");
+      } else if (kind === "metric_card") {
+        const docs = await mapReads(named, metric);
+        text = docs
+          .map((detail) =>
+            [
+              detail.label ?? detail.name,
+              detail.definition,
+              detail.when_to_use,
+              ...Object.entries(detail.documentation ?? {}).map(
+                ([title, text]) => `### ${title}\n\n${text}`,
+              ),
+              detail.definition_hidden
+                ? "Formula: Not visible to you."
+                : detail.formula,
+              detail.who_may_see,
+              ...(detail.moves_with ?? []).map(
+                (move) =>
+                  `${move.label ?? move.metric}: ${move.direction}. ${move.reason}`,
+              ),
+            ]
+              .filter(Boolean)
+              .join("\n\n"),
+          )
+          .join("\n\n");
+        named.push(
+          ...docs.flatMap((detail) =>
+            (detail.moves_with ?? []).map((move) => ({
+              dataset: move.dataset,
+              metric: move.metric,
+            })),
+          ),
+        );
+      } else if (kind === "naming") {
+        text =
+          "Kind, subject, qualifier, VAT basis, currency.\n\nKind: count, total, average, median, percentile, share, rate, ratio, snapshot or plan.\n\nSubject: the business thing counted or measured.\n\nQualifier: deduction stage, then basis, then unit.\n\nMoney metrics say excl VAT or incl VAT. Currency is named only for a dataset with more than one currency.";
+      } else if (kind === "glossary") {
+        const tree = await read(() => deps.catalog.catalogTree(principal));
+        const terms = await mapReads(
+          tree.terms.filter(
+            (term) => inputs.group === undefined || term.group === inputs.group,
+          ),
+          (term) =>
+            read(() => deps.catalog.getTerm(principal, { name: term.id })),
+        );
+        text =
+          "### Glossary\n\n" +
+          terms
+            .map(
+              (term) =>
+                `- ${term.label ?? term.name}: ${term.definition ?? ""}`,
+            )
+            .join("\n");
+      } else if (["areas", "metrics", "metric_list"].includes(kind)) {
+        const tree = await read(() => deps.catalog.catalogTree(principal));
+        const groups = tree.domains.filter(
+          (domain) =>
+            (kind !== "metrics" ||
+              domain.name?.split(".")[0] === inputs.area) &&
+            (kind !== "areas" ||
+              !Array.isArray(inputs.areas) ||
+              inputs.areas.includes(domain.name?.split(".")[0] ?? "")),
+        );
+        const selected = groups
+          .flatMap((domain) => domain.metrics)
+          .filter(
+            (entry) =>
+              kind === "metric_list" ||
+              !entry.tags?.includes("role:building_block"),
+          );
+        named.push(
+          ...selected.map((entry) => ({
+            dataset: entry.dataset,
+            metric: entry.name,
+          })),
+        );
+        text = selected
+          .map(
+            (entry) => `- ${entry.label ?? entry.name}: ${entry.summary ?? ""}`,
+          )
+          .join("\n");
+        if (kind === "areas")
+          text =
+            (page.areas ?? [])
+              .filter(
+                (area) =>
+                  !Array.isArray(inputs.areas) ||
+                  inputs.areas.includes(area.name),
+              )
+              .map(
+                (area) =>
+                  `### ${area.label}\n\n${area.line ?? ""}\n\n${area.question}`,
+              )
+              .join("\n\n") +
+            "\n\n" +
+            text;
+      } else text = `Custom block: ${kind}. [Open page](/pages/${page.path})`;
+      return text;
+    }
+    const sections = [];
+    for (const section of page.sections) {
+      const blocks: string[] = [];
+      for (const block of section.blocks) {
+        reserve();
+        const entry = Object.entries(block)[0];
+        if (!entry) continue;
+        const [kind, inputs] = entry;
+        if (!(inputs.exports ?? page.exports).includes("markdown")) continue;
+        if (anonymous && (kind === "alerts" || kind === "records")) continue;
+        const named = refs(inputs);
+        try {
+          const text = await renderBlock(kind, inputs, named);
+          if (text === null) continue;
+          for (const match of text.matchAll(/\[\[([^\[\]\n]+)\]\]/g)) {
+            const name = match[1];
+            if (!name) continue;
+            const detail = await read(() =>
+              deps.catalog.getMetric(principal, { name }),
+            );
+            if (detail.dataset) {
+              const ref = { dataset: detail.dataset, metric: detail.name };
+              named.push(ref);
+              details.set(`${ref.dataset}.${ref.metric}`, detail);
+            }
+          }
+          // Definitions join only after the whole block succeeds. A refused block leaves no trace.
+          const definitions = await mapReads(named, async (ref) => ({
+            ref,
+            detail: await metric(ref),
+          }));
+          for (const { ref, detail } of definitions) {
+            const key = `${ref.dataset}.${ref.metric}`;
+            if (!metrics.has(key))
+              countBytes(
+                `- ${detail.name} (\`${key}\`): ${detail.definition ?? ""}\n`,
+              );
+            metrics.set(key, {
+              key: detail.name,
+              definition: detail.definition,
+            });
+          }
+          if (text) {
+            countBytes(text);
+            blocks.push(text);
+          }
+        } catch (error) {
+          if (
+            error instanceof Error &&
+            "status" in error &&
+            (error.status === 403 || error.status === 404)
+          )
+            continue;
+          throw error;
+        }
+      }
+      if (blocks.length) sections.push({ title: section.title, blocks });
+    }
+    const words = [
+      `Period: ${applied.range.start} to ${applied.range.end}.`,
+      `Compare: ${applied.compare.replaceAll("_", " ")}.`,
+      ...(applied.currency ? [`Currency: ${applied.currency}.`] : []),
+      ...Object.entries(applied.dimensions)
+        .filter(([, values]) => values.length)
+        .map(([name, values]) => `${name}: ${values.join(", ")}.`),
+      ...(entity ? [`${entity.name}: ${parameter ?? entity.value}.`] : []),
+    ].join(" ");
+    const markdown = renderPageMarkdown(page, words, sections, metrics);
+    if (anonymous) {
+      const length = Buffer.byteLength(markdown);
+      if (length > ANONYMOUS_ANSWER_BYTES) throw demoResultTooLarge(length);
+    }
+    if (deadline?.aborted)
+      throw demoRefusal("demo_busy", work, "The public export deadline ended.");
+    return markdown;
+  };
+}

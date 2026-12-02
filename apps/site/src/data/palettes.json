@@ -1,0 +1,27 @@
+[
+  {
+    "name": "bottle",
+    "light": { "accent": "#1f4a3a", "soft": "#e5efe9" },
+    "dark": { "accent": "#8fc1a6", "soft": "#21332b" }
+  },
+  {
+    "name": "fjord",
+    "light": { "accent": "#007a70", "soft": "#e5f3f1" },
+    "dark": { "accent": "#14a89c", "soft": "#10302c" }
+  },
+  {
+    "name": "harbor",
+    "light": { "accent": "#256abf", "soft": "#eaf2fc" },
+    "dark": { "accent": "#3987e5", "soft": "#16263b" }
+  },
+  {
+    "name": "iris",
+    "light": { "accent": "#5445bc", "soft": "#e9e6fb" },
+    "dark": { "accent": "#b4a9ff", "soft": "#30284e" }
+  },
+  {
+    "name": "graphite",
+    "light": { "accent": "#141414", "soft": "#ececea" },
+    "dark": { "accent": "#f0f0ef", "soft": "#2a2a2a" }
+  }
+]

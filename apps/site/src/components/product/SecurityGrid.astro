@@ -1,0 +1,117 @@
+---
+// The guard rails, the same six tiles on every product page, before the FAQ.
+// Each tile names one control and links to the page that shows it; the
+// section links to /govern/. Every line is a rule of the core (AGENTS.md,
+// "Rules that are load-bearing"): the stack runs on the server the project
+// deploys to, Cerbos decides and audit_event records every data request,
+// tagged columns are masked at every exit, people and agents sign in as a
+// person, and definitions change only through a reviewed pull request. Each
+// line stays exactly true against docs/security/threat_model.md: syncs and
+// embeddings send data out by design, so no line says the data never leaves.
+import { LINKS } from "../../links";
+import { ICONS, type IconName } from "./icons";
+
+interface Props {
+  id?: string;
+}
+
+const { id = "security" } = Astro.props;
+
+const tiles: { icon: IconName; title: string; line: string; href: string }[] = [
+  { icon: "server", title: "Your server", line: "The whole stack runs on a server you control.", href: LINKS.governServer },
+  { icon: "shield", title: "Cerbos on every request", line: "A policy decides each read before it runs.", href: LINKS.governAccess },
+  { icon: "rows", title: "Audit log", line: "Every data request is written down.", href: LINKS.governAudit },
+  { icon: "eyeOff", title: "Masking", line: "A tagged column is masked for anyone a policy does not let see it.", href: LINKS.governMasking },
+  { icon: "user", title: "Signed-in sessions", line: "People sign in as themselves, and an agent asks as the person using it.", href: LINKS.governAccess },
+  { icon: "branch", title: "Reviewed changes", line: "Metrics, policies and pipelines change through a pull request.", href: LINKS.buildReview },
+];
+---
+
+<section class="sec" id={id} aria-labelledby={`${id}-h`}>
+  <div class="wrap">
+    <div class="head">
+      <h2 id={`${id}-h`} class="h2 small">The guard rails come built in</h2>
+      <p>Each request is decided, recorded and kept on your server, whoever asks: a person, a script or an agent.</p>
+    </div>
+    <ul class="tiles" role="list">
+      {
+        tiles.map((tile) => (
+          <li>
+            <a class="panel tile" href={tile.href} data-security={tile.icon}>
+              <span class="icon" aria-hidden="true" set:html={ICONS[tile.icon]} />
+              <b>{tile.title}</b>
+              <span class="line">{tile.line}</span>
+            </a>
+          </li>
+        ))
+      }
+    </ul>
+    <p class="more"><a href={LINKS.govern}>See how access is governed</a></p>
+  </div>
+</section>
+
+<style>
+  .tiles {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-4);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .tile {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    height: 100%;
+    padding: var(--space-6);
+    color: var(--ink-3);
+    text-decoration: none;
+  }
+  .tile:hover b {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .icon {
+    display: flex;
+    width: 24px;
+    height: 24px;
+    margin-bottom: var(--space-3);
+    color: var(--ink);
+  }
+  .icon :global(svg) {
+    width: 100%;
+    height: 100%;
+  }
+  b {
+    color: var(--ink);
+    font-size: var(--type-body);
+    font-weight: 600;
+    line-height: 1.4;
+  }
+  .line {
+    font-size: var(--type-ui);
+    line-height: 1.5;
+    text-wrap: pretty;
+  }
+  .more {
+    margin: var(--space-7) 0 0;
+    text-align: center;
+  }
+  .more a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap);
+    font-weight: 500;
+  }
+  @media (max-width: 959px) {
+    .tiles {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+  @media (max-width: 639px) {
+    .tiles {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+</style>

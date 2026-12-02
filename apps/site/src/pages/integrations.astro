@@ -1,0 +1,418 @@
+---
+// /integrations/: every source dlt can load, the warehouses, the agents and
+// clients, every destination dlt writes to and the projects underneath: an
+// eyebrow, a headline, a search box and filter chips over a grid of cards.
+// dlt's entries come from src/data/integrations.json, which
+// scripts/integrations.py writes from the pinned dlt; the agents and ways out
+// are that file's hand-written block, and the warehouses and projects come
+// from src/lib/stack.ts, shared with the front page. test_integrations.py
+// holds the page to both. Without JavaScript the chips are anchors to each
+// group.
+import Closing from "../components/Closing.astro";
+import Card from "../components/integrations/Card.astro";
+import Page from "../components/Page.astro";
+import { byCategory, DLT, GROUPS, OURS } from "../lib/integrations";
+import { TOOLS, WAREHOUSES } from "../lib/stack";
+import { LINKS } from "../links";
+
+const title = "Integrations | Metrics Book";
+const description = `Metrics Book loads data with dlt, so its ${String(DLT.sources.length)} sources are yours: shops, ads, CRMs, databases and any REST API. Here are the warehouses, agents and every destination dlt writes to.`;
+const read = new Date(`${DLT.read}T00:00:00Z`).toLocaleDateString("en-GB", {
+  day: "numeric",
+  month: "long",
+  year: "numeric",
+  timeZone: "UTC",
+});
+const leftOut = DLT.left_out.map((item) => `${item.id} (${item.reason})`).join(", ");
+const total =
+  DLT.sources.length + DLT.destinations.length + WAREHOUSES.length + OURS.agents.length + OURS.ways_out.length + TOOLS.length;
+const restApi = DLT.sources.find((source) => source.id === "rest_api");
+if (!restApi) throw new Error("integrations.json lists no rest_api source; run scripts/integrations.py.");
+// The dlt destinations that are also Metrics Book warehouses, by name.
+const warehouseNames = WAREHOUSES.map((warehouse) => warehouse.name);
+const alsoWarehouses = DLT.destinations.filter((item) => warehouseNames.includes(item.name)).map((item) => item.name);
+const list = (names: string[]) => `${names.slice(0, -1).join(", ")} and ${names.at(-1) ?? ""}`;
+---
+
+<Page title={title} description={description} path="/integrations/">
+  <section class="hero" aria-labelledby="page-h">
+    <div class="wrap">
+      <p class="eyebrow">Integrations</p>
+      <h1 id="page-h">Every source dlt can load</h1>
+      <p class="lede">
+        Metrics Book loads your data with <a href={DLT.source}>dlt</a>, so its {DLT.sources.length} sources are yours: shops,
+        ads, CRMs, databases and any REST API. Beside them: the warehouses your data lives in, the agents that read it and
+        every destination dlt writes to.
+      </p>
+    </div>
+  </section>
+
+  <div class="wrap list" data-integrations>
+    <div class="bar">
+      <div class="search" data-search hidden>
+        <form role="search" aria-label="Integrations">
+          <label for="integration-search">Search integrations</label>
+          <input id="integration-search" type="search" placeholder="Shopify, Postgres, Claude…" autocomplete="off" />
+        </form>
+      </div>
+      <nav aria-label="Integration groups">
+        <ul class="chips">
+          <li><a class="chip" href="#integrations" data-filter="all">All</a></li>
+          {
+            GROUPS.map((group) => (
+              <li>
+                <a class="chip" href={`#${group.id}`} data-filter={group.id}>
+                  {group.label}
+                </a>
+              </li>
+            ))
+          }
+        </ul>
+      </nav>
+      <p class="count" aria-live="polite" data-count>{total} integrations shown</p>
+    </div>
+
+    <div id="integrations">
+      <section class="group" id="sources" aria-labelledby="sources-h" data-group>
+        <div class="group-head">
+          <h2 id="sources-h" class="h2 small">Sources</h2>
+          <p>
+            Each becomes a package in your project's pipelines, started from dlt's own code, which your agent reads before it
+            runs. A source dlt lacks is a REST API config or a few lines of Python, written like any other code.
+          </p>
+        </div>
+        {
+          byCategory(DLT.sources).map(([category, items]) => (
+            <div class="block" data-block>
+              <h3>{category}</h3>
+              <ul class="grid">
+                {items.map((item) => (
+                  <Card
+                    group="sources"
+                    kind="dlt source"
+                    name={item.name}
+                    category={category}
+                    line={item.line}
+                    href={item.href}
+                    status="via dlt"
+                  />
+                ))}
+              </ul>
+            </div>
+          ))
+        }
+        <p class="note">
+          From dlt {DLT.version} on {read}: its core sources and the verified sources <code>dlt init</code> lists, each linked
+          to dlt's own page. Left out: {leftOut}. <a href={DLT.docs}>All of dlt's sources</a>
+        </p>
+      </section>
+
+      <section class="group" id="warehouses" aria-labelledby="warehouses-h" data-group>
+        <div class="group-head">
+          <h2 id="warehouses-h" class="h2 small">Warehouses</h2>
+          <p>One setting in <code>stack.yml</code> picks where your data lives.</p>
+        </div>
+        <div class="block" data-block>
+          <ul class="grid">
+            {
+              WAREHOUSES.map((item) => (
+                <Card
+                  group="warehouses"
+                  kind="warehouse"
+                  name={item.name}
+                  category="Warehouse"
+                  line={item.line}
+                  href={item.href}
+                  status={item.built ? "Supported" : "Early access"}
+                  quiet={!item.built}
+                />
+              ))
+            }
+          </ul>
+        </div>
+      </section>
+
+      <section class="group" id="agents" aria-labelledby="agents-h" data-group>
+        <div class="group-head">
+          <h2 id="agents-h" class="h2 small">Agents and clients</h2>
+          <p>Every way out reads the same governed metrics, and Cerbos decides each request first.</p>
+        </div>
+        <div class="block" data-block>
+          <h3>Agents</h3>
+          <ul class="grid">
+            {
+              OURS.agents.map((item) => (
+                <Card
+                  group="agents"
+                  kind="agent"
+                  name={item.name}
+                  category="Agent"
+                  line={item.line}
+                  href={item.href}
+                  status="Over MCP"
+                />
+              ))
+            }
+          </ul>
+        </div>
+        <div class="block" data-block>
+          <h3>MCP, CLI, API and data apps</h3>
+          <ul class="grid">
+            {
+              OURS.ways_out.map((item) => (
+                <Card
+                  group="agents"
+                  kind="way out"
+                  name={item.name}
+                  category="Way out"
+                  line={item.line}
+                  href={item.href}
+                  status="Built in"
+                />
+              ))
+            }
+          </ul>
+        </div>
+      </section>
+
+      <section class="group" id="destinations" aria-labelledby="destinations-h" data-group>
+        <div class="group-head">
+          <h2 id="destinations-h" class="h2 small">Where dlt writes</h2>
+          <p>
+            Every destination dlt {DLT.version} loads into, each linked to dlt's page. {list(alsoWarehouses)} are also
+            the <a href="#warehouses">warehouses Metrics Book runs on</a>; a project loads into the one it picks.
+          </p>
+          <p>
+            A sync is something else: it sends published marts to one tool's API, as idempotent upserts over HTTPS, through
+            a reviewed adapter for that tool. None ships yet. <a href={LINKS.syncs}>How a sync works</a>
+          </p>
+        </div>
+        {
+          byCategory(DLT.destinations).map(([category, items]) => (
+            <div class="block" data-block>
+              <h3>{category}</h3>
+              <ul class="grid">
+                {items.map((item) => (
+                  <Card
+                    group="destinations"
+                    kind="dlt destination"
+                    name={item.name}
+                    category={category}
+                    line={item.line}
+                    href={item.href}
+                    credit="dlt destination"
+                  />
+                ))}
+              </ul>
+            </div>
+          ))
+        }
+        <p class="note">From dlt {DLT.version}'s destinations on {read}.</p>
+      </section>
+
+      <section class="group" id="built-on" aria-labelledby="built-on-h" data-group>
+        <div class="group-head">
+          <h2 id="built-on-h" class="h2 small">Built on</h2>
+          <p>Open-source projects, each picked for one job. Metrics Book connects them, secures them and makes them work for an agent.</p>
+        </div>
+        <div class="block" data-block>
+          <ul class="grid">
+            {
+              TOOLS.map((item) => (
+                <Card
+                  group="built-on"
+                  kind="open-source project"
+                  name={item.name}
+                  category="Open source"
+                  line={item.closed ? `${item.does} Its compiler and query runner are closed binaries.` : item.does}
+                  href={`https://github.com/${item.repo}`}
+                  by={{ name: item.by, licence: item.licence, href: item.licenceHref }}
+                />
+              ))
+            }
+          </ul>
+        </div>
+      </section>
+
+      <p class="empty" data-empty hidden>
+        No integration matches. A source dlt lacks is a <a href={restApi.href}>REST API config</a> or plain Python in your project.
+      </p>
+    </div>
+  </div>
+
+  <Closing />
+</Page>
+
+<script>
+  import "../scripts/integrations";
+</script>
+
+<style>
+  .hero {
+    padding-top: clamp(3.5rem, 8vw, 7rem);
+    text-align: center;
+  }
+  .eyebrow {
+    margin: 0 0 var(--space-4);
+    font-size: var(--type-meta);
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--accent);
+  }
+  h1 {
+    max-width: 54rem;
+    margin: 0 auto;
+    font-size: var(--type-hero);
+    line-height: 1.06;
+    letter-spacing: -0.022em;
+  }
+  .lede {
+    max-width: 42rem;
+    margin: var(--space-6) auto 0;
+    font-size: var(--type-lede);
+    line-height: 1.45;
+    letter-spacing: -0.01em;
+    text-wrap: pretty;
+  }
+  .lede a {
+    color: inherit;
+  }
+  .list {
+    margin-top: clamp(2.5rem, 5vw, 4rem);
+  }
+  .bar {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-4);
+    margin-bottom: var(--space-8);
+  }
+  .search {
+    width: min(100%, 32rem);
+  }
+  .search label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .search input {
+    width: 100%;
+    min-height: 48px;
+    padding: 0 var(--space-5);
+    border: 0;
+    border-radius: var(--radius-pill);
+    background: var(--surface);
+    box-shadow: inset 0 0 0 1px var(--line-strong);
+    color: var(--ink);
+    font: var(--type-body) / 1.4 var(--font-text);
+  }
+  .search input::placeholder {
+    color: var(--ink-3);
+    opacity: 1;
+  }
+  .search input:hover {
+    box-shadow: inset 0 0 0 1px var(--line-control);
+  }
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: var(--space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .chips .chip {
+    min-height: var(--tap);
+    background: var(--raised);
+    text-decoration: none;
+  }
+  .chips .chip:hover {
+    box-shadow: inset 0 0 0 1px var(--line-strong);
+  }
+  .chips .chip[aria-current="true"] {
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+  .count {
+    margin: 0;
+    font-size: var(--type-meta);
+  }
+  .group {
+    scroll-margin-top: var(--space-8);
+  }
+  .group + .group {
+    margin-top: clamp(3.5rem, 7vw, 6rem);
+  }
+  .group-head {
+    max-width: 44rem;
+    margin-bottom: var(--space-6);
+  }
+  .group-head p {
+    margin: var(--space-3) 0 0;
+    text-wrap: pretty;
+  }
+  .block + .block {
+    margin-top: var(--space-8);
+  }
+  h3 {
+    margin-bottom: var(--space-4);
+    font-size: var(--type-body);
+    font-weight: 600;
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: var(--space-3);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .note {
+    max-width: 48rem;
+    margin: var(--space-6) 0 0;
+    font-size: var(--type-meta);
+    line-height: 1.6;
+  }
+  .group-head a,
+  .note a,
+  .empty a {
+    display: inline-block;
+    padding-block: 13px;
+    margin-block: -13px;
+  }
+  code {
+    font-size: max(var(--type-meta), 0.9em);
+    color: var(--ink);
+  }
+  .empty {
+    margin: 0;
+    padding: var(--space-8) 0;
+    text-align: center;
+  }
+  @media (max-width: 1199px) {
+    .grid {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+  @media (max-width: 899px) {
+    .grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+  @media (max-width: 599px) {
+    .grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .bar {
+      align-items: stretch;
+    }
+    .chips {
+      justify-content: flex-start;
+    }
+  }
+</style>

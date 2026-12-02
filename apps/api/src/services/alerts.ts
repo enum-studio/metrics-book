@@ -1,0 +1,408 @@
+import type pg from "pg";
+import { CURRENT_CATALOG, authorizedAlertSource } from "./alert-source.js";
+import type { AccessResource, Authorizer } from "../access/authorize.js";
+import type { AuditLog } from "../audit/audit-log.js";
+import { auditedRead } from "./audited-read.js";
+import { invalidName } from "./audit-name.js";
+import { numeric } from "./metric-values.js";
+import type { CatalogAlertRule } from "../access/page-catalog.js";
+import type { Principal } from "../access/principal.js";
+import type { CatalogService } from "./catalog.js";
+import {
+  alertGroups,
+  alertPeriod,
+  comparisonPeriod,
+  validExpectedRange,
+  type AlertPeriod,
+  type AlertValue,
+} from "./alerts-arithmetic.js";
+import {
+  notFound,
+  ServiceError,
+  type QueryService,
+  type DatasetCatalog,
+} from "./query.js";
+import type { Mask } from "./masking.js";
+
+export type AlertWindow = { rule: string; metric: string; period: string };
+
+/**
+ * A field of an alert that a policy tag masks for the principal it was
+ * evaluated for: the metric (`dataset.metric`) or a breakdown dimension, the
+ * tag, and the mask the values carry. A masked metric evaluates to null, so
+ * the alert never triggers on a stand-in or a hash. `mask` is absent when
+ * the query was refused because of the tag.
+ */
+export type AlertMaskedField = { field: string; tag: string; mask?: Mask };
+
+const MASKING_REFUSALS: ReadonlySet<string> = new Set([
+  "masked_field_denied",
+  "masked_field_filter",
+  "masked_field_use",
+]);
+
+export function createAlertService({
+  rules,
+  pool,
+  gitSha,
+  queries,
+  catalog,
+  datasets,
+  authorizer,
+  audit,
+  now = () => new Date(),
+}: {
+  rules: readonly CatalogAlertRule[];
+  pool: Pick<pg.Pool, "query">;
+  gitSha: string;
+  queries: QueryService;
+  catalog: Pick<CatalogService, "getMetric">;
+  datasets: DatasetCatalog;
+  authorizer: Authorizer;
+  audit: AuditLog;
+  now?: () => Date;
+}) {
+  const byName = new Map(rules.map((rule) => [rule.name, rule]));
+  async function values(
+    principal: Principal,
+    rule: CatalogAlertRule,
+    date: string,
+    period: AlertPeriod,
+    sourceDigest: string,
+    masked: Map<string, AlertMaskedField>,
+    shown: Set<string> | undefined,
+    responseSignal?: AbortSignal,
+  ): Promise<AlertValue[]> {
+    const dimensions = rule.by ?? [];
+    const sourceCheck = `mb_source_${sourceDigest}`;
+    const source = `, source_check: ${sourceCheck}`;
+    const metric = `${rule.metric.dataset}.${rule.metric.metric}`;
+    const note = (entry: AlertMaskedField) =>
+      masked.set(`${entry.field}\u0000${entry.tag}`, entry);
+    let answer: Awaited<ReturnType<QueryService["queryDataset"]>>;
+    try {
+      answer = await queries.queryDataset(
+        principal,
+        {
+          dataset: rule.metric.dataset,
+          aql: `explore { ${dimensions.length === 0 ? "" : `dimensions { ${dimensions.map((dimension, index) => `group_${String(index)}: ${dimension}`).join(", ")} } `}measures { value: ${rule.metric.metric}${source} } filters { ${date} >= @${period.start}, ${date} < @${period.end} } }`,
+          page_size: 1000,
+        },
+        {
+          responseSignal,
+          // Only this exact source check carries no tag.
+          sourceCheck,
+          // The tags the answer shows in the clear, kept with a notification.
+          onMasking: (decision) => {
+            for (const tag of decision?.unmasked ?? []) shown?.add(tag);
+          },
+        },
+      );
+    } catch (error) {
+      // A tag masked for this principal that the alert's query cannot use
+      // makes the alert evaluate to null, naming the field and its tag.
+      if (
+        !(error instanceof ServiceError) ||
+        !MASKING_REFUSALS.has(error.code) ||
+        typeof error.value !== "string"
+      )
+        throw error;
+      note({
+        field: dimensions.includes(error.field ?? "")
+          ? (error.field ?? metric)
+          : metric,
+        tag: error.value,
+      });
+      return dimensions.length === 0 ? [{ by: {}, value: null }] : [];
+    }
+    // A masked metric is null: an alert never compares a stand-in or a hash.
+    // A masked breakdown keeps its masked values, which are all it shows.
+    let valueMasked = false;
+    for (const entry of answer.masked_fields ?? []) {
+      const group = /^group_(\d+)$/.exec(entry.field);
+      const dimension = group ? dimensions[Number(group[1])] : undefined;
+      if (entry.field === "value") valueMasked = true;
+      note({
+        field: dimension ?? (entry.field === "value" ? metric : entry.field),
+        tag: entry.tag,
+        mask: entry.mask,
+      });
+    }
+    // An incomplete breakdown must not silently claim that its remaining groups are quiet.
+    if (answer.has_more || answer.next_cursor !== null)
+      throw new ServiceError(
+        400,
+        "invalid_query",
+        "The rule has too many groups. Narrow its breakdown.",
+      );
+    const valueIndex = answer.result.fields.indexOf("value");
+    if (valueIndex < 0)
+      throw new Error("Alert query did not answer its value column");
+    const marker = answer.result.fields.indexOf("source_check");
+    if (marker < 0 || answer.result.records.some((row) => row[marker] !== "1"))
+      throw new Error("Alert query source could not be verified");
+    return answer.result.records.map((row) => {
+      const value = valueMasked ? null : numeric(row[valueIndex]);
+      const by: AlertValue["by"] = {};
+      dimensions.forEach((dimension, index) => {
+        const cell =
+          row[answer.result.fields.indexOf(`group_${String(index)}`)];
+        if (
+          typeof cell !== "string" &&
+          typeof cell !== "boolean" &&
+          cell !== null
+        )
+          throw new Error("Alert query did not answer a scalar group");
+        by[dimension] = cell;
+      });
+      return { by, value };
+    });
+  }
+  const service = {
+    currentWindows(metrics: readonly string[], asOf: Date): AlertWindow[] {
+      const wanted = new Set(metrics);
+      return rules.flatMap((rule) => {
+        const metric = `${rule.metric.dataset}.${rule.metric.metric}`;
+        return wanted.has(metric)
+          ? [
+              {
+                rule: rule.name,
+                metric,
+                period: alertPeriod(rule.grain, queries.weekStarts, asOf).start,
+              },
+            ]
+          : [];
+      });
+    },
+    async evaluate(
+      principal: Principal,
+      ruleNames: readonly string[],
+      asOf = now(),
+      responseSignal?: AbortSignal,
+      sourceDigest?: string,
+      personalRule?: CatalogAlertRule,
+      shown?: Set<string>,
+    ) {
+      const answers = [];
+      const available: {
+        rule: CatalogAlertRule;
+        digest: string;
+        generation: string;
+        receipt: string;
+      }[] = [];
+      for (const name of ruleNames) {
+        const declared = personalRule ?? byName.get(name);
+        try {
+          // A missing name takes the same lookup, decisions and audit path as a hidden rule.
+          const rule = await auditedRead(
+            audit,
+            "alert_rule",
+            principal,
+            declared?.name ?? invalidName(name),
+            async () => {
+              const dataset =
+                declared?.metric.dataset ?? "__alert_rule_unavailable__";
+              const attr = await datasets.attributes(dataset);
+              const resource: AccessResource = {
+                kind: "dataset",
+                id: dataset,
+                attr: attr ?? {},
+              };
+              const decisions = await Promise.all(
+                ["describe", "query"].map((action) =>
+                  authorizer.authorize(principal, action, [resource]),
+                ),
+              );
+              if (
+                declared === undefined ||
+                attr === null ||
+                (principal.page_export !== undefined &&
+                  principal.page_export.alert_sources[name] !== dataset) ||
+                !decisions.every(([allowed]) => allowed === true)
+              )
+                throw notFound("not_found");
+              const source = await authorizedAlertSource(
+                pool,
+                datasets,
+                gitSha,
+                declared,
+                authorizer,
+                principal,
+              );
+              if (
+                !source ||
+                (sourceDigest !== undefined &&
+                  sourceDigest !== source.digest) ||
+                (principal.page_export &&
+                  principal.page_export.alert_receipts?.[name] !==
+                    source.receipt) ||
+                (principal.observePreviewCatalog && source.rowScoped)
+              )
+                throw notFound("not_found");
+              if (
+                "outside" in declared.when &&
+                !validExpectedRange(declared.expected)
+              )
+                throw new ServiceError(
+                  409,
+                  "values_unavailable",
+                  "The metric has no declared expected range.",
+                  undefined,
+                  {
+                    field: "when.outside",
+                    value: "expected",
+                    rule: "The metric must declare an expected range in semantic/metric_values.yml",
+                    suggestion: "use above or below with a threshold",
+                  },
+                );
+              return {
+                answer: {
+                  rule: declared,
+                  digest: source.digest,
+                  generation: source.generation,
+                  receipt: source.receipt,
+                },
+                rows: 0,
+              };
+            },
+          );
+          available.push(rule);
+        } catch (error) {
+          if (error instanceof ServiceError && error.status === 404) continue;
+          throw error;
+        }
+      }
+      // A refused rule must fail the request before any other rule reads data.
+      for (const { rule, digest, generation, receipt } of available) {
+        try {
+          const metric = await catalog.getMetric(principal, {
+            name: `${rule.metric.dataset}.${rule.metric.metric}`,
+          });
+          const date = metric.values?.date;
+          if (date === undefined || date === null) throw notFound("not_found");
+          const effectiveDate = principal.page_export
+            ? new Date(`${principal.page_export.reference_date}T00:00:00Z`)
+            : asOf;
+          const period = alertPeriod(
+            rule.grain,
+            queries.weekStarts,
+            effectiveDate,
+          );
+          const masked = new Map<string, AlertMaskedField>();
+          const current = await values(
+            principal,
+            rule,
+            date,
+            period,
+            digest,
+            masked,
+            shown,
+            responseSignal,
+          );
+          const previous =
+            "change" in rule.when
+              ? await values(
+                  principal,
+                  rule,
+                  date,
+                  comparisonPeriod(period, rule.grain, rule.when.against),
+                  digest,
+                  masked,
+                  shown,
+                  responseSignal,
+                )
+              : [];
+          answers.push({
+            generation,
+            receipt,
+            answer: {
+              rule: rule.name,
+              when: rule.when,
+              ...("outside" in rule.when ? { expected: rule.expected } : {}),
+              format: metric.format,
+              severity: rule.severity,
+              ...(rule.labels === undefined ? {} : { labels: rule.labels }),
+              metric: rule.metric,
+              period,
+              groups: alertGroups(rule.when, current, previous, rule.expected),
+              ...(masked.size > 0 && {
+                masked_fields: [...masked.values()].sort(
+                  (left, right) =>
+                    left.field.localeCompare(right.field) ||
+                    left.tag.localeCompare(right.tag),
+                ),
+              }),
+            },
+          });
+        } catch (error) {
+          if (error instanceof ServiceError && error.status === 404) continue;
+          throw error;
+        }
+      }
+      if (!answers.length) return [];
+      const current = (
+        await pool.query<{ id: string; git_sha: string }>(CURRENT_CATALOG)
+      ).rows[0];
+      const visible = answers.filter(
+        ({ generation }) =>
+          current?.id === generation && current.git_sha === gitSha,
+      );
+      if (principal.observePreviewCatalog)
+        await principal.observePreviewCatalog(
+          visible.map(
+            ({ answer, receipt }) => `alert:${answer.rule}:${receipt}`,
+          ),
+        );
+      return visible.map(({ answer }) => answer);
+    },
+  };
+  return {
+    currentWindows: (metrics: readonly string[], asOf: Date) =>
+      service.currentWindows(metrics, asOf),
+    evaluate(
+      principal: Principal,
+      ruleNames: readonly string[],
+      asOf?: Date,
+      responseSignal?: AbortSignal,
+      sourceDigest?: string,
+      /** Collects every policy tag the answers show in the clear. */
+      shown?: Set<string>,
+    ) {
+      return service.evaluate(
+        principal,
+        ruleNames,
+        asOf,
+        responseSignal,
+        sourceDigest,
+        undefined,
+        shown,
+      );
+    },
+    evaluatePersonal(
+      principal: Principal,
+      owner: string,
+      rule: CatalogAlertRule,
+      asOf: Date,
+      sourceDigest: string,
+      /** Collects every policy tag the answers show in the clear. */
+      shown?: Set<string>,
+    ) {
+      if (
+        principal.kind !== "person" ||
+        principal.id !== owner ||
+        principal.via !== "alert_check" ||
+        principal.impersonation
+      )
+        throw notFound("not_found");
+      return service.evaluate(
+        principal,
+        [rule.name],
+        asOf,
+        undefined,
+        sourceDigest,
+        rule,
+        shown,
+      );
+    },
+  };
+}

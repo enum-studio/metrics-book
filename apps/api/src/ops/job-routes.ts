@@ -1,0 +1,242 @@
+import { queueCredentialAllowed } from "../services/ops-action.js";
+import { getCookies } from "better-auth/cookies";
+import { Hono, type Context } from "hono";
+import { HTTPException } from "hono/http-exception";
+import { describeRoute, resolver } from "hono-openapi";
+import { z } from "zod";
+import { answer } from "../admin/routes.js";
+import { MAX_BODY_BYTES, type AppEnv } from "../app.js";
+import type { Authenticate, Resource } from "../auth/authenticate.js";
+import { bodyLimit } from "../http/body-limit.js";
+import { originCheck } from "../http/origin-check.js";
+import {
+  authMessageRefusal,
+  authRefusal,
+  bodyTooLargeRefusal,
+  originRefusal,
+  refusal,
+  uriTooLongRefusal,
+} from "../rest/validation.js";
+import type { OpsContext } from "../services/ops-contracts.js";
+import type { OpsJobs } from "../services/ops-jobs.js";
+import { ServiceError } from "../services/query.js";
+import { opsEnqueueBody, opsRequest } from "./components.js";
+
+const JOB = z.enum([
+  "ops_explain",
+  "ops_disk",
+  "bench",
+  "rollback",
+  "restore_test",
+]);
+function invalid(field: string, rule: string, status: 400 | 403 = 400) {
+  return new ServiceError(
+    status,
+    status === 403 ? "forbidden" : "ops_invalid_input",
+    "The operational request was refused.",
+    undefined,
+    {
+      field,
+      rule,
+      suggestion:
+        "Use this site's API with the documented job and body fields.",
+    },
+  );
+}
+function describeJob(enqueue: boolean, current = false) {
+  const json = (schema: z.ZodType) => ({
+    "application/json": { schema: resolver(schema) },
+  });
+  const headers = {
+    "X-Request-Id": {
+      description: "The request's audit and log correlation id.",
+      schema: { type: "string" as const },
+    },
+  };
+  const errors = {
+    400: "Invalid job, body or query parameters.",
+    401: "A valid API bearer or session credential is required.",
+    403: "The caller or browser origin is not allowed, or the bearer lacks ops:write (ops_scope_required).",
+    404: "Missing or unavailable to this caller.",
+    409: "The job is pending or required catalog evidence is stale.",
+    413: "The request body exceeds 1 MiB.",
+    414: "The request URL is too long.",
+    429: "The request allowance or read queue is full.",
+    500: "The request failed.",
+    502: "A required service failed.",
+    503: "Authorization, audit or evidence is unavailable; inspect an uncertain write before retrying.",
+  };
+  return describeRoute({
+    operationId: current
+      ? "ops_rollback_current"
+      : enqueue
+        ? "ops_enqueue_job"
+        : "ops_request",
+    security: [{ bearerAuth: [] }, { sessionCookie: [] }],
+    parameters: current
+      ? []
+      : [
+          {
+            name: enqueue ? "job" : "id",
+            in: "path",
+            required: true,
+            schema: enqueue
+              ? { type: "string", enum: JOB.options }
+              : { type: "string", format: "uuid" },
+          },
+        ],
+    ...(enqueue && {
+      description:
+        "The job path selects its closed body: ops_explain {target}, ops_disk {}, bench {scale}, rollback {expected_run_id}, restore_test {backup_id}. Acceptance does not mean completion. Bearer tokens require ops:write in addition to metrics:read; browser sessions require Cerbos permission.",
+      requestBody: { required: true, content: json(opsEnqueueBody) },
+    }),
+    responses: {
+      [enqueue ? 202 : 200]: {
+        description: current
+          ? "The last confirmed serving run, or null before the first publish."
+          : enqueue
+            ? "The queued request."
+            : "The persisted request, reauthorized for current dataset rights.",
+        headers,
+        content: json(
+          current
+            ? z.strictObject({ run_id: z.uuid().nullable() })
+            : opsRequest,
+        ),
+      },
+      ...Object.fromEntries(
+        Object.entries(errors).map(([status, description]) => [
+          status,
+          {
+            description,
+            headers,
+            content: json(
+              status === "414"
+                ? uriTooLongRefusal
+                : status === "413"
+                  ? z.union([refusal, bodyTooLargeRefusal])
+                  : z.union([
+                      refusal,
+                      authRefusal,
+                      authMessageRefusal,
+                      originRefusal,
+                    ]),
+            ),
+          },
+        ]),
+      ),
+    },
+  });
+}
+export function opsJobRoutes(
+  authenticate: Authenticate,
+  resource: Resource,
+  jobs: OpsJobs,
+): Hono<AppEnv> {
+  const routes = new Hono<AppEnv>();
+  const origin = originCheck(
+    new URL(resource.url).origin,
+    getCookies({ baseURL: resource.url }).sessionToken.name,
+  );
+  const boundBody = bodyLimit(MAX_BODY_BYTES);
+  const credential = async (c: Context<AppEnv>, next: () => Promise<void>) => {
+    c.header("cache-control", "no-store");
+    c.set("principal", await authenticate(c, resource));
+    await next();
+  };
+  const context = (c: Context<AppEnv>): OpsContext => ({
+    principal: c.get("principal"),
+    requestId: c.get("requestId"),
+    validate: () => {
+      const principal = c.get("principal");
+      if (c.req.method === "POST" && !queueCredentialAllowed(principal))
+        throw new ServiceError(
+          403,
+          "ops_scope_required",
+          "Queuing a job requires ops:write.",
+          undefined,
+          {
+            field: "scope",
+            value: principal.scopes?.join(" "),
+            rule: "API bearer tokens that queue jobs must hold ops:write.",
+            suggestion:
+              "Run mb login --scope 'metrics:read ops:write' and retry the ops command.",
+          },
+        );
+      if (new URL(c.req.url).search !== "")
+        throw invalid("query", "No query parameters are accepted.");
+    },
+  });
+  routes.post("/jobs/:job", credential, describeJob(true), (c) =>
+    answer(c, async () => {
+      const site = c.req.header("sec-fetch-site");
+      if (
+        (site !== undefined && site.toLowerCase() !== "same-origin") ||
+        (await origin(c, async () => {}))
+      )
+        throw invalid(
+          "origin",
+          "Use a same-origin browser request or an API bearer without a session cookie.",
+          403,
+        );
+      try {
+        await boundBody(c, async () => {});
+      } catch (error) {
+        if (!(error instanceof HTTPException) || error.status !== 413)
+          throw error;
+        c.header("connection", "close");
+        return c.json(
+          {
+            ...bodyTooLargeRefusal.parse(await error.getResponse().json()),
+            field: "body",
+            value: null,
+            rule: `The JSON body must be at most ${String(MAX_BODY_BYTES)} bytes.`,
+            suggestion: "Send a smaller JSON body.",
+          },
+          413,
+        );
+      }
+      let input: unknown;
+      try {
+        input = await c.req.json();
+      } catch (error) {
+        if (!(error instanceof SyntaxError)) throw error;
+        throw invalid("body", "Send a valid JSON object.");
+      }
+      const job = JOB.safeParse(c.req.param("job"));
+      if (!job.success)
+        throw invalid(
+          "job",
+          "Choose ops_explain, ops_disk, bench, rollback or restore_test.",
+        );
+      return c.json(await jobs.enqueue(context(c), job.data, input), 202);
+    }),
+  );
+  const readOrigin = (c: Context<AppEnv>) => {
+    const site = c.req.header("sec-fetch-site");
+    const sentOrigin = c.req.header("origin");
+    if (
+      (site !== undefined &&
+        !["same-origin", "none"].includes(site.toLowerCase())) ||
+      (sentOrigin !== undefined && sentOrigin !== new URL(resource.url).origin)
+    )
+      throw invalid(
+        "origin",
+        "Read ops reports from this site's own page.",
+        403,
+      );
+  };
+  routes.get("/rollback/current", credential, describeJob(false, true), (c) =>
+    answer(c, async () => {
+      readOrigin(c);
+      return c.json(await jobs.current(context(c)), 200);
+    }),
+  );
+  routes.get("/requests/:id", credential, describeJob(false), (c) =>
+    answer(c, async () => {
+      readOrigin(c);
+      return c.json(await jobs.request(context(c), c.req.param("id")), 200);
+    }),
+  );
+  return routes;
+}

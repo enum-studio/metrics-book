@@ -1,0 +1,16 @@
+# Decides reserved secret names for secrets/manifest.py. Changes need security review.
+postgres:
+  gateway: false
+  fixed_environment_names: []
+  dbt_secret_names: [DBT_ENV_SECRET_WAREHOUSE_PASSWORD]
+snowflake:
+  gateway: true
+  fixed_environment_names: [SNOWFLAKE_DISABLE_PLATFORM_DETECTION]
+  dbt_secret_names: [DBT_ENV_SECRET_SNOWFLAKE_PRIVATE_KEY]
+bigquery:
+  gateway: true
+  fixed_environment_names: []
+  dbt_secret_names:
+    - DBT_ENV_SECRET_BIGQUERY_PRIVATE_KEY
+    - DBT_ENV_SECRET_BIGQUERY_PRIVATE_KEY_ID
+    - DBT_ENV_SECRET_BIGQUERY_CLIENT_EMAIL

@@ -1,0 +1,184 @@
+"""The rules a palette must pass, in each mode (docs/design/palettes.md, The rules).
+
+Each failure is a Finding: one sentence naming the mode, the role and the number it
+missed, and a Refusal with a code, the field, the measured value, the rule and a
+suggestion that passes where one can be found.
+"""
+
+import math
+from collections.abc import Iterator, Mapping
+from itertools import pairwise
+
+from metrics_book.output import codes
+from metrics_book.output.refusal import Refusal
+from metrics_book.palettes import Finding, Palette
+from metrics_book.palettes.colour import contrast, oklch, over, separation
+from metrics_book.palettes.suggest import nearest, nearest_passing
+
+TEXT_ON_SURFACE = ("ink", "ink-secondary", "ink-muted", "chart-text")
+TEXT_ON_PAGE = ("ink", "ink-secondary", "ink-muted")
+CHANGES = ("better", "worse", "warning")
+MARKS = ("current", "previous", "plan")
+TEXT_CONTRAST, MARK_CONTRAST = 4.5, 3.0
+LIGHTNESS = {"light": (0.43, 0.77), "dark": (0.48, 0.67)}
+MIN_CHROMA = 0.10
+MIN_CVD_SEPARATION, MIN_SEPARATION = 8.0, 15.0
+CATEGORICAL = tuple(f"cat-{n}" for n in range(1, 9))
+SEQUENTIAL = tuple(f"seq-{n}" for n in range(1, 8))
+CONTRAST_CODES = {
+    "text": codes.PALETTE_CONTRAST_TEXT,
+    "change": codes.PALETTE_CONTRAST_CHANGE,
+    "mark": codes.PALETTE_CONTRAST_MARK,
+}
+SEPARATION_CODES = {
+    None: codes.PALETTE_SEPARATION_NORMAL,
+    "protan": codes.PALETTE_SEPARATION_PROTAN,
+    "deutan": codes.PALETTE_SEPARATION_DEUTAN,
+}
+
+
+def worst_adjacent(colours: list[str], vision: str | None) -> float:
+    """The smallest separation between neighbours; vision is protan, deutan or None
+    for normal vision."""
+    return min(separation(a, b, vision) for a, b in pairwise(colours))
+
+
+def check(palette: Palette) -> list[Finding]:
+    """Every rule the palette breaks, in both modes, with a suggestion for each that
+    a nearby colour can fix."""
+    return [
+        finding for mode in palette for finding in _mode_findings(mode, palette[mode])
+    ]
+
+
+def _mode_findings(mode: str, colours: Mapping[str, str]) -> Iterator[Finding]:
+    surface = colours["surface"]
+
+    def solid(role: str) -> str:
+        return over(colours[role], surface)
+
+    def pairs(
+        roles: tuple[str, ...], kind: str, minimum: float, background: str
+    ) -> Iterator[Finding]:
+        for role in roles:
+            ratio = contrast(solid(role), solid(background))
+            if ratio < minimum:
+                shown = math.floor(ratio * 100) / 100
+                yield Finding(
+                    f"{mode}: {role} is {shown:.2f}:1 on {background}, "
+                    f"below {minimum:g}:1",
+                    Refusal(
+                        CONTRAST_CODES[kind],
+                        f"{mode}.{role}",
+                        shown,
+                        f">= {minimum:g}:1 on {background}",
+                        nearest_passing(solid(role), minimum, solid(background)),
+                    ),
+                )
+
+    yield from pairs(TEXT_ON_SURFACE, "text", TEXT_CONTRAST, "surface")
+    yield from pairs(TEXT_ON_PAGE, "text", TEXT_CONTRAST, "page")
+    yield from pairs(("accent-ink",), "text", TEXT_CONTRAST, "accent")
+    yield from pairs(("badge-ink",), "text", TEXT_CONTRAST, "badge")
+    yield from _nav_highlight(mode, colours)
+    yield from pairs(CHANGES, "change", TEXT_CONTRAST, "surface")
+    for role in CHANGES:
+        yield from pairs((role,), "change", TEXT_CONTRAST, f"{role}-soft")
+    yield from pairs(MARKS, "mark", MARK_CONTRAST, "surface")
+    yield from _categorical(mode, colours)
+    yield from _sequential(mode, colours)
+
+
+def _nav_highlight(mode: str, colours: Mapping[str, str]) -> Iterator[Finding]:
+    """The page's ink on the nav highlight, at text contrast. The colour that moves
+    is the highlight, so it is what the suggestion changes."""
+    ink = over(colours["ink"], colours["surface"])
+    ground = over(colours["nav-highlight"], colours["surface"])
+    ratio = contrast(ink, ground)
+    if ratio < TEXT_CONTRAST:
+        shown = math.floor(ratio * 100) / 100
+        yield Finding(
+            f"{mode}: ink is {shown:.2f}:1 on nav-highlight, below {TEXT_CONTRAST:g}:1",
+            Refusal(
+                codes.PALETTE_CONTRAST_TEXT,
+                f"{mode}.nav-highlight",
+                shown,
+                f">= {TEXT_CONTRAST:g}:1 for ink on it",
+                nearest_passing(ground, TEXT_CONTRAST, ink),
+            ),
+        )
+
+
+def _categorical(mode: str, colours: Mapping[str, str]) -> Iterator[Finding]:
+    low, high = LIGHTNESS[mode]
+
+    def in_band(colour: str) -> bool:
+        return low <= oklch(colour)[0] <= high
+
+    def has_chroma(colour: str) -> bool:
+        return oklch(colour)[1] >= MIN_CHROMA and in_band(colour)
+
+    for role in CATEGORICAL:
+        lightness, chroma, _ = oklch(colours[role])
+        if not in_band(colours[role]):
+            yield Finding(
+                f"{mode}: {role} has OKLCH lightness {lightness:.3f}, "
+                f"outside {low:g} to {high:g}",
+                Refusal(
+                    codes.PALETTE_LIGHTNESS,
+                    f"{mode}.{role}",
+                    round(lightness, 3),
+                    f"OKLCH L {low:g} to {high:g}",
+                    nearest(colours[role], "lightness", in_band),
+                ),
+            )
+        if chroma < MIN_CHROMA:
+            yield Finding(
+                f"{mode}: {role} has chroma {chroma:.3f}, below {MIN_CHROMA:g}",
+                Refusal(
+                    codes.PALETTE_CHROMA,
+                    f"{mode}.{role}",
+                    round(chroma, 3),
+                    f"OKLCH C >= {MIN_CHROMA:g}",
+                    nearest(colours[role], "chroma", has_chroma),
+                ),
+            )
+    for first, second in pairwise(CATEGORICAL):
+        pair = colours[first], colours[second]
+        for vision in ("protan", "deutan", None):
+            apart = math.floor(separation(*pair, vision) * 10) / 10
+            minimum = MIN_SEPARATION if vision is None else MIN_CVD_SEPARATION
+            if apart < minimum:
+                where = "in normal vision" if vision is None else f"under {vision}"
+                yield Finding(
+                    f"{mode}: {first} and {second} are {apart:.1f} apart {where}, "
+                    f"below {minimum:g}",
+                    Refusal(
+                        SEPARATION_CODES[vision],
+                        f"{mode}.{second}",
+                        apart,
+                        f">= {minimum:g} from {first}",
+                        None,
+                    ),
+                )
+
+
+def _sequential(mode: str, colours: Mapping[str, str]) -> Iterator[Finding]:
+    lightnesses = [oklch(colours[role])[0] for role in SEQUENTIAL]
+    darker = mode == "light"
+    for index in range(1, len(SEQUENTIAL)):
+        now, before = SEQUENTIAL[index], SEQUENTIAL[index - 1]
+        change = lightnesses[index] - lightnesses[index - 1]
+        if (change >= 0) if darker else (change <= 0):
+            direction = "darker" if darker else "lighter"
+            yield Finding(
+                f"{mode}: {now} (L {lightnesses[index]:.2f}) is not {direction} "
+                f"than {before} (L {lightnesses[index - 1]:.2f})",
+                Refusal(
+                    codes.PALETTE_SEQUENTIAL,
+                    f"{mode}.{now}",
+                    round(lightnesses[index], 3),
+                    f"OKLCH L strictly {direction} than {before}",
+                    None,
+                ),
+            )

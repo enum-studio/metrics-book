@@ -1,0 +1,29 @@
+# The layer's config, merged into each model below (docs/standards/sql.md, Layers).
+anchors:
+  - &layer
+    materialized: view
+
+models:
+  - name: stg_customer_notes_base__records_customer_notes
+    description: |
+      ### Description
+      One row per published customer note.
+
+      ### Transformation purpose
+      - **Pipeline layer**: Staging source
+      - **Transformation objectives**: Name the record id and customer key
+      - **Pipeline position**: Published records, then the customer mart
+
+      ### Key business logic
+      - **Main transformations**: Rename core record metadata
+      - **Business rules implemented**: None
+      - **Edge cases**: An empty record type produces no rows
+
+      ### Context
+      - **Key stakeholders**: Customer support
+    config: { <<: *layer }
+    columns:
+      - name: customer_note_id
+        description: Unique record ID
+      - name: customer_id
+        description: Customer key of the note

@@ -1,0 +1,52 @@
+# Dependencies and builds
+node_modules
+.venv
+dist/
+.astro/
+__pycache__/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+/.cache/
+coverage/
+
+# dbt writes these beside a project's dbt_project.yml, always in a folder named
+# transform. Anchored, so a model folder named target is still tracked.
+**/transform/target/
+**/transform/dbt_packages/
+**/transform/logs/
+
+# Data and local state
+*.duckdb
+*.duckdb.wal
+/data/
+.metrics_book/state/
+
+# Secrets: only *.enc.yaml files under secrets/ are ever committed
+.env
+.env.*
+!.env.example
+*.key
+secrets.toml
+
+# Bundled and pinned third-party skills are placed by `mb skills sync`, never committed
+**/.claude/skills/
+**/.agents/skills/
+
+# Agent worktrees made by the harness
+.claude/worktrees/
+
+# Local agent and QA state: task trackers and screenshots stay on the machine
+.sudocode/
+.qa-shots/
+
+# Per-person tool state
+.claude/settings.local.json
+.idea/
+.vscode/
+*.log
+**/test-results/
+**/playwright-report/
+.DS_Store
+

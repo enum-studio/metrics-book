@@ -1,0 +1,30 @@
+# Who may write a record type whose owners come from a metric tag (edit:
+# owner, such as budget). The api sends `owners_from`, the tag keys the type
+# names; `metric`, the record's metric; and `metric_tags`, that metric's tags
+# from the catalog, label: tags left out. A tag `<key>:<team>` with a key in
+# owners_from names a team, and the role `<team>_budget_owner` writes the
+# records of every metric tagged so. A new team needs a tag in git and a role
+# assignment through People or `mb access`, never an edit here. Budgets are
+# for people: a service account never holds this role, whatever it declares.
+# Cerbos runs with strict evaluation, so each attribute is checked for
+# presence and type first: a type or metric without them is written by no
+# one here, and admin writes it through record_type.yaml.
+apiVersion: api.cerbos.dev/v1
+derivedRoles:
+  name: record_owners
+  definitions:
+    - name: budget_owner
+      parentRoles: ["*"]
+      condition:
+        match:
+          all:
+            of:
+              - expr: has(P.attr.principal_kind) && P.attr.principal_kind == "person"
+              - expr: has(R.attr.edit) && has(R.attr.owners_from) && has(R.attr.metric_tags)
+              - expr: type(R.attr.edit) == string && R.attr.edit == "owner"
+              - expr: type(R.attr.owners_from) == list && type(R.attr.metric_tags) == list
+              - expr: >-
+                  R.attr.metric_tags.exists(tag, type(tag) == string
+                  && R.attr.owners_from.exists(key, type(key) == string && size(key) > 0
+                  && tag.startsWith(key + ":") && size(tag) > size(key) + 1
+                  && tag.substring(size(key) + 1) + "_budget_owner" in P.roles))

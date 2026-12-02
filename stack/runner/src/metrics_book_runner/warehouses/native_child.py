@@ -1,0 +1,206 @@
+"""Native operations on files the step identity can write."""
+
+import json
+import os
+import sys
+from contextlib import ExitStack, redirect_stdout
+from pathlib import Path
+from typing import Any
+
+import duckdb
+
+from metrics_book_runner.warehouses import WarehouseError, native
+from metrics_book_runner.warehouses.pruning import Catalog, PruneBlockerError
+
+
+def catalog_data(catalog: Catalog) -> list[object]:
+    return [
+        [
+            [
+                schema,
+                name,
+                kind,
+                [
+                    list(item)
+                    for item in sorted(catalog.dependencies.get((schema, name), ()))
+                ],
+                catalog.definitions.get((schema, name)),
+            ]
+            for (schema, name), kind in sorted(catalog.relations.items())
+        ],
+        sorted(catalog.schemas),
+    ]
+
+
+def read_catalog(value: Any) -> Catalog:
+    if not isinstance(value, list) or len(value) != 2 or not isinstance(value[0], list):
+        raise native.malformed(value)
+    relations, dependencies, definitions = {}, {}, {}
+    schemas = frozenset(native.strings(value[1]))
+    for row in value[0]:
+        if (
+            not isinstance(row, list)
+            or len(row) != 5
+            or any(type(item) is not str for item in row[:3])
+            or row[2] not in {"table", "view", "other"}
+            or not isinstance(row[3], list)
+            or (row[4] is not None and type(row[4]) is not str)
+        ):
+            raise native.malformed(value)
+        relation = (row[0], row[1])
+        if relation in relations:
+            raise native.malformed(value)
+        relations[relation] = row[2]
+        found = set()
+        for dependency in row[3]:
+            pair = native.strings(dependency)
+            if len(pair) != 2:
+                raise native.malformed(value)
+            found.add((pair[0], pair[1]))
+        dependencies[relation] = frozenset(found)
+        if row[4] is not None:
+            definitions[relation] = row[4]
+    if any(item not in relations for found in dependencies.values() for item in found):
+        raise native.malformed(value)
+    return Catalog(relations, dependencies, schemas, definitions)
+
+
+class RemoteConnection:
+    def __init__(self, session: native.NativeSession) -> None:
+        self.session = session
+        self.rows: list[tuple[Any, ...]] = []
+
+    def execute(self, sql: str, parameters: object = None) -> "RemoteConnection":
+        value = self.session.call("execute", sql, parameters)
+        if not isinstance(value, list) or any(
+            not isinstance(row, list)
+            or any(
+                item is not None and type(item) not in {str, int, bool, float}
+                for item in row
+            )
+            for row in value
+        ):
+            raise native.malformed(value)
+        self.rows = [tuple(row) for row in value]
+        return self
+
+    def fetchall(self) -> list[tuple[Any, ...]]:
+        return self.rows
+
+    def fetchone(self) -> tuple[Any, ...] | None:
+        return self.rows[0] if self.rows else None
+
+
+def main(configuration: list[str]) -> None:
+    from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
+
+    warehouse = DuckdbWarehouse(
+        build_path=Path(configuration[0]),
+        marts=Path(configuration[1]),
+        anfra_config=Path(configuration[2]),
+    )
+    from metrics_book_runner.warehouses import diagnostics
+
+    diagnostics.TIMEOUT_MS = int(configuration[3])
+    # DuckDB's C progress output bypasses redirect_stdout and must not enter JSON.
+    with os.fdopen(os.dup(sys.stdout.fileno()), "wb") as replies, ExitStack() as stack:
+        os.dup2(sys.stderr.fileno(), sys.stdout.fileno())
+        connection = None
+        while line := sys.stdin.buffer.readline(native.MAX_BYTES + 1):
+            if len(line) > native.MAX_BYTES:
+                return
+            request = json.loads(line)
+            try:
+                # dlt's progress output must never enter the reply channel.
+                with redirect_stdout(sys.stderr):
+                    operation, *args = request
+                    result: Any
+                    if operation == "open":
+                        connection = stack.enter_context(
+                            warehouse._prune_session(write=args[0])
+                        )
+                        result = None
+                    elif operation == "execute":
+                        assert connection is not None
+                        result = connection.execute(*args).fetchall()
+                    elif operation == "commit":
+                        stack.close()
+                        result = None
+                    elif operation == "catalog":
+                        result = catalog_data(
+                            warehouse.prune_catalog(
+                                connection, resolve_dependencies=args[0]
+                            )
+                        )
+                    elif operation == "tables":
+                        result = sorted(
+                            warehouse.stored_dlt_tables(
+                                connection, args[0], query=args[1]
+                            )
+                        )
+                    elif operation == "columns":
+                        with duckdb.connect() as reader:
+                            result = [
+                                [
+                                    [row[0], row[1]]
+                                    for row in reader.execute(
+                                        "describe select * from read_parquet(?)", [path]
+                                    ).fetchall()
+                                ]
+                                for path in args[0]
+                            ]
+                    elif operation == "sources":
+                        from metrics_book_runner.catalog.sources import (
+                            destination_tables,
+                        )
+
+                        result = destination_tables(
+                            warehouse._dlt_read_destination(), args[0]
+                        )
+                    elif operation == "orphans":
+                        answer = warehouse._orphaned_keys(*args)
+                        result = [answer.count, answer.keys]
+                    elif operation in {"model_preview", "model_profile"}:
+                        if len(args) != (3 if operation == "model_profile" else 2):
+                            raise native.malformed(args)
+                        result = warehouse._read_model_preview(*args)
+                    elif operation in {"explain", "explain_model"}:
+                        plan = (
+                            warehouse._explain(args[0], Path(args[1]), Path(args[2]))
+                            if operation == "explain"
+                            else warehouse._explain_model(args[0])
+                        )
+                        result = [plan.sql, plan.format, plan.plan]
+                    else:
+                        return
+                reply = {"result": result}
+            except PruneBlockerError as error:
+                reply = {"error": ["blocker", str(error) + ":" + error.object]}
+            except duckdb.DependencyException:
+                reply = {"error": ["dependency", ""]}
+            except duckdb.ParserException:
+                reply = {"error": ["parser", ""]}
+            except duckdb.CatalogException:
+                reply = {"error": ["catalog", ""]}
+            except duckdb.Error:
+                if operation != "columns":
+                    raise
+                reply = {"error": ["parquet", ""]}
+            except WarehouseError as error:
+                reply = {
+                    "error": ["build_file_unsafe", ""]
+                    if str(error).startswith("build_file_unsafe")
+                    else ["warehouse", str(error)]
+                }
+            encoded = json.dumps(reply, allow_nan=False).encode() + b"\n"
+            if len(encoded) > native.MAX_BYTES:
+                # A bounded prefix still lets the parent measure an oversized reply.
+                replies.write(b" " * (native.MAX_BYTES + 1))
+                replies.flush()
+                return
+            replies.write(encoded)
+            replies.flush()
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

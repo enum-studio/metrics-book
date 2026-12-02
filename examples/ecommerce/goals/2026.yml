@@ -1,0 +1,27 @@
+# template: ecommerce@1
+title: 2026 plan
+objective: Grow contribution profit 12% on last year, without buying it with discounts or returns.
+root: total_expected_contribution_profit_excl_vat
+show:
+  total_expected_contribution_profit_excl_vat:
+    [
+      total_net_sales_excl_vat,
+      total_marketing_spend_excl_vat,
+      gross_margin_rate,
+    ]
+  total_net_sales_excl_vat: [number_of_orders, average_order_value_excl_vat]
+  number_of_orders: [number_of_sessions, conversion_rate]
+  total_marketing_spend_excl_vat:
+    [number_of_new_customers, customer_acquisition_cost_excl_vat]
+guardrails: [return_rate_value, on_time_delivery_rate, complaint_rate]
+levels:
+  conversion_rate: 0.0215
+  average_order_value_excl_vat: 89
+  customer_acquisition_cost_excl_vat: 37.5
+  gross_margin_rate: 0.545
+  return_rate_value: 0.2
+  on_time_delivery_rate: 0.93
+  complaint_rate: 0.025
+vs_last_year:
+  number_of_sessions: 0.10
+status: { at_risk: 0.98, off_track: 0.93 }

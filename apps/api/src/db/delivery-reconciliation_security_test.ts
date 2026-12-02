@@ -1,0 +1,321 @@
+import { randomUUID } from "node:crypto";
+import pg from "pg";
+import { afterAll, expect, it } from "vitest";
+import { roleUrl, superuserUrl } from "../../test/database.js";
+import { deployProjectConfiguration } from "./migrate.js";
+
+const admin = new pg.Pool({ connectionString: superuserUrl() });
+afterAll(() => admin.end());
+const DIGEST = "a".repeat(64);
+const OPERATION = "b".repeat(64);
+
+async function transaction(work: (client: pg.PoolClient) => Promise<void>) {
+  const client = await admin.connect();
+  try {
+    await client.query("begin");
+    await client.query("delete from delivery_configuration");
+    await client.query(
+      `insert into delivery_configuration(project_name,digest,action_bindings,channels)
+       values('delivery_test',$1,$2,array['inbox'])`,
+      [DIGEST, [`kept/crm/create_task/${OPERATION}`]],
+    );
+    await work(client);
+  } finally {
+    await client.query("rollback");
+    client.release();
+  }
+}
+async function enqueue(client: pg.PoolClient, action: string) {
+  await client.query("set local role api_rw");
+  const result = await client.query<{ id: string }>(
+    `select public.action_send_enqueue($1,'crm','create_task','42','{}','person','test',
+       array['admin'],'browser',null,null,$2,'shop','[]',$3,'shop.order','shop.order_id',array['shop']) as id`,
+    [action, randomUUID(), OPERATION],
+  );
+  await client.query("reset role");
+  const id = result.rows[0]?.id;
+  if (!id) throw new Error("missing action");
+  return id;
+}
+
+it("binds send lookup to caller identity and hides rows queued before scope existed", async () => {
+  await transaction(async (client) => {
+    const send = await enqueue(client, "scoped");
+    const legacy = await client.query<{ id: string }>(
+      `select public.action_send_enqueue('legacy','crm','create_task','43','{}','person','test',
+         array['admin'],'browser',null,null,$1,'shop','[]',$2) as id`,
+      [randomUUID(), OPERATION],
+    );
+    await client.query("set local role api_rw");
+    const binding = (id: string, caller: string, kind: string, admin = false) =>
+      client.query("select * from public.action_send_scope($1,$2,$3,$4)", [
+        id,
+        caller,
+        kind,
+        admin,
+      ]);
+    const expected = [
+      {
+        action: "scoped",
+        connection: "crm",
+        operation: "create_task",
+        operation_digest: OPERATION,
+        action_entity: "shop.order",
+        entity_key: "42",
+        key_dimension: "shop.order_id",
+        required_datasets: ["shop"],
+      },
+    ];
+    expect((await binding(send, "test", "person")).rows).toEqual(expected);
+    expect((await binding(send, "someone_else", "person", true)).rows).toEqual(
+      expected,
+    );
+    expect((await binding(send, "someone_else", "person")).rows).toEqual([]);
+    expect((await binding(send, "test", "service_account")).rows).toEqual([]);
+    expect((await binding(randomUUID(), "test", "person")).rows).toEqual([]);
+    const id = legacy.rows[0]?.id;
+    if (!id) throw new Error("Missing legacy send");
+    expect((await binding(id, "test", "person", true)).rows).toEqual([]);
+    const { rows } = await client.query(
+      `select has_column_privilege('action_send','fields','select') as fields,
+        has_column_privilege('action_send','entity_key','select') as entity_key,
+        has_function_privilege('public.action_send_enqueue(text,text,text,text,jsonb,text,text,text[],text,text,text,uuid,text,jsonb,text)','execute') as legacy_enqueue`,
+    );
+    expect(rows).toEqual([
+      { fields: false, entity_key: false, legacy_enqueue: false },
+    ]);
+  });
+});
+async function reconcile(
+  client: pg.PoolClient,
+  project = "delivery_test",
+  digest = DIGEST,
+) {
+  await client.query("set local role api_rw");
+  const result = await client.query<{ count: number }>(
+    "select public.delivery_reconcile($1,$2) as count",
+    [project, digest],
+  );
+  await client.query("reset role");
+  return result.rows[0]?.count;
+}
+async function take(client: pg.PoolClient, id: string) {
+  const { rows } = await client.query<{ body_digest: string }>(
+    "select body_digest from action_send where id=$1",
+    [id],
+  );
+  await client.query("set local role sync_grant_consumer");
+  const result = await client.query<{ id: string | null }>(
+    "select (public.action_send_take($1,'crm','create_task',$2,$3)).id as id",
+    [id, rows[0]?.body_digest, OPERATION],
+  );
+  await client.query("reset role");
+  return result.rows[0]?.id;
+}
+
+it("rejects stale releases and other projects, then cancels a removed last action without reissuing grants", async () => {
+  await transaction(async (client) => {
+    const removed = await enqueue(client, "removed");
+    const kept = await enqueue(client, "kept");
+    expect(await reconcile(client, "another_project")).toBe(0);
+    expect(await reconcile(client, "delivery_test", "c".repeat(64))).toBe(0);
+    expect(await reconcile(client)).toBe(1);
+    expect(await take(client, removed)).toBeNull();
+    expect(
+      (
+        await client.query(
+          "select status,reason from action_send where id=$1",
+          [removed],
+        )
+      ).rows,
+    ).toEqual([{ status: "failed", reason: "connection_changed" }]);
+    expect(
+      (
+        await client.query(
+          "select consumed_at from action_send_grant where send_id=$1",
+          [removed],
+        )
+      ).rows,
+    ).toEqual([{ consumed_at: null }]);
+    expect(
+      (await client.query("select status from action_send where id=$1", [kept]))
+        .rows,
+    ).toEqual([{ status: "pending" }]);
+    await client.query(
+      "update delivery_configuration set action_bindings='{}'",
+    );
+    expect(await reconcile(client)).toBe(1);
+    expect(await take(client, kept)).toBeNull();
+    expect(await reconcile(client)).toBe(0);
+  });
+});
+
+it("preserves fresh in-flight work and consumed grants while expiring old pending and abandoned sends", async () => {
+  await transaction(async (client) => {
+    const fresh = await enqueue(client, "removed");
+    const stale = await enqueue(client, "removed");
+    const expired = await enqueue(client, "kept");
+    expect(await take(client, fresh)).toBe(fresh);
+    await client.query(
+      "update action_send set requested_at=clock_timestamp()-interval '3 minutes' where id=$1",
+      [stale],
+    );
+    expect(await take(client, stale)).toBe(stale);
+    await client.query(
+      "update action_send set started_at=clock_timestamp()-interval '2 minutes' where id=$1",
+      [stale],
+    );
+    await client.query(
+      "update action_send_grant set issued_at=clock_timestamp()-interval '2 minutes',expires_at=clock_timestamp()-interval '1 minute' where send_id=$1",
+      [expired],
+    );
+    const before = (
+      await client.query(
+        "select send_id,consumed_at from action_send_grant where send_id=any($1) order by send_id",
+        [[fresh, stale]],
+      )
+    ).rows;
+    expect(await reconcile(client)).toBe(2);
+    expect(
+      (
+        await client.query(
+          "select status,reason from action_send where id=$1",
+          [fresh],
+        )
+      ).rows,
+    ).toEqual([{ status: "sending", reason: null }]);
+    expect(
+      (
+        await client.query(
+          "select status,reason from action_send where id=$1",
+          [stale],
+        )
+      ).rows,
+    ).toEqual([{ status: "failed", reason: "sender_failed" }]);
+    expect(
+      (
+        await client.query(
+          "select status,reason from action_send where id=$1",
+          [expired],
+        )
+      ).rows,
+    ).toEqual([{ status: "failed", reason: "grant_expired" }]);
+    expect(
+      (
+        await client.query(
+          "select send_id,consumed_at from action_send_grant where send_id=any($1) order by send_id",
+          [[fresh, stale]],
+        )
+      ).rows,
+    ).toEqual(before);
+    expect(await take(client, stale)).toBeNull();
+    await client.query("set local role sync_grant_consumer");
+    await client.query("select public.action_send_finish($1,'done',null)", [
+      fresh,
+    ]);
+    await client.query("reset role");
+    expect(
+      (
+        await client.query("select status from action_send where id=$1", [
+          fresh,
+        ])
+      ).rows,
+    ).toEqual([{ status: "done" }]);
+  });
+});
+
+it("cancels disabled notification channels without a sender and preserves fresh attempts", async () => {
+  await transaction(async (client) => {
+    const person = randomUUID();
+    await client.query(
+      `insert into "user"(id,name,email,provider) values($1,'Delivery test',$2,'oidc')`,
+      [person, `${person}@example.com`],
+    );
+    const { rows } = await client.query<{ id: string }>(
+      `insert into notification(recipient_user_id,rule,severity,metric,period,"group",withheld,link)
+       values($1,'test','warning','shop.sales','2026-11-01','{}',true,'/catalog/metrics/shop/sales') returning id`,
+      [person],
+    );
+    const id = rows[0]?.id;
+    await client.query(
+      `insert into notification_delivery(notification_id,channel,due_at,batch_key,status,attempted_at)
+      values($1,'email',now(),'test','pending',null),($1,'slack',now(),'test','sending',clock_timestamp())`,
+      [id],
+    );
+    expect(await reconcile(client)).toBe(1);
+    expect(
+      (
+        await client.query(
+          "select channel,status,reason from notification_delivery where notification_id=$1 order by channel",
+          [id],
+        )
+      ).rows,
+    ).toEqual([
+      { channel: "email", status: "failed", reason: "channel_disabled" },
+      { channel: "slack", status: "sending", reason: null },
+    ]);
+    await client.query(
+      "update notification_delivery set attempted_at=clock_timestamp()-interval '2 minutes' where notification_id=$1 and channel='slack'",
+      [id],
+    );
+    expect(await reconcile(client)).toBe(1);
+    expect(
+      (
+        await client.query(
+          "select reason from notification_delivery where notification_id=$1 and channel='slack'",
+          [id],
+        )
+      ).rows,
+    ).toEqual([{ reason: "sender_failed" }]);
+  });
+});
+
+it("bounds one pass to 100 actions and keeps the remaining rows pending for the next pass", async () => {
+  await transaction(async (client) => {
+    for (let index = 0; index < 101; index++) await enqueue(client, "removed");
+    expect(await reconcile(client)).toBe(100);
+    expect(await reconcile(client)).toBe(1);
+    expect(await reconcile(client)).toBe(0);
+  });
+});
+
+it("deploys cancellation authority atomically and refuses a different project's identity", async () => {
+  const client = await admin.connect();
+  const original = (await client.query("select * from delivery_configuration"))
+    .rows;
+  try {
+    await client.query("delete from delivery_configuration");
+    const configuration = {
+      project: "delivery_test",
+      digest: DIGEST,
+      actions: [],
+      channels: ["inbox"],
+    };
+    await deployProjectConfiguration(
+      roleUrl("migrator"),
+      { record_types: [] },
+      configuration,
+    );
+    await expect(
+      deployProjectConfiguration(
+        roleUrl("migrator"),
+        { record_types: [] },
+        { ...configuration, project: "intruder", digest: "c".repeat(64) },
+      ),
+    ).rejects.toThrow("delivery.project_mismatch");
+    expect(
+      (
+        await client.query(
+          "select project_name,digest from delivery_configuration",
+        )
+      ).rows,
+    ).toEqual([{ project_name: "delivery_test", digest: DIGEST }]);
+  } finally {
+    await client.query("delete from delivery_configuration");
+    await client.query(
+      "insert into delivery_configuration select * from jsonb_populate_recordset(null::delivery_configuration,$1)",
+      [JSON.stringify(original)],
+    );
+    client.release();
+  }
+});

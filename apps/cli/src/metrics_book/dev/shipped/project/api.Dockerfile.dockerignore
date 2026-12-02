@@ -1,0 +1,37 @@
+*
+!semantic/apps
+semantic/apps/**
+!semantic/apps/**/*.html
+semantic/apps/**/*.html/*
+semantic/**/.*
+semantic/**/.*/**/*
+!terms
+# anonymous.yml stays excluded: mb build supplies it through the checked build argument.
+!access/assignments.yml
+!access/service_accounts.yml
+!stack.yml
+!secrets
+# !secrets re-includes every file below it, so the folder is emptied again and
+# only the api's own encrypted file comes back.
+secrets/*
+!secrets/api.enc.yaml
+semantic/**/__pycache__
+semantic/**/__pycache__/**/*
+semantic/**/dbt_packages
+semantic/**/dbt_packages/**/*
+semantic/**/logs
+semantic/**/logs/**/*
+semantic/**/node_modules
+semantic/**/node_modules/**/*
+semantic/**/target
+semantic/**/target/**/*
+semantic/**/.anfra
+semantic/**/*.key/**/*
+**/.env*
+**/*.key
+
+# The optional gateway is deployed beside the images.
+compose.warehouse_gateway.yml
+**/.git
+**/__pycache__
+**/.DS_Store

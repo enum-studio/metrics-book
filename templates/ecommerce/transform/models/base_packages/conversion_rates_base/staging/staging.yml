@@ -1,0 +1,62 @@
+# The layer's config, merged into each model below (docs/standards/sql.md, Layers).
+anchors:
+  - &layer
+    meta:
+      &layer_meta {
+        metrics_book: { profile_every_hours: 24, profile_on_publish: true },
+      }
+    materialized: view
+    tags: ["template:ecommerce"]
+
+  - &type_decimal_18_6 "{{ 'numeric' if target.type == 'bigquery' else 'decimal(18,6)' }}"
+
+models:
+  - name: stg_conversion_rates_base__rates
+    description: |
+      ### Description
+      One row per published day and currency pair, carrying the rate against the
+      reported base currency.
+
+      ### Transformation purpose
+      - **Pipeline layer**: Staging contract
+      - **Transformation objectives**: Give the downstream models a shared set of fields and types
+      - **Pipeline position**: Takes rows from registered source fillers. Read by `int_conversion_rates_base__fill_every_date` before rates are carried forward across missing days.
+
+      ### Key business logic
+      - **Main transformations**: Keep the declared fields from every registered filler and append their rows
+      - **Business rules implemented**: No filtering or deduplication here
+      - **Edge cases**: With no registered filler, the contract has no rows. A date with no published rate has no row here. Use the daily exchange-rate dimension for transaction dates, including weekends.
+
+      ### Context
+      - **Key stakeholders**: Analysts and engineers mapping new source data or tracing a record into the marts
+    config:
+      {
+        <<: *layer,
+        contract: { enforced: true },
+        meta:
+          {
+            staging_contract: true,
+            metrics_book: { profile_every_hours: 24, profile_on_publish: true },
+            labels: [sales],
+          },
+      }
+    columns:
+      - name: published_exchange_rate_sk
+        data_type: string
+        description: Unique key for one currency's rate on one day it was published.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - unique
+          - not_null
+      - name: exchange_rate_published_date
+        data_type: date
+        description: The day the rate was published.
+      - name: base_currency_code
+        data_type: string
+        description: The currency the rate is quoted against, in upper case. EUR in the sample data.
+      - name: currency_code
+        data_type: string
+        description: The currency the rate is for, in upper case, such as DKK.
+      - name: exchange_rate
+        data_type: *type_decimal_18_6
+        description: Units of the currency that one unit of the base currency buys, such as 7.46 DKK for 1 EUR. Decimal with six places, never a float.

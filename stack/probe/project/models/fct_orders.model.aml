@@ -1,0 +1,39 @@
+Model fct_orders {
+  type: 'table'
+  label: 'Orders'
+  description: 'One row per order placed.'
+  data_source_name: 'serve'
+  table_name: '"marts"."fct_orders"'
+
+  dimension order_id {
+    label: 'Order ID'
+    type: 'text'
+    primary_key: true
+    definition: @sql {{ #SOURCE.order_id }};;
+  }
+  dimension customer_id {
+    label: 'Customer ID'
+    type: 'text'
+    definition: @sql {{ #SOURCE.customer_id }};;
+  }
+  dimension order_placed_date {
+    label: 'Order placed date'
+    type: 'date'
+    definition: @sql {{ #SOURCE.order_placed_date }};;
+  }
+  dimension net_sales_excl_vat_eur {
+    label: 'Net sales excl VAT (EUR)'
+    type: 'number'
+    definition: @sql {{ #SOURCE.net_sales_excl_vat_eur }};;
+  }
+  dimension is_cancelled_order {
+    label: 'Is cancelled order'
+    type: 'truefalse'
+    definition: @sql {{ #SOURCE.is_cancelled_order }};;
+  }
+  dimension is_test_order {
+    label: 'Is test order'
+    type: 'truefalse'
+    definition: @sql {{ #SOURCE.is_test_order }};;
+  }
+}

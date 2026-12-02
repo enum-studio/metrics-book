@@ -1,0 +1,50 @@
+import { z } from "zod";
+import { MY_METRICS_LIMIT } from "../services/my-metrics-input.js";
+import { Hono } from "hono";
+import type { Authenticate, Resource } from "../auth/authenticate.js";
+import { answer } from "../admin/routes.js";
+import {
+  myMetricsAnswer,
+  myMetricsInput,
+  type MyMetrics,
+} from "../services/my-metrics.js";
+import { describe, validate, type RestEnv } from "./validation.js";
+
+export function myMetricsRoutes(
+  authenticate: Authenticate,
+  resource: Resource,
+  read: MyMetrics,
+) {
+  const routes = new Hono<RestEnv>();
+  routes.get(
+    "/me/metrics",
+    async (c, next) => {
+      c.set("principal", await authenticate(c, resource));
+      c.header("cache-control", "no-store");
+      return next();
+    },
+    describe("my_metrics", myMetricsAnswer),
+    validate(
+      "query",
+      myMetricsInput.extend({
+        limit: z.coerce
+          .number()
+          .int()
+          .min(1)
+          .max(MY_METRICS_LIMIT)
+          .default(MY_METRICS_LIMIT),
+      }),
+    ),
+    (c) =>
+      answer(c, async () =>
+        c.json(
+          await read(
+            c.get("principal"),
+            c.req.valid("query"),
+            c.get("requestId"),
+          ),
+        ),
+      ),
+  );
+  return routes;
+}

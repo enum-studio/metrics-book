@@ -1,0 +1,7 @@
+# template: ecommerce@1
+attach: { metrics: [total_net_sales_excl_vat], date: point, narrow_by: [] }
+fields:
+  - { name: status, type: choice, options: [open, done], required: true }
+  - { name: assignee, type: person }
+edit: role
+roles: [admin, sales_viewer]

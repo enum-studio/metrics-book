@@ -1,0 +1,230 @@
+import shutil
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+from jobs_support import Runs, served_net_sales, served_run, set_net_sales, steps
+
+from metrics_book.project import Project
+from metrics_book.project.package_hooks import locked_revisions
+from metrics_book_runner import records
+from metrics_book_runner.cli import execute
+from metrics_book_runner.context import JobContext
+from metrics_book_runner.jobs import chain, policy_tag_lineage, publish
+from metrics_book_runner.lock import take_build_lock
+from metrics_book_runner.warehouses import Warehouse
+
+PIPELINE = Path(__file__).parent / "fixtures" / "pipelines" / "fixture_orders"
+STG_ORDERS = "model.runner_fixture.stg_orders"
+FCT_ORDERS = "model.runner_fixture.fct_orders"
+
+
+@pytest.fixture
+def unbuilt_chained(job_project: Project, monkeypatch: pytest.MonkeyPatch) -> Project:
+    """The project with a pipeline for chain's load to run first."""
+    shutil.copytree(PIPELINE, job_project.root / "pipelines" / "fixture_orders")
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    return job_project
+
+
+@pytest.fixture
+def chained(unbuilt_chained: Project, built_runs: Runs) -> Project:
+    built_runs.connection.execute("select pg_advisory_unlock_all()")
+    return unbuilt_chained
+
+
+# Postgres paths remain in test_publish_serves_the_marts_of_a_passed_transform,
+# test_every_pipeline_loads_with_one_step_per_resource and
+# prune_security_test.test_chain_waits_then_drops_only_listed_objects.
+# Postgres catalog.run is covered by the snapshot's removed state and
+# test_catalog_job.
+@pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
+def test_successful_chain_prunes_after_catalog(
+    unbuilt_chained: Project, warehouse: Warehouse
+) -> None:
+    assert warehouse.current_run() is None
+    outcome = execute(unbuilt_chained, "chain", trigger="manual", arguments={})
+
+    assert outcome.status == "passed", outcome.error
+    assert [(step.name, step.kind) for step in steps(outcome.run_id)] == [
+        ("fixture_orders", "dlt_pipeline"),
+        ("fixture_orders.orders", "dlt_resource"),
+        ("dbt build", "dbt_build"),
+        (STG_ORDERS, "dbt_model"),
+        (FCT_ORDERS, "dbt_model"),
+        # No column declares a tag, so the lineage step runs no dbt.
+        ("policy_tag_lineage", "lineage"),
+        ("publish", "publish"),
+        ("alert_check", "ops"),
+        ("dbt docs generate", "lineage"),
+        ("prune", "prune"),
+    ]
+    assert served_run(warehouse) == outcome.run_id
+    assert served_net_sales(warehouse) == [Decimal(1), Decimal(1)]
+
+
+@pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
+def test_unchanged_incremental_chain_reaches_transform(
+    chained: Project, warehouse: Warehouse
+) -> None:
+    package = "fixture_incremental_orders"
+    shutil.copytree(PIPELINE.with_name(package), chained.root / "pipelines" / package)
+    previous = execute(chained, "chain", trigger="manual", arguments={})
+    assert previous.status == "passed", previous.error
+
+    unchanged = execute(chained, "chain", trigger="manual", arguments={})
+    assert unchanged.status == "passed", unchanged.error
+    recorded = steps(unchanged.run_id)
+    resource = next(step for step in recorded if step.name == f"{package}.orders")
+    assert resource.kind == "dlt_resource" and resource.rows == 0
+    assert any(
+        step.kind == "dbt_build" and step.status == "passed" for step in recorded
+    )
+    assert served_run(warehouse) == unchanged.run_id
+
+
+@pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
+def test_benchmark_chain_never_prunes(chained: Project, runs: Runs) -> None:
+    assert take_build_lock(runs.connection, 0)
+    context = runs.start("chain")
+    context.connection.execute(
+        "update run set job = 'bench', trigger = 'bench', scale = 1 where id = %s",
+        (context.run_id,),
+    )
+    from metrics_book_runner.artifacts import ArtifactError
+
+    with pytest.raises(ArtifactError, match="benchmark manifest is not live evidence"):
+        chain.run(context)
+    records.finish_run(
+        context.connection, context.run_id, "failed", "refused live publish"
+    )
+    assert not any(step.kind == "prune" for step in steps(context.run_id))
+
+
+@pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
+def test_a_failing_dbt_test_stops_the_chain_before_publish(
+    chained: Project, warehouse: Warehouse
+) -> None:
+    previous = warehouse.current_run()
+    assert previous is not None
+
+    set_net_sales(chained, "-1")
+    outcome = execute(chained, "chain", trigger="manual", arguments={})
+
+    assert outcome.status == "failed"
+    assert outcome.error == "StepFailed: step dbt build exited with code 1"
+    recorded = [(step.name, step.status) for step in steps(outcome.run_id)]
+    assert recorded[-3:] == [
+        ("dbt build", "failed"),
+        (STG_ORDERS, "passed"),
+        (FCT_ORDERS, "passed"),
+    ]
+    assert "publish" not in [name for name, _ in recorded]
+    assert not any(step.kind == "prune" for step in steps(outcome.run_id))
+    assert served_run(warehouse) == previous
+    assert served_net_sales(warehouse) == [Decimal(1), Decimal(1)]
+
+
+@pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
+def test_a_failing_lineage_step_stops_the_chain_before_publish(
+    chained: Project, warehouse: Warehouse, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    previous = warehouse.current_run()
+    assert previous is not None
+
+    def broken(_context: object) -> None:
+        raise RuntimeError("lineage check failed")
+
+    monkeypatch.setattr(policy_tag_lineage, "run", broken)
+    set_net_sales(chained, "2")
+    outcome = execute(chained, "chain", trigger="manual", arguments={})
+
+    assert outcome.status == "failed"
+    recorded = [step.name for step in steps(outcome.run_id)]
+    assert "dbt build" in recorded
+    assert "publish" not in recorded
+    # The previous generation keeps serving.
+    assert served_run(warehouse) == previous
+    assert served_net_sales(warehouse) == [Decimal(1), Decimal(1)]
+
+
+@pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
+def test_the_lineage_step_writes_flags_for_the_run_before_its_publish(
+    chained: Project, warehouse: Warehouse, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The lineage step reads this run's own unpublished build, and its flags
+    are in the database when publish starts, before any catalog sync."""
+    seen: dict[str, object] = {}
+    real_flags, real_publish = policy_tag_lineage.lineage_flags, publish.run
+
+    def flags(graph, manifest, catalog, policies, dialect, packages):  # type: ignore[no-untyped-def]
+        # The step passes the project lock's revisions (package_hooks.py).
+        assert packages == locked_revisions(chained.root)
+        assert real_flags(graph, manifest, catalog, policies, dialect, packages) == {}
+        # The warehouse reported this run's built columns, not the served ones.
+        seen["catalog"] = sorted((catalog or {}).get("nodes") or {})
+        return {
+            "dbt_column:fct_orders.net_sales": {
+                "pii": {"code": "c", "origin": "o", "suggestion": "s"}
+            }
+        }
+
+    def publishing(context: JobContext) -> None:
+        seen["at_publish"] = context.connection.execute(
+            "select node_id, tags from policy_tag_lineage_flag where run_id = %s",
+            (context.run_id,),
+        ).fetchall()
+        seen["columns"] = context.connection.execute(
+            "select node_id, tags from policy_tag_lineage_column where run_id = %s "
+            "order by node_id",
+            (context.run_id,),
+        ).fetchall()
+        seen["catalog_rows"] = context.connection.execute(
+            "select count(*) from catalog_node where attrs ? "
+            "'policy_tags_lineage_untagged'"
+        ).fetchone()
+        real_publish(context)
+
+    monkeypatch.setattr(policy_tag_lineage, "declares_tags", lambda *_: True)
+    monkeypatch.setattr(policy_tag_lineage, "lineage_flags", flags)
+    monkeypatch.setattr(publish, "run", publishing)
+    outcome = execute(chained, "chain", trigger="manual", arguments={})
+
+    assert outcome.status == "passed", outcome.error
+    assert seen["at_publish"] == [("dbt_column:fct_orders.net_sales", ["pii"])]
+    assert seen["catalog_rows"] == (0,)
+    # Every column of the run's build is recorded before publish, untagged
+    # ones with no tags, so the API never serves a column it has no tags for.
+    recorded = dict(seen["columns"])  # type: ignore[call-overload]
+    assert recorded["dbt_column:fct_orders.order_id"] == []
+    assert recorded["raw_column:raw_fixture_orders.orders.order_id"] == []
+    assert len(recorded) > 1
+    assert FCT_ORDERS in seen["catalog"]
+    names = [(step.name, step.kind) for step in steps(outcome.run_id)]
+    assert names.index(("policy_tag_lineage", "lineage")) < names.index(
+        ("publish", "publish")
+    )
+    assert served_run(warehouse) == outcome.run_id
+
+
+def test_a_failing_load_stops_the_chain_before_transform(
+    chained: Project, warehouse: Warehouse
+) -> None:
+    previous = warehouse.current_run()
+    assert previous is not None
+    # Loaded before fixture_orders, since load runs the packages in name order.
+    broken = chained.root / "pipelines" / "broken_orders"
+    broken.mkdir()
+    (broken / "__init__.py").write_text(
+        "def source():\n    raise RuntimeError('the orders system is down')\n"
+    )
+
+    outcome = execute(chained, "chain", trigger="manual", arguments={})
+
+    assert outcome.status == "failed"
+    assert outcome.error == "StepFailed: step broken_orders exited with code 1"
+    assert [(step.name, step.status) for step in steps(outcome.run_id)] == [
+        ("broken_orders", "failed")
+    ]
+    assert served_run(warehouse) == previous

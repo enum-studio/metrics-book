@@ -1,0 +1,149 @@
+---
+// The Budgets page, on the product template: who sets a metric's budget, where
+// they enter it, and how it becomes the plan every reader gets. Every file
+// shown is in the template (templates/ecommerce), shortened, and every claim
+// traces to the code: records/budget.yml, the budget_owner derived role,
+// record_apply's period checks and mb budgets (test_product_pages.py holds
+// the page's files and wording). The Budget tab is shown only to a signed-in
+// person, so the open demo has no capture of it: the page shows the files.
+import Closing from "../../components/Closing.astro";
+import Page from "../../components/Page.astro";
+import CardGrid from "../../components/product/CardGrid.astro";
+import Faq from "../../components/product/Faq.astro";
+import FeatureCard from "../../components/product/FeatureCard.astro";
+import Follow from "../../components/product/Follow.astro";
+import Lead from "../../components/product/Lead.astro";
+import ProductHero from "../../components/product/ProductHero.astro";
+import Shot from "../../components/product/Shot.astro";
+import SecurityGrid from "../../components/product/SecurityGrid.astro";
+import SmallFeature from "../../components/product/SmallFeature.astro";
+import WorksWith from "../../components/product/WorksWith.astro";
+import { hangingLines } from "../../lib/code";
+import { LINKS } from "../../links";
+
+const wrapPath = (path: string) => path.replaceAll("/", "/<wbr />");
+
+const title = "Budgets set by the team that owns them | Metrics Book";
+const description =
+  "A metric's budget owners set each month, quarter or year in Metrics Book. Each write is checked and logged, and the budget becomes the plan every page, agent and API reads.";
+
+const budget = `attach:
+  metrics:
+    [
+      <b>total_net_sales_excl_vat</b>,
+      number_of_orders,
+      ...
+    ]
+  date: period
+  grains: [month, quarter, year]
+split_by:
+  total_net_sales_excl_vat: [country, channel]
+fields:
+  - { name: value, type: number, required: true, scale: 2 }
+  - { name: comment, type: text, max: 280 }
+edit: <b>owner</b>
+owners_from: [budget]
+publish: true`;
+
+const metric = `@tag('owner:commercial')
+<b>@tag('budget:finance')</b>
+metric total_net_sales_excl_vat {
+  label: 'Total net sales excl VAT'
+  ...
+}`;
+
+const set = `<span class="p">$</span> cat budget.csv
+period,DK,SE,NO
+2027-01,120000,118000,90000
+<span class="p">$</span> mb budgets set total_net_sales_excl_vat \\
+    --by country --file budget.csv --dry-run`;
+
+const faq = [
+  {
+    q: "Who can set a budget?",
+    a: "The budget owners of the team its <code>budget:</code> tag names, and admins. A new team is a tag in git and a role an admin assigns in People or with <code>mb access</code>. The policy stays as it is.",
+  },
+  {
+    q: "Can an agent set a budget?",
+    a: "Only with a person's own sign-in, when that person asks for it. No MCP tool writes a budget, and the audit log names the person.",
+  },
+  {
+    q: "Which metrics can have a budget?",
+    a: "The metrics <code>records/budget.yml</code> lists, each with a plan metric beside it. <code>mb check</code> refuses a rate or an average, since a budget is spread over the days of its period and summed.",
+  },
+  {
+    q: "What happens when a month closes?",
+    a: "On the first day of the next month, in UTC, its budget is locked. A period with a closed day is closed too, so a year's budget is locked once January ends.",
+  },
+  {
+    q: "Where is it documented?",
+    a: `In the <a href="${LINKS.cliCommands}#budgets">mb budgets reference</a>, with every option and refusal.`,
+  },
+];
+---
+
+<Page title={title} description={description} path="/plan/budgets/">
+  <ProductHero eyebrow="Budgets" title="Budgets set by the people who own them" link={{ label: "Read the mb budgets reference", href: `${LINKS.cliCommands}#budgets` }}>
+    Budget owners set each month, quarter or year in Metrics Book. It becomes the plan every reader gets.
+    <div class="card file" slot="show">
+      <p class="file-name">records/budget.yml, shortened</p>
+      <pre tabindex="0" aria-label="records/budget.yml, shortened" set:html={hangingLines(budget)} />
+    </div>
+  </ProductHero>
+
+  <Lead id="owners" title="Commercial owns net sales. Finance sets its budget.">
+    A budget tag on the metric names the team. Cerbos decides each write, and the audit log keeps the role.
+    <Follow slot="thread"><code>total_net_sales_excl_vat</code> is tagged <code>budget:finance</code>, so Finance's budget owners set it</Follow>
+    <div class="card file" slot="show">
+      <p class="file-name long" set:html={wrapPath("semantic/datasets/templates/ecommerce/ecommerce_sales.dataset.aml, shortened")} />
+      <pre tabindex="0" aria-label="ecommerce_sales.dataset.aml, shortened" set:html={hangingLines(metric)} />
+    </div>
+  </Lead>
+
+  <CardGrid id="features" title="From the owner's numbers to everyone's plan" columns={2}>
+    <Fragment slot="intro">Owners enter it where they read the metric, and every reader gets the same plan.</Fragment>
+    <FeatureCard id="enter" title="Enter budgets on the metric">
+      The Budget tab shows budget, actual and variance per period. Paste from a spreadsheet, or use mb budgets set.
+      <div class="term" slot="show">
+        <pre tabindex="0" aria-label="Setting January's net sales budget by country with mb budgets set" set:html={set} />
+        <p>Sample values. Without --dry-run the budgets are written, all or none.</p>
+      </div>
+    </FeatureCard>
+    <FeatureCard id="plan" title="Share one plan with every reader">
+      Each run publishes the budget as the metric's plan. Goals, agents and the API read it beside the actual.
+      <Shot
+        slot="show"
+        shot="goals"
+        alt="The Goals page in the live demo: the 2026 plan as a tree, each goal with what it has reached so far, its target to date, its progress and whether it is on track."
+      />
+    </FeatureCard>
+  </CardGrid>
+
+  <CardGrid id="more" columns={4}>
+    <SmallFeature icon="lock" title="Lock closed months">A month's budget is locked once the month is over.</SmallFeature>
+    <SmallFeature icon="clock" title="Keep every edit">An edit adds a version, so the history shows who changed what.</SmallFeature>
+    <SmallFeature icon="rows" title="Split by country or channel">Set a budget per country or channel where the metric allows it.</SmallFeature>
+    <SmallFeature icon="check" title="Count each budget once">A second budget for the same metric and period is refused.</SmallFeature>
+  </CardGrid>
+
+  <WorksWith items={[
+      { name: "Postgres", role: "Stores each budget and its versions" },
+      { name: "Cerbos", role: "Decides who may set it" },
+      { name: "DuckDB", role: "The default warehouse for the plan" },
+      { name: "dbt Core", role: "Spreads it over its days" },
+      { name: "anfra", role: "Serves the plan and its variance" },
+      { name: "Claude Code", role: "Reads plan against actual" },
+    ]} />
+
+  <SecurityGrid />
+
+  <Faq items={faq} />
+
+  <Closing />
+</Page>
+
+<style>
+  .long {
+    overflow-wrap: anywhere;
+  }
+</style>

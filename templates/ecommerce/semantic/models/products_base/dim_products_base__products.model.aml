@@ -1,0 +1,60 @@
+@tag('label:sales')
+@tag('label:shopify')
+@tag('template:ecommerce@1')
+Model dim_products_base__products {
+  type: 'table'
+  label: 'Products'
+  description: '''One row per product in the catalogue, with its title, category, subcategory and brand. The one place a product is described.'''
+  data_source_name: 'serve'
+  table_name: 'marts.dim_products_base__products'
+
+  dimension product {
+    label: 'Product'
+    type: 'text'
+    description: '''Stable product key used by the entity page.'''
+    definition: @sql {{ #SOURCE.product_id }};;
+  }
+  dimension product_id {
+    label: 'Product ID'
+    type: 'text'
+    primary_key: true
+    description: '''Unique ID for the product.'''
+    definition: @sql {{ #SOURCE.product_id }};;
+  }
+  dimension product_title {
+    label: 'Product title'
+    type: 'text'
+    description: '''The product's name as shown in the shop.'''
+    definition: @sql {{ #SOURCE.product_title }};;
+  }
+  dimension product_category {
+    label: 'Product category'
+    type: 'text'
+    description: '''The top level of the catalogue. Values: 'apparel', 'footwear', 'accessories', 'home', 'gift_card'.'''
+    definition: @sql {{ #SOURCE.product_category }};;
+  }
+  dimension product_subcategory {
+    label: 'Product subcategory'
+    type: 'text'
+    description: '''The second level of the catalogue, such as jackets, sneakers, bags or candles.'''
+    definition: @sql {{ #SOURCE.product_subcategory }};;
+  }
+  dimension brand {
+    label: 'Brand'
+    type: 'text'
+    description: '''The brand that makes the product.'''
+    definition: @sql {{ #SOURCE.brand }};;
+  }
+  dimension is_gift_card {
+    label: 'Is gift card'
+    type: 'truefalse'
+    description: '''True for the gift card. False for every other product, which counts as a sale when sold.'''
+    definition: @sql {{ #SOURCE.is_gift_card }};;
+  }
+  dimension product_created_timestamp {
+    label: 'Product created timestamp'
+    type: 'datetime'
+    description: '''When the product was added to the catalogue, in UTC.'''
+    definition: @sql {{ #SOURCE.product_created_timestamp }};;
+  }
+}

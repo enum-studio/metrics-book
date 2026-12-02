@@ -1,0 +1,405 @@
+import type pg from "pg";
+import { z } from "zod";
+import type { Authorizer } from "../access/authorize.js";
+import {
+  alertCondition,
+  type CatalogAlertRule,
+} from "../access/page-catalog.js";
+import type { Principal } from "../access/principal.js";
+import type { AuditLog } from "../audit/audit-log.js";
+import { PERSONAL_ALERTS_WRITE_SCOPE } from "../auth/requested-scope.js";
+import { authorizedAlertSource } from "./alert-source.js";
+import type { CatalogService } from "./catalog.js";
+import {
+  personalAlertId as personalAlertName,
+  personalAlertRows,
+} from "./personal-alert-rows.js";
+import { unavailable, type DatasetCatalog } from "./query.js";
+import { notFound, ServiceError } from "./service-error.js";
+
+const condition = z
+  .union([
+    alertCondition.options[0],
+    alertCondition.options[1],
+    alertCondition.options[2],
+  ])
+  .refine(
+    (when) => !("change" in when) || when.change.length <= 64,
+    "Use a signed percentage of at most 64 characters.",
+  );
+export const recipientQuery = z.strictObject({
+  cursor: z.string().min(1).max(200).optional(),
+});
+export const recipientPage = z.object({
+  people: z.array(z.object({ id: z.string(), email: z.string() })),
+  roles: z.array(z.string()),
+  next_cursor: z.string().nullable(),
+});
+const channel = z.enum(["inbox", "email", "slack"]);
+const channels = z
+  .array(channel)
+  .max(3)
+  .refine(
+    (values) => new Set(values).size === values.length,
+    "Choose each channel once.",
+  );
+const label = z
+  .string()
+  .trim()
+  .min(1)
+  .max(120)
+  .refine(
+    (value) => value.isWellFormed() && !/\p{Cc}/u.test(value),
+    "Use a label with no control characters.",
+  );
+const metric = z
+  .string()
+  .max(200)
+  .regex(/^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/u);
+const grain = z.enum(["day", "week", "month"]);
+const severity = z.enum(["info", "warning", "critical"]);
+export const personalAlertInput = z.strictObject({
+  label,
+  metric,
+  when: condition,
+  grain,
+  severity: severity.default("warning"),
+  channels: channels.nullable().optional(),
+});
+export const personalAlertId = z.strictObject({ id: z.uuid() });
+export const personalAlertShape = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  label,
+  metric,
+  when: condition,
+  grain,
+  severity,
+  enabled: z.boolean(),
+  channels: channels.nullable(),
+});
+export const personalAlertsShape = z.object({
+  alerts: z.array(personalAlertShape),
+});
+export const removedPersonalAlertShape = z.object({ removed: z.literal(true) });
+
+type Input = z.infer<typeof personalAlertInput>;
+type PersonalAlert = z.infer<typeof personalAlertShape>;
+
+export function createPersonalAlerts(deps: {
+  pool: pg.Pool;
+  audit: AuditLog;
+  catalog: Pick<CatalogService, "getMetric">;
+  gitSha: string;
+  datasets: DatasetCatalog;
+  authorizer: Authorizer;
+  available: readonly string[];
+}) {
+  const { pool, audit, catalog, gitSha, datasets, authorizer, available } =
+    deps;
+  type Action = "list" | "create" | "remove" | "list_alert_recipients";
+  async function record(
+    principal: Principal,
+    requestId: string,
+    action: Action,
+    id: string,
+    error?: ServiceError,
+  ) {
+    try {
+      await audit.record({
+        principal,
+        requestId,
+        action,
+        resource: { kind: "personal_alert", id },
+        decision: error ? "deny" : "allow",
+        status: error?.code ?? "ok",
+      });
+    } catch (cause) {
+      throw unavailable(cause);
+    }
+  }
+  function requireOwnAccount(principal: Principal, action: Action) {
+    if (
+      principal.kind !== "person" ||
+      principal.impersonation ||
+      principal.page_export
+    )
+      throw new ServiceError(
+        403,
+        "forbidden",
+        "Use your own sign-in to manage personal alerts.",
+      );
+    const browser = principal.via === "browser";
+    const cli =
+      ["api", "cli"].includes(principal.via) &&
+      principal.client_id === "mb-cli";
+    const mcp = principal.via === "mcp";
+    if (!browser && !cli && !mcp)
+      throw new ServiceError(
+        403,
+        "forbidden",
+        "Use the browser, Metrics Book CLI or MCP.",
+      );
+    if (
+      action !== "list" &&
+      action !== "list_alert_recipients" &&
+      !browser &&
+      !cli &&
+      !principal.scopes?.includes(PERSONAL_ALERTS_WRITE_SCOPE)
+    )
+      throw new ServiceError(
+        403,
+        "forbidden",
+        "Authorize the alerts:write scope to change personal alerts.",
+      );
+  }
+  async function decide<T>(
+    principal: Principal,
+    requestId: string,
+    action: Action,
+    id: string,
+    work: (allow: (resourceId?: string) => Promise<void>) => Promise<T>,
+  ): Promise<T> {
+    try {
+      requireOwnAccount(principal, action);
+      return await work((resourceId = id) =>
+        record(principal, requestId, action, resourceId),
+      );
+    } catch (cause) {
+      if (cause instanceof ServiceError && cause.code === "unavailable")
+        throw cause;
+      const error = cause instanceof ServiceError ? cause : unavailable(cause);
+      await record(principal, requestId, action, id, error);
+      throw error;
+    }
+  }
+  async function transaction<T>(work: (client: pg.PoolClient) => Promise<T>) {
+    const client = await pool.connect().catch((cause: unknown) => {
+      throw unavailable(cause);
+    });
+    try {
+      await client.query("begin");
+      const result = await work(client);
+      await client.query("commit");
+      client.release();
+      return result;
+    } catch (cause) {
+      try {
+        await client.query("rollback");
+        client.release();
+      } catch (rollbackError) {
+        client.release(true);
+        throw unavailable(rollbackError);
+      }
+      if (cause instanceof ServiceError) throw cause;
+      if (
+        typeof cause === "object" &&
+        cause !== null &&
+        "constraint" in cause &&
+        cause.constraint === "personal_alert_rule_limit"
+      )
+        throw new ServiceError(
+          409,
+          "invalid_limit",
+          "Remove a personal alert before adding another. You can have up to 32.",
+        );
+      throw unavailable(cause);
+    }
+  }
+  return {
+    // Refuse a caller who may not write before reading what they sent.
+    // A refusal names what was asked for when it is a short, plain name.
+    admit(
+      principal: Principal,
+      requestId: string,
+      action: "create" | "remove",
+      input: unknown,
+    ) {
+      const asked =
+        typeof input === "object" && input !== null
+          ? (input as Record<string, unknown>)[
+              action === "create" ? "metric" : "id"
+            ]
+          : undefined;
+      const id =
+        typeof asked === "string" && /^[\w.:-]{1,200}$/u.test(asked)
+          ? asked
+          : "unvalidated";
+      return decide(principal, requestId, action, id, () => Promise.resolve());
+    },
+    async recipients(principal: Principal, requestId: string, cursor?: string) {
+      return decide(
+        principal,
+        requestId,
+        "list_alert_recipients",
+        principal.id,
+        async (allow) => {
+          const result = await pool.query<{ id: string; email: string }>(
+            `select id,email from "user" where not coalesce(banned,false)
+           and ($1::text is null or id>$1)
+           and jsonb_array_length(access_person(id)->'roles')>0 order by id limit 201`,
+            [cursor ?? null],
+          );
+          const people = result.rows.slice(0, 200);
+          await allow();
+          return {
+            people,
+            roles: principal.roles,
+            next_cursor:
+              result.rows.length > 200 ? (people.at(-1)?.id ?? null) : null,
+          };
+        },
+      );
+    },
+    async list(principal: Principal, requestId: string) {
+      return decide(
+        principal,
+        requestId,
+        "list",
+        principal.id,
+        async (allow) => {
+          const [rules, settings] = await Promise.all([
+            personalAlertRows(pool, { owner: principal.id }),
+            pool.query<{
+              rule_channels: Record<string, z.infer<typeof channel>[]>;
+            }>(
+              "select rule_channels from notification_setting where user_id=$1",
+              [principal.id],
+            ),
+          ]);
+          const overrides = settings.rows[0]?.rule_channels ?? {};
+          const alerts = rules
+            .sort(
+              (a, b) =>
+                b.created_at.getTime() - a.created_at.getTime() ||
+                a.id.localeCompare(b.id),
+            )
+            .map(({ id, label, enabled, rule }): PersonalAlert =>
+              personalAlertShape.parse({
+                id,
+                name: rule.name,
+                label,
+                enabled,
+                metric: `${rule.metric.dataset}.${rule.metric.metric}`,
+                when: rule.when,
+                grain: rule.grain,
+                severity: rule.severity,
+                channels: Object.hasOwn(overrides, rule.name)
+                  ? (overrides[rule.name] ?? []).filter((value) =>
+                      available.includes(value),
+                    )
+                  : null,
+              }),
+            );
+          await allow();
+          return { alerts };
+        },
+      );
+    },
+    async create(
+      principal: Principal,
+      requestId: string,
+      input: Input,
+    ): Promise<PersonalAlert> {
+      const [dataset, measure] = input.metric.split(".") as [string, string];
+      return decide(
+        principal,
+        requestId,
+        "create",
+        input.metric,
+        async (allow) => {
+          if (input.channels?.some((value) => !available.includes(value)))
+            throw new ServiceError(
+              400,
+              "invalid_body",
+              "Choose channels enabled by this project.",
+              undefined,
+              { field: "channels" },
+            );
+          const rule: CatalogAlertRule = {
+            name: "personal_alert_draft",
+            metric: { dataset, metric: measure },
+            when: input.when,
+            grain: input.grain,
+            severity: input.severity,
+            notify: ["owner"],
+          };
+          if (
+            !(await authorizedAlertSource(
+              pool,
+              datasets,
+              gitSha,
+              rule,
+              authorizer,
+              principal,
+            ))
+          )
+            throw notFound("metric_not_found");
+          const definition = await catalog.getMetric(principal, {
+            name: input.metric,
+          });
+          if (!definition.values?.date)
+            throw new ServiceError(
+              409,
+              "values_unavailable",
+              "This metric needs a calendar date before it can be monitored.",
+            );
+          return transaction(async (client) => {
+            const inserted = await client.query<{ id: string }>(
+              "insert into personal_alert_rule(user_id,label,metric,condition,grain,severity) values($1,$2,$3,$4::jsonb,$5,$6) returning id",
+              [
+                principal.id,
+                input.label,
+                input.metric,
+                JSON.stringify(input.when),
+                input.grain,
+                input.severity,
+              ],
+            );
+            const id = inserted.rows[0]?.id;
+            if (id === undefined) throw unavailable();
+            const name = personalAlertName(id);
+            if (input.channels != null)
+              await client.query(
+                `insert into notification_setting(user_id,rule_channels)
+             values($1,jsonb_build_object($2::text,$3::jsonb))
+             on conflict(user_id) do update set rule_channels =
+             notification_setting.rule_channels || excluded.rule_channels`,
+                [principal.id, name, JSON.stringify(input.channels)],
+              );
+            const created = personalAlertShape.parse({
+              ...input,
+              id,
+              name,
+              enabled: true,
+              channels: input.channels ?? null,
+            });
+            await allow(id);
+            return created;
+          });
+        },
+      );
+    },
+    async remove(
+      principal: Principal,
+      requestId: string,
+      { id }: { id: string },
+    ) {
+      return decide(principal, requestId, "remove", id, (allow) =>
+        transaction(async (client) => {
+          const deleted = await client.query(
+            "delete from personal_alert_rule where user_id=$1 and id=$2",
+            [principal.id, id],
+          );
+          if (deleted.rowCount !== 1) throw notFound("not_found");
+          await client.query(
+            "update notification_setting set rule_channels=rule_channels-$2::text where user_id=$1 and rule_channels ? $2::text",
+            [principal.id, personalAlertName(id)],
+          );
+          await allow();
+          return { removed: true as const };
+        }),
+      );
+    },
+  };
+}

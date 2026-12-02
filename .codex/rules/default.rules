@@ -1,0 +1,285 @@
+# Commands no agent runs here, from docs/security/agents.md. Codex matches the
+# first words of a command exactly, so a flag put before the subcommand
+# (docker compose --project-name x config) is not matched, and it cannot match
+# `echo $NAME` or `cat /proc/*/environ` at all. docs/security/agents.md says so.
+# A line with a redirection reaches the rules unsplit, as `bash -lc '<line>'`.
+
+prefix_rule(
+    pattern = ["env"],
+    decision = "forbidden",
+    justification = "env prints secret values. Ask a person to run it, or use mb secrets list for names.",
+    match = ["env", "env FOO=1 true"],
+    not_match = ["envsubst"],
+)
+
+prefix_rule(
+    pattern = ["printenv"],
+    decision = "forbidden",
+    justification = "printenv prints secret values. Use mb secrets list for names.",
+    match = ["printenv", "printenv PATH"],
+)
+
+prefix_rule(
+    pattern = ["sops", ["-d", "--decrypt", "decrypt", "exec-env", "exec-file"]],
+    decision = "forbidden",
+    justification = "Decrypting a secrets file puts its values in the output. Ask a person to run mb secrets set.",
+    match = ["sops -d secrets/jobs.enc.yaml", "sops decrypt secrets/jobs.enc.yaml", "sops exec-env secrets/jobs.enc.yaml true"],
+    not_match = ["sops --version"],
+)
+
+prefix_rule(
+    pattern = ["infisical", ["secrets", "export", "run"]],
+    decision = "forbidden",
+    justification = "infisical secrets, export and run print secret values (infisical run -- env prints every one). Use mb secrets list for names.",
+    match = ["infisical secrets", "infisical secrets get SOURCES__SHOPIFY__ACCESS_TOKEN", "infisical export --path /jobs", "infisical run --path /jobs -- env"],
+    not_match = ["infisical --version"],
+)
+
+prefix_rule(
+    pattern = [["bash", "zsh", "sh", "/bin/bash", "/bin/zsh", "/bin/sh", "/usr/bin/bash", "/usr/bin/zsh", "/opt/homebrew/bin/bash", "/opt/homebrew/bin/zsh", "/usr/local/bin/bash", "/usr/local/bin/zsh"], ["-c", "-lc", "--login", "-l", "-ec", "-xc", "-ic", "-cl"]],
+    decision = "prompt",
+    justification = "Codex hands a shell line with a redirection (< key.json, <<<, >, 2>&1) to the rules whole, so mb secrets set X < key.json would match no rule below and run unasked. A person approves such a line.",
+    match = ["bash -lc 'mb secrets set X < key.json'", "/bin/zsh -lc 'mb secrets run --only X -- true > out.txt'", "sh -c 'mb secrets copy X 2>&1'", "/usr/bin/bash --login -c 'mb secrets set X < key.json'", "bash -lc 'mb secrets remove X --container jobs 2>&1'"],
+)
+
+prefix_rule(
+    pattern = ["/usr/bin/env", ["bash", "zsh", "sh"]],
+    decision = "prompt",
+    justification = "env bash -lc '<line>' hands the rules a shell line whole, as bash -lc does. A person approves such a line.",
+    match = ["/usr/bin/env bash -lc 'mb secrets set X < key.json'", "/usr/bin/env bash -lc 'mb secrets remove X --container jobs 2>&1'"],
+)
+
+prefix_rule(
+    pattern = [["mb", ".venv/bin/mb", "./.venv/bin/mb"], "secrets", ["run", "set", "generate", "copy", "provision", "start", "remove"]],
+    decision = "prompt",
+    justification = "mb secrets run, set, generate, copy, provision, start and remove move a value, run a command with one or rewrite an encrypted file. A person approves each; that approval is the control.",
+    match = ["mb secrets run --only X -- true", "mb secrets set X", "mb secrets generate --missing", "mb secrets copy X", "mb secrets remove X --container jobs", "mb secrets remove X --container jobs --dry-run"],
+    not_match = ["mb secrets list", "mb secrets show X", "mb secrets check"],
+)
+
+prefix_rule(
+    pattern = [["mb", ".venv/bin/mb", "./.venv/bin/mb"], "--json", "secrets", ["run", "set", "generate", "copy", "provision", "start", "remove"]],
+    decision = "prompt",
+    justification = "mb secrets run, set, generate, copy, provision, start and remove move a value, run a command with one or rewrite an encrypted file. A person approves each; that approval is the control.",
+    match = ["mb --json secrets run --only X -- true", "mb --json secrets set X", "mb --json secrets generate --missing", "mb --json secrets copy X", "mb --json secrets remove X --container jobs"],
+    not_match = ["mb --json secrets list", "mb --json secrets show X", "mb --json secrets check"],
+)
+
+prefix_rule(
+    pattern = ["uv", "run", "mb", "secrets", ["run", "set", "generate", "copy", "provision", "start", "remove"]],
+    decision = "prompt",
+    justification = "mb secrets run, set, generate, copy, provision, start and remove move a value, run a command with one or rewrite an encrypted file. A person approves each; that approval is the control.",
+    match = ["uv run mb secrets run --only X -- true", "uv run mb secrets set X", "uv run mb secrets generate --missing", "uv run mb secrets copy X", "uv run mb secrets remove X --container jobs"],
+    not_match = ["uv run mb secrets list", "uv run mb secrets show X", "uv run mb secrets check"],
+)
+
+prefix_rule(
+    pattern = ["uv", "run", "mb", "--json", "secrets", ["run", "set", "generate", "copy", "provision", "start", "remove"]],
+    decision = "prompt",
+    justification = "mb secrets run, set, generate, copy, provision, start and remove move a value, run a command with one or rewrite an encrypted file. A person approves each; that approval is the control.",
+    match = ["uv run mb --json secrets run --only X -- true", "uv run mb --json secrets set X", "uv run mb --json secrets generate --missing", "uv run mb --json secrets copy X", "uv run mb --json secrets remove X --container jobs"],
+    not_match = ["uv run mb --json secrets list", "uv run mb --json secrets show X", "uv run mb --json secrets check"],
+)
+
+prefix_rule(
+    pattern = ["uv", "run", ["--quiet", "-q"], "mb", "secrets", ["run", "set", "generate", "copy", "provision", "start", "remove"]],
+    decision = "prompt",
+    justification = "mb secrets run, set, generate, copy, provision, start and remove move a value, run a command with one or rewrite an encrypted file. A person approves each; that approval is the control.",
+    match = ["uv run --quiet mb secrets run --only X -- true", "uv run --quiet mb secrets set X", "uv run --quiet mb secrets generate --missing", "uv run --quiet mb secrets copy X", "uv run --quiet mb secrets remove X --container jobs"],
+    not_match = ["uv run --quiet mb secrets list", "uv run --quiet mb secrets show X", "uv run --quiet mb secrets check"],
+)
+
+prefix_rule(
+    pattern = ["uv", "run", ["--quiet", "-q"], "mb", "--json", "secrets", ["run", "set", "generate", "copy", "provision", "start", "remove"]],
+    decision = "prompt",
+    justification = "mb secrets run, set, generate, copy, provision, start and remove move a value, run a command with one or rewrite an encrypted file. A person approves each; that approval is the control.",
+    match = ["uv run --quiet mb --json secrets run --only X -- true", "uv run --quiet mb --json secrets set X", "uv run --quiet mb --json secrets generate --missing", "uv run --quiet mb --json secrets copy X", "uv run --quiet mb --json secrets remove X --container jobs"],
+    not_match = ["uv run --quiet mb --json secrets list", "uv run --quiet mb --json secrets show X", "uv run --quiet mb --json secrets check"],
+)
+
+prefix_rule(
+    pattern = [["exec", "nohup", "nice", "command", "time", "xargs"], ["mb", ".venv/bin/mb", "./.venv/bin/mb"], "secrets", ["run", "set", "generate", "copy", "provision", "start", "remove"]],
+    decision = "prompt",
+    justification = "mb secrets run, set, generate, copy, provision, start and remove move a value, run a command with one or rewrite an encrypted file. A person approves each; that approval is the control.",
+    match = ["exec mb secrets set X", "exec mb secrets remove X --container jobs"],
+)
+
+prefix_rule(
+    pattern = [["exec", "nohup", "nice", "command", "time", "xargs"], ["mb", ".venv/bin/mb", "./.venv/bin/mb"], "--json", "secrets", ["run", "set", "generate", "copy", "provision", "start", "remove"]],
+    decision = "prompt",
+    justification = "mb secrets run, set, generate, copy, provision, start and remove move a value, run a command with one or rewrite an encrypted file. A person approves each; that approval is the control.",
+    match = ["nohup mb --json secrets set X", "nohup mb --json secrets remove X --container jobs"],
+)
+
+prefix_rule(
+    pattern = [["exec", "nohup", "nice", "command", "time", "xargs"], "uv", "run", "mb", "secrets", ["run", "set", "generate", "copy", "provision", "start", "remove"]],
+    decision = "prompt",
+    justification = "mb secrets run, set, generate, copy, provision, start and remove move a value, run a command with one or rewrite an encrypted file. A person approves each; that approval is the control.",
+    match = ["command uv run mb secrets copy X", "command uv run mb secrets remove X --container jobs"],
+)
+
+prefix_rule(
+    pattern = [["exec", "nohup", "nice", "command", "time", "xargs"], "uv", "run", "mb", "--json", "secrets", ["run", "set", "generate", "copy", "provision", "start", "remove"]],
+    decision = "prompt",
+    justification = "mb secrets run, set, generate, copy, provision, start and remove move a value, run a command with one or rewrite an encrypted file. A person approves each; that approval is the control.",
+    match = ["xargs uv run mb --json secrets run --only X -- true", "xargs uv run mb --json secrets remove X --container jobs"],
+)
+
+prefix_rule(
+    pattern = ["python", "-m", "metrics_book", "secrets", ["run", "set", "generate", "copy", "provision", "start", "remove"]],
+    decision = "prompt",
+    justification = "mb secrets run, set, generate, copy, provision, start and remove move a value, run a command with one or rewrite an encrypted file. A person approves each; that approval is the control.",
+    match = ["python -m metrics_book secrets run --only X -- true", "python -m metrics_book secrets set X", "python -m metrics_book secrets generate --missing", "python -m metrics_book secrets copy X", "python -m metrics_book secrets remove X --container jobs"],
+    not_match = ["python -m metrics_book secrets list", "python -m metrics_book secrets show X", "python -m metrics_book secrets check"],
+)
+
+prefix_rule(
+    pattern = ["python3", "-m", "metrics_book", "secrets", ["run", "set", "generate", "copy", "provision", "start", "remove"]],
+    decision = "prompt",
+    justification = "mb secrets run, set, generate, copy, provision, start and remove move a value, run a command with one or rewrite an encrypted file. A person approves each; that approval is the control.",
+    match = ["python3 -m metrics_book secrets run --only X -- true", "python3 -m metrics_book secrets set X", "python3 -m metrics_book secrets generate --missing", "python3 -m metrics_book secrets copy X", "python3 -m metrics_book secrets remove X --container jobs"],
+    not_match = ["python3 -m metrics_book secrets list", "python3 -m metrics_book secrets show X", "python3 -m metrics_book secrets check"],
+)
+
+prefix_rule(
+    pattern = ["uv", "run", "python", "-m", "metrics_book", "secrets", ["run", "set", "generate", "copy", "provision", "start", "remove"]],
+    decision = "prompt",
+    justification = "mb secrets run, set, generate, copy, provision, start and remove move a value, run a command with one or rewrite an encrypted file. A person approves each; that approval is the control.",
+    match = ["uv run python -m metrics_book secrets run --only X -- true", "uv run python -m metrics_book secrets set X", "uv run python -m metrics_book secrets generate --missing", "uv run python -m metrics_book secrets copy X", "uv run python -m metrics_book secrets remove X --container jobs"],
+    not_match = ["uv run python -m metrics_book secrets list", "uv run python -m metrics_book secrets show X", "uv run python -m metrics_book secrets check"],
+)
+
+prefix_rule(
+    pattern = [["pbpaste", "wl-paste", "Get-Clipboard"]],
+    decision = "forbidden",
+    justification = "The clipboard can hold a secret value mb secrets copy put there. Ask the person what they copied.",
+    match = ["pbpaste", "wl-paste --no-newline", "Get-Clipboard"],
+    not_match = ["pbcopy"],
+)
+
+prefix_rule(
+    pattern = [["xclip", "xsel"], ["-o", "-out", "--output"]],
+    decision = "forbidden",
+    justification = "xclip -o and xsel -o read the clipboard, which can hold a secret value. Ask the person what they copied.",
+    match = ["xclip -o", "xclip -out", "xsel -o", "xsel --output"],
+    not_match = ["xclip -i"],
+)
+
+prefix_rule(
+    pattern = ["osascript"],
+    decision = "forbidden",
+    justification = "osascript can read the clipboard, which can hold a secret value. Ask the person to run it.",
+    match = ["osascript -e 'the clipboard'", "osascript -l JavaScript -e script"],
+)
+
+prefix_rule(
+    pattern = ["docker", "inspect"],
+    decision = "forbidden",
+    justification = "docker inspect prints a container's environment, passwords included. Use mb dev logs for output.",
+    match = ["docker inspect mb_1a2b3c4d-api-1"],
+)
+
+prefix_rule(
+    pattern = ["docker", "container", "inspect"],
+    decision = "forbidden",
+    justification = "docker container inspect prints a container's environment, passwords included. Use mb dev logs for output.",
+    match = ["docker container inspect mb_1a2b3c4d-api-1"],
+)
+
+prefix_rule(
+    pattern = ["docker", "exec"],
+    decision = "forbidden",
+    justification = "docker exec runs a command inside a container, where env prints its secrets. Use mb dev logs for output.",
+    match = ["docker exec mb_1a2b3c4d-api-1 env"],
+)
+
+prefix_rule(
+    pattern = ["docker", "container", "exec"],
+    decision = "forbidden",
+    justification = "docker container exec runs a command inside a container, where env prints its secrets. Use mb dev logs for output.",
+    match = ["docker container exec mb_1a2b3c4d-api-1 env"],
+)
+
+prefix_rule(
+    pattern = ["docker", "compose", ["config", "exec", "run"]],
+    decision = "forbidden",
+    justification = "docker compose config, exec and run print .env.local and password values. Use mb dev logs for output.",
+    match = ["docker compose config", "docker compose exec api env", "docker compose run api env"],
+    not_match = ["docker compose ps"],
+)
+
+prefix_rule(
+    pattern = ["mb", "ops", "rollback"],
+    decision = "forbidden",
+    justification = "A rollback writes to production. Report the command for a person to run.",
+    match = ["mb ops rollback"],
+)
+
+prefix_rule(
+    pattern = ["uv", "run", "mb", "ops", "rollback"],
+    decision = "forbidden",
+    justification = "A rollback writes to production. Report the command for a person to run.",
+    match = ["uv run mb ops rollback"],
+)
+
+prefix_rule(
+    pattern = ["git", "push", ["--force", "-f", "--force-with-lease", "--force-if-includes"]],
+    decision = "forbidden",
+    justification = "A force push rewrites shared history. Ask a person.",
+    match = ["git push --force", "git push -f origin main", "git push --force-with-lease"],
+    not_match = ["git push origin main"],
+)
+
+# Login is gated as a whole because scope flags may follow other options.
+prefix_rule(pattern = [["mb", ".venv/bin/mb", "./.venv/bin/mb"], "access", ["people", "assignments", "invitations"], ["suspend", "unsuspend", "create", "edit", "revoke"]], decision = "prompt", justification = "A person approves access, curation and login authority.")
+prefix_rule(pattern = [["mb", ".venv/bin/mb", "./.venv/bin/mb"], "access", ["bootstrap", "recover-admin"]], decision = "prompt", justification = "A person approves access, curation and login authority.")
+prefix_rule(pattern = [["mb", ".venv/bin/mb", "./.venv/bin/mb"], "curation", ["edit", "clear"]], decision = "prompt", justification = "A person approves access, curation and login authority.")
+prefix_rule(pattern = [["mb", ".venv/bin/mb", "./.venv/bin/mb"], "login"], decision = "prompt", justification = "A person approves access, curation and login authority.")
+prefix_rule(pattern = [["mb", ".venv/bin/mb", "./.venv/bin/mb"], "--json", "access", ["people", "assignments", "invitations"], ["suspend", "unsuspend", "create", "edit", "revoke"]], decision = "prompt", justification = "A person approves access, curation and login authority.")
+prefix_rule(pattern = [["mb", ".venv/bin/mb", "./.venv/bin/mb"], "--json", "access", ["bootstrap", "recover-admin"]], decision = "prompt", justification = "A person approves access, curation and login authority.")
+prefix_rule(pattern = [["mb", ".venv/bin/mb", "./.venv/bin/mb"], "--json", "curation", ["edit", "clear"]], decision = "prompt", justification = "A person approves access, curation and login authority.")
+prefix_rule(pattern = [["mb", ".venv/bin/mb", "./.venv/bin/mb"], "--json", "login"], decision = "prompt", justification = "A person approves access, curation and login authority.")
+prefix_rule(pattern = ["uv", "run", "mb", "access", ["people", "assignments", "invitations"], ["suspend", "unsuspend", "create", "edit", "revoke"]], decision = "prompt", justification = "A person approves access, curation and login authority.")
+prefix_rule(pattern = ["uv", "run", "mb", "access", ["bootstrap", "recover-admin"]], decision = "prompt", justification = "A person approves access, curation and login authority.")
+prefix_rule(pattern = ["uv", "run", "mb", "curation", ["edit", "clear"]], decision = "prompt", justification = "A person approves access, curation and login authority.")
+prefix_rule(pattern = ["uv", "run", "mb", "login"], decision = "prompt", justification = "A person approves access, curation and login authority.")
+prefix_rule(pattern = ["uv", "run", "mb", "--json", "access", ["people", "assignments", "invitations"], ["suspend", "unsuspend", "create", "edit", "revoke"]], decision = "prompt", justification = "A person approves access, curation and login authority.")
+prefix_rule(pattern = ["uv", "run", "mb", "--json", "access", ["bootstrap", "recover-admin"]], decision = "prompt", justification = "A person approves access, curation and login authority.")
+prefix_rule(pattern = ["uv", "run", "mb", "--json", "curation", ["edit", "clear"]], decision = "prompt", justification = "A person approves access, curation and login authority.")
+prefix_rule(pattern = ["uv", "run", "mb", "--json", "login"], decision = "prompt", justification = "A person approves access, curation and login authority.")
+
+# Queuing jobs, exporting bearers and changing credentials need approval.
+prefix_rule(pattern = [["mb", ".venv/bin/mb", "./.venv/bin/mb"], "ops", ["disk", "bench", "explain", "restore-test"]], decision = "prompt", justification = "A person approves job writes and credential authority.")
+prefix_rule(pattern = [["mb", ".venv/bin/mb", "./.venv/bin/mb"], "auth", "token"], decision = "prompt", justification = "A person approves job writes and credential authority.")
+prefix_rule(pattern = [["mb", ".venv/bin/mb", "./.venv/bin/mb"], "sa", ["keygen", "revoke"]], decision = "prompt", justification = "A person approves job writes and credential authority.")
+prefix_rule(pattern = [["mb", ".venv/bin/mb", "./.venv/bin/mb"], "sa", "api-key", ["create", "revoke"]], decision = "prompt", justification = "A person approves job writes and credential authority.")
+prefix_rule(pattern = [["mb", ".venv/bin/mb", "./.venv/bin/mb"], "connections", "revoke"], decision = "prompt", justification = "A person approves job writes and credential authority.")
+prefix_rule(pattern = [["mb", ".venv/bin/mb", "./.venv/bin/mb"], "--json", "ops", ["disk", "bench", "explain", "restore-test"]], decision = "prompt", justification = "A person approves job writes and credential authority.")
+prefix_rule(pattern = [["mb", ".venv/bin/mb", "./.venv/bin/mb"], "--json", "auth", "token"], decision = "prompt", justification = "A person approves job writes and credential authority.")
+prefix_rule(pattern = [["mb", ".venv/bin/mb", "./.venv/bin/mb"], "--json", "sa", ["keygen", "revoke"]], decision = "prompt", justification = "A person approves job writes and credential authority.")
+prefix_rule(pattern = [["mb", ".venv/bin/mb", "./.venv/bin/mb"], "--json", "sa", "api-key", ["create", "revoke"]], decision = "prompt", justification = "A person approves job writes and credential authority.")
+prefix_rule(pattern = [["mb", ".venv/bin/mb", "./.venv/bin/mb"], "--json", "connections", "revoke"], decision = "prompt", justification = "A person approves job writes and credential authority.")
+prefix_rule(pattern = ["uv", "run", "mb", "ops", ["disk", "bench", "explain", "restore-test"]], decision = "prompt", justification = "A person approves job writes and credential authority.")
+prefix_rule(pattern = ["uv", "run", "mb", "auth", "token"], decision = "prompt", justification = "A person approves job writes and credential authority.")
+prefix_rule(pattern = ["uv", "run", "mb", "sa", ["keygen", "revoke"]], decision = "prompt", justification = "A person approves job writes and credential authority.")
+prefix_rule(pattern = ["uv", "run", "mb", "sa", "api-key", ["create", "revoke"]], decision = "prompt", justification = "A person approves job writes and credential authority.")
+prefix_rule(pattern = ["uv", "run", "mb", "connections", "revoke"], decision = "prompt", justification = "A person approves job writes and credential authority.")
+prefix_rule(pattern = ["uv", "run", "mb", "--json", "ops", ["disk", "bench", "explain", "restore-test"]], decision = "prompt", justification = "A person approves job writes and credential authority.")
+prefix_rule(pattern = ["uv", "run", "mb", "--json", "auth", "token"], decision = "prompt", justification = "A person approves job writes and credential authority.")
+prefix_rule(pattern = ["uv", "run", "mb", "--json", "sa", ["keygen", "revoke"]], decision = "prompt", justification = "A person approves job writes and credential authority.")
+prefix_rule(pattern = ["uv", "run", "mb", "--json", "sa", "api-key", ["create", "revoke"]], decision = "prompt", justification = "A person approves job writes and credential authority.")
+prefix_rule(pattern = ["uv", "run", "mb", "--json", "connections", "revoke"], decision = "prompt", justification = "A person approves job writes and credential authority.")
+
+prefix_rule(pattern = [["timeout", "/usr/bin/timeout"]], decision = "prompt", justification = "A person approves commands that move or launch with secret values.")
+
+prefix_rule(pattern = [["sudo", "/usr/bin/sudo"]], decision = "prompt", justification = "A person approves commands that move or launch with secret values.")
+
+prefix_rule(pattern = ["uv", "run", ["--project", "--directory"]], decision = "prompt", justification = "A person approves commands that move or launch with secret values.")
+
+prefix_rule(pattern = ["/opt/metrics-book/bin/mb", "secrets", ["run", "set", "generate", "copy", "provision", "start", "remove"]], decision = "prompt", justification = "A person approves commands that move or launch with secret values.")
+
+prefix_rule(pattern = ["/opt/metrics-book/bin/mb", "--json", "secrets", ["run", "set", "generate", "copy", "provision", "start", "remove"]], decision = "prompt", justification = "A person approves secret commands with global JSON output.")
+
+prefix_rule(pattern = ["uv", ["--project", "--directory"]], decision = "prompt", justification = "A person approves commands selected through another project or directory.")
+
+prefix_rule(pattern = ["/usr/bin/env"], decision = "prompt", justification = "A person approves wrapped commands that may use secret values.")

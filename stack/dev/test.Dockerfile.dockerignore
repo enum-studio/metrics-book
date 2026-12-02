@@ -1,0 +1,10 @@
+*
+!.node-version
+!package.json
+!stack/dev/setup.sh
+!stack/dev/test-entrypoint.sh
+!stack/dev/test-daemon.json
+!pnpm-lock.yaml
+!apps/web/package.json
+!stack/agent_evals/package.json
+!stack/agent_evals/package-lock.json

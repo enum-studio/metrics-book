@@ -1,0 +1,406 @@
+import type { EChartsOption } from "echarts";
+
+export type CalendarGrain = "day" | "month" | "year";
+
+/** Date meaning is a calendar value, even when Arrow carries a timestamp. */
+export function formatResultCell<T>(
+  value: T,
+  column: { semantic_type?: string } | undefined,
+  grain: CalendarGrain = "day",
+): T | string {
+  if (column?.semantic_type !== "date" || typeof value !== "string")
+    return value;
+  return value.slice(0, grain === "year" ? 4 : grain === "month" ? 7 : 10);
+}
+
+const TIER_ORDER = ["north_star", "driver", "guardrail", "diagnostic"];
+
+/** Most important first; stable sorting preserves the catalog's name order. */
+export const byTier = <Metric extends { tier: string | null }>(
+  metrics: readonly Metric[],
+) =>
+  metrics.toSorted((left, right) => {
+    const rank = (tier: string | null) => {
+      const value = tier === null ? -1 : TIER_ORDER.indexOf(tier);
+      return value < 0 ? TIER_ORDER.length : value;
+    };
+    return rank(left.tier) - rank(right.tier);
+  });
+
+/** What `GET /api/v1/metrics/{name}/values` answers: the wire's own keys. */
+export type ValuesAnswer = {
+  metric: string;
+  through: string | null;
+  format?: string | null;
+  period: string;
+  grain: "day" | "week" | "month";
+  compare: "last_year" | "previous_period" | "none";
+  headline: {
+    value: string | null;
+    comparison: string | null;
+    change: number | null;
+    verdict: "better" | "worse" | "flat" | null;
+  };
+  /** "current", then "comparison" unless compare is none, then one per member. */
+  series: {
+    name: string;
+    points: { start: string; value: string | null; partial: boolean }[];
+  }[];
+  breakdown: {
+    field: string;
+    members: string[];
+    rows: {
+      member: string;
+      value: string | null;
+      share: number | null;
+      comparison: string | null;
+      change: number | null;
+    }[];
+  } | null;
+  aql: string;
+  /** False when a picked member could not be written into aql safely: it then reads every member, and no command offers it. */
+  aql_exact: boolean;
+  csv_url: string;
+};
+
+const CATEGORICAL = [
+  "cat-1",
+  "cat-2",
+  "cat-3",
+  "cat-4",
+  "cat-5",
+  "cat-6",
+  "cat-7",
+  "cat-8",
+] as const;
+
+/** The palette roles a chart reads: the names of palette.css without --mb-. */
+export const CHART_ROLES = [
+  "chart-text",
+  "chart-grid",
+  "chart-axis",
+  "current",
+  "previous",
+  "surface-raised",
+  "ink",
+  "border",
+  ...CATEGORICAL,
+] as const;
+
+/** The palette roles as hex strings. */
+export type Roles = Record<(typeof CHART_ROLES)[number], string>;
+
+/** The product's own palette in light, for a deployment with no brand folder. */
+export const BOTTLE_ROLES: Roles = {
+  "chart-text": "#5c5f5b",
+  "chart-grid": "#dededa",
+  "chart-axis": "#c9c9c4",
+  current: "#2f6e55",
+  previous: "#94958f",
+  "surface-raised": "#ffffff",
+  ink: "#161716",
+  border: "#dededa",
+  "cat-1": "#1d865a",
+  "cat-2": "#d2983f",
+  "cat-3": "#3d73b6",
+  "cat-4": "#cc7044",
+  "cat-5": "#7955a0",
+  "cat-6": "#83963a",
+  "cat-7": "#c66b89",
+  "cat-8": "#4f509c",
+};
+
+const COMPARISON_LABEL = {
+  last_year: "Last year",
+  previous_period: "Previous period",
+  none: "",
+} as const;
+
+const escaped = (text: string) =>
+  text
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+
+export const DEFAULT_NUMBER_BRAND = { locale: "en-GB", currency: "EUR" };
+export type NumberBrand = typeof DEFAULT_NUMBER_BRAND;
+const isDecimal = (value: string): value is `${number}` =>
+  /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(value);
+
+const CURRENCIES = new Set(Intl.supportedValuesOf("currency"));
+const CURRENCY_SYMBOLS = new Map([
+  ["$", "USD"],
+  ["€", "EUR"],
+  ["£", "GBP"],
+  ["¥", "JPY"],
+]);
+
+export const formatValue = (
+  value: string | number | null,
+  format: string | null,
+  options: Intl.NumberFormatOptions & NumberBrand,
+) => {
+  if (value === null) return "No value";
+  if (typeof value === "string" && !isDecimal(value))
+    throw new Error("A metric value is not decimal text");
+  const section = format?.match(/^(?:"[^"]*"|[^";])*/)?.[0];
+  const pattern = section?.replace(/"[^"]*"/g, "");
+  const suffix = (section?.match(/"[^"]*"/g) ?? [])
+    .map((text) => text.slice(1, -1))
+    .join(" ");
+  const fractions = pattern?.match(/[0#][0#,]*\.([0#]*)/)?.[1] ?? "";
+  const marker =
+    pattern?.match(/\[\$([^\]]*)\]/)?.[1] ??
+    pattern?.replace(/[eE][+-]?0+/g, "").match(/[^\s#0,.\[\]%;()_*+-]+/)?.[0];
+  const currency =
+    marker === ""
+      ? options.currency
+      : (CURRENCY_SYMBOLS.get(marker ?? "") ??
+        (CURRENCIES.has(marker ?? "") ? marker : undefined));
+  const literal = currency === undefined && marker !== undefined ? marker : "";
+  const formatted = new Intl.NumberFormat(options.locale, {
+    minimumFractionDigits:
+      options.notation === "compact"
+        ? 0
+        : Math.min(100, (fractions.match(/0/g) ?? []).length),
+    maximumFractionDigits:
+      options.notation === "compact"
+        ? currency !== undefined ||
+          (format !== null && fractions === "" && !pattern?.includes("%"))
+          ? 0
+          : 12
+        : format === null
+          ? 2
+          : Math.min(100, fractions.length),
+    style:
+      currency !== undefined
+        ? "currency"
+        : pattern?.includes("%")
+          ? "percent"
+          : "decimal",
+    ...options,
+    currency,
+  }).format(value);
+  return [formatted, literal, suffix].filter(Boolean).join(" ");
+};
+
+const ACRONYMS =
+  /\b(?:abc|api|aov|cac|cli|cogs|cpc|cpm|csv|ctr|eur|gbp|id|ip|kpi|ltv|mcp|mer|rfm|roas|sk|sku|url|usd|utm|vat)\b/gu;
+
+/** A name from a file or a table in words: no underscores, acronyms in capitals. */
+export const spelled = (name: string) =>
+  name
+    .replace(/_+/gu, " ")
+    .replace(ACRONYMS, (acronym) => acronym.toUpperCase());
+
+/** A name as a person reads it at the start of a line: first letter up. */
+export const sentence = (name: string) => {
+  const spaced = spelled(name);
+  return spaced.charAt(0).toUpperCase() + spaced.slice(1);
+};
+
+/** A warehouse code such as no_tracked_visit in words; a value with capitals or spaces is already for people. */
+export const memberLabel = (member: string) =>
+  /^[a-z0-9_]+$/.test(member) ? sentence(member) : member;
+
+const DATE_PARTS = {
+  day: { day: "numeric", month: "short" },
+  week: { day: "numeric", month: "short" },
+  month: { month: "short", year: "numeric" },
+} as const;
+const calendarDay = (start: string) =>
+  new Date(`${formatResultCell(start, { semantic_type: "date" })}T00:00:00Z`);
+const shortDate = (start: string, grain: ValuesAnswer["grain"]) =>
+  new Intl.DateTimeFormat("en-GB", {
+    ...DATE_PARTS[grain],
+    timeZone: "UTC",
+  }).format(calendarDay(start));
+const fullDate = (start: string, grain: ValuesAnswer["grain"]) => {
+  if (grain === "month") return shortDate(start, grain);
+  const date = new Intl.DateTimeFormat("en-GB", {
+    dateStyle: "medium",
+    timeZone: "UTC",
+  }).format(calendarDay(start));
+  return grain === "week" ? `Week of ${date}` : date;
+};
+
+/** A value against its comparison as a share of the comparison, or null when either is missing or the comparison is zero. */
+export const relativeChange = (value: number | null, base: number | null) =>
+  value === null || base === null || base === 0
+    ? null
+    : (value - base) / Math.abs(base);
+
+/** A relative change as people read it: signed, one decimal, "+20.0%". */
+export const changeText = (change: number, brand: NumberBrand) =>
+  `${change > 0 ? "+" : ""}${formatValue(change, "0.0%", brand)}`;
+
+/** The one chart of a metric's values: the screen and the api's SVG and PNG draw this. */
+export function valuesOption(
+  answer: ValuesAnswer,
+  roles: Roles,
+  opts: {
+    width: number;
+    height: number;
+    breakdownLines: boolean;
+    tooltipMode?: "richText";
+    brand: NumberBrand;
+  },
+): EChartsOption {
+  const [current, comparison] = answer.series;
+  if (current === undefined)
+    throw new Error("a values answer always has the current series");
+  const members = answer.series.slice(answer.compare === "none" ? 1 : 2);
+  const lines =
+    opts.breakdownLines && answer.breakdown !== null
+      ? members.map((series) => ({
+          label: memberLabel(series.name),
+          series,
+          // The list is never cycled: past its end a member takes the quiet axis colour.
+          colour:
+            roles[
+              CATEGORICAL[
+                answer.breakdown?.members.indexOf(series.name) ?? -1
+              ] ?? "chart-axis"
+            ],
+          type: "solid" as const,
+        }))
+      : [
+          {
+            label: "This period",
+            series: current,
+            colour: roles.current,
+            type: "solid" as const,
+          },
+          ...(answer.compare === "none" || comparison === undefined
+            ? []
+            : [
+                {
+                  label: COMPARISON_LABEL[answer.compare],
+                  series: comparison,
+                  colour: roles.previous,
+                  type: "dashed" as const,
+                },
+              ]),
+        ];
+  // Labels at the lines' ends only while they stay apart; else the legend tells them apart.
+  const endLabels =
+    opts.breakdownLines && lines.length <= 4 && opts.width >= 600;
+  const right = endLabels
+    ? Math.min(140, Math.max(80, Math.round(opts.width / 5)))
+    : 24;
+  return {
+    animation: false,
+    backgroundColor: "transparent",
+    textStyle: { color: roles["chart-text"], fontFamily: "Inter, sans-serif" },
+    legend: {
+      type: "scroll",
+      top: 0,
+      left: 0,
+      right: 0,
+      height: 24,
+      // The line alone, dashed where the series is: a dot on it adds nothing.
+      itemStyle: { opacity: 0 },
+      pageIconColor: roles["chart-text"],
+      pageIconInactiveColor: roles["chart-axis"],
+      pageTextStyle: { color: roles["chart-text"] },
+      data: lines.map((line) => line.label),
+      textStyle: {
+        color: roles["chart-text"],
+        width: Math.min(140, opts.width / 3),
+        overflow: "truncate",
+      },
+    },
+    grid: {
+      top: 40,
+      bottom: 32,
+      left: 64,
+      right,
+    },
+    tooltip: {
+      renderMode: opts.tooltipMode,
+      trigger: "axis",
+      axisPointer: {
+        type: "cross",
+        label: {
+          formatter: ({ value, axisDimension }) =>
+            axisDimension === "y"
+              ? formatValue(String(value), answer.format ?? null, opts.brand)
+              : shortDate(String(value), answer.grain),
+          backgroundColor: roles["surface-raised"],
+          color: roles.ink,
+          borderColor: roles.border,
+          borderWidth: 1,
+        },
+      },
+      backgroundColor: roles["surface-raised"],
+      borderColor: roles.border,
+      textStyle: { color: roles.ink },
+      formatter: (items) => {
+        const shown = [items].flat();
+        const index = shown[0]?.dataIndex ?? 0;
+        const point = current.points[index];
+        const value = (item: (typeof shown)[number] | undefined) =>
+          typeof item?.value === "number" ? item.value : null;
+        const [first, second] = shown.map(value);
+        const change = opts.breakdownLines
+          ? null
+          : relativeChange(first ?? null, second ?? null);
+        return [
+          `${point === undefined ? "" : fullDate(point.start, answer.grain)}${point?.partial === true ? " (so far)" : ""}`,
+          ...shown.map(
+            (item) =>
+              `${opts.tooltipMode === "richText" ? (item.seriesName ?? "") : escaped(item.seriesName ?? "")}: ${formatValue(lines[item.seriesIndex ?? -1]?.series.points[item.dataIndex]?.value ?? value(item), answer.format ?? null, opts.brand)}`,
+          ),
+          ...(change === null
+            ? []
+            : [`Change: ${changeText(change, opts.brand)}`]),
+        ].join(opts.tooltipMode === "richText" ? "\n" : "<br/>");
+      },
+    },
+    xAxis: {
+      type: "category",
+      data: current.points.map((point) => point.start),
+      axisLine: { lineStyle: { color: roles["chart-axis"] } },
+      axisTick: { lineStyle: { color: roles["chart-axis"] } },
+      axisLabel: {
+        color: roles["chart-text"],
+        hideOverlap: true,
+        formatter: (start: string) => shortDate(start, answer.grain),
+      },
+    },
+    yAxis: {
+      type: "value",
+      splitNumber: Math.max(2, Math.floor(opts.height / 96)),
+      axisLabel: {
+        color: roles["chart-text"],
+        formatter: (value: string | number) =>
+          formatValue(value, answer.format ?? null, {
+            ...opts.brand,
+            minimumFractionDigits: 0,
+            maximumFractionDigits: 12,
+          }),
+      },
+      splitLine: { lineStyle: { color: roles["chart-grid"] } },
+    },
+    series: lines.map(({ label, series, colour, type }) => ({
+      type: "line",
+      name: label,
+      data: series.points.map((point) =>
+        point.value === null ? null : Number(point.value),
+      ),
+      symbol: "circle",
+      showSymbol: lines.length <= 2 && series.points.length <= 31,
+      lineStyle: { color: colour, type, width: lines.length > 2 ? 1.5 : 2 },
+      itemStyle: { color: colour },
+      endLabel: {
+        show: endLabels && series.points.at(-1)?.value != null,
+        formatter: "{a}",
+        color: roles["chart-text"],
+        width: right - 12,
+        overflow: "truncate",
+      },
+      labelLayout: { moveOverlap: "shiftY", hideOverlap: true },
+    })),
+  };
+}

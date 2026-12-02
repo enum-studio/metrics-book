@@ -1,0 +1,576 @@
+import { VERSION } from "../src/version.js";
+import { createAuthorizer } from "../src/access/authorize.js";
+import { createAuditLog } from "../src/audit/audit-log.js";
+import { writeFile, readFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { resolve } from "node:path";
+import pg from "pg";
+import { generateSpecs } from "hono-openapi";
+import { createApp, type AppDeps } from "../src/app.js";
+import { createAuth, sessionCookieName } from "../src/auth/auth.js";
+import { impersonationRouteSchemas } from "../src/auth/impersonation-openapi.js";
+import { createLogger } from "../src/log.js";
+import type { CatalogService } from "../src/services/catalog.js";
+import { ServiceError } from "../src/services/query.js";
+import type { SearchService } from "../src/services/search.js";
+
+const output = resolve(import.meta.dirname, "../openapi.json");
+const logger = createLogger("error", () => undefined);
+const pool = new pg.Pool({
+  connectionString: "postgresql://openapi:openapi@127.0.0.1:1/openapi",
+});
+const auth = createAuth({
+  authorizer: createAuthorizer(new URL("http://127.0.0.1:1")),
+  audit: createAuditLog(pool, pool),
+  pool,
+  deadlinePool: pool,
+  rateLimitPool: pool,
+  baseUrl: new URL("https://openapi.example.invalid"),
+  secret: "openapi-generator-secret-value-only",
+  devSignIn: false,
+  trustedProxies: [],
+  logger,
+  access: {
+    assignments: [
+      {
+        email: "openapi@example.invalid",
+        provider: "openapi",
+        roles: ["reader"],
+      },
+    ],
+    serviceAccounts: new Map(),
+  },
+  providers: {},
+});
+
+const notCalled = (): Promise<never> =>
+  Promise.reject(new Error("OpenAPI route registration stub was called"));
+
+// The app wraps catalog and search with the report service; each stub hands
+// itself back, so a wrapped stub answers as the stub does.
+function catalogStub(call: () => Promise<never>): CatalogService {
+  const catalog: CatalogService = {
+    getMetric: call,
+    metricEdges: call,
+    pageMetricDescriptors: call,
+    pageDataFreshness: call,
+    metricsBehind: call,
+    getDataset: call,
+    getTerm: call,
+    listLabels: call,
+    getLabel: call,
+    traceLineage: call,
+    catalogTree: call,
+    modelFolder: call,
+    listModels: call,
+    catalogSources: call,
+    catalogSyncs: call,
+    withReports: () => catalog,
+    forPrincipal: () => catalog,
+  };
+  return catalog;
+}
+
+function searchStub(call: () => Promise<never>): SearchService {
+  const search: SearchService = { search: call, withReports: () => search };
+  return search;
+}
+
+function reportsStub(call: () => Promise<never>) {
+  return {
+    visibleReportIds: call,
+    listReports: call,
+    getReport: call,
+    getDefinition: call,
+  };
+}
+
+export const openApiApp = createApp({
+  pool,
+  gitSha: "openapi",
+  logger,
+  auth,
+  queries: {
+    weekStarts: "monday",
+    readQueryPage: notCalled,
+    downloadQueryResult: notCalled,
+    responseContext: () => ({}),
+    describeDataset: notCalled,
+    queryDataset: notCalled,
+  },
+  catalog: catalogStub(notCalled),
+  modelSql: notCalled,
+  modelTests: notCalled,
+  quality: {
+    overview: notCalled,
+    failingTests: notCalled,
+    resource: notCalled,
+  },
+  modelPreviews: { get: notCalled },
+  modelProfiles: { get: notCalled, request: notCalled },
+  search: searchStub(notCalled),
+  reports: reportsStub(notCalled),
+  alertService: { evaluate: notCalled },
+  alertChecks: {
+    test: notCalled,
+    drain: notCalled,
+    start: notCalled,
+    stop: notCalled,
+  },
+  warehouseResources: { get: notCalled, set: notCalled, reset: notCalled },
+  notificationSettings: { get: notCalled, set: notCalled },
+  savedViews: { list: notCalled, create: notCalled, remove: notCalled },
+  resourceUsage: { one: notCalled, list: notCalled },
+  usageReport: { read: notCalled },
+  questions: {
+    visibleTo: notCalled,
+    list: notCalled,
+    get: notCalled,
+    verifiedOnMetric: notCalled,
+    create: notCalled,
+    ask: notCalled,
+    edit: notCalled,
+    remove: notCalled,
+    answer: notCalled,
+    editAnswer: notCalled,
+    removeAnswer: notCalled,
+    verify: notCalled,
+    docs: notCalled,
+    docsGaps: notCalled,
+    answersOn: notCalled,
+    summary: notCalled,
+  },
+  pins: {
+    list: notCalled,
+    add: notCalled,
+    reorder: notCalled,
+    remove: notCalled,
+  },
+  recents: { record: notCalled, list: notCalled },
+  home: { read: notCalled, setPreferences: notCalled },
+  saved: {
+    read: notCalled,
+    state: notCalled,
+    createFolder: notCalled,
+    updateFolder: notCalled,
+    removeFolder: notCalled,
+    restoreFolder: notCalled,
+    saveItem: notCalled,
+    removeItem: notCalled,
+  },
+  teamAlerts: {
+    list: notCalled,
+    history: notCalled,
+    change: notCalled,
+    mute: notCalled,
+  },
+  alertEditors: { list: notCalled, change: notCalled },
+  personalAlerts: {
+    admit: notCalled,
+    recipients: notCalled,
+    list: notCalled,
+    create: notCalled,
+    remove: notCalled,
+  },
+  myMetrics: notCalled,
+  goals: notCalled,
+  notifications: {
+    list: notCalled,
+    read: notCalled,
+    count: notCalled,
+    readAll: notCalled,
+  },
+  pageExports: { list: notCalled, export: notCalled, get: notCalled },
+  pageService: {
+    resolvePage: notCalled,
+    allows: notCalled,
+    mayViewPage: notCalled,
+    linkPages: notCalled,
+    getShell: notCalled,
+    getPage: notCalled,
+  },
+  actionService: { run: notCalled, status: notCalled },
+
+  recordService: {
+    listByKeys: notCalled,
+    listByAttachment: notCalled,
+    history: notCalled,
+  },
+  pagePreviews: { get: notCalled, recordRefusal: notCalled },
+  reportPreviews: {
+    get: notCalled,
+    recordRefusal: () => Promise.resolve(true),
+  },
+  serviceAccountKeys: {
+    add: notCalled,
+    revoke: notCalled,
+    createApiKey: notCalled,
+    revokeApiKey: notCalled,
+  },
+  connections: {
+    list: notCalled,
+    revoke: notCalled,
+  },
+  auditRead: { read: notCalled },
+  accessManagement: { change: notCalled, list: notCalled },
+  metricOwners: {
+    list: notCalled,
+    read: notCalled,
+    assign: notCalled,
+    follow: notCalled,
+    follows: notCalled,
+    title: notCalled,
+    recipients: notCalled,
+  },
+  teamCuration: { change: notCalled, read: notCalled, redact: notCalled },
+  book: {
+    isBookPath: () => false,
+    read: notCalled,
+    readArea: notCalled,
+    markdown: notCalled,
+  },
+  adminPeople: {
+    title: notCalled,
+    people: notCalled,
+    accessTest: notCalled,
+    serviceAccounts: notCalled,
+    own: () => ({ list: notCalled, revoke: notCalled, signOut: notCalled }),
+  },
+  preferences: Object.assign(notCalled, {
+    requireSession: () => Promise.resolve(),
+  }),
+  opsUsage: { get: notCalled },
+  opsMetrics: { render: notCalled, observe: () => Promise.resolve() },
+  opsReads: {
+    work: { top: notCalled, run: notCalled, diff: notCalled },
+    queries: { queries: notCalled },
+    budgets: { check: notCalled, measure: notCalled },
+    health: {
+      doctor: notCalled,
+      whoami: notCalled,
+      disk: notCalled,
+      latestDiskReport: notCalled,
+    },
+  },
+  opsJobs: { current: notCalled, enqueue: notCalled, request: notCalled },
+  syncRequests: { list: notCalled, status: notCalled, enqueue: notCalled },
+  syncReview: { act: notCalled, read: notCalled },
+} satisfies AppDeps);
+openApiApp.route("/api/auth", impersonationRouteSchemas());
+
+const invalidInput = (): Promise<never> =>
+  Promise.reject(
+    new ServiceError(
+      400,
+      "invalid_body",
+      "The contract test sent invalid input.",
+      undefined,
+      { field: "body", rule: "Use the documented request shape." },
+    ),
+  );
+
+// These stubs make the admin adapters answer the same full refusal as their
+// service layer, so the test covers documented bodies without real services.
+export const contractDependencies = {
+  pool,
+  gitSha: "openapi-contract",
+  logger,
+  auth,
+  queries: {
+    weekStarts: "monday",
+    readQueryPage: invalidInput,
+    downloadQueryResult: invalidInput,
+    responseContext: () => ({}),
+    describeDataset: invalidInput,
+    queryDataset: invalidInput,
+  },
+  catalog: catalogStub(invalidInput),
+  modelSql: invalidInput,
+  modelTests: invalidInput,
+  quality: {
+    overview: invalidInput,
+    failingTests: invalidInput,
+    resource: invalidInput,
+  },
+  modelPreviews: { get: invalidInput },
+  modelProfiles: { get: invalidInput, request: invalidInput },
+  search: searchStub(invalidInput),
+  reports: reportsStub(invalidInput),
+  alertService: { evaluate: invalidInput },
+  alertChecks: {
+    test: invalidInput,
+    drain: invalidInput,
+    start: invalidInput,
+    stop: invalidInput,
+  },
+  warehouseResources: {
+    get: invalidInput,
+    set: invalidInput,
+    reset: invalidInput,
+  },
+  notificationSettings: { get: invalidInput, set: invalidInput },
+  savedViews: {
+    list: invalidInput,
+    create: invalidInput,
+    remove: invalidInput,
+  },
+  resourceUsage: { one: invalidInput, list: invalidInput },
+  usageReport: { read: invalidInput },
+  questions: {
+    visibleTo: invalidInput,
+    list: invalidInput,
+    get: invalidInput,
+    verifiedOnMetric: invalidInput,
+    create: invalidInput,
+    ask: invalidInput,
+    edit: invalidInput,
+    remove: invalidInput,
+    answer: invalidInput,
+    editAnswer: invalidInput,
+    removeAnswer: invalidInput,
+    verify: invalidInput,
+    docs: invalidInput,
+    docsGaps: invalidInput,
+    answersOn: invalidInput,
+    summary: invalidInput,
+  },
+  pins: {
+    list: invalidInput,
+    add: invalidInput,
+    reorder: invalidInput,
+    remove: invalidInput,
+  },
+  recents: { record: invalidInput, list: invalidInput },
+  home: { read: invalidInput, setPreferences: invalidInput },
+  saved: {
+    read: invalidInput,
+    state: invalidInput,
+    createFolder: invalidInput,
+    updateFolder: invalidInput,
+    removeFolder: invalidInput,
+    restoreFolder: invalidInput,
+    saveItem: invalidInput,
+    removeItem: invalidInput,
+  },
+  teamAlerts: {
+    list: notCalled,
+    history: notCalled,
+    change: notCalled,
+    mute: notCalled,
+  },
+  alertEditors: { list: invalidInput, change: invalidInput },
+  personalAlerts: {
+    admit: invalidInput,
+    recipients: invalidInput,
+    list: invalidInput,
+    create: invalidInput,
+    remove: invalidInput,
+  },
+  myMetrics: invalidInput,
+  goals: invalidInput,
+  notifications: {
+    list: invalidInput,
+    read: invalidInput,
+    count: invalidInput,
+    readAll: invalidInput,
+  },
+  pageExports: { list: invalidInput, export: invalidInput, get: invalidInput },
+  pageService: {
+    resolvePage: invalidInput,
+    allows: invalidInput,
+    mayViewPage: invalidInput,
+    linkPages: invalidInput,
+    getShell: invalidInput,
+    getPage: invalidInput,
+  },
+  actionService: { run: invalidInput, status: invalidInput },
+
+  recordService: {
+    listByKeys: invalidInput,
+    listByAttachment: invalidInput,
+    history: invalidInput,
+  },
+  pagePreviews: {
+    get: invalidInput,
+    recordRefusal: () => Promise.resolve(true),
+  },
+  reportPreviews: {
+    get: invalidInput,
+    recordRefusal: () => Promise.resolve(true),
+  },
+  serviceAccountKeys: {
+    add: invalidInput,
+    revoke: invalidInput,
+    createApiKey: invalidInput,
+    revokeApiKey: invalidInput,
+  },
+  connections: { list: invalidInput, revoke: invalidInput },
+  auditRead: { read: invalidInput },
+  accessManagement: { change: invalidInput, list: invalidInput },
+  metricOwners: {
+    list: invalidInput,
+    read: invalidInput,
+    assign: invalidInput,
+    follow: invalidInput,
+    follows: invalidInput,
+    title: invalidInput,
+    recipients: invalidInput,
+  },
+  teamCuration: {
+    change: invalidInput,
+    read: invalidInput,
+    redact: invalidInput,
+  },
+  book: {
+    isBookPath: () => false,
+    read: invalidInput,
+    readArea: invalidInput,
+    markdown: invalidInput,
+  },
+  adminPeople: {
+    title: invalidInput,
+    people: invalidInput,
+    accessTest: invalidInput,
+    serviceAccounts: invalidInput,
+    own: () => ({
+      list: invalidInput,
+      revoke: invalidInput,
+      signOut: invalidInput,
+    }),
+  },
+  preferences: Object.assign(invalidInput, {
+    requireSession: () => Promise.resolve(),
+  }),
+  opsUsage: { get: invalidInput },
+  opsMetrics: { render: invalidInput, observe: () => Promise.resolve() },
+  opsReads: {
+    work: { top: invalidInput, run: invalidInput, diff: invalidInput },
+    queries: { queries: invalidInput },
+    budgets: { check: invalidInput, measure: invalidInput },
+    health: {
+      doctor: invalidInput,
+      whoami: invalidInput,
+      disk: invalidInput,
+      latestDiskReport: invalidInput,
+    },
+  },
+  syncRequests: {
+    list: invalidInput,
+    status: invalidInput,
+    enqueue: invalidInput,
+  },
+  syncReview: { act: invalidInput, read: invalidInput },
+  opsJobs: {
+    current: invalidInput,
+    enqueue: invalidInput,
+    request: invalidInput,
+  },
+} satisfies AppDeps;
+
+function sorted(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(sorted);
+  if (typeof value !== "object" || value === null) return value;
+  return Object.fromEntries(
+    Object.entries(value)
+      .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
+      .map(([key, item]) => [key, sorted(item)]),
+  );
+}
+
+export async function generateOpenApiDocument() {
+  const document = await generateSpecs(openApiApp, {
+    documentation: {
+      info: {
+        title: "Metrics Book API",
+        version: VERSION,
+        description: "Read and query governed metrics.",
+      },
+      security: [{ bearerAuth: [] }, { sessionCookie: [] }],
+      components: {
+        securitySchemes: {
+          bearerAuth: { type: "http", scheme: "bearer" },
+          sessionCookie: {
+            type: "apiKey",
+            in: "cookie",
+            name: sessionCookieName(auth),
+          },
+        },
+      },
+    },
+    exclude: [/^(?!\/api\/v1\/|\/api\/auth\/impersonation\/).*/],
+  });
+  // Hono captures the suffix with the credential; the contract names the suffix separately.
+  for (const [source, target, parameterName] of [
+    ["/api/v1/query-results/{csv_id}", "/api/v1/query-results/{id}.csv", "id"],
+    [
+      "/api/v1/downloads/{download_token}",
+      "/api/v1/downloads/{token}.csv",
+      "token",
+    ],
+  ] as const) {
+    const csvPath = document.paths[source];
+    if (csvPath === undefined) continue;
+    Reflect.deleteProperty(document.paths, source);
+    document.paths[target] = csvPath;
+    for (const parameter of csvPath.get?.parameters ?? [])
+      if (!("$ref" in parameter) && parameter.in === "path")
+        parameter.name = parameterName;
+    const success = csvPath.get?.responses["200"];
+    if (success && !("$ref" in success))
+      delete success.content?.["application/json"];
+  }
+  return sorted({ ...document, openapi: "3.1.0" }) as typeof document;
+}
+
+export async function serializeOpenApiDocument(): Promise<string> {
+  const json = JSON.stringify(await generateOpenApiDocument(), null, 2);
+  return execFileSync("prettier", ["--parser", "json"], {
+    encoding: "utf8",
+    input: json,
+    // The document passed Node's 1 MiB default in November 2026.
+    maxBuffer: 64 * 1024 * 1024,
+  });
+}
+
+function difference(current: string, generated: string): string {
+  const before = current.split("\n");
+  const after = generated.split("\n");
+  let start = 0;
+  while (start < before.length && before[start] === after[start]) start += 1;
+  let beforeEnd = before.length - 1;
+  let afterEnd = after.length - 1;
+  while (
+    beforeEnd >= start &&
+    afterEnd >= start &&
+    before[beforeEnd] === after[afterEnd]
+  ) {
+    beforeEnd -= 1;
+    afterEnd -= 1;
+  }
+  return [
+    `--- ${output}`,
+    "+++ generated",
+    `@@ lines ${String(start + 1)}-${String(beforeEnd + 1)} @@`,
+    ...before.slice(start, beforeEnd + 1).map((line) => `-${line}`),
+    ...after.slice(start, afterEnd + 1).map((line) => `+${line}`),
+  ].join("\n");
+}
+
+async function main() {
+  const generated = await serializeOpenApiDocument();
+  if (process.argv.includes("--check")) {
+    const current = await readFile(output, "utf8").catch((error: unknown) => {
+      if (error instanceof Error && "code" in error && error.code === "ENOENT")
+        return "";
+      throw error;
+    });
+    if (current !== generated) {
+      process.stderr.write(`${difference(current, generated)}\n`);
+      process.exitCode = 1;
+    }
+    return;
+  }
+  await writeFile(output, generated);
+}
+
+if (process.argv[1] === new URL(import.meta.url).pathname) await main();

@@ -1,0 +1,438 @@
+/* The site, in the shared look (packages/tokens). One white page, one soft
+   panel colour, two text colours and the green, which goes only in buttons,
+   chosen states, the hero picture and the closing panel. Every colour, size,
+   radius and space is a token, or a mix of two tokens where a picture needs a
+   shade between them; the few literal sizes below are code text, which the
+   tokens leave to each product. The root carries data-corners="round". */
+@import "@enum-studio/tokens/fonts.css";
+@import "@enum-studio/tokens/tokens.css";
+@import "./chrome.css";
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--surface);
+  color: var(--ink-3);
+  font-family: var(--font-text);
+  font-size: var(--type-body);
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+}
+
+a {
+  color: var(--accent);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+code,
+pre,
+.mono {
+  font-family: var(--font-mono);
+}
+
+.skip {
+  position: absolute;
+  z-index: 10;
+  left: var(--space-4);
+  top: -100px;
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.skip:focus {
+  top: var(--space-4);
+}
+
+/* ---- Sections and headings ---------------------------------------------- */
+
+.sec {
+  margin-top: var(--section-y);
+}
+
+h1,
+h2,
+h3 {
+  margin: 0;
+  color: var(--ink);
+  font-weight: 600;
+  text-wrap: balance;
+}
+.h2 {
+  font-size: var(--type-section);
+  line-height: 1.08;
+  letter-spacing: -0.02em;
+}
+.h2.small {
+  font-size: var(--type-section-small);
+  line-height: 1.1;
+}
+h3 {
+  font-size: var(--type-heading);
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+}
+
+/* A section's heading and its one sentence, centred. */
+.head {
+  max-width: 40rem;
+  margin: 0 auto clamp(2.5rem, 5.5vw, 5rem);
+  text-align: center;
+}
+.head.wide {
+  max-width: 48rem;
+}
+.head p {
+  max-width: 37rem;
+  margin: var(--space-4) auto 0;
+  text-wrap: pretty;
+}
+.head:has(+ .thread) {
+  margin-bottom: var(--space-6);
+}
+
+.inline {
+  font-size: 0.92em;
+  color: var(--ink);
+}
+
+/* ---- Surfaces ----------------------------------------------------------- */
+
+/* A panel: the one grey, with round corners and no border. */
+.panel {
+  border-radius: var(--radius-sheet);
+  background: var(--raised);
+}
+/* A card: page-coloured, lifted off a panel. */
+.card {
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  box-shadow: var(--shadow-sheet);
+}
+
+/* A chip: a pill that is a tab or a pressed button. Chosen is green. */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 0 var(--space-4);
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--ink);
+  font: 500 var(--type-ui) / 1 var(--font-text);
+  cursor: pointer;
+  transition:
+    background 0.2s ease,
+    color 0.2s ease;
+}
+.chip[aria-selected="true"],
+.chip[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+@media (pointer: coarse) {
+  .chip {
+    min-height: var(--tap);
+  }
+}
+
+/* A rotating tab list draws its timer under the chosen tab. */
+@keyframes fill {
+  from {
+    transform: scaleX(0);
+  }
+}
+.timer {
+  position: relative;
+}
+.timer.auto::after {
+  content: "";
+  position: absolute;
+  left: var(--space-4);
+  right: var(--space-4);
+  bottom: 6px;
+  height: 2px;
+  border-radius: 2px;
+  background: currentColor;
+  opacity: 0.8;
+  transform-origin: left;
+  animation: fill var(--rotate) linear both;
+}
+
+.tag {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: var(--type-meta);
+  font-weight: 500;
+}
+.tag.quiet {
+  background: var(--surface);
+  color: var(--ink-3);
+}
+
+/* The thread: one metric followed down the page in four marked steps. */
+.thread {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 auto clamp(1.5rem, 3vw, 2.5rem);
+  padding: 7px 18px 7px 7px;
+  border-radius: 20px;
+  background: var(--accent-soft);
+  color: var(--ink);
+  font-size: var(--type-ui);
+  line-height: 1.5;
+}
+.thread i {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 52px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-style: normal;
+  font-size: var(--type-meta);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.thread code {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--accent);
+  overflow-wrap: anywhere;
+}
+@media (max-width: 639px) {
+  .thread {
+    display: block;
+    padding: 10px 14px;
+    border-radius: 16px;
+    text-align: left;
+  }
+  .thread i {
+    margin-right: var(--space-2);
+    vertical-align: middle;
+  }
+}
+
+/* ---- Files, terminals and steps ----------------------------------------- */
+
+.file {
+  overflow: hidden;
+}
+.file-name {
+  margin: 0;
+  padding: 10px var(--space-4);
+  border-bottom: 1px solid var(--line);
+  font: var(--type-meta) / 1.5 var(--font-mono);
+  color: var(--ink-3);
+}
+.file pre {
+  margin: 0;
+  padding: var(--space-3) var(--space-4) 14px;
+  font-size: 12px;
+  line-height: 20px;
+  color: var(--ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.file pre b {
+  font-weight: 500;
+  color: var(--accent);
+}
+.file pre .p {
+  color: var(--ink-3);
+}
+.file pre .add {
+  display: block;
+  margin: 0 calc(-1 * var(--space-4));
+  padding: 0 var(--space-4);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 500;
+}
+
+/* A sample made by hangingLines (src/lib/code.ts): each line a block, a long
+   line wrapping under its own text two characters in, at every width. */
+.file pre .ln {
+  display: block;
+  padding-left: calc((var(--in) + 2) * 1ch);
+  text-indent: -2ch;
+  white-space: pre-wrap;
+}
+
+/* On a phone a file keeps its indentation and scrolls sideways. */
+@media (max-width: 639px) {
+  .file pre {
+    overflow-x: auto;
+    padding: 10px var(--space-3) var(--space-3);
+    font-size: 12px;
+    line-height: 19px;
+    white-space: pre;
+  }
+  .file pre .add {
+    width: max-content;
+    min-width: calc(100% + var(--space-6));
+    margin: 0 calc(-1 * var(--space-3));
+    padding: 0 var(--space-3);
+  }
+}
+
+/* A terminal stays dark in both themes. */
+.term {
+  overflow: hidden;
+  border-radius: var(--radius-card);
+  background: light-dark(var(--ink), var(--canvas));
+  box-shadow: var(--shadow-sheet);
+}
+.term pre {
+  margin: 0;
+  padding: 18px var(--space-5) 6px;
+  font-size: 12px;
+  line-height: 20px;
+  color: light-dark(var(--line), var(--ink));
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+/* A terminal with no caption below its output keeps the same room at the
+   foot as at the top. */
+.term pre:last-child {
+  padding-bottom: 18px;
+}
+/* A prompt or comment: 4.62:1 on the light theme's terminal, 7.27:1 on the
+   dark one. */
+.term pre .p {
+  color: light-dark(var(--line-control), var(--ink-3));
+}
+.term pre .k {
+  color: light-dark(var(--accent-soft), var(--accent));
+}
+.term p {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 0;
+  padding: var(--space-3) var(--space-5) 18px;
+  font-size: var(--type-ui);
+  line-height: 1.4;
+  color: light-dark(var(--line-strong), var(--ink-3));
+}
+.term p .tag {
+  background: color-mix(
+    in srgb,
+    light-dark(var(--surface), var(--ink)) 12%,
+    transparent
+  );
+  color: light-dark(var(--surface), var(--ink));
+  font-family: var(--font-mono);
+}
+
+/* A list of steps with a dot each: green done, soft red refused, ring waiting. */
+.steps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.steps li {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  gap: 10px;
+  font-size: var(--type-ui);
+  line-height: 20px;
+  color: var(--ink);
+}
+.steps li::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  margin-top: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+}
+.steps li.no::before {
+  background: color-mix(in srgb, var(--out) 45%, var(--surface));
+}
+.steps li.wait::before {
+  background: var(--surface);
+  box-shadow: inset 0 0 0 2px var(--line-strong);
+}
+.steps code {
+  font-size: 12.5px;
+}
+.steps small {
+  display: block;
+  font-size: var(--type-meta);
+  line-height: 18px;
+  color: var(--ink-3);
+}
+
+.cap {
+  margin: 14px 0 0;
+  font-size: var(--type-meta);
+  line-height: 1.5;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* A list of names in a file card: each name in code beside what it is, the
+   name above its line on a phone. */
+.file .rows {
+  margin: 0;
+  padding: 6px var(--space-4) 10px;
+  list-style: none;
+}
+.file .rows li {
+  display: grid;
+  grid-template-columns: 8.5rem minmax(0, 1fr);
+  gap: var(--space-3);
+  padding: 5px 0;
+  font-size: var(--type-meta);
+  line-height: 18px;
+}
+.file .rows code {
+  font-size: 12px;
+  color: var(--ink);
+}
+@media (max-width: 639px) {
+  .file .rows li {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+}

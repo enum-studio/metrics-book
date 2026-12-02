@@ -1,0 +1,107 @@
+@tag('label:site')
+@tag('template:ecommerce@1')
+Model fct_web_analytics_base__daily_sessions {
+  type: 'table'
+  label: 'Daily sessions'
+  description: '''One row per day, marketing channel and device: how many visits the web shop had, and how many of them added to cart, started checkout, bought and stayed engaged. It is the one place web visits are counted, so every traffic and conversion metric agrees.'''
+  data_source_name: 'serve'
+  table_name: 'marts.fct_web_analytics_base__daily_sessions'
+
+  dimension daily_sessions_sk {
+    label: 'Daily sessions SK'
+    type: 'text'
+    primary_key: true
+    description: '''Unique key for one day of visits from one channel on one device.'''
+    definition: @sql {{ #SOURCE.daily_sessions_sk }};;
+  }
+  dimension session_date {
+    label: 'Session date'
+    type: 'date'
+    description: '''The UTC day of the visits.'''
+    definition: @sql {{ #SOURCE.session_date }};;
+  }
+  dimension channel {
+    label: 'Channel'
+    type: 'text'
+    description: '''The marketing channel the visits came from, the same channel orders and ad spend carry. Values: 'organic_search', 'paid_search', 'paid_social', 'email', 'affiliate', 'direct', 'referral' and 'other'. Defined as a term on fct_orders_base__orders.'''
+    definition: @sql {{ #SOURCE.channel }};;
+  }
+  dimension device {
+    label: 'Device'
+    type: 'text'
+    description: '''The device the visits were made on. Values: 'desktop', 'mobile' and 'tablet'.'''
+    definition: @sql {{ #SOURCE.device }};;
+  }
+  @tag('term')
+  @tag('template:ecommerce@1')
+  dimension sessions {
+    label: 'Sessions'
+    type: 'number'
+    description: '''
+      How many visits the web shop had. One session is one tracked visit, however many pages it viewed.
+
+      **Aliases:** Tracked visit, Visit, Session
+      **Not the same as:** Page view, which is one page seen inside a visit.
+    '''
+    definition: @sql {{ #SOURCE.sessions }};;
+  }
+  dimension sessions_with_add_to_cart {
+    label: 'Sessions with add to cart'
+    type: 'number'
+    description: '''How many of the sessions put at least one item in the cart.'''
+    definition: @sql {{ #SOURCE.sessions_with_add_to_cart }};;
+  }
+  dimension sessions_with_checkout_started {
+    label: 'Sessions with checkout started'
+    type: 'number'
+    description: '''How many of the sessions started the checkout.'''
+    definition: @sql {{ #SOURCE.sessions_with_checkout_started }};;
+  }
+  dimension sessions_with_purchase {
+    label: 'Sessions with purchase'
+    type: 'number'
+    description: '''How many of the sessions ended in an order. Never above the sessions that started checkout.'''
+    definition: @sql {{ #SOURCE.sessions_with_purchase }};;
+  }
+  dimension engaged_sessions {
+    label: 'Engaged sessions'
+    type: 'number'
+    description: '''How many of the sessions were engaged: the visitor stayed, viewed two pages or bought. Never below the sessions that added to cart.'''
+    definition: @sql {{ #SOURCE.engaged_sessions }};;
+  }
+  measure number_of_sessions {
+    hidden: true
+    label: 'Number of sessions'
+    type: 'number'
+    description: 'Adds up the tracked visits of every channel and device.'
+    definition: @aql sum(fct_web_analytics_base__daily_sessions.sessions) ;;
+  }
+  measure number_of_sessions_with_add_to_cart {
+    hidden: true
+    label: 'Number of sessions with add to cart'
+    type: 'number'
+    description: 'Adds up the sessions that put at least one item in the cart.'
+    definition: @aql sum(fct_web_analytics_base__daily_sessions.sessions_with_add_to_cart) ;;
+  }
+  measure number_of_sessions_with_checkout_started {
+    hidden: true
+    label: 'Number of sessions with checkout started'
+    type: 'number'
+    description: 'Adds up the sessions that started the checkout.'
+    definition: @aql sum(fct_web_analytics_base__daily_sessions.sessions_with_checkout_started) ;;
+  }
+  measure number_of_sessions_with_purchase {
+    hidden: true
+    label: 'Number of sessions with purchase'
+    type: 'number'
+    description: 'Adds up the sessions that ended in an order.'
+    definition: @aql sum(fct_web_analytics_base__daily_sessions.sessions_with_purchase) ;;
+  }
+  measure number_of_engaged_sessions {
+    hidden: true
+    label: 'Number of engaged sessions'
+    type: 'number'
+    description: 'Adds up the sessions in which the visitor stayed, viewed two pages or bought.'
+    definition: @aql sum(fct_web_analytics_base__daily_sessions.engaged_sessions) ;;
+  }
+}

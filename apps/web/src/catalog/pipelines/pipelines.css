@@ -1,0 +1,182 @@
+/* Data sources and reverse ETL: cards, the day's refresh track and notices. */
+
+.pipeline-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 21rem), 1fr));
+  gap: var(--space-3);
+}
+
+.pipeline-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-1) var(--space-3);
+}
+.pipeline-facts > div {
+  display: contents;
+}
+.pipeline-facts dt {
+  color: var(--mb-ink-muted);
+}
+.pipeline-facts dd {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--mb-ink-secondary);
+}
+
+/* A state as a word with its icon; colour never carries it alone. */
+.pipeline-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  border-radius: var(--radius-pill);
+  padding: 0 var(--space-2);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.pipeline-pill-worse {
+  background: var(--mb-worse-soft);
+  color: var(--mb-ink);
+}
+.pipeline-pill-worse svg {
+  color: var(--mb-worse);
+}
+/* Only a state that needs action gets colour (N9); a success reads as plain. */
+.pipeline-pill-better,
+.pipeline-pill-neutral {
+  background: var(--mb-sunken);
+  color: var(--mb-ink-secondary);
+}
+.pipeline-pill-better svg {
+  color: var(--mb-ink-muted);
+}
+
+.pipeline-attention {
+  border-color: color-mix(in srgb, var(--mb-worse) 35%, var(--mb-border));
+}
+
+.pipeline-notice {
+  display: flex;
+  gap: var(--space-3);
+  align-items: flex-start;
+  border-radius: var(--radius-card);
+  padding: var(--space-3) var(--space-4);
+  background: var(--mb-worse-soft);
+  color: var(--mb-ink);
+}
+.pipeline-notice > svg {
+  flex: none;
+  margin-top: var(--space-1);
+  color: var(--mb-worse);
+}
+
+/* The day's refreshes: one 24-hour track per pipeline. */
+.refresh-tracks {
+  display: grid;
+  gap: var(--space-2);
+}
+.refresh-row {
+  display: grid;
+  grid-template-columns: 11rem minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-3);
+}
+.refresh-row-single {
+  grid-template-columns: minmax(0, 1fr);
+}
+.refresh-track {
+  position: relative;
+  height: 1.375rem;
+  border-radius: var(--radius-control);
+  background: var(--mb-sunken);
+}
+.refresh-run {
+  position: absolute;
+  top: 0.25rem;
+  bottom: 0.25rem;
+  left: var(--x);
+  width: var(--w, 0.1875rem);
+  min-width: 0.1875rem;
+  display: flex;
+  overflow: hidden;
+  border-radius: var(--radius-control);
+}
+.refresh-run > span {
+  flex: 1 1 0;
+}
+.refresh-run-past {
+  opacity: 0.45;
+}
+.refresh-run-next {
+  outline: 2px solid var(--mb-ink);
+  outline-offset: 1px;
+}
+.refresh-stage {
+  display: inline-block;
+  flex: none;
+  width: 0.75rem;
+  height: 0.75rem;
+  border-radius: var(--radius-control);
+}
+.refresh-load {
+  background: var(--mb-current);
+}
+.refresh-transform {
+  background: var(--mb-previous);
+}
+.refresh-publish {
+  background: var(--mb-accent);
+}
+.refresh-now {
+  position: absolute;
+  top: -0.1875rem;
+  bottom: -0.1875rem;
+  left: var(--x);
+  width: 2px;
+  background: var(--mb-worse);
+}
+.refresh-axis {
+  position: relative;
+  height: 1.125rem;
+  color: var(--mb-ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+.refresh-axis > span {
+  position: absolute;
+  left: var(--x);
+  transform: translateX(-50%);
+}
+.refresh-axis > span:first-child {
+  transform: none;
+}
+.refresh-axis > span:nth-child(5) {
+  transform: translateX(-100%);
+}
+.refresh-axis .refresh-now-label {
+  top: -0.125rem;
+  color: var(--mb-worse);
+  font-weight: 600;
+}
+
+.pipeline-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+@media (max-width: 1023px) {
+  .pipeline-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 639px) {
+  .refresh-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-1);
+  }
+  .refresh-axis-row > :first-child {
+    display: none;
+  }
+  .refresh-axis .refresh-now-label {
+    display: none;
+  }
+}

@@ -1,0 +1,533 @@
+import { act } from "react";
+import { afterEach, expect, it } from "vitest";
+import { ApiError } from "../api/client";
+import { ownHomeQuery } from "../api/curation";
+import { metricQuery } from "../catalog/values/queries";
+import { badgeQuery, pageQuery, shellQuery, type Shell } from "./data";
+import { meQuery } from "../shell/theme";
+import { pageFilters } from "./filters";
+import { close, openAt, PAGE, SHELL, TODAY } from "./test-open";
+
+afterEach(() => {
+  close();
+  for (const key of Object.keys(localStorage))
+    if (key.startsWith("mb-page-rail:") || key === "mb-nav-collapsed")
+      localStorage.removeItem(key);
+});
+
+const rail = () => {
+  const found = document.querySelector("aside[aria-label=Navigation]");
+  if (found === null) throw new Error("no rail");
+  return found;
+};
+
+it("puts Search and Home first, groups Pages in the middle and keeps Settings below Catalog", async () => {
+  await openAt("/pages/sales/overview");
+  const groups = [...rail().querySelectorAll("nav[aria-label=Pages] section")];
+  expect(groups.map((group) => group.getAttribute("aria-label"))).toEqual([
+    "Management",
+    "Guides",
+  ]);
+  expect(groups[0]?.textContent).toContain("Sales overview");
+  expect(groups[0]?.textContent).not.toContain("Partner");
+  const links = [...rail().querySelectorAll("a")].map((a) => a.textContent);
+  const hrefs = [...rail().querySelectorAll("a")].map((link) =>
+    link.getAttribute("href"),
+  );
+  // The logo, the bell, Search, then Home.
+  expect(hrefs.slice(0, 4)).toEqual(["/", "/inbox", "/search", "/"]);
+  expect(links[3]).toBe("Home");
+  expect(hrefs.indexOf("/settings")).toBeGreaterThan(
+    hrefs.indexOf("/pages/sales/overview"),
+  );
+  expect(links.indexOf("How it works")).toBeLessThan(links.indexOf("Catalog"));
+  expect(
+    rail()
+      .querySelector("a[href='/pages/sales/overview']")
+      ?.getAttribute("aria-current"),
+  ).toBe("page");
+});
+
+it("shows a badge's number from the query service under the current filters", async () => {
+  const badge = SHELL.groups[0]?.pages[0]?.badge;
+  if (badge === null || badge === undefined) throw new Error("no badge");
+  const filters = pageFilters(
+    SHELL.filters,
+    {},
+    { today: TODAY, weekStarts: "monday" },
+  );
+  await openAt("/pages/sales/overview", (client) => {
+    client.setQueryData(badgeQuery(badge, filters).queryKey, 1234);
+    client.setQueryData(metricQuery("shop.orders").queryKey, {
+      name: "orders",
+      dataset: "shop",
+      label: null,
+      tags: [],
+      values: null,
+      from_template: false,
+      format: "#,##0",
+    });
+  });
+  expect(
+    rail().querySelector("a[href='/pages/sales/overview'] [data-badge]")
+      ?.textContent,
+  ).toBe("1,234");
+});
+
+it("waits for the metric's format before showing a badge", async () => {
+  const badge = SHELL.groups[0]?.pages[0]?.badge;
+  if (badge == null) throw new Error("no badge");
+  const filters = pageFilters(
+    SHELL.filters,
+    {},
+    { today: TODAY, weekStarts: "monday" },
+  );
+  await openAt("/pages/sales/overview", (client) => {
+    client.setQueryData(badgeQuery(badge, filters).queryKey, 1234.567);
+  });
+  expect(rail().querySelector("[data-badge]")).toBeNull();
+});
+
+it("surfaces a failed metric read beside the page link", async () => {
+  await openAt("/pages/sales/overview", (client) => {
+    void client
+      .query({
+        queryKey: metricQuery("shop.orders").queryKey,
+        queryFn: () =>
+          Promise.reject(
+            new ApiError(
+              500,
+              "catalog.failed",
+              "The badge definition could not load",
+            ),
+          ),
+        retry: false,
+      })
+      .catch((error: unknown) => {
+        expect(error).toBeInstanceOf(ApiError);
+      });
+  });
+  expect(rail().querySelector("[role=alert]")?.textContent).toContain(
+    "The badge definition could not load",
+  );
+  expect(
+    rail().querySelector("a[href='/pages/sales/overview']")?.textContent,
+  ).toContain("Sales overview");
+  expect(rail().querySelector("a [role=alert]")).toBeNull();
+});
+
+it("formats a badge with the metric's own format, not the raw float", async () => {
+  const badge = SHELL.groups[0]?.pages[0]?.badge;
+  if (badge === null || badge === undefined) throw new Error("no badge");
+  const filters = pageFilters(
+    SHELL.filters,
+    {},
+    { today: TODAY, weekStarts: "monday" },
+  );
+  await openAt("/pages/sales/overview", (client) => {
+    client.setQueryData(badgeQuery(badge, filters).queryKey, 281560.033);
+    client.setQueryData(metricQuery("shop.orders").queryKey, {
+      name: "orders",
+      label: null,
+      dataset: "shop",
+      format: "#,##0",
+      tags: [],
+      values: null,
+      from_template: false,
+    });
+  });
+  expect(rail().querySelector("[data-badge]")?.textContent).toBe("281,560");
+});
+
+it("shows no chip when the badge's read was refused", async () => {
+  const badge = SHELL.groups[0]?.pages[0]?.badge;
+  if (badge === null || badge === undefined) throw new Error("no badge");
+  const filters = pageFilters(
+    SHELL.filters,
+    {},
+    { today: TODAY, weekStarts: "monday" },
+  );
+  const { client } = await openAt("/pages/sales/overview", (seeded) => {
+    void seeded
+      .query({
+        queryKey: badgeQuery(badge, filters).queryKey,
+        queryFn: () => Promise.reject(new ApiError(403, "forbidden", "No")),
+        retry: false,
+      })
+      .catch(() => undefined);
+  });
+  expect(
+    client.getQueryState(badgeQuery(badge, filters).queryKey)?.status,
+  ).toBe("error");
+  expect(rail().querySelector("[data-badge]")).toBeNull();
+  expect(rail().textContent).not.toContain("went wrong");
+  expect(rail().textContent).toContain("Sales overview");
+});
+
+it("lists the person's teams and opens the chosen team's home", async () => {
+  const { router } = await openAt("/pages/sales/overview", (client) => {
+    client.setQueryData(ownHomeQuery.queryKey, {
+      fallback: false,
+      next_cursor: null,
+      sections: [
+        {
+          role: "finance",
+          heading: "Finance",
+          items: [],
+          item_count: 0,
+          revision: "1",
+        },
+        { role: "ops", heading: null, items: [], item_count: 0, revision: "1" },
+      ],
+    });
+  });
+  const select = rail().querySelector<HTMLSelectElement>(
+    "select[aria-label=Team]",
+  );
+  if (select === null) throw new Error("no team switcher");
+  expect([...select.options].map((option) => option.textContent)).toEqual([
+    "All teams",
+    "Finance",
+    "Ops",
+  ]);
+  await act(async () => {
+    select.value = "ops";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    await router.invalidate();
+  });
+  expect(router.state.location.pathname).toBe("/");
+  expect(router.state.location.search).toEqual({ team: "ops" });
+});
+
+it("shows no team switcher without curated teams", async () => {
+  await openAt("/pages/sales/overview");
+  expect(rail().querySelector("select[aria-label=Team]")).toBeNull();
+});
+
+const demoViewer = {
+  kind: "anonymous",
+  id: "anonymous",
+  name: "Anonymous",
+  email: "",
+  may_admin: false,
+  theme: "system",
+} as const;
+
+const teamShell: Shell = {
+  ...SHELL,
+  groups: [
+    {
+      name: "Finance",
+      teams: ["finance"],
+      pages: [
+        {
+          path: "sales/overview",
+          title: "Sales overview",
+          kind: "dashboard",
+          subpages: [],
+          badge: null,
+        },
+      ],
+    },
+    {
+      name: "Marketing",
+      teams: ["marketing"],
+      pages: [
+        {
+          path: "sales/acquisition",
+          title: "Acquisition",
+          kind: "dashboard",
+          subpages: [],
+          badge: null,
+        },
+      ],
+    },
+    {
+      name: "Planning",
+      teams: ["finance", "marketing"],
+      pages: [
+        {
+          path: "sales/planning",
+          title: "Planning report",
+          kind: "dashboard",
+          subpages: [],
+          badge: null,
+        },
+      ],
+    },
+    ...(SHELL.groups[1] ? [SHELL.groups[1]] : []),
+    { name: "No allowed pages", teams: ["private"], pages: [] },
+  ],
+};
+
+function teamPageNames(scope: Element = rail()) {
+  return [...scope.querySelectorAll('nav[aria-label="Pages"] a')].map(
+    (link) => link.textContent,
+  );
+}
+function teamSelect(scope: Element = rail()) {
+  const select = scope.querySelector<HTMLSelectElement>(
+    "select[aria-label=Team]",
+  );
+  if (!select) throw new Error("no team switcher");
+  return select;
+}
+function selectTeam(team: string, scope?: Element) {
+  const select = teamSelect(scope);
+  select.value = team;
+  select.dispatchEvent(new Event("change", { bubbles: true }));
+}
+function groupButton(name: string, scope: Element = rail()) {
+  const button = [
+    ...scope.querySelectorAll<HTMLButtonElement>(
+      'nav[aria-label="Pages"] button',
+    ),
+  ].find((button) => button.textContent === name);
+  if (!button) throw new Error(`no group button for ${name}`);
+  return button;
+}
+
+it("persists the anonymous report team while keeping shared and multi-team links visible", async () => {
+  const { router, client } = await openAt("/pages/sales/overview", (cache) => {
+    cache.setQueryData(meQuery.queryKey, demoViewer);
+    cache.setQueryData(shellQuery.queryKey, teamShell);
+    cache.setQueryData(pageQuery("sales/acquisition").queryKey, {
+      ...PAGE,
+      path: "sales/acquisition",
+      title: "Acquisition",
+    });
+  });
+  expect([...teamSelect().options].map((option) => option.value)).toEqual([
+    "",
+    "finance",
+    "marketing",
+  ]);
+  act(() => {
+    selectTeam("marketing");
+  });
+  expect(router.state.location.pathname).toBe("/pages/sales/overview");
+  expect(teamPageNames()).toEqual([
+    "Acquisition",
+    "Planning report",
+    "How it works",
+  ]);
+  expect(client.getQueryState(ownHomeQuery.queryKey)?.fetchStatus).toBe("idle");
+  await act(async () => {
+    await router.navigate({
+      to: "/pages/$",
+      params: { _splat: "sales/acquisition" },
+    });
+  });
+  expect(teamSelect().value).toBe("marketing");
+  expect(teamPageNames()).toEqual([
+    "Acquisition",
+    "Planning report",
+    "How it works",
+  ]);
+  act(() => {
+    selectTeam("finance");
+  });
+  expect(teamPageNames()).toEqual([
+    "Sales overview",
+    "Planning report",
+    "How it works",
+  ]);
+  act(() => {
+    selectTeam("");
+  });
+  expect(teamPageNames()).toEqual([
+    "Sales overview",
+    "Acquisition",
+    "Planning report",
+    "How it works",
+  ]);
+});
+
+it("keeps a person's curated home available alongside page-only team choices", async () => {
+  const { router } = await openAt("/pages/sales/overview", (cache) => {
+    cache.setQueryData(shellQuery.queryKey, teamShell);
+    cache.setQueryData(ownHomeQuery.queryKey, {
+      fallback: false,
+      next_cursor: null,
+      sections: [
+        {
+          role: "design",
+          heading: "Design",
+          items: [],
+          item_count: 0,
+          revision: "1",
+        },
+        {
+          role: "finance",
+          heading: "Finance home",
+          items: [],
+          item_count: 0,
+          revision: "1",
+        },
+      ],
+    });
+  });
+  await act(async () => {
+    selectTeam("design");
+    await router.invalidate();
+  });
+  expect(teamPageNames()).toEqual(["How it works"]);
+  await act(async () => {
+    selectTeam("finance");
+    await router.invalidate();
+  });
+  expect(router.state.location.pathname).toBe("/");
+  expect(router.state.location.search).toEqual({ team: "finance" });
+  expect(teamPageNames()).toEqual([
+    "Sales overview",
+    "Planning report",
+    "How it works",
+  ]);
+  await act(async () => {
+    selectTeam("marketing");
+    await router.invalidate();
+  });
+  expect(router.state.location.pathname).toBe("/");
+  expect(router.state.location.search).toEqual({});
+  expect(teamSelect().value).toBe("marketing");
+  expect(teamPageNames()).toEqual([
+    "Acquisition",
+    "Planning report",
+    "How it works",
+  ]);
+});
+
+it("keeps a fold made in the drawer, while the compact rail shows every page", async () => {
+  await openAt("/pages/sales/overview", (cache) => {
+    cache.setQueryData(meQuery.queryKey, demoViewer);
+    cache.setQueryData(shellQuery.queryKey, teamShell);
+  });
+  const open = document.querySelector<HTMLButtonElement>(
+    'button[aria-label="Open the navigation"]',
+  );
+  const drawer = document.querySelector<HTMLDialogElement>(
+    'dialog[aria-label="Navigation"]',
+  );
+  if (!open || !drawer) throw new Error("no mobile navigation");
+  // jsdom does not implement the native dialog transition.
+  Object.defineProperty(drawer, "showModal", {
+    value: () => {
+      drawer.setAttribute("open", "");
+    },
+  });
+  act(() => {
+    open.click();
+  });
+  expect(drawer.open).toBe(true);
+  act(() => {
+    selectTeam("marketing", drawer);
+  });
+  expect(teamSelect().value).toBe("marketing");
+
+  const group = groupButton("Marketing", drawer);
+  expect(group.getAttribute("aria-expanded")).toBe("true");
+  const listId = group.getAttribute("aria-controls");
+  expect(listId).toBeTruthy();
+  act(() => {
+    group.click();
+  });
+  expect(group.getAttribute("aria-expanded")).toBe("false");
+  expect(document.getElementById(listId ?? "")?.hidden).toBe(true);
+  expect(teamPageNames(drawer)).toEqual(["Planning report", "How it works"]);
+
+  const railToggle = rail().querySelector<HTMLButtonElement>(
+    'button[aria-label="Collapse the navigation"]',
+  );
+  if (!railToggle) throw new Error("no rail toggle");
+  act(() => {
+    railToggle.click();
+  });
+  // The rail has no fold: the folded group's pages are all there.
+  expect(
+    rail().querySelector('nav[aria-label="Pages"] button[aria-expanded]'),
+  ).toBeNull();
+  expect(teamSelect().value).toBe("marketing");
+  expect(teamPageNames()).toContain("Acquisition");
+  // The fold is kept for the open column and the drawer.
+  expect(group.getAttribute("aria-expanded")).toBe("false");
+  expect(teamPageNames(drawer)).not.toContain("Acquisition");
+});
+
+it("surfaces a failed badge value read outside the page link", async () => {
+  const badge = SHELL.groups[0]?.pages[0]?.badge;
+  if (badge == null) throw new Error("no badge");
+  const filters = pageFilters(
+    SHELL.filters,
+    {},
+    { today: TODAY, weekStarts: "monday" },
+  );
+  await openAt("/pages/sales/overview", (client) => {
+    client
+      .getQueryCache()
+      .build(client, { queryKey: badgeQuery(badge, filters).queryKey })
+      .setState({
+        status: "error",
+        error: new ApiError(
+          500,
+          "query.failed",
+          "The badge value could not load",
+        ),
+      });
+  });
+  expect(rail().querySelector("[role=alert]")?.textContent).toContain(
+    "The badge value could not load",
+  );
+  expect(rail().querySelector("a [role=alert]")).toBeNull();
+});
+
+it("keeps each project page reachable when the reader collapses the navigation", async () => {
+  await openAt("/pages/sales/overview");
+  const collapse = rail().querySelector<HTMLButtonElement>(
+    'button[aria-label="Collapse the navigation"]',
+  );
+  expect(collapse).not.toBeNull();
+  act(() => collapse?.click());
+  const pages = rail().querySelector('nav[aria-label="Pages"]');
+  const overview = pages?.querySelector('a[href="/pages/sales/overview"]');
+  expect(overview?.getAttribute("title")).toBe("Sales overview");
+  expect(overview?.getAttribute("aria-current")).toBe("page");
+  expect(overview?.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+  expect(pages?.querySelectorAll("a").length).toBeGreaterThan(1);
+});
+
+it("places Goals after Management overview when the shell lists it", async () => {
+  const shell: Shell = {
+    ...SHELL,
+    groups: [
+      {
+        name: "Overview",
+        pages: [
+          {
+            path: "sales/overview",
+            title: "Management overview",
+            kind: "dashboard",
+            subpages: [],
+            badge: null,
+          },
+          {
+            app: "goals",
+            path: "goals",
+            title: "Goals",
+            kind: "dashboard",
+            subpages: [],
+            badge: null,
+          },
+        ],
+      },
+    ],
+  };
+  await openAt("/pages/sales/overview", (client) => {
+    client.setQueryData(shellQuery.queryKey, shell);
+  });
+  const links = [...rail().querySelectorAll("nav[aria-label=Pages] a")];
+  expect(links.map((link) => link.textContent)).toEqual([
+    "Management overview",
+    "Goals",
+  ]);
+  expect(links[1]?.getAttribute("href")).toBe("/goals");
+});

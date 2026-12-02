@@ -1,0 +1,17 @@
+apiVersion: api.cerbos.dev/v1
+resourcePolicy:
+  resource: team_alert
+  version: default
+  rules:
+    - actions: [view, mute]
+      effect: EFFECT_ALLOW
+      roles: ["*"]
+      condition:
+        match:
+          expr: R.attr.team in P.roles
+    - actions: [create, update, pause, resume, delete]
+      effect: EFFECT_ALLOW
+      roles: ["*"]
+      condition:
+        match:
+          expr: R.attr.team in P.roles && P.id in R.attr.editors

@@ -1,0 +1,73 @@
+import { formatValue } from "@metrics-book/charts";
+import { useQuery } from "@tanstack/react-query";
+import { brandQuery } from "../../shell/brand";
+import { Loading } from "../../shell/states";
+import type { MetricRef } from "../data";
+import {
+  usePageMetricRead,
+  usePageViewer,
+  usePageViewerFailure,
+  type PageMetricRead,
+} from "../viewer";
+import { noticeQuery } from "./data";
+import { BlockFailure } from "./state";
+import { metricRef, type BlockProps } from "./types";
+
+export const noticeData = (
+  metric: MetricRef,
+  props: Pick<BlockProps, "filters" | "parameter">,
+  descriptor?: PageMetricRead,
+) => noticeQuery(metric, props.filters, props.parameter, descriptor);
+
+function Sentence({
+  metric,
+  text,
+  filters,
+  parameter,
+}: Pick<BlockProps, "filters" | "parameter"> & {
+  metric: MetricRef;
+  text: string;
+}) {
+  const { data: brand, error: brandError } = useQuery(brandQuery);
+  const viewer = usePageViewer(true);
+  const viewerFailure = usePageViewerFailure();
+  const descriptor = usePageMetricRead(viewer, metric);
+  const query = noticeData(
+    metric,
+    { filters, parameter },
+    descriptor ?? undefined,
+  );
+  const notice = useQuery(
+    descriptor === null ? { ...query, enabled: false } : query,
+  );
+  if (notice.error !== null) return <BlockFailure error={notice.error} />;
+  if (brandError !== null) return <BlockFailure error={brandError} />;
+  if (viewer === null && viewerFailure !== null)
+    return <BlockFailure error={viewerFailure} />;
+  const { data } = notice;
+  if (data === undefined || brand === undefined)
+    return <Loading what="the notice" />;
+  if (data.value === null || data.value === 0) return null;
+  return (
+    <p
+      data-notice
+      className="rounded border border-border bg-sunken p-3 text-ink"
+    >
+      {text.replaceAll("{value}", formatValue(data.value, data.format, brand))}
+    </p>
+  );
+}
+
+/** One sentence with the metric's value in it; nothing at all when the value is zero or empty. */
+export default function Notice({ inputs, filters, parameter }: BlockProps) {
+  const metric = metricRef(inputs.metric);
+  if (metric === undefined || typeof inputs.text !== "string") return null;
+  return (
+    <Sentence
+      metric={metric}
+      text={inputs.text}
+      filters={filters}
+      parameter={parameter}
+    />
+  );
+}

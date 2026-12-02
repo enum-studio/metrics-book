@@ -1,0 +1,901 @@
+---
+// The cost page's calculator, moved from the front page on 1 December 2026: a month's bill, day by day, on your own server and on BigQuery
+// and Snowflake. The reader sets how much data and how many questions a day, and can add an agent
+// stuck in a loop. The docs' own cost model sizes the server for that choice and prices the month;
+// the card under the chart names the server, and the table splits each bill into compute, storage,
+// server and backups, every amount linked to the vendor's price page. Every price comes from
+// apps/docs/src/data/cost-comparison.json. It lays out by its own width (container queries), so
+// it reads the same in the docs' column as on a full page.
+import { readOnText, runaway } from "../lib/costs";
+import { DAYS, SIZE, billOn, dayX, draw } from "../lib/bill";
+import { DATA_TB, PER_DAY, ROWS, dataText, needText, priceFor, specsText, verdict } from "../lib/bill-case";
+
+const usd = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
+const start = { dataTb: 1, perDay: 3_000, stuck: false };
+const priced = priceFor(start);
+if (!("month" in priced)) throw new Error("the calculator's starting choice has no server");
+const month = priced.month;
+const first = month.scenario;
+const drawn = draw(first);
+const axisUsd = (n: number) => (n >= 1000 ? `$${String(n / 1000)}k` : `$${String(n)}`);
+const plotBottom = SIZE.height - SIZE.bottom;
+const count = (n: number) => n.toLocaleString("en-US");
+
+/** A slider's stops, with a label under the ones worth reading. */
+const stops = (values: number[], text: (v: number) => string, labelled: number[]) =>
+  values.map((v, i) => ({ at: i / (values.length - 1), label: labelled.includes(v) ? text(v) : "" }));
+const dataStops = stops(DATA_TB, dataText, [0.01, 0.1, 1, 10]);
+const perDayStops = stops(PER_DAY, count, [100, 1_000, 10_000, 30_000]);
+const cellText = (c: { usd: number; note: string }) => (c.usd > 0 ? usd(c.usd) : "included");
+---
+
+<div class="bill-chart not-content" data-bill-chart>
+  <figure class="sheet">
+    <div class="controls">
+      <div class="control">
+        <label for="bill-data">Your data</label>
+        <output for="bill-data" data-data-out>{dataText(start.dataTb)}</output>
+        <input id="bill-data" type="range" min="0" max={DATA_TB.length - 1} step="1" value={DATA_TB.indexOf(start.dataTb)} aria-valuetext={dataText(start.dataTb)} data-data />
+        <div class="stops" aria-hidden="true">
+          {dataStops.map((s) => <span style={`--at:${String(s.at)}`}>{s.label}</span>)}
+        </div>
+      </div>
+      <div class="control" data-per-day-control>
+        <label for="bill-per-day">Questions a day</label>
+        <output for="bill-per-day" data-per-day-out>{count(start.perDay)}</output>
+        <input id="bill-per-day" type="range" min="0" max={PER_DAY.length - 1} step="1" value={PER_DAY.indexOf(start.perDay)} aria-valuetext={count(start.perDay)} data-per-day />
+        <div class="stops" aria-hidden="true">
+          {perDayStops.map((s) => <span style={`--at:${String(s.at)}`}>{s.label}</span>)}
+        </div>
+      </div>
+      <label class="switch">
+        <input type="checkbox" role="switch" aria-labelledby="bill-stuck-name" aria-describedby="bill-stuck-note" data-stuck />
+        <span class="track" aria-hidden="true"></span>
+        <span class="say">
+          <b id="bill-stuck-name">An agent gets stuck in a loop</b>
+          <span id="bill-stuck-note">It reads all your data every {runaway.seconds_between_queries} seconds, all month.</span>
+        </span>
+      </label>
+    </div>
+
+    <p class="verdict" aria-live="polite"><span data-verdict>{verdict(month)}</span><slot name="model-source" /></p>
+
+    <div class="priced">
+      <svg viewBox={`0 0 ${String(SIZE.width)} ${String(SIZE.height)}`} role="img" aria-labelledby="bill-chart-t" data-plot>
+        <title id="bill-chart-t">
+          The bill across a month for your own server, BigQuery and Snowflake, for the data and
+          questions you set above. The sentence above the chart and the table below give the totals.
+        </title>
+        <defs>
+          <clipPath id="bill-clip"><rect data-clip x="0" y="0" width={dayX(DAYS) + 2} height={SIZE.height}></rect></clipPath>
+        </defs>
+        <g class="grid">
+          {
+            drawn.ticks.map((t, i) => (
+              <g data-tick={i}>
+                <line x1={SIZE.left} x2={dayX(DAYS)} y1={t.y} y2={t.y} />
+                <text x={SIZE.left - 8} y={t.y + 4}>
+                  {axisUsd(t.usd)}
+                </text>
+              </g>
+            ))
+          }
+        </g>
+        <g class="days">
+          {
+            [1, 10, 20, 30].map((day) => (
+              <text x={dayX(day)} y={plotBottom + 20}>
+                day {day}
+              </text>
+            ))
+          }
+        </g>
+        <g clip-path="url(#bill-clip)">
+          {drawn.lines.map((l, i) => <path class:list={["line", `l${String(i)}`, { flat: l.flat }]} d={l.d} data-line={i} />)}
+        </g>
+        <line class="cursor" data-cursor x1={dayX(DAYS)} x2={dayX(DAYS)} y1={SIZE.top} y2={plotBottom}></line>
+        {
+          drawn.lines.map((l, i) => (
+            <g class:list={["label", `l${String(i)}`]} data-label={i}>
+              <circle cx={l.end[0]} cy={l.end[1]} r="3.5" data-dot={i} />
+              <text x={dayX(DAYS) + 14} y={l.labelY - 2} class="name">
+                {l.name}
+              </text>
+              <text x={dayX(DAYS) + 14} y={l.labelY + 13} class="usd" data-usd={i}>
+                {usd(billOn(first.lines[i], DAYS))}
+              </text>
+            </g>
+          ))
+        }
+      </svg>
+      <dl class="legend">
+        {
+          first.lines.map((l, i) => (
+            <div class={`l${String(i)}`}>
+              <dt>{l.name}</dt>
+              <dd data-legend={i}>{usd(billOn(l, DAYS))}</dd>
+            </div>
+          ))
+        }
+      </dl>
+      <div class="scrub">
+        <label for="bill-day">Day</label>
+        <input id="bill-day" type="range" min="1" max={DAYS} value={DAYS} data-day />
+        <output for="bill-day" data-day-out>{DAYS}</output>
+      </div>
+
+      <div class="server">
+        <p class="server-name">
+          <span class="k">Your server</span>
+          <a href={month.server.source_url} data-server-name>{month.server.name}</a>
+        </p>
+        <p class="specs" data-server-specs>{specsText(month.server.specs)}</p>
+        <p class="listed">
+          Listed at <a href={month.server.source_url} data-server-quote>{month.server.quote}</a>
+        </p>
+        <p class="need" data-need>{needText(month.need)}</p>
+        <p class="need" data-server-note hidden={month.server.note === ""}>{month.server.note}</p>
+      </div>
+
+      <div class="parts-wrap">
+        <table class="parts">
+          <caption>What each bill pays for, a month</caption>
+          <thead>
+            <tr>
+              <td></td>
+              {month.columns.map((c) => <th scope="col">{c.name}</th>)}
+            </tr>
+          </thead>
+          <tbody>
+            {
+              ROWS.map((row) => (
+                <tr>
+                  <th scope="row">
+                    {row.label}
+                    <small>{row.hint}</small>
+                  </th>
+                  {month.columns.map((c, ci) => (
+                    <td data-cell={`${row.kind}-${String(ci)}`}>
+                      <a class="amount" href={c.cells[row.kind].source_url}>
+                        {cellText(c.cells[row.kind])}
+                      </a>
+                      <small class="note">{c.cells[row.kind].note}</small>
+                    </td>
+                  ))}
+                </tr>
+              ))
+            }
+          </tbody>
+          <tfoot>
+            <tr>
+              <th scope="row">Total</th>
+              {month.columns.map((c, ci) => <td data-total={ci}>{usd(c.total)}</td>)}
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    </div>
+
+    <figcaption>
+      List prices read {readOnText}, EU regions, before VAT. Each amount links to the vendor's price
+      page. The server is sized from DuckDB's speed measured on TPC-H and the rules on <a href="#how-the-server-is-sized">this page</a>.<slot name="sizing-source" /> Snowflake is billed for the hours it stays awake. BigQuery bills a loop up to its default quota of {runaway.quota_tib_per_day} TiB a day.
+    </figcaption>
+  </figure>
+</div>
+
+<script>
+  import { DAYS, billOn, dayAt, dayX, draw, niceMax } from "../lib/bill";
+  import type { Scenario } from "../lib/bill";
+  import { DATA_TB, PER_DAY, ROWS, dataText, needText, priceFor, specsText, tooBigText, verdict } from "../lib/bill-case";
+  import type { Month } from "../lib/bill-case";
+
+  const usd = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
+  const axisUsd = (n: number) => (n >= 1000 ? `$${String(n / 1000)}k` : `$${String(n)}`);
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  for (const root of document.querySelectorAll<HTMLElement>("[data-bill-chart]")) {
+    const one = <T extends Element>(sel: string) => {
+      const el = root.querySelector<T>(sel);
+      if (!el) throw new Error(`the calculator has no ${sel}`);
+      return el;
+    };
+    const svg = one<SVGSVGElement>("[data-plot]");
+    const range = one<HTMLInputElement>("[data-day]");
+    const out = one<HTMLOutputElement>("[data-day-out]");
+    const clip = one<SVGRectElement>("[data-clip]");
+    const cursor = one<SVGLineElement>("[data-cursor]");
+    const dataIn = one<HTMLInputElement>("[data-data]");
+    const perDayIn = one<HTMLInputElement>("[data-per-day]");
+    const stuckIn = one<HTMLInputElement>("[data-stuck]");
+    const dataOut = one("[data-data-out]");
+    const perDayOut = one("[data-per-day-out]");
+    const perDayControl = one("[data-per-day-control]");
+    const verdictOut = one("[data-verdict]");
+    const serverName = one<HTMLAnchorElement>("[data-server-name]");
+    const serverSpecs = one("[data-server-specs]");
+    const serverQuote = one<HTMLAnchorElement>("[data-server-quote]");
+    const needOut = one("[data-need]");
+    const noteOut = one<HTMLElement>("[data-server-note]");
+
+    const choice = () => ({
+      dataTb: DATA_TB[Number(dataIn.value)],
+      perDay: PER_DAY[Number(perDayIn.value)],
+      stuck: stuckIn.checked,
+    });
+    const startPriced = priceFor(choice());
+    if (!("month" in startPriced)) throw new Error("the calculator's starting choice has no server");
+    let shown: Scenario = startPriced.month.scenario;
+    let day = DAYS;
+
+    const q = <T extends Element>(sel: string) => [...svg.querySelectorAll<T>(sel)];
+    const paths = q<SVGPathElement>("[data-line]");
+    const dots = q<SVGCircleElement>("[data-dot]");
+    const amounts = q<SVGTextElement>("[data-usd]");
+    const ticks = q<SVGGElement>("[data-tick]");
+    const labels = q<SVGGElement>("[data-label]");
+    const legend = [...root.querySelectorAll<HTMLElement>("[data-legend]")];
+
+    function render(s: Scenario, max: number) {
+      const drawn = draw(s, max);
+      drawn.ticks.forEach((t, i) => {
+        const g = ticks[i];
+        g.querySelector("line")?.setAttribute("y1", String(t.y));
+        g.querySelector("line")?.setAttribute("y2", String(t.y));
+        const label = g.querySelector("text");
+        if (label) {
+          label.setAttribute("y", String(t.y + 4));
+          label.textContent = axisUsd(Math.round(t.usd / 10) * 10);
+        }
+      });
+      const x = dayX(day);
+      const plot = drawn.ticks[0].y - drawn.ticks[4].y;
+      drawn.lines.forEach((l, i) => {
+        paths[i].setAttribute("d", l.d);
+        const value = billOn(s.lines[i], day);
+        dots[i].setAttribute("cx", String(x));
+        dots[i].setAttribute("cy", String(drawn.ticks[0].y - (plot * value) / max));
+        labels[i].querySelector(".name")?.setAttribute("y", String(l.labelY - 2));
+        amounts[i].setAttribute("y", String(l.labelY + 13));
+        amounts[i].textContent = usd(value);
+        legend[i].textContent = usd(value);
+      });
+      clip.setAttribute("width", String(x + 2));
+      cursor.setAttribute("x1", String(x));
+      cursor.setAttribute("x2", String(x));
+      out.textContent = String(day);
+      range.value = String(day);
+    }
+
+    const top = (s: Scenario) => niceMax(Math.max(...s.lines.map((l) => l.monthly_usd)));
+
+    function go(next: Scenario) {
+      const from = shown;
+      shown = next;
+      if (reduce) {
+        render(next, top(next));
+        return;
+      }
+      const [a, b] = [top(from), top(next)];
+      let start = 0;
+      const step = (now: number) => {
+        start ||= now;
+        const t = Math.min(1, (now - start) / 650);
+        const e = 1 - (1 - t) ** 3;
+        const mix: Scenario = {
+          ...next,
+          lines: next.lines.map((l, i) => ({ ...l, monthly_usd: from.lines[i].monthly_usd + (l.monthly_usd - from.lines[i].monthly_usd) * e })),
+        };
+        render(mix, Math.exp(Math.log(a) + (Math.log(b) - Math.log(a)) * e));
+        if (t < 1) requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    }
+
+    function show(d: number) {
+      day = d;
+      render(shown, top(shown));
+    }
+
+    // The card and the table: the server and what each bill pays for.
+    function detail(m: Month) {
+      serverName.textContent = m.server.name;
+      serverName.href = m.server.source_url;
+      serverSpecs.textContent = specsText(m.server.specs);
+      serverQuote.textContent = m.server.quote;
+      serverQuote.href = m.server.source_url;
+      needOut.textContent = needText(m.need);
+      noteOut.textContent = m.server.note;
+      noteOut.hidden = m.server.note === "";
+      m.columns.forEach((c, ci) => {
+        for (const row of ROWS) {
+          const cell = c.cells[row.kind];
+          const td = one(`[data-cell="${row.kind}-${String(ci)}"]`);
+          const amount = td.querySelector("a");
+          const note = td.querySelector(".note");
+          if (!amount || !note) continue;
+          amount.textContent = cell.usd > 0 ? usd(cell.usd) : "included";
+          if (cell.source_url) amount.href = cell.source_url;
+          else amount.removeAttribute("href");
+          note.textContent = cell.note;
+        }
+        one(`[data-total="${String(ci)}"]`).textContent = usd(c.total);
+      });
+    }
+
+    // A new choice reprices the month, and the lines move to it.
+    const reprice = () => {
+      const c = choice();
+      dataOut.textContent = dataText(c.dataTb);
+      dataIn.setAttribute("aria-valuetext", dataText(c.dataTb));
+      perDayOut.textContent = c.perDay.toLocaleString("en-US");
+      perDayIn.setAttribute("aria-valuetext", c.perDay.toLocaleString("en-US"));
+      perDayIn.disabled = c.stuck;
+      perDayControl.classList.toggle("off", c.stuck);
+      const priced = priceFor(c);
+      root.classList.toggle("too-big", !("month" in priced));
+      if (!("month" in priced)) {
+        verdictOut.textContent = tooBigText(c, priced.tooBig);
+        return;
+      }
+      verdictOut.textContent = verdict(priced.month);
+      detail(priced.month);
+      go(priced.month.scenario);
+    };
+    for (const input of [dataIn, perDayIn, stuckIn]) input.addEventListener("input", reprice);
+
+    range.addEventListener("input", () => {
+      show(Number(range.value));
+    });
+    svg.addEventListener("pointermove", (event) => {
+      const box = svg.getBoundingClientRect();
+      const px = ((event.clientX - box.left) / box.width) * svg.viewBox.baseVal.width;
+      show(dayAt(px));
+    });
+    svg.addEventListener("pointerleave", () => {
+      show(DAYS);
+    });
+
+    // When the chart first comes into view, the month runs from day one.
+    if (!reduce) {
+      show(1);
+      const watch = new IntersectionObserver(
+        (entries) => {
+          if (!entries.some((e) => e.isIntersecting)) return;
+          watch.disconnect();
+          let start = 0;
+          const run = (now: number) => {
+            start ||= now;
+            const t = Math.min(1, (now - start) / 2400);
+            show(Math.max(1, Math.round(1 + (DAYS - 1) * (1 - (1 - t) ** 2))));
+            if (t < 1) requestAnimationFrame(run);
+          };
+          requestAnimationFrame(run);
+        },
+        { threshold: 0.5 },
+      );
+      watch.observe(svg);
+    }
+  }
+</script>
+
+<style>
+  .bill-chart {
+    container: bill / inline-size;
+    margin-block: var(--space-6);
+  }
+  /* The controls: two stepped sliders and the loop switch, above the chart. */
+  .controls {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-6) var(--space-7);
+    padding: var(--space-5) var(--space-5) var(--space-6);
+    border-bottom: 1px solid var(--line);
+  }
+  @container bill (min-width: 760px) {
+    .controls {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    }
+    .switch {
+      grid-column: 1 / -1;
+    }
+  }
+  .control {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: var(--space-2) var(--space-3);
+    align-items: baseline;
+    transition: opacity 0.2s ease;
+  }
+  .control.off {
+    opacity: 0.4;
+  }
+  .control label {
+    font-size: var(--type-ui);
+    font-weight: 500;
+    color: var(--ink-2);
+  }
+  .control output {
+    font: 600 var(--type-heading) var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    color: var(--ink);
+  }
+  .control input {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+  /* The stops sit under the slider, each at its thumb's centre. */
+  .stops {
+    position: relative;
+    grid-column: 1 / -1;
+    height: 1.4em;
+    margin-top: calc(-1 * var(--space-1));
+    font: var(--type-meta) var(--font-mono);
+    color: var(--ink-3);
+  }
+  .stops span {
+    position: absolute;
+    left: calc(7px + (100% - 14px) * var(--at));
+    padding-top: 7px;
+    transform: translateX(-50%);
+    white-space: nowrap;
+  }
+  .stops span::before {
+    position: absolute;
+    top: 0;
+    left: 50%;
+    width: 1px;
+    height: 4px;
+    background: var(--line-strong);
+    content: "";
+  }
+  .stops span:first-child {
+    transform: translateX(-7px);
+  }
+  .stops span:first-child::before {
+    left: 7px;
+  }
+  .stops span:last-child {
+    transform: translateX(calc(-100% + 7px));
+  }
+  .stops span:last-child::before {
+    right: 7px;
+    left: auto;
+  }
+  .switch {
+    display: flex;
+    gap: var(--space-3);
+    align-items: flex-start;
+    font-size: var(--type-meta);
+    color: var(--ink-2);
+    cursor: pointer;
+  }
+  .switch input {
+    position: absolute;
+    opacity: 0;
+  }
+  .track {
+    position: relative;
+    flex: none;
+    width: 34px;
+    height: 20px;
+    margin-top: 1px;
+    border-radius: 10px;
+    background: var(--line-strong);
+    transition: background 0.2s ease;
+  }
+  .track::after {
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: var(--surface);
+    content: "";
+    transition: transform 0.2s ease;
+  }
+  .switch input:checked + .track {
+    background: var(--accent);
+  }
+  .switch input:checked + .track::after {
+    transform: translateX(14px);
+  }
+  .switch input:focus-visible + .track {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+  }
+  .switch b {
+    display: block;
+    color: var(--ink);
+    font-size: var(--type-ui);
+    font-weight: 500;
+  }
+  .verdict {
+    margin: 0;
+    padding: var(--space-5) var(--space-5) 0;
+    font-size: var(--type-body);
+    color: var(--ink);
+    text-wrap: pretty;
+  }
+  .priced {
+    transition: opacity 0.2s ease;
+  }
+  .too-big .priced {
+    opacity: 0.25;
+    pointer-events: none;
+  }
+  .sheet svg {
+    display: block;
+    width: 100%;
+    height: auto;
+    padding: var(--space-4) var(--space-4) 0;
+    /* The axis labels may reach into the padding at their larger sizes. */
+    overflow: visible;
+    font-family: var(--font-text);
+    touch-action: pan-y;
+  }
+  .grid line {
+    stroke: var(--line);
+  }
+  .grid text,
+  .days text {
+    fill: var(--ink-3);
+    /* SVG units: the chart is drawn 900 wide inside 16px of padding a side,
+       so 17 reads as at least 12px from a 700px container up; narrower
+       containers set their own sizes below. */
+    font: 17px var(--font-mono);
+    text-anchor: end;
+  }
+  .days text {
+    text-anchor: middle;
+  }
+  .line {
+    fill: none;
+    stroke-width: 2;
+    stroke-linecap: round;
+  }
+  .l0 {
+    --c: var(--accent);
+  }
+  .l1 {
+    --c: var(--ink);
+  }
+  .l2 {
+    --c: var(--ink-3);
+  }
+  .line {
+    stroke: var(--c);
+  }
+  .line.flat {
+    stroke-width: 3.5;
+  }
+  .l2.line {
+    stroke-dasharray: 7 4;
+  }
+  .label circle {
+    fill: var(--surface);
+    stroke: var(--c);
+    stroke-width: 2;
+  }
+  .label .name {
+    fill: var(--c);
+    font-size: 17px;
+    font-weight: 600;
+  }
+  .label .usd {
+    fill: var(--ink-2);
+    font: 500 17px var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+  .l0 .usd {
+    fill: var(--accent);
+  }
+  .cursor {
+    stroke: var(--line-control);
+    stroke-dasharray: 3 3;
+  }
+  /* On a phone the chart's own labels are too small, so a legend reads out the day. */
+  .legend {
+    display: none;
+  }
+  @container bill (max-width: 699px) {
+    .label {
+      display: none;
+    }
+    .legend {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: var(--space-2) var(--space-4);
+      margin: 0;
+      padding: var(--space-3) var(--space-5) 0;
+    }
+    .legend dt::before {
+      display: inline-block;
+      width: 12px;
+      height: 3px;
+      margin-right: var(--space-2);
+      vertical-align: middle;
+      background: var(--c);
+      content: "";
+    }
+    .legend dt {
+      font-size: var(--type-meta);
+      color: var(--ink-2);
+    }
+    .legend dd {
+      margin: 0;
+      font: 600 var(--type-ui) var(--font-mono);
+      font-variant-numeric: tabular-nums;
+      color: var(--ink);
+    }
+  }
+  .scrub {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-2) var(--space-5) var(--space-4);
+    font: 500 var(--type-meta) var(--font-mono);
+    color: var(--ink-3);
+  }
+  .scrub input {
+    flex: 1;
+  }
+  input[type="range"] {
+    height: 20px;
+    margin: 0;
+    background: transparent;
+    appearance: none;
+    cursor: ew-resize;
+  }
+  input[type="range"]::-webkit-slider-runnable-track {
+    height: 2px;
+    background: var(--line-strong);
+  }
+  input[type="range"]::-moz-range-track {
+    height: 2px;
+    background: var(--line-strong);
+  }
+  input[type="range"]::-webkit-slider-thumb {
+    width: 14px;
+    height: 14px;
+    margin-top: -6px;
+    background: var(--accent);
+    border: 2px solid var(--surface);
+    border-radius: 50%;
+    box-shadow: 0 0 0 1px var(--accent);
+    appearance: none;
+  }
+  input[type="range"]::-moz-range-thumb {
+    width: 12px;
+    height: 12px;
+    background: var(--accent);
+    border: 2px solid var(--surface);
+    border-radius: 50%;
+  }
+  input[type="range"]:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 4px;
+  }
+  .scrub output {
+    min-width: 2ch;
+    color: var(--ink);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* The server card: the machine, what it has, where its price is listed, and why this size. */
+  .server {
+    display: grid;
+    gap: var(--space-1);
+    margin: 0 var(--space-5);
+    padding: var(--space-4) 0;
+    border-top: 1px solid var(--line);
+  }
+  .server p {
+    margin: 0;
+  }
+  .server-name {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+    align-items: baseline;
+  }
+  .server-name .k {
+    font: 500 var(--type-meta) var(--font-mono);
+    color: var(--ink-3);
+  }
+  .server-name a {
+    font-size: var(--type-body);
+    font-weight: 600;
+    color: var(--accent);
+  }
+  .specs {
+    font: 500 var(--type-ui) var(--font-mono);
+    color: var(--ink);
+  }
+  .listed,
+  .need {
+    font-size: var(--type-meta);
+    color: var(--ink-2);
+  }
+  .listed a {
+    color: var(--ink-2);
+  }
+
+  /* The breakdown: one column per option, one row per thing it pays for. */
+  .parts-wrap {
+    margin: 0 var(--space-5) var(--space-4);
+    overflow-x: auto;
+  }
+  .parts {
+    width: 100%;
+    min-width: 30rem;
+    border-collapse: collapse;
+    font-size: var(--type-meta);
+  }
+  .parts caption {
+    padding: var(--space-3) 0 var(--space-2);
+    font: 500 var(--type-meta) var(--font-mono);
+    color: var(--ink-3);
+    text-align: left;
+  }
+  .parts th,
+  .parts td {
+    padding: var(--space-2) var(--space-3) var(--space-2) 0;
+    border-top: 1px solid var(--line);
+    text-align: left;
+    vertical-align: top;
+  }
+  .parts thead th {
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .parts thead th:first-of-type {
+    color: var(--accent);
+  }
+  .parts tbody th {
+    width: 22%;
+    font-weight: 500;
+    color: var(--ink);
+  }
+  .parts small {
+    display: block;
+    color: var(--ink-3);
+    font-size: var(--type-meta);
+    font-weight: 400;
+  }
+  .parts .amount {
+    font: 500 var(--type-ui) var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    color: var(--ink);
+  }
+  .parts .amount:not([href]) {
+    color: var(--ink-3);
+  }
+  .parts tfoot th,
+  .parts tfoot td {
+    border-top: 1px solid var(--line-strong);
+    font: 600 var(--type-ui) var(--font-mono);
+    color: var(--ink);
+  }
+  /* On a phone the four columns fit the width: notes wrap, and the row hints go. */
+  @container bill (max-width: 559px) {
+    .parts {
+      min-width: 0;
+      table-layout: fixed;
+    }
+    .parts tbody th {
+      width: 24%;
+    }
+    .parts th small {
+      display: none;
+    }
+    .parts .note {
+      overflow-wrap: anywhere;
+    }
+    .parts th,
+    .parts td {
+      padding-right: var(--space-2);
+    }
+  }
+  figcaption {
+    padding: var(--space-3) var(--space-5);
+    border-top: 1px solid var(--line);
+    font-size: var(--type-meta);
+    color: var(--ink-3);
+  }
+  figcaption a {
+    color: var(--ink-2);
+  }
+  /* Below 760px the chart shrinks, and its SVG text grows in steps so it
+     stays at least 12px on screen. The chart draws 900 units across its
+     width less 32px of padding, so a size of n units is 12px down to a
+     container of 32 + 10800 / n pixels. The docs column alone can be 548px
+     wide on a laptop, so the steps follow the width, not the device. */
+  @container bill (max-width: 759px) {
+    .grid text,
+    .days text {
+      font-size: 21px;
+    }
+  }
+  /* Below 546px the dollar axis gives way to the legend, which reads out
+     each bill in full. The day labels sit a little lower as they grow, so
+     they clear the axis, with room under the chart. */
+  @container bill (max-width: 545px) {
+    .grid text {
+      display: none;
+    }
+    .days text {
+      font-size: 26px;
+      transform: translateY(6px);
+    }
+    .sheet svg {
+      padding-bottom: var(--space-2);
+    }
+  }
+  @container bill (max-width: 446px) {
+    .days text {
+      font-size: 34px;
+      transform: translateY(10px);
+    }
+  }
+  /* 44 units keep the day labels at 12px down to a 320px screen. */
+  @container bill (max-width: 349px) {
+    .days text {
+      font-size: 44px;
+      transform: translateY(14px);
+    }
+  }
+  /* A phone's column: the small labels read at UI size, and 10,000 and
+     30,000 would touch, so the ends and 1,000 keep their labels. */
+  @container bill (max-width: 449px) {
+    [data-per-day-control] .stops span:nth-last-child(2) {
+      visibility: hidden;
+    }
+    .scrub,
+    .server-name .k,
+    .parts caption {
+      font-size: var(--type-ui);
+    }
+  }
+  /* Up to a 360px screen the four columns fit only just: the amounts read at
+     12px, the row names take a little less room, and the cells keep a
+     hairline of padding. */
+  @container bill (max-width: 319px) {
+    .parts th,
+    .parts td {
+      padding-right: var(--space-1);
+    }
+    /* A fixed table takes its widths from the first row: the header's
+       empty corner cell sets the row names' column. */
+    .parts thead td:first-child {
+      width: 22%;
+    }
+    .parts .amount {
+      font-size: var(--type-meta);
+    }
+  }
+  /* On a narrow screen or to a finger, as the rest of the docs
+     (styles/docs.css), every control is at least 44px tall, whatever the
+     pointer. The server's name and each amount in the table stand alone, so
+     each is a whole 44px target too: the amount fills its cell's width, with
+     its words centred in the height. On a wide page with a mouse they stay
+     plain links. */
+  @media (max-width: 49.99rem), (pointer: coarse) {
+    input[type="range"] {
+      height: var(--tap);
+    }
+    .switch {
+      min-height: var(--tap);
+    }
+    .server-name a {
+      display: inline-flex;
+      align-items: center;
+      min-height: var(--tap);
+    }
+    .parts .amount {
+      display: flex;
+      align-items: center;
+      min-height: var(--tap);
+    }
+  }
+</style>

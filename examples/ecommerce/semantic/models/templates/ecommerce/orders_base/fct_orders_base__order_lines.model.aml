@@ -1,0 +1,309 @@
+@tag('label:sales')
+@tag('label:shopify')
+@tag('template:ecommerce@1')
+Model fct_orders_base__order_lines {
+  type: 'table'
+  label: 'Order lines'
+  description: '''One row per order line: every item a customer ordered, online and in store, with the amounts the sales and return metrics add up.'''
+  data_source_name: 'serve'
+  table_name: 'marts.fct_orders_base__order_lines'
+
+  dimension order_line_id {
+    label: 'Order line ID'
+    type: 'text'
+    primary_key: true
+    description: '''Unique ID for one order line.'''
+    definition: @sql {{ #SOURCE.order_line_id }};;
+  }
+  dimension order_id {
+    hidden: true
+    label: 'Order ID'
+    type: 'text'
+    description: '''Unique ID for the order the line is on. Join to fct_orders_base__orders. Defined as a term on fct_orders_base__orders.'''
+    definition: @sql {{ #SOURCE.order_id }};;
+  }
+  dimension customer_id {
+    hidden: true
+    label: 'Customer ID'
+    type: 'text'
+    description: '''Unique ID for the customer who placed the order. Join to dim_customers_base__customers.'''
+    definition: @sql {{ #SOURCE.customer_id }};;
+  }
+  dimension customer_type {
+    label: 'Customer type'
+    type: 'text'
+    description: '''The order's customer type. Values: 'new', 'returning', 'unidentified'. Defined as a term on fct_orders_base__orders.'''
+    definition: @sql {{ #SOURCE.customer_type }};;
+  }
+  dimension product_id {
+    hidden: true
+    label: 'Product ID'
+    type: 'text'
+    description: '''Unique ID for the product ordered. Join to dim_products_base__products.'''
+    definition: @sql {{ #SOURCE.product_id }};;
+  }
+  dimension variant_id {
+    hidden: true
+    label: 'Variant ID'
+    type: 'text'
+    description: '''Unique ID for the variant ordered. Join to dim_products_base__variants.'''
+    definition: @sql {{ #SOURCE.variant_id }};;
+  }
+  dimension order_created_timestamp {
+    hidden: true
+    label: 'Order created timestamp'
+    type: 'datetime'
+    description: '''When the order was placed, in UTC.'''
+    definition: @sql {{ #SOURCE.order_created_timestamp }};;
+  }
+  dimension order_created_date {
+    hidden: true
+    label: 'Order created date'
+    type: 'date'
+    description: '''The UTC day the order was placed.'''
+    definition: @sql {{ #SOURCE.order_created_date }};;
+  }
+  dimension sales_channel {
+    label: 'Sales channel'
+    type: 'text'
+    description: '''Where the order was placed. Values: 'web', 'app', 'marketplace', 'store'.'''
+    definition: @sql {{ #SOURCE.sales_channel }};;
+  }
+  dimension shipping_country_code {
+    label: 'Shipping country code'
+    type: 'text'
+    description: '''The country the order ships to, in upper case. Values: 'DK', 'SE', 'DE', 'NL'.'''
+    definition: @sql {{ #SOURCE.shipping_country_code }};;
+  }
+  dimension is_cancelled_order {
+    hidden: true
+    label: 'Is cancelled order'
+    type: 'truefalse'
+    description: '''True if the order was cancelled before it shipped. False means it went ahead. Defined as a term on fct_orders_base__orders.'''
+    definition: @sql {{ #SOURCE.is_cancelled_order }};;
+  }
+  dimension is_gift_card {
+    label: 'Is gift card'
+    type: 'truefalse'
+    description: '''True when the line is a gift card, which is a way to pay later and not a sale. False for every other line.'''
+    definition: @sql {{ #SOURCE.is_gift_card }};;
+  }
+  @tag('term')
+  @tag('template:ecommerce@1')
+  dimension is_sold_item {
+    label: 'Is sold item'
+    type: 'truefalse'
+    description: '''
+      True when the line is not a gift card and its order was not cancelled. One unit of quantity is one sold item. False otherwise.
+
+      **Aliases:** Sold item, Sold unit, Item sold
+      **Not the same as:** Gift card, which is a way to pay later and not a sale. Returned item, which was sold and then came back.
+    '''
+    definition: @sql {{ #SOURCE.is_sold_item }};;
+  }
+  @tag('term')
+  @tag('template:ecommerce@1')
+  dimension is_full_price_item {
+    label: 'Is full price item'
+    type: 'truefalse'
+    description: '''
+      True when the line is a sold item at its list price, with no markdown; a discount code may still apply. False for marked-down lines and lines that are not sold items.
+
+      **Aliases:** Full-price item, Full-price sale, Sold at full price
+      **Not the same as:** An item with no discount, which also has no code. Sold item, which counts marked-down items too.
+    '''
+    definition: @sql {{ #SOURCE.is_full_price_item }};;
+  }
+  dimension quantity {
+    label: 'Quantity'
+    type: 'number'
+    description: '''Units on the line.'''
+    definition: @sql {{ #SOURCE.quantity }};;
+  }
+  dimension vat_rate {
+    label: 'VAT rate'
+    type: 'number'
+    description: '''The VAT rate of the line, such as 0.25.'''
+    definition: @sql {{ #SOURCE.vat_rate }};;
+  }
+  dimension gross_sales_excl_vat_eur {
+    label: 'Gross sales excl VAT EUR'
+    type: 'number'
+    description: '''The list price of the units, excl VAT, in EUR.'''
+    definition: @sql {{ #SOURCE.gross_sales_excl_vat_eur }};;
+  }
+  dimension discounts_excl_vat_eur {
+    label: 'Discounts excl VAT EUR'
+    type: 'number'
+    description: '''Sale prices and discount codes together, excl VAT, in EUR. Gross sales less net sales.'''
+    definition: @sql {{ #SOURCE.discounts_excl_vat_eur }};;
+  }
+  dimension markdowns_excl_vat_eur {
+    label: 'Markdowns excl VAT EUR'
+    type: 'number'
+    description: '''What sale prices took off the list price of the units, excl VAT, in EUR. 0 for a line sold at its list price.'''
+    definition: @sql {{ #SOURCE.markdowns_excl_vat_eur }};;
+  }
+  dimension promotional_discounts_excl_vat_eur {
+    label: 'Promotional discounts excl VAT EUR'
+    type: 'number'
+    description: '''What discount codes and bundle deals took off the line after its sale price, excl VAT, in EUR. 0 for a line with none.'''
+    definition: @sql {{ #SOURCE.promotional_discounts_excl_vat_eur }};;
+  }
+  dimension net_sales_excl_vat_eur {
+    label: 'Net sales excl VAT EUR'
+    type: 'number'
+    description: '''What the customer paid for the line after sale prices and discounts, excl VAT, in EUR. Before refunds.'''
+    definition: @sql {{ #SOURCE.net_sales_excl_vat_eur }};;
+  }
+  dimension refunded_quantity {
+    label: 'Refunded quantity'
+    type: 'number'
+    description: '''Units paid back, for any reason. 0 when none.'''
+    definition: @sql {{ #SOURCE.refunded_quantity }};;
+  }
+  dimension unsent_quantity {
+    label: 'Unsent quantity'
+    type: 'number'
+    description: '''Units paid back because they could not be sent. 0 when none.'''
+    definition: @sql {{ #SOURCE.unsent_quantity }};;
+  }
+  dimension returned_quantity {
+    label: 'Returned quantity'
+    type: 'number'
+    description: '''Units of returns that were received. 0 when none.'''
+    definition: @sql {{ #SOURCE.returned_quantity }};;
+  }
+  dimension refunds_excl_vat_eur {
+    label: 'Refunds excl VAT EUR'
+    type: 'number'
+    description: '''Money paid back for the line, for any reason, excl VAT, in EUR. 0 when none.'''
+    definition: @sql {{ #SOURCE.refunds_excl_vat_eur }};;
+  }
+  dimension returned_gross_sales_excl_vat_eur {
+    label: 'Returned gross sales excl VAT EUR'
+    type: 'number'
+    description: '''The list price of the returned units, excl VAT, in EUR. Gross sales for the returned share of the line. 0 when none.'''
+    definition: @sql {{ #SOURCE.returned_gross_sales_excl_vat_eur }};;
+  }
+
+  measure total_net_sales_excl_vat {
+    hidden: true
+    label: 'Total net sales excl VAT'
+    type: 'number'
+    description: '''What customers paid for sold items after sale prices and discounts, less the money paid back for them, excl VAT, in EUR.'''
+    definition: @aql (sum(fct_orders_base__order_lines.net_sales_excl_vat_eur) - sum(fct_orders_base__order_lines.refunds_excl_vat_eur)) | where(fct_orders_base__order_lines.is_sold_item == true) ;;
+  }
+
+  measure total_gross_sales_excl_vat {
+    hidden: true
+    label: 'Total gross sales excl VAT'
+    type: 'number'
+    description: '''The list price of sold items, before sale prices and discounts, excl VAT, in EUR.'''
+    definition: @aql sum(fct_orders_base__order_lines.gross_sales_excl_vat_eur) | where(fct_orders_base__order_lines.is_sold_item == true) ;;
+  }
+
+  measure total_discounts_excl_vat {
+    hidden: true
+    label: 'Total discounts excl VAT'
+    type: 'number'
+    description: '''Sale prices and discount codes on sold items together, excl VAT, in EUR.'''
+    definition: @aql sum(fct_orders_base__order_lines.discounts_excl_vat_eur) | where(fct_orders_base__order_lines.is_sold_item == true) ;;
+  }
+
+  measure total_refunds_excl_vat {
+    hidden: true
+    label: 'Total refunds excl VAT'
+    type: 'number'
+    description: '''The money paid back for sold items, for any reason, excl VAT, in EUR.'''
+    definition: @aql sum(fct_orders_base__order_lines.refunds_excl_vat_eur) | where(fct_orders_base__order_lines.is_sold_item == true) ;;
+  }
+
+  measure total_number_of_sold_items {
+    hidden: true
+    label: 'Total number of sold items'
+    type: 'number'
+    description: '''The units on sold lines: gift cards and cancelled orders left out.'''
+    definition: @aql sum(fct_orders_base__order_lines.quantity) | where(fct_orders_base__order_lines.is_sold_item == true) ;;
+  }
+
+  measure total_markdowns_excl_vat {
+    hidden: true
+    label: 'Total markdowns excl VAT'
+    type: 'number'
+    description: '''What sale prices took off the list price of sold items, excl VAT, in EUR.'''
+    definition: @aql sum(fct_orders_base__order_lines.markdowns_excl_vat_eur) | where(fct_orders_base__order_lines.is_sold_item == true) ;;
+  }
+
+  measure total_promotional_discounts_excl_vat {
+    hidden: true
+    label: 'Total promotional discounts excl VAT'
+    type: 'number'
+    description: '''What discount codes and bundle deals took off sold items after their sale prices, excl VAT, in EUR.'''
+    definition: @aql sum(fct_orders_base__order_lines.promotional_discounts_excl_vat_eur) | where(fct_orders_base__order_lines.is_sold_item == true) ;;
+  }
+
+  measure total_net_sales_before_refunds_excl_vat {
+    hidden: true
+    label: 'Total net sales before refunds excl VAT'
+    type: 'number'
+    description: '''What customers paid for sold items after sale prices and discounts, before any money was paid back, excl VAT, in EUR.'''
+    definition: @aql sum(fct_orders_base__order_lines.net_sales_excl_vat_eur) | where(fct_orders_base__order_lines.is_sold_item == true) ;;
+  }
+
+  measure total_number_of_full_price_items {
+    hidden: true
+    label: 'Total number of full price items'
+    type: 'number'
+    description: '''The units of sold lines with no markdown.'''
+    definition: @aql sum(fct_orders_base__order_lines.quantity) | where(fct_orders_base__order_lines.is_full_price_item == true) ;;
+  }
+
+  measure total_marked_down_gross_sales_excl_vat {
+    hidden: true
+    label: 'Total marked down gross sales excl VAT'
+    type: 'number'
+    description: '''The list price of the units of sold lines that carry a markdown, excl VAT, in EUR.'''
+    definition: @aql sum(fct_orders_base__order_lines.gross_sales_excl_vat_eur) | where(fct_orders_base__order_lines.is_sold_item == true) | where(fct_orders_base__order_lines.is_full_price_item == false) ;;
+  }
+
+  measure total_full_price_net_sales_before_refunds_excl_vat {
+    hidden: true
+    label: 'Total full price net sales before refunds excl VAT'
+    type: 'number'
+    description: '''Net sales before refunds of sold lines with no markdown, excl VAT, in EUR.'''
+    definition: @aql sum(fct_orders_base__order_lines.net_sales_excl_vat_eur) | where(fct_orders_base__order_lines.is_full_price_item == true) ;;
+  }
+
+  measure total_new_customer_net_sales_excl_vat {
+    hidden: true
+    label: 'Total new customer net sales excl VAT'
+    type: 'number'
+    description: '''Net sales of sold items on new customers' first orders, less the money paid back for them, excl VAT, in EUR.'''
+    definition: @aql (sum(fct_orders_base__order_lines.net_sales_excl_vat_eur) - sum(fct_orders_base__order_lines.refunds_excl_vat_eur)) | where(fct_orders_base__order_lines.is_sold_item == true) | where(fct_orders_base__order_lines.customer_type == 'new') ;;
+  }
+
+  measure total_returning_customer_net_sales_excl_vat {
+    hidden: true
+    label: 'Total returning customer net sales excl VAT'
+    type: 'number'
+    description: '''Net sales of sold items on returning customers' orders, less the money paid back for them, excl VAT, in EUR.'''
+    definition: @aql (sum(fct_orders_base__order_lines.net_sales_excl_vat_eur) - sum(fct_orders_base__order_lines.refunds_excl_vat_eur)) | where(fct_orders_base__order_lines.is_sold_item == true) | where(fct_orders_base__order_lines.customer_type == 'returning') ;;
+  }
+
+  measure total_gift_card_sales_excl_vat {
+    hidden: true
+    label: 'Total gift card sales excl VAT'
+    type: 'number'
+    description: '''What customers paid for gift cards on orders that went ahead, excl VAT, in EUR. A liability until spent, so in no sales metric.'''
+    definition: @aql sum(fct_orders_base__order_lines.net_sales_excl_vat_eur) | where(fct_orders_base__order_lines.is_gift_card == true) | where(fct_orders_base__order_lines.is_cancelled_order == false) ;;
+  }
+
+  measure total_returned_gross_sales_excl_vat {
+    hidden: true
+    label: 'Total returned gross sales excl VAT'
+    type: 'number'
+    description: '''The list price of the units of sold lines that came back, excl VAT, in EUR.'''
+    definition: @aql sum(fct_orders_base__order_lines.returned_gross_sales_excl_vat_eur) | where(fct_orders_base__order_lines.is_sold_item == true) ;;
+  }
+}

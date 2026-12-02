@@ -1,0 +1,175 @@
+@tag('label:profit')
+@tag('template:ecommerce@1')
+Model fct_ecommerce_high_level__order_line_profits {
+  type: 'table'
+  label: 'Order line profits'
+  description: '''One row per order line, with its unit cost, the cost of the goods the customer kept, and the returns and goods cost expected from it. The one place profit is worked out per item, joining what was sold with what the stock cost.'''
+  data_source_name: 'serve'
+  table_name: 'marts.fct_ecommerce_high_level__order_line_profits'
+
+  dimension order_line_id {
+    label: 'Order line ID'
+    type: 'text'
+    primary_key: true
+    description: '''Unique ID for the order line. Join to fct_orders_base__order_lines.'''
+    definition: @sql {{ #SOURCE.order_line_id }};;
+  }
+  dimension order_id {
+    label: 'Order ID'
+    type: 'text'
+    description: '''Unique ID for the order the line is on. Join to fct_orders_base__orders. Defined as a term on fct_orders_base__orders.'''
+    definition: @sql {{ #SOURCE.order_id }};;
+  }
+  dimension customer_id {
+    label: 'Customer ID'
+    type: 'text'
+    description: '''Unique ID for the customer who placed the order. Join to dim_customers_base__customers.'''
+    definition: @sql {{ #SOURCE.customer_id }};;
+  }
+  dimension customer_type {
+    label: 'Customer type'
+    type: 'text'
+    description: '''The order's customer type. Values: 'new', 'returning', 'unidentified'. Defined as a term on fct_orders_base__orders.'''
+    definition: @sql {{ #SOURCE.customer_type }};;
+  }
+  dimension is_first_order {
+    label: 'Is first order'
+    type: 'truefalse'
+    description: '''True if the line's order is the customer's first order that went ahead. False for every other order, cancelled ones and those with no customer included. Defined as a term on fct_orders_base__orders.'''
+    definition: @sql {{ #SOURCE.is_first_order }};;
+  }
+  dimension product_id {
+    hidden: true
+    label: 'Product ID'
+    type: 'text'
+    description: '''Unique ID for the product ordered. Join to dim_products_base__variants.'''
+    definition: @sql {{ #SOURCE.product_id }};;
+  }
+  dimension variant_id {
+    hidden: true
+    label: 'Variant ID'
+    type: 'text'
+    description: '''Unique ID for the variant ordered. Join to dim_products_base__variants.'''
+    definition: @sql {{ #SOURCE.variant_id }};;
+  }
+  dimension order_created_date {
+    hidden: true
+    label: 'Order created date'
+    type: 'date'
+    description: '''The UTC day the order was placed.'''
+    definition: @sql {{ #SOURCE.order_created_date }};;
+  }
+  dimension is_return_window_open {
+    label: 'Is return window open'
+    type: 'truefalse'
+    description: '''True if the order was placed in the 60 days up to and including the last order day of the data, so its returns may still come. False means the window has closed and the expected amounts are what happened.'''
+    definition: @sql {{ #SOURCE.is_return_window_open }};;
+  }
+  dimension is_cancelled_order {
+    label: 'Is cancelled order'
+    type: 'truefalse'
+    description: '''True if the order was cancelled before it shipped. False means it went ahead, even if items came back later. Defined as a term on fct_orders_base__orders.'''
+    definition: @sql {{ #SOURCE.is_cancelled_order }};;
+  }
+  dimension is_sold_item {
+    label: 'Is sold item'
+    type: 'truefalse'
+    description: '''True if the line is a sale, which means it is not a gift card and its order was not cancelled. False means no profit metric counts it. Defined as a term on fct_orders_base__order_lines.'''
+    definition: @sql {{ #SOURCE.is_sold_item }};;
+  }
+  dimension product_category {
+    label: 'Product category'
+    type: 'text'
+    description: '''The category of the product ordered, such as apparel or footwear.'''
+    definition: @sql {{ #SOURCE.product_category }};;
+  }
+  dimension net_sales_excl_vat_eur {
+    label: 'Net sales excl VAT EUR'
+    type: 'number'
+    description: '''What the customer paid for the line after sale prices and discounts, excl VAT, in EUR, before refunds.'''
+    definition: @sql {{ #SOURCE.net_sales_excl_vat_eur }};;
+  }
+  dimension refunds_excl_vat_eur {
+    label: 'Refunds excl VAT EUR'
+    type: 'number'
+    description: '''Money paid back for the line, for any reason, excl VAT, in EUR. 0 when none.'''
+    definition: @sql {{ #SOURCE.refunds_excl_vat_eur }};;
+  }
+  dimension unit_cost_excl_vat_eur {
+    label: 'Unit cost excl VAT EUR'
+    type: 'number'
+    description: '''What one unit cost to buy in at the time of the order, excl VAT, in EUR. 0 for a gift card. Null when the variant was never counted.'''
+    definition: @sql {{ #SOURCE.unit_cost_excl_vat_eur }};;
+  }
+  dimension has_cost_recorded {
+    label: 'Has cost recorded'
+    type: 'truefalse'
+    description: '''True if the line has a unit cost, so its cost of goods and profit are known. False when the variant was never counted.'''
+    definition: @sql {{ #SOURCE.has_cost_recorded }};;
+  }
+  dimension cost_of_goods_sold_excl_vat_eur {
+    label: 'Cost of goods sold excl VAT EUR'
+    type: 'number'
+    description: '''The unit cost times the units the customer kept, which leaves out units that could not be sent and units returned. Excl VAT, in EUR.'''
+    definition: @sql {{ #SOURCE.cost_of_goods_sold_excl_vat_eur }};;
+  }
+  dimension expected_return_rate {
+    label: 'Expected return rate'
+    type: 'number'
+    description: '''The share of net sales that came back in the past year in the line's category and country, such as 0.15. The expected amounts use it only while the return window is open. Null when that past had no sales.'''
+    definition: @sql {{ #SOURCE.expected_return_rate }};;
+  }
+  dimension expected_returns_excl_vat_eur {
+    label: 'Expected returns excl VAT EUR'
+    type: 'number'
+    description: '''While the return window is open, net sales left after refunds times the expected return rate, excl VAT, in EUR; once it has closed, 0, since nothing more comes back. 0 for a line already fully refunded. Null in an open window with no rate.'''
+    definition: @sql {{ #SOURCE.expected_returns_excl_vat_eur }};;
+  }
+  dimension expected_cost_of_goods_kept_excl_vat_eur {
+    label: 'Expected cost of goods kept excl VAT EUR'
+    type: 'number'
+    description: '''While the return window is open, cost of goods times one less the expected return rate, the cost of the goods expected to stay sold; once it has closed, the cost of goods sold. Excl VAT, in EUR. Null in an open window with no rate, and when there is no unit cost.'''
+    definition: @sql {{ #SOURCE.expected_cost_of_goods_kept_excl_vat_eur }};;
+  }
+  dimension expected_return_losses_excl_vat_eur {
+    label: 'Expected return losses excl VAT EUR'
+    type: 'number'
+    description: '''Expected returns less the cost of the goods coming back with them, which go back on the shelf. What the returns still to come take off profit, excl VAT, in EUR. 0 once the return window has closed. Null in an open window with no rate or no unit cost.'''
+    definition: @sql {{ #SOURCE.expected_return_losses_excl_vat_eur }};;
+  }
+  measure total_cost_of_goods_sold_excl_vat {
+    hidden: true
+    label: 'Total cost of goods sold excl VAT'
+    type: 'number'
+    description: 'Adds up the cost of goods sold excl VAT in EUR of sold items.'
+    definition: @aql sum(fct_ecommerce_high_level__order_line_profits.cost_of_goods_sold_excl_vat_eur) | where(fct_ecommerce_high_level__order_line_profits.is_sold_item == true) ;;
+  }
+  measure total_expected_returns_excl_vat {
+    hidden: true
+    label: 'Total expected returns excl VAT'
+    type: 'number'
+    description: 'Adds up the net sales excl VAT in EUR still expected to come back, of sold items whose return window is open; a closed window expects none.'
+    definition: @aql sum(fct_ecommerce_high_level__order_line_profits.expected_returns_excl_vat_eur) | where(fct_ecommerce_high_level__order_line_profits.is_sold_item == true) ;;
+  }
+  measure total_expected_cost_of_goods_kept_excl_vat {
+    hidden: true
+    label: 'Total expected cost of goods kept excl VAT'
+    type: 'number'
+    description: 'Adds up the cost of goods excl VAT in EUR expected to stay sold, of sold items: the cost of goods sold once the return window has closed.'
+    definition: @aql sum(fct_ecommerce_high_level__order_line_profits.expected_cost_of_goods_kept_excl_vat_eur) | where(fct_ecommerce_high_level__order_line_profits.is_sold_item == true) ;;
+  }
+  measure total_expected_return_losses_excl_vat {
+    hidden: true
+    label: 'Total expected return losses excl VAT'
+    type: 'number'
+    description: 'Adds up the expected returns less the cost of the goods coming back, excl VAT in EUR, of sold items whose return window is open.'
+    definition: @aql sum(fct_ecommerce_high_level__order_line_profits.expected_return_losses_excl_vat_eur) | where(fct_ecommerce_high_level__order_line_profits.is_sold_item == true) ;;
+  }
+  measure total_net_sales_with_cost_recorded_excl_vat {
+    hidden: true
+    label: 'Total net sales with cost recorded excl VAT'
+    type: 'number'
+    description: 'Adds up the net sales after refunds excl VAT in EUR of sold items that have a unit cost.'
+    definition: @aql (sum(fct_ecommerce_high_level__order_line_profits.net_sales_excl_vat_eur) - sum(fct_ecommerce_high_level__order_line_profits.refunds_excl_vat_eur)) | where(fct_ecommerce_high_level__order_line_profits.is_sold_item == true) | where(fct_ecommerce_high_level__order_line_profits.has_cost_recorded == true) ;;
+  }
+}

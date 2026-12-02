@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "kind": { "type": "string", "minLength": 1 },
+    "origin": { "type": "string", "minLength": 1 },
+    "secret_names": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 4,
+      "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "allow": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 20,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "operation": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+          "method": { "enum": ["POST", "PUT", "PATCH"] },
+          "path": { "type": "string", "minLength": 1 }
+        },
+        "required": ["operation", "method", "path"]
+      }
+    }
+  },
+  "required": ["kind", "origin", "secret_names", "allow"]
+}

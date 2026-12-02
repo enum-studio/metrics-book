@@ -1,0 +1,41 @@
+version: 2
+anchors:
+  - &layer
+    materialized: view
+models:
+  - name: stg_customers_base__awkward_customers
+    description: Invented customers for the contract regression.
+    config: { <<: *layer, contract: { enforced: true } }
+    columns:
+      - {
+          name: customer_id,
+          data_type: "varchar",
+          description: "Customer id in the invented source.",
+          data_tests: [unique, not_null],
+        }
+      - {
+          name: customer_created_timestamp,
+          data_type: "timestamp",
+          description: "Customer created timestamp in the invented source.",
+        }
+      - {
+          name: customer_created_date,
+          data_type: "date",
+          description: "Customer created date in the invented source.",
+        }
+      - {
+          name: customer_updated_timestamp,
+          data_type: "timestamp",
+          description: "Customer updated timestamp in the invented source.",
+        }
+      - {
+          name: customer_country_code,
+          data_type: "varchar",
+          description: "Customer country code in the invented source.",
+          meta: { unfilled: "The invented source has no value." },
+        }
+      - {
+          name: has_marketing_consent,
+          data_type: "boolean",
+          description: "Has marketing consent in the invented source.",
+        }

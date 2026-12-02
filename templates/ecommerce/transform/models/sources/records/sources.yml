@@ -1,0 +1,29 @@
+sources:
+  - name: records
+    schema: raw_records
+    description: Published records loaded by the chain, including an empty typed table before the first budget.
+    # Fresh is what dlt's own record of its loads says, as for every source: the
+    # chain's load job loads raw_records with dlt on each run (jobs/load.py), the
+    # whole budget each time, so a budget that changes rarely is still loaded
+    # daily. A daily load, with slack (docs/standards/sql.md, Checks).
+    config:
+      tags: ["template:ecommerce"]
+      loaded_at_query: >
+        select max(inserted_at)
+        from {{ this.incorporate(path={'identifier': '_dlt_loads'}) }}
+        where status = 0
+      freshness:
+        warn_after: { count: 26, period: hour }
+        error_after: { count: 50, period: hour }
+    tables:
+      - name: budget
+        description: One current published budget per metric, period and split member.
+        config: { tags: ["template:ecommerce"] }
+        columns:
+          - { name: _record_id, data_type: string }
+          - { name: _attach_metric, data_type: string }
+          - { name: _period_start, data_type: date }
+          - { name: _period_end, data_type: date }
+          - { name: _split_dimension, data_type: string }
+          - { name: _split_value, data_type: string }
+          - { name: value, data_type: "decimal(38, 9)" }

@@ -1,0 +1,571 @@
+@tag('label:inventory')
+@tag('domain:inventory')
+@tag('template:ecommerce@1')
+Dataset ecommerce_inventory {
+  label: 'Inventory'
+  description: '''What stock the shop holds and how fast it moves: units and value on hand at the end or start of a period, deliveries, units sold per week, sell-through, weeks of cover, dead and missing stock, and what the stock earns, by day, week or month. Split by product or variant with the variants model's fields (product, category, brand, size, color): the only split every metric here follows. Split by warehouse or by the stock table's own product_id, Gross margin return on inventory and Inventory turnover ratio repeat the whole gross profit or cost of goods sold on every row, since sales reach the stock only through the variants model. Stock is a count on a day, so stock metrics take the period's last or first day rather than adding days up.'''
+  data_source_name: 'serve'
+
+  models: [
+    dim_ecommerce_high_level__dates,
+    fct_ecommerce_high_level__variant_days,
+    dim_products_base__variants,
+    fct_orders_base__order_lines,
+    fct_ecommerce_high_level__order_line_profits,
+  ]
+  relationships: [
+    // One way: a filter on one fact must not cut the days or variants of the other.
+    relationship(fct_ecommerce_high_level__variant_days.calendar_date > dim_ecommerce_high_level__dates.calendar_date, true, 'one_way'),
+    relationship(fct_ecommerce_high_level__variant_days.variant_id > dim_products_base__variants.variant_id, true, 'one_way'),
+    relationship(fct_orders_base__order_lines.order_created_date > dim_ecommerce_high_level__dates.calendar_date, true, 'one_way'),
+    // Both shared dimensions filter their facts; one-way paths do not propagate back around a loop.
+    relationship(fct_orders_base__order_lines.variant_id > dim_products_base__variants.variant_id, true, 'one_way'),
+    relationship(fct_ecommerce_high_level__order_line_profits.order_line_id - fct_orders_base__order_lines.order_line_id, true),
+  ]
+
+  @tag('label:inventory')
+  @tag('domain:inventory.stock')
+  @tag('unit:money')
+  @tag('tier:driver')
+  @tag('direction:in_band')
+  @tag('rollup:last')
+  @tag('template:ecommerce@1')
+  @tag('importance:critical')
+  @tag('owner:operations')
+  metric latest_total_stock_value_at_cost_excl_vat {
+    label: 'Latest total stock value at cost excl VAT'
+    type: 'number'
+    format: '[$€]#,##0.00'
+    description: '''
+      **Definition:** What stock on hand cost to buy in on the period's last day.
+
+      **When to use:** To see money tied up in stock.
+      - For stock that does not move, use [[latest_total_dead_stock_value_at_cost_excl_vat]].
+      - For average stock value across days, use the denominator of [[gross_margin_return_on_inventory]].
+
+      **Formula:** Sum units on hand times unit cost on the last selected day.
+      - One variant, warehouse and day per row.
+      - All variants, gift cards included.
+      - Counts carry forward, with the first count used before it exists for a pair.
+      - VAT excluded.
+
+      **Why it matters:** Stock ties up working capital that cannot be used for replenishment or marketing.
+      **Also called:** stock value, inventory value, closing stock value
+      **Not the same as:** [[latest_total_dead_stock_value_at_cost_excl_vat]] includes only products without recent sales or receipts, while this includes all stock.
+      **Caveats:** It values stock at cost, not selling price. A carried-forward count can differ from physical stock today.
+      **Decisions:** Operations uses product category and warehouse to review stock commitments before replenishing.
+      **When it moves:** Operations checks units on hand and unit cost first, then stock counted date for stale counts.
+      **Moves with:** [[latest_number_of_units_on_hand]]: same way, more units raise stock value if unit cost holds.
+      [[gross_margin_return_on_inventory]]: opposite way, higher average stock value lowers return if gross profit holds.
+      **Read it by:** dim_ecommerce_high_level__dates.calendar_date, dim_products_base__variants.product_category, dim_products_base__variants.sku, warehouse_id
+    '''
+    definition: @aql fct_ecommerce_high_level__variant_days.latest_total_stock_value_at_cost_excl_vat ;;
+  }
+
+  @tag('label:inventory')
+  @tag('domain:inventory.stock')
+  @tag('unit:quantity')
+  @tag('tier:diagnostic')
+  @tag('direction:in_band')
+  @tag('rollup:last')
+  @tag('template:ecommerce@1')
+  @tag('importance:high')
+  @tag('owner:operations')
+  metric latest_number_of_units_on_hand {
+    label: 'Latest number of units on hand'
+    type: 'number'
+    format: '#,##0'
+    description: '''
+      **Definition:** How many units are in warehouses on the period's last day.
+
+      **When to use:** To see stock left.
+      - For how long it lasts, use [[latest_weeks_of_stock_cover]].
+      - For the period's start, use [[opening_number_of_units_on_hand]].
+
+      **Formula:** Sum units on hand on the last selected day.
+      - One variant, warehouse and day per row.
+      - All variants and warehouses count.
+      - Latest stock count carried forward, with a pair's first count used before it exists.
+
+      **Why it matters:** Closing units put stock cover and replenishment decisions in physical quantities.
+      **Also called:** units on hand, stock on hand, closing stock
+      **Not the same as:** [[opening_number_of_units_on_hand]] takes the first selected day, while this takes the last.
+      **Caveats:** A stock count is carried forward between counts; this is not a running balance rebuilt from every movement.
+      **Decisions:** Operations uses SKU and warehouse to review stock available before ordering more.
+      **When it moves:** Operations checks stock counted date first, then compares receipts and recent sales for the affected SKU and warehouse.
+      **Moves with:** [[latest_weeks_of_stock_cover]]: same way, more closing units increase cover if recent weekly sales hold.
+      **Read it by:** dim_ecommerce_high_level__dates.calendar_date, dim_products_base__variants.product_category, dim_products_base__variants.sku, warehouse_id
+    '''
+    definition: @aql fct_ecommerce_high_level__variant_days.latest_number_of_units_on_hand ;;
+  }
+
+  @tag('label:inventory')
+  @tag('domain:inventory.stock')
+  @tag('unit:quantity')
+  @tag('tier:diagnostic')
+  @tag('direction:in_band')
+  @tag('rollup:first')
+  @tag('template:ecommerce@1')
+  @tag('importance:low')
+  @tag('owner:operations')
+  @tag('role:building_block')
+  metric opening_number_of_units_on_hand {
+    label: 'Opening number of units on hand'
+    type: 'number'
+    format: '#,##0'
+    description: '''
+      **Definition:** How many units were in warehouses on the period's first day.
+
+      **When to use:** To see stock at period start.
+      - For period end, use [[latest_number_of_units_on_hand]].
+
+      **Formula:** Sum units on hand on the first selected grid day.
+      - One variant, warehouse and day per row.
+      - All variants and warehouses count.
+      - Latest stock count carried forward, with a pair's first count used before it exists.
+      - Days before the grid's first stock count have no stock.
+      - Within the grid, a pair can use its first future count.
+
+      **Why it matters:** It supplies the opening-stock part of the available units used in sell-through.
+      **Also called:** opening stock, starting stock
+      **Not the same as:** [[latest_number_of_units_on_hand]] measures period end, while this fixes the opening denominator.
+      **Caveats:** The selected start date changes opening stock. Before a pair's first count, the grid can use that future count.
+      **Decisions:** Operations checks the opening count when reconciling sell-through with available stock.
+      **When it moves:** Operations checks the first selected date and stock counted date before comparing sell-through across periods.
+      **Moves with:** [[sell_through_rate]]: opposite way, more opening stock lowers sell-through if net sold units and receipts hold.
+      **Read it by:** dim_ecommerce_high_level__dates.calendar_date, dim_products_base__variants.product_category, dim_products_base__variants.sku, warehouse_id
+    '''
+    definition: @aql fct_ecommerce_high_level__variant_days.opening_number_of_units_on_hand ;;
+  }
+
+  @tag('label:inventory')
+  @tag('domain:inventory.stock')
+  @tag('unit:count')
+  @tag('tier:diagnostic')
+  @tag('direction:neutral')
+  @tag('rollup:sum')
+  @tag('template:ecommerce@1')
+  @tag('importance:medium')
+  @tag('owner:operations')
+  metric number_of_units_received {
+    label: 'Number of units received'
+    type: 'number'
+    format: '#,##0'
+    description: '''
+      **Definition:** How many units suppliers delivered into warehouses.
+
+      **When to use:** To see stock arriving.
+      - For how much sold, use [[sell_through_rate]].
+      - For stock left after sales and deliveries, use [[latest_number_of_units_on_hand]].
+
+      **Formula:** Sum received units across variant days, from the first stock count onward.
+      - One variant, warehouse and day per row.
+      - Receipts fall on the day they arrived.
+
+      **Why it matters:** Receipts distinguish stronger supply from weaker demand when closing stock rises.
+      **Also called:** receipts, inbound units
+      **Not the same as:** [[latest_number_of_units_on_hand]] is a snapshot, while this adds deliveries across the selected days.
+      **Caveats:** Only receipts from the stock grid's start onward count; it is not a full supplier delivery history.
+      **Decisions:** Operations uses SKU and warehouse receipts to review incoming stock alongside sales.
+      **When it moves:** Operations checks receipt dates by SKU and warehouse first, then compares closing stock and sell-through.
+      **Moves with:** [[sell_through_rate]]: opposite way, more received units enlarge available stock if net sold units hold.
+      **Read it by:** dim_ecommerce_high_level__dates.calendar_date, dim_products_base__variants.product_category, dim_products_base__variants.sku, warehouse_id
+    '''
+    definition: @aql fct_ecommerce_high_level__variant_days.number_of_units_received ;;
+  }
+
+  @tag('label:inventory')
+  @tag('domain:inventory.sell_through')
+  @tag('unit:quantity')
+  @tag('tier:diagnostic')
+  @tag('direction:higher_is_better')
+  @tag('rollup:average')
+  @tag('template:ecommerce@1')
+  @tag('importance:high')
+  @tag('owner:operations')
+  metric average_number_of_units_sold_per_week {
+    label: 'Average number of units sold per week'
+    type: 'number'
+    format: '#,##0.0'
+    description: '''
+      **Definition:** How many units sell per week at the recent pace.
+
+      **When to use:** To see how fast stock moves now.
+      - For how long stock lasts, use [[latest_weeks_of_stock_cover]].
+      - For basket units rather than time, use [[average_number_of_items_per_order]] in Sales.
+
+      **Formula:** Sum units sold in the 28 days through the last selected day, divided by 4.
+      - One variant, warehouse and day per row, from the first stock count onward.
+      - Sales fall on the order's day.
+      - Gift cards, cancelled and test orders left out.
+      - Returns not subtracted.
+
+      **Why it matters:** It supplies the recent sales pace used to judge how long closing stock can last.
+      **Also called:** weekly sales rate, sales velocity
+      **Not the same as:** [[sell_through_rate]] uses the selected period's available stock, while this always uses the last 28 days.
+      **Caveats:** The recent pace includes sold units before returns, so it is not a measure of units customers kept.
+      **Decisions:** Operations uses SKU and warehouse sales pace when reviewing replenishment.
+      **When it moves:** Operations checks the last selected day first, then the affected SKU's 28-day sales before changing replenishment.
+      **Moves with:** [[latest_weeks_of_stock_cover]]: opposite way, faster weekly sales reduce cover if closing units hold.
+      **Read it by:** dim_ecommerce_high_level__dates.calendar_date, dim_products_base__variants.product_category, dim_products_base__variants.sku, warehouse_id
+    '''
+    definition: @aql fct_ecommerce_high_level__variant_days.latest_total_number_of_units_sold_in_last_28_days / 4 ;;
+  }
+
+  @tag('label:inventory')
+  @tag('domain:inventory.sell_through')
+  @tag('unit:rate')
+  @tag('tier:driver')
+  @tag('direction:higher_is_better')
+  @tag('rollup:ratio')
+  @tag('template:ecommerce@1')
+  @tag('importance:critical')
+  @tag('owner:operations')
+  metric sell_through_rate {
+    label: 'Sell through rate'
+    type: 'number'
+    format: '0.0%'
+    description: '''
+      **Definition:** The share of available stock that sold and stayed sold.
+
+      **When to use:** To see if a range sells as bought.
+      - For stock that does not move, use [[latest_total_dead_stock_value_at_cost_excl_vat]].
+      - For cost against average stock value, use [[inventory_turnover_ratio]].
+      - For units sold without a markdown, use [[full_price_sell_through_rate]].
+
+      **Formula:** Units sold less units returned, divided by [[opening_number_of_units_on_hand]] plus [[number_of_units_received]].
+      - One variant, warehouse and day per row, from the first stock count onward.
+      - Sales and received returns fall on the order's day.
+      - Gift cards, cancelled and test orders left out of sales.
+
+      **Why it matters:** Slow sell-through signals stock that may need a buying change or a clearance decision.
+      **Also called:** sell-through, STR
+      **Not the same as:** [[full_price_sell_through_rate]] limits the numerator to items without markdowns, while this includes all sold items.
+      **Caveats:** Received returns are assigned to the original order day, so past sell-through can change as returns arrive.
+      **Decisions:** Operations uses product category and SKU to review replenishment against stock that customers kept.
+      **When it moves:** Operations checks net sold units first, then opening units and receipts for the same period.
+      **Moves with:** [[full_price_sell_through_rate]]: either way, total sell-through can rise through markdown sales while full-price sales fall.
+      **Read it by:** dim_ecommerce_high_level__dates.calendar_date, dim_products_base__variants.product_category, dim_products_base__variants.sku, warehouse_id
+    '''
+    definition: @aql safe_divide(fct_ecommerce_high_level__variant_days.total_number_of_units_sold - fct_ecommerce_high_level__variant_days.total_number_of_units_returned, opening_number_of_units_on_hand + number_of_units_received) ;;
+  }
+
+  @tag('label:inventory')
+  @tag('domain:inventory.sell_through')
+  @tag('unit:rate')
+  @tag('tier:driver')
+  @tag('direction:higher_is_better')
+  @tag('rollup:ratio')
+  @tag('template:ecommerce@1')
+  @tag('importance:high')
+  @tag('owner:operations')
+  metric full_price_sell_through_rate {
+    label: 'Full price sell through rate'
+    type: 'number'
+    format: '0.0%'
+    description: '''
+      **Definition:** The share of available stock that sold with no markdown and stayed sold.
+
+      **When to use:** To see how much stock sells without markdowns.
+      - For all units, use [[sell_through_rate]].
+      - For money, use [[share_of_net_sales_at_full_price]] in Sales.
+      - **Watch out** All-history returns include orders before the first count, so the rate reads slightly low.
+
+      **Formula:** Full-price units sold less full-price returned units, divided by [[opening_number_of_units_on_hand]] plus [[number_of_units_received]].
+      - One variant, warehouse and day per row.
+      - Sales start at the first stock count.
+      - Returns come from full-price order lines on the order's day.
+      - Gift cards, cancelled and test orders left out of sales.
+      - Codes can apply at full price.
+
+      **Why it matters:** Selling stock without markdowns tests whether the buying plan matches demand at its intended price.
+      **Also called:** full-price sell-through, FPST
+      **Not the same as:** [[share_of_net_sales_at_full_price]] is a share of sales money, while this is a share of available units.
+      **Caveats:** Full price means no markdown; a promotional code can still apply. Returns before the stock grid began can lower the result.
+      **Decisions:** Operations and commercial compare full-price and total sell-through before reviewing replenishment and markdowns.
+      **When it moves:** Operations checks full-price sold and returned units first, then the period's opening stock and receipts.
+      **Read it by:** dim_ecommerce_high_level__dates.calendar_date, dim_products_base__variants.product_category, dim_products_base__variants.brand, dim_products_base__variants.sku
+    '''
+    definition: @aql
+      safe_divide(
+        fct_ecommerce_high_level__variant_days.total_full_price_units_sold - coalesce((sum(fct_orders_base__order_lines.returned_quantity) | where(fct_orders_base__order_lines.is_full_price_item == true)) | with_relationships(fct_orders_base__order_lines.variant_id > dim_products_base__variants.variant_id), 0),
+        opening_number_of_units_on_hand + number_of_units_received
+      )
+    ;;
+  }
+
+  @tag('label:inventory')
+  @tag('domain:inventory.stock')
+  @tag('unit:duration')
+  @tag('tier:guardrail')
+  @tag('direction:in_band')
+  @tag('rollup:last')
+  @tag('template:ecommerce@1')
+  @tag('importance:critical')
+  @tag('owner:operations')
+  metric latest_weeks_of_stock_cover {
+    label: 'Latest weeks of stock cover'
+    type: 'number'
+    format: '#,##0.0'
+    description: '''
+      **Definition:** How many weeks stock on hand lasts at the recent sales pace.
+
+      **When to use:** To decide when to reorder or where stock is too deep.
+      - For the assumed pace, use [[average_number_of_units_sold_per_week]].
+      - For a past period's cost against stock value, use [[inventory_turnover_ratio]].
+      - **No value** Cover is blank without sales in the last 28 days.
+
+      **Formula:** [[latest_number_of_units_on_hand]] divided by [[average_number_of_units_sold_per_week]].
+      - One variant, warehouse and day per row, on the last selected day.
+      - The pace uses units sold in the last 28 days divided by 4.
+
+      **Why it matters:** It connects closing stock to recent demand so replenishment can be reviewed before stock runs out.
+      **Also called:** weeks of cover, weeks of supply, stock cover
+      **Not the same as:** [[inventory_turnover_ratio]] compares period goods cost with average stock value, while this estimates weeks at a recent unit pace.
+      **Caveats:** The last 28 days are an assumption about future pace, not a demand forecast. No recent sales gives a blank value.
+      **Decisions:** Operations uses SKU and warehouse cover to review where to replenish or reduce incoming stock.
+      **When it moves:** Operations checks closing units and the last 28 days' sales first, then checks whether stock counts are current.
+      **Read it by:** dim_ecommerce_high_level__dates.calendar_date, dim_products_base__variants.product_category, dim_products_base__variants.sku, warehouse_id
+    '''
+    definition: @aql safe_divide(latest_number_of_units_on_hand, average_number_of_units_sold_per_week) ;;
+  }
+
+  @tag('label:inventory')
+  @tag('domain:inventory.stock')
+  @tag('unit:money')
+  @tag('tier:guardrail')
+  @tag('direction:lower_is_better')
+  @tag('rollup:last')
+  @tag('template:ecommerce@1')
+  @tag('importance:high')
+  @tag('owner:operations')
+  metric latest_total_dead_stock_value_at_cost_excl_vat {
+    label: 'Latest total dead stock value at cost excl VAT'
+    type: 'number'
+    format: '[$€]#,##0.00'
+    description: '''
+      **Definition:** What stock of products with no sales or receipts in 91 days cost to buy in, at period end.
+
+      **When to use:** To find money stuck in unmoving stock.
+      - For all stock, use [[latest_total_stock_value_at_cost_excl_vat]].
+      - For variants with nothing left, use [[latest_share_of_variants_out_of_stock]].
+      - **Short history** Less than 91 days of data cannot establish dead stock.
+
+      **Formula:** Sum units on hand times unit cost for dead-stock products on the last selected day, or 0 if none.
+      - One variant, warehouse and day per row.
+      - The product must have stock and no sales or receipts across its warehouses in 91 days.
+      - VAT excluded.
+
+      **Why it matters:** It isolates money tied up in products that have neither sold nor received stock in 91 days.
+      **Also called:** dead stock value, dead inventory value
+      **Not the same as:** [[latest_share_of_variants_out_of_stock]] describes missing stock, while this describes stock still present but unmoving.
+      **Caveats:** Dead stock is judged across a product's variants and warehouses; one inactive SKU does not make its whole product dead.
+      **Decisions:** Operations and commercial use product category and SKU to review stock that may need a different selling or replenishment decision.
+      **When it moves:** Operations checks the product's last sale or receipt across warehouses first, then checks whether 91 days of history exist.
+      **Moves with:** [[latest_total_stock_value_at_cost_excl_vat]]: either way, dead-stock value can fall while total stock grows through replenishment.
+      **Read it by:** dim_ecommerce_high_level__dates.calendar_date, dim_products_base__variants.product_category, dim_products_base__variants.sku, warehouse_id
+    '''
+    definition: @aql coalesce(fct_ecommerce_high_level__variant_days.latest_total_dead_stock_value_at_cost_excl_vat, 0) ;;
+  }
+
+  @tag('label:inventory')
+  @tag('domain:inventory.availability')
+  @tag('unit:rate')
+  @tag('tier:guardrail')
+  @tag('direction:lower_is_better')
+  @tag('rollup:last')
+  @tag('template:ecommerce@1')
+  @tag('importance:critical')
+  @tag('owner:operations')
+  metric latest_share_of_variants_out_of_stock {
+    label: 'Latest share of variants out of stock'
+    type: 'number'
+    format: '0.0%'
+    description: '''
+      **Definition:** The share of variants for sale with no units left in a warehouse at period end.
+
+      **When to use:** To see the range customers cannot buy.
+      - For stock present but unsold, use [[latest_total_dead_stock_value_at_cost_excl_vat]].
+      - For the share of units sold, use [[sell_through_rate]].
+
+      **Formula:** Count variant-warehouse pairs for sale with units on hand at or below 0 divided by all pairs for sale on the last selected day.
+      - One variant, warehouse and day per row.
+      - A variant in two warehouses counts twice.
+      - Discontinued variants and gift cards left out.
+      - Never-counted stock is not out of stock.
+
+      **Why it matters:** Missing variants can prevent a purchase even when total stock value looks healthy.
+      **Also called:** out of stock rate, stockout rate, OOS rate
+      **Not the same as:** [[number_of_variant_days_out_of_stock]] measures missing availability across the whole period, while this takes its last day.
+      **Caveats:** This counts variant-warehouse pairs, not unique variants or a share of customer demand. Uncounted stock is not classified as missing.
+      **Decisions:** Operations uses SKU and warehouse to review missing availability before prioritising replenishment.
+      **When it moves:** Operations checks the final date's out-of-stock and for-sale pairs first, then checks stock counted date.
+      **Moves with:** [[total_estimated_lost_net_sales_excl_vat]]: either way, closing stockouts can fall after a long period of estimated lost sales.
+      **Read it by:** dim_ecommerce_high_level__dates.calendar_date, dim_products_base__variants.product_category, dim_products_base__variants.sku, warehouse_id
+    '''
+    definition: @aql safe_divide(coalesce(fct_ecommerce_high_level__variant_days.latest_number_of_variants_out_of_stock, 0), fct_ecommerce_high_level__variant_days.latest_number_of_variants_for_sale) ;;
+  }
+
+  @tag('label:inventory')
+  @tag('domain:inventory.availability')
+  @tag('unit:count')
+  @tag('tier:diagnostic')
+  @tag('direction:lower_is_better')
+  @tag('rollup:sum')
+  @tag('template:ecommerce@1')
+  @tag('importance:medium')
+  @tag('owner:operations')
+  metric number_of_variant_days_out_of_stock {
+    label: 'Number of variant days out of stock'
+    type: 'number'
+    format: '#,##0'
+    description: '''
+      **Definition:** Days variants for sale had no units in a warehouse, added across variants, warehouses and days.
+
+      **When to use:** To see how long the range was missing across a period.
+      - For its final day's state, use [[latest_share_of_variants_out_of_stock]].
+
+      **Formula:** Count rows for variants for sale with units on hand at or below 0, or 0 if none.
+      - One variant, warehouse and day per row, from the first stock count onward.
+      - Discontinued variants and gift cards left out.
+      - Never-counted stock is not out of stock.
+
+      **Why it matters:** A closing snapshot misses repeated shortages; duration helps prioritize replenishment fixes.
+      **Also called:** out of stock days, stockout days
+      **Not the same as:** [[latest_share_of_variants_out_of_stock]] is a closing share, while this adds each missing variant-warehouse day.
+      **Caveats:** A long period or a larger range naturally adds more opportunities for stockout days; compare like selections.
+      **Decisions:** Operations uses SKU and warehouse to review persistent gaps in availability.
+      **When it moves:** Operations checks the selected period and affected variant-warehouse pairs first, then looks for long stockout runs.
+      **Moves with:** [[total_estimated_lost_net_sales_excl_vat]]: same way, more stockout days add estimated loss when prior demand is positive.
+      **Read it by:** dim_ecommerce_high_level__dates.calendar_date, dim_products_base__variants.product_category, dim_products_base__variants.sku, warehouse_id
+    '''
+    definition: @aql coalesce(fct_ecommerce_high_level__variant_days.number_of_variant_days_out_of_stock, 0) ;;
+  }
+
+  @tag('label:inventory')
+  @tag('domain:inventory.availability')
+  @tag('unit:money')
+  @tag('tier:guardrail')
+  @tag('direction:lower_is_better')
+  @tag('rollup:sum')
+  @tag('template:ecommerce@1')
+  @tag('importance:high')
+  @tag('owner:operations')
+  metric total_estimated_lost_net_sales_excl_vat {
+    label: 'Total estimated lost net sales excl VAT'
+    type: 'number'
+    format: '[$€]#,##0.00'
+    description: '''
+      **Definition:** Net sales estimated lost while variants for sale were out of stock.
+
+      **When to use:** To price stockouts and choose where to buy deeper.
+      - For missing days, use [[number_of_variant_days_out_of_stock]].
+      - For actual sales, use [[total_net_sales_excl_vat]].
+      - **Estimate only** Past sales miss promotions, seasons and price changes.
+      - **Fixed demand** Each stockout keeps the demand estimated when it began.
+
+      **Formula:** Sum each out-of-stock day's prior daily unit sales times prior net price after refunds, or 0 without history.
+      - Use in-stock days in the 28 days before the stockout began.
+      - One variant, warehouse and day per row.
+      - Only variants for sale count.
+      - Shipping and VAT excluded.
+
+      **Why it matters:** It puts a sales estimate beside stockout duration to help prioritise missing stock with recorded demand.
+      **Also called:** lost sales, lost revenue from stockouts, out of stock cost
+      **Not the same as:** [[total_net_sales_excl_vat]] is recorded sales after refunds, while this estimates sales that could not happen.
+      **Caveats:** Zero can mean no usable in-stock sales history. Demand is held at the stockout's start and does not track later promotions.
+      **Decisions:** Operations uses SKU and warehouse estimated losses to choose which stockouts to review first.
+      **When it moves:** Operations checks stockout duration first, then the in-stock sales and price history before each stockout began.
+      **Read it by:** dim_ecommerce_high_level__dates.calendar_date, dim_products_base__variants.product_category, dim_products_base__variants.sku, warehouse_id
+    '''
+    definition: @aql coalesce(fct_ecommerce_high_level__variant_days.total_estimated_lost_net_sales_excl_vat, 0) ;;
+  }
+
+  @tag('label:inventory')
+  @tag('domain:inventory.efficiency')
+  @tag('unit:ratio')
+  @tag('tier:driver')
+  @tag('direction:higher_is_better')
+  @tag('rollup:ratio')
+  @tag('template:ecommerce@1')
+  @tag('importance:high')
+  @tag('owner:operations')
+  metric gross_margin_return_on_inventory {
+    label: 'Gross margin return on inventory'
+    type: 'number'
+    format: '0.00'
+    description: '''
+      **Definition:** The gross profit each euro of stock earned in the period.
+
+      **When to use:** To compare what categories' or products' stock earns.
+      - For cost of goods sold against stock, use [[inventory_turnover_ratio]].
+      - **Watch out** Refunds and kept-unit costs move while orders' 60-day return windows are open, so recent periods are not final.
+
+      **Formula:** Net sales after refunds less cost of goods sold divided by mean daily total stock value at cost.
+      - Profit uses sold order lines on the order's day, excluding gift cards, cancelled and test orders.
+      - Stock uses all variant-warehouse days from the first count.
+      - Shipping and VAT excluded.
+      - Not annualised.
+
+      **Why it matters:** It tests how much gross profit the money held in stock earns during the selected period.
+      **Also called:** GMROI
+      **Not the same as:** [[inventory_turnover_ratio]] uses goods cost rather than gross profit over the same average stock value.
+      **Caveats:** Use variants-model product fields for both sides. Warehouse filters cannot reach gross profit, and the result is not annualised.
+      **Decisions:** Operations and commercial compare product category and brand returns when reviewing stock allocation.
+      **When it moves:** Operations checks gross profit and average daily stock value first, then asks commercial to review the product mix.
+      **Moves with:** [[inventory_turnover_ratio]]: either way, faster cost turnover can coincide with a lower gross margin.
+      **Read it by:** dim_ecommerce_high_level__dates.calendar_date, dim_products_base__variants.product_category, dim_products_base__variants.brand, dim_products_base__variants.sku
+    '''
+    definition: @aql
+      safe_divide(
+        (coalesce(fct_orders_base__order_lines.total_net_sales_excl_vat, 0) - coalesce(fct_ecommerce_high_level__order_line_profits.total_cost_of_goods_sold_excl_vat, 0))
+        | with_relationships(fct_orders_base__order_lines.variant_id > dim_products_base__variants.variant_id),
+        fct_ecommerce_high_level__variant_days.average_total_stock_value_at_cost_per_day_excl_vat
+      )
+    ;;
+  }
+
+  @tag('label:inventory')
+  @tag('domain:inventory.efficiency')
+  @tag('unit:ratio')
+  @tag('tier:diagnostic')
+  @tag('direction:higher_is_better')
+  @tag('rollup:ratio')
+  @tag('template:ecommerce@1')
+  @tag('importance:medium')
+  @tag('owner:operations')
+  metric inventory_turnover_ratio {
+    label: 'Inventory turnover ratio'
+    type: 'number'
+    format: '0.00'
+    description: '''
+      **Definition:** How many times stock sold through in the period, in money.
+
+      **When to use:** To see how fast money in stock comes back as sales.
+      - For earnings, use [[gross_margin_return_on_inventory]].
+      - For units against available stock, use [[sell_through_rate]].
+      - **Watch out** Kept-unit costs move while orders' 60-day return windows are open, so recent periods are not final.
+
+      **Formula:** Sum cost of goods sold for kept units divided by mean daily total stock value at cost.
+      - Cost uses sold order lines on the order's day, excluding gift cards, cancelled and test orders.
+      - Stock uses all variant-warehouse days from the first count.
+      - VAT excluded.
+      - Not annualised.
+
+      **Why it matters:** Turnover tests whether cash invested in stock is producing sales quickly enough.
+      **Also called:** stock turn, inventory turns, stock turnover
+      **Not the same as:** [[sell_through_rate]] compares net sold units with opening stock and receipts, while this compares monetary costs.
+      **Caveats:** Compare equal-length periods because this is not annualised. Warehouse filters do not cut the goods-cost numerator.
+      **Decisions:** Operations uses product category and brand turnover to review stock depth alongside gross profit return.
+      **When it moves:** Operations checks kept-unit goods cost and average stock value first, using variants-model fields for both.
+      **Read it by:** dim_ecommerce_high_level__dates.calendar_date, dim_products_base__variants.product_category, dim_products_base__variants.brand, dim_products_base__variants.sku
+    '''
+    definition: @aql
+      safe_divide(
+        fct_ecommerce_high_level__order_line_profits.total_cost_of_goods_sold_excl_vat
+        | with_relationships(fct_orders_base__order_lines.variant_id > dim_products_base__variants.variant_id),
+        fct_ecommerce_high_level__variant_days.average_total_stock_value_at_cost_per_day_excl_vat
+      )
+    ;;
+  }
+}

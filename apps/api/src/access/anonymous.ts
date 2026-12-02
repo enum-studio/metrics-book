@@ -1,0 +1,76 @@
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { Ajv2020 } from "ajv/dist/2020.js";
+import schema from "./schemas/anonymous.schema.json" with { type: "json" };
+import { readAccessFile } from "./project-access.js";
+import type { Principal } from "./principal.js";
+import { loadDatasetCatalog } from "./catalog.js";
+
+export type AnonymousAccess = { version: 1; roles: string[] };
+const validate = new Ajv2020().compile<AnonymousAccess>(schema);
+export function loadAnonymous(
+  root: string,
+  flag?: string,
+): AnonymousAccess | null {
+  if (flag !== undefined && !["", "0", "1"].includes(flag))
+    throw new Error("ALLOW_ANONYMOUS_ACCESS must be 1, 0 or unset");
+  if (flag !== "1") return null;
+  const present = existsSync(join(root, "access/anonymous.yml"));
+  if (
+    !present ||
+    readFileSync(join(root, "access/anonymous.yml"), "utf8").trim() === ""
+  )
+    throw new Error(
+      "ALLOW_ANONYMOUS_ACCESS=1 needs access/anonymous.yml; refusing to start",
+    );
+  const access = readAccessFile(root, "access/anonymous.yml", validate);
+  loadDatasetCatalog(root, true);
+  return access;
+}
+
+// This list grants a door, never a data permission. Cerbos still decides the latter.
+const READ_PATHS = [
+  /^\/api\/v1\/catalog\/models\/[a-z][a-z0-9_]{0,127}\/(?:sql|tests)$/u,
+  /^\/api\/v1\/catalog\/models\/[a-z_][a-z0-9_]{0,127}\/(?:preview|profile)$/u,
+  /^\/api\/v1\/catalog\/raw-tables\/raw_[a-z_][a-z0-9_]{0,123}\.[a-z_][a-z0-9_]{0,127}\/preview$/u,
+  /^\/api\/v1\/catalog\/raw-tables\/raw_sample_ecommerce\.[a-z_][a-z0-9_]{0,127}\/profile$/u,
+  /^\/api\/v1\/(me|search|catalog\/(?:tree|sources|syncs|models(?:\/folders)?)|metrics\/[^/]+(?:\/values)?|metrics\/[^/]+\/[^/]+\/(?:bridge|drivers)|book(?:\/areas\/[a-z][a-z0-9_]*)?|goals|quality|quality\/(?:metric|model|dataset|source)\/[^/]+|datasets\/[^/]+|terms\/[^/]+|lineage\/[^/]+|reports(?:\/.+\.html(?:\/definition|\/preview)?)?|shell|pages\/.+|query-results\/[^/]+)$/u,
+  /^\/$/u,
+  /^\/catalog(?:\/.*)?$/u,
+  /^\/search$/u,
+  // These return only the SPA. The demo renders synthetic settings in the browser.
+  /^\/settings(?:\/(?:connections|notifications|following|alerts|quality))?$/u,
+  /^\/admin\/(?:people|service-accounts|connections|audit|ops|curation|warehouse-resources)$/u,
+  /^\/reports(?:\/.*)?$/u,
+  /^\/pages(?:\/.*)?$/u,
+  /^\/book(?:\/.*)?$/u,
+  /^\/goals$/u,
+  /^\/assets\/[^/]+$/u,
+  /^\/report-frame$/u,
+];
+export function isPageExportRequest(method: string, path: string): boolean {
+  return method === "POST" && /^\/api\/v1\/pages\/.+\/export$/u.test(path);
+}
+
+export function anonymousMayReach(method: string, path: string): boolean {
+  if (path === "/api/mcp") return ["GET", "POST", "DELETE"].includes(method);
+  if (path === "/api/v1/query") return method === "POST";
+  if (isPageExportRequest(method, path)) return true;
+  return (
+    ["GET", "HEAD"].includes(method) &&
+    READ_PATHS.some((pattern) => pattern.test(path))
+  );
+}
+export function anonymousPrincipal(
+  access: AnonymousAccess,
+  via: Principal["via"],
+): Principal {
+  return {
+    kind: "anonymous",
+    id: "anonymous",
+    roles: [...access.roles],
+    attributes: {},
+    via,
+    client_id: null,
+  };
+}

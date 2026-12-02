@@ -1,0 +1,310 @@
+@tag('label:returns')
+@tag('domain:returns')
+@tag('template:ecommerce@1')
+Dataset ecommerce_returns {
+  label: 'Returns'
+  description: '''What comes back after a sale: how many sold items and how much of their value customers return, and why, the returns the shop expects, how returns are resolved and how fast the money goes back, and how many orders are cancelled before they ship. Every number counts against the day its order was placed. Return reason, status and resolution filters cannot reach order-line or order measures across the one-way join. They are ignored by expected-return and cancellation metrics, and leave return-rate denominators unchanged. The API does not yet warn about an unreachable filter.'''
+  data_source_name: 'serve'
+  models: [
+    fct_orders_base__orders,
+    fct_orders_base__order_lines,
+    fct_ecommerce_high_level__order_line_profits,
+    fct_orders_base__returns,
+    dim_products_base__products,
+    dim_ecommerce_high_level__dates,
+  ]
+  relationships: [
+    relationship(fct_orders_base__orders.order_created_date > dim_ecommerce_high_level__dates.calendar_date, true),
+    relationship(fct_orders_base__order_lines.order_id > fct_orders_base__orders.order_id, true),
+    relationship(fct_ecommerce_high_level__order_line_profits.order_line_id - fct_orders_base__order_lines.order_line_id, true),
+    relationship(fct_orders_base__returns.order_line_id > fct_orders_base__order_lines.order_line_id, true, 'one_way'),
+    relationship(fct_orders_base__order_lines.product_id > dim_products_base__products.product_id, true, 'one_way'),
+  ]
+
+  @tag('label:returns')
+  @tag('domain:returns.return_rates')
+  @tag('unit:rate')
+  @tag('tier:guardrail')
+  @tag('direction:lower_is_better')
+  @tag('rollup:ratio')
+  @tag('template:ecommerce@1')
+  @tag('importance:critical')
+  @tag('owner:operations')
+  metric return_rate_items {
+    label: 'Return rate items'
+    type: 'number'
+    format: '0.0%'
+    description: '''
+      **Definition:** The share of sold items customers sent back and the shop accepted.
+
+      **When to use:** To see returns by Return reason.
+      - Values end 14 days before the loaded data end to allow returns and refunds against these orders to arrive.
+      - For money back, use [[return_rate_value]].
+      - For a forecast, use [[expected_return_rate_value]].
+      - **Recent orders** read low during their 60-day return windows.
+
+      **Formula:** Sum received return units divided by sold units in the selected sales population.
+      - Missing returns count as 0.
+      - One return per row, on the order's day.
+      - Pending and rejected returns, gift cards, cancelled and test orders left out.
+      - Exchanges count as returns.
+
+      **Why it matters:** Accepted returns identify product or service problems that undermine completed sales.
+      **Also called:** return rate, item return rate, unit return rate
+      **Not the same as:** [[return_rate_value]] counts money paid back, while this counts items, and exchanges count here. [[expected_return_rate_value]] is a forecast.
+      **Caveats:** Values end 14 days before the loaded data end. Recent orders read low during their 60-day return windows. Pending and rejected returns are left out.
+      **Decisions:** Operations uses it by product category and return reason to find which products or reasons drive returns.
+      **When it moves:** Operations checks return reason first, then product category and [[size_return_rate_items]]. Compare orders of similar age before treating a recent-period change as a product issue.
+      **Moves with:** [[return_rate_value]]: either way, items and money can differ because exchanges count as returns but pay nothing back.
+      **Read it by:** dim_ecommerce_high_level__dates.calendar_date, return_reason, product_category, brand, sales_channel
+    '''
+    definition: @aql
+      safe_divide(
+        coalesce(fct_orders_base__returns.total_number_of_returned_items, 0),
+        fct_orders_base__order_lines.total_number_of_sold_items
+      )
+    ;;
+  }
+
+  @tag('label:returns')
+  @tag('domain:returns.return_rates')
+  @tag('unit:rate')
+  @tag('tier:guardrail')
+  @tag('direction:lower_is_better')
+  @tag('rollup:ratio')
+  @tag('template:ecommerce@1')
+  @tag('importance:critical')
+  @tag('owner:operations')
+  metric return_rate_value {
+    label: 'Return rate value'
+    type: 'number'
+    format: '0.0%'
+    description: '''
+      **Definition:** The share of sales paid back for returned items.
+
+      **When to use:** To see money back by channel or Return reason.
+      - Values end 14 days before the loaded data end to allow returns and refunds against these orders to arrive.
+      - For units, including exchanges, use [[return_rate_items]].
+      - For all refund reasons, use [[total_refunds_excl_vat]].
+      - **Recent orders** read low during their 60-day return windows.
+
+      **Formula:** Sum return refunds divided by sales before refunds in the selected sales population.
+      - One return per row, on the order's day.
+      - A line's return refunds split by units across received refund returns.
+      - Exchanges and credit pay 0.
+      - Gift cards, cancelled and test orders, shipping and VAT excluded.
+
+      **Why it matters:** The value rate weights expensive returns that an item count can understate.
+      **Also called:** value return rate, returned sales share
+      **Not the same as:** [[total_refunds_excl_vat]] counts refunds of any reason in euros, while this counts only return refunds, as a share of sales.
+      **Caveats:** Exchanges and credit pay 0. Recent orders read low during their 60-day return windows, and values end 14 days before the loaded data end.
+      **Decisions:** Operations uses it with the item rate to see whether returns cost more money than the item count suggests.
+      **When it moves:** Operations checks product category and return reason first, then [[return_rate_items]] to see whether the money moved with the items.
+      **Read it by:** dim_ecommerce_high_level__dates.calendar_date, return_reason, product_category, brand, sales_channel
+    '''
+    definition: @aql
+      safe_divide(
+        coalesce(fct_orders_base__returns.total_refunded_value_of_returns_excl_vat, 0),
+        fct_orders_base__order_lines.total_net_sales_before_refunds_excl_vat
+      )
+    ;;
+  }
+
+  @tag('label:returns')
+  @tag('domain:returns.return_rates')
+  @tag('unit:rate')
+  @tag('tier:diagnostic')
+  @tag('direction:lower_is_better')
+  @tag('rollup:ratio')
+  @tag('template:ecommerce@1')
+  @tag('importance:medium')
+  @tag('owner:operations')
+  metric size_return_rate_items {
+    label: 'Size return rate items'
+    type: 'number'
+    format: '0.0%'
+    description: '''
+      **Definition:** The share of sold items returned because they ran too small or too large.
+
+      **When to use:** To see if size and fit drive returns by product or channel.
+      - Values end 14 days before the loaded data end to allow returns and refunds against these orders to arrive.
+      - For every reason, use [[return_rate_items]].
+      - **Recent orders** read low during their 60-day return windows.
+
+      **Formula:** Sum received units returned as size too small or too large divided by sold units in the selected sales population.
+      - Missing returns count as 0.
+      - One return per row, on the order's day.
+      - Pending and rejected returns, gift cards, cancelled and test orders left out.
+      - Other reasons read 0%.
+
+      **Why it matters:** Fit-related returns point to sizing, product information or assortment changes.
+      **Also called:** size return rate, fit return rate, wrong size rate
+      **Not the same as:** [[return_rate_items]] counts every reason, while this counts only size too small or too large.
+      **Caveats:** Other reasons read 0%. Recent orders read low during their 60-day return windows.
+      **Decisions:** Operations uses it by product category and brand to see where size and fit drive returns.
+      **When it moves:** Operations checks product category and brand first, then [[return_rate_items]] to see whether the rise is only size.
+      **Moves with:** [[return_rate_items]]: same way, more size-returned units raise both rates if sold units and returns for other reasons hold steady.
+      **Read it by:** dim_ecommerce_high_level__dates.calendar_date, product_category, brand, return_reason
+    '''
+    definition: @aql
+      safe_divide(
+        coalesce(fct_orders_base__returns.total_number_of_size_returned_items, 0),
+        fct_orders_base__order_lines.total_number_of_sold_items
+      )
+    ;;
+  }
+
+  @tag('label:returns')
+  @tag('domain:returns.return_rates')
+  @tag('unit:rate')
+  @tag('tier:diagnostic')
+  @tag('direction:lower_is_better')
+  @tag('rollup:ratio')
+  @tag('template:ecommerce@1')
+  @tag('importance:critical')
+  @tag('owner:operations')
+  metric expected_return_rate_value {
+    label: 'Expected return rate value'
+    type: 'number'
+    format: '0.0%'
+    description: '''
+      **Definition:** The share of net sales the shop expects to come back.
+
+      **When to use:** To plan for returns still to come.
+      - For refunds that happened, use [[return_rate_value]].
+      - **Watch out** Ask for the last 60 days or one recent month.
+      - **Closed orders** expect 0, so closed periods read 0% and mixed periods dilute the rate.
+
+      **Formula:** Sum net sales after refunds times category, country and order-month expected rate, only within 60 days of the last data day, divided by all net sales after refunds.
+      - One sold line per row, on the order's day.
+      - Gift cards, cancelled and test orders, shipping and VAT excluded.
+
+      **Why it matters:** Recent sales need a return allowance before their contribution can be treated as earned.
+      **Also called:** expected return rate, return provision rate
+      **Not the same as:** [[return_rate_value]] is returns that happened, while this is a forecast.
+      **Caveats:** Ask for the last 60 days or one recent month: closed orders expect 0, so closed periods read 0% and mixed periods dilute the rate.
+      **Decisions:** Operations uses it by product category and shipping country to see how large returns may become on recent sales.
+      **When it moves:** Operations checks open-window coverage first, then product category and shipping country. Compare [[return_rate_value]] on older orders before interpreting a changed forecast.
+      **Read it by:** dim_ecommerce_high_level__dates.calendar_date, product_category, shipping_country_code
+    '''
+    definition: @aql safe_divide(fct_ecommerce_high_level__order_line_profits.total_expected_returns_excl_vat, fct_orders_base__order_lines.total_net_sales_excl_vat) ;;
+  }
+
+  @tag('label:returns')
+  @tag('domain:returns.handling')
+  @tag('unit:rate')
+  @tag('tier:guardrail')
+  @tag('direction:lower_is_better')
+  @tag('rollup:ratio')
+  @tag('template:ecommerce@1')
+  @tag('importance:critical')
+  @tag('owner:operations')
+  metric cancellation_rate {
+    label: 'Cancellation rate'
+    type: 'number'
+    format: '0.0%'
+    description: '''
+      **Definition:** The share of placed orders cancelled before shipping.
+
+      **When to use:** To see orders lost before shipping by Cancellation reason.
+      - For items shipped and sent back, use [[return_rate_items]].
+
+      **Formula:** Cancelled order count divided by orders that went ahead plus cancelled orders across cancellation reasons, keeping the period and other filters.
+      - Missing counts are 0.
+      - One placed order per row, on the day placed.
+      - Test orders left out.
+      - Gift-card-only orders count.
+
+      **Why it matters:** Cancelled demand exposes problems before fulfillment and before return rates can detect them.
+      **Also called:** cancel rate, order cancellation rate, void rate
+      **Not the same as:** [[return_rate_items]] counts items sent back after a sale, while this counts orders cancelled before shipping.
+      **Caveats:** Placed orders are those that went ahead plus those cancelled. Test orders are left out and orders of only gift cards count. Return reason, status and resolution filters do not reach it.
+      **Decisions:** Operations uses it by cancellation reason to see why orders are lost.
+      **When it moves:** Operations checks cancellation reason first, then sales channel and shipping country.
+      **Read it by:** dim_ecommerce_high_level__dates.calendar_date, cancellation_reason, sales_channel, shipping_country_code
+    '''
+    definition: @aql
+      safe_divide(
+        coalesce(fct_orders_base__orders.number_of_cancelled_orders, 0),
+        (coalesce(fct_orders_base__orders.number_of_orders, 0) + coalesce(fct_orders_base__orders.number_of_cancelled_orders, 0))
+        | of_all(fct_orders_base__orders.cancellation_reason)
+      )
+    ;;
+  }
+
+  @tag('label:returns')
+  @tag('domain:returns.handling')
+  @tag('unit:rate')
+  @tag('tier:diagnostic')
+  @tag('direction:higher_is_better')
+  @tag('rollup:ratio')
+  @tag('template:ecommerce@1')
+  @tag('importance:low')
+  @tag('owner:operations')
+  metric share_of_returns_exchanged {
+    label: 'Share of returns exchanged'
+    type: 'number'
+    format: '0.0%'
+    description: '''
+      **Definition:** The share of accepted returns resolved as an exchange for another item.
+
+      **When to use:** To see sales kept through exchanges by Return reason.
+      - Values end 14 days before the loaded data end to allow returns and refunds against these orders to arrive.
+      - For item counts across every resolution, use [[return_rate_items]].
+      - **Recent orders** have few returns during their 60-day windows, so results are not final.
+
+      **Formula:** Count received returns resolved as an exchange divided by all received returns.
+      - Missing exchanges count as 0.
+      - One return per row, on the order's day.
+      - Pending and rejected returns, gift cards, cancelled and test orders left out.
+      - Do not split by Return resolution: exchange reads 100% and others 0%.
+
+      **Why it matters:** An exchange may preserve the customer relationship and sale when a refund would end both.
+      **Also called:** return exchange rate, exchange share, returns kept as exchanges
+      **Not the same as:** [[return_rate_items]] counts every returned item, while this is the share of returns resolved as an exchange.
+      **Caveats:** Do not split by return resolution: exchange reads 100% and the others 0%. Values end 14 days before the loaded data end, and recent orders are not final.
+      **Decisions:** Operations compares exchanges by return reason and product category when deciding which return outcomes need investigation.
+      **When it moves:** Operations checks return reason first, then product category.
+      **Read it by:** dim_ecommerce_high_level__dates.calendar_date, return_reason, product_category
+    '''
+    definition: @aql safe_divide(coalesce(fct_orders_base__returns.number_of_returns_exchanged, 0), fct_orders_base__returns.number_of_returns_received) ;;
+  }
+
+  @tag('label:returns')
+  @tag('domain:returns.handling')
+  @tag('unit:duration')
+  @tag('tier:guardrail')
+  @tag('direction:lower_is_better')
+  @tag('rollup:median')
+  @tag('template:ecommerce@1')
+  @tag('importance:high')
+  @tag('owner:operations')
+  metric median_time_to_refund_in_days {
+    label: 'Median time to refund in days'
+    type: 'number'
+    format: '#,##0.0'
+    description: '''
+      **Definition:** The middle number of days from receiving a returned item to paying the customer back.
+
+      **When to use:** To see refund speed after an item comes back.
+      - Values end 14 days before the loaded data end to allow returns and refunds against these orders to arrive.
+      - For item counts, use [[return_rate_items]].
+      - For warehouse speed, use [[median_time_to_ship_in_hours]].
+      - **Recent orders** read low while slower refunds are pending within the 60-day return window.
+
+      **Formula:** Median of seconds from return receipt to the line's earliest return refund, divided by 86,400.
+      - One received refund return per row, on the order's day.
+      - Unpaid returns, exchanges, store credit, gift cards, cancelled and test orders left out.
+      - A few slow refunds have little effect on a median.
+
+      **Why it matters:** Refund delays leave customers without their money and can increase repeat service contacts.
+      **Also called:** time to refund, refund time, refund lead time
+      **Not the same as:** [[median_time_to_ship_in_hours]] measures how fast orders leave the warehouse, while this measures refunds.
+      **Caveats:** Unpaid returns, exchanges and store credit are left out. A few slow refunds have little effect on a median. Recent orders read low while slower refunds are still pending.
+      **Decisions:** Operations compares refund times by return reason and order month to decide which paid refunds need a closer handling review.
+      **When it moves:** Operations checks return reason and month first to see whether slow refunds cluster.
+      **Read it by:** dim_ecommerce_high_level__dates.calendar_date, return_reason, product_category
+    '''
+    definition: @aql fct_orders_base__returns.median_time_to_refund_in_days ;;
+  }
+}

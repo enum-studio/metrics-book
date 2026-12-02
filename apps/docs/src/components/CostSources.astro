@@ -1,0 +1,16 @@
+---
+// The cost page's outside sources, numbered as its note markers are: who
+// published each, the date, the sample and the caveat, and the link.
+import { detailParts } from "../../../site/src/lib/sources";
+import { costSources } from "../lib/cost-sources";
+---
+
+<ol class="cost-sources">
+  {
+    costSources().map((s) => (
+      <li id={s.id}>
+        {s.publisher}, <a href={s.href}>{s.title}</a>. {s.date}. {detailParts(s.detail).map((part) => (part.code ? <code>{part.text}</code> : part.text))}
+      </li>
+    ))
+  }
+</ol>

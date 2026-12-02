@@ -1,0 +1,143 @@
+@tag('label:marketing')
+@tag('template:ecommerce@1')
+Model fct_marketing_base__ad_spend {
+  type: 'table'
+  label: 'Ad spend'
+  description: '''One row per day, advertising platform and campaign: what each campaign cost and how many times its ads were shown and clicked, and the purchases the platform claims for it. It is the one place marketing spend is counted, so every spend metric agrees.'''
+  data_source_name: 'serve'
+  table_name: 'marts.fct_marketing_base__ad_spend'
+
+  dimension ad_spend_sk {
+    label: 'Ad spend SK'
+    type: 'text'
+    primary_key: true
+    description: '''Unique key for one day of one campaign on one platform.'''
+    definition: @sql {{ #SOURCE.ad_spend_sk }};;
+  }
+  dimension ad_spend_date {
+    label: 'Ad spend date'
+    type: 'date'
+    description: '''The UTC day the money was spent.'''
+    definition: @sql {{ #SOURCE.ad_spend_date }};;
+  }
+  dimension platform {
+    label: 'Platform'
+    type: 'text'
+    description: '''Where the money went. Values: 'google_ads', 'meta_ads', 'tiktok_ads', 'email' (the newsletter tool) and 'affiliate' (the affiliate network).'''
+    definition: @sql {{ #SOURCE.platform }};;
+  }
+  dimension campaign_id {
+    label: 'Campaign ID'
+    type: 'text'
+    description: '''Unique ID for the campaign on its platform. Orders from the campaign carry it as their landing campaign.'''
+    definition: @sql {{ #SOURCE.campaign_id }};;
+  }
+  dimension campaign_name {
+    label: 'Campaign name'
+    type: 'text'
+    description: '''The campaign's name as the marketing team knows it.'''
+    definition: @sql {{ #SOURCE.campaign_name }};;
+  }
+  dimension campaign_type {
+    label: 'Campaign type'
+    type: 'text'
+    description: '''What the campaign does. Values: 'search', 'shopping', 'prospecting' (new audiences), 'retargeting' (people who visited before), 'newsletter' and 'affiliate'.'''
+    definition: @sql {{ #SOURCE.campaign_type }};;
+  }
+  dimension utm_source {
+    label: 'UTM source'
+    type: 'text'
+    description: '''The source the campaign's links carry, such as 'google' or 'meta'. It matches the landing source of the orders the campaign brings.'''
+    definition: @sql {{ #SOURCE.utm_source }};;
+  }
+  dimension utm_medium {
+    label: 'UTM medium'
+    type: 'text'
+    description: '''The medium the campaign's links carry, such as 'cpc' or 'paid_social'. It matches the landing medium of the orders the campaign brings. Null means the links carry none.'''
+    definition: @sql {{ #SOURCE.utm_medium }};;
+  }
+  dimension channel {
+    label: 'Channel'
+    type: 'text'
+    description: '''The marketing channel the campaign belongs to, the same channel orders and web sessions carry, so the three break down alike. Values: 'paid_search', 'paid_social', 'email', 'affiliate', 'organic_search', 'referral', 'direct' and 'other'. Never null. Defined as a term on fct_orders_base__orders.'''
+    definition: @sql {{ #SOURCE.channel }};;
+  }
+  @tag('term')
+  @tag('template:ecommerce@1')
+  dimension is_paid_ads {
+    label: 'Is paid ads'
+    type: 'truefalse'
+    description: '''
+      True when the spend is on Google Ads, Meta Ads or TikTok Ads. False for email and affiliate spend.
+
+      **Aliases:** Paid ads, Paid advertising
+      **Not the same as:** Marketing spend, which also counts email and affiliate.
+    '''
+    definition: @sql {{ #SOURCE.is_paid_ads }};;
+  }
+  dimension impressions {
+    label: 'Impressions'
+    type: 'number'
+    description: '''How many times the ads were shown. 0 for email and affiliate.'''
+    definition: @sql {{ #SOURCE.impressions }};;
+  }
+  dimension clicks {
+    label: 'Clicks'
+    type: 'number'
+    description: '''How many times the ads were clicked.'''
+    definition: @sql {{ #SOURCE.clicks }};;
+  }
+  dimension marketing_spend_excl_vat_eur {
+    label: 'Marketing spend excl VAT EUR'
+    type: 'number'
+    description: '''What the campaign cost that day, excl VAT, in EUR. For affiliate campaigns it is the commission paid, and for email the newsletter tool's fee.'''
+    definition: @sql {{ #SOURCE.marketing_spend_excl_vat_eur }};;
+  }
+  dimension platform_conversions {
+    label: 'Platform conversions'
+    type: 'number'
+    description: '''How many purchases the platform claims for the campaign that day, by its own attribution. It is higher than the orders last-clicked to the campaign, except for email, where the two are equal.'''
+    definition: @sql {{ #SOURCE.platform_conversions }};;
+  }
+  dimension platform_conversion_value_excl_vat_eur {
+    label: 'Platform conversion value excl VAT EUR'
+    type: 'number'
+    description: '''What the purchases the platform claims were worth, excl VAT, in EUR, as the shop's pixel sends it.'''
+    definition: @sql {{ #SOURCE.platform_conversion_value_excl_vat_eur }};;
+  }
+  measure total_marketing_spend_excl_vat {
+    hidden: true
+    label: 'Total marketing spend excl VAT'
+    type: 'number'
+    description: 'Adds up the marketing spend excl VAT in EUR of every platform.'
+    definition: @aql sum(fct_marketing_base__ad_spend.marketing_spend_excl_vat_eur) ;;
+  }
+  measure total_platform_conversions {
+    hidden: true
+    label: 'Total platform conversions'
+    type: 'number'
+    description: 'Adds up the purchases the platforms claim for their campaigns.'
+    definition: @aql sum(fct_marketing_base__ad_spend.platform_conversions) ;;
+  }
+  measure total_platform_conversion_value_excl_vat {
+    hidden: true
+    label: 'Total platform conversion value excl VAT'
+    type: 'number'
+    description: 'Adds up the value excl VAT in EUR of the purchases the platforms claim.'
+    definition: @aql sum(fct_marketing_base__ad_spend.platform_conversion_value_excl_vat_eur) ;;
+  }
+  measure number_of_impressions {
+    hidden: true
+    label: 'Number of impressions'
+    type: 'number'
+    description: 'Adds up how many times the ads were shown.'
+    definition: @aql sum(fct_marketing_base__ad_spend.impressions) ;;
+  }
+  measure number_of_clicks {
+    hidden: true
+    label: 'Number of clicks'
+    type: 'number'
+    description: 'Adds up how many times the ads were clicked.'
+    definition: @aql sum(fct_marketing_base__ad_spend.clicks) ;;
+  }
+}

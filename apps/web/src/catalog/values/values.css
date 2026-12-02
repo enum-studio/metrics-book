@@ -1,0 +1,50 @@
+.table .values-number {
+  text-align: right;
+}
+.values-member {
+  display: inline-flex;
+  align-items: center;
+  color: var(--mb-ink);
+  text-align: left;
+  cursor: pointer;
+}
+.values-member[aria-pressed="true"] {
+  font-weight: 600;
+}
+.values-dot {
+  flex: none;
+  width: var(--space-2);
+  height: var(--space-2);
+  margin-right: var(--space-2);
+  border-radius: var(--radius-round);
+}
+.member-1 {
+  background: var(--mb-cat-1);
+}
+.member-2 {
+  background: var(--mb-cat-2);
+}
+.member-3 {
+  background: var(--mb-cat-3);
+}
+.member-4 {
+  background: var(--mb-cat-4);
+}
+.member-5 {
+  background: var(--mb-cat-5);
+}
+.member-6 {
+  background: var(--mb-cat-6);
+}
+.member-7 {
+  background: var(--mb-cat-7);
+}
+.member-8 {
+  background: var(--mb-cat-8);
+}
+.member-other {
+  background: var(--mb-chart-axis);
+}
+.values .table tbody tr {
+  cursor: pointer;
+}

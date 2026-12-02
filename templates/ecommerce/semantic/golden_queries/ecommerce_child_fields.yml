@@ -1,0 +1,12 @@
+- question: What contribution repeats for August 2026 order-cost dates on 1 August?
+  dataset: ecommerce_profit
+  aql: "explore { dimensions { c: fct_orders_base__order_costs.order_created_date } measures { total_expected_contribution_before_marketing_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01, fct_orders_base__order_costs.order_created_date == @2026-08-01 } }"
+  tolerance: 1.0e-06
+  expected:
+    - ["2026-08-01", "18789.0675"]
+- question: What contribution repeats for August 2026 returns ordered on 1 August?
+  dataset: ecommerce_profit
+  aql: "explore { dimensions { c: fct_orders_base__returns.order_created_date } measures { total_expected_contribution_before_marketing_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01, fct_orders_base__returns.order_created_date == @2026-08-01 } }"
+  tolerance: 1.0e-06
+  expected:
+    - ["2026-08-01", "18789.0675"]

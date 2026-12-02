@@ -1,0 +1,54 @@
+# The layer's config, merged into each model below (docs/standards/sql.md, Layers).
+anchors:
+  - &layer
+    meta:
+      &layer_meta {
+        metrics_book: { profile_every_hours: 24, profile_on_publish: true },
+      }
+    materialized: view
+    tags: ["template:ecommerce"]
+
+models:
+  - name: stg_conversion_rates_base__sample_ecommerce_rates
+    description: |
+      ### Description
+      One row per day and currency a rate was published for, from the sample_ecommerce source, with the rate against the base currency. The first stop for exchange rates, before any day without a rate is filled.
+
+      ### Transformation purpose
+      - **Pipeline layer**: Raw to clean
+      - **Transformation objectives**: Business names for every column, currency codes in upper case and a key for the day and currency
+      - **Pipeline position**: raw_sample_ecommerce.rates, then this model, then int_conversion_rates_base__fill_every_date
+
+      ### Key business logic
+      - **Main transformations**: Renaming, currency codes in upper case and a key made from the day and currency
+      - **Business rules implemented**: None; every published rate is kept here, currencies the project does not convert too
+      - **Edge cases**: No rates on weekends and bank holidays. A rate is units of the currency per one unit of the base currency, so 7.46 for DKK against EUR
+
+      ### Context
+      - **Key stakeholders**: The exchange rate dimension, and through it every model that converts money
+    config:
+      {
+        <<: *layer,
+        contract: { enforced: true },
+        meta: { <<: *layer_meta, labels: [sales] },
+      }
+    columns:
+      - name: published_exchange_rate_sk
+        data_type: string
+        description: Unique key for one currency's rate on one day it was published.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - unique
+          - not_null
+      - name: exchange_rate_published_date
+        data_type: date
+        description: The day the rate was published.
+      - name: base_currency_code
+        data_type: string
+        description: The currency the rate is quoted against, in upper case. EUR in the sample data.
+      - name: currency_code
+        data_type: string
+        description: The currency the rate is for, in upper case, such as DKK.
+      - name: exchange_rate
+        data_type: decimal(18,6)
+        description: Units of the currency that one unit of the base currency buys, such as 7.46 DKK for 1 EUR. Decimal with six places, never a float.

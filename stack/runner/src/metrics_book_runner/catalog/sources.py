@@ -1,0 +1,254 @@
+"""The catalog's source layer: the packages, resources, tables and columns dlt
+has loaded, read from the schema dlt keeps in the warehouse.
+
+Nothing of the project runs. A package's code is never imported (it is where
+a source's secrets are read), and nothing is written to the warehouse: dlt is
+asked for the schema it stored with the last load, through a destination that
+creates nothing (duckdb's is opened read-only), in a working directory that goes
+with this call.
+"""
+
+import json
+import tempfile
+from dataclasses import replace
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import dlt
+from dlt.common.destination import Destination
+from dlt.common.schema.utils import get_root_table
+
+from metrics_book.project import Schedule
+from metrics_book.project.labels import names
+from metrics_book.project.syncs import safe_input
+from metrics_book.record_publish import published_types
+from metrics_book.templates.library import library_root
+from metrics_book_runner.catalog.graph import (
+    Edge,
+    Graph,
+    GraphError,
+    Node,
+    raw_column_id,
+    raw_table_id,
+    resource_id,
+    source_id,
+)
+from metrics_book_runner.catalog.refresh_schedules import refresh_schedules
+from metrics_book_runner.jobs.load import PIPELINES_FOLDER, find_packages
+from metrics_book_runner.warehouses import Warehouse
+from metrics_book_runner.warehouses.native import malformed, strings
+
+
+def read_sources(
+    project_root: Path, warehouse: Warehouse, schedules: tuple[Schedule, ...] = ()
+) -> Graph:
+    """The source, resource, raw table and raw column nodes of each package in
+    the project's pipelines/, with the edges between them.
+
+    A package that has loaded nothing has its source node and no more. dlt's
+    own _dlt_* tables are left out; a table dlt made from a nested list is a
+    raw table of its own, joined to the table it came from.
+    """
+    graph = Graph()
+    packages = find_packages(project_root / PIPELINES_FOLDER)
+    if published_types(project_root):
+        packages.append("records")
+    records = warehouse.source_tables(packages)
+    if not isinstance(records, list) or len(records) != len(packages):
+        raise malformed(records)
+    plans = refresh_schedules(schedules, datetime.now(UTC))
+    for package, tables in zip(packages, records, strict=True):
+        timings = [entry.cron for entry in schedules if entry.job in ("chain", "load")]
+        graph.add_node(
+            Node(
+                source_id(package),
+                "source",
+                "source",
+                package,
+                attrs={
+                    "refresh_schedules": plans,
+                    **({"schedule": ", ".join(timings) + " UTC"} if timings else {}),
+                },
+            )
+        )
+        try:
+            _add_tables(graph, package, tables)
+            if (project_root / "access/anonymous.yml").is_file():
+                doc = (
+                    library_root() / "ecommerce/source_catalog.json"
+                    if package == "sample_ecommerce"
+                    else None
+                )
+            else:
+                doc = safe_input(
+                    project_root, f"pipelines/{package}/catalog.json", optional=True
+                )
+            if doc is not None and doc.is_file():
+                apply_source_docs(graph, package, json.loads(doc.read_text()))
+
+        except GraphError:
+            raise malformed(tables) from None
+    return graph
+
+
+def apply_source_docs(graph: Graph, package: str, doc: object) -> None:
+    if not isinstance(doc, dict) or set(doc) - {
+        "owner",
+        "description",
+        "grains",
+        "labels",
+    }:
+        raise ValueError("Invalid pipeline catalog metadata")
+    labels = doc.get("labels", [])
+    if not isinstance(labels, list) or names(labels) != labels or len(labels) > 20:
+        raise ValueError("Invalid pipeline catalog labels")
+    owner = doc.get("owner")
+    description = doc.get("description")
+    grains = doc.get("grains", {})
+    if (
+        (owner is not None and (not isinstance(owner, str) or len(owner) > 128))
+        or (
+            description is not None
+            and (not isinstance(description, str) or len(description) > 512)
+        )
+        or not isinstance(grains, dict)
+        or any(
+            not isinstance(value, str) or len(value) > 512 for value in grains.values()
+        )
+    ):
+        raise ValueError("Invalid pipeline catalog owner, description or grain")
+    source = graph.nodes[source_id(package)]
+    graph.nodes[source.id] = replace(
+        source,
+        description=description,
+        attrs={
+            **source.attrs,
+            **({"owner": owner} if owner else {}),
+            "labels": labels,
+        },
+    )
+    for name, grain in grains.items():
+        for key in (resource_id(package, name), raw_table_id(f"raw_{package}", name)):
+            if key in graph.nodes:
+                graph.nodes[key] = replace(graph.nodes[key], description=grain)
+
+
+def destination_tables(
+    destination: Destination[Any, Any] | None, packages: list[str]
+) -> object:
+    records = []
+    with tempfile.TemporaryDirectory(prefix="mb_catalog_dlt_") as directory:
+        for package in packages:
+            tables = []
+            if destination is not None:
+                pipeline = dlt.pipeline(
+                    pipeline_name=package,
+                    pipelines_dir=directory,
+                    destination=destination,
+                    dataset_name=f"raw_{package}",
+                )
+                pipeline.sync_destination()
+                if pipeline.schema_names:
+                    schema = pipeline.default_schema
+                    for name in sorted(schema.data_table_names()):
+                        table = schema.tables[name]
+                        tables.append(
+                            [
+                                name,
+                                table.get("parent"),
+                                get_root_table(schema.tables, name).get("resource"),
+                                [
+                                    [
+                                        key,
+                                        value["data_type"],
+                                        value.get("primary_key") is True,
+                                    ]
+                                    for key, value in schema.get_table_columns(
+                                        name
+                                    ).items()
+                                ],
+                                get_root_table(schema.tables, name).get(
+                                    "write_disposition"
+                                ),
+                            ]
+                        )
+            records.append(tables)
+    return records
+
+
+def _add_tables(graph: Graph, package: str, tables: object) -> None:
+    if not isinstance(tables, list):
+        raise malformed(tables)
+    parsed = {}
+    for row in tables:
+        if (
+            not isinstance(row, list)
+            or len(row) not in (4, 5)
+            or type(row[0]) is not str
+            or any(value is not None and type(value) is not str for value in row[1:3])
+            or not isinstance(row[3], list)
+            or row[0] in parsed
+        ):
+            raise malformed(row)
+        disposition = row[4] if len(row) == 5 else None
+        if disposition not in (None, "merge", "replace", "append", "skip"):
+            disposition = None
+        columns = []
+        for column in row[3]:
+            if not isinstance(column, list) or len(column) not in (2, 3):
+                raise malformed(column)
+            pair = strings(column[:2])
+            if len(pair) != 2:
+                raise malformed(column)
+            columns.append((pair[0], pair[1], len(column) == 3 and column[2] is True))
+        parsed[row[0]] = (row[1], row[2], columns, disposition)
+    for resource in sorted({row[1] for row in parsed.values() if row[1]}):
+        modes = {
+            row[3] for row in parsed.values() if row[1] == resource and row[0] is None
+        }
+        graph.add_node(
+            Node(
+                resource_id(package, resource),
+                "resource",
+                "source",
+                resource,
+                attrs={"write_disposition": next(iter(modes))}
+                if len(modes) == 1 and None not in modes
+                else {},
+            )
+        )
+        graph.add_edge(
+            Edge(
+                resource_id(package, resource), source_id(package), "table", "contains"
+            )
+        )
+    dataset = f"raw_{package}"
+    for name, (parent, owner, columns, _) in parsed.items():
+        table_node = raw_table_id(dataset, name)
+        graph.add_node(Node(table_node, "raw_table", "raw", name))
+        if parent is not None:
+            if parent not in parsed:
+                raise malformed(parent)
+            graph.add_edge(
+                Edge(table_node, raw_table_id(dataset, parent), "table", "child_table")
+            )
+        elif owner is not None:
+            graph.add_edge(
+                Edge(table_node, resource_id(package, owner), "table", "loads")
+            )
+        for column, kind, primary in columns:
+            column_node = raw_column_id(dataset, name, column)
+            graph.add_node(
+                Node(
+                    column_node,
+                    "raw_column",
+                    "raw",
+                    column,
+                    attrs={
+                        "dlt_type": kind,
+                        **({"primary_key": True} if primary else {}),
+                    },
+                )
+            )
+            graph.add_edge(Edge(column_node, table_node, "column", "contains"))

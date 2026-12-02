@@ -1,0 +1,348 @@
+import json
+from pathlib import Path
+
+import pytest
+import yaml
+from project_support import STACK
+from typer.testing import CliRunner
+
+from metrics_book.cli import app
+from metrics_book.project import ProjectError, parse_stack, parse_yaml
+
+SETTINGS = {
+    "bigquery": {
+        "project": "sample",
+        "location": "EU",
+        "reader_service_account": "reader",
+        "max_bytes_billed_per_query": 1,
+        "max_chain_runs_per_day": 24,
+    },
+    "snowflake": {
+        "account": "sample",
+        "database": "sample",
+        "warehouse": "sample",
+        "owner_user": "owner",
+        "owner_role": "owner",
+        "reader_user": "reader",
+        "reader_role": "reader",
+        "statement_timeout_seconds": 1,
+        "max_chain_runs_per_day": 24,
+    },
+}
+
+
+def stack_text(kind: str, settings: dict[str, object], cron: str = "0 * * * *") -> str:
+    document = parse_yaml("stack.yml", STACK)
+    document["warehouse"] = {"type": kind, "settings": settings}
+    document["schedules"][0]["cron"] = cron
+    return yaml.safe_dump(document)
+
+
+def test_hourly_chain_refuses_four_daily_runs() -> None:
+    with pytest.raises(ProjectError) as raised:
+        parse_stack(
+            stack_text("bigquery", SETTINGS["bigquery"] | {"max_chain_runs_per_day": 4})
+        )
+    message = str(raised.value)
+    assert "warehouse.settings.max_chain_runs_per_day" in message
+    assert "counted 24 daily billable runs; the limit is 4." in message
+    assert "lower" in message and "each run bills" in message
+
+
+@pytest.mark.parametrize("kind", SETTINGS)
+def test_cloud_settings_load_and_reject_unknown_keys(kind: str) -> None:
+    settings = SETTINGS[kind] | {
+        "threads": 2,
+        "extra_outbound_hosts": ["proxy.example.com"],
+    }
+    assert parse_stack(stack_text(kind, settings)).warehouse.settings == settings
+    with pytest.raises(ProjectError, match=r"warehouse.settings.typo: unknown key"):
+        parse_stack(stack_text(kind, settings | {"typo": 1}))
+
+
+@pytest.mark.parametrize(
+    "kind,key", [(kind, key) for kind, settings in SETTINGS.items() for key in settings]
+)
+def test_each_cloud_setting_is_required(kind: str, key: str) -> None:
+    with pytest.raises(ProjectError, match=f"'{key}' is a required property"):
+        parse_stack(
+            stack_text(kind, {k: v for k, v in SETTINGS[kind].items() if k != key})
+        )
+
+
+@pytest.mark.parametrize(
+    "kind,key",
+    [
+        (kind, key)
+        for kind, settings in SETTINGS.items()
+        for key, value in settings.items()
+        if isinstance(value, int)
+    ]
+    + [(kind, "threads") for kind in SETTINGS],
+)
+@pytest.mark.parametrize("value", [0, -1, 1.5, True, "1"])
+def test_budget_and_threads_are_positive_integers(
+    kind: str, key: str, value: object
+) -> None:
+    with pytest.raises(ProjectError, match=key):
+        parse_stack(stack_text(kind, SETTINGS[kind] | {key: value}))
+
+
+@pytest.mark.parametrize(
+    "host", ["https://example.com", "bad_host", "*.example.com", "host:443", ""]
+)
+def test_extra_hosts_are_hostnames(host: str) -> None:
+    with pytest.raises(ProjectError, match="extra_outbound_hosts"):
+        parse_stack(
+            stack_text(
+                "bigquery", SETTINGS["bigquery"] | {"extra_outbound_hosts": [host]}
+            )
+        )
+
+
+@pytest.mark.parametrize("kind", ["duckdb", "postgres"])
+def test_legacy_settings_and_unbudgeted_crons_are_unchanged(kind: str) -> None:
+    settings = {"arbitrary": {"nested": True}}
+    assert (
+        parse_stack(stack_text(kind, settings, "99 * * * *")).warehouse.settings
+        == settings
+    )
+
+
+@pytest.mark.parametrize("job", ["noop", "expire_query_results"])
+def test_each_chain_rounds_up_and_non_billing_core_jobs_do_not_count(job: str) -> None:
+    document = parse_yaml(
+        "stack.yml",
+        stack_text("bigquery", SETTINGS["bigquery"] | {"max_chain_runs_per_day": 1}),
+    )
+    entry = document["schedules"][0] | {"cron": "0 0 * * 1"}
+    document["schedules"] = [entry, entry | {"job": job, "cron": "* * * * *"}]
+    parse_stack(yaml.safe_dump(document))
+    document["schedules"].append(entry)
+    with pytest.raises(ProjectError, match="counted 2 daily billable runs"):
+        parse_stack(yaml.safe_dump(document))
+
+
+def test_gateway_traits_default_to_false() -> None:
+    from metrics_book.project.warehouse_traits import warehouse_gateway
+
+    assert all(warehouse_gateway(kind) for kind in SETTINGS)
+    assert not any(
+        warehouse_gateway(kind) for kind in ("duckdb", "postgres", "unknown")
+    )
+
+
+def test_warehouse_traits_keep_reserved_names_keyed_by_warehouse() -> None:
+    from metrics_book.project.warehouse_traits import warehouse_traits
+    from metrics_book.secrets.manifest import (
+        PROJECT_RESERVED_NAMES,
+        WAREHOUSE_DBT_SECRETS,
+    )
+
+    traits = warehouse_traits()
+    assert {kind: trait.dbt_secret_names for kind, trait in traits.items()} == {
+        "postgres": ("DBT_ENV_SECRET_WAREHOUSE_PASSWORD",),
+        "snowflake": ("DBT_ENV_SECRET_SNOWFLAKE_PRIVATE_KEY",),
+        "bigquery": (
+            "DBT_ENV_SECRET_BIGQUERY_PRIVATE_KEY",
+            "DBT_ENV_SECRET_BIGQUERY_PRIVATE_KEY_ID",
+            "DBT_ENV_SECRET_BIGQUERY_CLIENT_EMAIL",
+        ),
+    }
+    assert sorted(WAREHOUSE_DBT_SECRETS) == sorted(
+        name for trait in traits.values() for name in trait.dbt_secret_names
+    )
+    assert traits["snowflake"].fixed_environment_names == (
+        "SNOWFLAKE_DISABLE_PLATFORM_DETECTION",
+    )
+    assert all(
+        name in PROJECT_RESERVED_NAMES
+        for trait in traits.values()
+        for name in trait.fixed_environment_names
+    )
+
+
+def test_schedule_refusal_survives_cli_json(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("PROJECT_ROOT", str(tmp_path))
+    (tmp_path / "stack.yml").write_text(
+        stack_text("bigquery", SETTINGS["bigquery"] | {"max_chain_runs_per_day": 4})
+    )
+    result = CliRunner().invoke(app, ["secrets", "list", "--json"])
+    assert result.exit_code == 1
+    refusal = json.loads(result.stdout)["refusals"][0]
+    assert refusal["code"] == "warehouse.schedule_budget"
+    assert refusal["field"] == "warehouse.settings.max_chain_runs_per_day"
+    assert refusal["value"] == 24
+    assert "the limit is 4." in refusal["rule"]
+    assert "each run bills" in refusal["suggestion"]
+
+
+@pytest.mark.parametrize("kind", SETTINGS)
+@pytest.mark.parametrize("checkout", [False, True])
+def test_cloud_stack_file_selects_the_jobs_extra(
+    tmp_path: Path, repo_root: Path, kind: str, checkout: bool
+) -> None:
+    from metrics_book.dev.images import core_images
+    from metrics_book.dev.workspace import locate
+
+    (tmp_path / "stack.yml").write_text(stack_text(kind, SETTINGS[kind]))
+    workspace = locate(tmp_path, core=repo_root if checkout else None)
+    assert workspace.project.stack.warehouse.settings == SETTINGS[kind]
+    assert core_images(workspace).jobs_extra == kind
+
+
+@pytest.mark.parametrize("key", ["project", "location", "reader_service_account"])
+@pytest.mark.parametrize(
+    "value",
+    [
+        "{{ 'rendered_setting_marker' }}",
+        "a{b",
+        "a}b",
+        "a%b",
+        "a b",
+        "a\nb",
+        "a\tb",
+        "a/b",
+        "a#b",
+        "a?b",
+        "a\n",
+        "a\u00a0b",
+    ],
+)
+def test_settings_refuse_templates_and_delimiters(key: str, value: str) -> None:
+    with pytest.raises(ProjectError, match=key):
+        parse_stack(stack_text("bigquery", SETTINGS["bigquery"] | {key: value}))
+
+
+@pytest.mark.parametrize("key", ["project", "location"])
+def test_only_reader_setting_can_contain_at(key: str) -> None:
+    with pytest.raises(ProjectError, match=key):
+        parse_stack(stack_text("bigquery", SETTINGS["bigquery"] | {key: "a@b"}))
+
+
+@pytest.mark.parametrize(
+    "kind,key,maximum",
+    [
+        ("bigquery", "max_bytes_billed_per_query", 2**63 - 1),
+        ("bigquery", "max_chain_runs_per_day", 1440),
+        ("snowflake", "max_chain_runs_per_day", 1440),
+    ],
+)
+def test_spend_settings_have_schema_ceilings(kind: str, key: str, maximum: int) -> None:
+    parse_stack(stack_text(kind, SETTINGS[kind] | {key: maximum}))
+    for value in (maximum + 1, 10**30):
+        with pytest.raises(ProjectError, match=key):
+            parse_stack(stack_text(kind, SETTINGS[kind] | {key: value}))
+
+
+@pytest.mark.parametrize("kind", SETTINGS)
+@pytest.mark.parametrize(
+    "job", ["chain", "load", "transform", "build", "catalog", "bench", "acme_refresh"]
+)
+def test_each_billable_job_counts_toward_the_schedule_budget(
+    kind: str, job: str
+) -> None:
+    document = parse_yaml(
+        "stack.yml",
+        stack_text(kind, SETTINGS[kind] | {"max_chain_runs_per_day": 1}, "* * * * *"),
+    )
+    document["schedules"][0]["job"] = job
+    with pytest.raises(ProjectError) as caught:
+        parse_stack(yaml.safe_dump(document))
+    assert caught.value.refusals[0].value == 1440
+
+
+@pytest.mark.parametrize("kind", SETTINGS)
+def test_weekly_schedule_is_measured_on_its_busiest_day(kind: str) -> None:
+    with pytest.raises(ProjectError) as caught:
+        parse_stack(
+            stack_text(
+                kind, SETTINGS[kind] | {"max_chain_runs_per_day": 4}, "0 * * * 1"
+            )
+        )
+    assert caught.value.refusals[0].value == 24
+
+
+def test_different_weekdays_do_not_add_to_the_same_daily_budget() -> None:
+    document = parse_yaml(
+        "stack.yml",
+        stack_text(
+            "bigquery",
+            SETTINGS["bigquery"] | {"max_chain_runs_per_day": 1},
+            "0 0 * * 1",
+        ),
+    )
+    document["schedules"].append(document["schedules"][0] | {"cron": "0 0 * * 2"})
+    parse_stack(yaml.safe_dump(document))
+
+
+def test_different_billable_jobs_add_on_the_same_day() -> None:
+    document = parse_yaml(
+        "stack.yml",
+        stack_text(
+            "bigquery",
+            SETTINGS["bigquery"] | {"max_chain_runs_per_day": 24},
+            "0 * * * 1",
+        ),
+    )
+    document["schedules"].append(document["schedules"][0] | {"job": "transform"})
+    with pytest.raises(ProjectError) as caught:
+        parse_stack(yaml.safe_dump(document))
+    assert caught.value.refusals[0].value == 48
+
+
+@pytest.mark.parametrize("cron", ["* * 15 * *", "* * 1 1 *", "* * 29 2 *"])
+def test_monthly_annual_and_leap_day_peaks_are_budgeted(cron: str) -> None:
+    with pytest.raises(ProjectError) as caught:
+        parse_stack(
+            stack_text(
+                "bigquery", SETTINGS["bigquery"] | {"max_chain_runs_per_day": 1}, cron
+            )
+        )
+    assert caught.value.refusals[0].value == 1440
+
+
+def test_monthly_single_run_does_not_count_a_month_as_one_day() -> None:
+    parse_stack(
+        stack_text(
+            "bigquery",
+            SETTINGS["bigquery"] | {"max_chain_runs_per_day": 1},
+            "0 0 15 * *",
+        )
+    )
+
+
+def test_schedule_budget_checks_date_and_weekday_collisions_in_other_years() -> None:
+    document = parse_yaml(
+        "stack.yml",
+        stack_text(
+            "bigquery",
+            SETTINGS["bigquery"] | {"max_chain_runs_per_day": 1},
+            "0 0 14 3 *",
+        ),
+    )
+    document["schedules"].append(document["schedules"][0] | {"cron": "0 1 * * 5"})
+    with pytest.raises(ProjectError) as caught:
+        parse_stack(yaml.safe_dump(document))
+    assert caught.value.refusals[0].value == 2
+
+
+def test_optional_query_deadline_is_part_of_the_project_format() -> None:
+    stack = parse_stack(
+        stack_text("bigquery", SETTINGS["bigquery"] | {"job_timeout_seconds": 37})
+    )
+    assert stack.warehouse.settings["job_timeout_seconds"] == 37
+
+
+@pytest.mark.parametrize("deadline", [0, 3601, True])
+def test_query_deadline_refuses_an_unbounded_setting(deadline: object) -> None:
+    with pytest.raises(ProjectError, match="job_timeout_seconds"):
+        parse_stack(
+            stack_text(
+                "bigquery", SETTINGS["bigquery"] | {"job_timeout_seconds": deadline}
+            )
+        )

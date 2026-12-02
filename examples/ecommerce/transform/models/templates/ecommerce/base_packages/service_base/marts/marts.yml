@@ -1,0 +1,117 @@
+# The layer's config, merged into each model below (docs/standards/sql.md, Layers).
+anchors:
+  - &layer
+    meta:
+      &layer_meta {
+        metrics_book: { profile_every_hours: 24, profile_on_publish: true },
+      }
+    materialized: "{{ 'external' if target.type == 'duckdb' else 'table' }}"
+    tags: ["template:ecommerce"]
+
+  - &type_string string
+  - &type_timestamp "{{ 'datetime' if target.type == 'bigquery' else 'timestamp' }}"
+  - &type_date "{{ 'date' if target.type == 'bigquery' else 'date' }}"
+  - &type_double_precision "{{ 'float64' if target.type == 'bigquery' else 'double precision' }}"
+
+models:
+  - name: fct_service_base__complaints
+    description: |
+      ### Description
+      One row per customer service case: what the customer complained about on
+      an order, how they got in touch, when the shop first replied and when the
+      case was opened and resolved. It is the record of every case the service
+      team has handled.
+
+      ### Business purpose and context
+      - **Primary domain**: Customer service
+      - **Key stakeholders**: The service team for open cases and handling time; operations for late, damaged and wrong deliveries; the commercial team for product quality
+      - **Business need addressed**: How often customers complain, about what, through which channel, and how fast cases are closed
+
+      ### Data overview
+      - **Data grain**: One row per case
+      - **Coverage and scope**: Every case on any order, of any country and sales channel; the full history
+
+      ### Key business rules
+      - **Rules and calculations**: The cases are as the service team recorded them. Time to first response and time to resolve are the hours from the case being opened to the shop's first reply and to its resolution, never rounded
+      - **Edge cases**: A case is open until it has a resolution time, so that column and the time to resolve are empty for open cases. A case nobody has answered has no first reply and no time to first response. An order can have several cases, and most orders have none, so a join to orders repeats an order once per case. Cases on test orders stay in, because the service team counts every case
+
+      ### Usage
+      - **Primary use cases**: Complaint rate against orders, complaints by category and by contact channel, time to first response and time to resolve a case
+      - **Join to**: fct_orders_base__orders on order_id
+      - **Caveats**: Count cases per order before joining to orders, so no order is counted twice. The rate of complaints needs the number of orders from the orders mart
+    config:
+      <<: *layer
+      contract:
+        enforced: true
+      # The date the semantic layer filters on; DuckDB's marts are external
+      # Parquet and take no index (performance.md, Storage).
+      indexes: "{{ [{'columns': ['complaint_created_date']}] if target.type == 'postgres' else [] }}"
+      meta:
+        <<: *layer_meta
+        labels: [operations]
+    columns:
+      - name: complaint_id
+        data_type: *type_string
+        description: Unique ID for one customer service case.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - unique
+          - not_null
+      - name: order_id
+        data_type: *type_string
+        description: Unique ID for the order the case is about. Join to fct_orders_base__orders.
+      - name: complaint_created_timestamp
+        data_type: *type_timestamp
+        description: When the case was opened, in UTC.
+      - name: complaint_created_date
+        data_type: *type_date
+        description: The UTC day the case was opened.
+      - name: complaint_category
+        data_type: *type_string
+        description: >
+          What the customer complained about. Values: 'late_delivery' (the
+          parcel came after its promised date), 'damaged_item' (it arrived
+          broken), 'wrong_item' (another item than the one ordered),
+          'quality' (the item did not hold up), 'missing_item' (an item was not
+          in the parcel), 'other'.
+        tags: ["template:ecommerce"]
+      - name: contact_channel
+        data_type: *type_string
+        description: >
+          How the customer got in touch. Values: 'email', 'chat', 'phone'.
+        tags: ["template:ecommerce"]
+      - name: complaint_first_responded_timestamp
+        data_type: *type_timestamp
+        description: When the shop first replied to the customer, in UTC. Null means nobody has answered yet.
+      - name: complaint_resolved_timestamp
+        data_type: *type_timestamp
+        description: When the case was resolved, in UTC. Null means the case is still open.
+      - name: time_to_first_response_in_hours
+        data_type: *type_double_precision
+        description: Hours from the case being opened to the shop's first reply. Null until the shop has answered.
+      - name: time_to_resolve_in_hours
+        data_type: *type_double_precision
+        description: Hours from the case being opened to its resolution. Null while the case is open.
+
+unit_tests:
+  - name: response_and_resolution_times_count_hours_from_opening
+    description: >
+      Both times run from the moment the case was opened. A case still open has
+      no resolution time, and one nobody has answered has neither time.
+    model: fct_service_base__complaints
+    config: { tags: ["template:ecommerce"] }
+    given:
+      - input: ref('stg_service_base__complaints')
+        format: csv
+        rows: |
+          complaint_id,complaint_created_timestamp,complaint_first_responded_timestamp,complaint_resolved_timestamp
+          cmp_1,2026-09-01 10:00:00,2026-09-01 12:30:00,2026-09-02 10:00:00
+          cmp_2,2026-09-01 10:00:00,2026-09-01 10:15:00,
+          cmp_3,2026-09-01 10:00:00,,
+    expect:
+      format: csv
+      rows: |
+        complaint_id,time_to_first_response_in_hours,time_to_resolve_in_hours
+        cmp_1,2.5,24
+        cmp_2,0.25,
+        cmp_3,,

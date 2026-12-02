@@ -1,0 +1,222 @@
+"""Positive environment policies for the trusted lane processes."""
+
+import os
+import sys
+from collections.abc import Mapping, Sequence
+from contextvars import ContextVar
+from typing import Literal
+
+from metrics_book.project import Project, ProjectError, WarehouseConfig, load_project
+from metrics_book.project.notification_operations import NOTIFICATION_SECRET_NAMES
+from metrics_book.project.writes import connection_names
+from metrics_book.secrets import load_manifest
+from metrics_book.secrets.manifest import (
+    CORE_MANIFEST,
+    SYNC_DESTINATION_NAME,
+    read_entries,
+)
+from metrics_book_runner.context import (
+    SAMPLE_ENVIRONMENT_NAMES,
+    SYNC_ACCESS_NAMES,
+    SYNC_MASKING_NAMES,
+    SYNC_READER_NAMES,
+)
+from metrics_book_runner.warehouses import child_environment, warehouse_module
+
+# False explicitly embeds the CLI in a host that owns its process boundary.
+CONSOLE_ENTRY: ContextVar[bool | None] = ContextVar("console_entry", default=None)
+
+LaneEnvironment = Literal["build", "sync", "observer", "scheduler"]
+PUBLIC = frozenset(
+    {
+        "PATH",
+        "HOME",
+        "LANG",
+        "LC_CTYPE",
+        "LC_ALL",
+        "TZ",
+        "PROJECT_ROOT",
+        "GIT_SHA",
+        "LOG_LEVEL",
+        "PYTHONUNBUFFERED",
+        "PYTHONDONTWRITEBYTECODE",
+    }
+)
+if sys.platform == "darwin":
+    PUBLIC |= {"__CF_USER_TEXT_ENCODING"}
+
+MONITORING_SECRETS = frozenset({"VICTORIAMETRICS_PASSWORD", "GATUS_TOKEN"})
+MONITORING = frozenset({"VICTORIAMETRICS_URL", "GATUS_URL"}) | MONITORING_SECRETS
+BUILD_SECRETS = frozenset(
+    {
+        "DATABASE_URL",
+        "BACKUP_DATABASE_URL",
+        "OPENAI_API_KEY",
+        "GEMINI_API_KEY",
+        "REPORT_PREVIEW_PRIVATE_JWK",
+    }
+)
+BUILD = (
+    frozenset(
+        [
+            "MARTS_URI",
+            "BUILD_ARTIFACTS_URI",
+            "ANFRA_CONFIG_URI",
+            "MB_RUNNER_REQUEST_SOCKET",
+            "MB_SYNC_ENABLED",
+            "BACKUP_URI",
+            "BACKUP_AGE_RECIPIENT",
+            "REPORT_PREVIEW_API_URL",
+            "REPORT_PREVIEW_ASSETS_URI",
+            "PUBLIC_BASE_URL",
+            "PLAYWRIGHT_BROWSERS_PATH",
+            "RUNTIME__DLTHUB_TELEMETRY",
+        ]
+    )
+    | SAMPLE_ENVIRONMENT_NAMES
+    | BUILD_SECRETS
+)
+SYNC_WORKER_CREDENTIAL_NAMES = (
+    frozenset({"DATABASE_URL"})
+    | MONITORING_SECRETS
+    | SYNC_ACCESS_NAMES
+    | SYNC_READER_NAMES
+    | SYNC_MASKING_NAMES
+)
+SYNC = (
+    frozenset(
+        [
+            "MARTS_URI",
+            "BUILD_ARTIFACTS_URI",
+            "SYNC_STATE_URI",
+            "SYNC_API_ORIGIN",
+            "PUBLIC_BASE_URL",
+            "MB_SYNC_ENABLED",
+            "SYNC_DEFINITION_DIGEST",
+        ]
+    )
+    | SYNC_WORKER_CREDENTIAL_NAMES
+)
+NO_LANE = {
+    "INFISICAL_UNIVERSAL_AUTH_CLIENT_ID": "Entrypoint bootstrap only.",
+    "INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET": "Entrypoint bootstrap only.",
+}
+
+
+def lane_of(argv: Sequence[str]) -> LaneEnvironment:
+    if argv[0] == "supercronic":
+        return "scheduler"
+    if "sync-worker" in argv:
+        return "sync"
+    if "worker" in argv or "run" in argv:
+        return "build"
+    return "observer"
+
+
+def warehouse_build_names(config: WarehouseConfig) -> frozenset[str]:
+    module = warehouse_module(config)
+    return frozenset(
+        value
+        for attribute in (
+            "URL_VARIABLE",
+            "PUBLISHER_URL_VARIABLE",
+            "READER_URL_VARIABLE",
+            "OWNER_VARIABLE",
+            "READER_VARIABLE",
+            "BENCHMARK_URL_VARIABLE",
+            "DIAGNOSTICS_URL_VARIABLE",
+        )
+        if isinstance(value := getattr(module, attribute, None), str)
+    )
+
+
+def lane_environment(
+    lane: LaneEnvironment, project: Project | None, source: Mapping[str, str]
+) -> dict[str, str]:
+    if lane == "scheduler":
+        names = {"PATH", "TZ", "MB_RUNNER_REQUEST_SOCKET"}
+    else:
+        names = set(
+            PUBLIC | {"DATABASE_URL", "VICTORIAMETRICS_URL", "VICTORIAMETRICS_PASSWORD"}
+        )
+        if lane == "observer":
+            names.update({"MARTS_URI", "ANFRA_CONFIG_URI"})
+        elif lane in ("build", "sync"):
+            if project is None:
+                secrets = set()
+                entries = read_entries(CORE_MANIFEST, core=True)
+            else:
+                manifest = load_manifest(project.root)
+                secrets = {
+                    secret.name
+                    for secret in manifest.applying_to(project.stack).for_container(
+                        "jobs"
+                    )
+                }
+                entries = manifest.secrets
+            core = {secret.name for secret in entries if secret.core}
+            names.update(MONITORING)
+            if lane == "build":
+                names.update(
+                    name for name in BUILD if name not in core or name in secrets
+                )
+                if project is not None:
+                    names.update(
+                        warehouse_build_names(project.stack.warehouse) & secrets
+                    )
+                    names.update(
+                        child_environment(
+                            project.stack.warehouse, "dlt_pipeline", secrets
+                        ).inherited
+                    )
+                names.update(
+                    name
+                    for name in secrets
+                    if name.startswith(("SOURCES__", "DBT_ENV_SECRET_"))
+                )
+            else:
+                names.update(SYNC)
+                if project is not None:
+                    names.update(set(connection_names(project.root)) & secrets)
+                    names.update(
+                        name
+                        for channel, name in NOTIFICATION_SECRET_NAMES.items()
+                        if project.stack.notifications.get(channel) is True
+                        and name in secrets
+                    )
+                names.update(
+                    name
+                    for sync in (project.syncs if project is not None else ())
+                    for name in sync.destination.secret_names
+                    if name in secrets and SYNC_DESTINATION_NAME.fullmatch(name)
+                )
+    return {**{name: source[name] for name in names if name in source}, "MB_LANE": lane}
+
+
+def enter_lane(command: str) -> None:
+    console = CONSOLE_ENTRY.get()
+    if console is None:
+        sys.stderr.write("mbr: lane_entry_required\n")
+        raise SystemExit(1)
+    if not console:
+        return
+    lane = lane_of((command,))
+    try:
+        project = load_project()
+    except ProjectError as error:
+        sys.stderr.write(f"{error}\n")
+        raise SystemExit(2) from None
+    environment = lane_environment(lane, project, os.environ)
+    if os.environ.keys() != environment.keys() or os.environ.get("MB_LANE") != lane:
+        if "MB_LANE" in os.environ:
+            extra = sorted(os.environ.keys() - environment.keys())
+            missing = sorted(environment.keys() - os.environ.keys())
+            changed = ["MB_LANE"] if os.environ.get("MB_LANE") != lane else []
+            sys.stderr.write(
+                f"mbr: lane_environment_refused extra={extra!r} "
+                f"missing={missing!r} changed={changed!r}\n"
+            )
+            raise SystemExit(1)
+        from metrics_book_runner.entry import launch_lane
+
+        launch_lane(environment)

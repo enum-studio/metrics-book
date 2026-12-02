@@ -1,0 +1,83 @@
+@tag('label:sales')
+@tag('template:ecommerce@1')
+Model fct_planning_base__targets {
+  type: 'table'
+  label: 'Targets'
+  description: '''One row per source, planned metric, period, series and optional member: the value the shop plans to reach. It is where plans are kept as data, so reports can show actuals against plan.'''
+  data_source_name: 'serve'
+  table_name: 'marts.fct_planning_base__targets'
+
+  dimension target_sk {
+    label: 'Target SK'
+    type: 'text'
+    primary_key: true
+    description: '''Source key for one planned metric, period, series and optional member.'''
+    definition: @sql {{ #SOURCE.target_sk }};;
+  }
+  dimension metric_name {
+    label: 'Metric name'
+    type: 'text'
+    description: '''The metric planned, by the name it has in the semantic layer, such as 'total_net_sales_excl_vat'.'''
+    definition: @sql {{ #SOURCE.metric_name }};;
+  }
+  dimension series {
+    label: 'Series'
+    type: 'text'
+    description: '''Which plan the value belongs to. Values: 'budget'.'''
+    definition: @sql {{ #SOURCE.series }};;
+  }
+  dimension month_start_date {
+    label: 'Month start date'
+    type: 'date'
+    description: '''The first day of a legacy monthly target; null for a period target.'''
+    definition: @sql {{ #SOURCE.month_start_date }};;
+  }
+  dimension target_value {
+    label: 'Target value'
+    type: 'number'
+    description: '''The planned value for the period. EUR excl VAT for an amount, a count for number_of_orders and number_of_new_customers.'''
+    definition: @sql {{ #SOURCE.target_value }};;
+  }
+  dimension dimension_name {
+    label: 'Dimension name'
+    type: 'text'
+    hidden: true
+    description: 'The budget breakdown key, or null for a total.'
+    definition: @sql {{ #SOURCE.dimension_name }};;
+  }
+  dimension dimension_value {
+    label: 'Dimension value'
+    type: 'text'
+    hidden: true
+    description: 'The budgeted member, or null for a total.'
+    definition: @sql {{ #SOURCE.dimension_value }};;
+  }
+  dimension record_id {
+    label: 'Record id'
+    type: 'text'
+    hidden: true
+    description: 'Published record ID, or null for another source.'
+    definition: @sql {{ #SOURCE.record_id }};;
+  }
+  dimension period_start_date {
+    label: 'Period start date'
+    type: 'date'
+    hidden: true
+    description: 'First day of the period, inclusive.'
+    definition: @sql {{ #SOURCE.period_start_date }};;
+  }
+  dimension period_end_date {
+    label: 'Period end date'
+    type: 'date'
+    hidden: true
+    description: 'Last day of the period, inclusive.'
+    definition: @sql {{ #SOURCE.period_end_date }};;
+  }
+  measure total_target_value {
+    hidden: true
+    label: 'Total target value'
+    type: 'number'
+    description: 'Adds up the planned values. Amounts and counts share the column, so filter to one metric name first.'
+    definition: @aql sum(fct_planning_base__targets.target_value) ;;
+  }
+}

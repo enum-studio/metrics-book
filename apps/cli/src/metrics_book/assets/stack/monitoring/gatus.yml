@@ -1,0 +1,14 @@
+metrics: true
+storage:
+  type: sqlite
+  path: /data/store/gatus.db
+endpoints:
+  - name: health
+    group: api
+    url: http://api:3000/health
+    interval: 30s
+    conditions:
+      - "[STATUS] == 200"
+      - "[BODY].ok == true"
+      - "[BODY].anfra.ok == true"
+external-endpoints: []

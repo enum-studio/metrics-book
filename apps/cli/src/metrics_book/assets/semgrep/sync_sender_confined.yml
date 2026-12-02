@@ -1,0 +1,172 @@
+rules:
+  - id: sync-adapter-confined
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Sync adapters format data only. Import only the reviewed pure modules
+      and the bound sender; no network clients, processes or dynamic code.
+    paths:
+      include:
+        - "**/sync_adapters.py"
+        - "**/sync_adapters/**"
+        - "**/sync/adapters/**"
+      exclude:
+        - "**/tests/**"
+        - "**/assets/**"
+    pattern-either:
+      - patterns:
+          - pattern-either:
+              - pattern: import $MODULE
+              - pattern: from $MODULE import $NAME
+          - metavariable-regex:
+              metavariable: $MODULE
+              regex: '^(?!(?:(?:collections(?:\.abc)?|dataclasses|datetime|decimal|json|re|typing|metrics_book\.output\.refusal|metrics_book\.project\.sync_adapters|metrics_book_runner\.sync_sender)(?:\.| |$)|metrics_book\.output(?:\.codes| import codes)?$|metrics_book\.project(?:\.ProjectError| import ProjectError)?$)).+'
+      - pattern: __import__(...)
+      - pattern: eval(...)
+      - pattern: exec(...)
+      - pattern: compile(...)
+      - pattern: open(...)
+      - pattern: getattr(...)
+      - pattern: setattr(...)
+      - pattern: globals(...)
+      - pattern: locals(...)
+      - pattern: vars(...)
+      - pattern: $OBJECT.__dict__
+      - pattern: $OBJECT.__class__
+      - pattern: $OBJECT.__globals__
+      - pattern: __builtins__
+      - pattern: $OBJECT.__builtins__
+      - pattern: $OBJECT.__subclasses__
+      - pattern: $OBJECT.__mro__
+      - pattern: $OBJECT.__code__
+      - pattern: breakpoint(...)
+      - pattern: object.__setattr__(...)
+  - id: runner-network-confined
+    languages: [python]
+    severity: ERROR
+    message: Runner network and process access requires a named, reviewed exception.
+    paths:
+      include: ["/stack/runner/src/**"]
+      exclude:
+        # Exact exceptions keep new modules from acquiring an unreviewed client.
+        - "/stack/runner/src/metrics_book_runner/sync_sender.py" # Vetted HTTPS upserts.
+        - "/stack/runner/src/metrics_book_runner/entry.py" # Drop root to the worker uid through setpriv
+        - "/stack/runner/src/metrics_book_runner/report.py" # Report API HTTP.
+        - "/stack/runner/src/metrics_book_runner/catalog/embed.py" # Fixed embedding HTTP.
+        - "/stack/runner/src/metrics_book_runner/jobs/report_previews.py" # Preview HTTP and isolated renderer processes.
+        - "/stack/runner/src/metrics_book_runner/cli.py" # Supervise runner processes.
+        - "/stack/runner/src/metrics_book_runner/context.py" # Record isolated subprocess steps.
+        - "/stack/runner/src/metrics_book_runner/identity.py" # Start children only under an identity wrapper.
+        - "/stack/runner/src/metrics_book_runner/schedule.py" # Local AF_UNIX scheduling socket.
+        - "/stack/runner/src/metrics_book_runner/descendants.py" # Capability-free per-uid reaper through lane_command.
+        - "/stack/runner/src/metrics_book_runner/sync_monitoring.py" # Bounded observation child through sync_command.
+        - "/stack/runner/src/metrics_book_runner/sync_worker.py" # Sync lane supervisor of its own children.
+        - "/stack/runner/src/metrics_book_runner/warehouse_gateway.py" # The allowlist egress gateway itself.
+    pattern-either:
+      - patterns:
+          - pattern-either:
+              - pattern: import $MODULE
+              - pattern: from $MODULE import $NAME
+              - pattern: $MODULE(...)
+              - pattern: $MODULE.$METHOD(...)
+          - metavariable-regex:
+              metavariable: $MODULE
+              regex: '^(?:httpx|requests|urllib\.request|http\.client|aiohttp|socket|ssl|h11|subprocess)(?:\.|$)'
+      - pattern: from asyncio import open_connection
+      - pattern: asyncio.open_connection(...)
+      - pattern: asyncio.create_subprocess_exec(...)
+      - pattern: asyncio.create_subprocess_shell(...)
+      - pattern: $LOOP.create_connection(...)
+      - pattern-regex: 'from\s+(?:urllib\s+import\s+request|http\s+import\s+client)(?:\s+as\s+\w+)?'
+      - pattern-regex: '(?:os\.(?:system|popen|exec\w*|spawn\w*|posix_spawn\w*|fork\w*)\s*\(|from\s+os\s+import\s+(?:system|popen|exec\w*|spawn\w*|posix_spawn\w*|fork\w*)(?:\s+as\s+\w+)?|(?:import|from)\s+(?:pty|multiprocessing)(?:\s+as\s+\w+|\s+import\s+\w+)?)'
+  - id: runner-child-launch-confined
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Runner children start through identity's launchers only from named,
+      reviewed callers, so a new caller cannot gain a worker child unseen.
+    paths:
+      include: ["/stack/runner/src/**"]
+      exclude:
+        - "/stack/runner/src/metrics_book_runner/identity.py" # Defines the launchers.
+        - "/stack/runner/src/metrics_book_runner/cli.py" # Supervisor credential children.
+        - "/stack/runner/src/metrics_book_runner/context.py" # Recorded step children.
+        - "/stack/runner/src/metrics_book_runner/sync_worker.py" # Sync child over the protected pipe.
+        - "/stack/runner/src/metrics_book_runner/warehouses/__init__.py" # Published input ACL check child.
+        - "/stack/runner/src/metrics_book_runner/warehouses/duckdb.py" # Killable publish copy child.
+        - "/stack/runner/src/metrics_book_runner/warehouses/native.py" # Native parser child.
+    pattern-either:
+      - patterns:
+          - pattern-either:
+              - pattern: from metrics_book_runner.identity import $NAME
+              - pattern: metrics_book_runner.identity.$NAME
+          - metavariable-regex:
+              metavariable: $NAME
+              regex: "^(?:start_child|run_child|launch_child|start_with_credentials|start_sync)$"
+      - pattern: getattr(metrics_book_runner.identity, ...)
+      - pattern: vars(metrics_book_runner.identity)
+      - pattern: metrics_book_runner.identity.__dict__
+      # Semgrep does not resolve relative imports to the full module name.
+      - pattern-regex: '\bfrom\s*\.+\s*identity\s+import|\bfrom\s*\.+\s*import\b\s*(?:\([^)]*|[^\n]*)\bidentity\b'
+      - pattern-regex: 'from\s+metrics_book_runner\.identity\s+import\s+\*'
+      # Any sys.modules lookup naming the module, across lines too; aliasing
+      # sys.modules or importing it by name. A name built from parts is not caught.
+      - pattern-regex: 'sys\.modules\s*(?:\[|\.\w+\s*\()\s*["'']metrics_book_runner\.identity["'']'
+      - pattern-regex: '\bsys\.modules\b(?!\s*(?:\[|\.))'
+      - pattern-regex: '\bfrom\s+sys\s+import\s+(?:\([^)]*|[^\n]*)\bmodules\b'
+  - id: runner-dynamic-import-confined
+    languages: [python]
+    severity: ERROR
+    message: Runner dynamic imports require a named plugin-loader exception.
+    paths:
+      include: ["/stack/runner/src/**"]
+      exclude:
+        - "/stack/runner/src/metrics_book_runner/jobs/__init__.py" # Load core jobs by name
+        - "/stack/runner/src/metrics_book_runner/jobs/load.py" # Import the project's pipeline in the load child
+        - "/stack/runner/src/metrics_book_runner/warehouses/__init__.py" # Load the configured warehouse module
+    pattern-either:
+      - pattern: $IMPORTLIB.import_module(...)
+      - pattern: $IMPORTLIB.__import__(...)
+      - pattern: __import__(...)
+  - id: sync-sender-test-seams
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Production code imports SyncSender and SendResult only. DNS, dial, CA,
+      registry and mutable sender internals are confined to security tests.
+    paths:
+      include: ["**/*.py"]
+      exclude:
+        - "**/tests/**"
+        - "/stack/runner/src/metrics_book_runner/sync_sender.py"
+        - "**/assets/**"
+        - "**/.semgrep/**"
+    pattern-either:
+      - patterns:
+          - pattern: import $MODULE
+          - metavariable-regex:
+              metavariable: $MODULE
+              regex: '^metrics_book_runner\.sync_sender$'
+      - patterns:
+          - pattern: from metrics_book_runner import $NAME
+          - metavariable-regex:
+              metavariable: $NAME
+              regex: "^sync_sender$"
+      - pattern-regex: 'from\s+metrics_book_runner\.sync_sender\s+import\s+\*'
+      - patterns:
+          - pattern: from metrics_book_runner.sync_sender import $NAME
+          - metavariable-regex:
+              metavariable: $NAME
+              regex: "^(?!(?:SyncSender|SendResult|metrics_book_runner\\.sync_sender\\.(?:SyncSender|SendResult))$).+"
+      - patterns:
+          - pattern-either:
+              - pattern: setattr($SENDER, $ATTRIBUTE, ...)
+              - pattern: getattr($SENDER, $ATTRIBUTE, ...)
+          - metavariable-regex:
+              metavariable: $ATTRIBUTE
+              regex: '[''"](?:_connect|_resolve|_tls_context|_thread_call|ADAPTERS|_descriptor|_host)[''"]'
+      - pattern: $SENDER._connect
+      - pattern: $SENDER._resolve
+      - pattern: $SENDER._tls_context
+      - pattern: $SENDER._descriptor
+      - pattern: $SENDER._host

@@ -1,0 +1,48 @@
+@tag('label:customers')
+@tag('label:shopify')
+@tag('template:ecommerce@1')
+Model dim_customers_base__customers {
+  type: 'table'
+  label: 'Customers'
+  description: '''One row per customer: their email, the country they live in, when their customer record was created and whether they accept marketing. A customer record is created at the first order or earlier, at a newsletter sign-up, so a customer may have no order.'''
+  data_source_name: 'serve'
+  table_name: 'marts.dim_customers_base__customers'
+
+  dimension customer_id {
+    label: 'Customer ID'
+    type: 'text'
+    primary_key: true
+    description: '''Unique ID for the customer, such as cus_000001. Orders point to it with the same name.'''
+    definition: @sql {{ #SOURCE.customer_id }};;
+  }
+  dimension customer_created_timestamp {
+    label: 'Customer created timestamp'
+    type: 'datetime'
+    description: '''When the customer record was created, in UTC: at the customer's first order, or earlier at a newsletter sign-up. Never null.'''
+    definition: @sql {{ #SOURCE.customer_created_timestamp }};;
+  }
+  dimension customer_created_date {
+    label: 'Customer created date'
+    type: 'date'
+    description: '''The UTC day the customer record was created. For a newsletter sign-up this is before the first order, not the day of it.'''
+    definition: @sql {{ #SOURCE.customer_created_date }};;
+  }
+  dimension customer_email {
+    label: 'Customer email'
+    type: 'text'
+    description: '''The customer's email address, such as customer_<n>@example.com in the sample data. Personal: it carries the pii tag from the source, so anyone without the pii reader role sees a hash of it, can count distinct values and cannot filter, sort or sum it.'''
+    definition: @sql {{ #SOURCE.customer_email }};;
+  }
+  dimension customer_country_code {
+    label: 'Customer country code'
+    type: 'text'
+    description: '''Two-letter code of the country the customer lives in, in upper case, such as 'DK'. The sample data sells in Denmark, Sweden, Germany and the Netherlands; a shop that sells further adds more.'''
+    definition: @sql {{ #SOURCE.customer_country_code }};;
+  }
+  dimension has_marketing_consent {
+    label: 'Has marketing consent'
+    type: 'truefalse'
+    description: '''True if the customer accepts marketing, such as the newsletter. False means they have not agreed to it and must not be mailed. Today's choice, not the one at sign-up.'''
+    definition: @sql {{ #SOURCE.has_marketing_consent }};;
+  }
+}

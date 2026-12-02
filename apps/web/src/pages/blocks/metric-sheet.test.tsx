@@ -1,0 +1,550 @@
+import { DEFAULT_NUMBER_BRAND, formatValue } from "@metrics-book/charts";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { act, StrictMode } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, expect, it } from "vitest";
+import { ApiError } from "../../api/client";
+import { treeQuery, type Tree } from "../../api/catalog";
+import { metricQuery, type Metric } from "../../catalog/metric/queries";
+import { brandQuery, parseBrand } from "../../shell/brand";
+import { DEFAULT_LOOK } from "../../shell/brand-look.fixture";
+import { pagesSearch } from "../../url-state";
+import { pageFilters } from "../filters";
+import { tileQuery } from "./data";
+import { MetricCardContent } from "./metric-card/metric-card";
+import { useDialogs } from "../../shell/dialog-test";
+import { MetricSheetHost, useMetricSheetSearch } from "./metric-sheet";
+import { EquationContent } from "./equation/equation";
+
+Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+useDialogs();
+const FILTERS = pageFilters(
+  [],
+  {},
+  { today: "2026-11-25", weekStarts: "monday" },
+);
+const stamp = { git_sha: "abc", synced_at: "2026-11-24T00:00:00Z" };
+const tree: Tree = {
+  bridge: null,
+  domains: [
+    {
+      name: "sales",
+      metrics: ["sales", "orders"].map((name) => ({
+        name,
+        label: name === "sales" ? "Sales" : "Orders",
+        dataset: "shop",
+        tier: null,
+      })),
+    },
+  ],
+  datasets: [],
+  terms: [],
+  truncated: false,
+  catalog: stamp,
+};
+const moves = [
+  {
+    metric: "orders",
+    dataset: "shop",
+    label: "Orders",
+    importance: "high" as const,
+    direction: "same way" as const,
+    reason: "more orders bring more sales",
+  },
+];
+const sales = {
+  id: "metric:shop.sales",
+  name: "sales",
+  label: "Sales",
+  dataset: "shop",
+  definition: "Money taken, **before** refunds.",
+  when_to_use: "To follow demand.",
+  formula: "[[orders]] times the basket.",
+  aql: null,
+  format: "0",
+  tags: ["tier:driver", "importance:high", "owner:commercial"],
+  who_may_see: "Everyone who can read the shop dataset",
+  documentation: { "Why it matters": "The shop lives on it." },
+  moves_with: moves,
+  where_it_sits: {
+    parent: null,
+    siblings: [],
+    children: [{ metric: "orders", dataset: "shop", sign: 1 as const }],
+  },
+} as unknown as Metric;
+const orders = {
+  ...sales,
+  id: "metric:shop.orders",
+  name: "orders",
+  label: "Orders",
+  definition: "Orders placed.",
+  documentation: {},
+  moves_with: [],
+} as unknown as Metric;
+
+/** A metric whose formula is arithmetic over metric links, so the sheet draws it. */
+const revenue = {
+  ...sales,
+  id: "metric:shop.revenue",
+  name: "revenue",
+  label: "Revenue",
+  formula: "[[orders]] times [[basket]]",
+} as unknown as Metric;
+
+const treed = {
+  ...sales,
+  id: "metric:shop.treed",
+  name: "treed",
+  label: "Treed",
+  tree_edges: [
+    {
+      operator: "sum",
+      children: [
+        {
+          visible: true,
+          dataset: "shop",
+          metric: "orders",
+          label: "Orders",
+          sign: 1,
+          date: null,
+        },
+      ],
+    },
+  ],
+} as unknown as Metric;
+
+/** A metric whose definition names something the reader may not see. */
+const masked = {
+  ...sales,
+  id: "metric:shop.masked",
+  name: "masked",
+  label: "Masked",
+  formula: null,
+  aql: null,
+  definition_hidden: true,
+} as unknown as Metric;
+
+let strict = false;
+let root: Root;
+let client: QueryClient;
+afterEach(() => {
+  act(() => {
+    root.unmount();
+  });
+  client.clear();
+  document.body.replaceChildren();
+  strict = false;
+});
+
+function Guide() {
+  const { current, change } = useMetricSheetSearch();
+  return (
+    <MetricSheetHost
+      current={current}
+      change={change}
+      filters={FILTERS}
+      parameter={null}
+    >
+      <main>
+        <MetricCardContent
+          metric={sales}
+          tree={tree}
+          dataset="shop"
+          show={6}
+          owners={null}
+        />
+        <EquationContent metric={sales} tree={tree} dataset="shop" />
+        <button type="button" id="outside">
+          Outside
+        </button>
+      </main>
+    </MetricSheetHost>
+  );
+}
+
+async function open(
+  entry = "/guide",
+  prepare: (client: QueryClient) => void = () => undefined,
+) {
+  client = new QueryClient({
+    defaultOptions: { queries: { enabled: false, retry: false } },
+  });
+  client.setQueryData(treeQuery.queryKey, tree);
+  client.setQueryData(metricQuery("shop", "sales").queryKey, sales);
+  client.setQueryData(metricQuery("shop", "orders").queryKey, orders);
+  client.setQueryData(metricQuery("shop", "revenue").queryKey, revenue);
+  client.setQueryData(metricQuery("shop", "treed").queryKey, treed);
+  client.setQueryData(metricQuery("shop", "masked").queryKey, masked);
+  client.setQueryData(
+    brandQuery.queryKey,
+    parseBrand({
+      name: "Acme",
+      paths: {},
+      ...DEFAULT_NUMBER_BRAND,
+      ...DEFAULT_LOOK,
+    }),
+  );
+  for (const [metric, value, comparison] of [
+    ["sales", 1200, 1000],
+    ["orders", 30, 40],
+  ] as const)
+    client.setQueryData(
+      [
+        ...tileQuery({ dataset: "shop", metric }, FILTERS, null, false)
+          .queryKey,
+      ],
+      {
+        label: metric,
+        format: "0",
+        direction: "higher",
+        value,
+        comparison,
+        spark: [],
+      },
+    );
+  prepare(client);
+  const rootRoute = createRootRoute();
+  const guide = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "guide",
+    validateSearch: pagesSearch,
+    component: Guide,
+  });
+  const metricPage = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "catalog/metrics/$dataset/$metric",
+    component: () => <p>The metric page</p>,
+  });
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([guide, metricPage]),
+    history: createMemoryHistory({ initialEntries: [entry] }),
+  });
+  await act(async () => {
+    root = createRoot(document.body.appendChild(document.createElement("div")));
+    const app = (
+      <QueryClientProvider client={client}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>
+    );
+    root.render(strict ? <StrictMode>{app}</StrictMode> : app);
+    await router.load();
+  });
+  return router;
+}
+const sheet = () => document.querySelector<HTMLElement>("[data-side-sheet]");
+const moveLink = () =>
+  document.querySelector<HTMLAnchorElement>("[data-moves-with] a");
+const click = (element: Element, init: MouseEventInit = {}) =>
+  act(async () => {
+    element.dispatchEvent(
+      new MouseEvent("click", { bubbles: true, cancelable: true, ...init }),
+    );
+    await Promise.resolve();
+  });
+
+it("opens from a metric card link, sets ?metric= and fills the sheet in order", async () => {
+  const router = await open();
+  expect(sheet()).toBeNull();
+  await click(moveLink() ?? document.body);
+  expect(router.state.location.search).toEqual({ metric: "shop.orders" });
+  const body = sheet();
+  expect(body?.getAttribute("aria-label")).toBe("Orders");
+  expect(body?.textContent).toContain("Orders placed.");
+  expect(body?.querySelector("[data-sheet-value]")?.textContent).toContain(
+    "30",
+  );
+  expect(body?.textContent).toContain("View full page");
+  expect(
+    body?.querySelector('a[href="/catalog/metrics/shop/orders"]'),
+  ).not.toBeNull();
+});
+
+it("holds the sections in the standard's order, each written or Not written yet", async () => {
+  await open("/guide?metric=shop.sales");
+  const labels = [
+    ...(sheet()?.querySelectorAll("section[aria-label]") ?? []),
+  ].map((section) => section.getAttribute("aria-label"));
+  expect(labels).toEqual([
+    "Formula",
+    "Moves with",
+    "Why it matters",
+    "When to use",
+    "Not for",
+    "Not the same as",
+    "Decisions",
+    "When it moves",
+    "Caveats",
+    "Read it by",
+    "Also called",
+    "Who may see it",
+    "Business owner",
+  ]);
+  const text = (name: string) =>
+    sheet()?.querySelector(`section[aria-label="${name}"]`)?.textContent;
+  expect(text("Formula")).toContain("the basket");
+  expect(text("Why it matters")).toContain("The shop lives on it.");
+  expect(text("Caveats")).toContain("Not written yet");
+  expect(text("Who may see it")).toContain("Everyone who can read");
+});
+
+it("draws an arithmetic formula as a typeset formula, and prose as text", async () => {
+  await open("/guide?metric=shop.revenue");
+  const formula = sheet()?.querySelector('section[aria-label="Formula"]');
+  expect(formula?.querySelector('[data-formula="typeset"]')).not.toBeNull();
+  expect(formula?.textContent).toContain("Orders");
+  act(() => {
+    root.unmount();
+  });
+  document.body.replaceChildren();
+  client.clear();
+  await open("/guide?metric=shop.sales");
+  expect(
+    sheet()?.querySelector('section[aria-label="Formula"] [data-formula]'),
+  ).toBeNull();
+});
+
+it("draws the tree's formula as the page does, with the written explanation under it", async () => {
+  await open("/guide?metric=shop.treed");
+  const formula = sheet()?.querySelector('section[aria-label="Formula"]');
+  expect(
+    formula?.querySelector('[aria-label="Formula from the tree"]')?.textContent,
+  ).toBe("Treed = Orders");
+  expect(formula?.textContent).toContain("times the basket");
+});
+
+it("says the formula is not visible when the definition names something the reader may not see", async () => {
+  await open("/guide?metric=shop.masked");
+  const formula = sheet()?.querySelector('section[aria-label="Formula"]');
+  expect(formula?.textContent).toContain("Not visible to you");
+  expect(formula?.querySelector("[data-formula]")).toBeNull();
+});
+
+it("names the period under the value and formats it as a tile does", async () => {
+  await open("/guide?metric=shop.sales");
+  const body = sheet();
+  expect(body?.querySelector("[data-sheet-value] strong")?.textContent).toBe(
+    formatValue(
+      1200,
+      "0",
+      parseBrand({
+        name: "Acme",
+        paths: {},
+        ...DEFAULT_NUMBER_BRAND,
+        ...DEFAULT_LOOK,
+      }),
+    ),
+  );
+  expect(body?.querySelector("[data-guide-period]")?.textContent).toMatch(
+    /Nov 2026|against/,
+  );
+});
+
+it.each([403, 404])(
+  "says Not visible to you in place of the value, not a fault, when the value answers %i",
+  async (status) => {
+    await open("/guide?metric=shop.sales", (made) => {
+      made
+        .getQueryCache()
+        .build(made, {
+          queryKey: tileQuery(
+            { dataset: "shop", metric: "sales" },
+            FILTERS,
+            null,
+            false,
+          ).queryKey,
+        })
+        .setState({
+          status: "error",
+          error: new ApiError(status, "forbidden", "No"),
+          errorUpdateCount: 1,
+          errorUpdatedAt: Date.now(),
+        });
+    });
+    const value = sheet()?.querySelector("[data-not-visible]");
+    expect(value?.textContent).toBe("Not visible to you");
+    expect(sheet()?.textContent).not.toContain("Could not");
+  },
+);
+
+it.each([403, 404])(
+  "says a metric the reader may not see is not visible, not a fault (%i)",
+  async (status) => {
+    await open("/guide?metric=shop.secret", (made) => {
+      made
+        .getQueryCache()
+        .build(made, { queryKey: metricQuery("shop", "secret").queryKey })
+        .setState({
+          status: "error",
+          error: new ApiError(status, "not_found", "No such metric"),
+          errorUpdateCount: 1,
+          errorUpdatedAt: Date.now(),
+        });
+    });
+    expect(sheet()?.textContent).toContain("Not visible to you");
+    expect(sheet()?.textContent).toContain("does not exist, or you do not");
+    expect(sheet()?.textContent).not.toContain("Something went wrong");
+  },
+);
+
+it("opens on a deep link and swaps the metric from a link inside it", async () => {
+  const router = await open("/guide?metric=shop.sales");
+  const before = sheet();
+  expect(sheet()?.getAttribute("aria-label")).toBe("Sales");
+  const inner = sheet()?.querySelector<HTMLAnchorElement>(
+    "[data-moves-with] a",
+  );
+  expect(inner?.textContent).toBe("Orders");
+  await click(inner ?? document.body);
+  expect(router.state.location.search).toEqual({ metric: "shop.orders" });
+  expect(document.querySelectorAll("[data-side-sheet]")).toHaveLength(1);
+  expect(sheet()).toBe(before);
+  expect(sheet()?.getAttribute("aria-label")).toBe("Orders");
+});
+
+it("closes on Escape and returns focus to the link that opened it", async () => {
+  const router = await open();
+  const opener = moveLink();
+  opener?.focus();
+  await click(opener ?? document.body);
+  expect(sheet()).not.toBeNull();
+  expect(document.activeElement).toBe(sheet());
+  await act(async () => {
+    sheet()?.dispatchEvent(new Event("cancel", { cancelable: true }));
+    await Promise.resolve();
+  });
+  expect(sheet()).toBeNull();
+  expect(router.state.location.search).toEqual({});
+  expect(document.activeElement).toBe(opener);
+});
+
+it("returns focus to the opener on close under StrictMode", async () => {
+  strict = true;
+  await open();
+  const opener = moveLink();
+  opener?.focus();
+  await click(opener ?? document.body);
+  expect(sheet()).not.toBeNull();
+  await act(async () => {
+    sheet()?.dispatchEvent(new Event("cancel", { cancelable: true }));
+    await Promise.resolve();
+  });
+  expect(sheet()).toBeNull();
+  expect(document.activeElement).toBe(opener);
+});
+
+it("lands on the page's main content when the element that had focus is gone", async () => {
+  await open("/guide?metric=shop.sales");
+  await click(sheet()?.querySelector('[aria-label="Close"]') ?? document.body);
+  expect(sheet()).toBeNull();
+  expect(document.activeElement).toBe(document.querySelector("main"));
+});
+
+it("closes from its Close button and from the scrim", async () => {
+  await open("/guide?metric=shop.sales");
+  await click(sheet()?.querySelector('[aria-label="Close"]') ?? document.body);
+  expect(sheet()).toBeNull();
+  await open("/guide?metric=shop.sales");
+  await click(sheet() ?? document.body);
+  expect(sheet()).toBeNull();
+});
+
+it.each([
+  { metaKey: true },
+  { ctrlKey: true },
+  { shiftKey: true },
+  { altKey: true },
+  { button: 1 },
+])("leaves a click with %o to the browser", async (init) => {
+  const router = await open();
+  const link = moveLink();
+  const seen = new MouseEvent("click", {
+    bubbles: true,
+    cancelable: true,
+    ...init,
+  });
+  await act(async () => {
+    link?.dispatchEvent(seen);
+    await Promise.resolve();
+  });
+  expect(seen.defaultPrevented).toBe(false);
+  expect(sheet()).toBeNull();
+  expect(router.state.location.search).toEqual({});
+  expect(link?.getAttribute("href")).toBe("/catalog/metrics/shop/orders");
+});
+
+it("keeps the page's other search, pushes on open, replaces on swap and close", async () => {
+  const router = await open("/guide?region=north");
+  const entries = router.history.length;
+  await click(moveLink() ?? document.body);
+  expect(router.state.location.search).toEqual({
+    region: "north",
+    metric: "shop.orders",
+  });
+  expect(router.history.length).toBe(entries + 1);
+  await act(async () => {
+    router.history.replace("/guide?region=north&metric=shop.sales");
+    await router.load();
+  });
+  const inner = sheet()?.querySelector<HTMLAnchorElement>(
+    "[data-moves-with] a",
+  );
+  await click(inner ?? document.body);
+  expect(router.state.location.search).toEqual({
+    region: "north",
+    metric: "shop.orders",
+  });
+  expect(router.history.length).toBe(entries + 1);
+  await click(sheet()?.querySelector('[aria-label="Close"]') ?? document.body);
+  expect(router.state.location.search).toEqual({ region: "north" });
+  expect(router.history.length).toBe(entries + 1);
+  await act(async () => {
+    router.history.back();
+    await Promise.resolve();
+  });
+  expect(router.state.location.search).toEqual({ region: "north" });
+  expect(sheet()).toBeNull();
+});
+
+it("opens from an equation card", async () => {
+  const router = await open();
+  const card = document.querySelector<HTMLAnchorElement>("[data-equation] a");
+  await click(card ?? document.body);
+  expect(router.state.location.search).toEqual({ metric: "shop.orders" });
+});
+
+it("copies the key from its footer", async () => {
+  const written: string[] = [];
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: {
+      writeText: (text: string) => {
+        written.push(text);
+        return Promise.resolve();
+      },
+    },
+  });
+  await open("/guide?metric=shop.sales");
+  const copy = [...(sheet()?.querySelectorAll("button") ?? [])].find((button) =>
+    button.textContent.includes("Copy key"),
+  );
+  await click(copy ?? document.body);
+  expect(written).toEqual(["shop.sales"]);
+});
+
+it("ignores cancel and close events that come from a dialog inside it", async () => {
+  await open("/guide?metric=shop.sales");
+  const inner = sheet()?.querySelector("h2") ?? document.body;
+  await act(async () => {
+    for (const type of ["cancel", "close"])
+      inner.dispatchEvent(new Event(type, { bubbles: true, cancelable: true }));
+    await Promise.resolve();
+  });
+  expect(sheet()).not.toBeNull();
+});

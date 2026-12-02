@@ -1,0 +1,160 @@
+---
+// /ask/apps/: data apps, which the docs and the CLI call reports. Every rule
+// here is apps/cli/src/metrics_book/help_topics/reports.md (`mb help
+// reports`); the code samples are the Executive flash report of the test
+// reports, stack/testkit/fixtures/reports/ecommerce/executive/ (flash.html
+// and _meta.yaml), quoted line for line. The ecommerce template ships no
+// HTML report, so the page says where the example comes from. mb reports
+// preview's output keys: apps/cli/src/metrics_book/commands/reports.py.
+// test_ask_pages.py holds these against the files.
+import Closing from "../../components/Closing.astro";
+import Page from "../../components/Page.astro";
+import Code from "../../components/ask/Code.astro";
+import KeyRows from "../../components/ask/KeyRows.astro";
+import Faq from "../../components/product/Faq.astro";
+import FeatureRow from "../../components/product/FeatureRow.astro";
+import FeatureRows from "../../components/product/FeatureRows.astro";
+import Follow from "../../components/product/Follow.astro";
+import Lead from "../../components/product/Lead.astro";
+import ProductHero from "../../components/product/ProductHero.astro";
+import SecurityGrid from "../../components/product/SecurityGrid.astro";
+import WorksWith from "../../components/product/WorksWith.astro";
+import { LINKS } from "../../links";
+
+const title = "Data apps: small tools on the governed metrics | Metrics Book";
+const description =
+  "A data app is an HTML file in your project that asks for governed metrics by name. Your agent writes it, mb check compiles every query, and each reader opens it with their own access.";
+
+const query = `const app = Anfra.createApp({ title: "Executive flash" });
+const netSalesByMonth = app.createQuery("netSalesByMonth", {
+  dataset: "ecommerce_sales",
+  aql: \`
+  explore {
+    dimensions { period: dim_ecommerce_high_level__dates.calendar_date | month() }
+    measures {
+      <b>value: total_net_sales_excl_vat,</b>
+      value_year_before: total_net_sales_excl_vat | relative_period(dim_ecommerce_high_level__dates.calendar_date, interval(-1 year)),
+      plan: plan_total_net_sales_excl_vat,
+    }
+    sorts { period asc }
+  }
+\`,
+});`;
+
+const queries = [
+  ["newest", "ecommerce_sales"],
+  ["sales", "ecommerce_sales"],
+  ["customers", "ecommerce_customers"],
+  ["profit", "ecommerce_profit"],
+  ["marketing", "ecommerce_marketing"],
+  ["netSalesByMonth", "ecommerce_sales"],
+  ["netSalesToDate", "ecommerce_sales"],
+  ["contributionByMonth", "ecommerce_profit"],
+  ["byCustomerType", "ecommerce_sales"],
+  ["byChannel", "ecommerce_sales"],
+] as const;
+
+const meta = `apps:
+  flash.html:
+    name: Executive flash
+    audience: [viewer]
+    owner: data@example.com
+    template: ecommerce@1
+    order: 1`;
+
+const refused = [
+  ["report.no_description", "no description in its <head>"],
+  ["a stale palette block", "run mb fmt to write it again"],
+  ["a colour literal", "colours come from the palette"],
+  ["an unlisted report", "list it in _meta.yaml"],
+  ["a query anfra cannot compile", "fix the AQL or the dataset"],
+] as const;
+
+const preview = `<span class="p">$</span> mb check
+<span class="p">$</span> mb reports list --json
+<span class="p">$</span> mb reports preview executive/flash.html \\
+    --theme dark --out flash.png --json
+{
+  <span class="k">"command"</span>: "reports preview",
+  <span class="k">"ok"</span>: true,
+  <span class="k">"changed"</span>: ["flash.png"],
+  <span class="k">"path"</span>: "flash.png",
+  <span class="k">"bytes"</span>: …,
+  <span class="k">"role"</span>: …,
+  <span class="p">…</span>
+}`;
+
+const faq = [
+  {
+    q: "Do I have to write the code myself?",
+    a: "No. Your agent writes it: <code>mb skills sync</code> installs anfra's build-data-app skill, which knows the SDK, and <code>mb help reports</code> gives the rules that are ours.",
+  },
+  {
+    q: "What is the difference from a dashboard Page?",
+    a: "A Page is a YAML file of built-in blocks, such as tiles, trends and tables. A data app is free-form HTML for a tool the blocks do not cover, such as a flash report or a planner.",
+  },
+  {
+    q: "Can an app see more than its reader?",
+    a: "No. Opening an app never grants data. Every query passes the same dataset check as any other, so a reader sees only what their roles may query.",
+  },
+  {
+    q: "Does the sample project include one?",
+    a: "Not yet. The ecommerce template ships dashboards as Pages. The example on this page is the Executive flash report from Metrics Book's own test reports.",
+  },
+];
+---
+
+<Page title={title} description={description} path="/ask/apps/">
+  <ProductHero
+    eyebrow="Data apps"
+    title="Data apps on your governed metrics"
+    cta={{ label: "Start with the quickstart", href: LINKS.quickstart }}
+    link={{ label: "Build a data app", href: LINKS.buildDataApp }}
+  >
+    Your agent writes a small HTML app that asks for metrics by name, and mb check compiles every query first.
+    <Fragment slot="show">
+      <Code name="semantic/apps/executive/flash.html, shortened" html={query} />
+      <p class="cap">From the Executive flash report in Metrics Book's test reports.</p>
+    </Fragment>
+  </ProductHero>
+
+  <Lead id="how" title="Apps ask for metrics, never for tables">
+    Each query is AQL against a governed dataset, and the API decides it before anfra runs it.
+    <Follow slot="thread"><code>total_net_sales_excl_vat</code> by month, beside the year before and the plan</Follow>
+    <KeyRows slot="show" name="The flash report's ten queries, each against a governed dataset" rows={queries} />
+  </Lead>
+
+  <FeatureRows id="features" title="Ship an app as safely as a definition">
+    <Fragment slot="intro">An app is listed, checked and reviewed in git like any definition before a reader opens it.</Fragment>
+    <FeatureRow id="listed" title="List each app with an owner">
+      The nearest _meta.yaml gives each app a name, an owner and the roles that may open it.
+      <Code slot="show" name="semantic/apps/executive/_meta.yaml, shortened" html={meta} />
+    </FeatureRow>
+    <FeatureRow id="checked" title="Compile every query before it ships">
+      mb check runs each query and filter through anfra and refuses an app that would break on a reader's screen.
+      <KeyRows slot="show" name="Some of what mb check refuses" rows={refused} />
+    </FeatureRow>
+    <FeatureRow id="preview" title="Preview an app as a PNG">
+      Once deployed, mb reports preview downloads a stored render, light or dark, for your agent to look at.
+      <Code slot="show" terminal name="Checking and previewing the flash report, the output shortened" html={preview} exit="exit 0">
+        Output shortened. Previews come from the deployment's stored renders.
+      </Code>
+    </FeatureRow>
+  </FeatureRows>
+
+  <WorksWith
+    items={[
+      { name: "anfra", role: "Makes the Data Apps and their SDK" },
+      { name: "Claude Code", role: "Writes apps with anfra's skill" },
+      { name: "Codex", role: "Writes apps with anfra's skill" },
+      { name: "Cursor", role: "Writes apps with anfra's skill" },
+      "Cerbos",
+    ]}
+  />
+
+  <SecurityGrid />
+
+  <Faq items={faq} />
+
+  <Closing />
+</Page>

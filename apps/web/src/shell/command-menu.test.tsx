@@ -1,0 +1,229 @@
+import { act } from "react";
+import { afterEach, expect, it } from "vitest";
+import { shellQuery } from "../pages/data";
+import { close, openAt, SHELL } from "../pages/test-open";
+import { press, useDialogs } from "./dialog-test";
+
+useDialogs();
+afterEach(() => {
+  close();
+});
+
+const menu = () => {
+  const found = document.querySelector<HTMLDialogElement>(
+    'dialog[aria-label="Search and commands"]',
+  );
+  if (found === null) throw new Error("no command menu");
+  return found;
+};
+const field = () => {
+  const found = menu().querySelector<HTMLInputElement>("[role=combobox]");
+  if (found === null) throw new Error("no command field");
+  return found;
+};
+const groups = () =>
+  [...menu().querySelectorAll("[role=listbox] > [role=group]")].map((group) =>
+    group.getAttribute("aria-label"),
+  );
+const options = () => [...menu().querySelectorAll("[role=option]")];
+const labels = () =>
+  options().map(
+    (option) => option.querySelector(".command-label")?.textContent,
+  );
+const selected = () =>
+  menu().querySelector("[role=option][aria-selected=true] .command-label")
+    ?.textContent;
+
+function openMenu() {
+  act(() => {
+    press("k", window, { metaKey: true });
+  });
+}
+
+async function type(value: string) {
+  const input = field();
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    )?.set?.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    // The metric search waits 150 ms after the last key.
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  });
+}
+
+it("opens on ⌘K with Go to and Actions, the field focused", async () => {
+  await openAt("/catalog");
+  expect(menu().open).toBe(false);
+  openMenu();
+  expect(menu().open).toBe(true);
+  expect(document.activeElement).toBe(field());
+  expect(groups()).toEqual(["Go to", "Actions"]);
+  expect(labels()).toEqual(
+    expect.arrayContaining([
+      "Sales overview",
+      "How it works",
+      "Catalog",
+      "Search",
+      "Alerts",
+      "Reports",
+      "Copy link to this page",
+      "Keyboard shortcuts",
+    ]),
+  );
+  // An entity page is reached from its rows, never from the menu.
+  expect(labels()).not.toContain("Partner");
+  // The filter bar's actions belong to a dashboard page.
+  expect(labels()).not.toContain("Add a filter");
+  expect(field().getAttribute("aria-activedescendant")).toBe(options()[0]?.id);
+});
+
+it("filters pages and actions, marks the matching letters, and ends with search everything", async () => {
+  await openAt("/catalog");
+  openMenu();
+  await type("cat");
+  expect(groups()).toEqual(["Pages", "Search"]);
+  expect(labels()).toEqual(["Catalog", 'Search everything for "cat"']);
+  expect(options()[0]?.querySelector("mark")?.textContent).toBe("Cat");
+  await type("dark");
+  expect(labels()).toEqual([
+    "Use the dark theme",
+    'Search everything for "dark"',
+  ]);
+});
+
+it("lists matching metrics from the search API", async () => {
+  await openAt("/catalog", (client) => {
+    client.setQueryData(["search", "command-menu", "net"], {
+      anchors: [
+        {
+          id: "metric:shop.net_sales",
+          name: "shop.net_sales",
+          kind: "metric",
+          aliases: [],
+          from_template: false,
+          score: 0.9,
+          summary: "",
+        },
+      ],
+      mode: "words",
+      truncated: false,
+    });
+  });
+  openMenu();
+  await type("net");
+  expect(groups()).toContain("Metrics");
+  const metric = options().find(
+    (option) => option.getAttribute("title") === "shop.net_sales",
+  );
+  expect(metric?.querySelector(".command-kind")?.textContent).toBe("Metric");
+});
+
+it("moves with the arrow keys and the pointer, and Enter runs the active row", async () => {
+  const { router } = await openAt("/catalog");
+  openMenu();
+  await type("rep");
+  expect(selected()).toBe("Reports");
+  act(() => {
+    press("ArrowDown", field());
+  });
+  expect(selected()).toBe('Search everything for "rep"');
+  act(() => {
+    press("ArrowDown", field());
+  });
+  expect(selected()).toBe("Reports");
+  act(() => {
+    press("ArrowUp", field());
+  });
+  expect(selected()).toBe('Search everything for "rep"');
+  act(() => {
+    options()[0]?.dispatchEvent(
+      new MouseEvent("pointermove", { bubbles: true }),
+    );
+  });
+  expect(selected()).toBe("Reports");
+  expect(field().getAttribute("aria-activedescendant")).toBe(options()[0]?.id);
+  await act(async () => {
+    press("Enter", field());
+    await router.load();
+  });
+  expect(menu().open).toBe(false);
+  expect(router.state.location.pathname).toBe("/reports");
+});
+
+it("opens /search with the query from its last row", async () => {
+  const { router } = await openAt("/catalog");
+  openMenu();
+  await type("net sales");
+  act(() => {
+    press("End", field());
+  });
+  expect(selected()).toBe('Search everything for "net sales"');
+  await act(async () => {
+    press("Enter", field());
+    await router.load();
+  });
+  expect(router.state.location.pathname).toBe("/search");
+  expect(router.state.location.search).toMatchObject({ q: "net sales" });
+});
+
+it("drives the dashboard's filter bar through the mb:filter-command event", async () => {
+  await openAt("/pages/sales/overview");
+  const actions: unknown[] = [];
+  const listen = (event: Event) => {
+    if (event instanceof CustomEvent) actions.push(event.detail);
+  };
+  window.addEventListener("mb:filter-command", listen);
+  try {
+    openMenu();
+    expect(labels()).toEqual(
+      expect.arrayContaining([
+        "Change the period",
+        "Add a filter",
+        "Compare, on or off",
+      ]),
+    );
+    await type("filter");
+    expect(selected()).toBe("Add a filter");
+    act(() => {
+      press("Enter", field());
+    });
+    expect(menu().open).toBe(false);
+    expect(actions).toEqual([{ action: "add-filter" }]);
+  } finally {
+    window.removeEventListener("mb:filter-command", listen);
+  }
+});
+
+it("closes on Escape", async () => {
+  await openAt("/catalog");
+  openMenu();
+  act(() => {
+    press("Escape", field());
+  });
+  expect(menu().open).toBe(false);
+});
+
+it("marks matches as elements and never parses a label as HTML", async () => {
+  await openAt("/catalog", (client) => {
+    const shell = structuredClone(SHELL);
+    const page = shell.groups[0]?.pages[0];
+    if (page === undefined) throw new Error("no page");
+    page.title = "Sales <b>overview</b> & <img src=x>";
+    client.setQueryData(shellQuery.queryKey, shell);
+  });
+  openMenu();
+  await type("overview");
+  const row = options().find((option) =>
+    option.textContent.includes("Sales <b>"),
+  );
+  const label = row?.querySelector(".command-label");
+  expect(label?.textContent).toBe("Sales <b>overview</b> & <img src=x>");
+  expect(label?.querySelector("b, img")).toBeNull();
+  expect(
+    [...(label?.querySelectorAll("mark") ?? [])].map(
+      (mark) => mark.textContent,
+    ),
+  ).toEqual(["overview"]);
+});

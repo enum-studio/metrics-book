@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "A calendar year's company or team goals plan",
+  "description": "Optional goals/<year>.yml company plans and goals/<year>/<team>.yml team plans, with a four-digit year and a snake_case role referenced in access policies or shell groups' teams. A plan may start at any metric_tree.yml node. Plans change in git. Every shown metric and guardrail has exactly one target and its own non-neutral direction tag.",
+  "type": "object",
+  "required": ["title", "objective", "root", "show", "guardrails"],
+  "additionalProperties": false,
+  "properties": {
+    "title": { "type": "string", "minLength": 1 },
+    "objective": { "type": "string", "minLength": 1 },
+    "root": { "$ref": "#/$defs/metric" },
+    "show": {
+      "description": "Map each shown parent to its shown children. A child may be any descendant through semantic/metric_tree.yml edges. Every key belongs to the one tree under root. Each metric appears at most once.",
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/metric" },
+      "additionalProperties": {
+        "type": "array",
+        "items": { "$ref": "#/$defs/metric" }
+      }
+    },
+    "guardrails": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/metric" },
+      "uniqueItems": true
+    },
+    "levels": {
+      "$ref": "#/$defs/targets",
+      "description": "Finite decimal target levels in the metric's own unit. A metric listed in records/budget.yml attach.metrics cannot have a level. Targets belong to shown metrics or guardrails."
+    },
+    "vs_last_year": {
+      "$ref": "#/$defs/targets",
+      "description": "Decimal changes on last year for rollup:sum metrics, greater than -1. For example, 0.10 is +10%, -0.10 is -10%. A metric may not also have a budget or level."
+    },
+    "status": {
+      "description": "Omitted keys keep their defaults. All thresholds are in (0, 1), off_track < at_risk and band.on_track < band.at_risk. Higher is better: pace >= at_risk is on_track, >= off_track is at_risk, otherwise off_track. Lower is better mirrors these using pace <= 2 - at_risk and <= 2 - off_track. In band uses abs(pace - 1) <= band.on_track, then <= band.at_risk. Equality belongs to the better status.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "at_risk": { "type": "number", "default": 0.98 },
+        "off_track": { "type": "number", "default": 0.93 },
+        "band": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "on_track": { "type": "number", "default": 0.03 },
+            "at_risk": { "type": "number", "default": 0.08 }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "metric": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+    "targets": {
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/metric" },
+      "additionalProperties": { "type": "number" }
+    }
+  }
+}

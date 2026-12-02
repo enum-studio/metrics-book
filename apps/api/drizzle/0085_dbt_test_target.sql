@@ -1,0 +1,3 @@
+ALTER TABLE "catalog_dbt_test" ADD COLUMN "target_model" text;--> statement-breakpoint
+ALTER TABLE "catalog_dbt_test" ADD COLUMN "target_column" text;--> statement-breakpoint
+ALTER TABLE "catalog_dbt_test" ADD CONSTRAINT "catalog_dbt_test_target_check" CHECK (("catalog_dbt_test"."target_model" is null) = ("catalog_dbt_test"."target_column" is null) and ("catalog_dbt_test"."target_model" is null or "catalog_dbt_test"."test_name" = 'relationships'));

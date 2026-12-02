@@ -1,0 +1,35 @@
+---
+title: Report interactions
+description: Add filters, drills and comparisons to a report, starting from anfra's gallery of interaction patterns.
+---
+
+Metrics Book supports Pages declared in `pages/` and anfra Data App reports under `semantic/apps/`. The e-commerce template now uses Pages. This guide covers interactions in HTML Data App reports; their SDK is separate from the built-in Pages blocks.
+
+For Pages, use `mb page list --json`, `mb page preview PATH --png` and `mb page export PATH --markdown`. The [CLI reference](/docs/reference/cli/commands/#mb-page-export) lists the export formats and filters.
+
+To make an HTML report do more, start from the [interaction gallery](https://anfra.ai/interaction-patterns/interaction-gallery.html) that anfra, from Holistics, publishes.
+
+## What the gallery holds
+
+58 interaction patterns in 9 groups, plus a "Top picked" group of the 7 that readers reach for most:
+
+- **Dates and time:** pick the period, its detail and what to compare it with.
+- **Selections:** click or drag on one chart to filter the others.
+- **Filters:** decide which rows count.
+- **Tables and calculations:** top N, percent of total, running totals and the like.
+- **Drilling:** go from a number to the detail behind it.
+- **Scenarios and analyses:** what-if parameters, trend lines, cohorts.
+- **Controls:** decide what each control and click changes.
+- **Save and share:** bookmarks, saved views, undo.
+- **Annotation:** notes, targets and flags, all marked as proposed.
+
+Each pattern shows the interaction working, and its "Copy magic" button copies a prompt that adds the pattern to your own Data App.
+
+## How your agent adds one
+
+1. Pick the pattern for the question the report should answer. "Drill down" shows which days made a spike; "What-if parameter" tests a price change before you make it.
+2. Copy its prompt with "Copy magic", and give it to your agent with the report, for example `semantic/apps/executive/flash.html`.
+3. The agent adds the interaction through anfra's SDK. The report still asks for metrics by name, so every number keeps its one definition.
+4. Run `mb check`. It compiles every query in every report with anfra, so a broken one fails before anyone reviews it. Then review the change in a pull request like any other.
+
+The gallery is anfra's work and publishes no licence, so Metrics Book links to it and does not copy its prompts.

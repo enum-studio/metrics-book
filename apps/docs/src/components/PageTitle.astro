@@ -1,0 +1,90 @@
+---
+// A page's name with its description under it, as metricsbook.io opens a
+// section: the heading, then one sentence in the second ink. The docs' front
+// page opens larger, with the two places most readers start, as the site's
+// small pills. A deployment's docs image holds no apps/site styles, so the
+// pills are drawn here.
+import { docsBase } from "../base.mjs";
+
+const { entry, id } = Astro.locals.starlightRoute;
+const { title, description } = entry.data;
+const home = id === "" || id === "index";
+const base = docsBase();
+---
+
+<div class:list={["page-head", { home }]}>
+  <h1 id="_top">{title}</h1>
+  {description && <p class="lede">{description}</p>}
+  {
+    home && (
+      <p class="actions">
+        <a class="pill primary" href={`${base}/quickstart/`}>Start the quickstart</a>
+        <a class="pill" href={`${base}/concepts/how-it-works/`}>See how it works</a>
+      </p>
+    )
+  }
+</div>
+
+<style>
+  .page-head {
+    padding-block: var(--space-4) var(--space-2);
+  }
+  h1 {
+    margin: 0;
+    color: var(--ink);
+    font-size: var(--type-title);
+    font-weight: 600;
+    line-height: 1.2;
+    letter-spacing: -0.02em;
+    text-wrap: balance;
+  }
+  .lede {
+    max-width: var(--measure);
+    margin: var(--space-3) 0 0;
+    color: var(--ink-3);
+    font-size: var(--type-lede);
+    line-height: 1.5;
+    text-wrap: pretty;
+  }
+  .home {
+    padding-block: var(--space-8) var(--space-4);
+  }
+  .home h1 {
+    font-size: var(--type-section-small);
+    line-height: 1.1;
+  }
+  .home .lede {
+    margin-top: var(--space-4);
+  }
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    margin: var(--space-6) 0 0;
+  }
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: var(--tap);
+    padding: 0 var(--space-5);
+    border-radius: var(--radius-pill);
+    background: var(--surface);
+    box-shadow: inset 0 0 0 1px var(--line-strong);
+    color: var(--ink);
+    font: 500 var(--type-ui) / 1 var(--font-text);
+    text-decoration: none;
+    white-space: nowrap;
+  }
+  .pill:hover {
+    box-shadow: inset 0 0 0 1px var(--line-control);
+  }
+  .pill.primary {
+    background: var(--accent);
+    box-shadow: none;
+    color: var(--on-accent);
+  }
+  .pill.primary:hover {
+    background: var(--accent-hover);
+  }
+</style>

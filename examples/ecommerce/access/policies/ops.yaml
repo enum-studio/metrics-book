@@ -1,0 +1,34 @@
+# The stack's operations: reading runs and timings, rolling a build back and
+# discarding a sync's pending deliveries.
+apiVersion: api.cerbos.dev/v1
+resourcePolicy:
+  resource: ops
+  version: default
+  rules:
+    - actions: [read]
+      effect: EFFECT_ALLOW
+      roles: [monitoring]
+      condition:
+        match:
+          expr: R.id == "metrics"
+    - actions: [read]
+      effect: EFFECT_ALLOW
+      roles: [ops_reader, admin]
+    - actions: [queue]
+      effect: EFFECT_ALLOW
+      roles: [ops_reader, admin]
+      condition:
+        match:
+          expr: P.attr.principal_kind == "person"
+    - actions: [rollback]
+      effect: EFFECT_ALLOW
+      roles: [admin]
+      condition:
+        match:
+          expr: P.attr.principal_kind == "person"
+    - actions: [discard]
+      effect: EFFECT_ALLOW
+      roles: [admin]
+      condition:
+        match:
+          expr: P.attr.principal_kind == "person"

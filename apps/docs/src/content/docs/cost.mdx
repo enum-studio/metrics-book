@@ -1,0 +1,141 @@
+---
+title: What it costs
+description: Metrics Book on one server against BigQuery and Snowflake, for three sizes of company, at public list prices, with the server sized for the work.
+---
+
+import BillCard from "../../components/BillCard.astro";
+import BillChart from "../../components/BillChart.astro";
+import CostNote from "../../components/CostNote.astro";
+import CostPrices from "../../components/CostPrices.astro";
+import CostRange from "../../components/CostRange.astro";
+import CostSources from "../../components/CostSources.astro";
+import CostTables from "../../components/CostTables.astro";
+import Position from "../../components/Position.astro";
+import QueryVolume from "../../components/QueryVolume.astro";
+import Runaway from "../../components/Runaway.astro";
+import { assumptions, gibPerThreadSecond, readOnText, results, runaway, storedShare, volumeRatioText } from "../../lib/costs";
+
+export const usd = (n) => `$${Math.round(n).toLocaleString("en-US")}`;
+export const stuck = (name) =>
+  runaway.stuck.options.find((o) => o.name === name)?.monthly_usd ?? 0;
+export const small = results.find((r) => r.case.id === "small");
+export const bigquerySmall = small.options.find((o) => o.name === "BigQuery on-demand").monthly_usd;
+export const snowflakeSmall = small.options.find((o) => o.name === "Snowflake Enterprise").monthly_usd;
+export const s = assumptions.sizing;
+export const sf = assumptions.snowflake;
+
+Metrics Book on one server against BigQuery and Snowflake, at public list prices, with the server sized for the work.
+
+## The short answer
+
+From 1 TB of data up, BigQuery and Snowflake cost <CostRange fromTb={1} /> times as much as one server sized for the same work. At 50 GB the server costs {usd(small.cheapest_vm_usd)} a month, BigQuery {usd(bigquerySmall)} and Snowflake {usd(snowflakeSmall)}.
+
+The bigger difference is the number of questions. Agents ask far more of them than people do, and a cloud warehouse bills every one. A server is sized for your busiest hour and costs the same however many questions fit in it. And when something goes wrong, a warehouse sends a bigger bill, while a server only gets slower.
+
+These are list prices read on {readOnText}, for three made-up but ordinary companies. Every figure below is computed from one data file, so you can change a price or an assumption and run it again.
+
+## Work it out for your company
+
+Set how much data you have and how many questions your people and agents ask a day. The calculator sizes a server for that work and prices the month on it, on BigQuery and on Snowflake, with the same arithmetic as the rest of this page.
+
+<BillChart />
+
+## Agents ask more, and warehouses bill each question
+
+On MotherDuck, agents ran 29 times more queries than humans.<CostNote source="motherduck" at="a" /> BigQuery bills at least 10 MB per table in each query,<CostNote source="google" at="a" /> and Snowflake bills a full minute each time a warehouse starts.<CostNote source="snowflake" at="a" /> Your server is sized for your busiest hour, and its price is fixed.
+
+Here is a month at 1 TB of data and 3,000 questions a day. The questions add up, and so does a warehouse's bill. The server's does not.
+
+<BillCard />
+
+## Easy but expensive, or cheap but hard to run
+
+Cloud BI is easy but expensive. Open source is cheap, but it needed a person to build and run it. An agent now does that work, so the cheap option stops being the hard one.
+
+<Position />
+
+## More agents, more queries
+
+A warehouse's bill comes mostly from the demand side: the queries and the work they do, not the data you store. Here is the 1 TB company from the cases below, with the same data and the same dbt runs, at three volumes of questions:
+
+- **300 queries a day:** about what 10 people asking by hand run. The warehouses cost {volumeRatioText(0)} times as much as the server.
+- **3,000 a day:** the warehouses cost {volumeRatioText(1)} times as much.
+- **30,000 a day:** 50 people each putting 20 questions a day to an agent that runs 30 queries per answer. The warehouses cost {volumeRatioText(2)} times as much, and the server is a size bigger, because its busiest hour needs more threads.
+
+<QueryVolume />
+
+Snowflake costs nearly the same at 300 questions a day as at 3,000. A warehouse bills every second it is awake, and it stays awake for <a href={sf.auto_suspend_source_url}>10 minutes after each query by default</a>. Questions that arrive through the working day keep it up all day, so a small company with many questions pays for a warehouse that runs from morning to evening.
+
+## Three companies at list prices
+
+<CostTables />
+
+## What a mistake costs
+
+On a cloud warehouse, a mistake shows up on the bill. Say an agent at the 1 TB company gets stuck in a loop: every {runaway.seconds_between_queries} seconds it runs a query that reads all of the data, and nobody notices until the invoice arrives a month later.
+
+<Runaway />
+
+- **BigQuery on-demand** bills every byte a query reads. The loop asks for {Math.round(runaway.tib_per_day_asked).toLocaleString("en-US")} TiB a day. Google stops each project at [{runaway.quota_tib_per_day} TiB a day by default](https://docs.cloud.google.com/bigquery/docs/custom-quotas), which is still {usd(stuck("BigQuery on-demand"))} for the month.
+- **Snowflake** bills the hours a warehouse is awake, and the loop keeps it awake around the clock at the size you picked: {usd(stuck("Snowflake Enterprise"))} for the month. Pick a bigger size and the bill grows with it: a Large warehouse uses 4 times the credits of the Small one here. With auto-scaling on, a loop that runs queries side by side also starts extra clusters, each billed in full.
+- **Each vendor lets you set a ceiling:** a custom quota in BigQuery, a [resource monitor](https://docs.snowflake.com/en/user-guide/resource-monitors) in Snowflake. Snowflake has none until you create one. Each protects you only once someone has set it, at the right level.
+
+On your own server, the worst case is slow answers. The loop uses up the CPU and memory, other queries wait, and the bill stays the same. You find out because things get slow, not because an invoice arrives.
+
+Then the agent finds out why. Today every load and dbt run already records each step's wall time, CPU time and peak memory. The shipped operating commands expose that evidence:
+
+- `mb ops top` ranks what used the most time, CPU and memory across steps and queries.
+- `mb ops queries --slow` shows slow queries and SQL evidence for datasets the caller may query.
+- `mb ops check` fails when a run breaks a budget you set in `perf/budgets.yml`, such as query p95 under 800 ms.
+- `mb ops usage` reads disk projections; `mb ops disk` queues a detailed storage report.
+
+With those, the agent fixes the cause, such as a loop or a model that reads too much, or tells you the machine is too small and which one to move to. Moving to a bigger machine is a decision you make, at a price you see first. [Operating the stack](/docs/guides/operating/) explains the commands, permissions and monitoring setup.
+
+## How the comparison works
+
+- **Prices:** public list prices, on demand, in EU regions, without VAT. Hetzner and Netcup charge in euros, converted to dollars at the European Central Bank's reference rate. A month is 30 days. A setup fee is spread over 12 months. Netcup's price is for a 12-month contract.
+- **The server:** the cheapest machine from each vendor with the cores, memory and disk the case needs, running the whole stack: DuckDB, dlt, dbt, anfra, the API and Postgres. Netcup sells extra NVMe for a root server by the GB; Hetzner's servers keep the disks they come with. Each server also pays for a Hetzner Storage Box big enough to back up its data.
+- **Queries:** each case sets queries a day, the GiB each one scans on BigQuery and the seconds each keeps a Snowflake warehouse busy. BigQuery is billed for the bytes scanned, dbt's included. Every query is counted, with no result cache.
+- **The warehouses:** each also pays for a small server (Hetzner Cloud CX33), because the API, anfra, Postgres and the jobs still have to run somewhere.
+- **Left out on both sides:** network egress, BI tool licences, committed-use discounts, BigQuery's capacity editions, Snowflake's cloud services above its free 10%, and people's time.
+
+### How the server is sized
+
+The server is sized from a measurement, not a guess. We ran TPC-H at scale factor 10 in DuckDB {s.measured.what.match(/DuckDB ([\d.]+)/)?.[1]}, the version the stack pins, on an Apple M5 Pro, one thread at a time. Query 18 was the slowest per byte: it reads {s.measured.gib_billed} GiB as BigQuery would bill it, in {s.measured.seconds} seconds. DuckDB stored the {s.measured.logical_gib} GiB of data in {s.measured.stored_gb} GB, about {Math.round(storedShare * 100)}% of its size on BigQuery.
+
+From that, each case gets a server with:
+
+- **Threads:** enough that the busiest hour, which carries {Math.round(assumptions.demand.peak_hour_share * 100)}% of a day's questions, keeps DuckDB's threads busy at most {Math.round(s.busy_target * 100)}% of the time; that a typical question returns in about {s.answer_seconds} seconds; and that dbt finishes in a {s.dbt_window_hours}-hour night. At least {s.min_threads}. We assume a server thread does a third of the work of the laptop's core, so DuckDB reads {gibPerThreadSecond.toFixed(2)} GiB a second on each.
+- **Cores:** the threads, plus {s.stack_cores} for the rest of the stack.
+- **Memory:** {s.gb_per_thread} GB per thread, the top of what <a href={s.gb_per_thread_source_url}>DuckDB's guide</a> asks for joins, but never more than the data itself; plus {s.stack_ram_gb} GB for the API, Postgres, anfra, Cerbos, monitoring and the operating system, at the stack's own container limits; plus {Math.round(s.cached_share * 100)}% of the data kept in memory, such as the last few weeks of two years' history.
+- **Disk:** DuckDB's files {s.disk_headroom} times over, because dbt builds a table next to the old one before it swaps them, plus {s.system_disk_gb} GB for the system.
+
+This is a careful sizing, not a benchmark of Metrics Book's own workload. Two things to know. The stack's compose file caps the jobs container, where dlt and dbt run DuckDB, at 2.5 GB, and anfra at 2 GB, so a bigger server only helps once those limits are raised to match it. And no server in the list holds 10 TB at 30,000 queries a day: that needs more than 128 GB of memory.
+
+### How Snowflake is billed
+
+- **Enterprise edition.** Auto-scaling across several clusters needs it, and its credit costs half as much again as Standard's.
+- **Every second the warehouse is awake.** Snowflake bills a warehouse <a href={sf.billing_source_url}>while it runs</a>, and by default it suspends only after {sf.auto_suspend_seconds / 60} idle minutes. Questions arrive at random through a {assumptions.demand.active_hours_per_day}-hour working day, so with N questions, each keeping the warehouse up for {sf.auto_suspend_seconds / 60} minutes plus its run time, it is awake for T × (1 - e^(-N × s / T)) of the day's T seconds, where s is the 10 minutes plus the run time. dbt's hours come on top, at night.
+- **Extra clusters.** When the busiest hour runs more queries at once than one cluster takes ({sf.max_concurrency_level} <a href={sf.concurrency_source_url}>by default</a>), auto-scaling starts another, and Snowflake stops it only after a sustained period of low load. We bill each extra cluster for the busiest hour, which is the least it costs.
+
+Setting auto-suspend to one minute lowers the bill, and Snowflake bills at least a minute each time a warehouse resumes.
+
+Hetzner is missing from the 10 TB case. Its servers with enough disk show no price on a public page we could read.
+
+## Run it yourself
+
+The prices, the sizing rules and the three cases live in `apps/docs/src/data/cost-comparison.json`, and the arithmetic in `apps/docs/src/lib/costs.ts`. Change a value, then print the result:
+
+```sh
+pnpm --filter @metrics-book/docs costs
+```
+
+This page is built from the same files, so it always shows what the script prints.
+
+## Sources
+
+<CostSources />
+
+### Every price
+
+<CostPrices />

@@ -1,0 +1,93 @@
+"""The typefaces a project can choose, and the font block `mb fmt` writes into each
+report between `<!-- font -->` and `<!-- font end -->` (docs/design/brand.md).
+
+A report is one file that anfra serves, so it loads its font from a pinned jsdelivr
+fontsource URL, and the integrity hash makes the browser refuse a file that is not
+the one pinned. The hashes are those of `index.css` at the pinned version."""
+
+from dataclasses import dataclass
+
+START = "<!-- font -->"
+END = "<!-- font end -->"
+
+
+@dataclass(frozen=True)
+class Pin:
+    package: str
+    version: str
+    integrity: str
+    family: str
+
+
+# Each version is a day or more old, as every pin is. Inter's is the one the
+# template reports already carry.
+PINS = {
+    "inter": Pin(
+        "@fontsource-variable/inter",
+        "5.2.5",
+        "sha384-ZTIcl2CmY0wyM9ANOhomBco7rEUIlWztf6lGcLKCocKUrIgGCsfisuZyE+hadW8K",
+        "Inter Variable",
+    ),
+    "ibm-plex-sans": Pin(
+        "@fontsource-variable/ibm-plex-sans",
+        "5.3.0",
+        "sha384-p+nB7oJHBnqNkZKvfMBDSTY3erZR1x7nsRQQAlmDX1yTR4zjcXDyFniQ4fne3bBi",
+        "IBM Plex Sans Variable",
+    ),
+    "source-sans-3": Pin(
+        "@fontsource-variable/source-sans-3",
+        "5.3.1",
+        "sha384-Y985HdWhYRMh47MSMCK0+aY7KdzM4k/oioAZyUkmLZN+8uG+B5GueNjw10hBh2xL",
+        "Source Sans 3 Variable",
+    ),
+    "public-sans": Pin(
+        "@fontsource-variable/public-sans",
+        "5.3.0",
+        "sha384-RGSylBhee/Zho/Qi1WnklAKa6aPa29jB09S5dI3dgCXSgIFnqyZjypynzQJJwErW",
+        "Public Sans Variable",
+    ),
+    "atkinson-hyperlegible": Pin(
+        "@fontsource/atkinson-hyperlegible",
+        "5.3.0",
+        "sha384-A+n77MhaWgh9YA2DMgsXAYDBUBWJd2iJAA3Jj1QNPvQIxjBxezYlSipvXNAn3KhV",
+        "Atkinson Hyperlegible",
+    ),
+}
+
+
+def block(font: str, indent: str = "    ") -> list[str]:
+    """The lines of the font block for a typeface: its stylesheet, and the one CSS
+    property, `--mb-font`, a report sets its text in."""
+    pin = PINS[font]
+    url = f"https://cdn.jsdelivr.net/npm/{pin.package}@{pin.version}/index.css"
+    # Set out as prettier sets out HTML, so mb fmt and prettier agree on a report.
+    lines = [
+        START,
+        "<link",
+        '  rel="stylesheet"',
+        f'  href="{url}"',
+        f'  integrity="{pin.integrity}"',
+        '  crossorigin="anonymous"',
+        "/>",
+        "<style>",
+        "  :root {",
+        f'    --mb-font: "{pin.family}", system-ui, sans-serif;',
+        "  }",
+        "</style>",
+        END,
+    ]
+    return [indent + line for line in lines]
+
+
+def stamp(text: str, font: str) -> str | None:
+    """text with its font block replaced by the one for font, or None when the report
+    has no markers: a report takes the block where it marks the place."""
+    lines = text.splitlines()
+    starts = [n for n, line in enumerate(lines) if line.strip() == START]
+    ends = [n for n, line in enumerate(lines) if line.strip() == END]
+    if len(starts) != 1 or len(ends) != 1 or ends[0] < starts[0]:
+        return None
+    opening = lines[starts[0]]
+    indent = opening[: len(opening) - len(opening.lstrip())]
+    lines[starts[0] : ends[0] + 1] = block(font, indent)
+    return "\n".join(lines) + ("\n" if text.endswith("\n") else "")

@@ -1,0 +1,59 @@
+# A record type is written by the roles of the actions whose target is it.
+# Any signed-in role reads a type; the api then asks whether the person may
+# query the dataset of the type's entity, which is what narrows a read.
+# A type no action writes, or whose writers are missing or not a list, is
+# admin's alone. Postgres still applies the type's edit rule and its fields.
+# A type whose owners come from a metric tag (edit: owner) is written by the
+# budget_owner derived role in record_owners.yaml and by admin, never by its
+# actions' roles. Those two rules output the roles the allow rested on, and
+# the api refuses an owner write, audited, whose allow carries none: an allow
+# from any other rule writes no budget.
+apiVersion: api.cerbos.dev/v1
+resourcePolicy:
+  resource: record_type
+  version: default
+  importDerivedRoles: [record_owners]
+  rules:
+    - actions: [read]
+      effect: EFFECT_ALLOW
+      roles: ["*"]
+    - actions: [write]
+      effect: EFFECT_ALLOW
+      roles: ["*"]
+      condition:
+        match:
+          all:
+            of:
+              - expr: has(R.attr.writers)
+              - expr: type(R.attr.writers) == list
+              - expr: hasIntersection(R.attr.writers, P.roles)
+              - expr: >-
+                  has(R.attr.edit)
+                  && !(type(R.attr.edit) == string && R.attr.edit == "owner")
+    - name: budget_owner_write
+      actions: [write]
+      effect: EFFECT_ALLOW
+      derivedRoles: [budget_owner]
+      output:
+        when:
+          ruleActivated: >-
+            {"matched_roles": P.roles.filter(role, R.attr.metric_tags.exists(tag,
+            type(tag) == string && R.attr.owners_from.exists(key,
+            type(key) == string && size(key) > 0 && tag.startsWith(key + ":")
+            && size(tag) > size(key) + 1
+            && tag.substring(size(key) + 1) + "_budget_owner" == role)))}
+    - name: admin_write
+      actions: [write]
+      effect: EFFECT_ALLOW
+      roles: [admin]
+      output:
+        when:
+          ruleActivated: '{"matched_roles": ["admin"]}'
+    - actions: [write]
+      effect: EFFECT_ALLOW
+      roles: [alerts]
+      condition:
+        match:
+          expr: >-
+            P.id == "alerts" && P.attr.principal_kind == "service_account"
+            && R.id == "metric_follow_up"

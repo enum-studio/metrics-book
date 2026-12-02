@@ -1,0 +1,29 @@
+# template: ecommerce@1
+page: Orders
+subtitle: Find an order, review fulfillment and leave a note.
+filters:
+  - period
+  - compare
+  - channel
+sections:
+  - title: Orders by fulfillment status
+    blocks:
+      - table:
+          rows: fct_orders_base__orders.order
+          columns:
+            - dimension: order_number
+            - dimension: fulfillment_status
+            - number_of_orders
+            - total_net_sales_excl_vat
+            - record: order_note
+              show: latest
+          segments:
+            fulfillment_status:
+              - fulfilled
+              - partial
+              - unfulfilled
+          search: true
+          csv: true
+          link: operations/[order]
+          actions:
+            - add_order_note

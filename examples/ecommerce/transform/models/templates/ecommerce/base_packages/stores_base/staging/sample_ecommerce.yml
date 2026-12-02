@@ -1,0 +1,56 @@
+# The layer's config, merged into each model below (docs/standards/sql.md, Layers).
+anchors:
+  - &layer
+    meta:
+      &layer_meta {
+        metrics_book: { profile_every_hours: 24, profile_on_publish: true },
+      }
+    materialized: view
+    tags: ["template:ecommerce"]
+
+models:
+  - name: stg_stores_base__sample_ecommerce_store_visits
+    description: |
+      ### Description
+      One row per day and store from the sample_ecommerce source, with the people counted at the store's door. The first stop for store visits, before any business rule is applied.
+
+      ### Transformation purpose
+      - **Pipeline layer**: Raw to clean
+      - **Transformation objectives**: Business names for every column and a key for the day and store, so visits can be set beside the orders the store took
+      - **Pipeline position**: raw_sample_ecommerce.store_visits, then this model, then fct_stores_base__daily_store_visits
+
+      ### Key business logic
+      - **Main transformations**: Renaming, the store id as text and a key made from the day and store
+      - **Business rules implemented**: None beyond the key; no row is left out here
+      - **Edge cases**: Web visits are not here; they are web sessions. A day with no row has no count, which is not the same as zero visits
+
+      ### Context
+      - **Key stakeholders**: The daily store visits mart, and through it the store conversion metrics
+    config:
+      <<: *layer
+      contract: { enforced: true }
+      meta:
+        <<: *layer_meta
+        labels: [site]
+    columns:
+      - name: daily_store_visits_sk
+        data_type: string
+        description: Unique key for one day of visits to one store.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - unique
+          - not_null
+      - name: store_visit_date
+        data_type: date
+        description: The UTC day of the visits.
+      - name: location_id
+        data_type: string
+        description: Unique ID for the store, the same one its orders carry as their location.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [loc_cph, loc_aar, loc_sto]
+      - name: store_visits
+        data_type: bigint
+        description: How many people came into the store, counted at the door.

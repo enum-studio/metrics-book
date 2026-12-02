@@ -1,0 +1,42 @@
+line-length = 88
+target-version = "py313"
+# The packages live under src/ in the workspace members, so isort needs to be
+# told which imports are first-party.
+src = ["apps/cli/src", "stack/runner/src"]
+
+[lint]
+select = [
+  "E",    # pycodestyle errors
+  "W",    # pycodestyle warnings
+  "F",    # pyflakes
+  "I",    # isort
+  "B",    # bugbear
+  "UP",   # pyupgrade
+  "N",    # pep8-naming
+  "SIM",  # simplify
+  "RUF",  # ruff's own rules
+  "PLE",  # pylint errors
+  "PLW",  # pylint warnings
+  "TID251",  # banned imports
+]
+
+[lint.flake8-bugbear]
+# dlt's incremental cursor is declared as a default argument by design.
+extend-immutable-calls = ["dlt.sources.incremental"]
+
+[lint.flake8-tidy-imports.banned-api]
+"conftest".msg = "Helpers shared by tests go in <area>_support.py; never import conftest (docs/standards/python.md)."
+
+[lint.isort]
+known-first-party = ["metrics_book", "metrics_book_runner"]
+
+[lint.per-file-ignores]
+# These fixtures hold the bad code the semgrep rules must catch: a % format and
+# a .format call passed to execute.
+".semgrep/rules/*.py" = ["UP031", "UP032"]
+
+[format]
+quote-style = "double"
+# Ruff 0.17 also formats Python code blocks inside Markdown. The docs show
+# signatures and sketches, not runnable modules, so they stay as written.
+exclude = ["*.md"]

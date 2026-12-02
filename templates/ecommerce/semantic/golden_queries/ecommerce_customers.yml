@@ -1,0 +1,130 @@
+# Answers on the dev build: seed 42, scale 0.1, last day 2026-10-24. Each was also
+# computed by plain SQL over the marts. Cohort windows that have not finished read null.
+- question: How many customers ordered in September 2026, how many were new, how many came back, and how much of the buying can we see by customer?
+  dataset: ecommerce_customers
+  aql: >-
+    explore { measures { number_of_new_customers, number_of_ordering_customers,
+    number_of_returning_customers, returning_customer_rate,
+    average_number_of_orders_per_customer, share_of_orders_with_identified_customer,
+    number_of_active_customers }
+    filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }
+  expected:
+    - [
+        "35",
+        "163",
+        "128",
+        "0.7852760736196319",
+        "1.0122699386503067",
+        "0.825",
+        "890",
+      ]
+  tolerance: 0.000001
+- question: Over the whole history, how many new customers did we win, how often does a customer order, and how many customers are active now?
+  dataset: ecommerce_customers
+  aql: >-
+    explore { measures { number_of_new_customers, number_of_ordering_customers,
+    number_of_returning_customers, returning_customer_rate,
+    average_number_of_orders_per_customer, share_of_orders_with_identified_customer,
+    number_of_active_customers } }
+  expected:
+    - [
+        "2384",
+        "2384",
+        "0",
+        "0",
+        "2.9001677852348995",
+        "0.8377559675269599",
+        "847",
+      ]
+  tolerance: 0.000001
+- question: Do customers who first ordered in June 2026 come back within three months, how soon, and what do they spend?
+  dataset: ecommerce_customers
+  aql: >-
+    explore { dimensions { month: dim_ecommerce_high_level__dates.calendar_date | month() }
+    measures { repeat_purchase_rate_within_90_days, median_days_to_second_order,
+    average_90_day_net_sales_per_new_customer_excl_vat }
+    filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-06-01 } }
+  expected:
+    - ["2026-06-01", "0.25", "50", "196.01786750000002"]
+  tolerance: 0.000001
+- question: What is a customer who first ordered in September 2026 worth over 90 days and a year, and how soon do repeat buyers order again?
+  dataset: ecommerce_customers
+  aql: >-
+    explore { measures { repeat_purchase_rate_within_90_days,
+    repeat_purchase_rate_within_365_days,
+    average_90_day_net_sales_per_new_customer_excl_vat,
+    average_365_day_net_sales_per_new_customer_excl_vat,
+    average_365_day_gross_profit_per_new_customer_excl_vat,
+    median_days_to_second_order }
+    filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }
+  expected:
+    - [null, null, null, null, null, "33"]
+- question: What is a customer who first ordered in September 2025 worth over 90 days and a year, and how many ordered again?
+  dataset: ecommerce_customers
+  aql: >-
+    explore { dimensions { month: dim_ecommerce_high_level__dates.calendar_date | month() }
+    measures { repeat_purchase_rate_within_90_days, repeat_purchase_rate_within_365_days,
+    average_90_day_net_sales_per_new_customer_excl_vat,
+    average_365_day_net_sales_per_new_customer_excl_vat,
+    average_365_day_gross_profit_per_new_customer_excl_vat }
+    filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2025-09-01 } }
+  expected:
+    - [
+        "2025-09-01",
+        "0.44285714285714284",
+        "0.44285714285714284",
+        "234.46730285714287",
+        "482.47008285714287",
+        "292.92465428571427",
+      ]
+  tolerance: 0.000001
+- question: Over the whole history, how many new customers order again and what is one worth in their first 90 days and first year?
+  dataset: ecommerce_customers
+  aql: >-
+    explore { measures { repeat_purchase_rate_within_90_days,
+    repeat_purchase_rate_within_365_days, median_days_to_second_order,
+    average_90_day_net_sales_per_new_customer_excl_vat,
+    average_365_day_net_sales_per_new_customer_excl_vat,
+    average_365_day_gross_profit_per_new_customer_excl_vat } }
+  expected:
+    - [
+        "0.3909538737124944",
+        "0.40246768507638075",
+        "35",
+        "214.77599802955663",
+        "357.3840770857814",
+        "210.41860117508813",
+      ]
+  tolerance: 0.000001
+- question: How many of the customers who first ordered in January 2025 ordered in each of the following four months, and how much of their first month's sales did they bring?
+  dataset: ecommerce_customers
+  aql: >-
+    explore { dimensions { fct_ecommerce_high_level__cohort_months.months_since_first_order }
+    measures { cohort_retention_rate, cohort_net_sales_retention_rate }
+    filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2025-01-01,
+    fct_ecommerce_high_level__cohort_months.months_since_first_order <= 4 } }
+  expected:
+    - ["0", "1", "1"]
+    - ["1", "0.1791044776119403", "0.19441090284758877"]
+    - ["2", "0.1791044776119403", "0.17351208105624716"]
+    - ["3", "0.2537313432835821", "0.35921109479253394"]
+    - ["4", "0.208955223880597", "0.2848858993517401"]
+  tolerance: 0.000001
+- question: Across all cohorts, how many customers still order three months after their first order?
+  dataset: ecommerce_customers
+  aql: >-
+    explore { measures { cohort_retention_rate, cohort_net_sales_retention_rate }
+    filters { fct_ecommerce_high_level__cohort_months.months_since_first_order == 3 } }
+  expected:
+    - ["0.208352455254704", "0.2110759516687597"]
+  tolerance: 0.000001
+- question: "What did we plan for new customers in September 2026?"
+  dataset: ecommerce_customers
+  aql: "explore { measures { plan_number_of_new_customers } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }"
+  expected: [["79.0000"]]
+  tolerance: 0.005
+- question: "What is the gap between new customers and plan in September 2026, as a share of the plan?"
+  dataset: ecommerce_customers
+  aql: "explore { measures { plan_variance_of_number_of_new_customers } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }"
+  expected: [["-0.55696203"]]
+  tolerance: 0.000001

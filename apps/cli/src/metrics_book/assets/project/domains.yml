@@ -1,0 +1,6 @@
+# The domains this project declares: who answers for a part of the data, and
+# which parts are restricted. A domain decides access; a label (labels.yml)
+# only names a topic. Declare one here, then tag its datasets
+# @tag('domain:<name>') and start each of its metrics' domain: tags with the
+# same name. mb domains lists them; mb domains sync writes the dbt groups.
+domains: {}

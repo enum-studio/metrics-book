@@ -1,0 +1,2 @@
+ALTER TABLE "job_request" ADD COLUMN "trigger" text DEFAULT 'manual' NOT NULL;--> statement-breakpoint
+ALTER TABLE "job_request" ADD CONSTRAINT "job_request_trigger_check" CHECK ("job_request"."trigger" in ('schedule', 'manual', 'deploy', 'bench'));

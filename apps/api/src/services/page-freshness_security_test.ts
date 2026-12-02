@@ -1,0 +1,259 @@
+import pg from "pg";
+import { afterAll, afterEach, beforeEach, expect, it, vi } from "vitest";
+import {
+  type Fixture,
+  person,
+  seedCatalog,
+} from "../../test/catalog-fixture.js";
+import { cerbosUrl, roleUrl } from "../../test/database.js";
+import { createAuthorizer } from "../access/authorize.js";
+import type { PageCatalog } from "../access/page-catalog.js";
+import { createAuditLog } from "../audit/audit-log.js";
+import { createCatalogService } from "./catalog.js";
+import { INPUT_BEHIND_HOURS, mergePageFreshness } from "./page-freshness.js";
+import { createPageService } from "./pages.js";
+
+vi.setConfig({ testTimeout: 60_000 });
+
+const migrator = new pg.Pool({ connectionString: roleUrl("migrator") });
+const auditPool = new pg.Pool({ connectionString: roleUrl("audit_writer") });
+const api = new pg.Pool({ connectionString: roleUrl("api_rw") });
+const cerbos = createAuthorizer(cerbosUrl());
+const audit = createAuditLog(auditPool, api);
+const principals: string[] = [];
+let fixture: Fixture;
+
+beforeEach(async () => {
+  fixture = await seedCatalog(migrator);
+});
+afterEach(async () => {
+  await fixture.remove();
+});
+afterAll(async () => {
+  await migrator.query(
+    "delete from audit_event where principal_id = any($1::text[])",
+    [principals],
+  );
+  await Promise.all([migrator.end(), auditPool.end(), api.end()]);
+});
+
+const caller = (roles: string[]) => {
+  const principal = person(roles, "page-freshness-");
+  principals.push(principal.id);
+  return principal;
+};
+const hours = (count: number) =>
+  new Date(Date.now() - count * 3_600_000).toISOString();
+const metricName = (id: string) => id.slice("metric:".length);
+
+/** A published run, a sales input loaded `loaded` ago, and a finance-only input only the margin metric reads. */
+async function publish(loaded: string) {
+  const { db, id, sales, finance } = fixture;
+  const { rows } = await db.query<{ id: string }>(
+    "insert into run (job, trigger, git_sha, status) values ('chain', 'manual', $1, 'passed') returning id",
+    [fixture.gitSha],
+  );
+  const run = rows[0]?.id;
+  if (run === undefined) throw new Error("missing fixture run");
+  await db.query(
+    "insert into run_step (run_id, name, kind, started_at, wall_ms, status, detail) values ($1::uuid,'publish','publish','2096-01-01T00:00:00Z',1,'passed',jsonb_build_object('run_id',$1::uuid))",
+    [run],
+  );
+  const restricted = `raw_table:${fixture.prefix}.ledger`;
+  await db.query(
+    "insert into catalog_node (id,kind,layer,name,datasets,attrs) values ($1,'raw_table','raw','Finance ledger',array[$2::text],jsonb_build_object('freshness_run_id',$3::text,'ingested_at',$4::text))",
+    [restricted, finance, run, hours(1)],
+  );
+  await db.query(
+    "insert into catalog_edge (child_id,parent_id,level,edge_type) values ($1,$2,'table','depends_on')",
+    [id.martFinance, restricted],
+  );
+  await db.query(
+    "update catalog_node set attrs=attrs || jsonb_build_object('freshness_run_id',$2::text,'transformed_at',$3::text) where id = any($1::text[])",
+    [[id.martSales, id.martFinance, id.stg], run, hours(2)],
+  );
+  await db.query(
+    "update catalog_node set datasets=array[$3::text], attrs=attrs || jsonb_build_object('freshness_run_id',$2::text,'ingested_at',$4::text) where id=$1",
+    [id.table, run, sales, loaded],
+  );
+  await db.query(
+    "update catalog_node set datasets=array[$2::text] where id=any($1::text[])",
+    [[id.stg, id.martSales], sales],
+  );
+  return restricted;
+}
+
+function services() {
+  const catalogService = createCatalogService({
+    commit: "0000000000000000000000000000000000000000",
+    pool: fixture.pool,
+    authorizer: cerbos,
+    catalog: fixture.datasetCatalog,
+    audit,
+  });
+  const [salesMetric, financeMetric] = [fixture.id.netSales, fixture.id.margin]
+    .map(metricName)
+    .map((name) => {
+      const [dataset = "", metric = ""] = name.split(".");
+      return { dataset, metric };
+    });
+  if (!salesMetric || !financeMetric) throw new Error("missing metrics");
+  const pages: PageCatalog = {
+    shell: {
+      groups: [{ name: "Sales", pages: ["fresh"] }],
+      filters: [],
+      exports: [],
+      csv: false,
+    },
+    pages: [
+      {
+        path: "fresh",
+        title: "Fresh",
+        subtitle: "",
+        parent: null,
+        subpages: [],
+        tab: "Fresh",
+        kind: "dashboard",
+        parameter: null,
+        dimension: null,
+        filters: [],
+        exports: [],
+        csv: false,
+        audience: "everyone",
+        sections: [
+          {
+            blocks: [
+              { kpi_tiles: { metrics: [salesMetric] } },
+              { chart: { metric: financeMetric } },
+            ],
+          },
+        ],
+      },
+    ],
+    actions: [],
+    record_types: [],
+    connections: [],
+    alert_rules: [],
+  };
+  const pageService = createPageService({
+    pages,
+    pool: api,
+    authorizer: cerbos,
+    catalog: fixture.datasetCatalog,
+    catalogService,
+    audit,
+  });
+  return { catalogService, pageService };
+}
+
+it("merges page freshness only over the metrics the viewer may see", async () => {
+  const restricted = await publish(hours(1));
+  const { catalogService, pageService } = services();
+  const admin = caller(["admin"]);
+  const viewer = caller(["viewer"]);
+  const both = [fixture.id.netSales, fixture.id.margin].map(metricName);
+
+  const all = await catalogService.pageDataFreshness(admin, both);
+  expect(all?.inputs.map((input) => input.node_id).sort()).toEqual(
+    [fixture.id.table, restricted].sort(),
+  );
+
+  // Asked directly for the hidden metric, the catalog still leaves its input out.
+  const direct = await catalogService.pageDataFreshness(viewer, both);
+  const page = await pageService.getPage(viewer, "fresh");
+  for (const answer of [direct, page.data_freshness]) {
+    expect(answer?.inputs.map((input) => input.node_id)).toEqual([
+      fixture.id.table,
+    ]);
+    expect(JSON.stringify(answer)).not.toContain("Finance ledger");
+    expect(JSON.stringify(answer)).not.toContain(restricted);
+    expect(answer?.inputs[0]?.behind).toBe(false);
+  }
+  expect(page.sections.flatMap((section) => section.blocks)).toHaveLength(1);
+  expect(
+    (await catalogService.pageDataFreshness(viewer, [both[1] ?? ""])) ?? null,
+  ).toBeNull();
+  expect(
+    (await pageService.getPage(admin, "fresh")).data_freshness?.inputs,
+  ).toHaveLength(2);
+});
+
+it(`marks an input behind after ${String(INPUT_BEHIND_HOURS)} hours without a load`, async () => {
+  await publish(hours(INPUT_BEHIND_HOURS + 1));
+  const { pageService } = services();
+  const page = await pageService.getPage(caller(["viewer"]), "fresh");
+  expect(page.data_freshness?.inputs).toEqual([
+    expect.objectContaining({ node_id: fixture.id.table, behind: true }),
+  ]);
+});
+
+it("names an owned metric behind for the home only when an input it reads is, and never one the viewer may not see", async () => {
+  await publish(hours(INPUT_BEHIND_HOURS + 1));
+  const { catalogService } = services();
+  const both = [fixture.id.netSales, fixture.id.margin].map(metricName);
+  const netSales = both[0] ?? "";
+  expect(await catalogService.metricsBehind(caller(["admin"]), both)).toContain(
+    netSales,
+  );
+  expect(await catalogService.metricsBehind(caller(["viewer"]), both)).toEqual([
+    netSales,
+  ]);
+  // Asked only for the hidden metric, the viewer learns nothing.
+  expect(
+    await catalogService.metricsBehind(caller(["viewer"]), [both[1] ?? ""]),
+  ).toEqual([]);
+});
+
+it("names no metric behind while every input it reads is within the rule", async () => {
+  await publish(hours(1));
+  const { catalogService } = services();
+  const both = [fixture.id.netSales, fixture.id.margin].map(metricName);
+  expect(await catalogService.metricsBehind(caller(["admin"]), both)).toEqual(
+    [],
+  );
+});
+
+it("merges the oldest build and loads, and an unknown build stays unknown", () => {
+  const now = Date.parse("2026-11-30T12:00:00Z");
+  const input = (node_id: string, loaded_at: string | null) => ({
+    node_id,
+    label: node_id,
+    loaded_at,
+    source_updated_at: null,
+  });
+  const found = new Map([
+    [
+      "metric:a.x",
+      {
+        transformed_at: "2026-11-30T10:00:00Z",
+        inputs: [input("raw:a", "2026-11-30T09:00:00Z")],
+        complete: true,
+      },
+    ],
+    [
+      "metric:a.y",
+      {
+        transformed_at: "2026-11-29T10:00:00Z",
+        inputs: [
+          input("raw:a", "2026-11-30T09:00:00Z"),
+          input("raw:b", "2026-11-28T23:59:59Z"),
+          input("raw:c", null),
+        ],
+        complete: false,
+      },
+    ],
+  ]);
+  expect(mergePageFreshness(["metric:a.x", "metric:a.y"], found, now)).toEqual({
+    transformed_at: "2026-11-29T10:00:00Z",
+    inputs: [
+      { ...input("raw:c", null), behind: true },
+      { ...input("raw:b", "2026-11-28T23:59:59Z"), behind: true },
+      { ...input("raw:a", "2026-11-30T09:00:00Z"), behind: false },
+    ],
+    complete: false,
+  });
+  expect(
+    mergePageFreshness(["metric:a.x", "metric:a.z"], found, now),
+  ).toMatchObject({ transformed_at: null, complete: false });
+  expect(mergePageFreshness(["metric:a.z"], found, now)).toBeUndefined();
+});

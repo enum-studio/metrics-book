@@ -1,0 +1,14 @@
+sources:
+  - name: house_sample
+    schema: raw_house_sample
+    description: Sample orders.
+    config:
+      loaded_at_field: created_at
+      freshness: { warn_after: { count: 26, period: hour } }
+    tables:
+      - name: orders
+        description: One row per order.
+        columns:
+          - { name: order_id, data_type: bigint }
+          - { name: is_test, data_type: boolean }
+          - { name: created_at, data_type: timestamp }

@@ -1,0 +1,148 @@
+- question: "How much did we sell in September 2026, net of refunds and excluding VAT?"
+  dataset: ecommerce_sales
+  aql: "explore { measures { total_net_sales_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }"
+  expected: [["25764.6329"]]
+  tolerance: 0.005
+- question: "How does September 2026 build from list price to net sales: gross sales, markdowns, promotional discounts, discounts, net sales before refunds, refunds and net sales?"
+  dataset: ecommerce_sales
+  aql: "explore { measures { total_gross_sales_excl_vat, total_markdowns_excl_vat, total_promotional_discounts_excl_vat, total_discounts_excl_vat, total_net_sales_before_refunds_excl_vat, total_refunds_excl_vat, total_net_sales_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }"
+  expected:
+    [
+      [
+        "28997.2998",
+        "380.7553",
+        "446.4016",
+        "827.1569",
+        "28170.1429",
+        "2405.5100",
+        "25764.6329",
+      ],
+    ]
+  tolerance: 0.005
+- question: "How much was refunded in September 2026 counted on the order's day, and how much was paid out in the month?"
+  dataset: ecommerce_sales
+  aql: "explore { measures { total_refunds_excl_vat, total_refunds_processed_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }"
+  expected: [["2405.5100", "2213.6000"]]
+  tolerance: 0.005
+- question: "How many orders did we get in September 2026?"
+  dataset: ecommerce_sales
+  aql: "explore { measures { number_of_orders } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }"
+  expected: [["200"]]
+- question: "What was the average order value in September 2026 before refunds, and what would it be after refunds?"
+  dataset: ecommerce_sales
+  aql: "explore { measures { average_order_value_excl_vat, after_refunds: safe_divide(total_net_sales_excl_vat, number_of_orders) } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }"
+  expected: [["140.85071449999998", "128.8231645"]]
+  tolerance: 0.005
+- question: "How many items did one order hold in September 2026?"
+  dataset: ecommerce_sales
+  aql: "explore { measures { average_number_of_items_per_order } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }"
+  expected: [["2.735"]]
+  tolerance: 0.000001
+- question: "What did one item sell for on average in September 2026?"
+  dataset: ecommerce_sales
+  aql: "explore { measures { average_sales_price_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }"
+  expected: [["51.49934716636197"]]
+  tolerance: 0.005
+- question: "How much of the list price did we give away in September 2026, as discounts, as markdowns, and how deep were the markdowns?"
+  dataset: ecommerce_sales
+  aql: "explore { measures { discount_rate, markdown_rate, average_markdown_depth } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }"
+  expected: [["0.02852531", "0.01313072", "0.19999912"]]
+  tolerance: 0.000001
+- question: "How much of September 2026's sales came at full price, and how many orders used a discount code?"
+  dataset: ecommerce_sales
+  aql: "explore { measures { share_of_net_sales_at_full_price, share_of_orders_with_discount_code } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }"
+  expected: [["0.94646037", "0.1"]]
+  tolerance: 0.000001
+- question: "How much did new customers spend on their first order in September 2026?"
+  dataset: ecommerce_sales
+  aql: "explore { measures { total_new_customer_net_sales_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }"
+  expected: [["5586.6726"]]
+  tolerance: 0.005
+- question: "What share of September 2026's net sales came from returning customers?"
+  dataset: ecommerce_sales
+  aql: "explore { measures { share_of_net_sales_from_returning_customers } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }"
+  expected: [["0.58800242"]]
+  tolerance: 0.000001
+- question: "What did customers pay at checkout in September 2026, shipping and VAT included, and how many gift cards did we sell?"
+  dataset: ecommerce_sales
+  aql: "explore { measures { total_order_value_incl_vat, total_gift_card_sales_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }"
+  expected: [["35730.9100", "731.4063"]]
+  tolerance: 0.005
+- question: "Which sales channel sold the most in September 2026?"
+  dataset: ecommerce_sales
+  aql: "explore { dimensions { sales_channel: fct_orders_base__orders.sales_channel } measures { total_net_sales_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } sorts { total_net_sales_excl_vat desc } }"
+  expected:
+    [
+      [web, "14263.7391"],
+      [store, "4728.8260"],
+      [app, "3997.5919"],
+      [marketplace, "2774.4759"],
+    ]
+  tolerance: 0.005
+- question: "What share of September 2026's net sales did each sales channel sell?"
+  dataset: ecommerce_sales
+  aql: "explore { dimensions { sales_channel: fct_orders_base__orders.sales_channel } measures { share_of_total_net_sales_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } sorts { share_of_total_net_sales_excl_vat desc } }"
+  expected:
+    [
+      [web, "0.55361701"],
+      [store, "0.18353943"],
+      [app, "0.15515812"],
+      [marketplace, "0.10768544"],
+    ]
+  tolerance: 0.000001
+- question: "Which product categories held their price in September 2026, by share of net sales at full price?"
+  dataset: ecommerce_sales
+  aql: "explore { dimensions { product_category: dim_products_base__products.product_category } measures { share_of_net_sales_at_full_price } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } sorts { product_category asc } }"
+  expected:
+    [
+      [accessories, "0.93267568"],
+      [apparel, "0.95782436"],
+      [footwear, "0.93751396"],
+      [home, "0.97679112"],
+    ]
+  tolerance: 0.000001
+- question: "How much have we sold since the first order, net of refunds and excluding VAT?"
+  dataset: ecommerce_sales
+  aql: "explore { measures { total_net_sales_excl_vat, number_of_orders } }"
+  expected: [["1066272.5413", "8253"]]
+  tolerance: 0.005
+- question: "How did September 2026's net sales compare with September 2025?"
+  dataset: ecommerce_sales
+  aql: "explore { measures { total_net_sales_excl_vat, last_year: total_net_sales_excl_vat | relative_period(dim_ecommerce_high_level__dates.calendar_date, interval(-1 year)) } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }"
+  expected: [["25764.6329", "27465.9345"]]
+  tolerance: 0.005
+- question: "What did we plan for net sales in September 2026?"
+  dataset: ecommerce_sales
+  aql: "explore { measures { plan_total_net_sales_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }"
+  expected: [["31657.6200"]]
+  tolerance: 0.005
+- question: "What is the gap between net sales and plan in September 2026, as a share of the plan?"
+  dataset: ecommerce_sales
+  aql: "explore { measures { plan_variance_of_total_net_sales_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }"
+  expected: [["-0.18614751"]]
+  tolerance: 0.000001
+- question: "What did we plan for orders in September 2026?"
+  dataset: ecommerce_sales
+  aql: "explore { measures { plan_number_of_orders } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }"
+  expected: [["241.0000"]]
+  tolerance: 0.005
+- question: "What is the gap between orders and plan in September 2026, as a share of the plan?"
+  dataset: ecommerce_sales
+  aql: "explore { measures { plan_variance_of_number_of_orders } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }"
+  expected: [["-0.17012448"]]
+  tolerance: 0.000001
+- question: "What did we plan for net sales from 15 to 30 September 2026, half a month?"
+  dataset: ecommerce_sales
+  aql: "explore { measures { plan_total_net_sales_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date >= @2026-09-15 and dim_ecommerce_high_level__dates.calendar_date <= @2026-09-30 } }"
+  expected: [["16884.0640"]]
+  tolerance: 0.005
+- question: "What did we plan for net sales over all published periods, including future days?"
+  dataset: ecommerce_sales
+  aql: "explore { measures { plan_total_net_sales_excl_vat } }"
+  expected: [["814818.1400"]]
+  tolerance: 0.005
+- question: "What did we plan for net sales from 1 January to 24 October 2026, the year so far?"
+  dataset: ecommerce_sales
+  aql: "explore { measures { plan_total_net_sales_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date >= @2026-01-01 and dim_ecommerce_high_level__dates.calendar_date <= @2026-10-24 } }"
+  expected: [["302417.9792"]]
+  tolerance: 0.005

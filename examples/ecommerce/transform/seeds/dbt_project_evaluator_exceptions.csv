@@ -1,0 +1,3 @@
+fct_name,column_name,id_to_exclude,comment,template
+fct_model_fanout,parent,fct_orders_base__orders,The channels and countries dimensions read their members from this mart (#58) so budgets split by a dimension; each is a leaf by design,ecommerce@1
+fct_model_fanout,parent,fct_marketing_base__ad_spend,The channels and countries dimensions read their members from this mart (#58) so budgets split by a dimension; each is a leaf by design,ecommerce@1

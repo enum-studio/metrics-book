@@ -1,0 +1,108 @@
+import { unavailable } from "./query.js";
+import { createHash, randomBytes } from "node:crypto";
+import type { Pool } from "pg";
+import type { Connection, Principal } from "../access/principal.js";
+import type { Auth } from "../auth/auth.js";
+import { credentialPrincipal } from "../auth/authenticate.js";
+
+// A failed hosted-client download can retry without granting day-long access.
+const LINK_TTL_MS = 15 * 60 * 1000;
+export function createQueryResultLinks({
+  pool,
+  auth,
+  clock,
+}: {
+  pool: Pool;
+  auth: Auth;
+  clock?: () => Date;
+}) {
+  return {
+    async mint(
+      resultId: string,
+      principal: Principal,
+      connection: Connection | undefined,
+    ): Promise<{ url: string; expiresAt: string }> {
+      if (principal.page_export)
+        return {
+          url: `/api/v1/query-results/${resultId}.csv`,
+          expiresAt: new Date().toISOString(),
+        };
+      if (principal.impersonation)
+        return {
+          url: `/api/v1/query-results/${resultId}.csv`,
+          expiresAt: principal.impersonation.expires_at,
+        };
+      if (principal.kind === "anonymous") {
+        const {
+          rows: [result],
+        } = await pool.query<{ expires_at: Date }>(
+          "select expires_at from query_result where id=$1 and principal_kind='anonymous' and principal_id=$2 and expires_at > now()",
+          [resultId, principal.id],
+        );
+        if (!result) throw unavailable();
+        return {
+          url: `/api/v1/query-results/${resultId}.csv`,
+          expiresAt: result.expires_at.toISOString(),
+        };
+      }
+      if (!connection) throw unavailable();
+      const token = `mb_dl_${randomBytes(32).toString("base64url")}`;
+      const {
+        rows: [stored],
+      } = await pool
+        .query<{ expires_at: Date }>(
+          "insert into query_result_link (digest,result_id,principal_kind,principal_id,expires_at,connection) values ($1,$2,$3,$4,coalesce($5::timestamptz,now()) + $7 * interval '1 millisecond',$6) returning expires_at",
+          [
+            createHash("sha256").update(token).digest(),
+            resultId,
+            principal.kind,
+            principal.id,
+            clock?.() ?? null,
+            connection,
+            LINK_TTL_MS,
+          ],
+        )
+        .catch((cause: unknown) => {
+          throw unavailable(cause);
+        });
+      if (!stored) throw new Error("Link insert returned no expiry");
+      return {
+        url: `/api/v1/downloads/${token}.csv`,
+        expiresAt: stored.expires_at.toISOString(),
+      };
+    },
+    async resolve(
+      token: string,
+      address: string | null = null,
+    ): Promise<{ resultId: string; principal: Principal } | undefined> {
+      const {
+        rows: [link],
+      } = await pool.query<{
+        result_id: string;
+        principal_kind: Principal["kind"];
+        principal_id: string;
+        connection: Connection;
+        at: Date;
+      }>(
+        "select result_id,principal_kind,principal_id,connection,coalesce($2::timestamptz,now()) as at from query_result_link where digest=$1 and revoked_at is null and expires_at > coalesce($2::timestamptz,now())",
+        [createHash("sha256").update(token).digest(), clock?.() ?? null],
+      );
+      if (!link) return;
+      const principal = await credentialPrincipal(
+        auth,
+        {
+          kind: link.principal_kind,
+          id: link.principal_id,
+          via: "download_link",
+        },
+        link.connection,
+        address,
+        link.at,
+      );
+      return principal === null
+        ? undefined
+        : { resultId: link.result_id, principal };
+    },
+  };
+}
+export type QueryResultLinks = ReturnType<typeof createQueryResultLinks>;

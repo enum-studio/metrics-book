@@ -1,0 +1,246 @@
+import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import {
+  ChartLine,
+  Compass,
+  FileText,
+  LayoutDashboard,
+  type LucideIcon,
+  Target,
+} from "lucide-react";
+import type { ReactNode } from "react";
+import { ApiError } from "../api/client";
+import { ownHomeQuery, type CurationSlot } from "../api/curation";
+import { pageIcon, useTeamChoice } from "../pages/rail";
+import { EmptyState, ErrorState, Loading } from "../shell/states";
+import { sentence } from "../shell/text";
+import { counted } from "../catalog/metrics";
+import { CARD, HomeSection } from "./parts";
+
+type Curated = Exclude<CurationSlot, { unavailable: true }>;
+
+/** The kind's icon on a team card, the same family the sidebar uses. */
+function Icon({ icon: Glyph }: { icon: LucideIcon }) {
+  return (
+    <span className="grid size-7 shrink-0 place-items-center rounded-nav-item bg-sunken text-ink-secondary">
+      <Glyph size={16} strokeWidth={1.75} aria-hidden="true" />
+    </span>
+  );
+}
+
+function CardText({ title, meta }: { title: string; meta: string }) {
+  return (
+    <span className="flex min-w-0 flex-1 flex-col">
+      <span className="truncate font-medium" title={title}>
+        {title}
+      </span>
+      <span className="truncate text-meta text-ink-muted">{meta}</span>
+    </span>
+  );
+}
+
+/** A curated item as one card, linked to where the curation points. */
+function CuratedCard({ item }: { item: Curated }) {
+  if (item.kind === "area")
+    return (
+      <Link
+        to="/catalog"
+        search={{ area: item.target_name }}
+        className={CARD}
+        data-team-item="area"
+      >
+        <Icon icon={Compass} />
+        <CardText
+          title={item.label}
+          meta={
+            item.metric_count === undefined
+              ? "Area"
+              : `Area · ${counted(item.metric_count, "metric")}`
+          }
+        />
+      </Link>
+    );
+  if (item.kind === "metric") {
+    const dot = item.target_name.indexOf(".");
+    return (
+      <Link
+        to="/catalog/metrics/$dataset/$metric"
+        params={{
+          dataset: item.target_name.slice(0, dot),
+          metric: item.target_name.slice(dot + 1),
+        }}
+        className={CARD}
+        data-team-item="metric"
+      >
+        <Icon icon={ChartLine} />
+        <CardText title={item.label} meta="Metric" />
+      </Link>
+    );
+  }
+  return (
+    <Link
+      to={item.kind === "page" ? "/pages/$" : "/reports/$"}
+      params={{ _splat: item.target_name }}
+      className={CARD}
+      data-team-item={item.kind}
+    >
+      <Icon icon={item.kind === "page" ? LayoutDashboard : FileText} />
+      <CardText
+        title={item.label}
+        meta={item.kind === "page" ? "Page" : "Report"}
+      />
+    </Link>
+  );
+}
+
+function Cards({ children }: { children: ReactNode }) {
+  return (
+    <ul className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,13rem),1fr))]">
+      {children}
+    </ul>
+  );
+}
+
+/**
+ * Your team: the curated home of the person's role (H1a: its pages only),
+ * or, where nobody curated one, the project's pages for the team the sidebar
+ * shows. The demo's visitor reads the second, since it has no role home.
+ */
+export function TeamSection() {
+  const { shell, me, groups, curated, choices, selected } = useTeamChoice();
+  const person = me?.kind === "person";
+  const home = useQuery({ ...ownHomeQuery, enabled: person });
+  if (person && home.error !== null)
+    return (
+      <HomeSection id="team" title="Your team">
+        <ErrorState error={home.error} />
+      </HomeSection>
+    );
+  if (person && home.isPending) return <Loading what="your team's pages" />;
+
+  const chosen = curated.filter((team) => team.role === selected);
+  // A curated home whose items the person may not see falls back to the pages.
+  const teams = (chosen.length > 0 ? chosen : curated).flatMap((team) => {
+    const items = team.items.filter(
+      (item): item is Curated => !("unavailable" in item),
+    );
+    return items.length === 0 ? [] : [{ ...team, items }];
+  });
+  if (teams.length > 0)
+    return (
+      <>
+        {teams.map((team) => (
+          <HomeSection
+            key={team.role}
+            id={`team-${team.role}`}
+            title={`Your team · ${team.heading ?? sentence(team.role)}`}
+            aside="Curated by your admins"
+          >
+            <Cards>
+              {team.items.map((item) => (
+                <li key={item.id} className="flex min-w-0">
+                  <CuratedCard item={item} />
+                </li>
+              ))}
+            </Cards>
+          </HomeSection>
+        ))}
+      </>
+    );
+
+  // The project's pages need the shell; a curated home does not.
+  if (shell.error !== null) {
+    // While an admin views as someone the api refuses the shell, which is not
+    // on its read list for a view-as, so there are no pages to show.
+    if (
+      shell.error instanceof ApiError &&
+      shell.error.kind === "access.impersonation_read_only"
+    )
+      return null;
+    return (
+      <HomeSection id="team" title="Your team">
+        <ErrorState error={shell.error} />
+      </HomeSection>
+    );
+  }
+  if (shell.isPending) return <Loading what="your team's pages" />;
+
+  // The Metrics Book's guides have their own place in the sidebar.
+  const shown = groups.filter(
+    (group) =>
+      group.book !== true &&
+      (selected === "" ||
+        group.teams === undefined ||
+        group.teams.includes(selected)),
+  );
+  const team = choices.get(selected);
+  if (shown.length === 0)
+    return (
+      <HomeSection
+        id="team"
+        title={team === undefined ? "Pages" : `Your team · ${team}`}
+      >
+        <EmptyState
+          title="No pages yet"
+          action={
+            <Link to="/catalog" className="button max-lg:min-h-(--tap)">
+              Browse the catalog
+            </Link>
+          }
+        >
+          {team === undefined
+            ? "This project has no dashboards or guides yet. Its metrics are in the catalog."
+            : "This team has no dashboards or guides yet. Its metrics are in the catalog."}
+        </EmptyState>
+      </HomeSection>
+    );
+  return (
+    <HomeSection
+      id="team"
+      title={team === undefined ? "Pages" : `Your team · ${team}`}
+    >
+      <div className="flex flex-col gap-5">
+        {shown.map((group) => (
+          <section key={group.name} aria-label={group.name}>
+            {shown.length > 1 && (
+              <h3 className="mb-2 text-meta font-medium text-ink-secondary">
+                {group.name}
+              </h3>
+            )}
+            <Cards>
+              {group.pages.map((page) => (
+                <li key={page.path} className="flex min-w-0">
+                  {page.app === "goals" ? (
+                    <Link to="/goals" className={CARD} data-team-item="goals">
+                      <Icon icon={Target} />
+                      <CardText title="Goals" meta="Targets and budgets" />
+                    </Link>
+                  ) : (
+                    <Link
+                      to="/pages/$"
+                      params={{ _splat: page.path }}
+                      className={CARD}
+                      data-team-item="page"
+                    >
+                      <Icon icon={pageIcon(page)} />
+                      <CardText
+                        title={page.title}
+                        meta={
+                          page.kind === "guide"
+                            ? page.reading_minutes === undefined
+                              ? "Guide"
+                              : `Guide · ${String(page.reading_minutes)} min read`
+                            : "Dashboard"
+                        }
+                      />
+                    </Link>
+                  )}
+                </li>
+              ))}
+            </Cards>
+          </section>
+        ))}
+      </div>
+    </HomeSection>
+  );
+}

@@ -1,0 +1,674 @@
+import { z } from "zod";
+import type { Pool } from "pg";
+import type { AccessResource, Authorizer } from "../access/authorize.js";
+import {
+  actionResource,
+  type CatalogAction,
+  type PageCatalog,
+  type CatalogRecordType,
+} from "../access/page-catalog.js";
+import type { Principal } from "../access/principal.js";
+import type { AuditLog } from "../audit/audit-log.js";
+import type { Logger } from "../log.js";
+import {
+  connectionOperation,
+  connectionOperationDigest,
+} from "./action-send.js";
+import { checkBudgetItems, checkBudgetValue } from "./budget-input.js";
+import { createActionStatus } from "./actions-status.js";
+import { invalidName } from "./audit-name.js";
+import {
+  type DatasetCatalog,
+  notFound,
+  ServiceError,
+  unavailable,
+} from "./query.js";
+import { actionKeyDimension, actionRowVisible } from "./action-row-scope.js";
+import type { QueryService } from "./query.js";
+import { recordDatasets } from "./records.js";
+import {
+  editDistance,
+  recordProblem,
+  recordRefusal,
+  type RecordStore,
+  type RecordWrite,
+  batchRefusal,
+} from "./record-store.js";
+
+export type ActionDeps = {
+  actions: CatalogAction[];
+  connections?: PageCatalog["connections"];
+  recordTypes: readonly CatalogRecordType[];
+  pool: Pool;
+  logger: Logger;
+  authorizer: Authorizer;
+  /** An action names an entity of a dataset; its runner must be able to query that dataset. */
+  catalog: DatasetCatalog;
+  queries?: Pick<QueryService, "queryDataset">;
+  /** Backed by the deadlined audit_writer pool. */
+  audit: AuditLog;
+  records: Pick<
+    RecordStore,
+    | "createRecord"
+    | "addVersion"
+    | "hideRecord"
+    | "explainAlertFollowUp"
+    | "setBudgetBatch"
+  >;
+};
+
+const fields = z.record(z.string(), z.json());
+/** Create on an entity key, add a version to a record, or hide a record. */
+export const singleActionBody = z.union([
+  z.strictObject({ entity_key: z.string().min(1), fields }),
+  z.strictObject({ record_id: z.uuid(), fields }),
+  z.strictObject({ record_id: z.uuid(), hide: z.literal(true) }),
+  z.strictObject({
+    attach_metric: z.string().min(1).max(256),
+    attach_from: z.iso.date(),
+    attach_to: z.iso.date().optional(),
+    // Postgres decides which grains a type takes and the period's bounds.
+    attach_grain: z.string().min(1).max(16).optional(),
+    narrow: z.record(z.string(), z.string()).optional(),
+    fields,
+  }),
+]);
+
+// A set operation uses exact decimal text. Postgres casts and checks the value.
+export const budgetItem = singleActionBody.options[3].extend({
+  attach_to: z.iso.date(),
+  attach_grain: z.string().min(1).max(16),
+  fields: z.strictObject({ value: z.string() }),
+});
+export const actionBody = z.union([
+  ...singleActionBody.options,
+  z.strictObject({ items: z.array(budgetItem) }),
+]);
+export const budgetChange = budgetItem.omit({ fields: true }).extend({
+  id: z.string(),
+  version: z.number(),
+  old: z.string().nullable(),
+  new: z.string(),
+  change: z.enum(["new", "changed", "unchanged"]),
+});
+
+export const actionAnswer = z.object({
+  status: z.enum(["done", "dry_run", "pending"]),
+  send_id: z.string().optional(),
+  changes: z.array(budgetChange).optional(),
+  counts: z
+    .object({
+      new: z.number(),
+      changed: z.number(),
+      unchanged: z.number(),
+      total: z.number(),
+    })
+    .optional(),
+  record: z.object({ id: z.string(), version: z.number() }).nullable(),
+});
+export type ActionAnswer = z.infer<typeof actionAnswer>;
+
+const invalidBody = () =>
+  new ServiceError(
+    400,
+    "invalid_body",
+    "The body does not identify a valid action operation.",
+    undefined,
+    {
+      field: "body",
+      rule: "{entity_key, fields}, {attach_metric, attach_from, fields}, {record_id, fields} or {record_id, hide: true}",
+      suggestion:
+        "Send an entity key or a metric and date to create, {record_id, fields} to add a version, or {record_id, hide: true} to hide.",
+    },
+  );
+
+/** The declared fields the input breaks: an unknown name, or a required one missing. */
+function checkFields(action: CatalogAction, given: Record<string, unknown>) {
+  const known = action.fields.map((field) => field.name);
+  for (const name of Object.keys(given).sort()) {
+    if (known.includes(name)) continue;
+    const nearest = known
+      .map((option) => ({ option, distance: editDistance(name, option) }))
+      .sort((a, b) => a.distance - b.distance)[0]?.option;
+    throw new ServiceError(
+      400,
+      "actions.field_unknown",
+      `${name}: not a field of ${action.name}.`,
+      undefined,
+      {
+        field: name,
+        value: name,
+        rule: `a field of ${action.name}: ${known.join(", ") || "none"}`,
+        suggestion:
+          nearest === undefined
+            ? "Send only the fields the action declares."
+            : `Send "${nearest}", the nearest field.`,
+      },
+    );
+  }
+  for (const field of action.fields)
+    if (
+      field.required === true &&
+      (!Object.hasOwn(given, field.name) || given[field.name] === null)
+    )
+      throw new ServiceError(
+        400,
+        "actions.field_required",
+        `${field.name}: required by ${action.name}.`,
+        undefined,
+        {
+          field: field.name,
+          rule: "required",
+          suggestion: "Send a value for every field the action requires.",
+        },
+      );
+}
+
+/**
+ * The one way a declared action runs. Cerbos decides it, then audit_event
+ * records the decision, then the input is checked against the action's fields,
+ * then the target takes it. Records are written by record_apply in the audit
+ * row's transaction; connections are queued with one bound grant.
+ */
+export function createActionService({
+  actions,
+  connections = [],
+  recordTypes,
+  pool,
+  logger,
+  authorizer,
+  catalog,
+  queries,
+  audit,
+  records,
+}: ActionDeps) {
+  const byName = new Map(actions.map((action) => [action.name, action]));
+  const byType = new Map(recordTypes.map((type) => [type.name, type]));
+
+  async function record(
+    principal: Principal,
+    requestId: string,
+    id: string,
+    event: {
+      action: string;
+      decision: "allow" | "deny";
+      status: string;
+      reason?: string;
+      dataset?: string;
+    },
+  ) {
+    try {
+      await audit.record({
+        principal,
+        requestId,
+        resource: { kind: "action", id },
+        ...event,
+      });
+    } catch (cause) {
+      throw unavailable(cause);
+    }
+  }
+
+  async function prepare(
+    principal: Principal,
+    requestId: string,
+    name: string,
+    raw: unknown,
+    dryRun: boolean,
+    deferBudgetAcceptance = false,
+  ) {
+    const action = byName.get(name);
+    const verb = dryRun ? "dry_run" : "run";
+    if (
+      action === undefined ||
+      (!("records" in action.target) &&
+        connectionOperationDigest(connections, action.target) === undefined)
+    ) {
+      await record(principal, requestId, invalidName(name), {
+        action: verb,
+        decision: "deny",
+        status: "action_not_found",
+        reason: "action_not_found",
+      });
+      throw notFound("action_not_found");
+    }
+    const declared =
+      "records" in action.target
+        ? byType.get(action.target.records)
+        : undefined;
+    const recordId =
+      typeof raw === "object" &&
+      raw !== null &&
+      "record_id" in raw &&
+      typeof raw.record_id === "string"
+        ? raw.record_id
+        : undefined;
+    let datasets: string[];
+    const asked: AccessResource[] = [actionResource(action)];
+    try {
+      datasets = await recordDatasets(
+        pool,
+        declared ?? { name: action.name, entity: action.entity },
+        {
+          record_id: recordId,
+          metric:
+            typeof raw === "object" &&
+            raw !== null &&
+            "attach_metric" in raw &&
+            typeof raw.attach_metric === "string"
+              ? raw.attach_metric
+              : undefined,
+        },
+      );
+      for (const dataset of datasets) {
+        const attr = await catalog.attributes(dataset);
+        if (attr !== null) asked.push({ kind: "dataset", id: dataset, attr });
+      }
+    } catch (cause) {
+      logger.error("Action dataset lookup failed", {
+        request_id: requestId,
+        error: cause instanceof Error ? cause.name : typeof cause,
+      });
+      await record(principal, requestId, action.name, {
+        action: verb,
+        decision: "deny",
+        status: "action_not_found",
+        reason: "dataset_catalog_unavailable",
+      });
+      throw notFound("action_not_found");
+    }
+    let allowed: boolean[];
+    try {
+      allowed = await authorizer.authorize(
+        principal,
+        { action: ["run"], dataset: ["query"] },
+        asked,
+      );
+    } catch (cause) {
+      logger.error("Action authorization failed", {
+        request_id: requestId,
+        error: cause instanceof Error ? cause.name : typeof cause,
+      });
+      await record(principal, requestId, action.name, {
+        action: verb,
+        decision: "deny",
+        status: "action_not_found",
+        reason: "authorizer_unavailable",
+      });
+      throw notFound("action_not_found");
+    }
+    const [dataset] = datasets;
+    if (
+      allowed.length !== asked.length ||
+      !allowed[0] ||
+      datasets.length === 0 ||
+      asked.length !== datasets.length + 1 ||
+      !allowed.slice(1).every(Boolean)
+    ) {
+      await record(principal, requestId, action.name, {
+        action: verb,
+        decision: "deny",
+        status: "action_not_found",
+        reason: allowed[0] ? "dataset_not_queryable" : "run_not_allowed",
+      });
+      throw notFound("action_not_found");
+    }
+    let body: z.infer<typeof singleActionBody>;
+    try {
+      const parsed = singleActionBody.safeParse(raw);
+      if (!parsed.success) throw invalidBody();
+      body = parsed.data;
+      if ("fields" in body) checkFields(action, body.fields);
+    } catch (error) {
+      if (error instanceof ServiceError)
+        await record(principal, requestId, action.name, {
+          action: verb,
+          decision: "deny",
+          status: error.code,
+          reason: error.code,
+          dataset,
+        });
+      throw error;
+    }
+    let keyDimension: string | null;
+    let visible: boolean;
+    try {
+      keyDimension =
+        "records" in action.target
+          ? (declared?.key ?? null)
+          : await actionKeyDimension(pool, action.entity);
+      visible = await actionRowVisible(
+        pool,
+        catalog,
+        queries,
+        principal,
+        datasets,
+        keyDimension,
+        declared,
+        body,
+        "records" in action.target && action.target.explanation !== undefined,
+      );
+    } catch (cause) {
+      logger.error("Action row visibility lookup failed", {
+        request_id: requestId,
+        error: cause instanceof Error ? cause.name : typeof cause,
+      });
+      visible = false;
+      keyDimension = null;
+    }
+    if (!visible) {
+      await record(principal, requestId, action.name, {
+        action: verb,
+        decision: "deny",
+        status: "action_not_found",
+        reason: "row_not_queryable",
+        dataset,
+      });
+      throw notFound("action_not_found");
+    }
+    if (!(
+      deferBudgetAcceptance &&
+      "records" in action.target &&
+      action.target.records === "budget"
+    ))
+      await record(principal, requestId, action.name, {
+        action: verb,
+        decision: "allow",
+        status: "accepted",
+        dataset,
+      });
+    return { action, declared, body, dataset, datasets, keyDimension, verb };
+  }
+
+  return {
+    status: createActionStatus({
+      actions,
+      connections,
+      pool,
+      logger,
+      authorizer,
+      catalog,
+      audit,
+      queries,
+    }),
+    async run(
+      principal: Principal,
+      requestId: string,
+      name: string,
+      raw: unknown,
+      dryRun: boolean,
+    ): Promise<ActionAnswer> {
+      if (typeof raw === "object" && raw !== null && "items" in raw) {
+        try {
+          const parsed = z
+            .strictObject({ items: z.array(z.unknown()) })
+            .safeParse(raw);
+          if (!parsed.success) throw invalidBody();
+          const given = parsed.data.items;
+          const items: z.infer<typeof budgetItem>[] = [];
+          if (given.length < 1 || given.length > 400)
+            throw new ServiceError(
+              400,
+              "actions.batch_size",
+              "Send between 1 and 400 budget items.",
+              undefined,
+              {
+                field: "items",
+                value: given.length,
+                rule: "1 <= items.length <= 400",
+                suggestion:
+                  "Split the input into batches of at most 400 items.",
+              },
+            );
+          for (const [index, rawItem] of given.entries()) {
+            try {
+              const parsedItem = budgetItem.safeParse(rawItem);
+              if (!parsedItem.success) throw invalidBody();
+              const item = parsedItem.data;
+              items.push(item);
+            } catch (error) {
+              throw batchRefusal(error, index);
+            }
+          }
+          checkBudgetItems(items);
+          for (const [index, item] of items.entries()) {
+            try {
+              const { action, declared } = await prepare(
+                principal,
+                requestId,
+                name,
+                item,
+                dryRun,
+              );
+              if (
+                !("records" in action.target) ||
+                action.target.records !== "budget" ||
+                declared?.attach?.date !== "period" ||
+                action.target.explanation !== undefined
+              )
+                throw invalidBody();
+            } catch (error) {
+              throw batchRefusal(error, index);
+            }
+          }
+          const changes = await records.setBudgetBatch(
+            principal,
+            requestId,
+            items,
+            dryRun,
+          );
+          return {
+            status: dryRun ? "dry_run" : "done",
+            record: null,
+            changes,
+            counts: {
+              new: changes.filter((item) => item.change === "new").length,
+              changed: changes.filter((item) => item.change === "changed")
+                .length,
+              unchanged: changes.filter((item) => item.change === "unchanged")
+                .length,
+              total: changes.length,
+            },
+          };
+        } catch (error) {
+          if (error instanceof ServiceError)
+            await record(principal, requestId, invalidName(name), {
+              action: dryRun ? "dry_run" : "run",
+              decision: "deny",
+              status: error.code,
+              reason: error.code,
+            });
+          throw error;
+        }
+      }
+      const { action, declared, body, dataset, datasets, keyDimension, verb } =
+        await prepare(principal, requestId, name, raw, dryRun, true);
+      if (!("records" in action.target)) {
+        const operation = connectionOperation(connections, action.target);
+        const operationDigest = connectionOperationDigest(
+          connections,
+          action.target,
+        );
+        if (operation === undefined || operationDigest === undefined)
+          throw notFound("action_not_found");
+        if (!("entity_key" in body)) throw invalidBody();
+        if (principal.impersonation)
+          throw new ServiceError(
+            403,
+            "access.impersonation_read_only",
+            "Return to your account to run an action.",
+          );
+        const client = await pool.connect().catch((cause: unknown) => {
+          throw unavailable(cause);
+        });
+        try {
+          if (dryRun) await client.query("begin");
+          const result = await client.query<{ id: string }>(
+            "select public.action_send_enqueue($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) as id",
+            [
+              action.name,
+              action.target.connection,
+              operation.operation,
+              body.entity_key,
+              JSON.stringify(body.fields),
+              principal.kind,
+              principal.id,
+              principal.roles,
+              principal.via,
+              principal.client_id,
+              principal.sid ?? null,
+              requestId,
+              dataset,
+              JSON.stringify(action.fields),
+              operationDigest,
+              action.entity,
+              keyDimension,
+              datasets,
+            ],
+          );
+          const id = result.rows[0]?.id;
+          if (id === undefined)
+            throw new Error("Action enqueue returned no id");
+          return dryRun
+            ? { status: "dry_run", record: null }
+            : { status: "pending", send_id: id, record: null };
+        } catch (cause) {
+          const problem = recordProblem(cause);
+          if (problem !== null) {
+            const refusedValue = problem.value;
+            const nearest =
+              problem.code === "records.choice_unknown" &&
+              typeof refusedValue === "string"
+                ? (action.fields
+                    .find((field) => field.name === problem.field)
+                    ?.options?.map((option) => ({
+                      option,
+                      distance: editDistance(refusedValue, option),
+                    }))
+                    .sort((a, b) => a.distance - b.distance)[0]?.option ?? null)
+                : null;
+            return recordRefusal(action.name, problem, nearest);
+          }
+          if (
+            z
+              .object({
+                code: z.literal("23514"),
+                constraint: z.literal("action_send_body_check"),
+              })
+              .safeParse(cause).success
+          )
+            throw new ServiceError(
+              400,
+              "invalid_body",
+              "The connection action body exceeds its limits.",
+              undefined,
+              {
+                field: "body",
+                rule: "an entity key of 1 to 1024 characters and a JSON body of at most 32768 UTF-8 bytes",
+                suggestion:
+                  "Shorten the entity key or field values to fit the connection action body.",
+              },
+            );
+          throw unavailable(cause);
+        } finally {
+          if (dryRun) {
+            await client.query("rollback").then(
+              () => {
+                client.release();
+              },
+              (cause: unknown) => {
+                client.release(true);
+                throw unavailable(cause);
+              },
+            );
+          } else client.release();
+        }
+      }
+      const type = action.target.records;
+      let written: RecordWrite;
+      try {
+        if (type === "budget") {
+          if ("fields" in body && "value" in body.fields)
+            checkBudgetValue(body.fields.value);
+          // Authorization precedes value refusals; only validated requests are accepted.
+          await record(principal, requestId, action.name, {
+            action: verb,
+            decision: "allow",
+            status: "accepted",
+            dataset,
+          });
+        }
+        if (action.target.explanation !== undefined) {
+          if (!("record_id" in body) || !("fields" in body))
+            throw invalidBody();
+          written = await records.explainAlertFollowUp(
+            principal,
+            requestId,
+            type,
+            body.record_id,
+            action.target.explanation,
+            body.fields,
+            dryRun,
+          );
+        } else if ("attach_metric" in body) {
+          const { fields, ...target } = body;
+          if (declared?.attach?.date === "range")
+            target.attach_to ??= target.attach_from;
+          written = await records.createRecord(
+            principal,
+            requestId,
+            type,
+            target,
+            fields,
+            dryRun,
+          );
+        } else {
+          written =
+            "entity_key" in body
+              ? await records.createRecord(
+                  principal,
+                  requestId,
+                  type,
+                  { entity_key: body.entity_key },
+                  body.fields,
+                  dryRun,
+                )
+              : "hide" in body
+                ? await records.hideRecord(
+                    principal,
+                    requestId,
+                    type,
+                    body.record_id,
+                    dryRun,
+                  )
+                : await records.addVersion(
+                    principal,
+                    requestId,
+                    type,
+                    body.record_id,
+                    body.fields,
+                    dryRun,
+                  );
+        }
+      } catch (error) {
+        if (error instanceof ServiceError)
+          await record(principal, requestId, action.name, {
+            action: verb,
+            decision: "deny",
+            status: error.code,
+            reason: error.code,
+            dataset,
+          });
+        throw error;
+      }
+      return dryRun
+        ? { status: "dry_run", record: null }
+        : {
+            status: "done",
+            record: { id: written.id, version: written.version },
+          };
+    },
+  };
+}
+
+export type ActionService = ReturnType<typeof createActionService>;

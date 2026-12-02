@@ -1,0 +1,128 @@
+# stack/runner
+
+`mbr`, the job runner inside the `jobs` container (package
+`metrics_book_runner`). It takes job requests from Postgres, runs dlt, dbt,
+publish and the catalog as recorded steps, and owns the only code that
+knows which warehouse is in use. `serve_init` runs the same image once,
+before anfra starts, to prepare serving.
+
+Standards: `docs/standards/python.md`; `docs/standards/pipelines.md` and
+`docs/standards/sql.md` for what the jobs run.
+
+## Where things go
+
+- `src/metrics_book_runner/jobs/<name>.py`: one job, which defines
+  `run(ctx: JobContext) -> None`. A job runs its work through
+  `ctx.run_step(...)` (a child process, measured with its own CPU time and
+  peak memory) or records a step someone else measured with
+  `ctx.record_step(...)` (a dlt resource from the pipeline's trace, a dbt
+  model from `run_results.json`).
+- `src/metrics_book_runner/warehouses/`: one module per warehouse type,
+  each implementing the `Warehouse` protocol (the dlt destination, the dbt
+  target, anfra's data source, prepare serving, publish, rollback, explain,
+  storage, bounded `read_published` of an authorized sealed generation).
+- `warehouses/bigquery.py` and `warehouses/snowflake.py`: planned adapters.
+  `warehouses/run_schemas.py` shares run names, publication replay, retention
+  and rollback selection. Real-account end-to-end runs remain unproven.
+  Both can bake a credential-free anfra data source into an image
+  (`mbr write-data-source`) and refuse a credential variable at build. The
+  image packages a reader marker and credential-free template for startup
+  rendering onto anfra's private tmpfs. Real cloud login and Railway's tmpfs
+  mount remain unproven; both stay in early access, not yet supported.
+- `src/metrics_book_runner/context.py`: `JobContext`, `StepResult`,
+  `StepFailed`.
+- `src/metrics_book_runner/catalog/`: graph readers, column lineage, search text,
+  embeddings and the transactional graph store, called by `jobs/catalog.py`.
+- `Dockerfile`: the jobs image, also used by `serve_init`.
+
+## Rules here
+
+- **No code outside `warehouses/` knows which warehouse is in use.** A new
+  warehouse is one module, its generated configs, and one run of the
+  end-to-end test against a real account. The end-to-end test passes on
+  `duckdb` and `postgres`.
+- **Coordination goes through Postgres.** Build runs are serialised by one
+  advisory lock; a run that cannot take it within `max_wait_seconds` is
+  recorded as `skipped`. Requests come from `job_request`, taken with
+  `for update skip locked`. The api never calls into this container.
+  The separate sync lane excludes build requests and holds its own locks;
+  publish never waits for delivery. issue 16 owns activation and the end-to-end
+  proofs carried to it; issue 17 owns the combined integration proof.
+- **Exports use the API authorization service.** Cerbos and transactional
+  `audit_event` precede reading one published generation through `Warehouse`.
+  Recheck the read grant/retention lease at handoff. Consume a fresh API-issued
+  Postgres send grant and quota before every attempt, including retries.
+  Missing, expired or revoked authority sends nothing. Result audit uses only
+  the insert-only role. API control messages contain no rows or destination
+  credentials; hidden syncs look missing with identical counts and errors.
+  Postgres uses `warehouse_export_reader`, never an owner-login fallback.
+  DuckDB uses read-only published-input ACLs for uid 1003, never build-group access.
+- **Sync HTTP uses only `sync_sender.py`.** Reviewed core descriptors fix
+  idempotent PUT/PATCH, origin and paths. Declared connection actions additionally
+  bind their deployed allow entry for one POST/PUT/PATCH send under a single-use
+  API grant. Notifications bind only the core's fixed Resend and Slack endpoints.
+  The public-address guard, verified TLS,
+  five-second deadline, 32 KiB request and 64 KiB response caps stay mandatory.
+  No redirect, proxy, SDK socket or additional jobs-to-api route is permitted.
+  Existing renderer and fixed-host embedding/monitoring transports retain their
+  own controls. Python confinement does not weaken the TypeScript API guard.
+- **Every unit of work is a recorded step** in `run_step`, with wall time,
+  CPU time, peak memory, rows, status and the last 200 lines of output.
+- **Secret values never reach a record.** Every value named in the
+  project's `secrets.yml` is redacted from `log_tail` and from errors
+  before they are written.
+- **Every location is a URI from config** (`MARTS_URI`, `DATABASE_URL`).
+  No code names a path under `/data`.
+- **Marts are served only after the run's `dbt build` passed.** Publish
+  writes a run-specific serving file and switches anfra's manifest; the last
+  three runs are kept for
+  `mb ops rollback`.
+- Pushing to `VICTORIAMETRICS_URL` and reporting to `GATUS_URL` happen
+  only when each is set.
+- Child processes take an argv list, never a shell. Start them with
+  `identity.start_child` or `identity.run_child`, which apply the identity
+  wrapper. Only modules excluded from `runner-network-confined` call
+  `subprocess`, and only those excluded from `runner-child-launch-confined`
+  call identity's launchers.
+- Keep worker/scheduler uid 1001 separate from capability-free uid 1000 steps.
+  Build bundles and backups are worker-private; API mounts neither. Native
+  reads of step-written warehouse files use the step identity and deadlines.
+- Preview rendering stays uid/gid 1002. Core-only sync children and private
+  0700 dlt state use uid/gid 1003, isolated imports, no groups/capabilities and
+  checked non-dumpability before credential delivery over a pipe. Ancestors
+  must resist step/renderer writes and renames. `SyncEnvironmentPolicy` scopes
+  destination names to that sync; other kinds and syncs receive none.
+  dlt owns checkpoints and pending state, never a second delivery ledger.
+- Cleanup targets descendants, then uses capability-free per-uid reapers:
+  build 1000 and renderer 1002, sync 1003. Only those reapers may broadcast
+  inside the container, with the initial-host-PID-namespace guard. A failed lane
+  retains its locks until quiescent and alerts; supervisor recovery preserves
+  the peer lane. Never use privileged broadcasts or a shared-container restart
+  as lane recovery. Trusted in-process project jobs still hold worker authority.
+- Prune has warehouse-owner DROP power. Only reviewed warehouse_drops.yml
+  entries permit a drop, with quoted RESTRICT statements and one transaction
+  per entry. Run history, tags and dlt metadata never authorize another schema.
+  Report a warehouse commit with uncertain app evidence honestly.
+- Ops results are one bounded redacted ops/result step. Plans are sensitive;
+  generic work reports hold no SQL. Bench uses sample only, one isolated role,
+  scale at most 10, 900 seconds and no paid embeddings.
+- Nightly pg_dump+age backups remain local. The monthly core-only restore
+  worker alone holds the decryption identity and uses the capped sandbox.
+  No signed manifest or signing key exists. Full recovery is person-only.
+
+The runner holds the jobs container's secrets and writes the marts anfra
+serves: a change to redaction, warehouses, publish, sync authorization/sending,
+state, process identities or cleanup gets the security
+review in `docs/security/agents.md`, rule 3.
+
+## Check
+
+```bash
+uv run pytest stack/runner/tests -q
+uv run mypy --strict stack/runner/src
+mb check
+```
+
+Tests run against a real Postgres (a per-checkout `pgvector/pgvector:pg18`
+container with the app's roles and migrations) and a real DuckDB in a
+temporary directory. Never a mock of either.

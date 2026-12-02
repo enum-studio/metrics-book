@@ -1,0 +1,90 @@
+# The layer's config, merged into each model below (docs/standards/sql.md, Layers).
+anchors:
+  - &layer
+    meta:
+      &layer_meta {
+        metrics_book: { profile_every_hours: 24, profile_on_publish: true },
+      }
+    materialized: view
+    tags: ["template:ecommerce"]
+
+models:
+  - name: stg_planning_base__sample_ecommerce_budget
+    description: |
+      ### Description
+      One row per month and planned metric from the sample_ecommerce source: the shop's budget, with the planned value. The first stop for targets, before any business rule is applied.
+
+      ### Transformation purpose
+      - **Pipeline layer**: Raw to clean
+      - **Transformation objectives**: Business names for every column, the plan named as the budget series, and a key for the metric, series and month, so a later forecast can sit beside the budget
+      - **Pipeline position**: raw_sample_ecommerce.budget, then this model, then fct_planning_base__targets
+
+      ### Key business logic
+      - **Main transformations**: Renaming, every row marked as the budget series and a key made from the metric, series and month
+      - **Business rules implemented**: None beyond the series; no row is left out here
+      - **Edge cases**: The planned value is an amount in EUR excl VAT for the money metrics and a count for the others
+
+      ### Context
+      - **Key stakeholders**: The targets mart, and through it the plan lines of the reports
+    config:
+      <<: *layer
+      contract: { enforced: true }
+      meta:
+        <<: *layer_meta
+        labels: [sales]
+    columns:
+      - name: target_sk
+        data_type: string
+        description: Unique key for one planned metric in one month of one series.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - unique
+          - not_null
+      - name: metric_name
+        data_type: string
+        description: The metric planned, by the name it has in the semantic layer, such as 'total_net_sales_excl_vat'.
+      - name: series
+        data_type: string
+        description: >
+          Which plan the value belongs to. Values: 'budget'.
+      - name: month_start_date
+        data_type: date
+        description: The first day of the planned month.
+      - name: target_value
+        data_type: decimal(18, 4)
+        description: The planned value for the month. EUR excl VAT for an amount, a count for number_of_orders and number_of_new_customers.
+
+unit_tests:
+  - name: every_budget_row_is_a_target_of_the_budget_series
+    description: >
+      The sample source holds the budget only, so every row is a target of the
+      budget series, named by the metric it plans.
+    model: stg_planning_base__sample_ecommerce_budget
+    config: { tags: ["template:ecommerce"] }
+    given:
+      - input: source('sample_ecommerce', 'budget')
+        rows:
+          - {
+              month_start_date: 2026-10-01,
+              metric: total_net_sales_excl_vat,
+              value: 120000.50,
+            }
+          - {
+              month_start_date: 2026-10-01,
+              metric: number_of_orders,
+              value: 1500,
+            }
+    expect:
+      rows:
+        - {
+            metric_name: total_net_sales_excl_vat,
+            series: budget,
+            month_start_date: 2026-10-01,
+            target_value: 120000.50,
+          }
+        - {
+            metric_name: number_of_orders,
+            series: budget,
+            month_start_date: 2026-10-01,
+            target_value: 1500,
+          }

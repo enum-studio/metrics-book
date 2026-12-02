@@ -1,0 +1,240 @@
+name: RecordTypeWriters
+description: >-
+  A record type is written by its actions' roles, and by admin. A type whose
+  owners come from a metric tag is written by that tag's team owner and admin.
+principals:
+  finance_owner:
+    id: finance_owner
+    roles: [viewer, finance_budget_owner]
+    attr: { principal_kind: person }
+  marketing_owner:
+    id: marketing_owner
+    roles: [viewer, marketing_budget_owner]
+    attr: { principal_kind: person }
+  budget_writer:
+    id: budget_writer
+    roles: [budget_writer]
+    attr: { principal_kind: person }
+  finance_service:
+    id: finance_service
+    roles: [viewer, finance_budget_owner]
+    attr: { principal_kind: service_account }
+  bare_owner:
+    id: bare_owner
+    roles: [_budget_owner]
+    attr: { principal_kind: person }
+  alerts:
+    id: alerts
+    roles: [alerts]
+    attr: { principal_kind: service_account }
+  alerts_person:
+    id: alerts
+    roles: [alerts]
+    attr: { principal_kind: person }
+  other_alerts_service:
+    id: other_alerts_service
+    roles: [alerts]
+    attr: { principal_kind: service_account }
+  account_manager:
+    id: account_manager
+    roles: [account_manager]
+    attr: { principal_kind: person }
+  account_service:
+    id: account_service
+    roles: [account_manager]
+    attr: { principal_kind: service_account }
+resources:
+  finance_budget:
+    kind: record_type
+    id: budget
+    attr:
+      entity: null
+      edit: owner
+      writers: [budget_writer]
+      owners_from: [budget]
+      metric: total_net_sales_excl_vat
+      metric_tags: ["budget:finance", "owner:commercial", "rollup:sum"]
+  owner_tag_budget:
+    kind: record_type
+    id: budget_by_owner
+    attr:
+      entity: null
+      edit: owner
+      writers: []
+      owners_from: [owner]
+      metric: total_net_sales_excl_vat
+      metric_tags: ["budget:finance", "owner:commercial"]
+  untagged_budget:
+    kind: record_type
+    id: untagged_budget
+    attr:
+      entity: null
+      edit: owner
+      writers: [budget_writer]
+      owners_from: [budget]
+      metric: number_of_orders
+      metric_tags: ["budget:", "budgetfinance", "owner:finance"]
+  malformed_budget:
+    kind: record_type
+    id: malformed_budget
+    attr:
+      entity: null
+      edit: owner
+      writers: []
+      owners_from: budget
+      metric: number_of_orders
+      metric_tags: "budget:finance"
+  follow_up:
+    kind: record_type
+    id: metric_follow_up
+    attr: { entity: null, edit: role, writers: [] }
+  written_notes:
+    kind: record_type
+    id: partner_note
+    attr: { entity: partners.partner, edit: own, writers: [account_manager] }
+  unwritten_notes:
+    kind: record_type
+    id: partner_receipt
+    attr: { entity: partners.partner, edit: none, writers: [] }
+  writerless_notes:
+    kind: record_type
+    id: annotation
+    attr: { entity: null, edit: role }
+  string_writers:
+    kind: record_type
+    id: string_writers
+    attr: { entity: partners.partner, edit: own, writers: account_manager }
+tests:
+  - name: An action's roles write the type, and admin writes every type
+    input:
+      principals:
+        [
+          account_manager,
+          account_service,
+          admin,
+          admin_service,
+          viewer,
+          stranger,
+        ]
+      resources: [written_notes]
+      actions: [write]
+    expected:
+      - principals: [account_manager, account_service, admin, admin_service]
+        resource: written_notes
+        actions:
+          write: EFFECT_ALLOW
+      - principals: [viewer, stranger]
+        resource: written_notes
+        actions:
+          write: EFFECT_DENY
+  - name: A type with empty, missing or mistyped writers is admin's alone
+    input:
+      principals: [account_manager, account_service, admin, viewer, stranger]
+      resources: [unwritten_notes, writerless_notes, string_writers]
+      actions: [write]
+    expected:
+      - principals: [admin]
+        resources: [unwritten_notes, writerless_notes, string_writers]
+        actions:
+          write: EFFECT_ALLOW
+      - principals: [account_manager, account_service, viewer, stranger]
+        resources: [unwritten_notes, writerless_notes, string_writers]
+        actions:
+          write: EFFECT_DENY
+  - name: Any signed-in role reads a record type, whoever writes it
+    input:
+      principals:
+        [
+          account_manager,
+          account_service,
+          admin,
+          admin_service,
+          viewer,
+          stranger,
+        ]
+      resources: [written_notes, unwritten_notes, writerless_notes]
+      actions: [read]
+    expected:
+      - principals:
+          [
+            account_manager,
+            account_service,
+            admin,
+            admin_service,
+            viewer,
+            stranger,
+          ]
+        resources: [written_notes, unwritten_notes, writerless_notes]
+        actions:
+          read: EFFECT_ALLOW
+  - name: Only the core alerts service creates metric follow-ups
+    input:
+      principals: [alerts, alerts_person, other_alerts_service]
+      resources: [follow_up, unwritten_notes]
+      actions: [write]
+    expected:
+      - principals: [alerts]
+        resource: follow_up
+        actions: { write: EFFECT_ALLOW }
+      - principals: [alerts_person, other_alerts_service]
+        resource: follow_up
+        actions: { write: EFFECT_DENY }
+      - principals: [alerts, alerts_person, other_alerts_service]
+        resource: unwritten_notes
+        actions: { write: EFFECT_DENY }
+  - name: A team's budget owner writes the budgets of metrics tagged for the team, and admin writes every budget
+    input:
+      principals:
+        [
+          finance_owner,
+          marketing_owner,
+          budget_writer,
+          bare_owner,
+          admin,
+          viewer,
+          stranger,
+        ]
+      resources: [finance_budget]
+      actions: [write]
+    expected:
+      - principal: finance_owner
+        resource: finance_budget
+        actions: { write: EFFECT_ALLOW }
+        outputs:
+          - action: write
+            expected:
+              - src: resource.record_type.vdefault#budget_owner_write
+                val: { matched_roles: [finance_budget_owner] }
+      - principal: admin
+        resource: finance_budget
+        actions: { write: EFFECT_ALLOW }
+        outputs:
+          - action: write
+            expected:
+              - src: resource.record_type.vdefault#admin_write
+                val: { matched_roles: [admin] }
+      - principals:
+          [marketing_owner, budget_writer, bare_owner, viewer, stranger]
+        resource: finance_budget
+        actions: { write: EFFECT_DENY }
+  - name: Budgets are for people, so a service account holding a team's owner role writes none
+    input:
+      principals: [finance_service]
+      resources: [finance_budget]
+      actions: [write]
+    expected:
+      - principal: finance_service
+        resource: finance_budget
+        actions: { write: EFFECT_DENY }
+  - name: owners_from names the tag key, and an empty, unkeyed or mistyped tag names no team
+    input:
+      principals: [finance_owner, marketing_owner, budget_writer, admin]
+      resources: [owner_tag_budget, untagged_budget, malformed_budget]
+      actions: [write]
+    expected:
+      - principals: [admin]
+        resources: [owner_tag_budget, untagged_budget, malformed_budget]
+        actions: { write: EFFECT_ALLOW }
+      - principals: [finance_owner, marketing_owner, budget_writer]
+        resources: [owner_tag_budget, untagged_budget, malformed_budget]
+        actions: { write: EFFECT_DENY }

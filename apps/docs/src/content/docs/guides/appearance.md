@@ -1,0 +1,57 @@
+---
+title: Brand your workspace
+description: Set colours, logos, typography and theme defaults in your project and preview them before deployment.
+---
+
+Start at the root of your project repository. Run `mb brand show --json` to see which values come from your project and which come from the core. The ecommerce example inherits the product name "Metrics Book", the Bottle palette, Inter, the en-GB locale, EUR and a Monday week start.
+
+## Try a different look
+
+Save this as `brand.yml`. It gives the shop a teal palette, Danish number formatting and a compact layout. The keys in this input file start at the top level.
+
+```yaml
+name: North Shop
+palette: fjord
+locale: da-DK
+currency: DKK
+fonts:
+  text: ibm-plex-sans
+  numbers: text
+density: compact
+radius: { card: 10, chip: pill }
+components:
+  kpi_tiles: { layout: joined }
+modes: [light, dark]
+default_mode: system
+```
+
+```sh
+mb brand apply brand.yml --dry-run --json
+mb brand apply brand.yml --json
+mb brand check --json
+mb brand preview --png .metrics_book/state/brand --json
+```
+
+Open `.metrics_book/state/brand/preview.html` for the sign-in card, report header and icon sizes. Compare `preview-light.png` and `preview-dark.png` in the same directory. The preview uses installed fonts and may substitute a family. To check the served font and layout in your own dashboard, open the running project using the [local stack guide](/docs/guides/one-vm/).
+
+The CLI merges the named settings into `brand:` in `stack.yml` and writes the palette name under the separate top-level `palette` key. You can edit those settings directly. In an apply document, set a key to `null` to remove its override. Review the changed project files and [rebuild the project images](/docs/deploy/) to publish the look. Project authors need write access to the project files. Each reader can choose a personal mode from those offered by the project.
+
+## Choose colours and artwork
+
+Choose a built-in palette with `mb brand palette fjord`. The supplied choices are `bottle`, `fjord`, `graphite`, `harbor` and `iris`. For a brand colour, run `mb brand accent "#0b6e4f" --dry-run --json`. This proposes a palette in `palettes/<project-name>.yml` with a matching current-series colour and a derived dark accent. Inspect the measured contrast and suggested correction if refused. Run the command without `--dry-run` to apply a passing colour. Supply `--dark` to check your own dark accent.
+
+Use your own files in place of these example paths:
+
+```sh
+mb brand logo artwork/full.svg --dark artwork/full-dark.svg
+mb brand mark artwork/square.svg --dark artwork/square-dark.svg
+```
+
+The full logo and square mark go under `brand/`. The mark supplies the favicon and app icons at build time. Use SVG with outlined lettering or PNG. A PNG mark needs at least 512 by 512 pixels and a PNG logo needs at least 200 pixels of height. Dark variants are optional when the same artwork passes contrast on both surfaces. For a link-sharing image, add `social: artwork/share.png` to the apply document with a 1200 by 630 PNG. Asset paths are relative to that document. Set `sign_in_line` for the sign-in message and `support` for the help contact (an HTTPS URL or email address). Both default to empty.
+
+## Set typography, shape and colour mode
+
+- **Fonts.** Run `mb brand font` for the pinned families. Text defaults to Inter. Display, numbers and labels inherit the text family by default. For your own licensed font, put files such as `north-sans-regular.woff2` and `north-sans-700.woff2` directly in `brand/fonts/`. Set `fonts.text` or `fonts.display` to `{ family: North Sans, files: "brand/fonts/north-sans-*.woff2" }`. Include an upright regular or 400 file. Use either the flat `font` setting or `fonts.text` for body text.
+- **Corners and density.** The default radii in pixels are 5 for controls, chips and navigation items, and 7 for cards. Each accepts a whole number from 0 to 32. Chips and navigation items also accept `pill`. Card shadow defaults to `none` and accepts `soft` or `raised`. Density defaults to `comfortable`.
+- **Component styles.** Under `components`, the defaults are a light rail, normal page inset, separate KPI cards, joined segmented controls and unnumbered section titles. The alternatives are `rail.style: dark`, `page.inset: none`, `kpi_tiles.layout: joined`, `segmented.style: pills` and `section_titles.numbered: true`. Use nested YAML mappings as in the example above.
+- **Colour mode.** By default both modes are available and the initial mode follows the system. To choose the initial mode, set `default_mode` to `light` or `dark`. To require a single mode, set `modes: [light]` or `modes: [dark]` and omit `default_mode`. A single-mode project hides the switch.

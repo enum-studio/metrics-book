@@ -1,0 +1,50 @@
+{
+  "files": ["syncs.yml", "secrets.yml", "stack.yml", "shell.yml"],
+  "directories": [
+    "access",
+    "transform",
+    "semantic",
+    "jobs",
+    "pipelines",
+    "pages",
+    "blocks",
+    "actions",
+    "records",
+    "connections",
+    "alerts",
+    "goals"
+  ],
+  "excluded_paths": [
+    "transform/target",
+    "transform/dbt_packages",
+    "transform/logs",
+    "semantic/.anfra"
+  ],
+  "excluded_components": ["__pycache__", ".DS_Store", ".git"],
+  "excluded_component_prefixes": [".env"],
+  "excluded_component_suffixes": [".key"],
+  "semantic_files": [
+    "**/*.aml",
+    "apps/**/*.html",
+    "apps/**/_meta.yaml",
+    "metric_tree/**/metric_tree.yml",
+    "metric_values.yml",
+    "areas/**/*.yml"
+  ],
+  "semantic_excluded_components": [
+    "__pycache__",
+    "dbt_packages",
+    "logs",
+    "node_modules",
+    "target"
+  ],
+  "jobs_definition_files": {
+    "pages": ["**/*.yml"],
+    "blocks": ["*.js"],
+    "actions": ["*.yml"],
+    "records": ["*.yml"],
+    "connections": ["*.yml"],
+    "alerts": ["*.yml"],
+    "goals": ["**/*.yml", "**/*.yaml"]
+  }
+}

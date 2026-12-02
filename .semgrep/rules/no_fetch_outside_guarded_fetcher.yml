@@ -1,0 +1,88 @@
+rules:
+  - id: no-fetch-outside-guarded-fetcher
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      Do not reach the network except through apps/api/src/http/guarded-fetch.ts:
+      not fetch (called, passed or aliased), undici, node:http, node:https,
+      node:http2, node:tls or node:net clients, WebSocket, jose's
+      createRemoteJWKSet or better-fetch. The guarded fetcher allows https
+      only, public addresses only after DNS resolution, size and time limits,
+      no redirects followed.
+    pattern-either:
+      - pattern: fetch
+      - pattern: globalThis.fetch
+      - pattern: globalThis["fetch"]
+      - pattern: global.fetch
+      - pattern: window.fetch
+      - pattern: self.fetch
+      # Anything from undici is a client: request, stream, Client, Pool, Agent.
+      - pattern: import $X from "undici"
+      - pattern: import {...} from "undici"
+      - pattern: import * as $X from "undici"
+      - pattern: require("undici")
+      - pattern: import("undici")
+      - pattern: import {...} from "@better-fetch/fetch"
+      - pattern: import * as $X from "@better-fetch/fetch"
+      - pattern: undici.$F(...)
+      # A named import of a way out of a node module. createServer, isIP and
+      # BlockList are not ways out.
+      - patterns:
+          - pattern: import { $NAME } from "$MODULE"
+          - metavariable-regex:
+              metavariable: $MODULE
+              regex: ^(node:)?(http|https|http2|tls|net)$
+          - metavariable-regex:
+              metavariable: $NAME
+              regex: ^(request|get|connect|createConnection)$
+      # A namespace or default import hides which function is called, so it is
+      # a finding; import isIP, BlockList or createServer by name.
+      - patterns:
+          - pattern-either:
+              - pattern: import * as $X from "$MODULE"
+              - pattern: import $X from "$MODULE"
+          - metavariable-regex:
+              metavariable: $MODULE
+              regex: ^(node:)?(http|https|http2|tls|net)$
+      # The same modules used as globals, as old code does.
+      - patterns:
+          - pattern-either:
+              - pattern: $NS.request(...)
+              - pattern: $NS.get(...)
+              - pattern: $NS.connect(...)
+              - pattern: $NS.createConnection(...)
+          - metavariable-regex:
+              metavariable: $NS
+              regex: ^(http|https|http2|tls|net)$
+      - pattern: new WebSocket(...)
+      - pattern: createRemoteJWKSet(...)
+      - pattern: $JOSE.createRemoteJWKSet(...)
+      - pattern: betterFetch(...)
+    paths:
+      include:
+        - "apps/**"
+        # The charts package runs inside the api process.
+        - "packages/charts/src/**"
+      exclude:
+        - "/apps/api/src/http/guarded-fetch.ts"
+        # The operator's OIDC issuer,
+        # which may sit at a private address the guarded fetcher refuses. Its
+        # bounds are in docs/decisions/auth.md, which Martin approves in the
+        # pull request.
+        - "/apps/api/src/auth/oidc-discovery.ts"
+        # The SPA runs in the person's browser, where the guarded fetcher does
+        # not exist and anfra is out of reach. This one call reads brand.json
+        # from the api that served the page, so it stays same-origin.
+        - "/apps/web/src/shell/brand.ts"
+        # Tests fetch a local test server; they ship nothing.
+        - "apps/api/**/*.test.ts"
+        - "apps/api/**/*_security_test.ts"
+        - "apps/api/test/**"
+        - "/packages/charts/src/**/*.test.ts"
+        # The SPA's tests run in Node against a local test server. They ship
+        # nothing either: vite bundles only what src/main.tsx imports.
+        - "apps/web/**/*.test.ts"
+        - "apps/web/**/*.test.tsx"
+        - "**/node_modules/**"
+    metadata:
+      spec: "docs/specs/2026-10-25-open-data-stack.md, Security: Outbound fetches"

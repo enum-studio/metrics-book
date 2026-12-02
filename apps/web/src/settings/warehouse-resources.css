@@ -1,0 +1,139 @@
+.resource-settings {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+  width: 100%;
+  max-width: 55rem;
+}
+
+.resource-warehouse {
+  align-items: center;
+  border: 1px solid var(--mb-border);
+  border-radius: var(--radius-card);
+  display: flex;
+  gap: 0.75rem;
+  padding: 0.85rem 1rem;
+  width: fit-content;
+}
+
+.resource-warehouse svg {
+  color: var(--mb-accent);
+}
+
+.resource-help {
+  color: var(--mb-ink-secondary);
+}
+
+.resource-section {
+  border: 1px solid var(--mb-border);
+  border-radius: var(--radius-card);
+  display: grid;
+  gap: 1rem;
+  padding: clamp(0.85rem, 2vw, 1.25rem);
+}
+
+.resource-section header {
+  display: grid;
+  gap: 0.3rem;
+}
+
+.resource-field,
+.resource-usage p {
+  align-items: center;
+  border-top: 1px solid var(--mb-border);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  justify-content: space-between;
+  min-width: 0;
+  padding-block: 0.7rem;
+}
+
+.resource-field:not(.resource-field-editable) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.resource-field:last-child {
+  padding-bottom: 0;
+}
+
+.resource-field-label {
+  color: var(--mb-ink);
+  font-weight: 500;
+}
+
+.resource-input {
+  align-items: center;
+  color: var(--mb-ink-secondary);
+  display: flex;
+  gap: 0.5rem;
+}
+
+.resource-input input {
+  width: 10.5rem;
+}
+
+.resource-input span {
+  min-width: 3rem;
+}
+
+.resource-readout {
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.resource-note {
+  background: var(--mb-surface-raised);
+  border-radius: var(--radius-card);
+  color: var(--mb-ink-secondary);
+  padding: 0.7rem 0.85rem;
+}
+
+.resource-usage-list {
+  display: grid;
+  gap: 0.55rem;
+}
+
+.resource-usage progress {
+  appearance: none;
+  background: var(--mb-surface-raised);
+  border: 1px solid var(--mb-border);
+  border-radius: var(--radius-control);
+  display: block;
+  height: 0.5rem;
+  overflow: hidden;
+  width: 100%;
+}
+
+.resource-usage progress::-webkit-progress-bar {
+  background: var(--mb-surface-raised);
+}
+
+.resource-usage progress::-webkit-progress-value {
+  background: var(--mb-accent);
+}
+
+.resource-usage progress::-moz-progress-bar {
+  background: var(--mb-accent);
+}
+
+.resource-usage progress.resource-warning::-webkit-progress-value {
+  background: var(--mb-worse);
+}
+
+.resource-usage progress.resource-warning::-moz-progress-bar {
+  background: var(--mb-worse);
+}
+
+.resource-actions {
+  align-items: flex-start;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.resource-threshold {
+  display: block;
+  margin-top: 0.35rem;
+}

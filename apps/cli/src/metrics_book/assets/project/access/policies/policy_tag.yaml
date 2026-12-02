@@ -1,0 +1,46 @@
+# Who sees the real values of a column that carries a policy tag. Everyone else
+# gets the tag's mask (access/policy_tags.yml). The resource's attr.tag is the
+# tag name. This is decided after the dataset decision, never instead of it.
+#
+# admin unmasks every tag. Role <tag>_reader unmasks that tag, as
+# <domain>_viewer reads a domain: pii_reader unmasks pii. A built-in functional
+# role never unmasks a tag: ops_reader is granted for operations, so no reader
+# rule matches a tag called ops, and mb check refuses declaring one. Anyone else
+# is denied.
+apiVersion: api.cerbos.dev/v1
+resourcePolicy:
+  resource: policy_tag
+  version: default
+  rules:
+    - actions: [unmask]
+      effect: EFFECT_ALLOW
+      roles: [admin]
+    - actions: [unmask]
+      effect: EFFECT_ALLOW
+      roles: ["*"]
+      condition:
+        match:
+          all:
+            of:
+              - expr: has(R.attr.tag)
+              - expr: type(R.attr.tag) == string
+              - expr: R.attr.tag.matches("^[a-z][a-z0-9_]{0,62}$")
+              # The built-in functional roles (mb's verify/roles.py).
+              - expr: '!(R.attr.tag + "_reader" in ["ops_reader"])'
+              - expr: R.attr.tag + "_reader" in P.roles
+    # To grant a tag by an attribute of the person, add a rule like this one.
+    # It lets anyone whose department attribute list holds hr unmask pii. Attributes
+    # come from the person's assignment or the service account's declaration.
+    # Strict evaluation refuses a person without the attribute, so the has()
+    # guard is not needed for safety, only for clarity.
+    #
+    # - actions: [unmask]
+    #   effect: EFFECT_ALLOW
+    #   roles: ["*"]
+    #   condition:
+    #     match:
+    #       all:
+    #         of:
+    #           - expr: R.attr.tag == "pii"
+    #           - expr: has(P.attr.department) && type(P.attr.department) == list
+    #           - expr: '"hr" in P.attr.department'

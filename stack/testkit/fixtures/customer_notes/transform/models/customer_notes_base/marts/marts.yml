@@ -1,0 +1,33 @@
+anchors:
+  - &layer
+    materialized: "{{ 'external' if target.type == 'duckdb' else 'table' }}"
+    tags: [no_logic]
+    contract: { enforced: true }
+models:
+  - name: fct_customer_notes_base__customer_notes
+    config: *layer
+    description: |
+      ### Description
+      One row per published customer note.
+      ### Business purpose and context
+      - **Primary domain**: Customer support
+      - **Key stakeholders**: Customer support
+      - **Business need addressed**: Join current notes to customers
+      ### Data overview
+      - **Data grain**: One row per record
+      - **Coverage and scope**: Current published notes
+      ### Key business rules
+      - **Rules and calculations**: Preserve the record id and entity key
+      - **Edge cases**: Empty when the published table is absent
+      ### Usage
+      - **Primary use cases**: Count customer notes
+      - **Join to**: dim_customers_base__customers on customer_id
+      - **Caveats**: Published notes are one chain run behind the screen
+    columns:
+      - name: customer_note_id
+        data_type: string
+        description: Unique record ID.
+        data_tests: [unique, not_null]
+      - name: customer_id
+        data_type: string
+        description: Customer key of the note, including orphaned keys.

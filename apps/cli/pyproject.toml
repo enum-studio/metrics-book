@@ -1,0 +1,77 @@
+[project]
+name = "metrics-book"
+version = "0.1.0"
+description = "The mb command for Metrics Book: projects, checks, secrets, templates and the local stack."
+readme = "README.md"
+requires-python = ">=3.13.10,<3.14"
+license = "Apache-2.0"
+dependencies = [
+  "psycopg[binary]==3.3.6",
+  "typer==0.27.3",
+  "httpx==0.28.1",
+  "packaging==26.3",
+  # The browser and the api validate report image URLs with WHATWG rules.
+  "ada-url==4.0.0",
+  "markdown-it-py==4.2.0",
+  "pyyaml>=6.0.3,<7",
+  "jsonschema==4.26.0",
+  "cryptography==50.0.0",
+  # The checks run these from the environment mb runs in, so a project without
+  # a uv workspace has them. Exact pins: a new rule is a reviewed change.
+  "ruff==0.17.2",
+  "shandy-sqlfmt==0.32.0",
+  "sqlfluff==4.4.0",
+  "yamllint==1.38.0",
+  # dbt parses a project for the dbt rules and renders its macros for sqlfluff, so
+  # the versions are the runner's (stack/runner/pyproject.toml): one dbt checks
+  # and runs the same models. sqlfluff-templater-dbt matches sqlfluff.
+  "dbt-core==1.12.6",
+  "dbt-duckdb==1.11.0",
+  "dbt-postgres==1.11.0",
+  # Reads the findings of dbt-project-evaluator from the DuckDB it ran in.
+  "duckdb==1.5.6",
+  "sqlfluff-templater-dbt==4.4.0",
+  # Loads the sample data of an installed template for those same rules
+  # (metrics_book.templates.sample_loader). The runner's version, so one dlt
+  # loads the sample data in a check and in a run.
+  "dlt[duckdb]==1.31.0",
+  # Rasterises the brand mark and logo into the icons (metrics_book.brand.icons).
+  # A wheel with the Rust renderer inside, for macOS arm64 and Linux x86_64 and
+  # arm64, so no system library is needed.
+  "resvg-py==0.5.0",
+  # The CLDR locales a brand's `locale` is checked against (metrics_book.brand.check).
+  # Already in the lock through dbt-core; pinned here because mb imports it.
+  "babel==2.18.0",
+  # Project checks use the same cron parser as the runner.
+  # Already in the lock through dlt; pinned here because mb imports it.
+  "croniter==6.2.4",
+  # Read only the fills assignment in the staging_adapters Jinja macro.
+  "jinja2==3.1.6",
+  # mb check reads the JUnit reports its test children write; the standard
+  # library parser would expand entity declarations in them.
+  "defusedxml==0.7.1",
+  # Column lineage for policy tags (metrics_book.column_lineage), shared with
+  # the runner's catalog sync. Already in the lock through dlt; the runner's pin.
+  "sqlglot==30.24.0",
+]
+
+[project.optional-dependencies]
+bigquery = ["dbt-bigquery==1.12.3"]
+snowflake = ["dbt-snowflake==1.12.4"]
+
+[project.scripts]
+mb = "metrics_book.cli:main"
+
+[build-system]
+requires = ["hatchling==1.32.4"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/metrics_book"]
+
+# The source has no copy of the template library: a checkout of the core reads
+# templates/ itself. hatch_build.py adds it to the sdist and the wheel, so a wheel
+# built from the sdist has it too.
+[tool.hatch.build.targets.wheel.hooks.custom]
+
+[tool.hatch.build.targets.sdist.hooks.custom]

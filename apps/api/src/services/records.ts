@@ -1,0 +1,494 @@
+import type { Pool } from "pg";
+import type { AccessResource, Authorizer } from "../access/authorize.js";
+import {
+  recordTypeResource,
+  type CatalogRecordType,
+} from "../access/page-catalog.js";
+import type { Principal } from "../access/principal.js";
+import type { AuditLog } from "../audit/audit-log.js";
+import { invalidName } from "./audit-name.js";
+import { auditedRead } from "./audited-read.js";
+import {
+  type DatasetCatalog,
+  notFound,
+  type QueryService,
+  ServiceError,
+} from "./query.js";
+import type { RecordStore, StoredRecord } from "./record-store.js";
+import {
+  narrowMeetsRules,
+  publishedRowPolicies,
+  recordNarrowRules,
+  rowScopeFingerprint,
+  visibleEntityKeys,
+} from "./row-scope.js";
+
+/** Most keys one read takes: a page shows far fewer rows. */
+export const MAX_KEYS = 200;
+
+export type RecordAnswer = {
+  id: string;
+  key: string | null;
+  fields: StoredRecord["fields"];
+  author: string;
+  version: number;
+  hidden: boolean;
+  metric: string | null;
+  from: string | null;
+  to: string | null;
+  attach_grain: string | null;
+  narrow: Record<string, string>;
+  created_at: string;
+  updated_at: string;
+};
+
+export type RecordDeps = {
+  store: RecordStore;
+  authorizer: Authorizer;
+  /** The datasets whose `query` decision the read follows. */
+  catalog: DatasetCatalog;
+  recordTypes: readonly CatalogRecordType[];
+  /** api_rw reads the catalog's semantic memberships. */
+  pool: Pick<Pool, "query">;
+  queries?: Pick<QueryService, "queryDataset">;
+  /** Backed by the deadlined audit_writer pool. */
+  audit: AuditLog;
+};
+
+export type AttachmentQuery = {
+  metric: string;
+  from: string;
+  to: string;
+  narrow?: Record<string, string>;
+  created_from?: string;
+  created_to?: string;
+  status?: "open";
+  limit?: number;
+};
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+const answerOf = (record: StoredRecord): RecordAnswer => ({
+  id: record.id,
+  key: record.entity_key,
+  fields: record.fields,
+  author: record.author,
+  version: record.version,
+  hidden: record.hidden,
+  metric: record.attach_metric,
+  from: record.attach_from,
+  to: record.attach_to,
+  attach_grain: record.attach_grain,
+  narrow: record.narrow,
+  created_at: record.created_at.toISOString(),
+  updated_at: record.at.toISOString(),
+});
+
+const refuse = (
+  code: "records.too_many_keys",
+  field: string,
+  value: string,
+  rule: string,
+  suggestion: string,
+) =>
+  new ServiceError(400, code, `${field}: ${rule}`, undefined, {
+    field,
+    value,
+    rule,
+    suggestion,
+  });
+
+/** The same dataset boundary for reading a record and running an action that writes it. */
+export async function recordDatasets(
+  pool: Pick<Pool, "query">,
+  type: Pick<CatalogRecordType, "name" | "entity" | "attach"> | undefined,
+  target: { metric?: string | null; record_id?: string } = {},
+): Promise<string[]> {
+  if (type?.entity !== undefined) {
+    const prefix = type.entity.split(".")[0] ?? type.entity;
+    const { rows } = await pool.query<{ dataset: string }>(
+      `with entity as (
+        select datasets from catalog_node where id=$1 and kind='dimension' and layer='semantic'
+      )
+      select unnest(datasets) as dataset from entity where cardinality(datasets)>0
+      union select $2::text as dataset
+      where exists (select 1 from entity where cardinality(datasets)=0)
+        and not exists (
+          select 1 from catalog_edge e join catalog_node model on model.id=e.parent_id and model.kind='model'
+          where e.child_id=$1 and e.edge_type='contains'
+        )
+        and exists (select 1 from catalog_node where id=$3 and kind='dataset' and layer='semantic')
+      order by dataset`,
+      [`dimension:${type.entity}`, prefix, `dataset:${prefix}`],
+    );
+    return rows.map((row) => row.dataset);
+  }
+  if (type?.attach === undefined) return [];
+  let metric = target.metric;
+  if (metric === undefined && target.record_id !== undefined) {
+    const { rows } = await pool.query<{ attach_metric: string | null }>(
+      "select r.attach_metric from record r where r.type=$1 and r.id::text=$2 and not (select v.hidden from record_version v where v.record_id=r.id order by v.version desc limit 1)",
+      [type.name, target.record_id],
+    );
+    metric = rows[0]?.attach_metric;
+  }
+  if (metric === undefined || metric === null) return [];
+  const { rows } = await pool.query<{ dataset: string }>(
+    `select distinct src.dataset from catalog_node n
+       cross join lateral unnest(array_prepend(n.dataset,n.datasets)) src(dataset)
+       where n.kind='metric' and n.layer='semantic' and n.name=$1 and n.dataset is not null
+         and src.dataset is not null order by src.dataset`,
+    [metric],
+  );
+  return rows.map((row) => row.dataset);
+}
+
+/** A period record splits by its metric's breakdown names; other records narrow by qualified fields. */
+const splitOf = (
+  type: Pick<CatalogRecordType, "attach" | "split_by"> | undefined,
+  metric: string | null | undefined,
+) =>
+  type?.attach?.date === "period"
+    ? {
+        metric,
+        keys:
+          metric === null || metric === undefined
+            ? []
+            : (type.split_by?.[metric] ?? []),
+      }
+    : null;
+
+type ReadType = Pick<CatalogRecordType, "name" | "entity" | "edit">;
+
+/** Record and ops reads share one batch and the same fail-closed boundary. */
+export async function recordReadDecisions(
+  pool: Pick<Pool, "query">,
+  authorizer: Authorizer,
+  catalog: DatasetCatalog,
+  principal: Principal,
+  checks: readonly { type: ReadType | undefined; datasets: string[] }[],
+) {
+  const types = new Map(
+    checks.map(({ type }) => [
+      type?.name ?? "(unknown)",
+      recordTypeResource(type),
+    ]),
+  );
+  const names = [...new Set(checks.flatMap((check) => check.datasets))];
+  const datasets = await Promise.all(
+    names.map(async (id): Promise<AccessResource | null> => {
+      const attr = await catalog.attributes(id);
+      return attr === null ? null : { kind: "dataset", id, attr };
+    }),
+  );
+  const resources = [
+    ...types.values(),
+    ...datasets.filter((each) => each !== null),
+  ];
+  const results = resources.length
+    ? await authorizer.authorize(
+        principal,
+        { record_type: ["read"], dataset: ["query"] },
+        resources,
+      )
+    : [];
+  const policies = await publishedRowPolicies(pool, catalog, names);
+  const decisions = resources.map((resource, index) => ({
+    resource,
+    allowed:
+      results[index] === true &&
+      (resource.kind !== "dataset" ||
+        policies.get(resource.id)?.matches === true),
+  }));
+  const allowed = new Set(
+    decisions
+      .filter((each) => each.allowed)
+      .map(({ resource }) => `${resource.kind}:${resource.id}`),
+  );
+  return {
+    decisions,
+    policies,
+    allowed: checks.map(
+      ({ type, datasets }) =>
+        type !== undefined &&
+        datasets.length > 0 &&
+        allowed.has(`record_type:${type.name}`) &&
+        datasets.every((name) => allowed.has(`dataset:${name}`)),
+    ),
+  };
+}
+
+/**
+ * Reads of records. A record is read when Cerbos allows `read` on its type and
+ * the person may `query` every catalog dataset containing its entity model
+ * (for an attach type, its metric). Row policies also restrict entity keys and
+ * the stored scope of attachments.
+ * A type or dataset the person may not read answers like a type that is missing.
+ */
+export function createRecordService({
+  store,
+  authorizer,
+  catalog,
+  recordTypes,
+  pool,
+  queries,
+  audit,
+}: RecordDeps) {
+  const byName = new Map(recordTypes.map((type) => [type.name, type]));
+
+  /** Cerbos `read` on the type and `query` on every dataset, asked together; any refusal is not-found. */
+  async function decide(
+    principal: Principal,
+    type: CatalogRecordType | undefined,
+    datasets: string[],
+    attachmentMetric?: string,
+  ): Promise<CatalogRecordType> {
+    const { allowed } = await recordReadDecisions(
+      pool,
+      authorizer,
+      catalog,
+      principal,
+      [{ type, datasets }],
+    );
+    const sources =
+      type &&
+      (attachmentMetric === undefined
+        ? principal.page_export?.record_sources[type.name]
+        : principal.page_export?.attachment_sources?.[type.name]?.[
+            attachmentMetric
+          ]);
+    if (
+      type === undefined ||
+      !allowed[0] ||
+      (principal.page_export &&
+        !datasets.every(
+          (dataset) =>
+            sources?.includes(dataset) &&
+            (principal.page_export?.row_scopes[dataset] ?? null) ===
+              rowScopeFingerprint(catalog, principal, dataset),
+        ))
+    )
+      throw notFound("record_type_not_found");
+    if (principal.observePreviewCatalog) {
+      await principal.observePreviewCatalog([
+        `record:${type.name}`,
+        ...datasets.map((dataset) => `query:${dataset}`),
+        ...(attachmentMetric ? [`attachment:${attachmentMetric}`] : []),
+      ]);
+    }
+    return type;
+  }
+
+  const auditId = (name: string) =>
+    byName.has(name) ? `record:${name}` : invalidName(name);
+
+  const rowScoped = (principal: Principal, datasets: string[]) =>
+    datasets.some(
+      (dataset) => rowScopeFingerprint(catalog, principal, dataset) !== null,
+    );
+
+  async function readableKeys(
+    principal: Principal,
+    datasets: string[],
+    type: CatalogRecordType,
+    keys: string[],
+  ) {
+    if (!rowScoped(principal, datasets)) return keys;
+    if (queries === undefined || type.key === undefined)
+      throw notFound("record_type_not_found");
+    const visible = await visibleEntityKeys(
+      queries,
+      catalog,
+      principal,
+      datasets,
+      type.key,
+      keys,
+    );
+    return keys.filter((key) => visible.has(key));
+  }
+
+  return {
+    /** The current, shown records of an entity type on up to MAX_KEYS keys, newest first. */
+    listByKeys: (
+      principal: Principal,
+      name: string,
+      keys: string[],
+      requestId?: string,
+    ) =>
+      auditedRead(
+        audit,
+        "record_read",
+        principal,
+        auditId(name),
+        async () => {
+          if (keys.length < 1 || keys.length > MAX_KEYS)
+            throw refuse(
+              "records.too_many_keys",
+              "keys",
+              String(keys.length),
+              `1 to ${String(MAX_KEYS)} keys`,
+              `Ask for at most ${String(MAX_KEYS)} keys, then ask again for the rest.`,
+            );
+          const declared = byName.get(name);
+          // A type read in the wrong form answers like a missing type.
+          const entity = declared?.entity;
+          const datasets =
+            entity === undefined ? [] : await recordDatasets(pool, declared);
+          const type = await decide(
+            principal,
+            entity === undefined ? undefined : declared,
+            datasets,
+          );
+          const visible = await readableKeys(principal, datasets, type, keys);
+          const records = (
+            visible.length === 0 ? [] : await store.currentByKeys(name, visible)
+          )
+            .map(answerOf)
+            .sort(
+              (a, b) =>
+                b.updated_at.localeCompare(a.updated_at) ||
+                a.id.localeCompare(b.id),
+            );
+          return { answer: { records }, rows: records.length };
+        },
+        requestId,
+      ),
+
+    /** The current, shown annotations of an attach type that start in the range and fit the narrowing. */
+    listByAttachment: (
+      principal: Principal,
+      name: string,
+      query: AttachmentQuery,
+      requestId?: string,
+    ) =>
+      auditedRead(
+        audit,
+        "record_read",
+        principal,
+        auditId(name),
+        async () => {
+          const declared = byName.get(name);
+          // A type read in the wrong form answers like a missing type.
+          const attach = declared?.attach === undefined ? undefined : declared;
+          const datasets = await recordDatasets(pool, attach, {
+            metric: query.metric,
+          });
+          await decide(principal, attach, datasets, query.metric);
+          const rowRules = await recordNarrowRules(
+            pool,
+            catalog,
+            principal,
+            datasets,
+            splitOf(attach, query.metric),
+          );
+          const stored = await store.currentByAttachment(
+            name,
+            query.metric,
+            query.from,
+            query.to,
+            { ...query, rowRules },
+          );
+          const records = stored.map(answerOf);
+          return {
+            answer: {
+              records,
+              ...(query.limit === undefined
+                ? {}
+                : {
+                    truncated: Math.max(
+                      0,
+                      Number(stored[0]?.matched_count ?? 0) - records.length,
+                    ),
+                  }),
+            },
+            rows: records.length,
+          };
+        },
+        requestId,
+      ),
+
+    /** Every version of one record, hidden ones marked, for a person who may read the record. */
+    history: (
+      principal: Principal,
+      name: string,
+      id: string,
+      requestId?: string,
+    ) =>
+      auditedRead(
+        audit,
+        "record_read",
+        principal,
+        auditId(name),
+        async () => {
+          const declared = byName.get(name);
+          let datasets: string[];
+          if (declared?.attach === undefined) {
+            datasets =
+              declared?.entity === undefined
+                ? []
+                : await recordDatasets(pool, declared);
+            await decide(
+              principal,
+              declared?.entity === undefined ? undefined : declared,
+              datasets,
+            );
+          } else {
+            datasets = [];
+          }
+          if (declared === undefined || !UUID.test(id))
+            throw notFound("record_type_not_found");
+          if (declared.attach !== undefined || rowScoped(principal, datasets)) {
+            const {
+              rows: [target],
+            } = await pool.query<
+              Pick<StoredRecord, "entity_key" | "attach_metric" | "narrow">
+            >(
+              "select entity_key,attach_metric,narrow from record where type=$1 and id=$2",
+              [name, id],
+            );
+            if (target === undefined) throw notFound("record_type_not_found");
+            if (declared.attach !== undefined) {
+              const metric = target.attach_metric;
+              datasets = await recordDatasets(pool, declared, { metric });
+              await decide(principal, declared, datasets, metric ?? undefined);
+              // A split key bound to several fields refuses a list read. The
+              // history answers like a missing record instead, because a
+              // refusal for this id would tell the reader the record exists.
+              const rules = await recordNarrowRules(
+                pool,
+                catalog,
+                principal,
+                datasets,
+                splitOf(declared, metric),
+              ).catch((error: unknown) => {
+                if (
+                  error instanceof ServiceError &&
+                  error.code === "records.split_binding_conflict"
+                )
+                  throw notFound("record_type_not_found");
+                throw error;
+              });
+              if (!narrowMeetsRules(rules, target.narrow))
+                throw notFound("record_type_not_found");
+            } else if (
+              target.entity_key === null ||
+              (
+                await readableKeys(principal, datasets, declared, [
+                  target.entity_key,
+                ])
+              ).length === 0
+            ) {
+              throw notFound("record_type_not_found");
+            }
+          }
+          const versions = await store.history(name, id);
+          if (versions.length === 0) throw notFound("record_type_not_found");
+          const records = versions.map(answerOf);
+          return { answer: { records }, rows: records.length };
+        },
+        requestId,
+      ),
+  };
+}
+
+export type RecordService = ReturnType<typeof createRecordService>;

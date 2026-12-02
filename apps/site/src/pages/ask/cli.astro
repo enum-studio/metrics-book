@@ -1,0 +1,195 @@
+---
+// /ask/cli/: asking with mb. The commands, options, codes and output keys
+// come from apps/cli:
+// - mb query's options and ranges: commands/query.py (its --help);
+// - the JSON document: output/result.py (command, ok, changed, checks,
+//   refusals) and remote/query_results.py (data, http_status; csv_url is
+//   left out of the CLI's copy of the answer);
+// - the refusal: the real output of `mb query --dataset ecommerce_sales
+//   --json` with no AQL, exit 2;
+// - the warnings: mb query --help and apps/docs reference/api-and-mcp.md;
+// - a script's sign-in: apps/docs guides/service-accounts.md.
+// test_ask_pages.py holds these against the code.
+import Closing from "../../components/Closing.astro";
+import Page from "../../components/Page.astro";
+import Code from "../../components/ask/Code.astro";
+import KeyRows from "../../components/ask/KeyRows.astro";
+import Faq from "../../components/product/Faq.astro";
+import FeatureRow from "../../components/product/FeatureRow.astro";
+import FeatureRows from "../../components/product/FeatureRows.astro";
+import Follow from "../../components/product/Follow.astro";
+import Lead from "../../components/product/Lead.astro";
+import ProductHero from "../../components/product/ProductHero.astro";
+import SecurityGrid from "../../components/product/SecurityGrid.astro";
+import WorksWith from "../../components/product/WorksWith.astro";
+import { LINKS } from "../../links";
+
+const title = "mb CLI: the governed metrics from a terminal | Metrics Book";
+const description =
+  "mb asks the same governed metrics as the connector, from a terminal or a script. One JSON document per command, no prompts, exit 0, 1 or 2.";
+
+const query = `<span class="p">$</span> mb login --url https://metrics.example.com --web --json
+<span class="p">$</span> mb query --dataset ecommerce_sales --json \\
+    --aql "explore { measures { total_net_sales_excl_vat } }"
+{
+  <span class="k">"command"</span>: "query",
+  <span class="k">"ok"</span>: true,
+  <span class="k">"changed"</span>: [],
+  <span class="k">"checks"</span>: [],
+  <span class="k">"refusals"</span>: [],
+  <span class="k">"data"</span>: {
+    <span class="k">"result_id"</span>: …,
+    <span class="k">"result"</span>: { "fields": […], "records": [[…]] },
+    <span class="k">"total_rows"</span>: …,
+    <span class="k">"has_more"</span>: false,
+    <span class="k">"warnings"</span>: [],
+    <span class="p">…</span>
+  },
+  <span class="k">"http_status"</span>: 200,
+  <span class="k">"request_id"</span>: …
+}`;
+
+const find = `<span class="p">$</span> mb search "net sales" --kinds metric,dataset --json
+<span class="p">$</span> mb metric total_net_sales_excl_vat --json
+<span class="p">$</span> mb dataset ecommerce_sales --json
+<span class="p">$</span> mb query --dataset ecommerce_sales --file sales.aql --json`;
+
+const flags = [
+  ["--dataset", "the dataset to ask"],
+  ["--aql or --file", "the question, in AQL"],
+  ["--limit", "1 to 50,000 rows; 1,000 by default"],
+  ["--page-size", "1 to 1,000 rows a page; 100 by default"],
+  ["--sort", "such as amount:desc"],
+  ["--csv", "the whole result as a file"],
+] as const;
+
+const refusal = `<span class="p">$</span> mb query --dataset ecommerce_sales --json
+{
+  <span class="k">"command"</span>: "query",
+  <span class="k">"ok"</span>: false,
+  <span class="k">"changed"</span>: [],
+  <span class="k">"checks"</span>: [],
+  <span class="k">"refusals"</span>: [{
+    <span class="k">"code"</span>: "usage",
+    <span class="k">"field"</span>: "aql",
+    <span class="k">"value"</span>: null,
+    <span class="k">"rule"</span>: "Supply exactly one AQL input.",
+    <span class="k">"suggestion"</span>: "Use --aql &lt;text&gt; or --file &lt;path&gt;, exactly one."
+  }],
+  <span class="k">"error"</span>: "Supply exactly one AQL input."
+}`;
+
+const warnings = [
+  ["repeated_total", "a measure repeats while a dimension varies"],
+  ["filter_not_applied", "a filter does not reach this metric"],
+  ["breakdown_not_applied", "a breakdown does not reach this metric"],
+  ["filter_applied_through_relationship", "a filter keeps whole key values"],
+  ["warnings_incomplete", "repeat: checks still compiling"],
+] as const;
+
+const results = `<span class="p">$</span> mb query-results show RESULT_ID --page-size 10 --json
+<span class="p">$</span> mb query-results csv RESULT_ID --output result.csv --json`;
+
+const script = [
+  ["MB_URL", "the deployment, such as https://metrics.example.com"],
+  ["MB_CLIENT_ID", "the declared account, such as sa:reporting"],
+  ["MB_PRIVATE_KEY_FILE", "its private key, on the caller's machine"],
+] as const;
+
+const faq = [
+  {
+    q: "Does it ever stop to ask me something?",
+    a: "Only <code>mb secrets set</code> with a terminal attached, and it reads without echo. Every other command takes its input as options and never prompts, so an agent can run it.",
+  },
+  {
+    q: "Is it the same answer as the connector's?",
+    a: "Yes. <code>mb query</code> goes through the same API, access check and audit log as the MCP connector and the app, so the same question gets the same number.",
+  },
+  {
+    q: "Can it change a metric?",
+    a: "Not on a deployment. Definitions change in your project's files, which <code>mb check</code> validates, and reach production through a reviewed pull request.",
+  },
+  {
+    q: "How does a script sign in without a person?",
+    a: "As a service account declared in <code>access/service_accounts.yml</code>. Its private key stays on the caller's machine, and the CLI trades it for a 10-minute token.",
+  },
+];
+---
+
+<Page title={title} description={description} path="/ask/cli/">
+  <ProductHero
+    eyebrow="CLI"
+    title="Ask your governed metrics from a terminal"
+    cta={{ label: "Start with the quickstart", href: LINKS.quickstart }}
+    link={{ label: "Read the command reference", href: LINKS.cliCommands }}
+  >
+    mb runs the same governed queries as the connector and prints one JSON document per command, with no prompts.
+    <Code slot="show" terminal name="Asking for net sales with mb query, the output shortened" html={query} exit="exit 0">
+      Output shortened. 1 means refused, 2 means used wrongly.
+    </Code>
+  </ProductHero>
+
+  <Lead id="how" title="Every command answers in JSON your agent can read">
+    Each document says whether it worked, what changed and what was refused, and the exit code 0, 1 or 2 agrees.
+    <Follow slot="thread"><code>total_net_sales_excl_vat</code> found, read and queried from a terminal</Follow>
+    <div class="pair" slot="show">
+      <Code terminal name="From a business word to a number, four commands" html={find} />
+      <KeyRows name="mb query, its options" rows={flags} />
+    </div>
+  </Lead>
+
+  <FeatureRows id="features" title="The terminal gets the same answers as the app">
+    <Fragment slot="intro">mb goes through the same API, access check and audit log as the connector and the app.</Fragment>
+    <FeatureRow id="refusals" title="Fix a command from its refusal">
+      A refusal names its code, the field, the value it saw, the rule and a suggestion that would pass.
+      <Code slot="show" terminal name="mb query without a question, refused" html={refusal} exit="exit 2">
+        This is the real output.
+      </Code>
+    </FeatureRow>
+    <FeatureRow id="warnings" title="Read the warnings before the numbers">
+      An answer names every filter or breakdown that does not reach a metric, before you use the numbers.
+      <KeyRows slot="show" name="Some warnings an answer can carry" rows={warnings} />
+    </FeatureRow>
+    <FeatureRow id="results" title="Page through a stored result">
+      Later pages and the whole CSV read the stored result with a fresh access check, and the query does not run
+      again.
+      <Code slot="show" terminal name="Reading a stored result" html={results}>
+        A CSV read has 60 seconds and goes to a private local file.
+      </Code>
+    </FeatureRow>
+    <FeatureRow id="scripts" title="Run scripts as service accounts">
+      A script signs with its own private key and trades it for a 10-minute token on every run.
+      <KeyRows slot="show" name="What a script's setup provides" rows={script} />
+    </FeatureRow>
+  </FeatureRows>
+
+  <WorksWith
+    items={[
+      { name: "Claude Code", role: "Runs mb and reads its JSON" },
+      { name: "Codex", role: "Runs mb and reads its JSON" },
+      { name: "Cursor", role: "Runs mb and reads its JSON" },
+      { name: "anfra", role: "Compiles and runs each query" },
+      "Cerbos",
+    ]}
+  />
+
+  <SecurityGrid />
+
+  <Faq items={faq} />
+
+  <Closing />
+</Page>
+
+<style>
+  .pair {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: var(--space-6);
+    align-items: start;
+  }
+  @media (max-width: 959px) {
+    .pair {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+</style>

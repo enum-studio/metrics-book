@@ -1,0 +1,231 @@
+import json
+from pathlib import Path
+
+import pytest
+
+from metrics_book.conventions.model import DEFAULTS, Conventions
+from metrics_book.semantic_rules.__main__ import main
+from metrics_book.semantic_rules.aml import read_repo
+from metrics_book.semantic_rules.rules import Problem, check_aml, section_warnings
+
+from .semantic_rules_support import project_root
+
+SHAPE = (
+    "**Definition:** Orders placed.\n**When to use:** To see demand.\n"
+    "**Formula:** Count orders."
+)
+
+
+def findings(
+    tmp_path: Path,
+    extra: str = "",
+    tags: str = "",
+    *,
+    conventions: Conventions = DEFAULTS,
+) -> list[Problem]:
+    root = tmp_path / "semantic"
+    root.mkdir(exist_ok=True)
+    (root / "sales.aml").write_text(
+        "Model orders { dimension channel { label: 'Channel' type: 'text' } }\n"
+        "Dataset sales { models: [orders]\n"
+        "@tag('domain:sales.orders') @tag('unit:count') @tag('tier:driver') "
+        "@tag('direction:neutral') @tag('rollup:sum') "
+        + tags
+        + "metric number_of_orders { label: 'Number of orders' type: 'number' "
+        f"description: {SHAPE + extra!r} definition: @aql 1 ;; }} }}"
+    )
+    return check_aml(root, read_repo(root), conventions=conventions)
+
+
+def test_importance_required_and_convention_can_disable_it(tmp_path: Path) -> None:
+    found = findings(tmp_path)
+    assert [p.code for p in found] == ["semantic.importance_required"]
+    assert found[0].rule_id == "metrics.importance"
+    assert not findings(tmp_path, conventions=Conventions(off=("metrics.importance",)))
+    assert not findings(tmp_path, tags="@tag('role:building_block') ")
+
+
+@pytest.mark.parametrize("tags", ["importance:urgent", "owner:bad.team", "role:helper"])
+def test_reading_tags_refuse_bad_values(tmp_path: Path, tags: str) -> None:
+    found = findings(tmp_path, tags=f"@tag('importance:high') @tag('{tags}') ")
+    assert any(p.code == "semantic.tag_value" and p.value == tags for p in found)
+    assert all(p.field and p.rule and p.suggestion for p in found)
+
+
+@pytest.mark.parametrize(
+    "tag", ["importance:high", "owner:finance", "role:building_block"]
+)
+def test_reading_tags_appear_at_most_once(tmp_path: Path, tag: str) -> None:
+    found = findings(tmp_path, tags=f"@tag('{tag}') @tag('{tag}') ")
+    assert any(p.code == "semantic.tag_count" for p in found)
+
+
+@pytest.mark.parametrize(
+    "extra,code",
+    [
+        ("\n**Who may see it:** Everyone.", "semantic.section_generated"),
+        ("\n**Where it sits:** Sales.", "semantic.section_generated"),
+        ("\n**Caveats:**", "semantic.section_form"),
+        ("\n**Not for:**", "semantic.section_form"),
+        ("\n**Caveats:** A.\n**Also called:** Orders", "semantic.section_form"),
+        ("\n**Caveats:** A.\n**Caveats:** B.", "semantic.section_form"),
+        ("\n**Also called:** Orders,, Purchases", "semantic.section_aliases"),
+        ("\n**Also called:** [[number_of_orders]]", "semantic.section_aliases"),
+        ("\n**Not the same as:** Something else.", "semantic.section_comparison"),
+        ("\n**Moves with:** [[missing]]: upwards, demand", "semantic.moves_with_form"),
+        ("\n**Read it by:** chanel", "semantic.read_it_by_unknown"),
+        (
+            "\n**Caveats:** [Channel](/catalog/terms/dimension:orders.chanel)",
+            "semantic.section_link_unknown",
+        ),
+        (
+            "\n**Caveats:** [Cohort](/catalog/terms/term:cohrt)",
+            "semantic.section_link_unknown",
+        ),
+    ],
+)
+def test_optional_section_refusals(tmp_path: Path, extra: str, code: str) -> None:
+    found = findings(tmp_path, extra, "@tag('importance:high') ")
+    assert code in [p.code for p in found]
+    if code == "semantic.read_it_by_unknown":
+        assert next(p for p in found if p.code == code).suggestion == "channel"
+
+
+def test_reading_sections_and_dataset_dimensions_pass(tmp_path: Path) -> None:
+    assert not findings(
+        tmp_path,
+        "\n**Why it matters:** Demand.\n**Not for:** Measuring revenue."
+        "\n**Also called:** Orders, Purchases"
+        "\n**Caveats:** Counts only.\n**Read it by:** channel",
+        "@tag('importance:high') @tag('owner:finance') ",
+    )
+
+
+def test_moves_with_pair_is_written_once(tmp_path: Path) -> None:
+    findings(
+        tmp_path,
+        "\n**Moves with:** [[number_of_returns]]: same way, volume",
+        "@tag('importance:high') ",
+    )
+    path = tmp_path / "semantic/sales.aml"
+    original = path.read_text()
+    second = (
+        original[original.index("@tag('domain:") :]
+        .rsplit("}", 1)[0]
+        .replace("number_of_orders", "number_of_returns")
+        .replace("Number of orders", "Number of returns")
+        .replace("[[number_of_returns]]", "[[number_of_orders]]")
+    )
+    path.write_text(original[:-1] + second + "}")
+    found = check_aml(path.parent, read_repo(path.parent))
+    assert [p.code for p in found].count("semantic.moves_with_twice") == 1
+
+
+def test_section_form_puts_the_fix_in_the_suggestion(tmp_path: Path) -> None:
+    found = findings(tmp_path, "\n**Aliases:** Orders", "@tag('importance:high') ")
+    problem = next(p for p in found if p.code == "semantic.section_form")
+    assert problem.suggestion == "move the content into **Also called:**"
+    assert problem.value == "Orders"
+    assert "Aliases" not in problem.rule
+    found = findings(
+        tmp_path,
+        "\n**Caveats:** A.\n**Why it matters:** B.",
+        "@tag('importance:high') ",
+    )
+    problem = next(p for p in found if p.code == "semantic.section_form")
+    assert "Formula must be last" not in problem.suggestion
+    assert "Why it matters" in problem.suggestion
+    assert problem.rule == (
+        "A description holds the three required sections, then the optional "
+        "ones once each, in order, with text"
+    )
+
+
+def test_moves_with_names_each_metric_once(tmp_path: Path) -> None:
+    found = findings(
+        tmp_path,
+        "\n**Moves with:** [[number_of_orders]]: same way, volume"
+        "\n[[number_of_orders]]: either way, again",
+        "@tag('importance:high') ",
+    )
+    codes = [p.code for p in found]
+    assert codes.count("semantic.moves_with_repeated") == 1
+    assert "semantic.moves_with_twice" not in codes
+
+
+def test_metric_in_a_model_block_does_not_crash_read_it_by(tmp_path: Path) -> None:
+    root = tmp_path / "semantic"
+    root.mkdir()
+    (root / "sales.aml").write_text(
+        "Model orders { dimension channel { label: 'Channel' type: 'text' }\n"
+        "@tag('importance:high')\n"
+        "metric number_of_orders { label: 'Number of orders' type: 'number' "
+        f"description: {SHAPE + chr(10) + '**Read it by:** nothing'!r} "
+        "definition: @aql 1 ;; } }"
+    )
+    check_aml(root, read_repo(root), conventions=DEFAULTS)
+
+
+WRITTEN = (
+    "\n**Why it matters:** It shows demand.\n**Caveats:** Late orders arrive later."
+    "\n**Decisions:** Staffing.\n**When it moves:** After a sale."
+    "\n**Moves with:** [[number_of_orders]]: same way, itself."
+)
+
+
+def section_findings(tmp_path: Path, extra: str, tags: str) -> list[Problem]:
+    findings(tmp_path, extra, tags)
+    root = tmp_path / "semantic"
+    return list(section_warnings(root, read_repo(root)))
+
+
+@pytest.mark.parametrize("importance", ["critical", "high"])
+def test_section_missing_warns_for_a_critical_or_high_metric(
+    tmp_path: Path, importance: str
+) -> None:
+    found = section_findings(tmp_path, "", f"@tag('importance:{importance}') ")
+
+    assert [p.code for p in found] == ["semantic.section_missing"]
+    assert found[0].severity == "warning"
+    assert found[0].field == "description"
+    assert found[0].value == [
+        "Why it matters",
+        "Caveats",
+        "Decisions",
+        "When it moves",
+        "Moves with",
+    ]
+    assert found[0].rule and found[0].suggestion
+    assert found[0].name == "sales.number_of_orders"
+
+
+def test_section_missing_names_only_the_sections_not_written(tmp_path: Path) -> None:
+    extra = "\n**Why it matters:** It shows demand.\n**Decisions:** Staffing."
+    found = section_findings(tmp_path, extra, "@tag('importance:high') ")
+
+    assert found[0].value == ["Caveats", "When it moves", "Moves with"]
+    assert found[0].suggestion == "Write **Caveats:** in the description"
+
+
+def test_section_missing_is_quiet_when_written_or_not_important(
+    tmp_path: Path,
+) -> None:
+    assert not section_findings(tmp_path, WRITTEN, "@tag('importance:critical') ")
+    assert not section_findings(tmp_path, "", "@tag('importance:medium') ")
+    assert not section_findings(tmp_path, "", "@tag('importance:low') ")
+    assert not section_findings(tmp_path, "", "@tag('role:building_block') ")
+
+
+def test_section_missing_warns_without_failing_the_run(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    findings(tmp_path, "", "@tag('importance:high') ")
+    project_root(tmp_path)
+    aml = tmp_path / "semantic/sales.aml"
+    aml.write_text(aml.read_text().replace("tier:driver", "tier:diagnostic"))
+
+    assert main([str(tmp_path / "semantic")]) == 0
+    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert [(p["code"], p["severity"]) for p in lines] == [
+        ("semantic.section_missing", "warning")
+    ]

@@ -1,0 +1,5 @@
+# template: ecommerce@1
+label: Operations
+line: Shipping, delivery and service
+question: Do orders ship and arrive on time, and how often do they lead to a complaint?
+order: 6

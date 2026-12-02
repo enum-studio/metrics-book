@@ -1,0 +1,425 @@
+{
+  "read_on": "2026-10-27",
+  "currency": "USD",
+  "days_per_month": 30,
+  "setup_fee_months": 12,
+  "fx": {
+    "usd_per_eur": 1.1188,
+    "source_url": "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml",
+    "quote": "Cube time='2026-10-26', currency='USD' rate='1.1188'"
+  },
+  "prices": {
+    "hetzner_cx33": {
+      "vendor": "Hetzner",
+      "item": "Cloud CX33: 4 shared vCPUs, 8 GB RAM, 80 GB NVMe",
+      "amount": 8.99,
+      "currency": "EUR",
+      "unit": "per month",
+      "region": "Nuremberg or Helsinki",
+      "specs": {
+        "cores": 4,
+        "ram_gb": 8,
+        "disk_gb": 80
+      },
+      "source_url": "https://www.hetzner.com/cloud/cost-optimized/",
+      "quote": "CX33 ... 4 Intel®/AMD 8 GB 80 GB NVMe from /month € 8.99 per month, excl. VAT"
+    },
+    "hetzner_cx43": {
+      "vendor": "Hetzner",
+      "item": "Cloud CX43: 8 shared vCPUs, 16 GB RAM, 160 GB NVMe",
+      "amount": 16.49,
+      "currency": "EUR",
+      "unit": "per month",
+      "region": "Nuremberg or Helsinki",
+      "specs": {
+        "cores": 8,
+        "ram_gb": 16,
+        "disk_gb": 160
+      },
+      "source_url": "https://www.hetzner.com/cloud/cost-optimized/",
+      "quote": "CX43 ... 8 Intel®/AMD 16 GB 160 GB NVMe from /month € 16.49 per month, excl. VAT"
+    },
+    "hetzner_cx53": {
+      "vendor": "Hetzner",
+      "item": "Cloud CX53: 16 shared vCPUs, 32 GB RAM, 320 GB NVMe",
+      "amount": 29.99,
+      "currency": "EUR",
+      "unit": "per month",
+      "region": "Nuremberg or Helsinki",
+      "specs": {
+        "cores": 16,
+        "ram_gb": 32,
+        "disk_gb": 320
+      },
+      "source_url": "https://www.hetzner.com/cloud/cost-optimized/",
+      "quote": "CX53 ... 16 Intel®/AMD 32 GB 320 GB NVMe from /month € 29.99 per month, excl. VAT"
+    },
+    "hetzner_ax41": {
+      "vendor": "Hetzner",
+      "item": "AX41: 6 cores (AMD Ryzen 5 3600), 64 GB RAM, 2 x 512 GB NVMe mirrored",
+      "amount": 59.0,
+      "setup": 0.0,
+      "currency": "EUR",
+      "unit": "per month",
+      "region": "Falkenstein or Helsinki",
+      "specs": {
+        "cores": 6,
+        "ram_gb": 64,
+        "disk_gb": 512
+      },
+      "source_url": "https://www.hetzner.com/dedicated-rootserver/ax41/",
+      "quote": "€ 59.00 per month, excl. VAT; + € 0.00 one-time setup fee, excl. VAT"
+    },
+    "hetzner_ax42": {
+      "vendor": "Hetzner",
+      "item": "AX42: 8 cores (AMD Ryzen 7 PRO 8700GE), 64 GB RAM, 2 x 512 GB NVMe mirrored",
+      "amount": 99.0,
+      "setup": 49.0,
+      "currency": "EUR",
+      "unit": "per month",
+      "region": "Falkenstein or Helsinki",
+      "specs": {
+        "cores": 8,
+        "ram_gb": 64,
+        "disk_gb": 512
+      },
+      "source_url": "https://www.hetzner.com/dedicated-rootserver/ax42/",
+      "quote": "€ 99.00 per month, excl. VAT; + € 49.00 one-time setup fee, excl. VAT"
+    },
+    "hetzner_ax102": {
+      "vendor": "Hetzner",
+      "item": "AX102: 16 cores (AMD Ryzen 9 7950X3D), 128 GB RAM, 2 x 1920 GB NVMe mirrored",
+      "amount": 259.0,
+      "setup": 129.0,
+      "currency": "EUR",
+      "unit": "per month",
+      "region": "Falkenstein or Helsinki",
+      "specs": {
+        "cores": 16,
+        "ram_gb": 128,
+        "disk_gb": 1920
+      },
+      "source_url": "https://www.hetzner.com/dedicated-rootserver/ax102/",
+      "quote": "€ 259.00 per month, excl. VAT; + € 129.00 one-time setup fee, excl. VAT"
+    },
+    "hetzner_storage_box_1tb": {
+      "vendor": "Hetzner",
+      "item": "Storage Box BX11, 1 TB, for backups",
+      "amount": 3.2,
+      "currency": "EUR",
+      "unit": "per month",
+      "region": "Germany or Finland",
+      "capacity_gb": 1000,
+      "source_url": "https://www.hetzner.com/storage/storage-box/",
+      "quote": "BX11 ... € 3.20 per month, excl. VAT"
+    },
+    "hetzner_storage_box_5tb": {
+      "vendor": "Hetzner",
+      "item": "Storage Box BX21, 5 TB, for backups",
+      "amount": 10.9,
+      "currency": "EUR",
+      "unit": "per month",
+      "region": "Germany or Finland",
+      "capacity_gb": 5000,
+      "source_url": "https://www.hetzner.com/storage/storage-box/",
+      "quote": "BX21 ... € 10.90 per month, excl. VAT"
+    },
+    "hetzner_storage_box_10tb": {
+      "vendor": "Hetzner",
+      "item": "Storage Box BX31, 10 TB, for backups",
+      "amount": 20.8,
+      "currency": "EUR",
+      "unit": "per month",
+      "region": "Germany or Finland",
+      "capacity_gb": 10000,
+      "source_url": "https://www.hetzner.com/storage/storage-box/",
+      "quote": "BX31 ... € 20.80 per month, excl. VAT"
+    },
+    "hetzner_storage_box_20tb": {
+      "vendor": "Hetzner",
+      "item": "Storage Box BX41, 20 TB, for backups",
+      "amount": 40.6,
+      "currency": "EUR",
+      "unit": "per month",
+      "region": "Germany or Finland",
+      "capacity_gb": 20000,
+      "source_url": "https://www.hetzner.com/storage/storage-box/",
+      "quote": "BX41 ... € 40.60 per month, excl. VAT"
+    },
+    "netcup_rs1000": {
+      "vendor": "Netcup",
+      "item": "RS 1000 G12.5: 4 dedicated cores, 8 GB RAM, 128 GB NVMe",
+      "amount": 21.73,
+      "includes_vat": 0.19,
+      "currency": "EUR",
+      "unit": "per month, 12-month contract",
+      "region": "Germany",
+      "specs": {
+        "cores": 4,
+        "ram_gb": 8,
+        "disk_gb": 128
+      },
+      "source_url": "https://www.netcup.com/en/server/root-server",
+      "quote": "RS 1000 G12.5 ... 12 months contract period, from monthly €21.73 (incl. 19% VAT)"
+    },
+    "netcup_rs2000": {
+      "vendor": "Netcup",
+      "item": "RS 2000 G12.5: 8 dedicated cores, 16 GB RAM, 256 GB NVMe",
+      "amount": 40.7,
+      "includes_vat": 0.19,
+      "currency": "EUR",
+      "unit": "per month, 12-month contract",
+      "region": "Germany",
+      "specs": {
+        "cores": 8,
+        "ram_gb": 16,
+        "disk_gb": 256
+      },
+      "source_url": "https://www.netcup.com/en/server/root-server",
+      "quote": "RS 2000 G12.5 ... 12 months contract period, from monthly €40.70 (incl. 19% VAT)"
+    },
+    "netcup_rs4000": {
+      "vendor": "Netcup",
+      "item": "RS 4000 G12.5: 12 dedicated cores, 32 GB RAM, 512 GB NVMe",
+      "amount": 77.83,
+      "includes_vat": 0.19,
+      "currency": "EUR",
+      "unit": "per month, 12-month contract",
+      "region": "Germany",
+      "specs": {
+        "cores": 12,
+        "ram_gb": 32,
+        "disk_gb": 512
+      },
+      "source_url": "https://www.netcup.com/en/server/root-server",
+      "quote": "RS 4000 G12.5 ... 12 months contract period, from monthly €77.83 (incl. 19% VAT)"
+    },
+    "netcup_rs8000": {
+      "vendor": "Netcup",
+      "item": "RS 8000 G12.5: 16 dedicated cores, 64 GB RAM, 1 TB NVMe",
+      "amount": 148.42,
+      "includes_vat": 0.19,
+      "currency": "EUR",
+      "unit": "per month, 12-month contract",
+      "region": "Germany",
+      "specs": {
+        "cores": 16,
+        "ram_gb": 64,
+        "disk_gb": 1000
+      },
+      "source_url": "https://www.netcup.com/en/server/root-server",
+      "quote": "RS 8000 G12.5 ... 12 months contract period, from monthly €148.42 (incl. 19% VAT)"
+    },
+    "netcup_rs12000": {
+      "vendor": "Netcup",
+      "item": "RS 12000 G12.5: 20 dedicated cores, 96 GB RAM, 1.5 TB NVMe",
+      "amount": 216.89,
+      "includes_vat": 0.19,
+      "currency": "EUR",
+      "unit": "per month, 12-month contract",
+      "region": "Germany",
+      "specs": {
+        "cores": 20,
+        "ram_gb": 96,
+        "disk_gb": 1500
+      },
+      "source_url": "https://www.netcup.com/en/server/root-server",
+      "quote": "RS 12000 G12.5 ... 12 months contract period, from monthly €216.89 (incl. 19% VAT)"
+    },
+    "netcup_rs16000": {
+      "vendor": "Netcup",
+      "item": "RS 16000 G12.5: 24 dedicated cores, 128 GB RAM, 2 TB NVMe",
+      "amount": 289.46,
+      "includes_vat": 0.19,
+      "currency": "EUR",
+      "unit": "per month, 12-month contract",
+      "region": "Germany",
+      "specs": {
+        "cores": 24,
+        "ram_gb": 128,
+        "disk_gb": 2000
+      },
+      "source_url": "https://www.netcup.com/en/server/root-server",
+      "quote": "RS 16000 G12.5 ... 12 months contract period, from monthly €289.46 (incl. 19% VAT)"
+    },
+    "netcup_storage_gb": {
+      "vendor": "Netcup",
+      "item": "Extra NVMe storage on a root server, up to 8 TB",
+      "amount": 0.012,
+      "currency": "EUR",
+      "unit": "per GB per month",
+      "region": "Germany",
+      "source_url": "https://www.netcup.com/en/server/root-server",
+      "quote": "The price is € 0.012 plus VAT per GB."
+    },
+    "bigquery_on_demand_tib": {
+      "vendor": "Google BigQuery",
+      "item": "On-demand queries",
+      "amount": 6.25,
+      "free_per_month": 1,
+      "currency": "USD",
+      "unit": "per TiB scanned",
+      "region": "EU multi-region",
+      "source_url": "https://cloud.google.com/bigquery/pricing",
+      "quote": "$6.25 / 1 tebibyte; The first 1 TiB per month is free."
+    },
+    "bigquery_storage_gib": {
+      "vendor": "Google BigQuery",
+      "item": "Active logical storage",
+      "amount": 0.02,
+      "free_per_month": 10,
+      "currency": "USD",
+      "unit": "per GiB per month",
+      "region": "EU multi-region",
+      "source_url": "https://cloud.google.com/bigquery/pricing",
+      "quote": "$0.02 / 1 gibibyte month; first 10 GiB free each month"
+    },
+    "snowflake_credit": {
+      "vendor": "Snowflake",
+      "item": "Credit, Enterprise edition, on demand",
+      "amount": 3.9,
+      "currency": "USD",
+      "unit": "per credit",
+      "region": "AWS EU Frankfurt",
+      "source_url": "https://www.snowflake.com/legal-files/CreditConsumptionTable.pdf",
+      "quote": "EU Frankfurt $2.60 $3.90 $5.20 $7.80 (Standard, Enterprise, Business Critical, VPS)"
+    },
+    "snowflake_storage_tb": {
+      "vendor": "Snowflake",
+      "item": "On-demand storage",
+      "amount": 24.5,
+      "currency": "USD",
+      "unit": "per TB per month",
+      "region": "AWS EU Frankfurt",
+      "source_url": "https://www.snowflake.com/legal-files/CreditConsumptionTable.pdf",
+      "quote": "EU Frankfurt $24.50"
+    }
+  },
+  "snowflake_credits_per_hour": {
+    "X-Small": 1,
+    "Small": 2,
+    "Medium": 4,
+    "Large": 8,
+    "source_url": "https://docs.snowflake.com/en/user-guide/warehouses-overview"
+  },
+  "snowflake": {
+    "edition_why": "Auto-scaling with more than one cluster needs Enterprise edition, so its credit price applies.",
+    "auto_suspend_seconds": 600,
+    "auto_suspend_source_url": "https://docs.snowflake.com/en/sql-reference/sql/create-warehouse",
+    "auto_suspend_quote": "600 (the warehouse suspends automatically after 10 minutes of inactivity)",
+    "billing_source_url": "https://docs.snowflake.com/en/user-guide/cost-understanding-compute",
+    "billing_quote": "Warehouses are only billed for credit usage while running.",
+    "max_concurrency_level": 8,
+    "concurrency_source_url": "https://docs.snowflake.com/en/sql-reference/parameters",
+    "concurrency_quote": "MAX_CONCURRENCY_LEVEL ... Multi-cluster (in Auto-scale mode): Additional clusters are started. ... Default: 8",
+    "extra_cluster_hours_why": "An extra cluster starts when more queries run at once than one cluster takes, and Snowflake shuts it down only after a sustained period of low load. We bill it for the busiest hour."
+  },
+  "demand": {
+    "active_hours_per_day": 10,
+    "peak_hour_share": 0.2,
+    "why": "People, reports and agents ask their questions in a working day of about 10 hours, and the busiest hour carries a fifth of a day's questions."
+  },
+  "server": {
+    "choices": [
+      "hetzner_cx33",
+      "hetzner_cx43",
+      "hetzner_cx53",
+      "hetzner_ax41",
+      "hetzner_ax42",
+      "hetzner_ax102",
+      "netcup_rs1000",
+      "netcup_rs2000",
+      "netcup_rs4000",
+      "netcup_rs8000",
+      "netcup_rs12000",
+      "netcup_rs16000"
+    ],
+    "extra_storage": {
+      "price": "netcup_storage_gb",
+      "vendor": "Netcup",
+      "max_gb": 8192
+    },
+    "backups": [
+      "hetzner_storage_box_1tb",
+      "hetzner_storage_box_5tb",
+      "hetzner_storage_box_10tb",
+      "hetzner_storage_box_20tb"
+    ],
+    "sizing": {
+      "measured": {
+        "what": "TPC-H at scale factor 10 in DuckDB 1.5.6, the version the stack pins, on an Apple M5 Pro laptop, one thread. Q18 is the slowest per GiB of the four we ran (Q1, Q3, Q9, Q18).",
+        "logical_gib": 13.33,
+        "stored_gb": 2.67,
+        "gib_billed": 1.94,
+        "seconds": 2.61
+      },
+      "server_thread_share": 0.33,
+      "server_thread_share_why": "A server thread does a third of the work of one laptop core: server cores run slower, and a thread shares its core with another.",
+      "min_threads": 2,
+      "answer_seconds": 2,
+      "answer_why": "A typical question returns within 2 seconds.",
+      "busy_target": 0.5,
+      "busy_why": "In the busiest hour, DuckDB's threads are busy at most half the time, so a question rarely waits.",
+      "dbt_window_hours": 4,
+      "gb_per_thread": 4,
+      "gb_per_thread_source_url": "https://duckdb.org/docs/stable/guides/performance/environment",
+      "gb_per_thread_quote": "join-heavy workloads require 3-4 GB memory per thread.",
+      "min_duckdb_ram_gb": 2.5,
+      "cached_share": 0.05,
+      "cached_why": "A twentieth of the data, such as the last few weeks of two years' history, stays in memory.",
+      "stack_ram_gb": 4.5,
+      "stack_cores": 2,
+      "stack_why": "The API, Postgres, anfra, Cerbos and monitoring, at the memory limits the stack's compose file sets, plus the operating system.",
+      "disk_headroom": 2,
+      "disk_why": "DuckDB's files twice over: dbt builds a table next to the old one before it swaps them, and the raw loads sit beside the models.",
+      "system_disk_gb": 40
+    }
+  },
+  "stack_server": "hetzner_cx33",
+  "cases": [
+    {
+      "id": "small",
+      "name": "50 GB, 500 queries a day",
+      "data_tb": 0.05,
+      "dbt_hours_per_day": 0.25,
+      "dbt_tib_scanned_per_day": 0.15,
+      "queries_per_day": 500,
+      "gib_scanned_per_query": 0.6,
+      "seconds_per_query": 20,
+      "snowflake_size": "X-Small"
+    },
+    {
+      "id": "medium",
+      "name": "1 TB, daily dbt runs and 3,000 queries a day",
+      "data_tb": 1,
+      "dbt_hours_per_day": 1,
+      "dbt_tib_scanned_per_day": 1.5,
+      "queries_per_day": 3000,
+      "gib_scanned_per_query": 1,
+      "seconds_per_query": 8,
+      "snowflake_size": "Small"
+    },
+    {
+      "id": "large",
+      "name": "10 TB, dbt through the night and 10,000 queries a day",
+      "data_tb": 10,
+      "dbt_hours_per_day": 3,
+      "dbt_tib_scanned_per_day": 15,
+      "queries_per_day": 10000,
+      "gib_scanned_per_query": 1.5,
+      "seconds_per_query": 4.5,
+      "snowflake_size": "Medium"
+    }
+  ],
+  "query_volume": {
+    "case": "medium",
+    "queries_per_day": [300, 3000, 30000]
+  },
+  "runaway": {
+    "case": "medium",
+    "seconds_between_queries": 10,
+    "bigquery_query_usage_per_day_tib": 200,
+    "source_url": "https://docs.cloud.google.com/bigquery/docs/custom-quotas",
+    "quote": "The default limit for the QueryUsagePerDay quota is 200 Tebibytes (TiB) of data processed per project per day."
+  }
+}

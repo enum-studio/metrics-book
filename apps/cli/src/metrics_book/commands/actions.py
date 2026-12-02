@@ -1,0 +1,207 @@
+import json
+from time import monotonic, sleep
+from typing import Annotated
+
+import typer
+
+from metrics_book.commands import project_unusable
+from metrics_book.commands.access import answer
+from metrics_book.output import codes
+from metrics_book.output.refusal import RefusalError, refuse
+from metrics_book.output.result import Result, refusing
+from metrics_book.project import ProjectError, load_project
+from metrics_book.project.writes import read_writes
+from metrics_book.remote import JsonObject
+from metrics_book.remote.client import remote_client
+from metrics_book.remote.contracts import json_value
+from metrics_book.remote.options import DryRunOption, JsonOption, UrlOption
+from metrics_book.remote.results import remote_result
+
+app = typer.Typer(help="List declared actions and run them as your signed-in identity.")
+
+
+@app.command("list")
+@refusing("actions list", (codes.PROJECT_UNUSABLE, codes.FILESYSTEM))
+def list_actions(json_output: JsonOption = False) -> None:
+    """List actions from the local project's files.
+
+    Example: mb actions list --json
+    """
+    try:
+        project = load_project()
+        actions = [
+            {"name": action.name, **action.document}
+            for action in read_writes(project.root, "actions")
+        ]
+    except ProjectError as error:
+        raise project_unusable(error) from error
+    answer("actions list", Result(details={"actions": actions}), json_output)
+
+
+def fields_from_options(field: list[str], json_field: list[str]) -> JsonObject:
+    fields: JsonObject = {}
+    for option, entries in (("field", field), ("json_field", json_field)):
+        for entry in entries:
+            key, separator, value = entry.partition("=")
+            if not separator or not key or key in fields:
+                raise refuse(
+                    codes.USAGE,
+                    "Fields need distinct names and name=value syntax.",
+                    field=option,
+                    suggestion="Supply each field once with --field or --json-field.",
+                    exit_code=2,
+                )
+            if option == "field":
+                fields[key] = value
+                continue
+            try:
+                fields[key] = json_value(json.loads(value))
+            except (ValueError, RecursionError, RefusalError):
+                raise refuse(
+                    codes.USAGE,
+                    "A JSON field needs a valid, finite JSON value.",
+                    field=option,
+                    suggestion=(
+                        "Use --field for text or --json-field name=<json> "
+                        "for typed values."
+                    ),
+                    exit_code=2,
+                ) from None
+    return fields
+
+
+@app.command("run")
+@refusing("actions run", (codes.USAGE, *codes.REMOTE_CODES, *codes.ACTIONS_CODES))
+def run(
+    name: str,
+    entity_key: Annotated[
+        str | None, typer.Option(help="Entity key for a new record.")
+    ] = None,
+    metric: Annotated[
+        str | None, typer.Option(help="Metric for a new annotation.")
+    ] = None,
+    from_date: Annotated[
+        str | None, typer.Option("--from", help="First date (YYYY-MM-DD).")
+    ] = None,
+    to_date: Annotated[
+        str | None, typer.Option("--to", help="Last date of a range.")
+    ] = None,
+    narrow: Annotated[
+        list[str] | None, typer.Option(help="dimension=value; repeat as needed.")
+    ] = None,
+    field: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--field",
+            help="name=value as text; repeat for each field.",
+        ),
+    ] = None,
+    json_field: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--json-field",
+            help="name=<json> for numbers, booleans and other JSON values; repeat.",
+        ),
+    ] = None,
+    record_id: Annotated[
+        str | None, typer.Option(help="Existing record to version or hide.")
+    ] = None,
+    hide: Annotated[bool, typer.Option(help="Hide the existing record.")] = False,
+    dry_run: DryRunOption = False,
+    url: UrlOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Run an action with your own sign-in and the roles it declares.
+
+    Agents run it against a production project only when a person tells them to.
+    No access:write grant is needed. Dry-run calls the server and is audited.
+    Never retries a write. After a lost reply, inspect the records and audit.
+
+    Example: mb actions run add_note --entity-key P1 --field text=Called --json
+    """
+    if (
+        sum(item is not None for item in (entity_key, record_id, metric)) != 1
+        or (metric is None and any((from_date, to_date, narrow)))
+        or (metric is not None and not from_date)
+    ) or (hide and (record_id is None or field or json_field)):
+        raise refuse(
+            codes.USAGE,
+            "Choose a create, version or hide operation.",
+            field="body",
+            suggestion=(
+                "Use --metric with --from, --entity-key and --field, "
+                "--record-id and --field, or --record-id and --hide."
+            ),
+            exit_code=2,
+        )
+    fields = fields_from_options(field or [], json_field or [])
+    payload: JsonObject = (
+        {"entity_key": entity_key}
+        if entity_key is not None
+        else {"record_id": record_id}
+    )
+    if metric is not None:
+        payload = {"attach_metric": metric, "attach_from": from_date}
+        if to_date is not None:
+            payload["attach_to"] = to_date
+        if narrow:
+            payload["narrow"] = fields_from_options(narrow, [])
+    payload.update({"hide": True} if hide else {"fields": fields})
+    reply = remote_client(url).call(
+        "run_action",
+        path_parameters={"name": name},
+        parameters={"dry_run": str(dry_run).lower()},
+        body=payload,
+    )
+    answer(
+        "actions run",
+        remote_result(
+            reply.data, status_code=reply.status_code, request_id=reply.request_id
+        ),
+        json_output,
+    )
+
+
+@app.command("status")
+@refusing("actions status", (codes.USAGE, *codes.REMOTE_CODES, *codes.ACTIONS_CODES))
+def status(
+    send_id: str,
+    wait: Annotated[
+        bool, typer.Option("--wait", help="Poll with backoff for up to 60 seconds.")
+    ] = False,
+    url: UrlOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Read a connection action's status as its requester or an admin.
+
+    Wait polls pending or sending writes for up to 60 seconds. It never retries
+    the write. A final pending answer means the write is still queued or sending.
+
+    Example: mb actions status <send_id> --wait --json
+    """
+    client = remote_client(url)
+    deadline = monotonic() + 60
+    delay = 0.5
+    while True:
+        reply = client.call("get_action_send", path_parameters={"id": send_id})
+        data = reply.data
+        if (
+            not wait
+            or not isinstance(data, dict)
+            or data.get("status") not in {"pending", "sending"}
+        ):
+            break
+        remaining = deadline - monotonic()
+        if remaining <= 0:
+            break
+        sleep(min(delay, remaining))
+        if monotonic() >= deadline:
+            break
+        delay = min(delay * 2, 5)
+    answer(
+        "actions status",
+        remote_result(
+            reply.data, status_code=reply.status_code, request_id=reply.request_id
+        ),
+        json_output,
+    )

@@ -1,0 +1,38 @@
+rules:
+  - id: monitoring-fetch-factory-confined
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: Only monitoring-client.ts may select the monitoring transport origin.
+    pattern-either:
+      - pattern: createMonitoringFetch(...)
+      - pattern: $MODULE.createMonitoringFetch(...)
+      - pattern: $MODULE.createMonitoringFetch
+      - pattern: import {createMonitoringFetch} from $PATH
+      - pattern: import {createMonitoringFetch as $ALIAS} from $PATH
+      - pattern: $ALIAS = createMonitoringFetch
+    paths:
+      include: ["/apps/**"]
+      exclude:
+        - "/apps/api/src/ops/monitoring-client.ts"
+        - "**/*_security_test.ts"
+        - "**/*.test.ts"
+        - "**/node_modules/**"
+  - id: monitoring-client-factory-startup-only
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: Only main.ts may select the startup monitoring client origin.
+    pattern-either:
+      - pattern: createMonitoringClient(...)
+      - pattern: $MODULE.createMonitoringClient(...)
+      - pattern: $MODULE.createMonitoringClient
+      - pattern: import {createMonitoringClient} from $PATH
+      - pattern: import {createMonitoringClient as $ALIAS} from $PATH
+      - pattern: $ALIAS = createMonitoringClient
+    paths:
+      include: ["/apps/**"]
+      exclude:
+        - "/apps/api/src/main.ts"
+        - "apps/api/test/**"
+        - "**/*_security_test.ts"
+        - "**/*.test.ts"
+        - "**/node_modules/**"

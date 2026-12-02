@@ -1,0 +1,25 @@
+{
+  "description": "Synthetic ecommerce activity from an omnichannel retailer, covering orders, customers, inventory, marketing and planning.",
+  "owner": "@enum-studio",
+  "labels": ["shopify"],
+  "grains": {
+    "customers": "One row per customer.",
+    "products": "One row per product.",
+    "variants": "One row per size and colour of a product.",
+    "orders": "One row per order.",
+    "order_lines": "One row per variant on an order.",
+    "refunds": "One row per refund.",
+    "returns": "One row per order line sent back.",
+    "fulfillments": "One row per parcel shipped.",
+    "ad_spend": "One row per day, platform and campaign.",
+    "web_sessions": "One row per day, channel and device.",
+    "inventory_snapshots": "One row per Monday, variant and warehouse.",
+    "stock_receipts": "One row per delivery from a supplier.",
+    "complaints": "One row per customer service case.",
+    "store_visits": "One row per day and store.",
+    "budget": "One row per month and planned metric.",
+    "rates": "One row per weekday and currency, the exchange rate against EUR.",
+    "orders__discount_codes": "One row per discount code applied to an order.",
+    "refunds__refund_lines": "One row per refunded line within a refund."
+  }
+}

@@ -1,0 +1,87 @@
+import { queryOptions } from "@tanstack/react-query";
+import { api, read } from "../api/client";
+import type { components, operations } from "../api/schema";
+
+export type Assignment = components["schemas"]["AccessAssignment"];
+export type AccessChange = components["schemas"]["AccessChange"];
+export type AccessResult = Awaited<ReturnType<typeof changeAccess>>;
+export type AccessTest =
+  operations["access_test"]["responses"][200]["content"]["application/json"];
+
+/** At most this many rules are read, as for people: ten pages of the api's largest. */
+export const ASSIGNMENTS_READ = 2000;
+/** Every access rule, invitations included, oldest first by id. */
+export const assignmentsQuery = queryOptions({
+  queryKey: ["access", "assignments"],
+  queryFn: async () => {
+    const assignments: Assignment[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await read(
+        api.GET("/api/v1/admin/access/assignments", {
+          params: { query: { limit: 200, cursor } },
+        }),
+      );
+      assignments.push(...page.assignments);
+      cursor = page.next_cursor ?? undefined;
+    } while (cursor !== undefined && assignments.length < ASSIGNMENTS_READ);
+    return { assignments, complete: cursor === undefined };
+  },
+});
+
+export const changeAccess = (change: AccessChange) =>
+  read(api.POST("/api/v1/admin/access/changes", { body: change }));
+
+export const testAccess = (email: string) =>
+  read(api.POST("/api/v1/admin/access-test", { body: { email } }));
+
+/** What a rule matches, as a person reads it. */
+export function matcherOf(rule: {
+  email: string | null;
+  domain: string | null;
+  idp_group: string | null;
+}) {
+  if (rule.email !== null) return { kind: "Email", value: rule.email };
+  if (rule.domain !== null) return { kind: "Domain", value: rule.domain };
+  return { kind: "Group", value: rule.idp_group ?? "" };
+}
+
+/** An invitation past its expiry grants nothing; the database's clock decides at sign-in. */
+export const expired = (rule: Assignment, now = Date.now()) =>
+  rule.state === "pending" &&
+  rule.expires_at !== null &&
+  Date.parse(rule.expires_at) <= now;
+
+/** A text field of a submitted form, trimmed; a missing one is empty. */
+export function fieldOf(form: FormData, name: string): string {
+  const value = form.get(name);
+  return typeof value === "string" ? value.trim() : "";
+}
+
+/** Roles typed as a list: commas or spaces between them. */
+export const rolesOf = (typed: string) =>
+  typed.split(/[\s,]+/u).filter((role) => role !== "");
+
+/** Attributes as lines of "name: value, value"; the database refuses a bad shape. */
+export function attributesOf(typed: string): Record<string, string[]> {
+  const attributes: Record<string, string[]> = {};
+  for (const line of typed.split("\n")) {
+    const at = line.indexOf(":");
+    const name = (at < 0 ? line : line.slice(0, at)).trim();
+    if (name === "") continue;
+    attributes[name] =
+      at < 0
+        ? []
+        : line
+            .slice(at + 1)
+            .split(",")
+            .map((value) => value.trim())
+            .filter((value) => value !== "");
+  }
+  return attributes;
+}
+
+export const attributesText = (attributes: Record<string, string[]>) =>
+  Object.entries(attributes)
+    .map(([name, values]) => `${name}: ${values.join(", ")}`)
+    .join("\n");

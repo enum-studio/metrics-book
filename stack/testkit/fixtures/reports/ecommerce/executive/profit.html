@@ -1,0 +1,2933 @@
+<!doctype html>
+<!--
+  Profit over the ecommerce_profit dataset, in the look of the Executive flash. The ladder is one query
+  of the profit dataset: the sales amounts at its top are the hidden measures of the sales model, the
+  same calculation as the sales metrics of the same names, so every step comes from one set of filters
+  and the steps add up to each total. A year earlier is never a metric of its own
+  (docs/standards/naming.md, Period comparisons are not metrics): each tile asks again through
+  relative_period. Profit can be negative, and a loss that doubled is not a 100% gain: a profit tile's
+  change is the difference over the size of the year before, so a deeper loss reads as a fall.
+-->
+<html lang="en">
+  <head>
+    <meta
+      name="description"
+      content="What the shop keeps of each euro it sells, step by step."
+    />
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Profit</title>
+    <!-- font -->
+    <link
+      rel="stylesheet"
+      href="https://cdn.jsdelivr.net/npm/@fontsource-variable/inter@5.2.5/index.css"
+      integrity="sha384-ZTIcl2CmY0wyM9ANOhomBco7rEUIlWztf6lGcLKCocKUrIgGCsfisuZyE+hadW8K"
+      crossorigin="anonymous"
+    />
+    <style>
+      :root {
+        --mb-font: "Inter Variable", system-ui, sans-serif;
+      }
+    </style>
+    <!-- font end -->
+    <link
+      rel="stylesheet"
+      href="https://cdn.jsdelivr.net/npm/basecoat-css@1.0.2/dist/basecoat.cdn.min.css"
+      integrity="sha384-XWKdrxzE2X33lI8Q03C9fIbqdLWV11whVNycR2/3bMNJY73EEQOa7rmN+SeiSCor"
+      crossorigin="anonymous"
+    />
+    <script
+      src="https://cdn.jsdelivr.net/npm/echarts@6.1.0/dist/echarts.min.js"
+      integrity="sha384-C2iskrW/uPW46KzOjrvJIQo4YkV8lkD+QS0CrDN18IIPIpT/g2USu8bTP3nvmIAD"
+      crossorigin="anonymous"
+    ></script>
+    <style>
+      /* palette bottle: written by mb fmt from the project's palette; change the palette, not this block */
+      :root {
+        --mb-page: #f6f6f4;
+        --mb-surface: #ffffff;
+        --mb-surface-raised: #ffffff;
+        --mb-sunken: #ececea;
+        --mb-ink: #161716;
+        --mb-ink-secondary: #464946;
+        --mb-ink-muted: #5c5f5b;
+        --mb-border: #dededa;
+        --mb-input: #838680;
+        --mb-accent: #1f4a3a;
+        --mb-accent-ink: #f6f6f4;
+        --mb-accent-soft: #d5e0d8;
+        --mb-nav-highlight: #d5e0d8;
+        --mb-badge: #1f4a3a;
+        --mb-badge-ink: #f6f6f4;
+        --mb-chart-text: #5c5f5b;
+        --mb-chart-grid: #dededa;
+        --mb-chart-axis: #c9c9c4;
+        --mb-current: #2f6e55;
+        --mb-previous: #94958f;
+        --mb-plan: #464946;
+        --mb-cat-1: #1d865a;
+        --mb-cat-2: #d2983f;
+        --mb-cat-3: #3d73b6;
+        --mb-cat-4: #cc7044;
+        --mb-cat-5: #7955a0;
+        --mb-cat-6: #83963a;
+        --mb-cat-7: #c66b89;
+        --mb-cat-8: #4f509c;
+        --mb-seq-1: #cfeddc;
+        --mb-seq-2: #a3d9bb;
+        --mb-seq-3: #6fbe95;
+        --mb-seq-4: #3f9a6f;
+        --mb-seq-5: #277a55;
+        --mb-seq-6: #1b5a3e;
+        --mb-seq-7: #133f2b;
+        --mb-better: #1f4a3a;
+        --mb-better-soft: #d5e0d8;
+        --mb-worse: #9a2f22;
+        --mb-worse-soft: #f4e4e1;
+        --mb-warning: #464946;
+        --mb-warning-soft: #ececea;
+      }
+      .dark {
+        --mb-page: #0b0d0f;
+        --mb-surface: #171a1f;
+        --mb-surface-raised: #1d2126;
+        --mb-sunken: #1d2126;
+        --mb-ink: #e9ecef;
+        --mb-ink-secondary: #a7b0b8;
+        --mb-ink-muted: #8c949b;
+        --mb-border: #24292e;
+        --mb-input: #6b737a;
+        --mb-accent: #8fc1a6;
+        --mb-accent-ink: #0b0d0f;
+        --mb-accent-soft: #1b2321;
+        --mb-nav-highlight: #1b2321;
+        --mb-badge: #8fc1a6;
+        --mb-badge-ink: #0b0d0f;
+        --mb-chart-text: #8c949b;
+        --mb-chart-grid: #24292e;
+        --mb-chart-axis: #343b42;
+        --mb-current: #8fc1a6;
+        --mb-previous: #6b737a;
+        --mb-plan: #a7b0b8;
+        --mb-cat-1: #339c6d;
+        --mb-cat-2: #b57e26;
+        --mb-cat-3: #4c88d3;
+        --mb-cat-4: #cc7044;
+        --mb-cat-5: #926abe;
+        --mb-cat-6: #83963a;
+        --mb-cat-7: #ca6e8c;
+        --mb-cat-8: #6769bf;
+        --mb-seq-1: #133f2b;
+        --mb-seq-2: #1b5a3e;
+        --mb-seq-3: #277a55;
+        --mb-seq-4: #3f9a6f;
+        --mb-seq-5: #6fbe95;
+        --mb-seq-6: #a3d9bb;
+        --mb-seq-7: #cfeddc;
+        --mb-better: #8fc1a6;
+        --mb-better-soft: #1b2321;
+        --mb-worse: #d98a80;
+        --mb-worse-soft: #d98a801f;
+        --mb-warning: #a7b0b8;
+        --mb-warning-soft: #1d2126;
+      }
+      /* palette end */
+
+      /* Basecoat's variables, mapped to palette roles. */
+      :root {
+        --background: var(--mb-page);
+        --foreground: var(--mb-ink);
+        --card: var(--mb-surface);
+        --card-foreground: var(--mb-ink);
+        --popover: var(--mb-surface-raised);
+        --popover-foreground: var(--mb-ink);
+        --primary: var(--mb-accent);
+        --primary-foreground: var(--mb-accent-ink);
+        --secondary: var(--mb-sunken);
+        --secondary-foreground: var(--mb-ink-secondary);
+        --muted: var(--mb-sunken);
+        --muted-foreground: var(--mb-ink-muted);
+        --accent: var(--mb-sunken);
+        --accent-foreground: var(--mb-ink);
+        --destructive: var(--mb-worse);
+        --border: var(--mb-border);
+        --input: var(--mb-input);
+        --ring: var(--mb-accent);
+        --radius: 0.625rem;
+      }
+
+      /* Three sizes only (20, 14, 12px), one control height (32px), tabular numerals. */
+      body {
+        font: 14px/20px var(--mb-font);
+        font-variant-numeric: tabular-nums;
+        background: var(--background);
+        color: var(--foreground);
+        margin: 0;
+        padding: 24px;
+        max-width: 1280px;
+        margin-inline: auto;
+      }
+      h1 {
+        font-size: 20px;
+        line-height: 28px;
+        font-weight: 600;
+        margin: 0;
+        text-wrap: balance;
+      }
+      .caption {
+        font-size: 12px;
+        line-height: 16px;
+        color: var(--muted-foreground);
+        margin: 0;
+      }
+      .header {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        margin-bottom: 16px;
+        max-width: 72ch;
+      }
+      .btn,
+      .input {
+        height: 32px;
+        font-size: 14px;
+      }
+      .card {
+        border-radius: 14px;
+        box-shadow: none;
+      }
+      .card > header {
+        padding-bottom: 0;
+      }
+      .card h2 {
+        font-size: 14px;
+        line-height: 20px;
+        font-weight: 600;
+      }
+      .card > header p {
+        font-size: 12px;
+        line-height: 16px;
+      }
+
+      .card.filters {
+        flex-direction: row;
+        flex-wrap: wrap;
+        gap: 16px;
+        align-items: flex-end;
+        justify-content: flex-start;
+        padding: 12px 16px;
+        margin-bottom: 16px;
+        overflow: visible;
+      }
+      .field-group {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .field-group > label {
+        font-weight: 500;
+      }
+      .date-range {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+      }
+      .date-range .input {
+        width: 9.5rem;
+      }
+      .presets {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+      }
+      /* The applied preset and the chosen columns read as pressed. */
+      .btn[aria-pressed="true"] {
+        background: var(--mb-accent-soft);
+        border-color: var(--mb-accent);
+        color: var(--mb-ink);
+      }
+      /* Presets count back from the newest day loaded, and this chip names it. */
+      .through {
+        display: inline-flex;
+        align-items: center;
+        height: 24px;
+        padding: 0 8px;
+        border-radius: 999px;
+        background: var(--mb-sunken);
+        color: var(--mb-ink-secondary);
+        font-size: 12px;
+        line-height: 16px;
+        font-weight: 500;
+      }
+      .through[hidden] {
+        display: none;
+      }
+      .period {
+        margin-bottom: 8px;
+      }
+
+      /* The north star is tall and tinted; the drivers that move it sit beside it. */
+      .tiles {
+        position: relative;
+        display: grid;
+        grid-template-columns: 1.5fr repeat(4, 1fr);
+        gap: 16px;
+        margin-bottom: 16px;
+      }
+      .tile {
+        gap: 8px;
+        padding: 16px;
+      }
+      .tile.star {
+        background: var(--mb-accent-soft);
+        grid-row: span 2;
+      }
+      .tile h2 {
+        margin: 0;
+      }
+      .tile .figure {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+      }
+      .tile .value {
+        font-size: 20px;
+        line-height: 28px;
+        font-weight: 600;
+      }
+      .tile .badge {
+        font-size: 12px;
+        line-height: 16px;
+        font-weight: 500;
+        border-color: transparent;
+        color: var(--mb-ink-secondary);
+        background: var(--mb-sunken);
+      }
+      .tile .badge.better {
+        color: var(--mb-better);
+        background: var(--mb-better-soft);
+      }
+      .tile .badge.worse {
+        color: var(--mb-worse);
+        background: var(--mb-worse-soft);
+      }
+      .tile .badge[hidden] {
+        display: none;
+      }
+      @media (max-width: 960px) {
+        .tiles {
+          grid-template-columns: repeat(2, 1fr);
+        }
+        .tile.star {
+          grid-column: 1 / -1;
+          grid-row: auto;
+        }
+      }
+
+      .grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 16px;
+        margin-bottom: 16px;
+      }
+      @media (max-width: 960px) {
+        .grid {
+          grid-template-columns: 1fr;
+        }
+      }
+      @media (max-width: 600px) {
+        .card.filters .field-group {
+          width: 100%;
+        }
+        .date-range .input {
+          flex: 1 1 12rem;
+          width: auto;
+          min-width: 12rem;
+        }
+        .presets {
+          flex-basis: 100%;
+        }
+        .tile {
+          padding: 12px;
+        }
+        .share-bar {
+          display: none;
+        }
+      }
+      .body {
+        position: relative;
+      }
+      .chart {
+        height: 320px;
+      }
+      .chart:focus-visible {
+        outline: 2px solid var(--ring);
+        outline-offset: 4px;
+        border-radius: 4px;
+      }
+      .spoken {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+      }
+      .chart.ladder {
+        height: 440px;
+      }
+      .note {
+        margin-top: 8px;
+      }
+      .scroll {
+        overflow-x: auto;
+      }
+      .table td.number,
+      .table th.number {
+        text-align: right;
+      }
+      .share {
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 8px;
+      }
+      .share-bar {
+        width: 40px;
+        height: 6px;
+        border-radius: 3px;
+        background: var(--muted);
+        overflow: hidden;
+      }
+      .share-bar > span {
+        display: block;
+        height: 100%;
+        background: var(--mb-seq-4);
+      }
+      .table td.worse {
+        color: var(--mb-worse);
+      }
+
+      /* The statement: each row is styled by what it is. A group opens downward from a row that
+         carries its own total, a line sits inside a group, a band is a result the lines above add up
+         to, the total is the last band, and a ratio sits in italics under the line it divides.
+         Depth sets the indent and a guide runs down from the group a line belongs to. The label
+         column stays put while the numbers scroll. */
+      .statement {
+        --indent: 20px;
+        --edge: 12px;
+        width: 100%;
+        border-collapse: collapse;
+      }
+      .statement th,
+      .statement td {
+        padding: 6px var(--edge);
+        text-align: right;
+        white-space: nowrap;
+        border-bottom: 1px solid var(--mb-border);
+        background: var(--card);
+      }
+      .statement tr > :first-child {
+        position: sticky;
+        left: 0;
+        z-index: 1;
+        min-width: 13rem;
+        text-align: left;
+        white-space: normal;
+      }
+      .statement thead th {
+        font-size: 12px;
+        line-height: 16px;
+        font-weight: 500;
+        color: var(--muted-foreground);
+        vertical-align: bottom;
+      }
+      .statement tbody th {
+        --depth: 0;
+        font-weight: 400;
+        padding-left: calc(var(--edge) + var(--depth) * var(--indent));
+      }
+      .statement tbody tr.inside > th {
+        background:
+          linear-gradient(var(--mb-border), var(--mb-border)) no-repeat
+            calc(var(--edge) + (var(--depth) - 1) * var(--indent) + 4px) 0 / 1px
+            100%,
+          var(--card);
+      }
+      .statement .label {
+        display: flex;
+        align-items: baseline;
+        gap: 6px;
+      }
+      /* Every label keeps the twisty's room, so text lines up at each depth. */
+      .statement .twisty {
+        flex: none;
+        width: 10px;
+        height: 10px;
+      }
+      .statement .fold .twisty::before {
+        content: "";
+        display: block;
+        width: 6px;
+        height: 6px;
+        margin: 1px 0 0 1px;
+        border-right: 1.5px solid currentColor;
+        border-bottom: 1.5px solid currentColor;
+        transform: rotate(-45deg);
+        transition: transform 120ms ease-out;
+      }
+      .statement .fold[aria-expanded="true"] .twisty::before {
+        transform: translate(1px, -1px) rotate(45deg);
+      }
+      .statement .fold {
+        width: 100%;
+        padding: 0;
+        border: 0;
+        background: none;
+        color: inherit;
+        font: inherit;
+        text-align: left;
+        cursor: pointer;
+      }
+      .statement .fold:focus-visible {
+        outline: 2px solid var(--ring);
+        outline-offset: 2px;
+        border-radius: 2px;
+      }
+      .statement tr.opens:hover > * {
+        background-color: color-mix(
+          in oklab,
+          var(--mb-sunken) 55%,
+          var(--card)
+        );
+      }
+      .statement tr.group > *,
+      .statement tr.subtotal > * {
+        font-weight: 600;
+      }
+      .statement tr.inside > * {
+        color: var(--mb-ink-secondary);
+      }
+      .statement tr.inside.subtotal > * {
+        color: var(--mb-ink);
+      }
+      /* Accounting rules: a single rule above a subtotal or band, a double rule under the bottom
+         line, as finance tools draw them. */
+      .statement tr.subtotal > *,
+      .statement tr.band > * {
+        border-top: 1px solid var(--mb-ink-muted);
+      }
+      .statement tr.band > * {
+        font-weight: 600;
+        background: var(--mb-sunken);
+      }
+      .statement tr.total > * {
+        font-weight: 600;
+        background: var(--mb-accent-soft);
+        border-top: 1px solid var(--mb-ink);
+        border-bottom: 3px double var(--mb-ink);
+      }
+      .statement tr.ratio > * {
+        font-style: italic;
+        color: var(--mb-ink-secondary);
+      }
+      .statement tr.ratio .caption {
+        font-style: normal;
+      }
+      /* A note lines up with its label's text, past the twisty's room. */
+      .statement th > .caption {
+        margin-left: 16px;
+      }
+      .statement tr.gap td {
+        height: 20px;
+        padding: 0;
+        border-bottom: 0;
+      }
+      .statement .better {
+        color: var(--mb-better);
+      }
+      .statement .worse {
+        color: var(--mb-worse);
+      }
+      .statement .delta {
+        display: none;
+        font-size: 12px;
+        line-height: 16px;
+        font-weight: 500;
+        font-style: normal;
+      }
+      .statement-tools {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        gap: 8px;
+        margin: -4px 0 8px;
+      }
+      .statement-choices {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+      }
+      /* Another period: the statement's comparison column follows a range the reader picks. */
+      .compare-range {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+      }
+      .compare-range[hidden],
+      .statement-choices [hidden] {
+        display: none;
+      }
+      .segmented {
+        display: inline-flex;
+      }
+      .segmented .btn {
+        border-radius: 0;
+      }
+      .segmented .btn + .btn {
+        margin-left: -1px;
+      }
+      .segmented .btn:first-child {
+        border-radius: var(--radius) 0 0 var(--radius);
+      }
+      .segmented .btn:last-child {
+        border-radius: 0 var(--radius) var(--radius) 0;
+      }
+      .segmented .btn[aria-pressed="true"] {
+        position: relative;
+      }
+      /* By quarter or month, each period is a column and the period total closes the row. The
+         comparison columns step aside, and a period the range or the data cuts short says so
+         under its name. */
+      .statement.by-period .before,
+      .statement.by-period .difference,
+      .statement.by-period .change,
+      .statement.by-period .delta {
+        display: none;
+      }
+      .statement:not(.by-period) .each {
+        display: none;
+      }
+      /* The columns scroll under the labels, so the labels keep room for one line. */
+      .statement.by-period tr > :first-child {
+        min-width: 16rem;
+      }
+      /* The total stays in view at the right while the periods scroll under it. */
+      .statement.by-period td.now,
+      .statement.by-period th.now {
+        position: sticky;
+        right: 0;
+        z-index: 1;
+        box-shadow: inset 1px 0 var(--mb-border);
+      }
+      .statement thead .caption {
+        display: block;
+        font-weight: 400;
+      }
+      @media (max-width: 600px) {
+        .statement {
+          --indent: 14px;
+          --edge: 8px;
+        }
+        .statement .difference,
+        .statement .change {
+          display: none;
+        }
+        .statement .delta {
+          display: block;
+        }
+        .statement tr > :first-child {
+          min-width: 10rem;
+        }
+        /* A phone has room for the labels and one period at a time: the labels wrap and the total
+           scrolls in after the last period. */
+        .statement.by-period tr > :first-child {
+          min-width: 8.5rem;
+          max-width: 8.5rem;
+        }
+        .statement.by-period td.now,
+        .statement.by-period th.now {
+          position: static;
+        }
+      }
+
+      .exports {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 4px;
+        margin-block: 8px;
+      }
+      /* The CSV row sits close under what it downloads and close to the card's edge, its text in
+         line with the title's. */
+      .card > .exports {
+        margin: -16px 14px;
+      }
+      .exports .btn {
+        height: auto;
+        min-height: 32px;
+        max-width: 100%;
+        white-space: normal;
+        text-align: left;
+        background: transparent;
+        border: 0;
+        color: var(--mb-ink-muted);
+        font-size: 12px;
+      }
+
+      /* A sortable header is a button. Its arrow shows the order applied now: before the label in a
+         number column, so the label lines up with the numbers under it, and after it in a text one. */
+      .table th .sort {
+        padding: 0;
+        border: 0;
+        background: none;
+        color: inherit;
+        font: inherit;
+        text-align: inherit;
+        cursor: pointer;
+      }
+      .table th .sort:hover,
+      .table th[aria-sort] .sort {
+        color: var(--mb-ink);
+      }
+      .table th .sort:focus-visible {
+        outline: 2px solid var(--ring);
+        outline-offset: 2px;
+        border-radius: 2px;
+      }
+      .table th.number .sort::after {
+        display: none;
+      }
+      /* A no-break space keeps the arrow on the line of the word beside it. */
+      .table th[aria-sort="descending"] .sort::after {
+        content: "\00a0\2193";
+      }
+      .table th.number[aria-sort="descending"] .sort::before {
+        content: "\2193\00a0";
+      }
+      .table th[aria-sort="ascending"] .sort::after {
+        content: "\00a0\2191";
+      }
+      .table th.number[aria-sort="ascending"] .sort::before {
+        content: "\2191\00a0";
+      }
+      .table th:not([aria-sort]) .sort:hover::after,
+      .table th:not([aria-sort]) .sort:focus-visible::after {
+        content: "\00a0\2195";
+        color: var(--mb-ink-muted);
+      }
+      .table th.number:not([aria-sort]) .sort:hover::before,
+      .table th.number:not([aria-sort]) .sort:focus-visible::before {
+        content: "\2195\00a0";
+        color: var(--mb-ink-muted);
+      }
+
+      /* A query's loading, error and empty states cover what it draws. */
+      .status {
+        position: absolute;
+        inset: 0;
+        display: none;
+        align-items: center;
+        justify-content: center;
+        border-radius: 14px;
+        background: color-mix(in oklab, var(--card) 85%, transparent);
+      }
+      .status.visible {
+        display: flex;
+      }
+      .status > * {
+        width: 100%;
+      }
+      .status .skeleton {
+        height: 100%;
+        border-radius: 14px;
+      }
+      .status .empty {
+        text-align: center;
+        color: var(--muted-foreground);
+      }
+      /* A table wider than its card scrolls sideways under its first column, which stays put. Once
+         it scrolls, a rule on that column's edge shows the numbers pass under it. */
+      .scroll {
+        scroll-timeline: --across inline;
+      }
+      .scroll .table:not(.statement) tr > :first-child {
+        position: sticky;
+        left: 0;
+        z-index: 1;
+        background: var(--card);
+        animation: scrolled linear both;
+        animation-timeline: --across;
+        animation-range: 0 16px;
+      }
+      .scroll .table:not(.statement) tbody tr:hover > :first-child {
+        background: color-mix(in oklab, var(--muted) 50%, var(--card));
+      }
+      @keyframes scrolled {
+        to {
+          box-shadow: inset -1px 0 var(--mb-border);
+        }
+      }
+      /* A phone narrows the page's and each card's edge, so charts and tables keep the width, and a
+         long first column wraps instead of pushing the numbers out of view. */
+      @media (max-width: 600px) {
+        body {
+          padding: 16px;
+        }
+        .card:not(.tile, .filters) {
+          gap: 16px;
+          padding-block: 16px;
+        }
+        .card:not(.tile) > :is(header, section) {
+          padding-inline: 16px;
+        }
+        .card > .exports {
+          margin: -8px 6px;
+        }
+        .scroll .table:not(.statement, .grid-table) tr > :first-child {
+          white-space: normal;
+          min-width: 7rem;
+        }
+        /* The dates stack and line up, with "to" before the second. */
+        .date-range {
+          display: grid;
+          grid-template-columns: auto 1fr;
+        }
+        .date-range > .input:first-child {
+          grid-column: 2;
+        }
+        .date-range > :not(.input, .caption) {
+          grid-column: 1 / -1;
+          justify-self: start;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main data-anfra-container="page" data-anfra-label="Profit">
+      <div class="header">
+        <h1>Profit</h1>
+        <p class="caption">
+          What the shop keeps of each euro it sells, step by step, set against
+          the same days a year earlier. Amounts are in EUR excl VAT, on the UTC
+          day the order was placed. Gift cards, cancelled orders and test orders
+          are left out. Contribution profit (CM3) is after marketing and after
+          the returns still expected from orders whose return window is open.
+        </p>
+      </div>
+
+      <div
+        class="card filters"
+        data-anfra-container="controls"
+        data-anfra-label="Controls"
+      >
+        <div
+          class="field-group"
+          data-anfra-block="date-picker"
+          data-anfra-label="Order date"
+          data-anfra-control="dates"
+        >
+          <label for="date-from">Order date</label>
+          <div class="date-range">
+            <input id="date-from" class="input" type="date" aria-label="From" />
+            <span class="caption">to</span>
+            <input id="date-to" class="input" type="date" aria-label="To" />
+            <div class="presets">
+              <button
+                class="btn"
+                data-variant="outline"
+                type="button"
+                data-preset="year"
+              >
+                Last 12 months
+              </button>
+              <button
+                class="btn"
+                data-variant="outline"
+                type="button"
+                data-preset="ytd"
+              >
+                Year to date
+              </button>
+              <button
+                class="btn"
+                data-variant="outline"
+                type="button"
+                data-preset="month"
+              >
+                Last month
+              </button>
+            </div>
+            <span class="through" id="through" hidden></span>
+          </div>
+        </div>
+      </div>
+
+      <p class="caption period" id="period"></p>
+
+      <div
+        class="tiles"
+        id="tiles"
+        data-anfra-container="totals"
+        data-anfra-label="Totals"
+      >
+        <div id="tiles-status" class="status"></div>
+      </div>
+
+      <div data-anfra-container="ladder" data-anfra-label="The ladder">
+        <section
+          class="card"
+          data-anfra-block="statement"
+          data-anfra-label="Profit and loss statement"
+          style="margin-bottom: 16px"
+        >
+          <header>
+            <h2>Profit and loss statement</h2>
+            <p>
+              The ladder line by line, against the same days a year earlier or
+              any other period you pick. A deduction is shown as one, in
+              brackets or with a minus as your language writes it, so each
+              column adds up down to the next total. A change is marked better
+              or worse by what the line is: a cost that grows is worse, and
+              marketing spend is not judged. Open a group to see the lines it is
+              made of, or show the period by quarter or month.
+            </p>
+          </header>
+          <section class="body">
+            <div class="statement-tools">
+              <div class="statement-choices">
+                <div
+                  class="segmented"
+                  role="group"
+                  aria-label="Columns"
+                  data-anfra-control="columns"
+                >
+                  <button
+                    class="btn"
+                    data-variant="outline"
+                    type="button"
+                    data-columns="total"
+                    aria-pressed="true"
+                  >
+                    Total
+                  </button>
+                  <button
+                    class="btn"
+                    data-variant="outline"
+                    type="button"
+                    data-columns="quarter"
+                    aria-pressed="false"
+                  >
+                    Quarters
+                  </button>
+                  <button
+                    class="btn"
+                    data-variant="outline"
+                    type="button"
+                    data-columns="month"
+                    aria-pressed="false"
+                  >
+                    Months
+                  </button>
+                </div>
+                <div
+                  id="compare-with"
+                  class="segmented"
+                  role="group"
+                  aria-label="Compare with"
+                  data-anfra-control="against"
+                >
+                  <button
+                    class="btn"
+                    data-variant="outline"
+                    type="button"
+                    data-against="year"
+                    aria-pressed="true"
+                  >
+                    A year earlier
+                  </button>
+                  <button
+                    class="btn"
+                    data-variant="outline"
+                    type="button"
+                    data-against="period"
+                    aria-pressed="false"
+                  >
+                    Another period
+                  </button>
+                </div>
+                <div id="compare-range" class="compare-range" hidden>
+                  <input
+                    id="against-from"
+                    class="input"
+                    type="date"
+                    aria-label="Compared period from"
+                  />
+                  <span class="caption">to</span>
+                  <input
+                    id="against-to"
+                    class="input"
+                    type="date"
+                    aria-label="Compared period to"
+                  />
+                </div>
+              </div>
+              <button
+                id="statement-unfold"
+                class="btn"
+                data-variant="outline"
+                type="button"
+              >
+                Expand all
+              </button>
+            </div>
+            <div class="scroll">
+              <table
+                class="statement"
+                data-anfra-query="statement statementByPeriod statementAgainst"
+              >
+                <thead>
+                  <tr id="statement-head">
+                    <th scope="col">Line</th>
+                    <th scope="col" class="now">This period</th>
+                    <th scope="col" class="before" id="before-head">
+                      A year earlier
+                    </th>
+                    <th scope="col" class="difference">Difference</th>
+                    <th scope="col" class="change">Change</th>
+                  </tr>
+                </thead>
+                <tbody id="statement-rows"></tbody>
+              </table>
+            </div>
+            <div id="statement-status" class="status"></div>
+          </section>
+        </section>
+
+        <section
+          class="card"
+          data-anfra-block="waterfall"
+          data-anfra-label="From gross sales to contribution profit"
+          style="margin-bottom: 16px"
+        >
+          <header>
+            <h2>From gross sales to contribution profit</h2>
+            <p>
+              Each step takes off or adds to the one before. A total starts at
+              zero, a step that takes off is labelled with a minus and a step
+              that adds with a plus.
+            </p>
+          </header>
+          <section class="body">
+            <div
+              id="waterfall"
+              class="chart ladder"
+              data-anfra-query="waterfall"
+            ></div>
+            <p class="caption note" id="waterfall-check"></p>
+            <div id="waterfall-status" class="status"></div>
+          </section>
+        </section>
+
+        <div class="grid">
+          <section
+            class="card"
+            data-anfra-block="by-month"
+            data-anfra-label="The ladder by month"
+          >
+            <header>
+              <h2>
+                Gross profit, contribution before marketing and contribution
+                profit by month
+              </h2>
+              <p>CM1, CM2 and CM3 for each month of the period.</p>
+            </header>
+            <section class="body">
+              <div id="by-month" class="chart" data-anfra-query="byMonth"></div>
+              <div id="by-month-status" class="status"></div>
+            </section>
+          </section>
+          <section
+            class="card"
+            data-anfra-block="first-order"
+            data-anfra-label="First order contribution against acquisition cost"
+          >
+            <header>
+              <h2>
+                First order contribution to acquisition cost ratio by month
+              </h2>
+              <p>
+                Above 1, a new customer's first order paid back what winning
+                them cost. Below 1, it did not.
+              </p>
+            </header>
+            <section class="body">
+              <div
+                id="first-order"
+                class="chart"
+                data-anfra-query="firstOrder"
+              ></div>
+              <div id="first-order-status" class="status"></div>
+            </section>
+          </section>
+        </div>
+
+        <section
+          class="card"
+          data-anfra-block="by-category"
+          data-anfra-label="Margin by product category"
+        >
+          <header>
+            <h2>Gross profit by product category</h2>
+            <p>
+              Net sales, gross profit and the share of net sales left after the
+              goods cost, beside the same rate a year earlier, with a down arrow
+              where it fell. Marketing, shipping and returns are not split by
+              category.
+            </p>
+          </header>
+          <section class="body">
+            <div class="scroll">
+              <table class="table" data-anfra-query="byCategory">
+                <thead>
+                  <tr>
+                    <th data-sort="category">Category</th>
+                    <th class="number" data-sort="net_sales">Net sales</th>
+                    <th
+                      class="number"
+                      data-sort="gross_profit"
+                      data-sort-default="desc"
+                    >
+                      Gross profit
+                    </th>
+                    <th class="number" data-sort="margin">Gross margin rate</th>
+                    <th class="number" data-sort="margin_year_before">
+                      A year earlier
+                    </th>
+                  </tr>
+                </thead>
+                <tbody id="by-category-rows"></tbody>
+              </table>
+            </div>
+            <div id="by-category-status" class="status"></div>
+          </section>
+        </section>
+      </div>
+    </main>
+
+    <script>
+      // Follow the host without remounting or querying again.
+      const applyTheme = () =>
+        document.documentElement.classList.toggle(
+          "dark",
+          Anfra.theme.scheme === "dark",
+        );
+      applyTheme();
+
+      function chartTheme() {
+        const css = getComputedStyle(document.documentElement);
+        const get = (role) => css.getPropertyValue(`--mb-${role}`).trim();
+        return {
+          text: get("chart-text"),
+          grid: get("chart-grid"),
+          axis: get("chart-axis"),
+          ink: get("ink"),
+          raised: get("surface-raised"),
+          border: get("border"),
+          current: get("current"),
+          plan: get("plan"),
+          cat: [1, 2, 3].map((n) => get(`cat-${n}`)),
+        };
+      }
+
+      // ---- Dates: the default and presets are whole UTC days, the calendar_date grain. ----
+      // They count back from the newest day loaded, not from today: data arrives in batches, so a
+      // range that ran to today would end in empty days and set them against full days a year
+      // earlier. Until that day is known, and if nothing is loaded, they count from yesterday.
+      const isoDay = (date) => date.toISOString().slice(0, 10);
+      const utcDay = (iso) => new Date(`${iso}T00:00:00Z`);
+      const yesterday = isoDay(new Date(Date.now() - 86_400_000));
+      let newestDay = yesterday;
+      function presetRange(preset, end = newestDay) {
+        const last = utcDay(end);
+        const year = last.getUTCFullYear();
+        const month = last.getUTCMonth();
+        if (preset === "ytd")
+          return [isoDay(new Date(Date.UTC(year, 0, 1))), end];
+        // The last whole month: the newest day's own month only once that day ends it.
+        if (preset === "month") {
+          const ends = isoDay(new Date(Date.UTC(year, month + 1, 0))) === end;
+          return [
+            isoDay(new Date(Date.UTC(year, ends ? month : month - 1, 1))),
+            ends ? end : isoDay(new Date(Date.UTC(year, month, 0))),
+          ];
+        }
+        // Twelve calendar months, the last of them running to the newest day.
+        return [isoDay(new Date(Date.UTC(year, month - 11, 1))), end];
+      }
+
+      // ---- SDK wiring ----
+      const app = Anfra.createApp({ title: "Profit" });
+
+      // The newest day loaded: the last order day. The date spine also runs over plan days, so the
+      // query asks for the newest actual day, which is null on a day only a plan covers.
+      // It is the only query declared when app.execute() is called here, so it runs alone, and
+      // the others first run once their range counts from it.
+      const newest = app.createQuery("newest", {
+        dataset: "ecommerce_profit",
+        aql: `
+        explore {
+          measures { newest_day: max(dim_ecommerce_high_level__dates.actual_calendar_date) }
+        }
+      `,
+      });
+      const anchored = app.execute();
+
+      const totals = app.createQuery("totals", {
+        dataset: "ecommerce_profit",
+        aql: `
+        explore {
+          measures {
+            contribution: total_expected_contribution_profit_excl_vat,
+            contribution_year_before: total_expected_contribution_profit_excl_vat | relative_period(dim_ecommerce_high_level__dates.calendar_date, interval(-1 year)),
+            contribution_change: safe_divide(total_expected_contribution_profit_excl_vat - (total_expected_contribution_profit_excl_vat | relative_period(dim_ecommerce_high_level__dates.calendar_date, interval(-1 year))), abs(total_expected_contribution_profit_excl_vat | relative_period(dim_ecommerce_high_level__dates.calendar_date, interval(-1 year)))),
+            gross_profit: total_gross_profit_excl_vat,
+            gross_profit_year_before: total_gross_profit_excl_vat | relative_period(dim_ecommerce_high_level__dates.calendar_date, interval(-1 year)),
+            gross_profit_change: safe_divide(total_gross_profit_excl_vat, total_gross_profit_excl_vat | relative_period(dim_ecommerce_high_level__dates.calendar_date, interval(-1 year))) - 1,
+            margin: gross_margin_rate,
+            margin_year_before: gross_margin_rate | relative_period(dim_ecommerce_high_level__dates.calendar_date, interval(-1 year)),
+            margin_change: gross_margin_rate - (gross_margin_rate | relative_period(dim_ecommerce_high_level__dates.calendar_date, interval(-1 year))),
+            before_marketing: total_expected_contribution_before_marketing_excl_vat,
+            before_marketing_year_before: total_expected_contribution_before_marketing_excl_vat | relative_period(dim_ecommerce_high_level__dates.calendar_date, interval(-1 year)),
+            before_marketing_change: safe_divide(total_expected_contribution_before_marketing_excl_vat - (total_expected_contribution_before_marketing_excl_vat | relative_period(dim_ecommerce_high_level__dates.calendar_date, interval(-1 year))), abs(total_expected_contribution_before_marketing_excl_vat | relative_period(dim_ecommerce_high_level__dates.calendar_date, interval(-1 year)))),
+            contribution_rate: expected_contribution_margin_rate,
+            contribution_rate_year_before: expected_contribution_margin_rate | relative_period(dim_ecommerce_high_level__dates.calendar_date, interval(-1 year)),
+            contribution_rate_change: expected_contribution_margin_rate - (expected_contribution_margin_rate | relative_period(dim_ecommerce_high_level__dates.calendar_date, interval(-1 year))),
+            per_order: average_expected_contribution_profit_per_order_excl_vat,
+            per_order_year_before: average_expected_contribution_profit_per_order_excl_vat | relative_period(dim_ecommerce_high_level__dates.calendar_date, interval(-1 year)),
+            per_order_change: safe_divide(average_expected_contribution_profit_per_order_excl_vat - (average_expected_contribution_profit_per_order_excl_vat | relative_period(dim_ecommerce_high_level__dates.calendar_date, interval(-1 year))), abs(average_expected_contribution_profit_per_order_excl_vat | relative_period(dim_ecommerce_high_level__dates.calendar_date, interval(-1 year)))),
+            first_order: total_first_order_contribution_profit_excl_vat,
+            first_order_year_before: total_first_order_contribution_profit_excl_vat | relative_period(dim_ecommerce_high_level__dates.calendar_date, interval(-1 year)),
+            first_order_change: safe_divide(total_first_order_contribution_profit_excl_vat - (total_first_order_contribution_profit_excl_vat | relative_period(dim_ecommerce_high_level__dates.calendar_date, interval(-1 year))), abs(total_first_order_contribution_profit_excl_vat | relative_period(dim_ecommerce_high_level__dates.calendar_date, interval(-1 year)))),
+            first_order_ratio: first_order_contribution_to_acquisition_cost_ratio,
+            first_order_ratio_year_before: first_order_contribution_to_acquisition_cost_ratio | relative_period(dim_ecommerce_high_level__dates.calendar_date, interval(-1 year)),
+            first_order_ratio_change: safe_divide(first_order_contribution_to_acquisition_cost_ratio - (first_order_contribution_to_acquisition_cost_ratio | relative_period(dim_ecommerce_high_level__dates.calendar_date, interval(-1 year))), abs(first_order_contribution_to_acquisition_cost_ratio | relative_period(dim_ecommerce_high_level__dates.calendar_date, interval(-1 year)))),
+            coverage: share_of_net_sales_with_cost_recorded,
+            coverage_year_before: share_of_net_sales_with_cost_recorded | relative_period(dim_ecommerce_high_level__dates.calendar_date, interval(-1 year)),
+            coverage_change: share_of_net_sales_with_cost_recorded - (share_of_net_sales_with_cost_recorded | relative_period(dim_ecommerce_high_level__dates.calendar_date, interval(-1 year))),
+            orders: fct_orders_base__orders.number_of_orders,
+          }
+        }
+      `,
+      });
+
+      // Gross sales, discounts and refunds are the sales model's measures of the sales metrics' names, and
+      // marketing spend is the marketing model's: the profit dataset holds the rest of the ladder.
+      const waterfall = app.createQuery("waterfall", {
+        dataset: "ecommerce_profit",
+        aql: `
+        explore {
+          measures {
+            gross_sales: fct_orders_base__order_lines.total_gross_sales_excl_vat,
+            discounts: fct_orders_base__order_lines.total_discounts_excl_vat,
+            refunds: fct_orders_base__order_lines.total_refunds_excl_vat,
+            net_sales: fct_orders_base__order_lines.total_net_sales_excl_vat,
+            cost_of_goods_sold: total_cost_of_goods_sold_excl_vat,
+            gross_profit: total_gross_profit_excl_vat,
+            shipping_revenue: total_shipping_revenue_excl_vat,
+            order_costs: total_order_costs_excl_vat,
+            return_costs: total_return_costs_excl_vat,
+            expected_return_losses: total_expected_return_losses_excl_vat,
+            before_marketing: total_expected_contribution_before_marketing_excl_vat,
+            marketing_spend: fct_marketing_base__ad_spend.total_marketing_spend_excl_vat,
+            contribution: total_expected_contribution_profit_excl_vat,
+          }
+        }
+      `,
+      });
+
+      // The statement's lines, each beside itself a year earlier. The margin rates are the governed
+      // metrics, asked for here and never divided in the page. Shipping, orders and returns is CM2
+      // less CM1, taken in the warehouse from the two metrics so it stays exact.
+      const statement = app.createQuery("statement", {
+        dataset: "ecommerce_profit",
+        aql: `
+        explore {
+          measures {
+            gross_sales: fct_orders_base__order_lines.total_gross_sales_excl_vat,
+            gross_sales_year_before: fct_orders_base__order_lines.total_gross_sales_excl_vat | relative_period(dim_ecommerce_high_level__dates.calendar_date, interval(-1 year)),
+            discounts: fct_orders_base__order_lines.total_discounts_excl_vat,
+            discounts_year_before: fct_orders_base__order_lines.total_discounts_excl_vat | relative_period(dim_ecommerce_high_level__dates.calendar_date, interval(-1 year)),
+            markdowns: fct_orders_base__order_lines.total_markdowns_excl_vat,
+            markdowns_year_before: fct_orders_base__order_lines.total_markdowns_excl_vat | relative_period(dim_ecommerce_high_level__dates.calendar_date, interval(-1 year)),
+            promotional_discounts: fct_orders_base__order_lines.total_promotional_discounts_excl_vat,
+            promotional_discounts_year_before: fct_orders_base__order_lines.total_promotional_discounts_excl_vat | relative_period(dim_ecommerce_high_level__dates.calendar_date, interval(-1 year)),
+            net_sales_before_refunds: fct_orders_base__order_lines.total_net_sales_before_refunds_excl_vat,
+            net_sales_before_refunds_year_before: fct_orders_base__order_lines.total_net_sales_before_refunds_excl_vat | relative_period(dim_ecommerce_high_level__dates.calendar_date, interval(-1 year)),
+            refunds: fct_orders_base__order_lines.total_refunds_excl_vat,
+            refunds_year_before: fct_orders_base__order_lines.total_refunds_excl_vat | relative_period(dim_ecommerce_high_level__dates.calendar_date, interval(-1 year)),
+            net_sales: fct_orders_base__order_lines.total_net_sales_excl_vat,
+            net_sales_year_before: fct_orders_base__order_lines.total_net_sales_excl_vat | relative_period(dim_ecommerce_high_level__dates.calendar_date, interval(-1 year)),
+            cost_of_goods_sold: total_cost_of_goods_sold_excl_vat,
+            cost_of_goods_sold_year_before: total_cost_of_goods_sold_excl_vat | relative_period(dim_ecommerce_high_level__dates.calendar_date, interval(-1 year)),
+            gross_profit: total_gross_profit_excl_vat,
+            gross_profit_year_before: total_gross_profit_excl_vat | relative_period(dim_ecommerce_high_level__dates.calendar_date, interval(-1 year)),
+            margin: gross_margin_rate,
+            margin_year_before: gross_margin_rate | relative_period(dim_ecommerce_high_level__dates.calendar_date, interval(-1 year)),
+            shipping_revenue: total_shipping_revenue_excl_vat,
+            shipping_revenue_year_before: total_shipping_revenue_excl_vat | relative_period(dim_ecommerce_high_level__dates.calendar_date, interval(-1 year)),
+            order_costs: total_order_costs_excl_vat,
+            order_costs_year_before: total_order_costs_excl_vat | relative_period(dim_ecommerce_high_level__dates.calendar_date, interval(-1 year)),
+            return_costs: total_return_costs_excl_vat,
+            return_costs_year_before: total_return_costs_excl_vat | relative_period(dim_ecommerce_high_level__dates.calendar_date, interval(-1 year)),
+            expected_return_losses: total_expected_return_losses_excl_vat,
+            expected_return_losses_year_before: total_expected_return_losses_excl_vat | relative_period(dim_ecommerce_high_level__dates.calendar_date, interval(-1 year)),
+            fulfilment: total_expected_contribution_before_marketing_excl_vat - total_gross_profit_excl_vat,
+            fulfilment_year_before: (total_expected_contribution_before_marketing_excl_vat | relative_period(dim_ecommerce_high_level__dates.calendar_date, interval(-1 year))) - (total_gross_profit_excl_vat | relative_period(dim_ecommerce_high_level__dates.calendar_date, interval(-1 year))),
+            before_marketing: total_expected_contribution_before_marketing_excl_vat,
+            before_marketing_year_before: total_expected_contribution_before_marketing_excl_vat | relative_period(dim_ecommerce_high_level__dates.calendar_date, interval(-1 year)),
+            marketing_spend: fct_marketing_base__ad_spend.total_marketing_spend_excl_vat,
+            marketing_spend_year_before: fct_marketing_base__ad_spend.total_marketing_spend_excl_vat | relative_period(dim_ecommerce_high_level__dates.calendar_date, interval(-1 year)),
+            contribution: total_expected_contribution_profit_excl_vat,
+            contribution_year_before: total_expected_contribution_profit_excl_vat | relative_period(dim_ecommerce_high_level__dates.calendar_date, interval(-1 year)),
+            contribution_rate: expected_contribution_margin_rate,
+            contribution_rate_year_before: expected_contribution_margin_rate | relative_period(dim_ecommerce_high_level__dates.calendar_date, interval(-1 year)),
+          }
+        }
+      `,
+      });
+
+      // The statement by quarter or month. One date drill sets the grain: it rebuckets the month
+      // below to the quarter when the reader asks for quarters. The query is declared the first time
+      // a reader asks for periods, so a reader who keeps the total never runs it.
+      const columns = app.createDateDrill("columns", { default: "month" });
+      let statementByPeriod;
+      function periodStatement() {
+        if (statementByPeriod) return statementByPeriod;
+        statementByPeriod = app.createQuery("statementByPeriod", {
+          dataset: "ecommerce_profit",
+          aql: `
+          explore {
+            dimensions { period: dim_ecommerce_high_level__dates.calendar_date | month() }
+            measures {
+              gross_sales: fct_orders_base__order_lines.total_gross_sales_excl_vat,
+              discounts: fct_orders_base__order_lines.total_discounts_excl_vat,
+              markdowns: fct_orders_base__order_lines.total_markdowns_excl_vat,
+              promotional_discounts: fct_orders_base__order_lines.total_promotional_discounts_excl_vat,
+              net_sales_before_refunds: fct_orders_base__order_lines.total_net_sales_before_refunds_excl_vat,
+              refunds: fct_orders_base__order_lines.total_refunds_excl_vat,
+              net_sales: fct_orders_base__order_lines.total_net_sales_excl_vat,
+              cost_of_goods_sold: total_cost_of_goods_sold_excl_vat,
+              gross_profit: total_gross_profit_excl_vat,
+              margin: gross_margin_rate,
+              shipping_revenue: total_shipping_revenue_excl_vat,
+              order_costs: total_order_costs_excl_vat,
+              return_costs: total_return_costs_excl_vat,
+              expected_return_losses: total_expected_return_losses_excl_vat,
+              fulfilment: total_expected_contribution_before_marketing_excl_vat - total_gross_profit_excl_vat,
+              before_marketing: total_expected_contribution_before_marketing_excl_vat,
+              marketing_spend: fct_marketing_base__ad_spend.total_marketing_spend_excl_vat,
+              contribution: total_expected_contribution_profit_excl_vat,
+              contribution_rate: expected_contribution_margin_rate,
+            }
+            sorts { period asc }
+          }
+        `,
+        });
+        for (const control of [dates, columns])
+          app.mapControl(control, statementByPeriod, {
+            field: "dim_ecommerce_high_level__dates.calendar_date",
+          });
+        queries.push(statementByPeriod);
+        return statementByPeriod;
+      }
+
+      // The statement for another range the reader picks. Its own date filter reaches only this
+      // query, so the rest of the report keeps comparing with a year earlier. It is declared the
+      // first time a reader picks another period.
+      const against = app.createFilter("against", {
+        dataset: "ecommerce_profit",
+        field: "dim_ecommerce_high_level__dates.calendar_date",
+        label: "Compared period",
+      });
+      let statementAgainst;
+      function againstStatement() {
+        if (statementAgainst) return statementAgainst;
+        statementAgainst = app.createQuery("statementAgainst", {
+          dataset: "ecommerce_profit",
+          aql: `
+          explore {
+            measures {
+              gross_sales: fct_orders_base__order_lines.total_gross_sales_excl_vat,
+              discounts: fct_orders_base__order_lines.total_discounts_excl_vat,
+              markdowns: fct_orders_base__order_lines.total_markdowns_excl_vat,
+              promotional_discounts: fct_orders_base__order_lines.total_promotional_discounts_excl_vat,
+              net_sales_before_refunds: fct_orders_base__order_lines.total_net_sales_before_refunds_excl_vat,
+              refunds: fct_orders_base__order_lines.total_refunds_excl_vat,
+              net_sales: fct_orders_base__order_lines.total_net_sales_excl_vat,
+              cost_of_goods_sold: total_cost_of_goods_sold_excl_vat,
+              gross_profit: total_gross_profit_excl_vat,
+              margin: gross_margin_rate,
+              shipping_revenue: total_shipping_revenue_excl_vat,
+              order_costs: total_order_costs_excl_vat,
+              return_costs: total_return_costs_excl_vat,
+              expected_return_losses: total_expected_return_losses_excl_vat,
+              fulfilment: total_expected_contribution_before_marketing_excl_vat - total_gross_profit_excl_vat,
+              before_marketing: total_expected_contribution_before_marketing_excl_vat,
+              marketing_spend: fct_marketing_base__ad_spend.total_marketing_spend_excl_vat,
+              contribution: total_expected_contribution_profit_excl_vat,
+              contribution_rate: expected_contribution_margin_rate,
+            }
+          }
+        `,
+        });
+        app.mapControl(against, statementAgainst, {
+          field: "dim_ecommerce_high_level__dates.calendar_date",
+        });
+        queries.push(statementAgainst);
+        return statementAgainst;
+      }
+
+      const byMonth = app.createQuery("byMonth", {
+        dataset: "ecommerce_profit",
+        aql: `
+        explore {
+          dimensions { period: dim_ecommerce_high_level__dates.calendar_date | month() }
+          measures {
+            gross_profit: total_gross_profit_excl_vat,
+            before_marketing: total_expected_contribution_before_marketing_excl_vat,
+            contribution: total_expected_contribution_profit_excl_vat,
+          }
+          sorts { period asc }
+        }
+      `,
+      });
+
+      const firstOrder = app.createQuery("firstOrder", {
+        dataset: "ecommerce_profit",
+        aql: `
+        explore {
+          dimensions { period: dim_ecommerce_high_level__dates.calendar_date | month() }
+          measures { ratio: first_order_contribution_to_acquisition_cost_ratio }
+          sorts { period asc }
+        }
+      `,
+      });
+
+      const byCategory = app.createQuery("byCategory", {
+        dataset: "ecommerce_profit",
+        aql: `
+        explore {
+          dimensions { category: fct_ecommerce_high_level__order_line_profits.product_category }
+          measures {
+            net_sales: fct_orders_base__order_lines.total_net_sales_excl_vat,
+            gross_profit: total_gross_profit_excl_vat,
+            margin: gross_margin_rate,
+            margin_year_before: gross_margin_rate | relative_period(dim_ecommerce_high_level__dates.calendar_date, interval(-1 year)),
+          }
+          sorts { gross_profit desc }
+        }
+      `,
+      });
+
+      const dates = app.createFilter("dates", {
+        dataset: "ecommerce_profit",
+        field: "dim_ecommerce_high_level__dates.calendar_date",
+        label: "Order date",
+        default: { operator: "between", values: presetRange("year") },
+      });
+      const queries = [
+        totals,
+        statement,
+        waterfall,
+        byMonth,
+        firstOrder,
+        byCategory,
+      ];
+      for (const query of queries) {
+        app.mapControl(dates, query, {
+          field: "dim_ecommerce_high_level__dates.calendar_date",
+        });
+      }
+
+      // ---- Rendering ----
+      // A cost under half a euro rounds to zero and shows no minus sign.
+      const money = new Intl.NumberFormat(undefined, {
+        style: "currency",
+        currency: "EUR",
+        maximumFractionDigits: 0,
+        signDisplay: "negative",
+      });
+      // The statement shows a deduction the way the reader's locale writes one in accounts: in
+      // parentheses in English, with a minus sign where the locale has no such form.
+      const ledger = new Intl.NumberFormat(undefined, {
+        style: "currency",
+        currency: "EUR",
+        maximumFractionDigits: 0,
+        currencySign: "accounting",
+        signDisplay: "negative",
+      });
+      // Where a deduction closes with a bracket, a figure without one keeps a bracket's width of
+      // space after it, so the digits of every row line up.
+      const hang = ledger.format(-1).endsWith(")");
+      const moneyCents = new Intl.NumberFormat(undefined, {
+        style: "currency",
+        currency: "EUR",
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      });
+      const moneyShort = new Intl.NumberFormat(undefined, {
+        style: "currency",
+        currency: "EUR",
+        notation: "compact",
+        maximumFractionDigits: 1,
+      });
+      const signedMoney = new Intl.NumberFormat(undefined, {
+        style: "currency",
+        currency: "EUR",
+        maximumFractionDigits: 0,
+        signDisplay: "exceptZero",
+      });
+      const ratio = new Intl.NumberFormat(undefined, {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      });
+      const percent = new Intl.NumberFormat(undefined, {
+        style: "percent",
+        minimumFractionDigits: 1,
+        maximumFractionDigits: 1,
+      });
+      const change = new Intl.NumberFormat(undefined, {
+        style: "percent",
+        minimumFractionDigits: 1,
+        maximumFractionDigits: 1,
+        signDisplay: "exceptZero",
+      });
+      const points = new Intl.NumberFormat(undefined, {
+        minimumFractionDigits: 1,
+        maximumFractionDigits: 1,
+        signDisplay: "exceptZero",
+      });
+      const day = new Intl.DateTimeFormat(undefined, {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+        timeZone: "UTC",
+      });
+      const monthName = new Intl.DateTimeFormat(undefined, {
+        month: "short",
+        year: "2-digit",
+        timeZone: "UTC",
+      });
+      const monthYear = new Intl.DateTimeFormat(undefined, {
+        month: "short",
+        year: "numeric",
+        timeZone: "UTC",
+      });
+      const dayMonth = new Intl.DateTimeFormat(undefined, {
+        day: "numeric",
+        month: "short",
+        timeZone: "UTC",
+      });
+      const MONTHS_IN = { month: 1, quarter: 3 };
+      function periodName(start, grain) {
+        const first = utcDay(String(start).slice(0, 10));
+        return grain === "quarter"
+          ? `Q${Math.floor(first.getUTCMonth() / 3) + 1} ${first.getUTCFullYear()}`
+          : monthYear.format(first);
+      }
+
+      // A period is cut short when the applied range starts after its first day or ends before its
+      // last. Presets end on the newest day loaded, so the latest month often is one: marked, its
+      // short total does not read as a fall.
+      function cutShort(start, grain = "month") {
+        const [from, to] = dates.appliedCondition?.values ?? [];
+        if (!from || !to) return null;
+        const first = String(start).slice(0, 10);
+        const begin = utcDay(first);
+        const last = isoDay(
+          new Date(
+            Date.UTC(
+              begin.getUTCFullYear(),
+              begin.getUTCMonth() + MONTHS_IN[grain],
+              0,
+            ),
+          ),
+        );
+        const begins = from > first ? from : first;
+        const ends = to < last ? to : last;
+        if (begins > ends || (begins === first && ends === last)) return null;
+        const count = (a, b) =>
+          Math.round((utcDay(b) - utcDay(a)) / 86_400_000) + 1;
+        const span = [
+          begins === first ? "" : `from ${dayMonth.format(utcDay(begins))}`,
+          ends === last ? "" : `to ${dayMonth.format(utcDay(ends))}`,
+        ]
+          .filter(Boolean)
+          .join(" ");
+        return {
+          span,
+          days: count(begins, ends),
+          of: count(first, last),
+        };
+      }
+      function showNote(id, text) {
+        const note = document.getElementById(id);
+        note.textContent = text;
+        note.hidden = text === "";
+      }
+      // The sentence under a monthly chart that has a month cut short, or nothing.
+      function shortNote(rows, mark) {
+        const short = rows
+          .map((row) => [row, cutShort(row.period)])
+          .filter(([, cut]) => cut);
+        return short
+          .map(
+            ([row, cut]) =>
+              `${periodName(row.period, "month")} runs ${cut.span}, ${cut.days} of ${cut.of} days, so ${mark}.`,
+          )
+          .join(" ");
+      }
+
+      // A month cut short is hatched where it is a bar and hollow where it is a point, so its smaller
+      // total does not read as a fall, and a note under the chart names the month and its days.
+      function markShort(id, rows, option) {
+        const short = rows.map((row) => cutShort(row.period) !== null);
+        const surface = getComputedStyle(document.documentElement)
+          .getPropertyValue("--mb-surface-raised")
+          .trim();
+        option.series = option.series.map((each) => ({
+          ...each,
+          data: each.data.map((value, index) =>
+            !short[index] || value === null || typeof value === "object"
+              ? value
+              : each.type === "bar"
+                ? {
+                    value,
+                    itemStyle: {
+                      decal: {
+                        symbol: "rect",
+                        symbolSize: 1,
+                        dashArrayX: [1, 0],
+                        dashArrayY: [3, 3],
+                        rotation: -Math.PI / 4,
+                        color: surface,
+                      },
+                    },
+                  }
+                : {
+                    value,
+                    symbol: "circle",
+                    symbolSize: 8,
+                    itemStyle: {
+                      color: surface,
+                      borderColor:
+                        each.itemStyle?.color ?? each.lineStyle?.color,
+                      borderWidth: 2,
+                    },
+                  },
+          ),
+        }));
+        const count = (type) =>
+          option.series.filter((each) => each.type === type).length;
+        const marks = [
+          count("bar") === 1
+            ? "its bar is hatched"
+            : count("bar") > 1
+              ? "its bars are hatched"
+              : "",
+          count("line") === 1
+            ? "its point is hollow"
+            : count("line") > 1
+              ? "its points are hollow"
+              : "",
+        ].filter(Boolean);
+        let note = document.getElementById(`${id}-note`);
+        if (!note) {
+          note = element("p", "caption note");
+          note.id = `${id}-note`;
+          note.hidden = true;
+          document.getElementById(id).after(note);
+        }
+        showNote(note.id, shortNote(rows, marks.join(" and ")));
+        return option;
+      }
+
+      // The first tile is the north star. A rate changes in percentage points, everything else by its
+      // percent of the year before.
+      const TILES = [
+        {
+          key: "contribution",
+          title: "Total expected contribution profit excl VAT",
+          format: money,
+        },
+        {
+          key: "gross_profit",
+          title: "Total gross profit excl VAT",
+          format: money,
+        },
+        {
+          key: "margin",
+          title: "Gross margin rate",
+          format: percent,
+          rate: true,
+        },
+        {
+          key: "before_marketing",
+          title: "Total expected contribution before marketing excl VAT",
+          format: money,
+        },
+        {
+          key: "contribution_rate",
+          title: "Expected contribution margin rate",
+          format: percent,
+          rate: true,
+        },
+        {
+          key: "per_order",
+          title: "Average expected contribution profit per order excl VAT",
+          format: moneyCents,
+        },
+        {
+          key: "first_order",
+          title: "Total first order contribution profit excl VAT",
+          format: money,
+        },
+        {
+          key: "first_order_ratio",
+          title: "First order contribution to acquisition cost ratio",
+          format: ratio,
+        },
+        {
+          key: "coverage",
+          title: "Share of net sales with cost recorded",
+          format: percent,
+          rate: true,
+        },
+      ];
+
+      function element(tag, className, text) {
+        const el = document.createElement(tag);
+        if (className) el.className = className;
+        if (text !== undefined) el.textContent = text;
+        return el;
+      }
+
+      for (const [index, tile] of TILES.entries()) {
+        const el = element("section", `card tile${index === 0 ? " star" : ""}`);
+        el.dataset.tile = tile.key;
+        Object.assign(el.dataset, {
+          anfraBlock: tile.key.replaceAll("_", "-"),
+          anfraLabel: tile.title,
+          anfraQuery: "totals",
+        });
+        const badge = element("span", "badge");
+        badge.hidden = true;
+        const figure = element("div", "figure");
+        figure.append(element("span", "value"), badge);
+        el.append(
+          element("h2", "", tile.title),
+          figure,
+          element("div", "caption before"),
+        );
+        if (index === 0)
+          el.append(
+            element(
+              "p",
+              "caption",
+              "What is left of net sales after goods, shipping, order and return costs, expected return losses and marketing.",
+            ),
+          );
+        document
+          .getElementById("tiles")
+          .insertBefore(el, document.getElementById("tiles-status"));
+      }
+
+      const noOrders = (query) =>
+        query.result.rows.length === 0 ||
+        Number(query.result.rows[0].orders) === 0;
+      const noRows = (query) => query.result.rows.length === 0;
+
+      function renderExports(drawn, status) {
+        let controls = status.parentElement.nextElementSibling;
+        // A block that switches query, as the statement does by period, gets the buttons of the one shown.
+        const names = drawn.map((query) => query.name).join(" ");
+        if (
+          controls?.dataset.exports === status.id &&
+          controls.dataset.drawn !== names
+        ) {
+          controls.remove();
+          controls = null;
+        }
+        if (controls?.dataset.exports !== status.id) {
+          controls = element("div", "exports");
+          controls.dataset.exports = status.id;
+          controls.dataset.drawn = names;
+          const note = element("span", "caption");
+          note.setAttribute("role", "status");
+          for (const query of drawn) {
+            const label =
+              {
+                latest: "Latest day loaded",
+                returnsByCategory: "Return rates by product category",
+                statementAgainst: "Compared period statement",
+              }[query.name] ??
+              document
+                .querySelector(`[data-anfra-query~="${query.name}"]`)
+                .closest("[data-anfra-label]").dataset.anfraLabel;
+            const button = element(
+              "button",
+              "btn",
+              drawn.length > 1 ? `${label} CSV` : "CSV",
+            );
+            button.type = "button";
+            button.dataset.export = query.name;
+            button.setAttribute("aria-label", `Download ${label} CSV`);
+            button.addEventListener("click", async () => {
+              button.dataset.busy = "true";
+              button.disabled = true;
+              note.textContent = "Preparing CSV...";
+              try {
+                await query.export();
+                note.textContent = "Download started";
+              } catch (error) {
+                note.textContent = error.message;
+              } finally {
+                delete button.dataset.busy;
+                button.disabled = query.state !== "success";
+              }
+            });
+            controls.append(button);
+          }
+          controls.append(note);
+          status.parentElement.after(controls);
+        }
+        controls.querySelectorAll("button").forEach((button, index) => {
+          button.disabled =
+            drawn[index].state !== "success" || button.dataset.busy === "true";
+        });
+      }
+
+      // A column header sorts its table on the server, so a limited list shows the top of the new
+      // order. The first click puts the largest number or the first name on top, the second flips
+      // it and the third returns to the report's own order. The ties keep equal rows in one order,
+      // and onSort retitles a table whose rows depend on the order.
+      function sortable(query, ties, onSort = () => {}) {
+        const table = document.querySelector(
+          `table[data-anfra-query~="${query.name}"]`,
+        );
+        const headers = [...table.querySelectorAll("th[data-sort]")];
+        const first = (th) =>
+          th.classList.contains("number") ? "desc" : "asc";
+        const applied = () => {
+          const [sort] = query.sort;
+          if (sort) return sort;
+          const th = headers.find((each) => each.dataset.sortDefault);
+          return (
+            th && { field: th.dataset.sort, direction: th.dataset.sortDefault }
+          );
+        };
+        const show = () => {
+          const sort = applied();
+          for (const th of headers)
+            if (th.dataset.sort === sort?.field)
+              th.setAttribute(
+                "aria-sort",
+                sort.direction === "desc" ? "descending" : "ascending",
+              );
+            else th.removeAttribute("aria-sort");
+          onSort(sort);
+        };
+        for (const th of headers) {
+          const button = element("button", "sort", th.textContent.trim());
+          button.type = "button";
+          th.replaceChildren(button);
+          button.addEventListener("click", () => {
+            const field = th.dataset.sort;
+            const sort = applied();
+            const flipped = first(th) === "desc" ? "asc" : "desc";
+            const direction =
+              sort?.field !== field
+                ? first(th)
+                : sort.direction === first(th)
+                  ? flipped
+                  : null;
+            query.setSort(
+              direction === null
+                ? []
+                : [
+                    { field, direction },
+                    ...ties
+                      .filter((tie) => tie !== field)
+                      .map((tie) => ({ field: tie, direction: "asc" })),
+                  ],
+            );
+            show();
+            app.execute();
+          });
+        }
+        show();
+      }
+
+      // One cover for the queries a block draws from: an error beats loading, loading beats empty.
+      function renderStatus(shown, elementId, isEmpty) {
+        const drawn = [shown].flat();
+        const [query] = drawn;
+        const el = document.getElementById(elementId);
+        renderExports(drawn, el);
+        el.replaceChildren();
+        const failed = drawn.find((each) => each.state === "error");
+        if (failed) {
+          const alert = element("div", "alert");
+          alert.dataset.variant = "destructive";
+          alert.append(
+            element("h2", "", "Couldn't load these numbers"),
+            element("section", "", failed.error.message),
+          );
+          el.append(alert);
+          // Idle is a query waiting for the newest day before its first run.
+        } else if (
+          drawn.some((each) => ["executing", "idle"].includes(each.state))
+        ) {
+          el.append(element("div", "skeleton"));
+        } else if (query.state === "success" && isEmpty(query)) {
+          el.append(element("div", "empty", "No sales for these dates"));
+        }
+        el.classList.toggle("visible", el.childElementCount > 0);
+      }
+
+      const logged = new Set();
+      function logFirstResult(query) {
+        if (query.state !== "success" || logged.has(query.name)) return;
+        logged.add(query.name);
+        console.log(
+          query.name,
+          "columns",
+          query.result.columns,
+          "first row",
+          query.result.rows[0],
+          "executed AQL",
+          query.result.debug?.executedAql,
+        );
+      }
+
+      // Every tile here is better when higher: a fall is the wrong way and is flagged with a down arrow.
+      function renderTiles() {
+        const row = totals.result?.rows[0];
+        if (!row) return;
+        for (const tile of TILES) {
+          const el = document.querySelector(`[data-tile="${tile.key}"]`);
+          const value = row[tile.key];
+          const before = row[`${tile.key}_year_before`];
+          const delta = row[`${tile.key}_change`];
+          el.querySelector(".value").textContent =
+            value === null ? "No data" : tile.format.format(value);
+          el.querySelector(".before").textContent =
+            before === null
+              ? "No data a year earlier"
+              : `${tile.format.format(before)} a year earlier`;
+          const badge = el.querySelector(".badge");
+          const text =
+            delta === null
+              ? ""
+              : tile.rate
+                ? `${points.format(Number(delta) * 100)} pts`
+                : change.format(delta);
+          // The sign is the one the shown figure has: a change that rounds to zero has none.
+          const sign =
+            delta === null ? 0 : Math.sign(Math.round(Number(delta) * 1000));
+          const verdict = sign === 0 ? "" : sign > 0 ? "better" : "worse";
+          badge.hidden = delta === null;
+          badge.textContent = `${sign > 0 ? "\u25b2 " : sign < 0 ? "\u25bc " : ""}${text}`;
+          badge.className = `badge ${verdict}`.trim();
+          badge.title =
+            verdict === "worse"
+              ? `${text} on a year earlier, the wrong way`
+              : `${text} on a year earlier`;
+        }
+      }
+
+      // The keyboard reads a chart as the mouse does. Tab stops on the chart; the arrow keys, Home and
+      // End walk its points and show each one's tooltip, which a screen reader hears from the live
+      // region; Escape hides it. Where a click on a point does something, Enter does the same.
+      const spoken = Object.assign(document.createElement("p"), {
+        className: "spoken",
+      });
+      spoken.setAttribute("aria-live", "polite");
+      document.body.append(spoken);
+      function describeChart(chart, keys) {
+        chart.setOption({
+          aria: {
+            enabled: true,
+            label: { description: `${chart.spokenName}. ${keys}` },
+          },
+        });
+      }
+      function keyboardChart(chart, el) {
+        chart.spokenName = el
+          .closest(".card")
+          .querySelector("h2")
+          .textContent.replace(/\s+/g, " ")
+          .trim();
+        describeChart(chart, "The arrow keys read each point.");
+        chart.setOption({ tooltip: { className: "chart-tip" } });
+        el.tabIndex = 0;
+        let at = -1;
+        el.addEventListener("keydown", (event) => {
+          const series = chart.getOption().series ?? [];
+          const lengths = series.map((one) => one.data?.length ?? 0);
+          const count = Math.max(0, ...lengths);
+          if (count === 0) return;
+          const step = {
+            ArrowRight: 1,
+            ArrowDown: 1,
+            ArrowLeft: -1,
+            ArrowUp: -1,
+          }[event.key];
+          if (event.key === "Escape") {
+            at = -1;
+            chart.dispatchAction({ type: "hideTip" });
+            spoken.textContent = "";
+            return;
+          }
+          if (event.key === "Enter" && chart.pick && at >= 0) {
+            chart.pick(at, event.shiftKey);
+            return;
+          }
+          // From no point, the left arrow starts at the last one.
+          if (step !== undefined)
+            at =
+              at < 0 && step < 0
+                ? count - 1
+                : Math.min(count - 1, Math.max(0, at + step));
+          else if (event.key === "Home") at = 0;
+          else if (event.key === "End") at = count - 1;
+          else return;
+          event.preventDefault();
+          chart.dispatchAction({
+            type: "showTip",
+            seriesIndex: lengths.indexOf(count),
+            dataIndex: at,
+          });
+          spoken.textContent = el.querySelector(".chart-tip")?.innerText ?? "";
+        });
+        el.addEventListener("blur", () => {
+          at = -1;
+          chart.dispatchAction({ type: "hideTip" });
+        });
+      }
+      const charts = {};
+      function chartOf(id) {
+        if (charts[id]) return charts[id];
+        const el = document.getElementById(id);
+        const chart = (charts[id] = echarts.init(el));
+        keyboardChart(chart, el);
+        let desktopTop;
+        function reserveLegend() {
+          const legend = chart.getModel().getComponent("legend");
+          if (!legend?.get("show")) return;
+          desktopTop ??= chart.getOption().grid[0].top;
+          const { group } = chart.getViewOfComponentModel(legend);
+          // A legend that wraps, on a phone or in a half-width card, pushes the plot down.
+          const top = Math.max(desktopTop, group.getBoundingRect().height + 24);
+          if (chart.getOption().grid[0].top !== top)
+            chart.setOption({ grid: { top } });
+        }
+        chart.on("finished", () => queueMicrotask(reserveLegend));
+        return chart;
+      }
+      const asNumber = (v) => (v === null ? null : Number(v));
+      const FONT = getComputedStyle(document.documentElement)
+        .getPropertyValue("--mb-font")
+        .trim();
+
+      // The statement, in the order of metric_tree.yml from net sales down to CM3. A group opens
+      // downward from a row that shows its own total, so the row a reader selects never moves; the
+      // bands (CM1, CM2, CM3) are results and do not fold. A line taken off has sign -1 and shows
+      // negative, so each column adds up as it reads. Direction is the metric's own direction tag,
+      // copied by hand as the tiles' verdicts are; in_band is neutral.
+      const STATEMENT = [
+        {
+          key: "net_sales",
+          label: "Net sales",
+          style: "group",
+          result: true,
+          direction: "higher",
+        },
+        {
+          key: "gross_sales",
+          label: "Gross sales",
+          style: "line",
+          parent: "net_sales",
+          direction: "higher",
+        },
+        {
+          key: "discounts",
+          label: "Discounts",
+          style: "line",
+          sign: -1,
+          parent: "net_sales",
+          direction: "lower",
+        },
+        {
+          key: "markdowns",
+          label: "Markdowns",
+          style: "line",
+          sign: -1,
+          parent: "discounts",
+          direction: "lower",
+        },
+        {
+          key: "promotional_discounts",
+          label: "Promotional discounts",
+          style: "line",
+          sign: -1,
+          parent: "discounts",
+          direction: "lower",
+        },
+        {
+          key: "net_sales_before_refunds",
+          label: "Net sales before refunds",
+          style: "subtotal",
+          parent: "net_sales",
+          direction: "higher",
+        },
+        {
+          key: "refunds",
+          label: "Refunds",
+          style: "line",
+          sign: -1,
+          parent: "net_sales",
+          direction: "lower",
+        },
+        {
+          key: "cost_of_goods_sold",
+          label: "Cost of goods sold",
+          style: "line",
+          sign: -1,
+          direction: "lower",
+        },
+        {
+          key: "gross_profit",
+          label: "CM1 gross profit",
+          style: "band",
+          result: true,
+          direction: "higher",
+        },
+        {
+          key: "margin",
+          label: "Gross margin rate",
+          style: "ratio",
+          direction: "higher",
+        },
+        { style: "gap" },
+        {
+          key: "fulfilment",
+          label: "Shipping, orders and returns",
+          style: "group",
+          direction: "higher",
+        },
+        {
+          key: "shipping_revenue",
+          label: "Shipping revenue",
+          style: "line",
+          parent: "fulfilment",
+          direction: "higher",
+        },
+        {
+          key: "order_costs",
+          label: "Order costs",
+          style: "line",
+          sign: -1,
+          parent: "fulfilment",
+          direction: "lower",
+        },
+        {
+          key: "return_costs",
+          label: "Return costs",
+          style: "line",
+          sign: -1,
+          parent: "fulfilment",
+          direction: "lower",
+        },
+        {
+          key: "expected_return_losses",
+          label: "Expected return losses",
+          style: "line",
+          sign: -1,
+          parent: "fulfilment",
+          direction: "lower",
+        },
+        {
+          key: "before_marketing",
+          label: "CM2 before marketing",
+          style: "band",
+          result: true,
+          direction: "higher",
+        },
+        // No metric holds CM2's share of net sales, so this row divides two rows of the statement
+        // and says so. A rate a metric defines is asked for in the query instead.
+        {
+          key: "before_marketing_share",
+          label: "CM2 share of net sales",
+          style: "ratio",
+          of: ["before_marketing", "net_sales"],
+          note: "Computed in this report from CM2 and net sales",
+          direction: "higher",
+        },
+        { style: "gap" },
+        {
+          key: "marketing_spend",
+          label: "Marketing spend",
+          style: "line",
+          sign: -1,
+          direction: "neutral",
+        },
+        {
+          key: "contribution",
+          label: "CM3 contribution profit",
+          style: "total",
+          result: true,
+          direction: "higher",
+        },
+        {
+          key: "contribution_rate",
+          label: "Expected contribution margin rate",
+          style: "ratio",
+          direction: "higher",
+        },
+      ];
+      const LINE = new Map(STATEMENT.map((row) => [row.key, row]));
+      const depthOf = (row) =>
+        row.parent
+          ? depthOf(LINE.get(row.parent)) + 1
+          : row.style === "ratio"
+            ? 1
+            : 0;
+      const parentsOf = (row) =>
+        row.parent ? [row.parent, ...parentsOf(LINE.get(row.parent))] : [];
+      const opens = (row) =>
+        row.key !== undefined &&
+        STATEMENT.some((each) => each.parent === row.key);
+
+      // The ladder: a total starts at zero, a step starts at the running total and ends where it lands.
+      // Totals are the dataset's own figures, never a sum of the bars drawn, so a step that did not add up
+      // would show as a gap, and the note under the chart says so. Its bars are the statement's lines in
+      // the order money flows, from gross sales, which starts at zero.
+      const STEPS = [
+        "gross_sales",
+        "discounts",
+        "refunds",
+        "net_sales",
+        "cost_of_goods_sold",
+        "gross_profit",
+        "shipping_revenue",
+        "order_costs",
+        "return_costs",
+        "expected_return_losses",
+        "before_marketing",
+        "marketing_spend",
+        "contribution",
+      ].map((key, index) => {
+        const row = LINE.get(key);
+        return {
+          key,
+          label: row.label,
+          kind:
+            index === 0 || row.result
+              ? "total"
+              : row.sign === -1
+                ? "taken"
+                : "added",
+        };
+      });
+
+      function ladderBars(row) {
+        let running = 0;
+        const gaps = [];
+        const bars = STEPS.map((step, index) => {
+          const value = Number(row[step.key] ?? 0);
+          if (step.kind === "total") {
+            if (index > 0 && Math.abs(running - value) >= 0.005)
+              gaps.push(
+                `${step.label} differs by ${moneyCents.format(value - running)}`,
+              );
+            running = value;
+            return { ...step, start: 0, end: value, value };
+          }
+          const start = running;
+          running += step.kind === "added" ? value : -value;
+          return {
+            ...step,
+            start,
+            end: running,
+            value: step.kind === "added" ? value : -value,
+          };
+        });
+        return { bars, gaps };
+      }
+
+      function renderWaterfall() {
+        const row = waterfall.result?.rows[0];
+        if (!row) return;
+        const theme = chartTheme();
+        const { bars, gaps } = ladderBars(row);
+        document.getElementById("waterfall-check").textContent = gaps.length
+          ? `The steps do not add up: ${gaps.join("; ")}.`
+          : "The steps add up to every total shown.";
+        const color = {
+          total: theme.current,
+          taken: theme.cat[1],
+          added: theme.cat[2],
+        };
+        const low = Math.min(0, ...bars.flatMap((bar) => [bar.start, bar.end]));
+        const high = Math.max(
+          0,
+          ...bars.flatMap((bar) => [bar.start, bar.end]),
+        );
+        const narrow = window.innerWidth < 600;
+        const label = (bar) =>
+          bar.kind === "total"
+            ? money.format(bar.value)
+            : signedMoney.format(bar.value);
+        const valueWidth = Math.max(
+          ...bars.map(
+            (bar) =>
+              echarts.format.getTextRect(label(bar), `500 12px ${FONT}`).width,
+          ),
+        );
+        chartOf("waterfall").setOption(
+          {
+            animation: false,
+            textStyle: { color: theme.text, fontFamily: FONT },
+            grid: {
+              left: 8,
+              right: narrow ? valueWidth + 16 : 16,
+              top: 8,
+              bottom: 8,
+              containLabel: true,
+            },
+            tooltip: {
+              trigger: "item",
+              backgroundColor: theme.raised,
+              borderColor: theme.border,
+              textStyle: { color: theme.ink },
+              formatter: (p) =>
+                `${bars[p.dataIndex].label}<br>${label(bars[p.dataIndex])}`,
+            },
+            xAxis: {
+              type: "value",
+              min: low < 0 ? low * 1.2 : 0,
+              max: high * (narrow ? 1.5 : 1.18),
+              splitNumber: narrow ? 2 : 5,
+              axisLabel: {
+                color: theme.text,
+                hideOverlap: true,
+                formatter: (v) => moneyShort.format(v),
+              },
+              splitLine: { lineStyle: { color: theme.grid } },
+            },
+            yAxis: {
+              type: "category",
+              inverse: true,
+              data: bars.map((bar) => bar.label),
+              // Two lines at most, so a long step's name never runs into the next one's.
+              axisLabel: {
+                color: theme.text,
+                width: narrow ? 108 : 120,
+                overflow: "break",
+                lineHeight: 14,
+              },
+              axisLine: { lineStyle: { color: theme.axis } },
+              axisTick: { show: false },
+            },
+            series: [
+              {
+                type: "custom",
+                encode: { x: [1, 2], y: 0 },
+                data: bars.map((bar, index) => [index, bar.start, bar.end]),
+                renderItem: (params, api) => {
+                  const bar = bars[api.value(0)];
+                  const start = api.coord([api.value(1), api.value(0)]);
+                  const end = api.coord([api.value(2), api.value(0)]);
+                  const height = api.size([0, 1])[1] * 0.62;
+                  return {
+                    type: "group",
+                    children: [
+                      {
+                        type: "rect",
+                        shape: {
+                          x: Math.min(start[0], end[0]),
+                          y: start[1] - height / 2,
+                          width: Math.max(1, Math.abs(end[0] - start[0])),
+                          height,
+                        },
+                        style: { fill: color[bar.kind] },
+                      },
+                      {
+                        type: "text",
+                        style: {
+                          text: label(bar),
+                          x: narrow
+                            ? api.getWidth() - 8
+                            : Math.max(start[0], end[0]) + 8,
+                          align: narrow ? "right" : "left",
+                          y: start[1],
+                          fill: theme.ink,
+                          font: `500 12px ${FONT}`,
+                          textVerticalAlign: "middle",
+                        },
+                      },
+                    ],
+                  };
+                },
+              },
+            ],
+          },
+          { replaceMerge: ["series"] },
+        );
+      }
+
+      // The rows are built once and only their numbers change, so opening a group keeps the focus
+      // and the row where they were. Every group starts closed: the statement opens as an overview.
+      const groups = STATEMENT.filter(opens).map((row) => row.key);
+      const folded = new Set(groups);
+      const unfold = document.getElementById("statement-unfold");
+      const statementRows = STATEMENT.map((row) => {
+        const tr = element("tr", row.style);
+        document.getElementById("statement-rows").append(tr);
+        if (row.style === "gap") {
+          const cell = element("td");
+          cell.colSpan = 5;
+          tr.setAttribute("aria-hidden", "true");
+          tr.append(cell);
+          return { row, tr };
+        }
+        tr.id = `statement-${row.key}`;
+        if (row.parent) tr.classList.add("inside");
+        const label = element("th");
+        label.scope = "row";
+        label.style.setProperty("--depth", String(depthOf(row)));
+        const text = element("span", "label");
+        text.append(element("span", "twisty"), row.label);
+        if (opens(row)) {
+          tr.classList.add("opens");
+          const button = element("button", "fold");
+          button.type = "button";
+          button.setAttribute(
+            "aria-controls",
+            STATEMENT.filter((each) => parentsOf(each).includes(row.key))
+              .map((each) => `statement-${each.key}`)
+              .join(" "),
+          );
+          button.addEventListener("click", () => {
+            if (folded.has(row.key)) folded.delete(row.key);
+            else folded.add(row.key);
+            showFolds();
+          });
+          button.append(text);
+          label.append(button);
+        } else {
+          label.append(text);
+        }
+        if (row.note) label.append(element("div", "caption", row.note));
+        const cells = {
+          now: element("td", "now"),
+          before: element("td", "before"),
+          difference: element("td", "difference"),
+          change: element("td", "change"),
+        };
+        // On a phone the change moves under this period's figure, a copy screen readers skip.
+        const value = element("span");
+        const delta = element("div", "delta");
+        delta.setAttribute("aria-hidden", "true");
+        cells.now.append(value, delta);
+        tr.append(label, ...Object.values(cells));
+        return { row, tr, cells, value, delta, each: [] };
+      });
+      function showFolds() {
+        for (const { row, tr } of statementRows) {
+          tr.hidden = parentsOf(row).some((key) => folded.has(key));
+          tr.querySelector(".fold")?.setAttribute(
+            "aria-expanded",
+            String(!folded.has(row.key)),
+          );
+        }
+        unfold.textContent = folded.size === 0 ? "Collapse all" : "Expand all";
+      }
+      unfold.addEventListener("click", () => {
+        if (folded.size === 0) groups.forEach((key) => folded.add(key));
+        else folded.clear();
+        showFolds();
+      });
+      showFolds();
+
+      // A line's figure and the one it is compared with: a year earlier from the same row, or the
+      // compared period's own row.
+      function statementValues(row, data, other) {
+        const pick = (source, suffix) => {
+          if (row.of) {
+            const [top, bottom] = row.of;
+            const over = source[top + suffix];
+            const under = source[bottom + suffix];
+            return over === null || under === null || Number(under) === 0
+              ? null
+              : Number(over) / Number(under);
+          }
+          const value = source[row.key + suffix];
+          return value === null ? null : (row.sign ?? 1) * Number(value);
+        };
+        return [
+          pick(data, ""),
+          other ? pick(other, "") : pick(data, "_year_before"),
+        ];
+      }
+
+      // A rate changes in percentage points, an amount by its percent of the size of the year before,
+      // so a deeper loss or a larger cost reads as a fall. The glyph follows the figure shown and the
+      // verdict follows the metric: a cost shown negative that fell has grown, which is worse.
+      const shownLine = (row, number) =>
+        number === null
+          ? "No data"
+          : row.style === "ratio"
+            ? percent.format(number)
+            : `${ledger.format(number)}${hang && number >= 0 ? "\u2008" : ""}`;
+
+      // By quarter or month, a column per period of the range, then the period's total. Cells are
+      // added or dropped to match the periods, so the rows and their folds stay as they are.
+      const head = document.getElementById("statement-head");
+      const nowHead = head.querySelector(".now");
+      let headCells = [];
+      function renderPeriods(periods, grain) {
+        const table = document.querySelector(".statement");
+        table.classList.toggle("by-period", grain !== "total");
+        nowHead.textContent = grain === "total" ? "This period" : "Total";
+        const shown = grain === "total" ? [] : periods;
+        const fit = (cells, make, before) => {
+          while (cells.length > shown.length) cells.pop().remove();
+          while (cells.length < shown.length) {
+            const cell = make();
+            before.before(cell);
+            cells.push(cell);
+          }
+        };
+        fit(
+          headCells,
+          () => {
+            const th = element("th", "each");
+            th.scope = "col";
+            return th;
+          },
+          nowHead,
+        );
+        shown.forEach((data, index) => {
+          const cut = cutShort(data.period, grain);
+          headCells[index].replaceChildren(periodName(data.period, grain));
+          if (cut) {
+            headCells[index].append(element("span", "caption", cut.span));
+            headCells[index].title = `${cut.days} of ${cut.of} days`;
+          } else headCells[index].removeAttribute("title");
+        });
+        for (const line of statementRows) {
+          if (!line.cells) {
+            line.tr.firstElementChild.colSpan = 5 + shown.length;
+            continue;
+          }
+          fit(line.each, () => element("td", "each"), line.cells.now);
+          shown.forEach((data, index) => {
+            line.each[index].textContent = shownLine(
+              line.row,
+              statementValues(line.row, data)[0],
+            );
+          });
+        }
+      }
+
+      function renderStatement() {
+        const data = statement.result?.rows[0];
+        if (!data) return;
+        const byPeriod = grain !== "total";
+        if (!byPeriod || statementByPeriod?.state === "success")
+          renderPeriods(statementByPeriod?.result?.rows ?? [], grain);
+        const other =
+          compare === "period" ? statementAgainst?.result?.rows[0] : undefined;
+        // The compared period's lines are on their way, under the cover.
+        if (compare === "period" && !other) return;
+        const [from, to] = against.appliedCondition?.values ?? [];
+        const comparedTo =
+          compare === "period" ? `${dayRange(from, to)}` : "a year earlier";
+        document.getElementById("before-head").textContent =
+          compare === "period" ? dayRange(from, to) : "A year earlier";
+        for (const { row, cells, value, delta: deltaLine } of statementRows) {
+          if (!cells) continue;
+          const rate = row.style === "ratio";
+          const shown = (number) => shownLine(row, number);
+          const [now, before] = statementValues(row, data, other);
+          value.textContent = shown(now);
+          cells.before.textContent = shown(before);
+          const known = now !== null && before !== null;
+          cells.difference.textContent =
+            known && !rate ? signedMoney.format(now - before) : "";
+          const delta = !known
+            ? null
+            : rate
+              ? (now - before) * 100
+              : before === 0
+                ? null
+                : (now - before) / Math.abs(before);
+          const text =
+            delta === null
+              ? ""
+              : rate
+                ? `${points.format(delta)} pts`
+                : change.format(delta);
+          const sign =
+            delta === null
+              ? 0
+              : Math.sign(Math.round(delta * (rate ? 10 : 1000)));
+          const rose = sign * (row.sign ?? 1) > 0;
+          const verdict =
+            sign === 0 || row.direction === "neutral"
+              ? ""
+              : rose === (row.direction === "higher")
+                ? "better"
+                : "worse";
+          const badge = `${sign > 0 ? "\u25b2 " : sign < 0 ? "\u25bc " : ""}${text}`;
+          cells.change.textContent = badge;
+          cells.change.className = `change ${verdict}`.trim();
+          deltaLine.textContent = badge;
+          deltaLine.className = `delta ${verdict}`.trim();
+          cells.change.title =
+            verdict === "worse"
+              ? `${text} on ${comparedTo}, the wrong way`
+              : text && `${text} on ${comparedTo}`;
+        }
+      }
+
+      function monthlyOption(theme, rows, series, formatter, axisFormat) {
+        const axis = { axisLine: { lineStyle: { color: theme.axis } } };
+        return {
+          animation: false,
+          textStyle: { color: theme.text, fontFamily: FONT },
+          grid: {
+            left: 8,
+            right: 16,
+            top: 36,
+            bottom: 8,
+            containLabel: true,
+          },
+          legend: {
+            icon: "circle",
+            left: 0,
+            top: 0,
+            itemWidth: 12,
+            itemHeight: 12,
+            textStyle: { color: theme.text },
+          },
+          tooltip: {
+            trigger: "axis",
+            backgroundColor: theme.raised,
+            borderColor: theme.border,
+            textStyle: { color: theme.ink },
+            valueFormatter: (v) =>
+              v === null || v === undefined ? "No data" : formatter(v),
+          },
+          xAxis: {
+            type: "category",
+            data: rows.map((row) => monthName.format(new Date(row.period))),
+            ...axis,
+            axisLabel: { color: theme.text, interval: 0, hideOverlap: true },
+          },
+          yAxis: {
+            type: "value",
+            axisLabel: { color: theme.text, formatter: (v) => axisFormat(v) },
+            splitLine: { lineStyle: { color: theme.grid } },
+          },
+          series,
+        };
+      }
+
+      function renderByMonth() {
+        if (!byMonth.result) return;
+        const theme = chartTheme();
+        const rows = byMonth.result.rows;
+        const line = (name, key, color) => ({
+          name,
+          type: "line",
+          symbol: "circle",
+          symbolSize: 6,
+          lineStyle: { width: 2, color },
+          itemStyle: { color },
+          data: rows.map((row) => asNumber(row[key])),
+        });
+        const option = monthlyOption(
+          theme,
+          rows,
+          [
+            line("CM1 gross profit", "gross_profit", theme.cat[0]),
+            line("CM2 before marketing", "before_marketing", theme.cat[1]),
+            line("CM3 contribution profit", "contribution", theme.cat[2]),
+          ],
+          (v) => money.format(v),
+          (v) => moneyShort.format(v),
+        );
+        chartOf("by-month").setOption(markShort("by-month", rows, option), {
+          replaceMerge: ["series"],
+        });
+      }
+
+      function renderFirstOrder() {
+        if (!firstOrder.result) return;
+        const theme = chartTheme();
+        const rows = firstOrder.result.rows;
+        const bars = {
+          type: "bar",
+          barMaxWidth: 40,
+          itemStyle: { color: theme.current, borderRadius: [4, 4, 0, 0] },
+          data: rows.map((row) => asNumber(row.ratio)),
+          // The label sits on a chip above the bars, so a tall month never hides it.
+          markLine: {
+            silent: true,
+            symbol: "none",
+            z: 10,
+            label: {
+              formatter: "Break-even",
+              position: "insideEndTop",
+              color: theme.text,
+              backgroundColor: theme.raised,
+              padding: [2, 6],
+              borderRadius: 4,
+            },
+            lineStyle: { color: theme.plan, type: "dashed" },
+            data: [{ yAxis: 1 }],
+          },
+        };
+        const option = monthlyOption(
+          theme,
+          rows,
+          [bars],
+          (v) => ratio.format(v),
+          (v) => v,
+        );
+        option.legend = { show: false };
+        option.grid.top = 16;
+        chartOf("first-order").setOption(
+          markShort("first-order", rows, option),
+          {
+            replaceMerge: ["series"],
+          },
+        );
+      }
+
+      function renderByCategory() {
+        if (!byCategory.result) return;
+        document.getElementById("by-category-rows").replaceChildren(
+          ...byCategory.result.rows.map((row) => {
+            const tr = document.createElement("tr");
+            const name = element(
+              "td",
+              "",
+              String(row.category).charAt(0).toUpperCase() +
+                String(row.category).slice(1).replaceAll("_", " "),
+            );
+            const share = element("td", "number");
+            const wrap = element("div", "share");
+            const bar = element("span", "share-bar");
+            const fill = document.createElement("span");
+            fill.style.width = `${Math.max(0, Math.min(100, Number(row.margin) * 100))}%`;
+            bar.append(fill);
+            wrap.append(percent.format(row.margin), bar);
+            share.append(wrap);
+            const before =
+              row.margin_year_before === null
+                ? "No data"
+                : percent.format(row.margin_year_before);
+            const worse =
+              row.margin_year_before !== null &&
+              Number(row.margin) < Number(row.margin_year_before);
+            tr.append(
+              name,
+              element("td", "number", money.format(row.net_sales)),
+              element("td", "number", money.format(row.gross_profit)),
+              share,
+              element(
+                "td",
+                `number${worse ? " worse" : ""}`,
+                worse ? `\u25bc ${before}` : before,
+              ),
+            );
+            return tr;
+          }),
+        );
+      }
+
+      // The statement's columns: the period total, or one column per quarter or month.
+      let grain = "total";
+      document.querySelectorAll("[data-columns]").forEach((button, _, all) => {
+        button.addEventListener("click", () => {
+          grain = button.dataset.columns;
+          all.forEach((each) =>
+            each.setAttribute("aria-pressed", String(each === button)),
+          );
+          document.getElementById("compare-with").hidden = grain !== "total";
+          document.getElementById("compare-range").hidden =
+            grain !== "total" || compare !== "period";
+          if (grain === "total") return render();
+          periodStatement();
+          columns.setGrain(grain);
+          // Only the period query runs: it is new, or its grain changed.
+          app.execute();
+        });
+      });
+
+      // Compare with: a year earlier, or another period. Another period starts as the same number of
+      // days just before the range, and the reader can set any dates.
+      let compare = "year";
+      const compareRange = document.getElementById("compare-range");
+      const againstFrom = document.getElementById("against-from");
+      const againstTo = document.getElementById("against-to");
+      const dayRange = (from, to) =>
+        `${day.format(utcDay(from))} to ${day.format(utcDay(to))}`;
+      function applyAgainst() {
+        if (
+          !againstFrom.value ||
+          !againstTo.value ||
+          againstFrom.value > againstTo.value
+        )
+          return;
+        againstStatement();
+        against.setCondition({
+          operator: "between",
+          values: [againstFrom.value, againstTo.value],
+        });
+        app.execute();
+      }
+      document.querySelectorAll("[data-against]").forEach((button, _, all) => {
+        button.addEventListener("click", () => {
+          compare = button.dataset.against;
+          all.forEach((each) =>
+            each.setAttribute("aria-pressed", String(each === button)),
+          );
+          compareRange.hidden = compare !== "period";
+          if (compare === "year") return render();
+          if (!againstFrom.value) {
+            const [from, to] = dates.appliedCondition.values;
+            const days = Math.round((utcDay(to) - utcDay(from)) / 86_400_000);
+            const end = new Date(utcDay(from) - 86_400_000);
+            againstTo.value = isoDay(end);
+            againstFrom.value = isoDay(new Date(end - days * 86_400_000));
+          }
+          applyAgainst();
+        });
+      });
+      againstFrom.addEventListener("change", applyAgainst);
+      againstTo.addEventListener("change", applyAgainst);
+
+      sortable(byCategory, ["category"]);
+
+      function render() {
+        renderStatus(totals, "tiles-status", noOrders);
+        // Declaring a query notifies, so this only reads the period and compared queries, never
+        // declares them.
+        renderStatus(
+          grain !== "total" && statementByPeriod
+            ? statementByPeriod
+            : compare === "period" && statementAgainst
+              ? [statement, statementAgainst]
+              : statement,
+          "statement-status",
+          noRows,
+        );
+        renderStatus(waterfall, "waterfall-status", noRows);
+        renderStatus(byMonth, "by-month-status", noRows);
+        renderStatus(firstOrder, "first-order-status", noRows);
+        renderStatus(byCategory, "by-category-status", noRows);
+        queries.forEach(logFirstResult);
+        renderTiles();
+        renderStatement();
+        renderWaterfall();
+        renderByMonth();
+        renderFirstOrder();
+        renderByCategory();
+      }
+
+      app.subscribe(render);
+      Anfra.theme.subscribe(() => {
+        applyTheme();
+        render();
+      });
+      window.addEventListener("resize", () =>
+        Object.values(charts).forEach((chart) => chart.resize()),
+      );
+
+      // Date range: the comparison needs one, so an incomplete or reversed range is not applied.
+      const fromInput = document.getElementById("date-from");
+      const toInput = document.getElementById("date-to");
+      const shiftYear = (iso) =>
+        `${Number(iso.slice(0, 4)) - 1}${iso.slice(4)}`;
+      function showPeriod(from, to) {
+        const label = (a, b) =>
+          `${day.format(new Date(a))} to ${day.format(new Date(b))}`;
+        document.getElementById("period").textContent =
+          `${label(from, to)}, against ${label(shiftYear(from), shiftYear(to))}`;
+      }
+      const presets = document.querySelectorAll("[data-preset]");
+      function applyDateRange() {
+        // A range past the newest day would set empty days against full ones a year earlier.
+        if (toInput.value > newestDay) toInput.value = newestDay;
+        if (
+          !fromInput.value ||
+          !toInput.value ||
+          fromInput.value > toInput.value
+        )
+          return;
+        dates.setCondition({
+          operator: "between",
+          values: [fromInput.value, toInput.value],
+        });
+        showPeriod(fromInput.value, toInput.value);
+        presets.forEach((button) => {
+          const [from, to] = presetRange(button.dataset.preset);
+          button.setAttribute(
+            "aria-pressed",
+            String(from === fromInput.value && to === toInput.value),
+          );
+        });
+        app.execute();
+      }
+      fromInput.addEventListener("change", applyDateRange);
+      toInput.addEventListener("change", applyDateRange);
+      presets.forEach((button) => {
+        button.addEventListener("click", () => {
+          [fromInput.value, toInput.value] = presetRange(button.dataset.preset);
+          applyDateRange();
+        });
+      });
+
+      // Once the newest day is known, the default range counts back from it and every other query
+      // runs for the first time. A newest day after yesterday is still being loaded, so the range
+      // stops at yesterday.
+      anchored.then(() => {
+        const loaded = newest.result?.rows[0]?.newest_day;
+        if (loaded !== null && loaded !== undefined) {
+          const iso = String(loaded).slice(0, 10);
+          newestDay = iso < yesterday ? iso : yesterday;
+          const through = document.getElementById("through");
+          through.textContent = `Data through ${day.format(utcDay(newestDay))}`;
+          through.hidden = false;
+        }
+        fromInput.max =
+          toInput.max =
+          againstFrom.max =
+          againstTo.max =
+            newestDay;
+        [fromInput.value, toInput.value] = presetRange("year");
+        applyDateRange();
+      });
+    </script>
+  </body>
+</html>

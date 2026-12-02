@@ -1,0 +1,428 @@
+"""Refuse each missing activation control before a real worker can claim work."""
+
+import json
+import subprocess
+from uuid import uuid4
+
+import psycopg
+import pytest
+from runner_support import local_operator_endpoint
+from sync_destination_security_test import DESCRIPTOR
+from testkit.postgres import container_name
+from uid_boundary_security_test import WORKER_OPTIONS
+
+REQUIRED = (
+    "SYNC_STATE_URI",
+    "VICTORIAMETRICS_URL",
+    "VICTORIAMETRICS_PASSWORD",
+    "GATUS_URL",
+    "GATUS_TOKEN",
+    "SYNC_GRANT_DATABASE_URL",
+    "SYNC_RESULT_WRITER_DATABASE_URL",
+    "WAREHOUSE_EXPORT_READER_DATABASE_URL",
+    "DESTINATION__CONTACTS__TOKEN",
+)
+# Run as root in the container: one fresh worker process per missing name,
+# then the complete environment with no adapter, which must pass the same
+# check and stop at the next one. Neither state store may change in between.
+EACH_MISSING = r"""
+import json, os, subprocess, sys
+from metrics_book_runner.identity import worker_command
+probe, names = sys.argv[1], json.loads(sys.argv[2])
+def stores():
+    return [(os.stat(path).st_mtime_ns, os.stat(path).st_ctime_ns)
+            for path in ('/data/sync', '/data/marts')]
+codes = {}
+for name in [*names, None]:
+    before = stores()
+    environment = dict(os.environ)
+    if name:
+        environment[name] = ''
+    result = subprocess.run(
+        worker_command([sys.executable, '-I', '-c', probe,
+                        'adapter' if name else 'none']),
+        env=environment, capture_output=True, text=True, timeout=15, check=False,
+    )
+    assert result.returncode == 0, (name, result.stderr)
+    assert stores() == before, name
+    codes[name or 'complete'] = json.loads(result.stdout)
+print(json.dumps(codes))
+"""
+
+
+@pytest.fixture
+def startup_roles(database):
+    with (
+        local_operator_endpoint(database) as port,
+        psycopg.connect(database.url("postgres"), port=port, autocommit=True) as admin,
+    ):
+        admin.execute(
+            "alter role sync_grant_consumer login password 'synthetic_startup'"
+        )
+        admin.execute(
+            "alter role sync_result_writer login password 'synthetic_startup'"
+        )
+        admin.execute(
+            "alter role warehouse_export_reader login password 'synthetic_startup'"
+        )
+        yield admin
+        admin.execute("alter role sync_grant_consumer nologin password null")
+        admin.execute("alter role sync_result_writer nologin password null")
+        admin.execute("alter role warehouse_export_reader nologin password null")
+
+
+def launch(
+    project_images,
+    database,
+    network,
+    *,
+    missing=(),
+    changed=None,
+    adapter=True,
+    postgres=False,
+    command=None,
+    planted=False,
+    restart=False,
+    serving=None,
+):
+    jobs, _, sha, digest = project_images
+
+    def role_url(role):
+        return database.url("jobs_rw").replace(
+            "jobs_rw:jobs_rw_test", role + ":synthetic_startup"
+        )
+
+    settings = {
+        "DATABASE_URL": database.url("jobs_rw"),
+        "GIT_SHA": sha,
+        "MB_SYNC_ENABLED": "1",
+        "SYNC_DEFINITION_DIGEST": digest,
+        "SYNC_STATE_URI": "file:///data/sync",
+        "MARTS_URI": "file:///data/marts",
+        "VICTORIAMETRICS_URL": "http://monitoring.example.com",
+        "VICTORIAMETRICS_PASSWORD": "synthetic-only",
+        "GATUS_URL": "http://monitoring.example.com",
+        "GATUS_TOKEN": "synthetic-only",
+        "DESTINATION__CONTACTS__TOKEN": "synthetic-only",
+        "SYNC_GRANT_DATABASE_URL": role_url("sync_grant_consumer"),
+        "SYNC_RESULT_WRITER_DATABASE_URL": role_url("sync_result_writer"),
+        "WAREHOUSE_EXPORT_READER_DATABASE_URL": role_url("warehouse_export_reader"),
+    }
+    settings.update(changed or {})
+    probe = f"""
+import json, os, sys
+from dataclasses import replace
+from pathlib import Path
+from metrics_book.project import load_project
+from metrics_book.project.sync_adapters import AdapterDescriptor
+from metrics_book_runner import sync_startup
+from metrics_book_runner.sync_preview import SyncRefusedError
+project = load_project(Path('/project'))
+if {postgres!r}:
+    project = replace(project,stack=replace(project.stack,
+        warehouse=replace(project.stack.warehouse,type='postgres')))
+sync_startup.ADAPTERS = ({DESCRIPTOR!r},) if sys.argv[1] == 'adapter' else ()
+try:
+    result=sync_startup.sync_worker_command(project)
+    assert result is not None and 'sync-worker' in result
+    if not {postgres!r}:
+        import struct
+        acl = os.getxattr('/data/marts', 'system.posix_acl_access')
+        assert (2,5,1003) in list(struct.iter_unpack('<HHI', acl[4:]))
+    print(json.dumps({{'code':'ready'}}))
+except SyncRefusedError as error:
+    print(json.dumps({{'code':error.code}}))
+"""
+    if restart:
+        probe = r"""
+import os, struct, subprocess
+from pathlib import Path
+from metrics_book_runner.warehouses.duckdb import _input_acl
+p = Path('/data/marts/crashed')
+p.mkdir(mode=0o775)
+fd = os.open(p, os.O_RDONLY)
+_input_acl(fd,5)
+os.close(fd)
+left = Path('/data/marts/.publish-left')
+left.mkdir(mode=0o700)
+(left/'fct_orders.parquet').write_bytes(b'partial')
+child = dict(os.environ)
+child['DATABASE_URL'] = 'postgresql://unused@127.0.0.1:1/unused?connect_timeout=1'
+result = subprocess.run(['mbr','worker'], env=child,capture_output=True)
+assert result.returncode != 0
+entries = struct.iter_unpack('<HHI',os.getxattr(p,'system.posix_acl_access')[4:])
+assert (2,0,1003) in entries
+assert not left.exists()
+print('restart-closed')
+"""
+    if serving:
+        probe = r"""
+import fcntl, json, os, subprocess, sys
+from metrics_book.project import load_project
+from metrics_book_runner.warehouses import load_warehouse
+store = load_warehouse(load_project().stack.warehouse)
+store.check_serving()
+if SERVING == 'conflict':
+    store._activate('.unpublished')
+    (store.anfra_config/'switch.json').write_text(json.dumps(
+        {'from':None,'to':'11111111-1111-1111-1111-111111111111'}))
+else:
+    lock = (store.anfra_config/'.serve.lock').open('a+b')
+    os.fchmod(lock.fileno(),0o600)
+    fcntl.flock(lock,fcntl.LOCK_EX)
+result = subprocess.run(['mbr','worker'], capture_output=True)
+assert result.returncode == 1
+sys.stdout.buffer.write(result.stderr)
+""".replace("SERVING", repr(serving))
+    bootstrap = (
+        "import os,sys; from metrics_book_runner.identity import worker_command; "
+        "os.execv('/usr/bin/setpriv',worker_command([sys.executable,'-I','-c',"
+        + repr(probe)
+        + ","
+        + repr("adapter" if adapter else "none")
+        + "]))"
+    )
+    if planted:
+        bootstrap = (
+            "import os,sys,subprocess; "
+            "from metrics_book_runner.identity import worker_command; "
+            "subprocess.run(['/usr/bin/setpriv','--reuid=1004','--regid=1000',"
+            "'--clear-groups','--bounding-set=-all','--',sys.executable,'-c',"
+            + repr(
+                "from pathlib import Path; "
+                "Path('/data/marts/foreign').mkdir(mode=0o775)"
+            )
+            + "],check=True); os.execv('/usr/bin/setpriv',worker_command("
+            "[sys.executable,'-I','-c',"
+            + repr(
+                "from metrics_book.project.sync_adapters import AdapterDescriptor; "
+                "from metrics_book_runner import sync_startup; "
+                f"sync_startup.ADAPTERS=({DESCRIPTOR!r},); "
+                "from metrics_book_runner.cli import app; "
+                "app(args=['worker','--with-scheduler'])"
+            )
+            + "]))"
+        )
+    if missing:
+        bootstrap_argv = ["-I", "-c", EACH_MISSING, probe, json.dumps(missing)]
+    else:
+        bootstrap_argv = ["-I", "-c", bootstrap]
+    name = container_name() + "-startup-" + uuid4().hex[:8]
+    try:
+        return subprocess.run(
+            [
+                "docker",
+                "run",
+                "--name=" + name,
+                *WORKER_OPTIONS,
+                "--tmpfs=/data/sync:uid=1003,gid=1003,mode=0700",
+                f"--network={network}",
+                *[
+                    f"--env={key}="
+                    + (
+                        database.in_container(value)
+                        if key.endswith("DATABASE_URL")
+                        else value
+                    )
+                    for key, value in settings.items()
+                ],
+                *([] if command else ["--entrypoint=python"]),
+                jobs,
+                *(command or bootstrap_argv),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=20 * (len(missing) + 1),
+            check=False,
+        )
+    finally:
+        subprocess.run(
+            ["docker", "rm", "--force", name], capture_output=True, check=False
+        )
+
+
+def test_each_missing_startup_environment_refuses(
+    project_images, database, testkit_postgres_network
+):
+    result = launch(
+        project_images,
+        database,
+        testkit_postgres_network,
+        missing=REQUIRED,
+        postgres=True,
+    )
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout) == {
+        **{name: {"code": "sync.unavailable"} for name in REQUIRED},
+        "complete": {"code": "sync.non_idempotent"},
+    }
+
+
+@pytest.mark.parametrize(
+    "changed,adapter,code",
+    [
+        ({"MB_SYNC_ENABLED": "0"}, True, "sync.state_insecure"),
+        ({"SYNC_DEFINITION_DIGEST": "0" * 64}, True, "sync.definition_changed"),
+        ({}, False, "sync.non_idempotent"),
+    ],
+)
+def test_each_activation_control_refuses(
+    project_images, database, testkit_postgres_network, changed, adapter, code
+):
+    result = launch(
+        project_images,
+        database,
+        testkit_postgres_network,
+        changed=changed,
+        adapter=adapter,
+    )
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout) == {"code": code}
+
+
+@pytest.mark.parametrize(
+    "variable",
+    [
+        "SYNC_GRANT_DATABASE_URL",
+        "SYNC_RESULT_WRITER_DATABASE_URL",
+        "WAREHOUSE_EXPORT_READER_DATABASE_URL",
+    ],
+)
+def test_each_role_identity_probe_refuses(
+    project_images, database, testkit_postgres_network, startup_roles, variable
+):
+    result = launch(
+        project_images,
+        database,
+        testkit_postgres_network,
+        postgres=True,
+        changed={variable: database.url("jobs_rw")},
+    )
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout) == {"code": "sync.unavailable"}
+
+
+@pytest.mark.parametrize(
+    "grant,revoke",
+    [
+        (
+            "alter role sync_grant_consumer superuser",
+            "alter role sync_grant_consumer nosuperuser",
+        ),
+        (
+            "alter role sync_grant_consumer createdb",
+            "alter role sync_grant_consumer nocreatedb",
+        ),
+        (
+            "alter role sync_grant_consumer createrole",
+            "alter role sync_grant_consumer nocreaterole",
+        ),
+        (
+            "alter role sync_grant_consumer replication",
+            "alter role sync_grant_consumer noreplication",
+        ),
+        (
+            "alter role sync_grant_consumer bypassrls",
+            "alter role sync_grant_consumer nobypassrls",
+        ),
+        (
+            "grant jobs_rw to sync_grant_consumer",
+            "revoke jobs_rw from sync_grant_consumer",
+        ),
+    ],
+)
+def test_each_role_privilege_probe_refuses(
+    project_images, database, testkit_postgres_network, startup_roles, grant, revoke
+):
+    startup_roles.execute(grant)
+    try:
+        result = launch(project_images, database, testkit_postgres_network)
+        assert result.returncode == 0, result.stderr
+        assert json.loads(result.stdout) == {"code": "sync.unavailable"}
+    finally:
+        startup_roles.execute(revoke)
+
+
+def test_declared_sync_refuses_before_scheduler_claim(
+    project_images, database, testkit_postgres_network
+):
+    request_id = uuid4()
+    with psycopg.connect(database.url("jobs_rw")) as connection:
+        connection.execute(
+            "insert into job_request(id,job,trigger,requested_by,args) "
+            "values(%s,'sync','schedule','scheduler',%s)",
+            (
+                request_id,
+                psycopg.types.json.Jsonb(
+                    {
+                        "sync_name": "contacts",
+                        "source_run_id": str(uuid4()),
+                        "definition_digest": project_images[3],
+                    }
+                ),
+            ),
+        )
+    result = launch(
+        project_images,
+        database,
+        testkit_postgres_network,
+        changed={"MB_SYNC_ENABLED": "0"},
+        command=["mbr", "worker", "--with-scheduler"],
+    )
+    assert result.returncode == 1
+    assert "sync_startup_refused" in result.stderr
+    with psycopg.connect(database.url("migrator")) as connection:
+        assert connection.execute(
+            "select id,taken_at,run_id from job_request"
+        ).fetchall() == [(request_id, None, None)]
+        assert connection.execute("select count(*) from run").fetchone() == (0,)
+
+
+def test_declared_sync_prepares_private_state_and_published_inputs(
+    project_images, database, testkit_postgres_network, startup_roles
+):
+    result = launch(project_images, database, testkit_postgres_network)
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout) == {"code": "ready"}
+
+
+def test_startup_names_unrepairable_folder_owner(
+    project_images, database, testkit_postgres_network, startup_roles
+):
+    result = launch(project_images, database, testkit_postgres_network, planted=True)
+    assert result.returncode == 1
+    assert json.loads(result.stderr.strip().splitlines()[-1]) == {
+        "stage": "sync_startup_refused",
+        "code": "export_permissions",
+        "field": "/data/marts/foreign",
+        "value": 1004,
+        "rule": "Every inode under the marts root needs a named uid 1003 ACL entry "
+        "that its owner sets, and the worker sets it only on inodes it owns.",
+        "suggestion": "As uid 1004, set a named uid 1003 ACL with no access "
+        "on this inode on a POSIX ACL filesystem, then retry.",
+    }
+    assert "synthetic_startup" not in result.stderr
+
+
+def test_build_worker_restart_closes_abandoned_grant(
+    project_images, database, testkit_postgres_network
+):
+    result = launch(project_images, database, testkit_postgres_network, restart=True)
+    assert result.returncode == 0, result.stderr
+    assert "restart-closed" in result.stdout
+
+
+@pytest.mark.parametrize(
+    "serving,code,suggestion",
+    [
+        ("conflict", "serving_switch_conflict", "restore the file"),
+        ("timeout", "serving_lock_timeout", "current writer finishes"),
+    ],
+)
+def test_startup_preserves_serving_refusal(
+    project_images, database, testkit_postgres_network, serving, code, suggestion
+):
+    result = launch(project_images, database, testkit_postgres_network, serving=serving)
+    assert result.returncode == 0, result.stderr
+    assert code in result.stdout
+    assert suggestion in result.stdout

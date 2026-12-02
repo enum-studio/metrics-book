@@ -1,0 +1,11 @@
+name: restricted_domains
+version: "1.0.0"
+config-version: 2
+profile: metrics_book
+
+models:
+  restricted_domains:
+    people:
+      +group: people
+    staging:
+      +materialized: ephemeral

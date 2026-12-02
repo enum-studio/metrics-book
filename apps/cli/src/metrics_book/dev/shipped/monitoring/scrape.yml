@@ -1,0 +1,21 @@
+# VM starts with -retentionPeriod=31d -promscrape.config=/config/scrape.yml.
+# postgres_exporter uses DATA_SOURCE_NAME and stock pg_monitor collectors only.
+global:
+  scrape_interval: 30s
+scrape_configs:
+  - job_name: node
+    static_configs:
+      - targets: [node_exporter:9100]
+  - job_name: postgres
+    static_configs:
+      - targets: [postgres_exporter:9187]
+  - job_name: api
+    metrics_path: /api/v1/ops/metrics
+    authorization:
+      type: Bearer
+      credentials: "%{MONITORING_API_KEY}"
+    static_configs:
+      - targets: [api:3000]
+  - job_name: gatus
+    static_configs:
+      - targets: [gatus:8080]

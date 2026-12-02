@@ -1,0 +1,137 @@
+"""Resolve row restrictions on shared physical sources."""
+
+import re
+from collections import defaultdict
+
+from metrics_book.semantic_rules.aml import AmlBlock, AmlReadError
+
+
+def physical_field(
+    models: dict[str, AmlBlock], model: str, field: str
+) -> tuple[str, str] | None:
+    block = models.get(model)
+    if (
+        not block
+        or not block.table_name
+        or not re.fullmatch(
+            r"[a-z][a-z0-9_]{0,62}\.[a-z][a-z0-9_]{0,62}", block.table_name
+        )
+    ):
+        return None
+    entry = next(
+        (
+            item
+            for item in block.fields
+            if item.name == field and item.kind == "dimension"
+        ),
+        None,
+    )
+    if entry is None:
+        return None
+    if entry.definition is None:
+        return block.table_name, field
+    column = re.fullmatch(
+        r"\s*\{\{\s*#SOURCE\.([a-z][a-z0-9_]{0,62})\s*\}\}\s*", entry.definition
+    )
+    return (block.table_name, column[1]) if column else None
+
+
+def validate_row_policy_sources(blocks: tuple[AmlBlock, ...]) -> None:
+    datasets = [block for block in blocks if block.kind == "dataset"]
+    if not any(dataset.row_rules for dataset in datasets):
+        return
+    models = {block.name: block for block in blocks if block.kind == "model"}
+    # Alias names and inactive joins cannot create a second unprotected view
+    # of a conformed dimension or its facts.
+    shared_sources: dict[tuple[str, str], set[str]] = defaultdict(set)
+    for dataset in datasets:
+        for source, _, target, target_field, _, _, relation in dataset.relationships:
+            dimension = physical_field(models, target, target_field)
+            source_model = models.get(source)
+            if (
+                relation == ">"
+                and dimension
+                and source_model
+                and source_model.table_name
+            ):
+                shared_sources[dimension].add(source_model.table_name)
+    physical_parents: dict[str, set[str]] = defaultdict(set)
+    for dataset in datasets:
+        for source, _, target, _, _, _, relation in dataset.relationships:
+            source_table = models.get(source)
+            target_table = models.get(target)
+            if (
+                source_table
+                and source_table.table_name
+                and target_table
+                and target_table.table_name
+            ):
+                physical_parents[target_table.table_name].add(source_table.table_name)
+                if relation == "-":
+                    physical_parents[source_table.table_name].add(
+                        target_table.table_name
+                    )
+    # Shared physical facts must enforce the same assignment.
+    required: dict[str, set[tuple[str, str, str]]] = defaultdict(set)
+    declarations: dict[str, set[tuple[str, str, str]]] = defaultdict(set)
+    for dataset in datasets:
+        if len(dataset.row_rules) > 16:
+            raise AmlReadError(f"{dataset.path}: use at most 16 row permissions")
+        for field, attribute in dataset.row_rules:
+            model, rule_field = field.split(".")
+            physical = physical_field(models, model, rule_field)
+            if model not in dataset.models or not physical:
+                raise AmlReadError(
+                    f"{dataset.path}: row permission {field} needs a dataset model "
+                    "dimension bound to a source column"
+                )
+            # A fact's foreign key cannot protect another fact's rows. Scope the
+            # shared dimension so the API proves the same assignment on both.
+            for (
+                source,
+                source_field,
+                target,
+                target_field,
+                _active,
+                _,
+                relation,
+            ) in dataset.relationships:
+                if (
+                    relation == ">"
+                    and physical_field(models, source, source_field) == physical
+                    and len(
+                        shared_sources.get(
+                            physical_field(models, target, target_field) or ("", ""),
+                            set(),
+                        )
+                    )
+                    > 1
+                ):
+                    raise AmlReadError(
+                        f"{dataset.path}: row_permissions.shared_dimension: "
+                        "row permission "
+                        f"{field} leaves other facts unscoped; declare "
+                        f"{target}.{target_field} with attribute {attribute} instead"
+                    )
+            rule = (*physical, attribute)
+            declarations[dataset.name].add(rule)
+            sources = {physical[0]}
+            pending = [physical[0]]
+            while pending:
+                for source in physical_parents[pending.pop()] - sources:
+                    sources.add(source)
+                    pending.append(source)
+            for source in sources:
+                required[source].add(rule)
+    for dataset in datasets:
+        for model in dataset.models:
+            block = models.get(model)
+            if block and block.table_name:
+                missing = required[block.table_name] - declarations[dataset.name]
+                if missing:
+                    table, column, attribute = sorted(missing)[0]
+                    raise AmlReadError(
+                        f"{dataset.path}: {dataset.name} exposes {block.table_name}; "
+                        f"declare the row permission for {table}.{column} "
+                        f"and attribute {attribute}"
+                    )

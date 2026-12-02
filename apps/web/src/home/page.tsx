@@ -1,0 +1,936 @@
+import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import {
+  Activity,
+  Bell,
+  BookOpen,
+  ChartLine,
+  Check,
+  ChevronRight,
+  Database,
+  FileText,
+  LayoutDashboard,
+  type LucideIcon,
+  MessageCircleQuestion,
+  MoreHorizontal,
+  Table2,
+  TriangleAlert,
+} from "lucide-react";
+import { type ReactNode, useRef, useState } from "react";
+import { type Tree, treeQuery } from "../api/catalog";
+import { ownHomeQuery } from "../api/curation";
+import { followsQuery } from "../catalog/metric/ownership";
+import { inboxCountQuery } from "../inbox/data";
+import { personalCountQuery } from "../questions/data";
+import {
+  pinsQuery,
+  refusalText,
+  useSavedActions,
+  type Pin,
+} from "../saved/queries";
+import { useUndoNotice } from "../saved/undo";
+import { Popover } from "../shell/popover";
+import { ErrorState, Loading } from "../shell/states";
+import { sentence } from "../shell/text";
+import { meQuery } from "../shell/theme";
+import { useViewing } from "../shell/viewing";
+import {
+  type AttentionKind,
+  DEFAULT_ATTENTION,
+  type HealthItem,
+  healthState,
+  HOME_QUESTIONS,
+  metricOwnershipQuery,
+  moved,
+  questionsForMeQuery,
+  type RecentItem,
+  useAttentionChoice,
+  useReorderPins,
+} from "./data";
+import { PinnedFigure, VALUE_TILES } from "./figures";
+import {
+  CARD,
+  HomeSection,
+  ICON_BUTTON,
+  ROW,
+  ROW_LINK,
+  RowList,
+  TAP,
+  TAP_LINE,
+} from "./parts";
+import { TeamSection } from "./team";
+
+/** Yours and Following show this many rows before "All". */
+const SHORT_LIST = 5;
+
+type TreeMetric = Tree["domains"][number]["metrics"][number];
+type Located = TreeMetric & { area: string };
+
+/** Every metric the tree lists, by `dataset.name` as pins and owners name it, with its area as words. */
+function locate(tree: Tree) {
+  const byTarget = new Map<string, Located>();
+  for (const domain of tree.domains) {
+    const parts = domain.name?.split(".").filter(Boolean) ?? [];
+    const area =
+      parts.length > 0
+        ? parts.map((part) => sentence(part)).join(" · ")
+        : "Other";
+    for (const metric of domain.metrics) {
+      const located = { ...metric, area };
+      byTarget.set(`${metric.dataset}.${metric.name}`, located);
+    }
+  }
+  return byTarget;
+}
+
+const fold = (email: string) => email.trim().toLocaleLowerCase("en");
+const metricLabel = (metric: TreeMetric) =>
+  metric.label ?? sentence(metric.name);
+
+export default function Home() {
+  const me = useQuery(meQuery);
+  const viewing = useViewing();
+  if (me.error !== null) return <ErrorState error={me.error} />;
+  if (me.data === undefined) return <Loading what="your home" />;
+  // Pins, ownership and questions belong to a person's own sign-in: the demo's
+  // visitor, a service account and an admin viewing as someone read the team's pages.
+  const own =
+    me.data.kind === "person" &&
+    viewing.data === null &&
+    viewing.error === null;
+  if (me.data.kind === "person" && viewing.isPending)
+    return <Loading what="your home" />;
+  return (
+    <>
+      <h1 className="page-title">Home</h1>
+      {own ? (
+        <PersonHome email={me.data.email} />
+      ) : (
+        <div className="mt-6 grid gap-8">
+          <TeamSection />
+        </div>
+      )}
+    </>
+  );
+}
+
+/**
+ * The metrics you own, from the owners list, and the ones you follow and do
+ * not own, from your follows. Following does not wait for the owners list:
+ * until it answers, a metric you own and follow shows under Following too.
+ */
+function useOwnership(email: string) {
+  const owners = useQuery(metricOwnershipQuery);
+  const follows = useQuery(followsQuery);
+  const mine = (owners.data ?? [])
+    .filter(
+      (row) => row.owner !== null && fold(row.owner.email) === fold(email),
+    )
+    .map((row) => row.metric);
+  const owned = new Set(mine);
+  const followed = (follows.data?.metrics ?? []).filter(
+    (metric) => !owned.has(metric),
+  );
+  return { owners, follows, mine, followed };
+}
+
+/**
+ * The person's own home. Each section reads its own data and shows only when
+ * it has something. The page waits for the reads above Yours, the home read
+ * included, so the top does not move: it brings Recent, the attention choice
+ * and data health, and is the slowest of them. Yours waits for the owners
+ * list and Following for the follows, and a pinned metric's number fills in
+ * as it comes. When the home read fails, Your team says so and the rest stays.
+ */
+function PersonHome({ email }: { email: string }) {
+  const pins = useQuery(pinsQuery);
+  const home = useQuery(ownHomeQuery);
+  const reads = [
+    pins,
+    home,
+    useQuery(treeQuery),
+    useQuery(questionsForMeQuery),
+    useQuery(personalCountQuery),
+    useQuery(inboxCountQuery()),
+  ];
+  const { owners, follows, mine, followed } = useOwnership(email);
+  const notice = useUndoNotice();
+  // Only a read's first answer is waited for. A section mounting on a failed
+  // read retries it, which makes it pending again; waiting for that too would
+  // unmount the sections and start the retry over, round after round.
+  if (reads.some((each) => each.isPending && each.errorUpdatedAt === 0))
+    return <Loading what="your home" />;
+  const recent = home.data?.recent?.items ?? [];
+  const health = home.data?.health?.items ?? [];
+  const fresh =
+    pins.data?.items.length === 0 &&
+    recent.length === 0 &&
+    owners.isSuccess &&
+    follows.isSuccess &&
+    mine.length === 0 &&
+    followed.length === 0;
+  // Yours and Following share a row from 1280 px; either alone takes the width.
+  const pair = mine.length > 0 && followed.length > 0;
+  return (
+    <>
+      {fresh && (
+        <p className="page-note" data-home-pin-hint>
+          Pin a metric or a page and it stays at the top of this page. Use Save
+          in its header, or press P.
+        </p>
+      )}
+      {notice.element}
+      <div className="mt-6 grid gap-8 xl:grid-cols-2">
+        <Attention
+          kinds={home.data?.attention ?? DEFAULT_ATTENTION}
+          health={health}
+        />
+        <Pinned onUnpinned={notice.show} />
+        <Recent items={recent} />
+        <Yours email={email} wide={!pair} health={health} />
+        <Following email={email} wide={!pair} />
+        <TeamSection />
+      </div>
+    </>
+  );
+}
+
+/** The kinds the section's menu turns on and off, in its order. */
+const CHOICES = [
+  { kind: "alerts", label: "Alerts", icon: Bell },
+  { kind: "data_health", label: "Data health", icon: Activity },
+] as const satisfies readonly {
+  kind: AttentionKind;
+  label: string;
+  icon: LucideIcon;
+}[];
+
+/**
+ * Needs attention (H1, H1a): the questions waiting for you as rows, the
+ * metrics you own that are behind or fail their tests, then one line for
+ * unread alerts, which live in the bell. Alerts and data health show when
+ * the person keeps them on. Shown only when not empty; when it is empty with
+ * a kind turned off, one quiet line keeps the menu within reach.
+ */
+function Attention({
+  kinds,
+  health,
+}: {
+  kinds: readonly AttentionKind[];
+  health: HealthItem[];
+}) {
+  const questions = useQuery(questionsForMeQuery);
+  const counts = useQuery(personalCountQuery);
+  const inbox = useQuery(inboxCountQuery());
+  const alerts = kinds.includes("alerts");
+  const wrong = kinds.includes("data_health") ? health : [];
+  const inboxError = alerts ? inbox.error : null;
+  // Held here: the menu moves between the quiet line and the section's
+  // header as rows come and go, and should stay open while it does.
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menu = (
+    <AttentionMenu kinds={kinds} open={menuOpen} setOpen={setMenuOpen} />
+  );
+  if (questions.error !== null && inboxError !== null && wrong.length === 0)
+    return (
+      <HomeSection id="attention" title="Needs attention" aside={menu}>
+        <ErrorState error={questions.error} />
+      </HomeSection>
+    );
+  // A failed read takes only its own line; the other's rows stay.
+  const rows = questions.data?.questions ?? [];
+  const unread = alerts ? (inbox.data?.unread_count ?? 0) : 0;
+  if (
+    rows.length === 0 &&
+    unread === 0 &&
+    wrong.length === 0 &&
+    questions.error === null &&
+    inboxError === null
+  )
+    return <HiddenKinds kinds={kinds} menu={menu} />;
+  const all = counts.data?.for_me_open ?? rows.length;
+  return (
+    <HomeSection
+      id="attention"
+      title="Needs attention"
+      aside={
+        <span className="flex items-center gap-2">
+          {all > HOME_QUESTIONS && (
+            <Link
+              to="/questions"
+              search={{ tab: "you" }}
+              className={`link ${TAP}`}
+            >
+              All {all} questions
+            </Link>
+          )}
+          {menu}
+        </span>
+      }
+    >
+      <RowList>
+        {questions.error !== null && (
+          <FailedLine what="The questions waiting for you could not be loaded." />
+        )}
+        {rows.map((question) => (
+          <li key={question.id} className={ROW} data-attention="question">
+            <Glyph icon={MessageCircleQuestion} />
+            <span className="flex min-w-0 flex-1 flex-col">
+              <Link
+                to="/questions/$id"
+                params={{ id: question.id }}
+                className={ROW_LINK}
+              >
+                {question.title}
+              </Link>
+              <span className="truncate text-meta text-ink-muted">
+                For you to answer · {question.resource.label}
+              </span>
+            </span>
+          </li>
+        ))}
+        {wrong.map((item) => (
+          <li
+            key={item.metric}
+            className={ROW}
+            data-attention="data_health"
+            data-home-metric={item.metric}
+          >
+            <Glyph icon={Activity} />
+            <span className="flex min-w-0 flex-1 flex-col">
+              <Link to={item.href} className={ROW_LINK}>
+                {item.label}
+              </Link>
+              <span className="truncate text-meta text-worse">
+                {healthState(item)}
+              </span>
+            </span>
+          </li>
+        ))}
+        {inboxError !== null && (
+          <FailedLine what="Your unread alerts could not be loaded." />
+        )}
+        {unread > 0 && (
+          <li className={ROW} data-attention="alerts">
+            <Glyph icon={Bell} />
+            <Link to="/inbox" className={ROW_LINK}>
+              {unread === 1
+                ? "1 unread alert"
+                : `${String(unread)} unread alerts`}
+            </Link>
+          </li>
+        )}
+      </RowList>
+    </HomeSection>
+  );
+}
+
+/**
+ * In place of an empty Needs attention while a kind is turned off: what is
+ * hidden, and the menu to show it again. Nothing when every kind is on.
+ */
+function HiddenKinds({
+  kinds,
+  menu,
+}: {
+  kinds: readonly AttentionKind[];
+  menu: ReactNode;
+}) {
+  const off = CHOICES.filter((choice) => !kinds.includes(choice.kind));
+  if (off.length === 0) return null;
+  const text =
+    off.length === CHOICES.length
+      ? "Alerts and data health are hidden from your home."
+      : `${off[0]?.label ?? ""} ${off[0]?.kind === "alerts" ? "are" : "is"} hidden from your home.`;
+  return (
+    <div
+      className="flex min-w-0 items-center gap-1 text-meta text-ink-muted xl:col-span-2"
+      data-attention-hidden
+    >
+      <span className="min-w-0">{text}</span>
+      {menu}
+    </div>
+  );
+}
+
+/** The section's menu: which kinds Needs attention holds, kept per person. */
+function AttentionMenu({
+  kinds,
+  open,
+  setOpen,
+}: {
+  kinds: readonly AttentionKind[];
+  open: boolean;
+  setOpen: (open: boolean) => void;
+}) {
+  const anchor = useRef<HTMLButtonElement | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  const choose = useAttentionChoice();
+  const toggle = (kind: AttentionKind) => {
+    setFailure(null);
+    // Any other kind already stored stays as it is.
+    const next = kinds.includes(kind)
+      ? kinds.filter((each) => each !== kind)
+      : [...kinds, kind];
+    choose.mutate(next, {
+      onError: (error) => {
+        setFailure(refusalText(error, "Your choice could not be saved."));
+      },
+    });
+  };
+  return (
+    <>
+      <button
+        ref={anchor}
+        type="button"
+        aria-label="Needs attention options"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        title="Choose what shows here"
+        className={ICON_BUTTON}
+        onClick={() => {
+          setFailure(null);
+          setOpen(!open);
+        }}
+      >
+        <MoreHorizontal size={16} strokeWidth={1.75} aria-hidden="true" />
+      </button>
+      <Popover
+        anchor={anchor}
+        open={open}
+        title="Show in Needs attention"
+        onClose={() => {
+          setOpen(false);
+        }}
+      >
+        {CHOICES.map(({ kind, label, icon: Icon }) => {
+          const on = kinds.includes(kind);
+          return (
+            <button
+              key={kind}
+              type="button"
+              className="opt-row"
+              aria-pressed={on}
+              // aria-disabled, not disabled: a disabled button drops the
+              // keyboard's focus while the choice saves.
+              aria-disabled={choose.isPending || undefined}
+              onClick={() => {
+                if (!choose.isPending) toggle(kind);
+              }}
+            >
+              <Icon size={15} aria-hidden="true" />
+              <span>{label}</span>
+              {on && <Check size={16} className="opt-check" aria-hidden />}
+            </button>
+          );
+        })}
+        {failure !== null && (
+          <p role="alert" className="pop-note">
+            {failure}
+          </p>
+        )}
+      </Popover>
+    </>
+  );
+}
+
+function FailedLine({ what }: { what: string }) {
+  return (
+    <li className={ROW} data-attention="failed">
+      <Glyph icon={TriangleAlert} />
+      <span role="alert" className="min-w-0 flex-1 text-ink-secondary">
+        {what} Reload the page to try again.
+      </span>
+    </li>
+  );
+}
+
+function Glyph({ icon: Icon }: { icon: typeof Bell }) {
+  return (
+    <span className="grid size-7 shrink-0 place-items-center rounded-nav-item bg-sunken text-ink-secondary">
+      <Icon size={15} strokeWidth={1.75} aria-hidden="true" />
+    </span>
+  );
+}
+
+/**
+ * Pinned (H1a): metric tiles in a grid, a pin whose target moved or was
+ * removed as a tile with Unpin, then every other pin as one line of named
+ * links. Each has its pin menu.
+ */
+function Pinned({
+  onUnpinned,
+}: {
+  onUnpinned: (message: string, undo: () => Promise<unknown>) => void;
+}) {
+  const answer = useQuery(pinsQuery);
+  const tree = useQuery(treeQuery);
+  if (answer.isError)
+    return (
+      <HomeSection id="pins" title="Pinned">
+        <ErrorState error={answer.error} />
+      </HomeSection>
+    );
+  const pins = answer.data?.items ?? [];
+  if (pins.length === 0) return null;
+  const revision = answer.data?.revision ?? "";
+  const where = tree.data ? locate(tree.data) : undefined;
+  const ordered = pins.toSorted((a, b) => a.position - b.position);
+  const tiles = ordered.filter(
+    (pin) => pin.state !== "ok" || pin.kind === "metric",
+  );
+  // The first metric tiles in pin order draw a number; the rest are plain.
+  const valued = new Set(
+    tiles
+      .filter((pin) => pin.state === "ok" && pin.href !== null)
+      .slice(0, VALUE_TILES),
+  );
+  const links = ordered.filter(
+    (pin) => pin.state === "ok" && pin.kind !== "metric",
+  );
+  const menu = (pin: Pin) => (
+    <PinMenu
+      pin={pin}
+      pins={ordered}
+      revision={revision}
+      onUnpinned={onUnpinned}
+    />
+  );
+  return (
+    <HomeSection id="pins" title="Pinned" count={pins.length}>
+      {tiles.length > 0 && (
+        <ul className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,15rem),1fr))] max-md:grid-cols-2">
+          {tiles.map((pin) => (
+            <li
+              key={`${pin.kind}:${pin.target}`}
+              className="relative flex min-w-0"
+              data-pin={pin.kind}
+            >
+              {pin.state === "ok" && pin.href !== null ? (
+                <MetricTile
+                  pin={pin}
+                  href={pin.href}
+                  metric={where?.get(pin.target)}
+                  value={valued.has(pin)}
+                />
+              ) : (
+                <GoneTile pin={pin} />
+              )}
+              {menu(pin)}
+            </li>
+          ))}
+        </ul>
+      )}
+      {links.length > 0 && (
+        <div
+          className={`flex flex-wrap items-center gap-x-4 gap-y-1 ${tiles.length > 0 ? "mt-3" : ""}`}
+          data-also-pinned
+        >
+          <span className="text-meta text-ink-muted">
+            {tiles.length > 0 ? "Also pinned" : "Pinned pages"}
+          </span>
+          {links.map((pin) => (
+            <span
+              key={`${pin.kind}:${pin.target}`}
+              className="inline-flex min-w-0 items-center"
+            >
+              {pin.href === null ? (
+                <span className="truncate">{pin.label}</span>
+              ) : (
+                <Link to={pin.href} className={`link truncate ${TAP_LINE}`}>
+                  {pin.label}
+                </Link>
+              )}
+              {menu(pin)}
+            </span>
+          ))}
+        </div>
+      )}
+    </HomeSection>
+  );
+}
+
+/**
+ * A pinned metric: its name, area and summary, and on the first tiles its
+ * value, change on last year and trend. With a number, the summary shows
+ * from 768 px; on a phone the number says enough.
+ */
+function MetricTile({
+  pin,
+  href,
+  metric,
+  value,
+}: {
+  pin: Pin;
+  href: string;
+  metric?: Located;
+  value: boolean;
+}) {
+  return (
+    <Link
+      to={href}
+      className={`${CARD} flex-col items-start gap-1 py-3.5 pr-11`}
+    >
+      <span className="grid size-8 place-items-center rounded-nav-item bg-accent-soft text-accent">
+        <ChartLine size={17} strokeWidth={1.75} aria-hidden="true" />
+      </span>
+      <span className="font-medium">{pin.label}</span>
+      {metric !== undefined && (
+        <span className="text-meta text-ink-muted">{metric.area}</span>
+      )}
+      {value && <PinnedFigure target={pin.target} label={pin.label} />}
+      {metric?.summary != null && metric.summary !== "" && (
+        <span
+          className={`line-clamp-2 text-meta text-ink-secondary ${value ? "max-md:hidden" : ""}`}
+        >
+          {metric.summary}
+        </span>
+      )}
+    </Link>
+  );
+}
+
+function GoneTile({ pin }: { pin: Pin }) {
+  return (
+    <div
+      className="flex min-w-0 flex-1 flex-col items-start gap-1 rounded-card border border-dashed border-border bg-sunken px-3.5 py-3.5 pr-11"
+      data-pin-gone
+    >
+      <span className="grid size-8 place-items-center rounded-nav-item bg-worse-soft text-worse">
+        <TriangleAlert size={17} strokeWidth={1.75} aria-hidden="true" />
+      </span>
+      <span className="font-medium">Moved or removed</span>
+      <span className="text-meta [overflow-wrap:anywhere] text-ink-muted">
+        {pin.label} is no longer in the catalog.
+      </span>
+    </div>
+  );
+}
+
+/** Move a pin earlier, later or to the front, or unpin it. */
+function PinMenu({
+  pin,
+  pins,
+  revision,
+  onUnpinned,
+}: {
+  pin: Pin;
+  pins: Pin[];
+  revision: string;
+  onUnpinned: (message: string, undo: () => Promise<unknown>) => void;
+}) {
+  const anchor = useRef<HTMLButtonElement | null>(null);
+  const [open, setOpen] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  const reorder = useReorderPins();
+  const { pin: repin, unpin } = useSavedActions();
+  const at = pins.findIndex(
+    (each) => each.kind === pin.kind && each.target === pin.target,
+  );
+  const move = (to: number) => {
+    setFailure(null);
+    reorder.mutate(
+      { order: moved(pins, at, to), revision },
+      {
+        onSuccess: () => {
+          setOpen(false);
+        },
+        onError: (error) => {
+          setFailure(refusalText(error, "The pins could not be moved."));
+        },
+      },
+    );
+  };
+  const drop = () => {
+    setFailure(null);
+    unpin.mutate(pin, {
+      onSuccess: () => {
+        setOpen(false);
+        onUnpinned(`Unpinned ${pin.label}`, () => repin.mutateAsync(pin));
+      },
+      onError: (error) => {
+        setFailure(refusalText(error, "The pin could not be removed."));
+      },
+    });
+  };
+  // Marked aria-disabled while busy, so the focused choice keeps the focus.
+  const busy = reorder.isPending || unpin.isPending;
+  return (
+    <>
+      <button
+        ref={anchor}
+        type="button"
+        aria-label={`Pin options for ${pin.label}`}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        title="Pin options"
+        className={`${ICON_BUTTON} ${pin.kind === "metric" || pin.state !== "ok" ? "absolute top-2 right-2" : "ml-0.5"}`}
+        onClick={() => {
+          setFailure(null);
+          setOpen(!open);
+        }}
+      >
+        <MoreHorizontal size={16} strokeWidth={1.75} aria-hidden="true" />
+      </button>
+      <Popover
+        anchor={anchor}
+        open={open}
+        title={pin.label}
+        onClose={() => {
+          setOpen(false);
+        }}
+      >
+        {at > 0 && (
+          <button
+            type="button"
+            className="opt-row"
+            aria-disabled={busy || undefined}
+            onClick={() => {
+              if (!busy) move(at - 1);
+            }}
+          >
+            Move earlier
+          </button>
+        )}
+        {at < pins.length - 1 && (
+          <button
+            type="button"
+            className="opt-row"
+            aria-disabled={busy || undefined}
+            onClick={() => {
+              if (!busy) move(at + 1);
+            }}
+          >
+            Move later
+          </button>
+        )}
+        {at > 1 && (
+          <button
+            type="button"
+            className="opt-row"
+            aria-disabled={busy || undefined}
+            onClick={() => {
+              if (!busy) move(0);
+            }}
+          >
+            Move to the front
+          </button>
+        )}
+        <button
+          type="button"
+          className="opt-row"
+          aria-disabled={busy || undefined}
+          onClick={() => {
+            if (!busy) drop();
+          }}
+        >
+          Unpin
+        </button>
+        {failure !== null && (
+          <p role="alert" className="pop-note">
+            {failure}
+          </p>
+        )}
+      </Popover>
+    </>
+  );
+}
+
+/** Recent shows this many of the api's newest visits (H1a). */
+const RECENT_SHOWN = 6;
+/** On a phone Recent shows this many. */
+const RECENT_PHONE = 4;
+
+/** Each kind's icon on a Recent card; the icon stands in for a kind label. */
+const RECENT_ICONS: Record<RecentItem["kind"], LucideIcon> = {
+  metric: ChartLine,
+  page: LayoutDashboard,
+  report: FileText,
+  dataset: Database,
+  model: Table2,
+  term: BookOpen,
+  source: Database,
+};
+
+/**
+ * Recent (H1, H1a, H3): the last pages the person opened, newest first, as
+ * compact cards across the width: three to a row from 1280 px, two from
+ * 640 px, one on a phone. Hidden when there is none.
+ */
+function Recent({ items }: { items: RecentItem[] }) {
+  if (items.length === 0) return null;
+  return (
+    <HomeSection id="recent" title="Recent">
+      <ul className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+        {items.slice(0, RECENT_SHOWN).map((item, index) => {
+          const Icon = RECENT_ICONS[item.kind];
+          return (
+            <li
+              key={`${item.kind}:${item.target}`}
+              // A phone shows the newest four, so Recent stays short.
+              className={`flex min-w-0 ${index >= RECENT_PHONE ? "max-sm:hidden" : ""}`}
+              data-recent={item.kind}
+            >
+              <Link to={item.href} className={`${CARD} py-2`}>
+                <span className="grid size-7 shrink-0 place-items-center rounded-nav-item bg-sunken text-ink-secondary">
+                  <Icon size={15} strokeWidth={1.75} aria-hidden="true" />
+                </span>
+                <span className="min-w-0 flex-1 truncate" title={item.label}>
+                  {item.label}
+                </span>
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    </HomeSection>
+  );
+}
+
+function MetricRows({
+  metrics,
+  where,
+  limit,
+  health = new Map(),
+}: {
+  metrics: string[];
+  where: ReturnType<typeof locate> | undefined;
+  limit: number;
+  /** What is wrong with each metric, by name; a row without an entry says nothing. */
+  health?: ReadonlyMap<string, HealthItem>;
+}) {
+  return (
+    <RowList>
+      {metrics.slice(0, limit).map((name) => {
+        const metric = where?.get(name);
+        const wrong = health.get(name);
+        const state = wrong === undefined ? null : healthState(wrong);
+        return (
+          <li key={name} className={ROW} data-home-metric={name}>
+            <span className="flex min-w-0 flex-1 flex-col">
+              {metric === undefined ? (
+                <span className="text-ink">{sentence(name)}</span>
+              ) : (
+                <Link
+                  to="/catalog/metrics/$dataset/$metric"
+                  params={{ dataset: metric.dataset, metric: metric.name }}
+                  className={ROW_LINK}
+                >
+                  {metricLabel(metric)}
+                </Link>
+              )}
+              {metric !== undefined && (
+                <span className="truncate text-meta text-ink-muted">
+                  {metric.area}
+                </span>
+              )}
+            </span>
+            {state !== null && (
+              <span
+                className="shrink-0 text-right text-meta text-worse"
+                data-home-state
+              >
+                {state}
+              </span>
+            )}
+          </li>
+        );
+      })}
+    </RowList>
+  );
+}
+
+/**
+ * Yours (H1a): five metrics you own, and "All" opens the rest in place. A
+ * row names its state only when its data is behind or its tests fail.
+ */
+function Yours({
+  email,
+  wide,
+  health,
+}: {
+  email: string;
+  wide: boolean;
+  health: HealthItem[];
+}) {
+  const [all, setAll] = useState(false);
+  const { owners, mine: metrics } = useOwnership(email);
+  const tree = useQuery(treeQuery);
+  const failure = owners.error ?? tree.error;
+  if (failure !== null)
+    return (
+      <HomeSection id="yours" title="Yours">
+        <ErrorState error={failure} />
+      </HomeSection>
+    );
+  if (metrics.length === 0) return null;
+  const where = tree.data ? locate(tree.data) : undefined;
+  return (
+    <HomeSection
+      id="yours"
+      title="Yours"
+      count={metrics.length}
+      wide={wide}
+      aside={
+        metrics.length > SHORT_LIST && (
+          <button
+            type="button"
+            className={`link inline-flex cursor-pointer items-center gap-0.5 ${TAP}`}
+            aria-expanded={all}
+            onClick={() => {
+              setAll(!all);
+            }}
+          >
+            {all ? "Fewer" : `All ${String(metrics.length)}`}
+          </button>
+        )
+      }
+    >
+      <MetricRows
+        metrics={metrics}
+        where={where}
+        limit={all ? metrics.length : SHORT_LIST}
+        health={new Map(health.map((item) => [item.metric, item]))}
+      />
+    </HomeSection>
+  );
+}
+
+/**
+ * Following: the metrics you follow and do not own. "All" opens Settings,
+ * which lists every metric you follow, so the link counts all of them.
+ */
+function Following({ email, wide }: { email: string; wide: boolean }) {
+  const { follows, followed: metrics } = useOwnership(email);
+  const tree = useQuery(treeQuery);
+  if (follows.error !== null)
+    return (
+      <HomeSection id="following" title="Following" wide={wide}>
+        <ErrorState error={follows.error} />
+      </HomeSection>
+    );
+  if (tree.isError || metrics.length === 0) return null;
+  const where = tree.data ? locate(tree.data) : undefined;
+  const total = follows.data?.metrics.length ?? metrics.length;
+  return (
+    <HomeSection
+      id="following"
+      title="Following"
+      count={metrics.length}
+      wide={wide}
+      aside={
+        metrics.length > SHORT_LIST && (
+          <Link
+            to="/settings/following"
+            className={`link inline-flex items-center gap-0.5 ${TAP}`}
+          >
+            All {total} followed
+            <ChevronRight size={13} strokeWidth={2} aria-hidden="true" />
+          </Link>
+        )
+      }
+    >
+      <MetricRows metrics={metrics} where={where} limit={SHORT_LIST} />
+    </HomeSection>
+  );
+}

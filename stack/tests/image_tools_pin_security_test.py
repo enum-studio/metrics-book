@@ -1,0 +1,122 @@
+"""Secret-handling tools must keep a patched, checksum-verified build chain."""
+
+import re
+import tomllib
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def test_go_tools_use_patched_pinned_sources_and_a_readonly_module_graph() -> None:
+    text = (ROOT / "stack/runner/Dockerfile").read_text()
+    assert re.search(
+        r"FROM (--platform=\$BUILDPLATFORM )?"
+        r"golang:1\.27\.3-bookworm@sha256:[a-f0-9]{64}",
+        text,
+    )
+    assert "CGO_ENABLED=0" in text and "GOTOOLCHAIN=local" in text
+    assert "go mod verify" in text
+    # go install, run or get could write to /out without the build flags.
+    commands = re.findall(r"\bgo (?:build|install|run|get)\b[^\n]*", text)
+    assert len(commands) == 2
+    assert all(command.startswith("go build ") for command in commands)
+    assert all("-mod=readonly -trimpath" in command for command in commands)
+    assert "-modfile" not in text and "-overlay" not in text
+    assert "sha256sum --check /tmp/modules.sha256" in text
+    # Any of these lets a module skip the checksum database or the locked graph.
+    for setting in (
+        "GOFLAGS",
+        "GONOSUMDB",
+        "GONOSUMCHECK",
+        "GOINSECURE",
+        "GOPRIVATE",
+        "GOSUMDB",
+        "GOPROXY",
+        "-mod=mod",
+    ):
+        assert setting not in text
+    assert "COPY --from=secret_tools /out/ /usr/local/bin/" in text
+    assert "getsops/sops/releases" not in text
+    assert "FiloSottile/age/releases" not in text
+    assert "-X github.com/getsops/sops/v3/version.Version=3.13.3" in text
+    assert "-X main.Version=v1.3.2" in text
+    manifest = (ROOT / "stack/runner/tools/go.mod").read_text()
+    checksums = (ROOT / "stack/runner/tools/go.sum").read_text()
+    # A replace or toolchain line would build other code under the pinned names.
+    assert not re.search(r"^\s*(replace|toolchain)\b", manifest, re.M)
+    for module, version in (
+        ("github.com/getsops/sops/v3", "v3.13.3"),
+        ("filippo.io/age", "v1.3.2"),
+        ("github.com/go-jose/go-jose/v4", "v4.1.6"),
+        ("golang.org/x/crypto", "v0.58.1-0.20261009181718-2f1f834330b2"),
+        ("golang.org/x/net", "v0.62.0"),
+        ("golang.org/x/text", "v0.43.0"),
+        ("google.golang.org/grpc", "v1.83.2"),
+    ):
+        assert f"{module} {version}" in manifest
+        assert re.search(
+            rf"^{re.escape(module)} {re.escape(version)} h1:.+$", checksums, re.M
+        )
+    assert (
+        "!stack/runner/tools"
+        in (ROOT / "stack/runner/Dockerfile.dockerignore").read_text()
+    )
+
+
+@pytest.mark.parametrize("path", ["stack/runner/Dockerfile", "apps/api/Dockerfile"])
+def test_runtime_installs_patched_compression_libraries_from_signed_snapshots(
+    path: str,
+) -> None:
+    text = (ROOT / path).read_text().rsplit("\nFROM ", 1)[1]
+    assert "https://snapshot.debian.org/archive/debian/20261119T000000Z/" in text
+    assert (
+        "https://snapshot.debian.org/archive/debian-security/20261127T000000Z/" in text
+    )
+    assert "Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg" in text
+    assert "zlib1g=1:1.3.dfsg+really1.3.1-1+deb13u1" in text
+    assert "libzstd1=1.5.7+dfsg-1+deb13u1" in text
+    assert "trusted=yes" not in text and "AllowUnauthenticated" not in text
+    # Both suites, debian and debian-security, are signed.
+    assert text.count("Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg") == 2
+
+
+def test_api_apt_step_only_borrows_a_ca_bundle() -> None:
+    text = (ROOT / "apps/api/Dockerfile").read_text().rsplit("\nFROM ", 1)[1]
+    mount = (
+        "--mount=type=bind,from=ca_bundle,"
+        "source=/etc/ssl/certs/ca-certificates.crt,"
+        "target=/tmp/ca-certificates.crt"
+    )
+    assert text.count(mount) == 1
+    assert text.count("-o Acquire::https::CaInfo=/tmp/ca-certificates.crt") == 2
+    assert "ca-certificates.crt /" not in text and "COPY --from=ca_bundle" not in text
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "stack/project/jobs.Dockerfile",
+        "apps/cli/src/metrics_book/dev/shipped/project/jobs.Dockerfile",
+    ],
+)
+def test_project_pip_mount_uses_the_runtime_base(path: str) -> None:
+    runtime = (ROOT / "stack/runner/Dockerfile").read_text().rsplit("\nFROM ", 1)[1]
+    base = runtime.split("\n", 1)[0]
+    assert re.fullmatch(r"python:3\.13-slim@sha256:[a-f0-9]{64}", base)
+    mounts = re.findall(
+        r"--mount=from=([^,\s]+),source=/usr/local/lib/python3\.13/site-packages/pip,",
+        (ROOT / path).read_text(),
+    )
+    assert mounts == [base]
+
+
+def test_python_runtime_lock_contains_patched_dependencies() -> None:
+    packages = {
+        p["name"]: p["version"]
+        for p in tomllib.loads((ROOT / "uv.lock").read_text())["package"]
+    }
+    assert packages["msgpack"] == "1.2.3"
+    assert packages["urllib3"] == "2.8.0"
+    assert packages["setuptools"] == "84.2.1"

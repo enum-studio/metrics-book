@@ -1,0 +1,165 @@
+import type { Pool } from "pg";
+import type { Principal } from "../access/principal.js";
+import { hasAnonymousAdmission } from "../http/anonymous-limits.js";
+
+export type RateLimit = { limit: number; windowSeconds: number };
+
+/** Queries a principal may ask in a minute. */
+export const QUERY_RATE_LIMIT: RateLimit = { limit: 60, windowSeconds: 60 };
+
+export const REPORT_PREVIEW_RATE_LIMIT: RateLimit = {
+  limit: 600,
+  windowSeconds: 60,
+};
+
+export const OPS_REQUEST_RATE_LIMIT: RateLimit = {
+  limit: 120,
+  windowSeconds: 60,
+};
+/** Questions a person may file in an hour, on top of the database's 50 a day. */
+export const QUESTION_RATE_LIMIT: RateLimit = {
+  limit: 10,
+  windowSeconds: 3600,
+};
+/** Answers a person may post in an hour: each one can notify up to 500 people. */
+export const QUESTION_ANSWER_RATE_LIMIT: RateLimit = {
+  limit: 30,
+  windowSeconds: 3600,
+};
+/** Verifications and removals of one a person may make in an hour. */
+export const QUESTION_VERIFY_RATE_LIMIT: RateLimit = {
+  limit: 20,
+  windowSeconds: 3600,
+};
+/** Visits a person may record in a minute: every resource page they open. */
+export const RECENT_VISIT_RATE_LIMIT: RateLimit = {
+  limit: 120,
+  windowSeconds: 60,
+};
+export type RateBucket =
+  | "query"
+  | "ops_request"
+  | "question"
+  | "question_answer"
+  | "question_verify"
+  | "recent_visit";
+
+export type Taken =
+  { allowed: true } | { allowed: false; retryAfter: number; first?: boolean };
+
+export interface RateLimiter {
+  /** Only dataset queries opt into the preview allowance; search shares the counter. */
+  take(
+    principal: Principal,
+    bucketOrFirstRefusal?: RateBucket | boolean,
+    purpose?: "dataset_query",
+  ): Promise<Taken>;
+  /**
+   * Says whether one more take would fit the principal's window, and counts
+   * nothing: the check a caller makes before the work the count protects.
+   */
+  peek(
+    principal: Principal,
+    bucket?: RateBucket,
+    purpose?: "dataset_query",
+  ): Promise<Taken>;
+}
+
+// The window comes from the database's clock, not the instance's, so every
+// instance puts the same moment in the same window.
+const COUNT = `with window_of as (
+    select to_timestamp(floor(extract(epoch from now()) / $3::int) * $3::int) as start
+  )
+  insert into query_rate (principal_kind, principal_id, window_start, count, bucket)
+  select $1, $2, start, 1, $4 from window_of
+  on conflict (bucket, principal_kind, principal_id, window_start)
+  do update set count = query_rate.count + 1
+  returning count, ceil(extract(epoch from
+    (window_start + make_interval(secs => $3::int) - now())))::int as retry_after`;
+
+const PEEK = `with window_of as (
+    select to_timestamp(floor(extract(epoch from now()) / $3::int) * $3::int) as start
+  )
+  select coalesce((select count from query_rate, window_of
+      where principal_kind = $1 and principal_id = $2 and bucket = $4
+        and window_start = window_of.start), 0) as count,
+    ceil(extract(epoch from
+      ((select start from window_of) + make_interval(secs => $3::int) - now())))::int as retry_after`;
+
+const SWEEP =
+  "delete from query_rate where window_start < now() - interval '1 day'";
+
+/** Counts in query_rate through the api's own pool, so no instance holds a counter. */
+export function createRateLimiter(
+  pool: Pool,
+  configured: RateLimit = QUERY_RATE_LIMIT,
+): RateLimiter {
+  const limitsFor = (
+    principal: Principal,
+    bucket: RateBucket,
+    purpose?: "dataset_query",
+  ): RateLimit => {
+    if (bucket === "ops_request") return OPS_REQUEST_RATE_LIMIT;
+    if (bucket === "question") return QUESTION_RATE_LIMIT;
+    if (bucket === "question_answer") return QUESTION_ANSWER_RATE_LIMIT;
+    if (bucket === "question_verify") return QUESTION_VERIFY_RATE_LIMIT;
+    if (bucket === "recent_visit") return RECENT_VISIT_RATE_LIMIT;
+    if (
+      configured === QUERY_RATE_LIMIT &&
+      purpose === "dataset_query" &&
+      principal.kind === "service_account" &&
+      principal.id === "report_preview" &&
+      principal.roles.length === 1 &&
+      principal.connection?.kind === "key_pair"
+    )
+      return REPORT_PREVIEW_RATE_LIMIT;
+    return configured;
+  };
+  return {
+    async peek(principal, bucket = "query", purpose) {
+      if (principal.kind === "anonymous" && hasAnonymousAdmission())
+        return { allowed: true };
+      const limits = limitsFor(principal, bucket, purpose);
+      const { rows } = await pool.query<{ count: number; retry_after: number }>(
+        PEEK,
+        [principal.kind, principal.id, limits.windowSeconds, bucket],
+      );
+      const [row] = rows;
+      if (row === undefined) throw new Error("the rate limit read nothing");
+      return row.count < limits.limit
+        ? { allowed: true }
+        : { allowed: false, retryAfter: Math.max(1, row.retry_after) };
+    },
+    async take(
+      principal,
+      bucketOrFirstRefusal: RateBucket | boolean = "query",
+      purpose?: "dataset_query",
+    ) {
+      if (principal.kind === "anonymous" && hasAnonymousAdmission())
+        return { allowed: true };
+      const reportFirstRefusal = bucketOrFirstRefusal === true;
+      const bucket =
+        typeof bucketOrFirstRefusal === "string"
+          ? bucketOrFirstRefusal
+          : "query";
+      const limits = limitsFor(principal, bucket, purpose);
+      const { rows } = await pool.query<{ count: number; retry_after: number }>(
+        COUNT,
+        [principal.kind, principal.id, limits.windowSeconds, bucket],
+      );
+      const [row] = rows;
+      if (row === undefined) throw new Error("the rate limit counted nothing");
+      // A principal's first query of a window is when old windows go.
+      if (row.count === 1) await pool.query(SWEEP);
+      return row.count <= limits.limit
+        ? { allowed: true }
+        : {
+            allowed: false,
+            retryAfter: Math.max(1, row.retry_after),
+            ...(reportFirstRefusal
+              ? { first: row.count === limits.limit + 1 }
+              : {}),
+          };
+    },
+  };
+}

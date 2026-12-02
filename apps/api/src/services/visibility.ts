@@ -1,0 +1,137 @@
+import {
+  type AccessResource,
+  type Authorizer,
+  DuplicateResource,
+} from "../access/authorize.js";
+import type { ReportVisibility } from "./reports.js";
+import type { Principal } from "../access/principal.js";
+import { type DatasetCatalog, unavailable } from "./query.js";
+
+/** Cerbos refuses a check with more resources than this (its default limit). */
+export const CHUNK = 50;
+
+/** One decision per resource, asked in batches of CHUNK all at once; Cerbos failing rejects. */
+export async function authorizeInChunks(
+  authorizer: Authorizer,
+  principal: Principal,
+  action: string,
+  resources: AccessResource[],
+): Promise<boolean[]> {
+  const batches: AccessResource[][] = [];
+  for (let start = 0; start < resources.length; start += CHUNK)
+    batches.push(resources.slice(start, start + CHUNK));
+  const decisions = await Promise.all(
+    batches.map((batch) => authorizer.authorize(principal, action, batch)),
+  );
+  return decisions.flat();
+}
+
+/**
+ * One decision per group of resources, true only when Cerbos allows the
+ * action on every resource in it. A page's group is the page and, for a sub
+ * page, its parent (`pageResourcesOf`).
+ */
+export async function authorizeEach(
+  authorizer: Authorizer,
+  principal: Principal,
+  action: string,
+  groups: readonly AccessResource[][],
+): Promise<boolean[]> {
+  // A parent shared by several sub pages is asked about once: Cerbos takes
+  // each kind and id once in a batch.
+  const key = (resource: AccessResource) => `${resource.kind}\0${resource.id}`;
+  const unique = new Map(
+    groups.flat().map((resource) => [key(resource), resource]),
+  );
+  const decisions = await authorizeInChunks(authorizer, principal, action, [
+    ...unique.values(),
+  ]);
+  const allowed = new Map(
+    [...unique.keys()].map((name, index) => [name, decisions[index] === true]),
+  );
+  return groups.map(
+    (group) =>
+      group.length > 0 &&
+      group.every((resource) => allowed.get(key(resource)) === true),
+  );
+}
+
+/**
+ * The datasets principal may describe, sorted. A request asks this once and
+ * hands the list to everything that filters (the dataset list, search,
+ * lineage), so one request has one answer. It asks Cerbos about every dataset
+ * in batches of CHUNK, all at once; a dataset the catalog cannot give attributes for is not
+ * listed. Cerbos, or the catalog, failing answers 503 and never a list.
+ */
+export async function visibleDatasets(
+  authorizer: Authorizer,
+  catalog: DatasetCatalog,
+  principal: Principal,
+  action = "describe",
+): Promise<string[]> {
+  const scope = principal.page_export;
+  const permitted =
+    scope === undefined
+      ? undefined
+      : new Set(
+          action === "query"
+            ? [
+                ...scope.query_datasets,
+                ...Object.values(scope.record_sources).flat(),
+              ]
+            : scope.catalog_datasets,
+        );
+  const names = catalog
+    .names()
+    .filter((name) => !permitted || permitted.has(name));
+  try {
+    // A repeat would list a dataset twice: Cerbos refuses one inside a batch
+    // but cannot see one across batches.
+    if (new Set(names).size !== names.length) throw new DuplicateResource();
+    const batches: string[][] = [];
+    for (let start = 0; start < names.length; start += CHUNK)
+      batches.push(names.slice(start, start + CHUNK));
+    // Submit together rather than serially multiplying batch latency. Each
+    // batch has its own bounded queue wait and call deadline; any failure refuses the list.
+    const visible = await Promise.all(
+      batches.map(async (batch) => {
+        const asked: AccessResource[] = [];
+        for (const name of batch) {
+          const attr = await catalog.attributes(name);
+          if (attr !== null) asked.push({ kind: "dataset", id: name, attr });
+        }
+        const allowed = await authorizer.authorize(principal, action, asked);
+        return asked
+          .filter((_, index) => allowed[index] === true)
+          .map((resource) => resource.id);
+      }),
+    );
+    const result = visible.flat().sort();
+    if (action === "describe") await principal.observePreviewCatalog?.(result);
+    return result;
+  } catch (error) {
+    // As decide does: whatever stopped the answer, the dataset is not visible.
+    throw unavailable(error);
+  }
+}
+
+/** Both lists are decided once before a catalog snapshot is read. */
+export type CatalogVisibility = readonly [
+  datasets: string[],
+  reports: string[],
+];
+export async function visibleCatalog(
+  authorizer: Authorizer,
+  catalog: DatasetCatalog,
+  reports: ReportVisibility | undefined,
+  principal: Principal,
+): Promise<CatalogVisibility> {
+  if (principal.page_export || principal.observePreviewCatalog)
+    return [await visibleDatasets(authorizer, catalog, principal), []];
+  if (reports === undefined)
+    throw unavailable(new Error("report visibility is not configured"));
+  return Promise.all([
+    visibleDatasets(authorizer, catalog, principal),
+    reports.visibleReportIds(principal),
+  ]);
+}

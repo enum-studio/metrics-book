@@ -1,0 +1,7 @@
+# template: ecommerce@1
+metric: total_net_sales_excl_vat
+when: { change: "-10%", against: prior_period }
+grain: week
+severity: warning
+notify: [owner]
+follow_up: { records: metric_follow_up, assign: owner }

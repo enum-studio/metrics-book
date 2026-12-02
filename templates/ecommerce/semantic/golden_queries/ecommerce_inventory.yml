@@ -1,0 +1,115 @@
+# Answers on the dev build (seed 42, scale 0.1, last order day 2026-10-24); each equals plain SQL over the marts.
+- question: How much money is tied up in stock at the end of September 2026?
+  dataset: ecommerce_inventory
+  aql: >-
+    explore { dimensions { month: dim_ecommerce_high_level__dates.calendar_date | month() }
+    measures { latest_total_stock_value_at_cost_excl_vat }
+    filters { dim_ecommerce_high_level__dates.calendar_date | month() == @(2026-09-01) } }
+  expected: [["2026-09-01", "76726.55"]]
+  tolerance: 0.01
+
+- question: How much stock did September 2026 open with, receive and close with, and how many units sell a week?
+  dataset: ecommerce_inventory
+  aql: >-
+    explore { dimensions { month: dim_ecommerce_high_level__dates.calendar_date | month() }
+    measures { opening_number_of_units_on_hand, number_of_units_received, latest_number_of_units_on_hand, average_number_of_units_sold_per_week }
+    filters { dim_ecommerce_high_level__dates.calendar_date | month() == @(2026-09-01) } }
+  expected: [["2026-09-01", "3612", "567", "3622", "128"]]
+
+- question: How much of the stock available in September 2026 sold and stayed sold, and how much at full price?
+  dataset: ecommerce_inventory
+  aql: >-
+    explore { dimensions { month: dim_ecommerce_high_level__dates.calendar_date | month() }
+    measures { sell_through_rate, full_price_sell_through_rate }
+    filters { dim_ecommerce_high_level__dates.calendar_date | month() == @(2026-09-01) } }
+  expected: [["2026-09-01", "0.11892797319932999", "0.1107920555156736"]]
+  tolerance: 0.000001
+
+- question: What was the full price sell-through of footwear in September 2026?
+  dataset: ecommerce_inventory
+  aql: >-
+    explore { dimensions { month: dim_ecommerce_high_level__dates.calendar_date | month() }
+    measures { full_price_sell_through_rate }
+    filters { dim_ecommerce_high_level__dates.calendar_date | month() == @(2026-09-01),
+    dim_products_base__variants.product_category == 'footwear' } }
+  expected: [["2026-09-01", "0.10499139414802065"]]
+  tolerance: 0.000001
+
+- question: What did the stock earn in September 2026, and how fast did it turn over?
+  dataset: ecommerce_inventory
+  aql: >-
+    explore { dimensions { month: dim_ecommerce_high_level__dates.calendar_date | month() }
+    measures { gross_margin_return_on_inventory, inventory_turnover_ratio }
+    filters { dim_ecommerce_high_level__dates.calendar_date | month() == @(2026-09-01) } }
+  expected: [["2026-09-01", "0.20757091950928674", "0.13020894719181958"]]
+  tolerance: 0.000001
+
+- question: How many weeks does the stock on hand last at the end of September 2026?
+  dataset: ecommerce_inventory
+  aql: >-
+    explore { dimensions { month: dim_ecommerce_high_level__dates.calendar_date | month() }
+    measures { latest_weeks_of_stock_cover }
+    filters { dim_ecommerce_high_level__dates.calendar_date | month() == @(2026-09-01) } }
+  expected: [["2026-09-01", "28.296875"]]
+  tolerance: 0.000001
+
+- question: What is the dead stock worth at the end of September 2026?
+  dataset: ecommerce_inventory
+  aql: >-
+    explore { dimensions { month: dim_ecommerce_high_level__dates.calendar_date | month() }
+    measures { latest_total_dead_stock_value_at_cost_excl_vat }
+    filters { dim_ecommerce_high_level__dates.calendar_date | month() == @(2026-09-01) } }
+  expected: [["2026-09-01", "11558.90"]]
+  tolerance: 0.01
+
+- question: What did the stock-out in August 2026 cost? Days out of stock and estimated lost net sales.
+  dataset: ecommerce_inventory
+  aql: >-
+    explore { dimensions { month: dim_ecommerce_high_level__dates.calendar_date | month() }
+    measures { number_of_variant_days_out_of_stock, total_estimated_lost_net_sales_excl_vat }
+    filters { dim_ecommerce_high_level__dates.calendar_date | month() == @(2026-08-01) } }
+  expected: [["2026-08-01", "128", "336.58"]]
+  tolerance: 0.01
+
+- question: What did the best seller's stock-out in August 2026 cost? Days out of stock and estimated lost net sales.
+  dataset: ecommerce_inventory
+  aql: >-
+    explore { dimensions { month: dim_ecommerce_high_level__dates.calendar_date | month() }
+    measures { number_of_variant_days_out_of_stock, total_estimated_lost_net_sales_excl_vat }
+    filters { dim_ecommerce_high_level__dates.calendar_date | month() == @(2026-08-01),
+    dim_products_base__variants.variant_id == 'var_000783' } }
+  expected: [["2026-08-01", "28", "172.80"]]
+  tolerance: 0.01
+
+- question: What share of variants was out of stock at the end of September 2026?
+  dataset: ecommerce_inventory
+  aql: >-
+    explore { dimensions { month: dim_ecommerce_high_level__dates.calendar_date | month() }
+    measures { latest_share_of_variants_out_of_stock }
+    filters { dim_ecommerce_high_level__dates.calendar_date | month() == @(2026-09-01) } }
+  expected: [["2026-09-01", "0.0005302226935312832"]]
+  tolerance: 0.000001
+
+- question: What is the stock value of the variants graded a, the top 80 percent of net sales, at the end of September 2026?
+  dataset: ecommerce_inventory
+  aql: >-
+    explore { dimensions { month: dim_ecommerce_high_level__dates.calendar_date | month() }
+    measures { latest_total_stock_value_at_cost_excl_vat }
+    filters { dim_ecommerce_high_level__dates.calendar_date | month() == @(2026-09-01),
+    fct_ecommerce_high_level__variant_days.abc_grade == 'a' } }
+  expected: [["2026-09-01", "37483.33"]]
+  tolerance: 0.01
+
+- question: How did sell-through and the stock earn over the whole history?
+  dataset: ecommerce_inventory
+  aql: explore { measures { sell_through_rate, full_price_sell_through_rate, gross_margin_return_on_inventory, inventory_turnover_ratio } }
+  expected:
+    [
+      [
+        "0.8035415079969536",
+        "0.7168316831683168",
+        "10.85557330906421",
+        "7.42492018271624",
+      ],
+    ]
+  tolerance: 0.000001

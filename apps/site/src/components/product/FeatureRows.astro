@@ -1,0 +1,41 @@
+---
+// A product page's feature rows: an optional heading and sentence, then three
+// to seven FeatureRow items stacked down the page. From 1024px each row puts
+// its words beside its visual, and the sides swap every other row; below
+// 1024px the words come first and the visual follows.
+interface Props {
+  id: string;
+  title?: string;
+}
+
+const { id, title } = Astro.props;
+---
+
+<section class="sec" id={id} aria-labelledby={title ? `${id}-h` : undefined}>
+  <div class="wrap">
+    {
+      title && (
+        <div class="head">
+          <h2 id={`${id}-h`} class="h2 small">
+            {title}
+          </h2>
+          {Astro.slots.has("intro") && (
+            <p>
+              <slot name="intro" />
+            </p>
+          )}
+        </div>
+      )
+    }
+    <div class="rows" data-feature-rows>
+      <slot />
+    </div>
+  </div>
+</section>
+
+<style>
+  .rows {
+    display: grid;
+    gap: clamp(3.5rem, 8vw, 7rem);
+  }
+</style>

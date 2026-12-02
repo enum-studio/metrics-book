@@ -1,0 +1,69 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "labels.yml, project format 1",
+  "description": "The labels a project puts on its resources to organize them. A label never opens a dataset or decides masking (docs/decisions/labels.md).",
+  "type": "object",
+  "required": ["labels"],
+  "additionalProperties": false,
+  "properties": {
+    "labels": {
+      "type": "object",
+      "maxProperties": 200,
+      "propertyNames": { "$ref": "#/$defs/name" },
+      "additionalProperties": {
+        "type": "object",
+        "required": ["description", "applies_when"],
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "description": "What the label groups, in one sentence.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "applies_when": {
+            "description": "When an agent or a person puts the label on a resource.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "color": {
+            "description": "The chip colour on screens.",
+            "enum": [
+              "gray",
+              "blue",
+              "green",
+              "amber",
+              "red",
+              "violet",
+              "teal",
+              "pink"
+            ],
+            "suggestion": "Use one of gray, blue, green, amber, red, violet, teal or pink, or leave color out."
+          },
+          "template": {
+            "description": "Set on a label copied from a template.",
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*@[1-9][0-9]*$",
+            "patternErrorMessage": "template is the template and its major version, like ecommerce@1"
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,62}$",
+      "patternErrorMessage": "a label is named in snake_case, 1 to 63 characters, like shopify",
+      "suggestion": "Use a snake_case name like shopify."
+    },
+    "labels": {
+      "description": "The project's labels on this resource, each declared in labels.yml.",
+      "type": "array",
+      "uniqueItems": true,
+      "maxItems": 20,
+      "items": { "$ref": "#/$defs/name" }
+    }
+  }
+}

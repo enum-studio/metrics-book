@@ -1,0 +1,172 @@
+---
+// #ask: the same question over the MCP connector and from mb query, as two
+// tabs that take turns every 8 seconds until someone picks one. The tools are
+// the connector's search, get_metric and query; mb query's output is
+// shortened to the fields it returns.
+import { LINKS } from "../links";
+import Thread from "./Thread.astro";
+
+const ways = [
+  { key: "mcp", label: "MCP connector", caption: "An illustration of what an agent does over the MCP connector." },
+  { key: "cli", label: "mb CLI", caption: "An illustration of the same question from a terminal, with the output shortened." },
+];
+
+const query = `<span class="p">$</span> mb query --dataset ecommerce_sales --json \\
+    --aql "explore { measures {
+      net_sales: total_net_sales_excl_vat } }"
+{
+  <span class="k">"result_id"</span>: "…",
+  <span class="k">"total_rows"</span>: 1,
+  <span class="k">"next_cursor"</span>: null,
+  <span class="k">"warnings"</span>: [],
+  <span class="p">…</span>
+}`;
+---
+
+<section class="sec" id="ask" aria-labelledby="ask-h">
+  <div class="wrap split">
+    <div class="words">
+      <h2 id="ask-h" class="h2 small">Ask over MCP or from the CLI</h2>
+      <p>
+        Add the connector to Claude Code, Codex or Cursor, or let your agent run <code class="inline">mb</code> in a
+        terminal. Both use the same query service and ask as you, so your agent sees only what you may see.
+      </p>
+      <Thread step={4}>Your agent asks for <code>total_net_sales_excl_vat</code> by name</Thread>
+      <a class="btn btn-secondary" href={LINKS.ask}>See every way to ask</a>
+    </div>
+    <div class="panel talk" data-tabs>
+      <div class="ways" role="tablist" aria-label="Two ways to ask" data-rotate="8000" style="--rotate: 8000ms">
+        {
+          ways.map((way, index) => (
+            <button
+              type="button"
+              class="chip timer"
+              role="tab"
+              id={`ask-tab-${way.key}`}
+              aria-controls={`ask-panel-${way.key}`}
+              aria-selected={index === 0 ? "true" : "false"}
+              tabindex={index === 0 ? 0 : -1}
+              data-key={way.key}
+              data-tab-caption={way.caption}
+            >
+              {way.label}
+            </button>
+          ))
+        }
+      </div>
+      <div class="chat" role="tabpanel" id="ask-panel-mcp" aria-labelledby="ask-tab-mcp">
+        <p class="me"><small>Maya, finance, in Claude Code</small>What were net sales last month, by sales channel?</p>
+        <p class="card calls">
+          <b>search</b> "net sales"<br /><b>get_metric</b> total_net_sales_excl_vat<br /><b>query</b> ecommerce_sales by
+          sales_channel
+        </p>
+        <p class="reply">
+          Net sales excl VAT last month, by channel, by your team's definition. Refunds are still arriving, so the total
+          may drop a little.
+        </p>
+      </div>
+      <div class="term way" role="tabpanel" id="ask-panel-cli" aria-labelledby="ask-tab-cli" hidden>
+        <pre set:html={query} />
+        <p><span class="tag">exit 0</span>The same access check and audit log as the connector.</p>
+      </div>
+      <p class="cap" data-caption aria-live="polite">{ways[0].caption}</p>
+    </div>
+  </div>
+</section>
+
+<style>
+  .split {
+    display: grid;
+    grid-template-columns: minmax(0, 481fr) minmax(0, 588fr);
+    gap: clamp(2.5rem, 9vw, 8rem);
+    align-items: center;
+  }
+  .words p {
+    margin: var(--space-4) 0 0;
+    text-wrap: pretty;
+  }
+  .words :global(.thread) {
+    justify-content: flex-start;
+    margin: var(--space-6) 0 0;
+  }
+  .words .btn {
+    margin-top: var(--space-6);
+  }
+  .talk {
+    min-height: 452px;
+    padding: clamp(1.25rem, 3vw, 2.5rem);
+  }
+  .ways {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    margin-bottom: var(--space-5);
+  }
+  [role="tabpanel"] {
+    animation: swap 0.45s ease-out;
+  }
+  [role="tabpanel"][hidden] {
+    display: none;
+  }
+  @keyframes swap {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+  }
+  .chat {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .chat > * {
+    margin: 0;
+    font-size: var(--type-ui);
+    line-height: 1.6;
+  }
+  .me {
+    align-self: flex-end;
+    max-width: 88%;
+    padding: 11px var(--space-4);
+    border-radius: 18px 18px 6px 18px;
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+  .me small {
+    display: block;
+    margin-bottom: 2px;
+    font-size: var(--type-meta);
+    opacity: 0.8;
+  }
+  .calls {
+    padding: 14px var(--space-4);
+    font: 12px / 22px var(--font-mono);
+    color: var(--ink-3);
+    overflow-wrap: anywhere;
+  }
+  .calls b {
+    font-weight: 500;
+    color: var(--accent);
+  }
+  .reply {
+    align-self: flex-start;
+    max-width: 94%;
+    padding: var(--space-3) var(--space-4);
+    border-radius: 18px 18px 18px 6px;
+    background: var(--surface);
+    color: var(--ink);
+  }
+  @media (max-width: 959px) {
+    .split {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .talk {
+      min-height: 420px;
+    }
+  }
+  @media (max-width: 639px) {
+    .talk {
+      min-height: 520px;
+    }
+  }
+</style>

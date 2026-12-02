@@ -1,0 +1,14 @@
+# template: ecommerce@1
+label: Add order note
+entity: fct_orders_base__orders.order
+fields:
+  - name: note
+    type: text
+    max: 2000
+    required: true
+target:
+  records: order_note
+roles:
+  - admin
+  - sales_viewer
+confirm: false

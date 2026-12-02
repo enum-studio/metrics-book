@@ -1,0 +1,20 @@
+import subprocess
+from pathlib import Path
+
+from metrics_book.agent_evals.setup import prepare
+from metrics_book.checks.tools import SQLFMT, words
+
+prepare()
+model = "int_orders_base__calculate_order_line_amounts"
+path = Path("transform/models/templates/ecommerce/base_packages/orders_base/intermediate") / (
+    model + ".sql"
+)
+path.write_text(
+    path.read_text().replace(
+        "final as (select * from order_line_amounts_with_discounts)",
+        "final as (select distinct order_line_amounts_with_discounts.* "
+        "from order_line_amounts_with_discounts "
+        "cross join range(512) as batch_rows(batch))",
+    )
+)
+subprocess.run([*words(SQLFMT), str(path)], check=True)

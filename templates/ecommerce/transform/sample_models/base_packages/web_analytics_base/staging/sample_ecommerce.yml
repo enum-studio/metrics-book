@@ -1,0 +1,82 @@
+# The layer's config, merged into each model below (docs/standards/sql.md, Layers).
+anchors:
+  - &layer
+    meta:
+      &layer_meta {
+        metrics_book: { profile_every_hours: 24, profile_on_publish: true },
+      }
+    materialized: view
+    tags: ["template:ecommerce"]
+
+models:
+  - name: stg_web_analytics_base__sample_ecommerce_web_sessions
+    description: |
+      ### Description
+      One row per day, marketing channel and device from the sample_ecommerce source, with the visits to the web shop and how many of them added to cart, started checkout, bought and stayed engaged. The first stop for web analytics, before any business rule is applied.
+
+      ### Transformation purpose
+      - **Pipeline layer**: Raw to clean
+      - **Transformation objectives**: Business names for every column and a key for the day, channel and device, so sessions can be set beside orders and ad spend
+      - **Pipeline position**: raw_sample_ecommerce.web_sessions, then this model, then fct_web_analytics_base__daily_sessions
+
+      ### Key business logic
+      - **Main transformations**: Renaming and a key made from the day, channel and device
+      - **Business rules implemented**: None beyond the key; no row is left out here
+      - **Edge cases**: Store visits are not tracked, so no row stands for a store. The channel is already the one orders and ad spend carry
+
+      ### Context
+      - **Key stakeholders**: The daily sessions mart, and through it the conversion metrics
+    # Postgres cuts names at 63 characters and a unit test of a model reading
+    # this one names its input __dbt__cte__ plus this name, so the 53-character
+    # model name takes a shorter relation name (docs/standards/sql.md, Length).
+    config:
+      <<: *layer
+      contract: { enforced: true }
+      alias: stg_web_analytics_base__sample_ecommerce_sessions
+      meta:
+        <<: *layer_meta
+        labels: [site]
+    columns:
+      - name: daily_sessions_sk
+        data_type: string
+        description: Unique key for one day of visits from one channel on one device.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - unique
+          - not_null
+      - name: session_date
+        data_type: date
+        description: The UTC day of the visits.
+      - name: channel
+        data_type: string
+        description: >
+          The marketing channel the visits came from. Values: 'organic_search',
+          'paid_search', 'paid_social', 'email', 'affiliate', 'direct', 'other' and
+          'referral'.
+      - name: device
+        data_type: string
+        description: >
+          The device the visits were made on. Values: 'desktop', 'mobile' and
+          'tablet'.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [desktop, mobile, tablet]
+      - name: sessions
+        data_type: bigint
+        description: >
+          How many visits the web shop had. One session is one tracked visit,
+          however many pages it viewed.
+      - name: sessions_with_add_to_cart
+        data_type: bigint
+        description: How many of the sessions put at least one item in the cart.
+      - name: sessions_with_checkout_started
+        data_type: bigint
+        description: How many of the sessions started the checkout.
+      - name: sessions_with_purchase
+        data_type: bigint
+        description: How many of the sessions ended in an order. Never above the sessions that started checkout.
+      - name: engaged_sessions
+        data_type: bigint
+        description: How many of the sessions stayed, viewed two pages or bought.

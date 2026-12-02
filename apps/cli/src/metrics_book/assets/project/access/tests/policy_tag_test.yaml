@@ -1,0 +1,75 @@
+# Who unmasks a policy tag. admin unmasks every tag, <tag>_reader unmasks its
+# own tag, and nobody else does, whatever attributes they carry until a project
+# adds an attribute rule to policies/policy_tag.yaml.
+name: PolicyTagUnmask
+description: admin and <tag>_reader roles unmask a tag; every other principal is masked.
+tests:
+  - name: admin unmasks every tag and the tag's own reader unmasks only that tag
+    input:
+      principals: [admin, pii_reader, pii_reader_service]
+      resources: [pii_tag, salary_tag, uppercase_tag]
+      actions: [unmask]
+    expected:
+      - principals: [admin]
+        resource: pii_tag
+        actions: { unmask: EFFECT_ALLOW }
+      - principals: [admin]
+        resource: salary_tag
+        actions: { unmask: EFFECT_ALLOW }
+      - principals: [admin]
+        resource: uppercase_tag
+        actions: { unmask: EFFECT_ALLOW }
+      - principals: [pii_reader, pii_reader_service]
+        resource: pii_tag
+        actions: { unmask: EFFECT_ALLOW }
+      - principals: [pii_reader, pii_reader_service]
+        resource: salary_tag
+        actions: { unmask: EFFECT_DENY }
+      - principals: [pii_reader, pii_reader_service]
+        resource: uppercase_tag
+        actions: { unmask: EFFECT_DENY }
+  - name: Other roles and attributes are masked, and no other action is allowed
+    input:
+      principals:
+        [viewer, hr_person, finance_viewer, ops_reader, stranger, monitoring]
+      resources: [pii_tag, salary_tag]
+      actions: [unmask, describe, query]
+    expected:
+      - principals:
+          [viewer, hr_person, finance_viewer, ops_reader, stranger, monitoring]
+        resource: pii_tag
+        actions:
+          unmask: EFFECT_DENY
+          describe: EFFECT_DENY
+          query: EFFECT_DENY
+      - principals:
+          [viewer, hr_person, finance_viewer, ops_reader, stranger, monitoring]
+        resource: salary_tag
+        actions:
+          unmask: EFFECT_DENY
+          describe: EFFECT_DENY
+          query: EFFECT_DENY
+  - name: A built-in functional role never unmasks the tag named after it
+    input:
+      principals: [ops_reader, ops_service, admin]
+      resources: [ops_tag]
+      actions: [unmask]
+    expected:
+      - principals: [ops_reader, ops_service]
+        resource: ops_tag
+        actions: { unmask: EFFECT_DENY }
+      - principals: [admin]
+        resource: ops_tag
+        actions: { unmask: EFFECT_ALLOW }
+  - name: A tag with a missing or mistyped name is never unmasked by a reader
+    input:
+      principals: [pii_reader]
+      resources: [nameless_tag, numeric_tag]
+      actions: [unmask]
+    expected:
+      - principals: [pii_reader]
+        resource: nameless_tag
+        actions: { unmask: EFFECT_DENY }
+      - principals: [pii_reader]
+        resource: numeric_tag
+        actions: { unmask: EFFECT_DENY }

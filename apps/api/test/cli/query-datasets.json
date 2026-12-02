@@ -1,0 +1,10 @@
+{
+  "datasets": [
+    { "name": "ecommerce_sales", "tags": ["domain:sales"], "template": null },
+    {
+      "name": "ecommerce_profit",
+      "tags": ["domain:finance"],
+      "template": null
+    }
+  ]
+}

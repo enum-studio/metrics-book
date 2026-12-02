@@ -1,0 +1,308 @@
+# Brand
+
+An organisation running Metrics Book can make it look like its own: its name,
+its logo, its icons, its colours, its typeface and how numbers read.
+Everything else is the same in every installation. One command group, `mb
+brand`, changes the brand. The brand lives in the project's git repository
+like every other definition, so a change is reviewed in a pull request and
+deployed by merging it.
+
+## What a project can change, and what it cannot
+
+The line follows what branded products already offer. [Okta's brand
+settings](https://mobbin.com/screens/8737c147-e992-4323-9a11-bfd5cf02bd41) take
+a logo, a square favicon up to 512 px, two colours and preview the sign-in
+page. [Square](https://mobbin.com/screens/c864c7fe-748e-4875-ac5d-41dfb8cccce4)
+takes a full logo, a small logo and one colour.
+[Uvodo](https://mobbin.com/screens/e2fcd176-94f1-4705-9f87-96e6d87485ec) adds the
+image shown when a link is shared. None of them let a customer restyle the
+layout or the components.
+
+| A project changes | Everyone gets the same |
+|---|---|
+| The product name | Layout, navigation and page structure |
+| The full logo and the square mark, light and dark | Components and their states (focus, empty, error, loading) |
+| The palette: a core palette or its own (`palettes.md`) | What each colour role means: `better` is always the good way |
+| The typeface, from a pinned list or licensed files in `brand/fonts/`; display, numbers and label type (case, tracking) | The type scale and spacing scale |
+| Corner radius for controls, cards, chips and nav items (0 to 32 px, or `pill`; a radius set wins over the app's round corners, and one left out keeps them: control and nav item 10 px, card 14 px, chip a pill), card shadow, density (`compact` or `comfortable`) | The component set and its states |
+| Named component variants: rail `light` or `dark`, page inset, KPI tiles `joined` or `cards`, segmented `joined` or `pills`, numbered section titles | Which components exist and where they sit |
+| Light and dark, or one mode only (`modes`), and the mode a person sees first (`default_mode`) | The contrast and colour-blind checks, in each mode offered |
+| Locale, currency and the first day of the week | Chart forms, legends and the one-axis rule |
+| A sign-in line and a support contact | Interface icons: Lucide at one stroke weight |
+| The image shown when a link is shared | The accessibility floors, which `mb check` enforces |
+
+Two things are left out on purpose:
+- **Custom CSS and custom script.** They would bypass the palette's checks, and
+  script would run with a signed-in person's session.
+- **Hiding where the product comes from.** The help menu always links to
+  Metrics Book.
+
+## The files
+
+```
+stack.yml
+  brand:
+    name: Acme Metrics         # default "Metrics Book"; 40 characters at most
+    font: ibm-plex-sans        # default "inter"; one of the pinned list
+    locale: da-DK              # default "en-GB"; a BCP 47 tag
+    currency: DKK              # default "EUR"; ISO 4217
+    week_starts: monday        # default "monday"
+    sign_in_line: Sign in with your Acme account.
+    support: https://intranet.acme.example/data-help   # a URL or an email address
+  palette: acme                # palettes.md
+
+brand/
+  logo.svg          # the full logo, landscape
+  logo-dark.svg     # optional; the logo for dark mode
+  mark.svg          # the square mark: top-left, favicon, app and connector icons
+  mark-dark.svg     # optional
+  social.png        # optional; 1200 x 630, shown when a link is shared
+```
+
+A project with no `brand:` and no `brand/` folder looks exactly like Metrics
+Book: the core ships its own name, logo, mark and social image as the
+defaults. The core's mark is the Enum Studio line mark from
+`packages/tokens/mark.svg`: a square register with two rules inside it. Its
+lines take the palette's `accent` in light mode and its `ink` in dark mode,
+so on the default palette the mark is the green of the buttons on paper and
+near white on dark. The logo is that mark beside the name in the `ink`, and
+replacing either changes no project. Each file may also be a PNG (`logo.png`, `mark.png`) where the
+organisation has no vector logo.
+
+## Icons, made from the mark
+
+The project keeps one square mark. `mb build` makes every icon from it, so no
+one hand-makes sixteen sizes and none of them drift:
+
+| File | Size | Used by |
+|---|---|---|
+| `favicon.svg` | vector | browsers that take SVG; carries the dark mark under `prefers-color-scheme: dark` |
+| `favicon.ico` | 16, 32, 48 | every other browser |
+| `apple-touch-icon.png` | 180 | iOS home screen, on the palette's `surface` |
+| `icon-192.png`, `icon-512.png` | 192, 512 | the web app manifest |
+| `icon-maskable-512.png` | 512 | Android, the mark inside the 80% safe zone |
+| `social.png` | 1200 x 630 | made from the logo on the palette's `page` when the project gives none |
+
+The connector uses them too. The MCP server's `serverInfo` carries the brand's
+name as `title` and the icons in `icons`, as protocol 2025-11-25 allows, so
+Claude and other clients show the organisation's own icon beside its tools.
+
+## Built for agents first
+
+Most brands will be set by an agent working with a person: "make it look like
+acme.example". So the files above are the interface, and an agent may edit
+them directly. `mb brand` is a faster way to edit the same files, and `mb
+check` guards both routes. For an agent, that means:
+
+- **Nothing asks a question.** No prompt, no editor, no browser that must be
+  closed. Every command finishes on its own and exits 0 or 1.
+- **One call sets everything.** `mb brand apply brand.yml` takes the whole brand
+  as one document: the `brand:` keys, file paths for the logo and the mark, and
+  an accent. It applies all of it or none, so an agent never leaves a half-made
+  brand. It is a patch: only the keys the document names change, and a key set to
+  `null` returns to its default.
+- **JSON in and out.** `--json` prints the result as one JSON document: what
+  changed, every check with its measured number, and each derived value, such
+  as the dark accent and its contrast.
+- **Refusals an agent can act on.** Each refusal has a stable `code`, the
+  `field`, the measured value, the rule, and a `suggestion` that would pass:
+  the nearest passing colour, or the missing dark logo to add.
+- **`--dry-run`** shows the files a command would write, as a diff, without
+  writing them.
+- **A preview the agent can see.** `mb brand preview --png <dir>` writes
+  screenshots, light and dark, of the icons, the sign-in card and a report
+  header. The agent reads them to judge its own work, and shows them to the
+  person.
+- **Documented where agents look.** The project's `AGENTS.md` managed block
+  says how to rebrand, in five lines with one example.
+
+A person can run the same commands. Phase 8 may add a settings screen that
+writes the same files through a pull request; it adds nothing the CLI lacks.
+
+## `mb brand`
+
+Every subcommand writes files in the project and nothing else. Each one prints
+what it changed, takes `--json`, and refuses with the reason and the fix.
+
+| Command | What it does |
+|---|---|
+| `mb brand show` | the brand as resolved, with each value's source (project or default) |
+| `mb brand apply brand.yml` | sets the whole brand from one document, all or nothing |
+| `mb brand check` | runs only the brand and palette checks, with suggestions |
+| `mb brand name "Acme Metrics"` | sets the name |
+| `mb brand logo acme.svg [--dark acme-dark.svg]` | checks and copies the full logo |
+| `mb brand mark acme-mark.svg [--dark ...]` | checks and copies the square mark |
+| `mb brand accent "#0b6e4f" [--dark "#3fb68b"]` | writes `palettes/<project>.yml` extending the current palette with this accent and `current`; without `--dark`, steps the colour lighter in OKLCH until it passes the dark checks; then runs the palette checks |
+| `mb brand palette fjord` | names a core or project palette |
+| `mb brand font ibm-plex-sans` | sets the typeface; `mb brand font` lists the choices |
+| `mb brand locale da-DK [--currency DKK] [--week-starts monday]` | sets how numbers read |
+| `mb brand preview [--png <dir>]` | writes a page showing every icon at size, the logo and mark on light and dark, a report header and the sign-in card; with `--png`, screenshots of it in both modes instead of opening it |
+| `mb brand reset [name\|logo\|mark\|accent\|font\|locale]` | returns that part, or all of it, to the default |
+
+`accent` sets `accent` and `current` to the one colour in each mode, and
+`accent-soft` to that colour mixed over the palette's `surface` at the share
+Harbor's `accent-soft` is of Harbor's `accent`, so a selected state follows the
+brand colour. Every other role stays as the palette it extends has it. It
+refuses an accent that breaks a palette rule (its ink below 4.5:1, or `current`
+below 3:1 on the surface) and offers the nearest colour that passes. The result
+carries the light and dark accent, the derived `accent-soft`, and their
+contrast. The file it writes is `palettes/<project name>.yml`, updated in place
+by the next `accent`.
+
+`reset accent` takes out only the roles `accent` wrote. The file is deleted
+when nothing else is left in it, and only then does `stack.yml` name the
+palette the file extended. `apply` takes `palette`, `accent` and `accent_dark`
+beside the other keys, the palette first. `accent: null` is `reset accent`;
+`palette: null` also names the default palette.
+
+A project with no mark or logo of its own shows the core's mark and logo drawn
+in the resolved palette's `ink` in each mode, never in the accent, so they read
+on any palette's surface. That copy is
+made each time the icons or the preview are, and is never written into the
+project.
+
+## Rules `mb check` applies
+
+- **SVG** is read with an allowlist: shapes, paths, groups, gradients, clip
+  paths, masks, `title` and `desc`, with presentation attributes only. Script,
+  `foreignObject`, event handlers, `style` with `url()`, and any `href` that
+  does not point inside the file are refused, and so are text (convert it to
+  outlines), processing instructions and backslash escapes. Each value is held
+  to a grammar: a paint is a colour, `none`, `currentColor` or one `url(#id)`
+  of this file. A file has at most 100 `<use>` elements, nested three deep,
+  none referring to itself, by `href`, `mask`, `clip-path`, `fill` or `stroke`.
+  100 KB at most. What is stored is the checked tree written out again, never
+  the file that came in; `mb check` fails on a file that is not that tree, and
+  `mb fmt` rewrites it.
+- **PNG** is decoded to prove it is one: 1 MB at most, at least 512 x 512 for a
+  mark, at least 200 px tall for a logo.
+- **The mark** is square, within 1%.
+- **Contrast.** The mark and the logo must stand at least 3:1 against the
+  palette's `surface` in their mode. It is measured at the file's median opaque
+  pixel: the file is drawn 128 px wide, each pixel with alpha 230 or more is
+  held against the surface with the palette core's contrast, and the pixel at
+  the median of those ratios decides, rounded down to two places. A thin pale
+  edge does not fail a logo whose body passes, and a logo whose body fails is
+  not rescued by an edge. A logo that fails in dark mode needs `logo-dark`.
+- **The name** is 1 to 40 characters, with no control characters.
+- **The sign-in line** is 1 to 120 characters, with no control characters.
+- **The support contact** is an https URL with a host and no user or
+  password, or an email address of letters, digits and `._+-`, never `%`
+  (rendered as a `mailto:` link), so a link carries no mail header and hides
+  no host. It has no quote, angle bracket, backslash or whitespace.
+- **The font** is one of the pinned list.
+- **Locale and currency** are known tags.
+
+## The typefaces
+
+The web app serves the font from its own image. A report is a single file that
+anfra serves, so it loads the font from a pinned CDN URL with an integrity
+hash, as the reports do today. `mb fmt` writes that `<link>` between
+`<!-- font -->` and `<!-- font end -->` markers, the same way it writes the
+palette block, in the project's typeface (Inter for a template). The block
+defines `--mb-font`; a report sets its body in `var(--mb-font)` and its charts
+read the property, and names no typeface of its own. The list is short on purpose: each typeface is checked at the
+type scale, and in tables with tabular figures.
+
+| Name | Why it is on the list |
+|---|---|
+| `inter` (default) | made for interfaces; tabular figures |
+| `ibm-plex-sans` | a corporate look with real tabular figures |
+| `source-sans-3` | narrow, so dense tables fit |
+| `public-sans` | neutral, from the US government's design system |
+| `atkinson-hyperlegible` | the most legible at small sizes |
+
+## Where the brand shows
+
+- **The web app:** the logo top-left (the mark when the sidebar is
+  collapsed), the name in the title, the favicons and the manifest. The SPA
+  reads `brand.json` and `palette.css`, which the api serves (Phase 8).
+- **The api's own pages:** sign-in, consent and device approval carry the mark,
+  the name, the sign-in line, the support contact and the favicons.
+- **Reports:** they take the palette, typeface, locale and currency. The anfra
+  viewer around them keeps anfra's own name and colours: anfra 0.13.3 has no
+  setting for a viewer's name or logo (checked 2026-10-27, see "What anfra lets
+  a brand change"). The report host supplies the number settings.
+- **The connector:** the name and icons in `serverInfo`.
+- **Shared links:** `social.png` and the name in the Open Graph tags.
+
+## Reading and writing brand files safely
+
+`mb brand` reads and writes only files in the project. It refuses a `brand/`
+folder or file that is a symbolic link, writes each file to a new one beside it
+and renames it into place, and refuses an output folder outside the project.
+A logo or mark named on the command line may come from anywhere, since an
+agent passes a downloaded file, but it must be a plain file under 1 MB, and the
+result's `changed` says when it came from outside the project.
+
+## Serving brand files safely
+
+The api serves brand files from fixed paths named in the public-paths list.
+Each response has its exact `Content-Type`, `X-Content-Type-Options: nosniff`
+and `Content-Security-Policy: default-src 'none'; sandbox`, so an SVG opened
+directly can run nothing and loads nothing. (The api's own policy has no
+`style-src`, and a browser enforces both, so a `style-src` here would let
+nothing in.) The SPA shows SVGs through
+`<img>`, never inline.
+
+`mb build` stages the brand for the api image: `brand.json`, `palette.css`, the
+logo and the mark as the project gave them, and every icon made from the mark.
+The api serves them at `/brand/<name>`, one public path for each name in
+`apps/api/src/brand/paths.ts` and no prefix, from a map built at start. A
+request is matched against the map and never joined onto a folder, so a file
+planted next to the real ones is not served. The api's own pages draw the mark
+and favicons from these paths (the favicon links are relative, since a browser
+reads them from this site) and carry an `og:image` address that is absolute
+under `PUBLIC_BASE_URL`, which a crawler reads from another site. The
+connector's `serverInfo` carries the brand's name as `title` and `favicon.svg`,
+`icon-192.png` and `icon-512.png` as `icons`, each an absolute URL under
+`PUBLIC_BASE_URL`.
+
+A support contact that is a URL must be `https:`; an email address becomes a
+`mailto:` link. `mb check` and `mb build` refuse `http:` by the same rule
+(`support_invalid`, with the `https:` address as the suggestion), `mb build`
+before any image is built, and the api refuses to start on a `brand.json`
+that holds anything else.
+
+## What anfra lets a brand change
+
+anfra 0.13.3 (the image inspected) has no setting for the viewer's name or logo.
+Looked for in the image on 2026-10-27: `anfra serve` takes `--addr`,
+`--no-apps`, `--no-mcp` and `--no-watch`; `.anfra/config.yml` holds the
+publish destination (`org.url`); the `ANFRA_*` variables set paths, ports and
+URLs; and the viewer's page title (`Data Apps`) and accent are compiled into
+its embedded page. anfra's own `docs/usage/configs.md` was not at hand, so this
+reads the binary and not the documentation. Recheck at the next anfra bump
+(`docs/decisions/anfra.md`). Until then `mb build` sets nothing for anfra, and a
+report takes its palette and typeface blocks. The report host applies the
+number settings described below.
+
+## Number delivery trace (18 November 2026)
+
+`stage_brand` resolves the defaults and stack.yml into the image's
+`brand/brand.json`, including locale and currency. The API serves that file
+unchanged. Its loader keeps only page identity; the SPA parser keeps name
+and paths. Neither retains the number settings. Catalog values and API SVG
+and PNG use `@metrics-book/charts`, whose formatter selects en-US and EUR.
+Operations costs have their own fixed USD format.
+
+Reports are HTML definitions returned by the API, mounted by the SPA's anfra
+0.18.0 SDK host in an opaque sandbox. The same host renders preview images.
+The reports create Intl.NumberFormat instances with the browser locale and
+EUR, including compact money and percent formats. The SDK has frame plugins
+but no locale or currency setting. Report query values arrive as strings;
+formatting must not convert decimal amounts to binary floats.
+
+## Number display
+
+The number settings now follow that same brand file into catalog values and
+chart axes, tooltips and SVG/PNG exports. Defaults are en-GB and EUR. A
+value keeps the currency named in its definition. The brand currency applies
+only to money without a defined currency, written as `[$]` in metric formats.
+Locale controls notation. Nothing converts amounts. Decimal strings go directly
+to Intl.NumberFormat. The report host installs a frame plugin before a definition runs, applying the
+locale to that frame's Intl.NumberFormat constructors while retaining each
+report's currency, precision and compact notation. Money formatters without
+a currency use the brand currency. The preview renderer uses the same
+host and the definition response's brand settings. Operations costs remain fixed USD. `mb brand preview`
+shows 12345.67 as a decimal and a money value in both modes.

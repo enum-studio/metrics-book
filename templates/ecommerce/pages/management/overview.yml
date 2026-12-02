@@ -1,0 +1,46 @@
+# template: ecommerce@1
+page: Management overview
+filters:
+  - period
+  - compare
+sections:
+  - blocks:
+      - kpi_tiles:
+          query_together: true
+          metrics:
+            - total_net_sales_excl_vat
+            - number_of_orders
+            - total_expected_contribution_profit_excl_vat
+            - number_of_new_customers
+  - title: Needs attention
+    blocks:
+      - alerts:
+          rules:
+            - net_sales_down
+  - title: Monthly net sales
+    blocks:
+      - trend:
+          metrics:
+            - total_net_sales_excl_vat
+          grain: month
+          draw: step_chart
+  - title: Sales by channel
+    blocks:
+      - table:
+          rows: fct_orders_base__orders.sales_channel
+          columns:
+            - metric: total_net_sales_excl_vat
+              bar: true
+            - share_of_total_net_sales_excl_vat
+            - number_of_orders
+            - average_order_value_excl_vat
+  - title: Sales and orders against plan
+    blocks:
+      - trend:
+          grain: month
+          annotations: false
+          metrics:
+            - plan_variance_of_total_net_sales_excl_vat
+            - plan_total_net_sales_excl_vat
+            - plan_variance_of_number_of_orders
+            - plan_number_of_orders

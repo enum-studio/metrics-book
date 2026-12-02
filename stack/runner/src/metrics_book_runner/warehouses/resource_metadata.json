@@ -1,0 +1,47 @@
+{
+  "maximum_units": 9007199254740991,
+  "limits": {
+    "profile_memory_mib": { "min": 16, "max": 512 },
+    "profile_timeout_seconds": { "min": 1, "max": 300 },
+    "profile_threads": { "min": 1, "max": 4 },
+    "soft_percent": { "min": 1, "max": 100 }
+  },
+  "defaults": {
+    "profile_memory_mib": 64,
+    "profile_threads": 1,
+    "profile_max_bytes": 0,
+    "overall_daily_limit": 0,
+    "profile_daily_limit": 0,
+    "soft_percent": 80
+  },
+  "warehouses": {
+    "duckdb": {
+      "name": "DuckDB",
+      "unit": "none",
+      "policy_supported": true,
+      "profile_timeout_default_seconds": 5,
+      "profile_timeout_max_seconds": 30
+    },
+    "bigquery": {
+      "name": "BigQuery",
+      "unit": "bytes",
+      "policy_supported": true,
+      "profile_timeout_default_seconds": 30,
+      "profile_timeout_max_seconds": null
+    },
+    "snowflake": {
+      "name": "Snowflake",
+      "unit": "warehouse_seconds",
+      "policy_supported": true,
+      "profile_timeout_default_seconds": 30,
+      "profile_timeout_max_seconds": null
+    },
+    "postgres": {
+      "name": "Postgres",
+      "unit": "none",
+      "policy_supported": false,
+      "profile_timeout_default_seconds": 5,
+      "profile_timeout_max_seconds": null
+    }
+  }
+}

@@ -1,0 +1,7 @@
+@tag('domain:sales')
+Dataset sales {
+  label: 'Sales'
+  data_source_name: 'serve'
+  models: [orders]
+  relationships: []
+}

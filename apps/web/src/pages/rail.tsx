@@ -1,0 +1,434 @@
+import {
+  Activity,
+  BookOpenText,
+  Boxes,
+  ChartColumnIncreasing,
+  ChartNoAxesCombined,
+  ChevronRight,
+  CircleDollarSign,
+  Filter,
+  LayoutDashboard,
+  Package,
+  Repeat2,
+  ShoppingBag,
+  Target,
+  UserRoundPlus,
+  UsersRound,
+} from "lucide-react";
+import {
+  type ChangeEvent,
+  type ReactNode,
+  useId,
+  useSyncExternalStore,
+} from "react";
+import { formatValue } from "@metrics-book/charts";
+import { useQuery } from "@tanstack/react-query";
+import { Link, useLocation, useNavigate } from "@tanstack/react-router";
+import { ownHomeQuery } from "../api/curation";
+import { metricQuery } from "../catalog/values/queries";
+import { brandQuery } from "../shell/brand";
+import { Select } from "../shell/page";
+import { meQuery } from "../shell/theme";
+import { sentence } from "../shell/text";
+import { pageAddress, SubPages, subPageOpen } from "../shell/sub-pages";
+import { NAV_HEADING, NAV_ROW } from "../shell/tree";
+import { BlockFailure } from "./blocks/state";
+import {
+  badgeQuery,
+  shellQuery,
+  type Badge,
+  type Shell,
+  type ShellPage,
+} from "./data";
+import type { PageFilters } from "./filters";
+import { usePageFilters } from "./use-filters";
+
+// Use familiar destination symbols when a project's route describes that subject.
+const routeIcons = new Map([
+  ["overview", LayoutDashboard],
+  ["profit", CircleDollarSign],
+  ["acquisition", UserRoundPlus],
+  ["retention", Repeat2],
+  ["funnel", Filter],
+  ["orders", ShoppingBag],
+  ["performance", Activity],
+  ["inventory", Boxes],
+  ["merchandising", ChartColumnIncreasing],
+  ["products", Package],
+  ["guides", BookOpenText],
+  ["reports", ChartNoAxesCombined],
+]);
+
+/** A project page's icon, the same in the sidebar and on the home. */
+export function pageIcon({ path, kind }: ShellPage) {
+  if (kind === "guide") return BookOpenText;
+  const parts = path.split("/");
+  return (
+    routeIcons.get(parts.at(-1) ?? "") ??
+    routeIcons.get(parts[0] ?? "") ??
+    LayoutDashboard
+  );
+}
+
+/** A badge waits for its metric's format before it draws the number. */
+function Count({
+  badge,
+  filters,
+  children,
+}: {
+  badge: Badge;
+  filters: PageFilters;
+  children: (count: ReactNode) => ReactNode;
+}) {
+  const { data: brand } = useQuery(brandQuery);
+  const { data, error } = useQuery(badgeQuery(badge, filters));
+  const metric = useQuery(metricQuery(`${badge.dataset}.${badge.metric}`));
+  const failure = error ?? metric.error;
+  if (failure !== null)
+    return (
+      <>
+        {children(null)}
+        <BlockFailure error={failure} />
+      </>
+    );
+  if (
+    data === undefined ||
+    data === null ||
+    brand === undefined ||
+    metric.data === undefined
+  )
+    return children(null);
+  return children(
+    <span data-badge className="badge ml-auto tabular-nums">
+      {formatValue(data, metric.data.format, brand)}
+    </span>,
+  );
+}
+
+const listeners = new Set<() => void>();
+const sessionPreferences = new Map<string, string>();
+function subscribeRailPreferences(listener: () => void) {
+  listeners.add(listener);
+  window.addEventListener("storage", listener);
+  return () => {
+    listeners.delete(listener);
+    window.removeEventListener("storage", listener);
+  };
+}
+
+export function useRailPreference(preference: string) {
+  const key = `mb-page-rail:${preference}`;
+  const value = useSyncExternalStore(subscribeRailPreferences, () => {
+    const session = sessionPreferences.get(key);
+    if (session !== undefined) return session;
+    try {
+      return localStorage.getItem(key) ?? "";
+    } catch {
+      return "";
+    }
+  });
+  return [
+    value,
+    (next: string) => {
+      try {
+        if (next) localStorage.setItem(key, next);
+        else localStorage.removeItem(key);
+        sessionPreferences.delete(key);
+      } catch {
+        sessionPreferences.set(key, next);
+      }
+      for (const listener of listeners) listener();
+    },
+  ] as const;
+}
+
+type ShellGroup = Shell["groups"][number];
+
+function PageGroup({
+  group,
+  compact,
+  filters,
+  first,
+  viewer,
+}: {
+  group: ShellGroup;
+  compact: boolean;
+  filters: PageFilters | undefined;
+  first: boolean;
+  viewer: string;
+}) {
+  const path = useLocation({ select: (location) => location.pathname });
+  const lists = useId();
+  const [collapsed, setCollapsed] = useRailPreference(
+    `group:${viewer}:${group.name}`,
+  );
+  // The fold lives in the open column only: the rail shows every
+  // destination, with a line between groups, and keeps the fold for later.
+  const expanded = compact || collapsed !== "closed";
+  return (
+    <section
+      aria-label={group.name}
+      className={
+        compact && !first ? "mt-1.5 border-t border-border pt-3" : undefined
+      }
+    >
+      {!compact && (
+        <button
+          type="button"
+          aria-expanded={expanded}
+          aria-controls={lists}
+          className={`${NAV_HEADING} flex w-full cursor-pointer items-center justify-between gap-2 rounded-nav-item text-left hover:text-ink pointer-coarse:min-h-(--tap) ${first ? "pt-0" : ""}`}
+          onClick={() => {
+            setCollapsed(expanded ? "closed" : "");
+          }}
+        >
+          <span className="min-w-0 truncate">{group.name}</span>
+          <ChevronRight
+            size={14}
+            strokeWidth={1.75}
+            aria-hidden="true"
+            className={expanded ? "shrink-0 rotate-90" : "shrink-0"}
+          />
+        </button>
+      )}
+      <ul
+        id={lists}
+        hidden={!expanded}
+        className={expanded ? "flex flex-col" : undefined}
+      >
+        {expanded &&
+          group.pages.map((page) => {
+            if (page.app === "goals")
+              return (
+                <li key="app:goals" className="flex items-center">
+                  <Link
+                    to="/goals"
+                    title={compact ? "Goals" : undefined}
+                    className={`${NAV_ROW} flex-1 ${compact ? "justify-center" : ""}`}
+                    activeProps={{ "aria-current": "page" }}
+                  >
+                    <Target
+                      size={17}
+                      strokeWidth={1.65}
+                      aria-hidden="true"
+                      className="shrink-0"
+                    />
+                    <span
+                      className={
+                        compact ? "sr-only" : "min-w-0 flex-1 truncate"
+                      }
+                    >
+                      Goals
+                    </span>
+                  </Link>
+                </li>
+              );
+            const Icon = pageIcon(page);
+            const link = (count: ReactNode) => (
+              <Link
+                to="/pages/$"
+                params={{ _splat: page.path }}
+                title={compact ? page.title : undefined}
+                className={`${NAV_ROW} flex-1 aria-[current=true]:font-medium aria-[current=true]:text-ink ${compact ? "justify-center aria-[current=true]:bg-sunken" : ""}`}
+                aria-current={
+                  path === pageAddress(page.path)
+                    ? "page"
+                    : subPageOpen(page.subpages, path)
+                      ? "true"
+                      : undefined
+                }
+                activeOptions={{ exact: true }}
+                activeProps={{}}
+              >
+                <Icon
+                  size={16}
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                  className="shrink-0"
+                />
+                <span
+                  className={compact ? "sr-only" : "min-w-0 flex-1 truncate"}
+                >
+                  {page.title}
+                </span>
+                {count}
+              </Link>
+            );
+            return (
+              <li key={page.path} className="flex flex-wrap items-center">
+                {!compact && page.badge !== null && filters !== undefined ? (
+                  <Count badge={page.badge} filters={filters}>
+                    {link}
+                  </Count>
+                ) : (
+                  link(null)
+                )}
+                <SubPages subpages={page.subpages} compact={compact} />
+              </li>
+            );
+          })}
+      </ul>
+    </section>
+  );
+}
+
+/**
+ * The team the Team switcher shows: the `team` in the home's address, else
+ * the one this browser saved. The home's Your team, the sidebar's Pages and
+ * the Metrics Book all follow it.
+ */
+export function useTeamChoice() {
+  const shell = useQuery(shellQuery);
+  const { data: me } = useQuery(meQuery);
+  const home = useQuery({
+    ...ownHomeQuery,
+    enabled: me?.kind === "person",
+  });
+  const homeTeam = useLocation({
+    select: (location) =>
+      location.pathname === "/" ? location.search.team : undefined,
+  });
+  const viewer = me?.kind === "person" ? `person:${me.id}` : "anonymous";
+  const [saved, saveTeam] = useRailPreference(`team:${viewer}`);
+  // Entity pages are reached from their table rows.
+  const groups = (shell.data?.groups ?? [])
+    .map((group) => ({
+      ...group,
+      pages: group.pages.filter((page) => !page.path.includes("[")),
+    }))
+    .filter((group) => group.pages.length > 0);
+  const pageTeams = new Set(groups.flatMap((group) => group.teams ?? []));
+  const curated =
+    me?.kind === "person" && !home.data?.fallback
+      ? (home.data?.sections ?? [])
+      : [];
+  const choices = new Map(
+    curated.map((team) => [team.role, team.heading ?? sentence(team.role)]),
+  );
+  for (const team of pageTeams)
+    if (!choices.has(team)) choices.set(team, sentence(team));
+  const selected =
+    typeof homeTeam === "string" && choices.has(homeTeam)
+      ? homeTeam
+      : choices.has(saved)
+        ? saved
+        : "";
+  return {
+    shell,
+    me,
+    groups,
+    curated,
+    choices,
+    selected,
+    homeTeam,
+    viewer,
+    saveTeam,
+  };
+}
+
+/** Team preferences change how the server-provided Pages links are grouped. */
+export function ShellPages({ compact = false }: { compact?: boolean }) {
+  const filters = usePageFilters();
+  const navigate = useNavigate();
+  const {
+    me,
+    groups: all,
+    curated,
+    choices,
+    selected,
+    homeTeam,
+    viewer,
+    saveTeam,
+  } = useTeamChoice();
+  // The Metrics Book sits at the bottom of the sidebar, below Pages.
+  const groups = all.filter((group) => group.book !== true);
+  const shown = groups.filter(
+    (group) =>
+      selected === "" ||
+      group.teams === undefined ||
+      group.teams.includes(selected),
+  );
+  return (
+    <>
+      {me !== undefined && choices.size > 0 && (
+        <TeamSwitcher
+          compact={compact}
+          teams={choices}
+          selected={selected}
+          onChange={(team) => {
+            saveTeam(team);
+            const curatedChoice = curated.some(({ role }) => role === team);
+            if (curatedChoice || homeTeam || (!team && curated.length > 0))
+              void navigate({
+                to: "/",
+                search: { team: curatedChoice ? team : undefined },
+              });
+          }}
+        />
+      )}
+      {shown.length > 0 && (
+        <nav aria-label="Pages" className={compact ? "space-y-1" : undefined}>
+          {shown.map((group, index) => (
+            <PageGroup
+              key={group.name}
+              group={group}
+              compact={compact}
+              filters={filters}
+              first={index === 0}
+              viewer={viewer}
+            />
+          ))}
+        </nav>
+      )}
+    </>
+  );
+}
+
+function TeamSwitcher({
+  compact,
+  teams,
+  selected,
+  onChange,
+}: {
+  compact: boolean;
+  teams: Map<string, string>;
+  selected: string;
+  onChange: (team: string) => void;
+}) {
+  const options = (
+    <>
+      <option value="">All teams</option>
+      {[...teams].map(([id, label]) => (
+        <option key={id} value={id}>
+          {label}
+        </option>
+      ))}
+    </>
+  );
+  const change = (event: ChangeEvent<HTMLSelectElement>) => {
+    onChange(event.target.value);
+  };
+  if (!compact)
+    return (
+      <Select
+        className="team-switcher -mx-0.5 mb-1 w-[calc(100%+0.25rem)]"
+        aria-label="Team"
+        value={selected}
+        onChange={change}
+      >
+        {options}
+      </Select>
+    );
+  return (
+    <Select
+      className={`${NAV_ROW} w-full justify-center`}
+      triggerIcon={<UsersRound size={16} strokeWidth={1.75} />}
+      aria-label="Team"
+      title={teams.get(selected) ?? "All teams"}
+      value={selected}
+      onChange={change}
+    >
+      {options}
+    </Select>
+  );
+}

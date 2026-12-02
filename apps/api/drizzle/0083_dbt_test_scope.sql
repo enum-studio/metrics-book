@@ -1,0 +1,2 @@
+ALTER TABLE "catalog_dbt_test" ADD COLUMN "datasets" text[];--> statement-breakpoint
+ALTER TABLE "catalog_dbt_test" ADD CONSTRAINT "catalog_dbt_test_datasets_check" CHECK ("catalog_dbt_test"."datasets" is null or (cardinality("catalog_dbt_test"."datasets")>=1 and cardinality("catalog_dbt_test"."datasets")<=128 and array_position("catalog_dbt_test"."datasets",null) is null and octet_length("catalog_dbt_test"."datasets"::text)<=8192));

@@ -1,0 +1,11 @@
+Model orders {
+  type: 'table'
+  data_source_name: 'serve'
+  table_name: 'marts.fct_orders'
+  dimension id {
+    label: 'Id'
+    type: 'text'
+    primary_key: true
+    definition: @sql {{ #SOURCE.id }};;
+  }
+}

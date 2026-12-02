@@ -1,0 +1,157 @@
+---
+// /ask/api/: the REST API. Routes, bodies, fields and counts come from
+// apps/api/openapi.json, generated from the routes: POST /api/v1/query (its
+// request body and 200 answer), GET /api/v1/query-results/{id}, the Refusal
+// schema and the count of /api/v1 paths. The refusal's text is
+// apps/api/src/services/codes.ts (dataset_not_found). Service accounts and
+// their tokens: apps/docs guides/service-accounts.md and
+// apps/api/src/auth/service-accounts.ts (10 minutes).
+// test_ask_pages.py holds these against the code.
+import Closing from "../../components/Closing.astro";
+import Page from "../../components/Page.astro";
+import Code from "../../components/ask/Code.astro";
+import KeyRows from "../../components/ask/KeyRows.astro";
+import Faq from "../../components/product/Faq.astro";
+import FeatureRow from "../../components/product/FeatureRow.astro";
+import FeatureRows from "../../components/product/FeatureRows.astro";
+import Follow from "../../components/product/Follow.astro";
+import Lead from "../../components/product/Lead.astro";
+import ProductHero from "../../components/product/ProductHero.astro";
+import SecurityGrid from "../../components/product/SecurityGrid.astro";
+import WorksWith from "../../components/product/WorksWith.astro";
+import { LINKS } from "../../links";
+
+const title = "API: the governed metrics for your own tools | Metrics Book";
+const description =
+  "REST routes under /api/v1 for queries, metrics, datasets, search and lineage, described by an OpenAPI document. A script signs in as a service account declared in git.";
+
+const request = `<b>POST</b> /api/v1/query
+<span class="p">Authorization: Bearer …</span>
+{
+  "dataset": "ecommerce_sales",
+  "aql": "explore { measures { total_net_sales_excl_vat } }",
+  "limit": 1000
+}`;
+
+const answer = `{
+  <b>"result_id"</b>: …,
+  <b>"columns"</b>: [{ "fieldName": "total_net_sales_excl_vat", "isMeasure": true, … }],
+  <b>"result"</b>: { "fields": […], "records": [[…]] },
+  <b>"total_rows"</b>: …,
+  <b>"has_more"</b>: false,
+  <b>"next_cursor"</b>: null,
+  <b>"csv_url"</b>: …,
+  <b>"warnings"</b>: [],
+  <b>"request_id"</b>: …,
+  <b>"sql_hash"</b>: …
+}`;
+
+const routes = [
+  ["POST /api/v1/query", "run AQL on a dataset", "query"],
+  ["GET /api/v1/query-results/{id}", "a later page", "get_query_page"],
+  ["GET /api/v1/metrics/{name}", "a metric's definition", "get_metric"],
+  ["GET /api/v1/datasets/{name}", "the fields to query", "get_dataset"],
+  ["GET /api/v1/search", "find by words", "search"],
+  ["GET /api/v1/lineage/{node}", "where it comes from", "trace_lineage"],
+] as const;
+
+const account = `- name: reporting
+  owner: data@example.com
+  roles: [viewer]
+  attributes: {}
+  credential_kinds: [<b>key_pair</b>]
+  max_key_age_days: 90`;
+
+const pages = `<b>GET</b> /api/v1/query-results/{id}?cursor=…&amp;page_size=100
+{
+  <b>"result_id"</b>: …,
+  <b>"columns"</b>: […],
+  <b>"result"</b>: { "fields": […], "records": [[…]] },
+  <b>"total_rows"</b>: …,
+  <b>"next_cursor"</b>: …,
+  <b>"csv_url"</b>: …,
+  <b>"csv_expires_at"</b>: …
+}`;
+
+const refusal = `<b>POST</b> /api/v1/query { "dataset": "ecommerce_salse", … }
+{
+  <b>"error"</b>: "dataset_not_found",
+  <b>"message"</b>: "No dataset by that name is available to you. Ask for the list of datasets you can use.",
+  <b>"field"</b>: "dataset",
+  <b>"value"</b>: …,
+  <b>"rule"</b>: …,
+  <b>"suggestion"</b>: "List the datasets you can use, then ask for one of them by name."
+}`;
+
+const faq = [
+  {
+    q: "Is the API the same as the connector?",
+    a: "The same services, access check and audit log, so a route and the tool beside it return the same answer. Their tokens differ: a REST token does not open the connector.",
+  },
+  {
+    q: "How long does a token last?",
+    a: "A service account's key pair trades for a 10-minute token. An API key lasts at most 90 days, and the server keeps only its SHA-256 digest.",
+  },
+  {
+    q: "Can it run raw SQL?",
+    a: "No. A query is AQL against a named dataset, and raw SQL is refused. Compiled SQL is never returned either; an answer carries its hash.",
+  },
+  {
+    q: "Can a script change a metric through the API?",
+    a: "No. No route writes or deletes a metric, term, report, policy or pipeline. Those change in git, through a reviewed pull request.",
+  },
+];
+---
+
+<Page title={title} description={description} path="/ask/api/">
+  <ProductHero
+    eyebrow="API"
+    title="A REST API for your governed metrics"
+    cta={{ label: "Start with the quickstart", href: LINKS.quickstart }}
+    link={{ label: "Read the API reference", href: LINKS.apiAndMcp }}
+  >
+    Your scripts, notebooks and apps call the same service as the connector, under /api/v1, and get the same number.
+    <Fragment slot="show">
+      <Code name="A query, as your tool sends it" html={request} />
+      <Code name="The answer, shortened" html={answer} />
+    </Fragment>
+  </ProductHero>
+
+  <Lead id="how" title="Every route answers like the connector">
+    An OpenAPI document, generated from the routes, describes 131 paths under /api/v1.
+    <Follow slot="thread"><code>total_net_sales_excl_vat</code> read and queried by your own code</Follow>
+    <KeyRows slot="show" name="Some routes, beside their connector tools" rows={routes} />
+  </Lead>
+
+  <FeatureRows id="features" title="Built for code that runs on its own">
+    <Fragment slot="intro">A script gets its own identity, reads stored results and branches on refusal codes.</Fragment>
+    <FeatureRow id="accounts" title="Give each script its own identity">
+      Declare a service account in git with its own roles; its private key never leaves the caller's machine.
+      <Code slot="show" name="access/service_accounts.yml, an example" html={account}>
+        A key pair trades for a 10-minute token. An API key lasts at most 90 days, and the server keeps only its digest.
+      </Code>
+    </FeatureRow>
+    <FeatureRow id="pages" title="Page through a stored result">
+      A result is kept for up to 24 hours, so the next page or the CSV never runs the query again.
+      <Code slot="show" name="Reading a later page, shortened" html={pages} />
+    </FeatureRow>
+    <FeatureRow id="refusals" title="Branch on a stable refusal code">
+      Every refusal carries a code, a message, and the field, value, rule and suggestion where it is safe to say them.
+      <Code slot="show" name="A refused query" html={refusal} />
+    </FeatureRow>
+  </FeatureRows>
+
+  <WorksWith
+    items={[
+      { name: "anfra", role: "Compiles and runs each query" },
+      "Cerbos",
+      { name: "Postgres", role: "Stores results and the audit log" },
+    ]}
+  />
+
+  <SecurityGrid />
+
+  <Faq items={faq} />
+
+  <Closing />
+</Page>

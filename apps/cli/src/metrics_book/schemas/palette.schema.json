@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "A palette file, project format 1",
+  "description": "A palette's colours by role for light and dark mode, optionally extending another palette and overriding only the roles it changes (docs/design/palettes.md).",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "extends": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_-]{0,39}$",
+      "patternErrorMessage": "a palette name is lowercase letters, digits, hyphens and underscores, like harbor"
+    },
+    "light": { "$ref": "#/$defs/mode" },
+    "dark": { "$ref": "#/$defs/mode" }
+  },
+  "$defs": {
+    "solid": {
+      "type": "string",
+      "pattern": "^#[0-9a-fA-F]{6}$",
+      "patternErrorMessage": "a colour is # and six hex digits, like #2a78d6"
+    },
+    "tint": {
+      "type": "string",
+      "pattern": "^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$",
+      "patternErrorMessage": "a colour is # and six hex digits, with two more for transparency, like #15171a1a"
+    },
+    "mode": {
+      "description": "Every role of one mode. cat is the eight categorical colours in order and seq the seven sequential ones, light to dark in light mode and dark to light in dark mode.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "cat": {
+          "type": "array",
+          "minItems": 8,
+          "maxItems": 8,
+          "items": { "$ref": "#/$defs/solid" }
+        },
+        "seq": {
+          "type": "array",
+          "minItems": 7,
+          "maxItems": 7,
+          "items": { "$ref": "#/$defs/solid" }
+        }
+      },
+      "patternProperties": {
+        "^(page|surface|surface-raised|sunken|ink|ink-secondary|ink-muted|accent|accent-ink|chart-text|chart-grid|chart-axis|nav-highlight|badge-ink|current|previous|plan|better|worse|warning)$": {
+          "$ref": "#/$defs/solid"
+        },
+        "^(border|input|accent-soft|badge|better-soft|worse-soft|warning-soft)$": {
+          "$ref": "#/$defs/tint"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,11 @@
+# template: ecommerce@1
+title: 2026 marketing plan
+objective: Grow new customers within the marketing budget and acquisition cost target.
+root: total_marketing_spend_excl_vat
+show:
+  total_marketing_spend_excl_vat:
+    - number_of_new_customers
+    - customer_acquisition_cost_excl_vat
+guardrails: []
+levels:
+  customer_acquisition_cost_excl_vat: 37.5

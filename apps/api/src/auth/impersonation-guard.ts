@@ -1,0 +1,176 @@
+import type { MiddlewareHandler } from "hono";
+import { APIError } from "better-auth/api";
+import { describeError } from "./database-errors.js";
+import type { Auth } from "./auth.js";
+import {
+  withImpersonationSession,
+  withStaticSessionLookup,
+} from "./impersonation-session.js";
+import type { AppEnv } from "../app.js";
+import { isScreenPath } from "../spa/spa.js";
+
+// Query POST is a read. New operations stay closed until reviewed here.
+function readOperation(method: string, path: string) {
+  if (method === "POST") return path === "/api/v1/query";
+  if (method !== "GET" && method !== "HEAD") return false;
+  return (
+    (isScreenPath(path) &&
+      !path.startsWith("/admin") &&
+      !path.startsWith("/settings")) ||
+    [
+      "/report-frame",
+      "/api/v1/me",
+      "/api/v1/me/home",
+      // The sidebar's and the home's pages, as the person viewed sees them.
+      "/api/v1/shell",
+      "/api/v1/curation/teams",
+      "/api/auth/impersonation/context",
+      "/api/v1/catalog/tree",
+      "/api/v1/catalog/models",
+      "/api/v1/catalog/models/folders",
+      "/api/v1/search",
+      "/api/v1/reports",
+    ].includes(path) ||
+    /^\/api\/v1\/(?:metrics\/[^/]+(?:\/values)?|datasets\/[^/]+|terms\/[^/]+|lineage\/[^/]+|curation\/teams\/[^/]+|reports\/.+\.html(?:\/(?:definition|preview))?|query-results\/[^/]+)$/.test(
+      path,
+    ) ||
+    // The usage chips and questions the person would see; the usage report,
+    // pins, saved folders and question docs gaps stay refused.
+    /^\/api\/v1\/(?:usage(?:\/(?:metric|dataset|model|source|page|report)\/.+)?|questions(?:\/(?:summary|answers|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}))?)$/.test(
+      path,
+    )
+  );
+}
+function operationName(method: string, path: string) {
+  const auth = [
+    "list-sessions",
+    "revoke-session",
+    "revoke-sessions",
+    "revoke-other-sessions",
+    "oauth2/token",
+    "oauth2/authorize",
+    "device/code",
+    "dev/sign-in",
+    "impersonation/start",
+    "get-session",
+  ].find((name) => path === `/api/auth/${name}`);
+  const area = [
+    "query",
+    "query-results",
+    "catalog",
+    "metrics",
+    "datasets",
+    "terms",
+    "reports",
+    "search",
+    "lineage",
+    "downloads",
+    "usage",
+    "questions",
+    "me",
+    "shell",
+    "admin",
+    "ops",
+  ].find(
+    (name) => path === `/api/v1/${name}` || path.startsWith(`/api/v1/${name}/`),
+  );
+  return `${method} ${auth ? `/api/auth/${auth}` : area ? `/api/v1/${area}` : ["/consent", "/device"].includes(path) ? path : "unlisted_operation"}`;
+}
+export function impersonationGuard(
+  auth: Auth,
+  boundBody: MiddlewareHandler,
+): MiddlewareHandler<AppEnv> {
+  return async (c, next) => {
+    if (!c.req.header("cookie")) return next();
+    // The asset route still verifies its session and serves only loaded files.
+    if (
+      ["GET", "HEAD"].includes(c.req.method) &&
+      /^\/assets\/[^/]+$/.test(c.req.path)
+    )
+      return withStaticSessionLookup(() => next());
+    if (c.req.path.startsWith("/brand/") || c.req.path.startsWith("/docs/"))
+      return next();
+    if (
+      c.req.path === "/api/auth/impersonation/stop" &&
+      c.req.method === "POST"
+    ) {
+      await boundBody(c, async () => {
+        c.res = await auth.handler(c.req.raw);
+      });
+      return c.res;
+    }
+    const headers = new Headers(c.req.raw.headers);
+    headers.set("x-request-id", c.get("requestId"));
+    // Cookie context still constrains a request that also sends a bearer token.
+    headers.delete("authorization");
+    let context;
+    try {
+      context = await auth.api.impersonationEntry({ headers });
+    } catch (error) {
+      if (error instanceof APIError && error.status === "UNAUTHORIZED")
+        return next();
+      auth.logger.error(
+        "Impersonation context could not be checked",
+        describeError(error),
+      );
+      return c.json({ error: "unavailable" }, 503);
+    }
+    if (context === null) return next();
+    c.header("Cache-Control", "no-store");
+
+    if (c.req.path === "/api/auth/sign-out" && c.req.method === "POST") {
+      await boundBody(c, async () => {});
+      const stopped = await auth.api.impersonationStop({
+        headers,
+        body: { sign_out: true },
+        asResponse: true,
+      });
+      return stopped;
+    }
+    if ("unavailable" in context) return c.json({ error: "unavailable" }, 503);
+    if ("ended" in context) {
+      if (c.req.header("authorization") === undefined) {
+        if (
+          c.req.method === "GET" &&
+          c.req.path === "/api/auth/impersonation/context"
+        )
+          return auth.handler(c.req.raw);
+        if (["GET", "HEAD"].includes(c.req.method) && isScreenPath(c.req.path))
+          return withStaticSessionLookup(() => next(), true);
+      }
+      await auth.pool.query("select impersonation_refusal($1,$2,$3)", [
+        context.id,
+        c.get("requestId"),
+        operationName(c.req.method, c.req.path),
+      ]);
+      return c.json(
+        { error: "forbidden", code: "access.impersonation_read_only" },
+        403,
+      );
+    }
+    c.set("impersonationPrincipal", context.principal);
+    c.set("auditPrincipal", context.principal);
+    const allowed =
+      !c.req.header("authorization") && readOperation(c.req.method, c.req.path);
+    await auth.pool.query("select impersonation_record($1,$2,$3)", [
+      context.principal.connection?.id,
+      c.get("requestId"),
+      JSON.stringify({
+        action: "browser_operation",
+        resource_kind: "operation",
+        resource_id: operationName(c.req.method, c.req.path),
+        decision: allowed ? "allow" : "deny",
+        status: allowed ? "ok" : "access.impersonation_read_only",
+      }),
+    ]);
+    if (!allowed)
+      return c.json(
+        { error: "forbidden", code: "access.impersonation_read_only" },
+        403,
+      );
+    const session = context.principal.connection;
+    if (session?.kind !== "session")
+      throw new Error("Impersonation has no target session");
+    await withImpersonationSession(session.id, () => next());
+  };
+}

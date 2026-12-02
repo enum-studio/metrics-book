@@ -1,0 +1,1067 @@
+# anfra 0.24.0 on the Parquet hand-off
+
+The core pins anfra 0.24.0 and SDK 0.24.0 together. The image's multi-platform
+digest is `sha256:3069516e661de41df1a0f8a60bfbd71304e93e6ad5b3edbe4f9baf93dc3e8f41`.
+The earlier measurements below describe 0.14.2 unless dated otherwise.
+
+## Serve the sidecars from the image
+
+Compose project images extract the pinned anfra sidecars at build time from an
+empty project with the network disabled. The image holds the root-owned,
+read-only executables under `/home/anfra/.anfra/sidecars`. Repository state and logs
+go on the private, non-executable 256 MiB tmpfs at
+`/home/anfra/.anfra/repos`. The credential tmpfs is separate.
+
+On the ecommerce demo after a restart and three identical queries, anfra's
+steady working set fell from about 507 MiB to 220 MiB. The result rows matched
+across both runs. The difference is mostly the space previously occupied by the
+unpacked executables on tmpfs.
+
+An older generated Compose file still mounts the whole anfra home. It masks
+the baked sidecars and anfra extracts them there at startup as before. Use
+`mb upgrade` to refresh the generated Compose file and rebuild the project
+image before starting with the smaller mount. The Railway image and standalone
+upstream-image helpers keep their existing startup behavior.
+
+## AQL compiler v1 stays, 24 November 2026
+
+The core keeps anfra's legacy AQL compiler (v1, the default). Martin approved
+v2 on 24 November if it agreed with the rest of the setup; it does not yet.
+On 0.22.0 with `aql.compiler.version: v2` in the repository's `.anfra/config.yml`:
+
+- The 343 pinned daily, total and golden answers of `test_anfra_upgrade.py`
+  match v1 byte for byte on DuckDB, though every compiled SQL changes.
+- The issue 122 shape answers correctly on v2.
+- The 580 grouped pairs v1 refuses with 500 answer 422 `query_invalid`, which
+  the API could map to 400 `invalid_query`.
+- 21 grouped answers keep their values, but datetime members change from
+  `2026-09-06 04:56:00.816508` to `2026-09-06T04:56:00.816508Z`.
+- v2 answers 500 `internal_server_error` ("column not in scope") for an `or`
+  or `and` filter across two models on a `one_way` join, a shape v1 answers
+  today (`apps/api` "decides both values of or channel"). Reported upstream as
+  [issue 167](https://github.com/holistics/anfra/issues/167) with a
+  self-contained repro.
+- v2 refuses the unnamed `explore { measures { 1 } }` with 422; a named field
+  answers on both.
+
+The candidate is kept on branch `k4/anfra-v2` and is not merged. This stops
+being right when a pinned anfra answers issue 167's shape on v2: then switch,
+with the 422 mapping, the regenerated grouped pin and the datetime readers
+proven. Recheck at each pin bump.
+
+## Upgrade on 30 November 2026
+
+The [0.24.0 probe record](anfra/upgrade_0_24.md) answers the five upgrade questions.
+0.23.0 and 0.24.0 add no core API operation, listener, process or cache change.
+The parsers drop the three new answer fields: a query column's `expression`
+and `models`, and a dataset's `relationships`.
+anfra now describes a bare dataset metric as a measure with its label and
+`semantic_type: number`; the readers that find dataset metrics accept both shapes.
+v1 stays: issue 167 is still open.
+
+### What could move to anfra
+
+Nothing can move yet. anfra 0.24.0 has no field grants or masking, and its
+sidecar compile call forwards no user attributes, so the API keeps row rules
+(`row-plan.ts`), masking (`masked-plan.ts`, `services/query-masking.ts`) and the
+passthrough refusal (`passthrough.ts`).
+One new field could help later, never decide: a measure column's `models`
+names the models anfra says it aggregates. Masking could compare it with the
+models the compiled plan reads and refuse a disagreement. The plan stays the
+authority. Recommendation: no change now; reconsider when anfra ships field
+grants or forwards user attributes, and check both at each pin bump.
+
+One workaround anfra has made unnecessary: the query service rewrites ad hoc
+dimension columns named like a dataset metric or model measure into measures
+before it looks for repeated totals (anfra 0.14.2's shape). anfra 0.24.0
+reports both as measures. Recommendation: remove the rewrite in a follow-up
+once a full run shows no query shape still reaches it.
+
+## Upgrade on 20 November 2026
+
+The [0.22.0 probe record](anfra/upgrade_0_22.md) answers the five upgrade questions.
+A maintainer approved reading date values by their semantic type on 20 November.
+The API validates date cells without changing their physical encoding.
+Readers compare and format calendar dates by semantic type and query grain.
+The existing golden expectations and datetime values stay unchanged.
+Result caching is disabled process-wide; the API supplies the baked project week start.
+A maintainer owns the security review.
+
+## Upgrade on 7 November 2026
+
+Read the upstream release notes for
+[0.15.0](https://github.com/holistics/anfra/releases/tag/v0.15.0),
+[0.15.1](https://github.com/holistics/anfra/releases/tag/v0.15.1),
+[0.16.0](https://github.com/holistics/anfra/releases/tag/v0.16.0),
+[0.17.0](https://github.com/holistics/anfra/releases/tag/v0.17.0) and
+[0.18.0](https://github.com/holistics/anfra/releases/tag/v0.18.0).
+
+- Validation passes no explicit globs for either the template or the example.
+  Each contains 32 AML files and 8 datasets. The new 100-glob limit does not
+  limit either root; file counts are not glob counts.
+- The existing UID 1000, read-only root and 64 MiB writable `/tmp` support the
+  private sidecar sockets and canal-query's Unix socket. The executable home
+  tmpfs stays private to UID 1000. Networks, mounts and operation allowlists
+  stay as before; the api remains the only data-request path to anfra.
+- `core.status` now has `repo` and `server`, with health in `server.state` and
+  sidecars in `server.sidecars`. The engine reads that shape. Public health
+  still exposes only a boolean; repository ids and log paths stay internal.
+  A stopped server's `anfra status --json` reports `not_running` and exits 1.
+- Monitoring reads API health and exported counters, not anfra log fields.
+  Its alerts need no change for the upstream structured log-field changes.
+- SDK errors now use `DataAppError` and the upstream `fromHttpStatus` helper.
+  Delete the two assignments that forced `QueryError.name` after minification;
+  the new SDK carries its error identity itself.
+- Both relationship declaration orders now honor `with_relationships` on
+  real data. Delete `relationship_order_unsupported` and its generated
+  guidance. The formerly rejected cycle fixture also validates and answers
+  across all three models; keep that real query as the upstream contract.
+- [Upstream issue 122](https://github.com/holistics/anfra/issues/122) remains
+  open and records the same two-model-filter 500 on 0.18.0. v2 answers it on
+  0.22.0, but v1 stays (above). Keep the existing conservative handling of
+  composite filters. No query is rewritten here.
+
+The allowlist security test changes only its named version and exact version
+expectation. It admits no additional operation or body key. The status parser
+test names the new upstream fields and refuses an unknown health state.
+The E2E status assertion also reads `answer.server.state`; its exact HTTP 200
+and `healthy` requirements and its repository assertion stay unchanged.
+
+The rerun of `stack/probe/run_probe.py` passed all 17 observations, including
+every data-path criterion. DuckDB remains v1.4.2. At 84,875 orders, monthly
+sales took p50 23.8 ms and p95 29.2 ms over 20 queries. The refreshed API
+fixtures and `anfra/probe.json` record 0.18.0. The read-only DSN is still needed,
+configuration is still read on every request, and unaliased dataset metrics
+still report `adhoc: true` and `isMeasure: false`. Keep those compatibility
+paths. `show` still omits dataset tags, so keep the governed dataset catalog.
+
+The security review covers B3 and B5. It found no new route, outbound
+destination, data disclosure, database grant or container privilege. The
+semantic API suite passes all 85 tests, including the unchanged allowlist
+protections. Historical measurements of log disclosure below remain dated
+0.14.2; the upgrade makes no claim of improved log secrecy.
+
+The browser run also exposed a preview fixture mismatch: it stored only an
+`admin` preview although the report's first matching audience is `viewer`.
+The isolated rerun reproduced the 404. Store the fixture for `viewer`; keep
+every assertion and the production role selection unchanged.
+
+The isolated preview security run reproduced both 503-count failures in
+700.04 seconds. All 16 previews per warehouse passed. Each case's only 503
+was `GET /health` before anfra listened: 3.099 seconds earlier on DuckDB and
+3.247 seconds earlier on Postgres. Health recovered after 10.089 and 10.084
+seconds respectively, before fixture enrollment and the chain. Host
+one-minute load ranged from 4.356 to 11.414, with median 6.816.
+Evidence: `.metrics_book/state/i-9rl3/preview-isolated/startup-report.md`,
+timestamped API and anfra logs, and `host-load.jsonl` in that directory.
+
+`mb dev up` starts the API before the final compose start of anfra. Its
+container healthcheck tests database readiness only, while public readiness
+correctly returns 503 until both database and anfra answer. The security test
+counts logs from container creation and includes those startup health calls.
+An upstream start-time regression is not established by this measurement.
+Keep public readiness semantics unchanged. Martin approved separate recording
+of pre-chain health 503s under Rule 13 on 7 November 2026: "Yes, scope it".
+The exact patch at
+`.metrics_book/state/i-9rl3/proposed-preview-startup-scope.patch` is applied.
+Only `GET /health` 503s strictly before the preview chain starts are recorded
+as `startup_health_503` instead of counted. Every other 503, including health
+during the previews, still fails the unchanged zero-429/499/503 assertion.
+
+After merging `build/phase-8` at `b35de189`, the approved test passes on both
+warehouses. Each runs all 16 previews and records one startup health 503.
+No 503 is counted during the preview chain, and no API error or unavailable
+audit event is recorded. The direct run and the full stack run agree.
+Evidence: `.metrics_book/state/i-9rl3/landing/{preview,full-e2e}/preview-evidence/`.
+
+Phases 10 and 11 need these pins, the status parser and report-host error
+changes at their next forward merge. Phases 9 and 12 still use 0.13.3 and need
+the image, API SDK, status parser, shipped compose and project documentation
+changes when they merge main. Their current manifests have no web SDK pin;
+any report host they add must use the new error contract. Reinstall the
+lockfile and regenerate shipped assets after resolving each merge.
+
+### Approved grouped August answers
+
+Martin approved the additional grouped answers on 7 November 2026. Under
+anfra 0.18.0, a count over no rows is 0 rather than null. Metrics built on
+that count follow: returning customers is 0, cart abandonment is 1 for a
+session with carts and no completed checkout, and plan variance is -1 on
+zero actuals. No previously returned number changes and no row is removed.
+
+The 8 November decision below supersedes the cart-abandonment entry and
+its explanation. The other eleven entries remain approved.
+
+The comparison uses the same scale 0.1 sample marts, ending 24 October 2026,
+and 519 grouped queries filtered to August 2026. It changes 150 metric and
+breakdown contexts across these 12 metrics. The counts are metric answers
+across distinct queries, not unique days.
+
+| Metric | Contexts | Null to number | Added numeric | Added null | New number |
+|---|---:|---:|---:|---:|---:|
+| `ecommerce_customers.average_number_of_orders_per_customer` | 11 | 0 | 0 | 205 | none |
+| `ecommerce_customers.median_days_to_second_order` | 11 | 0 | 0 | 205 | none |
+| `ecommerce_customers.number_of_new_customers` | 11 | 0 | 0 | 205 | none |
+| `ecommerce_customers.number_of_ordering_customers` | 11 | 0 | 0 | 205 | none |
+| `ecommerce_customers.number_of_returning_customers` | 17 | 1820 | 205 | 0 | 0 |
+| `ecommerce_customers.plan_variance_of_number_of_new_customers` | 22 | 3394 | 0 | 0 | -1 |
+| `ecommerce_customers.repeat_purchase_rate_within_365_days` | 11 | 0 | 0 | 205 | none |
+| `ecommerce_customers.repeat_purchase_rate_within_90_days` | 11 | 0 | 0 | 205 | none |
+| `ecommerce_customers.returning_customer_rate` | 11 | 0 | 0 | 205 | none |
+| `ecommerce_marketing.plan_variance_of_total_marketing_spend_excl_vat` | 7 | 9 | 0 | 0 | -1 |
+| `ecommerce_sales.plan_variance_of_total_net_sales_excl_vat` | 23 | 40 | 0 | 0 | -1 |
+| `ecommerce_site.cart_abandonment_rate` | 4 | 278 | 0 | 0 | 1 |
+
+There are 5,541 null-to-number changes and 1,640 added rows: 205 numeric
+answers and 1,435 null answers. The original 265 daily additions below
+remain separate from this grouped scope. The query selection is recorded
+in `stack/e2e/anfra_grouped_queries.json`. The expected changes below pin
+its hash and each metric's exact dimension members, metric batches and
+changed values. Numeric hashes compare exact decimals across warehouse
+serializations; datetime members compare the same UTC instant.
+
+Evidence: `.metrics_book/state/i-9rl3/grouped-probe/{old,new,changes}.json`
+and `report.md`. The repeated comparison on both warehouses matches every
+recorded count and change hash, with no changed existing number or removed
+row. Its evidence is
+`.metrics_book/state/anfra-grouped-upgrade/{duckdb,postgres}/`.
+
+### Warning identity after the count change
+
+Both completed full sweeps recorded 21,258 observations, 7,789 warned pairs,
+2,374 silent cases and no unexplained silent filters. The new warning pin
+is 7,789 with SHA-256
+`d399f2946ac43d6ea5c3e6dd2061decbc3d0e6dc6f7b6ad9fd2ab8f6cb1ef8f2`.
+Exactly 14 `breakdown_not_applied` pairs are added for
+`ecommerce_customers.number_of_returning_customers` across these fields of
+`fct_ecommerce_high_level__customer_lifetimes`:
+
+- `acquisition_channel`
+- `customer_first_order_date`
+- `customer_id`
+- `days_to_second_order`
+- `first_order_main_product_category`
+- `gross_profit_within_365_days_excl_vat_eur`
+- `has_finished_365_days`
+- `has_finished_90_days`
+- `lifecycle_stage`
+- `net_sales_within_365_days_excl_vat_eur`
+- `net_sales_within_90_days_excl_vat_eur`
+- `number_of_orders_within_365_days`
+- `number_of_orders_within_90_days`
+- `rfm_segment`
+
+Removing exactly those pairs must reproduce the previous 7,775 count and
+SHA-256 `178de4087e5905fe84f1d938ab9da24238d100d3b22dc3c32709a44e3fdcec56`.
+No other pair may change. The pre-approval oracle rejected these 14 pairs
+because the grouped zeros differ from the ungrouped total. It now recognizes
+only those exact pairs whose grouped answers are nonempty and all exactly
+zero, while their ungrouped total is null or nonzero. Every other unexplained
+warning or silent filter is still refused. The production warning classifier
+is unchanged. All 2,374 silent unchanged pairs and their explanations also
+match the previous sweep on each warehouse.
+
+The Postgres sweep passed in the combined run. DuckDB's sidecar stopped
+answering its Unix socket during that run; its cause is not established.
+The unchanged DuckDB sweep passed alone. Evidence, timings and host load:
+`.metrics_book/state/i-9rl3/approved-warning-full-retry/` and
+`.metrics_book/state/i-9rl3/approved-warning-duckdb-alone/`.
+
+It happened again on 22 November 2026, once, in `query.test.ts` "settles a
+query wider than the refused-decision cache", beside the two warning sweep
+halves (eight anfra processes) on a loaded Mac. anfra 0.22.0 answered
+`internal_server_error`: its node sidecar reset the Unix socket
+(`anfra.sidecar_unavailable ... read: connection reset by peer`) 108 ms into
+a compile, at the moment it answered another compile. The kept log tail shows
+no crash trace and no restart. It did not recur in three runs of the same
+files at eight workers, nor in 2,287 requests from eight concurrent callers
+against one fixture beside both sweep halves (23 November). The api answers
+it as `engine_unavailable` (502), which is correct. If it recurs, the
+failing test's kept log tail goes to anfra upstream.
+
+It recurred on 23 November 2026 in the full run on `b058d430`, in the even
+warning sweep half (`req_bnawp3xmvisxph5syycydblytq`), at load 40 to 64 with
+15 GB of swap. Phase 5's preview of `profit.html` failed in the same window.
+No log was kept: the sweep closed its anfra fixtures before the failure hook
+ran. The sweep now keeps every fixture's log tail before it closes them, and
+compiles a pair once more after a 500 `internal_server_error`, keeping the
+log tail first. Such an answer decides nothing, so all 10,629 pairs are still
+decided on every run (D8); a second failure on the same pair fails the run.
+
+anfra 0.22.0 tells a broken query from a broken engine by code, not status.
+A query its data source could not run (a mart not built yet, a dropped table,
+SQLSTATE 53100) is 422 `query_failed`; the API answers it as 400
+`engine_query_failed` and passes none of anfra's message, which can carry the
+source's cause. Other anfra 4xx answers stay 400 `invalid_query`. Its 500
+`internal_server_error` covers both the sidecar resets above and the 580
+breakdown pairs it always refuses (`semantic.md`), and its body does not tell
+them apart, so 500s, 503 `sidecar_unavailable` and timeouts all stay 502
+`engine_unavailable` (23 November 2026). A probe of the 54 pinned warning
+shapes found every 400 among them is `query_invalid`.
+
+The api now retries one 500 `internal_server_error` or 503
+`sidecar_unavailable` for query and compile after 200 ms within the original
+deadline, and re-probes unhealthy status once after 250 ms. A streamed query
+also retries either code in a failed end event before any rows are collected
+or rows or columns reach the caller, never after. HTTP and stream failures
+share the one retry. An always-refused
+shape costs one extra request and 200 ms on its first failure when a retry
+token is available, and none after for the same bytes while the SHA256 of its
+operation and body remains in the ten-minute, 1024-entry shape memory. The
+memory is process-wide, not per principal: the only signal it gives is a
+missing 200 ms retry on a body that already fails for the caller, which we
+accept.
+Oldest entries are evicted first. A process-wide budget caps retries at one
+per second with a burst of three. A second failure,
+other codes and timeouts still fail as before. Evidence: on the Linux test VM,
+24 November 2026, scale 1 Postgres volume previews failed in 3 of 5 runs:
+one brief unhealthy status, or a sidecar error answered in 38 ms. The next
+round still failed 1 of 2 runs on 24 November: a streamed `/core.query`
+answered HTTP 200 then 500 `internal_server_error` in its failed end event,
+with a sidecar connection reset before compilation, columns or rows.
+This stops being right when a pinned anfra release no longer resets its
+sidecar socket: if `scale_1_postgres` passes 4 of 4 runs alone on the Linux
+test VM with the retry and the confirming health probe turned off, remove
+both, with their tests, in one reviewed change.
+
+The inherited anonymous compose security failure from `build/phase-8` at
+`405cf7bb` is fixed in code by `b35de189`, now merged here. Only API receives
+the anonymous flag, while daily pruning continues after access is closed.
+The anonymous compose security test remains unchanged. Its proposed
+recipient-assertion patch is not applied. The preview startup patch is applied
+with Martin's approval; preserve the measured pre-listen health evidence above.
+
+### Additive null handling and empty governed rates, 8 November 2026
+
+A maintainer accepted ad hoc addition and subtraction under anfra 0.18.0.
+A null operand acts as zero when the other operand has a value.
+Two null operands still give null. Plain governed sums stay null.
+This is query arithmetic, so an ad hoc `total_return_costs_excl_vat + 0`
+over no rows returns zero. The expression alias is still not a governed
+metric, and its `warnings_not_checked` warning is unchanged.
+The caller chose that arithmetic and its constant. Accepting it preserves
+the populated side of an addition without changing the base sum's
+missing-data answer.
+
+A maintainer rejected cart abandonment of 1 when there are no carts.
+A missing denominator means no rate, rather than 100% abandonment.
+The governed definition puts the difference inside `safe_divide`, so the
+denominator continues to guard the whole rate. The template tag stays.
+
+Before:
+
+```aql
+1 - safe_divide(
+  fct_web_analytics_base__daily_sessions.number_of_sessions_with_purchase,
+  fct_web_analytics_base__daily_sessions.number_of_sessions_with_add_to_cart
+)
+```
+
+After:
+
+```aql
+safe_divide(
+  fct_web_analytics_base__daily_sessions.number_of_sessions_with_add_to_cart
+    - fct_web_analytics_base__daily_sessions.number_of_sessions_with_purchase,
+  fct_web_analytics_base__daily_sessions.number_of_sessions_with_add_to_cart
+)
+```
+
+The audit covers all eight datasets, their metric dependencies and all model
+measures. Sixteen governed definitions and four shared measures contain
+addition or subtraction. The empty-data control contradicts two August
+dates. The earlier probe captured every governed metric on both warehouses.
+Only cart abandonment newly turned that empty control into a number.
+
+| Governed metric | Empty on 0.14.2 | Empty on 0.18.0 before correction | Treatment |
+|---|---|---|---|
+| `ecommerce_customers.number_of_returning_customers` | 0 | 0 | Keep; zero count and the approved sparse returning-customer answers. |
+| `ecommerce_customers.plan_variance_of_number_of_new_customers` | null | null | Keep; null without a plan, approved -1 on a planned day with zero actuals. |
+| `ecommerce_inventory.sell_through_rate` | null | null | Keep; safe_divide retains the missing or zero denominator. |
+| `ecommerce_inventory.full_price_sell_through_rate` | null | null | Keep; safe_divide retains the missing or zero denominator. |
+| `ecommerce_inventory.gross_margin_return_on_inventory` | null | null | Keep; safe_divide retains the missing or zero denominator. |
+| `ecommerce_marketing.plan_variance_of_total_marketing_spend_excl_vat` | null | null | Keep; null without a plan, approved -1 on a planned day with zero actuals. |
+| `ecommerce_profit.total_gross_profit_excl_vat` | 0.0000 | 0.0000 | Keep; operands have explicit zero defaults, unchanged from 0.14.2. |
+| `ecommerce_profit.total_expected_contribution_before_marketing_excl_vat` | 0.0000 | 0.0000 | Keep; operands have explicit zero defaults, unchanged from 0.14.2. |
+| `ecommerce_profit.total_expected_contribution_profit_excl_vat` | 0.0000 | 0.0000 | Keep; operands have explicit zero defaults, unchanged from 0.14.2. |
+| `ecommerce_profit.total_first_order_contribution_profit_excl_vat` | 0.0000 | 0.0000 | Keep; operands have explicit zero defaults, unchanged from 0.14.2. |
+| `ecommerce_profit.first_order_contribution_to_acquisition_cost_ratio` | null | null | Keep; safe_divide retains the missing or zero denominator. |
+| `ecommerce_profit.plan_variance_of_total_expected_contribution_profit_excl_vat` | null | null | Keep; null without a plan, approved -1 on a planned day with zero actuals. |
+| `ecommerce_returns.cancellation_rate` | null | null | Keep; safe_divide retains the missing or zero denominator. |
+| `ecommerce_sales.plan_variance_of_total_net_sales_excl_vat` | null | null | Keep; null without a plan, approved -1 on a planned day with zero actuals. |
+| `ecommerce_sales.plan_variance_of_number_of_orders` | null | null | Keep; null without a plan, approved -1 on a planned day with zero actuals. |
+| `ecommerce_site.cart_abandonment_rate` | null | 1 | Rewrite; no carts means null. |
+
+The shared measures left unchanged are
+`fct_ecommerce_high_level__order_line_profits.total_net_sales_with_cost_recorded_excl_vat`,
+and `fct_orders_base__order_lines.total_net_sales_excl_vat`,
+`total_new_customer_net_sales_excl_vat` and
+`total_returning_customer_net_sales_excl_vat`. They subtract two sums.
+All four answer null on the empty control. Both sums can be null, and the
+additive guard preserves null in that case.
+No second constant outside a divisor supplies a made-up rate.
+
+Twelve more governed metrics depend on those additive definitions. All
+twelve answer null on the empty control under 0.18.0 and stay unchanged:
+
+| Governed metric | Why it stays |
+|---|---|
+| `ecommerce_customers.returning_customer_rate` | The ordering-customer denominator guards the count difference. |
+| `ecommerce_marketing.marketing_efficiency_ratio` | The spend denominator guards the shared net-sales difference. |
+| `ecommerce_marketing.acquisition_marketing_efficiency_ratio` | The acquisition-spend denominator guards the shared net-sales difference. |
+| `ecommerce_profit.gross_margin_rate` | The net-sales denominator guards the explicitly defaulted profit. |
+| `ecommerce_profit.expected_contribution_margin_rate` | The net-sales denominator guards the explicitly defaulted contribution. |
+| `ecommerce_profit.average_expected_contribution_profit_per_order_excl_vat` | The order-count denominator guards the explicitly defaulted contribution. |
+| `ecommerce_profit.share_of_net_sales_with_cost_recorded` | The net-sales denominator guards the shared differences. |
+| `ecommerce_returns.expected_return_rate_value` | The net-sales denominator guards the shared difference. |
+| `ecommerce_sales.total_net_sales_excl_vat` | Both empty sums in the shared difference remain null. |
+| `ecommerce_sales.share_of_total_net_sales_excl_vat` | The all-member net-sales denominator guards the shared difference. |
+| `ecommerce_sales.total_new_customer_net_sales_excl_vat` | Both empty sums in the shared difference remain null. |
+| `ecommerce_sales.share_of_net_sales_from_returning_customers` | The net-sales denominator guards the shared differences. |
+
+This correction supersedes the four cart-abandonment contexts in the
+7 November grouped approval: their 278 null-to-1 answers return to null.
+The active grouped expected_changes below therefore have 11 metrics across
+146 contexts and 5,263 null-to-number changes. The 205 added numeric and
+1,435 added null answers are unchanged. The 265 daily plan-variance
+additions remain approved.
+The remaining per-metric hashes and the 519-query selection stay pinned.
+
+Both warehouses compare 1,878 scalar controls, four session-grain queries,
+519 grouped selections and 343 standard queries per definition on the
+same published sample data. All 114 other governed metrics are unchanged.
+Cart abandonment has these measured corrections on each warehouse:
+
+| Scope | Answers returning from 1 to null |
+|---|---:|
+| Plain forced-empty governed control | 1 |
+| Session grain across the sample's 1,095 days | 9,363 |
+| Grouped August, the exact members of the withdrawn approval | 278 |
+
+The four August breakdowns are on
+`fct_web_analytics_base__daily_sessions`. They restore 275 members under
+`daily_sessions_sk` and one member each under `engaged_sessions`, `sessions`
+and `sessions_with_add_to_cart`.
+
+The 13,632 positive-cart session-grain answers agree within 1e-12 on
+DuckDB and are exactly identical on Postgres. The requested algebraic
+rewrite can change DuckDB floating-point serialization:
+
+| Nonempty cart-abandonment scope | DuckDB exact numeric differences | Postgres exact numeric differences |
+|---|---:|---:|
+| Scalar August, including three arithmetic controls | 4 | 0 |
+| Positive-cart session grain | 1,009 | 0 |
+| Grouped August | 2,663 | 0 |
+| Standard daily snapshot | 260 | 0 |
+
+The maximum difference is 2e-16, below the probe's 1e-12 rate tolerance
+and the existing 1e-6 semantic rate tolerance. Exact differences remain
+in the evidence. These are rate serialization differences, with no money
+answer changed. The empty governed rate multiplied by 1 also returns to
+null. Its ad hoc +0 and -0 controls change from 1 to 0 under the accepted
+additive rule. The two warehouses retain all 265 approved daily additions
+exactly:
+
+| Daily metric | Retained added answers |
+|---|---:|
+| `ecommerce_customers.plan_variance_of_number_of_new_customers` | 263 |
+| `ecommerce_sales.plan_variance_of_total_net_sales_excl_vat` | 1 |
+| `ecommerce_sales.plan_variance_of_number_of_orders` | 1 |
+
+The corrected definitions preserve the full warning identity on both
+warehouses: 21,258 observations, 7,789 warned pairs with the same pinned
+SHA-256 above, 2,374 silent pairs and no unexplained cases. The fourteen
+approved returning-customer count breakdowns remain the only warning delta.
+The warned and silent pair identities also match across warehouses. One
+inventory filter has the permitted `refused_grouping` explanation on
+Postgres and `counterfactual_moved` on DuckDB; its flags are identical.
+
+Evidence: `.metrics_book/state/i-8sdf/fix/`. The definition probe compares
+both 0.18.0 definitions on the same published warehouse, captures every
+session grain by year, the original scalar matrix, all 519 grouped selections
+and the standard snapshots. It retains exact differences before any rate
+comparison and checks empty denominators separately.
+
+### Phase 8 expected_changes
+
+Measured on DuckDB with the same published sample marts before and after the
+upgrade: 0.18.0 adds 265 daily metric answers that 0.14.2 omitted. Each added
+answer is -1. No previously returned row changes. All 115 metric totals and
+all 113 golden answers match. Martin accepted these changes on 7 November
+2026 for the Phase 8 pull request.
+
+Plan variance is `safe_divide(actual - plan, plan)`. A planned day with zero
+actuals is -1, or 100% behind plan. Returning that day corrects the omission
+in 0.14.2. The 265 changes are metric-day pairs, listed exactly below for
+the pull request's `expected_changes`. The same list also records the approved
+grouped August scope, counts and exact change hashes.
+
+Evidence: `.metrics_book/state/anfra-upgrade/duckdb/before.json`,
+`.metrics_book/state/anfra-upgrade/duckdb/after.json` and
+`.metrics_book/state/anfra-upgrade/duckdb/changes.json`. The dated report is
+`.metrics_book/state/i-9rl3/closed-period-changes.md`.
+
+```yaml
+expected_changes:
+  - metric: ecommerce_customers.plan_variance_of_number_of_new_customers
+    warehouses: [duckdb, postgres]
+    grain: day
+    added_days: 263
+    before: no row
+    after: -1
+    reason: Planned day with zero actuals, 100% behind plan.
+    dates:
+      - "2025-01-01"
+      - "2025-01-02"
+      - "2025-01-05"
+      - "2025-01-10"
+      - "2025-01-15"
+      - "2025-01-19"
+      - "2025-01-24"
+      - "2025-01-28"
+      - "2025-01-30"
+      - "2025-01-31"
+      - "2025-02-01"
+      - "2025-02-02"
+      - "2025-02-07"
+      - "2025-02-08"
+      - "2025-02-12"
+      - "2025-02-13"
+      - "2025-02-14"
+      - "2025-02-17"
+      - "2025-02-19"
+      - "2025-02-20"
+      - "2025-02-24"
+      - "2025-02-26"
+      - "2025-03-04"
+      - "2025-03-05"
+      - "2025-03-06"
+      - "2025-03-07"
+      - "2025-03-13"
+      - "2025-03-14"
+      - "2025-03-16"
+      - "2025-03-17"
+      - "2025-03-18"
+      - "2025-03-19"
+      - "2025-03-20"
+      - "2025-03-21"
+      - "2025-03-22"
+      - "2025-03-24"
+      - "2025-03-26"
+      - "2025-03-27"
+      - "2025-03-30"
+      - "2025-04-08"
+      - "2025-04-11"
+      - "2025-04-16"
+      - "2025-04-18"
+      - "2025-04-19"
+      - "2025-04-20"
+      - "2025-04-24"
+      - "2025-04-29"
+      - "2025-05-03"
+      - "2025-05-05"
+      - "2025-05-06"
+      - "2025-05-12"
+      - "2025-05-13"
+      - "2025-05-21"
+      - "2025-05-29"
+      - "2025-05-30"
+      - "2025-06-02"
+      - "2025-06-03"
+      - "2025-06-04"
+      - "2025-06-05"
+      - "2025-06-06"
+      - "2025-06-07"
+      - "2025-06-08"
+      - "2025-06-11"
+      - "2025-06-14"
+      - "2025-06-15"
+      - "2025-06-18"
+      - "2025-06-24"
+      - "2025-06-25"
+      - "2025-06-27"
+      - "2025-06-28"
+      - "2025-06-29"
+      - "2025-07-02"
+      - "2025-07-03"
+      - "2025-07-04"
+      - "2025-07-05"
+      - "2025-07-06"
+      - "2025-07-07"
+      - "2025-07-08"
+      - "2025-07-09"
+      - "2025-07-10"
+      - "2025-07-15"
+      - "2025-07-16"
+      - "2025-07-17"
+      - "2025-07-18"
+      - "2025-07-19"
+      - "2025-07-20"
+      - "2025-07-21"
+      - "2025-07-22"
+      - "2025-07-23"
+      - "2025-07-24"
+      - "2025-07-25"
+      - "2025-07-28"
+      - "2025-08-06"
+      - "2025-08-07"
+      - "2025-08-08"
+      - "2025-08-12"
+      - "2025-08-15"
+      - "2025-08-16"
+      - "2025-08-22"
+      - "2025-08-25"
+      - "2025-08-26"
+      - "2025-08-28"
+      - "2025-09-01"
+      - "2025-09-05"
+      - "2025-09-06"
+      - "2025-09-10"
+      - "2025-09-11"
+      - "2025-09-14"
+      - "2025-09-17"
+      - "2025-10-12"
+      - "2025-10-13"
+      - "2025-10-16"
+      - "2025-10-17"
+      - "2025-10-20"
+      - "2025-10-31"
+      - "2025-11-01"
+      - "2025-11-07"
+      - "2025-11-08"
+      - "2025-11-09"
+      - "2025-11-20"
+      - "2025-11-23"
+      - "2025-11-24"
+      - "2025-11-25"
+      - "2025-11-29"
+      - "2025-12-01"
+      - "2025-12-05"
+      - "2025-12-06"
+      - "2025-12-12"
+      - "2025-12-14"
+      - "2025-12-16"
+      - "2025-12-17"
+      - "2025-12-21"
+      - "2025-12-27"
+      - "2025-12-30"
+      - "2025-12-31"
+      - "2026-01-01"
+      - "2026-01-11"
+      - "2026-01-21"
+      - "2026-01-27"
+      - "2026-01-29"
+      - "2026-01-30"
+      - "2026-01-31"
+      - "2026-02-01"
+      - "2026-02-02"
+      - "2026-02-03"
+      - "2026-02-05"
+      - "2026-02-07"
+      - "2026-02-09"
+      - "2026-02-11"
+      - "2026-02-12"
+      - "2026-02-15"
+      - "2026-02-19"
+      - "2026-02-22"
+      - "2026-02-23"
+      - "2026-02-24"
+      - "2026-02-25"
+      - "2026-02-26"
+      - "2026-02-27"
+      - "2026-02-28"
+      - "2026-03-02"
+      - "2026-03-06"
+      - "2026-03-12"
+      - "2026-03-14"
+      - "2026-03-15"
+      - "2026-03-27"
+      - "2026-03-29"
+      - "2026-03-30"
+      - "2026-03-31"
+      - "2026-04-01"
+      - "2026-04-02"
+      - "2026-04-06"
+      - "2026-04-07"
+      - "2026-04-08"
+      - "2026-04-09"
+      - "2026-04-10"
+      - "2026-04-11"
+      - "2026-04-22"
+      - "2026-04-24"
+      - "2026-04-27"
+      - "2026-04-28"
+      - "2026-05-02"
+      - "2026-05-03"
+      - "2026-05-07"
+      - "2026-05-10"
+      - "2026-05-11"
+      - "2026-05-12"
+      - "2026-05-13"
+      - "2026-05-14"
+      - "2026-05-15"
+      - "2026-05-16"
+      - "2026-05-18"
+      - "2026-05-20"
+      - "2026-05-26"
+      - "2026-05-27"
+      - "2026-05-28"
+      - "2026-05-29"
+      - "2026-05-30"
+      - "2026-05-31"
+      - "2026-06-05"
+      - "2026-06-08"
+      - "2026-06-14"
+      - "2026-06-15"
+      - "2026-06-16"
+      - "2026-06-17"
+      - "2026-06-18"
+      - "2026-06-19"
+      - "2026-06-20"
+      - "2026-06-21"
+      - "2026-06-22"
+      - "2026-06-23"
+      - "2026-06-24"
+      - "2026-06-26"
+      - "2026-06-27"
+      - "2026-06-29"
+      - "2026-07-05"
+      - "2026-07-06"
+      - "2026-07-07"
+      - "2026-07-08"
+      - "2026-07-09"
+      - "2026-07-10"
+      - "2026-07-14"
+      - "2026-07-16"
+      - "2026-07-22"
+      - "2026-07-24"
+      - "2026-07-25"
+      - "2026-07-28"
+      - "2026-08-04"
+      - "2026-08-10"
+      - "2026-08-12"
+      - "2026-08-18"
+      - "2026-08-22"
+      - "2026-08-23"
+      - "2026-08-24"
+      - "2026-08-31"
+      - "2026-09-08"
+      - "2026-09-09"
+      - "2026-09-10"
+      - "2026-09-11"
+      - "2026-09-12"
+      - "2026-09-13"
+      - "2026-09-14"
+      - "2026-09-15"
+      - "2026-09-17"
+      - "2026-09-18"
+      - "2026-09-19"
+      - "2026-09-20"
+      - "2026-09-22"
+      - "2026-09-23"
+      - "2026-09-24"
+      - "2026-09-27"
+      - "2026-09-30"
+      - "2026-10-01"
+      - "2026-10-02"
+      - "2026-10-03"
+      - "2026-10-04"
+      - "2026-10-08"
+      - "2026-10-10"
+      - "2026-10-12"
+      - "2026-10-13"
+      - "2026-10-14"
+      - "2026-10-15"
+      - "2026-10-23"
+      - "2026-10-24"
+  - metric: ecommerce_sales.plan_variance_of_number_of_orders
+    warehouses: [duckdb, postgres]
+    grain: day
+    added_days: 1
+    before: no row
+    after: -1
+    reason: Planned day with zero actuals, 100% behind plan.
+    dates:
+      - "2025-06-27"
+  - metric: ecommerce_sales.plan_variance_of_total_net_sales_excl_vat
+    warehouses: [duckdb, postgres]
+    grain: day
+    added_days: 1
+    before: no row
+    after: -1
+    reason: Planned day with zero actuals, 100% behind plan.
+    dates:
+      - "2025-06-27"
+  - metric: ecommerce_customers.average_number_of_orders_per_customer
+    warehouses: [duckdb, postgres]
+    grain: grouped
+    period: "2026-08"
+    changed_contexts: 11
+    null_to_number: 0
+    added_numeric_rows: 0
+    added_null_rows: 205
+    after: null
+    changes_sha256: ea9850e1454c4c88f18e72f1caf4b064f95be4519d4e642e86dc050f7e09c65a
+    reason: A count over no rows is zero; dependent metrics and retained members follow.
+    evidence: .metrics_book/state/i-9rl3/grouped-probe/changes.json
+  - metric: ecommerce_customers.median_days_to_second_order
+    warehouses: [duckdb, postgres]
+    grain: grouped
+    period: "2026-08"
+    changed_contexts: 11
+    null_to_number: 0
+    added_numeric_rows: 0
+    added_null_rows: 205
+    after: null
+    changes_sha256: ea9850e1454c4c88f18e72f1caf4b064f95be4519d4e642e86dc050f7e09c65a
+    reason: A count over no rows is zero; dependent metrics and retained members follow.
+    evidence: .metrics_book/state/i-9rl3/grouped-probe/changes.json
+  - metric: ecommerce_customers.number_of_new_customers
+    warehouses: [duckdb, postgres]
+    grain: grouped
+    period: "2026-08"
+    changed_contexts: 11
+    null_to_number: 0
+    added_numeric_rows: 0
+    added_null_rows: 205
+    after: null
+    changes_sha256: ea9850e1454c4c88f18e72f1caf4b064f95be4519d4e642e86dc050f7e09c65a
+    reason: A count over no rows is zero; dependent metrics and retained members follow.
+    evidence: .metrics_book/state/i-9rl3/grouped-probe/changes.json
+  - metric: ecommerce_customers.number_of_ordering_customers
+    warehouses: [duckdb, postgres]
+    grain: grouped
+    period: "2026-08"
+    changed_contexts: 11
+    null_to_number: 0
+    added_numeric_rows: 0
+    added_null_rows: 205
+    after: null
+    changes_sha256: ea9850e1454c4c88f18e72f1caf4b064f95be4519d4e642e86dc050f7e09c65a
+    reason: A count over no rows is zero; dependent metrics and retained members follow.
+    evidence: .metrics_book/state/i-9rl3/grouped-probe/changes.json
+  - metric: ecommerce_customers.number_of_returning_customers
+    warehouses: [duckdb, postgres]
+    grain: grouped
+    period: "2026-08"
+    changed_contexts: 17
+    null_to_number: 1820
+    added_numeric_rows: 205
+    added_null_rows: 0
+    after: 0
+    changes_sha256: 845616b2151631a7d70b172b2cfab56bb77242c92ec27c1071a78d4afcd5a819
+    reason: A count over no rows is zero; dependent metrics and retained members follow.
+    evidence: .metrics_book/state/i-9rl3/grouped-probe/changes.json
+  - metric: ecommerce_customers.plan_variance_of_number_of_new_customers
+    warehouses: [duckdb, postgres]
+    grain: grouped
+    period: "2026-08"
+    changed_contexts: 22
+    null_to_number: 3394
+    added_numeric_rows: 0
+    added_null_rows: 0
+    after: -1
+    changes_sha256: 52714b22d00d03ebd68827df10229bdbeada448cc67b1806463fb80ba12b9fb4
+    reason: A count over no rows is zero; dependent metrics and retained members follow.
+    evidence: .metrics_book/state/i-9rl3/grouped-probe/changes.json
+  - metric: ecommerce_customers.repeat_purchase_rate_within_365_days
+    warehouses: [duckdb, postgres]
+    grain: grouped
+    period: "2026-08"
+    changed_contexts: 11
+    null_to_number: 0
+    added_numeric_rows: 0
+    added_null_rows: 205
+    after: null
+    changes_sha256: ea9850e1454c4c88f18e72f1caf4b064f95be4519d4e642e86dc050f7e09c65a
+    reason: A count over no rows is zero; dependent metrics and retained members follow.
+    evidence: .metrics_book/state/i-9rl3/grouped-probe/changes.json
+  - metric: ecommerce_customers.repeat_purchase_rate_within_90_days
+    warehouses: [duckdb, postgres]
+    grain: grouped
+    period: "2026-08"
+    changed_contexts: 11
+    null_to_number: 0
+    added_numeric_rows: 0
+    added_null_rows: 205
+    after: null
+    changes_sha256: ea9850e1454c4c88f18e72f1caf4b064f95be4519d4e642e86dc050f7e09c65a
+    reason: A count over no rows is zero; dependent metrics and retained members follow.
+    evidence: .metrics_book/state/i-9rl3/grouped-probe/changes.json
+  - metric: ecommerce_customers.returning_customer_rate
+    warehouses: [duckdb, postgres]
+    grain: grouped
+    period: "2026-08"
+    changed_contexts: 11
+    null_to_number: 0
+    added_numeric_rows: 0
+    added_null_rows: 205
+    after: null
+    changes_sha256: ea9850e1454c4c88f18e72f1caf4b064f95be4519d4e642e86dc050f7e09c65a
+    reason: A count over no rows is zero; dependent metrics and retained members follow.
+    evidence: .metrics_book/state/i-9rl3/grouped-probe/changes.json
+  - metric: ecommerce_marketing.plan_variance_of_total_marketing_spend_excl_vat
+    warehouses: [duckdb, postgres]
+    grain: grouped
+    period: "2026-08"
+    changed_contexts: 7
+    null_to_number: 9
+    added_numeric_rows: 0
+    added_null_rows: 0
+    after: -1
+    changes_sha256: e124731622131d02979319e153921cb36eae7bc62f702e00a88cce6961a3ba7b
+    reason: A count over no rows is zero; dependent metrics and retained members follow.
+    evidence: .metrics_book/state/i-9rl3/grouped-probe/changes.json
+  - metric: ecommerce_sales.plan_variance_of_total_net_sales_excl_vat
+    warehouses: [duckdb, postgres]
+    grain: grouped
+    period: "2026-08"
+    changed_contexts: 23
+    null_to_number: 40
+    added_numeric_rows: 0
+    added_null_rows: 0
+    after: -1
+    changes_sha256: 46683f0d9a108300654718fc184b629e2810d976bd7c3aade44eefb416e634a1
+    reason: A count over no rows is zero; dependent metrics and retained members follow.
+    evidence: .metrics_book/state/i-9rl3/grouped-probe/changes.json
+grouped_scope:
+  period: "2026-08"
+  queries: 519
+  queries_sha256: 09759e7a5a9c61757503c36a4fad420bca6416fdcfe2f099e29283343f9674a7
+  fixture: stack/e2e/anfra_grouped_queries.json
+```
+
+The Postgres comparison on the same sample contract adds the same 265
+metric-day pairs, serialized as `-1.000000000`, exactly decimal -1. No
+previously returned row or field changes. All 115 totals and 113 golden
+answers match. Evidence is in
+`.metrics_book/state/anfra-upgrade/postgres/{before,after,changes}.json`;
+`.metrics_book/state/i-9rl3/closed-period-postgres-changes.md` lists every
+answer. The first matcher refused the decimal serialization; compare only
+the approved additions as exact decimals, while requiring every existing
+row to match exactly. Any other change still requires a separate decision.
+
+## Earlier probe
+
+**Keep the Parquet hand-off.** Every criterion of the spec's "What the probe
+must prove first" passed on anfra 0.14.2. Two findings change how the duckdb
+warehouse serves: anfra reads a DuckDB catalog from a read-only mount only when
+its path asks for read-only access, and it reads `.anfra/data_sources.yml`
+again on every request.
+
+Probed 2026-11-01 by `stack/probe/run_probe.py` at scale 0.2, on Docker
+Desktop for macOS with anfra held to 2 CPUs and 2 GB; evidence in
+`anfra/probe.json`, raw core answers in `anfra/answers/`. Holds until the next
+anfra bump, which reruns the probe.
+
+**0.14.2 answers as 0.13.3 did.** Both images ran the probe on the same data on
+2026-11-01, and every recorded answer matches but `core.search`, which gains
+`relations`, `limit` and `offset` and now returns at most 50 entities unless
+asked. No api code calls `engine.search`. The numbers differ from the earlier
+commit because the sample data grew, not because anfra changed.
+
+**`stack/compose.yml` sets `ANFRA_HIDE_ERROR_CAUSES=1`, and `anfraError` still
+drops `message`.** Upstream says to set it when serving others; causes stay in
+anfra's log. Measured by hand on 0.14.2 on 2026-11-01, with it set: a compile
+failure's `message` became "The query is invalid.", but `query_failed` kept its
+cause, a data file's full path and a line of SQL. So it does not make `message`
+safe to pass on. This stops being right when anfra hides those causes too.
+
+## The criteria
+
+| Criterion | Result |
+|---|---|
+| `select version()` names the DuckDB in anfra's query runner, and it opens a views-only file DuckDB 1.5.6 wrote | Pass. DuckDB v1.4.2. The file has storage version 64, DuckDB 1.5.6's default; anfra counts the same 16,975 orders the build loaded. Keep that default: a file written for a newer storage version is one 1.4.2 cannot be expected to open. |
+| A view over a Parquet file not yet written can be created, or an empty file with the model's columns stands in | Pass, through the empty file. DuckDB 1.5.6 refuses the view: "No files found that match the pattern". Over an empty file it answers 0 rows, and 1,095 once a run with the rows is current. A run without the file fails the query with the same message. |
+| Queries see new data after the `current` switch, with no restart | Pass. A run with every amount doubled showed on the first query after the switch, with anfra's start time unchanged. |
+| `core.lineage`, `core.search` and `core.show` answers recorded | Pass, in `anfra/answers/`, with `core.query`, `core.validate` and `core.status`. Search answered with no `core.ingest` first. `core.validate.broken.json` is the answer for a repo with one metric missing its label and one over a column the model lacks: a compile error in `diagnostics`, an `aql-typecheck` error in `reports`. |
+| Total net sales by month under 500 ms at scale 1 | Pass. At 84,875 orders (scale 0.2 repeated five times, scale 1's count): p50 87.2 ms, p95 113.5 ms over 20 queries. At scale 0.2: p50 98.1 ms, p95 140.0 ms. These were the 2026-11-01 probe's measurements, taken with the Mac's load average near 47; 0.13.3 at 84,875 orders in the same hour: p50 32.7 ms, p95 58.5 ms. The load moved between the runs, so this is no clean comparison. |
+
+## What the design must change
+
+**anfra opens the file read-write and holds it.** With `path` alone,
+canal-query keeps `serve.duckdb` open read-write under a write lock after the
+query has answered, so no other process can open it, not even to read. On a
+read-only mount, as compose mounts both serving state and marts, every
+query fails with "get connection: initialize driver: internal error".
+
+**Current path: `path: /data/anfra_config/serve-<run>.duckdb?access_mode=read_only`.** canal-query
+hands `path` to DuckDB as a DSN, so DuckDB opens the file read-only, under a
+read lock: it works on a read-only mount, and other processes can still read
+the file but not write it. Tried by hand, and not recorded by the probe:
+`access_mode` or `read_only` as a `connection` key or a `settings` key failed. The duckdb warehouse's
+switch writes this path. The 2026-11-03 design in `runner.md`
+replaces the former shared catalog with a worker-owned catalog per run; its
+manifest rename changes the connection pool key. The old `current`-switch
+probe below records historical behavior, not the concurrent-publish guarantee.
+
+**Where anfra reads its data sources.** Always `<working directory>/.anfra/data_sources.yml`:
+`anfra serve` takes the repo from its working directory (`cmd/anfra/host.go`)
+and the folder name is fixed (`internal/repo/repo.go`). No flag of `anfra` or
+`anfra serve` and no environment variable in `docs/usage/configs.md` moves it.
+The file may be a symlink: the probe's links into a volume of its own. anfra
+reads it again on every request: with the file moved away, the next query
+failed with "no data source manifest". So the file must stay in place while
+anfra runs, and a tmpfs volume that empties when `serve_init` exits breaks
+every query after start, not only the start.
+
+**Settings from the environment.** anfra does not expand variables in the
+file: with `password: ${PROBE_PG_PASSWORD}` the login failed, though the
+variable was set, and postgres refused the literal text as a password (`expands_no_variables`). But a `postgresql` source with no `password` logged in with
+`PGPASSWORD` from anfra's environment. Other libpq variables were not tried.
+The worker and serve_init write the data-source manifest in the protected
+config volume; the project's anfra image contains only a link to it. On DuckDB
+it contains a per-run catalog path and no secret. On Postgres it can leave
+out the password, which the anfra container then gets as `PGPASSWORD`.
+
+For `apps/api/src/semantic/types.ts`: `core.query` answers numbers as strings
+with every digit and dates as `"2024-10-01"`, and its `arrow_type` carries
+`type`, `label`, `bit_width`, `precision`, `scale` and `unit`
+(`anfra/answers/core.query.json`), of which the OpenAPI omits `precision` and
+`unit`.
+
+## Render the reader credential on anfra's private tmpfs
+
+Martin approved this one exception to rule 12 on 4 November 2026.
+anfra reads connection values from `data_sources.yml` without expanding
+variables. The reader JSON or private key therefore has to be in that file.
+The shared config volume holds a template, key and environment name, and a
+symlink to `/run/anfra_credentials/data_sources.yml`, never the credential value.
+anfra's entrypoint renders that file atomically with mode 0600 on its private
+tmpfs, then unsets the variable before starting anfra and its sidecars.
+Image builds package the same template, marker and link under `/repo/.anfra`.
+The renderer uses that marker when the shared marker is absent.
+Without either marker, it scrubs credential controls and executes the command.
+This exception ends when anfra expands environment variables for these keys.
+Recheck the sidecar override grammar and default-credential names on every anfra pin bump.
+An offline validate and query compile do not prove a real warehouse login.
+
+The marker may select only a `WAREHOUSE_<NAME>_READER_CREDENTIALS_JSON` or
+`WAREHOUSE_<NAME>_READER_PRIVATE_KEY` variable paired with its credential key.
+Both reader patterns are removed before every child, even without a marker.
+The escaped YAML scalar preserves CRLF and trailing newlines without treating
+CR, NEL, LS or PS as YAML structure. Refusals never quote unvalidated metadata.
+A connection change is not re-rendered until anfra restarts.
+
+Sops decrypts anfra's own file inside its container using its built-in names
+manifest. Under env and Infisical, the launcher must inject the container's
+environment, just as it does for `PGPASSWORD`. Anfra cannot fetch Infisical on
+its internal networks. A host-only provider wrapper around Compose does not
+forward undeclared variables. No production launcher for that path is implemented
+here. A cloud warehouse start under Infisical or env is refused because no
+launcher injects the value. Both reader names are in anfra's core manifest;
+base Compose forwards none.
+
+The pinned image includes Perl and its core Fcntl module. The renderer opens
+metadata in taint mode, ignoring Perl startup controls, with O_NOFOLLOW and
+O_NONBLOCK, then checks that same descriptor with
+fstat before copying at most 64 KiB. Symlinks and non-regular descriptors refuse,
+including a FIFO with buffered data. The private snapshot is checked against the
+fixed grammar before use. Plain scalars accept the schema's connection setting
+characters, including colons, dollar signs, plus signs and leading hyphens.
+Block and flow indicators and a plain scalar ending in a colon still refuse.
+Concurrent edits can change source bytes during copying;
+the reader whitelist and template grammar apply to the completed snapshot.
+
+An older managed Compose fails `mb check` with "differs in services.anfra".
+There is no `mb upgrade` command at this commit.

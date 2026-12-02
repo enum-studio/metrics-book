@@ -1,0 +1,353 @@
+import { formatValue } from "@metrics-book/charts";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
+import { ArrowRight, Check, Copy } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, type ReactNode } from "react";
+import { treeQuery } from "../../api/catalog";
+import { verdict } from "../../charts/change";
+import { Formula, arithmetic } from "../../catalog/formula/formula";
+import { Markdown } from "../../catalog/markdown/markdown";
+import {
+  metricParams,
+  qualifiedMetricName,
+} from "../../catalog/metric/identity";
+import { OwnerFact } from "../../catalog/metric/owner-fact";
+import { TreeFormula } from "../../catalog/metric/tree-formula";
+import { linked, metricQuery, operands } from "../../catalog/metric/queries";
+import {
+  MetricSection,
+  MovesWith,
+  SHEET_SECTIONS,
+} from "../../catalog/metric/sections";
+import {
+  MetricSheetContext,
+  type SheetMetric,
+} from "../../catalog/metric/sheet-link";
+import { ApiError } from "../../api/client";
+import { brandQuery } from "../../shell/brand";
+import { SideSheet } from "../../shell/side-sheet";
+import { ErrorState, Loading } from "../../shell/states";
+import { sentence } from "../../shell/text";
+import type { PageFilters } from "../filters";
+import { tileQuery } from "./data";
+import {
+  PeriodCaption,
+  isHidden,
+  NOT_VISIBLE,
+  NotVisible,
+} from "./guide/value";
+import { BlockFailure } from "./state";
+import type { Parameter } from "./types";
+
+/** The sheet's address: `<dataset>.<metric>`, as a metric's qualified name. */
+export const sheetKey = ({ dataset, metric }: SheetMetric) =>
+  `${dataset}.${metric}`;
+
+/** The metric a `?metric=` value names, or undefined when it names none. */
+export function sheetMetric(key: string | undefined): SheetMetric | undefined {
+  if (key === undefined || !key.includes(".")) return undefined;
+  const { dataset, metric } = metricParams(key);
+  return dataset === "" || metric === "" ? undefined : { dataset, metric };
+}
+
+const tag = (tags: readonly string[], family: string) =>
+  tags
+    .find((entry) => entry.startsWith(`${family}:`))
+    ?.slice(family.length + 1);
+
+/**
+ * The sheet's place in the address: `?metric=` and nothing else of the search
+ * changes. Opening pushes an entry; swapping to another metric and closing
+ * replace the current one, so Back leaves the page without reopening the sheet.
+ */
+export function useMetricSheetSearch() {
+  const search = useSearch({ strict: false });
+  const navigate = useNavigate();
+  const current = typeof search.metric === "string" ? search.metric : undefined;
+  const change = useCallback(
+    (key: string | undefined) => {
+      void navigate({
+        to: ".",
+        search: (previous: Record<string, string | string[] | undefined>) => {
+          const next = { ...previous };
+          if (key === undefined) delete next.metric;
+          else next.metric = key;
+          return next;
+        },
+        replace: current !== undefined,
+      });
+    },
+    [navigate, current],
+  );
+  return { current, change };
+}
+
+/**
+ * Gives every metric link under it the sheet, and draws the sheet while the
+ * address names a metric. Focus returns to the link that opened it.
+ */
+export function MetricSheetHost({
+  current,
+  change,
+  filters,
+  parameter,
+  children,
+}: {
+  current: string | undefined;
+  change: (key: string | undefined) => void;
+  filters: PageFilters;
+  parameter: Parameter;
+  children: ReactNode;
+}) {
+  const opener = useRef<HTMLElement | null>(null);
+  const open = useCallback(
+    (metric: SheetMetric, from: HTMLElement) => {
+      // A link inside the sheet swaps the metric; the page's own link stays the way back.
+      if (current === undefined) opener.current = from;
+      change(sheetKey(metric));
+    },
+    [current, change],
+  );
+  const reference = sheetMetric(current);
+  return (
+    <MetricSheetContext.Provider value={open}>
+      {children}
+      {reference !== undefined && (
+        <MetricSheet
+          reference={reference}
+          filters={filters}
+          parameter={parameter}
+          opener={opener.current}
+          close={() => {
+            change(undefined);
+          }}
+        />
+      )}
+    </MetricSheetContext.Provider>
+  );
+}
+
+function CopyKey({ value }: { value: string }) {
+  const copy = useMutation({
+    mutationFn: () => navigator.clipboard.writeText(value),
+  });
+  useEffect(() => {
+    if (!copy.isSuccess) return;
+    const timer = setTimeout(copy.reset, 2000);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [copy.isSuccess, copy.reset]);
+  const Icon = copy.isSuccess ? Check : Copy;
+  return (
+    <button
+      type="button"
+      className="button"
+      onClick={() => {
+        copy.mutate();
+      }}
+    >
+      <Icon size={14} aria-hidden="true" />
+      {copy.isSuccess ? "Copied" : "Copy key"}
+      {copy.isError && <span role="alert"> Could not copy.</span>}
+    </button>
+  );
+}
+
+const VERDICT_CLASS = {
+  better: "text-better",
+  worse: "text-worse",
+  flat: "text-ink-secondary",
+  none: "text-ink-secondary",
+} as const;
+
+/** The value over the page's period and its change, from the same query a tile makes. */
+function SheetValue({
+  reference,
+  filters,
+  parameter,
+}: {
+  reference: SheetMetric;
+  filters: PageFilters;
+  parameter: Parameter;
+}) {
+  const tile = useQuery(tileQuery(reference, filters, parameter, false));
+  const brand = useQuery(brandQuery);
+  if (isHidden(tile.error)) return <NotVisible />;
+  if (tile.error) return <BlockFailure error={tile.error} />;
+  if (tile.data === undefined || brand.data === undefined)
+    return <Loading what="the value" />;
+  const { value, comparison, format, direction } = tile.data;
+  const delta =
+    value !== null && comparison !== null ? value - comparison : null;
+  const result = delta === null ? null : verdict(delta, direction);
+  return (
+    <div className="grid gap-1">
+      <div
+        data-sheet-value
+        className="flex flex-wrap items-baseline gap-x-3 gap-y-1 rounded-card bg-sunken px-3 py-2"
+      >
+        <strong className="text-title look-numbers tabular-nums">
+          {value === null ? "No value" : formatValue(value, format, brand.data)}
+        </strong>
+        {delta !== null && (
+          <span
+            data-verdict={result ?? "none"}
+            className={`text-meta tabular-nums ${VERDICT_CLASS[result ?? "none"]}`}
+          >
+            {delta > 0 ? "↑ " : delta < 0 ? "↓ " : ""}
+            {formatValue(Math.abs(delta), format, brand.data)}
+            {comparison !== null &&
+              comparison !== 0 &&
+              ` (${formatValue(Math.abs(delta / comparison), "0.0%", brand.data)})`}
+            {result !== null && result !== "flat" && ` ${result}`}
+          </span>
+        )}
+      </div>
+      <PeriodCaption range={filters.range} comparison={filters.comparison} />
+    </div>
+  );
+}
+
+function MetricSheet({
+  reference,
+  filters,
+  parameter,
+  opener,
+  close,
+}: {
+  reference: SheetMetric;
+  filters: PageFilters;
+  parameter: Parameter;
+  opener: HTMLElement | null;
+  close: () => void;
+}) {
+  const key = sheetKey(reference);
+  const detail = useQuery(metricQuery(reference.dataset, reference.metric));
+  const catalog = useQuery(treeQuery);
+  const resolve = useMemo(
+    () => (catalog.data ? operands(catalog.data, reference.dataset) : null),
+    [catalog.data, reference.dataset],
+  );
+  const metric = detail.data;
+  const label = metric?.label ?? sentence(reference.metric);
+  const markdown = (text: string) => (
+    <Markdown
+      text={text}
+      lookup={(entry) => (resolve ? linked(resolve(entry)) : undefined)}
+      label={(entry) => resolve?.(entry)?.label}
+    />
+  );
+  const formula = metric?.formula ? arithmetic(metric.formula) : null;
+  const tier = metric ? tag(metric.tags, "tier") : undefined;
+  const importance = metric ? tag(metric.tags, "importance") : undefined;
+  return (
+    <SideSheet
+      label={label}
+      focusKey={key}
+      opener={opener}
+      onClose={close}
+      heading={
+        [tier && sentence(tier), importance && sentence(importance)]
+          .filter(Boolean)
+          .join(" · ") || "Metric"
+      }
+      footer={
+        <>
+          <Link
+            className="button"
+            to="/catalog/metrics/$dataset/$metric"
+            params={reference}
+          >
+            View full page
+            <ArrowRight aria-hidden="true" size={14} strokeWidth={2} />
+          </Link>
+          <CopyKey value={key} />
+        </>
+      }
+    >
+      {detail.error instanceof ApiError &&
+      (detail.error.status === 403 || detail.error.status === 404) ? (
+        <div className="grid gap-2" data-metric-sheet-hidden={key}>
+          <h2 className="text-heading">Not visible to you</h2>
+          <p>This metric does not exist, or you do not have access to it.</p>
+        </div>
+      ) : detail.error || catalog.error ? (
+        <ErrorState error={detail.error ?? catalog.error} />
+      ) : metric === undefined || resolve === null ? (
+        <Loading what="the metric" />
+      ) : (
+        <div className="grid gap-5" data-metric-sheet={key}>
+          <h2 className="text-heading" title={metric.name}>
+            {label}
+          </h2>
+          {metric.definition && (
+            <div className="max-w-(--measure)">
+              {markdown(metric.definition)}
+            </div>
+          )}
+          <SheetValue
+            reference={reference}
+            filters={filters}
+            parameter={parameter}
+          />
+          {metric.definition_hidden === true ? (
+            <section aria-label="Formula" data-definition-hidden>
+              <h3 className="text-meta text-ink-secondary mb-2">Formula</h3>
+              <p data-not-visible className="text-ink-muted">
+                {NOT_VISIBLE}
+              </p>
+            </section>
+          ) : (
+            (metric.tree_edges?.length || metric.formula?.trim()) && (
+              <section aria-label="Formula">
+                <h3 className="text-meta text-ink-secondary mb-2">Formula</h3>
+                {metric.tree_edges?.length ? (
+                  <div className="space-y-2">
+                    <TreeFormula metric={metric} edges={metric.tree_edges} />
+                    {metric.formula?.trim() && formula === null && (
+                      <div className="max-w-(--measure)">
+                        {markdown(metric.formula)}
+                      </div>
+                    )}
+                  </div>
+                ) : formula === null ? (
+                  markdown(metric.formula ?? "")
+                ) : (
+                  <Formula aql={formula} resolve={resolve} />
+                )}
+              </section>
+            )
+          )}
+          <MovesWith metric={metric} markdown={markdown} />
+          {SHEET_SECTIONS.map((name) => (
+            <MetricSection
+              key={name}
+              name={name}
+              metric={metric}
+              markdown={markdown}
+            />
+          ))}
+          <section aria-label="Who may see it">
+            <h3 className="text-meta text-ink-secondary mb-2">
+              Who may see it
+            </h3>
+            <p>{metric.who_may_see ?? "Not written yet."}</p>
+          </section>
+          <section aria-label="Business owner">
+            <h3 className="text-meta text-ink-secondary mb-2">
+              Business owner
+            </h3>
+            <p>
+              <OwnerFact
+                name={qualifiedMetricName(reference.dataset, reference.metric)}
+                team={tag(metric.tags, "owner")}
+                sampleOwner={metric.demo_business_owner}
+              />
+            </p>
+          </section>
+        </div>
+      )}
+    </SideSheet>
+  );
+}

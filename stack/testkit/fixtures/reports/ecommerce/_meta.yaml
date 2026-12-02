@@ -1,0 +1,8 @@
+# template: ecommerce@1
+folders:
+  executive: { name: Executive, order: 1 }
+  acquisition: { name: Acquisition, order: 2 }
+  customers: { name: Customers, order: 3 }
+  products: { name: Products, order: 4 }
+  site: { name: Site, order: 5 }
+  operations: { name: Operations, order: 6 }

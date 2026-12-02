@@ -1,0 +1,30 @@
+@tag('template:ecommerce@1')
+Model dim_ecommerce_high_level__dates {
+  type: 'table'
+  label: 'Dates'
+  description: '''One row per day spanning every order and target period, including future budgets. Every fact relates its dates to this one, so numbers from two marts share a day.'''
+  data_source_name: 'serve'
+  table_name: 'marts.dim_ecommerce_high_level__dates'
+
+  dimension calendar_date {
+    label: 'Calendar date'
+    type: 'date'
+    primary_key: true
+    description: '''A UTC day.'''
+    definition: @sql {{ #SOURCE.calendar_date }};;
+  }
+  dimension actual_calendar_date {
+    label: 'Actual calendar date'
+    type: 'date'
+    hidden: true
+    description: 'The day within order history; null for days covered only by a plan. Values freshness uses actual days.'
+    definition: @sql case when {{ #SOURCE.is_within_order_history }} then {{ #SOURCE.calendar_date }} end;;
+  }
+  dimension is_within_order_history {
+    label: 'Is within order history'
+    type: 'truefalse'
+    hidden: true
+    description: 'True between the first and last order days. False for days only covered by a plan, including every day before any order exists.'
+    definition: @sql {{ #SOURCE.is_within_order_history }};;
+  }
+}

@@ -1,0 +1,94 @@
+---
+// The Plan page, the overview of its two items: budgets the owning team sets,
+// and notes that say why a number moved. A hero, then one row per item that
+// leads to its page (/plan/budgets/, /plan/notes/), the guard rails and
+// questions. Every
+// claim traces to the code, as on the item pages (test_product_pages.py).
+import Closing from "../../components/Closing.astro";
+import Page from "../../components/Page.astro";
+import Faq from "../../components/product/Faq.astro";
+import ItemRows from "../../components/product/ItemRows.astro";
+import ProductHero from "../../components/product/ProductHero.astro";
+import SecurityGrid from "../../components/product/SecurityGrid.astro";
+import WorksWith from "../../components/product/WorksWith.astro";
+import { hangingLines } from "../../lib/code";
+import { LINKS } from "../../links";
+
+const wrapPath = (path: string) => path.replaceAll("/", "/<wbr />");
+
+const title = "Plan and explain your numbers | Metrics Book";
+const description =
+  "Budget owners set each period's target in Metrics Book, and notes keep why a number moved beside it. People and agents read both with the metric.";
+
+const metric = `@tag('owner:commercial')
+<b>@tag('budget:finance')</b>
+metric total_net_sales_excl_vat {
+  label: 'Total net sales excl VAT'
+  ...
+}`;
+
+const items = [
+  {
+    icon: "calendar" as const,
+    title: "Budgets",
+    line: "The team a metric names sets each month, quarter or year, and every reader gets that plan.",
+    href: LINKS.budgets,
+  },
+  {
+    icon: "rows" as const,
+    title: "Notes",
+    line: "Why a number moved, marked on the metric's chart and read by agents with its values.",
+    href: LINKS.notes,
+  },
+];
+
+const faq = [
+  {
+    q: "Where do people enter a budget?",
+    a: "On the metric's Budget tab, signed in, or with <code>mb budgets set</code>. Both write the same record, and both are checked and logged.",
+  },
+  {
+    q: "Is a budget a definition in git?",
+    a: "No. Which metrics take a budget, and which team sets each, are in git. The numbers are entered by the people who own them, as the year goes.",
+  },
+  {
+    q: "Does a note change the number?",
+    a: "No. A note sits beside the number and explains it. The metric's definition changes only in git.",
+  },
+  {
+    q: "Can I try it in the demo?",
+    a: "Setting a budget or writing a note needs a sign-in, and the demo is open with none. The pages for each show the files that set them up.",
+  },
+];
+---
+
+<Page title={title} description={description} path="/plan/">
+  <ProductHero eyebrow="Plan" title="Budgets and notes beside every metric" link={{ label: "Read the budgets reference", href: `${LINKS.cliCommands}#budgets` }}>
+    Owners set each period's budget, and notes say why a number moved. People and agents read both.
+    <div class="card file" slot="show">
+      <p class="file-name long" set:html={wrapPath("semantic/datasets/templates/ecommerce/ecommerce_sales.dataset.aml, shortened")} />
+      <pre tabindex="0" aria-label="ecommerce_sales.dataset.aml, shortened" set:html={hangingLines(metric)} />
+    </div>
+  </ProductHero>
+
+  <ItemRows id="items" title="Keep the plan and the reason with the number" items={items}>
+    No budget spreadsheet beside the dashboard, and no reason lost in a chat thread.
+  </ItemRows>
+
+  <WorksWith
+    items={[
+      { name: "Postgres", role: "Stores budgets and notes, with versions" },
+      { name: "Cerbos", role: "Decides who may write each" },
+      { name: "DuckDB", role: "The default warehouse for the plan" },
+      { name: "dbt Core", role: "Spreads a budget over its days" },
+      { name: "anfra", role: "Serves the plan beside the actual" },
+      { name: "Claude Code", role: "Reads the plan and the notes" },
+    ]}
+  />
+
+  <SecurityGrid />
+
+  <Faq items={faq} />
+
+  <Closing />
+</Page>

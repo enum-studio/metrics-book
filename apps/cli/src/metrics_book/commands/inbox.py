@@ -1,0 +1,80 @@
+from typing import Annotated
+
+import typer
+
+from metrics_book.commands.access import answer
+from metrics_book.output import codes
+from metrics_book.output.result import refusing
+from metrics_book.remote.client import remote_client
+from metrics_book.remote.options import JsonOption, UrlOption
+from metrics_book.remote.results import remote_result
+
+app = typer.Typer(
+    invoke_without_command=True, help="Read your notifications and mark them read."
+)
+
+
+@app.callback()
+@refusing("inbox", (codes.USAGE, *codes.REMOTE_CODES))
+def inbox(
+    ctx: typer.Context,
+    unread: Annotated[
+        bool, typer.Option(help="Show only unread notifications.")
+    ] = False,
+    cursor: Annotated[
+        str | None, typer.Option(help="Read the next page from next_cursor.")
+    ] = None,
+    url: UrlOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """List your inbox, 50 notifications at a time.
+
+    Example: mb inbox --unread --json
+    """
+    if ctx.invoked_subcommand is not None:
+        return
+    query = {"unread": "true" if unread else "false"}
+    if cursor is not None:
+        query["cursor"] = cursor
+    reply = remote_client(url).call("list_notifications", parameters=query)
+    answer(
+        "inbox",
+        remote_result(
+            reply.data, status_code=reply.status_code, request_id=reply.request_id
+        ),
+        json_output,
+    )
+
+
+@app.command("read")
+@refusing("inbox read", (codes.USAGE, *codes.REMOTE_CODES))
+def mark_read(id: str, url: UrlOption = None, json_output: JsonOption = False) -> None:
+    """Mark one of your notifications read with your own sign-in.
+
+    Example: mb inbox read 00000000-0000-4000-8000-000000000001 --json
+    """
+    reply = remote_client(url).call("read_notification", path_parameters={"id": id})
+    answer(
+        "inbox read",
+        remote_result(
+            reply.data, status_code=reply.status_code, request_id=reply.request_id
+        ),
+        json_output,
+    )
+
+
+@app.command("read-all")
+@refusing("inbox read-all", (codes.USAGE, *codes.REMOTE_CODES))
+def mark_all_read(url: UrlOption = None, json_output: JsonOption = False) -> None:
+    """Mark all your unread notifications read in one audited request.
+
+    Example: mb inbox read-all --json
+    """
+    reply = remote_client(url).call("read_notifications")
+    answer(
+        "inbox read-all",
+        remote_result(
+            reply.data, status_code=reply.status_code, request_id=reply.request_id
+        ),
+        json_output,
+    )

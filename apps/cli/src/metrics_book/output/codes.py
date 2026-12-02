@@ -1,0 +1,972 @@
+"""Every code a refusal can carry, in one place. A code is stable: an agent matches
+on it, so a rename or a removal is a breaking change to the commands that return
+it. Each one is listed in apps/docs/src/content/docs/reference/cli/refusal-codes.md,
+and a test fails when the two differ."""
+
+from typing import Final
+
+TRANSACTION_BUSY: Final = "transaction.busy"
+PIPELINES_RESERVED_NAME: Final = "pipelines.reserved_name"
+TRANSACTION_ROLLBACK_FAILED: Final = "transaction.rollback_failed"
+
+PERF_RULES_STALE: Final = "perf_rules_stale"
+PERF_RULES_INVALID: Final = "perf_rules_invalid"
+WAREHOUSE_SCHEDULE_INVALID: Final = "warehouse.schedule_invalid"
+WAREHOUSE_SCHEDULE_BUDGET: Final = "warehouse.schedule_budget"
+WAREHOUSE_DROPS_INVALID: Final = "warehouse_drops.invalid"
+WAREHOUSE_TYPE_INVALID: Final = "warehouse_type_invalid"
+WAREHOUSE_SWITCH: Final = "warehouse_switch"
+DBT_PACKAGES_LOCKED: Final = "dbt_packages_locked"
+DBT_CHILD_TIMEOUT: Final = "dbt_child_timeout"
+DBT_LINT_COMPILE: Final = "dbt_lint_compile"
+DBT_LINT: Final = "dbt_lint"
+DBT_SEALED_TARGET: Final = "dbt_sealed_target"
+DIALECT_ADAPTER_MISSING: Final = "dialect_adapter_missing"
+DIALECT_TABLE_NAME: Final = "dialect_table_name"
+DIALECT_GOLDEN_COMPILE: Final = "dialect_golden_compile"
+
+SVG_TOO_LARGE: Final = "svg_too_large"
+SVG_NOT_UTF8: Final = "svg_not_utf8"
+SVG_DOCTYPE: Final = "svg_doctype"
+SVG_NOT_XML: Final = "svg_not_xml"
+SVG_ROOT: Final = "svg_root"
+SVG_ELEMENT: Final = "svg_element"
+SVG_ATTRIBUTE: Final = "svg_attribute"
+SVG_EVENT_HANDLER: Final = "svg_event_handler"
+SVG_EXTERNAL_REFERENCE: Final = "svg_external_reference"
+SVG_STYLE_URL: Final = "svg_style_url"
+LOGO_TEXT: Final = "brand.logo.text"
+SVG_PI: Final = "brand.svg.processing_instruction"
+SVG_VALUE: Final = "svg_value"
+SVG_USE_LIMIT: Final = "svg_use_limit"
+SVG_REFERENCE_CYCLE: Final = "svg_reference_cycle"
+SVG_NOT_CLEAN: Final = "brand.svg.not_clean"
+SVG_SIZE_UNKNOWN: Final = "svg_size_unknown"
+
+PNG_INVALID: Final = "png_invalid"
+PNG_TOO_LARGE: Final = "png_too_large"
+PNG_TOO_SMALL: Final = "png_too_small"
+PNG_UNSUPPORTED: Final = "png_unsupported"
+
+IMAGE_FORMAT: Final = "image_format"
+IMAGE_MISSING: Final = "image_missing"
+CONTRAST: Final = "brand.contrast"
+MARK_NOT_SQUARE: Final = "mark_not_square"
+SOCIAL_SIZE: Final = "social_size"
+ASSET_CONFLICT: Final = "asset_conflict"
+
+NAME_LENGTH: Final = "name_length"
+NAME_CONTROL: Final = "name_control_character"
+FONT_UNKNOWN: Final = "font_unknown"
+LOCALE_INVALID: Final = "locale_invalid"
+CURRENCY_UNKNOWN: Final = "currency_unknown"
+WEEK_STARTS_UNKNOWN: Final = "week_starts_unknown"
+SUPPORT_INVALID: Final = "support_invalid"
+SIGN_IN_LINE_LENGTH: Final = "sign_in_line_length"
+SIGN_IN_LINE_CONTROL: Final = "sign_in_line_control_character"
+ACCENT_FORMAT: Final = "accent_format"
+
+SYMLINK: Final = "brand.symlink"
+OUTSIDE_PROJECT: Final = "brand.outside_project"
+SOURCE_NOT_REGULAR: Final = "brand.source_not_regular"
+
+UNKNOWN_FIELD: Final = "unknown_field"
+BAD_DOCUMENT: Final = "bad_document"
+STACK_INVALID: Final = "stack_invalid"
+
+PALETTE_CYCLE: Final = "palette.cycle"
+PALETTE_UNKNOWN: Final = "palette.unknown"
+PALETTE_INVALID: Final = "palette.invalid"
+PALETTE_ROLE_MISSING: Final = "palette.role.missing"
+PALETTE_CONTRAST_TEXT: Final = "palette.contrast.text"
+PALETTE_CONTRAST_CHANGE: Final = "palette.contrast.change"
+PALETTE_CONTRAST_MARK: Final = "palette.contrast.mark"
+PALETTE_LIGHTNESS: Final = "palette.categorical.lightness"
+PALETTE_CHROMA: Final = "palette.categorical.chroma"
+PALETTE_SEPARATION_NORMAL: Final = "palette.categorical.separation.normal"
+PALETTE_SEPARATION_PROTAN: Final = "palette.categorical.separation.protan"
+PALETTE_SEPARATION_DEUTAN: Final = "palette.categorical.separation.deutan"
+PALETTE_SEQUENTIAL: Final = "palette.sequential.order"
+PALETTE_REPORT_MISSING: Final = "palette.report.missing"
+PALETTE_REPORT_DUPLICATE: Final = "palette.report.duplicate"
+PALETTE_REPORT_STALE: Final = "palette.report.stale"
+PALETTE_REPORT_COLOUR: Final = "palette.report.colour"
+BRAND_RESET_PART: Final = "brand.reset_part"
+TEMPLATE_UNKNOWN: Final = "template.unknown"
+
+# How the command was used (exit 2): flags that cannot go together, or a place it
+# cannot run from.
+USAGE: Final = "usage"
+FILESYSTEM: Final = "filesystem.error"
+USAGE_CONFLICT: Final = "usage.conflict"
+ROOT_OPTION: Final = "usage.root_option"
+UNKNOWN_HELP_TOPIC: Final = "usage.unknown_help_topic"
+PROJECT_ASSIGNMENTS_RETIRED: Final = "project.assignments_retired"
+PROJECT_UNUSABLE: Final = "project.unusable"
+PROJECT_INPUT_TYPE: Final = "project.input_type"
+PROJECT_DEFINITION_FILE: Final = "project.definition_file"
+REPOSITORY_NOT_FOUND: Final = "repository.not_found"
+E2E_UNAVAILABLE: Final = "check.e2e_unavailable"
+
+# A run that was asked for properly and refused (exit 1).
+ANONYMOUS_ROLE_NOT_VIEWER: Final = "anonymous_role_not_viewer"
+ANONYMOUS_NEEDS_SAMPLE_DATA: Final = "anonymous_needs_sample_data"
+ANONYMOUS_PAID_KEY: Final = "anonymous_paid_key"
+ANONYMOUS_NOT_SAMPLE_PROJECT: Final = "anonymous_not_sample_project"
+ANONYMOUS_SCHEMA: Final = "anonymous_schema"
+CHECK_RUN: Final = "check.run"
+CHECK_RELEASE_ONLY: Final = "check.release_only"
+CHECK_DURATION_LEDGER_INVALID: Final = "check.duration_ledger_invalid"
+CHECK_UNKNOWN_NAME: Final = "check.unknown_name"
+CHECK_CPU_LEDGER_INVALID: Final = "check.cpu_ledger_invalid"
+CHECK_DURATION_EXCEEDED: Final = "check.duration_exceeded"
+CHECK_DURATION_MISSING: Final = "check.duration_missing"
+CHECK_DURATION_STALE: Final = "check.duration_stale"
+EVAL_TOKEN_CAP: Final = "check.eval_token_cap"
+CHECK_NODE_MODULES_MISSING: Final = "check.node_modules_missing"
+TEST_IMAGE_REFUSED: Final = "check.test_image"
+CHECK_DEADLINE: Final = "check.deadline"
+CHECK_REQUIRED: Final = "check_required"
+MONITORING_SETTING_INVALID: Final = "monitoring_setting_invalid"
+MONITORING_CONFIG_STALE: Final = "monitoring_config_stale"
+MONITORING_TRAEFIK_HOST: Final = "monitoring_traefik_host"
+MONITORING_URL_HOST: Final = "monitoring_url_host"
+FORMAT_RUN: Final = "fmt.run"
+FORMAT_PATH_OUTSIDE: Final = "fmt.path_outside"
+INIT_REFUSED: Final = "init.refused"
+INIT_NAME: Final = "init.name_invalid"
+DEV_REFUSED: Final = "dev.refused"
+DEV_STACK_STOPPED: Final = "dev.stack_stopped"
+DEV_CHAIN_RUNNING: Final = "dev.chain_running"
+DEV_PIPELINE_UNKNOWN: Final = "dev.pipeline_unknown"
+DEV_REMOTE_TARGET: Final = "dev.remote_target"
+DEV_REQUEST_ID_INVALID: Final = "dev.request_id_invalid"
+DEV_RUN_FAILED: Final = "dev.run_failed"
+DEV_RUN_PENDING: Final = "dev.run_pending"
+DEV_RUN_STATUS_INVALID: Final = "dev.run_status_invalid"
+SKILLS_REFUSED: Final = "skills.refused"
+SKILLS_UNKNOWN_SOURCE: Final = "skills.unknown_source"
+SKILLS_AMBIGUOUS_SOURCE: Final = "skills.ambiguous_source"
+TEMPLATE_REFUSED: Final = "template.refused"
+TEMPLATE_SAMPLE_NOT_INSTALLED: Final = "template.sample_not_installed"
+TEMPLATE_FILLS_UNREADABLE: Final = "template.fills_unreadable"
+TEMPLATE_PACKAGE_SEED_ENABLED: Final = "template.package_seed_enabled"
+STAGING_CONTRACT_COLUMN_MISSING: Final = "staging_contract.column_missing"
+STAGING_CONTRACT_COLUMN_EXTRA: Final = "staging_contract.column_extra"
+STAGING_CONTRACT_TYPE_DIFFERS: Final = "staging_contract.type_differs"
+STAGING_CONTRACT_NOT_ENFORCED: Final = "staging_contract.not_enforced"
+STAGING_CONTRACT_READS_ADAPTER_DIRECTLY: Final = (
+    "staging_contract.reads_adapter_directly"
+)
+STAGING_CONTRACT_ADAPTER_MODEL_UNUSED: Final = "staging_contract.adapter_model_unused"
+STAGING_CONTRACT_SAMPLE_MIXED: Final = "staging_contract.sample_mixed"
+STAGING_CONTRACT_UNFILLED: Final = "staging_contract.unfilled"
+STAGING_CONTRACT_COLUMN_UNFILLED: Final = "staging_contract.column_unfilled"
+TEMPLATE_DIFFERS: Final = "template.differs"
+SECRETS_REFUSED: Final = "secrets.refused"
+SECRETS_VALUE_ON_COMMAND_LINE: Final = "secrets.value_on_command_line"
+SECRETS_UNKNOWN_NAME: Final = "secrets.unknown_name"
+SECRETS_HELD_BY_HOST: Final = "secrets.held_by_host"
+SECRETS_CONTAINER: Final = "secrets.container"
+SECRETS_EMPTY: Final = "secrets.empty_value"
+SECRETS_FORMAT: Final = "secrets.format_mismatch"
+SECRETS_TOO_LARGE: Final = "secrets.value_too_large"
+SECRETS_NO_CLIPBOARD: Final = "secrets.no_clipboard"
+SECRETS_NOT_SET: Final = "secrets.not_set"
+SECRETS_ALREADY_SET: Final = "secrets.already_set"
+SECRETS_CORE_NAME: Final = "secrets.core_name"
+SECRETS_NOT_GENERATED: Final = "secrets.not_generated"
+SECRETS_RUN_FAILED: Final = "secrets.run_failed"
+SECRETS_CHECK: Final = "secrets.check"
+
+REMOTE_URL: Final = "remote.url"
+REMOTE_NETWORK: Final = "remote.network"
+REMOTE_PROTOCOL: Final = "remote.protocol"
+REMOTE_REDIRECT: Final = "remote.redirect"
+REMOTE_REFUSED: Final = "remote.refused"
+REMOTE_UNAUTHENTICATED: Final = "remote.unauthenticated"
+REMOTE_FORBIDDEN: Final = "remote.forbidden"
+REMOTE_NOT_FOUND: Final = "remote.not_found"
+REMOTE_RATE_LIMITED: Final = "remote.rate_limited"
+REMOTE_UNAVAILABLE: Final = "remote.unavailable"
+AUTH_MISSING: Final = "auth.missing"
+AUTH_CONFIG: Final = "auth.config"
+AUTH_STORAGE: Final = "auth.storage"
+AUTH_EXPIRED: Final = "auth.expired"
+AUTH_INTERRUPTED: Final = "auth.interrupted"
+AUTH_DENIED: Final = "auth.denied"
+AUTH_TIMEOUT: Final = "auth.timeout"
+AUTH_KEY: Final = "auth.key"
+AUTH_WRITE_UNCERTAIN: Final = "auth.write_uncertain"
+OPS_PENDING: Final = "ops.pending"
+OPS_CHAIN_PENDING: Final = "ops.chain_pending"
+OPS_CHECK: Final = "ops.check_failed"
+OPS_EXTERNAL_CHECK_MISSING: Final = "ops.external_check_missing"
+OPS_REQUEST_FAILED: Final = "ops.request_failed"
+OPS_WRITE_UNCERTAIN: Final = "ops.write_uncertain"
+OPS_EXPECT_REQUIRED: Final = "ops.expected_run_required"
+EXPORT_UNSEALED_GENERATION: Final = "export_unsealed_generation"
+ROLLBACK_REFUSALS: Final = (
+    EXPORT_UNSEALED_GENERATION,
+    "policy_tags.rollback_unrecorded",
+)
+
+# Project ownership is declared at init.
+INIT_CODE_OWNER: Final = "init.code_owner_invalid"
+
+# Upgrades must preserve the project's format and managed files.
+UPGRADE_VERSION_INVALID: Final = "upgrade.version_invalid"
+UPGRADE_MB_VERSION_MISMATCH: Final = "upgrade.mb_version_mismatch"
+UPGRADE_DOWNGRADE: Final = "upgrade.downgrade"
+UPGRADE_DIRTY_TREE: Final = "upgrade.dirty_tree"
+UPGRADE_FORMAT_AHEAD: Final = "upgrade.format_ahead"
+UPGRADE_NO_MIGRATION: Final = "upgrade.no_migration"
+UPGRADE_MIGRATION_FAILED: Final = "upgrade.migration_failed"
+UPGRADE_CHANGELOG_MISSING: Final = "upgrade.changelog_missing"
+UPGRADE_CHECK_FAILED: Final = "upgrade.check_failed"
+
+# Deploy verification needs evidence for every metric and the deployed core.
+VERIFY_SHA_MISMATCH: Final = "verify.sha_mismatch"
+VERIFY_DOCTOR: Final = "verify.doctor"
+VERIFY_HOST_CRASH_DUMPS: Final = "verify.host_crash_dumps"
+VERIFY_BUDGET: Final = "verify.budget"
+VERIFY_METRIC_UNANSWERED: Final = "verify.metric_unanswered"
+VERIFY_NUMBER_MOVED: Final = "verify.number_moved"
+VERIFY_BASELINE_UNREADABLE: Final = "verify.baseline_unreadable"
+VERIFY_NOT_FIRST_DEPLOY: Final = "verify.not_first_deploy"
+VERIFY_PR_BODY_UNREADABLE: Final = "verify.pr_body_unreadable"
+
+# Builds must match the target's capabilities and the pinned core.
+BUILD_TARGET_REQUIRES_POSTGRES: Final = "build.target_requires_postgres"
+BUILD_TARGET_REQUIRES_ENV: Final = "build.target_requires_env"
+BUILD_CORE_VERSION_MISMATCH: Final = "build.core_version_mismatch"
+BUILD_CORE_IMAGE_UNAVAILABLE: Final = "build.core_image_unavailable"
+
+# Host metrics installation requires a supported host and valid unit paths.
+HOST_METRICS_NOT_ROOT: Final = "host_metrics.not_root"
+HOST_METRICS_NOT_LINUX: Final = "host_metrics.not_linux"
+HOST_METRICS_PATH_INVALID: Final = "host_metrics.path_invalid"
+HOST_METRICS_PROJECT_INVALID: Final = "host_metrics.project_invalid"
+HOST_METRICS_SYSTEMD_FAILED: Final = "host_metrics.systemd_failed"
+
+# Provisioned passwords belong outside the project.
+SECRETS_PROVISION_UNSUPPORTED: Final = "secrets.provision_unsupported"
+SECRETS_DATABASE_ALLOWED_HOSTS: Final = "secrets.database_allowed_hosts"
+SECRETS_PROVISION_PATH_INSIDE: Final = "secrets.provision_path_inside"
+SECRETS_PROVISION_PATH_IN_GIT: Final = "secrets.provision_path_in_git"
+SECRETS_BACKUP_PAIR_INCOMPLETE: Final = "secrets.backup_pair_incomplete"
+SECRETS_BACKUP_KEYGEN_REQUIRED: Final = "secrets.backup_keygen_required"
+SECRETS_BACKUP_PAIR_MISMATCH: Final = "secrets.backup_pair_mismatch"
+SECRETS_SHARED_SPLIT: Final = "secrets.shared_split"
+
+IMAGE_BUILD_HOLDS_CREDENTIAL: Final = "image_build_holds_credential"
+LOCAL_URI_INVALID: Final = "local_uri_invalid"
+SERVING_DIRECTORY_UNSAFE: Final = "serving_directory_unsafe"
+SERVING_MANIFEST_UNSUPPORTED: Final = "serving_manifest_unsupported"
+SERVING_RETIREMENT_UNREADABLE: Final = "serving_retirement_unreadable"
+SYNC_WAREHOUSE_UNSUPPORTED: Final = "sync_warehouse_unsupported"
+
+# Release automation reports tool and file failures as refusals.
+RELEASE_TOOL_FAILED: Final = "release.tool_failed"
+RELEASE_IO_FAILED: Final = "release.io_failed"
+ACCESS_PERSON_REQUIRED: Final = "access.person_required"
+ACCESS_OWNER_CANNOT_QUERY: Final = "access.owner_cannot_query"
+ACCESS_ADMIN_REQUIRED: Final = "access.admin_required"
+ACCESS_SCOPE_REQUIRED: Final = "access.scope_required"
+LABELS_UNDECLARED: Final = "labels.undeclared"
+LABELS_INVALID: Final = "labels.invalid"
+LABELS_MISPLACED: Final = "labels.misplaced"
+LABELS_UNKNOWN: Final = "labels.unknown"
+LABELS_UNKNOWN_RESOURCE: Final = "labels.unknown_resource"
+LABELS_EDIT_UNSAFE: Final = "labels.edit_unsafe"
+DOMAINS_INVALID: Final = "domains.invalid"
+DOMAINS_UNDECLARED: Final = "domains.undeclared"
+DOMAINS_DATASET_MISSING: Final = "domains.dataset_missing"
+DOMAINS_METRIC_MISMATCH: Final = "domains.metric_mismatch"
+DOMAINS_RESTRICTED_EXPOSED: Final = "domains.restricted_exposed"
+DOMAINS_GROUPS_STALE: Final = "domains.groups_stale"
+DOMAINS_POLICIES_OUTDATED: Final = "domains.policies_outdated"
+DOMAINS_UNRESOLVED_MODEL: Final = "domains.unresolved_model"
+DOMAINS_LITERAL_RESTRICTED_READ: Final = "domains.literal_restricted_read"
+DOMAINS_UNRESOLVED_RELATION: Final = "domains.unresolved_relation"
+DOMAINS_MANIFEST_UNAVAILABLE: Final = "domains.manifest_unavailable"
+DOMAINS_MISPLACED: Final = "domains.misplaced"
+DOMAINS_CHANGED: Final = "domains.changed"
+ACCESS_SENSITIVITY_TAG_RETIRED: Final = "access.sensitivity_tag_retired"
+ACCESS_POLICIES_OVERWRITE: Final = "access.policies_overwrite"
+DOMAINS_UNKNOWN: Final = "domains.unknown"
+CURATION_TARGET_UNAVAILABLE: Final = "curation.target_unavailable"
+CURATION_INVALID_HOME: Final = "curation.invalid_home"
+CURATION_ITEM_REPLACED: Final = "curation.item_replaced"
+ACCESS_STALE_REVISION: Final = "access.stale_revision"
+ACCESS_ASSIGNMENT_EXISTS: Final = "access.assignment_exists"
+ACCESS_LAST_ADMIN: Final = "access.last_admin"
+ACCESS_SELF_SUSPEND: Final = "access.self_suspend"
+ACCESS_INVITATION_EXPIRED: Final = "access.invitation_expired"
+ACCESS_TARGET_UNAVAILABLE: Final = "access.target_unavailable"
+ACCESS_IMPERSONATION_READ_ONLY: Final = "access.impersonation_read_only"
+ACCESS_RECOVERY_LOCAL_ONLY: Final = "access.recovery_local_only"
+
+ACCESS_CODES: Final = (
+    ACCESS_OWNER_CANNOT_QUERY,
+    ACCESS_PERSON_REQUIRED,
+    ACCESS_ADMIN_REQUIRED,
+    ACCESS_SCOPE_REQUIRED,
+    ACCESS_STALE_REVISION,
+    ACCESS_ASSIGNMENT_EXISTS,
+    ACCESS_LAST_ADMIN,
+    ACCESS_SELF_SUSPEND,
+    ACCESS_INVITATION_EXPIRED,
+    ACCESS_TARGET_UNAVAILABLE,
+    ACCESS_IMPERSONATION_READ_ONLY,
+    ACCESS_RECOVERY_LOCAL_ONLY,
+)
+
+CURATION_CODES: Final = (
+    CURATION_TARGET_UNAVAILABLE,
+    CURATION_INVALID_HOME,
+    CURATION_ITEM_REPLACED,
+    ACCESS_PERSON_REQUIRED,
+    ACCESS_ADMIN_REQUIRED,
+    ACCESS_SCOPE_REQUIRED,
+    ACCESS_STALE_REVISION,
+    ACCESS_TARGET_UNAVAILABLE,
+)
+
+SAVED_TARGET_UNAVAILABLE: Final = "saved.target_unavailable"
+SAVED_FOLDER_UNAVAILABLE: Final = "saved.folder_unavailable"
+SAVED_FOLDER_LIMIT: Final = "saved.folder_limit"
+SAVED_ITEM_LIMIT: Final = "saved.item_limit"
+SAVED_DEPTH: Final = "saved.depth"
+SAVED_CYCLE: Final = "saved.cycle"
+SAVED_NAME_TAKEN: Final = "saved.name_taken"
+SAVED_RESTORE_CONFLICT: Final = "saved.restore_conflict"
+SAVED_PERSON_REQUIRED: Final = "saved.person_required"
+PINS_LIMIT: Final = "pins.limit"
+PINS_REVISION_CONFLICT: Final = "pins.revision_conflict"
+PINS_ORDER_INVALID: Final = "pins.order_invalid"
+QUESTION_NOT_FOUND: Final = "question_not_found"
+QUESTIONS_PERSON_REQUIRED: Final = "questions.person_required"
+QUESTIONS_FORBIDDEN: Final = "questions.forbidden"
+QUESTIONS_RATE_LIMITED: Final = "questions.rate_limited"
+QUESTIONS_NOT_VERIFIED: Final = "questions.not_verified"
+QUESTIONS_DOCS_STATE: Final = "questions.docs_state"
+QUESTIONS_ALREADY_VERIFIED: Final = "questions.already_verified"
+QUESTIONS_SELF_VERIFY: Final = "questions.self_verify"
+
+SAVED_CODES: Final = (
+    SAVED_TARGET_UNAVAILABLE,
+    SAVED_FOLDER_UNAVAILABLE,
+    SAVED_FOLDER_LIMIT,
+    SAVED_ITEM_LIMIT,
+    SAVED_DEPTH,
+    SAVED_CYCLE,
+    SAVED_NAME_TAKEN,
+    SAVED_RESTORE_CONFLICT,
+    SAVED_PERSON_REQUIRED,
+    PINS_LIMIT,
+    PINS_REVISION_CONFLICT,
+    PINS_ORDER_INVALID,
+    ACCESS_IMPERSONATION_READ_ONLY,
+)
+QUESTION_CODES: Final = (
+    QUESTION_NOT_FOUND,
+    QUESTIONS_PERSON_REQUIRED,
+    QUESTIONS_FORBIDDEN,
+    QUESTIONS_RATE_LIMITED,
+    QUESTIONS_NOT_VERIFIED,
+    QUESTIONS_DOCS_STATE,
+    QUESTIONS_ALREADY_VERIFIED,
+    QUESTIONS_SELF_VERIFY,
+    ACCESS_IMPERSONATION_READ_ONLY,
+)
+
+ALERTS_NOT_TEAM_EDITOR: Final = "alerts.not_team_editor"
+ALERTS_STALE_REVISION: Final = "alerts.stale_revision"
+ALERTS_TEAM_LIMIT: Final = "alerts.team_limit"
+ALERTS_NO_CHANGE: Final = "alerts.no_change"
+ALERT_EDITORS_NOT_MEMBER: Final = "alert_editors.not_member"
+ALERT_EDITORS_UNKNOWN_TEAM: Final = "alert_editors.unknown_team"
+TEAM_ALERT_CODES: Final = (
+    ALERTS_NOT_TEAM_EDITOR,
+    ALERTS_STALE_REVISION,
+    ALERTS_TEAM_LIMIT,
+    ALERTS_NO_CHANGE,
+    ALERT_EDITORS_NOT_MEMBER,
+    ALERT_EDITORS_UNKNOWN_TEAM,
+)
+
+
+REMOTE_CODES: Final = (
+    REMOTE_URL,
+    REMOTE_NETWORK,
+    REMOTE_PROTOCOL,
+    REMOTE_REDIRECT,
+    REMOTE_REFUSED,
+    REMOTE_UNAUTHENTICATED,
+    REMOTE_FORBIDDEN,
+    REMOTE_NOT_FOUND,
+    REMOTE_RATE_LIMITED,
+    REMOTE_UNAVAILABLE,
+    AUTH_MISSING,
+    AUTH_CONFIG,
+    AUTH_STORAGE,
+    AUTH_EXPIRED,
+    AUTH_DENIED,
+    AUTH_TIMEOUT,
+    AUTH_KEY,
+    AUTH_WRITE_UNCERTAIN,
+)
+
+SYNC_UNAVAILABLE: Final = "sync.unavailable"
+SYNC_REVIEW_REQUIRED: Final = "sync.review_required"
+SYNC_REVIEW_UNVERIFIED: Final = "sync.review_unverified"
+SYNC_SNAPSHOT_UNAVAILABLE: Final = "sync.snapshot_unavailable"
+SYNC_DEFINITION_CHANGED: Final = "sync.definition_changed"
+SYNC_PACKAGE_LOCK_UNTRACKED: Final = "sync.package_lock_untracked"
+SYNC_PACKAGE_CONTENTS_UNPINNED: Final = "sync.package_contents_unpinned"
+SYNC_PENDING_LOAD: Final = "sync.pending_load"
+SYNC_DESTINATION_ADDRESS: Final = "sync.destination_address"
+SYNC_NON_IDEMPOTENT: Final = "sync.non_idempotent"
+SYNC_ADAPTER_UNREGISTERED: Final = "sync.adapter_unregistered"
+SYNC_LIMIT_EXCEEDED: Final = "sync.limit_exceeded"
+SYNC_DELIVERY_AMBIGUOUS: Final = "sync.delivery_ambiguous"
+SYNC_PREVIEW_LOCAL_ONLY: Final = "sync.preview_local_only"
+SYNC_UNMASK_UNDECLARED: Final = "sync.unmask_undeclared"
+SYNC_UNMASK_UNUSED: Final = "sync.unmask_unused"
+SYNC_FIELD_DENIED: Final = "sync.field_denied"
+SYNC_KEY_MASKED: Final = "sync.key_masked"
+SYNC_MASKING_KEY_MISSING: Final = "sync.masking_key_missing"
+SYNC_UNMASK_REFUSED: Final = "sync.unmask_refused"
+
+SYNC_CONTRACT: Final = "sync.contract"
+SYNC_CREDENTIALS_TOO_LARGE: Final = "sync.credentials_too_large"
+SYNC_CREDENTIALS_INVALID: Final = "sync.credentials_invalid"
+LANE_ARGUMENTS_INVALID: Final = "lane.arguments_invalid"
+SYNC_DEADLINE: Final = "sync.deadline"
+SYNC_STATE_LOST: Final = "sync.state_lost"
+SYNC_STATE_INSECURE: Final = "sync.state_insecure"
+SYNC_STORAGE_EXCEEDED: Final = "sync.storage_exceeded"
+SYNC_BUSY: Final = "sync.busy"
+SYNC_LOCK_LOST: Final = "sync.lock_lost"
+SYNC_INVALID: Final = "sync.invalid"
+SYNC_QUOTA_EXCEEDED: Final = "sync.quota_exceeded"
+SYNC_RESULT_FAILED: Final = "sync.result_failed"
+SYNC_TRANSACTION: Final = "sync.transaction"
+SYNC_UNCERTAIN: Final = "sync.uncertain"
+
+MAX_CREDENTIAL_BYTES: Final = 16384
+
+SYNC_STARTUP_REFUSALS: Final = {
+    SYNC_CREDENTIALS_TOO_LARGE: (
+        "sync.credentials.bytes",
+        f"At most {MAX_CREDENTIAL_BYTES} encoded credential bytes per sync worker",
+        "Reduce the combined sync credentials to at most "
+        f"{MAX_CREDENTIAL_BYTES} encoded bytes.",
+    ),
+}
+
+SYNC_DELIVERY_REFUSALS: Final = {
+    SYNC_WAREHOUSE_UNSUPPORTED: (
+        "warehouse.type",
+        "Reverse ETL syncs are not supported on this warehouse.",
+        "Remove the sync from syncs.yml.",
+    ),
+    SYNC_UNAVAILABLE: (
+        "sync",
+        "Current visible authorization is required",
+        "Inspect definitions visible to the caller and request current authorization.",
+    ),
+    SYNC_DEFINITION_CHANGED: (
+        "binding",
+        "Pending source, principal and definition must match",
+        "Resolve the retained delivery before changing its binding.",
+    ),
+    SYNC_SNAPSHOT_UNAVAILABLE: (
+        "source_run_id",
+        "The source must be a successful published build from the deployed commit",
+        "Wait for a publish from the deployed commit, then select that source run.",
+    ),
+    SYNC_PENDING_LOAD: (
+        "load_ids",
+        "Pending delivery requires explicit recovery",
+        "Select the failed run with resume or authorized discard.",
+    ),
+    SYNC_DESTINATION_ADDRESS: (
+        "destination.origin",
+        "Only the approved public HTTPS destination is allowed",
+        "Declare an approved public HTTPS host.",
+    ),
+    SYNC_NON_IDEMPOTENT: (
+        "destination.adapter",
+        "The adapter must have a reviewed replay contract",
+        "Select an approved keyed upsert adapter.",
+    ),
+    SYNC_LIMIT_EXCEEDED: (
+        "limits",
+        "The complete selection and replay reserve must fit approved limits",
+        "Reduce the selection or review limits within the hard caps.",
+    ),
+    SYNC_DELIVERY_AMBIGUOUS: (
+        "delivery",
+        "A remote effect may have landed",
+        "Resume only under the approved replay contract.",
+    ),
+    SYNC_PREVIEW_LOCAL_ONLY: (
+        "preview_rows",
+        "Rows require an authorized trusted local preview",
+        "Use zero preview rows remotely and at most 20 locally.",
+    ),
+    SYNC_CONTRACT: (
+        "selection",
+        "Every scalar, key and acknowledgement must meet the adapter contract",
+        "Use supported exact scalars, unique keys and the approved response.",
+    ),
+    SYNC_DEADLINE: (
+        "deadline",
+        "Authorization and attempt deadlines must remain valid",
+        "Request a new authorized attempt within the declared deadline.",
+    ),
+    SYNC_STATE_LOST: (
+        "load_ids",
+        "Unresolved recorded packages must remain available",
+        "Have a person review a fresh full upsert before recreating lost state.",
+    ),
+    SYNC_STATE_INSECURE: (
+        "state",
+        "State requires private ownership, permissions and regular unlinked files",
+        "Restore the private uid-1003 state root and safe ancestors.",
+    ),
+    SYNC_STORAGE_EXCEEDED: (
+        "storage",
+        "Private storage must fit the approved byte and entry bounds",
+        "Resolve retained work or review the bounded storage limit.",
+    ),
+    SYNC_BUSY: (
+        "sync",
+        "Only one operation may hold the sync lock",
+        "Wait for the current operation to finish and retry explicitly.",
+    ),
+    SYNC_LOCK_LOST: (
+        "sync",
+        "The sync worker must retain its run locks until delivery stops",
+        "Wait for worker recovery, then resume the failed run with new authorization.",
+    ),
+    SYNC_INVALID: (
+        "parameters",
+        "Operation metadata must satisfy the database contract",
+        "Correct the named operation parameters.",
+    ),
+    SYNC_QUOTA_EXCEEDED: (
+        "limits",
+        "Requests and bytes must fit current database quotas",
+        "Reduce the selection or wait for the declared quota window.",
+    ),
+    SYNC_RESULT_FAILED: (
+        "result",
+        "Every attempted send needs an insert-only audit result",
+        "Inspect the failed run and reconcile possible remote effects before resume.",
+    ),
+    SYNC_TRANSACTION: (
+        "connection",
+        "Grant and result operations require autocommit",
+        "Use dedicated autocommit consumer and result-writer connections.",
+    ),
+    SYNC_UNCERTAIN: (
+        "authorization",
+        "An uncertain consumption must never be blindly replayed",
+        "Inspect existing run facts and resume with new authorization.",
+    ),
+    SYNC_MASKING_KEY_MISSING: (
+        "SYNC_MASKING_KEY",
+        "A keyed mask in a sync needs the sync's own masking key",
+        "Ask a person to run `mb secrets set SYNC_MASKING_KEY` "
+        "or `mb secrets provision`, then rerun the sync.",
+    ),
+    # Policy tag refusals of the API's decision (spec decision 5). The value is
+    # the tag; the field names where in syncs.yml it applies.
+    SYNC_UNMASK_REFUSED: (
+        "unmask",
+        "A tag under unmask is sent in the clear only when Cerbos lets the "
+        "sync's account unmask it",
+        "Grant the sync's service account policy_tag unmask for the tag in "
+        "access/policies, or remove the tag from unmask so it is sent masked.",
+    ),
+    SYNC_FIELD_DENIED: (
+        "columns",
+        "A column whose tag denies it, or whose tag's mask cannot apply to it, "
+        "is sent only when the sync unmasks that tag",
+        "Remove the column from the sync, or add the tag to unmask and grant "
+        "the sync's account policy_tag unmask.",
+    ),
+    # POLICY_TAGS_LINEAGE_UNTAGGED, defined below with the policy tag codes.
+    "policy_tags.lineage_untagged": (
+        "columns",
+        "A column whose lineage reaches a tagged column carries the tag too or "
+        "declassifies it; the catalog sync found a column the sync reads that "
+        "does not, so the sync sends nothing until the project declares it",
+        "Run mb check in the project, apply the tag it names with mb tags apply "
+        "<tag> <upstream column> --downstream, and deploy the change.",
+    ),
+    SYNC_KEY_MASKED: (
+        "primary_key",
+        "A primary key column is sent only in the clear: the destination upserts on it",
+        "Add the key's tag to unmask and grant the sync's account policy_tag "
+        "unmask, or choose a primary key no policy tag masks.",
+    ),
+}
+
+SHARED: Final = (
+    TRANSACTION_BUSY,
+    TRANSACTION_ROLLBACK_FAILED,
+    USAGE,
+    FILESYSTEM,
+    USAGE_CONFLICT,
+    ROOT_OPTION,
+    PROJECT_UNUSABLE,
+    PROJECT_INPUT_TYPE,
+    PROJECT_DEFINITION_FILE,
+    PROJECT_ASSIGNMENTS_RETIRED,
+    REPOSITORY_NOT_FOUND,
+)
+
+CODEOWNERS_HOST: Final = "codeowners.host"
+CODEOWNERS_GIT: Final = "codeowners.git"
+CODEOWNERS_ENCODING: Final = "codeowners.encoding"
+CODEOWNERS_SYNTAX: Final = "codeowners.syntax"
+CODEOWNERS_OWNER: Final = "codeowners.owner"
+CODEOWNERS_PATTERN: Final = "codeowners.pattern"
+CODEOWNERS_PATH: Final = "codeowners.path"
+CODEOWNERS_UNSAFE: Final = "codeowners.unsafe"
+CODEOWNERS_SIZE: Final = "codeowners.size"
+CODEOWNERS_MISSING: Final = "codeowners.missing"
+CODEOWNERS_COVERAGE: Final = "codeowners.coverage"
+CODEOWNERS_PARSE: Final = (
+    CODEOWNERS_ENCODING,
+    CODEOWNERS_SYNTAX,
+    CODEOWNERS_OWNER,
+    CODEOWNERS_PATTERN,
+    CODEOWNERS_SIZE,
+)
+
+PYTHON_PACKAGES_INPUT_MISSING: Final = "python_packages.input_missing"
+PYTHON_PACKAGES_UV_MISSING: Final = "python_packages.uv_missing"
+PYTHON_PACKAGES_COMPILE_FAILED: Final = "python_packages.compile_failed"
+PYTHON_PACKAGES_ARCHITECTURE_DIFFERS: Final = "python_packages.architecture_differs"
+PYTHON_PACKAGES_INVALID_REQUIREMENT: Final = "python_packages.invalid_requirement"
+PYTHON_PACKAGES_HASH_REQUIRED: Final = "python_packages.hash_required"
+PYTHON_PACKAGES_CORE_VERSION: Final = "python_packages.core_version"
+PYTHON_PACKAGES_UNREADABLE: Final = "python_packages.unreadable"
+PYTHON_PACKAGES_LOCAL_VERSION: Final = "python_packages.local_version"
+REPORT_PREVIEW_ATTRIBUTES: Final = "report.preview.attributes"
+
+MARTS_NOT_FOUND: Final = "marts.not_found"
+MARTS_OUT_NOT_EMPTY: Final = "marts.out_not_empty"
+MARTS_BUILD_FAILED: Final = "marts.build_failed"
+MARTS_DATE_UNORDERED: Final = "marts.date_unordered"
+MARTS_DIFFER: Final = "marts.differ"
+MARTS_UNREADABLE: Final = "marts.unreadable"
+MARTS_PATH_GLOB: Final = "marts.path_glob"
+MARTS_UNKNOWN_COLUMN: Final = "marts.unknown_column"
+CONVENTIONS_INVALID: Final = "conventions.invalid"
+CONVENTIONS_UNKNOWN: Final = "conventions.unknown"
+CONVENTIONS_FIXED: Final = "conventions.fixed"
+CONVENTIONS_CONFLICT: Final = "conventions.conflict"
+CONVENTIONS_FACT_PREFIX_UNKNOWN: Final = "conventions.fact_prefix_unknown"
+CONVENTIONS_STALE: Final = "conventions.stale"
+CONVENTIONS_EXCEPTION_UNUSED: Final = "conventions.exception_unused"
+CONVENTIONS_EXCEPTION_INVALID: Final = "conventions.exception_invalid"
+CONVENTIONS_REQUIRED_SECTION_OFF: Final = "conventions.required_section_off"
+
+BRAND_MODES: Final = "brand.modes"
+BRAND_DEFAULT_MODE: Final = "brand.default_mode"
+BRAND_DEFAULT_MODE_ONE_MODE: Final = "brand.default_mode_one_mode"
+BRAND_FONT_TWICE: Final = "brand.font_twice"
+BRAND_FONT_FAMILY: Final = "brand.font_family"
+BRAND_FONT_FILES: Final = "brand.font_files"
+BRAND_FONT_NOT_FONT: Final = "brand.font_not_font"
+BRAND_FONT_NAME: Final = "brand.font_name"
+BRAND_FONT_NO_REGULAR: Final = "brand.font_no_regular"
+BRAND_FONT_TOO_LARGE: Final = "brand.font_too_large"
+BRAND_FONT_TOO_MANY: Final = "brand.font_too_many"
+BRAND_LABELS: Final = "brand.labels"
+BRAND_TRACKING: Final = "brand.tracking"
+BRAND_RADIUS: Final = "brand.radius"
+BRAND_SHADOW: Final = "brand.shadow"
+BRAND_DENSITY: Final = "brand.density"
+BRAND_COMPONENT: Final = "brand.component"
+BRAND_LOOK_KEY: Final = "brand.look_key"
+
+ACTIONS_ENTITY_MISMATCH: Final = "actions.entity_mismatch"
+ACTIONS_FIELD_DUPLICATE: Final = "actions.field_duplicate"
+ACTIONS_FIELD_LIMITS: Final = "actions.field_limits"
+ACTIONS_FIELD_UNKNOWN: Final = "actions.field_unknown"
+ACTIONS_FIELD_WIDER: Final = "actions.field_wider"
+ACTIONS_INVALID: Final = "actions.invalid"
+ACTIONS_UNKNOWN_CONNECTION: Final = "actions.unknown_connection"
+ACTIONS_UNKNOWN_DIMENSION: Final = "actions.unknown_dimension"
+ACTIONS_UNKNOWN_OPERATION: Final = "actions.unknown_operation"
+ACTIONS_UNKNOWN_RECORD_TYPE: Final = "actions.unknown_record_type"
+ALERTS_DIMENSION_OTHER_DATASET: Final = "alerts.dimension_other_dataset"
+ALERTS_EXPECTED_RANGE_UNDECLARED: Final = "alerts.expected_range_undeclared"
+ALERTS_FOLLOW_UP_POLICY: Final = "alerts.follow_up_policy"
+ALERTS_FOLLOW_UP_TYPE: Final = "alerts.follow_up_type"
+ALERTS_INVALID: Final = "alerts.invalid"
+ALERTS_UNKNOWN_DIMENSION: Final = "alerts.unknown_dimension"
+ALERTS_UNKNOWN_METRIC: Final = "alerts.unknown_metric"
+ALERTS_UNKNOWN_RECORD_TYPE: Final = "alerts.unknown_record_type"
+CONNECTIONS_INVALID: Final = "connections.invalid"
+CONNECTIONS_KIND_UNSUPPORTED: Final = "connections.kind_unsupported"
+CONNECTIONS_OPERATION_DUPLICATE: Final = "connections.operation_duplicate"
+CONNECTIONS_ORIGIN_INVALID: Final = "connections.origin_invalid"
+CONNECTIONS_PATH_FIELD_UNKNOWN: Final = "connections.path_field_unknown"
+CONNECTIONS_PATH_INVALID: Final = "connections.path_invalid"
+CONNECTIONS_SECRETS_INVALID: Final = "connections.secrets_invalid"
+CONNECTIONS_SECRET_NAME_INVALID: Final = "connections.secret_name_invalid"
+CONNECTIONS_SECRET_UNDECLARED: Final = "connections.secret_undeclared"
+RECORDS_FIELD_DUPLICATE: Final = "records.field_duplicate"
+RECORDS_FIELD_LIMITS: Final = "records.field_limits"
+RECORDS_INVALID: Final = "records.invalid"
+RECORDS_DROP_REQUIRED: Final = "records.drop_required"
+RECORDS_KEY_NOT_UNIQUE: Final = "records.key_not_unique"
+RECORDS_KEY_OTHER_MODEL: Final = "records.key_other_model"
+RECORDS_UNKNOWN_DIMENSION: Final = "records.unknown_dimension"
+RECORDS_UNKNOWN_METRIC: Final = "records.unknown_metric"
+RECORDS_METRICS_ANY: Final = "records.metrics_any"
+BUDGETS_NO_OWNER_TAG: Final = "budgets.no_owner_tag"
+BUDGETS_OWNER_TAG_UNLISTED: Final = "budgets.owner_tag_unlisted"
+BUDGETS_NO_PLAN_METRIC: Final = "budgets.no_plan_metric"
+BUDGETS_NOT_ADDITIVE: Final = "budgets.not_additive"
+BUDGETS_METRIC_UNLISTED: Final = "budgets.metric_unlisted"
+BUDGETS_SEVERAL_OWNER_TAGS: Final = "budgets.several_owner_tags"
+ALERTS_POLICIES_OUTDATED: Final = "alerts.policies_outdated"
+BUDGETS_POLICIES_OUTDATED: Final = "budgets.policies_outdated"
+
+BLOCKS_UNKNOWN_SCRIPT: Final = "blocks.unknown_script"
+BLOCKS_UNUSED_SCRIPT: Final = "blocks.unused_script"
+BLOCKS_TOO_LARGE: Final = "blocks.too_large"
+BLOCKS_INTEGRITY_MISSING: Final = "blocks.integrity_missing"
+BLOCKS_UNKNOWN_DATASET: Final = "blocks.unknown_dataset"
+BLOCKS_INVALID_FILE: Final = "blocks.invalid_file"
+BLOCKS_INVALID_ENCODING: Final = "blocks.invalid_encoding"
+BLOCKS_DRAW_UNSUPPORTED: Final = "blocks.draw_unsupported"
+
+PAGES_UNKNOWN_METRIC: Final = "pages.unknown_metric"
+PAGES_UNKNOWN_DIMENSION: Final = "pages.unknown_dimension"
+PAGES_UNKNOWN_PAGE: Final = "pages.unknown_page"
+PAGES_UNKNOWN_FILTER: Final = "pages.unknown_filter"
+PAGES_UNKNOWN_BLOCK: Final = "pages.unknown_block"
+PAGES_UNKNOWN_RECORD_TYPE: Final = "pages.unknown_record_type"
+PAGES_UNKNOWN_ACTION: Final = "pages.unknown_action"
+PAGES_UNKNOWN_ALERT_RULE: Final = "pages.unknown_alert_rule"
+PAGES_UNKNOWN_AREA: Final = "pages.unknown_area"
+PAGES_ENTITY_PARAMETER: Final = "pages.entity_parameter"
+PAGES_LINK_PARAMETER: Final = "pages.link_parameter"
+PAGES_BLOCK_EXPORT_OFF: Final = "pages.block_export_off"
+PAGES_NOTICE_VALUE: Final = "pages.notice_value"
+PAGES_TABLE_DATASET: Final = "pages.table_dataset"
+PAGES_EXISTS: Final = "pages.exists"
+PAGES_SUBPAGE_MISSING: Final = "pages.subpage_missing"
+PAGES_SUBPAGE_UNLISTED: Final = "pages.subpage_unlisted"
+PAGES_SUBPAGE_NESTED: Final = "pages.subpage_nested"
+PAGES_SUBPAGE_ENTITY: Final = "pages.subpage_entity"
+PAGES_SUBPAGE_IN_SHELL: Final = "pages.subpage_in_shell"
+PAGES_BOOK_TOO_LONG: Final = "pages.book_too_long"
+PAGES_AREA_TOO_LONG: Final = "pages.area_too_long"
+PAGES_BOOK_GROUP_REPEATED: Final = "pages.book_group_repeated"
+PAGES_RESERVED_PATH: Final = "pages.reserved_path"
+PAGES_BRIDGE_NEEDS_SUM: Final = "pages.bridge_needs_sum"
+PAGES_DRIVERS_NEEDS_PRODUCT: Final = "pages.drivers_needs_product"
+SHELL_UNKNOWN_DEFAULT: Final = "shell.unknown_default"
+
+ACTION_NOT_FOUND: Final = "action_not_found"
+ACTIONS_BATCH_DUPLICATE: Final = "actions.batch_duplicate"
+ACTIONS_BATCH_SIZE: Final = "actions.batch_size"
+ACTIONS_FIELD_REQUIRED: Final = "actions.field_required"
+ACTIONS_CONNECTION_NOT_YET: Final = "actions.connection_not_yet"
+RECORDS_FIELD_UNKNOWN: Final = "records.field_unknown"
+RECORDS_FIELD_REQUIRED: Final = "records.field_required"
+RECORDS_FIELD_TYPE: Final = "records.field_type"
+RECORDS_FIELD_TOO_LONG: Final = "records.field_too_long"
+RECORDS_FIELD_OUT_OF_RANGE: Final = "records.field_out_of_range"
+RECORDS_FIELD_SCALE: Final = "records.field_scale"
+RECORDS_DECLARATION_NARROWED: Final = "records.declaration_narrowed"
+RECORDS_PUBLISH_INVARIANT: Final = "records.publish_invariant"
+RECORDS_CHOICE_UNKNOWN: Final = "records.choice_unknown"
+RECORDS_PERSON_UNKNOWN: Final = "records.person_unknown"
+RECORDS_TYPE_RETIRED: Final = "records.type_retired"
+RECORDS_TYPE_UNKNOWN: Final = "records.type_unknown"
+RECORDS_TARGET_INVALID: Final = "records.target_invalid"
+RECORDS_RECORD_UNKNOWN: Final = "records.record_unknown"
+RECORDS_EDIT_OWN: Final = "records.edit_own"
+RECORDS_EDIT_NONE: Final = "records.edit_none"
+RECORDS_FOLLOW_UP_ACTION_REQUIRED: Final = "records.follow_up_action_required"
+RECORDS_PERIOD_TAKEN: Final = "records.period_taken"
+RECORDS_PERIOD_OVERLAPS: Final = "records.period_overlaps"
+RECORDS_PERIOD_CLOSED: Final = "records.period_closed"
+
+RECORDS_SPLIT_AND_TOTAL: Final = "records.split_and_total"
+RECORDS_SPLIT_CONFLICT: Final = "records.split_conflict"
+RECORDS_SPLIT_VALUE_CASE: Final = "records.split_value_case"
+
+ACTIONS_CODES: Final = (
+    ACTIONS_BATCH_DUPLICATE,
+    ACTIONS_BATCH_SIZE,
+    ACTION_NOT_FOUND,
+    ACTIONS_FIELD_UNKNOWN,
+    ACTIONS_FIELD_REQUIRED,
+    ACTIONS_CONNECTION_NOT_YET,
+    RECORDS_FIELD_UNKNOWN,
+    RECORDS_FIELD_REQUIRED,
+    RECORDS_FIELD_TYPE,
+    RECORDS_FIELD_TOO_LONG,
+    RECORDS_FIELD_OUT_OF_RANGE,
+    RECORDS_FIELD_SCALE,
+    RECORDS_CHOICE_UNKNOWN,
+    RECORDS_PERSON_UNKNOWN,
+    RECORDS_TYPE_RETIRED,
+    RECORDS_TYPE_UNKNOWN,
+    RECORDS_TARGET_INVALID,
+    RECORDS_RECORD_UNKNOWN,
+    RECORDS_EDIT_OWN,
+    RECORDS_EDIT_NONE,
+    RECORDS_FOLLOW_UP_ACTION_REQUIRED,
+    RECORDS_PERIOD_TAKEN,
+    RECORDS_SPLIT_AND_TOTAL,
+    RECORDS_SPLIT_CONFLICT,
+    RECORDS_SPLIT_VALUE_CASE,
+    RECORDS_PERIOD_OVERLAPS,
+    RECORDS_PERIOD_CLOSED,
+)
+SEMANTIC_IMPORTANCE_REQUIRED: Final = "semantic.importance_required"
+SEMANTIC_TAG_COUNT: Final = "semantic.tag_count"
+SEMANTIC_TAG_VALUE: Final = "semantic.tag_value"
+SEMANTIC_SECTION_FORM: Final = "semantic.section_form"
+SEMANTIC_SECTION_GENERATED: Final = "semantic.section_generated"
+SEMANTIC_SECTION_ALIASES: Final = "semantic.section_aliases"
+SEMANTIC_SECTION_COMPARISON: Final = "semantic.section_comparison"
+SEMANTIC_SECTION_LINK_UNKNOWN: Final = "semantic.section_link_unknown"
+SEMANTIC_SECTION_MISSING: Final = "semantic.section_missing"
+SEMANTIC_MOVES_WITH_FORM: Final = "semantic.moves_with_form"
+SEMANTIC_MOVES_WITH_TWICE: Final = "semantic.moves_with_twice"
+SEMANTIC_MOVES_WITH_REPEATED: Final = "semantic.moves_with_repeated"
+SEMANTIC_READ_IT_BY_UNKNOWN: Final = "semantic.read_it_by_unknown"
+AREAS_UNKNOWN_DOMAIN: Final = "areas.unknown_domain"
+AREAS_UNKNOWN_METRIC: Final = "areas.unknown_metric"
+AREAS_METRIC_DOMAIN: Final = "areas.metric_domain"
+
+PAGES_EXPORT_NOT_YET: Final = "pages.export_not_yet"
+PAGES_EXPORT_OFF: Final = "pages.export_off"
+
+NOTIFICATIONS_SECRET_MISSING: Final = "notifications.secret_missing"
+
+# Column policy tags: mb check's policy_tags check and mb tags.
+POLICY_TAGS_INVALID: Final = "policy_tags.invalid"
+POLICY_TAGS_FIELD_MISSING: Final = "policy_tags.field_missing"
+POLICY_TAGS_FIELD_INVALID: Final = "policy_tags.field_invalid"
+POLICY_TAGS_UNDECLARED: Final = "policy_tags.undeclared"
+POLICY_TAGS_MASK_TYPE: Final = "policy_tags.mask_type"
+POLICY_TAGS_DECLASSIFY_REASON: Final = "policy_tags.declassify_reason"
+POLICY_TAGS_DECLASSIFY_NOT_INHERITED: Final = "policy_tags.declassify_not_inherited"
+POLICY_TAGS_DECLASSIFY_UNCHANGED: Final = "policy_tags.declassify_unchanged"
+POLICY_TAGS_DECLASSIFIED: Final = "policy_tags.declassified"
+POLICY_TAGS_UPSTREAM_UNTAGGED: Final = "policy_tags.upstream_untagged"
+POLICY_TAGS_LINEAGE_UNTAGGED: Final = "policy_tags.lineage_untagged"
+POLICY_TAGS_COLUMN_UNKNOWN: Final = "policy_tags.column_unknown"
+POLICY_TAGS_EDIT_REFUSED: Final = "policy_tags.edit_refused"
+POLICY_TAGS_PACKAGE_HOOK: Final = "policy_tags.package_hook"
+POLICY_TAGS_ROLLBACK_UNRECORDED: Final = "policy_tags.rollback_unrecorded"
+
+GOALS_INVALID: Final = "goals.invalid"
+GOALS_YEAR_INVALID: Final = "goals.year_invalid"
+GOALS_INVALID_TEAM: Final = "goals.invalid_team"
+GOALS_UNKNOWN_TEAM: Final = "goals.unknown_team"
+GOALS_NOT_CONNECTED: Final = "goals.not_connected"
+GOALS_SHOWN_TWICE: Final = "goals.shown_twice"
+GOALS_NOT_IN_TREE: Final = "goals.not_in_tree"
+GOALS_UNKNOWN_METRIC: Final = "goals.unknown_metric"
+GOALS_NO_TARGET: Final = "goals.no_target"
+GOALS_TWO_TARGETS: Final = "goals.two_targets"
+GOALS_LEVEL_ON_BUDGET: Final = "goals.level_on_budget"
+GOALS_NOT_ADDITIVE: Final = "goals.not_additive"
+GOALS_TARGET_NOT_SHOWN: Final = "goals.target_not_shown"
+GOALS_NO_DIRECTION: Final = "goals.no_direction"
+GOALS_STATUS_THRESHOLDS: Final = "goals.status_thresholds"
+GOALS_INVALID_CHANGE: Final = "goals.invalid_change"
+BUDGETS_SPLIT_NOT_A_DIMENSION: Final = "budgets.split_not_a_dimension"
+BUDGETS_SPLIT_UNLISTED: Final = "budgets.split_unlisted"
+BUDGETS_SPLIT_NOT_IN_PLAN: Final = "budgets.split_not_in_plan"
+BUDGETS_SPLIT_BINDING_CONFLICT: Final = "budgets.split_binding_conflict"
+
+# The quality score (docs/specs/2026-11-30-quality-score.md). The four gap codes
+# name the dimension a missing point belongs to in `mb quality`.
+QUALITY_MANIFEST_UNAVAILABLE: Final = "quality.manifest_unavailable"
+QUALITY_RESPONSE_INVALID: Final = "quality.response_invalid"
+QUALITY_DOCUMENTATION_MISSING: Final = "quality.documentation_missing"
+QUALITY_OWNERSHIP_MISSING: Final = "quality.ownership_missing"
+QUALITY_TESTS_MISSING: Final = "quality.tests_missing"
+QUALITY_FRESHNESS_MISSING: Final = "quality.freshness_missing"
+ALL: Final = tuple(
+    sorted(
+        value
+        for name, value in dict(globals()).items()
+        if name.isupper() and isinstance(value, str)
+    )
+)
+BRAND: Final = tuple(
+    code
+    for code in ALL
+    if code not in SHARED
+    and not code.startswith(
+        (
+            "actions.",
+            "action_",
+            "records.",
+            "goals.",
+            "connections.",
+            "alerts.",
+            "check.",
+            "pages.",
+            "blocks.",
+            "shell.",
+            "codeowners.",
+            "sync.",
+            "report.",
+            "anonymous_",
+            "check_",
+            "monitoring_",
+            "warehouse_drops.",
+            "python_packages.",
+            "fmt.",
+            "perf_rules_",
+            "init.",
+            "upgrade.",
+            "verify.",
+            "build.",
+            "host_metrics.",
+            "release.",
+            "dev.",
+            "skills.",
+            "template.",
+            "staging_contract.",
+            "secrets.",
+            "usage.",
+            "remote.",
+            "auth.",
+            "ops.",
+            "access.",
+            "curation.",
+            "saved.",
+            "pins.",
+            "questions.",
+            "question_",
+            "policy_tags.",
+            "conventions.",
+            "perf_",
+            "warehouse",
+            "export_",
+            "dbt_",
+            "dialect_",
+        )
+    )
+)

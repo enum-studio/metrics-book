@@ -1,0 +1,75 @@
+import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import {
+  recipientQuery,
+  personalAlertId,
+  personalAlertInput,
+} from "../../services/personal-alerts.js";
+import { emptyQuery } from "../../rest/validation.js";
+import { registerTool } from "../register.js";
+import { ANNOTATIONS, type ToolContext } from "../result.js";
+
+export function personalAlertTools(server: McpServer, context: ToolContext) {
+  const service = context.services.personalAlerts;
+  if (!service) return;
+  const { principal, requestId } = context;
+  registerTool(
+    server,
+    context,
+    "list_alert_recipients",
+    {
+      description:
+        "List active people available for a shared alert. Use person:<id> in draft_alert_rule. Continue with next_cursor when present.",
+      inputSchema: recipientQuery,
+      annotations: ANNOTATIONS,
+    },
+    ({ cursor }) => service.recipients(principal, requestId, cursor),
+  );
+  registerTool(
+    server,
+    context,
+    "list_personal_alerts",
+    {
+      description:
+        "List your personal alerts and their IDs. Use get_metric to inspect a referenced metric.",
+      inputSchema: emptyQuery,
+      annotations: ANNOTATIONS,
+    },
+    () => service.list(principal, requestId),
+  );
+  registerTool(
+    server,
+    context,
+    "create_personal_alert",
+    {
+      description:
+        "Activate an alert for your own account. Use get_metric to resolve the qualified metric name. Requires explicit alerts:write consent. Set channels to null to use your defaults or [] to mute this alert.",
+      inputSchema: personalAlertInput,
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: false,
+      },
+    },
+    (input) => service.create(principal, requestId, input),
+    (input) => service.admit(principal, requestId, "create", input),
+  );
+  registerTool(
+    server,
+    context,
+    "remove_personal_alert",
+    {
+      description:
+        "Remove your personal alert using its ID from list_personal_alerts. Requires explicit alerts:write consent.",
+      inputSchema: personalAlertId,
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    (input) => service.remove(principal, requestId, input),
+    (input) => service.admit(principal, requestId, "remove", input),
+  );
+}

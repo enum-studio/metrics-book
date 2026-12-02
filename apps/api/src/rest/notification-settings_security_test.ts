@@ -1,0 +1,795 @@
+import { startCerbosPolicy } from "../../test/cerbos-policy.js";
+import { createAuthorizer } from "../access/authorize.js";
+import { datasetAttributes } from "../../test/project-catalog.js";
+import pg from "pg";
+import { z } from "zod";
+import { afterAll, beforeAll, expect, it } from "vitest";
+import {
+  BASE,
+  build,
+  from,
+  migrator,
+  pool,
+  signIn,
+} from "../../test/service-account.js";
+import { roleUrl } from "../../test/database.js";
+import {
+  auth as mcpAuth,
+  connect,
+  mcp,
+  register,
+  signIn as mcpSignIn,
+} from "../../test/mcp-harness.js";
+import { logger } from "../../test/log-sink.js";
+import { createApp } from "../app.js";
+import type { CatalogAlertRule } from "../access/page-catalog.js";
+import { createAuditLog } from "../audit/audit-log.js";
+import { createNotificationSettings } from "../services/notification-settings.js";
+import { createCatalogService } from "../services/catalog.js";
+import { createPersonalAlerts } from "../services/personal-alerts.js";
+import { createReportService } from "../services/reports.js";
+const firstRule: CatalogAlertRule = {
+  name: "notification_orders",
+  metric: { dataset: "notification_visible", metric: "orders" },
+  severity: "warning",
+  grain: "day",
+  when: { below: 3 },
+  notify: ["viewer"],
+};
+const secondRule: CatalogAlertRule = {
+  ...firstRule,
+  name: "notification_returns",
+  metric: { dataset: "notification_visible", metric: "returns" },
+  grain: "week",
+  when: { change: "+10%", against: "prior_year" },
+};
+const privateRule: CatalogAlertRule = {
+  ...firstRule,
+  name: "notification_private",
+  metric: { dataset: "notification_visible", metric: "private" },
+};
+const gitSha = "notification-settings-test";
+const datasets = {
+  names: () => ["notification_visible", "notification_restricted"],
+  attributes: (name: string) =>
+    Promise.resolve(
+      datasetAttributes(
+        name.endsWith("_restricted") ? ["domain:finance"] : ["domain:sales"],
+      ),
+    ),
+};
+const policy = startCerbosPolicy({});
+const authorizer = createAuthorizer(policy.url);
+const built = build([]);
+const auditPool = new pg.Pool({ connectionString: roleUrl("audit_writer") });
+const audit = createAuditLog(auditPool, pool);
+const settingsService = createNotificationSettings(
+  pool,
+  audit,
+  ["inbox", "email"],
+  { rules: [firstRule, secondRule, privateRule], gitSha, datasets, authorizer },
+);
+const reports = createReportService({
+  pool,
+  authorizer,
+  audit,
+  catalog: datasets,
+  reports: new Map(),
+  projectRoot: process.cwd(),
+});
+const catalog = createCatalogService({
+  commit: "0000000000000000000000000000000000000000",
+  pool,
+  authorizer,
+  audit,
+  catalog: datasets,
+  reports,
+});
+const personal = createPersonalAlerts({
+  pool,
+  authorizer,
+  gitSha,
+  audit,
+  datasets,
+  available: ["inbox", "email"],
+  catalog,
+});
+const app = createApp({
+  pool,
+  auth: built.auth,
+  logger,
+  gitSha,
+  notificationSettings: settingsService,
+  personalAlerts: personal,
+});
+beforeAll(async () => {
+  await migrator.query(
+    "insert into catalog_sync(git_sha,status,finished_at) values($1,'passed',clock_timestamp())",
+    [gitSha],
+  );
+  await migrator.query(
+    `insert into catalog_node(id,kind,layer,name,dataset,datasets,attrs)
+       select 'dataset:'||p.name,'dataset','semantic',p.name,p.name,array[p.name],
+       jsonb_build_object('semantic_source_digest',repeat('a',64),'row_scoped',false,'tags',p.tags)
+       from (values ('notification_visible',array['domain:sales']),('notification_restricted',array['domain:finance'])) as p(name,tags)`,
+  );
+  await migrator.query(
+    `insert into catalog_node(id,kind,layer,name,dataset,datasets)
+       select 'metric:notification_visible.'||p.name,'metric','semantic',p.name,'notification_visible',p.datasets
+       from (values ('orders',array['notification_visible']),('returns',array['notification_visible']),
+       ('private',array['notification_visible','notification_restricted'])) as p(name,datasets)`,
+  );
+  await migrator.query(
+    `update catalog_node set attrs=jsonb_build_object('values',$1::jsonb)
+     where id='metric:notification_visible.orders'`,
+    [
+      JSON.stringify({
+        date: "calendar_date",
+        period: "28d",
+        periods: ["28d"],
+        compare: "none",
+        grain: "day",
+        breakdowns: {},
+        breakdown: "none",
+      }),
+    ],
+  );
+});
+afterAll(async () => {
+  await migrator.query("delete from catalog_node where dataset = any($1)", [
+    datasets.names(),
+  ]);
+  await migrator.query("delete from catalog_sync where git_sha=$1", [gitSha]);
+  await auditPool.end();
+  policy.close();
+});
+const path = "/api/v1/me/notification-settings";
+const input = {
+  channels: ["inbox", "email"],
+  timezone: "Europe/Copenhagen",
+  quiet_start: "22:00",
+  quiet_end: "07:00",
+  digest: "daily",
+  digest_hour: 8,
+};
+it("requires a credential for reads and writes", async () => {
+  expect((await from(app, path)).status).toBe(401);
+  expect(
+    (
+      await from(app, path, {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(input),
+      })
+    ).status,
+  ).toBe(401);
+});
+it("reads and changes only the authenticated person's settings", async () => {
+  const cookie = await signIn(built, ["viewer"]);
+  const other = await signIn(built, ["viewer"]);
+  const headers = { cookie, origin: BASE, "content-type": "application/json" };
+  const session = await built.auth.api.getSession({
+    headers: new Headers({ cookie }),
+  });
+  if (!session) throw new Error("Missing person");
+  const principal = {
+    kind: "person" as const,
+    id: session.user.id,
+    roles: ["viewer"],
+    attributes: {},
+    via: "api" as const,
+    client_id: "mb-cli",
+    // What an mb sign-in carries: an OAuth token of the mb-cli client.
+    connection: {
+      kind: "oauth" as const,
+      id: "mb-cli",
+      sessionId: session.session.id,
+      issuedAt: Date.now(),
+      expiresAt: Date.now() + 3_600_000,
+    },
+  };
+  expect(
+    await settingsService.get(principal, crypto.randomUUID()),
+  ).toMatchObject({ channels: ["inbox"] });
+  await expect(
+    settingsService.get(
+      { ...principal, client_id: "another-app" },
+      crypto.randomUUID(),
+    ),
+  ).rejects.toMatchObject({ status: 403 });
+  // The client id alone is not mb: the token must be the mb-cli client's.
+  await expect(
+    settingsService.get(
+      {
+        ...principal,
+        connection: { ...principal.connection, id: "another-app" },
+      },
+      crypto.randomUUID(),
+    ),
+  ).rejects.toMatchObject({ status: 403 });
+
+  expect(
+    (
+      await from(app, path, {
+        method: "PUT",
+        headers,
+        body: JSON.stringify(input),
+      })
+    ).status,
+  ).toBe(200);
+  expect(await (await from(app, path, { headers })).json()).toMatchObject(
+    input,
+  );
+  expect(
+    await (await from(app, path, { headers: { cookie: other } })).json(),
+  ).toMatchObject({ channels: ["inbox"], timezone: "UTC", digest: "off" });
+  expect(
+    (await from(app, path + "?user_id=someone_else", { headers })).status,
+  ).toBe(400);
+  expect(
+    (
+      await from(app, path, {
+        method: "PUT",
+        headers,
+        body: JSON.stringify({ ...input, user_id: "someone_else" }),
+      })
+    ).status,
+  ).toBe(400);
+  expect(
+    (
+      await from(app, path, {
+        method: "PUT",
+        headers,
+        body: JSON.stringify({ ...input, channels: ["slack"] }),
+      })
+    ).status,
+  ).toBe(400);
+  expect(
+    (
+      await from(app, path, {
+        method: "PUT",
+        headers,
+        body: JSON.stringify({ ...input, timezone: "missing_zone" }),
+      })
+    ).status,
+  ).toBe(400);
+  expect(
+    (
+      await from(app, path, {
+        method: "PUT",
+        headers: { ...headers, origin: "https://attacker.example" },
+        body: JSON.stringify(input),
+      })
+    ).status,
+  ).toBe(403);
+});
+it("allows per-rule channel patches and masks choices for a rule with a denied source", async () => {
+  const cookie = await signIn(built, ["viewer"]);
+  const headers = { cookie, origin: BASE, "content-type": "application/json" };
+  const get = () => from(app, path, { headers });
+  const put = (update: Record<string, unknown>) =>
+    from(app, path, {
+      method: "PUT",
+      headers,
+      body: JSON.stringify({
+        timezone: "UTC",
+        quiet_start: null,
+        quiet_end: null,
+        digest: "off",
+        digest_hour: 8,
+        ...update,
+      }),
+    });
+  const session = await built.auth.api.getSession({
+    headers: new Headers({ cookie }),
+  });
+  if (!session) throw new Error("Missing person");
+  await migrator.query(
+    "insert into notification_setting(user_id,channels,rule_channels) values($1,$2,$3)",
+    [
+      session.user.id,
+      ["slack"],
+      {
+        [firstRule.name]: ["slack"],
+        [privateRule.name]: ["email"],
+      },
+    ],
+  );
+  const settings = (await (await get()).json()) as { rules: unknown };
+  expect(settings.rules).toEqual([
+    {
+      name: firstRule.name,
+      file: `alerts/${firstRule.name}.yml`,
+      metric: "notification_visible.orders",
+      severity: "warning",
+      grain: "day",
+      when: { below: 3 },
+    },
+    {
+      name: secondRule.name,
+      file: `alerts/${secondRule.name}.yml`,
+      metric: "notification_visible.returns",
+      severity: "warning",
+      grain: "week",
+      when: { change: "+10%", against: "prior_year" },
+    },
+  ]);
+  expect(settings).toMatchObject({
+    channels: [],
+    rule_channels: { [firstRule.name]: [] },
+  });
+  expect(
+    await (
+      await put({
+        rule_channels: { [firstRule.name]: ["email"], [secondRule.name]: [] },
+      })
+    ).json(),
+  ).toMatchObject({
+    channels: [],
+    rule_channels: { [firstRule.name]: ["email"], [secondRule.name]: [] },
+  });
+  const refused = await put({ rule_channels: { [privateRule.name]: [] } });
+  const missing = await put({ rule_channels: { missing_rule: [] } });
+  expect(refused.status).toBe(400);
+  expect(missing.status).toBe(400);
+  expect(await refused.json()).toEqual(await missing.json());
+  expect(
+    (await put({ rule_channels: { [firstRule.name]: ["slack"] } })).status,
+  ).toBe(400);
+
+  const stored = () =>
+    migrator.query(
+      "select channels,rule_channels from notification_setting where user_id=$1",
+      [session.user.id],
+    );
+  expect((await stored()).rows).toEqual([
+    {
+      channels: ["slack"],
+      rule_channels: {
+        [firstRule.name]: ["email", "slack"],
+        [secondRule.name]: [],
+        [privateRule.name]: ["email"],
+      },
+    },
+  ]);
+  expect(
+    await (
+      await put({ channels: [], rule_channels: { [firstRule.name]: null } })
+    ).json(),
+  ).toMatchObject({ channels: [], rule_channels: { [secondRule.name]: [] } });
+  expect((await stored()).rows).toEqual([
+    {
+      channels: [],
+      rule_channels: {
+        [secondRule.name]: [],
+        [privateRule.name]: ["email"],
+      },
+    },
+  ]);
+
+  const concurrent = await Promise.all([
+    put({ rule_channels: { [firstRule.name]: ["email"] } }),
+    put({ rule_channels: { [secondRule.name]: ["inbox"] } }),
+  ]);
+  expect(concurrent.map(({ status }) => status)).toEqual([200, 200]);
+  expect(await (await get()).json()).toMatchObject({
+    rule_channels: {
+      [firstRule.name]: ["email"],
+      [secondRule.name]: ["inbox"],
+    },
+  });
+});
+it("defers overnight quiet hours in the person's zone and folds a daily digest", async () => {
+  const cookie = await signIn(built, ["viewer"]);
+  const session = await built.auth.api.getSession({
+    headers: new Headers({ cookie }),
+  });
+  if (!session) throw new Error("Missing person");
+  await from(app, path, {
+    method: "PUT",
+    headers: { cookie, origin: BASE, "content-type": "application/json" },
+    body: JSON.stringify({ ...input, digest: "off" }),
+  });
+  const due = await migrator.query<{ due: Date }>(
+    "select public.notification_due(s,'2026-11-25T22:00:00Z') as due from notification_setting s where user_id=$1",
+    [session.user.id],
+  );
+  expect(due.rows[0]?.due.toISOString()).toBe("2026-11-26T06:00:00.000Z");
+  await migrator.query(
+    "update notification_setting set digest='daily',digest_hour=6 where user_id=$1",
+    [session.user.id],
+  );
+  const digest = await migrator.query<{ due: Date }>(
+    "select public.notification_due(s,'2026-11-25T12:00:00Z') as due from notification_setting s where user_id=$1",
+    [session.user.id],
+  );
+  expect(digest.rows[0]?.due.toISOString()).toBe("2026-11-26T06:00:00.000Z");
+  for (const rule of ["one", "two"]) {
+    const inserted = await migrator.query<{ id: string }>(
+      `insert into notification(recipient_user_id,rule,severity,metric,period,"group",withheld,link)
+      values($1,$2,'warning','shop.sales','2026-11-01','{}',true,'/catalog/metrics/shop/sales') returning id`,
+      [session.user.id, rule],
+    );
+    await migrator.query(
+      "select public.notification_queue($1,array['email'])",
+      [inserted.rows[0]?.id],
+    );
+  }
+  const batches = await migrator.query<{ count: number; batches: number }>(
+    `select count(*)::int as count,count(distinct batch_key)::int as batches from notification_delivery d join notification n on n.id=d.notification_id where n.recipient_user_id=$1 and d.channel='email'`,
+    [session.user.id],
+  );
+  expect(batches.rows[0]).toEqual({ count: 2, batches: 1 });
+});
+
+it.each(["done", "failed", "sending"] as const)(
+  "folds outage backlog and consumes the local daily slot after %s",
+  async (status) => {
+    const cookie = await signIn(built, ["viewer"]);
+    const session = await built.auth.api.getSession({
+      headers: new Headers({ cookie }),
+    });
+    if (!session) throw new Error("Missing person");
+    const client = await migrator.connect();
+    try {
+      await client.query("begin");
+      // The shared fixture has other people's pending notifications. Isolate
+      // this transaction's due work without changing their committed state.
+      await client.query(
+        "update notification_delivery set due_at=clock_timestamp()+interval '1 year' where status='pending'",
+      );
+      await client.query(
+        `insert into notification_setting(user_id,channels,timezone,digest,digest_hour)
+         values($1,array['email'],'Pacific/Kiritimati','daily',8)`,
+        [session.user.id],
+      );
+      const enqueue = async (rule: string, days: number) => {
+        const inserted = await client.query<{ id: string }>(
+          `insert into notification(recipient_user_id,rule,severity,metric,period,"group",withheld,link)
+           values($1,$2,'warning','shop.sales','2026-11-01','{}',true,'/catalog/metrics/shop/sales') returning id`,
+          [session.user.id, rule],
+        );
+        const id = inserted.rows[0]?.id;
+        if (!id) throw new Error("Missing notification");
+        await client.query(
+          "select public.notification_queue($1,array['email'])",
+          [id],
+        );
+        await client.query(
+          `update notification_delivery set due_at=clock_timestamp()-make_interval(days=>$2),
+           batch_key=((clock_timestamp() at time zone 'Pacific/Kiritimati')::date-$2)::text
+           where notification_id=$1`,
+          [id, days],
+        );
+        return id;
+      };
+      const backlog = [
+        await enqueue("outage_one", 3),
+        await enqueue("outage_two", 2),
+        await enqueue("outage_three", 1),
+      ];
+      const future = await enqueue("future", -2);
+      const take = async () =>
+        (
+          await client.query<{
+            batch: { batch_id: string; count: number } | null;
+          }>("select public.notification_delivery_take() as batch")
+        ).rows[0]?.batch;
+      const batch = await take();
+      expect(batch?.batch_id).toBeTypeOf("string");
+      expect(batch?.count).toBe(3);
+      const claimed = await client.query<{ today: boolean; count: number }>(
+        `select bool_and(batch_key=(attempted_at at time zone 'Pacific/Kiritimati')::date::text) as today,
+         count(*)::int as count from notification_delivery where notification_id=any($1) and batch_id=$2 and status='sending'`,
+        [backlog, batch?.batch_id],
+      );
+      expect(claimed.rows[0]).toEqual({ today: true, count: 3 });
+      if (status !== "sending") {
+        await client.query(
+          "select public.notification_delivery_finish($1,$2)",
+          [batch?.batch_id, status === "done" ? "ok" : "timeout"],
+        );
+      }
+      const later = await enqueue("arrived_later", 1);
+      expect(await take()).toBeNull();
+      const deferred = await client.query<{
+        tomorrow: boolean;
+        hour: number;
+        status: string;
+      }>(
+        `select (due_at at time zone s.timezone)::date=(clock_timestamp() at time zone s.timezone)::date+1 as tomorrow,
+         extract(hour from due_at at time zone s.timezone)::int as hour,d.status
+         from notification_delivery d cross join notification_setting s
+         where d.notification_id=$1 and s.user_id=$2`,
+        [later, session.user.id],
+      );
+      expect(deferred.rows[0]).toEqual({
+        tomorrow: true,
+        hour: 8,
+        status: "pending",
+      });
+      // Advance the history to the previous local day, without a test-only clock
+      // in the production function. The next day's slot must become available.
+      await client.query(
+        `update notification_delivery set attempted_at=attempted_at-interval '1 day'
+         where notification_id=any($1)`,
+        [backlog],
+      );
+      await client.query(
+        "update notification_delivery set due_at=clock_timestamp()-interval '1 minute' where notification_id=$1",
+        [later],
+      );
+      const next = await take();
+      expect(next?.count).toBe(1);
+      expect(
+        (
+          await client.query<{ batch_id: string }>(
+            "select batch_id from notification_delivery where notification_id=$1",
+            [later],
+          )
+        ).rows[0]?.batch_id,
+      ).toBe(next?.batch_id);
+      const untouched = await client.query<{ status: string }>(
+        "select status from notification_delivery where notification_id=$1",
+        [future],
+      );
+      expect(untouched.rows[0]?.status).toBe("pending");
+    } finally {
+      await client.query("rollback");
+      client.release();
+    }
+  },
+);
+
+it("lists only active recipient IDs and email addresses for signed-in people", async () => {
+  const owner = await signIn(built, ["viewer"]);
+  const hidden = await signIn(built, ["viewer"]);
+  const session = (cookie: string) =>
+    built.auth.api.getSession({ headers: new Headers({ cookie }) });
+  const active = (await session(owner))?.user;
+  const banned = (await session(hidden))?.user;
+  if (!active || !banned)
+    throw new Error("Expected both test sign-ins to have a session");
+  await migrator.query(
+    'update "user" set banned=true,ban_reason=$2 where id=$1',
+    [banned.id, "test suspension"],
+  );
+  const route = "/api/v1/me/alert-recipients";
+  expect((await from(app, route)).status).toBe(401);
+  const reply = await from(app, route, { headers: { cookie: owner } });
+  expect(reply.status).toBe(200);
+  const { people } = z
+    .object({
+      people: z.array(z.strictObject({ id: z.string(), email: z.string() })),
+    })
+    .parse(await reply.json());
+  expect(people).toContainEqual({ id: active.id, email: active.email });
+  expect(people.map((person) => person.id)).not.toContain(banned.id);
+});
+it("creates a personal alert for only the signed-in person and uses per-rule channels", async () => {
+  const owner = await signIn(built, ["viewer"]);
+  const other = await signIn(built, ["viewer"]);
+  const route = "/api/v1/me/alerts";
+  const rule = {
+    label: "Orders watch",
+    metric: "notification_visible.orders",
+    when: { below: 10 },
+    grain: "day",
+    channels: ["email"],
+  };
+  function post(cookie: string, body: object, origin = BASE) {
+    return from(app, route, {
+      method: "POST",
+      headers: { cookie, origin, "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  }
+  function remove(cookie: string, id: string) {
+    return from(app, `${route}/${id}`, {
+      method: "DELETE",
+      headers: { cookie, origin: BASE },
+    });
+  }
+  expect((await post(owner, rule, "https://other.invalid")).status).toBe(403);
+  expect((await post(owner, { ...rule, notify: ["admin"] })).status).toBe(400);
+  const hidden = await post(owner, {
+    ...rule,
+    metric: "notification_visible.private",
+  });
+  const missing = await post(owner, {
+    ...rule,
+    metric: "notification_visible.missing",
+  });
+  expect(hidden.status).toBe(404);
+  expect(await hidden.json()).toEqual(await missing.json());
+
+  const created = await post(owner, rule);
+  const body: unknown = await created.json();
+  expect(created.status, JSON.stringify(body)).toBe(200);
+  const { id, name } = z.object({ id: z.uuid(), name: z.string() }).parse(body);
+  expect(body).toMatchObject({ ...rule, enabled: true, severity: "warning" });
+  expect(
+    await (await from(app, route, { headers: { cookie: owner } })).json(),
+  ).toEqual({ alerts: [body], teams: [], team_alerts: [] });
+  expect(
+    await (await from(app, route, { headers: { cookie: other } })).json(),
+  ).toEqual({ alerts: [], teams: [], team_alerts: [] });
+  const prefs: unknown = await (
+    await from(app, path, { headers: { cookie: owner } })
+  ).json();
+  expect(prefs).toMatchObject({
+    rule_channels: { [name]: ["email"] },
+  });
+  const { rules } = z
+    .object({ rules: z.array(z.record(z.string(), z.unknown())) })
+    .parse(prefs);
+  expect(rules.find((entry) => entry.name === name)).toEqual({
+    name,
+    metric: rule.metric,
+    when: rule.when,
+    severity: "warning",
+    grain: "day",
+    label: rule.label,
+    source: "personal",
+  });
+  expect((await remove(other, id)).status).toBe(404);
+  expect(await (await remove(owner, id)).json()).toEqual({ removed: true });
+  expect(
+    await (await from(app, route, { headers: { cookie: owner } })).json(),
+  ).toEqual({ alerts: [], teams: [], team_alerts: [] });
+  expect(
+    await (await from(app, path, { headers: { cookie: owner } })).json(),
+  ).toMatchObject({ rule_channels: {} });
+});
+
+it("requires explicit MCP consent to create and remove personal alerts", async () => {
+  const unused = (): Promise<never> =>
+    Promise.reject(new Error("Unrelated connector tool called"));
+  const search = { search: unused, withReports: () => search };
+  const connector = createApp({
+    ...{ pool, logger, gitSha },
+    auth: mcpAuth,
+    personalAlerts: personal,
+    catalog,
+    search,
+    reports,
+    queries: {
+      weekStarts: "monday",
+      readQueryPage: unused,
+      downloadQueryResult: unused,
+      responseContext: () => ({}),
+      describeDataset: unused,
+      queryDataset: unused,
+    },
+  });
+  const signedIn = await mcpSignIn(["viewer"]);
+  const read = await connect(undefined, { signedIn, client: await register() });
+  const scope = "metrics:read offline_access alerts:write";
+  const scoped = await connect(scope, {
+    signedIn,
+    client: await register(scope),
+  });
+  expect(scoped.askedForConsent).toBe(true);
+  expect(scoped.claims.scope).toBe(scope);
+  async function call(token: string, name: string, args: object = {}) {
+    const response = await mcp(token, {
+      app: connector,
+      body: {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name, arguments: args },
+      },
+    });
+    expect(response.status).toBe(200);
+    return z
+      .object({
+        result: z.object({
+          isError: z.boolean().optional(),
+          structuredContent: z.record(z.string(), z.unknown()),
+        }),
+      })
+      .parse(await response.json()).result;
+  }
+  const rule = {
+    label: "Orders watch through MCP",
+    metric: "notification_visible.orders",
+    when: { above: 12 },
+    grain: "day",
+  };
+  expect(
+    await call(read.accessToken, "create_personal_alert", rule),
+  ).toMatchObject({
+    isError: true,
+    structuredContent: { code: "forbidden" },
+  });
+  // A caller without the write scope learns nothing about the input shape.
+  for (const [tool, input] of [
+    ["create_personal_alert", {}],
+    ["create_personal_alert", { ...rule, when: "probe" }],
+    ["remove_personal_alert", { id: "not-a-uuid" }],
+  ] as const)
+    expect(await call(read.accessToken, tool, input)).toMatchObject({
+      isError: true,
+      structuredContent: { code: "forbidden" },
+    });
+  const denied = await migrator.query<{ action: string; resource_id: string }>(
+    "select action,resource_id from audit_event where resource_kind='personal_alert' and decision='deny' order by id desc limit 3",
+  );
+  expect(denied.rows.map((row) => [row.action, row.resource_id])).toEqual([
+    ["remove", "not-a-uuid"],
+    ["create", "notification_visible.orders"],
+    ["create", "unvalidated"],
+  ]);
+  // An allowed caller still learns what was wrong with its input.
+  expect(
+    await call(scoped.accessToken, "create_personal_alert", {}),
+  ).toMatchObject({
+    isError: true,
+    structuredContent: { code: "invalid_input" },
+  });
+  const created = await call(scoped.accessToken, "create_personal_alert", rule);
+  expect(
+    created.isError,
+    JSON.stringify(created.structuredContent),
+  ).toBeUndefined();
+  expect(created.structuredContent).toMatchObject({
+    ...rule,
+    enabled: true,
+    channels: null,
+  });
+  const { id } = z.object({ id: z.uuid() }).parse(created.structuredContent);
+  expect(
+    (await call(read.accessToken, "list_personal_alerts")).structuredContent,
+  ).toEqual({ alerts: [created.structuredContent] });
+  expect(
+    await call(read.accessToken, "remove_personal_alert", { id }),
+  ).toMatchObject({
+    isError: true,
+    structuredContent: { code: "forbidden" },
+  });
+  expect(
+    (await call(scoped.accessToken, "remove_personal_alert", { id }))
+      .structuredContent,
+  ).toEqual({ removed: true });
+});
+
+it("lists team channels and redacts the metric metadata a member cannot describe", async () => {
+  const cookie = await signIn(built, ["viewer"]);
+  const headers = { cookie, origin: BASE, "content-type": "application/json" };
+  const row = await migrator.query<{ id: string }>(
+    `insert into team_alert_rule(role,label,metric,condition,grain,severity,created_by,updated_by) values('viewer','Hidden threshold','notification_restricted.margin','{"below":1}','day','warning','test','test') returning id`,
+  );
+  const id = row.rows[0]?.id;
+  if (!id) throw new Error("Missing team rule");
+  const name = `team_${id.replaceAll("-", "")}`;
+  try {
+    const response = await from(app, path, { headers });
+    expect(response.status).toBe(200);
+    const rules = z
+      .object({ rules: z.array(z.unknown()) })
+      .parse(await response.json()).rules;
+    expect(rules).toContainEqual({
+      name,
+      source: "team",
+      team: "viewer",
+      label: null,
+      metric: null,
+      when: null,
+      withheld: true,
+      grain: "day",
+      severity: "warning",
+    });
+    const changed = await from(app, path, {
+      method: "PUT",
+      headers,
+      body: JSON.stringify({ ...input, rule_channels: { [name]: ["email"] } }),
+    });
+    expect(changed.status, await changed.clone().text()).toBe(200);
+    expect(await changed.json()).toMatchObject({
+      rule_channels: { [name]: ["email"] },
+    });
+  } finally {
+    await migrator.query("delete from team_alert_rule where id=$1", [id]);
+  }
+});

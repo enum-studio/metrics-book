@@ -1,0 +1,352 @@
+import hashlib
+import io
+import json
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+from dataclasses import replace
+from pathlib import Path
+from typing import Any
+
+import duckdb
+import pytest
+
+from metrics_book.dbt_profile import DEV_TARGET, write_profile
+from metrics_book.dbt_rules.harness import dev_harness
+
+REPO = Path(__file__).resolve().parents[4]
+BASELINE = Path(__file__).with_name("compiled_baseline.json")
+PROJECT = REPO / "examples/ecommerce/transform"
+
+
+def stand_in_target(kind: str) -> dict[str, object]:
+    # Issue 02's literal targets until its shared helper lands.
+    targets: dict[str, dict[str, object]] = {
+        "postgres": {
+            "type": "postgres",
+            "host": "127.0.0.1",
+            "port": 9,
+            "user": "stand-in",
+            "password": "stand-in",
+            "dbname": "warehouse",
+            "schema": "public",
+            "threads": 1,
+        },
+        "bigquery": {
+            "type": "bigquery",
+            "method": "oauth-secrets",
+            "token": "stand-in",
+            "project": "stand-in",
+            "dataset": "stand-in",
+            "location": "EU",
+            "threads": 1,
+        },
+        "snowflake": {
+            "type": "snowflake",
+            "account": "stand-in",
+            "user": "stand-in",
+            "password": "stand-in",
+            "database": "stand-in",
+            "warehouse": "stand-in",
+            "schema": "stand-in",
+            "threads": 1,
+        },
+    }
+    return targets[kind]
+
+
+def compile_models(kind: str, project: Path = PROJECT) -> dict[str, Any]:
+    with dev_harness(project) as original:
+        if kind != "duckdb":
+            write_profile(original.state, stand_in_target(kind), DEV_TARGET)
+        harness = replace(
+            original,
+            env={
+                **original.env,
+                "HTTPS_PROXY": "http://127.0.0.1:9",
+                "MB_RUN_ID": "00000000-0000-0000-0000-000000000042",
+            },
+        )
+        harness.dbt(
+            "compile",
+            "--select",
+            "tag:template:ecommerce,resource_type:model",
+            "--no-populate-cache",
+            "--no-introspect",
+        )
+        manifest = json.loads((harness.target / "manifest.json").read_text())
+    return {
+        node["name"]: node
+        for node in manifest["nodes"].values()
+        if node["resource_type"] == "model"
+        and node["package_name"] == "ecommerce_example"
+    }
+
+
+def compiled_hashes(models: dict[str, Any]) -> dict[str, str]:
+    return {
+        name: hashlib.sha256(node["compiled_code"].encode()).hexdigest()
+        for name, node in sorted(models.items())
+    }
+
+
+Doubles = dict[str, list[tuple[float | None, ...]]]
+
+
+def numeric_order(row: tuple[float | None, ...]) -> list[tuple[bool, float]]:
+    """Twins in the order of their doubles, None first. Text order would flip
+    where a double crosses a leading digit (10.0 against 2.0) and pair the
+    wrong rows."""
+    return [(value is not None, value or 0.0) for value in row]
+
+
+def marts_rows(database: Path) -> dict[str, tuple[str, list[str], Doubles]]:
+    """Each mart's rows, to compare two builds row by row. A double summed in
+    another row order can change in its last binary digits, so each row is
+    paired with its twin by every other column, compared exactly, the decimals
+    of every amount included, and only its doubles are compared closely
+    (docs/build/test-cuts.md). A mart without doubles is one hash."""
+    with duckdb.connect(str(database), read_only=True) as connection:
+        tables = connection.execute(
+            "select table_name from information_schema.tables "
+            "where table_schema = 'marts' order by table_name"
+        ).fetchall()
+        found: dict[str, tuple[str, list[str], Doubles]] = {}
+        for (table,) in tables:
+            columns = connection.execute(
+                "select column_name, data_type from information_schema.columns "
+                "where table_schema = 'marts' and table_name = ? "
+                "order by ordinal_position",
+                [table],
+            ).fetchall()
+            doubles = [name for name, kind in columns if kind in ("DOUBLE", "FLOAT")]
+            kept = [name for name, _ in columns if name not in doubles]
+            listed = ", ".join('"' + name + '"' for name in [*kept, *doubles])
+            rows = connection.execute(
+                f"select {listed} from query_table(?)", [f"marts.{table}"]
+            ).fetchall()
+            paired: Doubles = {}
+            for row in rows:
+                key = json.dumps(row[: len(kept)], default=str)
+                paired.setdefault(key, []).append(tuple(row[len(kept) :]))
+            counts = sorted(f"{len(twins)} {key}" for key, twins in paired.items())
+            found[table] = (
+                hashlib.sha256("\n".join(counts).encode()).hexdigest(),
+                doubles,
+                {key: sorted(twins, key=numeric_order) for key, twins in paired.items()}
+                if doubles
+                else {},
+            )
+    assert found
+    return found
+
+
+@pytest.fixture(scope="module", params=["duckdb", "postgres", "bigquery", "snowflake"])
+def compiled(request: pytest.FixtureRequest) -> tuple[str, dict[str, Any]]:
+    return request.param, compile_models(request.param)
+
+
+def test_models_compile_portably_with_existing_targets_unchanged(
+    compiled: tuple[str, dict[str, Any]],
+) -> None:
+    kind, models = compiled
+    baseline = json.loads(BASELINE.read_text())
+    assert set(models) == set(baseline["compiled"]["duckdb"])
+    if kind in baseline["compiled"]:
+        assert compiled_hashes(models) == baseline["compiled"][kind]
+        assert {
+            name: {
+                column: spec["data_type"] for column, spec in node["columns"].items()
+            }
+            for name, node in models.items()
+            if "/marts/" in node["original_file_path"]
+        } == baseline["contracts"]
+
+    sql = "\n".join(node["compiled_code"] for node in models.values())
+    facts = {
+        name: node
+        for name, node in models.items()
+        if "/marts/" in node["original_file_path"] and name.startswith("fct_")
+    }
+    assert len(facts) == 20
+    for name, node in facts.items():
+        # The stored order serves the date filter where rows are read in order;
+        # BigQuery and Snowflake prune by partition or cluster instead.
+        ending = re.search(
+            r"\border\s+by\s+(\w+)\s*$", node["compiled_code"], re.IGNORECASE
+        )
+        indexes = node["config"].get("indexes") or []
+        if kind in ("bigquery", "snowflake"):
+            assert ending is None, name
+        else:
+            assert ending, name
+        if kind == "postgres":
+            assert ending and {"columns": [ending[1]]} in [
+                {"columns": index["columns"]} for index in indexes
+            ], name
+        else:
+            assert indexes == [], name
+    if kind == "bigquery":
+        for forbidden in (
+            "at time zone",
+            "bool_and(",
+            "bool_or(",
+            "double precision",
+            "as decimal(18, 4)",
+            "with recursive",
+            "range between interval",
+        ):
+            assert forbidden not in sql.lower(), forbidden
+        for expected in (
+            "datetime(created_at, 'UTC')",
+            "logical_and(",
+            "logical_or(",
+            "as float64",
+            "as numeric",
+            "unix_date(calendar_date)",
+            "28 preceding and 1 preceding",
+            "27 preceding and current row",
+            "generate_date_array(",
+        ):
+            assert expected in sql, expected
+        type_names = {
+            "varchar": "string",
+            "string": "string",
+            "decimal(18, 4)": "numeric",
+            "decimal(18, 6)": "numeric",
+            "boolean": "bool",
+            "bigint": "int64",
+            "date": "date",
+            "timestamp": "datetime",
+            "double precision": "float64",
+        }
+        assert {
+            name: {
+                column: spec["data_type"]
+                for column, spec in models[name]["columns"].items()
+            }
+            for name in baseline["contracts"]
+        } == {
+            name: {column: type_names[datatype] for column, datatype in columns.items()}
+            for name, columns in baseline["contracts"].items()
+        }
+    elif kind == "snowflake":
+        assert "at time zone" not in sql.lower()
+        assert "bool_and(" not in sql.lower()
+        assert "bool_or(" not in sql.lower()
+        for expected in (
+            "convert_timezone('UTC', created_at)",
+            "as timestamp_ntz)",
+            "booland_agg(",
+            "boolor_agg(",
+            "with recursive",
+        ):
+            assert expected in sql, expected
+
+
+def test_duckdb_marts_keep_their_rows_and_values(tmp_path: Path) -> None:
+    baseline = json.loads(BASELINE.read_text())
+    parts = ("models/templates/ecommerce", "macros/templates/ecommerce")
+    # The baseline is a commit of this repository's history: a shallow clone, or
+    # a history that starts after it, cannot build it. Say so, not a git error.
+    known = subprocess.run(
+        ["git", "cat-file", "-e", baseline["commit"] + "^{commit}"],
+        cwd=REPO,
+        capture_output=True,
+        check=False,
+    )
+    assert known.returncode == 0, (
+        f"compiled_baseline.json names commit {baseline['commit']}, which this "
+        "clone does not hold. Fetch the whole history (git fetch --unshallow). "
+        "When the history was cut, point commit at the first commit of the new "
+        "history: its marts are the ones this test keeps."
+    )
+    archive = subprocess.check_output(
+        [
+            "git",
+            "archive",
+            baseline["commit"],
+            *(f"examples/ecommerce/transform/{part}" for part in parts),
+        ],
+        cwd=REPO,
+    )
+    with tarfile.open(fileobj=io.BytesIO(archive)) as files:
+        files.extractall(tmp_path / "base", filter="data")
+    project = tmp_path / "transform"
+    shutil.copytree(PROJECT, project, ignore=shutil.ignore_patterns("logs", "target"))
+    with dev_harness(project) as harness:
+        write_profile(
+            harness.state,
+            {
+                "type": "duckdb",
+                "path": str(harness.database),
+                "threads": 1,
+                "external_root": harness.env["MB_RUN_MARTS_DIR"],
+                "settings": {"threads": 1, "memory_limit": "1536MiB"},
+            },
+            DEV_TARGET,
+        )
+        harness.run(
+            [
+                sys.executable,
+                "-m",
+                "metrics_book.templates.sample_loader",
+                "--source-root",
+                str(PROJECT.parent / "pipelines"),
+                "--duckdb-path",
+                str(harness.database),
+                "--scale",
+                "0.05",
+                "--end-date",
+                "2026-10-24",
+                "--pipelines-dir",
+                str(harness.state / "pipelines"),
+            ],
+            what="sample data at scale 0.05",
+        )
+        builds = []
+        # One load keeps dlt's generated child IDs identical across both builds.
+        for source in (tmp_path / "base/examples/ecommerce/transform", PROJECT):
+            for part in parts:
+                # An overlay would leave duplicate dbt models after a folder move.
+                shutil.rmtree(project / part)
+                shutil.copytree(source / part, project / part)
+            # The chain's load job publishes every `publish: true` record type
+            # before dbt runs (jobs/load.py through record_publish.record_source),
+            # so raw_records.budget exists typed and empty before the first budget.
+            harness.dbt("parse")
+            harness.create_empty_sources(
+                json.loads((harness.target / "manifest.json").read_text())
+            )
+            harness.dbt("run", "--select", "tag:template:ecommerce")
+            builds.append(marts_rows(harness.database))
+    before, after = builds
+    assert {table: (rows, doubles) for table, (rows, doubles, _) in before.items()} == {
+        table: (rows, doubles) for table, (rows, doubles, _) in after.items()
+    }
+    for table, (_, doubles, paired) in before.items():
+        for key, twins in paired.items():
+            moved = after[table][2][key]
+            for row, other in zip(twins, moved, strict=True):
+                for name, value, close in zip(doubles, row, other, strict=True):
+                    assert (close is None) == (value is None), (table, name, key)
+                    if value is not None:
+                        assert close == pytest.approx(value, rel=1e-12), (
+                            table,
+                            name,
+                            key,
+                        )
+
+
+def test_twin_rows_pair_by_their_doubles_in_number_order() -> None:
+    """Text order puts 10.0 before 2.0 and pairs the wrong twins."""
+    twins = [(10.0,), (2.0,), (None,), (1.9999999999999998,)]
+    assert sorted(twins, key=numeric_order) == [
+        (None,),
+        (1.9999999999999998,),
+        (2.0,),
+        (10.0,),
+    ]
+    assert sorted(twins[:2], key=repr) == [(10.0,), (2.0,)]

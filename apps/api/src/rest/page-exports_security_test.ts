@@ -1,0 +1,584 @@
+import { readFile } from "node:fs/promises";
+import { z } from "zod";
+import { ANONYMOUS_LIMITS } from "../config.js";
+import {
+  createAnonymousLimits,
+  type AnonymousLimits,
+} from "../http/anonymous-limits.js";
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
+import { alertFixture, NOW, RULE } from "../../test/alerts-fixture.js";
+import { startCerbosPolicy } from "../../test/cerbos-policy.js";
+import {
+  BASE,
+  from,
+  migrator,
+  pool,
+  signIn,
+} from "../../test/service-account.js";
+import { cerbosUrl } from "../../test/database.js";
+import { logger } from "../../test/log-sink.js";
+import { createAuthorizer } from "../access/authorize.js";
+import type { PageCatalog } from "../access/page-catalog.js";
+import { createApp } from "../app.js";
+import { createPageService } from "../services/pages.js";
+import { createPageExports } from "../services/page-exports.js";
+import { createPageMarkdown } from "../services/page-markdown.js";
+import { createRecordService } from "../services/records.js";
+import { createRecordStore } from "../services/record-store.js";
+
+let fixture: Awaited<ReturnType<typeof alertFixture>>;
+let cookie: string;
+const pages: PageCatalog = {
+  shell: {
+    groups: [],
+    filters: [{ name: "period", kind: "period", default: "last_30_days" }],
+    exports: ["present", "markdown", "pdf", "pptx"],
+    csv: true,
+  },
+  pages: [
+    {
+      path: "sales/overview",
+      title: "Sales",
+      subtitle: "",
+      parent: null,
+      subpages: [],
+      tab: "Sales",
+      kind: "dashboard",
+      audience: "everyone",
+      parameter: null,
+      dimension: null,
+      filters: ["period"],
+      exports: ["present", "markdown", "pdf", "pptx"],
+      csv: true,
+      sections: [
+        {
+          blocks: [
+            { prose: { text: "Public prose" } },
+            { kpi_tiles: { metrics: [RULE.metric] } },
+          ],
+        },
+      ],
+    },
+    {
+      path: "finance/hidden",
+      title: "Private title",
+      subtitle: "",
+      parent: null,
+      subpages: [],
+      tab: "Private title",
+      kind: "dashboard",
+      audience: ["finance_viewer"],
+      parameter: null,
+      dimension: null,
+      filters: [],
+      exports: ["markdown"],
+      csv: true,
+      sections: [],
+    },
+    {
+      path: "sales/off",
+      title: "Off",
+      subtitle: "",
+      parent: null,
+      subpages: [],
+      tab: "Off",
+      kind: "dashboard",
+      audience: "everyone",
+      parameter: null,
+      dimension: null,
+      filters: [],
+      exports: [],
+      csv: true,
+      sections: [{ blocks: [{ kpi_tiles: { metrics: [RULE.metric] } }] }],
+    },
+    ...[
+      { path: "finance/profit", audience: ["finance_viewer"] },
+      { path: "sales/family", audience: "everyone" as const },
+    ].flatMap(({ path, audience }) =>
+      [
+        { path, parent: null, subpages: [`${path}/by-market`], audience },
+        {
+          path: `${path}/by-market`,
+          parent: path,
+          subpages: [],
+          audience: "everyone" as const,
+        },
+      ].map((family) => ({
+        ...family,
+        title: family.path,
+        subtitle: "",
+        tab: family.path,
+        kind: "dashboard" as const,
+        parameter: null,
+        dimension: null,
+        filters: [],
+        exports: ["present" as const, "markdown" as const],
+        csv: true,
+        sections: [{ blocks: [{ kpi_tiles: { metrics: [RULE.metric] } }] }],
+      })),
+    ),
+  ],
+  actions: [],
+  record_types: [],
+  connections: [],
+  alert_rules: [],
+};
+function application(
+  authorizer = createAuthorizer(cerbosUrl()),
+  limits?: AnonymousLimits,
+) {
+  const runtime = fixture.withAuthorizer(authorizer);
+  const common = {
+    pool,
+    authorizer,
+    audit: fixture.audit,
+    catalog: runtime.datasets,
+  };
+  const pageService = createPageService({
+    ...common,
+    pages,
+    catalogService: runtime.catalog,
+  });
+  const records = createRecordService({
+    ...common,
+    store: createRecordStore(pool, authorizer, pages),
+    recordTypes: [],
+  });
+  const pageExports = createPageExports({
+    gitSha: "test",
+    metricCatalog: runtime.catalog,
+    ...common,
+    datasets: runtime.datasets,
+    pageService,
+    pageMarkdown: createPageMarkdown({
+      queries: runtime.queries,
+      catalog: runtime.catalog,
+      records,
+      alerts: runtime.service,
+      now: () => NOW,
+    }),
+  });
+  const app = createApp({
+    pool,
+    auth: limits
+      ? {
+          ...fixture.built.auth,
+          anonymous: { version: 1, roles: ["viewer"] },
+          anonymousLimits: limits,
+        }
+      : fixture.built.auth,
+    logger,
+    gitSha: "test",
+    pageService,
+    pageExports,
+  });
+  return { app, runtime };
+}
+const post = (
+  app: ReturnType<typeof createApp>,
+  path: string,
+  signedIn: string | null = cookie,
+  format = "markdown",
+  address?: string,
+) =>
+  from(
+    app,
+    `/api/v1/pages/${path}/export`,
+    {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        ...(signedIn ? { cookie: signedIn, origin: BASE } : {}),
+      },
+      body: JSON.stringify({ format }),
+    },
+    address,
+  );
+beforeAll(async () => {
+  fixture = await alertFixture();
+  cookie = await signIn(fixture.built, ["viewer"]);
+}, 180_000);
+afterAll(async () => {
+  await fixture.close();
+});
+
+it("requires a credential on export and polling", async () => {
+  const { app } = application();
+  expect((await post(app, "sales/overview", null)).status).toBe(401);
+  expect(
+    (
+      await from(
+        app,
+        "/api/v1/page-exports/00000000-0000-0000-0000-000000000000",
+      )
+    ).status,
+  ).toBe(401);
+});
+function demoLimits(queries = ANONYMOUS_LIMITS.queries) {
+  return createAnonymousLimits({ ...ANONYMOUS_LIMITS, queries }, () =>
+    Promise.resolve({ bavail: 500, blocks: 1000 }),
+  );
+}
+
+it("wires the deployed Markdown catalog with report visibility", async () => {
+  const main = await readFile(new URL("../main.ts", import.meta.url), "utf8");
+  // Markdown reads the catalog directly, outside createApp's route adapters.
+  expect(main).toMatch(
+    /const catalogService = createCatalogService\(\{\s*\.\.\.services,\s*reports: reportService,/u,
+  );
+  expect(main).toMatch(
+    /pageMarkdown: createPageMarkdown\(\{\s*queries,\s*catalog: catalogService,/u,
+  );
+});
+
+it("admits only synchronous anonymous exports under the page and dataset policies", async () => {
+  const limits = demoLimits();
+  const { app, runtime } = application(undefined, limits);
+  const rowCount = async () =>
+    (
+      await migrator.query<{ count: string }>(
+        "select count(*) from job_request where job='page_exports'",
+      )
+    ).rows;
+  try {
+    const before = await rowCount();
+    const receipt = await post(app, "sales/overview", null, "present");
+    expect(receipt.status).toBe(200);
+    expect(receipt.headers.get("cache-control")).toBe("no-store");
+    expect(await receipt.json()).toEqual({
+      format: "present",
+      page: "sales/overview",
+    });
+    expect(runtime.reads).toEqual([]);
+
+    for (const format of ["pdf", "pptx"]) {
+      const response = await post(app, "sales/overview", null, format);
+      expect(response.status).toBe(403);
+      expect(await response.json()).toMatchObject({ error: "forbidden" });
+    }
+    expect(await rowCount()).toEqual(before);
+    expect(runtime.reads).toEqual([]);
+    expect(
+      (
+        await from(
+          app,
+          "/api/v1/page-exports/00000000-0000-0000-0000-000000000000",
+        )
+      ).status,
+    ).toBe(401);
+
+    const markdown = await post(app, "sales/overview", null);
+    expect(markdown.status).toBe(200);
+    expect(markdown.headers.get("cache-control")).toBe("no-store");
+    expect(await markdown.text()).toContain("Metrics on this page");
+    expect(runtime.reads.length).toBeGreaterThan(0);
+
+    const hidden = await post(app, "finance/hidden", null);
+    const missing = await post(app, "missing", null);
+    expect(hidden.status).toBe(404);
+    expect(await hidden.json()).toEqual(await missing.json());
+    expect(
+      (
+        await pool.query(
+          "select distinct decision, status from audit_event where principal_kind='anonymous' and action='export' and resource_id='page:sales/overview' order by decision",
+        )
+      ).rows,
+    ).toEqual([
+      { decision: "allow", status: "decided" },
+      { decision: "deny", status: "forbidden" },
+    ]);
+  } finally {
+    limits.close();
+  }
+});
+
+it("charges both the public export and each internal query without starting unbudgeted reads", async () => {
+  const limits = demoLimits(1);
+  const { app, runtime } = application(undefined, limits);
+  try {
+    const address = "192.0.2.119";
+    expect(
+      (await post(app, "sales/overview", null, "present", address)).status,
+    ).toBe(200);
+    const refused = await post(
+      app,
+      "sales/overview",
+      null,
+      "markdown",
+      address,
+    );
+    expect(refused.status).toBe(429);
+    expect(await refused.json()).toMatchObject({ error: "demo_rate_limited" });
+    const internal = await post(
+      app,
+      "sales/overview",
+      null,
+      "markdown",
+      "192.0.2.120",
+    );
+    expect(internal.status).toBe(429);
+    expect(await internal.json()).toMatchObject({ error: "demo_rate_limited" });
+    expect(runtime.reads).toEqual([]);
+  } finally {
+    limits.close();
+  }
+});
+
+it("hides a page like a missing page without reading data", async () => {
+  const { app, runtime } = application();
+  const hidden = await post(app, "finance/hidden");
+  const missing = await post(app, "missing");
+  expect(hidden.status).toBe(404);
+  expect(missing.status).toBe(404);
+  expect(await hidden.json()).toEqual(await missing.json());
+  expect(runtime.reads).toEqual([]);
+});
+it("refuses a switched-off format before any data read", async () => {
+  const { app, runtime } = application();
+  const result = await post(app, "sales/off");
+  expect(result.status).toBe(403);
+  expect(await result.json()).toMatchObject({
+    error: "pages.export_off",
+    field: "format",
+    suggestion: "[]",
+  });
+  expect(runtime.reads).toEqual([]);
+});
+it("records the export decision before the first query", async () => {
+  const { app, runtime } = application();
+  const query = runtime.queries.queryDataset.bind(runtime.queries);
+  const recorded: string[] = [];
+  const observed = vi
+    .spyOn(runtime.queries, "queryDataset")
+    .mockImplementation(async (...args) => {
+      const result = await pool.query<{ action: string }>(
+        "select action from audit_event where principal_id=$1 and action='export' and status='decided' and resource_id=$2",
+        [args[0].id, "page:sales/overview"],
+      );
+      recorded.push(...result.rows.map((row) => row.action));
+      return query(...args);
+    });
+  try {
+    const result = await post(app, "sales/overview");
+    expect(result.status).toBe(200);
+    expect(result.headers.get("content-type")).toContain("text/markdown");
+    expect(await result.text()).toContain("Metrics on this page");
+    expect(recorded.length).toBeGreaterThan(0);
+  } finally {
+    observed.mockRestore();
+  }
+});
+it("omits a block whose dataset may be described but not queried", async () => {
+  const policy = startCerbosPolicy({
+    "dataset.yaml": `
+    - actions: [query]
+      effect: EFFECT_DENY
+      roles: [viewer]
+`,
+  });
+  try {
+    const { app, runtime } = application(createAuthorizer(policy.url));
+    const result = await post(app, "sales/overview");
+    expect(result.status).toBe(200);
+    const text = await result.text();
+    expect(text).toContain("Public prose");
+    expect(text).not.toContain("total_net_sales_excl_vat");
+    expect(text).not.toContain("Metrics on this page");
+    expect(runtime.reads).toEqual([]);
+  } finally {
+    policy.close();
+  }
+});
+it.each(["pdf", "pptx"])(
+  "queues %s without running data queries",
+  async (format) => {
+    const { app, runtime } = application();
+    const queued = await post(app, "sales/overview", cookie, format);
+    expect(queued.status).toBe(202);
+    expect(await queued.json()).toMatchObject({ status: "pending" });
+    expect(runtime.reads).toEqual([]);
+  },
+);
+
+it("authorizes and audits Present without querying data or queuing a file", async () => {
+  const { app, runtime } = application();
+  const before = await pool.query("select count(*) from page_export");
+  const response = await post(app, "sales/overview", cookie, "present");
+  expect(response.status).toBe(200);
+  expect(response.headers.get("cache-control")).toBe("no-store");
+  expect(await response.json()).toEqual({
+    format: "present",
+    page: "sales/overview",
+  });
+  expect(runtime.reads).toEqual([]);
+  expect((await pool.query("select count(*) from page_export")).rows).toEqual(
+    before.rows,
+  );
+  expect(
+    (
+      await pool.query(
+        "select resource_id,decision,status from audit_event where request_id=$1 and action='export'",
+        [response.headers.get("x-request-id")],
+      )
+    ).rows,
+  ).toEqual([
+    {
+      resource_id: "page:sales/overview",
+      decision: "allow",
+      status: "decided",
+    },
+  ]);
+});
+
+it("checks Present credentials, page visibility and the format switch", async () => {
+  const { app, runtime } = application();
+  expect((await post(app, "sales/overview", null, "present")).status).toBe(401);
+  const hidden = await post(app, "finance/hidden", cookie, "present");
+  const missing = await post(app, "missing", cookie, "present");
+  expect(hidden.status).toBe(404);
+  expect(missing.status).toBe(404);
+  expect(await hidden.json()).toEqual(await missing.json());
+  const off = await post(app, "sales/off", cookie, "present");
+  expect(off.status).toBe(403);
+  expect(await off.json()).toMatchObject({ error: "pages.export_off" });
+  expect(runtime.reads).toEqual([]);
+});
+
+it("refuses Present when page view is allowed but export is denied", async () => {
+  const policy = startCerbosPolicy({
+    "page.yaml": `
+    - actions: [export]
+      effect: EFFECT_DENY
+      roles: [viewer]
+`,
+  });
+  try {
+    const { app, runtime } = application(createAuthorizer(policy.url));
+    const response = await post(app, "sales/overview", cookie, "present");
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ error: "forbidden" });
+    expect(runtime.reads).toEqual([]);
+    expect(
+      (
+        await pool.query(
+          "select decision from audit_event where request_id=$1 and action='export'",
+          [response.headers.get("x-request-id")],
+        )
+      ).rows,
+    ).toEqual([{ decision: "deny" }]);
+  } finally {
+    policy.close();
+  }
+});
+
+it("hides a sub page whose parent is hidden like a missing page, in every format", async () => {
+  const { app, runtime } = application();
+  for (const format of ["markdown", "present"]) {
+    const sub = await post(app, "finance/profit/by-market", cookie, format);
+    const missing = await post(app, "missing", cookie, format);
+    expect(sub.status, format).toBe(404);
+    expect(await sub.json(), format).toEqual(await missing.json());
+  }
+  expect(runtime.reads).toEqual([]);
+});
+
+it("refuses a sub page's export when its parent's export is denied", async () => {
+  const policy = startCerbosPolicy({
+    "page.yaml": `
+    - actions: [export]
+      effect: EFFECT_DENY
+      roles: [viewer]
+      condition:
+        match:
+          expr: R.attr.path == "sales/family"
+`,
+  });
+  try {
+    const { app, runtime } = application(createAuthorizer(policy.url));
+    for (const format of ["markdown", "present"]) {
+      const response = await post(
+        app,
+        "sales/family/by-market",
+        cookie,
+        format,
+      );
+      expect(response.status, format).toBe(403);
+      expect(await response.json()).toMatchObject({ error: "forbidden" });
+      expect(
+        (
+          await pool.query(
+            "select decision from audit_event where request_id=$1 and action='export'",
+            [response.headers.get("x-request-id")],
+          )
+        ).rows,
+      ).toEqual([{ decision: "deny" }]);
+    }
+    expect(runtime.reads).toEqual([]);
+    const markdown = await post(app, "sales/overview", cookie);
+    expect(markdown.status).toBe(200);
+  } finally {
+    policy.close();
+  }
+});
+
+it("withholds a Present receipt when the export audit fails", async () => {
+  const { app, runtime } = application();
+  const record = vi
+    .spyOn(fixture.audit, "record")
+    .mockRejectedValue(new Error("audit unavailable"));
+  try {
+    const response = await post(app, "sales/overview", cookie, "present");
+    expect(response.status).toBe(503);
+    expect(await response.json()).not.toHaveProperty("format");
+    expect(runtime.reads).toEqual([]);
+  } finally {
+    record.mockRestore();
+  }
+});
+
+it.each([
+  ["pdf", "pending"],
+  ["pdf", "done"],
+  ["pptx", "pending"],
+  ["pptx", "done"],
+])(
+  "withholds a %s %s export after its format is disabled",
+  async (format, status) => {
+    const { app } = application();
+    const queued = await post(app, "sales/overview", cookie, format);
+    expect(queued.status).toBe(202);
+    const { export_id } = z
+      .object({ export_id: z.uuid() })
+      .parse(await queued.json());
+    if (status === "done")
+      await migrator.query(
+        "update page_export set status='done',file=$2 where id=$1",
+        [
+          export_id,
+          format === "pdf" ? Buffer.from("%PDF-") : Buffer.from([80, 75, 3, 4]),
+        ],
+      );
+    const download = () =>
+      from(app, `/api/v1/page-exports/${export_id}`, { headers: { cookie } });
+    expect((await download()).status).toBe(status === "done" ? 200 : 202);
+    const page = pages.pages[0];
+    if (!page) throw new Error("Missing export page");
+    const enabled = page.exports;
+    page.exports = enabled.filter((entry) => entry !== format);
+    try {
+      const response = await download();
+      expect(response.status).toBe(404);
+      expect(await response.json()).toMatchObject({ error: "not_found" });
+      expect(
+        (
+          await pool.query(
+            "select decision,status from audit_event where request_id=$1 and resource_kind='page_export' and action='export'",
+            [response.headers.get("x-request-id")],
+          )
+        ).rows,
+      ).toEqual([{ decision: "deny", status: "not_found" }]);
+    } finally {
+      page.exports = enabled;
+    }
+  },
+);

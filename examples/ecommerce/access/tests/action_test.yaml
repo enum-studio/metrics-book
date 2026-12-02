@@ -1,0 +1,63 @@
+name: ActionRuns
+description: An action runs for the roles it declares. Admin is not exempt.
+principals:
+  account_manager:
+    id: account_manager
+    roles: [account_manager]
+    attr: { principal_kind: person }
+  account_service:
+    id: account_service
+    roles: [account_manager]
+    attr: { principal_kind: service_account }
+resources:
+  log_note:
+    kind: action
+    id: add_partner_note
+    attr:
+      { name: add_partner_note, roles: [account_manager], target_kind: records }
+  send_task:
+    kind: action
+    id: create_task
+    attr:
+      { name: create_task, roles: [account_manager], target_kind: connection }
+  string_roles:
+    kind: action
+    id: string_roles
+    attr: { name: string_roles, roles: account_manager, target_kind: records }
+  no_roles:
+    kind: action
+    id: no_roles
+    attr: { name: no_roles, target_kind: records }
+tests:
+  - name: A role the action lists runs it, a person or a service account, and nobody else does
+    input:
+      principals:
+        [
+          account_manager,
+          account_service,
+          admin,
+          admin_service,
+          viewer,
+          stranger,
+        ]
+      resources: [log_note, send_task]
+      actions: [run]
+    expected:
+      - principals: [account_manager, account_service]
+        resources: [log_note, send_task]
+        actions:
+          run: EFFECT_ALLOW
+      - principals: [admin, admin_service, viewer, stranger]
+        resources: [log_note, send_task]
+        actions:
+          run: EFFECT_DENY
+  - name: Roles that are missing or not a list run for no one, admin included
+    input:
+      principals: [account_manager, account_service, admin, viewer]
+      resources: [string_roles, no_roles]
+      actions: [run]
+    expected:
+      - principals: [account_manager, account_service, admin, viewer]
+        resources: [string_roles, no_roles]
+        actions:
+          run: EFFECT_DENY

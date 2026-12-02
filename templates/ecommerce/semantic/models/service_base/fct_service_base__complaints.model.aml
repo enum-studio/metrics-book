@@ -1,0 +1,93 @@
+@tag('label:operations')
+@tag('template:ecommerce@1')
+Model fct_service_base__complaints {
+  type: 'table'
+  label: 'Complaints'
+  description: '''One row per customer service case: what the customer complained about on an order, how they got in touch, when the shop first replied and when the case was opened and resolved. It is the record of every case the service team has handled.'''
+  data_source_name: 'serve'
+  table_name: 'marts.fct_service_base__complaints'
+
+  dimension complaint_id {
+    label: 'Complaint ID'
+    type: 'text'
+    primary_key: true
+    description: '''Unique ID for one customer service case.'''
+    definition: @sql {{ #SOURCE.complaint_id }};;
+  }
+  dimension order_id {
+    hidden: true
+    label: 'Order ID'
+    type: 'text'
+    description: '''Unique ID for the order the case is about. Join to fct_orders_base__orders. Defined as a term on fct_orders_base__orders.'''
+    definition: @sql {{ #SOURCE.order_id }};;
+  }
+  dimension complaint_created_timestamp {
+    label: 'Complaint created timestamp'
+    type: 'datetime'
+    description: '''When the case was opened, in UTC.'''
+    definition: @sql {{ #SOURCE.complaint_created_timestamp }};;
+  }
+  dimension complaint_created_date {
+    label: 'Complaint created date'
+    type: 'date'
+    description: '''The UTC day the case was opened.'''
+    definition: @sql {{ #SOURCE.complaint_created_date }};;
+  }
+  dimension complaint_category {
+    label: 'Complaint category'
+    type: 'text'
+    description: '''What the customer complained about. Values: 'late_delivery' (the parcel came after its promised date), 'damaged_item' (it arrived broken), 'wrong_item' (another item than the one ordered), 'quality' (the item did not hold up), 'missing_item' (an item was not in the parcel), 'other'.'''
+    definition: @sql {{ #SOURCE.complaint_category }};;
+  }
+  dimension contact_channel {
+    label: 'Contact channel'
+    type: 'text'
+    description: '''How the customer got in touch. Values: 'email', 'chat', 'phone'.'''
+    definition: @sql {{ #SOURCE.contact_channel }};;
+  }
+  dimension complaint_first_responded_timestamp {
+    label: 'Complaint first responded timestamp'
+    type: 'datetime'
+    description: '''When the shop first replied to the customer, in UTC. Null means nobody has answered yet.'''
+    definition: @sql {{ #SOURCE.complaint_first_responded_timestamp }};;
+  }
+  dimension complaint_resolved_timestamp {
+    label: 'Complaint resolved timestamp'
+    type: 'datetime'
+    description: '''When the case was resolved, in UTC. Null means the case is still open.'''
+    definition: @sql {{ #SOURCE.complaint_resolved_timestamp }};;
+  }
+  dimension time_to_first_response_in_hours {
+    label: 'Time to first response in hours'
+    type: 'number'
+    description: '''Hours from the case being opened to the shop's first reply. Null until the shop has answered.'''
+    definition: @sql {{ #SOURCE.time_to_first_response_in_hours }};;
+  }
+  dimension time_to_resolve_in_hours {
+    label: 'Time to resolve in hours'
+    type: 'number'
+    description: '''Hours from the case being opened to its resolution. Null while the case is open.'''
+    definition: @sql {{ #SOURCE.time_to_resolve_in_hours }};;
+  }
+  measure number_of_complaints {
+    hidden: true
+    label: 'Number of complaints'
+    type: 'number'
+    description: 'Counts every customer service case.'
+    definition: @aql count(fct_service_base__complaints.complaint_id) ;;
+  }
+  measure median_time_to_first_response_in_hours {
+    hidden: true
+    label: 'Median time to first response in hours'
+    type: 'number'
+    description: 'The middle number of hours from a case being opened to the shop first replying. Cases nobody has answered are left out.'
+    definition: @aql median(fct_service_base__complaints.time_to_first_response_in_hours) ;;
+  }
+  measure median_time_to_resolve_complaint_in_hours {
+    hidden: true
+    label: 'Median time to resolve complaint in hours'
+    type: 'number'
+    description: 'The middle number of hours from a case being opened to it being resolved. Cases still open are left out.'
+    definition: @aql median(fct_service_base__complaints.time_to_resolve_in_hours) ;;
+  }
+}

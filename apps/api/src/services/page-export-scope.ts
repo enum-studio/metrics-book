@@ -1,0 +1,111 @@
+import { z } from "zod";
+import type { CatalogBlock } from "../access/page-catalog.js";
+import type { CatalogTree } from "./catalog-tree.js";
+
+export const exportCatalogScope = z.object({
+  row_scopes: z.record(z.string(), z.string().nullable()).default({}),
+  query_datasets: z.array(z.string()),
+  owner_metrics: z.array(z.string()).default([]),
+  alert_receipts: z
+    .record(z.string(), z.string().regex(/^[a-f0-9]{64}$/u))
+    .optional(),
+  alert_sources: z.record(z.string(), z.string()),
+  record_sources: z.record(z.string(), z.array(z.string())),
+  attachment_sources: z
+    .record(z.string(), z.record(z.string(), z.array(z.string())))
+    .optional(),
+  catalog_datasets: z.array(z.string()),
+  reference_date: z.iso.date(),
+});
+
+const attachmentScope = z.object({
+  metric: z.string(),
+  from: z.iso.date(),
+  to: z.iso.date(),
+  narrow: z.record(z.string(), z.array(z.string())),
+});
+
+export function permitsAttachment(
+  input: URLSearchParams,
+  scope: z.infer<typeof attachmentScope>,
+): boolean {
+  const expected = new Map<string, string[]>([
+    ["metric", [scope.metric]],
+    ["from", [scope.from]],
+    ["to", [scope.to]],
+    ...Object.entries(scope.narrow).map(([key, values]): [string, string[]] => [
+      `narrow.${key}`,
+      values,
+    ]),
+  ]);
+  return (
+    [...input.keys()].length === expected.size &&
+    [...expected].every(([field, values]) => {
+      const actual = input.getAll(field);
+      return (
+        actual.length === 1 &&
+        actual[0] !== undefined &&
+        values.includes(actual[0])
+      );
+    })
+  );
+}
+
+export const exportFilters = z.array(
+  z.union([
+    exportCatalogScope,
+    z.object({ dataset: z.string(), condition: z.string() }),
+    z.object({ alert_rules: z.array(z.string()) }),
+    z.object({
+      record_type: z.string(),
+      entity_key: z.string().optional(),
+      history: z.boolean().optional(),
+      attachment: attachmentScope.optional(),
+    }),
+    z.object({
+      field: z.string(),
+      operator: z.string(),
+      values: z.array(z.union([z.string(), z.boolean()])),
+    }),
+  ]),
+);
+
+export async function exportCatalogDatasets(
+  blocks: CatalogBlock[],
+  declared: readonly string[],
+  described: string[],
+  catalogTree: () => Promise<Pick<CatalogTree, "domains">>,
+) {
+  const areas = new Set<string>();
+  for (const block of blocks) {
+    if (
+      block.metric_list ||
+      block.glossary ||
+      block.naming ||
+      (typeof block.prose?.text === "string" && block.prose.text.includes("[["))
+    )
+      return described;
+    if (block.areas) {
+      if (!Array.isArray(block.areas.areas)) return described;
+      for (const area of block.areas.areas)
+        if (typeof area === "string") areas.add(area);
+    }
+    if (typeof block.metrics?.area === "string") areas.add(block.metrics.area);
+  }
+  const includes = new Set(declared);
+  if (areas.size) {
+    for (const domain of (await catalogTree()).domains) {
+      const area = domain.name?.replace(/^domain:/u, "").split(".")[0];
+      if (area && areas.has(area))
+        for (const metric of domain.metrics) includes.add(metric.dataset);
+    }
+  }
+  return described.filter((name) => includes.has(name));
+}
+
+// A replacer function keeps the value literal: a string replacement would
+// expand "$&" or "$`" in it, and the stored path would no longer match the
+// entity filter. Like pages.ts, only the first segment is the parameter.
+export function withParameter(path: string, name: string, value: string) {
+  return path.replace(`[${name}]`, () => value);
+}

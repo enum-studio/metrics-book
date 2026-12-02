@@ -1,0 +1,434 @@
+[
+  {
+    "name": "base august",
+    "aql": "explore { measures { total_gross_profit_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01 } }",
+    "dataset": "ecommerce_profit",
+    "value": "21320.8563",
+    "error": null,
+    "codes": []
+  },
+  {
+    "name": "B case-or none",
+    "aql": "explore {  measures { total_gross_profit_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01, case(when: fct_orders_base__orders.sales_channel == 'web' or fct_orders_base__orders.sales_channel == 'store', then: fct_orders_base__returns.return_reason == 'no_such_reason', else: false) } }",
+    "dataset": "ecommerce_profit",
+    "value": "0.0000",
+    "error": null,
+    "codes": ["warnings_not_checked"]
+  },
+  {
+    "name": "B case-or real",
+    "aql": "explore {  measures { total_gross_profit_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01, case(when: fct_orders_base__orders.sales_channel == 'web' or fct_orders_base__orders.sales_channel == 'store', then: fct_orders_base__returns.return_reason == 'size_too_small', else: false) } }",
+    "dataset": "ecommerce_profit",
+    "value": "15112.7719",
+    "error": null,
+    "codes": ["warnings_not_checked"]
+  },
+  {
+    "name": "B case none",
+    "aql": "explore {  measures { total_gross_profit_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01, case(when: fct_orders_base__orders.sales_channel == 'web', then: fct_orders_base__returns.return_reason == 'no_such_reason', else: false) } }",
+    "dataset": "ecommerce_profit",
+    "value": "0.0000",
+    "error": null,
+    "codes": ["warnings_not_checked"]
+  },
+  {
+    "name": "B case real",
+    "aql": "explore {  measures { total_gross_profit_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01, case(when: fct_orders_base__orders.sales_channel == 'web', then: fct_orders_base__returns.return_reason == 'size_too_small', else: false) } }",
+    "dataset": "ecommerce_profit",
+    "value": "11357.3819",
+    "error": null,
+    "codes": ["warnings_not_checked"]
+  },
+  {
+    "name": "B concat none",
+    "aql": "explore {  measures { total_gross_profit_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01, concat(fct_orders_base__orders.sales_channel, fct_orders_base__returns.return_reason) == 'webno_such_reason' } }",
+    "dataset": "ecommerce_profit",
+    "value": "0.0000",
+    "error": null,
+    "codes": ["warnings_not_checked"]
+  },
+  {
+    "name": "B concat real",
+    "aql": "explore {  measures { total_gross_profit_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01, concat(fct_orders_base__orders.sales_channel, fct_orders_base__returns.return_reason) == 'websize_too_small' } }",
+    "dataset": "ecommerce_profit",
+    "value": "11357.3819",
+    "error": null,
+    "codes": ["warnings_not_checked"]
+  },
+  {
+    "name": "B compare",
+    "aql": "explore {  measures { total_gross_profit_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01, fct_orders_base__returns.return_reason == fct_orders_base__orders.sales_channel } }",
+    "dataset": "ecommerce_profit",
+    "value": "0.0000",
+    "error": null,
+    "codes": ["warnings_not_checked"]
+  },
+  {
+    "name": "B backslash",
+    "aql": "explore {  measures { total_gross_profit_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01, fct_orders_base__orders.sales_channel == 'web\\', fct_orders_base__returns.return_reason != null } }",
+    "dataset": "ecommerce_profit",
+    "value": "0.0000",
+    "error": null,
+    "codes": ["warnings_not_checked"]
+  },
+  {
+    "name": "K single reason",
+    "aql": "explore {  measures { total_gross_profit_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01, fct_orders_base__returns.return_reason == 'size_too_small' } }",
+    "dataset": "ecommerce_profit",
+    "value": "21320.8563",
+    "error": null,
+    "codes": ["filter_not_applied"]
+  },
+  {
+    "name": "K single channel",
+    "aql": "explore {  measures { total_gross_profit_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01, fct_orders_base__orders.sales_channel == 'web' } }",
+    "dataset": "ecommerce_profit",
+    "value": "11357.3819",
+    "error": null,
+    "codes": []
+  },
+  {
+    "name": "K and",
+    "aql": "explore {  measures { total_gross_profit_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01, fct_orders_base__orders.sales_channel == 'web' and fct_orders_base__returns.return_reason == 'size_too_small' } }",
+    "dataset": "ecommerce_profit",
+    "value": "11357.3819",
+    "error": null,
+    "codes": ["warnings_not_checked"]
+  },
+  {
+    "name": "K plain or",
+    "aql": "explore {  measures { total_gross_profit_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01, fct_orders_base__returns.return_reason == 'size_too_small' or fct_orders_base__orders.sales_channel == 'web' } }",
+    "dataset": "ecommerce_profit",
+    "value": "21320.8563",
+    "error": null,
+    "codes": ["warnings_not_checked"]
+  },
+  {
+    "name": "K brackets or first",
+    "aql": "explore {  measures { total_gross_profit_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01, (fct_orders_base__returns.return_reason == 'size_too_small' or fct_orders_base__orders.sales_channel == 'web') and fct_orders_base__orders.sales_channel != 'store' } }",
+    "dataset": "ecommerce_profit",
+    "value": "17565.4663",
+    "error": null,
+    "codes": ["warnings_not_checked"]
+  },
+  {
+    "name": "D and-then-brackets-or",
+    "aql": "explore {  measures { total_gross_profit_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01, fct_orders_base__orders.sales_channel != 'store' and (fct_orders_base__returns.return_reason == 'size_too_small' or fct_orders_base__orders.sales_channel == 'web') } }",
+    "dataset": "ecommerce_profit",
+    "value": "17565.4663",
+    "error": null,
+    "codes": ["warnings_not_checked"]
+  },
+  {
+    "name": "D or-then-brackets-and",
+    "aql": "explore {  measures { total_gross_profit_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01, fct_orders_base__returns.return_reason == 'size_too_small' or (fct_orders_base__orders.sales_channel == 'web' and fct_orders_base__orders.sales_channel != 'store') } }",
+    "dataset": "ecommerce_profit",
+    "value": "21320.8563",
+    "error": null,
+    "codes": ["warnings_not_checked"]
+  },
+  {
+    "name": "D comma-brackets-or",
+    "aql": "explore {  measures { total_gross_profit_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01, fct_orders_base__orders.sales_channel != 'store', (fct_orders_base__returns.return_reason == 'size_too_small' or fct_orders_base__orders.sales_channel == 'web') } }",
+    "dataset": "ecommerce_profit",
+    "value": "17565.4663",
+    "error": null,
+    "codes": ["warnings_not_checked"]
+  },
+  {
+    "name": "D not-brackets",
+    "aql": "explore {  measures { total_gross_profit_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01, not (fct_orders_base__returns.return_reason == 'size_too_small') } }",
+    "dataset": "ecommerce_profit",
+    "value": "21320.8563",
+    "error": null,
+    "codes": ["filter_not_applied"]
+  },
+  {
+    "name": "A group==group none",
+    "aql": "explore {  measures { total_gross_profit_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01, (fct_orders_base__orders.sales_channel == 'web' or fct_orders_base__orders.sales_channel == 'store') == (fct_orders_base__returns.return_reason == 'no_such_reason') } }",
+    "dataset": "ecommerce_profit",
+    "value": "6208.0844",
+    "error": null,
+    "codes": ["warnings_not_checked"]
+  },
+  {
+    "name": "A group==group real",
+    "aql": "explore {  measures { total_gross_profit_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01, (fct_orders_base__orders.sales_channel == 'web' or fct_orders_base__orders.sales_channel == 'store') == (fct_orders_base__returns.return_reason == 'size_too_small') } }",
+    "dataset": "ecommerce_profit",
+    "value": "21320.8563",
+    "error": null,
+    "codes": ["warnings_not_checked"]
+  },
+  {
+    "name": "A group!=group none",
+    "aql": "explore {  measures { total_gross_profit_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01, (fct_orders_base__orders.sales_channel == 'web' and fct_orders_base__orders.sales_channel != 'store') != (fct_orders_base__returns.return_reason == 'no_such_reason') } }",
+    "dataset": "ecommerce_profit",
+    "value": "11357.3819",
+    "error": null,
+    "codes": ["warnings_not_checked"]
+  },
+  {
+    "name": "A group!=group real",
+    "aql": "explore {  measures { total_gross_profit_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01, (fct_orders_base__orders.sales_channel == 'web' and fct_orders_base__orders.sales_channel != 'store') != (fct_orders_base__returns.return_reason == 'size_too_small') } }",
+    "dataset": "ecommerce_profit",
+    "value": "21320.8563",
+    "error": null,
+    "codes": ["warnings_not_checked"]
+  },
+  {
+    "name": "A rev none",
+    "aql": "explore {  measures { total_gross_profit_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01, (fct_orders_base__returns.return_reason == 'no_such_reason') == (fct_orders_base__orders.sales_channel == 'web' or fct_orders_base__orders.sales_channel == 'store') } }",
+    "dataset": "ecommerce_profit",
+    "value": "6208.0844",
+    "error": null,
+    "codes": ["warnings_not_checked"]
+  },
+  {
+    "name": "A rev real",
+    "aql": "explore {  measures { total_gross_profit_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01, (fct_orders_base__returns.return_reason == 'size_too_small') == (fct_orders_base__orders.sales_channel == 'web' or fct_orders_base__orders.sales_channel == 'store') } }",
+    "dataset": "ecommerce_profit",
+    "value": "21320.8563",
+    "error": null,
+    "codes": ["warnings_not_checked"]
+  },
+  {
+    "name": "A bare==group none",
+    "aql": "explore {  measures { total_gross_profit_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01, fct_orders_base__returns.return_reason == 'no_such_reason' == (fct_orders_base__orders.sales_channel == 'web' or fct_orders_base__orders.sales_channel == 'store') } }",
+    "dataset": "ecommerce_profit",
+    "value": "6208.0844",
+    "error": null,
+    "codes": ["warnings_not_checked"]
+  },
+  {
+    "name": "S spaced compare",
+    "aql": "explore {  measures { total_gross_profit_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01, fct_orders_base__returns.return_reason == fct_orders_base__orders . sales_channel } }",
+    "dataset": "ecommerce_profit",
+    "value": "0.0000",
+    "error": null,
+    "codes": ["warnings_not_checked"]
+  },
+  {
+    "name": "S spaced concat none",
+    "aql": "explore {  measures { total_gross_profit_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01, concat(fct_orders_base__orders . sales_channel, fct_orders_base__returns.return_reason) == 'webno_such_reason' } }",
+    "dataset": "ecommerce_profit",
+    "value": "0.0000",
+    "error": null,
+    "codes": ["warnings_not_checked"]
+  },
+  {
+    "name": "S spaced concat real",
+    "aql": "explore {  measures { total_gross_profit_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01, concat(fct_orders_base__orders . sales_channel, fct_orders_base__returns.return_reason) == 'websize_too_small' } }",
+    "dataset": "ecommerce_profit",
+    "value": "11357.3819",
+    "error": null,
+    "codes": ["warnings_not_checked"]
+  },
+  {
+    "name": "S spaced case none",
+    "aql": "explore {  measures { total_gross_profit_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01, case(when: fct_orders_base__orders . sales_channel == 'web', then: fct_orders_base__returns.return_reason == 'no_such_reason', else: false) } }",
+    "dataset": "ecommerce_profit",
+    "value": "0.0000",
+    "error": null,
+    "codes": ["warnings_not_checked"]
+  },
+  {
+    "name": "S spaced case real",
+    "aql": "explore {  measures { total_gross_profit_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01, case(when: fct_orders_base__orders . sales_channel == 'web', then: fct_orders_base__returns.return_reason == 'size_too_small', else: false) } }",
+    "dataset": "ecommerce_profit",
+    "value": "11357.3819",
+    "error": null,
+    "codes": ["warnings_not_checked"]
+  },
+  {
+    "name": "S newline concat real",
+    "aql": "explore {  measures { total_gross_profit_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01, concat(fct_orders_base__orders\n.sales_channel, fct_orders_base__returns.return_reason) == 'websize_too_small' } }",
+    "dataset": "ecommerce_profit",
+    "value": "11357.3819",
+    "error": null,
+    "codes": ["warnings_not_checked"]
+  },
+  {
+    "name": "S comment concat real",
+    "aql": "explore {  measures { total_gross_profit_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01, concat(fct_orders_base__orders // c\n.sales_channel, fct_orders_base__returns.return_reason) == 'websize_too_small' } }",
+    "dataset": "ecommerce_profit",
+    "value": "11357.3819",
+    "error": null,
+    "codes": ["warnings_not_checked"]
+  },
+  {
+    "name": "S arrow concat real",
+    "aql": "explore {  measures { total_gross_profit_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01, concat(fct_orders_base__orders->sales_channel, fct_orders_base__returns.return_reason) == 'websize_too_small' } }",
+    "dataset": "ecommerce_profit",
+    "value": null,
+    "error": "400 invalid_query",
+    "codes": ["warnings_not_checked"]
+  },
+  {
+    "name": "S spaced reason alone",
+    "aql": "explore {  measures { total_gross_profit_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01, fct_orders_base__returns . return_reason == 'size_too_small' } }",
+    "dataset": "ecommerce_profit",
+    "value": "21320.8563",
+    "error": null,
+    "codes": ["warnings_not_checked"]
+  },
+  {
+    "name": "L alias concat none",
+    "aql": "explore { dimensions { c: fct_orders_base__orders.sales_channel } measures { total_gross_profit_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01, concat(c, fct_orders_base__returns.return_reason) == 'webno_such_reason' } }",
+    "dataset": "ecommerce_profit",
+    "value": null,
+    "error": "502 engine_unavailable",
+    "codes": ["warnings_not_checked"]
+  },
+  {
+    "name": "L alias concat real",
+    "aql": "explore { dimensions { c: fct_orders_base__orders.sales_channel } measures { total_gross_profit_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01, concat(c, fct_orders_base__returns.return_reason) == 'websize_too_small' } }",
+    "dataset": "ecommerce_profit",
+    "value": null,
+    "error": "502 engine_unavailable",
+    "codes": ["warnings_not_checked"]
+  },
+  {
+    "name": "L alias compare",
+    "aql": "explore { dimensions { c: fct_orders_base__orders.sales_channel } measures { total_gross_profit_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01, fct_orders_base__returns.return_reason == c } }",
+    "dataset": "ecommerce_profit",
+    "value": null,
+    "error": "502 engine_unavailable",
+    "codes": ["warnings_not_checked"]
+  },
+  {
+    "name": "T local two-field",
+    "aql": "dimension fct_orders_base__orders.local_c = fct_orders_base__orders.sales_channel; explore {  measures { total_gross_profit_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01, concat(fct_orders_base__orders.local_c, fct_orders_base__returns.return_reason) == 'websize_too_small' } }",
+    "dataset": "ecommerce_profit",
+    "value": "11357.3819",
+    "error": null,
+    "codes": ["warnings_not_checked"]
+  },
+  {
+    "name": "T local on returns",
+    "aql": "dimension fct_orders_base__returns.local_c = fct_orders_base__orders.sales_channel; explore {  measures { total_gross_profit_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01, fct_orders_base__returns.local_c == 'web' } }",
+    "dataset": "ecommerce_profit",
+    "value": "21320.8563",
+    "error": null,
+    "codes": ["warnings_not_checked"]
+  },
+  {
+    "name": "T local spaced",
+    "aql": "dimension fct_orders_base__orders . local_c = fct_orders_base__orders.sales_channel; explore {  measures { total_gross_profit_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01, fct_orders_base__orders.local_c == 'web' } }",
+    "dataset": "ecommerce_profit",
+    "value": "11357.3819",
+    "error": null,
+    "codes": ["warnings_not_checked"]
+  },
+  {
+    "name": "T shadow spaced dimension",
+    "aql": "dimension fct_orders_base__returns . return_reason = fct_orders_base__orders.sales_channel; explore {  measures { total_gross_profit_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01, fct_orders_base__returns.return_reason == 'web' } }",
+    "dataset": "ecommerce_profit",
+    "value": null,
+    "error": "400 invalid_query",
+    "codes": ["warnings_not_checked"]
+  },
+  {
+    "name": "T shadow metric",
+    "aql": "metric total_gross_profit_excl_vat = 1; explore {  measures { total_gross_profit_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01, fct_orders_base__returns.return_reason == 'size_too_small' } }",
+    "dataset": "ecommerce_profit",
+    "value": null,
+    "error": "400 invalid_query",
+    "codes": ["warnings_not_checked"]
+  },
+  {
+    "name": "O pipes",
+    "aql": "explore {  measures { total_gross_profit_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01, fct_orders_base__returns.return_reason == 'size_too_small' || fct_orders_base__orders.sales_channel == 'web' } }",
+    "dataset": "ecommerce_profit",
+    "value": null,
+    "error": "400 invalid_query",
+    "codes": ["warnings_not_checked"]
+  },
+  {
+    "name": "O amps",
+    "aql": "explore {  measures { total_gross_profit_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01, fct_orders_base__returns.return_reason == 'size_too_small' && fct_orders_base__orders.sales_channel == 'web' } }",
+    "dataset": "ecommerce_profit",
+    "value": null,
+    "error": "400 invalid_query",
+    "codes": ["warnings_not_checked"]
+  },
+  {
+    "name": "O upper OR",
+    "aql": "explore {  measures { total_gross_profit_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01, fct_orders_base__returns.return_reason == 'size_too_small' OR fct_orders_base__orders.sales_channel == 'web' } }",
+    "dataset": "ecommerce_profit",
+    "value": null,
+    "error": "400 invalid_query",
+    "codes": ["warnings_not_checked"]
+  },
+  {
+    "name": "O in field",
+    "aql": "explore {  measures { total_gross_profit_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01, fct_orders_base__returns.return_reason in [fct_orders_base__orders.sales_channel] } }",
+    "dataset": "ecommerce_profit",
+    "value": null,
+    "error": "400 invalid_query",
+    "codes": ["warnings_not_checked"]
+  },
+  {
+    "name": "O in paren field",
+    "aql": "explore {  measures { total_gross_profit_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01, fct_orders_base__returns.return_reason in (fct_orders_base__orders.sales_channel, 'x') } }",
+    "dataset": "ecommerce_profit",
+    "value": null,
+    "error": "400 invalid_query",
+    "codes": ["warnings_not_checked"]
+  },
+  {
+    "name": "O one-field case",
+    "aql": "explore {  measures { total_gross_profit_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01, case(when: fct_orders_base__returns.return_reason == 'size_too_small', then: true, else: false) } }",
+    "dataset": "ecommerce_profit",
+    "value": "21320.8563",
+    "error": null,
+    "codes": ["filter_not_applied"]
+  },
+  {
+    "name": "O one-field concat",
+    "aql": "explore {  measures { total_gross_profit_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01, concat(fct_orders_base__returns.return_reason, 'x') == 'size_too_smallx' } }",
+    "dataset": "ecommerce_profit",
+    "value": "21320.8563",
+    "error": null,
+    "codes": ["filter_not_applied"]
+  },
+  {
+    "name": "O same-field concat then reason",
+    "aql": "explore {  measures { total_gross_profit_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01, concat(fct_orders_base__orders.sales_channel, fct_orders_base__orders.sales_channel) == 'webweb', fct_orders_base__returns.return_reason == 'size_too_small' } }",
+    "dataset": "ecommerce_profit",
+    "value": "11357.3819",
+    "error": null,
+    "codes": ["filter_not_applied"]
+  },
+  {
+    "name": "N baseline",
+    "aql": "explore { measures { number_of_active_customers } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01 } }",
+    "dataset": "ecommerce_customers",
+    "value": "921",
+    "error": null,
+    "codes": ["warnings_not_checked"]
+  },
+  {
+    "name": "N field alone",
+    "aql": "explore { measures { number_of_active_customers } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01, fct_orders_base__orders.order_id == 'no_such_order' } }",
+    "dataset": "ecommerce_customers",
+    "value": "921",
+    "error": null,
+    "codes": ["filter_not_applied", "warnings_not_checked"]
+  },
+  {
+    "name": "N concat dataset dim none",
+    "aql": "explore { measures { number_of_active_customers } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01, concat(fct_orders_base__orders.order_id, calendar_month_start_date) == 'no_such_order' } }",
+    "dataset": "ecommerce_customers",
+    "value": null,
+    "error": "400 invalid_query",
+    "codes": ["warnings_not_checked"]
+  },
+  {
+    "name": "N compare dataset dim",
+    "aql": "explore { measures { number_of_active_customers } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01, fct_orders_base__orders.order_id == calendar_month_start_date } }",
+    "dataset": "ecommerce_customers",
+    "value": null,
+    "error": "400 invalid_query",
+    "codes": ["warnings_not_checked"]
+  }
+]

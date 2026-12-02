@@ -1,0 +1,67 @@
+@tag('label:profit')
+@tag('label:shopify')
+@tag('template:ecommerce@1')
+Model fct_orders_base__order_costs {
+  type: 'table'
+  label: 'Order costs'
+  description: '''One row per order and kind of cost: shipping out, packaging and payment fees. The costs of getting an order to the customer and being paid for it.'''
+  data_source_name: 'serve'
+  table_name: 'marts.fct_orders_base__order_costs'
+
+  dimension order_cost_sk {
+    label: 'Order cost SK'
+    type: 'text'
+    primary_key: true
+    description: '''Unique ID for one cost of one order, made from the order and the cost type.'''
+    definition: @sql {{ #SOURCE.order_cost_sk }};;
+  }
+  dimension order_id {
+    hidden: true
+    label: 'Order ID'
+    type: 'text'
+    description: '''Unique ID for the order. Join to fct_orders_base__orders. Defined as a term on fct_orders_base__orders.'''
+    definition: @sql {{ #SOURCE.order_id }};;
+  }
+  dimension order_created_date {
+    hidden: true
+    label: 'Order created date'
+    type: 'date'
+    description: '''The UTC day the order was placed.'''
+    definition: @sql {{ #SOURCE.order_created_date }};;
+  }
+  dimension is_cancelled_order {
+    hidden: true
+    label: 'Is cancelled order'
+    type: 'truefalse'
+    description: '''True if the order was cancelled before it shipped. False means it went ahead. Defined as a term on fct_orders_base__orders.'''
+    definition: @sql {{ #SOURCE.is_cancelled_order }};;
+  }
+  dimension order_cost_type {
+    label: 'Order cost type'
+    type: 'text'
+    description: '''What the cost is for. Values: 'shipping_out' and 'packaging' (orders with a parcel), 'payment_fees' (every order).'''
+    definition: @sql {{ #SOURCE.order_cost_type }};;
+  }
+  dimension order_cost_excl_vat_eur {
+    label: 'Order cost excl VAT EUR'
+    type: 'number'
+    description: '''The cost, excl VAT, in EUR.'''
+    definition: @sql {{ #SOURCE.order_cost_excl_vat_eur }};;
+  }
+
+  measure total_order_costs_excl_vat {
+    hidden: true
+    label: 'Total order costs excl VAT'
+    type: 'number'
+    description: '''Shipping out, packaging and payment fees of orders that went ahead, excl VAT, in EUR.'''
+    definition: @aql sum(fct_orders_base__order_costs.order_cost_excl_vat_eur) | where(fct_orders_base__order_costs.is_cancelled_order == false) ;;
+  }
+
+  measure total_payment_fees_excl_vat {
+    hidden: true
+    label: 'Total payment fees excl VAT'
+    type: 'number'
+    description: '''The payment provider's fees of orders that went ahead, excl VAT, in EUR.'''
+    definition: @aql sum(fct_orders_base__order_costs.order_cost_excl_vat_eur) | where(fct_orders_base__order_costs.order_cost_type == 'payment_fees') | where(fct_orders_base__order_costs.is_cancelled_order == false) ;;
+  }
+}

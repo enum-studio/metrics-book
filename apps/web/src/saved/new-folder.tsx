@@ -1,0 +1,106 @@
+import { useNavigate } from "@tanstack/react-router";
+import { FolderPlus } from "lucide-react";
+import { useId, useRef, useState, type SubmitEvent } from "react";
+import { Popover } from "../shell/popover";
+import {
+  FOLDER_DEPTH,
+  folderPath,
+  refusalText,
+  type SavedFolder,
+  useSavedActions,
+} from "./queries";
+
+/** A form in a popover that makes a folder, in `parent` or at the top. */
+export function NewFolder({
+  parent,
+  folders,
+  label,
+  className = "button",
+}: {
+  parent: SavedFolder | null;
+  folders: readonly SavedFolder[];
+  label: string;
+  className?: string;
+}) {
+  const anchor = useRef<HTMLButtonElement>(null);
+  const field = useId();
+  const navigate = useNavigate();
+  const { createFolder } = useSavedActions();
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState("");
+  const deep =
+    parent !== null && folderPath(folders, parent.id).length >= FOLDER_DEPTH;
+  const submit = (event: SubmitEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const trimmed = name.trim();
+    if (trimmed === "") return;
+    createFolder.mutate(
+      { name: trimmed, parent: parent?.id ?? null },
+      {
+        onSuccess: (made) => {
+          setOpen(false);
+          setName("");
+          void navigate({ to: "/saved", search: { folder: made.id } });
+        },
+      },
+    );
+  };
+  return (
+    <>
+      <button
+        ref={anchor}
+        type="button"
+        className={className}
+        disabled={deep}
+        title={deep ? "Folders go three deep" : undefined}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        onClick={() => {
+          createFolder.reset();
+          setOpen(!open);
+        }}
+      >
+        <FolderPlus size={14} aria-hidden="true" />
+        {label}
+      </button>
+      <Popover
+        anchor={anchor}
+        open={open}
+        title={parent ? `New folder in ${parent.name}` : "New folder"}
+        onClose={() => {
+          setOpen(false);
+        }}
+      >
+        <form className="sv-new" onSubmit={submit}>
+          <label className="sr-only" htmlFor={field}>
+            Folder name
+          </label>
+          <input
+            id={field}
+            className="field"
+            placeholder="Folder name"
+            maxLength={60}
+            autoComplete="off"
+            value={name}
+            onChange={(event) => {
+              setName(event.target.value);
+            }}
+          />
+          <button
+            type="submit"
+            className="button"
+            disabled={name.trim() === "" || createFolder.isPending}
+          >
+            Create
+          </button>
+        </form>
+        {createFolder.error !== null && (
+          <p className="sv-note" role="alert">
+            {refusalText(createFolder.error, "The folder could not be made.")}
+          </p>
+        )}
+        <p className="sv-note">Folders go three deep. Only you see them.</p>
+      </Popover>
+    </>
+  );
+}

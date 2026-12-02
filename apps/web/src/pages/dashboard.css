@@ -1,0 +1,365 @@
+.page-inset:has([data-dashboard-heading]) {
+  padding-block: 0;
+}
+
+.page-sheet:has([data-dashboard-heading]) {
+  padding: var(--space-6) clamp(var(--space-4), 3vw, var(--space-8))
+    var(--space-8);
+  border-radius: var(--radius-none);
+  background: var(--mb-page);
+  box-shadow: var(--shadow-none);
+}
+
+[data-dashboard-heading] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  margin-block-end: var(--space-4);
+}
+
+/* On a phone the actions take the title's room and break it mid-word
+   ("Managem/ent"), so they move below it. */
+@media (max-width: 40rem) {
+  [data-dashboard-heading] {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: var(--space-2);
+  }
+}
+
+[data-dashboard-heading] .page-note {
+  margin-block-start: var(--space-1);
+}
+
+[data-dashboard-heading] ~ [data-filter-sentinel] + .page-filters {
+  border-block-end: 0;
+  margin-block-end: var(--density-gap);
+  padding-block: 0 var(--space-2);
+  background: var(--mb-page);
+}
+
+.dashboard-section {
+  container-type: inline-size;
+}
+
+.dashboard-section-title {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+  margin-block-end: var(--space-3);
+  font-size: var(--type-body);
+}
+
+.dashboard-section-title::after {
+  align-self: center;
+  flex: 1;
+  border-block-start: 1px solid var(--mb-border);
+  content: "";
+}
+
+.report-section-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  text-align: start;
+  cursor: pointer;
+}
+
+.report-section-toggle svg {
+  color: var(--mb-ink-muted);
+}
+
+.report-section-toggle[aria-expanded="false"] svg {
+  transform: rotate(-90deg);
+}
+
+.report-section-blocks[hidden] {
+  display: none;
+}
+
+@media print {
+  .report-section-blocks[hidden] {
+    display: grid;
+  }
+
+  .report-section-toggle svg {
+    display: none;
+  }
+}
+
+.dashboard-metrics {
+  display: grid;
+  grid-template-columns: repeat(
+    auto-fill,
+    minmax(
+      min(100%, max(10rem, calc((100% - 3 * var(--density-kpi-gap)) / 4))),
+      1fr
+    )
+  );
+  gap: var(--density-kpi-gap);
+}
+
+/* Five wide cards fit in one row when the section has the room. */
+@container (min-width: 64rem) {
+  .dashboard-metrics[data-metric-count="5"] {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}
+
+/* Keep a box for the viewport observer and its keyboard loading control.
+   Once the cards mount, the block still owns its data and DOM order. */
+.dashboard-metrics > [data-block] {
+  grid-column: 1 / -1;
+}
+
+.dashboard-metrics
+  > [data-block]:not([data-awaiting-viewport], :focus):has(> .kpi-tiles),
+.dashboard-metrics
+  > [data-block]:not([data-awaiting-viewport], :focus)
+  > .kpi-tiles {
+  display: contents;
+}
+
+.dashboard-metrics .kpi-tiles > [data-kpi-tile] {
+  display: flex;
+  min-height: calc(4 * var(--space-8));
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 0;
+  padding: var(--density-pad);
+  border: 1px solid var(--mb-border);
+  border-radius: var(--radius-card);
+  background: var(--mb-surface);
+  box-shadow: var(--shadow-card);
+  container-type: inline-size;
+}
+
+.dashboard-metrics [data-kpi-label] {
+  min-height: 2lh;
+  color: var(--mb-ink-secondary);
+  font-size: var(--type-ui);
+  font-weight: 500;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.dashboard-metrics [data-kpi-value] {
+  margin-block: var(--space-2);
+  font-size: clamp(var(--type-heading), 13cqi, var(--type-title));
+  font-weight: 600;
+  letter-spacing: var(--tracking-tight);
+  line-height: 1.12;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+/* A narrow tile, two to a phone row or four at 768px: a heading-size floor
+   broke "€3,191,554.83" across lines, so the value shrinks with its tile. */
+@container (max-width: 12rem) {
+  .dashboard-metrics [data-kpi-value] {
+    font-size: clamp(var(--type-ui), 12cqi, var(--type-heading));
+  }
+}
+
+.dashboard-metrics [data-kpi-missing] {
+  color: var(--mb-ink-secondary);
+  font-size: var(--type-ui);
+  font-weight: 500;
+}
+
+.dashboard-metrics [data-kpi-change] {
+  padding: 2px var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--mb-sunken);
+  font-size: var(--type-meta);
+  font-weight: 500;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.dashboard-metrics [data-verdict="better"] {
+  background: var(--mb-better-soft);
+  color: var(--mb-better);
+}
+
+.dashboard-metrics [data-verdict="worse"] {
+  background: var(--mb-worse-soft);
+  color: var(--mb-worse);
+}
+
+/* In a narrow tile the change wraps, so it drops its pill and keeps its colour. */
+@container (max-width: 12rem) {
+  .dashboard-metrics [data-kpi-change] {
+    padding: 0;
+    background: none;
+  }
+}
+
+.dashboard-metrics [data-kpi-verdict] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.dashboard-metrics [data-line] {
+  align-self: stretch;
+  margin-block-start: var(--space-2);
+}
+
+:root[data-kpi-layout="joined"] .dashboard-metrics {
+  gap: 1px;
+  border: 1px solid var(--mb-border);
+  border-radius: var(--radius-card);
+  background: var(--mb-border);
+}
+
+:root[data-kpi-layout="joined"]
+  .dashboard-metrics
+  .kpi-tiles
+  > [data-kpi-tile] {
+  border: 0;
+  border-radius: var(--radius-none);
+  box-shadow: var(--shadow-none);
+}
+
+:root[data-kpi-layout="joined"] .dashboard-metrics > [data-block] {
+  background: var(--mb-surface);
+}
+
+@media (max-width: 639px) {
+  .page-inset:has([data-dashboard-heading]) {
+    padding-inline: 0;
+  }
+}
+
+.dashboard-section [data-block="trend"] {
+  padding: var(--density-pad);
+  border: 1px solid var(--mb-border);
+  border-radius: var(--radius-card);
+  background: var(--mb-surface);
+}
+
+.dashboard-section [data-block="prose"] {
+  line-height: 1.5;
+  color: var(--mb-ink-secondary);
+}
+
+@media (min-width: 1024px) {
+  .dashboard-section [data-block="table"] thead th,
+  .dashboard-section [data-block="table"] thead th button {
+    white-space: normal;
+    vertical-align: bottom;
+    line-height: 1.25;
+  }
+}
+
+/* The filter bar, once stuck under the top, lifts off the page with a shadow
+   and names the page, so a long dashboard keeps its context. */
+.page-filters {
+  transition:
+    box-shadow 200ms,
+    border-color 200ms;
+}
+
+.page-filters[data-stuck] {
+  border-block-end: 1px solid var(--mb-border);
+  box-shadow: var(--shadow);
+}
+
+[data-dashboard-heading] ~ [data-filter-sentinel] + .page-filters[data-stuck] {
+  border-block-end: 1px solid var(--mb-border);
+}
+
+/* One pixel the bar's observer watches; once it scrolls under the bar, the bar is stuck. */
+[data-filter-sentinel] {
+  block-size: 1px;
+  margin-block-end: -1px;
+}
+
+.filter-bar-title {
+  display: none;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+@media (min-width: 1024px) {
+  .page-filters[data-stuck] .filter-bar-title {
+    display: inline;
+  }
+}
+
+/* A north-star tile, as task C marks it: larger, on the same flat surface; its number's size sets it apart. */
+.dashboard-metrics .kpi-tiles > [data-kpi-tile][data-hero] {
+  gap: var(--space-2);
+  padding: var(--space-5) calc(var(--density-pad) + var(--space-1))
+    var(--space-4);
+  background: var(--mb-surface);
+}
+
+@container (min-width: 48rem) {
+  .dashboard-metrics .kpi-tiles > [data-kpi-tile][data-hero] {
+    grid-column: span 2;
+  }
+}
+
+.dashboard-metrics [data-hero] [data-kpi-label] {
+  min-height: 0;
+}
+
+.dashboard-metrics [data-hero] [data-kpi-value] {
+  font-size: clamp(var(--type-title), 15cqi, calc(var(--type-title) * 1.3));
+}
+
+.dashboard-metrics [data-hero] [data-line] {
+  min-height: calc(var(--space-8) + var(--space-6));
+}
+
+:root[data-kpi-layout="joined"]
+  .dashboard-metrics
+  .kpi-tiles
+  > [data-kpi-tile][data-hero] {
+  border-radius: var(--radius-none);
+}
+
+/* A dashboard block's loading state is a shimmering shape of the block. A
+   drawer opened from the block keeps its loading line as readable text. */
+.dashboard-metrics [data-block] [data-loading]:not(dialog *),
+.dashboard-section [data-block] [data-loading]:not(dialog *) {
+  min-block-size: var(--space-8);
+  padding: 0;
+  color: transparent;
+}
+
+.dashboard-metrics [data-block] [data-loading]:not(dialog *) > svg,
+.dashboard-section [data-block] [data-loading]:not(dialog *) > svg {
+  display: none;
+}
+
+.dashboard-metrics [data-kpi-tile] > [data-loading] {
+  inline-size: 62%;
+  margin-block: var(--space-2);
+}
+
+.dashboard-section [data-block="trend"] [data-loading] {
+  min-block-size: calc(var(--space-8) * 8);
+  border-radius: var(--radius-card);
+}
+
+/* A dashboard table keeps its tinted header in view: from where the table has
+   room for columns, its frame scrolls inside one screen and the header sticks. */
+@container data-table (width >= 56rem) {
+  .dashboard-section [data-block="table"] .table-frame {
+    max-block-size: calc(100dvh - var(--viewing-bar) - 8rem);
+    overflow: auto;
+  }
+
+  .dashboard-section [data-block="table"] .table thead th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+  }
+}

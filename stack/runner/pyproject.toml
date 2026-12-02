@@ -1,0 +1,52 @@
+[project]
+name = "metrics-book-runner"
+version = "0.1.0"
+description = "Runs Metrics Book jobs: loads, transforms, publishing, the catalog."
+readme = "README.md"
+requires-python = "==3.13.*"
+license = "Apache-2.0"
+dependencies = [
+  "metrics-book",
+  "dlt[duckdb,postgres]==1.31.0",
+  "sqlalchemy==2.0.58",
+  "duckdb==1.5.6",
+  "dbt-core==1.12.6",
+  "dbt-duckdb==1.11.0",
+  "dbt-postgres==1.11.0",
+  "sqlglot==30.24.0",
+  "psycopg[binary]==3.3.6",
+  "typer==0.27.3",
+  "httpx==0.28.1",
+  "h11==0.16.0",
+  "certifi==2026.10.23",
+  "croniter==6.2.4",
+  "playwright==1.64.1",
+  "pillow==13.0.0",
+  "python-pptx==1.0.2",
+  "regex==2026.9.29",
+]
+
+[project.optional-dependencies]
+bigquery = [
+  "metrics-book[bigquery]",
+  "dlt[bigquery]==1.31.0",
+  "google-cloud-bigquery==3.47.0",
+]
+snowflake = [
+  "metrics-book[snowflake]",
+  "dlt[snowflake]==1.31.0",
+  "snowflake-connector-python==4.8.1",
+]
+
+[project.scripts]
+mbr = "metrics_book_runner.entry:main"
+
+[tool.uv.sources]
+metrics-book = { workspace = true }
+
+[build-system]
+requires = ["hatchling==1.32.4"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/metrics_book_runner"]

@@ -1,0 +1,127 @@
+"""The dbt profile that dev builds, `mb check`, sqlfluff and the runner run a dbt
+project with.
+
+One way to write it, so a build, a parse and a lint all read the same profile.
+Only the target's name differs: dbt projects branch on `target.name`, so the
+runner names its target prod and everything else names it dev.
+
+It reads the environment the runner sets: MB_RUN_MARTS_DIR on duckdb (where the
+run's Parquet marts go) and DBT_ENV_SECRET_WAREHOUSE_PASSWORD on postgres. The
+marts schema on postgres also needs MB_RUN_ID (macros/generate_schema_name.sql).
+
+As a command, `python -m metrics_book.dbt_profile`, it is what dev_build.sh calls.
+"""
+
+import argparse
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+
+import yaml
+
+# The `profile:` every dbt_project.yml of a Metrics Book project names.
+PROFILE_NAME = "metrics_book"
+DEV_TARGET = "dev"
+THREADS = 4
+# DuckDB's default budget is 80% of its container, 2,048 MiB of the jobs
+# container's 2,560 MiB. That is too little room for dbt's own process and the
+# worker, and the kernel killed dbt (docs/decisions/runner.md). Past its budget
+# DuckDB spills to disk beside the build file.
+DUCKDB_MEMORY_LIMIT = "1536MiB"
+
+Target = Mapping[str, object]
+
+
+def duckdb_target(path: Path) -> Target:
+    """Builds into the DuckDB file at path, with the marts as Parquet files."""
+    return {
+        "type": "duckdb",
+        "path": str(path),
+        "external_root": "{{ env_var('MB_RUN_MARTS_DIR') }}",
+        "threads": THREADS,
+        "settings": {"memory_limit": DUCKDB_MEMORY_LIMIT},
+    }
+
+
+def postgres_target(port: int) -> Target:
+    """Builds into the warehouse on 127.0.0.1:port."""
+    return {
+        "type": "postgres",
+        "host": "127.0.0.1",
+        "port": port,
+        "user": "warehouse",
+        "password": "{{ env_var('DBT_ENV_SECRET_WAREHOUSE_PASSWORD') }}",
+        "dbname": "warehouse",
+        "schema": "public",
+        "threads": THREADS,
+    }
+
+
+def stand_in_target(warehouse_type: str) -> Target:
+    targets: dict[str, Target] = {
+        "duckdb": {"type": "duckdb", "path": ":memory:"},
+        "postgres": {
+            "type": "postgres",
+            "host": "localhost",
+            "port": 5432,
+            "user": "parse",
+            "password": "",
+            "dbname": "parse",
+            "schema": "parse",
+        },
+        "bigquery": {
+            "type": "bigquery",
+            "method": "oauth-secrets",
+            "token": "stand-in",
+            "project": "stand-in",
+            "dataset": "stand-in",
+            "location": "EU",
+            "threads": 1,
+        },
+        "snowflake": {
+            "type": "snowflake",
+            "account": "stand-in",
+            "user": "stand-in",
+            "password": "stand-in",
+            "database": "stand_in",
+            "warehouse": "stand-in",
+            "schema": "stand-in",
+            "threads": 1,
+        },
+    }
+    return targets[warehouse_type]
+
+
+def write_profile(out_dir: Path, target: Target, target_name: str) -> Path:
+    """Writes out_dir/profiles.yml with target as the one output, named
+    target_name, and returns it."""
+    outputs = {target_name: dict(target)}
+    profiles = {PROFILE_NAME: {"target": target_name, "outputs": outputs}}
+    path = out_dir / "profiles.yml"
+    path.write_text(yaml.safe_dump(profiles))
+    return path
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="python -m metrics_book.dbt_profile", description=__doc__
+    )
+    parser.add_argument("--warehouse", choices=("duckdb", "postgres"), required=True)
+    parser.add_argument("--duckdb-path", type=Path, help="the file, for duckdb")
+    parser.add_argument("--postgres-port", type=int, help="on 127.0.0.1, for postgres")
+    parser.add_argument("--out-dir", type=Path, required=True)
+    arguments = parser.parse_args(argv)
+
+    if arguments.warehouse == "duckdb":
+        if arguments.duckdb_path is None:
+            parser.error("--duckdb-path is required for duckdb")
+        target = duckdb_target(arguments.duckdb_path)
+    else:
+        if arguments.postgres_port is None:
+            parser.error("--postgres-port is required for postgres")
+        target = postgres_target(arguments.postgres_port)
+    write_profile(arguments.out_dir, target, DEV_TARGET)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

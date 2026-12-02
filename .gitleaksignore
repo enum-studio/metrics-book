@@ -1,0 +1,13 @@
+# Findings gitleaks may skip, one fingerprint per line. Each needs Martin's
+# approval in the pull request that adds it (docs/security/agents.md).
+
+# Two migration file names, not a secret.
+apps/api/scripts/check_ops_migrations.ts:generic-api-key:125
+
+# The vendored gitleaks rule file contains the rule's own example pattern, not a credential. Martin approved on 12 November 2026.
+apps/cli/src/metrics_book/assets/gitleaks_history_rules.toml:aws-amazon-bedrock-api-key-short-lived:231
+
+# The key both masking implementations derive from the shared test vector's
+# published secret ("sync-masking-test-key-not-a-secret-..."), so a test can
+# prove they agree. Not a credential. Asked of Martin in the pull request that adds it.
+stack/tests/fixtures/sync_masking_vectors.json:generic-api-key:5

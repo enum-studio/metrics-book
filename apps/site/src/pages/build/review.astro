@@ -1,0 +1,175 @@
+---
+// Build > Branches and review. The workflow every project's AGENTS.md carries
+// (apps/cli/src/metrics_book/assets/project/agents_managed_block.md), the
+// CODEOWNERS mb init writes (assets/project/codeowners) and the refusal a real
+// `mb check --dry-run --json` gave in a project still on the placeholder
+// owner, on core 0.1.0. test_build_pages.py holds each quote to the code.
+import CardGrid from "../../components/product/CardGrid.astro";
+import Closing from "../../components/Closing.astro";
+import Page from "../../components/Page.astro";
+import Faq from "../../components/product/Faq.astro";
+import FeatureRow from "../../components/product/FeatureRow.astro";
+import FeatureRows from "../../components/product/FeatureRows.astro";
+import Follow from "../../components/product/Follow.astro";
+import ProductHero from "../../components/product/ProductHero.astro";
+import SecurityGrid from "../../components/product/SecurityGrid.astro";
+import SmallFeature from "../../components/product/SmallFeature.astro";
+import WorksWith from "../../components/product/WorksWith.astro";
+import { LINKS } from "../../links";
+
+const title = "Branches and review: nothing live until you merge | Metrics Book";
+const description =
+  "Your agent works on a branch and opens a pull request. A person reviews it, and only the merge deploys.";
+
+const pr = `<span class="p">## What changed</span>
+Test orders no longer count in net sales.
+
+<span class="p">## Checks run</span>
+mb check: passed
+
+<span class="p">## expected_changes</span>
+- <b>total_net_sales_excl_vat</b>: test orders no longer count`;
+
+const workflow = `1. A branch per task; never commit to \`main\`.
+2. Commit subjects are instructions: "Exclude test orders
+   from net sales".
+3. A pull request says what changed in business words, the
+   layers touched, the checks run, and \`expected_changes\`:
+   the metrics whose numbers for a closed period it is meant
+   to move.
+4. A person reviews and merges. A merge to \`main\` deploys.`;
+
+const dev = `<span class="p"># the core's images at the version stack.yml pins,
+# with the dev sign-in on and sample data</span>
+<span class="p">$</span> mb dev up
+<span class="p"># load, build and publish once, on this machine</span>
+<span class="p">$</span> mb dev run chain --wait --json
+<span class="p"># stop it; the database and the data stay</span>
+<span class="p">$</span> mb dev down`;
+
+const owners = `<span class="p"># Name the people who review changes to this project's sensitive paths.
+# Replace @your-github-handle before these rules mean anything.</span>
+/access/ <b>@acme/data</b>
+/transform/**/_groups.yml <b>@acme/data</b>
+/secrets.yml <b>@acme/data</b>
+/secrets/ <b>@acme/data</b>
+/stack.yml <b>@acme/data</b>
+<span class="p">…</span>`;
+
+const refusal = `<span class="p">$</span> mb check --dry-run --json
+{
+  <span class="k">"command"</span>: "check",
+  <span class="k">"ok"</span>: false,
+  <span class="k">"refusals"</span>: [{
+    <span class="k">"code"</span>: "secrets.refused",
+    <span class="k">"field"</span>: ".github/CODEOWNERS",
+    <span class="k">"value"</span>: null,
+    <span class="k">"rule"</span>: "The project has no configured review owner.",
+    <span class="k">"suggestion"</span>: "Replace placeholder owners with your operator's real GitHub handle or team, as in mb init --code-owner &lt;your-github-handle&gt;, and require code owner review on main."
+  }],
+  <span class="p">…</span>
+}`;
+
+const verify = `<span class="p"># before the merge</span>
+mb verify-baseline --url URL
+<span class="p"># after the deploy</span>
+mb verify --url URL --sha SHA \\
+  --baseline .metrics_book/state/verify_baseline.json \\
+  --pr-body pr.md`;
+
+const faq = [
+  {
+    q: "Who merges?",
+    a: "A person. The agent proposes the change, runs the checks and opens the pull request. A merge to <code>main</code> deploys.",
+  },
+  {
+    q: "Can an agent change production?",
+    a: "Not its definitions. Metrics, terms, reports, policies and pipelines change only through a pull request, and no agent holds a production key that can write. <code>mb verify</code> uses GET requests only.",
+  },
+  {
+    q: "What if a closed month has to change?",
+    a: "Say so in the pull request: name the metric under <code>expected_changes</code> with the reason. After the deploy, <code>mb verify</code> fails any other closed number that moved.",
+  },
+  {
+    q: "Does every change need the owner?",
+    a: "Changes to sensitive paths do: <code>access/</code>, <code>secrets.yml</code>, <code>stack.yml</code>, the pipelines and the standards, among others. <code>mb init --code-owner</code> names the reviewer, and mb check refuses the placeholder.",
+  },
+];
+---
+
+<Page title={title} description={description} path="/build/review/">
+  <ProductHero
+    eyebrow="Branches and review"
+    title={["Pull request review", "for every change your agent makes"]}
+    cta={{ label: "Read the quickstart", href: LINKS.quickstart }}
+    link={{ label: "The security model", href: LINKS.securityModel }}
+  >
+    Your agent works on a branch and opens a pull request, a person reviews it, and only the merge deploys.
+    <div class="card file" slot="show">
+      <p class="file-name">pull request, from your agent, shortened</p>
+      <pre tabindex="0" aria-label="A pull request body from an agent, shortened" set:html={pr} />
+    </div>
+  </ProductHero>
+
+  <FeatureRows id="how" title="Let your agent move fast without surprising production">
+    <Fragment slot="intro">
+      An agent can change a metric in minutes, and review keeps the change from your team's numbers until a person
+      looks.
+    </Fragment>
+    <FeatureRow id="branch" title="Work on a branch for each task">
+      Every project's <code>AGENTS.md</code> carries four rules: a branch per task, commit subjects as instructions,
+      a pull request in business words and a person who merges.
+      <div class="card file" slot="show">
+        <p class="file-name">AGENTS.md, Workflow</p>
+        <pre tabindex="0" aria-label="The workflow rules in AGENTS.md" set:html={workflow} />
+      </div>
+    </FeatureRow>
+    <FeatureRow id="try" title="Try the change on its own machine">
+      Your agent can run the whole stack in Docker on its own machine and load the data once, while production stays
+      as it is.
+      <div class="term" slot="show">
+        <pre tabindex="0" aria-label="Running the stack locally" set:html={dev} />
+      </div>
+    </FeatureRow>
+    <FeatureRow id="owners" title="Require the owner for sensitive paths">
+      Access, secrets, the stack and the pipelines name a reviewer in <code>CODEOWNERS</code>, and mb check refuses the
+      placeholder.
+      <Fragment slot="show">
+        <div class="card file">
+          <p class="file-name">.github/CODEOWNERS, shortened</p>
+          <pre tabindex="0" aria-label=".github/CODEOWNERS, shortened" set:html={owners} />
+        </div>
+        <div class="term">
+          <pre tabindex="0" aria-label="mb check refusing the placeholder owner" set:html={refusal} />
+          <p><span class="tag">exit 1</span>A project still on @your-github-handle. Output shortened.</p>
+        </div>
+      </Fragment>
+    </FeatureRow>
+    <FeatureRow id="closed" title="Keep closed months closed">
+      A pull request names each metric whose closed months may move, and after the deploy mb fails any other that
+      did.
+      <Fragment slot="show">
+        <Follow><code>total_net_sales_excl_vat</code> may move only because the pull request says so</Follow>
+        <div class="card file">
+          <p class="file-name">before the merge and after the deploy</p>
+          <pre tabindex="0" aria-label="The verify commands" set:html={verify} />
+        </div>
+      </Fragment>
+    </FeatureRow>
+  </FeatureRows>
+
+  <CardGrid id="more" columns={4}>
+    <SmallFeature icon="branch" title="Keep main for merged work">Agents never commit to main; work arrives by merge.</SmallFeature>
+    <SmallFeature icon="user" title="Leave the merge to a person">Agents propose. People decide.</SmallFeature>
+    <SmallFeature icon="lock" title="Change definitions only in git">No screen or tool writes a metric or a policy.</SmallFeature>
+    <SmallFeature icon="check" title="Check production read-only">An agent checks production with GET requests only.</SmallFeature>
+  </CardGrid>
+
+  <WorksWith items={["GitHub", "Claude Code", "Codex", "Cursor", "Cerbos", "anfra"]} />
+
+  <SecurityGrid />
+
+  <Faq items={faq} />
+
+  <Closing />
+</Page>

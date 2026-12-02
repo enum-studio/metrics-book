@@ -1,0 +1,10 @@
+---
+// Starlight's footer (the edit link, when there is one, and the previous and
+// next pages), then metricsbook.io's own footer from apps/site. The theme
+// switch is in the header.
+import Default from "@astrojs/starlight/components/Footer.astro";
+import SiteFooter from "../../../site/src/components/SiteFooter.astro";
+---
+
+<Default />
+<SiteFooter fill />

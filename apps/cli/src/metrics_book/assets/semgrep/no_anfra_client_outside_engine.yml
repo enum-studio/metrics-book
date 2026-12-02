@@ -1,0 +1,72 @@
+rules:
+  - id: no-anfra-client-outside-engine
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      Only apps/api/src/semantic/engine.ts talks to anfra. It keeps the SDK's
+      client private, behind the allowlist of threat model B3; a client made
+      anywhere else can send anfra core.ingest or raw SQL. Use
+      createSemanticEngine.
+    patterns:
+      - pattern-either:
+          - pattern: import "$MODULE"
+          - pattern: export * from "$MODULE"
+          - pattern: import("$MODULE")
+          - pattern: require("$MODULE")
+      - metavariable-regex:
+          metavariable: $MODULE
+          regex: ^(@holistics/anfra-sdk|openapi-fetch)(/.*)?$|(^|.*/)node_modules/(@holistics/anfra-sdk|openapi-fetch)(/.*)?$
+    paths:
+      include:
+        - "apps/**"
+      exclude:
+        - "apps/api/src/semantic/engine.ts"
+        # The SPA's client of the api's own /api/v1, typed by its generated
+        # schema. It runs in the person's browser, which cannot reach anfra: only
+        # the api can, on the private query network.
+        - "/apps/web/src/api/client.ts"
+        - "/apps/web/src/reports/**"
+        - "**/node_modules/**"
+    metadata:
+      spec: "docs/security/threat_model.md, B3"
+  - id: report-host-sdk-only
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: Reports may import only the SDK host and plugins; data goes through the SPA API client.
+    patterns: &report-sdk-patterns
+      - pattern-either:
+          - pattern: import "$MODULE"
+          - pattern: export * from "$MODULE"
+          - pattern: import("$MODULE")
+          - pattern: require("$MODULE")
+      - metavariable-regex:
+          metavariable: $MODULE
+          regex: ^(@holistics/anfra-sdk(?!/(host|plugins)$)|openapi-fetch)(/.*)?$|(^|.*/)node_modules/(@holistics/anfra-sdk|openapi-fetch)(/.*)?$
+    paths:
+      include: ["apps/web/src/reports/**"]
+      exclude: ["/apps/web/src/reports/host.ts"]
+  - id: report-host-sdk-error-helpers-only
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: Reports may import only the SDK host, plugins and the approved host error helpers; data goes through the SPA API client.
+    pattern-either:
+      - patterns:
+          - patterns: *report-sdk-patterns
+          # anfra-sdk 0.18.0 exports these error helpers only from common, which
+          # holds no client or transport. Martin approved this on 10 November 2026.
+          # Remove the exception when the SDK re-exports them from host.
+          - pattern-not: import { DataAppError, fromHttpStatus } from "@holistics/anfra-sdk/common"
+      # Import patterns match subsets, so keep extra named and default bindings guarded.
+      - patterns:
+          - pattern: import { $NAME } from "@holistics/anfra-sdk/common"
+          - metavariable-regex:
+              metavariable: $NAME
+              regex: ^(?!(DataAppError|fromHttpStatus)$)
+      - pattern: import $DEFAULT from "@holistics/anfra-sdk/common"
+      - patterns:
+          - pattern: import "$MODULE"
+          - metavariable-regex:
+              metavariable: $MODULE
+              regex: ^@holistics/anfra-sdk/common(?!$)
+    paths:
+      include: ["/apps/web/src/reports/host.ts"]

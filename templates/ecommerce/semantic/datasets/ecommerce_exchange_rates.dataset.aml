@@ -1,0 +1,11 @@
+@tag('domain:finance')
+@tag('template:ecommerce@1')
+Dataset ecommerce_exchange_rates {
+  label: 'Exchange rates'
+  description: '''
+    Look up the daily exchange rate for a base currency and a quoted currency. The rate date is when the rate applies. The publication date is when the source posted it. When the source publishes no new rate, the model carries the previous rate forward. Each rate belongs to a currency pair and a day.
+  '''
+  data_source_name: 'serve'
+  models: [dim_conversion_rates_base__exchange_rates]
+  relationships: []
+}

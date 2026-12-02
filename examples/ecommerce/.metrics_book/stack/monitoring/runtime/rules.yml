@@ -1,0 +1,69 @@
+groups:
+  - name: metrics_book_budgets
+    rules:
+      - alert: metrics_book_budget_exceeded
+        expr: metrics_book_budget_failed{name="ecommerce_sales_query_p95"} == 1 and on (name) (metrics_book_budget_evidence{name="ecommerce_sales_query_p95",state="measured"} == 1)
+        labels:
+          name: ecommerce_sales_query_p95
+          template: ecommerce
+        annotations:
+          maximum: "800"
+          unit: ms
+        for: 2m
+      - alert: metrics_book_budget_evidence_failed
+        expr: sum by (name) (metrics_book_budget_evidence{name="ecommerce_sales_query_p95",state=~"missing|stale|failed"}) > 0
+        labels:
+          name: ecommerce_sales_query_p95
+          template: ecommerce
+        annotations:
+          maximum: "800"
+          unit: ms
+        for: 2m
+      - alert: metrics_book_budget_exceeded
+        expr: metrics_book_budget_failed{name="embedding_monthly_spend"} == 1 and on (name) (metrics_book_budget_evidence{name="embedding_monthly_spend",state="measured"} == 1)
+        labels:
+          name: embedding_monthly_spend
+        annotations:
+          maximum: "5000000"
+          unit: micro_usd
+        for: 2m
+      - alert: metrics_book_budget_evidence_failed
+        expr: sum by (name) (metrics_book_budget_evidence{name="embedding_monthly_spend",state=~"missing|stale|failed"}) > 0
+        labels:
+          name: embedding_monthly_spend
+        annotations:
+          maximum: "5000000"
+          unit: micro_usd
+        for: 2m
+      - alert: metrics_book_budget_exceeded
+        expr: metrics_book_budget_failed{name="step_peak_memory"} == 1 and on (name) (metrics_book_budget_evidence{name="step_peak_memory",state="measured"} == 1)
+        labels:
+          name: step_peak_memory
+        annotations:
+          maximum: "2000000000"
+          unit: bytes
+        for: 2m
+      - alert: metrics_book_budget_evidence_failed
+        expr: sum by (name) (metrics_book_budget_evidence{name="step_peak_memory",state=~"missing|stale|failed"}) > 0
+        labels:
+          name: step_peak_memory
+        annotations:
+          maximum: "2000000000"
+          unit: bytes
+        for: 2m
+      - alert: metrics_book_budget_exceeded
+        expr: (metrics_book_budget_failed{name="transform_wall_time"} == 1 and on (name) (metrics_book_budget_evidence{name="transform_wall_time",state="measured"} == 1)) and on () (max(max_over_time(job_last_success_timestamp_seconds{job=~"chain|transform"}[31d])) > 0)
+        labels:
+          name: transform_wall_time
+        annotations:
+          maximum: "300000"
+          unit: ms
+        for: 2m
+      - alert: metrics_book_budget_evidence_failed
+        expr: (sum by (name) (metrics_book_budget_evidence{name="transform_wall_time",state=~"missing|stale|failed"}) > 0) and on () (max(max_over_time(job_last_success_timestamp_seconds{job=~"chain|transform"}[31d])) > 0)
+        labels:
+          name: transform_wall_time
+        annotations:
+          maximum: "300000"
+          unit: ms
+        for: 2m

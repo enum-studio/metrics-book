@@ -1,0 +1,68 @@
+"""The brand: what a project changes of the product's look and language
+(docs/design/brand.md). check holds the files and settings to the rules, icons
+makes every icon from the mark, edit changes them all or not at all, and preview
+shows the result."""
+
+import re
+from collections.abc import Mapping
+
+from metrics_book.brand.fonts import PINS
+from metrics_book.output.refusal import RefusalError
+
+BRAND_FOLDER = "brand"
+PREVIEW = ".metrics_book/state/brand/preview.html"
+
+DEFAULTS = {
+    "name": "Metrics Book",
+    "font": "inter",
+    "locale": "en-GB",
+    "currency": "EUR",
+    "week_starts": "monday",
+    "sign_in_line": "",
+    "support": "",
+}
+# The look, which stack.yml's `brand:` block sets with nested keys; each default is
+# today's look. `fonts.text` is the flat `font` key's default, not a second copy.
+LOOK: dict[str, object] = {
+    "modes": ["light", "dark"],
+    "default_mode": "system",
+    "fonts": {
+        "text": DEFAULTS["font"],
+        "display": "text",
+        "numbers": "text",
+        "labels": {"font": "text", "case": "none", "tracking": 0},
+    },
+    "radius": {"control": 5, "card": 7, "chip": 5, "nav_item": 5},
+    "shadow": {"card": "none"},
+    "density": "comfortable",
+    "components": {
+        "rail": {"style": "light"},
+        "page": {"inset": "normal"},
+        "kpi_tiles": {"layout": "cards"},
+        "segmented": {"style": "joined"},
+        "section_titles": {"numbered": False},
+    },
+}
+# What `brand:` of a stack.yml holds once read: text for the flat keys, and lists
+# and mappings of text, whole numbers and booleans for the look.
+Settings = Mapping[str, object]
+FONTS = tuple(PINS)
+FONTS_FOLDER = "fonts"
+WEEK_DAYS = tuple(
+    re.findall(r"\w+", "monday tuesday wednesday thursday friday saturday sunday")
+)
+# The logo and the mark, each with a dark variant; a social image has no dark one.
+ROLES = ("logo", "logo-dark", "mark", "mark-dark")
+# The least contrast a mark or a logo has on the surface it is shown on.
+CONTRAST_MIN = 3.0
+SOCIAL = "social.png"
+
+
+class BrandError(RefusalError):
+    """The brand cannot be read, written or drawn; `refusals` say why and what to do."""
+
+
+def support_link(support: str) -> str:
+    """The link a support setting stands for: an email address is a mailto: link,
+    and a URL is itself. Every place that renders the setting uses this."""
+    return support if "@" not in support or ":" in support else f"mailto:{support}"

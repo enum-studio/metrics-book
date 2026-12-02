@@ -1,0 +1,215 @@
+# The layer's config, merged into each model below (docs/standards/sql.md, Layers).
+anchors:
+  - &layer
+    meta:
+      &layer_meta {
+        metrics_book: { profile_every_hours: 24, profile_on_publish: true },
+      }
+    materialized: view
+    tags: ["template:ecommerce"]
+
+models:
+  - name: stg_marketing_base__sample_ecommerce_ad_spend
+    description: |
+      ### Description
+      One row per day, ad platform and campaign from the sample_ecommerce source,
+      with impressions, clicks, spend and purchases reported by the platform.
+      This model prepares marketing spend for the shared staging contract.
+
+      ### Transformation purpose
+      - **Pipeline layer**: Raw to clean
+      - **Transformation objectives**: Business names for every column, VAT and currency named on the spend, the campaign's channel and a flag for paid ads added so ad spend breaks down like orders and sessions
+      - **Pipeline position**: raw_sample_ecommerce.ad_spend, then this model, then `stg_marketing_base__ad_spend` and `fct_marketing_base__ad_spend`
+
+      ### Key business logic
+      - **Main transformations**: Renaming, ids as text, a key made from the day, platform and campaign, the channel taken from the medium the campaign's links carry
+      - **Business rules implemented**: Only Google Ads, Meta Ads and TikTok Ads count as paid ads. Email and affiliate rows carry their own costs in the same spend column
+      - **Edge cases**: A missing medium maps to the direct channel. Email and affiliate rows have zero impressions in the sample. The platform's conversions can differ from the shop's attributed orders
+
+      ### Context
+      - **Key stakeholders**: The ad spend mart, and through it the marketing metrics
+    config:
+      <<: *layer
+      contract: { enforced: true }
+      meta:
+        <<: *layer_meta
+        labels: [marketing]
+    columns:
+      - name: ad_spend_sk
+        data_type: string
+        description: Unique key for one day of one campaign on one platform.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - unique
+          - not_null
+      - name: ad_spend_date
+        data_type: date
+        description: The UTC day the money was spent.
+      - name: platform
+        data_type: string
+        description: >
+          Where the money went. Values: 'google_ads', 'meta_ads', 'tiktok_ads',
+          'email' (the newsletter tool) and 'affiliate' (the affiliate network).
+        tags: ["template:ecommerce"]
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [google_ads, meta_ads, tiktok_ads, email, affiliate]
+      - name: campaign_id
+        data_type: string
+        description: >
+          Unique ID for the campaign on its platform. Orders from the campaign
+          carry it as their landing campaign.
+      - name: campaign_name
+        data_type: string
+        description: The campaign's name as the marketing team knows it.
+      - name: campaign_type
+        data_type: string
+        description: >
+          What the campaign does. Values: 'search', 'shopping', 'prospecting'
+          (new audiences), 'retargeting' (people who visited before),
+          'newsletter' and 'affiliate'.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - accepted_values:
+              arguments:
+                values:
+                  [
+                    search,
+                    shopping,
+                    prospecting,
+                    retargeting,
+                    newsletter,
+                    affiliate,
+                  ]
+      - name: utm_source
+        data_type: string
+        description: >
+          The source the campaign's links carry, such as 'google' or 'meta'. It
+          matches the landing source of the orders the campaign brings.
+      - name: utm_medium
+        data_type: string
+        description: >
+          The medium the campaign's links carry, such as 'cpc' or 'paid_social'.
+          It matches the landing medium of the orders the campaign brings. Null
+          means the links carry none.
+      - name: channel
+        data_type: string
+        description: >
+          The marketing channel the campaign belongs to, worked out from the
+          medium so spend, orders and sessions break down the same way. Values:
+          'paid_search', 'paid_social', 'email', 'affiliate', 'organic_search',
+          'referral', 'direct' and 'other'. Never null.
+      - name: is_paid_ads
+        data_type: boolean
+        description: >
+          True for Google Ads, Meta Ads and TikTok Ads spend. False for email and
+          affiliate spend.
+      - name: impressions
+        data_type: bigint
+        description: How many times the ads were shown. 0 for email and affiliate.
+      - name: clicks
+        data_type: bigint
+        description: How many times the ads were clicked.
+      - name: marketing_spend_excl_vat_eur
+        data_type: decimal(18, 4)
+        description: >
+          What the campaign cost that day, excl VAT, in EUR. For affiliate
+          campaigns it is the commission paid, and for email the newsletter
+          tool's fee.
+      - name: platform_conversions
+        data_type: bigint
+        description: >
+          How many purchases the platform claims for the campaign that day, by
+          its own attribution. It is higher than the orders last-clicked to the
+          campaign.
+      - name: platform_conversion_value_excl_vat_eur
+        data_type: decimal(18, 4)
+        description: >
+          What the purchases the platform claims were worth, excl VAT, in EUR,
+          as the shop's pixel sends it.
+
+unit_tests:
+  - name: every_utm_medium_maps_to_its_channel
+    description: >
+      A campaign's channel follows the medium its links carry, the same way an
+      order's landing medium and the web sessions are broken down, and a link
+      without a medium is a direct visit.
+    model: stg_marketing_base__sample_ecommerce_ad_spend
+    config: { tags: ["template:ecommerce"] }
+    given:
+      - input: source('sample_ecommerce', 'ad_spend')
+        rows:
+          - {
+              date: 2026-09-01,
+              platform: google_ads,
+              campaign_id: cmp_a,
+              utm_medium: cpc,
+            }
+          - {
+              date: 2026-09-01,
+              platform: meta_ads,
+              campaign_id: cmp_b,
+              utm_medium: paid_social,
+            }
+          - {
+              date: 2026-09-01,
+              platform: email,
+              campaign_id: cmp_c,
+              utm_medium: email,
+            }
+          - {
+              date: 2026-09-01,
+              platform: affiliate,
+              campaign_id: cmp_d,
+              utm_medium: affiliate,
+            }
+          - {
+              date: 2026-09-01,
+              platform: google_ads,
+              campaign_id: cmp_e,
+              utm_medium: organic,
+            }
+          - {
+              date: 2026-09-01,
+              platform: google_ads,
+              campaign_id: cmp_f,
+              utm_medium: referral,
+            }
+          - {
+              date: 2026-09-01,
+              platform: google_ads,
+              campaign_id: cmp_g,
+              utm_medium: null,
+            }
+    expect:
+      rows:
+        - { campaign_id: cmp_a, channel: paid_search }
+        - { campaign_id: cmp_b, channel: paid_social }
+        - { campaign_id: cmp_c, channel: email }
+        - { campaign_id: cmp_d, channel: affiliate }
+        - { campaign_id: cmp_e, channel: organic_search }
+        - { campaign_id: cmp_f, channel: referral }
+        - { campaign_id: cmp_g, channel: direct }
+
+  - name: only_the_three_ad_platforms_are_paid_ads
+    description: >
+      Google Ads, Meta Ads and TikTok Ads are paid ads. Email and affiliate
+      spend is a tool fee and a commission, so it is not.
+    model: stg_marketing_base__sample_ecommerce_ad_spend
+    config: { tags: ["template:ecommerce"] }
+    given:
+      - input: source('sample_ecommerce', 'ad_spend')
+        rows:
+          - { date: 2026-09-01, platform: google_ads, campaign_id: cmp_a }
+          - { date: 2026-09-01, platform: meta_ads, campaign_id: cmp_b }
+          - { date: 2026-09-01, platform: tiktok_ads, campaign_id: cmp_c }
+          - { date: 2026-09-01, platform: email, campaign_id: cmp_d }
+          - { date: 2026-09-01, platform: affiliate, campaign_id: cmp_e }
+    expect:
+      rows:
+        - { campaign_id: cmp_a, is_paid_ads: true }
+        - { campaign_id: cmp_b, is_paid_ads: true }
+        - { campaign_id: cmp_c, is_paid_ads: true }
+        - { campaign_id: cmp_d, is_paid_ads: false }
+        - { campaign_id: cmp_e, is_paid_ads: false }

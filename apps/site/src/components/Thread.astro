@@ -1,0 +1,10 @@
+---
+// One of the four marked steps that follow total_net_sales_excl_vat down the
+// page: "n of 4" and what happens to the metric at that point.
+interface Props {
+  step: 1 | 2 | 3 | 4;
+}
+const { step } = Astro.props;
+---
+
+<p class="thread"><i>{step} of 4</i><span><slot /></span></p>

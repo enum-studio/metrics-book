@@ -1,0 +1,1074 @@
+import type { QueryClient } from "@tanstack/react-query";
+import { act } from "react";
+import { afterEach, expect, it, vi } from "vitest";
+import { ApiError } from "../../api/client";
+import { metricQuery as readingMetricQuery } from "../../catalog/metric/queries";
+import { treeQuery } from "../../api/catalog";
+import { meQuery } from "../../shell/theme";
+import { pageQuery, type Page } from "../data";
+import { pageFilters } from "../filters";
+import { close, openAt, PAGE, SHELL, TODAY } from "../test-open";
+import {
+  annotationsQuery,
+  noticeQuery,
+  tileGroupQuery,
+  tileQuery,
+  trendQuery,
+  type Annotation,
+} from "./data";
+import { publishHover } from "../../charts/hover-sync";
+import { markersOn, trendNotesQuery } from "./trend";
+import { verdict } from "../../charts/change";
+import { changeHint, compactValue } from "./kpi-tiles";
+
+vi.mock("../../charts/line", () => ({
+  LineView: (props: {
+    categories: string[];
+    lines: { name: string; previous?: boolean }[];
+    markers?: unknown[];
+    sparkline?: boolean;
+    dateGrain?: "day" | "week" | "month";
+    comparisonLabel?: string;
+    better?: string | null;
+    zoom?: boolean;
+    scope?: { grain: string; range: { start: string; end: string } };
+  }) => (
+    <div
+      data-line
+      data-date-grain={props.dateGrain}
+      data-comparison-label={props.comparisonLabel}
+      data-better={props.better ?? undefined}
+      data-zoom={props.zoom === true ? "yes" : "no"}
+      data-scope={
+        props.scope === undefined ? undefined : JSON.stringify(props.scope)
+      }
+      data-sparkline={props.sparkline === true ? "yes" : "no"}
+      data-lines={props.lines
+        .map((line) => `${line.name}${line.previous === true ? "*" : ""}`)
+        .join("|")}
+      data-points={String(props.categories.length)}
+      data-markers={JSON.stringify(props.markers ?? [])}
+    />
+  ),
+}));
+
+vi.mock("../../api/client", async (importOriginal) => {
+  type ClientModule = typeof import("../../api/client");
+  const original = await importOriginal<ClientModule>();
+  return {
+    ...original,
+    api: original.createApi({
+      baseUrl: "http://api.test",
+      fetch: (request) => fetch(request),
+    }),
+  };
+});
+
+afterEach(close);
+
+const SALES = { metric: "net_sales", dataset: "shop" };
+const ORDERS = { metric: "orders", dataset: "shop" };
+const FILTERS = pageFilters(
+  SHELL.filters,
+  {},
+  { today: TODAY, weekStarts: "monday" },
+);
+
+/** The page at /pages/sales/overview holding these blocks, and what the test seeds into the query cache. */
+const show = (
+  blocks: Page["sections"][number]["blocks"],
+  seed: (client: QueryClient) => void,
+  parameter: Page["parameter"] = null,
+) =>
+  openAt("/pages/sales/overview", (client) => {
+    client.setQueryData(pageQuery(PAGE.path).queryKey, {
+      ...PAGE,
+      parameter,
+      sections: [{ blocks }],
+    });
+    seed(client);
+  });
+
+const reject = (client: QueryClient, key: readonly unknown[], error: Error) => {
+  void client
+    .query({
+      queryKey: key,
+      queryFn: () => Promise.reject(error),
+      retry: false,
+    })
+    .catch(() => undefined);
+};
+
+const block = (name: string) => {
+  const found = document.querySelector(`[data-block=${name}]`);
+  if (found === null) throw new Error(`no ${name} block`);
+  return found;
+};
+
+const TILE = {
+  data: {
+    current: { value: 1200, columns: [], rows: [["1200"]] },
+    comparison: null,
+    spark: null,
+  },
+  label: "Net sales",
+  format: "#,##0",
+  direction: "higher" as const,
+  value: 1200,
+  comparison: 1000,
+  spark: [
+    { date: "2026-11-01", value: 1 },
+    { date: "2026-11-02", value: 2 },
+  ],
+};
+
+it("colours a change by the metric's direction tag, and gives a metric with none no verdict", () => {
+  expect(verdict(5, "higher")).toBe("better");
+  expect(verdict(5, "lower")).toBe("worse");
+  expect(verdict(-5, "lower")).toBe("better");
+  expect(verdict(5, null)).toBeNull();
+  expect(verdict(0, "higher")).toBe("flat");
+});
+
+it("uses grouped data for an opted-in tile block in declared order", async () => {
+  const metrics = [SALES, ORDERS];
+  const { client } = await show(
+    [{ kpi_tiles: { metrics, query_together: true } }],
+    (client) => {
+      client.setQueryData(
+        tileGroupQuery(metrics, FILTERS, null, false, "person:viewer").queryKey,
+        [
+          {
+            data: { ...TILE, label: "Sales from the group", value: 10 },
+            error: null,
+          },
+          {
+            data: { ...TILE, label: "Orders from the group", value: 11 },
+            error: null,
+          },
+        ],
+      );
+    },
+  );
+  const tiles = [...block("kpi_tiles").querySelectorAll("[data-kpi-tile]")];
+  expect(tiles.map((tile) => tile.querySelector("p")?.textContent)).toEqual([
+    "Sales from the group",
+    "Orders from the group",
+  ]);
+  const viewer = client.getQueryData(meQuery.queryKey);
+  if (viewer === undefined) throw new Error("The test needs a viewer");
+  act(() => {
+    client.setQueryData(
+      tileGroupQuery(metrics, FILTERS, null, false, "person:next-person")
+        .queryKey,
+      [
+        {
+          data: { ...TILE, label: "Next person's Sales", value: 30 },
+          error: null,
+        },
+        {
+          data: { ...TILE, label: "Next person's Orders", value: 31 },
+          error: null,
+        },
+      ],
+    );
+    client.setQueryData(meQuery.queryKey, { ...viewer, id: "next-person" });
+  });
+  await vi.waitFor(() => {
+    const nextTiles = [
+      ...block("kpi_tiles").querySelectorAll("[data-kpi-tile]"),
+    ];
+    expect(
+      nextTiles.map((tile) => tile.querySelector("p")?.textContent),
+    ).toEqual(["Next person's Sales", "Next person's Orders"]);
+  });
+});
+
+it("shows a tile's value, its absolute and percent change with a verdict, and a sparkline when asked", async () => {
+  await show(
+    [{ kpi_tiles: { metrics: [SALES], sparkline: true } }],
+    (client) => {
+      client.setQueryData(tileQuery(SALES, FILTERS, null, true).queryKey, TILE);
+    },
+  );
+  const tile = block("kpi_tiles");
+  expect(tile.querySelector("[data-kpi-value]")?.textContent).toBe("1,200");
+  const change = tile.querySelector("[data-kpi-change]");
+  expect(change?.textContent).toBe("↑ 200 (20.0%) better");
+  expect(change?.getAttribute("data-verdict")).toBe("better");
+  expect(
+    tile.querySelector("[data-line]")?.getAttribute("data-sparkline"),
+  ).toBe("yes");
+});
+
+it("marks a fall in a higher-is-better metric worse and draws no sparkline without the input", async () => {
+  await show([{ kpi_tiles: { metrics: [SALES] } }], (client) => {
+    client.setQueryData(tileQuery(SALES, FILTERS, null, false).queryKey, {
+      ...TILE,
+      value: 800,
+      spark: [],
+    });
+  });
+  const tile = block("kpi_tiles");
+  expect(tile.querySelector("[data-kpi-change]")?.textContent).toBe(
+    "↓ 200 (20.0%) worse",
+  );
+  expect(tile.querySelector("[data-line]")).toBeNull();
+});
+
+it("offers Clear filters under a tile with no value only while a filter is set", async () => {
+  const empty = { ...TILE, value: null, comparison: null, spark: [] };
+  await show([{ kpi_tiles: { metrics: [SALES] } }], (client) => {
+    client.setQueryData(tileQuery(SALES, FILTERS, null, false).queryKey, empty);
+  });
+  expect(block("kpi_tiles").querySelector("[data-kpi-missing]")).not.toBeNull();
+  expect(
+    block("kpi_tiles").querySelector("[data-filtered-no-data]"),
+  ).toBeNull();
+  close();
+  const filtered = pageFilters(
+    SHELL.filters,
+    { period: "last_30_days" },
+    { today: TODAY, weekStarts: "monday" },
+  );
+  try {
+    await openAt("/pages/sales/overview?period=last_30_days", (client) => {
+      client.setQueryData(pageQuery(PAGE.path).queryKey, {
+        ...PAGE,
+        sections: [{ blocks: [{ kpi_tiles: { metrics: [SALES] } }] }],
+      });
+      client.setQueryData(
+        tileQuery(SALES, filtered, null, false).queryKey,
+        empty,
+      );
+    });
+    const note = block("kpi_tiles").querySelector("[data-filtered-no-data]");
+    expect(note?.textContent).toContain("No data for these filters");
+    expect(note?.querySelector("button")?.textContent).toBe("Clear filters");
+  } finally {
+    localStorage.clear();
+  }
+});
+
+it("shows no change when the page does not compare", async () => {
+  await show([{ kpi_tiles: { metrics: [SALES] } }], (client) => {
+    client.setQueryData(tileQuery(SALES, FILTERS, null, false).queryKey, {
+      ...TILE,
+      comparison: null,
+      spark: [],
+    });
+  });
+  expect(block("kpi_tiles").querySelector("[data-kpi-change]")).toBeNull();
+});
+
+it("shows a tile loading until its answer arrives, and a refusal in that tile only", async () => {
+  await show([{ kpi_tiles: { metrics: [SALES, ORDERS] } }], (client) => {
+    reject(
+      client,
+      tileQuery(SALES, FILTERS, null, false).queryKey,
+      new ApiError(403, "forbidden", "No access to net_sales"),
+    );
+    client.setQueryData(tileQuery(ORDERS, FILTERS, null, false).queryKey, {
+      ...TILE,
+      label: "Orders",
+    });
+  });
+  const tiles = [...block("kpi_tiles").querySelectorAll("[data-kpi-tile]")];
+  expect(tiles[0]?.querySelector("[data-refusal]")?.textContent).toContain(
+    "No access to net_sales",
+  );
+  expect(tiles[1]?.textContent).toContain("Orders");
+});
+
+it("shows a tile's loading state before the answer", async () => {
+  await show([{ kpi_tiles: { metrics: [SALES] } }], () => undefined);
+  expect(block("kpi_tiles").querySelector("[data-loading]")).not.toBeNull();
+});
+
+it("shows an empty state for tiles naming no metric", async () => {
+  await show([{ kpi_tiles: { metrics: [] } }], () => undefined);
+  expect(block("kpi_tiles").querySelector("[data-empty-state]")).not.toBeNull();
+});
+
+it("holds a tile to the entity the page is for", async () => {
+  const parameter = {
+    name: "partner",
+    dimension: "partners.partner",
+    value: "acme",
+  };
+  await show(
+    [{ kpi_tiles: { metrics: [SALES] } }],
+    (client) => {
+      client.setQueryData(
+        tileQuery(SALES, FILTERS, parameter, false).queryKey,
+        TILE,
+      );
+    },
+    parameter,
+  );
+  expect(
+    block("kpi_tiles").querySelector("[data-kpi-value]")?.textContent,
+  ).toBe("1,200");
+  expect(tileQuery(SALES, FILTERS, parameter, false).queryKey).not.toEqual(
+    tileQuery(SALES, FILTERS, null, false).queryKey,
+  );
+});
+
+const TREND = {
+  data: { current: { points: [], columns: [], rows: [] }, previous: null },
+  label: "Net sales",
+  format: null,
+  direction: null,
+  current: [
+    { date: "2026-11-01", value: 1 },
+    { date: "2026-11-08", value: 2 },
+  ],
+  previous: [{ date: "2025-11-01", value: 1 }],
+};
+
+it("draws both signed-in trend lines and removes the note when the viewer becomes anonymous", async () => {
+  const notes: Annotation[] = [
+    { id: "a", date: "2026-11-09", text: "Price change" },
+  ];
+  const requests = fetched(() => Response.json({ records: [] }));
+  try {
+    const { client } = await show(
+      [{ trend: { metrics: [SALES], grain: "week" } }],
+      (client) => {
+        client.setQueryData(
+          trendQuery(SALES, FILTERS, null, "week", true).queryKey,
+          TREND,
+        );
+        client.setQueryData(
+          trendNotesQuery(SALES, FILTERS, null, "person:viewer").queryKey,
+          notes,
+        );
+      },
+    );
+    const line = () => block("trend").querySelector("[data-line]");
+    expect(line()?.getAttribute("data-lines")).toBe(
+      "Net sales|Comparison period*",
+    );
+    expect(line()?.getAttribute("data-date-grain")).toBe("week");
+    expect(line()?.getAttribute("data-markers")).toBe(
+      '[{"category":"2026-11-08","text":"Price change"}]',
+    );
+    requests.length = 0;
+    act(() => {
+      client.setQueryData(meQuery.queryKey, {
+        kind: "anonymous",
+        id: "anonymous",
+        name: "Public demo",
+        email: "",
+        may_admin: false,
+        theme: "system",
+      });
+    });
+    await vi.waitFor(() => {
+      expect(line()?.getAttribute("data-markers")).toBe("[]");
+    });
+    expect(
+      requests.some((url) => url.pathname.startsWith("/api/v1/records/")),
+    ).toBe(false);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("draws tabs for several metrics and the chosen metric's line", async () => {
+  await show(
+    [{ trend: { metrics: [SALES, ORDERS], compare: false } }],
+    (client) => {
+      client.setQueryData(
+        trendQuery(SALES, FILTERS, null, "day", false).queryKey,
+        { ...TREND, previous: [] },
+      );
+      client.setQueryData(
+        trendQuery(ORDERS, FILTERS, null, "day", false).queryKey,
+        { ...TREND, label: "Orders", previous: [] },
+      );
+    },
+  );
+  const tabs = [...block("trend").querySelectorAll("[role=tab]")];
+  expect(tabs.map((tab) => tab.textContent)).toEqual(["Net sales", "Orders"]);
+  expect(
+    block("trend").querySelector("[data-line]")?.getAttribute("data-lines"),
+  ).toBe("Net sales");
+  const ordersTab = tabs[1];
+  if (!(ordersTab instanceof HTMLButtonElement))
+    throw new Error("no Orders tab");
+  act(() => {
+    ordersTab.click();
+  });
+  expect(
+    block("trend").querySelector("[data-line]")?.getAttribute("data-lines"),
+  ).toBe("Orders");
+});
+
+it("shows empty, loading and refused trend states", async () => {
+  await show(
+    [
+      { trend: { metrics: [SALES] } },
+      { trend: { metrics: [ORDERS], annotations: false } },
+    ],
+    (client) => {
+      client.setQueryData(
+        trendQuery(SALES, FILTERS, null, "day", true).queryKey,
+        {
+          ...TREND,
+          current: [],
+          previous: [],
+        },
+      );
+      reject(
+        client,
+        trendQuery(ORDERS, FILTERS, null, "day", true).queryKey,
+        new ApiError(403, "forbidden", "No access to orders"),
+      );
+    },
+  );
+  const [empty, refused] = [...document.querySelectorAll("[data-block=trend]")];
+  expect(empty?.querySelector("[data-empty-state]")).not.toBeNull();
+  expect(refused?.querySelector("[data-refusal]")).not.toBeNull();
+});
+
+it("shows a trend loading before its answer", async () => {
+  await show([{ trend: { metrics: [SALES] } }], () => undefined);
+  expect(block("trend").querySelector("[data-loading]")).not.toBeNull();
+});
+
+it("puts each note on the last point at or before its date and drops one before the period", () => {
+  expect(
+    markersOn(
+      ["2026-11-01", "2026-11-08"],
+      [
+        { id: "1", date: "2026-11-08", text: "On" },
+        { id: "2", date: "2026-11-05", text: "Between" },
+        { id: "3", date: "2026-10-01", text: "Before" },
+      ],
+    ),
+  ).toEqual([
+    { category: "2026-11-08", text: "On" },
+    { category: "2026-11-01", text: "Between" },
+  ]);
+});
+
+const fetched = (answer: (url: URL) => Response) => {
+  const urls: URL[] = [];
+  vi.stubGlobal("fetch", (input: Request) => {
+    const url = new URL(input.url);
+    if (url.pathname === "/api/auth/impersonation/context")
+      return Promise.resolve(Response.json(null));
+    // The page records the visit for the home's Recent once it settles.
+    if (url.pathname === "/api/v1/me/recents")
+      return Promise.resolve(Response.json({ recorded: true }));
+    urls.push(url);
+    return Promise.resolve(answer(url));
+  });
+  return urls;
+};
+
+it("reads annotations from the records route for the metric and period, narrowed to the page's filters", async () => {
+  const urls = fetched(() =>
+    Response.json({
+      records: [
+        {
+          id: "r1",
+          fields: { text: "Launch" },
+          from: "2026-11-02T00:00:00Z",
+          to: "2026-11-02",
+          narrow: { "partners.country": "DK" },
+          hidden: false,
+        },
+      ],
+    }),
+  );
+  const filters = pageFilters(
+    SHELL.filters,
+    { country: "DK" },
+    { today: TODAY, weekStarts: "monday" },
+  );
+  const { client } = await openAt("/pages/sales/overview");
+  const parameter = {
+    name: "partner",
+    dimension: "partners.partner",
+    value: "acme",
+  };
+  const notes = await client.query(annotationsQuery(SALES, filters, parameter));
+  expect(notes).toEqual([{ id: "r1", date: "2026-11-02", text: "Launch" }]);
+  expect(urls[0]?.pathname).toBe("/api/v1/records/annotation");
+  expect(urls[0]?.searchParams.get("metric")).toBe("net_sales");
+  expect(urls[0]?.searchParams.get("from")).toBe(filters.range.start);
+  expect(urls[0]?.searchParams.get("narrow.partners.country")).toBe("DK");
+  expect(urls[0]?.searchParams.get("narrow.partners.partner")).toBe("acme");
+});
+
+it("reads each selected annotation scope once and deduplicates global notes", async () => {
+  const urls = fetched(() =>
+    Response.json({
+      records: [
+        {
+          id: "global",
+          fields: { text: "Launch" },
+          from: "2026-11-02",
+          narrow: {},
+          hidden: false,
+        },
+      ],
+    }),
+  );
+  const filters = pageFilters(
+    SHELL.filters,
+    { country: ["DK", "SE"] },
+    { today: TODAY, weekStarts: "monday" },
+  );
+  const { client } = await openAt("/pages/sales/overview");
+  expect(await client.query(annotationsQuery(SALES, filters, null))).toEqual([
+    { id: "global", date: "2026-11-02", text: "Launch" },
+  ]);
+  expect(
+    urls.map((url) => url.searchParams.get("narrow.partners.country")),
+  ).toEqual(["DK", "SE"]);
+});
+
+it("treats a project with no annotation record type as having none, without an error", async () => {
+  fetched(() => new Response(null, { status: 404 }));
+  const { client } = await openAt("/pages/sales/overview");
+  expect(await client.query(annotationsQuery(SALES, FILTERS, null))).toEqual(
+    [],
+  );
+});
+
+it("fails an annotation read that is not a 404", async () => {
+  fetched(() => Response.json({}, { status: 500 }));
+  const { client } = await openAt("/pages/sales/overview");
+  await expect(
+    client.query(annotationsQuery(SALES, FILTERS, null)),
+  ).rejects.toBeInstanceOf(ApiError);
+});
+
+const NOTICE = { metric: SALES, text: "Refunds this period: {value}." };
+
+it("puts the metric's value in the notice's sentence", async () => {
+  await show([{ notice: { metric: SALES, text: NOTICE.text } }], (client) => {
+    client.setQueryData(noticeQuery(SALES, FILTERS, null).queryKey, {
+      format: "#,##0",
+      data: { value: 4200, columns: [], rows: [["4200"]] },
+      value: 4200,
+    });
+  });
+  expect(block("notice").textContent).toBe("Refunds this period: 4,200.");
+});
+
+it.each([0, null])("hides a notice whose value is %s", async (value) => {
+  await show([{ notice: NOTICE }], (client) => {
+    client.setQueryData(noticeQuery(SALES, FILTERS, null).queryKey, {
+      format: null,
+      data: { value, columns: [], rows: [[value]] },
+      value,
+    });
+  });
+  expect(block("notice").textContent).toBe("");
+});
+
+it("shows a notice's loading state and its refusal", async () => {
+  await show([{ notice: NOTICE }], () => undefined);
+  expect(block("notice").querySelector("[data-loading]")).not.toBeNull();
+  close();
+  await show([{ notice: NOTICE }], (client) => {
+    reject(
+      client,
+      noticeQuery(SALES, FILTERS, null).queryKey,
+      new ApiError(403, "forbidden", "No access"),
+    );
+  });
+  expect(block("notice").querySelector("[data-refusal]")).not.toBeNull();
+});
+
+it("draws prose as Markdown and opens a metric link in the catalog", async () => {
+  await show(
+    [{ prose: { text: "Read **this**. See [[net_sales]]." } }],
+    (client) => {
+      client.setQueryData(treeQuery.queryKey, {
+        bridge: null,
+        domains: [
+          {
+            name: "sales",
+            metrics: [
+              {
+                dataset: "shop",
+                name: "net_sales",
+                label: "Net sales",
+                tier: "driver",
+              },
+            ],
+          },
+        ],
+        datasets: [{ id: "dataset:shop", name: "shop", label: null }],
+        terms: [],
+        truncated: false,
+        catalog: { git_sha: "abc1234", synced_at: "2026-10-30T10:00:00Z" },
+      });
+    },
+  );
+  const prose = block("prose");
+  expect(prose.querySelector("strong")?.textContent).toBe("this");
+  expect(
+    prose.querySelector("a[href='/catalog/metrics/shop/net_sales']"),
+  ).not.toBeNull();
+});
+
+it("shows an empty state for prose with no text", async () => {
+  await show([{ prose: {} }], () => undefined);
+  expect(block("prose").querySelector("[data-empty-state]")).not.toBeNull();
+});
+
+it.each(["kpi_tiles", "trend", "notice"])(
+  "shows a query error inside %s",
+  async (name) => {
+    const key =
+      name === "kpi_tiles"
+        ? tileQuery(SALES, FILTERS, null, false).queryKey
+        : name === "trend"
+          ? trendQuery(SALES, FILTERS, null, "day", true).queryKey
+          : noticeQuery(SALES, FILTERS, null).queryKey;
+    await show([{ [name]: { metrics: [SALES], ...NOTICE } }], (client) => {
+      reject(
+        client,
+        key,
+        new ApiError(500, "query.failed", "The query failed"),
+      );
+    });
+    expect(block(name).querySelector("[role=alert]")?.textContent).toContain(
+      "The query failed",
+    );
+  },
+);
+
+it.each(["loading", "error", "refusal"])(
+  "shows prose's catalog %s state",
+  async (state) => {
+    await show([{ prose: { text: "See [[net_sales]]." } }], (client) => {
+      client.removeQueries({ queryKey: treeQuery.queryKey });
+      if (state !== "loading")
+        reject(
+          client,
+          treeQuery.queryKey,
+          new ApiError(
+            state === "refusal" ? 403 : 500,
+            "catalog.failed",
+            "Catalog unavailable",
+          ),
+        );
+    });
+    expect(
+      block("prose").querySelector(
+        state === "loading"
+          ? "[data-loading]"
+          : state === "refusal"
+            ? "[data-refusal]"
+            : "[role=alert]",
+      ),
+    ).not.toBeNull();
+  },
+);
+
+it.each(
+  ["equation", "metric_card"].flatMap((name) =>
+    ["empty", "loading", "error", "refusal"].map((state) => [name, state]),
+  ),
+)("shows %s in its %s state", async (name, state) => {
+  await show(
+    [{ [name]: state === "empty" ? {} : { metric: SALES } }],
+    (client) => {
+      if (state === "error" || state === "refusal")
+        reject(
+          client,
+          readingMetricQuery(SALES.dataset, SALES.metric).queryKey,
+          new ApiError(
+            state === "refusal" ? 403 : 500,
+            "catalog.failed",
+            "Catalog unavailable",
+          ),
+        );
+    },
+  );
+  expect(
+    block(name).querySelector(
+      state === "empty"
+        ? "[data-empty-state]"
+        : state === "loading"
+          ? "[data-loading]"
+          : state === "refusal"
+            ? name === "equation"
+              ? "[data-not-visible]"
+              : "[data-refusal]"
+            : "[role=alert]",
+    ),
+  ).not.toBeNull();
+});
+
+it("shows tiles and trends refused when the viewer's profile cannot load", async () => {
+  fetched(() =>
+    Response.json(
+      {
+        error: "demo_rate_limited",
+        message: "The public demo is busy.",
+      },
+      { status: 429 },
+    ),
+  );
+  await show(
+    [{ kpi_tiles: { metrics: [SALES] } }, { trend: { metrics: [ORDERS] } }],
+    (client) => {
+      client.removeQueries({ queryKey: meQuery.queryKey });
+      client.setQueryDefaults(meQuery.queryKey, { retry: false });
+      reject(
+        client,
+        meQuery.queryKey,
+        new ApiError(429, "demo_rate_limited", "The public demo is busy."),
+      );
+    },
+  );
+  for (const name of ["kpi_tiles", "trend"])
+    await vi.waitFor(() => {
+      expect(block(name).querySelector("[data-loading]")).toBeNull();
+      expect(
+        block(name).querySelector('[role="alert"]')?.textContent,
+      ).toContain("Demo temporarily busy");
+    });
+});
+
+it("shows a notice refused when the viewer's profile cannot load", async () => {
+  fetched(() =>
+    Response.json(
+      {
+        error: "demo_rate_limited",
+        message: "The public demo is busy.",
+      },
+      { status: 429 },
+    ),
+  );
+  await show([{ notice: NOTICE }], (client) => {
+    client.removeQueries({ queryKey: meQuery.queryKey });
+    client.setQueryDefaults(meQuery.queryKey, { retry: false });
+    reject(
+      client,
+      meQuery.queryKey,
+      new ApiError(429, "demo_rate_limited", "The public demo is busy."),
+    );
+  });
+  await vi.waitFor(() => {
+    expect(block("notice").querySelector("[data-loading]")).toBeNull();
+    expect(
+      block("notice").querySelector('[role="alert"]')?.textContent,
+    ).toContain("Demo temporarily busy");
+  });
+});
+
+const BRAND = { locale: "en-GB", currency: "EUR" };
+
+it("links a tile to its metric page and marks only its name for the morph", async () => {
+  await show([{ kpi_tiles: { metrics: [SALES] } }], (client) => {
+    client.setQueryData(tileQuery(SALES, FILTERS, null, false).queryKey, TILE);
+  });
+  const link = block("kpi_tiles").querySelector("a[data-kpi-link]");
+  expect(link?.getAttribute("href")).toBe("/catalog/metrics/shop/net_sales");
+  expect(link?.querySelector("[data-morph=name]")?.textContent).toBe(
+    "Net sales",
+  );
+  expect(link?.querySelector("[data-morph=value]")).toBeNull();
+  expect(
+    block("kpi_tiles")
+      .querySelector("[data-kpi-tile]")
+      ?.hasAttribute("data-hero"),
+  ).toBe(false);
+});
+
+it("leaves a tile that cannot load as a plain tile with no link", async () => {
+  await show([{ kpi_tiles: { metrics: [SALES] } }], (client) => {
+    reject(
+      client,
+      tileQuery(SALES, FILTERS, null, false).queryKey,
+      new ApiError(403, "forbidden", "No access to net_sales"),
+    );
+  });
+  await vi.waitFor(() => {
+    expect(block("kpi_tiles").querySelector("[data-refusal]")).not.toBeNull();
+  });
+  expect(block("kpi_tiles").querySelector("a")).toBeNull();
+});
+
+it("draws a north-star tile as a hero and a large value compact with the full value in its title", async () => {
+  await show([{ kpi_tiles: { metrics: [SALES] } }], (client) => {
+    client.setQueryData(tileQuery(SALES, FILTERS, null, false).queryKey, {
+      ...TILE,
+      hero: true,
+      value: 1_234_567,
+    });
+  });
+  const tile = block("kpi_tiles").querySelector("[data-kpi-tile]");
+  expect(tile?.hasAttribute("data-hero")).toBe(true);
+  const value = tile?.querySelector("[data-kpi-value]");
+  expect(value?.getAttribute("title")).toBe("1,234,567");
+  expect(value?.querySelector("[data-value-full]")?.textContent).toBe(
+    "1,234,567",
+  );
+  const compact = value?.querySelector("[data-value-compact]");
+  expect(compact?.textContent).toBe("1.2m");
+  expect(compact?.getAttribute("aria-hidden")).toBe("true");
+  expect(compactValue(9_999, "#,##0", BRAND)).toBeNull();
+});
+
+it("explains a tile's change in one sentence, with the biggest gap only when both periods have points", async () => {
+  expect(
+    changeHint({
+      value: 980_176,
+      comparison: 840_335,
+      compare: "prior_year",
+      format: "[$€]#,##0",
+      brand: BRAND,
+    }),
+  ).toBe("Up €139,841 on €840,335 in the same period last year.");
+  expect(
+    changeHint({
+      value: 800,
+      comparison: 1000,
+      compare: "prior_period",
+      format: "#,##0",
+      brand: BRAND,
+      spark: [
+        { date: "2026-11-02", value: 300 },
+        { date: "2026-11-09", value: 500 },
+      ],
+      previousSpark: [
+        { date: "2026-10-05", value: 320 },
+        { date: "2026-10-12", value: 680 },
+      ],
+    }),
+  ).toBe(
+    "Down 200 on 1,000 in the previous period. The biggest gap was the week of 9 Nov 2026, -180.",
+  );
+  await show([{ kpi_tiles: { metrics: [SALES] } }], (client) => {
+    client.setQueryData(tileQuery(SALES, FILTERS, null, false).queryKey, TILE);
+  });
+  const link = block("kpi_tiles").querySelector("[data-kpi-link]");
+  const hint = block("kpi_tiles").querySelector("[data-kpi-hint]");
+  expect(hint?.textContent).toBe("Up 200 on 1,000 in the previous period.");
+  expect(hint?.getAttribute("role")).toBe("tooltip");
+  expect(hint?.getAttribute("aria-hidden")).toBe("true");
+  expect(link?.getAttribute("aria-describedby")).toBe(hint?.id);
+});
+
+const WEEKLY = {
+  ...TILE,
+  spark: [
+    { date: "2026-11-02", value: 300 },
+    { date: "2026-11-09", value: 900 },
+  ],
+  previousSpark: [
+    { date: "2026-10-05", value: 400 },
+    { date: "2026-10-12", value: 600 },
+  ],
+};
+
+it("shows a tile at the trend's hovered point when its weekly series has the same range, and restores it on leave", async () => {
+  await show(
+    [{ kpi_tiles: { metrics: [SALES], sparkline: true } }],
+    (client) => {
+      client.setQueryData(
+        tileQuery(SALES, FILTERS, null, true).queryKey,
+        WEEKLY,
+      );
+    },
+  );
+  const tile = () => block("kpi_tiles").querySelector("[data-kpi-tile]");
+  try {
+    act(() => {
+      publishHover({ grain: "week", range: FILTERS.range, date: "2026-11-09" });
+    });
+    expect(tile()?.hasAttribute("data-at")).toBe(true);
+    expect(tile()?.querySelector("[data-kpi-value]")?.textContent).toBe("900");
+    expect(tile()?.querySelector("[data-kpi-change]")?.textContent).toBe(
+      "↑ 300 (50.0%) better",
+    );
+    expect(tile()?.querySelector("[data-kpi-at]")?.textContent).toBe(
+      "Week of 9 Nov 2026",
+    );
+  } finally {
+    act(() => {
+      publishHover(null);
+    });
+  }
+  expect(tile()?.hasAttribute("data-at")).toBe(false);
+  expect(tile()?.querySelector("[data-kpi-value]")?.textContent).toBe("1,200");
+  expect(tile()?.querySelector("[data-kpi-at]")).toBeNull();
+});
+
+it("leaves a tile as it is when the hovered series has another grain or range", async () => {
+  await show(
+    [{ kpi_tiles: { metrics: [SALES], sparkline: true } }],
+    (client) => {
+      client.setQueryData(
+        tileQuery(SALES, FILTERS, null, true).queryKey,
+        WEEKLY,
+      );
+    },
+  );
+  const tile = () => block("kpi_tiles").querySelector("[data-kpi-tile]");
+  try {
+    act(() => {
+      publishHover({ grain: "day", range: FILTERS.range, date: "2026-11-09" });
+    });
+    expect(tile()?.hasAttribute("data-at")).toBe(false);
+    act(() => {
+      publishHover({
+        grain: "week",
+        range: { start: "2026-01-01", end: FILTERS.range.end },
+        date: "2026-11-09",
+      });
+    });
+    expect(tile()?.hasAttribute("data-at")).toBe(false);
+    expect(tile()?.querySelector("[data-kpi-value]")?.textContent).toBe(
+      "1,200",
+    );
+  } finally {
+    act(() => {
+      publishHover(null);
+    });
+  }
+});
+
+it("draws the trend zoomable with its comparison and scope, and switches to a table of value, comparison and change", async () => {
+  const { router } = await show(
+    [{ trend: { metrics: [SALES], grain: "week", annotations: false } }],
+    (client) => {
+      client.setQueryData(
+        trendQuery(SALES, FILTERS, null, "week", true).queryKey,
+        {
+          ...TREND,
+          direction: "higher",
+          current: [
+            { date: "2026-11-02", value: 1200 },
+            { date: "2026-11-09", value: 800 },
+          ],
+          previous: [
+            { date: "2026-10-05", value: 1000 },
+            { date: "2026-10-12", value: 1000 },
+          ],
+        },
+      );
+    },
+  );
+  const line = block("trend").querySelector("[data-line]");
+  expect(line?.getAttribute("data-zoom")).toBe("yes");
+  expect(line?.getAttribute("data-comparison-label")).toBe("Previous period");
+  expect(line?.getAttribute("data-better")).toBe("higher");
+  expect(JSON.parse(line?.getAttribute("data-scope") ?? "null")).toEqual({
+    grain: "week",
+    range: FILTERS.range,
+  });
+  const buttons = [
+    ...block("trend").querySelectorAll("[data-trend-view] button"),
+  ];
+  expect(buttons.map((button) => button.getAttribute("aria-label"))).toEqual([
+    "Chart",
+    "Table",
+  ]);
+  expect(buttons[0]?.getAttribute("aria-pressed")).toBe("true");
+  const table = buttons[1];
+  if (!(table instanceof HTMLButtonElement)) throw new Error("no Table button");
+  act(() => {
+    table.click();
+  });
+  expect(block("trend").querySelector("[data-line]")).toBeNull();
+  expect(router.state.location.search).toEqual({
+    "trend.0.0.view": "table",
+  });
+  expect(
+    block("trend")
+      .querySelectorAll("[data-trend-view] button")[1]
+      ?.getAttribute("aria-pressed"),
+  ).toBe("true");
+  const heads = [...block("trend").querySelectorAll("thead th")].map(
+    (cell) => cell.textContent,
+  );
+  expect(heads).toEqual(["Date", "Net sales", "Previous period", "Change"]);
+  const rows = [...block("trend").querySelectorAll("tbody tr")].map((row) =>
+    [...row.querySelectorAll("th, td")].map((cell) => cell.textContent),
+  );
+  expect(rows).toEqual([
+    ["2 Nov 2026", "1,200", "1,000", "+20.0% better"],
+    ["9 Nov 2026", "800", "1,000", "-20.0% worse"],
+  ]);
+});
+
+it("scopes each trend's Chart or Table choice to its own block, even over one metric", async () => {
+  const { router } = await openAt("/pages/sales/overview", (client) => {
+    client.setQueryData(pageQuery(PAGE.path).queryKey, {
+      ...PAGE,
+      sections: [
+        { blocks: [{ trend: { metrics: [SALES], annotations: false } }] },
+        {
+          blocks: [
+            { prose: "x" },
+            { trend: { metrics: [SALES], annotations: false } },
+            { trend: { annotations: false } },
+          ],
+        },
+      ],
+    });
+    client.setQueryData(
+      trendQuery(SALES, FILTERS, null, "day", true).queryKey,
+      TREND,
+    );
+  });
+  const trends = [...document.querySelectorAll("[data-block=trend]")];
+  const tableButton = (index: number) =>
+    trends[index]?.querySelectorAll<HTMLButtonElement>(
+      "[data-trend-view] button",
+    )[1];
+  act(() => {
+    tableButton(1)?.click();
+  });
+  expect(router.state.location.search).toEqual({ "trend.1.1.view": "table" });
+  expect(tableButton(0)?.getAttribute("aria-pressed")).toBe("false");
+  expect(tableButton(1)?.getAttribute("aria-pressed")).toBe("true");
+});
+
+it("opens the trend as a table from the link, and leaves the chart out of the URL", async () => {
+  const { router } = await openAt(
+    "/pages/sales/overview?trend.0.0.view=table",
+    (client) => {
+      client.setQueryData(pageQuery(PAGE.path).queryKey, {
+        ...PAGE,
+        sections: [
+          {
+            blocks: [
+              {
+                trend: { metrics: [SALES], grain: "week", annotations: false },
+              },
+            ],
+          },
+        ],
+      });
+      client.setQueryData(
+        trendQuery(SALES, FILTERS, null, "week", true).queryKey,
+        {
+          ...TREND,
+          current: [{ date: "2026-11-02", value: 1200 }],
+          previous: [],
+        },
+      );
+    },
+  );
+  expect(block("trend").querySelector("[data-line]")).toBeNull();
+  expect(block("trend").querySelector("table")).not.toBeNull();
+  const chart = block("trend").querySelector("[data-trend-view] button");
+  if (!(chart instanceof HTMLButtonElement)) throw new Error("no Chart button");
+  act(() => {
+    chart.click();
+  });
+  expect(router.state.location.search).toEqual({});
+  expect(block("trend").querySelector("[data-line]")).not.toBeNull();
+});

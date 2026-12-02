@@ -1,0 +1,134 @@
+import { z } from "zod";
+import { Hono } from "hono";
+import type { Context } from "hono";
+import type { AppEnv } from "../app.js";
+import type { Authenticate, Resource } from "../auth/authenticate.js";
+import { answer, credentialRefusal, describeAdmin } from "../admin/routes.js";
+import {
+  actionAnswer,
+  actionBody,
+  singleActionBody,
+  type ActionService,
+} from "../services/actions.js";
+import { sendAnswer } from "../services/action-send.js";
+import { invalidInput } from "./validation.js";
+
+/**
+ * POST /api/v1/actions/:name, the one route that runs a declared action. The
+ * service decides, audits, checks the input and writes (services/actions.ts).
+ */
+// An unconstrained OpenAPI value admits every JSON value. Postgres keeps
+// authority over field types; the generated client can submit them unchanged.
+const documentedFields = z
+  .record(z.string(), z.unknown())
+  .meta({ id: "ActionFields" });
+const documentedBody = z.union([
+  singleActionBody.options[0].extend({ fields: documentedFields }),
+  singleActionBody.options[1].extend({ fields: documentedFields }),
+  singleActionBody.options[2],
+  singleActionBody.options[3].extend({ fields: documentedFields }),
+  actionBody.options[4],
+]);
+
+export function actionRoutes(
+  authenticate: Authenticate,
+  resource: Resource,
+  service: ActionService,
+  crossSite: (c: Context) => Response | null,
+) {
+  const routes = new Hono<AppEnv>();
+  routes.post(
+    "/actions/:name",
+    describeAdmin(
+      "run_action",
+      200,
+      async (c: Context<AppEnv, "/actions/:name">) => {
+        const principal = await authenticate(c, resource);
+        return (
+          credentialRefusal(c, principal) ??
+          crossSite(c) ??
+          answer(c, async () => {
+            const dryRun = c.req.query("dry_run");
+            if (dryRun !== undefined && dryRun !== "true" && dryRun !== "false")
+              return invalidInput(
+                c,
+                "dry_run",
+                dryRun,
+                "true or false",
+                "Send dry_run=true, or leave it out.",
+              );
+            const body: unknown = await c.req.json().catch(() => undefined);
+            const result = await service.run(
+              principal,
+              c.get("requestId"),
+              c.req.param("name"),
+              body,
+              dryRun === "true",
+            );
+            return c.json(result, result.status === "pending" ? 202 : 200, {
+              "cache-control": "no-store",
+            });
+          })
+        );
+      },
+      {
+        response: actionAnswer,
+        body: documentedBody,
+        accepted: true,
+        parameters: [
+          {
+            in: "path",
+            name: "name",
+            required: true,
+            schema: { type: "string" },
+          },
+          {
+            in: "query",
+            name: "dry_run",
+            schema: { type: "boolean", default: false },
+          },
+        ],
+        description:
+          "Runs a declared action that writes records: Cerbos decides the action and the entity's dataset, audit_event records the decision, the input is checked against the action's fields, then the record is written in the audit row's transaction. Budget period actions also accept {items: [...]} with 1 to 400 exact-decimal items, applying all or none. Each item has its own record decision and audit. Budget values have at most 38 digits across integer and fraction, and duplicate targets are refused with both indexes. Single budget creates and record-id edits also require exact decimal strings. Setting an existing period versions it; an equal value is unchanged. Batch answers carry changes with old, new and version and summary counts. A hidden or unknown action answers like a missing one. dry_run=true runs every decision and check and writes only the audit row marking it. A connection action queues one bound, single-use grant and answers 202 with a send_id. Agents run it against a production project only when a person tells them to.",
+      },
+    ),
+  );
+  routes.get(
+    "/actions/sends/:id",
+    describeAdmin(
+      "get_action_send",
+      200,
+      async (c: Context<AppEnv, "/actions/sends/:id">) => {
+        const principal = await authenticate(c, resource);
+        return (
+          credentialRefusal(c, principal) ??
+          answer(c, async () =>
+            c.json(
+              await service.status(
+                principal,
+                c.get("requestId"),
+                c.req.param("id"),
+              ),
+              200,
+              { "cache-control": "no-store" },
+            ),
+          )
+        );
+      },
+      {
+        response: sendAnswer,
+        parameters: [
+          {
+            in: "path",
+            name: "id",
+            required: true,
+            schema: { type: "string" },
+          },
+        ],
+        description:
+          "Reads an action send's status, reason and times for its requester or an admin. Other callers receive the same answer as a missing send.",
+      },
+    ),
+  );
+  return routes;
+}

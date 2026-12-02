@@ -1,0 +1,631 @@
+"""Refuse writing agent roles; enforce the admin guard and anonymous sample boundary."""
+
+import argparse
+import json
+import sys
+from dataclasses import asdict
+from os.path import lexists
+from pathlib import Path
+
+from metrics_book.assets import ASSETS
+from metrics_book.checks.files import is_test_fixture, project_root
+from metrics_book.checks.registry import Check, register
+from metrics_book.checks.tools import words
+from metrics_book.dbt_packages import pinned_lock
+from metrics_book.init import COPIED, FOLDERS, access_files
+from metrics_book.output import codes
+from metrics_book.output.refusal import Refusal, RefusalError
+from metrics_book.project import (
+    ProjectError,
+    parse_yaml,
+    refuse_retired_assignments,
+    validate,
+)
+from metrics_book.project.domains import (
+    GROUPS_FILE,
+    groups_text,
+    load_domains,
+    model_path,
+)
+from metrics_book.project.inputs import PROJECT_FILES as PROJECT_FILES
+from metrics_book.project.inputs import project_file_findings
+from metrics_book.secrets.errors import SecretsError
+from metrics_book.secrets.manifest import read_entries
+from metrics_book.templates import TemplateError
+from metrics_book.templates.dbt_files import template_packages_text
+from metrics_book.templates.evaluator_exceptions import (
+    FILE as EXCEPTIONS_FILE,
+)
+from metrics_book.templates.evaluator_exceptions import (
+    KIND as EXCEPTIONS_KIND,
+)
+from metrics_book.templates.evaluator_exceptions import (
+    merge_exceptions,
+    source_rows,
+)
+from metrics_book.templates.fills import FILLS, add_fills, render_fills
+from metrics_book.templates.library import installed_templates
+from metrics_book.templates.lock import read_lock, sha256
+from metrics_book.verify.roles import writing_roles
+
+
+def _readonly_findings(root: Path) -> list[dict[str, object]]:
+    path = root / "access/service_accounts.yml"
+    if not path.is_file():
+        return []
+    try:
+        declarations = parse_yaml(str(path), path.read_text())
+        validate("access/service_accounts.yml", declarations, "service_accounts")
+    except (ProjectError, OSError) as error:
+        return [
+            dict(
+                file=str(path),
+                line=0,
+                what=str(error),
+                code="agent_readonly_config",
+                field="service_accounts",
+                value="unreadable",
+                rule=str(error),
+                suggestion="Fix access/service_accounts.yml.",
+            )
+        ]
+    return [
+        dict(
+            file=str(path),
+            line=0,
+            what="agent_readonly may hold read-only roles only",
+            code="agent_readonly_writing_role",
+            field="roles",
+            value=writing,
+            rule="agent_readonly may hold read-only roles only",
+            suggestion="Use ops_reader, viewer or <domain>_viewer roles.",
+        )
+        for account in declarations
+        if account["name"] == "agent_readonly"
+        and (writing := writing_roles(account["roles"]))
+    ]
+
+
+def _has_agent_readonly(path: Path) -> bool:
+    home = project_root(path)
+    return home is not None and (home / "access/service_accounts.yml").is_file()
+
+
+def check_assignments_retired(root: Path) -> list[dict[str, object]]:
+    try:
+        refuse_retired_assignments(root)
+    except RefusalError as error:
+        return [
+            {
+                "file": str(root / "access/assignments.yml"),
+                "line": 0,
+                "what": error.refusals[0].rule,
+                **asdict(error.refusals[0]),
+            }
+        ]
+    return []
+
+
+def check_root(root: Path) -> list[dict[str, object]]:
+    file_findings = project_file_findings(root)
+    findings = [*file_findings, *_readonly_findings(root)]
+    path = root / "access/anonymous.yml"
+    if file_findings or not path.exists():
+        return findings
+
+    def refuse(
+        code: str, field: str, value: object, rule: str, suggestion: str
+    ) -> None:
+        findings.append(
+            dict(
+                file=str(path),
+                line=0,
+                what=rule,
+                code=code,
+                field=field,
+                value=value,
+                rule=rule,
+                suggestion=suggestion,
+            )
+        )
+
+    try:
+        document = parse_yaml(str(path), path.read_text())
+        roles = document.get("roles") if isinstance(document, dict) else None
+        if isinstance(roles, list) and any(role != "viewer" for role in roles):
+            refuse(
+                "anonymous_role_not_viewer",
+                "roles",
+                roles,
+                "Anonymous access permits viewer only",
+                "Use roles: [viewer].",
+            )
+        validate("access/anonymous.yml", document, "anonymous")
+    except (ProjectError, OSError) as error:
+        if not findings:
+            refuse(
+                "anonymous_schema",
+                "access/anonymous.yml",
+                None,
+                str(error),
+                "Use version: 1 and roles: [viewer].",
+            )
+    try:
+        stack = (
+            parse_yaml("stack.yml", (root / "stack.yml").read_text())
+            if (root / "stack.yml").is_file()
+            else {}
+        )
+        installed = read_lock(root)
+        expected = {
+            target: (ASSETS / "project" / source).read_bytes()
+            for target, source in COPIED.items()
+            if target.startswith("transform/")
+        }
+        expected.update({key: value.encode() for key, value in access_files().items()})
+        expected.update({f"{folder}/.gitkeep": b"" for folder in FOLDERS})
+        expected["transform/dbt_project.yml"] = (
+            (ASSETS / "project/transform_dbt_project.yml")
+            .read_text()
+            .replace("PROJECT_NAME", str(stack.get("name", "")))
+            .encode()
+        )
+        library = {template.id: template for template in installed_templates()}
+        templates = []
+        fills: dict[str, list[str]] = {}
+        for template_id, entry in installed.items():
+            template = library.get(template_id)
+            if (
+                template is None
+                or not template.sample
+                or entry.version != template.version
+            ):
+                raise TemplateError("installed sample template and version required")
+            if entry.sample_removed:
+                refuse(
+                    "anonymous_needs_sample_data",
+                    "templates.lock.yml",
+                    "sample_removed",
+                    "Anonymous projects must hold the sample data",
+                    "Reinstall the template or remove access/anonymous.yml.",
+                )
+            for registrations in (template.fills, template.sample_fills):
+                fills = add_fills(
+                    fills,
+                    {key: [value] for key, value in registrations.items()},
+                )
+            templates.append(template)
+        if fills:
+            expected[FILLS] = render_fills(fills).encode()
+        expected["transform/packages.yml"] = template_packages_text(
+            expected["transform/packages.yml"].decode(),
+            [package for template in templates for package in template.hub_packages],
+        ).encode()
+        expected["transform/package-lock.yml"] = pinned_lock(
+            parse_yaml(
+                "transform/packages.yml", expected["transform/packages.yml"].decode()
+            )
+        ).encode()
+        for template in templates:
+            for part in template.parts:
+                if part.kind == EXCEPTIONS_KIND and part.source is not None:
+                    expected[EXCEPTIONS_FILE] = merge_exceptions(
+                        expected[EXCEPTIONS_FILE],
+                        source_rows(template, part.source),
+                        template,
+                    )
+        # Install appends in install order, the lock lists in its own: the same
+        # rows in either order are the same seed. The header stays the first
+        # line; only the rows after it compare without order.
+        seed = root / EXCEPTIONS_FILE
+        if seed.is_file():
+            actual = seed.read_bytes()
+            # An empty or undecodable seed has no header: the digest loop below
+            # refuses it as changed rather than this comparison failing.
+            actual_lines = actual.decode(errors="replace").splitlines()
+            wanted_lines = expected[EXCEPTIONS_FILE].decode().splitlines()
+            if (
+                actual_lines
+                and wanted_lines
+                and actual_lines[0] == wanted_lines[0]
+                and sorted(actual_lines[1:]) == sorted(wanted_lines[1:])
+            ):
+                expected[EXCEPTIONS_FILE] = actual
+        for template in templates:
+            package_lock = template.root / "transform/package-lock.yml"
+            if package_lock.is_file():
+                expected["transform/package-lock.yml"] = package_lock.read_bytes()
+        digests = {key: sha256(value) for key, value in expected.items()}
+        digests.update(
+            {
+                key: sha256(source.read_bytes())
+                for template in templates
+                for key, source in template.files().items()
+            }
+        )
+        # mb domains sync writes the dbt groups of the declared domains; the file
+        # is the project's own only as that exact text.
+        if declared := load_domains(root):
+            digests[f"{model_path(root)}/{GROUPS_FILE}"] = sha256(
+                groups_text(declared).encode()
+            )
+        for top in (
+            "pipelines",
+            "transform",
+            "semantic",
+            "access/policies",
+            "jobs",
+            "terms",
+            "brand",
+            "secrets",
+        ):
+            base = root / top
+            for candidate in sorted([base, *base.rglob("*")]):
+                if candidate.is_dir() and not candidate.is_symlink():
+                    continue
+                if not candidate.exists() and not candidate.is_symlink():
+                    continue
+                relative = candidate.relative_to(root).as_posix()
+                if top == "secrets" and relative != "secrets/.gitkeep":
+                    refuse(
+                        "anonymous_paid_key",
+                        relative,
+                        "present",
+                        "Anonymous projects must have no secret files",
+                        "Remove secret files or remove access/anonymous.yml.",
+                    )
+                    continue
+                if not candidate.is_symlink() and (
+                    "__pycache__" in candidate.relative_to(root).parts
+                    or ".DS_Store" in candidate.relative_to(root).parts
+                    or any(
+                        relative == output or relative.startswith(output + "/")
+                        for output in (
+                            "transform/target",
+                            "transform/dbt_packages",
+                            "transform/logs",
+                            "semantic/.anfra",
+                        )
+                    )
+                ):
+                    continue
+                # Never follow a link or read a file that could hold a secret value.
+                digest = (
+                    None
+                    if candidate.is_symlink()
+                    or candidate.name.startswith(".env")
+                    or candidate.suffix == ".key"
+                    else sha256(candidate.read_bytes())
+                )
+                if digest is None or digest != digests.get(relative):
+                    refuse(
+                        "anonymous_needs_sample_data"
+                        if top == "pipelines"
+                        else "anonymous_not_sample_project",
+                        relative,
+                        "extra" if relative not in digests else "changed",
+                        "Anonymous data and policy files must match "
+                        "the installed sample template or mb init byte for byte",
+                        "Restore files from the installed template, remove extras, "
+                        "or remove access/anonymous.yml.",
+                    )
+        if stack.get("warehouse") != {"type": "duckdb", "settings": {}}:
+            refuse(
+                "anonymous_not_sample_project",
+                "warehouse",
+                "nondefault",
+                "Anonymous projects require mb init's DuckDB warehouse "
+                "with empty settings",
+                "Use warehouse: {type: duckdb, settings: {}} "
+                "or remove access/anonymous.yml.",
+            )
+        if stack.get("brand", {}) != {}:
+            refuse(
+                "anonymous_not_sample_project",
+                "brand",
+                "nondefault",
+                "Anonymous projects require the default brand",
+                "Remove brand from stack.yml or remove access/anonymous.yml.",
+            )
+        if "search" in stack:
+            refuse(
+                "anonymous_not_sample_project",
+                "search",
+                "present",
+                "Anonymous projects must declare no search provider",
+                "Remove search from stack.yml or remove access/anonymous.yml.",
+            )
+    except (ProjectError, TemplateError, OSError, ValueError) as error:
+        refuse(
+            "anonymous_not_sample_project",
+            "project",
+            type(error).__name__,
+            "The sample project must be readable and match "
+            "the installed sample template and version",
+            "Restore the project files and templates.lock.yml from git.",
+        )
+    secrets = root / "secrets.yml"
+    if secrets.is_file():
+        try:
+            names = [entry.name for entry in read_entries(secrets)]
+        except (SecretsError, OSError) as error:
+            refuse(
+                "anonymous_schema",
+                "secrets.yml",
+                None,
+                str(error),
+                "Fix the secrets manifest.",
+            )
+            return findings
+        # A name cannot prove a provider is free. Demo projects declare no keys.
+        if names:
+            refuse(
+                "anonymous_paid_key",
+                "secrets.yml",
+                sorted(names),
+                "Anonymous projects must declare no project secret keys",
+                "Remove project keys or remove access/anonymous.yml.",
+            )
+    return findings
+
+
+def require_sample_project(root: Path) -> str:
+    findings = check_root(root)
+    if findings:
+        raise RefusalError(
+            [
+                Refusal(
+                    str(f["code"]),
+                    str(f["field"]),
+                    str(f["value"])
+                    if f["code"] == codes.PROJECT_INPUT_TYPE
+                    else json.dumps(f["value"]),
+                    str(f["rule"]),
+                    str(f["suggestion"]),
+                )
+                for f in findings
+            ]
+        )
+    return (
+        (root / "access/anonymous.yml").read_text()
+        if (root / "access/anonymous.yml").is_file()
+        else ""
+    )
+
+
+def _reserved_role(
+    value: object, field: str = "", *, reserved: str = "no_permissions"
+) -> bool:
+    if isinstance(value, list):
+        return any(_reserved_role(child, field, reserved=reserved) for child in value)
+    if isinstance(value, dict):
+        return any(
+            (field == "definitions" and key == "name" and child == reserved)
+            or _reserved_role(child, key, reserved=reserved)
+            for key, child in value.items()
+        )
+    return (
+        field in {"roles", "parentRoles", "audience", "role", "derivedRoles"}
+        and value == reserved
+    )
+
+
+def check_admin_guard(root: Path) -> list[dict[str, object]]:
+    policies = root / "access/policies"
+    admin_policies = []
+    problem = "Require one default admin policy granting manage_access only to admin"
+    try:
+        if (root / "access").is_symlink() or policies.is_symlink():
+            raise ProjectError("Policy symlinks cannot prove the admin guard")
+        paths = [
+            *sorted(policies.rglob("*")),
+            root / "access/service_accounts.yml",
+            root / "access/anonymous.yml",
+            *sorted((root / "semantic/apps").rglob("_meta.yaml")),
+        ]
+        for path in paths:
+            if any(
+                parent.is_symlink()
+                for parent in (path, *path.parents)
+                if parent.is_relative_to(root)
+            ) or any(
+                part.startswith(".") or part == "testdata"
+                for part in path.relative_to(root).parts
+            ):
+                raise ProjectError("Policy layout cannot prove the admin guard")
+            if not path.is_file() or path.suffix not in (".yaml", ".yml", ".json"):
+                continue
+            document = parse_yaml(str(path), path.read_text())
+            core_name = (
+                path.name == "service_accounts.yml"
+                and isinstance(document, list)
+                and any(
+                    isinstance(account, dict) and account.get("name") == "alerts"
+                    for account in document
+                )
+            )
+            core_role = (
+                _reserved_role(document, reserved="alerts")
+                if not path.is_relative_to(policies)
+                else (
+                    isinstance(document, dict)
+                    and _reserved_role(
+                        document.get("derivedRoles", {}), reserved="alerts"
+                    )
+                )
+            )
+            if core_name or core_role:
+                return [
+                    dict(
+                        file=str(path),
+                        line=0,
+                        code="access.role_reserved",
+                        field="roles" if not core_name else "service_accounts",
+                        value="alerts",
+                        rule="alerts is reserved for the core follow-up writer",
+                        suggestion=(
+                            "Use a project name such as metric_notifications "
+                            "and read-only roles such as viewer."
+                        ),
+                    )
+                ]
+            if _reserved_role(document):
+                return [
+                    dict(
+                        file=str(path),
+                        line=0,
+                        code="access.role_reserved",
+                        field="roles",
+                        value="no_permissions",
+                        rule="no_permissions is reserved",
+                        suggestion="Use a project role such as viewer.",
+                    )
+                ]
+            if not path.is_relative_to(policies):
+                continue
+            if not isinstance(document, dict) or set(document) - {
+                "apiVersion",
+                "description",
+                "metadata",
+                "resourcePolicy",
+                "derivedRoles",
+                "exportVariables",
+                "exportConstants",
+            }:
+                raise ProjectError("Policy form cannot prove the admin guard")
+            policy = document.get("resourcePolicy")
+            if policy is None:
+                continue
+            resource = policy.get("resource") if isinstance(policy, dict) else None
+            if not isinstance(resource, str) or any(c in resource for c in "*?["):
+                raise ProjectError("Resource patterns cannot prove the admin guard")
+            if resource != "admin":
+                continue
+            admin_policies.append(policy)
+        if len(admin_policies) != 1:
+            raise ProjectError(problem)
+        policy = admin_policies[0]
+        if (
+            set(policy) - {"resource", "version", "rules"}
+            or policy.get("version") != "default"
+        ):
+            raise ProjectError(problem)
+        rules = policy.get("rules")
+        if not isinstance(rules, list):
+            raise ProjectError(problem)
+        grants = 0
+        for rule in rules:
+            if not isinstance(rule, dict) or "derivedRoles" in rule:
+                raise ProjectError(problem)
+            actions = rule.get("actions")
+            if not isinstance(actions, list) or not all(
+                isinstance(action, str) and not any(c in action for c in "*?[")
+                for action in actions
+            ):
+                raise ProjectError(problem)
+            if "manage_access" not in actions:
+                continue
+            if (
+                set(rule) - {"actions", "effect", "roles", "name"}
+                or rule.get("effect") != "EFFECT_ALLOW"
+                or rule.get("roles") != ["admin"]
+            ):
+                raise ProjectError(problem)
+            grants += 1
+        if grants != 1:
+            raise ProjectError(problem)
+    except (ProjectError, OSError, ValueError, RecursionError) as error:
+        return [
+            dict(
+                file=str(policies),
+                line=0,
+                what=str(error),
+                code="access_admin_guard",
+                field="access/policies",
+                value="unproved",
+                rule=problem,
+                suggestion=(
+                    "Keep one unscoped default admin policy with an unconditional "
+                    "manage_access allow for roles: [admin]; "
+                    "remove overlays and wildcard actions."
+                ),
+            )
+        ]
+    return []
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--admin-guard", action="store_true")
+    parser.add_argument("--database-project", action="store_true")
+    parser.add_argument("paths", nargs="*", type=Path, default=[Path.cwd()])
+    roots = set()
+    arguments = parser.parse_args()
+    for path in arguments.paths:
+        if is_test_fixture(path):
+            continue
+        for parent in (path.absolute(), *path.absolute().parents):
+            if lexists(parent / "stack.yml"):
+                roots.add(parent.resolve())
+                break
+    check = (
+        check_assignments_retired
+        if arguments.database_project
+        else check_admin_guard
+        if arguments.admin_guard
+        else check_root
+    )
+    findings = [finding for root in sorted(roots) for finding in check(root)]
+    for finding in findings:
+        print(json.dumps(finding))
+    return int(bool(findings))
+
+
+register(
+    Check(
+        "assignments_retired",
+        "access",
+        words("{python} -m metrics_book.checks.access --database-project {files}"),
+        lambda path: project_root(path) is not None,
+        required=True,
+    )
+)
+register(
+    Check(
+        "access_admin_guard",
+        "access",
+        words("{python} -m metrics_book.checks.access --admin-guard {files}"),
+        lambda path: project_root(path) is not None,
+        required=True,
+    )
+)
+register(
+    Check(
+        "anonymous_access",
+        "access",
+        words("{python} -m metrics_book.checks.access {files}"),
+        lambda path: (
+            not is_test_fixture(path)
+            and any(
+                lexists(home / "stack.yml")
+                and (
+                    lexists(home / "access/anonymous.yml")
+                    or project_file_findings(home)
+                )
+                for home in (path.absolute(), *path.absolute().parents)
+            )
+        ),
+        required=True,
+    )
+)
+register(
+    Check(
+        "agent_readonly_access",
+        "access",
+        words("{python} -m metrics_book.checks.access {files}"),
+        _has_agent_readonly,
+        required=True,
+    )
+)
+if __name__ == "__main__":
+    sys.exit(main())

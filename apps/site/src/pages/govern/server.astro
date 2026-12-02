@@ -1,0 +1,208 @@
+---
+// Govern, Your server. Every claim traces to the code: the containers,
+// networks and hardening are stack/compose.yml (only the api publishes a
+// port, on 127.0.0.1 by default; anfra, Cerbos and Postgres sit on internal
+// networks; every container drops all capabilities); the stores are the
+// threat model's assets (docs/security/threat_model.md); secrets reach a
+// process as environment variables named in secrets.yml (docs/concepts/security.md);
+// the outbound calls are the threat model's B6 and B7 tables; the nightly
+// encrypted backups and monthly restore tests are docs/guides/operating.md;
+// BigQuery and Snowflake are early access (docs/deploy/warehouses.md).
+// Nothing here says the api's route out is locked down: it is not (threat
+// model, "Trust boundaries", residual risk).
+import Closing from "../../components/Closing.astro";
+import Page from "../../components/Page.astro";
+import CardGrid from "../../components/product/CardGrid.astro";
+import Faq from "../../components/product/Faq.astro";
+import FeatureRow from "../../components/product/FeatureRow.astro";
+import FeatureRows from "../../components/product/FeatureRows.astro";
+import Follow from "../../components/product/Follow.astro";
+import Lead from "../../components/product/Lead.astro";
+import ProductHero from "../../components/product/ProductHero.astro";
+import SecurityGrid from "../../components/product/SecurityGrid.astro";
+import SmallFeature from "../../components/product/SmallFeature.astro";
+import WorksWith from "../../components/product/WorksWith.astro";
+import { LINKS } from "../../links";
+
+const title = "Your server: the whole stack on one VM | Metrics Book";
+const description =
+  "One Compose file runs the whole stack on a Linux server you control. Your policies and audit log live on it, your data too on DuckDB or Postgres, and only the API faces the internet.";
+
+const compose = `services:
+  api:
+    ports: ["<b>127.0.0.1</b>:3000:3000"]
+    networks: [edge, app, query, ...]
+  anfra:
+    networks: [query, warehouse]
+    read_only: true
+    cap_drop: [ALL]
+networks:
+  query:
+    <b>internal: true</b>`;
+
+const hardened = `<span class="p"># every service starts from this</span>
+x-hardened: &amp;hardened
+  security_opt: [<b>no-new-privileges:true</b>]
+  cap_drop: [<b>ALL</b>]
+  read_only: true
+x-base-images:
+  cerbos: ghcr.io/cerbos/cerbos:0.57.0
+    <b>@sha256:e5e3b150...</b>`;
+
+const parts = [
+  ["api", "the one part the internet reaches, through your TLS proxy"],
+  ["cerbos", "decides each request; only the api asks it"],
+  ["anfra", "the metric layer; only the api asks it"],
+  ["postgres", "the app database, and the warehouse if you pick it"],
+  ["jobs", "loads, transforms and publishes on a schedule"],
+  ["monitoring", "metrics, alerts and uptime checks"],
+];
+
+const stores = [
+  ["build volume", "build.duckdb, where dbt builds"],
+  ["marts volume", "the published marts, as Parquet"],
+  ["warehouse database", "in Postgres, if you choose it"],
+  ["app database", "people's roles and the audit log, in Postgres"],
+];
+
+const secrets = `<span class="p">$</span> mb secrets set \\
+    SHOPIFY__ACCESS_TOKEN
+<span class="p"># typed with no echo, then kept
+# encrypted for only the
+# containers that use it</span>`;
+
+const out = [
+  ["your sources", "the jobs container loads from them"],
+  ["sign-in", "Google, Microsoft or your OIDC provider"],
+  ["search", "OpenAI or Gemini, if you turn on embeddings"],
+  ["syncs", "tables you declare in syncs.yml, to the tool you name"],
+  ["notifications", "Resend or Slack, if you turn them on"],
+];
+
+const backup = `<span class="p">$</span> mb ops restore-test latest \\
+    --json
+<span class="p"># last night's encrypted backup,
+# restored into an isolated
+# database</span>`;
+
+const faq = [
+  {
+    q: "Do you host it for me?",
+    a: `No. It is open-source software you run on your own server. Enum Studio can set it up on your data, as an engagement: see <a href="${LINKS.pricing}">pricing</a>.`,
+  },
+  {
+    q: "What do I need to run it?",
+    a: `A Linux VM with Docker Engine 28 or newer, and Caddy or another proxy for TLS. <a href="${LINKS.cost}">What it costs</a> sizes the server from a measurement.`,
+  },
+  {
+    q: "Can I keep my data in BigQuery or Snowflake?",
+    a: `Both are in early access: the code exists, and no run has passed against a real account yet. DuckDB and Postgres are supported. <a href="${LINKS.deployWarehouses}">Warehouses</a> has the detail.`,
+  },
+  {
+    q: "Does it run anywhere else?",
+    a: `The docs cover a plain VM first, and also Dokploy or Coolify, Kubernetes and Railway. Start with <a href="${LINKS.deployVm}">the VM guide</a>.`,
+  },
+];
+---
+
+<Page title={title} description={description} path={LINKS.governServer}>
+  <ProductHero
+    eyebrow="Your server"
+    title="Self-hosted BI on one server you control"
+    cta={{ label: "Start with the quickstart", href: LINKS.quickstart }}
+    link={{ label: "Read the VM guide", href: LINKS.deployVm }}
+  >
+    One Compose file runs the whole stack on a Linux VM, and only the API faces the internet.
+    <div class="card file" slot="show">
+      <p class="file-name">stack/compose.yml, shortened</p>
+      <pre tabindex="0" aria-label="stack/compose.yml, shortened" set:html={compose} />
+    </div>
+  </ProductHero>
+
+  <Lead id="parts" title="Only the API faces the internet">
+    Cerbos and the metric layer run on internal networks, with no route in from outside and none to each other.
+    <Follow slot="thread"><code>total_net_sales_excl_vat</code> is computed by anfra and reaches you only through the api</Follow>
+    <div class="card file" slot="show">
+      <p class="file-name">the containers in stack/compose.yml</p>
+      <ul class="rows">
+        {
+          parts.map(([name, what]) => (
+            <li>
+              <code>{name}</code>
+              {what}
+            </li>
+          ))
+        }
+      </ul>
+    </div>
+  </Lead>
+
+  <FeatureRows id="how" title="Keep the data and the controls on your server">
+    <FeatureRow title="Keep the warehouse on your disks" id="data">
+      On DuckDB the marts are Parquet files on the server, and on Postgres the warehouse is a database there.
+      <div class="card file" slot="show">
+        <p class="file-name">where it is stored</p>
+        <ul class="rows">
+          {
+            stores.map(([name, what]) => (
+              <li>
+                <code>{name}</code>
+                {what}
+              </li>
+            ))
+          }
+        </ul>
+      </div>
+    </FeatureRow>
+    <FeatureRow title="Run every container hardened" id="containers">
+      Each drops all Linux capabilities, and the API, anfra and Cerbos run non-root on read-only file systems.
+      <div class="card file" slot="show">
+        <p class="file-name">stack/compose.yml, shortened</p>
+        <pre tabindex="0" aria-label="stack/compose.yml, the hardening every service starts from" set:html={hardened} />
+      </div>
+    </FeatureRow>
+    <FeatureRow title="Give secrets only where needed" id="secrets">
+      <code>secrets.yml</code> names each secret and its containers, a person sets the value, and an agent sees a hint.
+      <div class="term" slot="show">
+        <pre tabindex="0" aria-label="Setting a secret" set:html={secrets} />
+      </div>
+    </FeatureRow>
+    <FeatureRow title="Choose what calls out" id="outbound">
+      Sources, sign-in, search, syncs and notifications call out, and none of them is on until you configure it.
+      <div class="card file" slot="show">
+        <p class="file-name">the features that call out</p>
+        <ul class="rows">
+          {
+            out.map(([name, what]) => (
+              <li>
+                <code>{name}</code>
+                {what}
+              </li>
+            ))
+          }
+        </ul>
+      </div>
+    </FeatureRow>
+    <FeatureRow title="Test your backups every month" id="backups">
+      The app database is backed up nightly, encrypted, and a monthly restore into an isolated database proves it.
+      <div class="term" slot="show">
+        <pre tabindex="0" aria-label="Testing a restore" set:html={backup} />
+      </div>
+    </FeatureRow>
+  </FeatureRows>
+
+  <CardGrid id="more" columns={4}>
+    <SmallFeature icon="server" title="Start it from one file">The whole stack is one Compose file.</SmallFeature>
+    <SmallFeature icon="lock" title="End TLS at your proxy">The API listens on the server itself, behind Caddy.</SmallFeature>
+    <SmallFeature icon="clock" title="Watch disk, jobs and uptime">Monitoring with alerts comes with the stack.</SmallFeature>
+    <SmallFeature icon="code" title="Run open-source code">Under the Apache 2.0 licence.</SmallFeature>
+  </CardGrid>
+
+  <WorksWith items={["dlt", "dbt Core", "DuckDB", "anfra", "Postgres", "Cerbos"]} />
+
+  <SecurityGrid />
+
+  <Faq items={faq} />
+
+  <Closing />
+</Page>

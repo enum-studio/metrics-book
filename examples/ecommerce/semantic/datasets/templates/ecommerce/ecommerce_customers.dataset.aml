@@ -1,0 +1,793 @@
+@tag('label:customers')
+@tag('domain:customers')
+@tag('template:ecommerce@1')
+Dataset ecommerce_customers {
+  label: 'Customers'
+  description: '''Who buys and whether they come back: how many customers are new, returning or active, how often they order, how soon new customers order again, what a new customer is worth over their first 90 and 365 days, and how each month's new customers keep ordering in the months after. Customers are the ones the shop knows: marketplace orders and many store orders have no customer, so every count here leaves them out. Orders count on the day they were placed; a new customer on the day of their first order; a cohort is the customers whose first order fell in one month. Also the budget for new customers and how far the count is from it.'''
+  data_source_name: 'serve'
+  models: [
+    fct_planning_base__daily_targets,
+    fct_orders_base__orders,
+    fct_orders_base__customer_months,
+    fct_ecommerce_high_level__customer_lifetimes,
+    fct_ecommerce_high_level__cohort_months,
+    // The cohorts' own table of months: it lets a date filter reach cohort months.
+    fct_ecommerce_high_level__acquisition_cohorts,
+    dim_customers_base__customers,
+    dim_ecommerce_high_level__dates,
+  ]
+  relationships: [
+    relationship(fct_orders_base__orders.order_created_date > dim_ecommerce_high_level__dates.calendar_date, true, 'one_way'),
+    relationship(fct_orders_base__orders.customer_id > dim_customers_base__customers.customer_id, true, 'one_way'),
+    // A customer's lifetime sits on the day of their first order.
+    relationship(fct_ecommerce_high_level__customer_lifetimes.customer_first_order_date > dim_ecommerce_high_level__dates.calendar_date, true, 'one_way'),
+    relationship(fct_orders_base__customer_months.customer_id > dim_customers_base__customers.customer_id, true, 'one_way'),
+    // Not many to one: a month joins every day in it, so any period's last
+    // day finds its month. A metric over it counts distinct customer months.
+    relationship(fct_orders_base__customer_months.month_start_date > dim_ecommerce_high_level__dates.calendar_month_start_date, false, 'one_way'),
+    // A cohort month reaches the days through its cohort. The days are the many side,
+    // so a month's rows are never counted once for each of its days.
+    relationship(fct_ecommerce_high_level__cohort_months.cohort_month_start_date > fct_ecommerce_high_level__acquisition_cohorts.cohort_month_start_date, true, 'one_way'),
+    relationship(dim_ecommerce_high_level__dates.calendar_month_start_date > fct_ecommerce_high_level__acquisition_cohorts.cohort_month_start_date, true),
+    relationship(fct_planning_base__daily_targets.target_date > dim_ecommerce_high_level__dates.calendar_date, true, 'one_way'),
+  ]
+
+  @tag('template:ecommerce@1')
+  dimension calendar_month_start_date {
+    model: dim_ecommerce_high_level__dates
+    label: 'Calendar month start date'
+    type: 'date'
+    hidden: true
+    description: '''The first day of the date's month.'''
+    definition: @aql dim_ecommerce_high_level__dates.calendar_date | month() ;;
+  }
+
+  @tag('template:ecommerce@1')
+  dimension cohort_net_sales_in_month_zero_excl_vat_eur {
+    model: fct_ecommerce_high_level__cohort_months
+    label: 'Cohort net sales in month zero excl VAT EUR'
+    type: 'number'
+    hidden: true
+    description: '''The cohort's net sales in the month of its first orders, the same on every row of the cohort. It is what later months are set against. Excl VAT, in EUR.'''
+    definition: @aql
+      fct_ecommerce_high_level__cohort_months.total_cohort_net_sales_excl_vat
+      | where(fct_ecommerce_high_level__cohort_months.months_since_first_order == 0)
+      | dimensionalize(fct_ecommerce_high_level__cohort_months.cohort_month_start_date)
+    ;;
+  }
+
+  @tag('label:marketing')
+  @tag('label:customers')
+  @tag('domain:customers.customer_base')
+  @tag('unit:count')
+  @tag('tier:driver')
+  @tag('direction:higher_is_better')
+  @tag('rollup:sum')
+  @tag('template:ecommerce@1')
+  @tag('importance:critical')
+  @tag('owner:customer')
+  @tag('budget:marketing')
+  metric number_of_new_customers {
+    label: 'Number of new customers'
+    type: 'number'
+    format: '#,##0'
+    description: '''
+      **Definition:** Identified customers whose first order that went ahead fell in the period.
+
+      **When to use:** To count customers won.
+      - For all buyers, use [[number_of_ordering_customers]].
+      - For the past 365 days, use [[number_of_active_customers]].
+      - For tools with a 30-day new-customer window, use their own definition.
+      - For the share of orders covered by customer counts, use [[share_of_orders_with_identified_customer]].
+      - **Unknown marketplace and store buyers** are missing.
+
+      **Formula:** Count first order IDs, one per identified customer, on the first order's day.
+      - Cancelled and test orders left out.
+      - A cancelled first attempt does not make a customer new.
+      - Unidentified buyers left out.
+      - Gift-card-only orders count.
+
+      **Why it matters:** New buyers expand the identified customer base and form the cohorts used to judge acquisition value.
+      **Also called:** first-time customers, acquired customers
+      **Not the same as:** [[number_of_ordering_customers]] includes earlier buyers, while this counts first orders in the selected period.
+      **Caveats:** A fall in identification can look like a fall in acquisition; read customer coverage beside the count.
+      **Decisions:** Customer and marketing use new buyer counts to review acquisition alongside cost per buyer.
+      **When it moves:** Customer checks sales channel and identification coverage first, then asks marketing to review [[customer_acquisition_cost_excl_vat]].
+      **Moves with:** [[number_of_ordering_customers]]: same way, new buyers add to the period's buyers if earlier buyers hold steady.
+      **Read it by:** dim_ecommerce_high_level__dates.calendar_date, fct_orders_base__orders.sales_channel, fct_orders_base__orders.shipping_country_code
+    '''
+    definition: @aql fct_orders_base__orders.number_of_new_customers ;;
+  }
+
+  @tag('label:customers')
+  @tag('domain:customers.customer_base')
+  @tag('unit:count')
+  @tag('tier:diagnostic')
+  @tag('direction:higher_is_better')
+  @tag('rollup:distinct')
+  @tag('template:ecommerce@1')
+  @tag('importance:high')
+  @tag('owner:customer')
+  metric number_of_ordering_customers {
+    label: 'Number of ordering customers'
+    type: 'number'
+    format: '#,##0'
+    description: '''
+      **Definition:** Different identified customers with an order that went ahead in the period.
+
+      **When to use:** To count buyers in the period.
+      - For new buyers, use [[number_of_new_customers]].
+      - For frequency, use [[average_number_of_orders_per_customer]].
+      - For transactions, use [[number_of_orders]].
+      - For the past 365 days, use [[number_of_active_customers]].
+
+      **Formula:** Count distinct customer IDs on orders that went ahead.
+      - One order per row.
+      - Cancelled and test orders and unknown customers left out.
+      - Gift-card-only orders count.
+      - A customer ordering on two days counts once across the period, so daily counts cannot be added.
+
+      **Why it matters:** Buyer reach separates growth in the customer base from more orders by the same people.
+      **Also called:** buyers, purchasing customers, unique customers
+      **Not the same as:** [[number_of_active_customers]] uses the final month's 365-day window, while this uses the selected period.
+      **Caveats:** Distinct buyers must be recomputed for a longer period; adding daily buyer counts counts repeat buyers again.
+      **Decisions:** Customer uses buyer reach with order frequency to review how the customer base is buying.
+      **When it moves:** Customer checks new and returning buyer counts first, then checks identification coverage by sales channel.
+      **Moves with:** [[average_number_of_orders_per_customer]]: either way, more buyers may place fewer orders each.
+      **Read it by:** dim_ecommerce_high_level__dates.calendar_date, fct_orders_base__orders.sales_channel, fct_orders_base__orders.shipping_country_code
+    '''
+    definition: @aql fct_orders_base__orders.number_of_ordering_customers ;;
+  }
+
+  @tag('label:customers')
+  @tag('domain:customers.customer_base')
+  @tag('unit:count')
+  @tag('tier:diagnostic')
+  @tag('direction:higher_is_better')
+  @tag('rollup:distinct')
+  @tag('template:ecommerce@1')
+  @tag('importance:high')
+  @tag('owner:customer')
+  metric number_of_returning_customers {
+    label: 'Number of returning customers'
+    type: 'number'
+    format: '#,##0'
+    description: '''
+      **Definition:** Identified customers who ordered in the period and first ordered before it.
+
+      **When to use:** To count earlier customers who came back.
+      - For their share, use [[returning_customer_rate]].
+      - For buyers in the past 365 days, use [[number_of_active_customers]].
+      - For a repeat customer whose second order came within 90 days, use the Is repeat customer dimension.
+
+      **Formula:** [[number_of_ordering_customers]] less [[number_of_new_customers]], treating a missing new count as zero.
+      - One identified customer counted once per period.
+      - A first order within the period makes them new even if they order twice.
+      - Cancelled and test orders and unidentified buyers left out.
+
+      **Why it matters:** Repeat buyers reduce dependence on continuously paying to acquire new customers.
+      **Also called:** existing customers
+      **Not the same as:** [[number_of_new_customers]] counts buyers first ordering within the period, even if they order again in it.
+      **Caveats:** Changing the period changes which buyers count as returning; a monthly total is not the sum of daily returning counts.
+      **Decisions:** Customer uses returning buyer counts to review repeat buying alongside new acquisition.
+      **When it moves:** Customer checks the period boundary first, then compares [[number_of_ordering_customers]] and [[number_of_new_customers]].
+      **Moves with:** [[returning_customer_rate]]: same way, more returning buyers raise their share if new buyer count holds.
+      **Read it by:** dim_ecommerce_high_level__dates.calendar_date, fct_orders_base__orders.sales_channel, fct_orders_base__orders.shipping_country_code
+    '''
+    definition: @aql number_of_ordering_customers - coalesce(number_of_new_customers, 0) ;;
+  }
+
+  @tag('label:customers')
+  @tag('domain:customers.retention')
+  @tag('unit:rate')
+  @tag('tier:driver')
+  @tag('direction:higher_is_better')
+  @tag('rollup:ratio')
+  @tag('template:ecommerce@1')
+  @tag('importance:critical')
+  @tag('owner:customer')
+  metric returning_customer_rate {
+    label: 'Returning customer rate'
+    type: 'number'
+    format: '0.0%'
+    description: '''
+      **Definition:** The share of ordering customers who had ordered before the period.
+
+      **When to use:** To see how much buying comes from earlier customers.
+      - For early second orders, use [[repeat_purchase_rate_within_90_days]].
+      - For money, use [[share_of_net_sales_from_returning_customers]].
+      - For the share of orders covered by customer counts, use [[share_of_orders_with_identified_customer]].
+      - **Unknown buyers** are missing.
+
+      **Formula:** [[number_of_returning_customers]] divided by [[number_of_ordering_customers]].
+      - One identified customer counted once per period.
+      - Cancelled and test orders and unidentified buyers left out.
+      - A customer first ordering within the period is new throughout that period.
+
+      **Why it matters:** The mix of existing and new buyers helps distinguish retention gains from weaker acquisition.
+      **Not for:** Measuring how many of a new-customer cohort buy again. It describes the current period's buyer mix; use [[repeat_purchase_rate_within_90_days]] for early repeat buying.
+      **Also called:** returning customer share
+      **Not the same as:** [[repeat_purchase_rate_within_90_days]] follows new buyers' second orders, while this describes the current period's buyer mix.
+      **Caveats:** The rate can rise because fewer new customers arrive, even if no more earlier buyers return.
+      **Decisions:** Customer compares new and returning buyer counts before changing retention activity.
+      **When it moves:** Customer checks both buyer counts first, then checks [[share_of_orders_with_identified_customer]] by sales channel.
+      **Moves with:** [[number_of_new_customers]]: opposite way, more new buyers dilute the returning share if returning buyers hold.
+      **Read it by:** dim_ecommerce_high_level__dates.calendar_date, fct_orders_base__orders.sales_channel, fct_orders_base__orders.shipping_country_code
+    '''
+    definition: @aql safe_divide(number_of_returning_customers, number_of_ordering_customers) ;;
+  }
+
+  @tag('label:customers')
+  @tag('domain:customers.retention')
+  @tag('unit:ratio')
+  @tag('tier:diagnostic')
+  @tag('direction:higher_is_better')
+  @tag('rollup:ratio')
+  @tag('template:ecommerce@1')
+  @tag('importance:medium')
+  @tag('owner:customer')
+  metric average_number_of_orders_per_customer {
+    label: 'Average number of orders per customer'
+    type: 'number'
+    format: '0.00'
+    description: '''
+      **Definition:** Orders that went ahead per identified ordering customer.
+
+      **When to use:** To see how often customers buy in the period.
+      - For what customers spend per order, use [[average_order_value_excl_vat]].
+      - For items per order, use [[average_number_of_items_per_order]].
+      - **Period length** Longer periods give higher counts.
+
+      **Formula:** Count orders of identified customers divided by [[number_of_ordering_customers]].
+      - One order per row.
+      - Cancelled and test orders and unidentified buyers left out of both sides.
+      - Gift-card-only orders count.
+
+      **Why it matters:** It separates buying frequency from growth in the number of buyers.
+      **Also called:** purchase frequency, order frequency
+      **Not the same as:** [[average_order_value_excl_vat]] measures money per order, while this measures orders per identified buyer.
+      **Caveats:** Compare equal-length periods; a longer selection gives customers more time to order again.
+      **Decisions:** Customer uses frequency alongside buyer counts when reviewing repeat buying.
+      **When it moves:** Customer checks period length first, then compares identified orders with [[number_of_ordering_customers]].
+      **Read it by:** dim_ecommerce_high_level__dates.calendar_date, fct_orders_base__orders.sales_channel, fct_orders_base__orders.shipping_country_code
+    '''
+    definition: @aql safe_divide(fct_orders_base__orders.number_of_identified_orders, number_of_ordering_customers) ;;
+  }
+
+  @tag('label:customers')
+  @tag('domain:customers.retention')
+  @tag('unit:rate')
+  @tag('tier:driver')
+  @tag('direction:higher_is_better')
+  @tag('rollup:ratio')
+  @tag('template:ecommerce@1')
+  @tag('importance:critical')
+  @tag('owner:customer')
+  metric repeat_purchase_rate_within_90_days {
+    label: 'Repeat purchase rate within 90 days'
+    type: 'number'
+    format: '0.0%'
+    description: '''
+      **Definition:** The share of new customers whose second order came within 90 days, among those whose 90 days are over.
+
+      **When to use:** To see early repeat buying.
+      - Values end 90 days before the loaded data end so new cohorts have time to mature.
+      - For earlier buyers' share, use [[returning_customer_rate]].
+      - For the monthly curve, use [[cohort_retention_rate]].
+      - For a year, use [[repeat_purchase_rate_within_365_days]].
+      - **No value** Without a finished window, the rate is blank.
+
+      **Formula:** Count customers with at least two orders by day 90 divided by customers whose 90 days have ended by the last data day.
+      - One identified customer per row, grouped by first-order month or lifetime fields.
+      - Day 0 and day 90 count.
+      - Cancelled and test orders left out.
+      - Unfinished customers excluded from both counts.
+      - Lifetime fields such as Acquisition channel can split the metric. Order channels, campaigns and platforms repeat totals.
+
+      **Why it matters:** An early repeat purchase is evidence that acquisition is creating an ongoing customer relationship.
+      **Also called:** repeat rate, second purchase rate, repeat customer rate
+      **Not the same as:** [[returning_customer_rate]] mixes customers of different ages, while this gives each included new buyer the same 90-day window.
+      **Caveats:** Only customers whose window has ended count; a blank recent cohort is not a failed repeat purchase.
+      **Decisions:** Customer compares acquisition channel and first order main product category to review early repeat buying.
+      **When it moves:** Customer checks finished-window coverage first, then compares acquisition channel and first order main product category.
+      **Moves with:** [[average_90_day_net_sales_per_new_customer_excl_vat]]: either way, repeat buying can rise while order values or kept sales fall.
+      [[median_days_to_second_order]]: either way, repeat share includes non-repeaters in its base while the median excludes them.
+      **Read it by:** fct_ecommerce_high_level__customer_lifetimes.customer_first_order_date, acquisition_channel, first_order_main_product_category
+    '''
+    definition: @aql
+      safe_divide(
+        coalesce(fct_ecommerce_high_level__customer_lifetimes.number_of_repeat_customers_within_90_days, 0),
+        fct_ecommerce_high_level__customer_lifetimes.number_of_customers_finished_90_days
+      )
+    ;;
+  }
+
+  @tag('label:customers')
+  @tag('domain:customers.retention')
+  @tag('unit:rate')
+  @tag('tier:guardrail')
+  @tag('direction:higher_is_better')
+  @tag('rollup:ratio')
+  @tag('template:ecommerce@1')
+  @tag('importance:high')
+  @tag('owner:customer')
+  metric repeat_purchase_rate_within_365_days {
+    label: 'Repeat purchase rate within 365 days'
+    type: 'number'
+    format: '0.0%'
+    description: '''
+      **Definition:** The share of new customers whose second order came within 365 days, among those whose year is over.
+
+      **When to use:** To see if last year's new customers came back.
+      - Values end 365 days before the loaded data end so new cohorts have time to mature.
+      - For early repeats, use [[repeat_purchase_rate_within_90_days]].
+      - For earlier buyers' share in a period, use [[returning_customer_rate]].
+      - **Recent cohorts** are blank.
+
+      **Formula:** Count customers with at least two orders by day 365 divided by customers whose 365 days have ended by the last data day.
+      - One identified customer per row, grouped by first-order month or lifetime fields.
+      - Day 0 and day 365 count.
+      - Cancelled and test orders left out.
+      - Unfinished customers excluded from both counts.
+      - Lifetime fields such as Acquisition channel can split the metric. Order channels, campaigns and platforms repeat totals.
+
+      **Why it matters:** The longer window distinguishes seasonal repeat demand from a one-off first purchase.
+      **Also called:** annual repeat rate, one-year repeat rate
+      **Not the same as:** [[repeat_purchase_rate_within_90_days]] uses a shorter window and can include newer customers.
+      **Caveats:** The two window rates can describe different customers because their maturity cutoffs differ.
+      **Decisions:** Customer uses finished first-order cohorts to review repeat buying beyond the early window.
+      **When it moves:** Customer checks which first-order dates have a finished year first, then compares acquisition channel.
+      **Moves with:** [[repeat_purchase_rate_within_90_days]]: either way, the maturity cutoffs select different populations.
+      **Read it by:** fct_ecommerce_high_level__customer_lifetimes.customer_first_order_date, acquisition_channel, first_order_main_product_category
+    '''
+    definition: @aql
+      safe_divide(
+        coalesce(fct_ecommerce_high_level__customer_lifetimes.number_of_repeat_customers_within_365_days, 0),
+        fct_ecommerce_high_level__customer_lifetimes.number_of_customers_finished_365_days
+      )
+    ;;
+  }
+
+  @tag('label:customers')
+  @tag('domain:customers.retention')
+  @tag('unit:duration')
+  @tag('tier:diagnostic')
+  @tag('direction:lower_is_better')
+  @tag('rollup:median')
+  @tag('template:ecommerce@1')
+  @tag('importance:medium')
+  @tag('owner:customer')
+  metric median_days_to_second_order {
+    label: 'Median days to second order'
+    type: 'number'
+    format: '#,##0'
+    description: '''
+      **Definition:** The middle number of days from a customer's first order to their second, among customers who ordered twice.
+
+      **When to use:** To time follow-up emails to repeat buyers.
+      - For how many return, use [[repeat_purchase_rate_within_90_days]].
+      - **Recent cohorts** read short while slow buyers have yet to return.
+
+      **Formula:** Median of second order date less first order date, in whole days.
+      - One identified customer per row, grouped by first-order month or lifetime fields.
+      - Same-day orders give 0.
+      - Customers with one order left out.
+      - Cancelled and test orders left out.
+      - Recompute across customers, not daily medians.
+      - Lifetime fields such as Acquisition channel can split the metric. Order channels, campaigns and platforms repeat totals.
+
+      **Why it matters:** The typical wait helps time retention campaigns before the next purchase is overdue.
+      **Also called:** time to second order, days between first and second order
+      **Not the same as:** [[repeat_purchase_rate_within_90_days]] includes eligible buyers who never returned, while this median excludes them.
+      **Caveats:** A shorter median can reflect missing slow repeaters in recent cohorts; it does not establish stronger retention.
+      **Decisions:** Customer uses the wait by acquisition channel to compare how quickly each channel's customers return.
+      **When it moves:** Customer checks first-order dates and cohort age first, then reads [[repeat_purchase_rate_within_90_days]] beside the median.
+      **Read it by:** fct_ecommerce_high_level__customer_lifetimes.customer_first_order_date, acquisition_channel, first_order_main_product_category
+    '''
+    definition: @aql fct_ecommerce_high_level__customer_lifetimes.median_days_to_second_order ;;
+  }
+
+  @tag('label:customers')
+  @tag('domain:customers.retention')
+  @tag('unit:rate')
+  @tag('tier:driver')
+  @tag('direction:higher_is_better')
+  @tag('rollup:ratio')
+  @tag('template:ecommerce@1')
+  @tag('importance:high')
+  @tag('owner:customer')
+  metric cohort_retention_rate {
+    label: 'Cohort retention rate'
+    type: 'number'
+    format: '0.0%'
+    description: '''
+      **Definition:** The share of customers first ordering in the same month who ordered in month N, among cohorts that finished that month.
+
+      **When to use:** To follow repeat buying by Months since first order.
+      - Values end 90 days before the loaded data end so new cohorts have time to mature.
+      - For early repeats, use [[repeat_purchase_rate_within_90_days]].
+      - For money, use [[cohort_net_sales_retention_rate]].
+      - For mixed cohorts' buyers, use [[returning_customer_rate]].
+
+      **Formula:** Sum ordering cohort customers divided by summed cohort sizes in finished months only.
+      - One cohort and month of age per row.
+      - The period selects first-order months.
+      - Month 0 is 100%.
+      - Identified customers only.
+      - Cancelled and test orders left out.
+      - Without an age split, counts combine all months.
+      - Always split by age.
+      - Daily rows repeat cohorts.
+      - Other channels, campaigns and platforms repeat totals.
+
+      **Why it matters:** Comparing cohorts at the same age exposes retention changes hidden by growth in new buyers.
+      **Also called:** retention rate, customer retention
+      **Not the same as:** [[cohort_net_sales_retention_rate]] follows sales value, while this follows the share of buyers ordering.
+      **Caveats:** Always compare the same months since first order; mixing ages combines different opportunities to return.
+      **Decisions:** Customer uses the age curve to identify which first-order cohorts need a closer retention review.
+      **When it moves:** Customer checks cohort month start date and months since first order first, then checks whether each compared month has finished.
+      **Moves with:** [[cohort_net_sales_retention_rate]]: either way, fewer buyers can spend more per buyer.
+      **Read it by:** fct_ecommerce_high_level__cohort_months.cohort_month_start_date, fct_ecommerce_high_level__cohort_months.months_since_first_order
+    '''
+    definition: @aql
+      safe_divide(
+        coalesce(fct_ecommerce_high_level__cohort_months.total_number_of_ordering_cohort_customers, 0),
+        fct_ecommerce_high_level__cohort_months.total_number_of_cohort_customers
+      )
+    ;;
+  }
+
+  @tag('label:customers')
+  @tag('domain:customers.retention')
+  @tag('unit:rate')
+  @tag('tier:diagnostic')
+  @tag('direction:higher_is_better')
+  @tag('rollup:ratio')
+  @tag('template:ecommerce@1')
+  @tag('importance:medium')
+  @tag('owner:customer')
+  metric cohort_net_sales_retention_rate {
+    label: 'Cohort net sales retention rate'
+    type: 'number'
+    format: '0.0%'
+    description: '''
+      **Definition:** How much of a cohort's first-month net sales it brings in month N, among cohorts that finished month N.
+
+      **When to use:** To see if cohort sales last longer than its buyers.
+      - Values end 90 days before the loaded data end so new cohorts have time to mature.
+      - For buyer counts, use [[cohort_retention_rate]].
+      - For period sales mix, use [[share_of_net_sales_from_returning_customers]].
+      - **Not final** Refunds can lower recent sales.
+
+      **Formula:** Sum cohort net sales divided by summed month 0 net sales, for finished months only.
+      - One cohort and month of age per row.
+      - The period selects first-order months.
+      - Without an age split, all months combine.
+      - Identified buyers only.
+      - Gift cards, cancelled and test orders, shipping and VAT excluded.
+      - Refunds subtracted.
+      - Split by Months since first order.
+      - Daily rows repeat cohorts.
+      - Other channels, campaigns and platforms repeat totals.
+
+      **Why it matters:** Buyer retention alone can hide shrinking baskets; retained sales tests the value of the relationship.
+      **Also called:** net revenue retention by cohort, cohort revenue retention
+      **Not the same as:** [[cohort_retention_rate]] counts buyers, while this compares sales after refunds with month zero.
+      **Caveats:** It can exceed 100% if a later month sells more than month zero. Open return windows can still change sales.
+      **Decisions:** Customer compares the sales curve with buyer retention to review the value of repeat buying.
+      **When it moves:** Customer checks cohort age first, then compares later net sales and the month-zero baseline.
+      **Read it by:** fct_ecommerce_high_level__cohort_months.cohort_month_start_date, fct_ecommerce_high_level__cohort_months.months_since_first_order
+    '''
+    definition: @aql
+      safe_divide(
+        fct_ecommerce_high_level__cohort_months.total_cohort_net_sales_excl_vat,
+        fct_ecommerce_high_level__cohort_months
+        | sum(fct_ecommerce_high_level__cohort_months.cohort_net_sales_in_month_zero_excl_vat_eur)
+        | where(fct_ecommerce_high_level__cohort_months.has_finished_month == true)
+      )
+    ;;
+  }
+
+  @tag('label:customers')
+  @tag('domain:customers.lifetime_value')
+  @tag('unit:money')
+  @tag('tier:driver')
+  @tag('direction:higher_is_better')
+  @tag('rollup:ratio')
+  @tag('template:ecommerce@1')
+  @tag('importance:high')
+  @tag('owner:customer')
+  metric average_90_day_net_sales_per_new_customer_excl_vat {
+    label: 'Average 90 day net sales per new customer excl VAT'
+    type: 'number'
+    format: '[$€]#,##0.00'
+    description: '''
+      **Definition:** What a new customer buys in their first 90 days, after refunds.
+
+      **When to use:** To judge early value.
+      - Values end 90 days before the loaded data end so new cohorts have time to mature.
+      - For a year, use [[average_365_day_net_sales_per_new_customer_excl_vat]].
+      - For profit, use [[average_365_day_gross_profit_per_new_customer_excl_vat]].
+      - For one order, use [[average_order_value_excl_vat]].
+      - **Not final** Refunds can lower sales for 60 days after an order.
+
+      **Formula:** Sum day 0-90 sales after refunds divided by customers whose 90 days ended by the last data day.
+      - One identified customer per row, by first-order month or lifetime fields.
+      - Unfinished buyers excluded, giving blank.
+      - Gift cards, cancelled and test orders, shipping and VAT excluded.
+      - EUR.
+      - Lifetime fields such as Acquisition channel can split the metric. Order channels, campaigns and platforms repeat totals.
+
+      **Why it matters:** Early customer value helps assess acquisition quality before a full year has elapsed.
+      **Also called:** 90 day customer value, 90 day LTV, early customer value
+      **Not the same as:** [[average_365_day_net_sales_per_new_customer_excl_vat]] gives buyers a full year, while this stops at day 90.
+      **Caveats:** Finished observation windows can still contain orders with open return windows; this is sales, not contribution.
+      **Decisions:** Customer and marketing use acquisition channel to compare early customer value before a full year is available.
+      **When it moves:** Customer checks finished 90-day customers first, then compares acquisition channel and first order main product category.
+      **Moves with:** [[average_365_day_net_sales_per_new_customer_excl_vat]]: either way, the windows select different mature buyers and include different later purchases.
+      **Read it by:** fct_ecommerce_high_level__customer_lifetimes.customer_first_order_date, acquisition_channel, first_order_main_product_category
+    '''
+    definition: @aql
+      safe_divide(
+        fct_ecommerce_high_level__customer_lifetimes.total_90_day_net_sales_excl_vat,
+        fct_ecommerce_high_level__customer_lifetimes.number_of_customers_finished_90_days
+      )
+    ;;
+  }
+
+  @tag('label:customers')
+  @tag('domain:customers.lifetime_value')
+  @tag('unit:money')
+  @tag('tier:diagnostic')
+  @tag('direction:higher_is_better')
+  @tag('rollup:ratio')
+  @tag('template:ecommerce@1')
+  @tag('importance:high')
+  @tag('owner:customer')
+  metric average_365_day_net_sales_per_new_customer_excl_vat {
+    label: 'Average 365 day net sales per new customer excl VAT'
+    type: 'number'
+    format: '[$€]#,##0.00'
+    description: '''
+      **Definition:** What a new customer buys in their first year, after refunds.
+
+      **When to use:** To see a new customer's yearly sales.
+      - Values end 365 days before the loaded data end so new cohorts have time to mature.
+      - For profit, use [[average_365_day_gross_profit_per_new_customer_excl_vat]].
+      - For early sales, use [[average_90_day_net_sales_per_new_customer_excl_vat]].
+      - **Open return windows** can lower sales.
+
+      **Formula:** Sum day 0-365 sales after refunds divided by customers whose 365 days ended by the last data day.
+      - One identified customer per row, by first-order month or lifetime fields.
+      - Unfinished buyers excluded, giving blank.
+      - Gift cards, cancelled and test orders, shipping and VAT excluded.
+      - EUR.
+      - Lifetime fields such as Acquisition channel can split the metric. Order channels, campaigns and platforms repeat totals.
+
+      **Why it matters:** A full-year view prevents short repeat cycles from being mistaken for durable customer value.
+      **Also called:** 365 day customer value, 12 month revenue per customer, annual customer revenue
+      **Not the same as:** [[average_365_day_gross_profit_per_new_customer_excl_vat]] subtracts goods cost, while this measures sales after refunds.
+      **Caveats:** A higher sales value can come with lower margin; use gross profit when judging acquisition affordability.
+      **Decisions:** Customer uses acquisition channel and first-order category to compare first-year sales value.
+      **When it moves:** Customer checks finished-year coverage first, then checks repeat buying, sales values and refunds in the compared groups.
+      **Moves with:** [[average_365_day_gross_profit_per_new_customer_excl_vat]]: either way, goods cost and refunds can offset higher sales.
+      **Read it by:** fct_ecommerce_high_level__customer_lifetimes.customer_first_order_date, acquisition_channel, first_order_main_product_category
+    '''
+    definition: @aql
+      safe_divide(
+        fct_ecommerce_high_level__customer_lifetimes.total_365_day_net_sales_excl_vat,
+        fct_ecommerce_high_level__customer_lifetimes.number_of_customers_finished_365_days
+      )
+    ;;
+  }
+
+  @tag('label:customers')
+  @tag('domain:customers.lifetime_value')
+  @tag('unit:money')
+  @tag('tier:driver')
+  @tag('direction:higher_is_better')
+  @tag('rollup:ratio')
+  @tag('template:ecommerce@1')
+  @tag('importance:critical')
+  @tag('owner:customer')
+  metric average_365_day_gross_profit_per_new_customer_excl_vat {
+    label: 'Average 365 day gross profit per new customer excl VAT'
+    type: 'number'
+    format: '[$€]#,##0.00'
+    description: '''
+      **Definition:** What a new customer earns in gross profit in their first year.
+
+      **When to use:** To judge what the shop can pay to win a customer.
+      - For the cost of winning one, use [[customer_acquisition_cost_excl_vat]].
+      - For value against that cost, use [[customer_lifetime_value_to_acquisition_cost_ratio]].
+      - For sales instead of profit, use [[average_365_day_net_sales_per_new_customer_excl_vat]].
+      - For one order, use [[average_order_value_excl_vat]].
+      - **Missing costs** raise it.
+      - **Fixed window** A window chosen for a question needs a separate metric.
+      - **Not final** Gross profit can still fall while an order's return window is open.
+      - **Costs excluded** Marketing, shipping and order costs are left out.
+
+      **Formula:** Sum day 0-365 sales after refunds less goods cost divided by buyers whose 365 days ended at data end.
+      - One identified buyer per row, by first-order month or lifetime fields.
+      - Unfinished buyers excluded, giving blank.
+      - Gift cards, cancelled and test orders, shipping and VAT excluded.
+      - EUR.
+      - Lifetime fields such as Acquisition channel can split the metric. Order channels, campaigns and platforms repeat totals.
+
+      **Why it matters:** It gives the first-year gross profit available to help cover acquisition and other costs.
+      **Also called:** LTV, CLV, customer lifetime value, 365 day LTV
+      **Not the same as:** [[customer_lifetime_value_to_acquisition_cost_ratio]] compares cohort profit with acquisition spend, while this is profit per finished-year buyer.
+      **Caveats:** This is a fixed first-year window, not a forecast of all future profit. Missing unit costs overstate it.
+      **Decisions:** Customer and marketing compare acquisition channel value with the cost of winning buyers.
+      **When it moves:** Customer checks finished-year coverage and goods costs first, then compares acquisition channel and first-order category.
+      **Read it by:** fct_ecommerce_high_level__customer_lifetimes.customer_first_order_date, acquisition_channel, first_order_main_product_category
+    '''
+    definition: @aql
+      safe_divide(
+        fct_ecommerce_high_level__customer_lifetimes.total_365_day_gross_profit_excl_vat,
+        fct_ecommerce_high_level__customer_lifetimes.number_of_customers_finished_365_days
+      )
+    ;;
+  }
+
+  @tag('label:customers')
+  @tag('domain:customers.customer_base')
+  @tag('unit:count')
+  @tag('tier:guardrail')
+  @tag('direction:higher_is_better')
+  @tag('rollup:last')
+  @tag('template:ecommerce@1')
+  @tag('importance:high')
+  @tag('owner:customer')
+  metric number_of_active_customers {
+    label: 'Number of active customers'
+    type: 'number'
+    format: '#,##0'
+    description: '''
+      **Definition:** Identified customers with an order in the 365 days up to the last day of the period's final month.
+
+      **When to use:** To see the customer base at period end.
+      - For buyers within the period itself, use [[number_of_ordering_customers]].
+      - **Watch out** A quarter or year shows its final month, never a sum.
+
+      **Formula:** Count distinct active customer-month IDs in the latest selected month.
+      - Active means the last order was fewer than 365 days before month end.
+      - One identified customer and month per row.
+      - Cancelled and test orders left out.
+      - Any partial month selects that month.
+      - Daily rows show their month's count.
+
+      **Why it matters:** The active base sets the scale of customers available for repeat sales.
+      **Also called:** customer base, active buyers
+      **Not the same as:** [[number_of_ordering_customers]] counts buyers in the selected period, while this takes the final month's rolling 365-day count.
+      **Caveats:** A partial month still selects that month's result. Daily rows repeat the monthly snapshot.
+      **Decisions:** Customer uses the month-end trend to review growth or loss of the active buyer base.
+      **When it moves:** Customer checks the final selected month first, then reviews new buyers and customers whose last order aged out of the activity window.
+      **Moves with:** [[number_of_new_customers]]: either way, new buyers add to the base while older buyers can age out.
+      **Read it by:** fct_orders_base__customer_months.month_start_date
+    '''
+    definition: @aql
+      fct_orders_base__customer_months.number_of_active_customers
+      | with_relationships(fct_orders_base__customer_months.month_start_date > dim_ecommerce_high_level__dates.calendar_month_start_date)
+    ;;
+  }
+
+  @tag('label:customers')
+  @tag('domain:customers.customer_base')
+  @tag('unit:rate')
+  @tag('tier:guardrail')
+  @tag('direction:higher_is_better')
+  @tag('rollup:ratio')
+  @tag('template:ecommerce@1')
+  @tag('importance:high')
+  @tag('owner:customer')
+  metric share_of_orders_with_identified_customer {
+    label: 'Share of orders with identified customer'
+    type: 'number'
+    format: '0.0%'
+    description: '''
+      **Definition:** The share of orders that went ahead whose customer the shop knows.
+
+      **When to use:** To judge coverage of customer counts and rates.
+      - For buyers who came back, use [[returning_customer_rate]].
+      - For new buyers, use [[number_of_new_customers]].
+      - **Marketplace buyers** are unknown.
+      - **Unknown buyers** Store buyers need a receipt email or loyalty card to count as identified.
+
+      **Formula:** Count orders with a customer ID divided by all orders that went ahead.
+      - One order per row.
+      - Cancelled and test orders left out.
+      - Unidentified and gift-card-only orders remain in the denominator.
+
+      **Why it matters:** Poor identification makes retention conclusions unrepresentative of the whole shop.
+      **Also called:** identified order share, customer identification rate
+      **Not the same as:** [[returning_customer_rate]] describes known buyers' mix, while this describes order identification coverage.
+      **Caveats:** This is an order share, not a share of people; an identified buyer can place several orders.
+      **Decisions:** Customer uses sales channel coverage to decide where customer metrics need a qualification.
+      **When it moves:** Customer checks sales channel first, then checks whether the change is in identified orders or all orders.
+      **Moves with:** [[number_of_new_customers]]: either way, better identification can expose more new buyers without changing acquisition.
+      **Read it by:** dim_ecommerce_high_level__dates.calendar_date, fct_orders_base__orders.sales_channel, fct_orders_base__orders.shipping_country_code
+    '''
+    definition: @aql safe_divide(fct_orders_base__orders.number_of_identified_orders, fct_orders_base__orders.number_of_orders) ;;
+  }
+
+  @tag('label:customers')
+  @tag('domain:customers.plan')
+  @tag('unit:count')
+  @tag('tier:diagnostic')
+  @tag('direction:higher_is_better')
+  @tag('rollup:sum')
+  @tag('template:ecommerce@1')
+  @tag('importance:medium')
+  @tag('owner:customer')
+  metric plan_number_of_new_customers {
+    label: 'Plan number of new customers'
+    type: 'number'
+    format: '#,##0'
+    description: '''
+      **Definition:** What the shop's monthly budget plans for new customers.
+
+      **When to use:** To see the target.
+      - For distance from it, use [[plan_variance_of_number_of_new_customers]].
+      - For actuals, use [[number_of_new_customers]].
+      - **Even daily phasing** misses seasons and weekdays.
+
+      **Formula:** Sum this metric's daily targets within Dates.
+      - One metric, series and day per row.
+      - Monthly target divided by days, truncated to four decimals; last day takes the remainder.
+      - Partial months sum selected days.
+      - No dates selects the data's full span.
+      - Unplanned days are blank.
+      - Fields of other tables repeat the whole plan.
+
+      **Why it matters:** It supplies the dated baseline for reviewing acquisition against the monthly budget.
+      **Also called:** new customer budget, new customer target
+      **Not the same as:** [[number_of_new_customers]] counts actual identified new buyers, while this is the phased target.
+      **Caveats:** Even daily shares do not describe weekday or seasonal acquisition patterns.
+      **Decisions:** Customer and marketing compare actual acquisition with the plan over the same dates.
+      **When it moves:** Customer checks the selected dates and budget series first, then checks whether the monthly target changed.
+      **Read it by:** dim_ecommerce_high_level__dates.calendar_date
+    '''
+    definition: @aql fct_planning_base__daily_targets.total_target_value | where(fct_planning_base__daily_targets.metric_name == 'number_of_new_customers') ;;
+  }
+
+  @tag('label:customers')
+  @tag('domain:customers.plan')
+  @tag('unit:rate')
+  @tag('tier:diagnostic')
+  @tag('direction:higher_is_better')
+  @tag('rollup:ratio')
+  @tag('template:ecommerce@1')
+  @tag('importance:medium')
+  @tag('owner:customer')
+  metric plan_variance_of_number_of_new_customers {
+    label: 'Plan variance of number of new customers'
+    type: 'number'
+    format: '0.0%'
+    description: '''
+      **Definition:** How far new customers is from plan as a share of its size, with a positive value meaning ahead of plan.
+
+      **When to use:** To track plan.
+      - For actuals, use [[number_of_new_customers]].
+      - For targets, use [[plan_number_of_new_customers]].
+      - For year-on-year change, use a shifted-period report.
+      - **Pre-plan days** read high.
+
+      **Formula:** [[number_of_new_customers]] less [[plan_number_of_new_customers]], divided by the plan.
+      - Actual covers all selected days; plan only planned days within Dates.
+      - Actual days meet daily target shares.
+      - Zero plan gives blank.
+      - Other-table fields repeat plan and give wrong rates.
+
+      **Why it matters:** A shortfall calls for acquisition review before it reduces the future repeat-customer base.
+      **Also called:** plan variance
+      **Not the same as:** [[plan_number_of_new_customers]] is a count, while this is the relative gap from that count.
+      **Caveats:** A change in identification coverage can move actual acquisition without changing the budget.
+      **Decisions:** Customer and marketing review acquisition gaps alongside cost per new buyer.
+      **When it moves:** Customer checks planned date coverage first, then actual new buyers and identification coverage before marketing changes spend.
+      **Moves with:** [[number_of_new_customers]]: same way, more new buyers improve variance if the plan holds.
+      **Read it by:** dim_ecommerce_high_level__dates.calendar_date
+    '''
+    definition: @aql safe_divide(number_of_new_customers - plan_number_of_new_customers, plan_number_of_new_customers) ;;
+  }
+}

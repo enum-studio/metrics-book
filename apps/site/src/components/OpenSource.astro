@@ -1,0 +1,246 @@
+---
+// #oss: the open-source projects Metrics Book is built on, each linked to its
+// repository with its star count. The counts and the date they were read are
+// in src/data/stars.json, which scripts/stars.mjs refreshes; a visitor's
+// browser never asks GitHub. The projects themselves are in src/lib/stack.ts,
+// which /integrations/ reads too. Then the warehouse switch, the cost panel
+// and the section's sources, folded.
+import stars from "../data/stars.json";
+import { LINKS } from "../links";
+import { TOOLS } from "../lib/stack";
+import { longDate, starCount } from "../lib/stars";
+import SourceFold from "./SourceFold.astro";
+import WarehousePlay from "./WarehousePlay.astro";
+
+const tools = TOOLS.map((tool) => {
+  const count = (stars.repos as Record<string, number | undefined>)[tool.repo];
+  if (count === undefined) throw new Error(`src/data/stars.json has no count for ${tool.repo}; add it and run scripts/stars.mjs.`);
+  return { ...tool, href: `https://github.com/${tool.repo}`, stars: starCount(count) };
+});
+
+const star =
+  '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.8z"/></svg>';
+---
+
+<section class="sec" id="oss" aria-labelledby="oss-h">
+  <div class="wrap">
+    <div class="head">
+      <h2 id="oss-h" class="h2">Built on open source you already trust</h2>
+      <p>
+        Each part is a tool picked for one job, open source apart from anfra's compiler and query runner. Metrics Book
+        connects them, secures them and makes them work for an agent.
+      </p>
+    </div>
+    <div class="tools">
+      <div class="tool-head" aria-hidden="true"><span></span><span>What it does</span><span>Why this one</span></div>
+      {
+        tools.map((tool) => (
+          <div class="line">
+            <div>
+              <a class="name" href={tool.href}>{tool.name}</a>
+              <span class="by">
+                {tool.by} · <a href={tool.licenceHref}>{tool.licence}</a>
+              </span>
+              <a class="stars" href={tool.href} aria-label={`${tool.stars} stars on GitHub, ${tool.repo}`}>
+                <Fragment set:html={star} />
+                {tool.stars}
+                <span>stars on GitHub</span>
+              </a>
+            </div>
+            <p>
+              <b>What it does</b>
+              {tool.does}
+            </p>
+            <div class="why">
+              <p>
+                <b>Why this one</b>
+                {tool.why}
+              </p>
+              {tool.closed && (
+                <p class="closed">
+                    anfra's compiler and query runner are closed binaries from Holistics. The rest of anfra's tooling is open.
+                </p>
+              )}
+            </div>
+            {tool.warehouse && <WarehousePlay />}
+          </div>
+        ))
+      }
+    </div>
+    <div class="after">
+      <a class="more" href={LINKS.integrations}>See every integration, from dlt's sources to your agents</a>
+      <p class="stars-note">Stars as GitHub showed them on {longDate(stars.read)}.</p>
+    </div>
+    <div class="panel cost">
+      <div>
+        <h3>One server. One price you know in advance.</h3>
+        <p>An agent that asks a thousand questions costs the same as one that asks ten.</p>
+      </div>
+      <a class="btn btn-secondary" href={LINKS.cost}>See what it costs</a>
+    </div>
+    <SourceFold cites={["closed", "stars", "cost"]} />
+  </div>
+</section>
+
+<style>
+  .tools {
+    border-bottom: 1px solid var(--line);
+  }
+  .tool-head,
+  .line {
+    display: grid;
+    grid-template-columns: 15rem minmax(0, 1fr) minmax(0, 1.35fr);
+    gap: var(--space-3) clamp(1.25rem, 3vw, 3rem);
+  }
+  .tool-head {
+    padding-bottom: 14px;
+    font-size: var(--type-ui);
+    font-weight: 500;
+  }
+  .line {
+    align-items: start;
+    padding: var(--space-7) 0;
+    border-top: 1px solid var(--line);
+  }
+  .line p {
+    margin: 0;
+    text-wrap: pretty;
+  }
+  .line b {
+    display: none;
+    margin-bottom: 2px;
+    font-size: var(--type-ui);
+    font-weight: 500;
+  }
+  .why {
+    color: var(--ink);
+  }
+  /* The one closed part, said plainly under the reason for its project. */
+  .why .closed {
+    margin-top: var(--space-2);
+    font-size: var(--type-ui);
+    color: var(--ink-3);
+  }
+  .name {
+    display: block;
+    font-size: var(--type-heading);
+    line-height: 1.3;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    color: var(--ink);
+    text-decoration: none;
+  }
+  .name:hover {
+    text-decoration: underline;
+  }
+  .by {
+    display: block;
+    margin-top: var(--space-1);
+    font-size: var(--type-ui);
+  }
+  .by a {
+    color: inherit;
+  }
+  .stars {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 30px;
+    margin-top: var(--space-3);
+    padding: 0 var(--space-3) 0 10px;
+    border-radius: var(--radius-pill);
+    box-shadow: inset 0 0 0 1px var(--line-strong);
+    font-size: var(--type-meta);
+    font-weight: 500;
+    color: var(--ink);
+    text-decoration: none;
+    font-variant-numeric: tabular-nums;
+  }
+  .stars span {
+    font-weight: 400;
+    color: var(--ink-3);
+  }
+  .stars:hover {
+    box-shadow: inset 0 0 0 1px var(--line-control);
+  }
+  .after {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0 var(--space-6);
+    margin-top: var(--space-1);
+  }
+  .more {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap);
+    font-size: var(--type-ui);
+    font-weight: 500;
+  }
+  .more::after {
+    content: " \2192" / "";
+    white-space: pre;
+  }
+  .stars-note {
+    margin: 0;
+    font-size: var(--type-meta);
+    text-align: right;
+  }
+  .cost {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-5) var(--space-8);
+    margin-top: var(--space-6);
+    padding: var(--space-8) calc(var(--space-8) + var(--space-2));
+  }
+  .cost p {
+    margin: 6px 0 0;
+  }
+  @media (max-width: 959px) {
+    .tool-head {
+      display: none;
+    }
+    .line {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .line b {
+      display: block;
+    }
+    .stars {
+      min-height: 36px;
+    }
+    .stars-note {
+      text-align: left;
+    }
+  }
+  @media (max-width: 639px) {
+    .cost {
+      padding: var(--space-6);
+    }
+    .cost .btn {
+      flex: 1 1 100%;
+    }
+  }
+  /* On a touch screen the name, the licence and the stars are 44px targets. */
+  @media (pointer: coarse) {
+    .name {
+      display: flex;
+      align-items: center;
+      width: fit-content;
+      min-width: var(--tap);
+      min-height: var(--tap);
+    }
+    .by a {
+      display: inline-flex;
+      align-items: center;
+      min-width: var(--tap);
+      min-height: var(--tap);
+    }
+    .stars {
+      min-height: var(--tap);
+    }
+  }
+</style>

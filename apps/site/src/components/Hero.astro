@@ -1,0 +1,277 @@
+---
+// The hero: the headline, one sentence and two buttons, and an agent session
+// that adds total_net_sales_excl_vat, the metric the page follows down in four
+// steps. The HTML shows the whole session; src/scripts/session.ts replays it
+// step by step while it is in view, unless motion is reduced.
+// test_readme_sync.py holds the README's opening to the h1 and the .lede.
+import { LINKS } from "../links";
+import Thread from "./Thread.astro";
+---
+
+<section class="hero-sec" aria-labelledby="hero-h">
+  <div class="wrap">
+    <div class="hero">
+      <div>
+        <h1 id="hero-h">The open-source BI platform built for agents</h1>
+        <p class="lede">
+          An all-in-one BI platform your coding agent sets up and runs. Standards, templates and checks on every change
+          keep its work right, from source to answer.
+        </p>
+        <div class="go">
+          <a class="btn btn-primary" href={LINKS.demo}>Open the live demo</a>
+          <a class="btn btn-secondary" href={LINKS.docs}>Read the docs</a>
+        </div>
+      </div>
+      <div class="art">
+        <figure class="session" data-session>
+          <p class="session-top"><b>Claude Code</b><span class="mono">acme_metrics</span></p>
+          <div class="session-body">
+            <p class="me" data-beat>Add a net sales metric from our Shopify orders.</p>
+            <ol class="steps">
+              <li data-beat>
+                <span>Reads <code>AGENTS.md</code> and the naming standard</span>
+              </li>
+              <li data-beat><span>Starts from the template's metric, model and tests</span></li>
+              <li class="no" data-beat>
+                <span
+                  ><code>mb check</code> refuses the name<small
+                    >A money metric ends in <code>_excl_vat</code> or <code>_incl_vat</code>.</small
+                  ></span
+                >
+              </li>
+              <li data-beat>
+                <span>Renames it <code>total_net_sales_excl_vat</code>, and <code>mb check</code> passes</span>
+              </li>
+              <li data-beat><span>Opens a pull request for you to review</span></li>
+            </ol>
+          </div>
+          <figcaption>
+            <Thread step={1}>Follow <code>total_net_sales_excl_vat</code> down this page</Thread>
+            An illustration of one agent session in a project.
+          </figcaption>
+        </figure>
+      </div>
+    </div>
+    <div class="works">
+      <span>Works with</span>
+      <b>Claude Code</b>
+      <b>Codex</b>
+      <b>Cursor</b>
+      <b>Any MCP client</b>
+      <a class="btn btn-secondary btn-small" href={LINKS.connectMcp}>Connect your agent</a>
+    </div>
+  </div>
+</section>
+
+<script>
+  import "../scripts/session.ts";
+</script>
+
+<style>
+  .hero-sec {
+    padding-top: clamp(2rem, 5vw, 4rem);
+  }
+  .hero {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-6);
+    align-items: center;
+  }
+  h1 {
+    max-width: 36.75rem;
+    font-size: var(--type-hero);
+    line-height: 1.06;
+    letter-spacing: -0.022em;
+  }
+  .lede {
+    max-width: 34rem;
+    margin: var(--space-6) 0 0;
+    font-size: var(--type-lede);
+    line-height: 1.4;
+    letter-spacing: -0.01em;
+    text-wrap: pretty;
+  }
+  .go {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+    margin-top: var(--space-8);
+  }
+
+  /* The picture: soft greens from the accent, the brightest top left. */
+  .art {
+    display: grid;
+    place-items: center;
+    aspect-ratio: 1 / 1;
+    overflow: hidden;
+    border-radius: var(--radius-sheet);
+    /* On paper the greens sit on the soft green, with a pale corner bottom
+       right; in dark they sit on the surface. */
+    background:
+      radial-gradient(
+        70% 60% at 12% 8%,
+        light-dark(
+          color-mix(in oklab, var(--accent) 32%, var(--accent-soft)),
+          color-mix(in oklab, var(--accent) 38%, var(--surface))
+        ),
+        transparent 70%
+      ),
+      radial-gradient(
+        60% 60% at 92% 96%,
+        light-dark(var(--surface), color-mix(in oklab, var(--accent) 6%, var(--surface))),
+        transparent 70%
+      ),
+      radial-gradient(
+        60% 50% at 88% 6%,
+        light-dark(
+          color-mix(in oklab, var(--accent) 8%, var(--accent-soft)),
+          color-mix(in oklab, var(--accent) 16%, var(--surface))
+        ),
+        transparent 70%
+      ),
+      light-dark(
+        color-mix(in oklab, var(--accent) 6%, var(--accent-soft)),
+        color-mix(in oklab, var(--accent) 14%, var(--surface))
+      );
+  }
+  .session {
+    width: 84%;
+    margin: 0;
+    border-radius: var(--radius-sheet);
+    background: var(--surface);
+    box-shadow:
+      var(--shadow-sheet),
+      0 40px 70px -40px color-mix(in srgb, var(--accent) 55%, transparent);
+  }
+  .session-top {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--space-3);
+    margin: 0;
+    padding: 14px var(--space-5);
+    border-bottom: 1px solid var(--line);
+    font-size: var(--type-ui);
+  }
+  .session-top b {
+    font-weight: 500;
+    color: var(--ink);
+  }
+  .session-top span {
+    font-size: var(--type-meta);
+  }
+  .session-body {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: var(--space-5);
+  }
+  .me {
+    align-self: flex-end;
+    max-width: 88%;
+    margin: 0;
+    padding: 11px var(--space-4);
+    border-radius: 18px 18px 6px 18px;
+    background: var(--accent);
+    color: var(--on-accent);
+    font-size: var(--type-ui);
+    line-height: 1.5;
+  }
+  [data-beat] {
+    transition:
+      opacity 0.35s ease,
+      transform 0.35s ease;
+  }
+  [data-beat].off {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  figcaption {
+    padding: var(--space-3) var(--space-5);
+    border-top: 1px solid var(--line);
+    font-size: var(--type-meta);
+    line-height: 1.5;
+  }
+  /* The pill on its own line, the caption under it, at every width. */
+  figcaption :global(.thread) {
+    display: flex;
+    justify-content: flex-start;
+    margin: 0 0 var(--space-2);
+    padding: 5px 14px 5px 5px;
+    font-size: var(--type-meta);
+  }
+
+  /* Works with: names in text, never logos. */
+  .works {
+    display: grid;
+    grid-template-columns: auto repeat(4, minmax(0, 1fr)) auto;
+    align-items: center;
+    gap: var(--space-2) var(--space-6);
+    margin-top: clamp(2.5rem, 5vw, 4rem);
+    padding: 18px var(--space-5) 18px var(--space-8);
+    border-radius: var(--radius-pill);
+    background: var(--raised);
+  }
+  .works b {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    font-size: var(--type-body);
+    font-weight: 600;
+    color: var(--ink);
+    white-space: nowrap;
+  }
+  .works b::before {
+    content: "";
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: var(--radius-pill);
+    background: var(--accent);
+  }
+
+  @media (max-width: 959px) {
+    .hero {
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--space-8);
+    }
+    .art {
+      aspect-ratio: auto;
+      padding: var(--space-8) 0;
+    }
+    .session {
+      width: min(84%, 30rem);
+    }
+    .works {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px var(--space-4);
+      padding: var(--space-6);
+      border-radius: var(--radius-sheet);
+    }
+    .works > span,
+    .works .btn {
+      grid-column: 1 / -1;
+    }
+    .works b {
+      justify-content: flex-start;
+    }
+    .works .btn {
+      justify-self: start;
+      margin-top: 6px;
+    }
+  }
+  @media (max-width: 639px) {
+    .go .btn {
+      flex: 1 1 100%;
+    }
+    .art {
+      padding: var(--space-6) 0;
+    }
+    .session {
+      width: 90%;
+    }
+    figcaption :global(.thread) {
+      display: block;
+    }
+  }
+</style>

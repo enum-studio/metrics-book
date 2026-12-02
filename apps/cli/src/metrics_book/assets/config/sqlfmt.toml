@@ -1,0 +1,4 @@
+# Written by sync_assets.py from [tool.sqlfmt] in the core's pyproject.toml;
+# edit it there.
+[tool.sqlfmt]
+line_length = 88

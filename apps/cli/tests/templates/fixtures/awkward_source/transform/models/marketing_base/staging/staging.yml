@@ -1,0 +1,165 @@
+version: 2
+anchors:
+  - &layer
+    materialized: view
+models:
+  - name: stg_marketing_base__invented_ads_one_ad_spend
+    description: Invented ad spend for the contract regression.
+    config: { <<: *layer, contract: { enforced: true } }
+    columns:
+      - {
+          name: ad_spend_sk,
+          data_type: "varchar",
+          description: "Ad spend sk in the invented source.",
+          data_tests: [unique, not_null],
+        }
+      - {
+          name: ad_spend_date,
+          data_type: "date",
+          description: "Ad spend date in the invented source.",
+        }
+      - {
+          name: platform,
+          data_type: "varchar",
+          description: "Platform in the invented source.",
+        }
+      - {
+          name: campaign_id,
+          data_type: "varchar",
+          description: "Campaign id in the invented source.",
+        }
+      - {
+          name: campaign_name,
+          data_type: "varchar",
+          description: "Campaign name in the invented source.",
+        }
+      - {
+          name: campaign_type,
+          data_type: "varchar",
+          description: "Campaign type in the invented source.",
+        }
+      - {
+          name: utm_source,
+          data_type: "varchar",
+          description: "Utm source in the invented source.",
+        }
+      - {
+          name: utm_medium,
+          data_type: "varchar",
+          description: "Utm medium in the invented source.",
+        }
+      - {
+          name: channel,
+          data_type: "varchar",
+          description: "Channel in the invented source.",
+        }
+      - {
+          name: is_paid_ads,
+          data_type: "boolean",
+          description: "Is paid ads in the invented source.",
+        }
+      - {
+          name: impressions,
+          data_type: "bigint",
+          description: "Impressions in the invented source.",
+        }
+      - {
+          name: clicks,
+          data_type: "bigint",
+          description: "Clicks in the invented source.",
+        }
+      - {
+          name: marketing_spend_excl_vat_eur,
+          data_type: "decimal(18, 4)",
+          description: "Marketing spend excl vat eur in the invented source.",
+        }
+      - {
+          name: platform_conversions,
+          data_type: "bigint",
+          description: "Platform conversions in the invented source.",
+        }
+      - {
+          name: platform_conversion_value_excl_vat_eur,
+          data_type: "decimal(18, 4)",
+          description: "Platform conversion value excl vat eur in the invented source.",
+        }
+  - name: stg_marketing_base__invented_ads_two_ad_spend
+    description: Invented ad spend for the contract regression.
+    config: { <<: *layer, contract: { enforced: true } }
+    columns:
+      - {
+          name: ad_spend_sk,
+          data_type: "varchar",
+          description: "Ad spend sk in the invented source.",
+          data_tests: [unique, not_null],
+        }
+      - {
+          name: ad_spend_date,
+          data_type: "date",
+          description: "Ad spend date in the invented source.",
+        }
+      - {
+          name: platform,
+          data_type: "varchar",
+          description: "Platform in the invented source.",
+        }
+      - {
+          name: campaign_id,
+          data_type: "varchar",
+          description: "Campaign id in the invented source.",
+        }
+      - {
+          name: campaign_name,
+          data_type: "varchar",
+          description: "Campaign name in the invented source.",
+        }
+      - {
+          name: campaign_type,
+          data_type: "varchar",
+          description: "Campaign type in the invented source.",
+        }
+      - {
+          name: utm_source,
+          data_type: "varchar",
+          description: "Utm source in the invented source.",
+        }
+      - {
+          name: utm_medium,
+          data_type: "varchar",
+          description: "Utm medium in the invented source.",
+        }
+      - {
+          name: channel,
+          data_type: "varchar",
+          description: "Channel in the invented source.",
+        }
+      - {
+          name: is_paid_ads,
+          data_type: "boolean",
+          description: "Is paid ads in the invented source.",
+        }
+      - {
+          name: impressions,
+          data_type: "bigint",
+          description: "Impressions in the invented source.",
+        }
+      - {
+          name: clicks,
+          data_type: "bigint",
+          description: "Clicks in the invented source.",
+        }
+      - {
+          name: marketing_spend_excl_vat_eur,
+          data_type: "decimal(18, 4)",
+          description: "Marketing spend excl vat eur in the invented source.",
+        }
+      - {
+          name: platform_conversions,
+          data_type: "bigint",
+          description: "Platform conversions in the invented source.",
+        }
+      - {
+          name: platform_conversion_value_excl_vat_eur,
+          data_type: "decimal(18, 4)",
+          description: "Platform conversion value excl vat eur in the invented source.",
+        }

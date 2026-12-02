@@ -1,0 +1,48 @@
+{
+  "name": "@metrics-book/web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "node scripts/check-env.ts && vite build && vite build --config vite.preview.config.ts && vite build --config vite.page-preview.config.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "node scripts/test.ts",
+    "check:ui": "node scripts/check-ui.ts",
+    "gen:api": "node scripts/gen-api.ts"
+  },
+  "dependencies": {
+    "@holistics/anfra-sdk": "0.24.0",
+    "@dagrejs/dagre": "1.1.5",
+    "@enum-studio/tokens": "workspace:*",
+    "@metrics-book/charts": "workspace:*",
+    "@tanstack/react-query": "5.104.5",
+    "@tanstack/react-router": "1.170.46",
+    "@xyflow/react": "12.10.2",
+    "echarts": "6.1.0",
+    "lucide-react": "1.61.0",
+    "openapi-fetch": "0.17.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-markdown": "10.1.0",
+    "remark-gfm": "4.0.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.64.1",
+    "@tailwindcss/vite": "4.3.3",
+    "@types/node": "24.19.2",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.1.2",
+    "jsdom": "30.1.3",
+    "openapi-typescript": "7.13.0",
+    "tailwindcss": "4.3.3",
+    "tsx": "4.23.15",
+    "typescript": "6.0.3",
+    "vite": "8.3.5",
+    "vitest": "5.0.5"
+  }
+}

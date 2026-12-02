@@ -1,0 +1,565 @@
+"""The look: radius, shadow, density, type, variants and modes as brand settings."""
+
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+import yaml
+from brand_support import STACK, make_project, run, svg
+
+from metrics_book.brand.assets import effective
+from metrics_book.brand.edit import load
+from metrics_book.brand.icons import render_icons
+from metrics_book.brand.look import FAMILY_NAME
+from metrics_book.brand.preview import scene
+from metrics_book.checks.brand import is_brand_input
+from metrics_book.palettes import rules
+from metrics_book.palettes.resolve import CORE, PaletteError, resolve
+from metrics_book.project import load_project
+
+WOFF2 = b"wOF2" + bytes(60)
+FULL = """\
+modes: [light, dark]
+default_mode: system
+fonts:
+  text: {family: Acme Sans, files: brand/fonts/acme-sans-*.woff2}
+  display: ibm-plex-sans
+  numbers: text
+  labels: {font: text, case: upper, tracking: 0.06}
+radius: {control: 10, card: 20, chip: pill, nav_item: 12}
+shadow: {card: soft}
+density: compact
+components:
+  rail: {style: dark}
+  page: {inset: none}
+  kpi_tiles: {layout: cards}
+  segmented: {style: pills}
+  section_titles: {numbered: true}
+"""
+
+
+@pytest.fixture
+def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    root = make_project(
+        tmp_path / "acme",
+        {"fonts/acme-sans-regular.woff2": WOFF2, "fonts/acme-sans-700.woff2": WOFF2},
+    )
+    monkeypatch.chdir(root)
+    return root
+
+
+def apply(root: Path, text: str, *flags: str) -> dict[str, Any]:
+    (root / "look.yml").write_text(text)
+    code, output = run("brand", "apply", "look.yml", "--json", *flags)
+    result: dict[str, Any] = json.loads(output)
+    assert (code == 0) == result["ok"], output
+    return result
+
+
+def refused(root: Path, text: str) -> dict[str, Any]:
+    result = apply(root, text)
+    assert not result["ok"]
+    first: dict[str, Any] = result["refusals"][0]
+    return first
+
+
+def test_a_document_with_every_new_key_passes_and_a_dry_run_writes_nothing(
+    project: Path,
+) -> None:
+    before = (project / "stack.yml").read_text()
+
+    result = apply(project, FULL, "--dry-run")
+
+    assert result["dry_run"] and "radius" in result["diff"]
+    assert (project / "stack.yml").read_text() == before
+
+
+def test_apply_writes_the_look_and_stack_yml_reads_it_back(project: Path) -> None:
+    apply(project, FULL)
+
+    brand: Any = load_project(project).stack.brand
+    assert brand["radius"] == {
+        "control": 10,
+        "card": 20,
+        "chip": "pill",
+        "nav_item": 12,
+    }
+    assert brand["fonts"]["text"]["family"] == "Acme Sans"
+    assert brand["components"]["section_titles"] == {"numbered": True}
+    assert apply(project, FULL)["changed"] == []
+
+
+def test_a_later_document_changes_only_the_keys_it_names_and_null_resets(
+    project: Path,
+) -> None:
+    apply(project, "radius: {card: 20}\nshadow: {card: soft}\n")
+
+    apply(project, "radius: {chip: pill}\n")
+    assert load_project(project).stack.brand["radius"] == {"card": 20, "chip": "pill"}
+
+    apply(project, "radius: {card: null}\nshadow: null\n")
+    brand = load_project(project).stack.brand
+    assert brand["radius"] == {"chip": "pill"} and "shadow" not in brand
+
+    apply(project, "radius: null\n")
+    assert "radius" not in load_project(project).stack.brand
+
+
+def test_show_gives_every_look_key_with_its_default_and_its_source(
+    project: Path,
+) -> None:
+    apply(project, "radius: {card: 20}\n")
+
+    _, output = run("brand", "show", "--json")
+
+    settings = json.loads(output)["settings"]
+    assert settings["radius"] == {
+        "value": {"control": 5, "card": 20, "chip": 5, "nav_item": 5},
+        "source": "project",
+    }
+    assert settings["density"] == {"value": "comfortable", "source": "default"}
+    assert settings["modes"]["value"] == ["light", "dark"]
+    assert settings["components"]["value"]["kpi_tiles"] == {"layout": "cards"}
+
+    apply(project, "components: {kpi_tiles: {layout: joined}}\n")
+    _, output = run("brand", "show", "--json")
+    chosen = json.loads(output)["settings"]["components"]["value"]
+    assert chosen["kpi_tiles"] == {"layout": "joined"}
+
+
+@pytest.mark.parametrize(
+    ("text", "code", "field"),
+    [
+        ("modes: [light, light]", "brand.modes", "brand.modes"),
+        ("default_mode: sepia", "brand.default_mode", "brand.default_mode"),
+        (
+            "modes: [light]\ndefault_mode: dark",
+            "brand.default_mode_one_mode",
+            "brand.default_mode",
+        ),
+        ("font: inter\nfonts: {text: inter}", "brand.font_twice", "brand.font"),
+        ("fonts: {text: comic-sans}", "font_unknown", "brand.fonts.text"),
+        ("fonts: {numbers: serif}", "font_unknown", "brand.fonts.numbers"),
+        (
+            "fonts: {text: {family: Acme Sans, files: assets/*.woff2}}",
+            "brand.font_files",
+            "brand.fonts.text.files",
+        ),
+        (
+            "fonts: {text: {family: Acme Sans, files: brand/fonts/acme-sans-7*.woff2}}",
+            "brand.font_no_regular",
+            "brand.fonts.text.files",
+        ),
+        (
+            "fonts: {display: {family: Other, files: brand/fonts/other-*.woff2}}",
+            "brand.font_no_regular",
+            "brand.fonts.display.files",
+        ),
+        ("fonts: {labels: {case: shout}}", "brand.labels", "brand.fonts.labels.case"),
+        ("fonts: {labels: {font: mono}}", "brand.labels", "brand.fonts.labels.font"),
+        (
+            "fonts: {labels: {tracking: 0.5}}",
+            "brand.tracking",
+            "brand.fonts.labels.tracking",
+        ),
+        ("fonts: {head: inter}", "brand.look_key", "brand.fonts.head"),
+        ("radius: {card: 40}", "brand.radius", "brand.radius.card"),
+        ("radius: {control: pill}", "brand.radius", "brand.radius.control"),
+        ("radius: {card: -1}", "brand.radius", "brand.radius.card"),
+        ("shadow: {card: heavy}", "brand.shadow", "brand.shadow.card"),
+        ("density: tight", "brand.density", "brand.density"),
+        (
+            "components: {rail: {style: blue}}",
+            "brand.component",
+            "brand.components.rail.style",
+        ),
+        (
+            "components: {section_titles: {numbered: 1}}",
+            "brand.component",
+            "brand.components.section_titles.numbered",
+        ),
+    ],
+)
+def test_each_new_rule_refuses_with_its_field_value_rule_and_a_suggestion(
+    project: Path, text: str, code: str, field: str
+) -> None:
+    before = (project / "stack.yml").read_text()
+
+    refusal = refused(project, text)
+
+    assert (refusal["code"], refusal["field"]) == (code, field)
+    assert refusal["value"] and refusal["rule"] and refusal["suggestion"]
+    assert (project / "stack.yml").read_text() == before
+
+
+@pytest.mark.parametrize(
+    ("text", "wrong"),
+    [
+        ("density: comfy", "comfy"),
+        ("radius: {card: 40}", "40"),
+        ("fonts: {labels: {tracking: 0.9}}", "0.9"),
+        ("shadow: {card: sofft}", "sofft"),
+        ("fonts: {text: plex}", "plex"),
+    ],
+)
+def test_a_suggestion_for_a_value_is_one_that_passes(
+    project: Path, text: str, wrong: str
+) -> None:
+    suggestion = refused(project, text)["suggestion"]
+
+    fixed = text.replace(wrong, suggestion)
+
+    assert apply(project, fixed, "--dry-run")["ok"], fixed
+
+
+def test_a_key_written_in_the_wrong_shape_is_refused_before_anything_is_written(
+    project: Path,
+) -> None:
+    refusal = refused(project, "radius: 12")
+
+    assert refusal["code"] == "bad_document" and refusal["field"] == "radius"
+
+
+@pytest.mark.parametrize(
+    ("name", "data", "code"),
+    [
+        ("acme-sans-300.woff2", b"<html>not a font</html>", "brand.font_not_font"),
+        ("acme-sans-300.ttf", WOFF2, "brand.font_not_font"),
+        ("acme sans.woff2", WOFF2, "brand.font_name"),
+        ("acme-sans-550.woff2", WOFF2, "brand.font_name"),
+    ],
+)
+def test_a_font_file_is_a_font_by_its_first_bytes_extension_and_name(
+    project: Path, name: str, data: bytes, code: str
+) -> None:
+    (project / "brand/fonts" / name).write_bytes(data)
+
+    exit_code, output = run("brand", "check", "--json")
+
+    refusals = json.loads(output)["refusals"]
+    assert exit_code == 1
+    assert [r for r in refusals if r["code"] == code and name in r["field"]]
+    assert all(r["suggestion"] for r in refusals)
+
+
+@pytest.mark.parametrize(
+    ("start", "extension"),
+    [
+        (b"wOF2", "woff2"),
+        (b"wOFF", "woff"),
+        (b"\x00\x01\x00\x00", "ttf"),
+        (b"true", "ttf"),
+        (b"OTTO", "otf"),
+    ],
+)
+def test_every_font_format_is_known_by_its_signature(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, start: bytes, extension: str
+) -> None:
+    files = {f"fonts/acme-sans-regular.{extension}": start + bytes(60)}
+    monkeypatch.chdir(make_project(tmp_path / "p", files))
+
+    code, _ = run("brand", "check", "--json")
+
+    assert code == 0
+
+
+def test_a_font_over_two_mebibytes_is_refused_unread(project: Path) -> None:
+    big = project / "brand/fonts/acme-sans-900.woff2"
+    big.write_bytes(WOFF2 + bytes(2 * 1024 * 1024))
+
+    _, output = run("brand", "check", "--json")
+
+    assert json.loads(output)["refusals"][0]["code"] == "brand.font_too_large"
+
+
+def test_a_seventeenth_font_is_refused_before_any_is_read(project: Path) -> None:
+    for n in range(15):
+        (project / f"brand/fonts/more-{n + 1}00.woff2").write_bytes(WOFF2)
+
+    _, output = run("brand", "check", "--json")
+
+    refusal = json.loads(output)["refusals"][0]
+    assert refusal["code"] == "brand.font_too_many" and refusal["value"] == "17 files"
+
+
+def test_a_link_in_the_fonts_folder_is_not_followed(project: Path) -> None:
+    (project / "brand/fonts/acme-sans-300.woff2").symlink_to(
+        project / "brand/fonts/acme-sans-regular.woff2"
+    )
+
+    _, output = run("brand", "check", "--json")
+
+    assert json.loads(output)["refusals"][0]["code"] == "brand.symlink"
+
+
+def light_only(root: Path, brand: str = "  modes: [light]\n") -> None:
+    """A project palette with a light mode only, and the brand block given."""
+    harbor = yaml.safe_load((CORE / "harbor.yml").read_text())
+    (root / "palettes").mkdir()
+    (root / "palettes/acme.yml").write_text(yaml.safe_dump({"light": harbor["light"]}))
+    (root / "stack.yml").write_text(f"{STACK}palette: acme\nbrand:\n{brand}")
+
+
+def test_a_light_only_project_needs_no_dark_palette_logo_or_mark(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = make_project(tmp_path / "p", {"logo.svg": svg(100, 30), "mark.svg": svg()})
+    light_only(root)
+    monkeypatch.chdir(root)
+
+    code, output = run("brand", "check", "--json")
+
+    result = json.loads(output)
+    assert code == 0 and not result["refusals"]
+    assert [c["field"] for c in result["checks"] if "(" in c["field"]] == [
+        "brand/mark.svg (light)",
+        "brand/logo.svg (light)",
+    ]
+    assert list(load(root).colours) == ["light"]
+
+
+def test_the_same_palette_with_both_modes_offered_is_refused_for_the_dark_role(
+    tmp_path: Path,
+) -> None:
+    root = make_project(tmp_path / "p")
+    light_only(root, "  modes: [light, dark]\n")
+
+    with pytest.raises(PaletteError) as error:
+        load(root)
+
+    assert error.value.refusal.code == "palette.role.missing"
+    assert error.value.refusal.field.startswith("dark.")
+
+
+def test_a_dark_only_project_draws_its_icons_and_preview_from_the_dark_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    files = {"logo-dark.svg": svg(100, 30), "mark-dark.svg": svg()}
+    root = make_project(tmp_path / "p", files, STACK + "brand:\n  modes: [dark]\n")
+    monkeypatch.chdir(root)
+    shots = root / ".metrics_book/state/shots"
+
+    code, _ = run("brand", "preview", "--png", str(shots))
+
+    assert code == 0
+    assert [p.name for p in shots.iterdir()] == ["preview-dark.png"]
+
+
+def test_preview_draws_only_the_modes_offered(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = make_project(tmp_path / "p", None, STACK + "brand:\n  modes: [light]\n")
+    monkeypatch.chdir(root)
+    shots = root / ".metrics_book/state/shots"
+
+    run("brand", "preview", "--png", str(shots))
+
+    assert [p.name for p in shots.iterdir()] == ["preview-light.png"]
+
+
+def drawn(settings: dict[str, object], root: Path) -> str:
+    brand = load(root)
+    files = effective(brand.files, brand.colours)
+    icons = render_icons(files, brand.colours)
+    return scene(settings, files, icons, brand.colours, "light")
+
+
+def test_the_preview_draws_radius_shadow_density_label_case_and_the_rail(
+    project: Path,
+) -> None:
+    plain = drawn({}, project)
+    look = drawn(
+        {
+            "radius": {"card": 20, "control": 0, "chip": "pill"},
+            "shadow": {"card": "raised"},
+            "density": "compact",
+            "fonts": {"labels": {"case": "upper", "tracking": 0.1}},
+            "components": {"rail": {"style": "dark"}},
+        },
+        project,
+    )
+
+    assert 'rx="20.0"' not in plain and 'rx="20.0"' in look
+    assert 'rx="0.0"' in look and 'rx="10.0"' in look
+    assert 'fill-opacity="0.18"' in look and "fill-opacity" not in plain
+    assert "NET SALES" in look and "Net sales" in plain
+    assert 'letter-spacing="1.2"' in look
+    assert 'height="18"' in look and 'height="18"' not in plain
+    assert 'height="30"' in plain
+    colours = load(project).colours["light"]
+    assert f'rx="20.0" fill="{colours["ink"]}"' in look
+    assert f'rx="14.0" fill="{colours["sunken"]}"' in plain
+
+
+def test_the_preview_draws_the_apps_round_corners_for_radii_left_out(
+    project: Path,
+) -> None:
+    plain = drawn({}, project)
+    own = drawn({"radius": {"control": 3}}, project)
+
+    # As the SPA draws them: control and nav item 10, card 14, chip a pill.
+    assert 'width="360" height="44" rx="10.0"' in plain
+    assert 'height="28" rx="10.0"' in plain
+    assert 'width="72" height="20" rx="10.0"' in plain
+    assert 'height="204" rx="14.0"' in plain
+    assert 'rx="5.0"' not in plain and 'rx="7.0"' not in plain
+    # A radius the project sets is drawn as set; the rest stay round.
+    assert 'width="360" height="44" rx="3.0"' in own
+    assert 'height="204" rx="14.0"' in own
+
+
+def test_the_new_palette_roles_are_in_every_core_palette_in_both_modes() -> None:
+    for name in ("bottle", "fjord", "graphite", "harbor", "iris"):
+        palette = resolve(name)
+        assert not rules.check(palette), name
+        for colours in palette.values():
+            assert {"nav-highlight", "badge", "badge-ink"} <= set(colours)
+
+
+def test_badge_ink_on_badge_and_ink_on_nav_highlight_must_reach_text_contrast() -> None:
+    palette = {mode: dict(c) for mode, c in resolve("harbor").items()}
+    palette["light"].update({"badge": "#6da7ec", "nav-highlight": "#256abf"})
+
+    refusals = {f.refusal.field: f.refusal for f in rules.check(palette)}
+
+    assert refusals["light.badge-ink"].code == "palette.contrast.text"
+    assert refusals["light.nav-highlight"].code == "palette.contrast.text"
+    assert float(str(refusals["light.badge-ink"].value)) < 4.5
+    assert all(r.suggestion for r in refusals.values())
+
+
+def test_a_palette_without_the_new_roles_is_refused_with_a_value_that_passes(
+    project: Path,
+) -> None:
+    harbor = yaml.safe_load((CORE / "harbor.yml").read_text())
+    for mode in harbor.values():
+        for role in ("nav-highlight", "badge", "badge-ink"):
+            del mode[role]
+    (project / "palettes").mkdir()
+    (project / "palettes/acme.yml").write_text(yaml.safe_dump(harbor))
+
+    with pytest.raises(PaletteError) as error:
+        resolve("acme", project)
+
+    refusal = error.value.refusal
+    assert (refusal.code, refusal.field) == (
+        "palette.role.missing",
+        "light.nav-highlight",
+    )
+    harbor["light"].update(
+        {
+            "nav-highlight": refusal.suggestion,
+            "badge": "#256abf",
+            "badge-ink": "#ffffff",
+        }
+    )
+    harbor["dark"].update(
+        {"nav-highlight": "#16263b", "badge": "#3987e5", "badge-ink": "#0e1013"}
+    )
+    (project / "palettes/acme.yml").write_text(yaml.safe_dump(harbor))
+    assert not rules.check(resolve("acme", project))
+
+
+def test_a_palette_that_extends_a_core_palette_inherits_the_new_roles(
+    project: Path,
+) -> None:
+    (project / "palettes").mkdir()
+    (project / "palettes/acme.yml").write_text("extends: harbor\n")
+
+    palette = resolve("acme", project)
+
+    assert palette["dark"]["badge-ink"] == resolve("harbor")["dark"]["badge-ink"]
+
+
+@pytest.mark.parametrize(
+    "family",
+    ['Acme"; } body{x:y} \\', "Acme\nSans", "Acme{Sans}", "A" * 65, ""],
+)
+def test_a_family_name_that_could_end_a_stylesheet_string_is_refused(
+    project: Path, family: str
+) -> None:
+    files = "brand/fonts/acme-sans-*.woff2"
+    text = yaml.safe_dump({"fonts": {"text": {"family": family, "files": files}}})
+
+    refusal = refused(project, text)
+
+    assert (refusal["code"], refusal["field"]) == (
+        "brand.font_family",
+        "brand.fonts.text.family",
+    )
+    assert FAMILY_NAME.fullmatch(refusal["suggestion"])
+
+
+def test_a_family_name_of_words_is_accepted(project: Path) -> None:
+    text = "fonts: {text: {family: Acme Sans, files: brand/fonts/acme-sans-*.woff2}}"
+
+    assert apply(project, text, "--dry-run")["ok"]
+
+
+@pytest.mark.parametrize("modes", ["[light]", "[dark]"])
+def test_accent_apply_and_reset_work_with_one_mode_offered(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, modes: str
+) -> None:
+    mode = modes.strip("[]")
+    root = make_project(tmp_path / "acme", None, STACK + f"brand:\n  modes: {modes}\n")
+    monkeypatch.chdir(root)
+
+    code, output = run("brand", "accent", "#0b6e4f", "--json")
+    assert code == 0, output
+    palette = yaml.safe_load((root / "palettes/acme.yml").read_text())
+    assert [k for k in palette if k != "extends"] == [mode]
+
+    assert apply(root, "accent: '#225588'\n")["ok"]
+    palette = yaml.safe_load((root / "palettes/acme.yml").read_text())
+    assert [k for k in palette if k != "extends"] == [mode]
+
+    code, output = run("brand", "reset", "--json")
+    assert code == 0, output
+    assert not (root / "palettes/acme.yml").exists()
+
+
+def test_a_default_mode_is_refused_when_one_mode_is_offered_system_included(
+    project: Path,
+) -> None:
+    refusal = refused(project, "modes: [dark]\ndefault_mode: system\n")
+
+    assert refusal["code"] == "brand.default_mode_one_mode"
+
+
+def test_another_familys_file_is_not_the_regular_file_of_this_one(
+    project: Path,
+) -> None:
+    (project / "brand/fonts/other-regular.woff2").write_bytes(WOFF2)
+    text = "fonts: {text: {family: Acme Sans, files: 'brand/fonts/*-regular.woff2'}}"
+
+    assert apply(project, text, "--dry-run")["ok"]
+    (project / "brand/fonts/acme-sans-regular.woff2").unlink()
+
+    assert refused(project, text)["code"] == "brand.font_no_regular"
+
+
+@pytest.mark.parametrize(
+    ("name", "suggested"),
+    [
+        ("Acme Bold.woff2", "acme-bold.woff2"),
+        ("Acme Sans Italic.woff2", "acme-sans-regular-italic.woff2"),
+        ("acme sans.woff2", "acme-sans-regular.woff2"),
+    ],
+)
+def test_a_font_name_suggestion_keeps_the_weight_the_name_has(
+    project: Path, name: str, suggested: str
+) -> None:
+    (project / "brand/fonts" / name).write_bytes(WOFF2)
+
+    _, output = run("brand", "check", "--json")
+
+    refusals = json.loads(output)["refusals"]
+    found = [r for r in refusals if r["code"] == "brand.font_name"]
+    found = [r for r in found if name in r["field"]]
+    assert found[0]["suggestion"] == suggested
+
+
+def test_a_changed_font_file_selects_the_brand_check() -> None:
+    assert is_brand_input(Path("brand/fonts/acme-sans-regular.woff2"))
+    assert not is_brand_input(Path("brand/fonts/notes.txt"))

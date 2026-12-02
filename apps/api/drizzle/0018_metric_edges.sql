@@ -1,0 +1,5 @@
+ALTER TABLE "catalog_edge" DROP CONSTRAINT "catalog_edge_edge_type_check";--> statement-breakpoint
+ALTER TABLE "catalog_edge" DROP CONSTRAINT "catalog_edge_child_id_parent_id_pk";--> statement-breakpoint
+ALTER TABLE "catalog_edge" ADD CONSTRAINT "catalog_edge_child_id_parent_id_edge_type_pk" PRIMARY KEY("child_id","parent_id","edge_type");--> statement-breakpoint
+ALTER TABLE "catalog_edge" ADD CONSTRAINT "catalog_edge_edge_type_check" CHECK ("catalog_edge"."edge_type" in ('contains', 'loads', 'child_table', 'depends_on', 'pass_through', 'rename', 'transformation', 'reads', 'uses', 'related', 'joins', 'built_from', 'mentions'));--> statement-breakpoint
+CREATE UNIQUE INDEX "catalog_node_metric_name_uidx" ON "catalog_node" USING btree ("name") WHERE "catalog_node"."kind" = 'metric' and "catalog_node"."id" not like 'template:%';

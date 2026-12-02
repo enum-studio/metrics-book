@@ -1,0 +1,62 @@
+# template: ecommerce@1
+page: Acquisition
+filters:
+  - period
+  - compare
+sections:
+  - blocks:
+      - kpi_tiles:
+          query_together: true
+          metrics:
+            - total_marketing_spend_excl_vat
+            - number_of_new_customers
+            - customer_acquisition_cost_excl_vat
+            - acquisition_marketing_efficiency_ratio
+  - title: Acquisition efficiency over time
+    blocks:
+      - trend:
+          grain: month
+          metrics:
+            - acquisition_marketing_efficiency_ratio
+            - customer_acquisition_cost_excl_vat
+            - marketing_efficiency_ratio
+  - title: Attributed returns by platform
+    blocks:
+      - prose:
+          text: Platform-reported returns use each ad platform's attribution. Compare them with the shop's last-click returns before judging where to increase spend.
+      - table:
+          rows: fct_marketing_base__ad_spend.platform
+          columns:
+            - metric: total_marketing_spend_excl_vat
+              bar: true
+            - return_on_ad_spend
+            - platform_return_on_ad_spend
+            - platform_over_attribution_ratio
+  - title: Traffic economics by marketing channel
+    blocks:
+      - table:
+          rows: fct_marketing_base__ad_spend.channel
+          columns:
+            - metric: total_marketing_spend_excl_vat
+              bar: true
+            - average_cost_per_click_excl_vat
+            - click_through_rate
+            - cost_per_thousand_impressions_excl_vat
+  - title: Acquisition payback
+    blocks:
+      - prose:
+          text: First-year value uses cohorts with 365 days of history. Payback counts cohorts that have recovered their acquisition spend. Select Last year to see older cohorts.
+      - trend:
+          grain: month
+          annotations: false
+          metrics:
+            - customer_lifetime_value_to_acquisition_cost_ratio
+            - acquisition_cost_payback_period_in_months
+  - title: Marketing spend against plan
+    blocks:
+      - trend:
+          grain: month
+          annotations: false
+          metrics:
+            - plan_variance_of_total_marketing_spend_excl_vat
+            - plan_total_marketing_spend_excl_vat

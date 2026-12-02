@@ -1,0 +1,15 @@
+Model fact_salg__ordrer {
+  type: 'table'
+  label: 'Ordrer'
+  data_source_name: 'serve'
+  table_name: '"marts"."fact_salg__ordrer"'
+  dimension order_id { label: 'Order ID' type: 'text' primary_key: true
+    definition: @sql {{ #SOURCE.order_id }} ;; }
+  dimension er_test { label: 'Er test' type: 'truefalse' definition: @sql {{ #SOURCE.er_test }} ;; }
+  dimension order_dato { label: 'Order dato' type: 'date'
+    definition: @sql {{ #SOURCE.order_dato }} ;; }
+  dimension order_tid { label: 'Order tid' type: 'datetime'
+    definition: @sql {{ #SOURCE.order_tid }} ;; }
+  measure antal { label: 'Antal' type: 'number' hidden: true
+    definition: @aql count(fact_salg__ordrer.order_id) ;; }
+}

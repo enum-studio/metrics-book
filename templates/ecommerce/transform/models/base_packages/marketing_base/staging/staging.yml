@@ -1,0 +1,114 @@
+# The layer's config, merged into each model below (docs/standards/sql.md, Layers).
+anchors:
+  - &layer
+    meta:
+      &layer_meta {
+        metrics_book: { profile_every_hours: 24, profile_on_publish: true },
+      }
+    materialized: view
+    tags: ["template:ecommerce"]
+
+models:
+  - name: stg_marketing_base__ad_spend
+    description: |
+      ### Description
+      One row per day, platform and campaign, containing spend, ad delivery and the
+      conversions reported by that platform.
+
+      ### Transformation purpose
+      - **Pipeline layer**: Staging contract
+      - **Transformation objectives**: Give the downstream models a shared set of fields and types
+      - **Pipeline position**: Takes rows from registered source fillers. Read by `fct_marketing_base__ad_spend` for spend and platform reporting.
+
+      ### Key business logic
+      - **Main transformations**: Keep the declared fields from every registered filler and append their rows
+      - **Business rules implemented**: No filtering or deduplication here
+      - **Edge cases**: With no registered filler, the contract has no rows. Platform conversions use the platform's attribution rules. Use the campaign results mart to compare them with orders attributed from the shop's own data.
+
+      ### Context
+      - **Key stakeholders**: Analysts and engineers mapping new source data or tracing a record into the marts
+    config:
+      <<: *layer
+      contract: { enforced: true }
+      meta:
+        {
+          staging_contract: true,
+          metrics_book: { profile_every_hours: 24, profile_on_publish: true },
+          labels: [marketing],
+        }
+    columns:
+      - name: ad_spend_sk
+        data_type: string
+        description: Unique key for one day of one campaign on one platform.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - unique
+          - not_null
+      - name: ad_spend_date
+        data_type: date
+        description: The UTC day the money was spent.
+      - name: platform
+        data_type: string
+        description: >
+          Where the money went. Values: 'google_ads', 'meta_ads', 'tiktok_ads',
+          'email' (the newsletter tool) and 'affiliate' (the affiliate network).
+      - name: campaign_id
+        data_type: string
+        description: >
+          Unique ID for the campaign on its platform. Orders from the campaign
+          carry it as their landing campaign.
+      - name: campaign_name
+        data_type: string
+        description: The campaign's name as the marketing team knows it.
+      - name: campaign_type
+        data_type: string
+        description: >
+          What the campaign does. Values: 'search', 'shopping', 'prospecting'
+          (new audiences), 'retargeting' (people who visited before),
+          'newsletter' and 'affiliate'.
+      - name: utm_source
+        data_type: string
+        description: >
+          The source the campaign's links carry, such as 'google' or 'meta'. It
+          matches the landing source of the orders the campaign brings.
+      - name: utm_medium
+        data_type: string
+        description: >
+          The medium the campaign's links carry, such as 'cpc' or 'paid_social'.
+          It matches the landing medium of the orders the campaign brings. Null
+          means the links carry none.
+      - name: channel
+        data_type: string
+        description: >
+          The marketing channel the campaign belongs to, worked out from the
+          medium so spend, orders and sessions break down the same way. Values:
+          'paid_search', 'paid_social', 'email', 'affiliate', 'organic_search',
+          'referral', 'direct' and 'other'. Never null.
+      - name: is_paid_ads
+        data_type: boolean
+        description: >
+          True for Google Ads, Meta Ads and TikTok Ads spend. False for email and
+          affiliate spend.
+      - name: impressions
+        data_type: bigint
+        description: How many times the ads were shown. 0 for email and affiliate.
+      - name: clicks
+        data_type: bigint
+        description: How many times the ads were clicked.
+      - name: marketing_spend_excl_vat_eur
+        data_type: decimal(18, 4)
+        description: >
+          What the campaign cost that day, excl VAT, in EUR. For affiliate
+          campaigns it is the commission paid, and for email the newsletter
+          tool's fee.
+      - name: platform_conversions
+        data_type: bigint
+        description: >
+          How many purchases the platform claims for the campaign that day, by
+          its own attribution. It is higher than the orders last-clicked to the
+          campaign.
+      - name: platform_conversion_value_excl_vat_eur
+        data_type: decimal(18, 4)
+        description: >
+          What the purchases the platform claims were worth, excl VAT, in EUR,
+          as the shop's pixel sends it.

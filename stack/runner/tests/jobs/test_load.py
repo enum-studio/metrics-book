@@ -1,0 +1,357 @@
+import shutil
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import timedelta
+from pathlib import Path
+
+import duckdb
+import psycopg
+import pytest
+import yaml
+from dlt.common.metrics import EMPTY_DATA_WRITER_METRICS
+from jobs.jobs_support import Runs
+from psycopg.sql import SQL, Identifier
+from runner_support import REPOSITORY, steps
+from testkit.postgres import PASSWORDS, Database
+
+from metrics_book.project import load_project
+from metrics_book_runner.context import JobContext, StepFailed
+from metrics_book_runner.jobs import find_job
+from metrics_book_runner.jobs.load import span_ms
+
+SAMPLE_ECOMMERCE = REPOSITORY / "templates/ecommerce/sample_data/sample_ecommerce"
+RAW_SCHEMA = "raw_sample_ecommerce"
+RAW_SCHEMAS = (RAW_SCHEMA, "raw_probe", "raw_fixture_incremental_orders")
+END_DATE = "2026-06-30"
+RESOURCES = (
+    "customers",
+    "products",
+    "variants",
+    "orders",
+    "order_lines",
+    "refunds",
+    "returns",
+    "fulfillments",
+    "ad_spend",
+    "web_sessions",
+    "inventory_snapshots",
+    "stock_receipts",
+    "complaints",
+    "store_visits",
+    "budget",
+    "rates",
+)
+# dlt writes a list inside a record to a table of its own.
+CHILD_TABLES = ("orders__discount_codes", "refunds__refund_lines")
+PHASES = ("extract", "normalize", "load")
+# docs/decisions/runner.md, "The load child's memory". At scale 0.2 on duckdb
+# the three-year history peaks at 614 to 656 MiB; with the two-year one it was
+# 505 to 533, and 1,805 MiB when dlt loaded by INSERT statements.
+LOAD_PEAK_RSS_BOUND_AT_SCALE_0_2 = 720 * 2**20
+BROKEN_SOURCE = """
+import dlt
+
+
+@dlt.source(name="broken")
+def source():
+    raise RuntimeError("the shop's API said no")
+"""
+# A source that reports what dlt resolved in the child that runs it.
+PROBE_SOURCE = """
+import dlt
+from dlt.common.configuration import resolve_configuration
+from dlt.common.configuration.specs import RuntimeConfiguration
+
+
+@dlt.resource(name="settings", write_disposition="replace")
+def settings():
+    runtime = resolve_configuration(RuntimeConfiguration())
+    yield {"name": "dlthub_telemetry", "value": str(runtime.dlthub_telemetry)}
+
+
+@dlt.source(name="probe")
+def source():
+    return [settings]
+"""
+
+
+@dataclass(frozen=True)
+class Target:
+    """A warehouse the load job writes to, and a way to read what it wrote."""
+
+    type: str
+    settings: dict[str, object]
+    query: Callable[[str], list[tuple[object, ...]]]
+
+
+def warehouse_url(server: Database, database: str = "warehouse") -> str:
+    # The warehouse role owns the `warehouse` database, not the app's.
+    return (
+        f"postgresql://warehouse:{PASSWORDS['warehouse']}@127.0.0.1:{server.port}"
+        f"/{database}"
+    )
+
+
+@pytest.fixture
+def duckdb_target(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Target:
+    path = tmp_path / "build" / "build.duckdb"
+    path.parent.mkdir(exist_ok=True)
+    marts = tmp_path / "marts"
+    marts.mkdir(exist_ok=True)
+    monkeypatch.setenv("MARTS_URI", marts.as_uri())
+
+    def query(sql: str) -> list[tuple[object, ...]]:
+        with duckdb.connect(str(path), read_only=True) as connection:
+            return connection.execute(sql).fetchall()
+
+    return Target("duckdb", {"path": str(path)}, query)
+
+
+@pytest.fixture
+def postgres_target(server: Database, monkeypatch: pytest.MonkeyPatch) -> Target:
+    url = warehouse_url(server)
+    with psycopg.connect(url, autocommit=True) as connection:
+        for schema in RAW_SCHEMAS:
+            connection.execute(
+                SQL("drop schema if exists {} cascade").format(Identifier(schema))
+            )
+    monkeypatch.setenv("WAREHOUSE_DATABASE_URL", url)
+
+    def query(sql: str) -> list[tuple[object, ...]]:
+        with psycopg.connect(url) as connection:
+            return connection.execute(sql.encode()).fetchall()
+
+    return Target("postgres", {}, query)
+
+
+@pytest.fixture
+def target(request: pytest.FixtureRequest, built_runs: Runs) -> Target:
+    found: Target = request.getfixturevalue(f"{built_runs.warehouse.type}_target")
+    return found
+
+
+@pytest.fixture
+def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """The home directory every child inherits, where dlt keeps its pipelines'
+    working files unless told otherwise."""
+    path = tmp_path / "home"
+    path.mkdir()
+    monkeypatch.setenv("HOME", str(path))
+    return path
+
+
+def use_warehouse(context: JobContext, target: Target) -> JobContext:
+    """The context with the project's stack.yml naming the target warehouse."""
+    stack_file = context.project.root / "stack.yml"
+    stack = yaml.safe_load(stack_file.read_text())
+    stack["warehouse"] = {"type": target.type, "settings": target.settings}
+    stack_file.write_text(yaml.safe_dump(stack, sort_keys=False))
+    # No warehouse passed: it loads from stack.yml, as the runner's does.
+    return JobContext(
+        connection=context.connection,
+        run_id=context.run_id,
+        project=load_project(context.project.root),
+        git_sha=context.git_sha,
+        args=context.args,
+        secret_values=context.secret_values,
+    )
+
+
+@pytest.fixture
+def loader(
+    built_runs: Runs,
+    target: Target,
+    home: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> JobContext:
+    """The context on the target warehouse, with the sample source set to a small,
+    fixed history through its environment."""
+    monkeypatch.setenv("SOURCES__SAMPLE_ECOMMERCE__SCALE", "0.05")
+    monkeypatch.setenv("SOURCES__SAMPLE_ECOMMERCE__END_DATE", END_DATE)
+    # Not set here: the job itself must turn telemetry off for its children.
+    monkeypatch.delenv("RUNTIME__DLTHUB_TELEMETRY", raising=False)
+    return use_warehouse(built_runs.start("load"), target)
+
+
+def copy_sample_ecommerce(project_root: Path) -> None:
+    shutil.copytree(
+        SAMPLE_ECOMMERCE,
+        project_root / "pipelines" / "sample_ecommerce",
+        ignore=shutil.ignore_patterns("__pycache__"),
+    )
+
+
+def write_package(project_root: Path, name: str, source: str) -> None:
+    package = project_root / "pipelines" / name
+    package.mkdir(parents=True)
+    (package / "__init__.py").write_text(source)
+
+
+def load(context: JobContext) -> None:
+    find_job("load", context.project.root)(context)
+
+
+def test_unchanged_incremental_load_records_zero_rows(
+    loader: JobContext,
+    target: Target,
+) -> None:
+    shutil.copytree(
+        Path(__file__).parent / "fixtures/pipelines/fixture_incremental_orders",
+        loader.project.root / "pipelines/fixture_incremental_orders",
+    )
+    load(loader)
+    assert steps(loader)[-1]["rows"] == 2
+    load(loader)
+    _, _, pipeline, resource = steps(loader)
+    assert pipeline["status"] == resource["status"] == "passed"
+    assert resource["rows"] == 0
+    assert resource["wall_ms"] == 0
+    assert isinstance(resource["detail"], dict)
+    assert [resource["detail"][f"{phase}_ms"] for phase in PHASES] == [0, 0, 0]
+    assert pipeline["started_at"] <= resource["started_at"]
+    assert resource["started_at"] <= pipeline["started_at"] + timedelta(
+        milliseconds=pipeline["wall_ms"]
+    )
+    assert target.query(
+        "select count(*) from raw_fixture_incremental_orders.orders"
+    ) == [(2,)]
+
+
+@pytest.mark.parametrize(
+    ("real", "expected"),
+    [
+        ([], 0),
+        ([(10.125, 10.625)], 500),
+        ([(11.0, 12.5), (10.125, 10.625)], 2375),
+        ([(5e9, 5e9 + 0.125)], 125),
+        ([(0.0, 5e9)], 5_000_000_000_000),
+    ],
+)
+def test_span_ignores_only_the_empty_writer(
+    real: list[tuple[float, float]], expected: int
+) -> None:
+    empty = EMPTY_DATA_WRITER_METRICS
+    assert span_ms(real) == expected
+    assert span_ms([(empty.created, empty.last_modified), *real]) == expected
+
+
+def test_every_pipeline_loads_with_one_step_per_resource(
+    loader: JobContext, target: Target, home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("SOURCES__SAMPLE_ECOMMERCE__SCALE", "0.2")
+    copy_sample_ecommerce(loader.project.root)
+
+    load(loader)
+
+    recorded = steps(loader)
+    pipelines = [step for step in recorded if step["kind"] == "dlt_pipeline"]
+    resources = {
+        str(step["name"]): step for step in recorded if step["kind"] == "dlt_resource"
+    }
+    assert [step["name"] for step in pipelines] == [
+        "sample_ecommerce",
+    ]
+    assert pipelines[0]["status"] == "passed"
+    assert set(resources) == {f"sample_ecommerce.{name}" for name in RESOURCES}
+    tables = {
+        table
+        for (table,) in target.query(
+            "select table_name from information_schema.tables"
+            f" where table_schema = '{RAW_SCHEMA}'"
+        )
+    }
+    assert tables >= set(RESOURCES) | set(CHILD_TABLES)
+    for name in RESOURCES:
+        step = resources[f"sample_ecommerce.{name}"]
+        (loaded,) = target.query(f"select count(*) from {RAW_SCHEMA}.{name}")[0]
+        assert step["status"] == "passed"
+        assert isinstance(step["rows"], int)
+        assert step["rows"] > 0
+        # A first load into an empty schema: the rows sent are the rows kept.
+        assert step["rows"] == loaded, name
+        assert isinstance(step["wall_ms"], int)
+        assert step["wall_ms"] > 0
+        assert step["started_at"] >= pipelines[0]["started_at"]
+    orders = resources["sample_ecommerce.orders"]
+    assert isinstance(orders["detail"], dict)
+    discount_codes = orders["detail"]["tables"]["orders__discount_codes"]
+    (loaded,) = target.query(f"select count(*) from {RAW_SCHEMA}.{CHILD_TABLES[0]}")[0]
+    assert discount_codes == loaded > 0
+    snapshots = resources["sample_ecommerce.inventory_snapshots"]
+    assert isinstance(snapshots["detail"], dict)
+    # The biggest table, so every phase took long enough to measure.
+    phases = [snapshots["detail"][f"{phase}_ms"] for phase in PHASES]
+    assert all(milliseconds > 0 for milliseconds in phases)
+    assert snapshots["wall_ms"] == sum(phases)
+    # The container has no home to keep dlt's working files in: they go to
+    # DLT_DATA_DIR, not to the home directory the child inherits.
+    assert not (home / ".dlt" / "pipelines").exists()
+    peak = pipelines[0]["peak_rss_bytes"]
+    assert isinstance(peak, int)
+    assert peak < LOAD_PEAK_RSS_BOUND_AT_SCALE_0_2, f"{peak / 2**20:.0f} MiB"
+
+
+@pytest.mark.parametrize("layout", ["absent", "empty", "without_packages"])
+def test_a_project_with_no_pipeline_packages_loads_nothing(
+    loader: JobContext, layout: str
+) -> None:
+    pipelines = loader.project.root / "pipelines"
+    if layout != "absent":
+        pipelines.mkdir()
+    if layout == "without_packages":
+        (pipelines / "README.md").write_text("Notes on the sources.\n")
+        (pipelines / "notes").mkdir()
+
+    load(loader)
+
+    assert steps(loader) == []
+
+
+def test_a_failing_pipeline_fails_the_job_after_recording_its_step(
+    loader: JobContext,
+) -> None:
+    write_package(loader.project.root, "broken", BROKEN_SOURCE)
+    copy_sample_ecommerce(loader.project.root)
+
+    with pytest.raises(StepFailed, match="step broken exited"):
+        load(loader)
+
+    # Packages run in name order, and the job stops at the first failure.
+    (failed,) = steps(loader)
+    assert failed["name"] == "broken"
+    assert failed["kind"] == "dlt_pipeline"
+    assert failed["status"] == "failed"
+    assert "the shop's API said no" in str(failed["log_tail"])
+
+
+def test_the_child_runs_with_dlt_telemetry_off(
+    loader: JobContext, target: Target
+) -> None:
+    write_package(loader.project.root, "probe", PROBE_SOURCE)
+
+    load(loader)
+
+    assert target.query("select name, value from raw_probe.settings") == [
+        ("dlthub_telemetry", "False")
+    ]
+
+
+def test_a_refused_login_leaves_no_password_in_the_record(
+    context: JobContext,
+    postgres_target: Target,
+    server: Database,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("WAREHOUSE_DATABASE_URL", warehouse_url(server, "no_such_db"))
+    loader = use_warehouse(context, postgres_target)
+    write_package(loader.project.root, "probe", PROBE_SOURCE)
+
+    with pytest.raises(StepFailed) as refused:
+        load(loader)
+
+    (failed,) = steps(loader)
+    assert failed["status"] == "failed"
+    assert failed["kind"] == "dlt_pipeline"
+    assert 'database "no_such_db" does not exist' in failed["log_tail"]
+    assert PASSWORDS["warehouse"] not in str(refused.value)
+    assert PASSWORDS["warehouse"] not in failed["log_tail"]

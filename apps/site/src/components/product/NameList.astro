@@ -1,0 +1,61 @@
+---
+// A card of names and what each is for: folders, files, standards, skills or
+// checks, each a line of code beside a few words. `label` names the list for a
+// screen reader and, shown, says where it comes from, as a file card does.
+interface Props {
+  label: string;
+  rows: [string, string][];
+}
+
+const { label, rows } = Astro.props;
+
+// A long path breaks after a slash or a double underscore, never inside a word.
+const escape = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const breakable = (name: string) => escape(name).replace(/(\/|__)/g, "$1<wbr>");
+---
+
+<div class="card names">
+  <p class="file-name">{label}</p>
+  <ul aria-label={label}>
+    {
+      rows.map(([name, what]) => (
+        <li>
+          <code set:html={breakable(name)} />
+          <span>{what}</span>
+        </li>
+      ))
+    }
+  </ul>
+</div>
+
+<style>
+  ul {
+    margin: 0;
+    padding: var(--space-1) var(--space-4) var(--space-2);
+    list-style: none;
+  }
+  li {
+    display: grid;
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+    gap: var(--space-4);
+    align-items: baseline;
+    padding: 10px 0;
+    border-top: 1px solid var(--line);
+    font-size: var(--type-ui);
+    line-height: 1.5;
+  }
+  li:first-child {
+    border-top: 0;
+  }
+  code {
+    overflow-wrap: break-word;
+    font-size: 12px;
+    color: var(--ink);
+  }
+  @media (max-width: 639px) {
+    li {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 2px;
+    }
+  }
+</style>

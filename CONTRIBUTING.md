@@ -1,0 +1,101 @@
+# Contributing to Metrics Book
+
+This page tells you how to set up, how to check a change, and how a pull request is reviewed. Agents and people follow the same rules; [AGENTS.md](AGENTS.md) holds them in the form an agent reads.
+
+## Agree first
+
+Anything beyond a small fix starts with a [bug report](.github/ISSUE_TEMPLATE/bug.yml) or [proposal](.github/ISSUE_TEMPLATE/proposal.yml). Agree on the change before building it. A typo, a broken link or a bug fix with its test can go straight to a pull request. Questions go to [GitHub Discussions](https://github.com/enum-studio/metrics-book/discussions).
+
+## Set up and check
+
+Fork the repository, clone your fork and create a branch for your task. Read the root [AGENTS.md](AGENTS.md), the one in each area you touch, and the standards they name in [docs/standards/](docs/standards/).
+
+You need:
+
+- [uv](https://docs.astral.sh/uv/), which installs Python 3.13 for you
+- Node 24 and pnpm 11
+- Docker, for `mb dev up` and the tests that need Postgres, Cerbos or anfra. The light set runs without it (`mb check --no-docker`).
+
+Then, from the repository root:
+
+```bash
+uv sync
+pnpm install --frozen-lockfile
+```
+
+`uv sync` installs the `mb` CLI and the runner from this checkout, with the formatters, linters and test tools. Run Python tools as `uv run <tool>`.
+
+`mb dev up` starts the whole stack in Docker, built from your checkout and run on `examples/ecommerce/`, with sample data. Ports, the compose project name and volumes come from a hash of the checkout's path, so several checkouts can run side by side. Stop it with `mb dev down`, or throw the data away with `mb dev reset`.
+
+Development uses sample data and the `env` secrets provider with `.env.local`, which git ignores. Never put production data or a production key in a checkout. If you need a real source, use that system's test account and your own development key.
+
+### Check your change
+
+```bash
+mb fmt             # applies every formatter
+mb check --dry-run --json  # selected tests, reasons and tests left for area runs
+mb check                  # the light set for your change
+mb check --no-docker       # the light set when Docker is unavailable or in use
+```
+
+Install the pre-commit hook with `pnpm exec lefthook install`. It runs `mb fmt --check` and `mb check --staged` before each commit. Run the light set on your branch. If `mb check --no-docker` left tests out, say which in the pull request. Add the area's checks for changes to dbt models, API routes or security tests. You do not need a full run before review: maintainers run it before merging.
+
+### Test tiers
+
+Run the smallest tier that catches your change. Maintainers run tier 3 before a merge to main. [Test architecture, D9](docs/specs/2026-11-17-test-architecture.md#d9-agents-run-the-light-set-the-full-suite-runs-once-at-the-merge-to-main-martin-19-november-2026) says who runs which tier and why. The times below are targets.
+
+| Tier | Time | Runs |
+|---|---|---|
+| 1 | under 2 minutes | `mb check`: lint and types for changed files, changed and adjacent tests, and the fast suite |
+| 2 | minutes | the changed dbt models and everything downstream on sample data, api tests against real Postgres, and the security tests of the areas you changed |
+| 3 | about 20 minutes; no check over 30 | `mb check --all --e2e`: the full merge gate, end to end on `duckdb` and `postgres` |
+
+Agent evaluations run at release, or when their inputs change in a light or area run. Release verification also selects the full warning and upgrade coverage. On Linux, Docker proofs and full runs can use the repository's [test image](stack/dev/README.md), so the host needs only Docker and git.
+
+Postgres in tests is real, never a mock. A skipped test counts as a failed test.
+
+## When an agent writes the change
+
+The agent reads the root `AGENTS.md` and each area's `AGENTS.md` before starting, and follows [docs/standards/](docs/standards/). It never reads or writes a secret value. The person opening the pull request reads the diff and answers for the change. The template asks which agent wrote it, with its name and model, or "none".
+
+## The pull request
+
+Write each commit subject as an instruction that names the change: "Exclude test orders from net sales". Open a pull request from [the template](.github/pull_request_template.md). It asks for what changed in business words, the layers touched, the checks you ran and their result, `expected_changes`, and whether a security review was done.
+
+All checks must be green, including the sign-off gate, and one maintainer must approve. [CODEOWNERS](.github/CODEOWNERS) paths need the review of the maintainer it names, Martin Brummerstedt. Agents propose; people merge.
+
+A change that would make a closed period's number differ lists that metric under `expected_changes`. After a change is deployed, `mb verify` fails any other closed-period number that moved.
+
+## Sign-off
+
+Every commit needs a [Developer Certificate of Origin (DCO)](https://developercertificate.org/) sign-off. It certifies your right to submit the contribution under its licence. No separate contributor agreement is needed.
+
+Use `git commit -s` to add `Signed-off-by: Your Name <you@example.com>`. The name and email must match the commit's author. The pull request gate checks every commit, including a bug fix or a change written by an agent.
+
+The sign-off and the commit's author are public once the pull request is open, and stay in the history after it merges. To keep your personal email out of them, commit as your GitHub noreply address: run `git config user.email <id>+<username>@users.noreply.github.com` in your clone, with the address from your GitHub email settings ([Setting your commit email address](https://docs.github.com/en/account-and-profile/how-tos/email-preferences/setting-your-commit-email-address)).
+
+## Releases
+
+Releases use semantic versions: patches fix bugs, minor versions add compatible features, and major versions break compatibility. A breaking project-format change must ship its `mb upgrade` migration and migration test in a major version. Release packaging, `mb upgrade`, `mb verify-baseline` and `mb verify` are implemented. The first public release has not shipped; see [Upgrading versions](apps/docs/src/content/docs/guides/upgrading.md) for the release artifacts. Anything deprecated keeps working, with a warning, for one minor version.
+
+## Who decides
+
+Enum Studio maintains the core, and its maintainer, Martin Brummerstedt, decides what goes in. Look for issues labelled `good first issue` or `help wanted` to find work suited to newcomers and their agents.
+
+## Security
+
+Never read, print, log or commit a secret value. Add the secret's name to the project's `secrets.yml` and ask a person to run `mb secrets set`.
+
+A security test is never deleted, skipped or loosened to make a change pass. Security tests sit beside the code they guard and are named `*_security_test.*`; `git ls-files '*_security_test.*'` lists them. If one must change, explain why in the pull request; a maintainer approves it.
+
+A change that touches auth, access, the anfra proxy, secrets, MCP, compose networks, database roles or the guarded fetcher gets a security review before it is called done, and updates `docs/security/threat_model.md` when a trust boundary moves. The full rules are in [docs/security/](docs/security/).
+
+Report a vulnerability privately, not in an issue or pull request. [SECURITY.md](SECURITY.md) says how.
+
+## Licence
+
+Metrics Book is Apache-2.0. Under section 5 of the licence, your contribution is offered under the same terms.
+
+## Conduct
+
+Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).

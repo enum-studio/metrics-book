@@ -1,0 +1,1762 @@
+import type { DatasetCatalog } from "../services/query.js";
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
+import { z } from "zod";
+import { createHash, randomUUID } from "node:crypto";
+import { ANONYMOUS_LIMITS } from "../config.js";
+import { createAnonymousLimits } from "../http/anonymous-limits.js";
+import { databaseRateLimitStorage } from "../http/rate-limit-storage.js";
+import {
+  createReportPreviews,
+  pagePreviewSource,
+} from "../services/report-previews.js";
+import { Hono } from "hono";
+import { alertFixture, RULE } from "../../test/alerts-fixture.js";
+import {
+  BASE,
+  from,
+  pool,
+  migrator,
+  signIn,
+} from "../../test/service-account.js";
+import pg from "pg";
+import { cerbosUrl, roleUrl } from "../../test/database.js";
+import { startCerbosPolicy } from "../../test/cerbos-policy.js";
+import { logger } from "../../test/log-sink.js";
+import { createAuthorizer } from "../access/authorize.js";
+import type { PageCatalog } from "../access/page-catalog.js";
+import { createApp } from "../app.js";
+import { createMetricOwners } from "../services/metric-owners.js";
+import { createRecordService } from "../services/records.js";
+import { createRecordStore } from "../services/record-store.js";
+import { createPageService } from "../services/pages.js";
+import { createPageExports } from "../services/page-exports.js";
+import { createSearchService } from "../services/search.js";
+import { createRateLimiter } from "../services/rate-limit.js";
+import type { Principal } from "../access/principal.js";
+import { createQueryResultStore } from "../services/query-results-store.js";
+import { createPageExportRender } from "../auth/page-export-render.js";
+
+let fixture: Awaited<ReturnType<typeof alertFixture>>;
+let closeFixture: (() => Promise<void>) | undefined;
+let cookie: string;
+const pages: PageCatalog = {
+  shell: {
+    groups: [],
+    filters: [
+      { name: "channel", kind: "dimension", dimension: "orders.channel" },
+    ],
+    exports: ["pdf", "pptx"],
+    csv: true,
+  },
+  pages: [
+    {
+      path: "sales/overview",
+      title: "Sales",
+      subtitle: "",
+      parent: null,
+      subpages: [],
+      tab: "Sales",
+      kind: "dashboard",
+      audience: "everyone",
+      parameter: null,
+      dimension: null,
+      filters: ["channel"],
+      exports: ["pdf", "pptx"],
+      csv: true,
+      sections: [{ blocks: [{ kpi_tiles: { metrics: [RULE.metric] } }] }],
+    },
+  ],
+  actions: [],
+  record_types: [],
+  connections: [],
+  alert_rules: [],
+};
+function application(
+  authorizer = createAuthorizer(cerbosUrl()),
+  options: {
+    auth?: typeof fixture.built.auth;
+    now?: () => Date;
+    previews?: boolean;
+    rowRules?: DatasetCatalog["rowRules"];
+  } = {},
+) {
+  const runtime = fixture.withAuthorizer(authorizer, pages.alert_rules);
+  const datasets = options.rowRules
+    ? { ...runtime.datasets, rowRules: options.rowRules }
+    : runtime.datasets;
+  const pageService = createPageService({
+    pool,
+    pages,
+    authorizer,
+    audit: fixture.audit,
+    catalog: datasets,
+    catalogService: runtime.catalog,
+  });
+  const pageExports = createPageExports({
+    gitSha: "test",
+    metricCatalog: runtime.catalog,
+    alertRules: pages.alert_rules,
+    now: options.now,
+    pool,
+    datasets,
+    pageService,
+    authorizer,
+    audit: fixture.audit,
+    pageMarkdown: () => Promise.reject(new Error("PDF must not use Markdown")),
+  });
+  return createApp({
+    pool,
+    auth: options.auth ?? fixture.built.auth,
+    ...(options.previews && {
+      pagePreviews: createReportPreviews(
+        {
+          pool,
+          reports: new Map(),
+          catalog: datasets,
+          authorizer,
+          audit: fixture.audit,
+          logger,
+          limiter: createRateLimiter(pool, {
+            limit: 1000,
+            windowSeconds: 86400,
+          }),
+          gitSha: "test",
+          anonymousLimits: databaseRateLimitStorage(pool, logger),
+        },
+        pagePreviewSource(pages, ["viewer"]),
+      ),
+    }),
+    logger,
+    gitSha: "test",
+    pageService,
+    pageExports,
+    recordService: createRecordService({
+      pool,
+      authorizer,
+      catalog: datasets,
+      audit: fixture.audit,
+      queries: runtime.queries,
+      recordTypes: pages.record_types,
+      store: createRecordStore(pool, authorizer, pages),
+    }),
+    alertService: runtime.service,
+    metricOwners: createMetricOwners({
+      pool,
+      logger,
+      authorizer,
+      baseUrl: new URL(BASE),
+      catalog: datasets,
+    }),
+    queries: runtime.queries,
+    catalog: runtime.catalog,
+    search: createSearchService({
+      pool,
+      authorizer,
+      audit: fixture.audit,
+      catalog: datasets,
+      reports: { visibleReportIds: () => Promise.resolve([]) },
+      limiter: createRateLimiter(pool, { limit: 1000, windowSeconds: 86400 }),
+      embedder: null,
+    }),
+  });
+}
+const queued = z.object({ export_id: z.uuid(), status: z.literal("pending") });
+async function queue(format = "pdf", app = application()) {
+  const response = await from(app, "/api/v1/pages/sales/overview/export", {
+    method: "POST",
+    headers: { cookie, origin: BASE, "content-type": "application/json" },
+    body: JSON.stringify({ format, filters: { channel: ["web"] } }),
+  });
+  expect(response.status).toBe(202);
+  return { app, ...queued.parse(await response.json()) };
+}
+async function claim(id: string) {
+  const result = await migrator.query<{ grant: unknown }>(
+    "select public.page_export_claim($1) as grant",
+    [id],
+  );
+  return z.object({ grant: z.string() }).parse(result.rows[0]?.grant).grant;
+}
+beforeAll(async () => {
+  fixture = await alertFixture();
+  closeFixture = () => fixture.close();
+  cookie = await signIn(fixture.built, ["viewer"]);
+}, 180_000);
+afterAll(async () => {
+  await closeFixture?.();
+});
+
+it.each(["pdf", "pptx"])(
+  "consumes a %s grant once and refuses an expired grant",
+  async (format) => {
+    const render = createPageExportRender(fixture.built.auth);
+    const first = await queue(format);
+    const grant = await claim(first.export_id);
+    expect((await render.exchange(grant)).access_token).toMatch(/^mb_pr_/u);
+    await expect(render.exchange(grant)).rejects.toMatchObject({ status: 401 });
+    const second = await queue(format);
+    const expired = await claim(second.export_id);
+    await migrator.query(
+      "update page_export set grant_expires_at=now()-interval '1 second' where id=$1",
+      [second.export_id],
+    );
+    await expect(render.exchange(expired)).rejects.toMatchObject({
+      status: 401,
+    });
+  },
+);
+
+it.each(["pdf", "pptx"])(
+  "binds the %s bearer to its page, filters and read paths",
+  async (format) => {
+    const { app, export_id } = await queue(format);
+    const render = createPageExportRender(fixture.built.auth);
+    const { access_token } = await render.exchange(await claim(export_id));
+    const headers = { authorization: `Bearer ${access_token}` };
+    const probe = new Hono();
+    probe.get("/page-preview", async (c) =>
+      c.json(await render.authenticate(c, access_token)),
+    );
+    const search = new URLSearchParams({
+      path: "sales/overview",
+      theme: "light",
+      export: format,
+      filters: JSON.stringify({ channel: ["web"] }),
+    });
+    expect(
+      (await probe.request(`/page-preview?${search.toString()}`)).status,
+    ).toBe(200);
+    search.set("filters", JSON.stringify({ channel: ["shop"] }));
+    expect(
+      (await probe.request(`/page-preview?${search.toString()}`)).status,
+    ).toBe(401);
+    for (const path of [
+      "/pages/sales/overview",
+      "/api/v1/pages/finance/private",
+      "/api/v1/datasets/ecommerce_profit",
+      "/api/v1/metrics/metric%3Aecommerce_profit.total_expected_contribution_profit_excl_vat",
+      `/api/v1/metrics/metric%3A${RULE.metric.dataset}.${RULE.metric.metric}%2Fowners`,
+      `/api%2Fv1%2Fmetrics%2Fmetric%3A${RULE.metric.dataset}.${RULE.metric.metric}`,
+      "/api/v1/metrics/%E0%A4%A",
+      "/api/auth/get-session",
+    ])
+      expect((await from(app, path, { headers })).status).toBe(401);
+    // The web client reads a metric by its id; both spellings reach the
+    // same in-scope definition.
+    for (const path of [
+      `/api/v1/metrics/${RULE.metric.dataset}.${RULE.metric.metric}`,
+      `/api/v1/metrics/metric%3A${RULE.metric.dataset}.${RULE.metric.metric}`,
+    ])
+      expect((await from(app, path, { headers })).status).toBe(200);
+    for (const path of [
+      "/api/v1/actions/send/run",
+      "/api/v1/pages/sales/overview/export",
+      "/api/v1/records/note",
+    ])
+      expect((await from(app, path, { method: "POST", headers })).status).toBe(
+        401,
+      );
+    const query = await from(app, "/api/v1/query", {
+      method: "POST",
+      headers: { ...headers, "content-type": "application/json" },
+      body: JSON.stringify({
+        dataset: "ecommerce_sales",
+        aql: "explore { measures { total_net_sales_excl_vat } }",
+      }),
+    });
+    expect(query.status).toBe(401);
+  },
+);
+
+it("hides another person's export and rechecks current page permission", async () => {
+  const { app, export_id } = await queue();
+  const other = await signIn(fixture.built, ["viewer"]);
+  expect(
+    (
+      await from(app, `/api/v1/page-exports/${export_id}`, {
+        headers: { cookie: other },
+      })
+    ).status,
+  ).toBe(404);
+  expect(
+    (
+      await from(app, `/api/v1/page-exports/${export_id}`, {
+        headers: { cookie },
+      })
+    ).status,
+  ).toBe(202);
+});
+
+const FAMILY = "sales/family";
+const SUB = `${FAMILY}/by-market`;
+/** A page family whose sub page lists a role its parent lacks. */
+function familyPages(
+  parentAudience: PageCatalog["pages"][number]["audience"],
+  subAudience: PageCatalog["pages"][number]["audience"],
+): PageCatalog["pages"] {
+  return [
+    { path: FAMILY, parent: null, subpages: [SUB], audience: parentAudience },
+    { path: SUB, parent: FAMILY, subpages: [], audience: subAudience },
+  ].map((family) => ({
+    ...family,
+    title: family.path,
+    subtitle: "",
+    tab: family.path,
+    kind: "dashboard" as const,
+    parameter: null,
+    dimension: null,
+    filters: [],
+    exports: ["pdf" as const, "pptx" as const],
+    csv: true,
+    sections: [{ blocks: [{ prose: { text: "Family" } }] }],
+  }));
+}
+/** Runs body with the family in the catalog, removing it afterwards. */
+async function withFamily(
+  family: PageCatalog["pages"],
+  body: () => Promise<void>,
+) {
+  const before = pages.pages;
+  pages.pages = [...before, ...family];
+  try {
+    await body();
+  } finally {
+    pages.pages = before;
+  }
+}
+const PARENT_EXPORT_DENIED = `
+    - actions: [export]
+      effect: EFFECT_DENY
+      roles: [viewer]
+      condition:
+        match:
+          expr: R.attr.path == "${FAMILY}"
+`;
+const exportSub = (app: ReturnType<typeof application>, format: string) =>
+  from(app, `/api/v1/pages/${SUB}/export`, {
+    method: "POST",
+    headers: { cookie, origin: BASE, "content-type": "application/json" },
+    body: JSON.stringify({ format, filters: {} }),
+  });
+
+it.each(["pdf", "pptx"])(
+  "queues no %s of a sub page whose parent the person may not export",
+  async (format) => {
+    const policy = startCerbosPolicy({ "page.yaml": PARENT_EXPORT_DENIED });
+    try {
+      await withFamily(familyPages("everyone", "everyone"), async () => {
+        const app = application(createAuthorizer(policy.url));
+        const response = await exportSub(app, format);
+        expect(response.status).toBe(403);
+        expect(await response.json()).toMatchObject({ error: "forbidden" });
+        expect(
+          (
+            await pool.query(
+              "select decision from audit_event where request_id=$1 and action='export'",
+              [response.headers.get("x-request-id")],
+            )
+          ).rows,
+        ).toEqual([{ decision: "deny" }]);
+        expect(
+          (
+            await migrator.query(
+              "select id from page_export where page=$1 and format=$2",
+              [SUB, format],
+            )
+          ).rows,
+        ).toEqual([]);
+        // The same family exports once the parent allows it.
+        expect((await exportSub(application(), format)).status).toBe(202);
+      });
+    } finally {
+      policy.close();
+    }
+  },
+);
+
+it("refuses a queued sub page export once its parent's export is withdrawn", async () => {
+  const policy = startCerbosPolicy({ "page.yaml": PARENT_EXPORT_DENIED });
+  try {
+    await withFamily(familyPages("everyone", "everyone"), async () => {
+      const queuedApp = application();
+      const response = await exportSub(queuedApp, "pdf");
+      expect(response.status).toBe(202);
+      const { export_id } = queued.parse(await response.json());
+      const poll = (app: ReturnType<typeof application>) =>
+        from(app, `/api/v1/page-exports/${export_id}`, {
+          headers: { cookie },
+        });
+      expect((await poll(queuedApp)).status).toBe(202);
+      const withdrawn = await poll(application(createAuthorizer(policy.url)));
+      const missing = await from(
+        queuedApp,
+        `/api/v1/page-exports/${randomUUID()}`,
+        { headers: { cookie } },
+      );
+      expect(withdrawn.status).toBe(404);
+      expect(await withdrawn.json()).toEqual(await missing.json());
+      expect(
+        (
+          await pool.query(
+            "select decision from audit_event where request_id=$1 and action='export'",
+            [withdrawn.headers.get("x-request-id")],
+          )
+        ).rows,
+      ).toEqual([{ decision: "deny" }]);
+    });
+  } finally {
+    policy.close();
+  }
+});
+
+it("serves a sub page's preview only as a role its parent's audience lists", async () => {
+  const session = await signIn(fixture.built, ["viewer", "finance_viewer"]);
+  const run = randomUUID();
+  const png = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/ZfoAAAAASUVORK5CYII=",
+    "base64",
+  );
+  const store = (role: string) =>
+    migrator.query(
+      "insert into page_preview(page_path,role,theme,png,sha256,rendered_at,run_id,catalog_datasets) values($1,$2,'light',$3,$4,now(),$5,'{scope:page-alerts-v1}')",
+      [SUB, role, png, createHash("sha256").update(png).digest("hex"), run],
+    );
+  await withFamily(
+    familyPages(["finance_viewer"], ["viewer", "finance_viewer"]),
+    async () => {
+      const get = () =>
+        from(
+          application(undefined, { previews: true }),
+          `/api/v1/pages/${SUB}/preview?theme=light`,
+          { headers: { cookie: session } },
+        );
+      try {
+        await migrator.query(
+          "insert into run(id,job,trigger,git_sha,started_at,finished_at,status) values($1,'chain','manual','test',now(),now(),'passed')",
+          [run],
+        );
+        // viewer is first in the sub page's audience, but the parent's
+        // audience lacks it, so its rendering is never served.
+        await store("viewer");
+        expect((await get()).status).toBe(404);
+        await store("finance_viewer");
+        const served = await get();
+        expect(served.status).toBe(200);
+        expect(Buffer.from(await served.arrayBuffer())).toEqual(png);
+      } finally {
+        await migrator.query("delete from page_preview where page_path=$1", [
+          SUB,
+        ]);
+      }
+    },
+  );
+});
+
+it("queues nothing when export audit fails", async () => {
+  const before = await pool.query<{ count: string }>(
+    "select count(*) from page_export",
+  );
+  const record = vi
+    .spyOn(fixture.audit, "record")
+    .mockRejectedValue(new Error("audit unavailable"));
+  try {
+    const app = application();
+    const response = await from(app, "/api/v1/pages/sales/overview/export", {
+      method: "POST",
+      headers: { cookie, origin: BASE, "content-type": "application/json" },
+      body: JSON.stringify({ format: "pdf" }),
+    });
+    expect(response.status).toBe(503);
+    expect((await pool.query("select count(*) from page_export")).rows).toEqual(
+      before.rows,
+    );
+  } finally {
+    record.mockRestore();
+  }
+});
+
+it("rechecks Cerbos when the narrowed bearer queries its declared dataset", async () => {
+  const { export_id } = await queue();
+  const render = createPageExportRender(fixture.built.auth);
+  const { access_token } = await render.exchange(await claim(export_id));
+  const policy = startCerbosPolicy({
+    "dataset.yaml": `
+    - actions: [query]
+      effect: EFFECT_DENY
+      roles: [viewer]
+`,
+  });
+  try {
+    const app = application(createAuthorizer(policy.url));
+    const response = await from(app, "/api/v1/query", {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${access_token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        dataset: "ecommerce_sales",
+        aql: "explore { measures { total_net_sales_excl_vat } }",
+        page_size: 1000,
+        input: {
+          filters: [
+            { field: "orders.channel", operator: "is", values: ["web"] },
+          ],
+          conditions: [],
+          sorts: [],
+          dateDrills: [],
+        },
+      }),
+    });
+    expect([403, 404]).toContain(response.status);
+    const { rows } = await pool.query(
+      "select decision from audit_event where dataset='ecommerce_sales' and decision='deny'",
+    );
+    expect(rows.length).toBeGreaterThan(0);
+  } finally {
+    policy.close();
+  }
+});
+
+it("pins the current and comparison dates before a browser can send AQL", async () => {
+  const { export_id } = await queue();
+  const { rows } = await pool.query<{ required_filters: unknown }>(
+    "select required_filters from page_export where id=$1",
+    [export_id],
+  );
+  const conditions = z
+    .array(z.unknown())
+    .parse(rows[0]?.required_filters)
+    .flatMap((entry) => {
+      const parsed = z
+        .object({ dataset: z.string(), condition: z.string() })
+        .safeParse(entry);
+      return parsed.success ? [parsed.data] : [];
+    });
+  expect(
+    conditions.find((entry) => entry.dataset === "ecommerce_sales")?.condition,
+  ).toMatch(/>= @\d{4}-\d{2}-\d{2} and .* <= @\d{4}-\d{2}-\d{2}/u);
+});
+
+it.each(["pdf", "pptx"])(
+  "allows a %s custom frame and only results created by that export",
+  async (format) => {
+    const { app, export_id } = await queue(format);
+    const render = createPageExportRender(fixture.built.auth);
+    const { access_token } = await render.exchange(await claim(export_id));
+    const headers = { authorization: `Bearer ${access_token}` };
+    expect((await from(app, "/report-preview-frame", { headers })).status).toBe(
+      200,
+    );
+    expect((await from(app, "/report-preview", { headers })).status).toBe(401);
+    let principal: Principal | undefined;
+    const probe = new Hono();
+    probe.get("*", async (c) => {
+      principal = await render.authenticate(c, access_token);
+      return c.json({ ok: true });
+    });
+    expect((await probe.request("/report-preview-frame")).status).toBe(200);
+    if (!principal?.page_export) throw new Error("Missing export principal");
+    const store = createQueryResultStore(pool);
+    const save = async (owner: Principal, dataset = "ecommerce_sales") => {
+      const writer = await store.create(owner, {
+        dataset,
+        aqlHash: "export-provenance-test",
+        columns: [{ name: "value", type: "string" }],
+      });
+      await writer.append([["first"], ["second"]]);
+      return (await writer.finish("export-provenance-test")).id;
+    };
+    const own = await save(principal);
+    const ordinary = await save({ ...principal, page_export: undefined });
+    const other = await queue(format);
+    const anotherExport = await save({
+      ...principal,
+      page_export: { ...principal.page_export, id: other.export_id },
+    });
+    const undeclared = await save(principal, "ecommerce_profit");
+    expect((await probe.request(`/api/v1/query-results/${own}`)).status).toBe(
+      200,
+    );
+    expect((await store.page(own, principal, { pageSize: 1 }))?.rows).toEqual([
+      ["first"],
+    ]);
+    for (const id of [ordinary, anotherExport, undeclared])
+      expect((await probe.request(`/api/v1/query-results/${id}`)).status).toBe(
+        401,
+      );
+    expect(
+      (await probe.request(`/api/v1/query-results/${own}.csv`)).status,
+    ).toBe(401);
+    await migrator.query(
+      "update page_export set status='failed',reason='render_failed' where id=$1",
+      [export_id],
+    );
+    expect((await probe.request(`/api/v1/query-results/${own}`)).status).toBe(
+      401,
+    );
+  },
+);
+
+it("does not resolve metrics or grant datasets for blocks omitted from the requested format", async () => {
+  const page = pages.pages[0];
+  if (!page) throw new Error("Missing test page");
+  const sections = page.sections;
+  page.sections = [
+    {
+      blocks: [
+        {
+          kpi_tiles: {
+            metrics: [{ dataset: "ecommerce_sales", metric: "not_a_metric" }],
+            exports: ["pptx"],
+          },
+        },
+      ],
+    },
+  ];
+  try {
+    const { export_id } = await queue("pdf");
+    const { rows } = await pool.query<{
+      datasets: string[];
+      required_filters: unknown[];
+    }>("select datasets,required_filters from page_export where id=$1", [
+      export_id,
+    ]);
+    expect(rows[0]?.datasets).toEqual([]);
+    const [filter, catalog] = z
+      .tuple([
+        z.unknown(),
+        z.object({
+          catalog_datasets: z.array(z.string()),
+          reference_date: z.iso.date(),
+        }),
+      ])
+      .parse(rows[0]?.required_filters);
+    expect(filter).toEqual({
+      field: "orders.channel",
+      operator: "is",
+      values: ["web"],
+    });
+    expect(catalog.catalog_datasets).toEqual([]);
+  } finally {
+    page.sections = sections;
+  }
+});
+
+it.each(["pdf", "pptx"])(
+  "scopes %s trend annotation reads and rejects changed metric memberships",
+  async (format) => {
+    const page = pages.pages[0];
+    if (!page) throw new Error("Missing test page");
+    const sections = page.sections;
+    const oldTypes = pages.record_types;
+    page.sections = [{ blocks: [{ trend: { metrics: [RULE.metric] } }] }];
+    const runtime = application(undefined, {
+      now: () => new Date("2026-10-20T23:59:59Z"),
+    });
+    const annotation = {
+      name: "annotation",
+      attach: {
+        metrics: [RULE.metric],
+        date: "point" as const,
+        narrow_by: ["orders.channel"],
+      },
+      fields: [{ name: "text", type: "text" as const }],
+      edit: "own" as const,
+    };
+    const id = randomUUID();
+    const metricId = `metric:${RULE.metric.dataset}.${RULE.metric.metric}`;
+    const old = await migrator.query<{ datasets: string[] }>(
+      "select datasets from catalog_node where id=$1",
+      [metricId],
+    );
+    const oldMemberships = old.rows[0]?.datasets;
+    if (!oldMemberships) throw new Error("Missing metric memberships");
+    try {
+      // A project without this record type still renders a trend without a refused probe.
+      const absent = await queue(format, runtime);
+      const renderer = createPageExportRender(fixture.built.auth);
+      const absentToken = await renderer.exchange(
+        await claim(absent.export_id),
+      );
+      const path = "/api/v1/pages/sales/overview";
+      const blocked = await from(runtime, path, {
+        headers: { authorization: `Bearer ${absentToken.access_token}` },
+      });
+      expect(blocked.status).toBe(200);
+      expect(await blocked.json()).toMatchObject({
+        sections: [{ blocks: [{ trend: { annotation_metrics: [] } }] }],
+      });
+
+      pages.record_types = [annotation];
+      let scopedDuringRender = false;
+      const active = application(undefined, {
+        rowRules: (name) =>
+          scopedDuringRender && name === RULE.metric.dataset
+            ? [{ field: "orders.channel", attribute: "channels" }]
+            : [],
+        now: () => new Date("2026-10-20T23:59:59Z"),
+      });
+      const { export_id } = await queue(format, active);
+      const { access_token } = await renderer.exchange(await claim(export_id));
+      const headers = { authorization: `Bearer ${access_token}` };
+      const definition = await from(active, path, { headers });
+      expect(definition.status).toBe(200);
+      expect(await definition.json()).toMatchObject({
+        sections: [
+          { blocks: [{ trend: { annotation_metrics: [RULE.metric.metric] } }] },
+        ],
+      });
+      const scopes = await pool.query<{ required_filters: unknown[] }>(
+        "select required_filters from page_export where id=$1",
+        [export_id],
+      );
+      const attachment = scopes.rows[0]?.required_filters.flatMap((scope) => {
+        const parsed = z
+          .object({
+            attachment: z.object({
+              metric: z.string(),
+              from: z.iso.date(),
+              to: z.iso.date(),
+            }),
+          })
+          .safeParse(scope);
+        return parsed.success ? [parsed.data.attachment] : [];
+      })[0];
+      if (!attachment) throw new Error("Missing queued attachment scope");
+
+      await migrator.query(
+        "insert into record_type(name,attach,fields,edit,deployed_at) values($1,$2,$3,$4,now()) on conflict(name) do nothing",
+        [
+          annotation.name,
+          JSON.stringify(annotation.attach),
+          JSON.stringify(annotation.fields),
+          annotation.edit,
+        ],
+      );
+      await migrator.query(
+        `insert into record(id,type,attach_metric,attach_from,narrow,created_by,created_by_kind)
+       values($1,'annotation',$2,$3,'{"orders.channel":"web"}','fixture','person')`,
+        [id, attachment.metric, attachment.from],
+      );
+      await migrator.query(
+        `insert into record_version(record_id,version,fields,author)
+       values($1,1,'{"text":"Margin improved after the change"}','fixture')`,
+        [id],
+      );
+      const params = new URLSearchParams({
+        ...attachment,
+        "narrow.orders.channel": "web",
+      });
+      const read = (input: URLSearchParams) =>
+        from(active, `/api/v1/records/annotation?${input.toString()}`, {
+          headers,
+        });
+      const exact = await read(params);
+      expect(exact.status).toBe(200);
+      const notes = z.object({ records: z.array(z.object({ id: z.uuid() })) });
+      expect(
+        notes.parse(await exact.json()).records.map((record) => record.id),
+      ).toContain(id);
+      scopedDuringRender = true;
+      expect((await read(params)).status).toBe(404);
+      scopedDuringRender = false;
+      expect((await read(params)).status).toBe(200);
+      for (const [field, value] of [
+        ["metric", "total_cost_of_goods_sold_excl_vat"],
+        ["from", "2026-01-01"],
+        ["narrow.orders.channel", "store"],
+      ] as const) {
+        const changed = new URLSearchParams(params);
+        changed.set(field, value);
+        expect((await read(changed)).status).toBe(401);
+      }
+
+      await migrator.query(
+        "update catalog_node set datasets=array_append(datasets, 'ecommerce_profit') where id=$1",
+        [metricId],
+      );
+      expect((await read(params)).status).toBe(404);
+      const status = await from(active, `/api/v1/page-exports/${export_id}`, {
+        headers: { cookie },
+      });
+      expect(status.status).toBe(404);
+    } finally {
+      page.sections = sections;
+      pages.record_types = oldTypes;
+      await migrator.query("update catalog_node set datasets=$2 where id=$1", [
+        metricId,
+        oldMemberships,
+      ]);
+      // The isolated worker database owns the append-only annotation fixtures.
+    }
+  },
+);
+
+it("bounds record history to its declared type and entity and rechecks record access on download", async () => {
+  const type = {
+    name: "export_note",
+    entity: "export_entity.key",
+    key: "export_entity.key",
+    fields: [],
+    edit: "own" as const,
+  };
+  await migrator.query(
+    "insert into record_type(name,entity,key,fields,edit,deployed_at) values ($1,$2,$2,'[]','own',now())",
+    [type.name, type.entity],
+  );
+  await migrator.query(
+    "insert into catalog_node(id,kind,layer,name,attrs,datasets) values ('dimension:export_entity.key','dimension','semantic','export_entity.key','{}',array['ecommerce_sales'])",
+  );
+  const original = pages.record_types;
+  const page = pages.pages[0];
+  if (!page) throw new Error("Missing test page");
+  const sections = page.sections;
+  page.sections = [
+    { blocks: [{ records: { type: type.name, history: true } }] },
+  ];
+  pages.record_types = [type];
+  const allowed = startCerbosPolicy({
+    "dataset.yaml": `
+    - actions: [describe, query]
+      effect: EFFECT_ALLOW
+      roles: [viewer]
+`,
+  });
+  try {
+    const { app, export_id } = await queue(
+      "pdf",
+      application(createAuthorizer(allowed.url)),
+    );
+    const filters = [
+      { record_type: type.name, entity_key: "A", history: true },
+    ];
+    await migrator.query(
+      "update page_export set required_filters=(select jsonb_agg(scope) from jsonb_array_elements(required_filters) scope where scope ? 'catalog_datasets') || $2::jsonb where id=$1",
+      [export_id, JSON.stringify(filters)],
+    );
+    const targets = await migrator.query<{ id: string; entity_key: string }>(
+      "insert into record(type,entity_key,created_by,created_by_kind) values ($1,'A','test','person'),($1,'B','test','person') returning id,entity_key",
+      [type.name],
+    );
+    const render = createPageExportRender(fixture.built.auth);
+    const { access_token } = await render.exchange(await claim(export_id));
+    const probe = new Hono();
+    probe.get("*", async (c) =>
+      c.json(await render.authenticate(c, access_token)),
+    );
+    for (const record of targets.rows)
+      expect(
+        (
+          await probe.request(
+            `/api/v1/records/${type.name}/${record.id}/history`,
+          )
+        ).status,
+      ).toBe(record.entity_key === "A" ? 200 : 401);
+    await migrator.query(
+      "update page_export set required_filters=(select jsonb_agg(scope) from jsonb_array_elements(required_filters) scope where scope ? 'catalog_datasets') || $2::jsonb where id=$1",
+      [
+        export_id,
+        JSON.stringify([
+          { record_type: type.name, entity_key: "A,B", history: true },
+        ]),
+      ],
+    );
+    for (const [query, status] of [
+      [new URLSearchParams({ keys_json: JSON.stringify(["A,B"]) }), 200],
+      [new URLSearchParams({ keys_json: JSON.stringify(["A", "B"]) }), 401],
+      [new URLSearchParams({ keys: "A,B" }), 401],
+      [
+        new URLSearchParams({ keys: "A", keys_json: JSON.stringify(["A,B"]) }),
+        401,
+      ],
+    ] as const) {
+      expect(
+        (
+          await probe.request(
+            `/api/v1/records/${type.name}?${query.toString()}`,
+          )
+        ).status,
+      ).toBe(status);
+    }
+    const own = targets.rows.find((row) => row.entity_key === "A");
+    if (!own) throw new Error("Missing scoped record");
+    await migrator.query(
+      "update page_export set required_filters=(select jsonb_agg(scope) from jsonb_array_elements(required_filters) scope where scope ? 'catalog_datasets') || $2::jsonb where id=$1",
+      [export_id, JSON.stringify([{ ...filters[0], history: false }])],
+    );
+    expect(
+      (await probe.request(`/api/v1/records/${type.name}/${own.id}/history`))
+        .status,
+    ).toBe(401);
+    expect(
+      (
+        await from(app, `/api/v1/page-exports/${export_id}`, {
+          headers: { cookie },
+        })
+      ).status,
+    ).toBe(202);
+    await migrator.query(
+      "update catalog_node set datasets=array_append(datasets,'ecommerce_profit') where id='dimension:export_entity.key'",
+    );
+    expect(
+      (
+        await from(app, `/api/v1/page-exports/${export_id}`, {
+          headers: { cookie },
+        })
+      ).status,
+    ).toBe(404);
+    await migrator.query(
+      "update catalog_node set datasets=array['ecommerce_sales'] where id='dimension:export_entity.key'",
+    );
+    const policy = startCerbosPolicy({
+      "record_type.yaml": `
+    - actions: [read]
+      effect: EFFECT_DENY
+      roles: [viewer]
+`,
+    });
+    try {
+      expect(
+        (
+          await from(
+            application(createAuthorizer(policy.url)),
+            `/api/v1/page-exports/${export_id}`,
+            { headers: { cookie } },
+          )
+        ).status,
+      ).toBe(404);
+    } finally {
+      policy.close();
+    }
+  } finally {
+    allowed.close();
+    page.sections = sections;
+    pages.record_types = original;
+  }
+});
+
+it("pins a custom-only dataset's period before queuing its render grant", async () => {
+  const app = application();
+  const metadata = await from(app, "/api/v1/datasets/ecommerce_sales", {
+    headers: { cookie },
+  });
+  expect(metadata.status).toBe(200);
+  const dataset = z
+    .object({
+      metrics: z.array(z.object({ name: z.string() })),
+      truncated: z.literal(false),
+    })
+    .parse(await metadata.json());
+  expect(dataset.metrics.map((metric) => metric.name)).toContain(
+    RULE.metric.metric,
+  );
+  expect(
+    (
+      await from(app, "/api/v1/datasets/ecommerce_profit", {
+        headers: { cookie },
+      })
+    ).status,
+  ).toBe(404);
+  const page = pages.pages[0];
+  if (!page) throw new Error("Missing test page");
+  const sections = page.sections;
+  page.sections = [
+    {
+      blocks: [
+        { custom: { datasets: ["ecommerce_sales"], script: "overview" } },
+      ],
+    },
+  ];
+  try {
+    const { export_id } = await queue();
+    const { rows } = await pool.query<{ required_filters: unknown }>(
+      "select required_filters from page_export where id=$1",
+      [export_id],
+    );
+    const scope = z
+      .array(
+        z.object({
+          dataset: z.string().optional(),
+          condition: z.string().optional(),
+        }),
+      )
+      .parse(rows[0]?.required_filters)
+      .find((entry) => entry.dataset === "ecommerce_sales");
+    expect(scope?.condition).toContain(
+      "dim_ecommerce_high_level__dates.calendar_date >= @",
+    );
+  } finally {
+    page.sections = sections;
+  }
+});
+
+it("pins described catalog inputs independently of query access and rechecks cached metadata", async () => {
+  const page = pages.pages[0];
+  if (!page) throw new Error("Missing test page");
+  const original = page.sections;
+  page.sections = [{ blocks: [{ metric_list: {} }] }];
+  const denied = startCerbosPolicy({
+    "dataset.yaml": `
+    - actions: [describe]
+      effect: EFFECT_DENY
+      roles: [viewer]
+      condition:
+        match:
+          expr: R.id == "ecommerce_sales"
+`,
+  });
+  const enlarged = startCerbosPolicy({
+    "dataset.yaml": `
+    - actions: [describe, query]
+      effect: EFFECT_ALLOW
+      roles: [viewer]
+`,
+  });
+  try {
+    const { export_id, app } = await queue();
+    const { access_token } = await createPageExportRender(
+      fixture.built.auth,
+    ).exchange(await claim(export_id));
+    const headers = { authorization: `Bearer ${access_token}` };
+    const added = application(createAuthorizer(enlarged.url));
+    const tree = async (authHeaders: Record<string, string>) => {
+      const result = await from(added, "/api/v1/catalog/tree", {
+        headers: authHeaders,
+      });
+      expect(result.status).toBe(200);
+      return z
+        .object({ datasets: z.array(z.object({ name: z.string() })) })
+        .parse(await result.json())
+        .datasets.map(({ name }) => name);
+    };
+    expect(await tree({ cookie })).toContain("ecommerce_profit");
+    expect(await tree(headers)).toEqual(["ecommerce_sales"]);
+    const query = await from(added, "/api/v1/query", {
+      method: "POST",
+      headers: { ...headers, "content-type": "application/json" },
+      body: JSON.stringify({
+        dataset: "ecommerce_sales",
+        aql: "explore { measures { total_net_sales_excl_vat } }",
+      }),
+    });
+    expect(query.status).toBe(401);
+    await migrator.query("select page_export_finish($1,$2)", [
+      export_id,
+      Buffer.from("%PDF-"),
+    ]);
+    const download = (target: typeof app) =>
+      from(target, `/api/v1/page-exports/${export_id}`, {
+        headers: { cookie },
+      });
+    expect((await download(app)).status).toBe(200);
+    expect(
+      (await download(application(createAuthorizer(denied.url)))).status,
+    ).toBe(404);
+  } finally {
+    page.sections = original;
+    denied.close();
+    enlarged.close();
+  }
+});
+
+it("exchanges a single-use render grant through the anonymous app and charges failed attempts", async () => {
+  const limits = createAnonymousLimits(
+    { ...ANONYMOUS_LIMITS, requests: 2 },
+    () => Promise.resolve({ bavail: 500, blocks: 1000 }),
+  );
+  const auth = {
+    ...fixture.built.auth,
+    anonymous: { version: 1 as const, roles: ["viewer"] },
+    anonymousLimits: limits,
+  };
+  const app = application(undefined, { auth });
+  const path = "/api/v1/page-export-render/exchange";
+  const exchange = (grant: string) =>
+    from(
+      app,
+      path,
+      { method: "POST", headers: { authorization: `Bearer ${grant}` } },
+      "192.0.2.118",
+    );
+  try {
+    const { export_id } = await queue();
+    const grant = await claim(export_id);
+    expect((await from(app, path, { method: "POST" })).status).toBe(401);
+    expect(
+      (
+        await from(app, "/api/v1/me", {
+          headers: { authorization: `Bearer ${grant}` },
+        })
+      ).status,
+    ).toBe(401);
+    const successful = await exchange(grant);
+    expect(successful.status).toBe(200);
+    expect(
+      z
+        .object({ access_token: z.string() })
+        .parse(await successful.json())
+        .access_token.startsWith("mb_pr_"),
+    ).toBe(true);
+    expect((await exchange(grant)).status).toBe(401);
+    expect((await exchange("mb_pg_invalid")).status).toBe(401);
+    expect((await exchange("mb_pg_invalid")).status).toBe(429);
+  } finally {
+    limits.close();
+  }
+});
+
+it.each(["pdf", "pptx"])(
+  "preserves the request date for a %s renderer after midnight",
+  async (format) => {
+    let now = new Date("2026-11-24T23:59:59Z");
+    const app = application(undefined, { now: () => now });
+    const { export_id } = await queue(format, app);
+    now = new Date("2026-11-25T00:00:01Z");
+    const { access_token } = await createPageExportRender(
+      fixture.built.auth,
+    ).exchange(await claim(export_id));
+    const response = await from(app, "/api/v1/pages/sales/overview", {
+      headers: { authorization: `Bearer ${access_token}` },
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      reference_date: "2026-11-24",
+    });
+  },
+);
+
+it("omits report references from both render principals when the metric has a visible report", async () => {
+  const report = "report:preview/related.html";
+  const ref = `${RULE.metric.dataset}.${RULE.metric.metric}`;
+  await migrator.query(
+    "insert into catalog_node(id,kind,layer,name,label,dataset,datasets,attrs) values($1,'report','report','related.html','Related report',$2,array[$2],'{}')",
+    [report, RULE.metric.dataset],
+  );
+  try {
+    await migrator.query(
+      "insert into catalog_edge(child_id,parent_id,level,edge_type) values($1,$2,'column','uses')",
+      [report, `metric:${ref}`],
+    );
+    const catalog = fixture.catalog.withReports({
+      visibleReportIds: () => Promise.resolve([report]),
+    });
+    const { export_id } = await queue();
+    const renderer = createPageExportRender(fixture.built.auth);
+    const { access_token } = await renderer.exchange(await claim(export_id));
+    const probe = new Hono();
+    probe.get("*", async (c) => {
+      const person = await renderer.authenticate(c, access_token);
+      const ordinary = { ...person, page_export: undefined };
+      const accounts: Principal[] = [
+        ordinary,
+        person,
+        {
+          ...ordinary,
+          kind: "service_account",
+          id: "report_preview",
+          observePreviewCatalog: () => Promise.resolve(),
+        },
+      ];
+      return c.json(
+        await Promise.all(
+          accounts.map(async (account) =>
+            (await catalog.getMetric(account, { name: ref })).reports.map(
+              ({ label }) => label,
+            ),
+          ),
+        ),
+      );
+    });
+    const answer = await probe.request(`/api/v1/metrics/${ref}`);
+    expect(answer.status).toBe(200);
+    expect(await answer.json()).toEqual([["Related report"], [], []]);
+  } finally {
+    await migrator.query("delete from catalog_edge where child_id=$1", [
+      report,
+    ]);
+    await migrator.query("delete from catalog_node where id=$1", [report]);
+  }
+});
+
+it("reads only rendered metric-card owners under the issuing session", async () => {
+  const page = pages.pages[0];
+  if (!page) throw new Error("Missing test page");
+  const original = page.sections;
+  const other = { dataset: RULE.metric.dataset, metric: "other_owner_metric" };
+  const shownPath = `/api/v1/metrics/${RULE.metric.dataset}.${RULE.metric.metric}`;
+  const otherPath = `/api/v1/metrics/${other.dataset}.${other.metric}`;
+  const otherId = `metric:${other.dataset}.${other.metric}`;
+  await migrator.query(
+    `insert into catalog_node(id,kind,layer,name,attrs,dataset,datasets)
+     select $1,kind,layer,$2,attrs,dataset,datasets from catalog_node
+     where id=$3`,
+    [
+      otherId,
+      other.metric,
+      `metric:${RULE.metric.dataset}.${RULE.metric.metric}`,
+    ],
+  );
+  try {
+    page.sections = [
+      {
+        blocks: [
+          { metric_card: { metric: RULE.metric } },
+          { kpi_tiles: { metrics: [other] } },
+          { metric_card: { metric: other, exports: ["pptx"] } },
+        ],
+      },
+    ];
+    const { app, export_id } = await queue();
+    const { access_token } = await createPageExportRender(
+      fixture.built.auth,
+    ).exchange(await claim(export_id));
+    const headers = { authorization: `Bearer ${access_token}` };
+    const ordinary = await from(app, `${shownPath}/owners`, {
+      headers: { cookie },
+    });
+    expect(ordinary.status).toBe(200);
+    expect(
+      (await from(app, `${otherPath}/owners`, { headers: { cookie } })).status,
+    ).toBe(200);
+    const shown = await from(app, `${shownPath}/owners`, { headers });
+    expect(shown.status).toBe(200);
+    expect(await shown.json()).toEqual(await ordinary.json());
+    expect((await from(app, `${otherPath}/owners`, { headers })).status).toBe(
+      401,
+    );
+    expect(
+      (await from(app, `${shownPath}/owner`, { method: "DELETE", headers }))
+        .status,
+    ).toBe(401);
+    expect(
+      (await from(app, "/api/v1/metrics/owners", { headers })).status,
+    ).toBe(401);
+    await migrator.query(
+      `update page_export set required_filters=(
+        select jsonb_agg(item - 'owner_metrics' order by position)
+        from jsonb_array_elements(required_filters) with ordinality as scope(item,position))
+        where id=$1`,
+      [export_id],
+    );
+    expect((await from(app, `${shownPath}/owners`, { headers })).status).toBe(
+      401,
+    );
+  } finally {
+    page.sections = original;
+    await migrator.query("delete from catalog_node where id=$1", [otherId]);
+  }
+});
+
+it("uses the queued alert day and denies direct queries to its alert-only dataset", async () => {
+  const page = pages.pages[0];
+  if (!page) throw new Error("Missing test page");
+  const original = page.sections;
+  const savedRules = pages.alert_rules;
+  try {
+    pages.alert_rules = [{ ...RULE, grain: "day" }];
+    page.sections = [{ blocks: [{ alerts: { rules: [RULE.name] } }] }];
+    const { app, export_id } = await queue(
+      "pdf",
+      application(undefined, { now: () => new Date("2026-10-19T23:59:59Z") }),
+    );
+    const { access_token } = await createPageExportRender(
+      fixture.built.auth,
+    ).exchange(await claim(export_id));
+    const headers = { authorization: `Bearer ${access_token}` };
+    const alerts = async (credentials: Record<string, string>) => {
+      const response = await from(app, `/api/v1/alerts?rules=${RULE.name}`, {
+        headers: credentials,
+      });
+      expect(response.status).toBe(200);
+      return z
+        .object({
+          alerts: z.array(
+            z.object({ period: z.object({ end: z.iso.date() }) }),
+          ),
+        })
+        .parse(await response.json()).alerts;
+    };
+    expect(await alerts({ cookie })).toMatchObject([
+      { period: { end: "2026-10-20" } },
+    ]);
+    expect(await alerts(headers)).toMatchObject([
+      { period: { end: "2026-10-19" } },
+    ]);
+    const direct = await from(app, "/api/v1/query", {
+      method: "POST",
+      headers: { ...headers, "content-type": "application/json" },
+      body: JSON.stringify({
+        dataset: RULE.metric.dataset,
+        aql: "explore { measures { total_net_sales_excl_vat } }",
+        input: {
+          filters: [
+            { field: "orders.channel", operator: "is", values: ["web"] },
+          ],
+          conditions: [],
+          sorts: [],
+          dateDrills: [],
+        },
+      }),
+    });
+    expect(direct.status).toBe(401);
+  } finally {
+    page.sections = original;
+    pages.alert_rules = savedRules;
+  }
+});
+
+it.each(["pdf", "pptx"])(
+  "binds cached %s alert values to the secondary dataset at queue, render and download",
+  async (format) => {
+    const page = pages.pages[0];
+    if (!page) throw new Error("Missing test page");
+    const original = page.sections,
+      savedRules = pages.alert_rules;
+    const metricId = `metric:${RULE.metric.dataset}.${RULE.metric.metric}`;
+    const granted = startCerbosPolicy({
+      "dataset.yaml": `
+    - actions: [describe, query]
+      effect: EFFECT_ALLOW
+      roles: [viewer]
+`,
+    });
+    const denied = startCerbosPolicy({
+      "dataset.yaml": `
+    - actions: [describe]
+      effect: EFFECT_ALLOW
+      roles: [viewer]
+    - actions: [query]
+      effect: EFFECT_DENY
+      roles: [viewer]
+      condition:
+        match:
+          expr: R.id == "ecommerce_profit"
+`,
+    });
+    try {
+      pages.alert_rules = [RULE];
+      page.sections = [{ blocks: [{ alerts: { rules: [RULE.name] } }] }];
+      await migrator.query(
+        "update catalog_node set datasets=array[$2,'ecommerce_profit'] where id=$1",
+        [metricId, RULE.metric.dataset],
+      );
+      const { app, export_id } = await queue(
+        format,
+        application(createAuthorizer(granted.url)),
+      );
+      const pinned = (
+        await pool.query<{ datasets: string[] }>(
+          "select datasets from page_export where id=$1",
+          [export_id],
+        )
+      ).rows[0];
+      expect(pinned?.datasets.sort()).toEqual([
+        "ecommerce_profit",
+        "ecommerce_sales",
+      ]);
+      const { access_token } = await createPageExportRender(
+        fixture.built.auth,
+      ).exchange(await claim(export_id));
+      const render = async () => {
+        const response = await from(app, `/api/v1/alerts?rules=${RULE.name}`, {
+          headers: { authorization: `Bearer ${access_token}` },
+        });
+        expect(response.status).toBe(200);
+        return z
+          .object({ alerts: z.array(z.unknown()) })
+          .parse(await response.json()).alerts;
+      };
+      expect(await render()).toHaveLength(1);
+      await migrator.query(
+        "update catalog_node set datasets=array[$2] where id=$1",
+        [metricId, RULE.metric.dataset],
+      );
+      expect(await render()).toEqual([]);
+      await migrator.query(
+        "update catalog_node set datasets=array[$2,'ecommerce_profit'] where id=$1",
+        [metricId, RULE.metric.dataset],
+      );
+      await migrator.query("select page_export_finish($1,$2)", [
+        export_id,
+        format === "pdf"
+          ? Buffer.from("%PDF-")
+          : Buffer.from([0x50, 0x4b, 0x03, 0x04]),
+      ]);
+      const download = (target: typeof app) =>
+        from(target, `/api/v1/page-exports/${export_id}`, {
+          headers: { cookie },
+        });
+      expect((await download(app)).status).toBe(200);
+      expect(
+        (await download(application(createAuthorizer(denied.url)))).status,
+      ).toBe(404);
+      await migrator.query(
+        "update catalog_node set datasets=array[$2] where id=$1",
+        [metricId, RULE.metric.dataset],
+      );
+      expect((await download(app)).status).toBe(404);
+      await migrator.query(
+        "update catalog_node set datasets=array[$2,'ecommerce_profit'] where id=$1",
+        [metricId, RULE.metric.dataset],
+      );
+      await migrator.query(
+        "update page_export set required_filters=(select jsonb_agg(value-'alert_receipts') from jsonb_array_elements(required_filters)) where id=$1",
+        [export_id],
+      );
+      expect((await download(app)).status).toBe(404);
+    } finally {
+      await migrator.query(
+        "update catalog_node set datasets=array[$2] where id=$1",
+        [metricId, RULE.metric.dataset],
+      );
+      page.sections = original;
+      pages.alert_rules = savedRules;
+      granted.close();
+      denied.close();
+    }
+  },
+);
+
+it("rechecks scheduled PNG record, entity and named alert permissions for the downloading viewer", async () => {
+  const page = pages.pages[0];
+  if (!page) throw new Error("Missing test page");
+  const original = page.sections;
+  const savedTypes = pages.record_types;
+  const savedRules = pages.alert_rules;
+  const entity = "preview_entity.key";
+  const type = {
+    name: "preview_note",
+    entity,
+    key: entity,
+    fields: [],
+    edit: "own" as const,
+  };
+  const { export_id } = await queue();
+  const { rows } = await pool.query<{ requested_by: string }>(
+    "select requested_by from page_export where id=$1",
+    [export_id],
+  );
+  const person = z.string().parse(rows[0]?.requested_by);
+  const other = await signIn(fixture.built, ["viewer"]);
+  const policy = startCerbosPolicy({
+    "dataset.yaml": `
+    - actions: [describe, query]
+      effect: EFFECT_ALLOW
+      roles: [viewer]
+`,
+    "record_type.yaml": `
+    - actions: [read]
+      effect: EFFECT_DENY
+      roles: [viewer]
+      condition:
+        match:
+          expr: P.id == ${JSON.stringify(person)}
+`,
+  });
+  const datasetPolicy = startCerbosPolicy({
+    "dataset.yaml": `
+    - actions: [query]
+      effect: EFFECT_DENY
+      roles: [viewer]
+      condition:
+        match:
+          expr: R.id == "ecommerce_sales"
+`,
+  });
+  const describePolicy = startCerbosPolicy({
+    "dataset.yaml": `
+    - actions: [describe]
+      effect: EFFECT_DENY
+      roles: [viewer]
+      condition:
+        match:
+          expr: R.id == "ecommerce_sales"
+`,
+  });
+  const get = (url: URL, session = cookie) =>
+    from(
+      application(createAuthorizer(url), { previews: true }),
+      "/api/v1/pages/sales/overview/preview?theme=light",
+      { headers: { cookie: session } },
+    );
+  const run = randomUUID();
+  const png = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/ZfoAAAAASUVORK5CYII=",
+    "base64",
+  );
+  try {
+    await migrator.query(
+      "insert into catalog_node(id,kind,layer,name,attrs,datasets) values ($1,'dimension','semantic',$2,'{}',array['ecommerce_sales'])",
+      [`dimension:${entity}`, entity],
+    );
+    await migrator.query(
+      "insert into run(id,job,trigger,git_sha,started_at,finished_at,status) values($1,'chain','manual','test',now(),now(),'passed')",
+      [run],
+    );
+    await migrator.query(
+      "insert into page_preview(page_path,role,theme,png,sha256,rendered_at,run_id,catalog_datasets) values($1,'viewer','light',$2,$3,now(),$4,'{scope:page-alerts-v1}')",
+      [page.path, png, createHash("sha256").update(png).digest("hex"), run],
+    );
+    pages.record_types = [type];
+    const blocks: PageCatalog["pages"][number]["sections"][number]["blocks"] = [
+      { records: { type: type.name, history: true } },
+      { table: { columns: [{ record: type.name, show: "latest" }] } },
+    ];
+    for (const block of blocks) {
+      page.sections = [{ blocks: [block] }];
+      expect((await get(policy.url)).status).toBe(404);
+      const granted = await get(policy.url, other);
+      expect(granted.status).toBe(200);
+      expect(Buffer.from(await granted.arrayBuffer())).toEqual(png);
+      expect((await get(datasetPolicy.url, other)).status).toBe(404);
+    }
+    page.sections = [{ blocks: [{ records: { type: type.name } }] }];
+    const recordOnly = await queue();
+    const recordGrant = await createPageExportRender(
+      fixture.built.auth,
+    ).exchange(await claim(recordOnly.export_id));
+    const direct = await from(recordOnly.app, "/api/v1/query", {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${recordGrant.access_token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        dataset: "ecommerce_sales",
+        aql: "explore { measures { total_net_sales_excl_vat } }",
+        input: {
+          filters: [
+            { field: "orders.channel", operator: "is", values: ["web"] },
+          ],
+          conditions: [],
+          sorts: [],
+          dateDrills: [],
+        },
+      }),
+    });
+    expect(direct.status).toBe(401);
+    const annotation = {
+      name: "annotation",
+      attach: {
+        metrics: "any" as const,
+        date: "point" as const,
+        narrow_by: [],
+      },
+      fields: [],
+      edit: "own" as const,
+    };
+    pages.record_types = [annotation];
+    const digest = createHash("sha256").update(randomUUID()).digest();
+    const authorizer = createAuthorizer(policy.url);
+    const records = createRecordService({
+      store: createRecordStore(pool, authorizer, pages),
+      authorizer,
+      pool,
+      catalog: fixture.datasets,
+      audit: fixture.audit,
+      recordTypes: [annotation],
+    });
+    await records.listByAttachment(
+      {
+        id: "report_preview",
+        kind: "service_account",
+        roles: ["viewer"],
+        attributes: {},
+        via: "api",
+        client_id: null,
+        observePreviewCatalog: async (inputs) => {
+          await pool.query(
+            "select page_preview_observe_catalog($1,$2,now()+interval '5 minutes')",
+            [digest, inputs],
+          );
+        },
+      },
+      annotation.name,
+      { metric: RULE.metric.metric, from: "2026-10-01", to: "2026-10-10" },
+    );
+    await migrator.query(
+      "update page_preview set catalog_datasets=(select catalog_datasets||array['scope:page-alerts-v1'] from page_preview_catalog_scope where token_digest=$1) where run_id=$2",
+      [digest, run],
+    );
+    const trendBlocks: PageCatalog["pages"][number]["sections"][number]["blocks"] =
+      [
+        { trend: { metrics: [RULE.metric] } },
+        { custom: { datasets: [RULE.metric.dataset], script: "draw_trend" } },
+      ];
+    for (const block of trendBlocks) {
+      page.sections = [{ blocks: [block] }];
+      expect((await get(policy.url, other)).status).toBe(200);
+      expect((await get(policy.url)).status).toBe(404);
+    }
+    const metricId = `metric:${RULE.metric.dataset}.${RULE.metric.metric}`;
+    const saved = await migrator.query<{ datasets: string[] }>(
+      "select datasets from catalog_node where id=$1",
+      [metricId],
+    );
+    expect(saved.rows).toHaveLength(1);
+    await migrator.query(
+      "update catalog_node set datasets=array_append(datasets,'ecommerce_profit') where id=$1",
+      [metricId],
+    );
+    try {
+      expect((await get(policy.url, other)).status).toBe(404);
+    } finally {
+      await migrator.query("update catalog_node set datasets=$2 where id=$1", [
+        metricId,
+        saved.rows[0]?.datasets,
+      ]);
+    }
+    await migrator.query(
+      "update page_preview set catalog_datasets='{}' where run_id=$1",
+      [run],
+    );
+    pages.alert_rules = [RULE];
+    page.sections = [{ blocks: [{ alerts: { rules: [RULE.name] } }] }];
+    expect((await get(policy.url)).status).toBe(404);
+    const alertDigest = createHash("sha256").update(randomUUID()).digest();
+    await migrator.query(
+      "update catalog_node set datasets=array_append(datasets,'ecommerce_profit') where id=$1",
+      [metricId],
+    );
+    const secondaryDenied = startCerbosPolicy({
+      "dataset.yaml": `
+    - actions: [describe]
+      effect: EFFECT_ALLOW
+      roles: [viewer]
+    - actions: [query]
+      effect: EFFECT_DENY
+      roles: [viewer]
+      condition:
+        match:
+          expr: R.id == "ecommerce_profit"
+`,
+    });
+    try {
+      const rendered = await fixture
+        .withAuthorizer(authorizer, [RULE])
+        .service.evaluate(
+          {
+            id: "report_preview",
+            kind: "service_account",
+            roles: ["viewer"],
+            attributes: {},
+            via: "api",
+            client_id: null,
+            observePreviewCatalog: async (inputs) => {
+              await pool.query(
+                "select page_preview_observe_catalog($1,$2,now()+interval '5 minutes')",
+                [alertDigest, inputs],
+              );
+            },
+          },
+          [RULE.name],
+          new Date("2026-10-20T12:00:00Z"),
+        );
+      expect(rendered).toHaveLength(1);
+      await migrator.query(
+        "update page_preview set catalog_datasets=(select catalog_datasets||array['scope:page-alerts-v1',$3::text] from page_preview_catalog_scope where token_digest=$1) where run_id=$2",
+        [alertDigest, run, `planned-alert:${RULE.name}`],
+      );
+      expect((await get(policy.url)).status).toBe(200);
+      expect((await get(secondaryDenied.url)).status).toBe(404);
+      expect((await get(datasetPolicy.url)).status).toBe(404);
+      expect((await get(describePolicy.url)).status).toBe(404);
+      await migrator.query("update catalog_node set datasets=$2 where id=$1", [
+        metricId,
+        saved.rows[0]?.datasets,
+      ]);
+      expect((await get(policy.url)).status).toBe(404);
+    } finally {
+      await migrator.query("update catalog_node set datasets=$2 where id=$1", [
+        metricId,
+        saved.rows[0]?.datasets,
+      ]);
+      secondaryDenied.close();
+    }
+
+    page.sections = [{ blocks: [{ metric_list: {} }] }];
+    const catalogDigest = createHash("sha256").update(randomUUID()).digest();
+    for (const seen of [[], ["ecommerce_sales"], []]) {
+      await pool.query(
+        "select page_preview_observe_catalog($1,$2,now()+interval '5 minutes')",
+        [catalogDigest, seen],
+      );
+    }
+    await migrator.query(
+      "update page_preview set catalog_datasets=(select catalog_datasets||array['scope:page-alerts-v1'] from page_preview_catalog_scope where token_digest=$1) where run_id=$2",
+      [catalogDigest, run],
+    );
+    const readable = await get(policy.url);
+    expect(readable.status).toBe(200);
+    expect(Buffer.from(await readable.arrayBuffer())).toEqual(png);
+    expect((await get(describePolicy.url)).status).toBe(404);
+    expect((await get(datasetPolicy.url)).status).toBe(200);
+    await migrator.query(
+      "update page_preview set catalog_datasets=null where run_id=$1",
+      [run],
+    );
+    expect((await get(policy.url)).status).toBe(404);
+  } finally {
+    page.sections = original;
+    pages.record_types = savedTypes;
+    pages.alert_rules = savedRules;
+    policy.close();
+    datasetPolicy.close();
+    describePolicy.close();
+  }
+});
+
+it("lets jobs finish or fail a claimed export once and clears both credentials", async () => {
+  const jobs = new pg.Pool({ connectionString: roleUrl("jobs_rw") });
+  try {
+    for (const outcome of ["done", "failed"]) {
+      const { export_id, app } = await queue();
+      const finish = () =>
+        jobs.query<{ ok: boolean }>("select page_export_finish($1,$2) as ok", [
+          export_id,
+          Buffer.from("%PDF-"),
+        ]);
+      const fail = () =>
+        jobs.query<{ ok: boolean }>(
+          "select page_export_fail($1,'render_failed') as ok",
+          [export_id],
+        );
+      expect((await finish()).rows).toEqual([{ ok: false }]);
+      expect((await fail()).rows).toEqual([{ ok: false }]);
+      const claimed = await jobs.query<{ item: unknown }>(
+        "select page_export_claim($1) as item",
+        [export_id],
+      );
+      const { grant } = z
+        .object({ grant: z.string() })
+        .parse(claimed.rows[0]?.item);
+      const { access_token } = await createPageExportRender(
+        fixture.built.auth,
+      ).exchange(grant);
+      expect((await (outcome === "done" ? finish() : fail())).rows).toEqual([
+        { ok: true },
+      ]);
+      expect((await finish()).rows).toEqual([{ ok: false }]);
+      expect((await fail()).rows).toEqual([{ ok: false }]);
+      expect(
+        (await jobs.query("select page_export_claim($1) as item", [export_id]))
+          .rows,
+      ).toEqual([{ item: null }]);
+      const result = await pool.query(
+        "select status,grant_digest is null and bearer_digest is null and bearer_expires_at is null as cleared from page_export where id=$1",
+        [export_id],
+      );
+      expect(result.rows).toEqual([{ status: outcome, cleared: true }]);
+      expect(
+        (
+          await from(app, "/api/v1/catalog/tree", {
+            headers: { authorization: `Bearer ${access_token}` },
+          })
+        ).status,
+      ).toBe(401);
+    }
+  } finally {
+    await jobs.end();
+  }
+});

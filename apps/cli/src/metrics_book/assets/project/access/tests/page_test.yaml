@@ -1,0 +1,32 @@
+name: PageAudience
+description: A page is seen by its audience's roles, everyone by any role, and admin sees every page.
+tests:
+  - name: An everyone page is seen by any role, a listed page by its roles, and a missing, empty or mistyped audience by admin alone
+    input:
+      principals: [viewer, finance_viewer, stranger, admin]
+      resources:
+        - everyone_page
+        - finance_page
+        - viewer_page
+        - page_without_audience
+        - empty_audience_page
+        - other_string_audience_page
+        - map_audience_page
+      actions: [view, export, delete]
+    expected:
+      - principals: [viewer, finance_viewer, stranger, admin]
+        resources: [everyone_page]
+        actions: &view { view: EFFECT_ALLOW, export: EFFECT_ALLOW }
+      - principals: [finance_viewer, admin]
+        resources: [finance_page]
+        actions: *view
+      - principals: [viewer, admin]
+        resources: [viewer_page]
+        actions: *view
+      - principals: [admin]
+        resources:
+          - page_without_audience
+          - empty_audience_page
+          - other_string_audience_page
+          - map_audience_page
+        actions: *view

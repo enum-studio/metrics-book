@@ -1,0 +1,176 @@
+.alert-rule-builder {
+  max-inline-size: 48rem;
+  min-inline-size: 0;
+  scroll-margin-block-start: var(--space-4);
+}
+
+.alert-rule-builder header p {
+  margin-block: var(--space-1) var(--space-5);
+}
+
+.alert-rule-fields {
+  display: grid;
+  min-inline-size: 0;
+  grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr));
+  gap: var(--space-4);
+}
+
+.alert-rule-fields label {
+  display: grid;
+  min-inline-size: 0;
+  align-content: start;
+  gap: var(--space-1);
+  font-weight: 600;
+}
+
+.alert-rule-fields label span.text-ink-secondary {
+  font-size: var(--type-meta);
+  font-weight: 400;
+}
+
+.alert-rule-fields .field {
+  inline-size: 100%;
+  font-weight: 400;
+}
+
+.alert-rule-wide {
+  grid-column: 1 / -1;
+}
+
+.alert-rule-advanced summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.alert-rule-advanced .alert-rule-fields {
+  margin-block-start: var(--space-3);
+}
+
+.alert-rule-output {
+  display: grid;
+  gap: var(--space-2);
+  margin-block-start: var(--space-5);
+  padding-block-start: var(--space-4);
+  border-block-start: 1px solid var(--mb-border);
+}
+
+.alert-rule-filename {
+  color: var(--mb-ink-secondary);
+  overflow-wrap: anywhere;
+}
+
+.alert-rule-output pre {
+  overflow: auto;
+  border: 1px solid var(--mb-border);
+  border-radius: var(--radius-control);
+  background: var(--mb-surface);
+  padding: var(--space-3);
+}
+
+.alert-rule-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+}
+
+.alert-rule-actions p {
+  flex: 1 1 16rem;
+}
+
+.alert-rule-mode {
+  display: inline-flex;
+}
+
+.alert-rule-mode-note {
+  margin-block: var(--space-2) var(--space-4);
+}
+
+.alert-rule-recipients,
+.alert-rule-delivery {
+  display: grid;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+.alert-rule-delivery legend {
+  margin-block-end: var(--space-2);
+}
+
+.alert-rule-delivery-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+}
+
+.alert-rule-delivery-options label {
+  display: flex;
+  align-items: center;
+  font-weight: 400;
+}
+
+.alert-rule-recipients {
+  margin-block-start: var(--space-4);
+}
+
+.alert-rule-recipients legend {
+  margin-block-end: var(--space-1);
+}
+
+.alert-recipient-picker summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  cursor: pointer;
+}
+
+.alert-recipient-picker summary::-webkit-details-marker {
+  display: none;
+}
+
+.alert-recipient-picker summary svg {
+  flex: none;
+}
+
+.alert-recipient-picker[open] summary svg {
+  rotate: 180deg;
+}
+
+.alert-recipient-panel {
+  display: grid;
+  gap: var(--space-2);
+  margin-block-start: var(--space-1);
+  padding: var(--space-2);
+  border: 1px solid var(--mb-border);
+  border-radius: var(--radius-control);
+  background: var(--mb-surface);
+}
+
+.alert-recipient-panel label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  overflow-wrap: anywhere;
+  border-radius: var(--radius-control);
+  cursor: pointer;
+}
+
+.alert-recipient-panel label:is(:hover, :focus-within) {
+  background: var(--mb-sunken);
+}
+
+.alert-recipient-results {
+  display: grid;
+  gap: var(--space-2);
+  max-block-size: 14rem;
+  overflow: auto;
+}
+
+.alert-recipient-results legend,
+.alert-recipient-panel p {
+  padding-inline: var(--space-2);
+  color: var(--mb-ink-secondary);
+  font-size: var(--type-meta);
+}

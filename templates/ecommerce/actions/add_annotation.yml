@@ -1,0 +1,7 @@
+# template: ecommerce@1
+label: Add annotation
+entity: dim_ecommerce_high_level__dates.calendar_date
+fields:
+  - { name: text, type: text, min: 1, max: 280, required: true }
+target: { records: annotation }
+roles: [admin, sales_viewer]

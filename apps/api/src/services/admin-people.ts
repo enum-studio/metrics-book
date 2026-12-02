@@ -1,0 +1,391 @@
+import type { MetricOwners } from "./metric-owners.js";
+import { isDeepStrictEqual } from "node:util";
+import { assignmentEvidence, grantShape } from "../access/database-access.js";
+import type { AuditLog } from "../audit/audit-log.js";
+import assignmentsSchema from "../access/schemas/assignments.schema.json" with { type: "json" };
+import { calculateJwkThumbprint, type JWK } from "jose";
+import type { Pool } from "pg";
+import { z } from "zod";
+import type { Principal } from "../access/principal.js";
+import { type ProjectAccess } from "../access/project-access.js";
+import { databaseRateLimitStorage } from "../http/rate-limit-storage.js";
+import type { Logger } from "../log.js";
+import {
+  guarded,
+  createOwnActions,
+  type AdminActions,
+} from "./admin-action.js";
+import { createConnections } from "./connections.js";
+import { ServiceError } from "./query.js";
+
+// Old audit rows include plain reasons. Unknown evidence must remain visibly unproven.
+function signInEvidence(reason: string | null) {
+  if (reason === null) return null;
+  let value: unknown;
+  try {
+    value = JSON.parse(reason);
+  } catch (error) {
+    if (error instanceof SyntaxError) return null;
+    throw error;
+  }
+  const parsed = z
+    .object({
+      rules: z.array(z.number()),
+      verified: z.boolean().optional(),
+      rule_definitions: z.array(z.unknown()).optional(),
+      assignments: z.array(assignmentEvidence).optional(),
+    })
+    .safeParse(value);
+  return parsed.success ? parsed.data : null;
+}
+
+const legacyEvidence = z.object({
+  email: z.string().nullable().default(null),
+  domain: z.string().nullable().default(null),
+  idp_group: z.string().nullable().default(null),
+  provider: z.string().optional(),
+  roles: z.array(z.string()),
+  attributes: z.record(z.string(), z.array(z.string())).default({}),
+});
+
+export const accessTestBody = z.strictObject({
+  email: z
+    .string()
+    .regex(new RegExp(assignmentsSchema.items.properties.email.pattern))
+    .max(320),
+});
+export const peopleQuery = z.strictObject({
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+  cursor: z
+    .string()
+    .max(2048)
+    .regex(/^[A-Za-z0-9_-]+$/)
+    .refine(
+      (value) =>
+        Buffer.from(value, "base64url").toString("base64url") === value &&
+        !Buffer.from(value, "base64url").includes(0),
+    )
+    .optional(),
+});
+export const peoplePage = z.object({
+  people: z.array(
+    z.object({
+      id: z.string().nullable(),
+      email: z.string(),
+      title: z.string().nullable(),
+      verified: z.boolean().nullable(),
+      suspended: z.boolean(),
+      access_now: z.enum(["allow", "deny"]).nullable(),
+      roles: z.array(z.string()),
+      rules: z.array(z.number()),
+      rule_matches: z.array(
+        z.object({
+          rule: z.number(),
+          matcher: z
+            .union([
+              z.object({ email: z.string(), provider: z.string().optional() }),
+              z.object({ domain: z.string(), provider: z.string().optional() }),
+              z.object({ idp_group: z.string(), provider: z.string() }),
+            ])
+            .nullable(),
+        }),
+      ),
+      assignments: z.array(assignmentEvidence).optional(),
+      last_sign_in: z.iso.datetime().nullable(),
+      decision: z.string().nullable(),
+    }),
+  ),
+  next_cursor: z.string().nullable(),
+});
+export const accessTestResult = z.object({
+  first_sign_in_requires: z.array(z.literal("email_verified")),
+  definite: z.boolean(),
+  summary: z.string(),
+  rules: z.array(
+    z.object({
+      rule: z.number(),
+      assignment_id: z.uuid().optional(),
+      revision: z.string().optional(),
+      matcher: z.record(z.string(), z.string()),
+      roles: z.array(z.string()),
+      attributes: z.record(z.string(), z.array(z.string())),
+      outcome: z.enum(["matches", "conditional", "no_match"]),
+      requires: z.array(z.string()),
+    }),
+  ),
+});
+export const serviceAccountsResult = z.object({
+  service_accounts: z.array(
+    z.object({
+      name: z.string(),
+      owner: z.string(),
+      roles: z.array(z.string()),
+      max_key_age_days: z.number(),
+      keys: z.array(
+        z.object({
+          kind: z.string(),
+          id: z.string(),
+          fingerprint: z.string(),
+          age_days: z.number(),
+          last_used_at: z.string().nullable(),
+          rotation_due_days: z.number(),
+        }),
+      ),
+    }),
+  ),
+});
+
+export function createAdminPeople(deps: {
+  pool: Pool;
+  access: ProjectAccess;
+  act: AdminActions;
+  logger: Logger;
+  audit: AuditLog;
+  metricOwners: MetricOwners;
+}) {
+  const { pool, access, act } = deps;
+  const rate = databaseRateLimitStorage(pool, deps.logger);
+  const run = <T>(
+    principal: Principal,
+    requestId: string,
+    action: string,
+    work: () => Promise<T>,
+  ) =>
+    guarded(() =>
+      act({
+        principal,
+        requestId,
+        action,
+        permission: "read_audit",
+        resourceId: action,
+        forbidden:
+          "This operation needs a person with the admin role. Ask an admin.",
+        detail: () => Promise.resolve(undefined),
+        work,
+        reasonOf: () => "completed",
+      }),
+    );
+  return {
+    title: (
+      principal: Principal,
+      requestId: string,
+      email: string,
+      body: unknown,
+    ) => {
+      return deps.metricOwners.title(principal, requestId, email, body);
+    },
+    people: (principal: Principal, requestId: string, query: unknown) =>
+      run(principal, requestId, "list_people", async () => {
+        const parsed = peopleQuery.safeParse(query);
+        if (!parsed.success)
+          throw new ServiceError(
+            400,
+            "invalid_body",
+            "Use limit from 1 to 200 and the previous next_cursor.",
+            undefined,
+            {
+              field: "query",
+              rule: "limit is an integer from 1 to 200; cursor is a previous next_cursor",
+              suggestion: "Omit limit and cursor for the first page.",
+            },
+          );
+        const { limit, cursor } = parsed.data;
+        const { rows } = await pool.query<{
+          id: string | null;
+          email: string;
+          title: string | null;
+          facts: Record<string, unknown> | null;
+          last_sign_in: Date | null;
+          reason: string | null;
+          decision: string | null;
+          current_access: unknown;
+        }>(
+          `with latest as (select distinct on (principal_id) principal_id, at, reason, decision
+         from audit_event where action = 'sign_in' and principal_id !~ '^sha256:[0-9a-f]{64}$' order by principal_id, at desc, id desc)
+         select u.id, access_person(u.id) as current_access, coalesce(u.email, a.principal_id) as email, case when u.id is not null then jsonb_build_object('email', u.email, 'emailVerifiedAtSignIn', u.email_verified_at_sign_in, 'domainVerified', u.domain_verified, 'groups', u.groups, 'provider', u.provider, 'banned', u.banned) end as facts,
+           t.title, a.at as last_sign_in, a.reason, a.decision from "user" u
+         full join latest a on a.principal_id = u.email
+         left join person_title t on t.email=access_fold(coalesce(u.email,a.principal_id))
+         where ($2::text is null or coalesce(u.email, a.principal_id) > $2)
+         order by coalesce(u.email, a.principal_id) limit $1`,
+          [
+            limit + 1,
+            cursor === undefined
+              ? null
+              : Buffer.from(cursor, "base64url").toString(),
+          ],
+        );
+        // Historical file-era snapshots remain displayable only while an identical
+        // database grant exists. They never confer admission or current roles.
+        const declarations = z.array(assignmentEvidence).parse(
+          (
+            await pool.query(
+              `select id::text,revision::text,email,domain,idp_group,provider,roles,attributes
+          from access_assignment where state='active' and (expires_at is null or expires_at>now())`,
+            )
+          ).rows,
+        );
+        return {
+          people: rows.slice(0, limit).map((row) => {
+            const evidence = signInEvidence(row.reason);
+            const current = z
+              .object({ assignments: z.array(assignmentEvidence) })
+              .parse(row.current_access);
+            const roles = grantShape.parse(row.current_access).roles;
+            return {
+              id: row.id,
+              email: row.email,
+              title: row.title,
+              suspended: row.facts?.banned === true,
+              access_now:
+                row.id === null ? null : roles.length > 0 ? "allow" : "deny",
+              assignments: evidence?.assignments ?? [],
+              roles,
+              rules: evidence?.rules ?? [],
+              rule_matches: (evidence?.rules ?? []).map((rule, position) => {
+                const previous = evidence?.assignments?.[position];
+                const historical = legacyEvidence.safeParse(
+                  evidence?.rule_definitions?.[position],
+                );
+                const live =
+                  previous === undefined
+                    ? historical.success
+                      ? declarations.find((assignment) =>
+                          isDeepStrictEqual(
+                            legacyEvidence.parse(assignment),
+                            historical.data,
+                          ),
+                        )
+                      : undefined
+                    : current.assignments.find(
+                        (assignment) =>
+                          assignment.id === previous.id &&
+                          assignment.revision === previous.revision,
+                      );
+                return {
+                  rule,
+                  matcher:
+                    live === undefined
+                      ? null
+                      : {
+                          ...(live.email === null ? {} : { email: live.email }),
+                          ...(live.domain === null
+                            ? {}
+                            : { domain: live.domain }),
+                          ...(live.idp_group === null
+                            ? {}
+                            : { idp_group: live.idp_group }),
+                          ...(live.provider === "dev"
+                            ? {}
+                            : { provider: live.provider }),
+                        },
+                };
+              }),
+              verified: evidence?.verified ?? null,
+              last_sign_in: row.last_sign_in?.toISOString() ?? null,
+              decision: row.decision,
+            };
+          }),
+          next_cursor:
+            rows.length > limit
+              ? Buffer.from(rows[limit - 1]?.email ?? "").toString("base64url")
+              : null,
+        };
+      }),
+    accessTest: (principal: Principal, requestId: string, body: unknown) =>
+      run(principal, requestId, "test_access", async () => {
+        const counted = await rate.consume(`access_test:${principal.id}`, {
+          window: 60,
+          max: 20,
+        });
+        if (!counted.allowed)
+          throw new ServiceError(
+            429,
+            "rate_limited",
+            "Wait before testing another address.",
+            counted.retryAfter ?? 1,
+          );
+        const parsed = accessTestBody.safeParse(body);
+        if (!parsed.success)
+          throw new ServiceError(
+            400,
+            "invalid_body",
+            "Send a JSON object with a valid email address.",
+            undefined,
+            {
+              field: "email",
+              rule: "email must be a valid address of at most 320 characters",
+              suggestion: 'Send {"email":"person@example.com"}.',
+            },
+          );
+        const { rows } = await pool.query<{ preview: unknown }>(
+          "select access_preview($1) as preview",
+          [parsed.data.email],
+        );
+        return accessTestResult.parse(rows[0]?.preview);
+      }),
+    serviceAccounts: (principal: Principal, requestId: string) =>
+      run(principal, requestId, "list_service_accounts", async () => {
+        const { rows } = await pool.query<{
+          account: string;
+          kind: string;
+          fingerprint: string;
+          public_jwk: JWK | null;
+          created_at: Date;
+          last_used_at: Date | null;
+          expires_at: Date | null;
+        }>(
+          `select substr(client_id, 4) as account, 'key_pair' as kind, kid as fingerprint, public_jwk, created_at, last_used_at, null::timestamptz as expires_at from service_account_key where revoked_at is null
+         union all select account, 'api_key', id::text, null::jsonb, created_at, last_used_at, expires_at from service_account_api_key where revoked_at is null`,
+        );
+        const keys = await Promise.all(
+          rows.map(async (row) => ({
+            ...row,
+            id: row.fingerprint,
+            fingerprint:
+              row.public_jwk === null
+                ? row.fingerprint
+                : await calculateJwkThumbprint(row.public_jwk),
+          })),
+        );
+        return {
+          service_accounts: [...access.serviceAccounts.values()].map(
+            (account) => ({
+              name: account.name,
+              owner: account.owner,
+              roles: account.roles,
+              max_key_age_days: account.max_key_age_days,
+              keys: keys
+                .filter((row) => row.account === account.name)
+                .map((row) => ({
+                  kind: row.kind,
+                  id: row.id,
+                  fingerprint: row.fingerprint,
+                  age_days: Math.floor(
+                    (Date.now() - row.created_at.getTime()) / 86400000,
+                  ),
+                  last_used_at: row.last_used_at?.toISOString() ?? null,
+                  rotation_due_days: Math.floor(
+                    (Math.min(
+                      row.created_at.getTime() +
+                        account.max_key_age_days * 86400000,
+                      row.expires_at?.getTime() ?? Infinity,
+                    ) -
+                      Date.now()) /
+                      86400000,
+                  ),
+                })),
+            }),
+          ),
+        };
+      }),
+    own: (principal: Principal) =>
+      createConnections({
+        pool,
+        access,
+        ownerId: principal.id,
+        act: createOwnActions(deps.audit),
+      }),
+  };
+}
+export type AdminPeople = ReturnType<typeof createAdminPeople>;

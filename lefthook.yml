@@ -1,0 +1,8 @@
+# Install the hook once per checkout with `pnpm exec lefthook install`. Both
+# commands are the CLI's own, so the hook and `mb check` can not drift apart.
+pre-commit:
+  jobs:
+    - name: format
+      run: uv run mb fmt --check
+    - name: check
+      run: uv run mb check --staged

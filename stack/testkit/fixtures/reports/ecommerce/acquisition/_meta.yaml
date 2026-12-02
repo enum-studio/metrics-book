@@ -1,0 +1,7 @@
+apps:
+  acquisition.html:
+    name: Acquisition
+    audience: [viewer]
+    owner: data@example.com
+    template: ecommerce@1
+    order: 3

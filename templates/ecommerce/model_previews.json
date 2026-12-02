@@ -1,0 +1,480 @@
+{
+  "dim_conversion_rates_base__exchange_rates": [
+    "exchange_rate_date",
+    "base_currency_code",
+    "currency_code",
+    "exchange_rate_published_date",
+    "is_carried_forward_exchange_rate"
+  ],
+  "dim_customers_base__customers": [
+    "customer_id",
+    "customer_created_timestamp",
+    "customer_created_date",
+    "customer_country_code",
+    "has_marketing_consent"
+  ],
+  "dim_ecommerce_high_level__dates": ["calendar_date"],
+  "dim_products_base__products": [
+    "product_category",
+    "product_subcategory",
+    "is_gift_card"
+  ],
+  "dim_products_base__variants": [
+    "product_title",
+    "sku",
+    "product_category",
+    "product_subcategory",
+    "is_gift_card",
+    "size",
+    "color",
+    "list_price_incl_vat_eur",
+    "unit_cost_excl_vat_eur",
+    "is_active_variant"
+  ],
+  "fct_ecommerce_high_level__acquisition_cohorts": [
+    "cohort_month_start_date",
+    "number_of_cohort_customers",
+    "marketing_spend_excl_vat_eur",
+    "customer_acquisition_cost_excl_vat_eur",
+    "net_sales_within_90_days_per_customer_excl_vat_eur",
+    "net_sales_within_365_days_per_customer_excl_vat_eur",
+    "gross_profit_within_90_days_per_customer_excl_vat_eur",
+    "gross_profit_within_365_days_per_customer_excl_vat_eur"
+  ],
+  "fct_ecommerce_high_level__cohort_months": [
+    "cohort_month_start_date",
+    "number_of_cohort_customers",
+    "number_of_ordering_customers",
+    "net_sales_excl_vat_eur",
+    "cumulative_gross_profit_per_customer_excl_vat_eur",
+    "has_finished_month"
+  ],
+  "fct_ecommerce_high_level__customer_lifetimes": [
+    "customer_first_order_date",
+    "customer_second_order_date",
+    "acquisition_channel",
+    "number_of_orders_within_90_days",
+    "number_of_orders_within_365_days",
+    "net_sales_within_90_days_excl_vat_eur",
+    "net_sales_within_365_days_excl_vat_eur",
+    "gross_profit_within_90_days_excl_vat_eur"
+  ],
+  "fct_ecommerce_high_level__daily_campaign_results": [
+    "ad_spend_date",
+    "platform",
+    "campaign_type",
+    "channel",
+    "is_paid_ads",
+    "marketing_spend_excl_vat_eur",
+    "platform_conversion_value_excl_vat_eur",
+    "attributed_net_sales_excl_vat_eur"
+  ],
+  "fct_ecommerce_high_level__order_line_profits": [
+    "is_first_order",
+    "order_created_date",
+    "is_return_window_open",
+    "is_cancelled_order",
+    "is_sold_item",
+    "product_category",
+    "net_sales_excl_vat_eur",
+    "refunds_excl_vat_eur"
+  ],
+  "fct_ecommerce_high_level__variant_days": [
+    "calendar_date",
+    "stock_counted_date",
+    "is_variant_for_sale",
+    "unit_cost_excl_vat_eur",
+    "stock_value_at_cost_excl_vat_eur",
+    "is_out_of_stock",
+    "units_sold_in_last_28_days",
+    "is_dead_stock"
+  ],
+  "fct_inventory_base__stock_receipts": [
+    "stock_received_date",
+    "received_units",
+    "unit_cost_excl_vat_eur"
+  ],
+  "fct_inventory_base__stock_snapshots": [
+    "stock_snapshot_date",
+    "unit_cost_excl_vat_eur",
+    "stock_value_at_cost_excl_vat_eur",
+    "is_out_of_stock"
+  ],
+  "fct_marketing_base__ad_spend": [
+    "ad_spend_date",
+    "platform",
+    "campaign_type",
+    "channel",
+    "is_paid_ads",
+    "marketing_spend_excl_vat_eur",
+    "platform_conversion_value_excl_vat_eur"
+  ],
+  "fct_orders_base__customer_months": [
+    "month_start_date",
+    "customer_first_order_date",
+    "has_order_in_month",
+    "is_active_customer"
+  ],
+  "fct_orders_base__order_costs": [
+    "order_created_date",
+    "is_cancelled_order",
+    "order_cost_type",
+    "order_cost_excl_vat_eur"
+  ],
+  "fct_orders_base__order_lines": [
+    "quantity",
+    "vat_rate",
+    "order_created_date",
+    "sales_channel",
+    "shipping_country_code",
+    "is_cancelled_order",
+    "is_gift_card",
+    "is_sold_item",
+    "is_full_price_item",
+    "gross_sales_excl_vat_eur"
+  ],
+  "fct_orders_base__orders": [
+    "is_identified_customer",
+    "order_created_date",
+    "sales_channel",
+    "is_online_shop_order",
+    "channel",
+    "is_ad_order",
+    "shipping_country_code",
+    "is_cancelled_order"
+  ],
+  "fct_orders_base__refund_lines": [
+    "refund_created_date",
+    "refunded_quantity",
+    "refund_excl_vat_eur",
+    "order_created_date",
+    "is_cancelled_order",
+    "is_sold_item"
+  ],
+  "fct_orders_base__returns": [
+    "order_created_date",
+    "is_sold_item",
+    "return_requested_date",
+    "return_status",
+    "is_returned_item",
+    "returned_quantity",
+    "returned_gross_sales_excl_vat_eur",
+    "return_costs_excl_vat_eur"
+  ],
+  "fct_planning_base__daily_targets": ["metric_name", "series", "target_date"],
+  "fct_planning_base__targets": ["metric_name", "series", "month_start_date"],
+  "fct_service_base__complaints": [
+    "complaint_created_date",
+    "complaint_category",
+    "contact_channel",
+    "time_to_first_response_in_hours",
+    "time_to_resolve_in_hours"
+  ],
+  "fct_stores_base__daily_store_visits": ["store_visit_date"],
+  "fct_web_analytics_base__daily_sessions": [
+    "session_date",
+    "channel",
+    "device"
+  ],
+  "int_conversion_rates_base__fill_every_date": [
+    "exchange_rate_date",
+    "base_currency_code",
+    "currency_code",
+    "exchange_rate_published_date",
+    "is_carried_forward_exchange_rate"
+  ],
+  "int_ecommerce_high_level__calculate_abc_grades": [
+    "is_variant_for_sale",
+    "net_sales_excl_vat_eur"
+  ],
+  "int_ecommerce_high_level__calculate_daily_variant_movements": [
+    "calendar_date",
+    "net_sales_after_refunds_excl_vat_eur"
+  ],
+  "int_ecommerce_high_level__calculate_expected_return_rates": [
+    "product_category",
+    "shipping_country_code",
+    "month_start_date"
+  ],
+  "int_ecommerce_high_level__calculate_order_profits": [
+    "order_created_date",
+    "net_sales_excl_vat_eur",
+    "gross_profit_excl_vat_eur"
+  ],
+  "int_ecommerce_high_level__create_variant_days": [
+    "calendar_date",
+    "stock_counted_date",
+    "unit_cost_excl_vat_eur",
+    "is_out_of_stock",
+    "net_sales_after_refunds_excl_vat_eur",
+    "data_start_date"
+  ],
+  "int_ecommerce_high_level__find_order_line_unit_costs": [
+    "order_created_date",
+    "shipping_country_code",
+    "is_first_order",
+    "is_cancelled_order",
+    "is_sold_item",
+    "unsent_quantity",
+    "returned_quantity",
+    "net_sales_excl_vat_eur"
+  ],
+  "int_orders_base__calculate_order_deliveries": [
+    "time_to_ship_in_hours",
+    "is_delivered_order",
+    "is_delivered_on_time",
+    "time_to_deliver_in_days",
+    "is_failed_delivery",
+    "shipping_cost_excl_vat_eur",
+    "packaging_cost_excl_vat_eur"
+  ],
+  "int_orders_base__calculate_order_line_amounts": [
+    "order_created_date",
+    "sales_channel",
+    "shipping_country_code",
+    "is_cancelled_order",
+    "is_gift_card",
+    "gross_sales_excl_vat_eur",
+    "net_sales_excl_vat_eur",
+    "discounts_excl_vat_eur"
+  ],
+  "int_orders_base__calculate_order_line_refunds_and_returns": [
+    "refunded_quantity",
+    "unsent_quantity",
+    "refunds_excl_vat_eur",
+    "returned_quantity"
+  ],
+  "int_orders_base__calculate_refund_line_amounts": [
+    "refund_created_date",
+    "refunded_quantity",
+    "refund_excl_vat_eur"
+  ],
+  "int_orders_base__find_first_orders": [
+    "customer_first_order_date",
+    "customer_second_order_date"
+  ],
+  "stg_conversion_rates_base__rates": [
+    "exchange_rate_published_date",
+    "base_currency_code",
+    "currency_code"
+  ],
+  "stg_conversion_rates_base__sample_ecommerce_rates": [
+    "exchange_rate_published_date",
+    "base_currency_code",
+    "currency_code",
+    "exchange_rate"
+  ],
+  "stg_customers_base__customers": [
+    "customer_created_date",
+    "customer_country_code",
+    "has_marketing_consent"
+  ],
+  "stg_customers_base__sample_ecommerce_customers": [
+    "customer_created_date",
+    "customer_country_code",
+    "has_marketing_consent"
+  ],
+  "stg_inventory_base__inventory_snapshots": [
+    "stock_snapshot_date",
+    "units_on_hand",
+    "unit_cost_excl_vat_eur"
+  ],
+  "stg_inventory_base__sample_ecommerce_inventory_snapshots": [
+    "stock_snapshot_date",
+    "units_on_hand",
+    "unit_cost_excl_vat_eur"
+  ],
+  "stg_inventory_base__sample_ecommerce_stock_receipts": [
+    "stock_received_date",
+    "received_units",
+    "unit_cost_excl_vat_eur"
+  ],
+  "stg_inventory_base__stock_receipts": [
+    "stock_received_date",
+    "received_units",
+    "unit_cost_excl_vat_eur"
+  ],
+  "stg_marketing_base__ad_spend": [
+    "ad_spend_date",
+    "platform",
+    "campaign_type",
+    "channel",
+    "is_paid_ads",
+    "impressions",
+    "clicks",
+    "marketing_spend_excl_vat_eur"
+  ],
+  "stg_marketing_base__sample_ecommerce_ad_spend": [
+    "ad_spend_date",
+    "platform",
+    "campaign_type",
+    "channel",
+    "is_paid_ads",
+    "impressions",
+    "clicks",
+    "marketing_spend_excl_vat_eur"
+  ],
+  "stg_orders_base__fulfillments": [
+    "fulfillment_created_date",
+    "delivery_status",
+    "fulfillment_promised_delivery_date",
+    "fulfillment_delivered_date",
+    "shipping_cost_excl_vat_eur",
+    "packaging_cost_excl_vat_eur"
+  ],
+  "stg_orders_base__order_discount_codes": [
+    "discount_code_type",
+    "discount_code_amount_incl_vat_eur"
+  ],
+  "stg_orders_base__order_lines": [
+    "quantity",
+    "list_unit_price_incl_vat_eur",
+    "unit_price_incl_vat_eur",
+    "discount_incl_vat_eur",
+    "vat_rate",
+    "is_gift_card"
+  ],
+  "stg_orders_base__orders": [
+    "order_created_date",
+    "sales_channel",
+    "is_online_shop_order",
+    "currency_code",
+    "shipping_country_code",
+    "is_cancelled_order",
+    "is_test_order",
+    "subtotal_incl_vat_eur"
+  ],
+  "stg_orders_base__refund_lines": [
+    "refunded_quantity",
+    "refund_incl_vat_eur",
+    "refund_vat_eur"
+  ],
+  "stg_orders_base__refunds": [
+    "refund_created_date",
+    "shipping_refund_incl_vat_eur"
+  ],
+  "stg_orders_base__returns": [
+    "return_requested_date",
+    "returned_quantity",
+    "return_status",
+    "return_shipping_cost_excl_vat_eur",
+    "return_handling_cost_excl_vat_eur"
+  ],
+  "stg_orders_base__sample_ecommerce_fulfillments": [
+    "fulfillment_created_date",
+    "delivery_status",
+    "fulfillment_promised_delivery_date",
+    "fulfillment_delivered_date",
+    "shipping_cost_excl_vat_eur",
+    "packaging_cost_excl_vat_eur"
+  ],
+  "stg_orders_base__sample_ecommerce_order_lines": [
+    "quantity",
+    "list_unit_price_incl_vat_eur",
+    "unit_price_incl_vat_eur",
+    "discount_incl_vat_eur",
+    "vat_rate",
+    "is_gift_card"
+  ],
+  "stg_orders_base__sample_ecommerce_orders": [
+    "order_created_date",
+    "sales_channel",
+    "is_online_shop_order",
+    "currency_code",
+    "shipping_country_code",
+    "is_cancelled_order",
+    "is_test_order",
+    "subtotal_incl_vat_eur"
+  ],
+  "stg_orders_base__sample_ecommerce_orders_discount_codes": [
+    "discount_code_type",
+    "discount_code_amount_incl_vat_eur"
+  ],
+  "stg_orders_base__sample_ecommerce_refunds": [
+    "refund_created_date",
+    "shipping_refund_incl_vat_eur"
+  ],
+  "stg_orders_base__sample_ecommerce_refunds_refund_lines": [
+    "refunded_quantity",
+    "refund_incl_vat_eur",
+    "refund_vat_eur"
+  ],
+  "stg_orders_base__sample_ecommerce_returns": [
+    "return_requested_date",
+    "returned_quantity",
+    "return_status",
+    "return_shipping_cost_excl_vat_eur",
+    "return_handling_cost_excl_vat_eur"
+  ],
+  "stg_planning_base__budget": [
+    "metric_name",
+    "series",
+    "month_start_date",
+    "target_value"
+  ],
+  "stg_planning_base__sample_ecommerce_budget": [
+    "metric_name",
+    "series",
+    "month_start_date",
+    "target_value"
+  ],
+  "stg_products_base__products": [
+    "product_category",
+    "product_subcategory",
+    "is_gift_card"
+  ],
+  "stg_products_base__sample_ecommerce_products": [
+    "product_category",
+    "product_subcategory",
+    "is_gift_card"
+  ],
+  "stg_products_base__sample_ecommerce_variants": [
+    "size",
+    "color",
+    "list_price_incl_vat_eur",
+    "unit_cost_excl_vat_eur",
+    "is_active_variant"
+  ],
+  "stg_products_base__variants": [
+    "size",
+    "color",
+    "list_price_incl_vat_eur",
+    "unit_cost_excl_vat_eur",
+    "is_active_variant"
+  ],
+  "stg_service_base__complaints": [
+    "complaint_created_date",
+    "complaint_category",
+    "contact_channel"
+  ],
+  "stg_service_base__sample_ecommerce_complaints": [
+    "complaint_created_date",
+    "complaint_category",
+    "contact_channel"
+  ],
+  "stg_stores_base__sample_ecommerce_store_visits": [
+    "store_visit_date",
+    "store_visits"
+  ],
+  "stg_stores_base__store_visits": ["store_visit_date", "store_visits"],
+  "stg_web_analytics_base__sample_ecommerce_web_sessions": [
+    "session_date",
+    "channel",
+    "device",
+    "sessions",
+    "sessions_with_add_to_cart",
+    "sessions_with_checkout_started",
+    "sessions_with_purchase",
+    "engaged_sessions"
+  ],
+  "stg_web_analytics_base__web_sessions": [
+    "session_date",
+    "channel",
+    "device",
+    "sessions",
+    "sessions_with_add_to_cart",
+    "sessions_with_checkout_started",
+    "sessions_with_purchase",
+    "engaged_sessions"
+  ]
+}

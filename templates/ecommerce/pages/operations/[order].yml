@@ -1,0 +1,25 @@
+# template: ecommerce@1
+page: Order details
+filters:
+  - period
+  - compare
+sections:
+  - title: Order
+    blocks:
+      - statement:
+          label: fct_orders_base__orders.order_number
+          dataset: ecommerce_sales
+          size: a4
+      - table:
+          rows: fct_orders_base__orders.order
+          columns:
+            - dimension: order_number
+            - dimension: fulfillment_status
+            - total_net_sales_excl_vat
+          actions:
+            - add_order_note
+  - title: Notes and history
+    blocks:
+      - records:
+          type: order_note
+          history: true

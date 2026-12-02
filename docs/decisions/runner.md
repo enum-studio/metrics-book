@@ -1,0 +1,1104 @@
+# The runner's transform, publish and rollback
+
+## Build secret tools with patched Go
+
+The jobs image builds sops v3.13.3 and age v1.3.2 with the digest-pinned
+Go 1.27.3 image for each target architecture. Upstream release binaries embed
+fixable HIGH vulnerabilities. The committed tools/go.mod and go.sum pin the
+module graph, including patched go-jose, crypto, net, text and grpc.
+Go's dependency selection requires crypto v0.58.0 and text v0.43.0 with net v0.62.0.
+Checksum verification refuses lockfile changes. Builds disable CGO and automatic
+toolchain downloads, trim paths and embed fixed versions without a build ID.
+Only binaries reach the runtime. Project images keep their existing copy paths.
+The Python lock already supplies msgpack 1.2.3, urllib3 2.8.0 and setuptools
+84.2.1; dlt brings setuptools into the runtime. Both core runtimes install the
+patched zlib from the signed 20261119 Debian snapshot.
+
+This stops being right when sops and age releases use patched Go and libraries.
+Then return to checksummed release downloads.
+
+## Project Python packages
+
+Optional `pipelines/requirements.lock` adds hashed PyPI wheels to the load child.
+One wheel added 862,359 bytes to a 1,066,864,999-byte image in a real build.
+A review measured 353 MB for facebook-business, google-ads and
+google-api-python-client together. This is an image-size measurement, not a
+supported-source list; package versions and dependency choices change its cost.
+Locks resolve for both Linux architectures using the image's Python minor.
+Different dependency sets refuse; pip reads only canonical parser output.
+
+The core runtime removes system pip, its metadata and its three launchers.
+Project builds mount only pip's module read-only from the same digest-pinned
+Python base during wheel installation. Neither runtime retains that mount.
+This keeps Python isolation, pip isolation, hashes, wheels only, no dependency
+resolution, no cache, the fixed PyPI index and root-owned target permissions.
+Pip's vulnerable vendored copies remain build-only; no build backend runs.
+This stops being right when a pipeline needs an sdist, conflicts with a core pin,
+needs another Python minor or the mounted installer cannot enforce these controls.
+Reassess the pinned installer then; keep its vendored packages out of the runtime.
+
+## Wait for the api's migrations
+
+The worker checks for `job_request` every two seconds before enqueueing its
+deploy catalog request. The api owns migrations. After 300 seconds without
+the table, the worker exits with one error line and lets its restart policy
+try again. Compose health dependencies can leave jobs in Created after a slow
+migration, and Railway has no depends_on. Waiting in the worker covers both.
+This stops being right when the api's migration process publishes a readiness
+contract shared by every deployment target, or migrations need more than 300
+seconds between retries.
+
+`mb dev up` requests sample data unless a chain has passed, still holds its
+run lock or has an untaken request. A failed or killed first chain is retried
+on the next start. An unchanged jobs container is preserved only with a cached
+build: a rebuilt project image can replace jobs and interrupt a chain.
+Schedules and production requests do not use this development retry condition.
+
+## Phase 7 evidence and deletion authority
+
+The worker records dlt resources and dbt models in run history. Saved build
+bundles hold compiled SQL and run_results, with a SHA-256 in the dbt build
+step. Their root is worker-private on jobs' build volume, never mounted by
+api. Exact raw/JSON-escaped matches against known secrets refuse writing;
+encoded variants can pass. Trusted worker code with filesystem access and
+jobs_rw can rewrite both evidence and digest; the DB role alone changes history.
+
+The earlier dlt-plus-run-history ownership inference and previous tagged-view
+removal were replaced on 2 November 2026. Only the reviewed
+`warehouse_drops.yml` list authorizes deletion. dlt metadata identifies tables
+inside a listed schema; it never grants DROP authority over another schema.
+Template removal writes exact inventory names into that list atomically with
+its file changes. Tags and previous manifests alone authorize no drop.
+
+After a successful build, publish and catalog at the same SHA, prune applies
+each entry under the run/build locks. Identifiers are quoted and every DROP
+uses RESTRICT, never CASCADE. Each entry is one warehouse transaction. An app
+evidence write can fail after warehouse commit; no cross-database atomicity is
+claimed. A later pass observes absent objects and records completion.
+`docs/decisions/templates.md` describes blockers, one-shot IDs and reload loss.
+
+Plans and bundles are raw build data. Current diagnostics use plain EXPLAIN;
+any later route that executes or serves raw build diagnostics needs explicit
+raw-data authorization, audit and a real authorization test. The API report
+reader trusts the runner's redacted scalar result, not files on its own mount.
+
+These decisions stop being right when deletion no longer follows reviewed git,
+or worker-written evidence must survive compromise of jobs_rw. That requires
+separate evidence authority before expanding access.
+
+## Worker and step identities
+
+**The jobs worker and scheduler run as uid 1001; project steps run as uid 1000.** Decided by Martin on 2026-11-02. A project step previously shared the
+worker's provider key, writable crontab and signal permissions. It could start
+a process through supercronic outside descendant cleanup and read later steps'
+secrets while its run passed.
+
+Jobs starts as root with CHOWN, SETUID, SETGID, KILL and SETPCAP. Its entrypoint runs
+only installed core code with Python's isolated mode before dropping root.
+Two setpriv execs first establish inheritance, then empty the bounding set
+and enter 1001:1000. CHOWN migrates only the pinned marts root and is then
+dropped. Only SETUID, SETGID and KILL remain effective, permitted,
+inheritable and ambient. No project code runs as root. no-new-privileges stays
+on. Each project step clears inheritance and ambient capabilities before
+entering 1000:1000; all five capability sets are empty after exec.
+Both image builds strip setuid and setgid bits from regular files. Only the
+shared build and marts directories retain setgid. Worker reads of step output
+open every parent directory and the file with O_NOFOLLOW, require a regular
+file and cap each read at 32 MiB. This also covers catalog and dlt reports,
+serving history and benchmark markers, preventing symlink reads as the worker.
+
+KILL lets the worker target descendants. Broad cleanup runs only in the core
+`lane_reaper` with no groups or capabilities, as uid 1000 and uid 1002 for build
+and existing previews, or uid 1003 for sync. The initial-host-PID-namespace guard
+remains. UID 1001 never broadcasts. `LaneCleanup.quiescent` must be true before
+locks are released or `supervise` restarts only the failed lane. Unproved cleanup
+parks that lane with its locks and alerts, keeping the peer alive. A lane failure
+never requests an automatic shared-container restart.
+
+Direct lane commands keep a non-dumpable uid 1001 console parent, like
+`supervise`. It retains the initial environment for the lane child's lifetime.
+The non-dumpable uid 1001 child starts with its final allowlisted environment.
+Its fixed isolated module argv carries only the descriptor for a private pipe.
+The pipe carries at most 64 KiB of JSON strings before the child imports the CLI.
+The child runs in its own process group and receives each forwarded SIGINT,
+SIGTERM, SIGHUP and SIGQUIT once. The parent returns the child's exit status.
+The parent alone holds a private lifeline pipe writer for its lifetime and
+never writes to it. Before CLI import, the child validates the read end,
+clears inheritance and starts a daemon watcher. EOF sends SIGTERM directly to
+the main thread on every platform, including when the parent dies before the
+thread starts. The normal stop path cleans descendants and releases locks
+only after proving quiescence.
+This stops being right when the supervisor's initial environment must be hidden
+from trusted uid 1001 code, which needs a stronger process boundary.
+
+Supercronic has no secrets or capabilities. Its crontab is
+0600 inside a worker-owned 0700 directory, beside the private request socket.
+Provider files must be owned by uid 1001 with mode 0400 and mounted read-only.
+
+Build remains owned by uid 1000. The marts root belongs to 1001:1000 at mode
+3770: the 2770 Martin decided on 2026-11-18 plus the sticky bit. Steps retain
+group write access to create entries, and rename or remove only those they own,
+so a published folder cannot be moved away. They cannot change root controls.
+The trusted serve_init bootstrap migrates a legacy root before prepare-serving,
+with CHOWN, SETUID, SETGID and SETPCAP dropped before its wrapper or command.
+Every root mbr, with_secrets.sh jobs or observer exec repeats this pinned setup.
+The default ACL governs marts, restricted by creation mode. Only temporary directories that project
+steps use are shared with that group. Scheduler state and durable evidence
+remain private to the worker. Newly created evidence directories remove the
+inherited setgid bit before the unchanged 0700 owner check.
+
+Backups are uid 1001's alone: directory 0700, members 0600. Project steps
+cannot inspect, plant, replace or delete an archive. Maintenance pipelines
+keep uid 1001 and clear every capability. age and pg_dump are installed core
+tools, run no project code and need the private output path. The worker creates
+the staged 0600 file, and age opens that path as the same uid. No descriptor
+handoff is needed. Keeping them on 1001 avoids granting project steps access
+to that path or the backup database credential. Existing ownership and mode
+checks remain unchanged.
+
+Dev uses a separate named backup volume seeded from the image's uid 1001
+directory. Production binds need the ownership change in
+`docs/operations/backup-restore.md`. Restore runs no project code, so its
+single uid is 1001 with no capabilities and a read-only backup mount; it needs
+no worker/step split.
+
+This stops being right if project jobs become untrusted in-process code,
+maintenance tools load project plugins, steps need another privilege, or steps
+must be isolated from each other's current credentials and shared warehouse
+files. Those cases need separate containers or another stronger boundary.
+
+The isolated sync contract reserves uid/gid 1003; Phase 8's renderer stays
+1002:1002. `sync_command` uses isolated core imports, and `protect_sync_process`
+checks all capability sets, groups and non-dumpability before receiving scoped
+credentials over a pipe. `private_sync_state` requires 0700 state under protected
+ancestors. `Warehouse.read_published` supplies read-only inputs under API-issued
+Postgres grants after Cerbos and decision audit, with a final lease handoff check.
+`sync_sender.SyncSender` alone performs reviewed public HTTPS upserts. These
+component contracts add no network or row-bearing API path. issue 16 owns
+activation and the end-to-end proofs carried to it; issue 17 owns the combined
+integration proof. Required
+data-owner review still covers trusted project jobs with worker privileges.
+
+**A DuckDB profile is recorded for a table model only.** The pre-hook in
+`transform/macros/profiling.sql`, which `mb init` writes, works under dbt-duckdb
+1.11 for a table, and cannot work for an external model, so an external
+model's run step has its execution time and no profile. That is the
+documented behavior, not a fallback.
+
+Found 2026-10-25 with dbt-core 1.12.6, dbt-duckdb 1.11.0 and DuckDB 1.5.6, on
+the fixture project in `stack/runner/tests/jobs/fixtures/`. Holds until the
+next bump of any of the three; `stack/runner/tests/jobs/test_transform.py`
+checks it on every run.
+
+## Why a table works and an external model does not
+
+DuckDB writes `profiling_output` again after every statement on the
+connection that reads data, and keeps only the last. A `pragma`, `alter`,
+`drop`, `begin` or `commit` does not write it.
+
+- A table is built by one `create table as`, then renamed. Nothing after it
+  writes the file, so the file holds the build: CPU time, peak buffer memory,
+  cardinality.
+- An external model runs `create table as`, then `select count(*)` on that
+  table, then `copy ... to '<model>.parquet'`. The file ends up holding the
+  copy, which says how long writing Parquet took and nothing about the
+  model's SQL. Recording it as the model's profile would mislead, so the hook
+  skips external models.
+- dbt-duckdb opens a new connection (a new DuckDB cursor, with its own
+  settings) for each node, so the next model or test never writes into a
+  model's profile, and no post-hook is needed to turn profiling off.
+
+The step's `detail.profile` holds the profile's totals. The operator tree is
+left out (`mb ops explain` gives plans), and so is the SQL, which the manifest
+already holds.
+
+## The dbt contract gains MB_RUN_PROFILES_DIR
+
+The runner sets it to `profiles/` in the run's temporary directory; the hook
+writes `<unique_id>.json` there. Where it is unset, as in `dev_build.sh`, a
+parse or `mb check`, nothing is profiled: there is no run to record it with.
+
+The `dbt_project.yml` that `mb init` writes turns the hook on for every model
+of the project with one line under `models: <project name>:`:
+
+```yaml
++pre-hook: "{{ start_profiling() }}"
+```
+
+It covers the organisation's models and the ones copied in from a template
+alike, since both are the project's own (`docs/decisions/templates.md`). `mb init`
+writes the macro with it.
+
+## Rows
+
+`rows` comes from dbt's adapter response. dbt-duckdb 1.11 reports none (its
+response is only `OK`), so a model's step on duckdb has no rows. dbt-postgres
+reports the rows a table was built with, and -1 for a view, which is recorded
+as none.
+
+## What transform records, and what publish checks
+
+- dbt runs with its target named `prod`, never `dev`: dbt projects branch on
+  `target.name`, and a production run must not take the dev branch.
+- `dbt build` is one step of kind `dbt_build`, measured by `run_step`; each
+  model is a step of kind `dbt_model` named by its `unique_id`, with dbt's own
+  status in `detail.dbt_status`. The whole build and its models have kinds of
+  their own, as `dlt_pipeline` and `dlt_resource` do for dlt, so `mb ops top`
+  never counts the build's time twice.
+- When the build fails, its models are still recorded from
+  `run_results.json`; when dbt stops before running a node, as on a parse
+  error, it writes no results and only the build step is recorded.
+- `publish` serves the run's marts only when the run's last `dbt build` step
+  passed. A mart is written before its tests run, so a run whose test failed
+  has marts that must not be served. `publish` alone, in a run with no build,
+  refuses too.
+- `chain` runs `load`, `transform` and `publish` by name, in one run. The
+  first job that raises ends it and fails the run, so a failed load or build
+  never reaches `publish`, which checks the build again on its own.
+- `publish` and `rollback` confirm the run still holds its locks just before
+  they switch what is served, and raise `LockLost` if not: the next runner
+  fails a run that lost them, so that run must not leave its marts served.
+- `rollback` is recorded as a step of kind `rollback`, whose `detail.run_id`
+  is the run served after it.
+
+## dbt deps
+
+**Open.** transform runs no `dbt deps`. The project's jobs image runs it
+when it is built (`stack/project/jobs.Dockerfile`), which is once per image,
+and `/project` is read-only at run time. Caching the packages under the build
+volume instead needs `packages-install-path` in each project's
+`dbt_project.yml`, since dbt 1.12 takes it from nowhere else.
+
+## The load child's memory
+
+**The load child loads DuckDB from jsonl, and the sample source frees each
+table's rows once dlt has extracted them.** Loading the sample at scale 1,
+the child peaked at 2,583 MiB in the jobs image and was killed at its
+2,560 MiB limit, as the end-to-end test found. It now peaks at 855 to 885 MiB.
+
+Peak resident memory of the load child as `run_step` records it, in MiB, for
+the sample source with end date 2026-06-30 on duckdb:
+
+| scale | before, jobs image | after, jobs image | after, macOS |
+| ----- | ------------------ | ----------------- | ------------ |
+| 0.1   | 1,601              | 425               | 447          |
+| 0.2   | 1,919              | 505               | 520          |
+| 0.5   | 2,461              | 636               | 641          |
+| 1     | 2,583, killed      | 885               | 871          |
+
+At scale 1 on macOS, phase by phase in one process: the imports take
+90 MiB, the generator adds 425 MiB (343 MiB of it the rows, counted object
+by object), dlt's extract and normalize add 60 MiB, and dlt's load into
+DuckDB adds 3,046 MiB.
+
+- **The load.** dlt's default file format for DuckDB is `insert_values`.
+  Its load job sends each file as `INSERT ... VALUES` statements of up to
+  16 MiB, which DuckDB parses inside the child, up to 20 at once (dlt's load
+  workers). With one worker the load still adds 1,745 MiB. From `jsonl`,
+  which DuckDB reads itself, it adds 470 MiB. Each warehouse names its
+  format in `dlt_loader_file_format`, and `load.py` passes it to dlt.
+  Postgres keeps `insert_values`: its own server parses the statements, in
+  the postgres container.
+- **The rows.** `dlt.resource(rows)` kept every list until the child exited,
+  through normalize and load. The source now yields each table from a
+  generator, 1,000 rows a page, which holds the only reference to it. After
+  extract the child's resident memory falls from 537 to 282 MiB.
+
+Neither changes the data. A SHA-256 of every table's rows is unchanged at
+`(42, 0.05)`, `(42, 0.2)` and `(42, 1)` up to 2026-06-30 and `(7, 0.5)` up
+to 2025-12-31. At scale 1, all 15 tables loaded from `jsonl` have the same
+column types and the same rows as from `insert_values`, dlt's own ids aside.
+
+`test_every_pipeline_loads_with_one_step_per_resource` holds the
+child under 720 MiB at scale 0.2. Measured on macOS, the fix peaks at 505 to
+533 MiB, the rows kept through the load give 603 to 632, and `insert_values`
+gives 1,805. Found 2026-10-25 with dlt 1.31.0 and DuckDB 1.5.6; measure
+again when either is bumped.
+
+The sample then grew from two years to three (1,095 days, 85,000 orders at
+scale 1), and the bound moved with it from 576 to 720 MiB. On 2026-10-26 the
+child peaks at 614 to 629 MiB at scale 0.2 (three runs) and 1,067 MiB at scale
+1, both on macOS. The bound is 10% over the highest peak seen at scale 0.2 (656
+MiB), room for run-to-run spread. The table above is the two-year history.
+
+The DuckDB dlt writer loads one file at a time. DuckDB uses
+`warehouse.settings.threads` for the work inside each file load, so a single
+load can still run in parallel.
+
+On Linux ARM64 with 16 CPUs in the process affinity mask, the same DuckDB
+fixture at scale 0.2 and end date 2026-06-30 measured these results.
+
+| Writer settings | Peak RSS (MiB) | Pytest time (s) |
+| --------------- | -------------- | --------------- |
+| Default thread and file concurrency | 986 | 15.31 |
+| Four DuckDB threads, dlt default | 917 | 16.11 |
+| Four DuckDB threads, one dlt file load | 469.2 | 16.86 |
+
+All three runs loaded the same row counts. The last passed the existing
+720 MiB limit.
+
+## The dbt child's memory
+
+DuckDB's dbt profile limits its buffer manager to 1 GiB, leaving room for
+dbt and allocations outside the buffer manager in the 2560 MiB jobs container.
+Without the limit, the Phase 6b scale 1 build was killed with exit -9 in
+both the full end-to-end run and an isolated retry. Dev and runtime profiles
+use the same limit. Recheck the bound when the jobs memory limit changes.
+
+## The postgres server's memory
+
+**The postgres warehouse loads `insert_values` in INSERT statements of at most
+1 MiB, 4 load jobs at once, not `csv` through `COPY`.** Both are set in
+`PostgresWarehouse.dlt_destination()` (`max_query_length`, of which dlt sends
+half, and `max_parallel_load_jobs`); `load.py` knows neither.
+
+A server backend holds about 50 times an INSERT statement's size while it
+parses it: about 800 MiB for one of dlt's default 16 MiB statements. dlt ran
+11 of them at once, and the stack's postgres container was killed at its
+1 GiB limit, as the end-to-end test found. Now the server holds at most 4 MiB
+of statements at once, whatever the scale.
+
+Peak memory of the postgres container in MiB, loading the sample at scale 1
+up to 2026-06-30, with the stack's image, a volume, 1 CPU and the 1g limit.
+Usage is what `docker stats` shows; private is the cgroup's `anon`, the
+backends' own memory. Sampled every 0.25 s; each load took 17 to 20 s.
+
+| dlt loads                 | statements | jobs at once  | usage      | private    |                        |
+| ------------------------- | ---------- | ------------- | ---------- | ---------- | ---------------------- |
+| `insert_values`, defaults | 16 MiB     | 11 seen of 20 | 1,008      | 942        | killed 13 times        |
+| `insert_values`, 1 worker | 16 MiB     | 1             | 952        | 797        | at its limit 911 times |
+| `insert_values`           | 1 MiB      | 12 seen of 20 | 408        | 360        | loaded                 |
+| `insert_values`           | 512 KiB    | 13 seen of 20 | 243        | 196        | loaded                 |
+| `insert_values`, chosen   | 1 MiB      | 4             | 261 to 268 | 134 to 155 | loaded                 |
+| `csv` through `COPY`      | streamed   | 14 seen of 20 | 193        | 34         | rows miscounted        |
+
+The cgroup's `memory.peak` reads 731 to 748 MiB for every load that finished:
+it counts the page cache of the written tables, which the kernel reclaims.
+512 KiB statements measured lower than the chosen limits, but with 20 jobs
+they could hold 20 statements at once; 4 jobs of 1 MiB bound it at any size.
+
+**Why not `csv`.** It measured lowest, and at scale 0.2 it loads the same
+column types and rows as `insert_values`. But dlt 1.31.0's `CsvWriter`
+counts a table's fields as its rows (`sum(len(row) for row in items)`), and
+dlt's main branch still does on 2026-10-25. load records those counts as each
+`dlt_resource` step's rows: customers 7,490 for 1,070 loaded, at scale 0.05.
+When dlt counts csv rows correctly, `csv` through `COPY` is the better format:
+set `dlt_loader_file_format` to it and drop both limits.
+
+The limits change no data. At scale 0.2, all 15 tables loaded this way have
+the same column types and rows as with dlt's defaults, dlt's own ids aside
+(`test_the_sample_loads_the_types_and_rows_dlts_defaults_load`).
+`test_a_load_sends_the_server_at_most_4_mib_of_insert_statements_at_once`
+holds the bound, and `test_every_pipeline_loads_with_one_step_per_resource`
+the recorded rows. Found 2026-10-25 with dlt 1.31.0 and the pgvector pg18
+image; check `CsvWriter` and measure again when either is bumped.
+
+## dbt's memory on duckdb
+
+**A dbt build on duckdb gives DuckDB 1,536 MiB, set in the dbt profile's
+`settings`, not its default of 80% of the container.** The
+default is 2,048 MiB of the `jobs` container's 2,560 MiB. DuckDB fills its budget
+with cached blocks, dbt's own process and DuckDB's untracked memory come on top,
+and the worker shares the container. So the build reached the limit, and whether
+the kernel killed it depended on what else the machine was doing. A killed run
+reports `step dbt build exited with code -9`, and the VM's kernel log says
+`Memory cgroup out of memory: Killed process (dbt)`, at an `anon-rss` of 2,386 MiB.
+
+The sample at scale 1 on duckdb, measured 2026-11-01 at load 10 to 17:
+
+| DuckDB's budget    | `dbt build` peak RSS  | times at the limit | dbt build | run    |
+| ------------------ | --------------------- | ------------------ | --------- | ------ |
+| default, 2,048 MiB | 2,496 MiB             | 753                | 22.0 s    | passed |
+| default, 2,048 MiB | 2,386 MiB when killed | 2,644              |           | killed |
+| 1,536 MiB          | 1,880 MiB             | 0                  | 27.8 s    | passed |
+
+DuckDB spills past its budget to its temp directory, beside the build file on the
+`build` volume. `test_the_dbt_build_stays_under_its_memory_bound` holds the build
+under 2,100 MiB, about 10% over the peak above. Measure again when DuckDB is
+bumped, the sample grows or the `jobs` limit moves.
+
+## Found by the end-to-end test
+
+`stack/e2e` (`mb check --e2e`) found these on 2026-10-25, on
+`build/phases-0-2`. A fixed one names the commit that fixed it; an open one
+stays until it is fixed.
+
+- **Fixed in d0401ba: the project's jobs image had no `secrets.yml`.**
+  `stack/project/jobs.Dockerfile` copied `secrets/` and not `secrets.yml`.
+  Every run reads it first, through `secret_values` and `load_manifest`. The
+  worker died with `SecretsError: /project/secrets.yml is missing` on the
+  first request it took.
+- **Fixed in d0401ba and 9841c34: a failure before the job started left its
+  run `running`.** `run_when_free` called `secret_values` after `begin_run`
+  and outside its `try`. The worker exited, compose restarted it, and the run
+  stayed `running` until another run took the build lock and failed it. Run
+  76adefb7 stayed `running` for 11 minutes, until a run started by hand
+  failed it with "the runner stopped mid-run".
+- **Fixed in 201b20e and e60711b: loading the sample at scale 1 did not fit
+  the jobs container.** The dev overlay sets scale 1, and `jobs` is limited
+  to 2560m. The `sample_ecommerce` step was killed (exit -9) after 21.6 s, at
+  a peak RSS of 2,536 MiB. "The load child's memory" above has the cause.
+- **Fixed in d0401ba: on postgres, the project's jobs image did not build.**
+  The image ran `dbt parse` with `MB_RUN_ID=parse`. The template's
+  `default__marts_schema_name` refuses that value: "MB_RUN_ID must be a run's
+  uuid, got 'parse'". So `mb dev up` stopped before the postgres stack
+  started. The image now parses with the nil uuid.
+- **Fixed in b5770b3: loading scale 1 into the postgres warehouse
+  got postgres OOM-killed.** Found at 8362357 on `build/phases-0-2`, the merge
+  of the scale 1 load fix. Two minutes into the first chain run,
+  three backends were killed by signal 9 in four seconds, and every session
+  ended, the worker's too, so the run stayed `running` ("its database
+  session ended"). At scale 0.1 the same stack passed everything: the chain
+  ran in 56 s, rollback served the first run, and September 2026 reconciled
+  at 25,923.75. "The postgres server's memory" above has the cause.
+
+## The dev anfra server
+
+**`dev_anfra.py serve` is a dev tool with no supervisor, and its anfra sidecar
+can die under load.** It runs `docker run --rm` with no restart policy and no
+healthcheck (`templates/ecommerce/semantic/scripts/dev_anfra.py`). The stack's
+anfra has both: `restart: unless-stopped` and a healthcheck on `anfra status`,
+which exits 1 unless the server and its sidecars answer (`stack/compose.yml`).
+So in dev a dead sidecar stays dead. Stop the server and run `serve` again.
+
+Reported from Phase 3 work in dev. It was not measured: there is no
+recorded load, memory figure or exit status, so the cause is unknown. Do not
+read a failed report load in dev as a fault of the report before restarting.
+
+Stops being right when the cause is found, or when `serve` gets the stack's
+healthcheck and restart.
+
+**`dev_anfra.py serve --port N` publishes anfra on `127.0.0.1:N`, so parallel
+agents do not collide on 7878.** Without `--port` the host port is 7878. Inside
+the container anfra stays on 7878; only the published port moves. The dev build
+lives under the checkout's own `.metrics_book/state/dev/semantic/`, so
+worktrees side by side each have a build and need only different ports.
+`--port` takes digits only; anything else prints the usage and exits 2.
+
+Stops being right when the port is chosen for the caller, such as `--port 0`
+printing the one Docker picked.
+
+## Serve a DuckDB run from its own file
+
+**Each publish writes `serve-<run_id>.duckdb` with views pinned to that run.**
+Martin chose this on 2026-11-02 after the `current` design returned three
+mixed answers and left anfra failing in 11 of 24 flips. Replacing a file at
+the same path also leaves anfra's pool holding the old connection.
+
+The worker atomically renames a complete `data_sources.yml` over the old one.
+The new connection path gives anfra a new pool key. Existing queries keep
+one run's Parquet paths. Steps can still change the Parquet data; they cannot
+change the SQL catalogs. Rollback selects the saved file. Publish and
+rollback remove catalogs only; the prune job removes the run's folder and its
+catalog after the five-minute reader grace period and skips a generation a sync
+has leased.
+Postgres keeps its existing view transaction.
+
+`test_real_anfra_publish_and_rollback_without_mixed_or_failed_answers` runs
+both a Linux volume and tmpfs with two continuous readers. The tmpfs case keeps
+the manifest, catalogs and store on tmpfs, but not the marts, which are a
+separate volume there. With unchanged
+inputs, ordinary mode runs 2 fixed-run flips and 3 short-grace retention
+rounds: 18 switches under readers, removing 6 fresh runs. Full mode runs
+16 fixed-run flips and 4 rounds: 34 switches, removing 7 fresh runs.
+Full mode runs when a declared input changes or `MB_TEST_ROTATION=all`.
+The local release gate sets `MB_TEST_ROTATION=all` for `mb check --all --json`,
+including the runner suite. Its JSON reports `full_test_rotation: true`.
+The test prints its mode. Ordinary mode removes one fewer run under readers.
+The stress proof checks whole answers while runs switch and catches a shared catalog at the immediate answer guard in 2/2 volume and 2/2 tmpfs controls at 2 flips (418.91 seconds). It does not prove manifest atomicity. The deterministic four stop proof uses real anfra on both stores: truncating in place fails the complete answer guard at `created` in 5/5 attempts per store. Without truncation, splitting inside the UUID fails at `partial` in 5/5 attempts per store (222.74 seconds); splitting halfway failed only at `complete` in 5/5 per store. Removing the post rename directory sync fails its guard in 5/5 runs. Removing flush fails the byte presence guard before fsync in 1/1 run.
+It also checks each publish's answer immediately through
+anfra's HTTP API. In the full-mode measurements on 2026-11-03 the two-mart query measured 24,833 queries on
+disk and 26,339 on tmpfs, with zero mixed answers and zero failures.
+Each second publish answered `(600000, 6600000, 33)` rather than
+`(400000, 2800000, 21)`. The stale `(3, 21)` symptom is gone in these
+measurements: the new path changes the pool key. On both stores a held
+connection kept its original column and lacked the new mart, as expected.
+A fresh connection and the API immediately saw the renamed column and added
+mart after publish. A held reader therefore no longer makes later API
+requests inherit its old schema.
+A direct-write control also had zero failures: 7,322 queries on disk and
+8,739 on tmpfs. These probes identify the Linux writer as the measured remedy
+for the bind-mount manifest errors; they do not isolate rename as the cause.
+Atomic replacement remains the file-visibility guarantee. The worker and
+`serve_init` write config as uid 1001. The directory is 0750 with group 1000,
+and each manifest is created as 0600 and set to 0640 before rename: anfra reads
+through group 1000, and the sync uid 1003 cannot list the directory. No group-writable staging
+interval exists. Any uid but 1001 cannot write, including through aliases
+and rename. Project steps run as uid 1000 with no capabilities. Trusted core
+maintenance tools retain uid 1001. This uses the worker's existing uid boundary
+and needs no Landlock. All serving catalogs, history, links and the lock also
+live in this directory, outside the step-writable marts parent. The worker
+refuses an owner other than uid 1001 or a mode another uid can write in the real
+image, and sets a safe worker-owned directory to group 1000 and 0750.
+Unsafe old volumes are not adopted. Use a fresh worker-owned config volume;
+image ownership seeds new volumes only.
+Any read-only SOPS provider key mounted into `serve_init` must also be readable
+by its new uid 1001, retaining mode 0400. No production migration runs here.
+
+Rollback compares `--expect` with the run named by the serving manifest.
+`current` and the app's stamp cannot override it. Saved intent is reused only
+when the saved switch landed. Prune locks and retained non-empty targets keep
+their existing guards.
+
+A protected intent is written before the manifest switch and removed once the
+switch is finished. Recovery reconciles history with the manifest after a kill
+at any fixed point, for publish and rollback. A failure after the switch reports
+`publish_served` with the served run. Catalog files and atomic manifest
+replacements use exclusive, no-follow creation and fsync before commit.
+
+**Retention keeps a run for five minutes after it stops being served.** We chose
+a time because the worker cannot see anfra's readers. Five minutes is far longer
+than the query that reads the manifest and opens the file. A reader holding its
+run longer gets an IO error, never another run's number. Measured in
+`test_real_anfra_publish_and_rollback_without_mixed_or_failed_answers`, which
+shortens the grace period to 5 s so retention removes files under the readers.
+Publish removes the catalogs of runs past their grace. Run folders go only in
+the prune job that ends every chain, which also skips a generation a sync has
+leased (`docs/decisions/reverse_etl.md`). A folder a step made unremovable is
+logged and retried; it does not fail prune.
+
+**`retired.json` stamps only runs the worker served.** It first stamped every
+UUID-named folder, so about 560,000 empty folders from a step passed the 32 MiB read
+cap, and the next publish moved the manifest and then raised on every operation.
+Every other folder now ages by `st_ctime`, which a step cannot set back. A stamp
+goes after grace once its folder is gone and its run is no longer a rollback
+target. Folders kept by leases or deferred pruning keep their trusted publication
+history for startup. History keeps one entry per retired run whose folder is
+still on disk, so it grows by one per publish while pruning is held off. Unreadable history refuses operations until trusted
+retirement state is restored while its stamps could still be inside reader grace,
+so prune cannot infer a shorter grace. A malformed regular, worker-owned,
+single-link file older than grace is logged and treated as empty. `prepare-serving`
+reusing the same config folder does not read it unless a switch is pending.
+Operations that read history always refuse type, owner, link and mode failures.
+A build holds the build lock,
+so no retention pass runs beside one. This stops being right if runs stop being
+serialised.
+
+**A catalog is reused only if it is a regular, worker-owned file with one link.**
+The directory is the worker's alone, so a catalog that fails this is an incident
+and publish refuses.
+
+**Postgres creates unpublished views at jobs startup, not in catalog jobs.**
+The worker uses its owner login once before taking requests. A transaction
+serializes first-time metadata creation with publish, creates
+`serving.served_run` if absent, locks it in exclusive mode and rechecks for a
+published run. If one exists it changes nothing. Otherwise it creates only
+missing typed marts views and grants the reader access. Existing views survive
+even if history was emptied. Postgres keeps stale empty views on an
+unpublished redeploy until the first chain publishes. No published identity is recorded. Bootstrap
+failure logs `serving_bootstrap_failed` and does not stop jobs or a later chain.
+Queries without views refuse until publish. The catalog environment reads in a
+server-enforced read-only transaction and returns the nil id before publication.
+`serve_init` retains only reader credentials.
+
+**A lost serving catalog starts without reading marts.** Startup replaces only
+missing, zero-byte or invalid DuckDB files with typed views from dbt contracts.
+Other open failures, including mode 000, preserve the original file and log
+`serving_catalog_unavailable`. A separate protected
+`serve-empty-<run>.<nonce>.duckdb` serves unpublished views with the same run
+identity. Its manifest path changes, while history stays unchanged.
+Restored access lets a later start reuse the original catalog.
+A lost or invalid catalog retains the manifest and history and logs `serving_catalog_missing`
+with the published run id. That preserves the last published identity, including
+for `mb verify`, which reads deployment evidence without queuing work, rather
+than replacing it with an empty run.
+A native catalog marker distinguishes an empty replacement from a published
+catalog, so explicit rollback or publish can rebuild it from Parquet.
+This gives up automatic recovery of published rows after a catalog is lost.
+Grouped questions return no rows, while totals can return null or zero.
+The example has 12 zero totals among its 115 metrics on anfra 0.13.3.
+The query response has no warning. The existing schedule observer reports
+`metrics_book_serving_catalog_missing`; monitoring alerts after two minutes.
+Unreadable serving state reports the same problem value and logs a retry.
+The observer stays alive so its supervisor keeps jobs running.
+A new chain normally restores data. Rollback can select an older kept run; it
+refuses when only one run exists. No operator step is needed for startup. Failures of those explicit commands do not stop
+startup. A planted `marts/current` or `marts/.unpublished` is ignored at startup.
+A malformed protected manifest still refuses with `serving_manifest_unsupported`.
+Martin chose removal of the handoff on 2026-11-05. A maintainer extended
+that decision to a lost live catalog on 2026-11-06.
+On 6 November 2026 Martin also approved catalog files before a first publish
+with the job read-only, and accepted zeros on a lost catalog with an alert.
+No version was released or deployed
+with the old volume state, so no `mb upgrade` migration is needed.
+
+**Native reads of step-written files run as the step's uid.** Martin decided on
+7 November 2026 to move five routes: pruning, model explain, publish's Parquet
+schema discovery, served query explain and dlt source schema restoration.
+The child shares `run_step`'s launch, identity and descendant cleanup route.
+`serve_init` uses the same route without a run row. The real-image compromise
+stand-in measures uid 1000, zero effective capabilities and no secret environment
+name. The kernel refuses its write to a uid 1001 0644 catalog and its read of a
+uid 1001 0600 file. Normal 0640 catalogs remain readable through group 1000.
+Pruning keeps one native transaction across its reads and writes. Its view SQL
+analysis and dlt schema-history decoding stay inside that transaction's child.
+Prune sessions use `PRUNE_TIMEOUT_SECONDS`, set to 600 seconds for metadata
+refresh, dependency checks and commit in one transaction. A real transaction
+held open beyond 30 seconds completes under this limit. Other native sessions
+have 30 seconds. Both limits include pipe I/O and native waits. Benchmark
+remaining time can shorten them. The existing descendant cleanup has a separate
+two-second limit; failed containment stops the worker.
+Requests and replies are bounded to 4 MiB. Replies have strict shapes and reject
+duplicate keys. Child crashes, kills, oversized or malformed replies and deadlines
+become coded warehouse refusals. Child diagnostics are discarded.
+The worker authors every serving catalog. A temporary macro binds a parameterized
+explicit Parquet schema while creating a view, so the worker never binds the
+step's Parquet. Schema replies allow plain column names and a closed set of
+canonical scalar types, decimals and their supported array forms. Arbitrary type grammar and invalid Unicode
+never reach the worker's native binder. The persisted view uses the ordinary
+reader after reopen.
+The worker never adopts a child-produced catalog and keeps its own trusted
+catalog metadata reads. A false schema can refuse or misdescribe a publish.
+False prune metadata can change attempted reviewed drops in the build file.
+A false plan can change diagnostics. False source records can change raw catalog
+metadata under the requested package. These are already step-controlled data.
+Pure-Python readers remain in the worker: load reports; transform results,
+profiles and manifests; dbt catalog artifacts and sqlglot compiled SQL;
+`.marts.json` and `read_marts`; and benchmark AML, terms and reports.
+Their reads use `read_file`: no links, regular files only, at most 32 MiB.
+Consumed fields have checked shapes. JSON replies also need parsing in the
+worker. The benchmark's shared project root remains replaceable by a step;
+bounds do not make those bytes truthful.
+The build-file, WAL and `.tmp` preflight checks run before load and dbt children,
+which have no operation deadline. A FIFO under `.tmp` refuses that next step
+with `build_file_unsafe`. Native routes do not walk `.tmp` in the worker.
+The real-image spill test forces a large sort through `RemoteConnection.execute`
+under a low memory limit. Its control measures actual spill bytes. A `.tmp`
+link to config and a spill-file link to the serving manifest meet kernel
+permission refusals and leave the config byte-identical.
+Spill remains enabled because dlt 1.31.0 restores schema history with an uncapped sort.
+This design ends if a native worker reader of step-written files returns,
+if a child needs worker identity or secrets, or if process containment can no
+longer enforce its deadlines. A new boundary decision and security review
+must precede that change.
+
+Measured in the real jobs image against `9b85f02a`, ten one-row calls per route
+add median 519 ms for read prune, 467 ms for write prune, 546 ms for model explain,
+550 ms for catalog creation, 528 ms for served explain and 533 ms for sources.
+Whole-chain pairs use real Postgres and local workers on the shared Mac.
+After one warmup pair, three alternating pairs add median 2.291 seconds on DuckDB.
+Warm chain medians are 7.352 seconds at base and 9.814 seconds after this change.
+The Postgres control's median paired change is -0.112 seconds.
+These observations predate the restored step-launch `.tmp` check and do not promise latency.
+
+**Everything a manifest will name is fsynced before the manifest moves.** That is
+each Parquet file, `.marts.json`, the run's folder, the marts directory, the catalog
+and the config directory. Without it, a crash could leave a durable manifest naming
+truncated files. Each open refuses a FIFO or a link, since a step may have swapped
+one in after the check that named the file.
+
+Martin decided on 2026-11-03 that a project's own `jobs/<name>.py` stays in the
+worker for now, as uid 1001. It holds the worker's privileges, including the
+serving files, and reaches production only through a reviewed pull request.
+
+The earlier tmpfs connection refusal is explained: the machine's reaper removed
+the anfra container at 08:51:50. The reaper bug was fixed. It was not a serving
+switch failure.
+
+This decision must be measured again when anfra, DuckDB or the container
+filesystem changes. The pinned anfra core is closed, so the connection schema
+and executable-input probes complement, but do not replace, security review.
+
+## Warehouse plans
+
+Query and model diagnostics use plain EXPLAIN on both warehouses. Plans contain
+estimates and no real timings or runtime join filters. DuckDB disables compressed
+materialization before filesystem lockdown because that optimizer prints column
+minima from statistics, even when the SQL contains no such value.
+
+Planning remains a trusted-code boundary. Postgres evaluates immutable functions
+during planning; a mislabelled function can read data and put it in the plan.
+Only merged code supplies these functions and SQL, and API callers choose saved
+targets rather than SQL. Review is the control on that code.
+
+Planner deadlines are best effort. DuckDB constant folding can ignore an interrupt
+until the fold finishes. Its query path permits file functions inside the marts
+directory; its model path also applies the reviewed function allowlist.
+
+This stops being right if a separate, authorized profiling job bounds execution
+and proves that its output cannot expose columns outside the dataset.
+
+## Package a data source without credentials
+
+`mbr write-data-source` selects the warehouse type from `stack.yml` and writes
+the Railway anfra image's data source. The Dockerfile supplies the fixed URL
+`postgres://warehouse_reader@postgres.railway.internal:5432/warehouse` through
+`WAREHOUSE_READER_DATABASE_URL`; the command refuses a URL holding a password.
+Baking this non-secret configuration removes the shared-volume dependency;
+putting a password in an image would preserve it in layers and registry copies.
+Runtime `PGPASSWORD` supplies the reader's password. Compose continues to use
+`mbr prepare-serving` and its shared volume.
+
+The planned BigQuery and Snowflake modules bake a credential-free data source
+the same way and refuse, as `image_build_holds_credential`, when their owner or
+reader credential variable is set during the build. The image now packages the
+same reader marker, credential-free template and private-tmpfs link as
+`prepare-serving`. Rendering requires a private tmpfs at
+`/run/anfra_credentials`. The Railway base image has none, so a cloud image
+refuses with `output=not_private_tmpfs`, exit 1, and cannot start until Railway
+mounts it. Real cloud login and the cloud image build remain unproven, so both
+warehouses stay in early access, not yet supported.
+
+Stops being right when Railway can share the serving configuration between
+services, Railway can mount a private tmpfs at `/run/anfra_credentials`, or
+anfra changes how it receives reader credentials.
+
+## Keep backup decryption outside jobs
+
+Both workers wait for the API migration to create `job_request`. Jobs waits
+before enqueueing its deploy catalog request; restore waits before reporting
+ready or claiming restore work. Railway has no `depends_on`, and Compose may
+keep jobs in Created while migrations run, so both workers guard startup.
+
+The restore worker uses the jobs image on data and its isolated sandbox network,
+with read-only mounts of the backup bind and the sandbox's volume. It executes core restore_test only and claims only that request kind.
+Jobs claims every other kind. The scheduler in jobs still queues the monthly test.
+The restore worker reads validated project configuration and secret names to form
+its context, wait limit and redaction set, and never imports project code.
+
+Only restore holds the backup identity, owner sandbox URL and admin sandbox URL.
+Under every provider the host wrapper validates and nests /restore alongside the five monitor folders
+around one fixed compose launch. Its explicit environment
+mapping passes exactly the four restore secret names to that service, with empty
+defaults so launching other services does not require restore configuration.
+Restore stays on the internal data network. It holds no provider identity or age
+key file. Its sops file is encrypted only to the host operator. A person with host
+access can see the backup identity through Docker. The worker's non-dumpable state
+keeps its children from reading its environment, and only age inherits the identity
+pipe. This decision stops being right when Docker host access is no longer trusted,
+restore needs automatic credential refresh, or its network isolation changes.
+That requires a new credential delivery boundary before implementation.
+The queue login remains jobs_rw,
+under RESTORE_REQUEST_DATABASE_URL. Helper children get neither that login nor
+source or provider secrets. Age receives the identity through an anonymous pipe.
+
+The TOC excludes function and trigger labels, but a forged archive can place
+arbitrary SQL in a selected table body. That SQL executes as restore_owner.
+The role's limits block live data, server files, programs and other databases.
+Worker startup terminates abandoned restore_owner client sessions and refuses
+another role's session, even when its backend type is hidden. Cleanup does the
+same, then drops the login's objects. It refuses persistent settings, grants,
+dependencies and user-created catalog objects regardless of owner before another
+run starts. Every large object and temporary namespace remaining after DROP OWNED
+refuses, including low OIDs. Only the initializer-owned vector and
+pg_stat_statements extensions, their members and internal types are exempt.
+The NOLOGIN restore_admin owns the database and public through pg_database_owner.
+The restore_owner login owns restored objects only; the existing name avoids
+changing secret names and deployed logins. Its sole membership is the NOLOGIN
+restore_sandbox_access group with INHERIT TRUE, SET FALSE and ADMIN FALSE.
+The group holds CONNECT and TEMP on the database and CREATE on public and drizzle.
+Drizzle is pre-created. Database CREATE is revoked to prevent trusted extension
+scripts from running with bootstrap superuser rights.
+These inherited privileges survive DROP OWNED without exposing owner powers.
+Vector and pg_stat_statements remain owned by the initializer's administrator.
+Restore passes --no-owner, --no-privileges and --no-comments.
+**The restore test runs on its own capped Postgres, on a network it shares with the
+restore worker alone.** The backup store is unauthenticated: a writer with the
+public age recipient can forge an archive, and that reach matters once off-VM
+storage arrives. On the shared server such an archive could get a backend killed
+at the 1g cap, restarting every process, fill a volume until Postgres stayed down,
+hold the build lock with no end, and leave objects autovacuum kept running as a
+superuser. The other choice was to cap the archive inside the live server. Postgres
+has no per-database memory, CPU or disk cap, so that choice fails. A fresh server
+also proves recovery better than a database inside the live one. The login stays
+non-owner, because a poisoned sandbox can still lie to the worker.
+
+The sandbox has 384 MiB, 0.5 CPU and 64 processes. Autovacuum is off, temp_file_limit
+is 64 MiB per session, WAL is minimal with no senders and a 64 MiB soft size, and
+eight connections keep three for the admin. Fsync stays on: this data is thrown away,
+but turning it off would speed up a filling archive and shrink the watchdog's
+margin, and an honest restore fits the deadline with it on. All compose memory caps
+now total 7,968 MiB.
+
+The upstream entrypoint sets the data directory to 0700 on every start, which would
+lock the worker out of it after any restart. So the service runs the image's own
+docker-ensure-initdb.sh, then sets 0750, then starts Postgres.
+
+384 MiB fits a normal restore and a much larger one. A 1,225,595,287-byte encrypted
+archive, made from two GiB of synthetic rows, restored on this server in 107 seconds
+with no out-of-memory kill. Its anon and shared memory peaked at 62,439,424 bytes
+(59.5 MiB). The cgroup peak of 402,653,184 bytes is the 384 MiB cap itself, with the
+rest reclaimable page cache. So the 64 MiB temp_file_limit also held for that
+archive, whose rows carry few indexes. Restored indexes larger than temp_file_limit
+would need that limit raised. The 10-second statement deadline was no test here: it
+does not cover pg_restore's statements.
+
+max_locks_per_transaction is 512, sized from what cleanup holds. Cleanup drops every
+restored object in one DROP OWNED transaction, so its locks grow with the schema.
+At 256 x 8 = 2,048 the first measurement was 736 locks for 124 relations. On 1 December
+2026 main measured 1,970 locks for 262 relations, about 7.5 per relation, and the
+queued guides, Saga, team alerts and goals migrations take it past 2,048. 512 x 8 is
+4,096: twice main's need today, or about 540 relations at 7.5 per relation. It adds
+about 4 MB of shared memory, scaled from the 3 MB that 64 to 256 added, inside the
+fixed 384 MiB, so the compose total is unchanged. The sandbox still holds fewer lock slots than the main Postgres service and
+the runbook's recovery server, which run at the default 64 x 100 = 6,400 and restore
+with per-statement pg_restore, not DROP OWNED. A test fails when honest cleanup reaches
+the nominal 4,096. An archive still cannot take more than the fixed table: 4,000
+tables failed DROP OWNED at 256, and the doubled table scales that to about 8,000
+(scaled, not measured).
+
+This stops being right when honest cleanup passes about 3,300 locks, four fifths of
+the budget, or about 440 relations. Then cleanup should drop in batches or per schema,
+so its lock use stays flat as the schema grows, instead of raising the setting again.
+
+A job always ends. A statement the worker sends has a 10-second client-side deadline.
+pg_restore's statements run on its own connection, so only the job's deadline covers
+them. The job has 600 seconds, the last 20 for cleanup. A breach or a deadline ends
+the work through a
+fresh admin login's pg_terminate_backend. Every wait in the job has its own deadline,
+so a watchdog thread is enough, and it measures without ever interrupting the job
+mid-statement on its queue connection. A signal handler raising into the job would
+do exactly that, and an `except ValueError` could relabel what it raised.
+
+The worker reads statvfs and walks allocated blocks through a read-only mount of the
+sandbox's volume, before work and once a second. The default floor is 2 GiB and the
+ceiling 8 GiB. It stops 1 GiB above the floor, because a sample is up to a second
+old. An archive inserting 8,000-byte rows wrote at 344 to 596 MB/s under the 0.5 CPU
+cap, through the page cache, which statvfs counts at once. Across twelve runs on the
+development host it went 13 MB to 459 MB past the stop line and always stopped above
+the floor: at least 615 MB of margin was left. At the fastest rate the margin is 1.8
+seconds of writing, and the longest stop was about one second. A 512 MiB margin would
+have left 78 MB in the worst run. A series in FROM spills to a temp file and stops at
+temp_file_limit first, so this rate needs a streaming series.
+
+This stops being right if a faster disk or CPU lets an archive write the margin
+within about a second, the longest stop measured, if a restore needs owner powers, if the group receives grant
+options, or if Postgres changes these inheritance rules. Reassess isolation before
+enabling those privileges.
+
+**A sandbox target() refuses at startup leaves the worker up and unhealthy, and it
+retries. Other residue waits for the next locked cleanup.** target() covers a moved
+role boundary, a setting and a sandbox that is down. Without this catch, each of those
+is a restart loop with no run row. It retries, so a sandbox that comes up later needs
+no manual restart. Every pass first calls the admin terminate(), before target(),
+because a killed worker's archive keeps writing to the disk live Postgres shares, and
+target() refuses as soon as that archive has moved its role. Before this, an archive
+with that ALTER ROLE ended 2.27 GiB below the floor after a SIGKILL, with the worker
+never ready. Startup does not run the residue census: a worker killed midway
+leaves restored tables, and refusing them would turn every interrupted restore into
+an operator reset. The next locked cleanup drops those tables and refuses what it
+cannot drop, in a failed run that decrypts nothing. This stops being right if a run
+can start without that cleanup.
+
+**Refuse what a non-owner can leave behind when no honest restore makes it; name
+the rest.** A GRANT the login has no right to make still rewrites its row. That
+turns a NULL proacl, typacl or lanacl into its explicit default, which carries one
+bit per object from one restore to the next: 3,465 functions, 631 types and two
+languages on Postgres 18.6. Each pg_temp_N name carries one bit per backend slot.
+Stock holds neither and no honest restore makes either, so cleanup refuses both.
+Catalog statistics, row versions, query text, counters, WAL and server log lines
+cannot be refused: an honest restore changes them too, or no baseline exists to
+compare them with. `docs/security/threat_model.md` names what each can hold. The
+login can read catalog statistics, row versions and counters, so a forged archive
+can pass a message to a later one, whose author already holds the recipient. None
+of those three can hold a restored row. Query text, WAL and log lines reach only
+the Postgres administrator or a person with host access. This stops being right if
+anything else comes to read those places, or if a restored row can reach a catalog
+column.
+
+The table CHECK dependency on ops_job_args_valid is satisfied by a literal copy of the reviewed core predicate,
+never by a function body from an archive. This tests data recovery with no restored
+grants. The security test also performs a full restore on a fresh throwaway server,
+compares every app grant and runs real queries as each app role.
+Jobs controls the archive and sidecar, so a clean forged restore can still report
+restore_verified. The evidence is only as trustworthy as jobs. A separate queue
+role remains follow-up work because restore currently holds a full jobs_rw login.
+The sandbox has its own volume on the host filesystem. The sampled free-space
+floor protects that shared disk; the disk alert remains a separate control.
+Issue 39 owns the jobs uid and backup ownership change. Issue 30 owns sops
+provider-key filtering.
+
+The real worker restored a 1,225,176,996-byte encrypted archive made by pg_dump
+and age from two GiB of synthetic rows. At a 512 MiB probe limit its maximum
+sampled non-file memory was 72,040,448 bytes (68.7 MiB). The 320 MiB limit allows
+twice that measurement, the full 32 MiB tmpfs and more than 64 MiB for reclaimable
+cache. A second restore at 320 MiB passed. Its cgroup peak was 335,548,416 bytes,
+including page cache, with maximum sampled page cache of 289,062,912 bytes and
+maximum non-file memory of 70,967,296 bytes. Cache and non-file maxima occurred
+at different samples. The kernel reclaimed cache while restoring the full archive.
+The 2 GiB maximum encrypted archive was not measured; this 1.14 GiB archive
+peaked at 335,548,416 bytes, including page cache, at the 320 MiB limit.
+The fixture producer first exited 137 at 384 MiB. Repeating with the jobs allowance
+of 2,560 MiB passed before either worker measurement. No other heavy verification
+from this task ran alongside that repeat.
+All compose memory caps total 7,968 MiB, including the 384 MiB sandbox and one-shot
+serve_init, leaving 224 MiB of an 8 GiB VM for its OS and proxy.
+This stops being sufficient when restored schema, archive size or core imports
+need more memory; remeasure on the pinned tools before increasing the limit.
+A lost build lock refuses cleanup; the next locked restore cleans before use.
+
+TOC listing can finish before age reaches the final authentication tag. The
+pipeline keeps a reader open and drains the remaining archive after pg_restore
+exits. A minimal isolated Python producer bounds the actual ciphertext feed at
+2 GiB and checks its hash, even if jobs changes the file after validation.
+The test includes an archive larger than the pipe buffer and proves that dropping
+the drain fails a valid restore.
+
+## Capture every served DuckDB mart and seal only selected Postgres marts at publish
+
+Publish on Postgres selects only eligible marts a configured sync reads. It seals
+runs with selected eligible marts and grants `warehouse_export_reader` SELECT only
+on those marts and their publication marker. A run with no selected eligible marts
+stays unsealed, owned by `warehouse`, and the reader refuses it with
+`export_not_captured` and a suggestion to build and publish a new run.
+
+DuckDB publish copies every served mart to a supervisor-owned inode. A later
+project step cannot rewrite or chmod served data, with or without syncs.
+The capability-free store owner helper cannot transfer files to another uid,
+and the worker has no CHOWN capability. Copying avoids adding that capability
+and detaches any builder descriptor or mapping of the original file.
+Only configured sync inputs receive recorded fingerprints and sync read grants.
+Other served copies are not hashed. Size, free-space, live-builder and owner
+refusals apply without syncs too, because later steps must not change served data.
+Rollback refuses unsafe legacy targets with `export_unsealed_generation` instead
+of sealing them: copying at rollback would capture bytes changed since publication.
+Old generations remain on disk until pruned; recovery is a new build and publish.
+On both warehouses, a sync added later must wait for a new publish.
+
+The copy runs in a child process, since a blocked read or fsync cannot be interrupted
+from inside one. The supervisor kills it after 300 seconds without progress. A fixed
+deadline failed healthy publishes on slow disks, and a per file cap refused large marts
+even with no sync. A total limit, 512 GiB by default and set through
+`warehouse.settings.export_max_bytes`, and a free space check replace both.
+Publish needs the served marts' total logical size plus 1 GiB free.
+
+Publish measurement is deferred while the machine is shared. For the heavy
+track on a quiet machine, run these commands in separately prepared worktrees
+at pre-copy revision `d501018e` and the current tip. Compare publish's cumulative
+seconds on the same sample build; this is an observation, never a test bound.
+
+```bash
+uv run python -m cProfile -o .metrics_book/state/publish.prof templates/ecommerce/semantic/scripts/dev_anfra.py build --state .metrics_book/state/dev/publish-sample
+uv run python -c 'import pstats; pstats.Stats(".metrics_book/state/publish.prof").sort_stats("cumulative").print_stats("duckdb.py.*publish")'
+```
+
+Before the copies land the generation folder becomes 2750 and stays there, and the
+marts root is sticky. Publish refuses while a uid 1000 process is alive, because the
+copy only proves what the builder file held at capture.
+
+Stops being right when the marts store can snapshot a generation without copying it,
+or when a sync reads anything other than a published Parquet file.
+
+## Seal and prune with a publisher login of their own
+
+Postgres publish and prune call `publication_control.freeze` and `prune` as
+`warehouse_publisher`, the only login with EXECUTE on them. Project dlt and dbt
+steps log in as `warehouse`, which can no longer call either. The publisher is
+a member of no role and owns nothing. Its session reads catalogs and calls the
+two functions by qualified name, with `search_path`, timeouts and read-write
+mode pinned in its startup options. The project login still serves: it owns
+`marts` and `serving.served_run`, so publish seals in the publisher's session
+first and then serves in its own. Moving serving to the publisher would have
+meant re-owning what every existing project already holds.
+
+Freeze and prune serialize on a lock of `publication_control.generation`, which
+no other role may lock. The advisory key `metrics_book.serving` remains only
+for serving, where a step can already block what it owns.
+
+`warehouse` stays the owner of the `warehouse` database. It keeps database
+owner rights: database defaults, connection limit, revoking CONNECT, VACUUM and
+ANALYZE on sealed tables, statistics restore and trusted extensions. Each costs
+availability or plans while the seal refuses all user code on sealed tables.
+
+Stops being right when the seal admits any user code on a sealed table, when a
+sync must not be delayed by a step, or when a setting a database owner can
+change reaches a sealed value. Then make a non-login role the database owner
+and give `warehouse` CONNECT, CREATE and TEMPORARY; that needs an `mb upgrade`
+step for existing volumes.
+
+## Keep warehouse egress in an optional overlay
+
+The closed canal-query binary needs warehouse HTTP access, so the stack gates
+it through a CONNECT proxy. Only warehouse traits select the overlay. The base
+compose bytes, network membership and memory caps remain unchanged on DuckDB
+and Postgres. Development adds .160/28 and .176/28 only when the overlay is used.
+Production reads COMPOSE_FILE=compose.yml:compose.warehouse_gateway.yml from
+mb build. Profiles cannot select this path reliably alongside monitoring.
+
+Keep Python for its 443-only rule, no image build step,
+allowlist reread on every connection and refusals in our format. The reviewer
+ran 33 mutations. The cached allowlist and idle timeout now have direct tests.
+The pinned Python slim image mounts one read-only script and only the gateway
+subdirectory of anfra_config. Directory subpath mounting sees atomic replacements
+and hides sibling files. serve_init must complete before that subpath is mounted.
+Anfra and the gateway share no network. A pinned socat relay joins two internal
+networks and forwards bytes to the fixed gateway address. It has no egress,
+warehouse or data network, no credential and no mounts. Its max-children=32 is
+above the gateway's 16 tunnels. Direct clients get coded refusals; through
+canal-query an agent reads only "...: Forbidden" (422 query_failed).
+Both services have a 64-PID limit. The replacement socat 1.8.1.3 manifest ran
+32 relay children under hardening: 7.51 MiB peak on native arm64 and 28.83 MiB
+on emulated amd64, below the 64 MiB cap. Caps are not reservations.
+The relay test counts the relay's 33 processes and its tasks with the 32
+children held. qemu-user runs one more task in every emulated process, so the
+arm64 case on an amd64 host gets 33 tasks on top of the 64 and asserts two
+tasks per process. The 64-task budget itself is measured on each host's own
+architecture: amd64 on the VM, arm64 on a Mac.
+Across repeated runs of 16 tunnels blocked both ways, peaks reached
+16.22 MiB on native arm64 and 30.63 MiB on emulated amd64.
+Two routes remain, each needing a bug reachable by bytes: the relay's forwarding,
+from the gateway or any listed host; and canal-query's proxy, HTTP or TLS client,
+from a compromised gateway. Both forwarding paths copy bytes unchanged.
+The gateway alone cannot connect to anfra, on any kernel.
+
+Remove Landlock. The reviewer reached both listeners with MSG_FASTOPEN from a
+confined process on kernel 7.0.12. The
+[upstream fix](https://github.com/torvalds/linux/commit/33cb713db0161b54f04fe830e062c9e102c29a04)
+was absent. [MPTCP is outside its TCP rules by design](https://github.com/torvalds/linux/commit/854277e2cc8c75dc3c216c82e72523258fcf65b9).
+There is no minimum kernel or Landlock ABI requirement now.
+
+Keep anfra's base listener and API URL. With --addr, real runs returned
+400 Unknown host for both anfra:7878 and anfra_query:7878. The
+[pinned v0.13.3 Host guard](https://github.com/holistics/anfra/blob/v0.13.3/cmd/anfra/serve.go#L423)
+compares the request with the resolved listener IP, not the bind hostname.
+Serve help and the config reference expose no allowed-hosts setting.
+The relay isolates both anfra listeners without changing API behavior.
+If anfra gains an allowed-hosts setting, reconsider --addr as a second guard.
+
+The Smokescreen v0.1.0 trial used the September 21 release, verified against
+SHA256SUMS, on its pinned distroless base. GHCR returned 403, so adopting it would
+require building and pinning an image and designing ACL reload. Without TLS its
+default ACL enforced the host list. With mixed DNS it dialled only the public
+192.0.0.9:443; a private-only answer got 407. Refusing the whole mixed answer was
+our stricter trial criterion, not a demonstrated private-address bypass.
+Its config has address rules with optional ports but no global port rule.
+Plain HTTP and port 80 passed. It held all 16 slots at least 46 seconds after
+clients left. Sixteen tunnels blocked both ways used 32.38 MiB. After 256 silent
+sockets it recovered in 0.013 seconds, against Python's 9.03 seconds in the
+reviewer's run. It delivered 7 to 8 times Python's throughput even with Python's
+128 KiB socket buffers. These are reasons to look again if Python's speed bites.
+OCSP on port 80 remains unproven with our 443-only proxy.
+
+Python keeps 8 KiB application buffers and uses 128 KiB socket buffers.
+A 256 MiB stand-in transfer took 29.348 seconds (8.723 MiB/s) with 20 ms
+netem delay. The client's smoothed TCP RTT was 37.981 ms. Sixteen tunnels
+blocked both ways peaked at 36.24 MiB under the 64 MiB cap without OOM.
+After 256 silent sockets a valid request passed in 10.035 seconds.
+A cloud stack's total memory use has not been measured.
+With the gateway down, the relay accepts and closes and the driver retries.
+The reviewer saw no server answer within 45 seconds. The API has a 30-second
+anfra deadline; its error does not name the gateway. The real project API,
+using the pinned engine with a throwaway source fixture and the gateway stopped,
+returned HTTP 502 engine_unavailable after 30.02 seconds: "The query engine did
+not answer. Retry in a few seconds." This bounds the response,
+not the warehouse work. Fourteen aborted queries kept dialling for about 18 minutes.
+Thirty aborted queries raised anfra from 372 to 470 MiB. When the gateway returned,
+ten attempts reached it within 30 seconds, so abandoned queries could run and bill.
+These retry and memory measurements are from the security recheck, using stand-ins.
+Anfra status remains healthy during this outage. The relay healthcheck now uses
+socat to dial the gateway directly with a two-second connect timeout; it fails
+when the gateway is unreachable, without adding a tool. Alerting and an upstream
+retry-cancellation report remain separate work.
+All caps with the relay and gateway total 8,096 MiB, including the one-shot serve_init
+(512 MiB, exits at start) and optional monitoring (352 MiB).
+After serve_init exits, 608 MiB of an 8 GiB VM remains with monitoring,
+or 960 MiB without it, before Traefik's measured 216.7 MiB and Dokploy's own
+services. Caps are not reservations.
+
+Production must include both files explicitly when a platform supplies -f,
+which takes precedence over COMPOSE_FILE. mb build returns compose_file separately
+from its four images in JSON. DuckDB and Postgres need neither optional file.
+End this design when anfra supplies an enforcing egress policy and can isolate
+both listeners without a shared network. Reconsider the proxy when an off-the-shelf
+option supplies the required port confinement, reload, health probe and acceptable
+recovery behavior.

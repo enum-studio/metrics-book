@@ -1,0 +1,63 @@
+# Graphite: Harbor with near-black for the current period and grey surfaces, in the
+# editorial look of print. See docs/design/palettes.md.
+extends: harbor
+light:
+  page: "#f4f4f3"
+  surface: "#ffffff"
+  surface-raised: "#ffffff"
+  sunken: "#efefee"
+  ink: "#141414"
+  ink-secondary: "#404040"
+  ink-muted: "#616161"
+  chart-text: "#616161"
+  accent: "#141414"
+  accent-ink: "#ffffff"
+  accent-soft: "#ececea"
+  nav-highlight: "#ececea"
+  badge: "#141414"
+  badge-ink: "#ffffff"
+  chart-grid: "#e8e8e6"
+  chart-axis: "#cacac7"
+  current: "#2b2b2b"
+  previous: "#8f8f8c"
+  plan: "#2a78d6"
+  seq:
+    [
+      "#dfdfdf",
+      "#c1c1c1",
+      "#a3a3a3",
+      "#878787",
+      "#6b6b6b",
+      "#505050",
+      "#373737",
+    ]
+dark:
+  page: "#0f0f0f"
+  surface: "#191919"
+  surface-raised: "#202020"
+  sunken: "#252525"
+  ink: "#f0f0ef"
+  ink-secondary: "#cfcfcd"
+  ink-muted: "#a3a3a0"
+  chart-text: "#a3a3a0"
+  accent: "#f0f0ef"
+  accent-ink: "#141414"
+  accent-soft: "#2a2a2a"
+  nav-highlight: "#2a2a2a"
+  badge: "#f0f0ef"
+  badge-ink: "#141414"
+  chart-grid: "#2a2a2a"
+  chart-axis: "#3d3d3d"
+  current: "#e8e8e6"
+  previous: "#6e6e6b"
+  plan: "#3987e5"
+  seq:
+    [
+      "#2a2a2a",
+      "#505050",
+      "#6b6b6b",
+      "#878787",
+      "#a3a3a3",
+      "#c1c1c1",
+      "#dfdfdf",
+    ]

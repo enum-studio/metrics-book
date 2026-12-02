@@ -1,0 +1,855 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Pages, sections and the built-in block catalog, project format 1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "labels": {
+      "description": "The project's labels on this resource, each declared in labels.yml. Labels organize; they never decide access.",
+      "type": "array",
+      "uniqueItems": true,
+      "maxItems": 20,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]{0,62}$",
+        "patternErrorMessage": "a label is named in snake_case, 1 to 63 characters, like shopify"
+      },
+      "suggestion": "Use labels: [shopify], with each name declared in labels.yml."
+    },
+    "page": {
+      "type": "string",
+      "minLength": 1
+    },
+    "subtitle": {
+      "type": "string",
+      "minLength": 1
+    },
+    "kind": {
+      "enum": ["dashboard", "guide"],
+      "default": "dashboard"
+    },
+    "filters": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "exports": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "enum": ["present", "markdown", "pdf", "pptx"]
+      },
+      "default": ["present", "markdown", "pdf", "pptx"]
+    },
+    "csv": {
+      "type": "boolean",
+      "default": true
+    },
+    "tab": {
+      "description": "This page's tab label in its family of sub pages. A sub page defaults to its page title; a parent defaults to Overview.",
+      "type": "string",
+      "minLength": 1,
+      "examples": ["By market"]
+    },
+    "subpages": {
+      "description": "The sub pages in tab order: the file stems in the folder named after this page. pages/management/profit.yml lists by-market for pages/management/profit/by-market.yml. Sub pages have no sub pages of their own.",
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]*$" },
+      "examples": [["by-market", "margin-bridge"]]
+    },
+    "audience": {
+      "description": "Who sees the page: the string everyone, or the role names that may.",
+      "oneOf": [
+        {
+          "const": "everyone"
+        },
+        {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*$"
+          }
+        }
+      ],
+      "default": "everyone"
+    },
+    "sections": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "blocks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "minProperties": 1,
+              "maxProperties": 1,
+              "properties": {
+                "kpi_tiles": {
+                  "$ref": "#/$defs/kpi_tiles"
+                },
+                "trend": {
+                  "$ref": "#/$defs/trend"
+                },
+                "table": {
+                  "$ref": "#/$defs/table"
+                },
+                "notice": {
+                  "$ref": "#/$defs/notice"
+                },
+                "alerts": {
+                  "$ref": "#/$defs/alerts"
+                },
+                "records": {
+                  "$ref": "#/$defs/records"
+                },
+                "prose": {
+                  "$ref": "#/$defs/prose"
+                },
+                "equation": {
+                  "$ref": "#/$defs/equation"
+                },
+                "bridge": {
+                  "$ref": "#/$defs/bridge"
+                },
+                "drivers": {
+                  "$ref": "#/$defs/drivers"
+                },
+                "areas": {
+                  "$ref": "#/$defs/areas"
+                },
+                "metrics": {
+                  "$ref": "#/$defs/metrics"
+                },
+                "metric_card": {
+                  "$ref": "#/$defs/metric_card"
+                },
+                "naming": {
+                  "$ref": "#/$defs/naming"
+                },
+                "glossary": {
+                  "$ref": "#/$defs/glossary"
+                },
+                "metric_list": {
+                  "$ref": "#/$defs/metric_list"
+                },
+                "statement": {
+                  "$ref": "#/$defs/statement"
+                },
+                "custom": {
+                  "$ref": "#/$defs/custom"
+                }
+              },
+              "additionalProperties": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "required": ["blocks"]
+      }
+    }
+  },
+  "required": ["page", "sections"],
+  "$defs": {
+    "kpi_tiles": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "draw": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "description": "Draw the declared data with blocks/<name>.js in the report frame.",
+          "examples": ["step_chart"]
+        },
+        "width": {
+          "enum": ["full", "half", "third"],
+          "default": "full"
+        },
+        "metrics": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1,
+          "maxItems": 8
+        },
+        "query_together": {
+          "type": "boolean",
+          "default": false,
+          "description": "Read scalar KPIs with the same dataset, date dimension and filters in one multi-measure query per period."
+        },
+        "sparkline": {
+          "type": "boolean"
+        },
+        "exports": {
+          "$ref": "#/properties/exports"
+        }
+      },
+      "required": ["metrics"],
+      "description": "Metric values and optional sparklines.",
+      "examples": [
+        {
+          "metrics": ["number_of_partners"]
+        }
+      ]
+    },
+    "trend": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "draw": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "description": "Draw the declared data with blocks/<name>.js in the report frame.",
+          "examples": ["step_chart"]
+        },
+        "width": {
+          "enum": ["full", "half", "third"],
+          "default": "full"
+        },
+        "metrics": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1,
+          "maxItems": 6
+        },
+        "grain": {
+          "enum": ["day", "week", "month"],
+          "default": "day"
+        },
+        "compare": {
+          "type": "boolean",
+          "default": true
+        },
+        "annotations": {
+          "type": "boolean",
+          "default": true
+        },
+        "exports": {
+          "$ref": "#/properties/exports"
+        }
+      },
+      "required": ["metrics"],
+      "description": "Metric lines over time and their comparison.",
+      "examples": [
+        {
+          "metrics": ["number_of_partners"]
+        }
+      ]
+    },
+    "table": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "draw": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "description": "Draw the declared data with blocks/<name>.js in the report frame.",
+          "examples": ["step_chart"]
+        },
+        "width": {
+          "enum": ["full", "half", "third"],
+          "default": "full"
+        },
+        "rows": {
+          "type": "string",
+          "minLength": 1
+        },
+        "columns": {
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "metric": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "bar": {
+                    "type": "boolean"
+                  }
+                },
+                "required": ["metric"]
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "dimension": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": ["dimension"]
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "record": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "show": {
+                    "enum": ["latest", "count"]
+                  }
+                },
+                "required": ["record", "show"]
+              }
+            ]
+          }
+        },
+        "segments": {
+          "type": "object",
+          "properties": {
+            "mine": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": ["string", "number", "boolean", "null"]
+            }
+          }
+        },
+        "search": {
+          "type": "boolean"
+        },
+        "link": {
+          "type": "string",
+          "minLength": 1
+        },
+        "actions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "csv": {
+          "type": "boolean",
+          "default": true
+        },
+        "page_size": {
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 200,
+          "default": 50
+        },
+        "exports": {
+          "$ref": "#/properties/exports"
+        }
+      },
+      "required": ["rows"],
+      "description": "Entity rows with metrics, records and actions. All metric columns must belong to one dataset containing the row dimension; use separate tables or a custom block for different datasets.",
+      "examples": [
+        {
+          "rows": "partners.partner",
+          "columns": ["number_of_partners", "country"],
+          "link": "partners/[partner]",
+          "actions": ["add_note"]
+        }
+      ]
+    },
+    "notice": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "draw": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "description": "Draw the declared data with blocks/<name>.js in the report frame.",
+          "examples": ["step_chart"]
+        },
+        "width": {
+          "enum": ["full", "half", "third"],
+          "default": "full"
+        },
+        "metric": {
+          "type": "string",
+          "minLength": 1
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1
+        },
+        "exports": {
+          "$ref": "#/properties/exports"
+        }
+      },
+      "required": ["metric", "text"],
+      "description": "A sentence containing a metric value.",
+      "examples": [
+        {
+          "metric": "number_of_partners",
+          "text": "{value} partners."
+        }
+      ]
+    },
+    "alerts": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "draw": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "description": "Draw the declared data with blocks/<name>.js in the report frame.",
+          "examples": ["step_chart"]
+        },
+        "width": {
+          "enum": ["full", "half", "third"],
+          "default": "full"
+        },
+        "rules": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "exports": {
+          "$ref": "#/properties/exports"
+        }
+      },
+      "required": ["rules"],
+      "description": "Declared alert rules grouped by severity.",
+      "examples": [
+        {
+          "rules": ["partner_alerts"]
+        }
+      ]
+    },
+    "records": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "draw": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "description": "Draw the declared data with blocks/<name>.js in the report frame.",
+          "examples": ["step_chart"]
+        },
+        "width": {
+          "enum": ["full", "half", "third"],
+          "default": "full"
+        },
+        "type": {
+          "type": "string",
+          "minLength": 1
+        },
+        "history": {
+          "type": "boolean"
+        },
+        "exports": {
+          "$ref": "#/properties/exports"
+        }
+      },
+      "required": ["type"],
+      "description": "Records for an entity with optional history.",
+      "examples": [
+        {
+          "type": "partner_note"
+        }
+      ]
+    },
+    "prose": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "draw": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "description": "Draw the declared data with blocks/<name>.js in the report frame.",
+          "examples": ["step_chart"]
+        },
+        "width": {
+          "enum": ["full", "half", "third"],
+          "default": "full"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1
+        },
+        "exports": {
+          "$ref": "#/properties/exports"
+        }
+      },
+      "required": ["text"],
+      "description": "Markdown with governed metric and term links.",
+      "examples": [
+        {
+          "text": "Read [[number_of_partners]]."
+        }
+      ]
+    },
+    "equation": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "draw": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "description": "Draw the declared data with blocks/<name>.js in the report frame.",
+          "examples": ["step_chart"]
+        },
+        "width": {
+          "enum": ["full", "half", "third"],
+          "default": "full"
+        },
+        "metric": {
+          "type": "string",
+          "minLength": 1
+        },
+        "exports": {
+          "$ref": "#/properties/exports"
+        }
+      },
+      "required": ["metric"],
+      "description": "The equation rooted at a metric tree root.",
+      "examples": [
+        {
+          "metric": "number_of_partners"
+        }
+      ]
+    },
+    "bridge": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "draw": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "description": "Draw the declared data with blocks/<name>.js in the report frame.",
+          "examples": ["step_chart"]
+        },
+        "width": {
+          "enum": ["full", "half", "third"],
+          "default": "full"
+        },
+        "metric": {
+          "type": "string",
+          "minLength": 1
+        },
+        "exports": {
+          "$ref": "#/properties/exports"
+        }
+      },
+      "required": ["metric"],
+      "description": "A metric split into the signed lines of its sum, each with its share of the start line. The metric needs a sum edge in a metric_tree.yml.",
+      "examples": [
+        {
+          "metric": "number_of_partners"
+        }
+      ]
+    },
+    "drivers": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "draw": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "description": "Draw the declared data with blocks/<name>.js in the report frame.",
+          "examples": ["step_chart"]
+        },
+        "width": {
+          "enum": ["full", "half", "third"],
+          "default": "full"
+        },
+        "metric": {
+          "type": "string",
+          "minLength": 1
+        },
+        "exports": {
+          "$ref": "#/properties/exports"
+        }
+      },
+      "required": ["metric"],
+      "description": "One paragraph on why a metric moved, with each product term's share of the change in proportion to its log change, then the metric's influences edges as What moves it. The metric needs a product edge in a metric_tree.yml.",
+      "examples": [
+        {
+          "metric": "number_of_partners"
+        }
+      ]
+    },
+    "areas": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "draw": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "description": "Draw the declared data with blocks/<name>.js in the report frame.",
+          "examples": ["step_chart"]
+        },
+        "width": {
+          "enum": ["full", "half", "third"],
+          "default": "full"
+        },
+        "areas": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "exports": {
+          "$ref": "#/properties/exports"
+        }
+      },
+      "description": "Cards for the selected areas, or all areas.",
+      "examples": [{}]
+    },
+    "metrics": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "draw": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "description": "Draw the declared data with blocks/<name>.js in the report frame.",
+          "examples": ["step_chart"]
+        },
+        "width": {
+          "enum": ["full", "half", "third"],
+          "default": "full"
+        },
+        "area": {
+          "type": "string",
+          "minLength": 1
+        },
+        "show": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20,
+          "default": 3
+        },
+        "exports": {
+          "$ref": "#/properties/exports"
+        }
+      },
+      "required": ["area"],
+      "description": "The first metrics in an area, then Show all.",
+      "examples": [
+        {
+          "area": "sales"
+        }
+      ]
+    },
+    "metric_card": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "draw": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "description": "Draw the declared data with blocks/<name>.js in the report frame.",
+          "examples": ["step_chart"]
+        },
+        "width": {
+          "enum": ["full", "half", "third"],
+          "default": "full"
+        },
+        "metric": {
+          "type": "string",
+          "minLength": 1
+        },
+        "moves_with": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20,
+          "default": 6
+        },
+        "exports": {
+          "$ref": "#/properties/exports"
+        }
+      },
+      "required": ["metric"],
+      "description": "One metric and the metrics that move with it.",
+      "examples": [
+        {
+          "metric": "number_of_partners"
+        }
+      ]
+    },
+    "naming": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "draw": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "description": "Draw the declared data with blocks/<name>.js in the report frame.",
+          "examples": ["step_chart"]
+        },
+        "width": {
+          "enum": ["full", "half", "third"],
+          "default": "full"
+        },
+        "exports": {
+          "$ref": "#/properties/exports"
+        }
+      },
+      "description": "How to read a metric name.",
+      "examples": [{}]
+    },
+    "glossary": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "draw": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "description": "Draw the declared data with blocks/<name>.js in the report frame.",
+          "examples": ["step_chart"]
+        },
+        "width": {
+          "enum": ["full", "half", "third"],
+          "default": "full"
+        },
+        "group": {
+          "type": "string",
+          "minLength": 1
+        },
+        "exports": {
+          "$ref": "#/properties/exports"
+        }
+      },
+      "description": "Business terms, optionally in one group.",
+      "examples": [{}]
+    },
+    "metric_list": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "draw": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "description": "Draw the declared data with blocks/<name>.js in the report frame.",
+          "examples": ["step_chart"]
+        },
+        "width": {
+          "enum": ["full", "half", "third"],
+          "default": "full"
+        },
+        "search": {
+          "type": "boolean",
+          "default": true
+        },
+        "show": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20,
+          "default": 3
+        },
+        "exports": {
+          "$ref": "#/properties/exports"
+        }
+      },
+      "description": "Search all metrics and show the first N, then Show all.",
+      "examples": [{}]
+    },
+    "statement": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "draw": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "description": "Draw the declared data with blocks/<name>.js in the report frame.",
+          "examples": ["step_chart"]
+        },
+        "width": {
+          "enum": ["full", "half", "third"],
+          "default": "full"
+        },
+        "size": {
+          "enum": ["a4", "letter"],
+          "default": "a4"
+        },
+        "exports": {
+          "$ref": "#/properties/exports"
+        },
+        "label": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+          "description": "Display-name dimension in the entity model; the stable entity key still scopes the query.",
+          "examples": ["partners.name"]
+        },
+        "dataset": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Dataset containing the label dimension; required when the entity model is shared by datasets."
+        }
+      },
+      "description": "A printable entity statement.",
+      "examples": [{}]
+    },
+    "custom": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "script": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$"
+        },
+        "datasets": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "width": {
+          "enum": ["full", "half", "third"],
+          "default": "full"
+        },
+        "actions": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "exports": {
+          "$ref": "#/properties/exports"
+        }
+      },
+      "required": ["script", "datasets"],
+      "description": "Project JavaScript queries named datasets through the report host and draws its own data.",
+      "examples": [
+        {
+          "script": "step_chart",
+          "datasets": ["sales"],
+          "width": "full"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,76 @@
+---
+// The closing panel: the demo, which is open, and the code once the
+// repository is public (the docs until then). Green on paper; in dark the
+// panel is the soft green and the green goes to the button.
+import { LINKS, repositoryLink } from "../links";
+
+const repository = repositoryLink();
+---
+
+<section class="sec" aria-labelledby="final-h">
+  <div class="wrap">
+    <div class="cta">
+      <h2 id="final-h" class="h2">See it running on sample data</h2>
+      <p>Open to anyone, with no sign-in and nothing to install. The first release, 0.1, isn't out yet.</p>
+      <div class="go">
+        <a class="btn first" href={LINKS.demo}>Open the live demo</a>
+        {
+          repository ? (
+            <a class="btn second" href={repository}>See the code on GitHub</a>
+          ) : (
+            <a class="btn second" href={LINKS.docs}>Read the docs</a>
+          )
+        }
+      </div>
+    </div>
+  </div>
+</section>
+
+<style>
+  .cta {
+    --cta-ground: light-dark(var(--accent), var(--accent-soft));
+    --cta-glow: light-dark(
+      color-mix(in oklab, var(--accent) 78%, var(--surface)),
+      color-mix(in oklab, var(--accent) 14%, var(--accent-soft))
+    );
+    --cta-ink: light-dark(var(--on-accent), var(--ink));
+    padding: clamp(4.5rem, 10vw, 8rem) var(--space-6);
+    border-radius: var(--radius-sheet);
+    background:
+      radial-gradient(70% 110% at 0% 0%, var(--cta-glow), transparent 62%),
+      radial-gradient(60% 100% at 100% 100%, var(--cta-glow), transparent 62%),
+      var(--cta-ground);
+    color: color-mix(in srgb, var(--cta-ink) 82%, var(--cta-ground));
+    text-align: center;
+  }
+  h2 {
+    color: var(--cta-ink);
+  }
+  p {
+    max-width: 30rem;
+    margin: var(--space-4) auto 0;
+  }
+  .go {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: var(--space-3);
+    margin-top: var(--space-7);
+  }
+  .first {
+    background: light-dark(var(--surface), var(--accent));
+    color: light-dark(var(--accent), var(--on-accent));
+  }
+  .second {
+    color: var(--cta-ink);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cta-ink) 45%, transparent);
+  }
+  .second:hover {
+    box-shadow: inset 0 0 0 1px var(--cta-ink);
+  }
+  @media (max-width: 639px) {
+    .go .btn {
+      flex: 1 1 100%;
+    }
+  }
+</style>

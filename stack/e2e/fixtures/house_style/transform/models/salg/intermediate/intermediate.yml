@@ -1,0 +1,35 @@
+models:
+  - name: prep_salg__ordrer
+    description: One row per order.
+    config:
+      materialized: table
+    columns:
+      - name: order_id
+        data_type: varchar
+        description: order_id
+        data_tests:
+          - unique
+          - not_null
+      - name: er_test
+        data_type: boolean
+        description: er_test
+      - name: order_dato
+        data_type: date
+        description: order_dato
+      - name: order_tid
+        data_type: timestamp
+        description: order_tid
+unit_tests:
+  - name: prep_salg__ordrer_keeps_real_orders
+    model: prep_salg__ordrer
+    given:
+      - input: ref('src_salg__ordrer')
+        rows:
+          - &id001
+            order_id: real
+            er_test: false
+          - order_id: test
+            er_test: true
+    expect:
+      rows:
+        - *id001

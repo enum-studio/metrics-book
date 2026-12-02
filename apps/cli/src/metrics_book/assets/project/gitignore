@@ -1,0 +1,30 @@
+# Secrets: only secrets/*.enc.yaml is ever committed, and it is encrypted
+.env
+.env.*
+!.env.example
+*.key
+secrets.toml
+
+# Local data and state
+*.duckdb
+*.duckdb.wal
+.metrics_book/state/
+.metrics_book/stack/monitoring/textfiles/
+/backups/
+
+# dbt writes these beside transform/dbt_project.yml. Anchored, so a model
+# folder named target, logs or dbt_packages is still tracked and checked.
+/transform/target/
+/transform/dbt_packages/
+/transform/logs/
+
+# Python
+.venv/
+.mypy_cache/
+__pycache__/
+
+# Skills are installed by `mb skills sync`, never committed
+**/.claude/skills/
+**/.agents/skills/
+
+.DS_Store

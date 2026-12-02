@@ -1,0 +1,99 @@
+import re
+from pathlib import Path
+
+import yaml
+from testkit.projects import project
+
+from metrics_book.semantic_rules.aml import read_repo
+from metrics_book.semantic_rules.pages import check_pages
+from metrics_book.semantic_rules.writes import check_writes
+
+
+def test_every_report_metric_has_a_builtin_page_home(repo_root: Path) -> None:
+    template = repo_root / "templates/ecommerce"
+    metrics = {
+        f.name
+        for b in read_repo(template / "semantic")
+        for f in b.fields
+        if f.kind == "metric"
+    }
+    reports = repo_root / "stack/testkit/fixtures/reports/ecommerce"
+    assert not (template / "semantic/apps").exists()
+    pages = list((template / "pages").rglob("*.yml"))
+    shown = set()
+    for page in pages:
+        document = yaml.safe_load(page.read_text())
+        for section in document["sections"]:
+            for block in section["blocks"]:
+                for kind, options in block.items():
+                    if kind in {"kpi_tiles", "trend"}:
+                        shown.update(options["metrics"])
+                    if kind == "table":
+                        shown.update(
+                            c if isinstance(c, str) else c.get("metric", "")
+                            for c in options.get("columns", [])
+                        )
+    report_files = list(reports.rglob("*.html"))
+    assert len(report_files) == 8
+    for report in report_files:
+        required = metrics & set(re.findall(r"\b\w+\b", report.read_text()))
+        assert required <= shown, (report.name, sorted(required - shown))
+        assert (
+            report.relative_to(reports).as_posix()
+            in (repo_root / "docs/decisions/templates.md").read_text()
+        )
+    assert not check_pages(template / "semantic", read_repo(template / "semantic"))
+
+
+def test_template_actions_and_records_are_valid(tmp_path: Path) -> None:
+    # Owner-edited records use the project's base policies, installed by init.
+    root = project(tmp_path / "project", template="ecommerce") / "semantic"
+    assert not check_writes(root, read_repo(root))
+
+
+def test_custom_trend_drawing_is_installed_locked_and_removed(tmp_path: Path) -> None:
+    import testkit
+
+    from metrics_book.project import load_project
+    from metrics_book.templates.install import check_template
+    from metrics_book.templates.library import find_template
+    from metrics_book.templates.lock import file_digest, read_lock
+    from metrics_book.templates.remove import remove_template
+
+    template = find_template("ecommerce")
+    relative = "blocks/step_chart.js"
+    assert relative in template.files()
+    root = testkit.project(tmp_path / "shop", template="ecommerce")
+    project = load_project(root)
+    drawing = root / relative
+    assert drawing.read_text().startswith("// template: ecommerce@1\n")
+    assert read_lock(root)[template.id].files[relative] == file_digest(
+        relative, drawing.read_bytes()
+    )
+    overview = yaml.safe_load((root / "pages/management/overview.yml").read_text())
+    assert any(
+        block.get("trend", {}).get("draw") == "step_chart"
+        for section in overview["sections"]
+        for block in section["blocks"]
+    )
+    assert check_template(project, template) == []
+    remove_template(project, template, False, [template], keep_data=True)
+    assert not drawing.exists()
+    assert not list((root / "pages").rglob("*.yml"))
+    assert not check_pages(root / "semantic", read_repo(root / "semantic"))
+
+
+def test_product_detail_identifies_the_product_and_list_shows_its_latest_note(
+    repo_root: Path,
+) -> None:
+    pages = repo_root / "templates/ecommerce/pages/products"
+    overview = yaml.safe_load((pages / "overview.yml").read_text())
+    table = overview["sections"][0]["blocks"][0]["table"]
+    assert table["link"] == "products/[product]"
+    assert {"record": "product_note", "show": "latest"} in table["columns"]
+    detail = yaml.safe_load((pages / "[product].yml").read_text())
+    identity = detail["sections"][0]["blocks"][0]["table"]
+    assert identity["rows"] == table["rows"]
+    assert {"dimension": "product_title"} in identity["columns"]
+    assert {"dimension": "product_category"} in identity["columns"]
+    assert identity["actions"] == ["add_product_note"]

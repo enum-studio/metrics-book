@@ -1,0 +1,86 @@
+- question: "How much did the goods we sold in September 2026 cost, how much gross profit (CM1) was left, and what net sales was it based on?"
+  dataset: ecommerce_profit
+  aql: "explore { measures { total_cost_of_goods_sold_excl_vat, total_gross_profit_excl_vat, total_net_sales_on_order_lines_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }"
+  expected: [["9931.8700", "15832.7629", "25764.6329"]]
+  tolerance: 0.005
+- question: "What was the gross margin, the payment fee rate and the share of net sales with a cost recorded in September 2026?"
+  dataset: ecommerce_profit
+  aql: "explore { measures { gross_margin_rate, payment_fee_rate, share_of_net_sales_with_cost_recorded } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }"
+  expected: [["0.61451537", "0.01385047", "1"]]
+  tolerance: 0.000001
+- question: "How does September 2026's contribution before marketing (CM2) build from gross profit?"
+  dataset: ecommerce_profit
+  aql: "explore { measures { total_gross_profit_excl_vat, total_shipping_revenue_excl_vat, total_order_costs_excl_vat, total_return_costs_excl_vat, total_expected_return_losses_excl_vat, total_expected_contribution_before_marketing_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }"
+  expected:
+    [
+      [
+        "15832.7629",
+        "153.9236",
+        "1609.4100",
+        "260.3400",
+        "1413.2936",
+        "12703.6429",
+      ],
+    ]
+  tolerance: 0.005
+- question: "How much did we make in September 2026 after marketing (CM3), with marketing spend and contribution before marketing beside it?"
+  dataset: ecommerce_profit
+  aql: "explore { measures { total_expected_contribution_before_marketing_excl_vat, fct_marketing_base__ad_spend.total_marketing_spend_excl_vat, total_expected_contribution_profit_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }"
+  expected: [["12703.6429", "5450.0400", "7253.6029"]]
+  tolerance: 0.005
+- question: "How many cents of each euro of net sales did we keep after marketing in September 2026?"
+  dataset: ecommerce_profit
+  aql: "explore { measures { expected_contribution_margin_rate } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }"
+  expected: [["0.28153333"]]
+  tolerance: 0.000001
+- question: "How much did the average order leave after every cost in September 2026, and what did its sending and payment cost?"
+  dataset: ecommerce_profit
+  aql: "explore { measures { average_expected_contribution_profit_per_order_excl_vat, average_order_costs_per_order_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }"
+  expected: [["36.2680145", "8.04705"]]
+  tolerance: 0.005
+- question: "How much return is still expected in September 2026, and how much profit does it take off?"
+  dataset: ecommerce_profit
+  aql: "explore { measures { total_expected_returns_excl_vat, total_expected_return_losses_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }"
+  expected: [["2289.1668", "1413.2936"]]
+  tolerance: 0.005
+- question: "Is anything still expected back from June 2026, whose return window has closed?"
+  dataset: ecommerce_profit
+  aql: "explore { measures { total_expected_returns_excl_vat, total_expected_return_losses_excl_vat, total_return_costs_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-06-01 } }"
+  expected: [["0.0000", "0.0000", "348.7400"]]
+  tolerance: 0.005
+- question: "Did first orders pay for the customers they came from in September 2026?"
+  dataset: ecommerce_profit
+  aql: "explore { measures { total_first_order_contribution_profit_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }"
+  expected: [["-2726.6389"]]
+  tolerance: 0.005
+- question: "How many times did first orders cover the cost of winning the customer in September 2026?"
+  dataset: ecommerce_profit
+  aql: "explore { measures { first_order_contribution_to_acquisition_cost_ratio } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }"
+  expected: [["0.49970296"]]
+  tolerance: 0.000001
+- question: "Which product category earned the most gross profit in September 2026?"
+  dataset: ecommerce_profit
+  aql: "explore { dimensions { product_category: fct_ecommerce_high_level__order_line_profits.product_category } measures { total_gross_profit_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } sorts { total_gross_profit_excl_vat desc } }"
+  expected:
+    [
+      [footwear, "7955.0596"],
+      [apparel, "5768.8078"],
+      [accessories, "1343.2998"],
+      [home, "765.5957"],
+    ]
+  tolerance: 0.005
+- question: "How much have we made after marketing since the first order?"
+  dataset: ecommerce_profit
+  aql: "explore { measures { total_expected_contribution_profit_excl_vat } }"
+  expected: [["323037.3079"]]
+  tolerance: 0.005
+- question: "What did we plan for contribution profit in September 2026?"
+  dataset: ecommerce_profit
+  aql: "explore { measures { plan_total_expected_contribution_profit_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }"
+  expected: [["10902.6500"]]
+  tolerance: 0.005
+- question: "What is the gap between contribution profit and plan in September 2026, as a share of the plan?"
+  dataset: ecommerce_profit
+  aql: "explore { measures { plan_variance_of_total_expected_contribution_profit_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }"
+  expected: [["-0.33469359"]]
+  tolerance: 0.000001

@@ -1,0 +1,1369 @@
+import { createHash } from "node:crypto";
+import { z } from "zod";
+import type { Authorizer } from "../access/authorize.js";
+import type { Principal } from "../access/principal.js";
+import {
+  decideTags,
+  InvalidPolicyTag,
+  maskingAudit,
+  type MaskingAudit,
+} from "../access/policy-tags.js";
+import {
+  type MaskedOutput,
+  type Binding,
+  type PlanNames,
+  type PlanOutput,
+  bindPlan,
+  planNames,
+  type PlanRelation,
+  type PlanTags,
+  verifyMaskedPlan,
+} from "../semantic/masked-plan.js";
+import {
+  type PassthroughCall,
+  passthroughCall,
+} from "../semantic/passthrough.js";
+import type { QueryColumn } from "../semantic/types.js";
+import type { Queryable } from "./freshness.js";
+import {
+  columnUnrecorded,
+  dbtColumnFlags,
+  type RunsInForce,
+  servedRunLineage,
+} from "./lineage-flags.js";
+import {
+  type LineageFlag,
+  lineageUntaggedRefusal,
+} from "./lineage-untagged.js";
+import {
+  ALLOWED_AGGREGATES,
+  type Mask,
+  maskCell,
+  maskedQueryColumn,
+  plainColumnsSuggestion,
+  strictest,
+  tagPolicy,
+  type TagPolicy,
+} from "./masking.js";
+import { ServiceError } from "./service-error.js";
+
+/**
+ * One masked output column of an answer, per masked tag it carries:
+ * `field` is the answer's column, `semantic_field` the dimension, measure or
+ * metric behind it (`model.field`, or a dataset metric's name) when it has one.
+ */
+export type MaskedField = {
+  field: string;
+  tag: string;
+  mask: Mask;
+  semantic_field?: string;
+};
+
+/** Reads the policies of the named tags; a tag without a node reads as deny. */
+export type TagPolicies = (
+  tags: readonly string[],
+) => Promise<ReadonlyMap<string, TagPolicy>>;
+
+type Columns = Map<string, string[]>;
+/** Where every tag of the catalog sits, names folded to lower case. */
+type TagCatalog = {
+  /** mart → column → tags, dimension tags included on the columns they read. */
+  marts: Map<string, Columns>;
+  /** mart → column → tags whose mask does not fit the column's type. */
+  unfit: Map<string, Columns>;
+  /** AML model → the mart it reads. */
+  models: Map<string, string>;
+  /** Every AML model the catalog holds a node for. */
+  known: Set<string>;
+  byName: Columns;
+  unfitByName: Columns;
+  /** `model.field` of dimensions and measures, and a dataset metric's name. */
+  fields: Columns;
+  fieldsUnfit: Columns;
+  /**
+   * Every field the catalog lists, tagged or not: each dimension, each
+   * measure its model's `measure_policy_tags` names, and each metric of the
+   * dataset. A field outside it is missing, and fails closed.
+   */
+  listed: Set<string>;
+  /** The dataset's metrics, by name. */
+  metrics: Set<string>;
+  /** Tagged dimensions whose tags sit on the columns they read. */
+  placed: Set<string>;
+  /**
+   * A measure's or metric's tags that sit on no column it reads, where the
+   * catalog publishes them: its own `policy:` tags, its fallback's, and
+   * those of the fields it references. Every tag of a metric marked
+   * `policy_tags_fallback` is here. Its other tags came from the columns it
+   * reads, where they sit.
+   */
+  own: Columns;
+  all: Set<string>;
+  /**
+   * Each column the served run's lineage step flags, by column name folded:
+   * denied for every caller (lineage-untagged.ts, lineage-flags.ts).
+   */
+  lineage: Map<string, LineageFlag[]>;
+  /**
+   * The relations the served run's lineage step recorded columns for: each
+   * dbt model and raw table of its build, folded. A plan that reads any
+   * other relation is refused. Null when the served run declares no tag, or
+   * nothing is served yet.
+   */
+  recorded: {
+    run: string | null;
+    relations: Set<string>;
+    /** Each recorded relation's columns, folded. */
+    columns: Map<string, Set<string>>;
+  } | null;
+  /**
+   * A digest of how the catalog places its tags and of their policies: which
+   * tags sit on which columns, fields, measures and metrics, which mart each
+   * model reads where that mart carries a tag, and each tag's mask and
+   * aggregates. Two catalogs with one digest place every tag on the same
+   * columns and fields and mask it alike. A field or model added without a
+   * tag leaves it unchanged. Empty when the catalog carries no tag.
+   */
+  digest: string;
+};
+
+const tagList = z.array(z.string());
+const measureTags = z.record(z.string(), tagList);
+const fold = (name: string) => name.toLowerCase();
+/** The prefix of the metric `mb build` adds to bind an alert to its served AML (semantic_source.py). */
+export const SOURCE_CHECK_PREFIX = "mb_source_";
+
+const add = (into: Columns, key: string, tags: readonly string[]) => {
+  if (tags.length === 0 && into.has(key)) return;
+  into.set(key, [...new Set([...(into.get(key) ?? []), ...tags])].sort());
+};
+const addColumn = (
+  into: Map<string, Columns>,
+  mart: string,
+  column: string,
+  tags: readonly string[],
+) => {
+  const columns = into.get(mart) ?? new Map<string, string[]>();
+  add(columns, column, tags);
+  into.set(mart, columns);
+};
+const splitId = (id: string, kind: string) => {
+  const rest = id.slice(kind.length + 1);
+  const dot = rest.indexOf(".");
+  return dot < 0 ? [rest, ""] : [rest.slice(0, dot), rest.slice(dot + 1)];
+};
+
+/**
+ * Reads every tagged column, field, measure and metric of the catalog, and
+ * which mart each AML model reads. Columns are read across every dataset, so
+ * a compiled plan that names a mart outside the dataset still finds its tags.
+ * A tag in `policy_tags_unfit` has a mask the node's type cannot take, and is
+ * kept apart so it denies the node.
+ */
+async function tagCatalog(
+  db: Queryable,
+  dataset: string,
+  inForce?: RunsInForce,
+): Promise<TagCatalog> {
+  const nodes = await db.query<{
+    id: string;
+    kind: string;
+    tags: unknown;
+    unfit: unknown;
+    measures: unknown;
+    measures_unfit: unknown;
+    measures_own: unknown;
+    own: unknown;
+    fallback: unknown;
+  }>(
+    "select id, kind, attrs->'policy_tags' as tags, attrs->'policy_tags_unfit' as unfit, attrs->'measure_policy_tags' as measures, attrs->'measure_policy_tags_unfit' as measures_unfit, attrs->'measure_policy_tags_own' as measures_own, attrs->'policy_tags_own' as own, attrs->'policy_tags_fallback' as fallback from catalog_node where kind in ('model','dimension','metric') or (kind = 'dbt_column' and attrs ? 'policy_tags') order by id",
+  );
+  // The flags and declared column tags of the generation anfra serves, from
+  // the lineage step that ran before its publish, never the catalog's later
+  // copy. A flagged or tagged column the catalog has no node for yet is
+  // denied or masked all the same.
+  const served = await servedRunLineage(db, inForce);
+  const flagged = dbtColumnFlags(served.flags);
+  const catalog: TagCatalog = {
+    marts: new Map(),
+    unfit: new Map(),
+    models: new Map(),
+    known: new Set(),
+    byName: new Map(),
+    unfitByName: new Map(),
+    fields: new Map(),
+    fieldsUnfit: new Map(),
+    listed: new Set(),
+    metrics: new Set(),
+    placed: new Set(),
+    own: new Map(),
+    all: new Set(),
+    lineage: new Map(),
+    recorded: null,
+    digest: "",
+  };
+  const dimensions = new Map<string, { tags: string[]; unfit: string[] }>();
+  for (const node of nodes.rows) {
+    const tags = node.tags === null ? [] : tagList.parse(node.tags);
+    const unfit = node.unfit === null ? [] : tagList.parse(node.unfit);
+    for (const tag of [...tags, ...unfit]) catalog.all.add(tag);
+    if (node.kind === "dbt_column") {
+      const [mart = "", column = ""] = splitId(node.id, "dbt_column").map(fold);
+      addColumn(catalog.marts, mart, column, tags);
+      add(catalog.byName, column, tags);
+      if (unfit.length) {
+        addColumn(catalog.unfit, mart, column, unfit);
+        add(catalog.unfitByName, column, unfit);
+      }
+    } else if (node.kind === "dimension") {
+      const key = fold(node.id.slice("dimension:".length));
+      catalog.listed.add(key);
+      if (tags.length === 0 && unfit.length === 0) continue;
+      add(catalog.fields, key, tags);
+      if (unfit.length) add(catalog.fieldsUnfit, key, unfit);
+      dimensions.set(node.id, { tags, unfit });
+    } else if (node.kind === "metric") {
+      const [owner, name = ""] = splitId(node.id, "metric");
+      if (owner !== dataset) continue;
+      catalog.listed.add(fold(name));
+      catalog.metrics.add(fold(name));
+      add(catalog.fields, fold(name), tags);
+      if (unfit.length) add(catalog.fieldsUnfit, fold(name), unfit);
+      if (node.own !== null)
+        add(catalog.own, fold(name), tagList.parse(node.own));
+      // A metric whose tags came from the fallback has none on a column.
+      if (node.fallback !== null && node.fallback !== false)
+        add(catalog.own, fold(name), [...tags, ...unfit]);
+    } else {
+      const model = fold(node.id.slice("model:".length));
+      catalog.known.add(model);
+      if (node.measures !== null)
+        for (const [measure, carried] of Object.entries(
+          measureTags.parse(node.measures),
+        )) {
+          const key = `${model}.${fold(measure)}`;
+          catalog.listed.add(key);
+          add(catalog.fields, key, carried);
+          for (const tag of carried) catalog.all.add(tag);
+        }
+      if (node.measures_own !== null)
+        for (const [measure, own] of Object.entries(
+          measureTags.parse(node.measures_own),
+        ))
+          add(catalog.own, `${model}.${fold(measure)}`, own);
+      if (node.measures_unfit !== null)
+        for (const [measure, carried] of Object.entries(
+          measureTags.parse(node.measures_unfit),
+        )) {
+          add(catalog.fieldsUnfit, `${model}.${fold(measure)}`, carried);
+          for (const tag of carried) catalog.all.add(tag);
+        }
+    }
+  }
+  // The served run's declared tags, beside the catalog's: a column added or
+  // tagged by this generation carries its tags before the catalog sync.
+  const runRows: Record<string, unknown>[] = [];
+  if (served.columns?.declares) {
+    const relations = new Set<string>();
+    const listed = new Map<string, Set<string>>();
+    for (const [id, { tags, unfit }] of served.columns.columns) {
+      const raw = id.startsWith("raw_column:");
+      const [owner = "", column = ""] = splitId(
+        id,
+        raw ? "raw_column" : "dbt_column",
+      );
+      // A raw column is <schema>.<table>.<column>: its relation is the table.
+      const [table, name] = raw
+        ? [
+            column.slice(0, column.indexOf(".")),
+            column.slice(column.indexOf(".") + 1),
+          ]
+        : [owner, column];
+      relations.add(table);
+      listed.set(table, (listed.get(table) ?? new Set()).add(fold(name)));
+      for (const tag of [...tags, ...unfit]) catalog.all.add(tag);
+      if (raw) continue;
+      addColumn(catalog.marts, table, name, tags);
+      add(catalog.byName, name, tags);
+      if (unfit.length) {
+        addColumn(catalog.unfit, table, name, unfit);
+        add(catalog.unfitByName, name, unfit);
+      }
+      if (tags.length || unfit.length)
+        runRows.push({ id: `run:${id}`, kind: "dbt_column", tags, unfit });
+    }
+    catalog.recorded = { run: served.run, relations, columns: listed };
+  }
+  for (const [name, flags] of flagged) {
+    const column = name.slice(name.indexOf(".") + 1);
+    catalog.lineage.set(column, [
+      ...(catalog.lineage.get(column) ?? []),
+      ...flags,
+    ]);
+  }
+  if (
+    catalog.all.size === 0 &&
+    catalog.lineage.size === 0 &&
+    catalog.recorded === null
+  )
+    return catalog;
+  const edges = await db.query<{ child_id: string; parent_id: string }>(
+    "select child_id, parent_id from catalog_edge where edge_type = 'reads' and ((child_id like 'model:%' and parent_id like 'dbt_model:%') or (child_id = any($1::text[]) and parent_id like 'dbt_column:%')) order by child_id, parent_id",
+    [[...dimensions.keys()]],
+  );
+  for (const edge of edges.rows) {
+    if (edge.child_id.startsWith("model:")) {
+      catalog.models.set(
+        fold(edge.child_id.slice("model:".length)),
+        fold(edge.parent_id.slice("dbt_model:".length)),
+      );
+      continue;
+    }
+    // A dimension's own policy: tags apply to every column it reads.
+    const [mart = "", column = ""] = splitId(edge.parent_id, "dbt_column").map(
+      fold,
+    );
+    const { tags = [], unfit = [] } = dimensions.get(edge.child_id) ?? {};
+    catalog.placed.add(fold(edge.child_id.slice("dimension:".length)));
+    addColumn(catalog.marts, mart, column, tags);
+    add(catalog.byName, column, tags);
+    if (unfit.length) {
+      addColumn(catalog.unfit, mart, column, unfit);
+      add(catalog.unfitByName, column, unfit);
+    }
+  }
+  catalog.digest = await placementDigest(
+    db,
+    catalog,
+    [...nodes.rows, ...runRows],
+    edges.rows,
+    [...flagged],
+  );
+  return catalog;
+}
+
+/**
+ * Refuses a plan that reads a relation or a column the lineage step of no
+ * run in force recorded: its tags are unknown, so it is never served clear.
+ * A relation is matched by its own name, directly or as an AML model whose
+ * mart is recorded, never by its alias. Every column reference is bound as
+ * DuckDB and Postgres bind it (bindPlan, docs/decisions/masking_binding.md),
+ * reading the record as a lower bound on each relation's columns: a
+ * reference is accepted only where it binds to a column the record lists,
+ * and a plan holding a node, clause or function off the binder's closed set
+ * is refused. Returns the plan's output, for refuseUnrecordedAnswer.
+ */
+function refuseUnrecorded(
+  catalog: TagCatalog,
+  names: PlanNames,
+): PlanOutput | undefined {
+  const { recorded } = catalog;
+  if (recorded === null) return undefined;
+  const martOf = (relation: PlanRelation) => {
+    const name = fold(relation.name);
+    return recorded.relations.has(name) ? name : catalog.models.get(name);
+  };
+  // A column named through a recorded relation's alias anywhere must be
+  // listed for that relation's mart. bindPlan refuses a relation the record
+  // does not know, in its own scope, never by a CTE's name elsewhere.
+  const marts = new Map<string, string>();
+  for (const relation of names.relations) {
+    const mart = martOf(relation);
+    if (mart !== undefined && recorded.relations.has(mart))
+      marts.set(fold(relation.alias ?? relation.name), mart);
+  }
+  for (const parts of names.references) {
+    const mart = parts.length > 1 ? marts.get(parts.at(-2) ?? "") : undefined;
+    const column = parts.at(-1) ?? "";
+    if (mart !== undefined && recorded.columns.get(mart)?.has(column) !== true)
+      throw columnUnrecorded(recorded.run, `${mart}.${column}`);
+  }
+  const bound: Binding =
+    names.tree === undefined
+      ? {
+          unbound: {
+            reason: "shape",
+            column: "aql",
+            ...(names.unbindable !== undefined && {
+              construct: names.unbindable,
+            }),
+          },
+        }
+      : bindPlan(names.tree, (relation) => {
+          const mart = martOf(relation);
+          const columns =
+            mart === undefined ? undefined : recorded.columns.get(mart);
+          return mart === undefined || columns === undefined
+            ? undefined
+            : { mart, columns };
+        });
+  if ("output" in bound) return bound.output;
+  const { reason, relation, column, construct } = bound.unbound;
+  if (reason === "function") throw functionUnchecked(column);
+  const field = relation ? `${relation}.${column}` : column;
+  throw columnUnrecorded(
+    recorded.run,
+    field,
+    reason === "source"
+      ? `Qualify ${column} with the relation the plan means it to read, in the select that reads it: SQL may bind it to a column of ${relation ?? column} the record does not list. If ${field} is a new column, run the chain (mb run chain) so the policy_tag_lineage step records it, then retry.`
+      : reason === "nothing"
+        ? `Name a column a relation the plan reads lists: no source in scope binds ${field}.`
+        : reason === "position"
+          ? `Name each column instead of reading ${field} by position: the star may read a column the record does not list.`
+          : reason === "relation"
+            ? undefined
+            : construct === undefined
+              ? "Send a plan that libpg-query reads, one select whose every column reference names its relation."
+              : `Send a plan without ${construct.slice(0, 64)}: the masking check binds only the clauses anfra emits for typed AQL (docs/decisions/masking_binding.md).`,
+  );
+}
+
+/**
+ * A plan calls a function or operator off BOUND_PLAN_FUNCTIONS, in a project
+ * that declares a policy tag: it may read a column no reference names, as
+ * DuckDB's COLUMNS('re') does. Refused for every caller.
+ */
+const functionUnchecked = (name: string) =>
+  new ServiceError(
+    400,
+    "invalid_query",
+    `The compiled plan calls ${name.slice(0, 64)}, which the policy tag check cannot bind to the columns it reads.`,
+    undefined,
+    {
+      field: name.slice(0, 64),
+      value: name.slice(0, 64),
+      rule: "In a project that declares a policy tag, a plan may call only functions and operators that read nothing but their arguments (BOUND_PLAN_FUNCTIONS in masked-plan.ts, docs/decisions/masking_binding.md); a project's own sql_* or agg_* passthrough to any other native function is refused for every caller.",
+      suggestion:
+        "Use AQL's typed functions, or a passthrough to a function on the list; a maintainer adds a native function only after checking it reads nothing but its arguments.",
+    },
+  );
+
+/**
+ * Refuses an answer whose plan returns a star over a relation that may hold
+ * a column the record does not list: a star expands to every column of the
+ * generation anfra serves, recorded or not. The header must hold exactly
+ * the plan's outputs: each named output at its position and, at each star's
+ * positions, as many columns as the record lists for it, each one of them.
+ * The record lists only columns the warehouse held, so a header of that
+ * length holds no other column.
+ */
+function refuseUnrecordedAnswer(
+  catalog: TagCatalog,
+  output: PlanOutput | undefined,
+  columns: readonly QueryColumn[],
+): void {
+  const { recorded } = catalog;
+  if (recorded === null || output === undefined) return;
+  const star = output.segments.find((segment) => segment.open !== undefined);
+  if (star?.open === undefined) return;
+  const header = columns.map(({ name }) => fold(name));
+  const expected = output.segments.reduce(
+    (sum, segment) => sum + segment.columns.length,
+    0,
+  );
+  if (header.length !== expected)
+    throw columnUnrecorded(
+      recorded.run,
+      `${star.open}.*`,
+      `Name each column instead of selecting ${star.open}.*: the answer has ${String(header.length)} columns where the plan's outputs and the record list ${String(expected)}.`,
+    );
+  let at = 0;
+  for (const segment of output.segments) {
+    for (const [index, named] of segment.columns.entries()) {
+      const column = header[at + index] ?? "";
+      const listed =
+        segment.open === undefined
+          ? named === null || named === column
+          : segment.columns.includes(column);
+      if (!listed)
+        throw columnUnrecorded(
+          recorded.run,
+          `${segment.open ?? ""}.${column}`,
+          `Name each column instead of selecting ${segment.open ?? "a star"}.*: the answer's column ${String(at + index + 1)} is ${column}, which the plan does not name there.`,
+        );
+    }
+    at += segment.columns.length;
+  }
+}
+
+/**
+ * Refuses a plan that may read a column the lineage check flags: one it names
+ * by any part of a reference, or any column when it selects a star or cannot
+ * be read. Denied for every caller, before any tag is decided.
+ */
+function refuseLineage(catalog: TagCatalog, names: PlanNames): void {
+  if (catalog.lineage.size === 0) return;
+  const [flag] = names.everything
+    ? [...catalog.lineage.values()].flat()
+    : [...names.columns].flatMap(
+        (name) => catalog.lineage.get(fold(name)) ?? [],
+      );
+  if (flag !== undefined) throw lineageUntaggedRefusal(flag);
+}
+
+/** A tag list or map with every empty entry left out, keys sorted; undefined when empty. */
+const placedTags = (value: unknown): unknown => {
+  if (Array.isArray(value))
+    return value.length === 0 ? undefined : value.map(String).sort();
+  if (value === null || typeof value !== "object") return undefined;
+  const kept = Object.entries(value)
+    .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
+    .flatMap(([name, each]) => {
+      const tags = placedTags(each);
+      return tags === undefined ? [] : [[name, tags] as const];
+    });
+  return kept.length === 0 ? undefined : Object.fromEntries(kept);
+};
+
+/**
+ * Digests only how the catalog places its tags and their policies (L1): a
+ * node that carries no tag, and which mart a model reads when that mart
+ * carries none, leave the digest unchanged, so a sync that adds an untagged
+ * field never refuses a stored read.
+ */
+async function placementDigest(
+  db: Queryable,
+  catalog: TagCatalog,
+  nodes: readonly Record<string, unknown>[],
+  edges: readonly { child_id: string; parent_id: string }[],
+  flagged: readonly (readonly [string, readonly LineageFlag[]])[],
+): Promise<string> {
+  const placed = nodes.flatMap((node) => {
+    const tags = placedTags({
+      tags: node.tags,
+      unfit: node.unfit,
+      measures: node.measures,
+      measures_unfit: node.measures_unfit,
+      measures_own: node.measures_own,
+      own: node.own,
+    });
+    if (tags === undefined) return [];
+    const fallback = node.fallback !== null && node.fallback !== false;
+    return [[node.id, node.kind, tags, fallback]];
+  });
+  const taggedMarts = new Set(
+    [...catalog.marts, ...catalog.unfit].flatMap(([mart, columns]) =>
+      [...columns.values()].some((tags) => tags.length > 0) ? [mart] : [],
+    ),
+  );
+  const reads = edges.filter(
+    (edge) =>
+      !edge.child_id.startsWith("model:") ||
+      taggedMarts.has(fold(edge.parent_id.slice("dbt_model:".length))),
+  );
+  const tags = [...catalog.all].sort();
+  const found = await db.query<{ name: string; attrs: unknown }>(
+    "select name, attrs from catalog_node where kind = 'policy_tag' and name = any($1::text[])",
+    [tags],
+  );
+  const attrs = new Map(found.rows.map((row) => [row.name, row.attrs]));
+  const policies = tags.map((tag) => {
+    if (!attrs.has(tag)) return [tag, null];
+    const policy = tagPolicy(tag, null, attrs.get(tag));
+    return [
+      tag,
+      policy.mask,
+      policy.aggregates,
+      policy.roundStep?.toString() ?? null,
+    ];
+  });
+  return createHash("sha256")
+    .update(
+      JSON.stringify([
+        placed,
+        reads,
+        policies,
+        flagged.map(([column, flags]) => [
+          column,
+          flags.map((flag) => flag.tag).sort(),
+        ]),
+      ]),
+    )
+    .digest("hex");
+}
+
+/** The published policies of the named tags, from their `policy_tag` nodes. */
+export function catalogTagPolicies(db: Queryable): TagPolicies {
+  return async (tags) => {
+    const found = await db.query<{
+      name: string;
+      description: string | null;
+      attrs: unknown;
+    }>(
+      "select name, description, attrs from catalog_node where kind = 'policy_tag' and name = any($1::text[])",
+      [[...tags]],
+    );
+    const policies = new Map<string, TagPolicy>();
+    for (const row of found.rows)
+      policies.set(row.name, tagPolicy(row.name, row.description, row.attrs));
+    return policies;
+  };
+}
+
+/** The physical columns a relation of a plan may read, by the names it uses. */
+function relationColumns(
+  catalog: TagCatalog,
+  from: Map<string, Columns>,
+  { name, alias }: PlanRelation,
+): Columns | undefined {
+  const keys = [alias, name]
+    .filter((key) => key !== undefined)
+    .map((key) => fold(key));
+  const known = (key: string) =>
+    catalog.models.has(key) || catalog.marts.has(key);
+  if (!keys.some(known)) return undefined;
+  const columns = new Map<string, string[]>();
+  for (const key of keys)
+    for (const mart of [key, catalog.models.get(key)])
+      for (const [column, tags] of from.get(mart ?? "") ?? [])
+        add(columns, column, tags);
+  return columns;
+}
+
+/** The semantic field behind an answer's column: `model.field` or a metric's name. */
+const semanticField = (column: QueryColumn) =>
+  column.modelId === undefined
+    ? column.fieldName
+    : `${column.modelId}.${column.fieldName}`;
+
+/**
+ * Every tag of an AML model: its mart's columns and its fields. A model whose
+ * mart the catalog cannot name takes every tag of the catalog: masking too
+ * much is the safe failure.
+ */
+function modelTags(catalog: TagCatalog, model: string): string[] {
+  const mart = catalog.models.get(model);
+  if (mart === undefined && !catalog.marts.has(model)) return [...catalog.all];
+  const every = new Set<string>();
+  for (const from of [catalog.marts, catalog.unfit])
+    for (const tags of from.get(mart ?? model)?.values() ?? [])
+      for (const tag of tags) every.add(tag);
+  for (const from of [catalog.fields, catalog.fieldsUnfit])
+    for (const [field, tags] of from)
+      if (field.startsWith(`${model}.`)) for (const tag of tags) every.add(tag);
+  return [...every].sort();
+}
+
+/**
+ * The AML models a relation of a plan reads: those whose mart it is, or the
+ * model of its name. Empty when the catalog cannot name it.
+ */
+function relationModels(catalog: TagCatalog, relation: string): string[] {
+  const models = [...catalog.models]
+    .filter(([, mart]) => mart === relation)
+    .map(([model]) => model);
+  if (catalog.known.has(relation) || catalog.marts.has(relation))
+    models.push(relation);
+  return [...new Set(models)];
+}
+
+/** Every tag of the models behind the relations, or of the catalog for one it cannot name. */
+function relationTags(
+  catalog: TagCatalog,
+  relations: Iterable<string>,
+): Set<string> {
+  const every = new Set<string>();
+  for (const relation of relations) {
+    const models = relationModels(catalog, relation);
+    if (models.length === 0) return new Set(catalog.all);
+    for (const model of models)
+      for (const tag of modelTags(catalog, model)) every.add(tag);
+  }
+  return every;
+}
+
+/**
+ * The relations a plan reads, CTEs left out: what its fields may read. A
+ * relation named like a CTE somewhere in the plan stays in when the catalog
+ * names it, since it may be read outside that CTE's scope.
+ */
+const readRelations = (catalog: TagCatalog, names: PlanNames) =>
+  names.relations
+    .filter(
+      (relation) =>
+        relation.schema ||
+        !names.ctes.has(relation.name) ||
+        relationModels(catalog, relation.name).length > 0,
+    )
+    .map((relation) => relation.name);
+
+/**
+ * The semantic tags of every model a plan reads (spec decision 4 at verify
+ * time): its dimensions', measures' and the dataset's metrics' tags, each
+ * with a field that carries it, and whether every field carrying it has it
+ * on a column it reads. A dimension with a `reads` edge has every tag there;
+ * a measure or metric has each tag but its own, which sits on no column
+ * (general M1); a fallback's tags are its own too. Without published own
+ * tags, every tag counts as its own. A
+ * relation the catalog cannot name reads every field.
+ */
+function semanticTags(
+  catalog: TagCatalog,
+  names: PlanNames,
+): Map<string, { field: string; placed: boolean }> {
+  const models = new Set<string>();
+  let everything = names.everything;
+  for (const relation of readRelations(catalog, names)) {
+    const found = relationModels(catalog, relation);
+    if (found.length === 0) everything = true;
+    for (const model of found) models.add(model);
+  }
+  const carried = new Map<string, { field: string; placed: boolean }>();
+  for (const from of [catalog.fields, catalog.fieldsUnfit])
+    for (const [field, tags] of from) {
+      const dot = field.indexOf(".");
+      const reads =
+        dot < 0
+          ? catalog.metrics.has(field)
+          : everything || models.has(field.slice(0, dot));
+      if (!reads) continue;
+      const own = catalog.own.get(field);
+      for (const tag of tags) {
+        const placed =
+          from === catalog.fields &&
+          (catalog.placed.has(field) ||
+            (own !== undefined && !own.includes(tag)));
+        const before = carried.get(tag);
+        // The field named is one that leaves the tag unplaced.
+        carried.set(tag, {
+          field: before && !before.placed ? before.field : field,
+          placed: (before?.placed ?? true) && placed,
+        });
+      }
+    }
+  return carried;
+}
+
+/**
+ * The tags a semantic output column carries from its field, measure or
+ * metric. An ad hoc field, or a field the catalog does not list, takes every
+ * tag of the models it reads: its own model's, and those of the relations
+ * its values come from, or of every relation of the plan when it reads none.
+ */
+function fieldTags(
+  catalog: TagCatalog,
+  column: QueryColumn,
+  reads: readonly string[],
+  plan: readonly string[],
+  sourceCheck: string | undefined,
+): string[] {
+  const key = fold(semanticField(column));
+  // The alert source check is the core's own constant, `@aql 1`. Only the
+  // exact name the alert service expects, referenced bare as the declared
+  // metric, is exempt; the query service refuses any caller that names it.
+  if (
+    sourceCheck !== undefined &&
+    column.modelId === undefined &&
+    column.fieldName === sourceCheck &&
+    (!column.adhoc || !column.isMeasure) &&
+    reads.length === 0
+  )
+    return [];
+  // anfra marks a bare dataset metric ad hoc, but not a measure.
+  if (
+    column.modelId === undefined &&
+    catalog.metrics.has(key) &&
+    (!column.adhoc || !column.isMeasure)
+  )
+    return catalog.fields.get(key) ?? [];
+  if (!column.adhoc && column.modelId !== undefined && catalog.listed.has(key))
+    return catalog.fields.get(key) ?? [];
+  const relations = new Set(
+    reads.map((read) => read.slice(0, read.indexOf("."))),
+  );
+  if (relations.size === 0 && column.modelId === undefined)
+    for (const relation of plan) relations.add(relation);
+  const every = relationTags(catalog, relations);
+  if (column.modelId !== undefined)
+    for (const tag of modelTags(catalog, fold(column.modelId))) every.add(tag);
+  return [...every].sort();
+}
+
+/** How one request masks: decided once per tag, proved on every plan. */
+export type QueryMasking = {
+  /**
+   * Refuses caller AQL or query input that calls one of anfra's SQL
+   * passthrough functions while any tag of the catalog is masked for the
+   * caller. Runs before anfra compiles: with no plan yet, every tag of the
+   * catalog stands in for the tags of the models the plan would read.
+   */
+  passthrough(aql: string, input?: unknown): Promise<void>;
+  /**
+   * Decides the tags a compiled plan's columns carry, then proves the plan
+   * wherever a tag is masked. Runs on the candidate and the streamed plan.
+   */
+  verify(sql: string): Promise<void>;
+  /**
+   * Decides the tags of the answer's fields, places each masked semantic tag
+   * on the columns its field reads, proves the streamed plan again with
+   * them, and fixes how each output column is masked. Refuses before any row
+   * is kept.
+   */
+  header(
+    columns: readonly QueryColumn[],
+    fields: readonly string[],
+  ): Promise<void>;
+  /** Masks one batch in place of the received one. */
+  mask(rows: (string | boolean | null)[][]): (string | boolean | null)[][];
+  /** The stored column of an output field, with its masked type and masked_fields. */
+  column(
+    name: string,
+    original: QueryColumn,
+  ): { query_column: QueryColumn; masked_fields: MaskedField[] } | undefined;
+  /** The tags an output field carries that this caller sees in the clear. */
+  unmaskedTags(name: string): string[];
+  /** The decision to keep with a stored answer, for every later read of it. */
+  stored(): StoredMasking;
+};
+
+/**
+ * The masking decision kept with a stored answer: the tags it shows in the
+ * clear, the tags it shows masked, and the digest of the tag catalog it was
+ * decided on. The owner is the stored answer's principal.
+ */
+export type StoredMasking = MaskingAudit & { catalog: string };
+
+/** What one request's masking needs from the query service. */
+export type MaskingContext = {
+  db: Queryable;
+  authorizer: Authorizer;
+  policies: TagPolicies;
+  principal: Principal;
+  dataset: string;
+  /** The HMAC key of sha256 masks; a keyed mask without it is unavailable. */
+  key: Buffer | undefined;
+  /** Called with the decided tags whenever they change, for audit_event. */
+  record: (audit: MaskingAudit) => void;
+  /** Thrown when a keyed mask has no key, or Cerbos cannot decide a tag. */
+  unavailable: (cause?: unknown) => Error;
+  /**
+   * The exact `mb_source_<digest>` metric the alert service binds its query
+   * to. Only that name, read bare, carries no tag; absent for every caller.
+   */
+  sourceCheck?: string;
+  /**
+   * The runs in force the caller read and confirms again after anfra
+   * answers (confirmRunsInForce). The masking reads the lineage of exactly
+   * these runs instead of reading them a second time; absent, it reads them.
+   */
+  runsInForce?: RunsInForce;
+};
+
+/**
+ * Reads where the catalog's tags sit, for one request. Null when the catalog
+ * carries no tag: the request takes the untagged path unchanged. Tags are
+ * decided only as the request touches them, through Cerbos in batches of 50,
+ * and the audit record starts as two empty lists, so a request that fails
+ * before any plan still records its masking.
+ */
+export async function requestMasking(
+  context: MaskingContext,
+): Promise<QueryMasking | null> {
+  const { db, authorizer, policies, principal, dataset, key, record } = context;
+  const catalog = await tagCatalog(db, dataset, context.runsInForce);
+  if (catalog.all.size === 0 && catalog.lineage.size === 0) return null;
+  const unmasked = new Set<string>();
+  const masked = new Map<string, TagPolicy>();
+  record({ unmasked: [], masked: [] });
+  const decide = async (tags: Iterable<string>) => {
+    const asked = [...new Set(tags)].filter(
+      (tag) => !unmasked.has(tag) && !masked.has(tag),
+    );
+    if (asked.length === 0) return;
+    // Cerbos failing never unmasks: the request is refused.
+    const decision = await decideTags(authorizer, principal, asked).catch(
+      (error: unknown) => {
+        throw error instanceof InvalidPolicyTag
+          ? invalidPolicyTagRefusal(error)
+          : context.unavailable(error);
+      },
+    );
+    for (const tag of decision.unmasked) unmasked.add(tag);
+    const read =
+      decision.masked.size === 0
+        ? new Map<string, TagPolicy>()
+        : await policies([...decision.masked]);
+    for (const tag of decision.masked)
+      masked.set(tag, read.get(tag) ?? tagPolicy(tag, null, null));
+    record(maskingAudit({ unmasked, masked: new Set(masked.keys()) }));
+  };
+  // The masked semantic tags of the last plan that sit on no column it reads.
+  let unplaced = new Map<string, string>();
+  // The plan's tags, plus each masked semantic tag on the columns it reads.
+  const planTags = (
+    extra: Map<string, Columns> = new Map(),
+    unattributed: ReadonlyMap<string, string> = new Map(),
+  ): PlanTags => {
+    const byName = new Map(catalog.byName);
+    for (const columns of extra.values())
+      for (const [column, tags] of columns) add(byName, column, tags);
+    return {
+      byName,
+      masked,
+      unmasked,
+      unattributed: new Map([...unplaced, ...unattributed]),
+      table: (relation) => {
+        const columns = relationColumns(catalog, catalog.marts, relation);
+        const placed = extra.get(fold(relation.name));
+        if (!placed) return columns;
+        const merged = new Map(columns);
+        for (const [column, tags] of placed) add(merged, column, tags);
+        return merged;
+      },
+      unfit: (relation, column) =>
+        (relation
+          ? relationColumns(catalog, catalog.unfit, relation)
+          : catalog.unfitByName
+        )?.get(column) ?? [],
+    };
+  };
+  let checked: MaskedOutput[] | undefined;
+  // How many tags were masked when `checked` was proved.
+  let checkedWith = 0;
+  let lastPlan: string | undefined;
+  let lastRelations: string[] = [];
+  let lastOutput: PlanOutput | undefined;
+  let policiesByField: (TagPolicy | undefined)[] = [];
+  let yearKeys: boolean[] = [];
+  let types: QueryColumn["semantic_type"][] = [];
+  let fieldNames: readonly string[] = [];
+  let entries: MaskedField[] = [];
+  let clear: string[][] = [];
+  let headed = false;
+  const prove = async (sql: string, tags: PlanTags) => {
+    checkedWith = masked.size;
+    checked = await verifyMaskedPlan(sql, tags);
+    return checked;
+  };
+
+  return {
+    async passthrough(aql, input) {
+      const call = passthroughCall(aql, input);
+      if (!call) return;
+      await decide(catalog.all);
+      const policy = [...masked.values()].sort((a, b) =>
+        a.tag.localeCompare(b.tag),
+      )[0];
+      if (policy) throw passthroughRefusal(call, policy);
+    },
+    async verify(sql) {
+      // Every column the plan references, read from its parse tree, and
+      // every semantic tag of the models it reads, before anfra runs it.
+      const names = await planNames(sql);
+      refuseLineage(catalog, names);
+      lastOutput = refuseUnrecorded(catalog, names);
+      const touched: string[] = names.everything ? [...catalog.all] : [];
+      for (const name of names.columns)
+        touched.push(
+          ...(catalog.byName.get(name) ?? []),
+          ...(catalog.unfitByName.get(name) ?? []),
+        );
+      const semantic = semanticTags(catalog, names);
+      await decide([...touched, ...semantic.keys()]);
+      // A masked semantic tag no column carries may be any aggregate, so no
+      // aggregate may be filtered or sorted on.
+      unplaced = new Map(
+        [...semantic]
+          .filter(([tag, { placed }]) => !placed && masked.has(tag))
+          .map(([tag, { field }]) => [tag, field]),
+      );
+      lastPlan = sql;
+      lastRelations = readRelations(catalog, names);
+      checked = undefined;
+      if (masked.size > 0) await prove(sql, planTags());
+    },
+    async header(columns, fields) {
+      const fieldOf = (name: string) =>
+        columns.find((column) => column.name === name);
+      if (lastPlan === undefined) throw notChecked(fields[0] ?? "aql", masked);
+      refuseUnrecordedAnswer(catalog, lastOutput, columns);
+      const plan = lastPlan;
+      // Where each output's values come from decides an ad hoc field's tags.
+      const outputs = checked ?? (await prove(plan, planTags()));
+      const tagsOf = (name: string, column: QueryColumn) =>
+        fieldTags(
+          catalog,
+          column,
+          outputs.find((each) => fold(each.name) === fold(name))?.reads ?? [],
+          lastRelations,
+          context.sourceCheck,
+        );
+      await decide(
+        fields.flatMap((name) => {
+          const column = fieldOf(name);
+          if (!column) return [];
+          return [
+            ...tagsOf(name, column),
+            ...(catalog.fieldsUnfit.get(fold(semanticField(column))) ?? []),
+          ];
+        }),
+      );
+      fieldNames = fields;
+      headed = true;
+      // Which tags each field shows in the clear, so a later read of the
+      // stored answer can name the field a tag it may no longer see sits on.
+      clear = fields.map((name) => {
+        const column = fieldOf(name);
+        if (!column) return [];
+        const reads =
+          outputs.find((each) => fold(each.name) === fold(name))?.reads ?? [];
+        return [
+          ...new Set([
+            ...tagsOf(name, column),
+            ...reads.flatMap(
+              (read) =>
+                catalog.byName.get(read.slice(read.indexOf(".") + 1)) ?? [],
+            ),
+          ]),
+        ]
+          .filter((tag) => unmasked.has(tag))
+          .sort();
+      });
+      if (masked.size === 0) return;
+      if (!checked || checkedWith !== masked.size)
+        await prove(plan, planTags());
+      if (!checked) throw notChecked(fields[0] ?? "aql", masked);
+      // Spec decision 4 holds for semantic tags too: each masked tag of a
+      // field goes onto the columns whose values reach its output, and the
+      // plan is proved again, so a filter or sort on it is refused. A field
+      // that reads no column marks every aggregate instead.
+      const extra = new Map<string, Columns>();
+      const unattributed = new Map<string, string>();
+      for (const name of fields) {
+        const column = fieldOf(name);
+        const output = checked.find((each) => fold(each.name) === fold(name));
+        if (!column || !output) continue;
+        const tags = tagsOf(name, column).filter((tag) => masked.has(tag));
+        if (tags.length === 0) continue;
+        // A read of a relation the catalog cannot name lands on every column
+        // of that name, through byName.
+        const reads = output.reads;
+        if (reads.length === 0)
+          for (const tag of tags) unattributed.set(tag, semanticField(column));
+        for (const read of reads) {
+          const dot = read.indexOf(".");
+          addColumn(extra, read.slice(0, dot), read.slice(dot + 1), tags);
+        }
+      }
+      if (extra.size > 0 || unattributed.size > 0)
+        await prove(plan, planTags(extra, unattributed));
+      const found = outputMasks(
+        { masked, catalog, tagsOf },
+        checked,
+        fields,
+        columns,
+      );
+      if (
+        !key &&
+        found.policies.some(
+          (policy) =>
+            policy?.mask === "sha256" || policy?.mask === "sha256_number",
+        )
+      )
+        throw context.unavailable();
+      policiesByField = found.policies;
+      yearKeys = found.yearKeys;
+      entries = found.fields;
+      types = fields.map((name) => fieldOf(name)?.semantic_type);
+    },
+    mask(rows) {
+      if (!headed) throw notChecked("aql", masked);
+      if (!policiesByField.some(Boolean)) return rows;
+      // Masked here, before the batch is kept, stored or paged.
+      return rows.map((row) =>
+        row.map((cell, index) => {
+          const policy = policiesByField[index];
+          return policy
+            ? maskCell(cell, policy, types[index], key, yearKeys[index])
+            : cell;
+        }),
+      );
+    },
+    column(name, original) {
+      const policy = policiesByField[fieldNames.indexOf(name)];
+      if (!policy) return undefined;
+      return {
+        query_column: maskedQueryColumn(original, policy.mask),
+        masked_fields: entries.filter((entry) => entry.field === name),
+      };
+    },
+    unmaskedTags(name) {
+      return clear[fieldNames.indexOf(name)] ?? [];
+    },
+    stored() {
+      return {
+        ...maskingAudit({ unmasked, masked: new Set(masked.keys()) }),
+        catalog: catalog.digest,
+      };
+    },
+  };
+}
+
+/** What a read of a stored answer or a rendered export needs to decide its tags again. */
+export type StoredReadContext = {
+  db: Queryable;
+  authorizer: Authorizer;
+  principal: Principal;
+  /** The decision kept with the answer; null when its catalog carried no tag. */
+  stored: StoredMasking | null;
+  /**
+   * False when an answer the decision covers is gone: every tag of the
+   * catalog then counts as shown in the clear. Defaults to true.
+   */
+  intact?: boolean;
+  /** The answer's columns, with the tags each showed in the clear. */
+  columns: readonly { name: string; unmasked_tags?: string[] }[];
+  /**
+   * The refusal's field when no column names the tag, and its suggestion:
+   * `result_id` and "Run the query again" for a stored answer, `id` and
+   * "Export the page again" for a rendered export.
+   */
+  refusal: { field: string; suggestion: string; columns: boolean };
+  /** Thrown when Cerbos cannot decide a tag. */
+  unavailable: (cause?: unknown) => Error;
+};
+
+/** How a stored answer's read refuses: the column naming the tag, or `result_id`. */
+export const STORED_RESULT_REFUSAL = {
+  field: "result_id",
+  suggestion:
+    "Run the query again: the new answer is masked for your current access.",
+  columns: true,
+} as const;
+
+/** How a rendered export's release refuses: always on its `id`. */
+export const PAGE_EXPORT_REFUSAL = {
+  field: "id",
+  suggestion:
+    "Export the page again: the new file is masked for your current access.",
+  columns: false,
+} as const;
+
+/**
+ * Decides a stored answer's tags again for the reader, through the same
+ * batched Cerbos decision a query makes. The answer is never masked again:
+ * what was stored masked stays masked for everyone, and a tag it shows in the
+ * clear that is masked for the reader now refuses the read. When the tag
+ * catalog's placement or policies changed since the answer was stored, or an
+ * answer it covers is gone, every tag of the catalog counts as shown in the
+ * clear: the answer may hold a column tagged since. The catalog's tags span
+ * every dataset, so they hold the union of the datasets the answers read.
+ * Returns the audit record of the read, or null when neither the stored
+ * answer nor the catalog carries a tag. A refusal carries the record.
+ */
+export async function recheckStoredMasking(
+  context: StoredReadContext,
+): Promise<MaskingAudit | null> {
+  const { db, authorizer, principal, stored, columns, refusal } = context;
+  const catalog = await tagCatalog(db, "");
+  // A column flagged since the answer was stored may be in it: the answer was
+  // checked against another catalog, so the read is refused for everyone.
+  const [flag] = [...catalog.lineage.values()].flat();
+  if (
+    flag !== undefined &&
+    (context.intact === false || stored?.catalog !== catalog.digest)
+  )
+    throw lineageUntaggedRefusal(flag, refusal.field);
+  const shown = new Set(stored?.unmasked ?? []);
+  if (
+    catalog.all.size > 0 &&
+    (context.intact === false || stored?.catalog !== catalog.digest)
+  )
+    for (const tag of catalog.all) shown.add(tag);
+  if (shown.size === 0 && !stored?.masked.length && catalog.all.size === 0)
+    return null;
+  const decision = await decideTags(authorizer, principal, [...shown]).catch(
+    (error: unknown) => {
+      throw error instanceof InvalidPolicyTag
+        ? invalidPolicyTagRefusal(error)
+        : context.unavailable(error);
+    },
+  );
+  const audit = maskingAudit({
+    unmasked: decision.unmasked,
+    masked: new Set([...(stored?.masked ?? []), ...decision.masked]),
+  });
+  const [tag] = [...decision.masked].sort();
+  if (tag === undefined) return audit;
+  const field =
+    (refusal.columns
+      ? columns.find((column) => column.unmasked_tags?.includes(tag))?.name
+      : undefined) ?? refusal.field;
+  throw new StoredMaskingChanged(audit, field, tag, refusal.suggestion);
+}
+
+/**
+ * The refusal for a catalog that names a policy tag no project can declare.
+ * Retrying cannot help: the published catalog itself is wrong, so the answer
+ * names the tag and points at the check that refuses it.
+ */
+export const invalidPolicyTagRefusal = (error: InvalidPolicyTag) =>
+  new ServiceError(
+    503,
+    "unavailable",
+    `The catalog names the policy tag ${JSON.stringify(error.tag.slice(0, 80))}, which no project can declare, so its fields cannot be decided.`,
+    undefined,
+    {
+      field: "policy_tags",
+      value: error.tag.slice(0, 80),
+      rule: "A policy tag is a lowercase name of at most 63 characters, declared in access/policy_tags.yml.",
+      suggestion:
+        "Run mb check in the project, fix the tag it names, and publish the catalog again.",
+      cause: error,
+    },
+  );
+
+/** A stored answer shows a tag in the clear that is masked for its reader now. */
+export class StoredMaskingChanged extends ServiceError {
+  constructor(
+    readonly audit: MaskingAudit,
+    field: string,
+    tag: string,
+    suggestion: string,
+  ) {
+    super(
+      403,
+      "stored_result_masking_changed",
+      `This stored answer shows ${field} unmasked under the policy tag ${tag}, which is masked for you now.`,
+      undefined,
+      {
+        field,
+        value: tag,
+        rule: "A stored answer is read only while every policy tag it shows unmasked may still be unmasked by its reader. Stored values are never masked again on read.",
+        suggestion,
+      },
+    );
+  }
+}
+
+// Fix 3g: the first wall against AQL's raw-SQL escape. The plan checker is
+// the second, and accepts only functions anfra emits for typed AQL.
+const passthroughRefusal = (call: PassthroughCall, policy: TagPolicy) =>
+  new ServiceError(
+    403,
+    "masked_field_passthrough",
+    `${call.field} calls ${call.name}, one of anfra's SQL passthrough functions, while the policy tag ${policy.tag} is masked for you.`,
+    undefined,
+    {
+      field: call.field,
+      value: call.name,
+      rule: `While a tag is masked for you, caller AQL and query input may not call sql_*, agg_* or ai_* functions: they paste native SQL that can read a masked column no field names. ${policy.tag}: ${policy.description ?? "no description is published"}.`,
+      suggestion:
+        "use AQL functions instead; anfra's SQL passthrough functions are refused while a column this query reads is masked for you",
+    },
+  );
+
+const notChecked = (field: string, masked: ReadonlyMap<string, TagPolicy>) =>
+  new ServiceError(
+    403,
+    "masked_field_use",
+    "The semantic query could not prove where every masked field is used.",
+    undefined,
+    {
+      field,
+      rule: "Every output column must match a column of the checked plan.",
+      suggestion: plainColumnsSuggestion(masked.values()),
+    },
+  );
+
+/** How each output field of an answer is masked, in the order of its fields. */
+export type OutputMasks = {
+  policies: (TagPolicy | undefined)[];
+  yearKeys: boolean[];
+  fields: MaskedField[];
+};
+
+/**
+ * Combines the checked plan with each output column's semantic field: a plain
+ * value carrying a masked tag is masked with the strictest of its masks; an
+ * aggregated value whose field carries a masked tag must have come from an
+ * aggregate that tag allows, or the answer is refused before any row is kept.
+ * A field whose mask does not fit its type is denied. Each output column must
+ * match exactly one column of the plan by name.
+ */
+function outputMasks(
+  masking: {
+    masked: ReadonlyMap<string, TagPolicy>;
+    catalog: TagCatalog;
+    tagsOf: (name: string, column: QueryColumn) => string[];
+  },
+  plan: readonly MaskedOutput[],
+  fields: readonly string[],
+  columns: readonly QueryColumn[],
+): OutputMasks {
+  const policies: (TagPolicy | undefined)[] = [];
+  const yearKeys: boolean[] = [];
+  const masked: MaskedField[] = [];
+  const names = plan.map((each) => fold(each.name));
+  if (
+    new Set(names).size !== names.length ||
+    new Set(fields.map(fold)).size !== fields.length
+  )
+    throw notChecked("aql", masking.masked);
+  for (const name of fields) {
+    const column = columns.find((each) => each.name === name);
+    const output = plan.find((each) => fold(each.name) === fold(name));
+    if (!column || !output) throw notChecked(name, masking.masked);
+    const source = semanticField(column);
+    const unfit = masking.catalog.fieldsUnfit.get(fold(source)) ?? [];
+    const semantic = masking
+      .tagsOf(name, column)
+      .filter((tag) => masking.masked.has(tag));
+    const tags = [...new Set([...output.masked, ...semantic])].sort();
+    const carried = tags.map((tag) => masking.masked.get(tag));
+    for (const policy of carried)
+      if (policy?.mask === "deny" || (policy && unfit.includes(policy.tag)))
+        throw refusal("masked_field_denied", name, policy);
+    yearKeys.push(output.yearKey);
+    if (output.masked.length === 0 && output.aggregates.length > 0) {
+      for (const policy of carried)
+        if (
+          policy &&
+          !output.aggregates.every((fn) =>
+            ALLOWED_AGGREGATES[policy.aggregates].has(fn),
+          )
+        )
+          throw refusal("masked_field_use", name, policy);
+      policies.push(undefined);
+      continue;
+    }
+    const applied = carried.filter((policy) => policy !== undefined);
+    if (applied.length === 0) {
+      policies.push(undefined);
+      continue;
+    }
+    const chosen = strictest(applied);
+    policies.push(chosen);
+    for (const policy of applied)
+      masked.push({
+        field: name,
+        tag: policy.tag,
+        mask: chosen.mask,
+        ...(!column.adhoc && { semantic_field: source }),
+      });
+  }
+  return { policies, yearKeys, fields: masked };
+}
+
+function refusal(
+  code: "masked_field_denied" | "masked_field_use",
+  field: string,
+  policy: TagPolicy,
+) {
+  const allowed = [...ALLOWED_AGGREGATES[policy.aggregates]];
+  return new ServiceError(
+    403,
+    code,
+    `${field} carries the policy tag ${policy.tag}, which is masked for you, and this query uses it where its mask does not hold.`,
+    undefined,
+    {
+      field,
+      value: policy.tag,
+      rule: `${policy.tag}: ${policy.description ?? "no description is published"}. Its mask is ${policy.mask} and its aggregates ${policy.aggregates}.`,
+      suggestion:
+        code === "masked_field_denied" || allowed.length === 0
+          ? `Leave ${field} out of the query.`
+          : `Aggregate it with ${allowed.join(", ")}.`,
+    },
+  );
+}

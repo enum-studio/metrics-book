@@ -1,0 +1,176 @@
+---
+// The Notes page, on the product template: a note on a metric's chart, the
+// alert that asks for one, and the routes agents read notes by. Every file is
+// in the sample project (examples/ecommerce), and every claim traces to the
+// code: records/annotation.yml, the trend block's markers, the alert's
+// follow-up and its explanation action, the my_metrics MCP tool and
+// GET /api/v1/records/{type} (test_product_pages.py holds the page's files
+// and wording). Writing a note needs a sign-in, so the open demo has no
+// capture of it: the page shows the files.
+import Closing from "../../components/Closing.astro";
+import Page from "../../components/Page.astro";
+import CardGrid from "../../components/product/CardGrid.astro";
+import Faq from "../../components/product/Faq.astro";
+import FeatureCard from "../../components/product/FeatureCard.astro";
+import Follow from "../../components/product/Follow.astro";
+import Lead from "../../components/product/Lead.astro";
+import ProductHero from "../../components/product/ProductHero.astro";
+import SecurityGrid from "../../components/product/SecurityGrid.astro";
+import SmallFeature from "../../components/product/SmallFeature.astro";
+import WorksWith from "../../components/product/WorksWith.astro";
+import { hangingLines } from "../../lib/code";
+import { LINKS } from "../../links";
+
+const title = "Notes that say why a number moved | Metrics Book";
+const description =
+  "A note sits on a metric's chart at the days it explains. People see it on every trend of the metric, and agents read it with the metric's values.";
+
+const annotation = `attach:
+  metrics: <b>any</b>
+  date: <b>range</b>
+  narrow_by:
+    [
+      fct_orders_base__orders.channel,
+      fct_orders_base__orders.shipping_country_code,
+    ]
+fields:
+  - { name: text, type: text, min: 1, max: 280, required: true }
+edit: role
+roles: [admin, sales_viewer]`;
+
+const alert = `metric: <b>total_net_sales_excl_vat</b>
+when: { change: "-10%", against: prior_period }
+grain: week
+severity: warning
+notify: [owner]
+follow_up: { records: metric_follow_up, assign: <b>owner</b> }`;
+
+const close = `label: <b>Explain and close follow-up</b>
+entity: dim_ecommerce_high_level__dates.calendar_date
+fields:
+  - { name: text, type: text, min: 1, max: 280, required: true }
+target: { records: metric_follow_up, explanation: <b>annotation</b> }
+roles: [admin, sales_viewer]`;
+
+const trend = `- title: Monthly net sales
+  blocks:
+  - <b>trend</b>:
+      metrics:
+      - <b>total_net_sales_excl_vat</b>
+      grain: month`;
+
+const request = `<span class="p">GET</span> /api/v1/records/annotation
+    ?metric=total_net_sales_excl_vat
+    &amp;from=2026-10-01&amp;to=2026-10-31
+{
+  <span class="k">"records"</span>: [
+    {
+      <span class="k">"fields"</span>: { "text": "…" },
+      <span class="k">"metric"</span>: "total_net_sales_excl_vat",
+      <span class="k">"from"</span>: "…",
+      <span class="k">"to"</span>: "…",
+      <span class="k">"narrow"</span>: {},
+      <span class="p">…</span>
+    }
+  ]
+}`;
+
+const faq = [
+  {
+    q: "Who can write a note?",
+    a: "The roles <code>records/annotation.yml</code> names. In the sample project that is admin and sales_viewer. Each note is written with the person's own sign-in, checked by Cerbos and logged.",
+  },
+  {
+    q: "Can an agent write a note?",
+    a: "Not over MCP: the connector reads notes and writes none. A note is written through an action, as a person.",
+  },
+  {
+    q: "Can a note cover only one country?",
+    a: "Yes, when its type allows it. The sample project narrows a note to a channel or a shipping country, and a trend filtered to that value marks it.",
+  },
+  {
+    q: "What happens when someone edits a note?",
+    a: `The edit adds a version, and the history keeps every one. <a href="${LINKS.cliCommands}#records">mb records history</a> lists them.`,
+  },
+];
+---
+
+<Page title={title} description={description} path="/plan/notes/">
+  <ProductHero eyebrow="Notes" title="Notes that say why a number moved" link={{ label: "Read the mb records reference", href: `${LINKS.cliCommands}#records` }}>
+    A note sits on a metric's chart at the days it explains. Agents read it with the metric's values.
+    <div class="card file" slot="show">
+      <p class="file-name">records/annotation.yml</p>
+      <pre tabindex="0" aria-label="records/annotation.yml" set:html={hangingLines(annotation)} />
+    </div>
+  </ProductHero>
+
+  <Lead id="alerts" title="Every alert ends with a reason">
+    An alert gives the owner a follow-up. They close it by writing why, and the answer becomes a note.
+    <Follow slot="thread">When <code>total_net_sales_excl_vat</code> falls 10% in a week, its owner writes down why</Follow>
+    <div class="pair" slot="show">
+      <div class="card file">
+        <p class="file-name">alerts/net_sales_down.yml</p>
+        <pre tabindex="0" aria-label="alerts/net_sales_down.yml" set:html={hangingLines(alert)} />
+      </div>
+      <div class="card file">
+        <p class="file-name long">actions/<wbr />close_metric_follow_up.yml</p>
+        <pre tabindex="0" aria-label="actions/close_metric_follow_up.yml" set:html={hangingLines(close)} />
+      </div>
+    </div>
+  </Lead>
+
+  <CardGrid id="features" title="Write the reason once, read it everywhere" columns={2}>
+    <Fragment slot="intro">A note belongs to the metric, not to one dashboard, so every reader finds it.</Fragment>
+    <FeatureCard id="charts" title="Mark it on every chart">
+      Every trend of the metric marks the note at its week or month, with no setting, as soon as it is written.
+      <div class="card file" slot="show">
+        <p class="file-name">pages/management/overview.yml, shortened</p>
+        <pre tabindex="0" aria-label="pages/management/overview.yml, shortened" set:html={hangingLines(trend)} />
+      </div>
+    </FeatureCard>
+    <FeatureCard id="agents" title="Give agents the reason">
+      The my_metrics MCP tool returns recent notes with each metric's values. The API lists notes for any range.
+      <div class="term" slot="show">
+        <pre tabindex="0" aria-label="Reading net sales' notes for October from the API, the answer shortened" set:html={request} />
+        <p>Answer shortened. The reader's own access decides what it lists.</p>
+      </div>
+    </FeatureCard>
+  </CardGrid>
+
+  <CardGrid id="more" columns={4}>
+    <SmallFeature icon="team" title="Write as yourself">Each note is written with your own sign-in and carries your name.</SmallFeature>
+    <SmallFeature icon="check" title="Check and log each write">Cerbos decides each write, and the audit log keeps it.</SmallFeature>
+    <SmallFeature icon="clock" title="Keep every edit">An edit adds a version beside the one before.</SmallFeature>
+    <SmallFeature icon="rows" title="Add notes to orders">The sample project also keeps notes on orders and products.</SmallFeature>
+  </CardGrid>
+
+  <WorksWith items={[
+      { name: "Postgres", role: "Stores each note and its versions" },
+      { name: "Cerbos", role: "Decides who may write and read it" },
+      { name: "Claude Code", role: "Reads notes with my_metrics" },
+      { name: "Codex", role: "Reads notes with my_metrics" },
+    ]} />
+
+  <SecurityGrid />
+
+  <Faq items={faq} />
+
+  <Closing />
+</Page>
+
+<style>
+  .long {
+    overflow-wrap: anywhere;
+  }
+  .pair {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: var(--space-6);
+    align-items: start;
+  }
+  @media (max-width: 959px) {
+    .pair {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+</style>

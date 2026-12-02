@@ -1,0 +1,8 @@
+packages:
+  - name: dbt_utils
+    git: https://github.com/dbt-labs/dbt-utils.git
+    revision: 49b932cb1f6fd0f7dfbf9048512db6415f570b20
+  - name: dbt_project_evaluator
+    git: https://github.com/dbt-labs/dbt-project-evaluator.git
+    revision: fb3b3bcb68a473d61f8f4c0da55f962080c48f14
+sha1_hash: f5f57bee1198c981c74fa45b365009ed7f7271d7

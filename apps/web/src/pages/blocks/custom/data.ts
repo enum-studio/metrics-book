@@ -1,0 +1,365 @@
+import { queryOptions } from "@tanstack/react-query";
+import { reportDataset } from "../../../reports/data";
+import { datasetQuery } from "../../../catalog/dataset/queries";
+import { alertsData } from "../alerts";
+import { tileData } from "../kpi-tiles";
+import { noticeData } from "../notice";
+import { trendData, trendNotesQuery } from "../trend";
+import type { PageViewer } from "../../viewer";
+import type { MetricRef, PageMetricDescriptors } from "../../data";
+import { columnsOf, tableQuery } from "../table/data";
+import { historyQuery, recordsQuery, recordText } from "../records/data";
+import { treeQuery } from "../../../api/catalog";
+import { metricQuery } from "../../../catalog/metric/queries";
+import {
+  isTemplateLibraryId,
+  qualifiedMetricName,
+} from "../../../catalog/metric/identity";
+import { ownersQuery } from "../../../catalog/metric/ownership";
+import { accountQueryReference } from "../../../api/account-reference";
+import { statementQuery } from "../statement/data";
+import { trendAnnotations } from "../data";
+import type { PreviewViewer } from "../../preview-context";
+import { metricRef, metricRefs, type BlockProps } from "../types";
+
+function requireViewer(viewer: PageViewer | null) {
+  if (viewer === null) throw new Error("Custom metric data needs a viewer");
+}
+
+function metricScope(
+  viewer: PageViewer | null,
+  ref: MetricRef,
+  descriptors?: PageMetricDescriptors,
+) {
+  if (viewer === null) throw new Error("Custom metric data needs a viewer");
+  return {
+    viewer,
+    metric: descriptors?.[`${ref.dataset}.${ref.metric}`],
+  };
+}
+
+export const customDataQuery = (
+  props: BlockProps,
+  previewIdentity?: PreviewViewer,
+  viewer: PageViewer | null = null,
+  descriptors?: PageMetricDescriptors,
+) =>
+  queryOptions({
+    queryKey: [
+      "pages",
+      "custom-data",
+      props.inputs,
+      props.filters,
+      props.parameter,
+      props.recordTypes,
+      props.areas,
+      props.hasNaming,
+      previewIdentity,
+      descriptors,
+      viewer,
+    ],
+    retry: false,
+    queryFn: async ({ client }) => {
+      const { inputs } = props;
+      if (inputs.block === "custom") {
+        if (!Array.isArray(inputs.datasets))
+          throw new Error("Custom block datasets missing");
+        const names = inputs.datasets.filter(
+          (name): name is string => typeof name === "string",
+        );
+        const definitions = await Promise.all(
+          names.map(async (name) => {
+            const dataset = await client.query(datasetQuery(name));
+            if (dataset.truncated)
+              throw new Error(
+                "The custom block dataset catalog is incomplete; narrow its dataset before drawing.",
+              );
+            const metrics = await Promise.all(
+              dataset.metrics.map((metric) =>
+                client.query(metricQuery(name, metric.name)),
+              ),
+            );
+            const dates = [
+              ...new Set(
+                metrics.flatMap((metric) =>
+                  metric.values?.date ? [metric.values.date] : [],
+                ),
+              ),
+            ];
+            if (dates.length > 1)
+              throw new Error(
+                "The custom block dataset has conflicting period dimensions; declare one date dimension for its metrics.",
+              );
+            const date = dates[0];
+            const ranges = [
+              props.filters.range,
+              ...(props.filters.comparison === null
+                ? []
+                : [props.filters.comparison]),
+            ];
+            return {
+              name,
+              dataset: reportDataset(dataset),
+              conditions:
+                date === undefined
+                  ? []
+                  : [
+                      {
+                        expr: ranges
+                          .map(
+                            (range) =>
+                              `(${date} >= @${range.start} and ${date} <= @${range.end})`,
+                          )
+                          .join(" or "),
+                      },
+                    ],
+            };
+          }),
+        );
+        return {
+          data: [],
+          datasets: Object.fromEntries(
+            definitions.map((entry) => [entry.name, entry.dataset]),
+          ),
+          dateConditions: Object.fromEntries(
+            definitions.map((entry) => [entry.name, entry.conditions]),
+          ),
+        };
+      }
+      switch (inputs.block) {
+        case "statement":
+          return {
+            datasets: {},
+            data: await client.query(statementQuery(props)),
+          };
+        case "prose":
+        case "areas":
+        case "metrics":
+        case "naming":
+        case "glossary":
+        case "metric_list":
+          return {
+            datasets: {},
+            data: {
+              tree: await client.query(treeQuery),
+              areas: props.areas ?? [],
+              hasNaming: props.hasNaming === true,
+              text: inputs.text,
+            },
+          };
+        case "equation":
+        case "metric_card": {
+          const ref = metricRef(inputs.metric);
+          if (ref === undefined)
+            throw new Error("Metric documentation reference missing");
+          const [metric, tree] = await Promise.all([
+            client.query(metricQuery(ref.dataset, ref.metric)),
+            client.query(treeQuery),
+          ]);
+          if (inputs.block === "equation")
+            return { datasets: {}, data: { metric, tree } };
+          const kind = isTemplateLibraryId(ref.dataset)
+            ? null
+            : (previewIdentity ??
+              (await client.query(accountQueryReference)).kind);
+          const owners =
+            kind === "person"
+              ? await client.query(
+                  ownersQuery(qualifiedMetricName(ref.dataset, ref.metric)),
+                )
+              : null;
+          return { datasets: {}, data: { metric, tree, owners } };
+        }
+        case "records": {
+          if (typeof inputs.type !== "string")
+            throw new Error("Record type missing");
+          if (
+            props.parameter === null ||
+            viewer === null ||
+            viewer === "anonymous"
+          )
+            return { datasets: {}, data: { records: [], history: {} } };
+          const result = await client.query(
+            recordsQuery(inputs.type, [props.parameter.value], viewer),
+          );
+          const type = inputs.type;
+          const history =
+            inputs.history === true
+              ? Object.fromEntries(
+                  await Promise.all(
+                    result.records.map(
+                      async (record) =>
+                        [
+                          record.id,
+                          await client.query(
+                            historyQuery(type, record.id, viewer),
+                          ),
+                        ] as const,
+                    ),
+                  ),
+                )
+              : {};
+          return { datasets: {}, data: { ...result, history } };
+        }
+        case "table": {
+          const privateViewer =
+            viewer === null || viewer === "anonymous" ? null : viewer;
+          const key =
+            privateViewer === null
+              ? undefined
+              : props.recordTypes?.find((type) => type.entity === inputs.rows)
+                  ?.key;
+          const result = await client.query(
+            tableQuery(
+              inputs,
+              props.filters,
+              props.parameter,
+              key,
+              viewer ?? undefined,
+              descriptors,
+            ),
+          );
+          const columns = columnsOf(inputs).filter(
+            (column) => privateViewer !== null || column.kind !== "record",
+          );
+          if (privateViewer === null)
+            return { datasets: {}, data: { ...result, columns } };
+          const recordColumns = columns.filter(
+            (column) => column.kind === "record",
+          );
+          const types = [
+            ...new Set(
+              recordColumns.flatMap((column) =>
+                column.type === undefined ? [] : [column.type],
+              ),
+            ),
+          ];
+          const keys = result.rows.map((row) => String(row[result.key]));
+          const records = await Promise.all(
+            types.map(async (type) => {
+              const batches = await Promise.all(
+                Array.from(
+                  { length: Math.ceil(keys.length / 200) },
+                  (_, index) =>
+                    client.query(
+                      recordsQuery(
+                        type,
+                        keys.slice(index * 200, (index + 1) * 200),
+                        privateViewer,
+                      ),
+                    ),
+                ),
+              );
+              return {
+                type,
+                records: batches.flatMap((batch) => batch.records),
+              };
+            }),
+          );
+          const rows = result.rows.map((row) => ({
+            ...row,
+            ...Object.fromEntries(
+              recordColumns.map((column) => {
+                const matches =
+                  records
+                    .find((entry) => entry.type === column.type)
+                    ?.records.filter(
+                      (record) => record.key === String(row[result.key]),
+                    )
+                    .sort((left, right) =>
+                      right.updated_at.localeCompare(left.updated_at),
+                    ) ?? [];
+                return [
+                  column.name,
+                  column.show === "count"
+                    ? matches.length
+                    : matches[0] === undefined
+                      ? ""
+                      : recordText(matches[0].fields),
+                ];
+              }),
+            ),
+          }));
+          return { datasets: {}, data: { ...result, rows, columns } };
+        }
+        case "kpi_tiles": {
+          requireViewer(viewer);
+          return {
+            datasets: {},
+            data: await Promise.all(
+              metricRefs(inputs.metrics).map((ref) =>
+                client.query(
+                  tileData(ref, props, metricScope(viewer, ref, descriptors)),
+                ),
+              ),
+            ),
+          };
+        }
+        case "trend": {
+          requireViewer(viewer);
+          return {
+            datasets: {},
+            data: await Promise.all(
+              metricRefs(inputs.metrics).map(async (ref) => {
+                const trend = await client.query(
+                  trendData(
+                    ref,
+                    props,
+                    undefined,
+                    metricScope(viewer, ref, descriptors),
+                  ),
+                );
+                if (
+                  viewer === null ||
+                  viewer === "anonymous" ||
+                  !trendAnnotations(ref, inputs)
+                )
+                  return trend;
+                return {
+                  ...trend,
+                  annotations: await client.query(
+                    trendNotesQuery(
+                      ref,
+                      props.filters,
+                      props.parameter,
+                      viewer,
+                    ),
+                  ),
+                };
+              }),
+            ),
+          };
+        }
+        case "notice": {
+          const ref = metricRef(inputs.metric);
+          if (ref === undefined) throw new Error("Notice metric missing");
+          return {
+            datasets: {},
+            data: [
+              await client.query(
+                noticeData(ref, props, metricScope(viewer, ref, descriptors)),
+              ),
+            ],
+          };
+        }
+        case "alerts": {
+          const rules =
+            typeof inputs.rules === "string"
+              ? [inputs.rules]
+              : Array.isArray(inputs.rules)
+                ? inputs.rules.filter(
+                    (rule): rule is string => typeof rule === "string",
+                  )
+                : [];
+          if (viewer === null || viewer === "anonymous")
+            return { datasets: {}, data: { alerts: [] } };
+          return {
+            datasets: {},
+            data: await client.query(alertsData(rules, viewer)),
+          };
+        }
+        default:
+          throw new Error("This block has no shared data reader");
+      }
+    },
+  });

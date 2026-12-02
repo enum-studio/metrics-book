@@ -1,0 +1,425 @@
+/* The command menu, the shortcuts dialog, the "G then" hint, the notice after
+   an action, the offline banner and the sidebar's toggle and rail tips.
+   Colours are palette roles only; radius, shadow and space are tokens. */
+
+/* ---- Command menu: full screen on a phone, a centred sheet from 640px ---- */
+
+.command-menu {
+  margin: 0;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100dvh;
+  max-inline-size: 100%;
+  max-block-size: 100dvh;
+  padding: var(--safe-top, 0) 0 0;
+  border: 0;
+  background: var(--mb-surface-raised);
+  color: var(--mb-ink);
+}
+
+.command-menu::backdrop {
+  background: var(--scrim);
+}
+
+@media (min-width: 640px) {
+  .command-menu {
+    inset: 10vh 0 auto;
+    margin: 0 auto;
+    inline-size: min(38rem, calc(100% - 2rem));
+    block-size: auto;
+    max-block-size: 70vh;
+    padding: 0;
+    border: 1px solid var(--mb-border);
+    border-radius: var(--radius-sheet);
+    box-shadow: var(--shadow-sheet);
+  }
+}
+
+.command-body {
+  display: flex;
+  flex-direction: column;
+  block-size: 100%;
+  max-block-size: inherit;
+}
+
+.command-top {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+  border-block-end: 1px solid var(--mb-border);
+}
+
+.command-top-icon {
+  flex: none;
+  color: var(--mb-ink-muted);
+}
+
+.command-field {
+  flex: 1;
+  min-inline-size: 0;
+  block-size: 2.5rem;
+  border: 0;
+  background: transparent;
+  color: var(--mb-ink);
+  font-size: 16px;
+}
+
+.command-field::placeholder {
+  color: var(--mb-ink-muted);
+}
+
+.command-field:focus,
+.command-field:focus-visible {
+  outline: none;
+}
+
+/* Esc beside the field with a keyboard; a close button on a phone. */
+.command-escape {
+  display: none;
+}
+
+@media (min-width: 640px) and (hover: hover) {
+  .command-escape {
+    display: inline-grid;
+    margin-inline-end: var(--space-2);
+  }
+
+  .command-close {
+    display: none;
+  }
+}
+
+.command-results {
+  flex: 1;
+  min-block-size: 0;
+  overflow-y: auto;
+  padding: var(--space-1);
+}
+
+@media (min-width: 640px) {
+  .command-results {
+    max-block-size: calc(70vh - 6.5rem);
+  }
+}
+
+.command-heading {
+  padding: var(--space-2) var(--space-3) var(--space-1);
+  font-size: var(--type-meta);
+  font-weight: 500;
+  color: var(--mb-ink-muted);
+}
+
+.command-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-block-size: 2.5rem;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-control);
+  cursor: pointer;
+}
+
+@media (pointer: coarse) {
+  .command-row {
+    min-block-size: var(--tap);
+  }
+}
+
+.command-row-icon {
+  flex: none;
+  color: var(--mb-ink-muted);
+}
+
+.command-row[aria-selected="true"] {
+  background: var(--mb-sunken);
+}
+
+.command-row[aria-selected="true"] .command-row-icon {
+  color: var(--mb-ink);
+}
+
+.command-label {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.command-label mark {
+  background: transparent;
+  color: var(--mb-accent);
+  font-weight: 600;
+}
+
+/* A pointer device shows the row's shortcut; a touch screen shows what the row is. */
+.command-kind {
+  margin-inline-start: auto;
+  padding-inline-start: var(--space-3);
+  font-size: var(--type-meta);
+  color: var(--mb-ink-muted);
+  white-space: nowrap;
+}
+
+.command-keys {
+  display: inline-flex;
+  gap: 3px;
+  margin-inline-start: auto;
+  padding-inline-start: var(--space-3);
+}
+
+.command-keys ~ .command-kind {
+  display: none;
+}
+
+@media (hover: none) {
+  .command-keys {
+    display: none;
+  }
+
+  .command-keys ~ .command-kind {
+    display: inline;
+  }
+}
+
+.command-foot {
+  display: none;
+}
+
+@media (min-width: 640px) and (hover: hover) {
+  .command-foot {
+    display: flex;
+    gap: var(--space-5);
+    padding: var(--space-2) var(--space-4);
+    border-block-start: 1px solid var(--mb-border);
+    font-size: var(--type-meta);
+    color: var(--mb-ink-muted);
+  }
+
+  .command-foot span {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+  }
+}
+
+/* The clipboard fallback's field: selectable, never seen. */
+.command-copy-field {
+  position: fixed;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  inline-size: 1px;
+  block-size: 1px;
+  opacity: 0;
+}
+
+/* ---- The notice after an action ---- */
+
+.command-notice-region {
+  position: fixed;
+  inset-inline: 0;
+  inset-block-end: calc(var(--space-6) + var(--safe-bottom, 0px));
+  z-index: 80;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.command-notice {
+  max-inline-size: calc(100% - 2rem);
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-pill);
+  background: var(--mb-ink);
+  color: var(--mb-page);
+  font-weight: 500;
+  box-shadow: var(--shadow-sheet);
+}
+
+/* ---- Keyboard shortcuts ---- */
+
+.keys-dialog {
+  margin: 0;
+  inset: auto 0 0;
+  inline-size: 100%;
+  max-inline-size: 100%;
+  max-block-size: 88dvh;
+  padding: 0;
+  border: 1px solid var(--mb-border);
+  border-start-start-radius: var(--radius-sheet);
+  border-start-end-radius: var(--radius-sheet);
+  background: var(--mb-surface-raised);
+  color: var(--mb-ink);
+}
+
+.keys-dialog::backdrop {
+  background: var(--scrim);
+}
+
+@media (min-width: 640px) {
+  .keys-dialog {
+    inset: 0;
+    margin: auto;
+    inline-size: min(46rem, calc(100% - 2rem));
+    block-size: fit-content;
+    max-block-size: 84vh;
+    border-radius: var(--radius-sheet);
+    box-shadow: var(--shadow-sheet);
+  }
+}
+
+.keys-dialog-body {
+  display: flex;
+  flex-direction: column;
+  max-block-size: inherit;
+}
+
+.keys-dialog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-2) var(--space-3) var(--space-4);
+  border-block-end: 1px solid var(--mb-border);
+}
+
+.keys-dialog-head h2 {
+  font-size: var(--type-heading);
+  font-weight: 600;
+}
+
+.keys-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-5) var(--space-7);
+  overflow-y: auto;
+  padding: var(--space-4) var(--space-4)
+    calc(var(--space-4) + var(--safe-bottom, 0px));
+}
+
+@media (min-width: 640px) {
+  .keys-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.keys-grid h3 {
+  margin-block-end: var(--space-1);
+  font-size: var(--type-meta);
+  font-weight: 500;
+  color: var(--mb-ink-muted);
+}
+
+.key-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-block-size: 2.25rem;
+  border-block-end: 1px solid var(--mb-border);
+}
+
+.key-row dd {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.key-then {
+  padding: 0 var(--space-1);
+  font-size: var(--type-meta);
+  color: var(--mb-ink-muted);
+}
+
+/* ---- "G then": the hint while a go-to key waits ---- */
+
+.key-chord {
+  position: fixed;
+  inset-inline-start: 50%;
+  inset-block-end: calc(var(--space-6) + var(--safe-bottom, 0px));
+  z-index: 90;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-3) var(--space-1) var(--space-1);
+  border-radius: var(--radius-pill);
+  background: var(--mb-ink);
+  color: var(--mb-page);
+  font-size: var(--type-meta);
+  font-weight: 500;
+  pointer-events: none;
+  transform: translateX(-50%);
+}
+
+.key-chord kbd {
+  display: inline-grid;
+  place-items: center;
+  min-inline-size: 1.375rem;
+  block-size: 1.375rem;
+  border-radius: var(--radius-pill);
+  background: var(--mb-page);
+  color: var(--mb-ink);
+}
+
+/* ---- Offline ---- */
+
+.offline-banner {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: var(--space-2) var(--space-3) 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--mb-warning);
+  border-radius: var(--radius-card);
+  background: var(--mb-warning-soft);
+  color: var(--mb-ink);
+  font-weight: 500;
+}
+
+.offline-banner svg {
+  flex: none;
+  color: var(--mb-warning);
+}
+
+/* ---- Sidebar: the toggle shows on hover or focus, the rail names its icons ---- */
+
+.navigation-sidebar .side-toggle {
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+.navigation-sidebar:hover .side-toggle,
+.navigation-sidebar .side-toggle:focus-visible,
+.navigation-sidebar .side-toggle[aria-expanded="false"] {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .navigation-sidebar .side-toggle {
+    opacity: 1;
+  }
+}
+
+.rail-tip {
+  position: fixed;
+  z-index: 80;
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-control);
+  background: var(--mb-ink);
+  color: var(--mb-page);
+  font-size: var(--type-meta);
+  font-weight: 500;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: var(--shadow-sheet);
+  transform: translateY(-50%);
+}
+
+.rail-tip[hidden] {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .navigation-sidebar .side-toggle {
+    transition: none;
+  }
+}

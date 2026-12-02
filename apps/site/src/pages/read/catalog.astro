@@ -1,0 +1,182 @@
+---
+// The Metric catalog page, on the product template: what a metric's entry
+// holds, who owns it, the glossary, the dbt models' tests and lineage, and the
+// same catalog for agents. Every capture is the live demo on sample data,
+// beside the file in the sample project (examples/ecommerce) that writes it,
+// shortened. Every claim traces to the code (test_product_pages.py holds the
+// page's files and wording).
+import Closing from "../../components/Closing.astro";
+import Page from "../../components/Page.astro";
+import CardGrid from "../../components/product/CardGrid.astro";
+import Faq from "../../components/product/Faq.astro";
+import FeatureCard from "../../components/product/FeatureCard.astro";
+import Follow from "../../components/product/Follow.astro";
+import Lead from "../../components/product/Lead.astro";
+import ProductHero from "../../components/product/ProductHero.astro";
+import SecurityGrid from "../../components/product/SecurityGrid.astro";
+import Shot from "../../components/product/Shot.astro";
+import SmallFeature from "../../components/product/SmallFeature.astro";
+import WorksWith from "../../components/product/WorksWith.astro";
+import { hangingLines } from "../../lib/code";
+import { LINKS } from "../../links";
+
+const wrapPath = (path: string) => path.replaceAll("/", "/<wbr />");
+
+const title = "A metric catalog people and agents read | Metrics Book";
+const description =
+  "Every metric's entry says what it measures, when to use it and how it is computed. People read it in the catalog, and agents get the same text over MCP.";
+
+const metric = `metric total_net_sales_excl_vat {
+  label: 'Total net sales excl VAT'
+  description: '''
+    <b>**Definition:**</b> What customers
+    paid for items after sale prices,
+    discounts and refunds.
+
+    <b>**When to use:**</b> To see sales.
+    - For checkout, use
+      [[total_order_value_incl_vat]].
+    - <b>Recent weeks</b> read high until
+      refunds arrive.
+
+    <b>**Formula:**</b> Sum item sales after
+    discounts less item refunds, on
+    the order's day.
+    ...
+    <b>**Not the same as:**</b>
+    [[total_net_sales_before_refunds_excl_vat]]
+    leaves refunds in, so it reads
+    higher until refunds arrive.
+  '''
+}`;
+
+const tags = `@tag('domain:sales.revenue')
+@tag('unit:money')
+@tag('direction:higher_is_better')
+@tag('importance:critical')
+<b>@tag('owner:commercial')</b>
+metric total_net_sales_excl_vat {`;
+
+const term = `name: <b>Attribution</b>
+aliases: [Marketing attribution, Channel attribution]
+related:
+  - ecommerce_marketing.return_on_ad_spend
+  - ecommerce_marketing.marketing_efficiency_ratio
+  ...
+group: marketing
+owner: data@example.com`;
+
+const ask = `<span class="p">$</span> mb search "net sales" --kinds metric --json
+<span class="p">$</span> mb metric ecommerce_sales.total_net_sales_excl_vat --json
+<span class="p">$</span> mb lineage metric:ecommerce_sales.total_net_sales_excl_vat \\
+    --level column --json
+<span class="p">$</span> mb model tests fct_orders_base__order_lines \\
+    --failing`;
+
+const faq = [
+  {
+    q: "Who writes the catalog?",
+    a: "Your agent, in the metric's own definition in git, in sections such as Definition, When to use and Formula. <code>mb check</code> warns when a critical metric leaves out a section it needs.",
+  },
+  {
+    q: "Who owns a metric?",
+    a: "Two layers. The owning team is a tag reviewed in git. The business owner, one person, is assigned in the app or with <code>mb owners set</code> by someone allowed to.",
+  },
+  {
+    q: "Does everyone see every metric?",
+    a: "No. The catalog lists what the reader may describe, and a hidden metric answers like a missing one. Lineage counts hidden neighbours without naming them.",
+  },
+  {
+    q: "Can I edit a definition in the catalog?",
+    a: "No. Definitions change in git, through a pull request a person reviews. No screen, route or MCP tool writes a metric.",
+  },
+];
+---
+
+<Page title={title} description={description} path="/read/catalog/">
+  <ProductHero
+    eyebrow="Metric catalog"
+    title="The metric catalog people and agents both read"
+    link={{ label: "Read the catalog guide", href: LINKS.catalogGuide }}
+  >
+    Each entry says what a metric measures, when to use it and how it is computed. Agents read the same text.
+    <Shot
+      slot="show"
+      shot="catalog"
+      eager
+      alt="The catalog entry for Total net sales excl VAT: what it measures, when to use it, what it is not the same as, its formula, freshness and owners."
+    />
+  </ProductHero>
+
+  <Lead id="entry" title="Write the definition once, in git">
+    The entry lives in the metric's definition, so the catalog, your agent and the reviewer read one version.
+    <Follow slot="thread"><code>total_net_sales_excl_vat</code> says when to use it and what it is not the same as</Follow>
+    <div class="card file" slot="show">
+      <p class="file-name long" set:html={wrapPath("semantic/datasets/templates/ecommerce/ecommerce_sales.dataset.aml, shortened")} />
+      <pre tabindex="0" aria-label="ecommerce_sales.dataset.aml, shortened" set:html={hangingLines(metric)} />
+    </div>
+  </Lead>
+
+  <CardGrid id="features" title="Everything you check before you trust a number" columns={2}>
+    <Fragment slot="intro">Owners, terms, tests and lineage sit beside each definition.</Fragment>
+    <FeatureCard id="owners" title="Name an owner for every metric">
+      A tag names the owning team, and a business owner is the one person to ask.
+      <div class="card file" slot="show">
+        <p class="file-name">The same metric's tags, shortened</p>
+        <pre tabindex="0" aria-label="The tags on total_net_sales_excl_vat, shortened" set:html={hangingLines(tags)} />
+      </div>
+    </FeatureCard>
+    <FeatureCard id="terms" title="Define terms beside the metrics">
+      A term is a short file with its aliases and related metrics, so any of its names finds it.
+      <div class="card file" slot="show">
+        <p class="file-name long" set:html={wrapPath("terms/templates/ecommerce/attribution.md, shortened")} />
+        <pre tabindex="0" aria-label="terms/templates/ecommerce/attribution.md, shortened" set:html={hangingLines(term)} />
+      </div>
+    </FeatureCard>
+    <FeatureCard id="tests" title="See the tests behind each model">
+      Each dbt model shows its tests, passing or failing, in the latest build and the served one.
+      <Shot
+        slot="show"
+        shot="tests"
+        alt="The order lines model's Tests tab in the live demo: each test, its column and whether it passed."
+      />
+    </FeatureCard>
+    <FeatureCard id="agents" title="Ask the catalog from your agent">
+      The get_metric, search, get_term and trace_lineage MCP tools answer from it, and so does mb.
+      <div class="term" slot="show">
+        <pre tabindex="0" aria-label="Searching, reading a metric, tracing its lineage and reading a model's tests with mb" set:html={ask} />
+        <p>Every answer is limited to what the signed-in person may see.</p>
+      </div>
+    </FeatureCard>
+  </CardGrid>
+
+  <CardGrid id="more" columns={4}>
+    <SmallFeature icon="check" title="See which sections are written">Each entry shows which of its sections are written.</SmallFeature>
+    <SmallFeature icon="branch" title="Trace lineage to the column">Follow a metric back to the columns it reads.</SmallFeature>
+    <SmallFeature icon="user" title="Follow the metrics you watch">Your followed and owned metrics gather on your home.</SmallFeature>
+    <SmallFeature icon="layers" title="Score your documentation">Settings scores documentation, owners, freshness and tests.</SmallFeature>
+  </CardGrid>
+
+  <WorksWith
+    items={[
+      { name: "anfra", role: "Holds every definition" },
+      { name: "dbt Core", role: "Model docs and tests" },
+      { name: "Cerbos", role: "Decides what each reader sees" },
+      { name: "Claude Code", role: "Writes and reads entries" },
+      { name: "Codex", role: "Writes and reads entries" },
+      { name: "GitHub", role: "Reviews each change" },
+    ]}
+  />
+
+  <SecurityGrid />
+
+  <Faq items={faq} />
+
+  <Closing />
+</Page>
+
+<style>
+  .long {
+    overflow-wrap: anywhere;
+  }
+</style>

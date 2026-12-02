@@ -1,0 +1,667 @@
+"""Refuse column policy tags that masking could not apply, and list every
+declassification (docs/specs/2026-11-28-column-policy-tags-and-masking.md).
+
+A tag must be declared in access/policy_tags.yml with every required field. A
+dbt column or AML field may name only declared tags. A mask must fit the type
+of the column it is declared on. No tag is named so that its `<tag>_reader`
+role is a built-in functional role. A declassify needs a reason and a tag the
+column's lineage brings to it.
+
+Masking applies only declared tags, so this check is the guard that every
+column a tagged value reaches carries the tag (metrics_book.project.
+column_tags): it refuses a column whose lineage reaches a tag it neither
+carries nor declassifies, failing closed where it cannot trace, and a tagged
+column passing an untagged one through. It traces the SQL `dbt compile` writes
+offline on the dev profile, run only when some column carries a tag.
+
+Each refusal is a finding line (checks/findings.py). Each declassification is a
+finding with code `policy_tags.declassified`, which does not fail the check.
+"""
+
+import argparse
+import json
+import sys
+from collections.abc import Collection, Iterator, Mapping
+from pathlib import Path
+from typing import Any
+
+from metrics_book.checks.registry import Check, register
+from metrics_book.checks.tools import words
+from metrics_book.output import codes
+from metrics_book.project import (
+    STACK_FILE,
+    ProjectError,
+    describe,
+    schema_errors,
+)
+from metrics_book.project.column_tags import (
+    Lineage,
+    column_key,
+    declassify_unchanged_text,
+    gap_text,
+    trace_lineage,
+    upward_text,
+)
+from metrics_book.project.package_hooks import (
+    PACKAGE_HOOKS,
+    PACKAGE_LOCK,
+    PackageHook,
+    locked_revisions,
+)
+from metrics_book.project.policy_tags import (
+    NEEDS,
+    OPTIONAL,
+    POLICY_TAGS_FILE,
+    REQUIRED,
+    TAG_NAME,
+    DbtColumn,
+    aml_tags,
+    dbt_columns,
+    mask_fits,
+    mask_name,
+    meta_declassify,
+    meta_tags,
+    read_document,
+)
+from metrics_book.semantic_rules.aml import AmlReadError, read_repo
+from metrics_book.verify.roles import FUNCTIONAL_ROLES
+
+SHAPE = (
+    "tags: { <tag>: { description: ..., applies_when: ..., examples: [...], "
+    "mask: sha256, aggregates: count_only } }; mask is sha256, sha256_number, "
+    "null, constant, deny, last4, year or {round: {step: 10000}}, and aggregates "
+    "is allowed, count_only or deny"
+)
+# Tags whose reader role is a built-in functional role (verify/roles.py).
+RESERVED = frozenset(
+    role.removesuffix("_reader")
+    for role in FUNCTIONAL_ROLES
+    if role.endswith("_reader")
+)
+# What an AML field's type is, in the words mask_fits reads.
+AML_TYPES = {
+    "text": "text",
+    "date": "date",
+    "datetime": "timestamp",
+    "timestamp": "timestamp",
+    "number": "number",
+    "truefalse": "boolean",
+}
+
+Finding = dict[str, object]
+
+
+def project_of(path: Path) -> Path | None:
+    """The project a changed file belongs to, when the file can change a tag:
+    any file under transform/ can, a Python model or a seed included."""
+    for root in path.parents:
+        if (root / STACK_FILE).is_file():
+            relative = path.relative_to(root)
+            if relative == Path(POLICY_TAGS_FILE) or relative == Path(STACK_FILE):
+                return root
+            top = relative.parts[0] if relative.parts else ""
+            if top == "transform":
+                return root
+            if top == "semantic" and path.suffix == ".aml":
+                return root
+            return None
+    return None
+
+
+def _finding(
+    root: Path,
+    file: str,
+    line: int | None,
+    code: str,
+    what: str,
+    field: str,
+    value: object,
+    rule: str,
+    suggestion: str,
+) -> Finding:
+    return {
+        "file": str(root / file),
+        "line": line or None,
+        "what": what,
+        "code": code,
+        "field": field,
+        "value": value,
+        "rule": rule,
+        "suggestion": suggestion,
+    }
+
+
+def declared_tags(root: Path) -> tuple[dict[str, Mapping[str, Any]], list[Finding]]:
+    """The declared tags by name, as written, and what is wrong with the file."""
+    findings: list[Finding] = []
+    document = read_document(root)
+    if document is None:
+        return {}, findings
+    tags = document.get("tags") if isinstance(document, dict) else None
+    if not isinstance(tags, dict):
+        findings.append(
+            _finding(
+                root,
+                POLICY_TAGS_FILE,
+                1,
+                codes.POLICY_TAGS_INVALID,
+                "access/policy_tags.yml must be a mapping with tags:",
+                POLICY_TAGS_FILE,
+                type(document).__name__,
+                "The file holds one mapping, tags, of tag name to its policy.",
+                SHAPE,
+            )
+        )
+        return {}, findings
+    for error in schema_errors(document, "policy_tags"):
+        # Each tag is validated alone below; this is the one rule over all.
+        if error.validator == "maxProperties":
+            findings.append(
+                _finding(
+                    root,
+                    POLICY_TAGS_FILE,
+                    None,
+                    codes.POLICY_TAGS_FIELD_INVALID,
+                    f"{POLICY_TAGS_FILE} declares {len(tags)} tags",
+                    f"{POLICY_TAGS_FILE}:tags",
+                    len(tags),
+                    describe(error),
+                    "Keep at most 50 tags, the most one Cerbos batch decides: "
+                    "merge tags that share a policy.",
+                )
+            )
+    declared: dict[str, Mapping[str, Any]] = {}
+    for name, spec in tags.items():
+        where = f"{POLICY_TAGS_FILE}:tags.{name}"
+        if not isinstance(name, str) or not TAG_NAME.fullmatch(name):
+            findings.append(
+                _finding(
+                    root,
+                    POLICY_TAGS_FILE,
+                    None,
+                    codes.POLICY_TAGS_FIELD_INVALID,
+                    f"tag name {name!r} is not lower case letters, digits and _",
+                    where,
+                    str(name),
+                    "A tag name matches ^[a-z][a-z0-9_]{0,62}$.",
+                    "Rename the tag in lower case, such as pii or salary.",
+                )
+            )
+            continue
+        if name in RESERVED:
+            findings.append(
+                _finding(
+                    root,
+                    POLICY_TAGS_FILE,
+                    None,
+                    codes.POLICY_TAGS_FIELD_INVALID,
+                    f"tag {name} would be unmasked by the built-in role {name}_reader",
+                    where,
+                    name,
+                    "Role <tag>_reader unmasks a tag, so no tag is named for a "
+                    "built-in functional role: "
+                    + ", ".join(sorted(f"{each}_reader" for each in RESERVED))
+                    + ".",
+                    f"Rename the tag, such as {name}_data, and its columns' "
+                    "meta.policy_tags with it.",
+                )
+            )
+        declared[name] = spec if isinstance(spec, dict) else {}
+        for key in REQUIRED:
+            if key not in declared[name]:
+                findings.append(
+                    _finding(
+                        root,
+                        POLICY_TAGS_FILE,
+                        None,
+                        codes.POLICY_TAGS_FIELD_MISSING,
+                        f"tag {name} has no {key}",
+                        f"{where}.{key}",
+                        "missing",
+                        "Every tag has description, applies_when, examples, "
+                        "mask and aggregates; " + " and ".join(OPTIONAL) + " are "
+                        "optional.",
+                        f"Add {key} to tag {name}, in this shape: {SHAPE}",
+                    )
+                )
+        for error in schema_errors({"tags": {name: spec}}, "policy_tags"):
+            if error.validator == "required":
+                continue
+            location = ".".join(str(part) for part in error.absolute_path)
+            suggestion = (
+                error.schema.get("suggestion")
+                if isinstance(error.schema, dict)
+                else None
+            )
+            findings.append(
+                _finding(
+                    root,
+                    POLICY_TAGS_FILE,
+                    None,
+                    codes.POLICY_TAGS_FIELD_INVALID,
+                    f"tag {name}: {describe(error)}",
+                    f"{POLICY_TAGS_FILE}:{location}",
+                    error.instance
+                    if isinstance(error.instance, (str, int, float))
+                    else type(error.instance).__name__,
+                    describe(error),
+                    str(suggestion or f"Write tag {name} in this shape: {SHAPE}"),
+                )
+            )
+    return declared, findings
+
+
+def findings(root: Path) -> Iterator[Finding]:
+    declared, problems = declared_tags(root)
+    yield from problems
+    names = set(declared)
+    columns, _ = dbt_columns(root)
+    declassifying: list[tuple[DbtColumn, dict[str, object]]] = []
+    for column in columns:
+        meta = column.meta
+        where = f"{column.file}:{column.address}"
+        raw = meta.get("policy_tags")
+        if raw is not None and (
+            not isinstance(raw, list) or any(not isinstance(t, str) for t in raw)
+        ):
+            yield _finding(
+                root,
+                column.file,
+                column.line,
+                codes.POLICY_TAGS_FIELD_INVALID,
+                f"{column.address}: meta.policy_tags must be a list of tag names",
+                f"{where}.meta.policy_tags",
+                type(raw).__name__,
+                "meta.policy_tags is a list of declared tag names.",
+                "Write meta: { policy_tags: [pii] }.",
+            )
+        for tag in meta_tags(meta, names):
+            if tag not in names:
+                yield _undeclared(root, column.file, column.line, where, tag)
+                continue
+            fits = mask_fits(declared[tag].get("mask"), column.data_type)
+            if fits is not True:
+                yield _mask_type(
+                    root,
+                    column.file,
+                    column.line,
+                    where,
+                    tag,
+                    declared[tag].get("mask"),
+                    column.data_type,
+                )
+        declassify = meta_declassify(meta)
+        if declassify:
+            declassifying.append((column, declassify))
+    try:
+        blocks = read_repo(root / "semantic") if (root / "semantic").is_dir() else ()
+    except AmlReadError:
+        # The semantic check refuses an AML file it cannot read.
+        blocks = ()
+    for block in blocks:
+        for field in block.fields:
+            file = field.path.relative_to(root).as_posix()
+            where = f"{file}:{field.model or block.name}.{field.name}"
+            for tag in aml_tags(field.tags):
+                if tag not in names:
+                    yield _undeclared(root, file, field.start_line, where, tag)
+                    continue
+                kind = AML_TYPES.get((field.type or "").lower(), field.type)
+                if field.kind != "dimension":
+                    kind = kind or "number"
+                if mask_fits(declared[tag].get("mask"), kind) is not True:
+                    yield _mask_type(
+                        root,
+                        file,
+                        field.start_line,
+                        where,
+                        tag,
+                        declared[tag].get("mask"),
+                        field.type,
+                    )
+    lineage = guarded_lineage(root, names, columns)
+    if lineage is not None:
+        yield from lineage_findings(root, lineage, columns)
+    yield from _declassifications(root, names, declassifying, lineage)
+
+
+def guarded_lineage(
+    root: Path, names: Collection[str], columns: list[DbtColumn]
+) -> Lineage | None:
+    """The project's column lineage as the guard traces it, or None when no
+    column carries a declared tag or there is no dbt project to compile."""
+    if not (root / "transform/dbt_project.yml").is_file() or not any(
+        tag in names for column in columns for tag in meta_tags(column.meta, names)
+    ):
+        return None
+    return trace_lineage(
+        _Compiled(root).manifest(), names, COMPILED_DIALECT, locked_revisions(root)
+    )
+
+
+def _undeclared(root: Path, file: str, line: int, where: str, tag: str) -> Finding:
+    return _finding(
+        root,
+        file,
+        line,
+        codes.POLICY_TAGS_UNDECLARED,
+        f"tag {tag} is not declared in {POLICY_TAGS_FILE}",
+        where,
+        tag,
+        "Every tag a column or semantic field names is declared in "
+        f"{POLICY_TAGS_FILE}.",
+        f"Declare {tag} under tags: in {POLICY_TAGS_FILE} in this shape: {SHAPE}; "
+        "or use a declared tag (mb tags list).",
+    )
+
+
+def _mask_type(
+    root: Path,
+    file: str,
+    line: int,
+    where: str,
+    tag: str,
+    mask: object,
+    data_type: str | None,
+) -> Finding:
+    name = mask_name(mask)
+    need = NEEDS[name][0] if name in NEEDS else "another type"
+    return _finding(
+        root,
+        file,
+        line,
+        codes.POLICY_TAGS_MASK_TYPE,
+        f"tag {tag} masks with {name}, which needs {need}; the column is "
+        f"{data_type or 'of no declared type'}",
+        where,
+        data_type or "undeclared",
+        "sha256_number and round need a number, last4 text and year a date or "
+        "timestamp; sha256, null, constant and deny fit any type.",
+        f"Declare the column's data_type as {need}, or tag it with a tag whose "
+        "mask is sha256, null, constant or deny.",
+    )
+
+
+def _declassifications(
+    root: Path,
+    names: set[str],
+    declassifying: list[tuple[DbtColumn, dict[str, object]]],
+    lineage: Lineage | None,
+) -> Iterator[Finding]:
+    """A declassify needs a reason and a tag the column's lineage brings to it,
+    as the guard traces it; every valid one is listed."""
+    for column, declassify in declassifying:
+        where = f"{column.file}:{column.address}.meta.declassify"
+        needed = _needed(lineage, column)
+        # lineage_findings refuses these with policy_tags.declassify_unchanged.
+        unchanged = _unchanged(lineage, column)
+        for tag, reason in declassify.items():
+            if not tag or not isinstance(reason, str) or not reason.strip():
+                yield _finding(
+                    root,
+                    column.file,
+                    column.line,
+                    codes.POLICY_TAGS_DECLASSIFY_REASON,
+                    f"{column.address}: declassifying {tag or 'a tag'} needs a reason",
+                    f"{where}.{tag}" if tag else where,
+                    type(reason).__name__ if not isinstance(reason, str) else "",
+                    "meta.declassify maps each dropped tag to the reason it no "
+                    "longer applies.",
+                    f'Write meta: {{ declassify: {{ {tag or "pii"}: "Hashed in '
+                    'stg_customers with the project salt" } }.',
+                )
+                continue
+            if tag not in names:
+                yield _undeclared(root, column.file, column.line, where, tag)
+                continue
+            if tag in unchanged:
+                continue
+            if column.kind == "source" or tag not in needed:
+                yield _finding(
+                    root,
+                    column.file,
+                    column.line,
+                    codes.POLICY_TAGS_DECLASSIFY_NOT_INHERITED,
+                    f"{column.address}: declassifies {tag}, which its column "
+                    "lineage does not bring to it",
+                    f"{where}.{tag}",
+                    tag,
+                    "A column declassifies only a tag its column lineage brings "
+                    "to it from an upstream column; a column mb check cannot "
+                    "trace may declassify any tag upstream of its model.",
+                    f"Remove {tag} from meta.declassify on {column.address}.",
+                )
+                continue
+            yield _finding(
+                root,
+                column.file,
+                column.line,
+                codes.POLICY_TAGS_DECLASSIFIED,
+                f"{column.address} declassifies {tag}: {reason}",
+                f"{where}.{tag}",
+                reason,
+                "Listed for review; a declassification does not fail the check. "
+                "The column does not carry the tag, so masking leaves it clear.",
+                "None needed.",
+            )
+
+
+def _needed(lineage: Lineage | None, column: DbtColumn) -> set[str]:
+    """The tags a declared column's lineage brings to it."""
+    if lineage is None:
+        return set()
+    return {
+        tag
+        for each in lineage.by_address(column.address)
+        if each.owner.startswith(("model.", "seed.", "snapshot."))
+        for tag in lineage.required.get(column_key(each.owner, each.name), {})
+    }
+
+
+def _unchanged(lineage: Lineage | None, column: DbtColumn) -> set[str]:
+    """The tags a declared column declassifies while passing them through."""
+    if lineage is None:
+        return set()
+    return {
+        tag
+        for each in lineage.by_address(column.address)
+        for tag in lineage.declassify_unchanged.get(
+            column_key(each.owner, each.name), {}
+        )
+    }
+
+
+# `mb check` traces the SQL dbt compiles on its DuckDB dev profile.
+COMPILED_DIALECT = "duckdb"
+
+
+class _Compiled:
+    """The manifest `dbt compile` writes for a project on the dev profile,
+    offline, compiled once and only when a finding needs it."""
+
+    def __init__(self, root: Path) -> None:
+        self.root = root
+        self._manifest: dict[str, Any] | None = None
+
+    def manifest(self) -> dict[str, Any]:
+        if self._manifest is None:
+            from metrics_book.dbt_rules.dialect import offline_compile
+            from metrics_book.dbt_rules.harness import dev_harness
+
+            with dev_harness(self.root / "transform") as harness:
+                compiled = offline_compile(harness, check=False)
+                if compiled.returncode:
+                    raise ProjectError(
+                        "dbt compile failed, so mb check cannot trace which "
+                        "columns carry a policy tag",
+                        field="transform",
+                        value=compiled.returncode,
+                        suggestion="Fix the error dbt compile reports, then rerun "
+                        "mb check.",
+                    )
+                text = (harness.target / "manifest.json").read_text()
+            self._manifest = json.loads(text)
+        return self._manifest
+
+
+LINEAGE_RULE = (
+    "A column whose lineage reaches a column carrying a tag carries the "
+    "tag too or declassifies it with a reason; a column mb check cannot "
+    "trace takes every tag upstream of its model. At runtime only "
+    "declared tags are masked."
+)
+PACKAGE_HOOK_RULE = (
+    "A dbt package's pre-hook, post-hook or on-run hook may write any value "
+    "into any relation, so it runs only when the core's allowlist names the "
+    "package at the revision the lock pins and the hook's exact text; any "
+    "other makes every project model untraced."
+)
+
+
+def package_hook_suggestion(hook: PackageHook) -> str:
+    allowed = [
+        f"{name} at {revision} ({entry.version})"
+        for (name, revision), entry in PACKAGE_HOOKS.items()
+        if name == hook.package
+    ]
+    if allowed:
+        return (
+            f"Pin {' or '.join(allowed)} with mb packages lock, remove any "
+            f"hook the project adds to {hook.package}'s models, and remove any "
+            f"dispatch: entry or macro that overrides one {hook.package}'s hooks "
+            "call, such as default__get_node_values or statement, then rerun "
+            "mb check."
+        )
+    return (
+        f"Remove package {hook.package}, or the hook from {hook.node}, then rerun "
+        "mb check; a package's hooks are allowed only when the core lists them."
+    )
+
+
+UPSTREAM_RULE = (
+    "A tag on a model column is on every column it passes through "
+    "unchanged or renamed too, so an upstream preview never shows what "
+    "the column masks."
+)
+
+
+def lineage_findings(
+    root: Path, lineage: Lineage, columns: list[DbtColumn]
+) -> Iterator[Finding]:
+    """`policy_tags.lineage_untagged` for each gap the guard finds and
+    `policy_tags.upstream_untagged` for each tag that must also be on a column
+    passed through."""
+    declared = {column.address: column for column in columns}
+    files = {column.owner: column.file for column in columns if column.kind == "model"}
+    for hook in lineage.package_hooks:
+        yield _finding(
+            root,
+            PACKAGE_LOCK,
+            None,
+            codes.POLICY_TAGS_PACKAGE_HOOK,
+            f"{hook.reason()}, which mb check cannot trace",
+            f"{PACKAGE_LOCK}:{hook.package}",
+            f"{hook.node}.{hook.key}",
+            PACKAGE_HOOK_RULE,
+            package_hook_suggestion(hook),
+        )
+    for gap in lineage.gaps:
+        column = gap.column
+        written = declared.get(column.address) if column.declared else None
+        file = written.file if written else files.get(column.file_owner, "transform")
+        line = written.line if written else None
+        unchanged = lineage.declassify_unchanged.get(
+            column_key(column.owner, column.name), {}
+        )
+        if gap.tag in unchanged:
+            what, rule, suggestion = declassify_unchanged_text(gap, unchanged[gap.tag])
+            yield _finding(
+                root,
+                file,
+                line,
+                codes.POLICY_TAGS_DECLASSIFY_UNCHANGED,
+                what,
+                f"{file}:{column.address}.meta.declassify.{gap.tag}",
+                gap.tag,
+                rule,
+                suggestion,
+            )
+            continue
+        what, suggestion = gap_text(gap)
+        yield _finding(
+            root,
+            file,
+            written.line if written else None,
+            codes.POLICY_TAGS_LINEAGE_UNTAGGED,
+            what,
+            f"{file}:{column.address}.meta.policy_tags",
+            gap.tag,
+            LINEAGE_RULE,
+            suggestion,
+        )
+    for upward in lineage.upward:
+        column = upward.column
+        written = declared.get(column.address)
+        file = written.file if written else files.get(column.file_owner, "transform")
+        what, suggestion = upward_text(upward)
+        yield _finding(
+            root,
+            file,
+            written.line if written else None,
+            codes.POLICY_TAGS_UPSTREAM_UNTAGGED,
+            what,
+            f"{file}:{column.address}.meta.policy_tags",
+            upward.parent,
+            UPSTREAM_RULE,
+            suggestion,
+        )
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("paths", nargs="+", type=Path)
+    paths = parser.parse_args().paths
+    refused = False
+    for root in dict.fromkeys(
+        root for path in paths if (root := project_of(path.absolute()))
+    ):
+        try:
+            for finding in findings(root):
+                print(json.dumps(finding))
+                refused |= finding["code"] != codes.POLICY_TAGS_DECLASSIFIED
+        except (ProjectError, OSError, ValueError) as error:
+            print(
+                json.dumps(
+                    _finding(
+                        root,
+                        POLICY_TAGS_FILE,
+                        None,
+                        codes.PROJECT_UNUSABLE,
+                        str(error),
+                        "project",
+                        str(root),
+                        str(error),
+                        "Fix the project file named by the rule.",
+                    )
+                )
+            )
+            refused = True
+    sys.stdout.flush()
+    return int(refused)
+
+
+register(
+    Check(
+        "policy_tags",
+        "access",
+        words("{python} -m metrics_book.checks.policy_tags {files}"),
+        lambda path: project_of(path) is not None,
+        resources=frozenset({"dbt-packages"}),
+        # It runs dbt compile, so it waits for the groups check like every check
+        # that runs dbt: dbt's own error on an undefined group never comes first.
+        after=frozenset({"domains_groups"}),
+    )
+)
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,275 @@
+# Budgets: period records and budget owners
+
+The spec is `docs/specs/2026-11-30-metric-budgets.md`. Martin asked on 30
+November 2026 that one session own the permissions for budgets. These are
+the calls wave A made where the spec leaves a choice. Each says when it stops
+being right. The security boundary is in `docs/security/threat_model.md`,
+"Period records and budget owners".
+
+## A period record stores its grain
+
+**`record.attach_grain` holds the grain; `attach_from` and `attach_to` hold
+the period's first and last day.** A grain could be derived from the two
+dates, but a stored grain lets Postgres check the dates against it, and lets
+the plan filler and the screen read the period without working it out again.
+The type limits the grains with `attach.grains`; left out, every grain is
+allowed. A period type has no `narrow_by`.
+
+Stops being right when a record must cover several independent periods.
+
+## A split uses one level per metric and period
+
+**A period type may declare top-level `split_by`, mapping attached metrics
+to their offered `semantic/metric_values.yml` breakdown keys.** `narrow_by`
+stays refused on period types. The deploy stores the map in the type's
+`attach.split_by`; record targets carry `narrow: {country: DK}` or `{}` for
+a total. `mb check` checks each requested key against the dataset's offered
+breakdowns and the metric's own `breakdowns` override in the project files.
+Postgres checks keys against the deployed `split_by` map. It does not query
+dimension members. All five requested template pairs pass.
+
+Postgres checks every live overlapping record under the type/metric advisory
+lock. A total beside a split is `records.split_and_total`; different split
+keys are `records.split_conflict`. Equal keys and values keep
+`records.period_taken` or `records.period_overlaps`. Different values of the
+same key are allowed only at the same grain and start. Values have no leading
+or trailing whitespace or control characters and must already be NFC.
+The declared format characters, fillers, variation selectors, interlinear
+annotation controls and Unicode tags are refused anywhere in a value.
+Postgres compares aliases with
+`casefold(normalize(value, 'NFKC') COLLATE pg_catalog.pg_unicode_fast)`.
+The pinned Postgres 18 builtin provider makes this independent of the
+cluster's libc locale. A different spelling with the same folded value is
+`records.split_value_case`, suggesting the existing spelling. The check
+covers every live record of the type, metric and dimension, across all
+periods, so January and February keep the same member key. The spelling can
+change after every record with its folded value has been hidden. These checks refuse these character
+sets and Unicode aliases; they do not prove dimension membership or equate
+all visually similar characters. B2 sums the accepted entered values. Hidden records
+free their level. Targets, including period and narrow, are immutable;
+edits only add field versions. Changing level means hiding and recreating
+open records. The closed-period lock and READ COMMITTED guard stay in force.
+
+The metric's budget owner sets every split value, exactly as a total.
+No ownership per value is introduced. Period publishing adds `_attach_metric`,
+`_period_start`, `_period_end`, `_grain`, `_split_dimension`, `_split_value`
+to `raw_records.<type>` on both warehouses. The last two are null for a total.
+Other types keep their columns. Removing a metric or key from `split_by`
+stops new splits but keeps existing live split rows and their metadata
+published. A deploy that changes a type's date kind while live records exist
+is refused as `records.declaration_narrowed`, field `attach.date`. Hide those
+records first, or keep the date kind. The type lock serializes this check
+with creates. Record resources use dlt's destination-preferred writer so an
+empty type, including a populated type replaced by no rows, keeps every
+declared column on both warehouses. Record read answers include `attach_grain`.
+No function signature, restore inventory entry or database grant changes.
+`record_apply` remains security definer; its target trigger remains security
+invoker with a pinned search path and qualified calls. Denied creates audit
+the attempted metric, period, grain and narrow; denied edits and hides audit
+the stored target. The down migration refuses live splits, restores the
+0101 functions and recreates the old publish view and its grants.
+
+Stops being right when a budget needs multiple dimensions at once or owners
+per value. Either changes the budget level and authorization contract.
+
+## A period closes at the first day of the current UTC month
+
+**A period that starts before the first day of the current month, in UTC, is
+closed.** That is the complete month the baseline's closed periods use
+(`docs/decisions/rollback_prune_expected_changes.md`). A period with one
+closed day is closed, because the plan spreads a period over every one of its
+days: changing the 2026 budget in November would change January to October's
+plan with no pull request (rule 15). So a year or quarter budget goes through
+git, the seed import, once its first month closes. Postgres reads its own
+clock, so no caller moves the boundary. Edits and hides of a closed record
+are refused too, since both change the plan. A period write under REPEATABLE
+READ is refused, so a stale snapshot cannot miss a concurrent period.
+
+Stops being right when a project needs its own time zone or a later close,
+such as month-end books that close on the fifth working day.
+
+## Owners come from a metric tag through one derived role
+
+**A type with `edit: owner` names `owners_from`, tag keys. A tag
+`<key>:<team>` on the record's metric lets `<team>_budget_owner` write it,
+through the derived role `budget_owner` in `access/policies/record_owners.yaml`.
+admin writes every such record. The roles of an action that writes the type
+do not.** The api reads the metric's tags from the catalog it serves and
+sends them to Cerbos, so a new team is a tag in git and a role assignment
+through People or `mb access`, never a policy edit. Budgets are for people:
+the derived role needs `principal_kind` `person`, and admin still writes every
+budget. The two rules that allow an owner write output the roles the allow
+rested on; the api records those, and refuses, audited, an allow that names
+none, such as one from an older project's `writers` rule. The tags, the
+matched roles and the metric go into the write's audit row, and Postgres
+refuses an allowed owner write without them, with no matched role, or for
+another metric. A metric names one team: `mb check` refuses two `budget:`
+tags on it.
+
+Stops being right when a second `edit: owner` type appears: its owners would
+share `<team>_budget_owner`. Then the role names the type, such as
+`<team>_<type>_owner`.
+
+## The template budgets five metrics
+
+**`records/budget.yml` lists the five metrics that have `plan_<metric>`:
+net sales, orders and expected contribution profit, set by `budget:finance`,
+and marketing spend and new customers, set by `budget:marketing`.** Each is
+`rollup:sum`. `mb check` refuses a listed metric without a `budget:` tag, a
+`budget:` tag on an unlisted one, one without a plan metric, and one that is
+not `rollup:sum`.
+
+Stops being right when the template adds a plan metric; the type lists it in
+the same change.
+
+
+## Split plans use shared dimensions and the same row scope
+
+**Country and channel are conformed dimensions.** Orders and daily targets
+relate one way to countries and channels; spend relates one way to channels.
+Their members include actuals and winning daily plans. A country split sums
+to its total. A total, or a channel split read by country, appears in anfra's
+null member, which the reader labels "No budget at this level".
+
+A row permission belongs on the shared dimension, for example
+`dim_ecommerce_high_level__countries.shipping_country_code`, with the user's
+`markets` attribute. A rule on `fct_orders_base__orders.shipping_country_code`
+only scopes orders. `mb check` refuses a rule on a fact foreign key when
+several facts use its shared dimension, including aliases of that column.
+The same physical row permission must be declared in every dataset exposing
+any protected fact, including daily targets. A project adds the countries
+model and relationship to its other plan datasets before declaring that
+scope there. The shared-source consistency check refuses a missing rule.
+
+The API injects the shared-dimension restriction and verifies the compiled
+SQL before execution. The verifier is unchanged by budgets: it proves a plan
+only when every table in it reaches the restricted dimension through declared
+relationships. The calendar does not reach the country dimension, so a
+DK-limited reader gets only undated answers. Undated actuals by country, and
+undated `plan_<metric>` in total or by country, are proved and show DK alone.
+Every Values dataset buckets by `dim_ecommerce_high_level__dates.calendar_date`,
+so that reader's actuals and plans dated through the calendar are refused with
+403 before any row is read. A plan dated by the plan's own `target_date` (a
+grouping or a filter) stays country-scoped and is accepted: every row it
+reads is DK. A plan by channel and a plan beside an actual are refused too.
+Values shows that reader "This is not available to you", and Goals, which
+paces dated actuals against dated plans, has nothing it can show them. No
+other country's plan, total-only plan or channel-only plan can reach that
+reader by any route. Plan metrics read daily targets without the calendar;
+the dbt test `assert_ecommerce_high_level__target_dates_exist` proves every
+target day is a calendar day, so an undated plan still equals the sum of its
+dated buckets. Golden queries prove the warehouse result without a
+restriction, not authorization. `apps/api/src/semantic/row-plan_security_test.ts`
+proves the undated DK plan on Postgres, and it and
+`apps/api/src/semantic/row-plan-shared_security_test.ts` pin the shapes that
+stay refused.
+
+Stops being right when restricted readers need dated values or Goals. Proving
+a calendar or channel dimension next to a scoped fact, or actual and plan
+aggregates joined in one plan, is a verifier change with its own security
+review.
+
+Stops being right when budgets are allocated across several dimensions.
+That needs an explicit allocation contract, never an implicit distribution.
+
+## Values freshness follows actual history
+
+**`freshness_date` in `semantic/metric_values.yml` supplies metadata bounds.**
+When absent, the date used for chart buckets remains the default. Every
+template dataset with orders uses the order fact date, so each offered
+breakdown has a fact path. Site uses the session date. Inventory, with no
+breakdowns, keeps the calendar's nullable `actual_calendar_date`. Future plan dates are available
+for Goals without making stale actual loads appear current or extending their
+history backwards.
+
+The sample order history runs from 26 October 2023 through 24 October 2026.
+The plan starts later, so only the last boundary extends an existing month.
+At the 1 November 2026 closed boundary, October 2026 changes as follows:
+
+All rows below name the closed period `2026-10-01` through `2026-10-31`.
+The old calendar stopped at the last actual order, 24 October, and omitted
+seven daily plan shares. The new calendar includes the complete budget period.
+These are the plan entries for the pull request's `expected_changes`:
+
+| Metric | Old | New |
+| --- | ---: | ---: |
+| ecommerce_customers.plan_number_of_new_customers | 69.6768 | 90.0000 |
+| ecommerce_sales.plan_number_of_orders | 214.4496 | 277.0000 |
+| ecommerce_profit.plan_total_expected_contribution_profit_excl_vat | 10845.9384 | 14009.3400 |
+| ecommerce_marketing.plan_total_marketing_spend_excl_vat | 5408.0808 | 6985.4400 |
+| ecommerce_sales.plan_total_net_sales_excl_vat | 29739.4992 | 38413.5200 |
+
+The same October period's variance metrics change because their plan
+denominators and differences change. Fractions below are exact ratios, not
+rounded percentages. Actuals remain respectively 33, 160, 8775.1627,
+4703.4800 and 26596.3583. Each variance is `(actual - plan) / abs(plan)`;
+all five plans are positive here.
+
+| Metric | Old | New |
+| --- | ---: | ---: |
+| ecommerce_customers.plan_variance_of_number_of_new_customers | -7641/14516 | -19/30 |
+| ecommerce_sales.plan_variance_of_number_of_orders | -34031/134031 | -117/277 |
+| ecommerce_profit.plan_variance_of_total_expected_contribution_profit_excl_vat | -20707757/108459384 | -52341773/140093400 |
+| ecommerce_marketing.plan_variance_of_total_marketing_spend_excl_vat | -880751/6760101 | -57049/174636 |
+| ecommerce_sales.plan_variance_of_total_net_sales_excl_vat | -31431409/297394992 | -118171617/384135200 |
+
+The all-history net sales plan changes from 697664.4092 to 814818.1400.
+That total includes the newly queryable November and December plans, which
+are not closed periods at the 1 November boundary. It is not the only
+closed-period change. No earlier plan month's total changes in this sample.
+
+One more closed-period entry for `expected_changes`, on DuckDB only: the
+daily plan values of June 2026 (`2026-06-01` through `2026-06-30`) for
+`ecommerce_marketing.plan_total_marketing_spend_excl_vat` and its variance
+`plan_variance_of_total_marketing_spend_excl_vat`, in any day or week bucket
+or custom range inside June. The old model divided a decimal month value by
+the days in DuckDB, which returns a float, then cut it to 4 decimals. The new
+`planning_daily_share` macro divides exact integer ten-thousandths, so the
+share is 202.6330 where the old float gave 202.6329. Days 1 to 29 each rise by
+0.0001 (202.6329 to 202.6330) and day 30, which takes the remainder, falls by
+0.0029 (202.6359 to 202.6330). The June total stays 6078.9900 and every month
+total stays as it was. Postgres already divided exactly and does not change.
+Of the 24 months by 5 metrics in the sample (January 2025 to December 2026),
+this is the only (month, metric) pair whose days change; October 2026 is
+named above for its seven added days alone.
+
+The measurement: `dev_build.sh --warehouse duckdb --budget-records --keep DIR
+"+fct_planning_base__daily_targets"` builds the new model. The old values are
+the old model's formula applied to the same `fct_planning_base__targets` rows
+(the base before the wave could not be built as a checkout here), without
+split records, which are new in this wave:
+
+```sql
+with t as (
+  select metric_name, period_start_date as ms, period_end_date as pe, target_value as v
+  from 'fct_planning_base__targets.parquet'
+  where dimension_name is null and record_id is null),
+old_days as (
+  select t.metric_name, d.d as target_date, t.v, t.pe,
+    date_diff('day', t.ms, t.pe) + 1 as n,
+    cast(trunc(t.v / (date_diff('day', t.ms, t.pe) + 1), 4) as decimal(18, 4)) as day_share
+  from t, lateral (select unnest(generate_series(t.ms, t.pe, interval 1 day))::date as d) as d),
+old_values as (
+  select metric_name, target_date,
+    cast(case when target_date = pe then v - day_share * (n - 1) else day_share end
+      as decimal(18, 4)) as val
+  from old_days),
+new_values as (
+  select metric_name, target_date, target_value as val
+  from 'fct_planning_base__daily_targets.parquet'
+  where dimension_name is null and record_id is null)
+select o.metric_name, date_trunc('month', o.target_date)::date as plan_month,
+  count(*) filter (where o.val <> n.val) as changed_days, count(*) as n_days,
+  min(n.val - o.val) as min_delta, max(n.val - o.val) as max_delta,
+  sum(o.val) as old_total, sum(n.val) as new_total
+from old_values as o inner join new_values as n using (metric_name, target_date)
+group by 1, 2
+having count(*) filter (where o.val <> n.val) > 0
+order by 2, 1
+```
+
+It returned one row: `total_marketing_spend_excl_vat`, 2026-06-01, 30 changed
+days of 30, delta from -0.0029 to 0.0001, old and new total 6078.9900.
+These amounts were compared directly on the DuckDB dev-build Parquet using
+the old order-history bounds against the full calendar. Actual-history models
+retain their order-history filter; a maintainer also proves semantic outputs.

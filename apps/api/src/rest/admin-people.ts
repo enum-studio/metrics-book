@@ -1,0 +1,246 @@
+import { metricPeopleBody } from "./metric-owners.js";
+import { metricPeopleResult, titleBody } from "../services/metric-owners.js";
+import {
+  accessChange,
+  accessResult,
+  assignmentsResult,
+  type AccessManagement,
+} from "../services/access-management.js";
+import { type Context, Hono } from "hono";
+import { z } from "zod";
+import { answer, credentialRefusal, describeAdmin } from "../admin/routes.js";
+import { connectionList, revokedConnection } from "../admin/shapes.js";
+import type { AppEnv } from "../app.js";
+import type { Authenticate, Resource } from "../auth/authenticate.js";
+import {
+  accessTestBody,
+  accessTestResult,
+  peoplePage,
+  serviceAccountsResult,
+  type AdminPeople,
+} from "../services/admin-people.js";
+
+export function adminPeopleRoutes(
+  authenticate: Authenticate,
+  resource: Resource,
+  services: AdminPeople,
+  crossSite: (c: Context) => Response | null,
+) {
+  const routes = new Hono<AppEnv>();
+  const register = (
+    method: "get" | "post" | "put" | "delete",
+    path: string,
+    operation: string,
+    response: z.ZodType,
+    work: (
+      principal: Awaited<ReturnType<Authenticate>>,
+      c: Context<AppEnv>,
+    ) => Promise<object>,
+    body?: z.ZodType,
+  ) => {
+    routes[method](
+      path,
+      describeAdmin(
+        operation,
+        200,
+        async (c) => {
+          const principal = await authenticate(c, resource);
+          return (
+            credentialRefusal(c, principal) ??
+            crossSite(c) ??
+            answer(c, async () =>
+              c.json(await work(principal, c), 200, {
+                "cache-control": "no-store",
+              }),
+            )
+          );
+        },
+        {
+          response,
+          ...(body === undefined ? {} : { body }),
+          session: path.startsWith("/me/"),
+          ...(path.includes(":email") && {
+            parameters: [
+              {
+                in: "path",
+                name: "email",
+                required: true,
+                schema: { type: "string" },
+              },
+            ],
+          }),
+          ...(path === "/admin/people" && {
+            parameters: [
+              {
+                in: "query",
+                name: "limit",
+                schema: {
+                  type: "integer",
+                  minimum: 1,
+                  maximum: 200,
+                  default: 50,
+                },
+              },
+              { in: "query", name: "cursor", schema: { type: "string" } },
+            ],
+          }),
+        },
+      ),
+    );
+  };
+  register(
+    "put",
+    "/admin/people/:email/title",
+    "set_person_title",
+    metricPeopleResult,
+    async (principal, c) =>
+      services.title(
+        principal,
+        c.get("requestId"),
+        c.req.param("email") ?? "",
+        await metricPeopleBody(c),
+      ),
+    titleBody,
+  );
+  register("get", "/admin/people", "list_people", peoplePage, (principal, c) =>
+    services.people(principal, c.get("requestId"), c.req.query()),
+  );
+  register(
+    "post",
+    "/admin/access-test",
+    "access_test",
+    accessTestResult,
+    async (principal, c) => {
+      let body: unknown;
+      try {
+        body = JSON.parse(await c.req.text());
+      } catch (error) {
+        if (!(error instanceof SyntaxError)) throw error;
+      }
+      return services.accessTest(principal, c.get("requestId"), body);
+    },
+    accessTestBody,
+  );
+  register(
+    "get",
+    "/admin/service-accounts",
+    "list_service_accounts",
+    serviceAccountsResult,
+    (principal, c) => services.serviceAccounts(principal, c.get("requestId")),
+  );
+  register(
+    "get",
+    "/me/connections",
+    "list_own_connections",
+    connectionList,
+    (principal, c) =>
+      services.own(principal).list(principal, c.get("requestId")),
+  );
+  register(
+    "delete",
+    "/me/connections/:id",
+    "revoke_own_connection",
+    revokedConnection,
+    (principal, c) =>
+      services
+        .own(principal)
+        .revoke(principal, c.get("requestId"), c.req.param("id") ?? ""),
+  );
+  register(
+    "post",
+    "/me/sign-out-everywhere",
+    "sign_out_everywhere",
+    z.object({ signed_out: z.boolean() }),
+    (principal, c) =>
+      services.own(principal).signOut(principal, c.get("requestId")),
+  );
+  return routes;
+}
+
+export function accessManagementRoutes(
+  authenticate: Authenticate,
+  resource: Resource,
+  services: AccessManagement,
+  crossSite: (c: Context) => Response | null,
+) {
+  const routes = new Hono<AppEnv>();
+  const description =
+    "Requires an original live person browser session or a fixed mb-cli API token. Changes additionally require access:write, issued only by device flow for at most one hour without refresh. Read, ops-only, MCP, service-account, API-key and impersonated credentials cannot change access. Missing write scope returns access.scope_required before target lookup.";
+  routes.post(
+    "/admin/access/changes",
+    describeAdmin(
+      "change_access",
+      200,
+      async (c) => {
+        c.header("cache-control", "no-store");
+        const principal = await authenticate(c, resource);
+        return (
+          credentialRefusal(c, principal) ??
+          crossSite(c) ??
+          answer(c, async () => {
+            let body: unknown;
+            try {
+              body = JSON.parse(await c.req.text());
+            } catch (error) {
+              if (!(error instanceof SyntaxError)) throw error;
+            }
+            return c.json(
+              await services.change(principal, c.get("requestId"), body),
+            );
+          })
+        );
+      },
+      { response: accessResult, body: accessChange, description },
+    ),
+  );
+  for (const [path, invitations] of [
+    ["assignments", false],
+    ["invitations", true],
+  ] as const)
+    routes.get(
+      `/admin/access/${path}`,
+      describeAdmin(
+        `list_access_${path}`,
+        200,
+        async (c) => {
+          c.header("cache-control", "no-store");
+          const principal = await authenticate(c, resource);
+          return (
+            credentialRefusal(c, principal) ??
+            answer(c, async () =>
+              c.json(
+                await services.list(
+                  principal,
+                  c.get("requestId"),
+                  invitations,
+                  c.req.query(),
+                ),
+              ),
+            )
+          );
+        },
+        {
+          response: assignmentsResult,
+          description,
+          parameters: [
+            {
+              in: "query",
+              name: "limit",
+              schema: {
+                type: "integer",
+                minimum: 1,
+                maximum: 200,
+                default: 50,
+              },
+            },
+            {
+              in: "query",
+              name: "cursor",
+              schema: { type: "string", format: "uuid" },
+            },
+          ],
+        },
+      ),
+    );
+  return routes;
+}

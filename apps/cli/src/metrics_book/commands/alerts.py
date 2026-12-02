@@ -1,0 +1,540 @@
+from typing import Annotated, NoReturn
+
+import typer
+
+from metrics_book.commands.access import answer
+from metrics_book.output import codes
+from metrics_book.output.refusal import refuse
+from metrics_book.output.result import Result, emit, refusing
+from metrics_book.remote import JsonObject, JsonValue
+from metrics_book.remote.access import proposed
+from metrics_book.remote.client import remote_client
+from metrics_book.remote.contracts import operation_path, validate_request
+from metrics_book.remote.options import DryRunOption, JsonOption, UrlOption
+from metrics_book.remote.results import remote_result
+
+TEAM_CODES = (*codes.REMOTE_CODES, *codes.TEAM_ALERT_CODES)
+
+app = typer.Typer(
+    help="List personal, team and project alerts. Create personal alerts; "
+    "appointed team alert editors use set --team to change team alerts. "
+    "Members can mute team alerts for themselves. Project alerts change in git."
+)
+
+
+@app.command("test")
+@refusing("alerts test", (codes.USAGE, *codes.REMOTE_CODES))
+def test_alert(
+    rule: str,
+    as_email: Annotated[
+        str | None,
+        typer.Option("--as", help="Show the preview for this recipient's email."),
+    ] = None,
+    dry_run: DryRunOption = False,
+    url: UrlOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Evaluate now through the API as each recipient. Requires admin permission.
+
+    --dry-run is required. Only audit rows are written. Withheld notifications
+    omit the number, change and group values. The failures count reports refused
+    evaluations, which cannot be treated as quiet rules.
+
+    Example: mb alerts test net_sales_down --dry-run --json
+    """
+    if not dry_run:
+        raise refuse(
+            codes.USAGE,
+            "Alert tests require --dry-run.",
+            field="dry_run",
+            value=False,
+            suggestion="Add --dry-run.",
+            exit_code=2,
+        )
+    body: JsonObject = {"dry_run": True}
+    if as_email is not None:
+        body["as"] = as_email
+    reply = remote_client(url).call(
+        "test_alert", path_parameters={"rule": rule}, body=body
+    )
+    answer(
+        "alerts test",
+        remote_result(
+            reply.data, status_code=reply.status_code, request_id=reply.request_id
+        ),
+        json_output,
+    )
+
+
+@app.command("recipients")
+@refusing("alerts recipients", codes.REMOTE_CODES)
+def list_recipients(
+    cursor: Annotated[
+        str | None, typer.Option(help="Continue from next_cursor.")
+    ] = None,
+    url: UrlOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """List active people for shared alerts. Example: mb alerts recipients --json"""
+    reply = remote_client(url).call(
+        "list_alert_recipients", parameters={"cursor": cursor} if cursor else {}
+    )
+    answer(
+        "alerts recipients",
+        remote_result(
+            reply.data, status_code=reply.status_code, request_id=reply.request_id
+        ),
+        json_output,
+    )
+
+
+@app.command("list")
+@refusing("alerts list", TEAM_CODES)
+def list_alerts(url: UrlOption = None, json_output: JsonOption = False) -> None:
+    """List personal, team and project rules with edit and mute status.
+
+    Example: mb alerts list --json
+    """
+    client = remote_client(url)
+    reply = client.call("list_personal_alerts")
+    settings = client.call("get_notification_settings")
+    assert isinstance(reply.data, dict) and isinstance(settings.data, dict)
+    alerts: list[JsonValue] = []
+    for key, scope in (("alerts", "personal"), ("team_alerts", "team")):
+        rows = reply.data[key]
+        assert isinstance(rows, list)
+        for row in rows:
+            assert isinstance(row, dict)
+            entry: JsonObject = dict(row)
+            entry["scope"] = scope
+            if scope == "personal":
+                entry.update(team=None, can_edit=True, muted=False)
+            alerts.append(entry)
+    rules = settings.data["rules"]
+    assert isinstance(rules, list)
+    for rule in rules:
+        assert isinstance(rule, dict)
+        if rule.get("source") not in ("personal", "team"):
+            alerts.append(
+                {
+                    **rule,
+                    "scope": "project",
+                    "team": None,
+                    "can_edit": False,
+                    "muted": False,
+                }
+            )
+    result = remote_result(
+        {"alerts": alerts, "teams": reply.data["teams"]},
+        status_code=reply.status_code,
+        request_id=reply.request_id,
+    )
+    groups: dict[str, list[str]] = {"Yours": []}
+    for row in alerts:
+        assert isinstance(row, dict)
+        group = (
+            team_heading(str(row["team"]))
+            if row["scope"] == "team"
+            else "From the project"
+            if row["scope"] == "project"
+            else "Yours"
+        )
+        groups.setdefault(group, []).append(alert_line(row))
+    groups.setdefault("From the project", [])
+    text = "\n\n".join("\n".join([title, *rows]) for title, rows in groups.items())
+    emit("alerts list", result, json_output=json_output, text=text)
+
+
+def team_heading(role: str) -> str:
+    words = role.replace("_", " ").replace("-", " ")
+    return f"{words[:1].upper()}{words[1:]} team"
+
+
+def describe_condition(when: JsonValue) -> str:
+    if not isinstance(when, dict):
+        return ""
+    if "outside" in when:
+        return "outside expected range"
+    if "above" in when:
+        return f"above {when['above']}"
+    if "below" in when:
+        return f"below {when['below']}"
+    if "change" in when:
+        return f"change {when['change']} vs {when.get('against', 'prior_period')}"
+    return ""
+
+
+def alert_line(row: JsonObject) -> str:
+    """One readable line per alert; withheld rows name no metric or number."""
+    if row.get("withheld") is True:
+        return f"  {row.get('id') or row.get('name')}  {WITHHELD_TEXT}"
+    parts = [
+        str(row.get("id") or row.get("name")),
+        str(row.get("label") or row.get("name")),
+        str(row.get("metric")),
+        describe_condition(row.get("when")),
+        str(row.get("severity")),
+    ]
+    flags = [
+        text
+        for text, on in (
+            ("paused", row.get("enabled") is False),
+            ("muted by you", row.get("muted") is True),
+            ("read only", row.get("can_edit") is False),
+        )
+        if on
+    ]
+    return "  " + "  ".join(part for part in (*parts, ", ".join(flags)) if part)
+
+
+def personal_request(
+    operation: str,
+    *,
+    url: str | None,
+    dry_run: bool,
+    parameters: dict[str, str] | None = None,
+    body: JsonObject | None = None,
+    query: dict[str, str] | None = None,
+) -> Result:
+    if dry_run:
+        operation_path(operation, parameters)
+        validate_request(operation, parameters=query, body=body)
+        return proposed(
+            {**(parameters or {}), **(query or {}), **(body or {})}, target=operation
+        )
+    reply = remote_client(url).call(
+        operation, path_parameters=parameters, parameters=query, body=body
+    )
+    return remote_result(
+        reply.data, status_code=reply.status_code, request_id=reply.request_id
+    )
+
+
+def alert_condition(
+    above: float | None,
+    below: float | None,
+    change: str | None,
+    against: str | None,
+    outside_expected: bool = False,
+) -> JsonObject:
+    if sum(item is not None for item in (above, below, change)) + int(
+        outside_expected
+    ) != 1 or (against is not None and change is None):
+        raise refuse(
+            codes.USAGE,
+            "Choose one alert condition.",
+            field="condition",
+            value=None,
+            suggestion=(
+                "Choose --above, --below or --change, or --outside-expected on a team "
+                "alert. Only --change takes --against."
+            ),
+            exit_code=2,
+        )
+    condition: JsonObject
+    if above is not None:
+        condition = {"above": above}
+    elif below is not None:
+        condition = {"below": below}
+    elif outside_expected:
+        condition = {"outside": "expected"}
+    else:
+        condition = {"change": change, "against": against or "prior_period"}
+    return condition
+
+
+@app.command("create")
+@refusing("alerts create", (codes.USAGE, *codes.REMOTE_CODES))
+def create_alert(
+    metric: Annotated[str, typer.Argument(help="Qualified dataset.metric name.")],
+    label: Annotated[str, typer.Option(help="Name shown in your notifications.")],
+    above: Annotated[
+        float | None, typer.Option(help="Trigger above this value.")
+    ] = None,
+    below: Annotated[
+        float | None, typer.Option(help="Trigger below this value.")
+    ] = None,
+    change: Annotated[
+        str | None, typer.Option(help="Signed percentage, such as -10%.")
+    ] = None,
+    against: Annotated[
+        str | None, typer.Option(help="Compare with prior_period or prior_year.")
+    ] = None,
+    grain: Annotated[str, typer.Option(help="Use day, week or month.")] = "week",
+    severity: Annotated[
+        str, typer.Option(help="Use info, warning or critical.")
+    ] = "warning",
+    channel: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--channel",
+            help="Repeat inbox, email or slack, or use none. Omit to inherit defaults.",
+        ),
+    ] = None,
+    dry_run: DryRunOption = False,
+    url: UrlOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Activate an alert for yourself. --dry-run previews the request locally.
+
+    Example: mb alerts create shop.sales --label "Sales drop" --change=-10% --json
+    """
+    condition = alert_condition(above, below, change, against)
+    body: JsonObject = {
+        "label": label,
+        "metric": metric,
+        "when": condition,
+        "grain": grain,
+        "severity": severity,
+    }
+    if channel is not None:
+        body["channels"] = [] if channel == ["none"] else list(channel)
+    answer(
+        "alerts create",
+        personal_request("create_personal_alert", url=url, body=body, dry_run=dry_run),
+        json_output,
+    )
+
+
+@app.command("remove")
+@refusing("alerts remove", (codes.USAGE, *TEAM_CODES))
+def remove_alert(
+    alert_id: Annotated[str, typer.Argument(help="Alert ID from mb alerts list.")],
+    team: Annotated[
+        str | None, typer.Option(help="Team role; omit for personal.")
+    ] = None,
+    expect_revision: Annotated[
+        str | None, typer.Option(help="Current team alert revision.")
+    ] = None,
+    dry_run: DryRunOption = False,
+    url: UrlOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Remove a personal alert or a team's alert for everyone.
+
+    Team removal needs --team and --expect-revision from alerts list.
+    Example: mb alerts remove ALERT_ID --json
+    """
+    query: dict[str, str] | None = None
+    parameters = {"id": alert_id}
+    if team is not None:
+        require_revision(expect_revision)
+        parameters["role"] = team
+        query = {"revision": str(expect_revision)}
+    elif expect_revision is not None:
+        usage("expect_revision", "Use --expect-revision only with --team.")
+    answer(
+        "alerts remove",
+        personal_request(
+            "delete_team_alert" if team is not None else "remove_personal_alert",
+            url=url,
+            parameters=parameters,
+            query=query,
+            dry_run=dry_run,
+        ),
+        json_output,
+    )
+
+
+WITHHELD_TEXT = "An alert on a metric you can't see"
+
+
+def usage(field: str, suggestion: str) -> NoReturn:
+    raise refuse(
+        codes.USAGE,
+        "Invalid alert options.",
+        field=field,
+        suggestion=suggestion,
+        exit_code=2,
+    )
+
+
+def require_revision(revision: str | None) -> None:
+    if revision is None:
+        usage("expect_revision", "Read mb alerts list and supply --expect-revision.")
+
+
+@app.command("set")
+@refusing("alerts set", (codes.USAGE, *TEAM_CODES))
+def set_alert(
+    metric: Annotated[
+        str | None, typer.Argument(help="Qualified metric on create only.")
+    ] = None,
+    team: Annotated[str | None, typer.Option(help="Team role; required.")] = None,
+    alert_id: Annotated[
+        str | None, typer.Option("--id", help="Existing team alert ID.")
+    ] = None,
+    expect_revision: Annotated[
+        str | None, typer.Option(help="Current alert revision for a change.")
+    ] = None,
+    label: Annotated[
+        str | None, typer.Option(help="Notification label; required on create.")
+    ] = None,
+    above: Annotated[
+        float | None, typer.Option(help="Trigger above this value.")
+    ] = None,
+    below: Annotated[
+        float | None, typer.Option(help="Trigger below this value.")
+    ] = None,
+    change: Annotated[
+        str | None, typer.Option(help="Signed percentage, such as -10%.")
+    ] = None,
+    against: Annotated[
+        str | None, typer.Option(help="prior_period or prior_year.")
+    ] = None,
+    grain: Annotated[
+        str | None, typer.Option(help="day, week or month; week on create.")
+    ] = None,
+    severity: Annotated[
+        str | None, typer.Option(help="info, warning or critical; warning on create.")
+    ] = None,
+    outside_expected: Annotated[
+        bool,
+        typer.Option(
+            "--outside-expected", help="Trigger outside the metric's expected range."
+        ),
+    ] = False,
+    pause: Annotated[
+        bool, typer.Option(help="Pause an existing alert for everyone.")
+    ] = False,
+    resume: Annotated[
+        bool, typer.Option(help="Resume an existing alert for everyone.")
+    ] = False,
+    dry_run: DryRunOption = False,
+    url: UrlOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Create or change a team alert as an appointed editor. Dry-run is local.
+
+    Change with --id and --expect-revision. Pause and resume affect everyone.
+    Example: mb alerts set shop.sales --team finance --label Sales --below 38 --json
+    """
+    if team is None:
+        usage(
+            "team", "Supply --team ROLE, or use mb alerts create for a personal alert."
+        )
+    if pause and resume:
+        usage("enabled", "Choose --pause or --resume.")
+    body: JsonObject = {}
+    if alert_id is None:
+        if pause or resume or expect_revision is not None:
+            usage(
+                "id",
+                "Use --id with --expect-revision to pause or resume an existing alert.",
+            )
+        if metric is None:
+            usage("metric", "Supply the metric argument, such as shop.sales.")
+        body.update(
+            metric=metric,
+            label=label,
+            grain=grain or "week",
+            severity=severity or "warning",
+            when=alert_condition(above, below, change, against, outside_expected),
+        )
+    else:
+        require_revision(expect_revision)
+        if metric is not None:
+            usage("metric", "Create another alert to use a different metric.")
+        body["revision"] = expect_revision
+        for key, value in (("label", label), ("grain", grain), ("severity", severity)):
+            if value is not None:
+                body[key] = value
+        if change is not None and against is None:
+            # Without --against the API would read prior_period and could move a
+            # prior_year alert, so a change must say what it compares with.
+            usage("against", "Supply --against prior_period or prior_year.")
+        if outside_expected or any(
+            value is not None for value in (above, below, change, against)
+        ):
+            body["when"] = alert_condition(
+                above, below, change, against, outside_expected
+            )
+        if pause or resume:
+            body["enabled"] = resume
+        if len(body) == 1:
+            usage(
+                "condition",
+                "Supply a condition, label, grain, severity, --pause or --resume.",
+            )
+    parameters = {"role": team}
+    if alert_id is not None:
+        parameters["id"] = alert_id
+    answer(
+        "alerts set",
+        personal_request(
+            "update_team_alert" if alert_id is not None else "create_team_alert",
+            url=url,
+            dry_run=dry_run,
+            parameters=parameters,
+            body=body,
+        ),
+        json_output,
+    )
+
+
+@app.command("mute")
+@refusing("alerts mute", (codes.USAGE, *TEAM_CODES))
+def mute_alert(
+    alert_id: str,
+    dry_run: DryRunOption = False,
+    url: UrlOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Mute a team alert for yourself only. Example: mb alerts mute ALERT_ID --json"""
+    answer(
+        "alerts mute",
+        personal_request(
+            "mute_team_alert",
+            url=url,
+            dry_run=dry_run,
+            parameters={"id": alert_id},
+            body={"muted": True},
+        ),
+        json_output,
+    )
+
+
+@app.command("unmute")
+@refusing("alerts unmute", (codes.USAGE, *TEAM_CODES))
+def unmute_alert(
+    alert_id: str,
+    dry_run: DryRunOption = False,
+    url: UrlOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Unmute a team alert for yourself. Example: mb alerts unmute ALERT_ID --json"""
+    answer(
+        "alerts unmute",
+        personal_request(
+            "mute_team_alert",
+            url=url,
+            dry_run=dry_run,
+            parameters={"id": alert_id},
+            body={"muted": False},
+        ),
+        json_output,
+    )
+
+
+@app.command("history")
+@refusing("alerts history", (codes.USAGE, *TEAM_CODES))
+def alert_history(
+    alert_id: str,
+    team: Annotated[str, typer.Option(help="Team role.")],
+    url: UrlOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Read who changed a team alert and its before and after conditions.
+
+    Example: mb alerts history ALERT_ID --team finance --json
+    """
+    answer(
+        "alerts history",
+        personal_request(
+            "team_alert_history",
+            url=url,
+            dry_run=False,
+            parameters={"role": team, "id": alert_id},
+        ),
+        json_output,
+    )

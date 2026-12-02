@@ -1,0 +1,135 @@
+@reference "../../styles.css";
+
+.def-tags {
+  @apply flex flex-wrap gap-1;
+}
+.def-tags code {
+  @apply rounded-chip bg-sunken px-1.5 text-meta;
+}
+
+/* A line from the dataset down to the source, one step per row. */
+.def-chain {
+  @apply m-0 flex list-none flex-col gap-1.5 p-0;
+}
+.def-chain li {
+  @apply relative min-w-0 pl-5;
+}
+.def-chain li::before {
+  content: "";
+  @apply absolute -top-1.5 -bottom-1.5 left-1.5 w-px bg-border;
+}
+.def-chain li:first-child::before {
+  @apply top-1/2;
+}
+.def-chain li:last-child::before {
+  @apply bottom-1/2;
+}
+.def-chain li::after {
+  content: "";
+  @apply absolute top-1/2 left-0.5 -mt-1 size-2 rounded-full border-2 border-ink-muted bg-surface;
+}
+.def-step {
+  @apply flex min-w-0 items-baseline gap-2;
+}
+.def-step small {
+  @apply w-20 shrink-0 text-meta text-ink-muted;
+}
+
+/* The folded sections: one bordered list of closed rows, each a title and a one-line preview.
+   The column may shrink below its content, so a wide lineage canvas scrolls inside its fold
+   instead of widening the page. */
+.folds {
+  @apply grid grid-cols-[minmax(0,1fr)] rounded-card border border-border bg-surface;
+}
+.fold + .fold {
+  @apply border-t border-border;
+}
+.fold > summary {
+  @apply grid min-h-12 cursor-pointer list-none grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 px-4 py-2.5 hover:bg-sunken sm:grid-cols-[10.5rem_minmax(0,1fr)_auto];
+}
+.fold > summary::-webkit-details-marker,
+.side-fold > summary::-webkit-details-marker {
+  display: none;
+}
+.fold-title {
+  @apply font-medium text-ink;
+}
+/* A phone puts the preview under the title; the chevron spans both rows. */
+.fold-preview {
+  @apply col-start-1 row-start-2 line-clamp-1 min-w-0 sm:col-start-2 sm:row-start-1 sm:block sm:truncate;
+}
+.fold > summary .fold-chevron {
+  @apply col-start-2 row-span-2 row-start-1 sm:col-start-3 sm:row-span-1;
+}
+.fold-chevron {
+  @apply shrink-0 text-ink-muted motion-safe:transition-transform motion-safe:duration-150 motion-safe:ease-out motion-reduce:transition-none;
+}
+details[open] > summary .fold-chevron {
+  @apply rotate-180;
+}
+.fold[open] > summary .fold-preview {
+  @apply invisible;
+}
+.fold-body {
+  @apply px-4 pt-1 pb-4;
+}
+
+/* Side column: closed disclosures for what most readers never need. */
+.side-fold {
+  @apply border-b border-border;
+}
+.side-fold > summary {
+  @apply grid min-h-11 cursor-pointer list-none grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2.5 font-medium text-ink;
+}
+.side-fold-hint {
+  @apply truncate text-right text-meta font-normal text-ink-muted;
+}
+.side-fold-body {
+  @apply space-y-3 pt-1 pb-3;
+}
+
+/* Where a fact comes from: git, app or measured. On hover or focus on a desktop; on touch only in the open Details. */
+.facts > [data-source] > dt::after,
+.fact-src::before {
+  @apply ml-1.5 rounded-chip bg-sunken px-1.5 text-meta font-normal text-ink-secondary;
+}
+/* The mark on a dt has empty alt text after the slash, so a screen reader reads "Business owner", not "Business owner app". */
+.facts > [data-source="git"] > dt::after {
+  content: "git" / "";
+}
+.fact-src[data-src="git"]::before {
+  content: "git";
+}
+.facts > [data-source="app"] > dt::after {
+  content: "app" / "";
+}
+.fact-src[data-src="app"]::before {
+  content: "app";
+}
+.facts > [data-source="measured"] > dt::after {
+  content: "measured" / "";
+}
+.fact-src[data-src="measured"]::before {
+  content: "measured";
+}
+.facts > [data-source] > dt::after {
+  @apply opacity-0;
+}
+/* Hovering or tabbing anywhere in the side column shows every mark at once. */
+aside:hover .facts > [data-source] > dt::after,
+aside:focus-within .facts > [data-source] > dt::after {
+  @apply opacity-100;
+}
+@media (hover: none) {
+  .facts > [data-source] > dt::after {
+    display: none;
+  }
+  aside:focus-within .facts > [data-source] > dt::after {
+    display: inline;
+  }
+}
+/* Inside the open Details the marks always show, on every device. */
+.side-fold[open] .facts > [data-source] > dt::after {
+  display: inline;
+  @apply opacity-100;
+}

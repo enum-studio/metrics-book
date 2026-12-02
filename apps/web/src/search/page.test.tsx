@@ -1,0 +1,418 @@
+import type * as apiClient from "../api/client";
+import { DEFAULT_NUMBER_BRAND } from "@metrics-book/charts";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  createMemoryHistory,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, expect, it, vi } from "vitest";
+import { ApiError } from "../api/client";
+import type { paths } from "../api/schema";
+import { routeTree } from "../router";
+import { brandQuery, parseBrand } from "../shell/brand";
+import { DEFAULT_LOOK } from "../shell/brand-look.fixture";
+import { treeQuery } from "../api/catalog";
+import { meQuery } from "../shell/theme";
+import { queryRetry } from "../api/query-retry";
+
+vi.mock("../api/client", async (importOriginal) => {
+  const original = await importOriginal<typeof apiClient>();
+  return {
+    ...original,
+    api: original.createApi({
+      baseUrl: "http://api.test",
+      fetch: (request) => fetch(request),
+    }),
+  };
+});
+
+type Answer =
+  paths["/api/v1/search"]["get"]["responses"][200]["content"]["application/json"];
+const hits: Answer["anchors"] = [
+  ...Array.from({ length: 7 }, (_, index) => ({
+    kind: "metric" as const,
+    id: `${index === 6 ? "template:shop@1/" : ""}metric:shop.sales_${String(index)}`,
+    name: `Sales ${String(index)}`,
+    score: index === 1 ? 0.5 : 0.02,
+    summary: "Sales after returns.",
+    aliases: ["Revenue"],
+    from_template: index === 6,
+  })),
+  ...(
+    [
+      "term",
+      "dataset",
+      "dimension",
+      "dbt_column",
+      "dbt_model",
+      "report",
+    ] as const
+  ).map((kind) => ({
+    kind,
+    id: `${kind}:${kind === "report" ? "executive/flash.html" : "shop"}`,
+    name: kind,
+    score: 0.01,
+    summary: "",
+    aliases: [],
+    from_template: false,
+  })),
+];
+const answer: Answer = {
+  anchors: hits.sort((left, right) => right.score - left.score),
+  mode: "words",
+  notice: "Search used words only.",
+  truncated: true,
+};
+Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+vi.stubGlobal("matchMedia", () => ({ matches: false }));
+let root: Root | undefined;
+let client: QueryClient;
+afterEach(() => {
+  act(() => root?.unmount());
+  client.clear();
+  vi.useRealTimers();
+  document.body.replaceChildren();
+});
+async function open(
+  data: Answer | ApiError = answer,
+  path = "/search?q=sales",
+) {
+  vi.useFakeTimers();
+  client = new QueryClient({
+    defaultOptions: {
+      queries: { staleTime: Infinity, retry: queryRetry, retryOnMount: false },
+    },
+  });
+  client.setQueryData(meQuery.queryKey, {
+    kind: "anonymous",
+    id: "anonymous",
+    email: "",
+    name: "Public demo",
+    theme: "system",
+    may_admin: false,
+  });
+  client.setQueryData(
+    brandQuery.queryKey,
+    parseBrand({
+      name: "Acme",
+      paths: {},
+      ...DEFAULT_NUMBER_BRAND,
+      ...DEFAULT_LOOK,
+    }),
+  );
+  client.setQueryData(treeQuery.queryKey, {
+    bridge: null,
+    domains: [],
+    datasets: [],
+    terms: [
+      {
+        id: "dimension:shop",
+        name: "shop",
+        label: null,
+        kind: "dimension",
+        aliases: [],
+        type: null,
+        summary: null,
+        defined_in: "shop",
+        model: null,
+        diagrams: [],
+      },
+    ],
+    truncated: false,
+    catalog: { git_sha: "abc", synced_at: "2026-10-30T10:00:00Z" },
+  });
+  const key = ["search", "sales", undefined];
+  if (data instanceof ApiError) {
+    client.setQueryData(key, answer);
+    client
+      .getQueryCache()
+      .build(client, { queryKey: key })
+      .setState({ status: "error", error: data });
+  } else client.setQueryData(key, data);
+  const router = createRouter({
+    routeTree,
+    context: { queryClient: client },
+    history: createMemoryHistory({ initialEntries: [path] }),
+  });
+  await act(async () => {
+    root = createRoot(document.body.appendChild(document.createElement("div")));
+    root.render(
+      <QueryClientProvider client={client}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    );
+    await router.load();
+  });
+  return router;
+}
+async function tick(ms = 150) {
+  await act(() => vi.advanceTimersByTimeAsync(ms));
+}
+const text = () => document.querySelector("main")?.textContent;
+function button(label: string) {
+  const found = [...document.querySelectorAll("main button")].find(
+    (element) => element.textContent === label,
+  );
+  if (!(found instanceof HTMLButtonElement))
+    throw new Error(`Missing button ${label}`);
+  return found;
+}
+
+const groups = () =>
+  [...document.querySelectorAll("main section[aria-label] > h2")]
+    .map((heading) => heading.textContent)
+    .filter((heading) => heading !== "Top result");
+
+it("debounces URL queries for 150 ms and keeps the selected type in the URL", async () => {
+  const router = await open();
+  await tick(149);
+  expect(text()).toContain("Loading search results");
+  expect(text()).not.toContain("Top result");
+  await tick(1);
+  expect(text()).toContain("Top result");
+  const tab = [...document.querySelectorAll<HTMLElement>("main nav a")].find(
+    (link) => link.textContent === "Fields",
+  );
+  if (tab === undefined) throw new Error("Missing type tab");
+  client.setQueryData(["search", "sales", "field"], { ...answer, anchors: [] });
+  await act(async () => {
+    tab.dispatchEvent(
+      new MouseEvent("click", { bubbles: true, button: 0, cancelable: true }),
+    );
+    await router.load();
+  });
+  expect(router.state.location.search).toMatchObject({
+    q: "sales",
+    type: "field",
+  });
+  expect(tab.getAttribute("aria-current")).toBe("page");
+  client.setQueryData(["search", "returns", "field"], {
+    ...answer,
+    anchors: [],
+  });
+  const input = document.querySelector("main input");
+  if (!(input instanceof HTMLInputElement))
+    throw new Error("Missing search field");
+  await act(async () => {
+    const descriptor = Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    );
+    if (descriptor?.set === undefined)
+      throw new Error("Missing native input setter");
+    descriptor.set.call(input, "returns");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    await router.load();
+  });
+  expect(router.state.location.search).toMatchObject({
+    q: "returns",
+    type: "field",
+  });
+  await tick();
+  expect(text()).toContain("No results");
+  expect(text()).not.toContain("No strong match");
+  expect(text()).toContain("search in All");
+});
+
+it("hides stale hits and prevents revalidation while the next query is debouncing", async () => {
+  const router = await open();
+  await tick();
+  let fetches = 0;
+  const unsubscribe = client.getQueryCache().subscribe((event) => {
+    if (event.type === "updated" && event.action.type === "fetch") fetches += 1;
+  });
+  try {
+    await act(async () => {
+      await router.navigate({ to: "/search", search: { q: "returns" } });
+    });
+    act(() => {
+      void client.invalidateQueries({ queryKey: ["search", "sales"] });
+    });
+    expect(fetches).toBe(0);
+    expect(text()).toContain("Loading search results");
+    expect(text()).not.toContain("Sales 1");
+  } finally {
+    unsubscribe();
+  }
+});
+
+it("omits empty groups and identifies the models of fields without nesting the best card", async () => {
+  const field = {
+    ...hits[0],
+    kind: "dbt_column" as const,
+    id: "dbt_column:orders.metric_name",
+    name: "metric_name",
+    score: 1,
+    summary: "",
+    aliases: [],
+    from_template: false,
+  };
+  await open({
+    ...answer,
+    anchors: [
+      field,
+      { ...field, id: "dbt_column:customers.metric_name", score: 0.9 },
+    ],
+  });
+  await tick();
+  expect(groups()).toEqual(["Fields1"]);
+  expect(text()).toContain("Orders");
+  expect(text()).toContain("Customers");
+  const card = [...document.querySelectorAll("main h2")].find(
+    (heading) => heading.textContent === "Top result",
+  )?.parentElement;
+  expect(card?.querySelector("a")?.classList.contains("border")).toBe(false);
+  expect(card?.querySelector("a span")?.getAttribute("title")).toBe(
+    "metric_name",
+  );
+});
+
+it("shows scored links, six counted foldable groups and all results on request", async () => {
+  await open();
+  await tick();
+  expect(text()).toContain("Top result");
+  expect(text()).not.toContain("0.50");
+  expect(text()).toContain("Search used words only.");
+  expect(text()).toContain("More results exist");
+  expect(groups()).toEqual([
+    "Metrics6",
+    "Terms2",
+    "Datasets1",
+    "Fields1",
+    "Tables1",
+    "Reports1",
+  ]);
+  expect(
+    document.querySelectorAll('main a[href="/catalog/metrics/shop/sales_1"]')
+      .length,
+  ).toBe(1);
+  expect(text()).not.toContain("Sales 6");
+  act(() => {
+    button("Show all 6").click();
+  });
+  expect(text()).toContain("Sales 6");
+  expect(text()).toContain("From template");
+  expect(
+    document.querySelector(
+      'main a[href="/catalog/lineage/template%3Ashop%401%2Fmetric%3Ashop.sales_6"]',
+    ),
+  ).not.toBeNull();
+  expect(
+    document.querySelector('main a[href="/catalog/terms/dimension%3Ashop"]'),
+  ).not.toBeNull();
+  expect(
+    document.querySelector('main a[href="/reports/executive/flash.html"]'),
+  ).not.toBeNull();
+});
+
+it("says there is no strong match below 0.5", async () => {
+  await open({
+    ...answer,
+    anchors: hits.map((hit) => ({ ...hit, score: 0.499 })),
+  });
+  await tick();
+  expect(text()).toContain("No strong match");
+  expect(text()).not.toContain("Top result");
+});
+
+it("invites an empty query and explains an empty result", async () => {
+  const router = await open({ ...answer, anchors: [] }, "/search");
+  expect(text()).toContain("Search the catalog");
+  await act(async () => {
+    await router.navigate({ to: "/search", search: { q: "sales" } });
+  });
+  await tick();
+  expect(text()).toContain("No results");
+  expect(text()).not.toContain("No strong match");
+  expect(text()).not.toContain("search in All");
+  client.setQueryData(["search", "sales", "metric"], {
+    ...answer,
+    anchors: [],
+  });
+  await act(async () => {
+    await router.navigate({
+      to: "/search",
+      search: { q: "sales", type: "metric" },
+    });
+  });
+  expect(text()).toContain("search in All");
+});
+
+it("opens an explicitly empty public search and fetches results after a query", async () => {
+  const requests: string[] = [];
+  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    if (url.pathname === "/api/v1/me")
+      return Promise.resolve(
+        Response.json({
+          kind: "anonymous",
+          id: "anonymous",
+          name: "Public demo",
+          email: "",
+          may_admin: false,
+          theme: "system",
+        }),
+      );
+    if (url.pathname === "/api/v1/search") {
+      requests.push(url.searchParams.get("q") ?? "");
+      return Promise.resolve(Response.json(answer));
+    }
+    if (url.pathname === "/api/v1/shell")
+      return Promise.resolve(Response.json({ filters: [], groups: [] }));
+    return Promise.resolve(Response.json(null));
+  });
+  try {
+    const router = await open(answer, "/search?q=");
+    await tick();
+    expect(text()).toContain("Search the catalog");
+    expect(requests).toEqual([]);
+    await act(async () => {
+      await router.navigate({ to: "/search", search: { q: "net sales" } });
+    });
+    await tick();
+    await tick(1);
+    expect(requests).toEqual(["net sales"]);
+    expect(text()).toContain("Top result");
+    expect(text()).toContain("Sales 1");
+  } finally {
+    fetch.mockRestore();
+  }
+});
+
+it("keeps term fields under Fields when the Fields type is selected", async () => {
+  const router = await open();
+  client.setQueryData(["search", "sales", "field"], {
+    ...answer,
+    anchors: [
+      {
+        ...hits[0],
+        kind: "dimension",
+        id: "dimension:shop",
+        name: "shop",
+        summary: "",
+        aliases: [],
+        score: 0.4,
+        from_template: false,
+      },
+    ],
+  });
+  await act(async () => {
+    await router.navigate({
+      to: "/search",
+      search: { q: "sales", type: "field" },
+    });
+  });
+  await tick();
+  expect(groups()).toEqual(["Fields1"]);
+});
+
+it.each([403, 503])("shows the api's refusal or error (%s)", async (status) => {
+  await open(new ApiError(status, "unavailable", "Search is unavailable."));
+  await tick();
+  expect(document.querySelector("main [role=alert]")?.textContent).toContain(
+    "Search is unavailable.",
+  );
+});

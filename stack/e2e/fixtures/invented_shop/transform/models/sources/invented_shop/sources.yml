@@ -1,0 +1,38 @@
+version: 2
+sources:
+  - name: invented_shop
+    schema: raw_invented_shop
+    description: Invented order headers without personal data.
+    config:
+      loaded_at_query:
+        "select max(inserted_at) from {{ this.incorporate(path={'identifier':
+        '_dlt_loads'}) }} where status = 0"
+      freshness:
+        warn_after:
+          count: 26
+          period: hour
+        error_after:
+          count: 50
+          period: hour
+    tables:
+      - name: orders
+        description: One row per invented order.
+        columns:
+          - name: id
+            data_type: varchar
+            description: Order identifier.
+          - name: total
+            data_type: decimal(18, 4)
+            description: Header total incl VAT in EUR.
+          - name: channel
+            data_type: varchar
+            description: The invented shop records a direct visit for both orders.
+          - name: _dlt_id
+            data_type: varchar
+            description: Row identifier assigned by dlt.
+          - name: created_at
+            data_type: timestamp with time zone
+            description: Order creation time in UTC.
+          - name: currency
+            data_type: varchar
+            description: Currency of the header total.

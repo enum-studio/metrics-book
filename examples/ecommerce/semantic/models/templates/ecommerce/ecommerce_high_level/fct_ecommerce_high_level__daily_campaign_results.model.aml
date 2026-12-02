@@ -1,0 +1,163 @@
+@tag('label:marketing')
+@tag('template:ecommerce@1')
+Model fct_ecommerce_high_level__daily_campaign_results {
+  type: 'table'
+  label: 'Daily campaign results'
+  description: '''One row per day, platform and campaign, with what was spent and the orders the campaign brought that day, with their sales and contribution. Joins ad spend with the orders each campaign led to.'''
+  data_source_name: 'serve'
+  table_name: 'marts.fct_ecommerce_high_level__daily_campaign_results'
+
+  dimension ad_spend_sk {
+    label: 'Ad spend SK'
+    type: 'text'
+    primary_key: true
+    description: '''Unique ID for one day, platform and campaign.'''
+    definition: @sql {{ #SOURCE.ad_spend_sk }};;
+  }
+  dimension ad_spend_date {
+    label: 'Ad spend date'
+    type: 'date'
+    description: '''The UTC day of the spend and of the orders. Join to dim_ecommerce_high_level__dates.'''
+    definition: @sql {{ #SOURCE.ad_spend_date }};;
+  }
+  dimension platform {
+    label: 'Platform'
+    type: 'text'
+    description: '''Where the campaign ran. Values: 'google_ads', 'meta_ads', 'tiktok_ads', 'email', 'affiliate'.'''
+    definition: @sql {{ #SOURCE.platform }};;
+  }
+  dimension campaign_id {
+    label: 'Campaign ID'
+    type: 'text'
+    description: '''Unique ID for the campaign. Orders carry it as their landing campaign.'''
+    definition: @sql {{ #SOURCE.campaign_id }};;
+  }
+  dimension campaign_name {
+    label: 'Campaign name'
+    type: 'text'
+    description: '''The campaign's name.'''
+    definition: @sql {{ #SOURCE.campaign_name }};;
+  }
+  dimension campaign_type {
+    label: 'Campaign type'
+    type: 'text'
+    description: '''What kind of campaign it is. Values: 'search', 'shopping', 'prospecting', 'retargeting', 'newsletter', 'affiliate'.'''
+    definition: @sql {{ #SOURCE.campaign_type }};;
+  }
+  dimension channel {
+    label: 'Channel'
+    type: 'text'
+    description: '''The marketing channel of the campaign, worked out from the medium its links carry. Values: 'paid_search', 'paid_social', 'email', 'affiliate', 'organic_search', 'referral', 'direct', 'other'. Defined as a term on fct_orders_base__orders.'''
+    definition: @sql {{ #SOURCE.channel }};;
+  }
+  dimension is_paid_ads {
+    label: 'Is paid ads'
+    type: 'truefalse'
+    description: '''True for Google, Meta and TikTok campaigns. False for email and affiliate. Defined as a term on fct_marketing_base__ad_spend.'''
+    definition: @sql {{ #SOURCE.is_paid_ads }};;
+  }
+  dimension impressions {
+    label: 'Impressions'
+    type: 'number'
+    description: '''Times the ads were shown this day.'''
+    definition: @sql {{ #SOURCE.impressions }};;
+  }
+  dimension clicks {
+    label: 'Clicks'
+    type: 'number'
+    description: '''Times the ads were clicked this day.'''
+    definition: @sql {{ #SOURCE.clicks }};;
+  }
+  dimension marketing_spend_excl_vat_eur {
+    label: 'Marketing spend excl VAT EUR'
+    type: 'number'
+    description: '''What the campaign cost this day, excl VAT, in EUR. For affiliate, the commission.'''
+    definition: @sql {{ #SOURCE.marketing_spend_excl_vat_eur }};;
+  }
+  dimension platform_conversions {
+    label: 'Platform conversions'
+    type: 'number'
+    description: '''How many purchases the platform claims for the campaign this day, by its own attribution. It is higher than attributed_orders, except for email, where the two are equal.'''
+    definition: @sql {{ #SOURCE.platform_conversions }};;
+  }
+  dimension platform_conversion_value_excl_vat_eur {
+    label: 'Platform conversion value excl VAT EUR'
+    type: 'number'
+    description: '''What the purchases the platform claims were worth, excl VAT, in EUR, as the shop's pixel sends it.'''
+    definition: @sql {{ #SOURCE.platform_conversion_value_excl_vat_eur }};;
+  }
+  dimension attributed_orders {
+    label: 'Attributed orders'
+    type: 'number'
+    description: '''Orders that went ahead, placed this day by visitors the campaign brought. 0 when none.'''
+    definition: @sql {{ #SOURCE.attributed_orders }};;
+  }
+  dimension attributed_net_sales_excl_vat_eur {
+    label: 'Attributed net sales excl VAT EUR'
+    type: 'number'
+    description: '''Net sales of those orders' sold items after refunds, excl VAT, in EUR. 0 when none.'''
+    definition: @sql {{ #SOURCE.attributed_net_sales_excl_vat_eur }};;
+  }
+  dimension attributed_contribution_before_marketing_excl_vat_eur {
+    label: 'Attributed contribution before marketing excl VAT EUR'
+    type: 'number'
+    description: '''Net sales after refunds less expected returns, the expected cost of goods kept and the orders' costs, excl VAT, in EUR, before this day's spend. 0 when none.'''
+    definition: @sql {{ #SOURCE.attributed_contribution_before_marketing_excl_vat_eur }};;
+  }
+  measure total_attributed_net_sales_excl_vat {
+    hidden: true
+    label: 'Total attributed net sales excl VAT'
+    type: 'number'
+    description: 'Adds up the net sales excl VAT in EUR that campaigns brought, paid ads only.'
+    definition: @aql sum(fct_ecommerce_high_level__daily_campaign_results.attributed_net_sales_excl_vat_eur) | where(fct_ecommerce_high_level__daily_campaign_results.is_paid_ads == true) ;;
+  }
+  measure total_attributed_contribution_before_marketing_excl_vat {
+    hidden: true
+    label: 'Total attributed contribution before marketing excl VAT'
+    type: 'number'
+    description: 'Adds up the contribution before marketing excl VAT in EUR that campaigns brought, paid ads only.'
+    definition: @aql sum(fct_ecommerce_high_level__daily_campaign_results.attributed_contribution_before_marketing_excl_vat_eur) | where(fct_ecommerce_high_level__daily_campaign_results.is_paid_ads == true) ;;
+  }
+  measure total_platform_conversions {
+    hidden: true
+    label: 'Total platform conversions'
+    type: 'number'
+    description: 'Adds up the purchases the platforms claim for their campaigns, paid ads only.'
+    definition: @aql sum(fct_ecommerce_high_level__daily_campaign_results.platform_conversions) | where(fct_ecommerce_high_level__daily_campaign_results.is_paid_ads == true) ;;
+  }
+  measure total_paid_ads_spend_excl_vat {
+    hidden: true
+    label: 'Total paid ads spend excl VAT'
+    type: 'number'
+    description: 'Adds up the marketing spend excl VAT in EUR of paid ads only.'
+    definition: @aql sum(fct_ecommerce_high_level__daily_campaign_results.marketing_spend_excl_vat_eur) | where(fct_ecommerce_high_level__daily_campaign_results.is_paid_ads == true) ;;
+  }
+  measure total_paid_ads_platform_conversion_value_excl_vat {
+    hidden: true
+    label: 'Total paid ads platform conversion value excl VAT'
+    type: 'number'
+    description: 'Adds up the value excl VAT in EUR of the purchases the paid ad platforms claim.'
+    definition: @aql sum(fct_ecommerce_high_level__daily_campaign_results.platform_conversion_value_excl_vat_eur) | where(fct_ecommerce_high_level__daily_campaign_results.is_paid_ads == true) ;;
+  }
+  measure number_of_paid_ads_attributed_orders {
+    hidden: true
+    label: 'Number of paid ads attributed orders'
+    type: 'number'
+    description: 'Adds up the orders that went ahead and were last-clicked to a paid ads campaign.'
+    definition: @aql sum(fct_ecommerce_high_level__daily_campaign_results.attributed_orders) | where(fct_ecommerce_high_level__daily_campaign_results.is_paid_ads == true) ;;
+  }
+  measure number_of_paid_ads_clicks {
+    hidden: true
+    label: 'Number of paid ads clicks'
+    type: 'number'
+    description: 'Adds up the clicks on paid ads. Email and affiliate links also count clicks, but have no impressions to set them against.'
+    definition: @aql sum(fct_ecommerce_high_level__daily_campaign_results.clicks) | where(fct_ecommerce_high_level__daily_campaign_results.is_paid_ads == true) ;;
+  }
+  measure number_of_paid_ads_impressions {
+    hidden: true
+    label: 'Number of paid ads impressions'
+    type: 'number'
+    description: 'Adds up how many times paid ads were shown.'
+    definition: @aql sum(fct_ecommerce_high_level__daily_campaign_results.impressions) | where(fct_ecommerce_high_level__daily_campaign_results.is_paid_ads == true) ;;
+  }
+}

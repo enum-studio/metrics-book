@@ -1,0 +1,54 @@
+---
+name: build-report
+description: Use when building an anfra Data App over governed metrics, with report metadata, an audience and validated queries.
+---
+
+# Build a report
+
+Read the project's AGENTS.md, [naming](.metrics_book/standards/naming.md) and
+[TypeScript](.metrics_book/standards/typescript.md).
+Read [report interactions](https://metricsbook.io/docs/concepts/report-interactions/).
+Use the [AML reference](https://amql.org/docs/reference/aml) and [AQL reference](https://amql.org/docs/reference/aql) for syntax.
+
+1. Inspect existing reports, metrics and dataset relationships. Choose the
+   business question, period and breakdowns. Reuse metrics as defined.
+   If a number is missing, define and prove that metric before building the app.
+2. Use the anfra skills pinned by `skills.lock.yml`: `build-data-app` for the
+   Data App, `write-aql` for queries and `validate-aql` for query checks.
+   Run `mb skills sync` if absent. The repository's standards win.
+3. Build the HTML Data App in the project's semantic apps directory.
+   Query governed metrics, not raw columns or new aggregations that recreate
+   their definitions. Dimensions supply filters and breakdowns. Check join
+   paths before using a breakdown; period comparisons filter the shared dates
+   dimension as the semantic decisions require.
+4. List the HTML file exactly once in its nearest _meta.yaml file, with its name,
+   owner and explicit audience of existing roles. Preserve template provenance
+   for an app derived from the template. Report visibility grants no dataset
+   access: check the audience can query every dataset the report uses.
+5. Follow the report decisions for palette roles, number formatting, chart
+   axes and interactions. Run `mb fmt` to generate its palette block.
+   Do not put credentials in the app or call anfra directly from outside the
+   authenticated report host. Data requests use the API's authorized service.
+
+For a report file named overview.html, add an entry like this to the metadata
+in its folder. Use roles already defined by the project.
+
+```yaml
+apps:
+  overview.html:
+    name: Sales overview
+    owner: data@example.com
+    audience: [viewer]
+```
+
+Run every report query on sample data, including filters and empty results.
+Check expected totals against the existing metrics and test the intended
+audience with allowed and refused access cases. Run `mb check`; report metadata,
+palette checks and anfra validation of every query must pass.
+Definitions change in git through review.
+
+The ecommerce template ships dashboards as native Pages. For a dashboard
+built from blocks, follow [Build Pages](https://metricsbook.io/docs/guides/pages/).
+When building an HTML Data App, start from the pinned `build-data-app` skill
+and use governed [dataset metrics](../../../datasets/templates/ecommerce/ecommerce_sales.dataset.aml)
+in a project with the ecommerce template installed.

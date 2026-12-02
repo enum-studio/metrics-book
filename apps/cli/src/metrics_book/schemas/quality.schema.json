@@ -1,0 +1,153 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "quality.json, written by the project build (docs/specs/2026-11-30-quality-score.md, Q5)",
+  "description": "Every in-git check of the quality score per resource. A check with earned null is measured by the runner (who: measured) or set in the app (who: app); stack/runner jobs/quality_score.py fills it in. The runner refuses a file whose format it does not know, and the database refuses a build_sha that is not 40 or 64 lowercase hex characters; it does not compare build_sha with the commit it serves.",
+  "type": "object",
+  "required": [
+    "format",
+    "core_version",
+    "build_sha",
+    "shares",
+    "bands",
+    "templates",
+    "resources"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "format": { "const": 1 },
+    "core_version": { "type": "string", "minLength": 1 },
+    "build_sha": { "type": ["string", "null"], "pattern": "^[0-9a-f]{7,64}$" },
+    "shares": {
+      "description": "What each type adds to the project score (Q4).",
+      "type": "object",
+      "required": ["metric", "model", "dataset", "source"],
+      "additionalProperties": false,
+      "properties": {
+        "metric": { "type": "number" },
+        "model": { "type": "number" },
+        "dataset": { "type": "number" },
+        "source": { "type": "number" }
+      }
+    },
+    "bands": {
+      "description": "Good is at least good, Fair at least fair, Poor below it.",
+      "type": "object",
+      "required": ["good", "fair"],
+      "additionalProperties": false,
+      "properties": {
+        "good": { "type": "integer" },
+        "fair": { "type": "integer" }
+      }
+    },
+    "templates": {
+      "description": "The documentation template that applied to each type.",
+      "type": "object",
+      "required": ["metric", "model", "dataset", "source"],
+      "additionalProperties": false,
+      "properties": {
+        "metric": { "$ref": "#/$defs/template" },
+        "model": { "$ref": "#/$defs/template" },
+        "dataset": { "$ref": "#/$defs/template" },
+        "source": { "$ref": "#/$defs/template" }
+      }
+    },
+    "resources": { "type": "array", "items": { "$ref": "#/$defs/resource" } }
+  },
+  "$defs": {
+    "template": {
+      "type": "object",
+      "required": ["file", "sections"],
+      "additionalProperties": false,
+      "properties": {
+        "file": {
+          "description": "conventions.yml, or the core standard the template came from.",
+          "type": "string"
+        },
+        "sections": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "name",
+              "required",
+              "applies_to",
+              "share",
+              "origin"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": { "type": "string", "pattern": "^[a-z0-9_]+$" },
+              "name": { "type": "string", "minLength": 1 },
+              "required": { "type": "boolean" },
+              "applies_to": { "type": ["string", "null"] },
+              "share": { "enum": ["columns", "dimensions", null] },
+              "origin": { "enum": ["core", "project"] }
+            }
+          }
+        }
+      }
+    },
+    "resource": {
+      "type": "object",
+      "required": [
+        "kind",
+        "key",
+        "name",
+        "label",
+        "area",
+        "weight",
+        "template_file",
+        "checks"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "enum": ["metric", "dataset", "model", "source"] },
+        "key": {
+          "description": "The catalog id: metric:<dataset>.<metric>, dataset:<name>, dbt_model:<name> or raw_table:<schema>.<table>, case-folded. The API stores it without the prefix.",
+          "type": "string",
+          "minLength": 1
+        },
+        "name": { "type": "string", "minLength": 1 },
+        "label": { "type": "string" },
+        "area": { "type": ["string", "null"] },
+        "weight": { "type": "integer", "minimum": 1 },
+        "template_file": { "type": "string" },
+        "checks": { "type": "array", "items": { "$ref": "#/$defs/check" } }
+      }
+    },
+    "check": {
+      "type": "object",
+      "required": [
+        "dimension",
+        "check",
+        "points",
+        "earned",
+        "who",
+        "file",
+        "detail",
+        "required",
+        "origin"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "dimension": {
+          "enum": ["documentation", "ownership", "tests", "freshness"]
+        },
+        "check": { "type": "string", "pattern": "^[a-z0-9_]+$" },
+        "points": { "type": "integer", "minimum": 0 },
+        "earned": {
+          "description": "0 to 1, or null when measured or set in the app.",
+          "type": ["number", "null"],
+          "minimum": 0,
+          "maximum": 1
+        },
+        "who": { "enum": ["git", "app", "measured"] },
+        "file": { "type": ["string", "null"] },
+        "detail": { "type": "string" },
+        "required": { "type": "boolean" },
+        "origin": { "enum": ["core", "project"] }
+      }
+    }
+  }
+}

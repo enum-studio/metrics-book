@@ -1,0 +1,214 @@
+---
+// Build > Project format. What mb init makes, from a real run: `mb init acme
+// --code-owner @acme/data --json` on core 0.1.0, shortened. The files quoted
+// are what that run wrote (apps/cli/src/metrics_book/init and assets/project),
+// and test_build_pages.py holds each one to the code.
+import Closing from "../../components/Closing.astro";
+import Page from "../../components/Page.astro";
+import Faq from "../../components/product/Faq.astro";
+import FeatureRow from "../../components/product/FeatureRow.astro";
+import FeatureRows from "../../components/product/FeatureRows.astro";
+import Follow from "../../components/product/Follow.astro";
+import NameList from "../../components/product/NameList.astro";
+import ProductHero from "../../components/product/ProductHero.astro";
+import SecurityGrid from "../../components/product/SecurityGrid.astro";
+import SmallFeature from "../../components/product/SmallFeature.astro";
+import CardGrid from "../../components/product/CardGrid.astro";
+import WorksWith from "../../components/product/WorksWith.astro";
+import { LINKS } from "../../links";
+
+const title = "Project format: one place for each part | Metrics Book";
+const description =
+  "mb init makes one repository with a place for each part, the settings in stack.yml and an AGENTS.md every agent reads.";
+
+const init = `<span class="p">$</span> mb init acme_metrics --name acme --code-owner @acme/data --json
+{
+  <span class="k">"command"</span>: "init",
+  <span class="k">"ok"</span>: true,
+  <span class="k">"changed"</span>: [
+    "AGENTS.md",
+    "stack.yml",
+    "access/policies/metric.yaml",
+    "transform/dbt_project.yml",
+    <span class="p">… 104 files</span>
+  ],
+  <span class="k">"core"</span>: "0.1.0",
+  <span class="k">"format"</span>: 1,
+  <span class="k">"first_commit"</span>: "made"
+}`;
+
+const folders: [string, string][] = [
+  ["pipelines/", "your sources, as dlt pipelines"],
+  ["transform/", "your dbt models and their tests"],
+  ["semantic/", "metrics, datasets and reports"],
+  ["terms/", "your business words"],
+  ["access/", "who may see what, with tests"],
+  ["pages/", "dashboards and guides"],
+  ["records/, actions/", "what people may write back"],
+  ["perf/", "page speed budgets"],
+  ["secrets.yml", "the name of every secret, never a value"],
+];
+
+const stack = `<span class="p"># This project's stack: the core version it runs on, its warehouse, where its
+# secrets come from, when its jobs run, how search embeds, and the checks it
+# turns off. Project format 1; mb check validates it.</span>
+format: 1
+name: acme
+core: <b>0.1.0</b>
+warehouse:
+  type: <b>duckdb</b>
+  settings: {}
+secrets:
+  provider: sops
+schedules:
+  - job: chain
+    cron: "0 * * * *"
+    max_wait_seconds: 600
+search:
+  provider: openai
+  model: text-embedding-3-large
+checks:
+  off: []`;
+
+const agents: [string, string][] = [
+  ["AGENTS.md", "how to work here, for any agent"],
+  [".claude/settings.json", "Claude Code"],
+  [".codex/config.toml", "Codex"],
+  [".cursor/mcp.json", "Cursor"],
+  [".mcp.json", "the MCP connector"],
+  [".devcontainer/", "a container with mb at your version"],
+];
+
+const block = `<span class="p">&lt;!-- metrics-book:begin --&gt;
+&lt;!-- mb init wrote this managed block. Put this project's
+own rules below the end marker. --&gt;</span>
+
+## Building on Metrics Book
+
+This project runs on the Metrics Book core at the version
+\`stack.yml\` pins (\`core\`): dlt loads data (\`pipelines/\`),
+dbt transforms it (\`transform/\`), anfra holds the governed
+metrics (\`semantic/\`), and the api with its MCP connector
+serves them. A change to the core is a pull request to the
+core, never an edit here.
+
+### From an outcome to working numbers
+<span class="p">…</span>`;
+
+const managed = `<span class="p"># Written by mb; mb upgrade reads this to tell a generated
+# file from one you changed.</span>
+core: <b>0.1.0</b>
+files:
+  .claude/settings.json: sha256:b6bf53ec…
+  .codex/config.toml: sha256:15100ab7…
+  .mcp.json: sha256:d14aab29…
+  <span class="p">…</span>`;
+
+const metric: [string, string][] = [
+  ["pipelines/sample_ecommerce/orders.py", "loads the orders"],
+  ["transform/…/fct_orders_base__order_lines.sql", "builds and tests the order lines"],
+  ["semantic/…/ecommerce_sales.dataset.aml", "defines total_net_sales_excl_vat"],
+  ["access/domains.yml", "names who answers for sales"],
+  ["pages/management/overview.yml", "puts it on the overview"],
+];
+
+const faq = [
+  {
+    q: "Do I fork Metrics Book?",
+    a: "No. Your project is its own repository, and the core is a version that <code>stack.yml</code> pins. You never merge the core's code into yours.",
+  },
+  {
+    q: "Can I edit the files mb writes?",
+    a: "No. mb writes <code>.metrics_book/</code>, <code>compose.yml</code> and the managed block of <code>AGENTS.md</code>, and <code>mb upgrade</code> refreshes them. Your own rules go below the block's end marker.",
+  },
+  {
+    q: "Which agents does it set up?",
+    a: "Claude Code, Codex and Cursor each get their settings, and <code>.mcp.json</code> points them at the MCP connector. Any agent that reads <code>AGENTS.md</code> follows the same rules.",
+  },
+  {
+    q: "How do I move to a new version?",
+    a: "<code>mb upgrade VERSION</code> refreshes the managed files and runs <code>mb check --all</code>. It never commits, and <code>--dry-run</code> shows the diff and the changelog first.",
+  },
+  {
+    q: "Can I install it today?",
+    a: "Not yet: the first release, 0.1, is not out. The live demo runs the sample project on sample data, open to anyone.",
+  },
+];
+---
+
+<Page title={title} description={description} path="/build/project-format/">
+  <ProductHero
+    eyebrow="Project format"
+    title={["A project format", "your agent finds its way around"]}
+    cta={{ label: "Read the quickstart", href: LINKS.quickstart }}
+    link={{ label: "Core and projects", href: LINKS.coreAndProjects }}
+  >
+    mb init makes one repository with a folder for each part, the settings in stack.yml and an AGENTS.md for every
+    agent.
+    <div class="term" slot="show">
+      <pre tabindex="0" aria-label="mb init's answer, shortened" set:html={init} />
+      <p><span class="tag">exit 0</span>A git repository, with the project as its first commit. Output shortened.</p>
+    </div>
+  </ProductHero>
+
+  <FeatureRows id="how" title="Your agent knows where everything goes">
+    <Fragment slot="intro">
+      Left alone, an agent picks new names and folders in every session. Here each part has one place, so every
+      change lands where the last one did.
+    </Fragment>
+    <FeatureRow id="folders" title="Keep each layer in its own folder">
+      Sources, models, metrics, terms, access and pages each have a folder, so a change's paths show which layers it
+      touches.
+      <NameList slot="show" label="What mb init makes" rows={folders} />
+    </FeatureRow>
+    <FeatureRow id="stack" title="Set the whole stack in one file">
+      <code>stack.yml</code> pins the core version, picks the warehouse, sets when jobs run and names any check
+      turned off.
+      <div class="card file" slot="show">
+        <p class="file-name">stack.yml</p>
+        <pre tabindex="0" aria-label="stack.yml" set:html={stack} />
+      </div>
+    </FeatureRow>
+    <FeatureRow id="agents" title="Give every agent the same rules">
+      <code>AGENTS.md</code> says how to turn a request into tested numbers, and Claude Code, Codex and Cursor get
+      their settings beside it.
+      <Fragment slot="show">
+        <NameList label="What each agent reads" rows={agents} />
+        <div class="card file">
+          <p class="file-name">AGENTS.md, the managed block, shortened</p>
+          <pre tabindex="0" aria-label="The start of AGENTS.md's managed block" set:html={block} />
+        </div>
+      </Fragment>
+    </FeatureRow>
+    <FeatureRow id="managed" title="Upgrade without losing your changes">
+      mb writes the core's files into <code>.metrics_book/</code> and records each hash, so an upgrade tells its
+      files from yours.
+      <div class="card file" slot="show">
+        <p class="file-name">.metrics_book/managed.lock.yml, shortened</p>
+        <pre tabindex="0" aria-label="The managed files lock, shortened" set:html={managed} />
+      </div>
+    </FeatureRow>
+    <FeatureRow id="metric" title="Trace a metric file by file">
+      Each step of one number is a file in a known place, so an agent can change it and a person can review it.
+      <Fragment slot="show">
+        <Follow><code>total_net_sales_excl_vat</code>, from the e-commerce template, file by file</Follow>
+        <NameList label="Where one metric lives" rows={metric} />
+      </Fragment>
+    </FeatureRow>
+  </FeatureRows>
+
+  <CardGrid id="more" columns={4}>
+    <SmallFeature icon="terminal" title="Read every answer as JSON">Every command takes <code>--json</code> and prints one document.</SmallFeature>
+    <SmallFeature icon="code" title="See the diff before it writes"><code>--dry-run</code> shows a change as a diff and writes nothing.</SmallFeature>
+    <SmallFeature icon="check" title="Script on three exit codes">0 done, 1 refused or a check failed, 2 used wrongly.</SmallFeature>
+    <SmallFeature icon="lock" title="List secrets by name only"><code>secrets.yml</code> lists the names. A person sets each value.</SmallFeature>
+  </CardGrid>
+
+  <WorksWith items={["Claude Code", "Codex", "Cursor", "GitHub", "dlt", "dbt Core", "anfra", "DuckDB"]} />
+
+  <SecurityGrid />
+
+  <Faq items={faq} />
+
+  <Closing />
+</Page>

@@ -1,0 +1,73 @@
+from io import BytesIO
+
+import pytest
+from PIL import Image
+from playwright.sync_api import sync_playwright
+
+from metrics_book_runner.page_powerpoint_capture import Look, Tile, capture_page
+
+
+def test_capture_reads_visible_blocks_native_cells_and_2x_images() -> None:
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        try:
+            context = browser.new_context(device_scale_factor=2)
+            context.route("**/*", lambda route: route.abort())
+            page = context.new_page()
+            page.set_content("""<html style="--font-text: 'Acme Sans', sans-serif;
+                --font-display: 'Acme Display', serif; --mb-ink:#112233;
+                --mb-surface:#f1f2f3; --mb-accent:#cc4422">
+                <style>body {line-height:20px} h1,h2,p {margin:0}</style>
+                <body><main><header><h1>Rendered page</h1>
+                <span hidden data-export-filters>
+                  Month to date: 2026-11-01 to 2026-11-25
+                </span></header>
+                <div class="block-stack">
+                <section hidden><div><div data-block="trend">Hidden</div>
+                </div></section>
+                <section><h2>Metrics</h2><div>
+                  <div data-block="trend" hidden>Hidden block</div>
+                  <div data-block="table"><table><thead><tr>
+                    <th>Country</th><th>Total</th><th>Actions</th></tr></thead>
+                    <tbody><tr><td>Denmark</td><td>12.30</td>
+                    <td class="data-actions">Edit</td></tr></tbody></table>
+                    <button>Next</button><a download
+                    href="/api/v1/query-results/stored.csv">CSV</a>
+                  </div>
+                  <div data-block="kpi_tiles"><div data-kpi-tile><p>Orders</p>
+                    <p data-kpi-value>42</p><p data-kpi-change>↑ 2</p></div></div>
+                  <div data-block="trend"
+                    style="width:200px;height:100px;background:#cc4422">Trend</div>
+                </div></section></div></main></body></html>""")
+            result = capture_page(page)
+            assert result.title == "Rendered page"
+            assert result.filter_summary == "Month to date: 2026-11-01 to 2026-11-25"
+            assert result.look == Look(
+                "Acme Sans", "Acme Display", "112233", "f1f2f3", "cc4422"
+            )
+            assert len(result.sections) == 1
+            section = result.sections[0]
+            assert section.title == "Metrics"
+            assert len(section.blocks) == 3
+            table, tiles, trend = section.blocks
+            assert table.cells == (("Country", "Total"), ("Denmark", "12.30"))
+            assert table.more_rows
+            assert table.csv == "/api/v1/query-results/stored.csv"
+            assert tiles.tiles == (Tile("Orders", "42", "↑ 2"),)
+            assert table.png == tiles.png == b""
+            with Image.open(BytesIO(trend.png)) as image:
+                assert image.size == (400, 200)
+                assert image.format == "PNG"
+            # Capturing an empty/failure tile retains its visible state as an image.
+            page.locator('[data-block="kpi_tiles"]').evaluate(
+                "block => block.innerHTML = '<div data-kpi-tile>No value</div>'"
+            )
+            tiles = capture_page(page).sections[0].blocks[1]
+            assert tiles.tiles == ()
+            assert tiles.png.startswith(b"\x89PNG")
+            one_x = browser.new_page(device_scale_factor=1)
+            one_x.set_content("<main></main>")
+            with pytest.raises(ValueError, match=r"^powerpoint_requires_2x$"):
+                capture_page(one_x)
+        finally:
+            browser.close()

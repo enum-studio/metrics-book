@@ -1,0 +1,3 @@
+ALTER TABLE "embedding_usage" DROP CONSTRAINT "embedding_usage_cause_check";--> statement-breakpoint
+ALTER TABLE "embedding_usage" ALTER COLUMN "duration_ms" SET NOT NULL;--> statement-breakpoint
+ALTER TABLE "embedding_usage" ADD CONSTRAINT "embedding_usage_cause_check" CHECK (("embedding_usage"."purpose" <> 'document' and "embedding_usage"."purpose" <> 'query') or ("embedding_usage"."purpose" = 'document' and "embedding_usage"."run_id" is not null and "embedding_usage"."request_id" is null) or ("embedding_usage"."purpose" = 'query' and "embedding_usage"."run_id" is null and "embedding_usage"."request_id" is not null));

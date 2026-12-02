@@ -1,0 +1,258 @@
+---
+// #yours on the Build page, as two cards: the look and the pages, each a file
+// the agent edits beside what it makes. The brand lines follow stack.schema.json (brand:
+// name, font and radius; palette beside it); the palettes are the five the CLI
+// ships (src/lib/palettes.ts). The two page files are the sample project's,
+// shortened.
+import { PALETTES, paletteStyle } from "../lib/palettes";
+import CardGrid from "./product/CardGrid.astro";
+import FeatureCard from "./product/FeatureCard.astro";
+
+const brand = (palette: string) => `brand:
+  name: North Shop
+  font: ibm-plex-sans
+  radius:
+    card: 12
+palette: <b data-palette-name>${palette}</b>`;
+
+const page = `page: Site and store funnel
+filters: [period, compare]
+sections:
+  - title: Site funnel over time
+    blocks:
+      - trend:
+          grain: month
+          metrics:
+            - <b>conversion_rate</b>
+            - <b>add_to_cart_rate</b>`;
+
+const [first] = PALETTES;
+---
+
+<CardGrid id="yours" title="Yours to brand and extend" columns={2}>
+  <Fragment slot="intro">
+    Your look and your pages are files in your own repository. Your agent edits them, the checks test them and you
+    review the change.
+  </Fragment>
+  <FeatureCard title="Brand it in stack.yml">
+    Name, palette, fonts and corners are a few lines in stack.yml. Preview them as a picture before you deploy.
+    <div slot="show" data-brand>
+      <div class="made" style={paletteStyle(first)} data-brand-made>
+          <div class="card file">
+            <p class="file-name">stack.yml, shortened</p>
+            <pre tabindex="0" aria-label="The brand lines of stack.yml" set:html={brand(first.name)} />
+          </div>
+          <i class="link" aria-hidden="true"></i>
+          <div class="card mini" aria-hidden="true">
+            <div class="mini-top"><span><i class="logo"></i>North Shop</span><span class="mini-chip">Year to date</span></div>
+            <div class="kpis">
+              <div class="kpi">Net sales<b></b><u></u></div>
+              <div class="kpi">Orders<b></b><u></u></div>
+            </div>
+            <div class="mini-chart">
+              <svg viewBox="0 0 240 70" preserveAspectRatio="none" fill="none"
+                ><path
+                  d="M0 52 L30 44 L60 48 L90 30 L120 36 L150 22 L180 28 L210 12 L240 18"
+                  stroke-width="2.5"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  vector-effect="non-scaling-stroke"></path></svg
+              >
+            </div>
+          </div>
+          <div class="swatches" role="group" aria-label="The palettes that come with Metrics Book">
+            {
+              PALETTES.map((palette, index) => (
+                <button
+                  type="button"
+                  class="swatch"
+                  aria-label={`${palette.name} palette`}
+                  aria-pressed={index === 0 ? "true" : "false"}
+                  data-style={paletteStyle(palette)}
+                  data-name={palette.name}
+                  style={paletteStyle(palette)}
+                >
+                  <i />
+                </button>
+              ))
+            }
+          </div>
+      </div>
+    </div>
+  </FeatureCard>
+  <FeatureCard title="Add pages as files">
+    A dashboard or a guide is a short file that names its metrics and blocks.
+    <div slot="show">
+      <div class="made" style={paletteStyle(first)}>
+          <div class="card file">
+            <p class="file-name">pages/management/funnel.yml, shortened</p>
+            <pre tabindex="0" aria-label="pages/management/funnel.yml, shortened" set:html={page} />
+          </div>
+          <i class="link" aria-hidden="true"></i>
+          <div class="card mini" aria-hidden="true">
+            <div class="mini-top"><span>Site and store funnel</span></div>
+            <div class="chips"><span class="mini-chip">Period</span><span class="mini-chip">Compare</span></div>
+            <div class="mini-chart">
+              <svg viewBox="0 0 240 70" preserveAspectRatio="none" fill="none"
+                ><path
+                  d="M0 30 L40 38 L80 26 L120 44 L160 34 L200 48 L240 40"
+                  stroke-width="2.5"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  vector-effect="non-scaling-stroke"></path></svg
+              >
+            </div>
+          </div>
+      </div>
+    </div>
+  </FeatureCard>
+</CardGrid>
+
+<script>
+  import "../scripts/brand.ts";
+</script>
+
+<style>
+  .made {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+  }
+  .made > .mini {
+    flex: 1;
+  }
+  .link {
+    flex: none;
+    display: block;
+    width: 2px;
+    height: var(--space-4);
+    margin-left: 28px;
+    background: var(--line-strong);
+  }
+  .file pre {
+    min-height: 164px;
+  }
+  .mini {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-height: 168px;
+    padding: var(--space-4);
+  }
+  .mini-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    font-size: var(--type-meta);
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .logo {
+    display: inline-block;
+    width: 16px;
+    height: 16px;
+    margin-right: var(--space-2);
+    border-radius: 5px;
+    background: var(--a);
+    vertical-align: -3px;
+    transition: background 0.5s ease;
+  }
+  .mini-chip {
+    display: inline-flex;
+    align-items: center;
+    min-height: 24px;
+    padding: 0 10px;
+    border-radius: var(--radius-pill);
+    background: var(--s);
+    color: var(--a);
+    font-size: 11.5px;
+    font-weight: 500;
+    transition:
+      background 0.5s ease,
+      color 0.5s ease;
+  }
+  .chips {
+    display: flex;
+    gap: 6px;
+  }
+  .kpis {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-2);
+  }
+  .kpi {
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: var(--raised);
+    font-size: 11px;
+    line-height: 14px;
+  }
+  .kpi b {
+    display: block;
+    width: 62%;
+    height: 9px;
+    margin-top: 6px;
+    border-radius: var(--radius-pill);
+    background: var(--ink);
+  }
+  .kpi u {
+    display: block;
+    width: 38%;
+    height: 5px;
+    margin-top: 6px;
+    border-radius: var(--radius-pill);
+    background: var(--a);
+    transition: background 0.5s ease;
+  }
+  .mini-chart {
+    flex: 1;
+    min-height: 56px;
+    padding: 10px;
+    border-radius: 10px;
+    background: var(--raised);
+  }
+  .mini-chart svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+  .mini-chart path {
+    stroke: var(--a);
+    transition: stroke 0.5s ease;
+  }
+  .swatches {
+    display: flex;
+    justify-content: center;
+    margin: var(--space-2) -10px -10px;
+  }
+  .swatch {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--tap);
+    height: var(--tap);
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-pill);
+    background: none;
+    cursor: pointer;
+  }
+  .swatch i {
+    width: 22px;
+    height: 22px;
+    border-radius: var(--radius-pill);
+    background: var(--a);
+    transition: box-shadow 0.25s ease;
+  }
+  .swatch[aria-pressed="true"] i {
+    box-shadow:
+      0 0 0 3px var(--raised),
+      0 0 0 5px var(--ink);
+  }
+  @media (max-width: 639px) {
+    .file pre {
+      min-height: 0;
+    }
+  }
+</style>

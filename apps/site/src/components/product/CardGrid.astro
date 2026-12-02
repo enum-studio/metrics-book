@@ -1,0 +1,60 @@
+---
+// A section of cards in a row: two, three or four across on a wide screen,
+// two on a tablet (one for two-up cards), one on a phone. A heading and
+// sentence above when the section has its own; the cards go in the default
+// slot (FeatureCard or SmallFeature).
+interface Props {
+  id: string;
+  title?: string;
+  columns?: 2 | 3 | 4;
+}
+
+const { id, title, columns = 3 } = Astro.props;
+---
+
+<section class="sec" id={id} aria-labelledby={title ? `${id}-h` : undefined}>
+  <div class="wrap">
+    {
+      title && (
+        <div class="head">
+          <h2 id={`${id}-h`} class="h2 small">
+            {title}
+          </h2>
+          {Astro.slots.has("intro") && (
+            <p>
+              <slot name="intro" />
+            </p>
+          )}
+        </div>
+      )
+    }
+    <div class="grid" style={`--columns: ${String(columns)}`} data-columns={columns}>
+      <slot />
+    </div>
+  </div>
+</section>
+
+<style>
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+    gap: var(--space-6);
+  }
+  @media (max-width: 1099px) {
+    .grid[data-columns="3"],
+    .grid[data-columns="4"] {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+  @media (max-width: 959px) {
+    .grid[data-columns="2"] {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  @media (max-width: 639px) {
+    .grid {
+      grid-template-columns: minmax(0, 1fr) !important;
+      gap: var(--space-4);
+    }
+  }
+</style>

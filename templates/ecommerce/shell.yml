@@ -1,0 +1,31 @@
+# template: ecommerce@1
+groups:
+  - name: Overview
+    pages:
+      - management/overview
+      - { app: goals }
+  - name: Finance
+    teams: [finance]
+    pages:
+      - management/profit
+  - name: Marketing
+    teams: [marketing]
+    pages:
+      - management/acquisition
+      - management/retention
+      - management/funnel
+  - name: Operational
+    pages:
+      - operations/orders
+      - operations/performance
+      - products/overview
+      - products/inventory
+      - products/merchandising
+  - name: Metrics Book
+    book: true
+    pages:
+      - guides/how-the-shop-makes-money
+      - guides/reading-a-metric-name
+filters:
+  - name: channel
+    dimension: fct_orders_base__orders.channel

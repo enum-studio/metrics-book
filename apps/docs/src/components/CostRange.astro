@@ -1,0 +1,12 @@
+---
+// "3 to 14": how many times a cloud warehouse costs what one VM does, computed from the data file.
+import { ratiosFrom } from "../lib/costs";
+
+interface Props {
+  fromTb: number;
+}
+
+const { min, max } = ratiosFrom(Astro.props.fromTb);
+---
+
+{min === max ? String(min) : `${String(min)} to ${String(max)}`}

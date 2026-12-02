@@ -1,0 +1,176 @@
+"""Explicit full-sweep selection and numeric warning approvals."""
+
+import hashlib
+import json
+from decimal import Decimal
+from typing import Any
+
+from metrics_book.semantic_rules.aml import AmlBlock
+
+
+def warning_sweep_mode(value: str | None, rotation: str | None = None) -> bool:
+    if value not in (None, "full"):
+        raise ValueError("MB_WARNING_SWEEP must be unset or exactly 'full'")
+    return value == "full" or rotation == "all"
+
+
+def require_compile_membership(
+    observed: list[list[str]], projection: list[list[str]]
+) -> None:
+    missing = {tuple(row) for row in observed} - {tuple(row) for row in projection}
+    assert not missing, (
+        f"numeric warnings absent from compile projection: {sorted(missing)}"
+    )
+
+
+def warned_pairs_digest(rows: list[list[str]]) -> str:
+    return hashlib.sha256(json.dumps(sorted(rows)).encode()).hexdigest()
+
+
+APPROVED_COUNT_BREAKDOWNS = frozenset(
+    (
+        "ecommerce_customers",
+        "number_of_returning_customers",
+        f"fct_ecommerce_high_level__customer_lifetimes.{field}",
+        "breakdown",
+    )
+    for field in (
+        "acquisition_channel",
+        "customer_first_order_date",
+        "customer_id",
+        "days_to_second_order",
+        "first_order_main_product_category",
+        "gross_profit_within_365_days_excl_vat_eur",
+        "has_finished_365_days",
+        "has_finished_90_days",
+        "lifecycle_stage",
+        "net_sales_within_365_days_excl_vat_eur",
+        "net_sales_within_90_days_excl_vat_eur",
+        "number_of_orders_within_365_days",
+        "number_of_orders_within_90_days",
+        "rfm_segment",
+    )
+)
+
+
+def approved_empty_count(
+    pair: tuple[str, str, str, str], total: list[Any], rows: list[list[Any]]
+) -> bool:
+    # The accepted engine change makes these formerly null counts zero. A
+    # repeated zero on an empty population need not equal the ungrouped total.
+    return (
+        pair in APPROVED_COUNT_BREAKDOWNS
+        and (total[0] is None or Decimal(str(total[0])) != 0)
+        and bool(rows)
+        and all(row[1] is not None and Decimal(str(row[1])) == 0 for row in rows)
+    )
+
+
+def require_approved_warning_delta(rows: list[list[str]]) -> None:
+    pairs = {tuple(row) for row in rows}
+    assert len(rows) == len(pairs) == 7789
+    assert pairs >= APPROVED_COUNT_BREAKDOWNS
+    assert warned_pairs_digest(rows) == (
+        "d399f2946ac43d6ea5c3e6dd2061decbc3d0e6dc6f7b6ad9fd2ab8f6cb1ef8f2"
+    )
+    previous = [row for row in rows if tuple(row) not in APPROVED_COUNT_BREAKDOWNS]
+    assert len(previous) == 7775
+    assert warned_pairs_digest(previous) == (
+        "178de4087e5905fe84f1d938ab9da24238d100d3b22dc3c32709a44e3fdcec56"
+    )
+
+
+COPY_PARENTS = {
+    **{
+        f"fct_orders_base__order_lines.{field}": f"fct_orders_base__orders.{field}"
+        for field in (
+            "order_id",
+            "order_created_date",
+            "order_created_timestamp",
+            "is_cancelled_order",
+            "customer_id",
+            "sales_channel",
+            "customer_type",
+            "shipping_country_code",
+        )
+    },
+    **{
+        f"fct_ecommerce_high_level__order_line_profits.{field}": (
+            f"fct_orders_base__orders.{field}"
+        )
+        for field in (
+            "order_id",
+            "customer_id",
+            "order_created_date",
+            "is_cancelled_order",
+        )
+    },
+    **{
+        f"fct_ecommerce_high_level__order_line_profits.{field}": (
+            f"fct_orders_base__order_lines.{field}"
+        )
+        for field in ("order_line_id", "is_sold_item")
+    },
+    **{
+        f"fct_orders_base__refund_lines.{field}": f"fct_orders_base__orders.{field}"
+        for field in ("order_id", "order_created_date", "is_cancelled_order")
+    },
+    **{
+        f"fct_orders_base__refund_lines.{field}": (
+            f"fct_orders_base__order_lines.{field}"
+        )
+        for field in ("order_line_id", "is_sold_item")
+    },
+    **{
+        f"{model}.{field}": f"dim_products_base__variants.{field}"
+        for model in (
+            "fct_orders_base__order_lines",
+            "fct_ecommerce_high_level__order_line_profits",
+            "fct_ecommerce_high_level__variant_days",
+        )
+        for field in ("product_id", "variant_id")
+    },
+    **{
+        f"{model}.customer_id": "dim_customers_base__customers.customer_id"
+        for model in (
+            "fct_orders_base__orders",
+            "fct_orders_base__customer_months",
+            "fct_ecommerce_high_level__customer_lifetimes",
+        )
+    },
+    **{
+        f"{model}.customer_first_order_date": (
+            "fct_orders_base__orders.customer_first_order_date"
+        )
+        for model in (
+            "fct_orders_base__customer_months",
+            "fct_ecommerce_high_level__customer_lifetimes",
+        )
+    },
+    "fct_ecommerce_high_level__cohort_months.cohort_month_start_date": (
+        "fct_ecommerce_high_level__acquisition_cohorts.cohort_month_start_date"
+    ),
+    "fct_ecommerce_high_level__daily_campaign_results.ad_spend_sk": (
+        "fct_marketing_base__ad_spend.ad_spend_sk"
+    ),
+}
+
+
+def warning_candidates(blocks: tuple[AmlBlock, ...]) -> list[tuple[str, str, str]]:
+    models = {b.name: b for b in blocks if b.kind == "model"}
+    pairs: list[tuple[str, str, str]] = []
+    for block in (b for b in blocks if b.kind == "dataset"):
+        fields = [
+            f"{m}.{f.name}"
+            for m in block.models
+            for f in models[m].fields
+            if f.kind == "dimension"
+            and (not f.hidden or f"{m}.{f.name}" in COPY_PARENTS)
+        ]
+        pairs.extend(
+            (block.name, metric.name, field)
+            for metric in block.fields
+            if metric.kind == "metric"
+            for field in fields
+        )
+    return pairs

@@ -1,0 +1,164 @@
+from pathlib import Path
+
+import pytest
+import yaml
+
+from metrics_book.checks.access import check_root
+from metrics_book.checks.registry import checks_for, invocations
+from metrics_book.dev.images import CoreImages, project_build_commands
+from metrics_book.dev.workspace import locate
+from metrics_book.output.refusal import RefusalError
+from metrics_book.project import parse_yaml
+
+CHANGED_FILES = (
+    "pipelines/sample_ecommerce/__init__.py",
+    "pipelines/shopify.py",
+    "transform/seeds/customers.csv",
+    "transform/models/external.sql",
+    "semantic/models/private.model.aml",
+    "access/policies/dataset.yaml",
+    "access/policies/extra.yaml",
+    "jobs/shopify.py",
+    "transform/package-lock.yml",
+    "transform/dbt_project.yml",
+    "transform/packages.yml",
+    "transform/macros/profiling.sql",
+)
+
+
+def test_every_data_and_policy_file_is_compared(sample_project: Path) -> None:
+    for relative in CHANGED_FILES:
+        path = sample_project / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("changed data or policy\n")
+    findings = check_root(sample_project)
+    refused = {
+        f["field"]
+        for f in findings
+        if f["code"] in {"anonymous_needs_sample_data", "anonymous_not_sample_project"}
+    }
+    assert set(CHANGED_FILES) <= refused
+    assert all(
+        {"code", "field", "value", "rule", "suggestion"} <= f.keys() for f in findings
+    )
+
+
+@pytest.mark.parametrize("setting", ["warehouse", "search"])
+def test_nondefault_warehouse_and_search_are_refused(
+    sample_project: Path, setting: str
+) -> None:
+    path = sample_project / "stack.yml"
+    stack = parse_yaml("stack.yml", path.read_text())
+    stack[setting] = (
+        {"type": "postgres", "settings": {"host": "external.invalid"}}
+        if setting == "warehouse"
+        else {"provider": "openai", "model": "text-embedding-3-large"}
+    )
+    path.write_text(yaml.safe_dump(stack))
+    assert any(
+        f["field"] == setting and f["code"] == "anonymous_not_sample_project"
+        for f in check_root(sample_project)
+    )
+
+
+def test_rule_is_registered_required_and_applies_to_any_change(
+    sample_project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(sample_project)
+    rule = next(
+        c
+        for c in checks_for([Path("README.md")], all=False)
+        if c.name == "anonymous_access"
+    )
+    assert rule.required
+    for path in [
+        "access/anonymous.yml",
+        "transform/seeds/customers.csv",
+        "access/policies/dataset.yaml",
+        "README.md",
+    ]:
+        assert rule.applies_to(Path(path))
+    assert invocations(rule, [])
+    assert rule in checks_for([], all=False)
+    path = sample_project / "stack.yml"
+    stack = parse_yaml("stack.yml", path.read_text())
+    stack["checks"] = {"off": ["anonymous_access"]}
+    path.write_text(yaml.safe_dump(stack))
+    with pytest.raises(RefusalError) as caught:
+        checks_for([], all=False)
+    (refusal,) = caught.value.refusals
+    assert refusal.code == "check_required"
+    assert refusal.field == "stack.yml:checks.off"
+    assert refusal.value == "anonymous_access"
+    assert refusal.suggestion == "Remove anonymous_access from checks.off in stack.yml"
+
+
+def test_build_refuses_changes_before_returning_any_command(
+    sample_project: Path,
+) -> None:
+    workspace = locate(sample_project)
+    (sample_project / "transform/seeds").mkdir(exist_ok=True)
+    (sample_project / "transform/seeds/private.csv").write_text("private\n")
+    with pytest.raises(RefusalError) as caught:
+        project_build_commands(
+            workspace,
+            "test",
+            CoreImages("api", "jobs"),
+            {"anfra": "anfra", "cerbos": "cerbos"},
+        )
+    assert caught.value.refusals[0].code == "anonymous_not_sample_project"
+
+
+def test_build_carries_only_checked_anonymous_configuration(
+    sample_project: Path,
+) -> None:
+    commands = project_build_commands(
+        locate(sample_project),
+        "test",
+        CoreImages("api", "jobs"),
+        {"anfra": "anfra", "cerbos": "cerbos"},
+    )
+    assert all(
+        "ANONYMOUS_ACCESS=version: 1\nroles: [viewer]\n" in command
+        for command in commands[:2]
+    )
+
+
+def test_report_palette_block_cannot_hide_changed_code(sample_project: Path) -> None:
+    relative = "semantic/apps/fixtures/ecommerce/executive/flash.html"
+    path = sample_project / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fixture = (
+        Path(__file__).resolve().parents[4]
+        / "stack/testkit/fixtures/reports/ecommerce/executive/flash.html"
+    )
+    path.write_text(
+        fixture.read_text().replace(
+            "/* palette end */",
+            "body { background: url(https://external.invalid); }\n/* palette end */",
+        )
+    )
+    assert any(f["field"] == relative for f in check_root(sample_project))
+
+
+def test_a_link_cannot_supply_data_code(sample_project: Path) -> None:
+    source = sample_project / "external"
+    source.mkdir()
+    (source / "source.py").write_text("real source\n")
+    (sample_project / "pipelines/external").symlink_to(source, target_is_directory=True)
+    assert any(f["field"] == "pipelines/external" for f in check_root(sample_project))
+
+
+def test_a_groups_file_that_differs_from_the_declared_domains_is_refused(
+    sample_project: Path,
+) -> None:
+    relative = "transform/models/_groups.yml"
+    groups = sample_project / relative
+    accepted = groups.read_text() if groups.is_file() else None
+    assert not [f for f in check_root(sample_project) if f["field"] == relative]
+
+    groups.parent.mkdir(parents=True, exist_ok=True)
+    groups.write_text((accepted or "groups: []\n") + "# changed\n")
+
+    refused = [f for f in check_root(sample_project) if f["field"] == relative]
+    assert [f["code"] for f in refused] == ["anonymous_not_sample_project"]

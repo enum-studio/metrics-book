@@ -1,0 +1,659 @@
+import { randomUUID } from "node:crypto";
+import type pg from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { z } from "zod";
+import { alertFixture, NOW, RULE } from "../../test/alerts-fixture.js";
+import {
+  serveFlaggedRun,
+  switchDuringQuery,
+} from "../../test/lineage-flags.js";
+import {
+  fixtureSemanticDigest,
+  warmAnfraFixture,
+} from "../../test/anfra-fixture.js";
+import {
+  authorizer,
+  BASE,
+  migrator,
+  pool,
+} from "../../test/service-account.js";
+import type { CatalogAlertRule, PageCatalog } from "../access/page-catalog.js";
+import type { Principal } from "../access/principal.js";
+import type { SemanticEngine } from "../semantic/engine.js";
+import { createAlertService } from "./alerts.js";
+import { maskingKey, tagPolicy } from "./masking.js";
+import { createPageExports } from "./page-exports.js";
+import { createPageMarkdown } from "./page-markdown.js";
+import { createPageService } from "./pages.js";
+import { createQueryService } from "./query.js";
+import { createQueryResultStore } from "./query-results-store.js";
+import { createRateLimiter } from "./rate-limit.js";
+import { createRecordService } from "./records.js";
+import { createRecordStore } from "./record-store.js";
+
+// Spec decision 5, page exports, on real Postgres, Cerbos and anfra: one page
+// exported by a person who may not unmask `pii` shows keyed hashes, and by a
+// person who may unmask it shows the real values. Every query of the export
+// is the requester's own, audited with its masking. A finished file whose
+// answers, query blocks and alert blocks alike, show a tag in the clear is
+// refused to a requester for whom that tag is masked now, and so is one whose
+// answer is gone. A queued file is never rechecked: it answers 202.
+const dataset = "ecommerce_sales";
+const orders = "fct_orders_base__orders";
+const customer = `${orders}.customer_id`;
+const TAGGED = `dbt_column:${customer}`;
+const DIMENSION = `dimension:${customer}`;
+const key = maskingKey("2d".repeat(32));
+const sha256 = tagPolicy(
+  "pii",
+  "Identifies or contacts a single person, alone or with other columns.",
+  { mask: "sha256", aggregates: "count_only" },
+);
+const fin = tagPolicy("fin", "Confidential figures.", {
+  mask: "sha256_number",
+  aggregates: "count_only",
+});
+// An alert block's metric, tagged on its own: no column it reads carries fin.
+const METRIC = `metric:${RULE.metric.dataset}.${RULE.metric.metric}`;
+const alertRule: CatalogAlertRule = {
+  ...RULE,
+  name: "export_total",
+  by: undefined,
+};
+const pages: PageCatalog = {
+  shell: { groups: [], filters: [], exports: ["markdown", "pdf"], csv: true },
+  pages: [
+    {
+      path: "sales/customers",
+      title: "Customers",
+      subtitle: "",
+      parent: null,
+      subpages: [],
+      tab: "Customers",
+      kind: "dashboard",
+      audience: "everyone",
+      parameter: null,
+      dimension: null,
+      filters: [],
+      exports: ["markdown", "pdf"],
+      csv: true,
+      sections: [{ blocks: [{ table: { rows: customer, dataset } }] }],
+    },
+    {
+      path: "sales/alerts",
+      title: "Alerts",
+      subtitle: "",
+      parent: null,
+      subpages: [],
+      tab: "Alerts",
+      kind: "dashboard",
+      audience: "everyone",
+      parameter: null,
+      dimension: null,
+      filters: [],
+      exports: ["pdf"],
+      csv: true,
+      sections: [{ blocks: [{ alerts: { rules: [alertRule.name] } }] }],
+    },
+  ],
+  actions: [],
+  record_types: [],
+  connections: [],
+  alert_rules: [alertRule],
+};
+
+let fixture: Awaited<ReturnType<typeof alertFixture>>;
+let engine: SemanticEngine;
+beforeAll(async () => {
+  fixture = await alertFixture();
+  engine = (await warmAnfraFixture()).engine;
+  await migrator.query(
+    "update catalog_node set attrs=jsonb_set(attrs,'{row_scoped}','false'::jsonb) where id=$1",
+    [`dataset:${dataset}`],
+  );
+  await migrator.query(
+    `insert into catalog_node (id, kind, layer, name, attrs, datasets)
+     values ($1, 'dbt_column', 'mart', 'customer_id', '{"policy_tags":["pii"]}'::jsonb, array[$2])`,
+    [TAGGED, dataset],
+  );
+  // The table's rows name the dimension as the dataset lists it.
+  await migrator.query(
+    `insert into catalog_node (id, kind, layer, name, attrs, datasets)
+     values ($1, 'dimension', 'semantic', $2, '{}'::jsonb, array[$3])`,
+    [DIMENSION, customer, dataset],
+  );
+}, 180_000);
+afterAll(async () => {
+  await migrator.query("delete from catalog_node where id = any($1::text[])", [
+    [TAGGED, DIMENSION],
+  ]);
+  await fixture.close();
+});
+
+// A pool whose first read of a page export's row is followed by `after`, so a
+// poll can cross the runner's page_export_finish between its two reads.
+function racing(target: pg.Pool, after: () => Promise<unknown>): pg.Pool {
+  let done = false;
+  return new Proxy(target, {
+    get(real, property) {
+      const value: unknown = Reflect.get(real, property, real);
+      if (property !== "query" || typeof value !== "function") return value;
+      return async (...params: unknown[]) => {
+        const result: unknown = await (
+          value as (...a: unknown[]) => unknown
+        ).apply(real, params);
+        const first = params[0];
+        const text =
+          typeof first === "string"
+            ? first
+            : ((first as { text?: string } | undefined)?.text ?? "");
+        if (
+          !done &&
+          text.includes('from "page_export"') &&
+          text.includes('"answers"')
+        ) {
+          done = true;
+          await after();
+        }
+        return result;
+      };
+    },
+  });
+}
+
+function exports(
+  crossing?: () => Promise<unknown>,
+  // The engine the queries call, as a test wraps it (switchDuringQuery).
+  inner: SemanticEngine = engine,
+) {
+  const queries = createQueryService({
+    pool,
+    results: createQueryResultStore(pool),
+    catalog: {
+      ...fixture.datasets,
+      semanticSourceDigest: fixtureSemanticDigest(),
+      rowRules: () => [],
+      rowJoins: () => [],
+    },
+    authorizer,
+    audit: fixture.audit,
+    engine: inner,
+    limiter: createRateLimiter(pool, { limit: 1000, windowSeconds: 86400 }),
+    publicBaseUrl: new URL(BASE),
+    maskingKey: key,
+    tagPolicies: () =>
+      Promise.resolve(
+        new Map([
+          [sha256.tag, sha256],
+          [fin.tag, fin],
+        ]),
+      ),
+  });
+  const common = {
+    pool,
+    authorizer,
+    audit: fixture.audit,
+    catalog: fixture.datasets,
+  };
+  const pageService = createPageService({
+    ...common,
+    pages,
+    catalogService: fixture.catalog,
+  });
+  const records = createRecordService({
+    ...common,
+    queries,
+    store: createRecordStore(pool, authorizer, pages),
+    recordTypes: [],
+  });
+  const alerts = createAlertService({
+    pool,
+    gitSha: "test",
+    rules: [alertRule],
+    datasets: fixture.datasets,
+    now: () => NOW,
+    audit: fixture.audit,
+    authorizer,
+    queries,
+    catalog: fixture.catalog,
+  });
+  const pageExports = createPageExports({
+    gitSha: "test",
+    metricCatalog: fixture.catalog,
+    alertRules: [alertRule],
+    now: () => NOW,
+    ...common,
+    ...(crossing && { pool: racing(pool, crossing) }),
+    datasets: fixture.datasets,
+    pageService,
+    pageMarkdown: createPageMarkdown({
+      queries,
+      catalog: fixture.catalog,
+      records,
+      alerts: fixture.service,
+      now: () => NOW,
+    }),
+  });
+  return { pageExports, queries, alerts };
+}
+
+// The renderer's principal: the requester, narrowed to what the export pinned.
+const pinnedScope = z.object({
+  catalog_datasets: z.array(z.string()),
+  query_datasets: z.array(z.string()),
+  row_scopes: z.record(z.string(), z.string().nullable()),
+  alert_sources: z.record(z.string(), z.string()),
+  alert_receipts: z.record(z.string(), z.string()),
+  record_sources: z.record(z.string(), z.array(z.string())),
+  reference_date: z.string(),
+});
+async function renderer(
+  requester: Principal,
+  exportId: string,
+): Promise<Principal> {
+  const { rows } = await migrator.query<{ required_filters: unknown[] }>(
+    "select required_filters from page_export where id = $1",
+    [exportId],
+  );
+  const scope = (rows[0]?.required_filters ?? []).find(
+    (each) =>
+      typeof each === "object" && each !== null && "catalog_datasets" in each,
+  );
+  const pinned = pinnedScope.parse(scope);
+  return {
+    ...requester,
+    page_export: {
+      id: exportId,
+      ...pinned,
+      alert_rules: Object.keys(pinned.alert_sources),
+      conditions: [],
+    },
+  };
+}
+// The runner finishes a render with page_export_finish; its effect, here.
+const finish = (exportId: string) =>
+  migrator.query(
+    "update page_export set status = 'done', file = decode('255044462d312e34', 'hex') where id = $1",
+    [exportId],
+  );
+const exporter = async (roles: string[]) => {
+  const id = `export-pdf-${randomUUID().slice(0, 8)}`;
+  await migrator.query(
+    `insert into "user"(id,name,email,provider,email_verified_at_sign_in) values ($1,'Exporter',$1 || '@example.com','dev',true)`,
+    [id],
+  );
+  return person(id, roles);
+};
+const queued = async (
+  pageExports: ReturnType<typeof exports>["pageExports"],
+  requester: Principal,
+  path: string,
+) => {
+  const answer = await pageExports.export(requester, path, { format: "pdf" });
+  const exportId = "export_id" in answer ? answer.export_id : undefined;
+  if (exportId === undefined) throw new Error("Expected a queued export");
+  return exportId;
+};
+const byCustomerAql = `explore { dimensions { column_0: ${customer} } }`;
+
+// One person, whose roles change between the render and the download.
+const person = (id: string, roles: string[]): Principal => ({
+  kind: "person",
+  id,
+  client_id: null,
+  via: "browser",
+  roles,
+  attributes: {},
+  connection: { kind: "session", id: `session-${id}` },
+});
+const markdownOf = async (principal: Principal) => {
+  const { pageExports } = exports();
+  const answer = await pageExports.export(principal, "sales/customers", {
+    format: "markdown",
+  });
+  if (!("markdown" in answer) || answer.markdown === undefined)
+    throw new Error("Expected a Markdown export");
+  return answer.markdown;
+};
+const HASH = /h_[0-9a-f]{16}/g;
+const queryMasking = async (id: string) =>
+  (
+    await migrator.query<{ after: unknown }>(
+      "select after from audit_event where principal_id = $1 and action = 'query' and after is not null order by id",
+      [id],
+    )
+  ).rows.map(({ after }) => after);
+
+describe("a page export", () => {
+  it("shows keyed hashes to a requester with a masked tag and real values to one who may unmask it", async () => {
+    const viewer = person(`export-viewer-${randomUUID()}`, ["viewer"]);
+    const reader = person(`export-reader-${randomUUID()}`, [
+      "viewer",
+      "pii_reader",
+    ]);
+    const masked = await markdownOf(viewer);
+    const real = await markdownOf(reader);
+    const hashes = masked.match(HASH) ?? [];
+    expect(hashes.length).toBeGreaterThan(0);
+    expect(real.match(HASH)).toBeNull();
+    // The same page, the same rows: only the masking differs.
+    expect(real).not.toEqual(masked);
+    // Every query of each export is the requester's own, with its masking.
+    const viewerQueries = await queryMasking(viewer.id);
+    expect(viewerQueries.length).toBeGreaterThan(0);
+    for (const after of viewerQueries)
+      expect(after).toEqual({ unmasked: [], masked: ["pii"] });
+    const readerQueries = await queryMasking(reader.id);
+    expect(readerQueries.length).toBeGreaterThan(0);
+    for (const after of readerQueries)
+      expect(after).toEqual({ unmasked: ["pii"], masked: [] });
+  });
+
+  it("refuses a rendered file showing a tag in the clear once it is masked for the requester", async () => {
+    const id = `export-pdf-${randomUUID().slice(0, 8)}`;
+    await migrator.query(
+      `insert into "user"(id,name,email,provider,email_verified_at_sign_in) values ($1,'Exporter',$1 || '@example.com','dev',true)`,
+      [id],
+    );
+    const { pageExports, queries } = exports();
+    const reader = person(id, ["viewer", "pii_reader"]);
+    const queued = await pageExports.export(reader, "sales/customers", {
+      format: "pdf",
+    });
+    const exportId = "export_id" in queued ? queued.export_id : undefined;
+    if (exportId === undefined) throw new Error("Expected a queued export");
+    // The renderer queries as the requester, narrowed to this export.
+    const rendered = await queries.queryDataset(
+      {
+        ...reader,
+        page_export: {
+          id: exportId,
+          catalog_datasets: [dataset],
+          query_datasets: [dataset],
+          row_scopes: { [dataset]: null },
+          alert_sources: {},
+          record_sources: {},
+          alert_rules: [],
+          reference_date: "2026-10-20",
+          conditions: [],
+        },
+      },
+      {
+        dataset,
+        aql: `explore { dimensions { column_0: ${customer} } }`,
+      },
+    );
+    expect(rendered.masked_fields).toBeUndefined();
+    // The database recorded the answer and its decision on the export.
+    const recorded = await migrator.query<{
+      answers: string[];
+      masking: unknown;
+    }>("select answers, masking from page_export where id = $1", [exportId]);
+    expect(recorded.rows[0]).toMatchObject({
+      answers: [rendered.result_id],
+      masking: {
+        unmasked: ["pii"],
+        masked: [],
+        catalog: expect.stringMatching(/^[a-f0-9]{64}$/) as unknown,
+      },
+    });
+    await finish(exportId);
+    // The requester still holds pii_reader: the download is released.
+    await expect(pageExports.get(reader, exportId)).resolves.toMatchObject({
+      id: exportId,
+    });
+    // The requester lost pii_reader: the file shows pii in the clear.
+    const refused: unknown = await pageExports
+      .get(person(id, ["viewer"]), exportId)
+      .catch((error: unknown) => error);
+    expect(refused).toMatchObject({
+      status: 403,
+      code: "stored_result_masking_changed",
+      field: "id",
+      value: "pii",
+      suggestion: expect.stringContaining("Export the page again") as unknown,
+    });
+    const audited = await migrator.query<{
+      decision: string;
+      status: string;
+      after: unknown;
+    }>(
+      "select decision, status, after from audit_event where principal_id = $1 and action = 'export' and resource_kind = 'page_export' order by id",
+      [id],
+    );
+    expect(audited.rows).toEqual([
+      {
+        decision: "allow",
+        status: "decided",
+        after: { unmasked: ["pii"], masked: [] },
+      },
+      {
+        decision: "deny",
+        status: "stored_result_masking_changed",
+        after: { unmasked: [], masked: ["pii"] },
+      },
+    ]);
+  });
+
+  it("answers 202 before the render to a requester who may not unmask, then releases the masked file", async () => {
+    const { pageExports, queries } = exports();
+    const viewer = await exporter(["viewer"]);
+    const exportId = await queued(pageExports, viewer, "sales/customers");
+    // Queued: no answer yet, and nothing is rechecked.
+    await expect(pageExports.get(viewer, exportId)).resolves.toMatchObject({
+      id: exportId,
+      status: "pending",
+      file: null,
+    });
+    const rendered = await queries.queryDataset(
+      await renderer(viewer, exportId),
+      { dataset, aql: byCustomerAql },
+    );
+    expect(rendered.masked_fields?.map((each) => each.tag)).toEqual(["pii"]);
+    await finish(exportId);
+    // The file shows pii masked, as the requester sees it: released.
+    const released = await pageExports.get(viewer, exportId);
+    expect(released.file).not.toBeNull();
+  });
+
+  it("never releases the file of a row that was not done when the poll began", async () => {
+    let exportId = "";
+    const { pageExports, queries } = exports(() => finish(exportId));
+    const viewer = await exporter(["viewer"]);
+    exportId = await queued(pageExports, viewer, "sales/customers");
+    // The file shows pii masked, as the requester sees it, so only the race
+    // could hold it back.
+    await queries.queryDataset(await renderer(viewer, exportId), {
+      dataset,
+      aql: byCustomerAql,
+    });
+    // The runner finishes the file between the poll's two reads: the status
+    // read was pending, so nothing was rechecked and nothing is released.
+    expect(await pageExports.get(viewer, exportId)).toMatchObject({
+      id: exportId,
+      status: "pending",
+      file: null,
+    });
+    // The next poll reads done, rechecks and releases it.
+    const later = await exports().pageExports.get(viewer, exportId);
+    expect(later.status).toBe("done");
+    expect(later.file).not.toBeNull();
+  });
+
+  it("refuses an export reading a column the lineage check flags, and a file rendered before the flag, even to an admin", async () => {
+    const { pageExports, queries } = exports();
+    const admin = await exporter(["admin"]);
+    const exportId = await queued(pageExports, admin, "sales/customers");
+    await queries.queryDataset(await renderer(admin, exportId), {
+      dataset,
+      aql: byCustomerAql,
+    });
+    await finish(exportId);
+    await expect(pageExports.get(admin, exportId)).resolves.toMatchObject({
+      id: exportId,
+    });
+    // The table's rows as an admin reads them before the flag.
+    const rows = (await markdownOf(admin))
+      .split("\n")
+      .filter((line) => /^\| cus_\d+ \|$/.test(line));
+    // A new generation's lineage step flags customer_id: a column derived
+    // from a tagged one that declares something else (mb check skipped). Its
+    // catalog sync has not run, so only the step's table names the flag.
+    const served = await serveFlaggedRun(migrator, {
+      [TAGGED]: {
+        fin: {
+          code: "policy_tags.lineage_untagged",
+          origin: "finance.ledger.amount",
+          suggestion: "mb tags apply fin finance.ledger.amount --downstream",
+        },
+      },
+    });
+    try {
+      const denied = {
+        status: 403,
+        code: "policy_tags.lineage_untagged",
+        value: "fin",
+        suggestion: "mb tags apply fin finance.ledger.amount --downstream",
+      };
+      expect(
+        await pageExports.get(admin, exportId).catch((error: unknown) => error),
+      ).toMatchObject({ ...denied, field: "id" });
+      // A live export leaves the refused block out, as it does every refused
+      // block: none of the table's rows leaves.
+      const flagged = await markdownOf(admin);
+      expect(rows.length).toBeGreaterThan(0);
+      for (const row of rows) expect(flagged).not.toContain(row);
+    } finally {
+      await served.drop();
+    }
+  });
+
+  it("refuses a render's query and a live export when a switch begins while anfra runs it (round 6 M1)", async () => {
+    const admin = await exporter(["admin"]);
+    const rows = (await markdownOf(admin))
+      .split("\n")
+      .filter((line) => /^\| cus_\d+ \|$/.test(line));
+    expect(rows.length).toBeGreaterThan(0);
+    const served = await serveFlaggedRun(migrator);
+    try {
+      // The pdf renderer's query: refused, so no answer is kept to render.
+      const render = switchDuringQuery(engine, migrator, {
+        columns: { [TAGGED]: { tags: ["fin"] } },
+      });
+      try {
+        const { pageExports, queries } = exports(undefined, render.engine);
+        const exportId = await queued(pageExports, admin, "sales/customers");
+        const refused = await queries
+          .queryDataset(await renderer(admin, exportId), {
+            dataset,
+            aql: byCustomerAql,
+          })
+          .catch((error: unknown) => error);
+        expect(refused).toMatchObject({
+          status: 503,
+          code: "unavailable",
+          field: "run_id",
+          value: served.run,
+        });
+        expect(render.runs).toHaveLength(1);
+      } finally {
+        await render.drop();
+      }
+      // A live Markdown export whose block query raced.
+      const live = switchDuringQuery(engine, migrator, {
+        columns: { [TAGGED]: { tags: ["fin"] } },
+        resolved: true,
+        when: "batch",
+      });
+      try {
+        // The whole export is refused, so none of the table's rows leaves.
+        const answer = await exports(undefined, live.engine)
+          .pageExports.export(admin, "sales/customers", { format: "markdown" })
+          .catch((error: unknown) => error);
+        expect(live.runs).toHaveLength(1);
+        expect(answer).toMatchObject({
+          status: 503,
+          code: "unavailable",
+          field: "run_id",
+          value: served.run,
+        });
+        for (const row of rows)
+          expect(JSON.stringify(answer)).not.toContain(row);
+      } finally {
+        await live.drop();
+      }
+    } finally {
+      await served.drop();
+    }
+  });
+
+  it("refuses a finished file whose answer is gone to a requester with a masked tag", async () => {
+    const { pageExports, queries } = exports();
+    const viewer = await exporter(["viewer"]);
+    const exportId = await queued(pageExports, viewer, "sales/customers");
+    const rendered = await queries.queryDataset(
+      await renderer(viewer, exportId),
+      { dataset, aql: byCustomerAql },
+    );
+    await finish(exportId);
+    await expect(pageExports.get(viewer, exportId)).resolves.toMatchObject({
+      id: exportId,
+    });
+    // A size cap evicts the answer the file was rendered from.
+    await migrator.query("delete from query_result where id = $1", [
+      rendered.result_id,
+    ]);
+    expect(
+      await pageExports.get(viewer, exportId).catch((error: unknown) => error),
+    ).toMatchObject({
+      status: 403,
+      code: "stored_result_masking_changed",
+      field: "id",
+      value: "pii",
+    });
+  });
+
+  it("refuses a finished file of alert blocks only once its metric's tag is masked for the requester", async () => {
+    await migrator.query(
+      `update catalog_node set attrs = attrs || '{"policy_tags":["fin"],"policy_tags_own":["fin"]}'::jsonb where id = $1`,
+      [METRIC],
+    );
+    try {
+      const { pageExports, alerts } = exports();
+      const reader = await exporter(["viewer", "fin_reader"]);
+      const exportId = await queued(pageExports, reader, "sales/alerts");
+      // The renderer evaluates the alert block as the requester.
+      const [answer] = await alerts.evaluate(await renderer(reader, exportId), [
+        alertRule.name,
+      ]);
+      expect(answer?.masked_fields).toBeUndefined();
+      expect(answer?.groups.some((group) => group.value !== null)).toBe(true);
+      const recorded = await migrator.query<{
+        answers: string[];
+        masking: { unmasked: string[] } | null;
+      }>("select answers, masking from page_export where id = $1", [exportId]);
+      expect(recorded.rows[0]?.answers.length).toBeGreaterThan(0);
+      expect(recorded.rows[0]?.masking?.unmasked).toContain("fin");
+      await finish(exportId);
+      await expect(pageExports.get(reader, exportId)).resolves.toMatchObject({
+        id: exportId,
+      });
+      // The requester lost fin_reader: the file shows the value in the clear.
+      expect(
+        await pageExports
+          .get(person(reader.id, ["viewer"]), exportId)
+          .catch((error: unknown) => error),
+      ).toMatchObject({
+        status: 403,
+        code: "stored_result_masking_changed",
+        field: "id",
+        value: "fin",
+      });
+    } finally {
+      await migrator.query(
+        "update catalog_node set attrs = attrs - 'policy_tags' - 'policy_tags_own' where id = $1",
+        [METRIC],
+      );
+    }
+  });
+});

@@ -1,0 +1,23 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "app",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "export MB_DEV_PORT=3100; trap 'set -m; uv run --no-sync mb dev down >/dev/null 2>&1 & exit 0' INT TERM HUP; uv run mb dev up || exit 1; while :; do sleep 60 & wait $!; done"
+      ],
+      "port": 3100
+    },
+    {
+      "name": "web",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "cd apps/web && exec npx vite --config vite.dev.config.ts"
+      ],
+      "port": 5173
+    }
+  ]
+}

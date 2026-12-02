@@ -1,0 +1,450 @@
+import type * as apiClient from "../../../api/client";
+import { QueryClient } from "@tanstack/react-query";
+import { afterEach, expect, it, vi } from "vitest";
+import { ANONYMOUS_TABLE_ROWS, tableQuery } from "./data";
+import { pageFilters } from "../../filters";
+import { readableAliases } from "./aql";
+
+vi.mock("../../../api/client", async (original) => {
+  const module = await original<typeof apiClient>();
+  return {
+    ...module,
+    api: module.createApi({
+      baseUrl: "http://api.test",
+      fetch: (request) => fetch(request),
+    }),
+  };
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+it.each([undefined, "orders.id"])(
+  "queries the row and stable key with the range and entity filters, then reads the same stored result's next page with key %s",
+  async (recordKey) => {
+    const requests: Request[] = [];
+    vi.stubGlobal("fetch", (request: Request) => {
+      requests.push(request);
+      const path = new URL(request.url).pathname;
+      if (path.includes("/datasets/"))
+        return Promise.resolve(
+          Response.json({
+            models: [
+              {
+                name: "orders",
+                fields: [{ name: "name" }, { name: "id", primary_key: true }],
+              },
+            ],
+            dimensions: [],
+          }),
+        );
+      if (path.includes("/metrics/"))
+        return Promise.resolve(
+          Response.json({
+            format: "€#,##0.00",
+            values: { date: "orders.date" },
+          }),
+        );
+      const nextPage = path.includes("query-results");
+      return Promise.resolve(
+        Response.json({
+          result_id: "stored",
+          result: {
+            fields: ["name", "id", "sales", "profit"],
+            records: [["Name", nextPage ? "b" : "a", "20", "5"]],
+          },
+          next_cursor: nextPage ? null : "next",
+        }),
+      );
+    });
+    const client = new QueryClient();
+    const filters = pageFilters(
+      [],
+      {},
+      { today: "2026-11-24", weekStarts: "monday" },
+    );
+    const answer = await client.query(
+      tableQuery(
+        {
+          rows: "orders.name",
+          columns: [
+            { metric: "sales", dataset: "shop" },
+            { metric: "profit", dataset: "shop" },
+          ],
+        },
+        filters,
+        { name: "name", dimension: "orders.id", value: "a" },
+        recordKey,
+      ),
+    );
+    expect(answer.rows).toEqual([
+      { "orders.name": "Name", "orders.id": "a", sales: "20", profit: "5" },
+      { "orders.name": "Name", "orders.id": "b", sales: "20", profit: "5" },
+    ]);
+    expect(answer.csv).toBe("/api/v1/query-results/stored.csv");
+    const body: unknown = await requests
+      .find((request) => request.method === "POST")
+      ?.json();
+    expect(body).toMatchObject({
+      dataset: "shop",
+      aql: `explore { dimensions { name: orders.name, id: orders.id } measures { sales: sales, profit: profit } filters { orders.date >= @2026-11-01, orders.date <= @2026-11-24 } }`,
+      input: { filters: [{ field: "orders.id", values: ["a"] }] },
+    });
+    expect(JSON.stringify(body)).toContain("id: orders.id");
+    expect(JSON.stringify(body)).toContain(
+      `orders.date >= @${filters.range.start}`,
+    );
+    expect(requests.at(-1)?.url).toContain("query-results/stored?cursor=next");
+  },
+);
+
+it.each([false, true])(
+  "sends the exact sales/overview Orders query with local controls active: %s",
+  async (controls) => {
+    const requests: Request[] = [];
+    vi.stubGlobal("fetch", (request: Request) => {
+      requests.push(request);
+      const path = new URL(request.url).pathname;
+      if (path.endsWith("/catalog/tree"))
+        return Promise.resolve(
+          Response.json({ datasets: [{ name: "ecommerce_sales" }] }),
+        );
+      if (path.includes("/datasets/"))
+        return Promise.resolve(
+          Response.json({
+            models: [
+              {
+                name: "fct_orders_base__orders",
+                fields: [
+                  { name: "order_number" },
+                  { name: "order_id", primary_key: true },
+                  { name: "fulfillment_status" },
+                ],
+              },
+            ],
+            dimensions: [],
+          }),
+        );
+      if (path.includes("/metrics/"))
+        return Promise.resolve(
+          Response.json({
+            format: "€#,##0.00",
+            values: { date: "dim_ecommerce_high_level__dates.calendar_date" },
+          }),
+        );
+      return Promise.resolve(
+        Response.json({
+          result_id: "orders",
+          result: {
+            fields: [
+              "order_number",
+              "fulfillment_status",
+              "order_id",
+              "total_net_sales_excl_vat",
+            ],
+            records: [[7423, "", "ord_0006423", "87.7954"]],
+          },
+          next_cursor: null,
+        }),
+      );
+    });
+    const prefix = "table.fct_orders_base__orders.order_number.";
+    const filters = pageFilters(
+      [],
+      controls
+        ? {
+            [`${prefix}search`]: "ord_0000001",
+            [`${prefix}segment`]: "fulfillment_status:fulfilled",
+            [`${prefix}sort`]: "total_net_sales_excl_vat",
+            [`${prefix}direction`]: "desc",
+          }
+        : {},
+      { today: "2026-11-24", weekStarts: "monday" },
+    );
+    const client = new QueryClient();
+    const answer = await client.query(
+      tableQuery(
+        {
+          rows: "fct_orders_base__orders.order_number",
+          columns: [
+            "fulfillment_status",
+            { metric: "total_net_sales_excl_vat", bar: true },
+            { record: "order_note", show: "latest" },
+          ],
+          segments: {
+            fulfillment_status: ["unfulfilled", "partial", "fulfilled"],
+          },
+          search: true,
+          link: "sales/orders/[order_number]",
+          actions: ["add_order_note"],
+        },
+        filters,
+        null,
+        "fct_orders_base__orders.order_id",
+      ),
+    );
+    expect(answer.formats).toEqual({ total_net_sales_excl_vat: "€#,##0.00" });
+    expect(answer.rows).toEqual([
+      {
+        "fct_orders_base__orders.order_number": 7423,
+        fulfillment_status: "",
+        "fct_orders_base__orders.order_id": "ord_0006423",
+        total_net_sales_excl_vat: "87.7954",
+      },
+    ]);
+    const posts = requests.filter((request) => request.method === "POST");
+    expect(posts).toHaveLength(1);
+    expect(await posts[0]?.json()).toEqual({
+      dataset: "ecommerce_sales",
+      aql: "dimension fct_orders_base__orders.page_segment_fulfillment_status = coalesce(fct_orders_base__orders.fulfillment_status, '');\nexplore { dimensions { order_number: fct_orders_base__orders.order_number, fulfillment_status: fct_orders_base__orders.page_segment_fulfillment_status, order_id: fct_orders_base__orders.order_id } measures { total_net_sales_excl_vat: total_net_sales_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date >= @2026-11-01, dim_ecommerce_high_level__dates.calendar_date <= @2026-11-24 } }",
+      limit: 50_000,
+      page_size: 1000,
+      input: { filters: [], conditions: [], sorts: [], dateDrills: [] },
+    });
+  },
+);
+
+it("groups a read-only report by its declared dimension without adding individual order IDs", async () => {
+  const requests: Request[] = [];
+  vi.stubGlobal("fetch", (request: Request) => {
+    requests.push(request);
+    const path = new URL(request.url).pathname;
+    if (path.includes("/datasets/"))
+      return Promise.resolve(
+        Response.json({
+          models: [
+            {
+              name: "orders",
+              fields: [{ name: "channel" }, { name: "id", primary_key: true }],
+            },
+          ],
+          dimensions: [],
+        }),
+      );
+    if (path.includes("/metrics/"))
+      return Promise.resolve(Response.json({ format: "#,##0", values: null }));
+    return Promise.resolve(
+      Response.json({
+        result_id: "grouped",
+        result: {
+          fields: ["channel", "orders_count"],
+          records: [["Retail", 42]],
+        },
+        next_cursor: null,
+      }),
+    );
+  });
+  const client = new QueryClient();
+  const filters = pageFilters(
+    [],
+    {},
+    { today: "2026-11-24", weekStarts: "monday" },
+  );
+  const answer = await client.query(
+    tableQuery(
+      {
+        rows: "orders.channel",
+        columns: [{ metric: "orders_count", dataset: "shop" }],
+      },
+      filters,
+      null,
+    ),
+  );
+  expect(answer.key).toBe("orders.channel");
+  expect(answer.rows).toEqual([
+    { "orders.channel": "Retail", orders_count: 42 },
+  ]);
+  const body: unknown = await requests
+    .find((request) => request.method === "POST")
+    ?.json();
+  expect(body).toMatchObject({
+    aql: "explore { dimensions { channel: orders.channel } measures { orders_count: orders_count }  }",
+  });
+});
+
+it.each([
+  ["anonymous", ANONYMOUS_TABLE_ROWS + 1, ANONYMOUS_TABLE_ROWS + 1, true],
+  ["anonymous", ANONYMOUS_TABLE_ROWS + 1, ANONYMOUS_TABLE_ROWS, false],
+  ["anonymous", ANONYMOUS_TABLE_ROWS + 1, 3, false],
+  ["person:p-1", 50_000, ANONYMOUS_TABLE_ROWS + 1, false],
+] as const)(
+  "asks %s for at most %i rows and marks %i rows cut: %s",
+  async (viewer, limit, count, capped) => {
+    const requests: Request[] = [];
+    vi.stubGlobal("fetch", (request: Request) => {
+      requests.push(request);
+      const path = new URL(request.url).pathname;
+      if (path.endsWith("/catalog/tree"))
+        return Promise.resolve(Response.json({ datasets: [{ name: "shop" }] }));
+      if (path.includes("/datasets/"))
+        return Promise.resolve(
+          Response.json({
+            models: [
+              {
+                name: "orders",
+                fields: [{ name: "id", primary_key: true }],
+              },
+            ],
+            dimensions: [],
+          }),
+        );
+      return Promise.resolve(
+        Response.json({
+          result_id: "orders",
+          result: {
+            fields: ["id"],
+            records: Array.from({ length: count }, (_, index) => [index]),
+          },
+          next_cursor: null,
+        }),
+      );
+    });
+    const answer = await new QueryClient().query(
+      tableQuery(
+        { rows: "orders.id", columns: [] },
+        pageFilters([], {}, { today: "2026-11-24", weekStarts: "monday" }),
+        null,
+        undefined,
+        viewer,
+      ),
+    );
+    const body = (await requests
+      .find((request) => request.method === "POST")
+      ?.json()) as { limit: number; aql: string };
+    expect(body.limit).toBe(limit);
+    expect(body.aql.includes("sorts { id desc }")).toBe(viewer === "anonymous");
+    expect(answer.capped).toBe(capped);
+    expect(answer.rows).toHaveLength(
+      capped ? ANONYMOUS_TABLE_ROWS : Math.min(count, limit),
+    );
+    expect(answer.data.rows).toHaveLength(answer.rows.length);
+  },
+);
+
+it("breaks ties on every other dimension when an anonymous table is cut", async () => {
+  const requests: Request[] = [];
+  vi.stubGlobal("fetch", (request: Request) => {
+    requests.push(request);
+    const path = new URL(request.url).pathname;
+    if (path.endsWith("/catalog/tree"))
+      return Promise.resolve(Response.json({ datasets: [{ name: "shop" }] }));
+    if (path.includes("/datasets/"))
+      return Promise.resolve(
+        Response.json({
+          models: [
+            {
+              name: "orders",
+              fields: [{ name: "channel" }, { name: "id", primary_key: true }],
+            },
+          ],
+          dimensions: [],
+        }),
+      );
+    return Promise.resolve(
+      Response.json({
+        result_id: "orders",
+        result: { fields: ["channel", "id"], records: [] },
+        next_cursor: null,
+      }),
+    );
+  });
+  await new QueryClient().query(
+    tableQuery(
+      {
+        rows: "orders.channel",
+        columns: ["orders.channel"],
+        link: "orders/[id]",
+      },
+      pageFilters([], {}, { today: "2026-11-24", weekStarts: "monday" }),
+      null,
+      undefined,
+      "anonymous",
+    ),
+  );
+  const body = (await requests
+    .find((request) => request.method === "POST")
+    ?.json()) as { aql: string };
+  expect(body.aql).toContain("sorts { id desc, channel asc }");
+});
+
+it("runs an unsigned table's query and its pages inside the Page read allowance", async () => {
+  const release = Promise.withResolvers<undefined>();
+  let active = 0;
+  let peak = 0;
+  let queries = 0;
+  vi.stubGlobal("fetch", async (request: Request) => {
+    const path = new URL(request.url).pathname;
+    if (path.includes("/datasets/"))
+      return Response.json({
+        models: [
+          {
+            name: "orders",
+            fields: [
+              { name: "name" },
+              { name: "channel" },
+              { name: "country" },
+            ],
+          },
+        ],
+        dimensions: [],
+      });
+    if (path.includes("/metrics/"))
+      return Response.json({ format: "#,##0", values: {} });
+    const page = path.includes("query-results");
+    if (!page) {
+      queries++;
+      active++;
+      peak = Math.max(peak, active);
+      await release.promise;
+    }
+    // The stored page is read inside the same allowance as its query.
+    if (page) active--;
+    return Response.json({
+      result_id: "stored",
+      result: { fields: ["d0", "m0"], records: [["Name", "1"]] },
+      next_cursor: page ? null : "next",
+    });
+  });
+  const client = new QueryClient();
+  const filters = pageFilters(
+    [],
+    {},
+    { today: "2026-11-24", weekStarts: "monday" },
+  );
+  const tables = Promise.all(
+    ["orders.name", "orders.channel", "orders.country"].map((rows) =>
+      client.query(
+        tableQuery(
+          { rows, columns: [{ metric: "sales", dataset: "shop" }] },
+          filters,
+          null,
+          undefined,
+          "anonymous",
+        ),
+      ),
+    ),
+  );
+  try {
+    await vi.waitFor(() => {
+      expect(queries).toBe(2);
+    });
+    // A third table waits for a free read, not for another slot on the API.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(queries).toBe(2);
+  } finally {
+    release.resolve(undefined);
+    await tables;
+  }
+  expect(queries).toBe(3);
+  expect(peak).toBe(2);
+});
+
+it("names each output after its field and numbers a name used twice", () => {
+  expect(
+    readableAliases([
+      "fct_orders_base__orders.order",
+      "order",
+      "Order Number",
+      "total_net_sales_excl_vat",
+    ]),
+  ).toEqual(["order", "order_2", "column_3", "total_net_sales_excl_vat"]);
+});

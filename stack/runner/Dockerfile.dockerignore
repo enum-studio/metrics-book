@@ -1,0 +1,35 @@
+# The context is the repository root; the image needs only the uv workspace,
+# the two Python packages, the CLI's public documents, the template library
+# and the secrets entrypoint.
+*
+!pyproject.toml
+!uv.lock
+!apps/cli/pyproject.toml
+!apps/cli/README.md
+!apps/cli/hatch_build.py
+!apps/cli/src
+!apps/api/openapi.json
+!apps/docs/src/content/docs/changelog.md
+!stack/runner/pyproject.toml
+!stack/runner/README.md
+!stack/runner/src
+!stack/runner/tools
+!stack/runner/preview_assets.lock.json
+!stack/runner/fetch_preview_assets.py
+!stack/runner/prepare_chromium.py
+!stack/runner/venv_delta.py
+!stack/secrets/with_secrets.sh
+!stack/secrets/anfra_render.sh
+!templates
+**/__pycache__
+# What a build or a run leaves in templates/; the build hook skips it too
+# (apps/cli/src/metrics_book/templates/generated.py).
+**/dbt_packages
+**/target
+**/logs
+**/.metrics_book
+**/.venv
+**/node_modules
+**/.DS_Store
+**/.claude
+**/.agents

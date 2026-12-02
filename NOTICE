@@ -1,0 +1,16 @@
+Metrics Book
+Copyright 2026 Enum Studio ApS
+
+This product includes software developed at Enum Studio ApS (https://enumstudio.com).
+
+Third-party material in this repository:
+
+- apps/cli/src/metrics_book/assets/gitleaks_history_rules.toml is derived
+  from the gitleaks rule set, Copyright (c) 2019 Zachary Rice, under the MIT
+  License. The full licence text is at the top of that file.
+
+Not included: anfra, Copyright 2026-present Holistics Software Pte Ltd,
+licensed under the Apache License, Version 2.0
+(https://github.com/holistics/anfra/blob/main/LICENSE). The stack pulls a
+pinned anfra image at build time; no anfra source or binary is in this
+repository.

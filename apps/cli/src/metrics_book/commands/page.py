@@ -1,0 +1,431 @@
+"""Create and inspect page definitions in the project."""
+
+import os
+import re
+import time
+from dataclasses import asdict
+from difflib import unified_diff
+from pathlib import Path
+from typing import Annotated, Literal
+
+import typer
+import yaml
+
+from metrics_book.brand.assets import ensure_inside, safe_write
+from metrics_book.commands import DryRunOption, JsonOption, project_unusable
+from metrics_book.commands.reports import download_preview
+from metrics_book.output import codes
+from metrics_book.output.dry_run import atomic_applied, preview
+from metrics_book.output.refusal import refuse
+from metrics_book.output.result import Result, emit, refusing
+from metrics_book.page_catalog import EXPORTS
+from metrics_book.project import ProjectError, load_project, parse_yaml, validate
+from metrics_book.project.pages import entity_parameter, load_pages, load_shell
+from metrics_book.remote.client import remote_client
+from metrics_book.remote.contracts import JsonObject, json_value
+from metrics_book.remote.options import UrlOption
+from metrics_book.remote.query_results import csv_destination, existing_output
+
+app = typer.Typer(
+    help=(
+        "Create and list project page definitions.\n\n"
+        "Guides are pages with kind: guide. Their blocks: prose (markdown with "
+        "[[metric]] links), equation (a tree root's sum), bridge (a metric with "
+        "sum edges in metric_tree.yml, as signed lines with shares), drivers (a "
+        "metric with a product edge: one paragraph on why it moved, with each "
+        "product term's share of the change in proportion to its log change, "
+        "then its influences edges as What moves it), areas, metrics, "
+        "metric_card and naming. Mark the one shell.yml group that is the "
+        "Metrics Book with book: true; its pages in order are the guides. "
+        "Reading time is computed, never written (prose 200 words a minute, "
+        "equation 20 s, bridge and drivers 40 s, areas, metric_card and naming "
+        "60 s, 10 s a card shown). mb check refuses with pages.book_too_long "
+        "when the book group's guides total over 11 minutes and "
+        "pages.area_too_long when one area page runs over 4 minutes. "
+        "mb book coverage lists the metrics no guide names."
+    ),
+    no_args_is_help=True,
+)
+PAGE_CODES = (
+    codes.PROJECT_UNUSABLE,
+    codes.PAGES_EXISTS,
+    codes.PAGES_SUBPAGE_ENTITY,
+    codes.PAGES_SUBPAGE_NESTED,
+    codes.PAGES_SUBPAGE_UNLISTED,
+    codes.TRANSACTION_BUSY,
+    codes.TRANSACTION_ROLLBACK_FAILED,
+    codes.FILESYSTEM,
+    codes.SYMLINK,
+    codes.OUTSIDE_PROJECT,
+)
+
+
+def _root() -> Path:
+    try:
+        return load_project().root
+    except ProjectError as error:
+        raise project_unusable(error) from error
+
+
+@app.command("add")
+@refusing("page add", PAGE_CODES)
+def add_page(
+    path: Annotated[
+        str, typer.Argument(help="Page path under pages/; the .yml suffix is optional.")
+    ],
+    title: Annotated[str, typer.Option("--title", help="The page title.")],
+    dry_run: DryRunOption = False,
+    json_output: JsonOption = False,
+) -> None:
+    """Add a page with one empty section, or preview the change as a diff.
+
+    A path in the folder named after an existing page adds a sub page:
+    management/profit/margin-bridge also appends margin-bridge to subpages in
+    pages/management/profit.yml, both files or neither, and --dry-run shows
+    both in the diff. A sub page has no sub pages, and an entity page is never
+    part of a family.
+
+    Example: mb page add partners/overview --title "Partners overview" --dry-run --json
+    """
+    root = _root()
+    path = path.removesuffix(".yml")
+    if (
+        not path
+        or Path(path).is_absolute()
+        or any(part in ("", ".", "..") for part in path.split("/"))
+    ):
+        raise refuse(
+            codes.OUTSIDE_PROJECT,
+            "A page path stays inside pages/",
+            field="path",
+            value=path,
+            suggestion="Use partners/overview",
+            exit_code=2,
+        )
+    relative = "pages/" + path + ".yml"
+    target = root / relative
+    if target.exists() or target.is_symlink():
+        raise refuse(
+            codes.PAGES_EXISTS,
+            "A new page path must not exist",
+            field=relative,
+            value="present",
+            suggestion="Choose a new page path",
+        )
+    ensure_inside(root, target)
+    document = {"page": title, "sections": [{"blocks": []}]}
+    try:
+        validate(relative, document, "page")
+    except ProjectError as error:
+        raise project_unusable(error) from error
+    text = yaml.safe_dump(document, sort_keys=False)
+    listing = _parent_listing(root, path)
+
+    def write(base: Path) -> None:
+        safe_write(base, base / relative, text.encode())
+        if listing is not None:
+            safe_write(base, base / listing[0], listing[1].encode())
+
+    if listing is None:
+        diff = "".join(
+            unified_diff(
+                [],
+                text.splitlines(keepends=True),
+                fromfile="/dev/null",
+                tofile=relative,
+            )
+        )
+        changed: tuple[str, ...] = (relative,)
+        if not dry_run:
+            write(root)
+    elif dry_run:
+        _, changed, diff = preview(root, write)
+    else:
+        _, changed = atomic_applied(root, write)
+        diff = ""
+    emit(
+        "page add",
+        Result(
+            changed=() if dry_run else changed,
+            details={"dry_run": dry_run, "diff": diff},
+        ),
+        json_output=json_output,
+        text=diff
+        if dry_run
+        else f"Added {relative}"
+        + (f" and listed it in {listing[0]}" if listing else ""),
+    )
+
+
+def _parent_listing(root: Path, path: str) -> tuple[str, str] | None:
+    """For a page in the folder named after an existing page, the parent's file
+    and its text with the new page's stem appended to subpages; None when the
+    parent already lists it or there is no parent page."""
+    parent, _, stem = path.rpartition("/")
+    relative = f"pages/{parent}.yml"
+    if not parent or not (root / relative).is_file():
+        return None
+    above = parent.rpartition("/")[0]
+    # A folder outside every family: a page there would be refused again.
+    outside = parent
+    while outside and (root / f"pages/{outside}.yml").is_file():
+        outside = outside.rpartition("/")[0]
+    if entity_parameter(parent) or entity_parameter(stem):
+        raise refuse(
+            codes.PAGES_SUBPAGE_ENTITY,
+            "An entity page stands alone: it has no sub pages and is no sub page",
+            field="path",
+            value=path,
+            suggestion=f"Use {'/'.join(filter(None, [outside, stem]))}"
+            if entity_parameter(stem)
+            else f"Add the page beside {relative}, such as "
+            f"{'/'.join(filter(None, [outside, stem]))}",
+        )
+    if above and (root / f"pages/{above}.yml").is_file():
+        raise refuse(
+            codes.PAGES_SUBPAGE_NESTED,
+            "Sub pages have no sub pages of their own: one level only",
+            field="path",
+            value=path,
+            suggestion=f"Add it as a sub page of pages/{above}.yml: "
+            f"mb page add {above}/{stem}",
+        )
+    text = (root / relative).read_text()
+    try:
+        document = parse_yaml(relative, text)
+        listed = list(document.get("subpages", []))
+    except (ProjectError, AttributeError, TypeError) as error:
+        raise project_unusable(ProjectError(f"{relative} is not a page")) from error
+    if stem in listed:
+        return None
+    edited = _with_subpage(text, stem)
+    try:
+        reread = parse_yaml(relative, edited) if edited is not None else None
+    except ProjectError:
+        reread = None
+    if edited is None or reread != {**document, "subpages": [*listed, stem]}:
+        raise refuse(
+            codes.PAGES_SUBPAGE_UNLISTED,
+            f"A file in pages/{parent}/ is a sub page of {relative}, which lists "
+            "it in subpages; mb could not add it there without rewriting the file",
+            field=relative,
+            value=stem,
+            suggestion=f"Add {stem} to subpages in {relative} by hand, then rerun "
+            "this command",
+        )
+    try:
+        validate(relative, reread, "page")
+    except ProjectError as error:
+        raise project_unusable(error) from error
+    return relative, edited
+
+
+def _with_subpage(text: str, stem: str) -> str | None:
+    """text with stem appended to its top-level subpages, keeping every other
+    line and comment; None when the list has a shape this edit does not know."""
+    lines = text.splitlines(keepends=True)
+    for i, line in enumerate(lines):
+        if not line.startswith("subpages:"):
+            continue
+        flow = re.fullmatch(r"subpages:(\s*)\[([^\]#]*)\](\s*(?:#.*)?)\n?", line)
+        if flow:
+            items = [item.strip() for item in flow[2].split(",") if item.strip()]
+            end = "\n" if line.endswith("\n") else ""
+            lines[i] = f"subpages:{flow[1]}[{', '.join([*items, stem])}]{flow[3]}{end}"
+            return "".join(lines)
+        if not re.fullmatch(r"subpages:\s*(?:#.*)?\n?", line):
+            return None
+        last, indent = i, None
+        for j in range(i + 1, len(lines)):
+            item = re.match(r"(\s*)- ", lines[j])
+            if item:
+                last, indent = j, item[1]
+            elif lines[j].strip() and not lines[j].startswith((" ", "#")):
+                break
+        if indent is None:
+            return None
+        lines[last] = lines[last].rstrip("\n") + "\n"
+        lines.insert(last + 1, f"{indent}- {stem}\n")
+        return "".join(lines)
+    ending = "" if not text or text.endswith("\n") else "\n"
+    return f"{text}{ending}subpages: [{stem}]\n"
+
+
+@app.command("list")
+@refusing("page list", (codes.PROJECT_UNUSABLE, codes.FILESYSTEM))
+def list_pages(json_output: JsonOption = False) -> None:
+    """List page paths, titles, kinds, entity parameters and resolved export formats.
+
+    A sub page is a file in the folder named after its parent page. JSON gives
+    each page's parent (null for a top page) and its subpages in tab order;
+    text indents sub pages.
+    Example: mb page list --json
+    """
+    root = _root()
+    defaults = load_shell(root).get("exports", EXPORTS)
+    pages = [
+        {**asdict(page), "exports": page.document.get("exports", defaults)}
+        for page in load_pages(root)
+    ]
+    emit(
+        "page list",
+        Result(details={"pages": pages}),
+        json_output=json_output,
+        text="\n".join(
+            f"{'  ' if p['parent'] else ''}{p['path']}: {p['title']} ({p['kind']})"
+            for p in pages
+        ),
+    )
+
+
+@app.command("preview")
+@refusing("page preview", (*codes.REMOTE_CODES, *codes.SHARED))
+def preview_page(
+    path: str,
+    png: Annotated[
+        bool, typer.Option("--png", help="Download the stored page PNG.")
+    ] = False,
+    theme: Annotated[
+        Literal["light", "dark"], typer.Option(help="Preview theme.")
+    ] = "light",
+    out: Annotated[Path | None, typer.Option(help="New PNG output path.")] = None,
+    url: UrlOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Download a deployed page's stored PNG, with its render time and deployed SHA.
+
+    The PNG was rendered by the jobs lane, not from local edits. JSON includes
+    rendered_at (UTC) and git_sha for the deployment that supplied its data.
+    Example: mb page preview sales/overview --png --theme dark --json
+    """
+    if not png:
+        raise refuse(
+            codes.USAGE,
+            "Choose --png to download the stored preview.",
+            field="--png",
+            value="false",
+            suggestion=f"Run mb page preview {path} --png --json.",
+            exit_code=2,
+        )
+    download_preview(
+        "page preview", "get_page_preview", path, theme, out, url, json_output
+    )
+
+
+@app.command("export")
+@refusing(
+    "page export",
+    (
+        *codes.REMOTE_CODES,
+        *codes.SHARED,
+        codes.PAGES_EXPORT_NOT_YET,
+        codes.PAGES_EXPORT_OFF,
+    ),
+)
+def export_page(
+    path: str,
+    markdown: Annotated[
+        bool, typer.Option("--markdown", help="Export Markdown.")
+    ] = False,
+    pdf: Annotated[bool, typer.Option("--pdf", help="Export PDF.")] = False,
+    pptx: Annotated[bool, typer.Option("--pptx", help="Export PowerPoint.")] = False,
+    filters: Annotated[
+        list[str] | None,
+        typer.Option("--filter", help="Apply name=value; repeat for several values."),
+    ] = None,
+    parameter: Annotated[
+        str | None, typer.Option(help="Entity parameter value.")
+    ] = None,
+    theme: Annotated[
+        Literal["light", "dark"], typer.Option(help="Export theme.")
+    ] = "light",
+    out: Annotated[Path | None, typer.Option(help="New output file path.")] = None,
+    url: UrlOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Export a deployed page with the data this credential may read.
+
+    PDF and PowerPoint wait for a queued export, then download it.
+    Example: mb page export sales/overview --markdown --filter country=DK --json
+    """
+    if sum((markdown, pdf, pptx)) != 1:
+        raise refuse(
+            codes.USAGE,
+            "Choose exactly one export format.",
+            field="format",
+            suggestion="Use --markdown, --pdf or --pptx.",
+            exit_code=2,
+        )
+    format = "markdown" if markdown else "pdf" if pdf else "pptx"
+    selected: dict[str, list[str]] = {}
+    for value in filters or []:
+        name, separator, member = value.partition("=")
+        if not separator or not name or not member:
+            raise refuse(
+                codes.USAGE,
+                "A filter is name=value.",
+                field="--filter",
+                suggestion="Use --filter country=DK.",
+                exit_code=2,
+            )
+        selected.setdefault(name, []).append(member)
+    body: JsonObject = {
+        "format": format,
+        "theme": theme,
+        "filters": json_value(selected),
+    }
+    if parameter is not None:
+        body["parameter"] = parameter
+    output = out or Path(f"{Path(path).stem}.{'md' if markdown else format}")
+    with csv_destination(output, "--out", format) as target:
+        client = remote_client(url)
+        reply = client.call(
+            "export_page", path_parameters={"path": path}, body=body, sink=target
+        )
+        export_id: str | None = None
+        deadline = time.monotonic() + 300
+        while reply.status_code == 202:
+            assert isinstance(reply.data, dict)
+            identifier = reply.data["export_id"]
+            assert isinstance(identifier, str)
+            export_id = identifier
+            if reply.data["status"] == "failed":
+                raise refuse(
+                    codes.REMOTE_REFUSED,
+                    "The page export failed.",
+                    field="export_id",
+                    value=export_id,
+                    suggestion="Retry the export or check deployment logs.",
+                )
+            if time.monotonic() >= deadline:
+                raise refuse(
+                    codes.REMOTE_UNAVAILABLE,
+                    "The page export is still queued.",
+                    field="export_id",
+                    value=export_id,
+                    suggestion="Retry the export later.",
+                )
+            time.sleep(1)
+            reply = client.call(
+                "get_page_export", path_parameters={"id": export_id}, sink=target
+            )
+        target.flush()
+        os.fsync(target.fileno())
+        try:
+            os.link(target.name, output, follow_symlinks=False)
+        except FileExistsError:
+            raise existing_output(output, "--out", format) from None
+        if not os.path.samestat(
+            os.stat(output, follow_symlinks=False), os.fstat(target.fileno())
+        ):
+            output.unlink()
+            raise existing_output(output, "--out", format)
+        result = Result(
+            changed=(str(output),),
+            details={
+                "path": str(output),
+                "bytes": target.tell(),
+                "export_id": export_id,
+            },
+        )
+    emit("page export", result, json_output=json_output, text=str(output))

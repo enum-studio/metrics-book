@@ -1,0 +1,475 @@
+# The layer's config, merged into each model below (docs/standards/sql.md, Layers).
+anchors:
+  - &layer
+    meta:
+      &layer_meta {
+        metrics_book: { profile_every_hours: 24, profile_on_publish: true },
+      }
+    materialized: table
+    tags: ["template:ecommerce"]
+
+models:
+  - name: int_orders_base__calculate_order_line_amounts
+    description: |
+      ### Description
+      One row per order line of an order that is not a test order, with gross sales, discounts and net sales worked out excl VAT at the line's own VAT rate, and the order's own columns the order line mart carries. Sits between the staged order lines and orders and the order line mart.
+
+      ### Transformation purpose
+      - **Pipeline layer**: Business rules
+      - **Transformation objectives**: Turn the source's prices incl VAT into the amounts excl VAT that every sales metric uses
+      - **Pipeline position**: stg_orders_base__order_lines and the staged orders, then this model, then fct_orders_base__order_lines
+
+      ### Key business logic
+      - **Main transformations**: Gross sales from the list price, net sales from the price paid less the line's discounts, discounts as gross sales less net sales, each with VAT removed. The order's customer, time, channel, country and cancellation come onto each line unchanged
+      - **Business rules implemented**: VAT is removed at the rate the source records on each line, which follows the country the order ships to. Test orders never enter
+      - **Edge cases**: A line with both a sale price and a discount code counts the sale price as markdown and the code as promotional discount. Gross sales, sales at the sale price and net sales are rounded to 4 decimals before they are subtracted, so the amounts always add up
+
+      ### Context
+      - **Key stakeholders**: The order line mart, and through it every sales metric
+    config:
+      <<: *layer
+      meta:
+        <<: *layer_meta
+        labels: [sales, shopify]
+    columns:
+      - name: order_line_id
+        description: Unique ID for one order line.
+        tags: ["template:ecommerce"]
+        data_tests: [unique, not_null]
+      - name: order_id
+        description: Unique ID for the order the line is on.
+      - name: customer_id
+        description: Unique ID for the customer who placed the order.
+      - name: product_id
+        description: Unique ID for the product ordered.
+      - name: variant_id
+        description: Unique ID for the variant ordered.
+      - name: order_created_timestamp
+        description: When the order was placed, in UTC.
+      - name: order_created_date
+        description: The UTC day the order was placed.
+      - name: sales_channel
+        description: "Where the order was placed. Values: 'web', 'app', 'marketplace', 'store'."
+      - name: shipping_country_code
+        description: "The country the order ships to, in upper case. Values: 'DK', 'SE', 'DE', 'NL'."
+      - name: is_cancelled_order
+        description: True if the order was cancelled before it shipped. False means it went ahead.
+      - name: quantity
+        description: Units on the line.
+      - name: vat_rate
+        description: The VAT rate of the line, such as 0.25.
+      - name: is_gift_card
+        description: True when the line is a gift card. False for every other line.
+      - name: gross_sales_excl_vat_eur
+        description: The list price of the units, excl VAT, in EUR.
+      - name: net_sales_excl_vat_eur
+        description: What the customer paid for the line after sale prices and discounts, excl VAT, in EUR.
+      - name: discounts_excl_vat_eur
+        description: Sale prices and discount codes together, excl VAT, in EUR. Gross sales less net sales, and markdowns plus promotional discounts.
+      - name: markdowns_excl_vat_eur
+        description: What sale prices took off the list price of the units, excl VAT, in EUR. 0 for a line sold at its list price.
+      - name: promotional_discounts_excl_vat_eur
+        description: What discount codes and bundle deals took off the line after its sale price, excl VAT, in EUR. 0 for a line with none.
+
+  - name: int_orders_base__find_first_orders
+    description: |
+      ### Description
+      One row per customer with at least one order that went ahead, with their first order and the day of their second. Sits between the staged orders and the order mart.
+
+      ### Transformation purpose
+      - **Pipeline layer**: Business rules
+      - **Transformation objectives**: Find each customer's first and second order once, for every model that needs to know who is new
+      - **Pipeline position**: stg_orders_base__orders, then this model, then fct_orders_base__orders and fct_orders_base__customer_months
+
+      ### Key business logic
+      - **Main transformations**: Orders ranked per customer by time, the first and second picked out
+      - **Business rules implemented**: Test and cancelled orders are not purchases, so they are skipped. Orders placed at the same moment go to the lower order number
+      - **Edge cases**: A customer whose only orders were cancelled has no row, and an order with no customer is never ranked. The second order's day is null until the customer orders again
+
+      ### Context
+      - **Key stakeholders**: The order mart, for new and repeat customers, and the customer month mart
+    config:
+      <<: *layer
+      meta:
+        <<: *layer_meta
+        labels: [sales, shopify]
+    columns:
+      - name: customer_id
+        description: Unique ID for the customer.
+        tags: ["template:ecommerce"]
+        data_tests: [unique, not_null]
+      - name: first_order_id
+        description: Unique ID for the customer's first order that went ahead.
+      - name: customer_first_order_timestamp
+        description: When the customer's first order that went ahead was placed, in UTC.
+      - name: customer_first_order_date
+        description: The UTC day of the customer's first order that went ahead.
+      - name: customer_second_order_date
+        description: The UTC day of the customer's second order that went ahead. Null until they order again.
+
+  - name: int_orders_base__calculate_refund_line_amounts
+    description: |
+      ### Description
+      One row per order line paid back in a refund, for orders that are not test orders, with the money excl VAT. Sits between the staged refunds and the refund line mart.
+
+      ### Transformation purpose
+      - **Pipeline layer**: Business rules
+      - **Transformation objectives**: Join each refunded line to its refund for the reason and time, and take VAT off the amount
+      - **Pipeline position**: stg_orders_base__refunds, its refund lines and the staged orders, then this model, then fct_orders_base__refund_lines and the order line refunds and returns model
+
+      ### Key business logic
+      - **Main transformations**: Refund lines joined to their refund, VAT taken off the refunded amount
+      - **Business rules implemented**: VAT is removed as the source states it, not recalculated. Refunds of test orders never enter
+      - **Edge cases**: A refund with several lines gives one row per line, each with the refund's reason and time
+
+      ### Context
+      - **Key stakeholders**: The refund line mart and the order line mart, for refunds in net sales
+    config:
+      <<: *layer
+      meta:
+        <<: *layer_meta
+        labels: [returns, shopify]
+    columns:
+      - name: refund_line_id
+        description: Unique ID for one order line paid back in one refund.
+        tags: ["template:ecommerce"]
+        data_tests: [unique, not_null]
+      - name: refund_id
+        description: Unique ID for the refund.
+      - name: order_id
+        description: Unique ID for the order the refund belongs to.
+      - name: order_line_id
+        description: Unique ID for the order line paid back.
+      - name: refund_created_timestamp
+        description: When the refund was paid, in UTC.
+      - name: refund_created_date
+        description: The UTC day the refund was paid.
+      - name: refund_reason
+        description: "Why the customer was paid back. Values: 'return', 'cancellation' (a line that could not be sent), 'goodwill'."
+      - name: refunded_quantity
+        description: Units paid back.
+      - name: refund_excl_vat_eur
+        description: What the customer was paid back for those units, excl VAT, in EUR.
+
+  - name: int_orders_base__calculate_order_line_refunds_and_returns
+    description: |
+      ### Description
+      One row per order line that has a refund or a return, with the units and money paid back and the units that came back. Sits between the refund lines, the returns and the order line mart.
+
+      ### Transformation purpose
+      - **Pipeline layer**: Business rules
+      - **Transformation objectives**: Total refunds and returns per line, so the order line mart can carry them without repeating its rows
+      - **Pipeline position**: int_orders_base__calculate_refund_line_amounts and stg_orders_base__returns, then this model, then fct_orders_base__order_lines
+
+      ### Key business logic
+      - **Main transformations**: Refunds and returns are each totalled per line before they are joined
+      - **Business rules implemented**: Only a received return counts as a unit that came back. A refund because a line could not be sent counts as unsent units. A refund of any reason counts in the money paid back
+      - **Edge cases**: A goodwill refund counts in the money but in neither the unsent nor the returned units. A line with only a return, or only a refund, still gets a row, with zeros on the other side
+
+      ### Context
+      - **Key stakeholders**: The order line mart, and through it the refund and return metrics
+    config:
+      <<: *layer
+      # Postgres cuts names at 63 characters, and a unit test adds 12 to the name it reads.
+      alias: int_orders_base__calculate_line_refunds_and_returns
+      meta:
+        <<: *layer_meta
+        labels: [returns, shopify]
+    columns:
+      - name: order_line_id
+        description: Unique ID for the order line.
+        tags: ["template:ecommerce"]
+        data_tests: [unique, not_null]
+      - name: refunded_quantity
+        description: Units paid back, for any reason. 0 when the line has only a return.
+      - name: unsent_quantity
+        description: Units paid back because they could not be sent. 0 when none.
+      - name: refunds_excl_vat_eur
+        description: Money paid back for the line, for any reason, excl VAT, in EUR. 0 when none.
+      - name: returned_quantity
+        description: Units of returns that were received. 0 when none.
+
+  - name: int_orders_base__calculate_order_deliveries
+    description: |
+      ### Description
+      One row per order that has at least one parcel, with how long it took to ship, whether it was delivered and on time, and what its parcels cost. Sits between the staged parcels and the order mart.
+
+      ### Transformation purpose
+      - **Pipeline layer**: Business rules
+      - **Transformation objectives**: Judge delivery per order and not per parcel, since the customer waits for the whole order
+      - **Pipeline position**: stg_orders_base__fulfillments and the staged orders, then this model, then fct_orders_base__orders and fct_orders_base__order_costs
+
+      ### Key business logic
+      - **Main transformations**: Parcels totalled per order, hours counted from the order to the first parcel, days from the order to the last parcel's delivery
+      - **Business rules implemented**: An order is delivered when every parcel is, and on time when every parcel arrived on or before its promised day
+      - **Edge cases**: One late parcel makes the order not on time. A parcel still in transit, or a failed one, makes it not delivered. Store orders have no parcel and no row
+
+      ### Context
+      - **Key stakeholders**: The order mart, and the order cost mart for shipping and packaging
+    config:
+      <<: *layer
+      meta:
+        <<: *layer_meta
+        labels: [operations, shopify]
+    columns:
+      - name: order_id
+        description: Unique ID for the order.
+        tags: ["template:ecommerce"]
+        data_tests: [unique, not_null]
+      - name: time_to_ship_in_hours
+        description: Hours from placing the order to the carrier taking its first parcel.
+      - name: is_delivered_order
+        description: True when every parcel has been delivered. False when any is still on its way or failed.
+      - name: is_delivered_on_time
+        description: True when every parcel was delivered on or before its promised day. False when any is late or not delivered.
+      - name: time_to_deliver_in_days
+        description: Days from placing the order to its last parcel's delivery. Null until every parcel is delivered.
+      - name: is_failed_delivery
+        description: True when the carrier could not deliver at least one parcel. False when every parcel was delivered or is on its way.
+      - name: shipping_cost_excl_vat_eur
+        description: What the carriers charge for all the order's parcels, excl VAT, in EUR.
+      - name: packaging_cost_excl_vat_eur
+        description: What the packaging of all the order's parcels costs, excl VAT, in EUR.
+
+unit_tests:
+  - name: net_sales_remove_vat_at_the_line_rate
+    description: Discounts come off first, then VAT at the line's own rate; a line at its list price has no markdown, so a code is all promotional discount.
+    model: int_orders_base__calculate_order_line_amounts
+    config: { tags: ["template:ecommerce"] }
+    given:
+      - input: ref('stg_orders_base__orders')
+        format: csv
+        rows: |
+          order_id,is_test_order
+          ord_1,false
+      - input: ref('stg_orders_base__order_lines')
+        format: csv
+        rows: |
+          order_line_id,order_id,quantity,list_unit_price_incl_vat_eur,unit_price_incl_vat_eur,discount_incl_vat_eur,vat_rate
+          oli_1,ord_1,2,100.00,100.00,25.00,0.25
+          oli_2,ord_1,1,119.00,119.00,0.00,0.19
+    expect:
+      format: csv
+      rows: |
+        order_line_id,gross_sales_excl_vat_eur,net_sales_excl_vat_eur,discounts_excl_vat_eur,markdowns_excl_vat_eur,promotional_discounts_excl_vat_eur
+        oli_1,160.00,140.00,20.00,0.00,20.00
+        oli_2,100.00,100.00,0.00,0.00,0.00
+
+  - name: sale_price_and_code_both_count_as_discount
+    description: A line sold below its list price with a code on top counts both as discount, the sale price as markdown and the code as promotional discount.
+    model: int_orders_base__calculate_order_line_amounts
+    config: { tags: ["template:ecommerce"] }
+    given:
+      - input: ref('stg_orders_base__orders')
+        format: csv
+        rows: |
+          order_id,is_test_order
+          ord_1,false
+      - input: ref('stg_orders_base__order_lines')
+        format: csv
+        rows: |
+          order_line_id,order_id,quantity,list_unit_price_incl_vat_eur,unit_price_incl_vat_eur,discount_incl_vat_eur,vat_rate
+          oli_1,ord_1,1,100.00,80.00,8.00,0.25
+    expect:
+      format: csv
+      rows: |
+        order_line_id,gross_sales_excl_vat_eur,net_sales_excl_vat_eur,discounts_excl_vat_eur,markdowns_excl_vat_eur,promotional_discounts_excl_vat_eur
+        oli_1,80.00,57.60,22.40,16.00,6.40
+
+  - name: test_orders_are_left_out
+    description: The lines of a test order get no row.
+    model: int_orders_base__calculate_order_line_amounts
+    config: { tags: ["template:ecommerce"] }
+    given:
+      - input: ref('stg_orders_base__orders')
+        format: csv
+        rows: |
+          order_id,is_test_order
+          ord_1,false
+          ord_2,true
+      - input: ref('stg_orders_base__order_lines')
+        format: csv
+        rows: |
+          order_line_id,order_id,quantity,list_unit_price_incl_vat_eur,unit_price_incl_vat_eur,discount_incl_vat_eur,vat_rate
+          oli_1,ord_1,1,100.00,100.00,0.00,0.25
+          oli_2,ord_2,1,100.00,100.00,0.00,0.25
+    expect:
+      format: csv
+      rows: |
+        order_line_id
+        oli_1
+
+  - name: a_line_carries_the_columns_of_its_order
+    description: The customer, time, channel, country and cancellation of the order come onto each of its lines.
+    model: int_orders_base__calculate_order_line_amounts
+    config: { tags: ["template:ecommerce"] }
+    given:
+      - input: ref('stg_orders_base__orders')
+        format: csv
+        rows: |
+          order_id,customer_id,order_created_timestamp,order_created_date,sales_channel,shipping_country_code,is_cancelled_order,is_test_order
+          ord_1,cus_1,2025-03-01 23:30:00,2025-03-01,store,DK,true,false
+      - input: ref('stg_orders_base__order_lines')
+        format: csv
+        rows: |
+          order_line_id,order_id,quantity,list_unit_price_incl_vat_eur,unit_price_incl_vat_eur,discount_incl_vat_eur,vat_rate
+          oli_1,ord_1,1,100.00,100.00,0.00,0.25
+    expect:
+      format: csv
+      rows: |
+        order_line_id,customer_id,order_created_timestamp,order_created_date,sales_channel,shipping_country_code,is_cancelled_order
+        oli_1,cus_1,2025-03-01 23:30:00,2025-03-01,store,DK,true
+
+  - name: a_cancelled_order_is_skipped_and_the_second_order_is_found
+    description: A cancelled order before the first is skipped; a customer with only a cancelled order has no row; a one-order customer has no second day.
+    model: int_orders_base__find_first_orders
+    config: { tags: ["template:ecommerce"] }
+    given:
+      - input: ref('stg_orders_base__orders')
+        format: csv
+        rows: |
+          customer_id,order_id,order_number,order_created_timestamp,order_created_date,is_test_order,is_cancelled_order
+          cus_1,ord_1,1001,2025-01-01 09:00:00,2025-01-01,false,true
+          cus_1,ord_2,1002,2025-02-01 10:00:00,2025-02-01,false,false
+          cus_1,ord_3,1003,2025-03-05 11:00:00,2025-03-05,false,false
+          cus_2,ord_4,1004,2025-01-10 09:00:00,2025-01-10,false,true
+          cus_3,ord_5,1005,2025-01-12 09:00:00,2025-01-12,false,false
+    expect:
+      format: csv
+      rows: |
+        customer_id,first_order_id,customer_first_order_date,customer_second_order_date
+        cus_1,ord_2,2025-02-01,2025-03-05
+        cus_3,ord_5,2025-01-12,
+
+  - name: a_tie_on_time_goes_to_the_lower_order_number
+    description: Two orders placed at the same moment, the lower order number is the first.
+    model: int_orders_base__find_first_orders
+    config: { tags: ["template:ecommerce"] }
+    given:
+      - input: ref('stg_orders_base__orders')
+        format: csv
+        rows: |
+          customer_id,order_id,order_number,order_created_timestamp,order_created_date,is_test_order,is_cancelled_order
+          cus_1,ord_a,1002,2025-01-01 09:00:00,2025-01-01,false,false
+          cus_1,ord_b,1001,2025-01-01 09:00:00,2025-01-01,false,false
+    expect:
+      format: csv
+      rows: |
+        customer_id,first_order_id,customer_second_order_date
+        cus_1,ord_b,2025-01-01
+
+  - name: an_order_with_no_customer_is_never_ranked
+    description: Marketplace orders and store orders paid without a receipt email have no customer, so they give no row and are never anyone's first or second order.
+    model: int_orders_base__find_first_orders
+    config: { tags: ["template:ecommerce"] }
+    given:
+      - input: ref('stg_orders_base__orders')
+        format: csv
+        rows: |
+          customer_id,order_id,order_number,order_created_timestamp,order_created_date,is_test_order,is_cancelled_order
+          ,ord_1,1001,2025-01-01 09:00:00,2025-01-01,false,false
+          ,ord_2,1002,2025-01-02 09:00:00,2025-01-02,false,false
+          cus_1,ord_3,1003,2025-01-03 09:00:00,2025-01-03,false,false
+    expect:
+      format: csv
+      rows: |
+        customer_id,first_order_id,customer_second_order_date
+        cus_1,ord_3,
+
+  - name: refund_vat_comes_off_as_the_source_states_it
+    description: A refund with two lines gives two rows with the refund's reason and time; a test order's refund gets none.
+    model: int_orders_base__calculate_refund_line_amounts
+    config: { tags: ["template:ecommerce"] }
+    given:
+      - input: ref('stg_orders_base__orders')
+        format: csv
+        rows: |
+          order_id,is_test_order
+          ord_1,false
+          ord_2,true
+      - input: ref('stg_orders_base__refunds')
+        format: csv
+        rows: |
+          refund_id,refund_dlt_id,order_id,refund_created_timestamp,refund_reason
+          ref_1,dlt_1,ord_1,2025-03-01 12:00:00,return
+          ref_2,dlt_2,ord_2,2025-03-01 12:00:00,return
+      - input: ref('stg_orders_base__refund_lines')
+        format: csv
+        rows: |
+          refund_line_id,refund_dlt_id,refund_incl_vat_eur,refund_vat_eur
+          rfl_1,dlt_1,125.00,25.00
+          rfl_2,dlt_1,59.50,9.50
+          rfl_3,dlt_2,10.00,2.00
+    expect:
+      format: csv
+      rows: |
+        refund_line_id,refund_id,refund_reason,refund_created_timestamp,refund_excl_vat_eur
+        rfl_1,ref_1,return,2025-03-01 12:00:00,100.00
+        rfl_2,ref_1,return,2025-03-01 12:00:00,50.00
+
+  - name: refunds_and_returns_are_summed_per_line_before_they_are_joined
+    description: A received return counts, one on its way or rejected does not; a goodwill refund counts in the money only; one refund line and two returns give one row with both totals.
+    model: int_orders_base__calculate_order_line_refunds_and_returns
+    config: { tags: ["template:ecommerce"] }
+    given:
+      - input: ref('stg_orders_base__orders')
+        format: csv
+        rows: |
+          order_id,is_test_order
+          ord_1,false
+      - input: ref('int_orders_base__calculate_refund_line_amounts')
+        format: csv
+        rows: |
+          order_line_id,refund_reason,refunded_quantity,refund_excl_vat_eur
+          oli_2,goodwill,1,10.00
+          oli_3,return,2,40.00
+          oli_4,cancellation,1,15.00
+      - input: ref('stg_orders_base__returns')
+        format: csv
+        rows: |
+          order_id,order_line_id,return_status,returned_quantity
+          ord_1,oli_1,received,1
+          ord_1,oli_1,in_transit,1
+          ord_1,oli_1,rejected,2
+          ord_1,oli_3,received,1
+          ord_1,oli_3,received,1
+    expect:
+      format: csv
+      rows: |
+        order_line_id,refunded_quantity,unsent_quantity,refunds_excl_vat_eur,returned_quantity
+        oli_1,0,0,0.0000,1
+        oli_2,1,0,10.0000,0
+        oli_3,2,0,40.0000,2
+        oli_4,1,1,15.0000,0
+
+  - name: delivery_is_judged_per_order
+    description: Two parcels with one late is delivered but not on time, and days to deliver run to the last parcel; a parcel in transit makes the order not delivered; a failed parcel makes a failed delivery; delivery on the promised day is on time; hours run to the first parcel and costs add up.
+    model: int_orders_base__calculate_order_deliveries
+    config: { tags: ["template:ecommerce"] }
+    given:
+      - input: ref('stg_orders_base__orders')
+        format: csv
+        rows: |
+          order_id,order_created_timestamp,is_test_order
+          ord_1,2025-01-01 08:00:00,false
+          ord_2,2025-01-01 08:00:00,false
+          ord_3,2025-01-01 08:00:00,false
+          ord_4,2025-01-01 08:00:00,false
+          ord_5,2025-01-01 08:00:00,false
+      - input: ref('stg_orders_base__fulfillments')
+        format: csv
+        rows: |
+          order_id,fulfillment_created_timestamp,delivery_status,fulfillment_promised_delivery_date,fulfillment_delivered_timestamp,fulfillment_delivered_date,shipping_cost_excl_vat_eur,packaging_cost_excl_vat_eur
+          ord_1,2025-01-02 10:30:00,delivered,2025-01-04,2025-01-04 08:00:00,2025-01-04,5.00,1.00
+          ord_1,2025-01-03 09:00:00,delivered,2025-01-04,2025-01-05 20:00:00,2025-01-05,3.00,0.50
+          ord_2,2025-01-02 08:00:00,in_transit,2025-01-04,,,4.00,1.00
+          ord_3,2025-01-02 08:00:00,delivered,2025-01-04,2025-01-04 08:00:00,2025-01-04,4.00,1.00
+          ord_5,2025-01-02 08:00:00,failed,2025-01-04,,,4.00,1.00
+    expect:
+      format: csv
+      rows: |
+        order_id,time_to_ship_in_hours,is_delivered_order,is_delivered_on_time,time_to_deliver_in_days,is_failed_delivery,shipping_cost_excl_vat_eur,packaging_cost_excl_vat_eur
+        ord_1,26.5,true,false,4.5,false,8.00,1.50
+        ord_2,24,false,false,,false,4.00,1.00
+        ord_3,24,true,true,3,false,4.00,1.00
+        ord_5,24,false,false,,true,4.00,1.00

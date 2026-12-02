@@ -1,0 +1,71 @@
+@tag('label:sales')
+@tag('label:shopify')
+@tag('template:ecommerce@1')
+Model fct_orders_base__customer_months {
+  type: 'table'
+  label: 'Customer months'
+  description: '''One row per customer and calendar month, from the month of their first order to the last month with an order, with whether they ordered that month and whether they count as an active customer.'''
+  data_source_name: 'serve'
+  table_name: 'marts.fct_orders_base__customer_months'
+
+  dimension customer_month_sk {
+    label: 'Customer month SK'
+    type: 'text'
+    primary_key: true
+    description: '''Unique ID for one customer in one month, made from the customer and the month.'''
+    definition: @sql {{ #SOURCE.customer_month_sk }};;
+  }
+  dimension customer_id {
+    hidden: true
+    label: 'Customer ID'
+    type: 'text'
+    description: '''Unique ID for the customer. Join to dim_customers_base__customers.'''
+    definition: @sql {{ #SOURCE.customer_id }};;
+  }
+  dimension month_start_date {
+    label: 'Month start date'
+    type: 'date'
+    description: '''The first day of the month.'''
+    definition: @sql {{ #SOURCE.month_start_date }};;
+  }
+  dimension customer_first_order_date {
+    hidden: true
+    label: 'Customer first order date'
+    type: 'date'
+    description: '''The UTC day of the customer's first order that went ahead.'''
+    definition: @sql {{ #SOURCE.customer_first_order_date }};;
+  }
+  dimension months_since_first_order {
+    label: 'Months since first order'
+    type: 'number'
+    description: '''Calendar months from the month of the first order. 0 in that month.'''
+    definition: @sql {{ #SOURCE.months_since_first_order }};;
+  }
+  dimension has_order_in_month {
+    label: 'Has order in month'
+    type: 'truefalse'
+    description: '''True when the customer had an order that went ahead in the month. False for a month without one.'''
+    definition: @sql {{ #SOURCE.has_order_in_month }};;
+  }
+  @tag('term')
+  @tag('template:ecommerce@1')
+  dimension is_active_customer {
+    label: 'Is active customer'
+    type: 'truefalse'
+    description: '''
+      True when the customer had an order that went ahead in the 365 days up to the month's last day. False once a year has passed since their latest.
+
+      **Aliases:** Active customer, Recent customer, Customer in the last 12 months
+      **Not the same as:** Repeat customer, who ordered a second time within 90 days of the first. New customer, whose first order fell in the period. Lifecycle stage active, which looks back 180 days from the build's last day.
+    '''
+    definition: @sql {{ #SOURCE.is_active_customer }};;
+  }
+
+  measure number_of_active_customers {
+    hidden: true
+    label: 'Number of active customers'
+    type: 'number'
+    description: '''The active customers of the latest month in the period: those with an order that went ahead in the 365 days up to that month's last day. Each customer month counted once, since a dataset may join it to every day of its month.'''
+    definition: @aql count_distinct(fct_orders_base__customer_months.customer_month_sk) | where(fct_orders_base__customer_months.is_active_customer == true) | where(fct_orders_base__customer_months.month_start_date == max(fct_orders_base__customer_months.month_start_date)) ;;
+  }
+}

@@ -1,0 +1,14 @@
+[
+  {
+    "number": 2,
+    "title": "Old",
+    "url": "https://example.com/2",
+    "mergedAt": "2026-11-01T00:00:00Z"
+  },
+  {
+    "number": 9,
+    "title": "New",
+    "url": "https://example.com/9",
+    "mergedAt": "2026-11-02T00:00:00Z"
+  }
+]

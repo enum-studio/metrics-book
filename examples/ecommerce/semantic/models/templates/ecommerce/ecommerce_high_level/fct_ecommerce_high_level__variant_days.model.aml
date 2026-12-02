@@ -1,0 +1,247 @@
+@tag('label:inventory')
+@tag('template:ecommerce@1')
+Model fct_ecommerce_high_level__variant_days {
+  type: 'table'
+  label: 'Variant days'
+  description: '''One row per variant, warehouse and day, with the stock counted, its value and the units sold, returned and received that day. Every day a variant could sell from a warehouse, from the first stock count on, has a row, so every unit sold from then on is on one.'''
+  data_source_name: 'serve'
+  table_name: 'marts.fct_ecommerce_high_level__variant_days'
+
+  dimension variant_day_sk {
+    label: 'Variant day SK'
+    type: 'text'
+    primary_key: true
+    description: '''Unique ID for one variant, warehouse and day.'''
+    definition: @sql {{ #SOURCE.variant_day_sk }};;
+  }
+  dimension variant_id {
+    hidden: true
+    label: 'Variant ID'
+    type: 'text'
+    description: '''Unique ID for the variant. Join to dim_products_base__variants.'''
+    definition: @sql {{ #SOURCE.variant_id }};;
+  }
+  dimension product_id {
+    hidden: true
+    label: 'Product ID'
+    type: 'text'
+    description: '''Unique ID for the variant's product. Join to dim_products_base__variants.'''
+    definition: @sql {{ #SOURCE.product_id }};;
+  }
+  dimension warehouse_id {
+    label: 'Warehouse ID'
+    type: 'text'
+    description: '''The warehouse the stock is in. Values: 'wh_cph' (online), 'wh_stores' (the stores).'''
+    definition: @sql {{ #SOURCE.warehouse_id }};;
+  }
+  dimension calendar_date {
+    label: 'Calendar date'
+    type: 'date'
+    description: '''The UTC day. Join to dim_ecommerce_high_level__dates.'''
+    definition: @sql {{ #SOURCE.calendar_date }};;
+  }
+  dimension stock_counted_date {
+    label: 'Stock counted date'
+    type: 'date'
+    description: '''The day of the stock count this day carries. Null only if the warehouse never counted the variant.'''
+    definition: @sql {{ #SOURCE.stock_counted_date }};;
+  }
+  dimension is_variant_for_sale {
+    label: 'Is variant for sale'
+    type: 'truefalse'
+    description: '''True if the variant is active and not a gift card. False for a discontinued variant and for gift cards. Defined as a term on dim_products_base__variants.'''
+    definition: @sql {{ #SOURCE.is_variant_for_sale }};;
+  }
+  dimension units_on_hand {
+    label: 'Units on hand'
+    type: 'number'
+    description: '''Units in the warehouse at the count this day carries. Null when there is no count.'''
+    definition: @sql {{ #SOURCE.units_on_hand }};;
+  }
+  dimension unit_cost_excl_vat_eur {
+    label: 'Unit cost excl VAT EUR'
+    type: 'number'
+    description: '''What one unit cost to buy in at that count, excl VAT, in EUR. Null when there is no count.'''
+    definition: @sql {{ #SOURCE.unit_cost_excl_vat_eur }};;
+  }
+  dimension stock_value_at_cost_excl_vat_eur {
+    label: 'Stock value at cost excl VAT EUR'
+    type: 'number'
+    description: '''Units on hand times unit cost, excl VAT, in EUR. Null when there is no count.'''
+    definition: @sql {{ #SOURCE.stock_value_at_cost_excl_vat_eur }};;
+  }
+  dimension is_out_of_stock {
+    label: 'Is out of stock'
+    type: 'truefalse'
+    description: '''True if the count has no units on hand, or fewer than none because more was sold than counted. False when stock is left, and when the warehouse never counted the variant. Defined as a term on fct_inventory_base__stock_snapshots.'''
+    definition: @sql {{ #SOURCE.is_out_of_stock }};;
+  }
+  dimension units_sold {
+    label: 'Units sold'
+    type: 'number'
+    description: '''Units of sold items on orders placed this day. 0 when none.'''
+    definition: @sql {{ #SOURCE.units_sold }};;
+  }
+  dimension full_price_units_sold {
+    label: 'Full price units sold'
+    type: 'number'
+    description: '''Units of those sold items sold at their list price, with no markdown. A discount code may still apply. 0 when none.'''
+    definition: @sql {{ #SOURCE.full_price_units_sold }};;
+  }
+  dimension units_returned {
+    label: 'Units returned'
+    type: 'number'
+    description: '''Units of those sold items that came back in a received return, counted on the order's day. 0 when none.'''
+    definition: @sql {{ #SOURCE.units_returned }};;
+  }
+  dimension units_received {
+    label: 'Units received'
+    type: 'number'
+    description: '''Units delivered into the warehouse this day. 0 when none.'''
+    definition: @sql {{ #SOURCE.units_received }};;
+  }
+  dimension units_sold_in_last_28_days {
+    label: 'Units sold in last 28 days'
+    type: 'number'
+    description: '''Units sold in the 28 days up to and including this day.'''
+    definition: @sql {{ #SOURCE.units_sold_in_last_28_days }};;
+  }
+  @tag('term')
+  @tag('template:ecommerce@1')
+  dimension is_dead_stock {
+    label: 'Is dead stock'
+    type: 'truefalse'
+    description: '''
+      True only when positive stock is recorded for the product and none of its variants sold or received a unit in the 91 days up to this day. False means it moved, has no positive stock recorded, or the data is too young to tell.
+
+      **Aliases:** Dead stock, Dead inventory
+      **Not the same as:** Out of stock, which has no units left.
+    '''
+    definition: @sql {{ #SOURCE.is_dead_stock }};;
+  }
+  dimension estimated_lost_net_sales_excl_vat_eur {
+    label: 'Estimated lost net sales excl VAT EUR'
+    type: 'number'
+    description: '''On a day out of stock, the net sales the variant would have made in the warehouse, excl VAT, in EUR, after refunds as the template's net sales are. Its average daily units over the days it was in stock in the 28 days before the stock-out began, times its average net price after refunds over them. 0 on a day with stock, and when those days were none or sold nothing.'''
+    definition: @sql {{ #SOURCE.estimated_lost_net_sales_excl_vat_eur }};;
+  }
+  @tag('term')
+  @tag('template:ecommerce@1')
+  dimension abc_grade {
+    label: 'ABC grade'
+    type: 'text'
+    description: '''
+      The variant's grade by its net sales in the 365 days up to the last order day of the data, the same on every day.
+
+      **Aliases:** ABC analysis, ABC class, Pareto class
+      **Not the same as:** Dead stock, which is stock that stopped moving. A c variant may still sell every week.
+      **Values:** a (the variants making the top 80% of net sales), b (the next 15%), c (the rest, and variants with no sales).
+    '''
+    definition: @sql {{ #SOURCE.abc_grade }};;
+  }
+  measure number_of_units_received {
+    hidden: true
+    label: 'Number of units received'
+    type: 'number'
+    description: 'Adds up the units delivered into the warehouses, over every variant and day.'
+    definition: @aql sum(fct_ecommerce_high_level__variant_days.units_received) ;;
+  }
+  measure total_number_of_units_sold {
+    hidden: true
+    label: 'Total number of units sold'
+    type: 'number'
+    description: 'Adds up the units of sold items, over every variant and day, from the first stock count on.'
+    definition: @aql sum(fct_ecommerce_high_level__variant_days.units_sold) ;;
+  }
+  measure total_full_price_units_sold {
+    hidden: true
+    label: 'Total full price units sold'
+    type: 'number'
+    description: 'Adds up the units of sold items sold with no markdown, over every variant and day, from the first stock count on.'
+    definition: @aql sum(fct_ecommerce_high_level__variant_days.full_price_units_sold) ;;
+  }
+  measure total_number_of_units_returned {
+    hidden: true
+    label: 'Total number of units returned'
+    type: 'number'
+    description: 'Adds up the units of those sold items that came back, on the day they were sold.'
+    definition: @aql sum(fct_ecommerce_high_level__variant_days.units_returned) ;;
+  }
+  measure total_stock_value_at_cost_excl_vat {
+    hidden: true
+    label: 'Total stock value at cost excl VAT'
+    type: 'number'
+    description: 'Adds up the stock value at cost excl VAT in EUR of every row. A day holds a snapshot, so it means something for one day only.'
+    definition: @aql sum(fct_ecommerce_high_level__variant_days.stock_value_at_cost_excl_vat_eur) ;;
+  }
+  measure latest_total_stock_value_at_cost_excl_vat {
+    hidden: true
+    label: 'Latest total stock value at cost excl VAT'
+    type: 'number'
+    description: 'The stock value at cost excl VAT in EUR on the last day of the period.'
+    definition: @aql fct_ecommerce_high_level__variant_days.total_stock_value_at_cost_excl_vat | where(fct_ecommerce_high_level__variant_days.calendar_date == max(fct_ecommerce_high_level__variant_days.calendar_date)) ;;
+  }
+  measure average_total_stock_value_at_cost_per_day_excl_vat {
+    hidden: true
+    label: 'Average total stock value at cost per day excl VAT'
+    type: 'number'
+    description: 'The stock value at cost excl VAT in EUR of each day in the period, averaged over the days.'
+    definition: @aql unique(fct_ecommerce_high_level__variant_days.calendar_date) | select(daily_stock_value: fct_ecommerce_high_level__variant_days.total_stock_value_at_cost_excl_vat) | avg(daily_stock_value) ;;
+  }
+  measure latest_total_dead_stock_value_at_cost_excl_vat {
+    hidden: true
+    label: 'Latest total dead stock value at cost excl VAT'
+    type: 'number'
+    description: 'The stock value at cost excl VAT in EUR of dead stock on the last day of the period.'
+    definition: @aql fct_ecommerce_high_level__variant_days.total_stock_value_at_cost_excl_vat | where(fct_ecommerce_high_level__variant_days.is_dead_stock == true) | where(fct_ecommerce_high_level__variant_days.calendar_date == max(fct_ecommerce_high_level__variant_days.calendar_date)) ;;
+  }
+  measure latest_number_of_units_on_hand {
+    hidden: true
+    label: 'Latest number of units on hand'
+    type: 'number'
+    description: 'Adds up the units on hand on the last day of the period.'
+    definition: @aql sum(fct_ecommerce_high_level__variant_days.units_on_hand) | where(fct_ecommerce_high_level__variant_days.calendar_date == max(fct_ecommerce_high_level__variant_days.calendar_date)) ;;
+  }
+  measure opening_number_of_units_on_hand {
+    hidden: true
+    label: 'Opening number of units on hand'
+    type: 'number'
+    description: 'Adds up the units on hand on the first day of the period.'
+    definition: @aql sum(fct_ecommerce_high_level__variant_days.units_on_hand) | where(fct_ecommerce_high_level__variant_days.calendar_date == min(fct_ecommerce_high_level__variant_days.calendar_date)) ;;
+  }
+  measure latest_total_number_of_units_sold_in_last_28_days {
+    hidden: true
+    label: 'Latest total number of units sold in last 28 days'
+    type: 'number'
+    description: 'Adds up the units sold in the 28 days up to and including the last day of the period.'
+    definition: @aql sum(fct_ecommerce_high_level__variant_days.units_sold_in_last_28_days) | where(fct_ecommerce_high_level__variant_days.calendar_date == max(fct_ecommerce_high_level__variant_days.calendar_date)) ;;
+  }
+  measure latest_number_of_variants_for_sale {
+    hidden: true
+    label: 'Latest number of variants for sale'
+    type: 'number'
+    description: 'Counts the variants for sale in each warehouse on the last day of the period: one per variant and warehouse.'
+    definition: @aql count(fct_ecommerce_high_level__variant_days.variant_day_sk) | where(fct_ecommerce_high_level__variant_days.is_variant_for_sale == true) | where(fct_ecommerce_high_level__variant_days.calendar_date == max(fct_ecommerce_high_level__variant_days.calendar_date)) ;;
+  }
+  measure number_of_variant_days_out_of_stock {
+    hidden: true
+    label: 'Number of variant days out of stock'
+    type: 'number'
+    description: 'Counts the days a variant for sale had no units in a warehouse: one per variant, warehouse and day.'
+    definition: @aql count(fct_ecommerce_high_level__variant_days.variant_day_sk) | where(fct_ecommerce_high_level__variant_days.is_variant_for_sale == true) | where(fct_ecommerce_high_level__variant_days.is_out_of_stock == true) ;;
+  }
+  measure total_estimated_lost_net_sales_excl_vat {
+    hidden: true
+    label: 'Total estimated lost net sales excl VAT'
+    type: 'number'
+    description: 'Adds up the net sales excl VAT in EUR that variants for sale are estimated to have lost on their days out of stock.'
+    definition: @aql sum(fct_ecommerce_high_level__variant_days.estimated_lost_net_sales_excl_vat_eur) | where(fct_ecommerce_high_level__variant_days.is_variant_for_sale == true) ;;
+  }
+  measure latest_number_of_variants_out_of_stock {
+    hidden: true
+    label: 'Latest number of variants out of stock'
+    type: 'number'
+    description: 'Counts the variants for sale with no units in a warehouse on the last day of the period: one per variant and warehouse.'
+    definition: @aql count(fct_ecommerce_high_level__variant_days.variant_day_sk) | where(fct_ecommerce_high_level__variant_days.is_variant_for_sale == true) | where(fct_ecommerce_high_level__variant_days.is_out_of_stock == true) | where(fct_ecommerce_high_level__variant_days.calendar_date == max(fct_ecommerce_high_level__variant_days.calendar_date)) ;;
+  }
+}

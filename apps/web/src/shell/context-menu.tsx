@@ -1,0 +1,358 @@
+import type { LucideIcon } from "lucide-react";
+import {
+  type KeyboardEvent,
+  type MouseEvent,
+  type PointerEvent,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { createPortal } from "react-dom";
+import "./context-menu.css";
+
+/** One thing a person can do from a menu. Leave out what they cannot do. */
+export type MenuItem = {
+  key: string;
+  label: string;
+  icon?: LucideIcon;
+  run: () => void;
+};
+/**
+ * What a menu shows: a heading naming the object, then its actions. `name` is
+ * the object's name for a screen reader when the title uses a symbol, such as
+ * "a → b", that reads badly aloud.
+ */
+export type MenuContent = {
+  title: string;
+  name?: string;
+  items: readonly MenuItem[];
+};
+
+/** How far the menu sits from the pointer, so the object stays visible. */
+const NUDGE = 8;
+/** The menu never comes closer than this to the window's edge. */
+const EDGE = 8;
+/** A touch held this long without moving opens the menu, as on iOS, which sends no `contextmenu`. */
+export const LONG_PRESS_MS = 500;
+/** A touch that moves further than this is a pan, not a press. */
+const PRESS_SLOP = 8;
+
+type Opened = MenuContent & { x: number; y: number; back: Element | null };
+
+/** Focus the object a menu was opened from, or the first control inside it. */
+function focusBack(back: Element | null) {
+  if (!(back instanceof HTMLElement) || !back.isConnected) return;
+  const target = back.matches("a[href], button, [tabindex]")
+    ? back
+    : back.querySelector<HTMLElement>("a[href], button, [tabindex]");
+  target?.focus({ preventScroll: true });
+}
+
+/**
+ * A right-click menu for objects on a screen, such as a lineage card. It opens
+ * from the pointer, from a held touch, and from the keyboard with Shift+F10 or
+ * the menu key on a focused object. Spread `trigger(build)` on the object; text
+ * and links outside such objects keep the browser's own menu. Render `element`
+ * once. `build` returns null, or no items, when the object has nothing to offer,
+ * and then the browser's menu stays.
+ */
+export function useContextMenu() {
+  const [opened, setOpened] = useState<Opened | null>(null);
+  const press = useRef<{
+    timer: number;
+    x: number;
+    y: number;
+    id: number;
+  } | null>(null);
+  /** When a held touch last opened a menu, so the click and `contextmenu` that follow it are swallowed. */
+  const pressed = useRef(0);
+
+  const show = useCallback(
+    (content: MenuContent, x: number, y: number, back: Element | null) => {
+      if (content.items.length === 0) return false;
+      setOpened({ ...content, x, y, back });
+      return true;
+    },
+    [],
+  );
+  const current = useRef<Opened | null>(null);
+  useEffect(() => {
+    current.current = opened;
+  }, [opened]);
+  const close = useCallback((restore: boolean) => {
+    const back = current.current?.back ?? null;
+    current.current = null;
+    setOpened(null);
+    if (restore) focusBack(back);
+  }, []);
+
+  const trigger = useCallback(
+    (build: () => MenuContent | null) => {
+      const cancelPress = () => {
+        if (press.current) window.clearTimeout(press.current.timer);
+        press.current = null;
+      };
+      return {
+        onContextMenu: (event: MouseEvent<HTMLElement>) => {
+          if (Date.now() - pressed.current < 1000) {
+            event.preventDefault();
+            return;
+          }
+          const content = build();
+          if (content === null) return;
+          if (
+            show(
+              content,
+              event.clientX,
+              event.clientY,
+              document.activeElement &&
+                event.currentTarget.contains(document.activeElement)
+                ? document.activeElement
+                : event.currentTarget,
+            )
+          )
+            event.preventDefault();
+        },
+        onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
+          if (!(
+            event.key === "ContextMenu" ||
+            (event.shiftKey && event.key === "F10")
+          ))
+            return;
+          const content = build();
+          if (content === null) return;
+          const focused =
+            event.target instanceof Element
+              ? event.target
+              : event.currentTarget;
+          const box = focused.getBoundingClientRect();
+          if (show(content, box.left + 12, box.bottom - 4, focused)) {
+            event.preventDefault();
+            event.stopPropagation();
+          }
+        },
+        onPointerDown: (event: PointerEvent<HTMLElement>) => {
+          if (event.pointerType !== "touch") return;
+          cancelPress();
+          const { clientX: x, clientY: y, pointerId: id } = event;
+          const target = event.currentTarget;
+          press.current = {
+            x,
+            y,
+            id,
+            timer: window.setTimeout(() => {
+              press.current = null;
+              const content = build();
+              if (content !== null && show(content, x, y, target))
+                pressed.current = Date.now();
+            }, LONG_PRESS_MS),
+          };
+        },
+        onPointerMove: (event: PointerEvent<HTMLElement>) => {
+          const held = press.current;
+          if (
+            held !== null &&
+            held.id === event.pointerId &&
+            Math.hypot(event.clientX - held.x, event.clientY - held.y) >
+              PRESS_SLOP
+          )
+            cancelPress();
+        },
+        onPointerUp: cancelPress,
+        onPointerCancel: cancelPress,
+        onClickCapture: (event: MouseEvent<HTMLElement>) => {
+          if (Date.now() - pressed.current < 1000) {
+            event.preventDefault();
+            event.stopPropagation();
+          }
+        },
+      };
+    },
+    [show],
+  );
+
+  useEffect(
+    () => () => {
+      if (press.current) window.clearTimeout(press.current.timer);
+    },
+    [],
+  );
+
+  const element = useMemo(
+    () =>
+      opened === null ? null : (
+        <ContextMenu
+          title={opened.title}
+          {...(opened.name !== undefined ? { name: opened.name } : {})}
+          items={opened.items}
+          x={opened.x}
+          y={opened.y}
+          onClose={close}
+        />
+      ),
+    [opened, close],
+  );
+  return { element, show, close, trigger, open: opened !== null };
+}
+
+/**
+ * The menu itself: `role="menu"`, headed by the object's name, 8px off the
+ * point it opened from, flipped up or left where there is no room, always
+ * inside the window. Arrow keys, Home, End and a first letter move between
+ * items; Escape and Tab close it and return focus to the object. A click
+ * outside closes it and leaves focus where the click put it. A scroll, a wheel
+ * or a resize close it too, and return focus to the object when focus was in
+ * the menu, so a keyboard reader is never left on the page's body.
+ */
+export function ContextMenu({
+  title,
+  name,
+  items,
+  x,
+  y,
+  onClose,
+}: MenuContent & {
+  x: number;
+  y: number;
+  onClose: (restore: boolean) => void;
+}): ReactNode {
+  const menu = useRef<HTMLDivElement>(null);
+  const close = useRef(onClose);
+  useEffect(() => {
+    close.current = onClose;
+  }, [onClose]);
+
+  useLayoutEffect(() => {
+    const element = menu.current;
+    if (element === null) return;
+    const width = element.offsetWidth,
+      height = element.offsetHeight;
+    const left = Math.max(
+      EDGE,
+      Math.min(x + NUDGE, window.innerWidth - width - EDGE),
+    );
+    const top =
+      y + NUDGE + height > window.innerHeight - EDGE
+        ? Math.max(EDGE, y - height - NUDGE)
+        : y + NUDGE;
+    element.style.setProperty("--menu-left", `${String(left)}px`);
+    element.style.setProperty("--menu-top", `${String(top)}px`);
+    element
+      .querySelector<HTMLElement>("[role=menuitem]")
+      ?.focus({ preventScroll: true });
+  }, [x, y]);
+
+  useEffect(() => {
+    const outside = (event: globalThis.PointerEvent) => {
+      if (event.target instanceof Node && !menu.current?.contains(event.target))
+        close.current(false);
+    };
+    const focused = () =>
+      menu.current?.contains(document.activeElement) === true;
+    const away = (event: Event) => {
+      if (event.target instanceof Node && menu.current?.contains(event.target))
+        return;
+      close.current(focused());
+    };
+    const resized = () => {
+      close.current(focused());
+    };
+    // Another window took focus: it does not come back here on its own.
+    const gone = () => {
+      close.current(false);
+    };
+    document.addEventListener("pointerdown", outside, true);
+    window.addEventListener("scroll", away, true);
+    window.addEventListener("wheel", away, { capture: true, passive: true });
+    window.addEventListener("resize", resized);
+    window.addEventListener("blur", gone);
+    return () => {
+      document.removeEventListener("pointerdown", outside, true);
+      window.removeEventListener("scroll", away, true);
+      window.removeEventListener("wheel", away, true);
+      window.removeEventListener("resize", resized);
+      window.removeEventListener("blur", gone);
+    };
+  }, []);
+
+  const keys = (event: KeyboardEvent<HTMLDivElement>) => {
+    const rows = [
+      ...event.currentTarget.querySelectorAll<HTMLElement>("[role=menuitem]"),
+    ];
+    const index = rows.findIndex((row) => row === document.activeElement);
+    const go = (next: number) => {
+      event.preventDefault();
+      rows[(next + rows.length) % rows.length]?.focus();
+    };
+    switch (event.key) {
+      case "Escape":
+      case "Tab":
+        event.preventDefault();
+        event.stopPropagation();
+        onClose(true);
+        return;
+      case "ArrowDown":
+        go(index + 1);
+        return;
+      case "ArrowUp":
+        go(index < 0 ? rows.length - 1 : index - 1);
+        return;
+      case "Home":
+        go(0);
+        return;
+      case "End":
+        go(rows.length - 1);
+        return;
+      default:
+        if (event.key.length === 1 && /\S/u.test(event.key)) {
+          const letter = event.key.toLowerCase();
+          const order = [...rows.slice(index + 1), ...rows.slice(0, index + 1)];
+          const match = order.find((row) =>
+            row.textContent.trim().toLowerCase().startsWith(letter),
+          );
+          if (match) {
+            event.preventDefault();
+            match.focus();
+          }
+        }
+    }
+  };
+
+  return createPortal(
+    <div
+      ref={menu}
+      role="menu"
+      aria-label={`Actions for ${name ?? title}`}
+      className="context-menu"
+      onKeyDown={keys}
+      onContextMenu={(event) => {
+        event.preventDefault();
+      }}
+    >
+      <div className="context-menu-head" aria-hidden="true" title={title}>
+        {title}
+      </div>
+      {items.map(({ key, label, icon: Icon, run }) => (
+        <button
+          key={key}
+          type="button"
+          role="menuitem"
+          tabIndex={-1}
+          data-menu-item={key}
+          onClick={() => {
+            onClose(true);
+            run();
+          }}
+        >
+          {Icon && <Icon aria-hidden="true" size={15} strokeWidth={2} />}
+          <span>{label}</span>
+        </button>
+      ))}
+    </div>,
+    document.body,
+  );
+}

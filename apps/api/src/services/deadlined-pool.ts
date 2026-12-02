@@ -1,0 +1,46 @@
+import type pg from "pg";
+import { BoundedPool } from "./bounded-pool.js";
+
+const DEADLINED = Symbol("deadlined pool");
+export type DeadlinedPool = BoundedPool & { readonly [DEADLINED]: true };
+
+/** A statement Postgres has not finished in this long is cancelled with 57014. */
+export const STATEMENT_DEADLINE_MS = 5_000;
+/**
+ * The client's own deadline, a second later: a server that has stopped answering
+ * cannot cancel anything, so the client gives up on the statement itself.
+ */
+export const CLIENT_DEADLINE_MS = 6_000;
+
+/** pg handles idle errors; a checked-out client's socket can fail between statements too. */
+export function databasePool(config: pg.PoolConfig): BoundedPool {
+  const pool = new BoundedPool(config);
+  function checkedOutError(this: pg.PoolClient, error: Error): void {
+    // Keep the pool's existing logging and let pg reject work and discard the client on release.
+    pool.emit("error", error, this);
+  }
+  pool.on("acquire", (client) => client.on("error", checkedOutError));
+  pool.on("release", (_error, client) =>
+    client.removeListener("error", checkedOutError),
+  );
+  return pool;
+}
+
+/**
+ * A pool whose every statement has a deadline, for the calls a request waits on
+ * (the audit write, the rate-limit count). A locked table or a stalled server
+ * then fails the request, which is refused as unavailable, and does not hold it.
+ */
+export function deadlinedPool(
+  connectionString: string,
+  deadlineMs = STATEMENT_DEADLINE_MS,
+  clientDeadlineMs = CLIENT_DEADLINE_MS,
+): DeadlinedPool {
+  const pool = databasePool({
+    connectionString,
+    connectionTimeoutMillis: 2_000,
+    statement_timeout: deadlineMs,
+    query_timeout: clientDeadlineMs,
+  });
+  return Object.assign(pool, { [DEADLINED]: true as const });
+}

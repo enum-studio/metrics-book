@@ -1,0 +1,10 @@
+# Exports require a project's explicit allow for its dedicated sync account.
+# Viewer and admin data access never delegates permission to send.
+apiVersion: api.cerbos.dev/v1
+resourcePolicy:
+  resource: sync
+  version: default
+  rules:
+    - actions: [send]
+      effect: EFFECT_DENY
+      roles: [viewer, admin, agent_readonly]

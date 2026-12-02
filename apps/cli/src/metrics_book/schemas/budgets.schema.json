@@ -1,0 +1,132 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Project performance budgets",
+  "type": "object",
+  "required": ["format", "budgets"],
+  "additionalProperties": false,
+  "suggestion": "write a mapping with only format: 1 and a budgets list",
+  "properties": {
+    "format": {
+      "const": 1,
+      "suggestion": "set format to 1"
+    },
+    "budgets": {
+      "type": "array",
+      "maxItems": 100,
+      "errorMessage": "must be a list of at most 100 budgets",
+      "suggestion": "write budgets as a list of at most 100 entries",
+      "items": {
+        "$ref": "#/$defs/budget"
+      }
+    }
+  },
+  "$defs": {
+    "budget": {
+      "type": "object",
+      "required": ["name", "measure", "maximum"],
+      "additionalProperties": false,
+      "suggestion": "write a mapping with name, measure, maximum and only an optional selector",
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$",
+          "patternErrorMessage": "must be a snake_case name",
+          "suggestion": "use a name such as transform_wall_time"
+        },
+        "measure": {
+          "type": "string",
+          "enum": [
+            "transform_wall_ms",
+            "query_p95_ms",
+            "step_peak_rss_bytes",
+            "embedding_month_micro_usd"
+          ],
+          "errorMessage": "must be one of transform_wall_ms, query_p95_ms, step_peak_rss_bytes or embedding_month_micro_usd",
+          "suggestion": "use a listed measure"
+        },
+        "maximum": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "errorMessage": "must be a whole number of 0 or more",
+          "suggestion": "set maximum to an integer such as 0"
+        },
+        "selector": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^(?:\\*|[a-z][a-z0-9]*(?:_[a-z0-9]+)*)$",
+          "patternErrorMessage": "must be a snake_case dataset name or step name, or *",
+          "suggestion": "set selector to a dataset name for queries, or a step name or * for memory"
+        },
+        "template": {
+          "description": "Template provenance, retained on derived rules.",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "measure": {
+                "const": "query_p95_ms"
+              }
+            }
+          },
+          "then": {
+            "required": ["selector"],
+            "suggestion": "add selector with a dataset name"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "measure": {
+                "const": "step_peak_rss_bytes"
+              }
+            }
+          },
+          "then": {
+            "required": ["selector"],
+            "suggestion": "add selector with a step name or *"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "measure": {
+                "const": "query_p95_ms"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "selector": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$",
+                "patternErrorMessage": "must be a snake_case dataset name",
+                "suggestion": "replace selector with a dataset name such as ecommerce_sales"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "measure": {
+                "enum": ["transform_wall_ms", "embedding_month_micro_usd"]
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "required": ["selector"]
+            },
+            "errorMessage": "selector is forbidden for this measure",
+            "suggestion": "remove selector"
+          }
+        }
+      ]
+    }
+  }
+}

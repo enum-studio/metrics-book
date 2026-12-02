@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "access/domains.yml, project format 1",
+  "description": "The domains a project declares. A domain names an owner and decides access; a label never does (docs/decisions/access.md).",
+  "type": "object",
+  "required": ["domains"],
+  "additionalProperties": false,
+  "properties": {
+    "domains": {
+      "type": "object",
+      "maxProperties": 200,
+      "propertyNames": { "$ref": "#/$defs/name" },
+      "additionalProperties": {
+        "type": "object",
+        "required": ["owner"],
+        "additionalProperties": false,
+        "properties": {
+          "owner": {
+            "description": "Who answers for the domain: an email address or a team name. It becomes the dbt group's owner.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "pattern": "^\\S(.*\\S)?$",
+            "patternErrorMessage": "owner has no space at either end",
+            "suggestion": "Write the owner as an email address like hr@example.com."
+          },
+          "restricted": {
+            "description": "True keeps the domain closed to viewer and to every other domain's viewer. Default false.",
+            "type": "boolean",
+            "default": false,
+            "suggestion": "Write restricted: true or restricted: false, or leave it out."
+          },
+          "template": {
+            "description": "Set on a domain copied from a template.",
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*@[1-9][0-9]*$",
+            "patternErrorMessage": "template is the template and its major version, like ecommerce@1"
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,62}$",
+      "patternErrorMessage": "a domain is named in snake_case, 1 to 63 characters, like inventory",
+      "suggestion": "Use a snake_case name like inventory."
+    }
+  }
+}

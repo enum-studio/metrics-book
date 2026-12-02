@@ -1,0 +1,171 @@
+"""Warehouse coverage is a deliberate choice for every end-to-end module."""
+
+import importlib
+import os
+
+# Each case remains an xdist group inside its module's scheduled check.
+OWN_CASE_MODULES = ("test_own_source",)
+# Collection tests guard these counts when cases or warehouse coverage change.
+OWN_CASE_COUNTS = {"test_own_source": 16}
+
+MODULE_WAREHOUSES = {
+    "test_end_to_end": ("duckdb", "postgres"),
+    "test_dbt_memory_bound": ("duckdb",),
+    "test_semantic_filters": ("duckdb", "postgres"),
+    "policy_tags_security_test": ("duckdb", "postgres"),
+    "test_phase_7": ("duckdb", "postgres"),
+    "full_template_previews_security_test": ("postgres",),
+    "template_previews_security_test": ("duckdb",),
+    "preview_store_security_test": ("duckdb",),
+    "volume_previews_security_test": ("duckdb", "postgres"),
+    "test_phase_eight_screens": ("duckdb",),
+    "test_anfra_upgrade": ("duckdb",),
+    "test_upgrade_from_wheel": ("duckdb",),
+    "test_demo_project": ("duckdb",),
+    "test_conventions": ("duckdb",),
+    "test_own_source": ("duckdb", "postgres"),
+    "test_reverse_etl": ("duckdb", "postgres"),
+    "test_railway_images": ("duckdb",),
+    "test_anfra_upgrade_contract": ("duckdb",),
+    "test_anfra_grouped_upgrade_contract": ("duckdb",),
+    "test_phase_7_prepare": ("duckdb",),
+    "test_warning_sweep_mode": ("duckdb",),
+    "test_group_isolation": ("duckdb",),
+    "demo_flood_test": ("duckdb",),
+    "duckdb_scale_test": ("duckdb",),
+    "test_e2e_selection": ("duckdb",),
+}
+
+# Diagnostics supplies the deploy chain. Monitoring and ops have separate stacks.
+OPERATIONS_GROUPS = {
+    "ops": (
+        "test_ops_leaves_preserve_causes_and_refuse_viewers",
+        "test_encrypted_backups_restore_exact_counts_and_schedule_selects_latest",
+        "test_thirty_day_sql_and_backup_retention_use_real_artifacts",
+        "test_existing_named_volumes_are_repaired_before_rendering",
+        "test_removed_template_prunes_only_proven_unused_objects",
+    ),
+    "monitoring": (
+        "test_measured_budget_failure_reaches_cli_and_native_receiver",
+        "test_http_healthy_exporter_without_selected_samples_fails",
+        "test_native_profile_scrapes_real_key_and_public_health",
+        "test_native_missing_scrape_deadline_and_restart_alerts",
+    ),
+    "ops_diagnostics": ("test_ops_leaves_preserve_causes_and_refuse_viewers",),
+    "ops_prune": ("test_removed_template_prunes_only_proven_unused_objects",),
+}
+
+# Figures include setup. Main, previews and reverse ETL use planned
+# figures. Estimates for the remaining cuts await heavy-track timings;
+# other groups retain main's observations and plans.
+GROUP_SECONDS = {
+    "reverse_etl_legacy_duckdb": 500,  # Planned.
+    "reverse_etl_sync_duckdb": 700,  # Planned.
+    "reverse_etl_sync_postgres": 500,  # Planned.
+    "main_duckdb": 985,  # +140 s: the policy tags module, 139 s measured.
+    # On a Linux test VM: the four cases captured both engines on one publication in
+    # 1,503 s at dd7801540, including setup and teardown.
+    "anfra_upgrade_duckdb": 1500,
+    # Main planned 724 s from VM runs (3ca8ba69b), before removing the
+    # republish, bench and failed-catalog rounds. Refresh and diff stay.
+    "ops_duckdb": 590,  # Estimate: reduced rounds, not a measurement.
+    "monitoring_duckdb": 389,
+    "ops_diagnostics_postgres": 400,  # Estimate: keep refresh and deployed-SHA diff.
+    "ops_prune_postgres": 350,  # Estimate: no failed catalog chain.
+    # High: only volume_previews_security_test remains, unchanged.
+    "scale_1_postgres": 750,
+    "previews_postgres": 350,
+    # Estimate: scale 0.01, one monthly metric per dataset; +60 s, 57 s measured.
+    "sample_postgres": 510,
+    "scale_1_duckdb": 500,
+    "bootstrap_failure": 450,
+    "test_demo_project": 470,  # Observed: 465 s warm on the VM, 25 Nov 2026.
+    "test_upgrade_from_wheel": 400,
+    # Per case: 802 test seconds / 16 cases on the VM, warm, 25 Nov 2026,
+    # rounded up (1,224 before the older-project cut).
+    "test_own_source": 51,
+    "railway": 200,
+    "template_removal": 100,
+    # Observed: 222 cases in 28 s with 8 workers on the Mac, 24 Nov 2026.
+    "no_stack": 30,
+}
+
+
+def case_group(module: str, test: str) -> str:
+    """One case's xdist group. xdist reads a name ending in "]" as no group."""
+    return f"{module}::{test.replace('[', '_').replace(']', '')}"
+
+
+def group_seconds(group: str) -> int:
+    """A group's planned seconds; a case group takes its module's entry."""
+    return GROUP_SECONDS[group.split("::")[0]]
+
+
+def operations_group(test: str, warehouse: str) -> str:
+    return next(
+        group
+        for group, tests in OPERATIONS_GROUPS.items()
+        if test in tests and (group in {"ops", "monitoring"}) == (warehouse == "duckdb")
+    )
+
+
+def warehouses(module: str, test: str | None = None) -> tuple[str, ...]:
+    if module not in MODULE_WAREHOUSES:
+        raise ValueError(f"{module} must declare its warehouses in MODULE_WAREHOUSES")
+    if test is not None and module in {
+        "test_phase_7",
+        "test_reverse_etl",
+        "test_end_to_end",
+    }:
+        choices: dict[str, tuple[str, ...]] = importlib.import_module(
+            module
+        ).TEST_WAREHOUSES
+        if test not in choices:
+            raise ValueError(f"{module}::{test} must declare its warehouses")
+        return choices[test]
+    if module == "test_own_source" and test == (
+        "test_a_narrow_decimal_is_refused_by_mb_check"
+    ):
+        return ("postgres",)
+    if (module, test) in {
+        ("test_own_source", "test_null_filter_flags_fail_on_real_rows"),
+        ("test_semantic_filters", "test_child_copies_are_not_catalog_breakdowns"),
+    }:
+        return ("duckdb",)
+    if module == "test_semantic_filters" and test in {
+        "test_parent_copy_oracle",
+        "test_warning_queue_reports_pending_work",
+        "test_warning_shapes_oracle",
+        "test_existing_template_goldens",
+        "test_composite_breakdowns_match_marts",
+        "test_child_date_filter_keeps_total_but_dates_selects_the_day",
+        "test_fan_out_filter_names_the_relationship",
+    }:
+        # Golden values and member sets need the approved scale 0.1 sample.
+        restore = (
+            os.environ.get("MB_TEST_ROTATION") == "all"
+            and test != "test_parent_copy_oracle"
+        )
+        return MODULE_WAREHOUSES[module] if restore else ("duckdb",)
+    return MODULE_WAREHOUSES[module]
+
+
+def full_warning_sweep(requested: bool, warehouse: str) -> bool:
+    # The full numeric approval runs on DuckDB; Postgres keeps the number sample.
+    return requested and warehouse == "duckdb"
+
+
+def chain_scale(group: str) -> str:
+    # These groups prove that a chain publishes, not what it computes, and
+    # operations groups prove what an operation does to whatever was published.
+    if group in {"bootstrap_failure", "reverse_etl_legacy", *OPERATIONS_GROUPS}:
+        return "0.01"
+    if group == "sample" and os.environ.get("MB_TEST_ROTATION") != "all":
+        return "0.01"
+    return "1" if group == "scale_1" else "0.1"
+
+
+def monthly_metric_sample(metrics: dict[str, list[str]]) -> dict[str, list[str]]:
+    return {
+        dataset: [min(names)] if names else [] for dataset, names in metrics.items()
+    }

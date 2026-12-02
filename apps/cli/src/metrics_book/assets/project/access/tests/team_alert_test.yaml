@@ -1,0 +1,157 @@
+name: TeamAlerts
+principals:
+  editor:
+    id: editor
+    roles:
+      - finance
+  member:
+    id: member
+    roles:
+      - finance
+  departed:
+    id: editor
+    roles:
+      - other
+  admin:
+    id: admin
+    roles:
+      - admin
+      - finance
+  outsider:
+    id: outsider
+    roles:
+      - other
+resources:
+  finance:
+    kind: team_alert
+    id: finance
+    attr:
+      team: finance
+      editors:
+        - editor
+tests:
+  - name: editor
+    input:
+      principals:
+        - editor
+      resources:
+        - finance
+      actions:
+        - view
+        - mute
+        - create
+        - update
+        - pause
+        - resume
+        - delete
+    expected:
+      - principal: editor
+        resource: finance
+        actions:
+          view: EFFECT_ALLOW
+          mute: EFFECT_ALLOW
+          create: EFFECT_ALLOW
+          update: EFFECT_ALLOW
+          pause: EFFECT_ALLOW
+          resume: EFFECT_ALLOW
+          delete: EFFECT_ALLOW
+  - name: member
+    input:
+      principals:
+        - member
+      resources:
+        - finance
+      actions:
+        - view
+        - mute
+        - create
+        - update
+        - pause
+        - resume
+        - delete
+    expected:
+      - principal: member
+        resource: finance
+        actions:
+          view: EFFECT_ALLOW
+          mute: EFFECT_ALLOW
+          create: EFFECT_DENY
+          update: EFFECT_DENY
+          pause: EFFECT_DENY
+          resume: EFFECT_DENY
+          delete: EFFECT_DENY
+  - name: departed
+    input:
+      principals:
+        - departed
+      resources:
+        - finance
+      actions:
+        - view
+        - mute
+        - create
+        - update
+        - pause
+        - resume
+        - delete
+    expected:
+      - principal: departed
+        resource: finance
+        actions:
+          view: EFFECT_DENY
+          mute: EFFECT_DENY
+          create: EFFECT_DENY
+          update: EFFECT_DENY
+          pause: EFFECT_DENY
+          resume: EFFECT_DENY
+          delete: EFFECT_DENY
+  - name: admin
+    input:
+      principals:
+        - admin
+      resources:
+        - finance
+      actions:
+        - view
+        - mute
+        - create
+        - update
+        - pause
+        - resume
+        - delete
+    expected:
+      - principal: admin
+        resource: finance
+        actions:
+          view: EFFECT_ALLOW
+          mute: EFFECT_ALLOW
+          create: EFFECT_DENY
+          update: EFFECT_DENY
+          pause: EFFECT_DENY
+          resume: EFFECT_DENY
+          delete: EFFECT_DENY
+  - name: outsider
+    input:
+      principals:
+        - outsider
+      resources:
+        - finance
+      actions:
+        - view
+        - mute
+        - create
+        - update
+        - pause
+        - resume
+        - delete
+    expected:
+      - principal: outsider
+        resource: finance
+        actions:
+          view: EFFECT_DENY
+          mute: EFFECT_DENY
+          create: EFFECT_DENY
+          update: EFFECT_DENY
+          pause: EFFECT_DENY
+          resume: EFFECT_DENY
+          delete: EFFECT_DENY

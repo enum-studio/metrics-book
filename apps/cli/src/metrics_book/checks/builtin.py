@@ -1,0 +1,453 @@
+"""The checks every checkout has, by area; the scanners are the ones `--all` adds.
+
+A command is written as one string, with `{files}`, `{python_package}` or
+`{node_package}` where the changed files go (see registry.Check). `{python}` is
+the interpreter mb runs in and `{config}` the folder of configs mb ships, for the
+tools that read mb's own configuration.
+metrics_book.checks.tools says where each scanner runs from.
+
+The registry leaves out the checks a project turns off, so nothing here reads
+the stack.yml.
+"""
+
+from collections.abc import Callable
+from pathlib import Path
+
+from metrics_book.assets import ASSETS
+from metrics_book.checks.files import (
+    in_node_repository,
+    is_dbt_sql,
+    is_node_package_input,
+    is_prettier_file,
+    is_python,
+    is_python_package_input,
+    is_script,
+    is_stack_input,
+    is_test_fixture,
+    is_workflow,
+    is_yaml,
+    package_of,
+)
+from metrics_book.checks.registry import AGENT_EVALS_CHECK, Check, register
+from metrics_book.checks.semgrep import process_report
+from metrics_book.checks.services import API_TEST_STACK
+from metrics_book.checks.site_pages import DOCS_DIST
+from metrics_book.checks.tools import PRETTIER, RUFF_FORMAT, TRIVY_CANARY, words
+from metrics_book.checks.verdict import trivy_report
+
+
+def is_linted_dbt_sql(path: Path) -> bool:
+    """sqlfluff renders a model with dbt, so it lints SQL in a dbt project; a
+    template's files are linted where they are installed, in examples/ecommerce."""
+    return (
+        (is_dbt_sql(path) or path.name == "dbt_project.yml")
+        and package_of(path, "dbt_project.yml", root_counts=True) is not None
+        and not is_test_fixture(path)
+    )
+
+
+AGENT_EVALS = Path("apps/cli/tests/agent_evals")
+
+
+def is_agent_evals_input(path: Path) -> bool:
+    return (
+        is_python_package_input(path)
+        and path.is_relative_to("apps/cli")
+        and Path("apps/cli/pyproject.toml").is_file()
+    )
+
+
+# agent_evals files that tests outside the folder read, with those tests. A change
+# to one plans them, because the `pytest apps/cli` check leaves the folder out.
+AGENT_EVALS_READERS: dict[Path, tuple[Path, ...]] = {
+    AGENT_EVALS / "grader_support.py": (
+        Path("apps/cli/tests/check/subprocess_data_flow_security_test.py"),
+    ),
+    AGENT_EVALS / "verdict_security_test.py": (
+        Path("apps/cli/tests/check/test_docker_selection.py"),
+    ),
+}
+
+
+# Tests in agent_evals that guard other code, each as one node: the whole file
+# starts Docker graders. A change to a listed input (a file, or a folder for its
+# Python files) plans that node. The registry test asserts the grader names a
+# phase for every registered check, and a check can be registered in any module
+# of the checks folder.
+AGENT_EVALS_NODES: tuple[tuple[tuple[Path, ...], Path, str], ...] = (
+    (
+        (
+            Path("apps/cli/src/metrics_book/checks"),
+            Path("apps/cli/src/metrics_book/agent_evals/grading.py"),
+        ),
+        AGENT_EVALS / "verdict_security_test.py",
+        "test_check_phases_cover_registry",
+    ),
+)
+
+
+def is_pytest_input(path: Path) -> bool:
+    return is_python_package_input(path) and (
+        not path.is_relative_to(AGENT_EVALS) or path in AGENT_EVALS_READERS
+    )
+
+
+TEST_REPORTER = Path(__file__).with_name("failure-reporter.mjs")
+
+# mypy and pytest read the package they check, so they run from its own
+# environment; the Python tools below run from mb's.
+CHECKS: tuple[tuple[str, str, str, Callable[[Path], bool]], ...] = (
+    (
+        "ruff_check",
+        "python",
+        "{python} -m ruff check --no-cache --config {config}/ruff_config.toml {files}",
+        is_python,
+    ),
+    ("ruff_format", "python", f"{RUFF_FORMAT} --check {{files}}", is_python),
+    # Each package keeps its own cache: concurrent runs on one SQLite cache crash
+    # mypy with an internal error.
+    (
+        "mypy",
+        "python",
+        "uv run --frozen mypy --strict --cache-dir {python_package}/.mypy_cache "
+        "{python_package}/src",
+        is_python,
+    ),
+    (
+        "pytest",
+        "python",
+        "uv run --frozen pytest -q {python_package}",
+        is_pytest_input,
+    ),
+    (
+        "dbt_project_layout",
+        "sql",
+        "{python} -m metrics_book.dbt_rules.projects",
+        lambda _: Path("stack.yml").is_file(),
+    ),
+    (
+        "sqlfmt",
+        "sql",
+        "{python} -m metrics_book.dbt_rules.format --check -- {files}",
+        is_dbt_sql,
+    ),
+    (
+        "sqlfluff_lint",
+        "sql",
+        # sqlfluff renders dbt's macros with dbt, which needs a profile, so it runs
+        # through the module that sets one up and lints with only mb's config. The
+        # dialect is the warehouse's, on the command line over the config's.
+        "{python} -m metrics_book.dbt_rules.lint --format-check "
+        "--config {config}/sqlfluff.cfg --dialect {sql_dialect} -- {files}",
+        is_linted_dbt_sql,
+    ),
+    # The TypeScript tools need the node_modules of a root package.json, which a
+    # project made by mb init has none of: there is nothing for them to read.
+    (
+        "prettier_check",
+        "typescript",
+        f"{PRETTIER} --check {{files}}",
+        in_node_repository(is_prettier_file),
+    ),
+    # eslint's own config decides what it lints; a file it ignores, such as a
+    # semgrep rule's fixture, is no warning.
+    (
+        "eslint",
+        "typescript",
+        "pnpm exec eslint --no-warn-ignored {files}",
+        in_node_repository(is_script),
+    ),
+    (
+        "tsc",
+        "typescript",
+        "pnpm --dir {node_package} exec tsc --noEmit",
+        in_node_repository(is_node_package_input),
+    ),
+    (
+        "vitest",
+        "typescript",
+        "pnpm --dir {node_package} exec vitest run",
+        in_node_repository(is_node_package_input),
+    ),
+    ("stack_tests", "python", "uv run --frozen pytest -q stack/tests", is_stack_input),
+    (
+        "yamllint",
+        "yaml",
+        "{python} -m yamllint --config-file {config}/yamllint.yml {files}",
+        is_yaml,
+    ),
+)
+
+
+# Match the lockfile preset in osv-scanner v2.7.1 and its pinned Scalibr extractors.
+LOCKFILES = frozenset(
+    [
+        "conan.lock",
+        "package_config.json",
+        "pubspec.lock",
+        "mix.lock",
+        "go.mod",
+        "cabal.project.freeze",
+        "stack.yaml.lock",
+        "buildscript-gradle.lockfile",
+        "gradle.lockfile",
+        "verification-metadata.xml",
+        "pom.xml",
+        "bun.lock",
+        "package-lock.json",
+        "npm-shrinkwrap.json",
+        "pnpm-lock.yaml",
+        "yarn.lock",
+        "packages.config",
+        "packages.lock.json",
+        "composer.lock",
+        "Pipfile.lock",
+        "poetry.lock",
+        "pdm.lock",
+        "pylock.toml",
+        "uv.lock",
+        "renv.lock",
+        "Gemfile.lock",
+        "gems.locked",
+        "Cargo.lock",
+        "Package.resolved",
+        "Directory.Packages.props",
+        "Directory.Build.props",
+        "osv-scanner-custom.json",
+    ]
+)
+
+# Keep both check names for checks.off compatibility; neither reads project rules.
+OWN_SEMGREP_RULES = Path(".semgrep")
+CORE_SEMGREP_RULES = ASSETS / "semgrep"
+PINNED_SEMGREP_RULES = ("--config", str(ASSETS / "semgrep_rules.json"))
+# Semgrep would start one worker per engine CPU while counting as one slot. A
+# fixed count keeps its share of the run honest; the dataflow retry still runs
+# its timed-out files alone with --jobs=1.
+SEMGREP_JOBS = 8
+SEMGREP = (
+    "semgrep",
+    "scan",
+    "--jobs",
+    str(SEMGREP_JOBS),
+    "--error",
+    "--metrics",
+    "off",
+    "--timeout",
+    "600",
+    "--timeout-threshold",
+    "1",
+    "--max-target-bytes",
+    "0",
+    "--json",
+)
+
+
+def every_file(path: Path) -> bool:
+    return True
+
+
+def is_lockfile(path: Path) -> bool:
+    return (
+        path.name in LOCKFILES
+        or path.name.endswith((".deps.json", ".csproj", ".vbproj", ".fsproj"))
+        or ("requirements" in path.name and path.suffix == ".txt")
+        or path.match("pylock.*.toml")
+        or path.as_posix()
+        in {
+            "lib/apk/db/installed",
+            "var/lib/apk/db/installed",
+            "usr/lib/apk/db/installed",
+            "var/lib/dpkg/status",
+            "usr/lib/opkg/status",
+        }
+        or (
+            path.as_posix().startswith("var/lib/dpkg/status.d/")
+            and not path.name.endswith(".md5sums")
+        )
+    )
+
+
+def is_zizmor_input(path: Path) -> bool:
+    return is_workflow(path) or path.name in {
+        "action.yml",
+        "action.yaml",
+        "dependabot.yml",
+        "dependabot.yaml",
+        ".pre-commit-config.yml",
+        ".pre-commit-config.yaml",
+        ".pre-commit-hooks.yml",
+        ".pre-commit-hooks.yaml",
+    }
+
+
+def has_own_semgrep_rules(path: Path) -> bool:
+    return OWN_SEMGREP_RULES.is_dir()
+
+
+def lacks_own_semgrep_rules(path: Path) -> bool:
+    return not OWN_SEMGREP_RULES.is_dir()
+
+
+# A scanner applies when a file it reads is there: zizmor stops with
+# "no inputs collected" in a repository that has none, and
+# osv-scanner stops on a lockfile it is named that does not exist.
+SCANNERS: tuple[tuple[str, str, Callable[[Path], bool]], ...] = (
+    (
+        "gitleaks_tree",
+        "gitleaks dir --config {config}/gitleaks_config.toml "
+        "--redact --no-banner --no-color .",
+        every_file,
+    ),
+    (
+        "gitleaks_history",
+        "gitleaks git --config {config}/gitleaks_history.toml "
+        "--redact --no-banner --no-color .",
+        every_file,
+    ),
+    (
+        "osv_scanner",
+        "osv-scanner scan source --config {config}/osv_scanner.toml -- {files}",
+        is_lockfile,
+    ),
+    (
+        "trivy_config",
+        "trivy config --config {config}/trivy_config.yaml --exit-code 1 "
+        "--format json --include-non-failures .",
+        every_file,
+    ),
+    (
+        "trivy_image",
+        "{python} -m metrics_book.checks.image_scan",
+        every_file,
+    ),
+    (
+        "zizmor",
+        "zizmor --config {config}/zizmor.yml "
+        "--strict-collection --no-ignores -- {files}",
+        is_zizmor_input,
+    ),
+)
+
+
+# The runner suite's workers own their Postgres servers; apps/api shares the
+# docs build output with site_pages.
+TEST_RESOURCES = {
+    Path("stack/runner"): frozenset({"runner-postgres"}),
+    # docs_security_test.ts builds apps/docs/dist, as site_pages does.
+    Path("apps/api"): frozenset({DOCS_DIST}),
+}
+
+# The suites that borrow the checkout's API test stack (apps/api/test/compose.yml).
+TEST_SERVICES = {
+    package: frozenset({API_TEST_STACK})
+    for package in (
+        Path("apps/cli"),
+        Path("apps/api"),
+        Path("apps/web"),
+        Path("stack/runner"),
+    )
+}
+
+for name, area, command, applies_to in CHECKS:
+    argv = words(command)
+    if name == "vitest":
+        argv += ("--reporter=default", f"--reporter={TEST_REPORTER}")
+    register(
+        Check(
+            name,
+            area,
+            argv,
+            applies_to,
+            existing_files_only="{files}" in command,
+            # dbt deps replaces packages that the other harness checks are parsing.
+            resources=frozenset({"dbt-packages"})
+            if name == "sqlfluff_lint"
+            else frozenset(),
+            # Every check that runs dbt waits for the groups check, so dbt's own
+            # error on an undefined group never comes first.
+            after=frozenset({"domains_groups"})
+            if name == "sqlfluff_lint"
+            else frozenset(),
+            package_resources=TEST_RESOURCES if name in {"pytest", "vitest"} else {},
+            package_services=TEST_SERVICES if name in {"pytest", "vitest"} else {},
+            package_ignores={Path("apps/cli"): (AGENT_EVALS,)}
+            if name == "pytest"
+            else {},
+        )
+    )
+
+register(
+    Check(
+        AGENT_EVALS_CHECK,
+        "python",
+        words(f"uv run --frozen pytest -q {AGENT_EVALS.as_posix()}"),
+        is_agent_evals_input,
+        services=frozenset({API_TEST_STACK}),
+    )
+)
+
+for name, command, applies_to in SCANNERS:
+    arguments = words(command)
+    if name == "trivy_config":
+        arguments += (str(TRIVY_CANARY),)
+    if name == "gitleaks_history":
+        arguments += (
+            "--log-opts",
+            "--full-history --all --diff-filter=tuxdb "
+            "--text --no-ext-diff --no-textconv",
+        )
+    register(
+        Check(
+            name,
+            "scanners",
+            arguments,
+            applies_to,
+            needs_all=True,
+            required=True,
+            existing_files_only="{files}" in command,
+            postprocess=trivy_report if name == "trivy_config" else None,
+        )
+    )
+
+register(
+    Check(
+        "osv_python_packages",
+        "scanners",
+        words("osv-scanner scan source --lockfile=requirements.txt:{files}"),
+        lambda path: path.as_posix().endswith("pipelines/requirements.lock"),
+        needs_all=True,
+        group="osv_scanner",
+        existing_files_only=True,
+        required=True,
+    )
+)
+
+# Written as argv rather than one string: the path to mb's copy of the rules may
+# hold a space.
+register(
+    Check(
+        "semgrep",
+        "scanners",
+        (*SEMGREP, *PINNED_SEMGREP_RULES),
+        has_own_semgrep_rules,
+        needs_all=True,
+        required=True,
+        postprocess=process_report,
+        weight=SEMGREP_JOBS,
+    )
+)
+register(
+    Check(
+        "semgrep_core_rules",
+        "scanners",
+        (*SEMGREP, *PINNED_SEMGREP_RULES),
+        lacks_own_semgrep_rules,
+        needs_all=True,
+        required=True,
+        postprocess=process_report,
+        weight=SEMGREP_JOBS,
+        # The group name also refuses attempts to disable either variant.
+        group="semgrep",
+    )
+)

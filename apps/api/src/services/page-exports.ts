@@ -1,0 +1,684 @@
+import { enterAnonymousPageExport } from "../http/anonymous-limits.js";
+import { CURRENT_CATALOG, authorizedAlertSource } from "./alert-source.js";
+import { publishedRowPolicies, rowScopeFingerprint } from "./row-scope.js";
+import {
+  exportFilters,
+  exportCatalogDatasets,
+  withParameter,
+} from "./page-export-scope.js";
+import type { CatalogAlertRule } from "../access/page-catalog.js";
+import type { CatalogService } from "./catalog.js";
+import type { Pool } from "pg";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { and, eq, gt, sql } from "drizzle-orm";
+import { pageFilters } from "@metrics-book/charts/page-filters";
+import { pageExport } from "../db/schema.js";
+import { randomUUID } from "node:crypto";
+import type { Authorizer } from "../access/authorize.js";
+import type { Principal } from "../access/principal.js";
+import type { AuditLog } from "../audit/audit-log.js";
+import { pageExportPeriods } from "./page-export-periods.js";
+import { recordDatasets } from "./records.js";
+import { pageAlertNames, pageDatasets, pageRecordScopes } from "./pages.js";
+import { visibleDatasets } from "./visibility.js";
+import { invalidName } from "./audit-name.js";
+import type { DatasetCatalog } from "./query.js";
+import type { createPageService } from "./pages.js";
+import type { createPageMarkdown } from "./page-markdown.js";
+import { ServiceError, unavailable, notFound } from "./query.js";
+import {
+  PAGE_EXPORT_REFUSAL,
+  recheckStoredMasking,
+  StoredMaskingChanged,
+} from "./query-masking.js";
+import type { MaskingAudit } from "../access/policy-tags.js";
+
+export type ExportInput = {
+  format: "present" | "markdown" | "pdf" | "pptx";
+  filters?: Record<string, string | string[]>;
+  parameter?: string;
+  theme?: "light" | "dark";
+};
+
+export function createPageExports(deps: {
+  pool?: Pool;
+  gitSha: string;
+  metricCatalog?: Pick<
+    CatalogService,
+    "getMetric" | "getDataset" | "catalogTree"
+  >;
+  weekStarts?: string;
+  now?: () => Date;
+  alertRules?: readonly CatalogAlertRule[];
+  datasets: DatasetCatalog;
+  pageService: ReturnType<typeof createPageService>;
+  authorizer: Authorizer;
+  audit: AuditLog;
+  pageMarkdown: ReturnType<typeof createPageMarkdown>;
+}) {
+  const operations = {
+    async get(
+      principal: Principal,
+      id: string,
+      requestId: string = randomUUID(),
+    ) {
+      if (!deps.pool) throw unavailable();
+      if (principal.kind !== "person" || principal.impersonation) {
+        try {
+          await deps.audit.record({
+            principal,
+            requestId,
+            action: "export",
+            resource: { kind: "page_export", id },
+            decision: "deny",
+            status: "not_found",
+          });
+        } catch (cause) {
+          throw unavailable(cause);
+        }
+        throw notFound("not_found");
+      }
+      const [row] = await drizzle(deps.pool)
+        .select({
+          id: pageExport.id,
+          page: pageExport.page,
+          status: pageExport.status,
+          format: pageExport.format,
+          reason: pageExport.reason,
+          datasets: pageExport.datasets,
+          requiredFilters: pageExport.requiredFilters,
+          masking: pageExport.masking,
+          answers: pageExport.answers,
+        })
+        .from(pageExport)
+        .where(
+          and(
+            eq(pageExport.id, id),
+            eq(pageExport.requestedBy, principal.id),
+            gt(pageExport.expiresAt, sql`now()`),
+          ),
+        );
+      let failure: ServiceError | undefined;
+      let alertGeneration: string | undefined;
+      let masking: MaskingAudit | null = null;
+      try {
+        if (!row) throw notFound("not_found");
+        const resolved = await deps.pageService.resolvePage(
+          principal,
+          row.page,
+        );
+        if (!resolved.page.exports.some((format) => format === row.format))
+          throw notFound("not_found");
+        if (
+          !(await deps.pageService.allows(principal, "export", resolved.page))
+        )
+          throw notFound("not_found");
+        const livePolicies = await publishedRowPolicies(
+          deps.pool,
+          deps.datasets,
+          row.datasets,
+        );
+        if ([...livePolicies.values()].some((policy) => !policy.matches))
+          throw notFound("not_found");
+        const scopes = exportFilters.parse(row.requiredFilters);
+        const pinned = scopes.find((scope) => "catalog_datasets" in scope);
+        if (
+          !pinned ||
+          row.datasets.some(
+            (dataset) =>
+              (pinned.row_scopes[dataset] ?? null) !==
+              rowScopeFingerprint(deps.datasets, principal, dataset),
+          )
+        )
+          throw notFound("not_found");
+        if (
+          !pinned.alert_receipts ||
+          Object.keys(pinned.alert_receipts).length !==
+            Object.keys(pinned.alert_sources).length
+        )
+          throw notFound("not_found");
+        for (const [name, primary] of Object.entries(pinned.alert_sources)) {
+          const rule = deps.alertRules?.find((r) => r.name === name);
+          if (!rule || rule.metric.dataset !== primary)
+            throw notFound("not_found");
+          const source = await authorizedAlertSource(
+            deps.pool,
+            deps.datasets,
+            deps.gitSha,
+            rule,
+            deps.authorizer,
+            principal,
+          );
+          if (
+            !source ||
+            source.receipt !== pinned.alert_receipts[name] ||
+            !source.datasets.every((ds) => row.datasets.includes(ds)) ||
+            (alertGeneration && alertGeneration !== source.generation)
+          )
+            throw notFound("not_found");
+          alertGeneration = source.generation;
+        }
+        const described = new Set(
+          await visibleDatasets(deps.authorizer, deps.datasets, principal),
+        );
+        if (!pinned.catalog_datasets.every((name) => described.has(name)))
+          throw notFound("not_found");
+        const attachments = Object.entries(pinned.attachment_sources ?? {});
+        const recordTypes = scopes.flatMap((scope) =>
+          "record_type" in scope ? [scope.record_type] : [],
+        );
+        if (recordTypes.length) {
+          const currentPage = await deps.pageService.getPage(
+            principal,
+            row.page,
+            requestId,
+          );
+          const readable = new Map(
+            currentPage.record_types.map((type) => [type.name, type]),
+          );
+          if (!recordTypes.every((type) => readable.has(type)))
+            throw notFound("not_found");
+          for (const [name, historical] of Object.entries(
+            pinned.record_sources,
+          )) {
+            const type = readable.get(name);
+            if (!type?.entity) throw notFound("not_found");
+            const current = await recordDatasets(deps.pool, type);
+            if (
+              !current.length ||
+              current.some((dataset) => !historical.includes(dataset))
+            )
+              throw notFound("not_found");
+          }
+          for (const [name, metrics] of attachments) {
+            const type = readable.get(name);
+            if (type?.attach === undefined) throw notFound("not_found");
+            for (const [metric, historical] of Object.entries(metrics)) {
+              if (
+                type.attach.metrics !== "any" &&
+                !type.attach.metrics.some(
+                  (ref) =>
+                    ref.metric === metric && historical.includes(ref.dataset),
+                )
+              )
+                throw notFound("not_found");
+              const current = await recordDatasets(deps.pool, type, { metric });
+              if (
+                current.length === 0 ||
+                current.some((dataset) => !historical.includes(dataset))
+              )
+                throw notFound("not_found");
+            }
+          }
+        }
+        // A role change after rendering must not release old numbers.
+        const current = new Set(
+          await visibleDatasets(
+            deps.authorizer,
+            deps.datasets,
+            principal,
+            "query",
+          ),
+        );
+        if (!row.datasets.every((dataset) => current.has(dataset)))
+          throw notFound("not_found");
+        // A tag the rendered file shows in the clear that is masked for the
+        // requester now refuses its release, as a stored answer's read does.
+        // Only a finished file is about to be released: a queued or running
+        // export answers 202, and a failed one releases nothing. The decision
+        // is the one the database folded together as each answer was stored;
+        // an answer gone since, a page that queried data and kept no answer,
+        // or a catalog that places tags differently, makes every tag of the
+        // catalog count as shown in the clear. A file that read no data, of
+        // text alone for one, has no tag to recheck.
+        const queried =
+          pinned.query_datasets.length > 0 ||
+          Object.keys(pinned.alert_sources).length > 0 ||
+          row.answers.length > 0;
+        if (row.status === "done" && queried) {
+          const kept = await deps.pool.query<{ id: string }>(
+            "select id from query_result where id = any($1::uuid[]) and page_export_id = $2 and expires_at > now()",
+            [row.answers, row.id],
+          );
+          masking = await recheckStoredMasking({
+            db: deps.pool,
+            authorizer: deps.authorizer,
+            principal,
+            stored: row.masking,
+            intact: kept.rows.length === new Set(row.answers).size,
+            columns: [],
+            refusal: PAGE_EXPORT_REFUSAL,
+            unavailable,
+          });
+        }
+      } catch (cause) {
+        if (cause instanceof StoredMaskingChanged) masking = cause.audit;
+        failure = cause instanceof ServiceError ? cause : unavailable(cause);
+      }
+      try {
+        await deps.audit.record({
+          principal,
+          requestId,
+          action: "export",
+          resource: { kind: "page_export", id },
+          decision: failure ? "deny" : "allow",
+          status: failure?.code ?? "decided",
+          ...(masking && { masking }),
+        });
+      } catch (cause) {
+        throw unavailable(cause);
+      }
+      if (failure) throw failure;
+      if (!row) throw notFound("not_found");
+      const [file] = await drizzle(deps.pool)
+        .select({ file: pageExport.file })
+        .from(pageExport)
+        .where(
+          and(
+            eq(pageExport.id, id),
+            eq(pageExport.status, "done"),
+            gt(pageExport.expiresAt, sql`now()`),
+            alertGeneration
+              ? sql`${alertGeneration}::uuid=(select id from (${sql.raw(CURRENT_CATALOG)}) c)`
+              : undefined,
+          ),
+        );
+      // Only a row that was done when the recheck began releases its file: a
+      // poll that crosses page_export_finish got no recheck of the file.
+      if (row.status !== "done") return { ...row, file: null };
+      if (!file) throw notFound("not_found");
+      return { ...row, file: file.file };
+    },
+    async list(principal: Principal, requestId?: string) {
+      const shell = await deps.pageService.getShell(principal, requestId);
+      return {
+        pages: shell.groups.flatMap((group) =>
+          group.pages
+            .filter((page) => !("app" in page))
+            .flatMap((page) => [
+              {
+                path: page.path,
+                title: page.title,
+                parent: null,
+                link: `/pages/${page.path}`,
+              },
+              ...page.subpages.map((sub) => ({
+                path: sub.path,
+                title: sub.title,
+                parent: page.path,
+                link: `/pages/${sub.path}`,
+              })),
+            ]),
+        ),
+      };
+    },
+    async export(
+      principal: Principal,
+      path: string,
+      input: ExportInput,
+      requestId: string = randomUUID(),
+      responseSignal?: AbortSignal,
+    ) {
+      const resolved = await deps.pageService
+        .resolvePage(principal, path)
+        .catch(async (cause: unknown) => {
+          const failure =
+            cause instanceof ServiceError ? cause : unavailable(cause);
+          try {
+            await deps.audit.record({
+              principal,
+              requestId,
+              action: "export",
+              resource: { kind: "page", id: invalidName(path) },
+              decision: "deny",
+              status: failure.code,
+            });
+          } catch (error) {
+            throw unavailable(error);
+          }
+          throw failure;
+        });
+      const page = resolved.page;
+      let failure: ServiceError | undefined;
+      try {
+        if (
+          principal.kind === "anonymous" &&
+          (input.format === "pdf" || input.format === "pptx")
+        )
+          throw new ServiceError(
+            403,
+            "forbidden",
+            "File exports require your own sign-in.",
+          );
+        if (!page.exports.includes(input.format))
+          throw new ServiceError(
+            403,
+            "pages.export_off",
+            "This format is switched off for this page.",
+            undefined,
+            {
+              field: "format",
+              value: input.format,
+              rule: "Use a format in the page's exports.",
+              suggestion: JSON.stringify(page.exports),
+            },
+          );
+        // A sub page exports only when its parent does too.
+        if (!(await deps.pageService.allows(principal, "export", page)))
+          throw new ServiceError(
+            403,
+            "forbidden",
+            "This page cannot be exported.",
+          );
+      } catch (cause) {
+        failure = cause instanceof ServiceError ? cause : unavailable(cause);
+      }
+      try {
+        await deps.audit.record({
+          principal,
+          requestId,
+          action: "export",
+          resource: { kind: "page", id: `page:${page.path}` },
+          decision: failure ? "deny" : "allow",
+          status: failure?.code ?? "decided",
+        });
+      } catch (cause) {
+        throw unavailable(cause);
+      }
+      if (failure) throw failure;
+      if (input.format === "present") {
+        const concrete =
+          input.parameter && page.parameter
+            ? withParameter(path, page.parameter, input.parameter)
+            : path;
+        // Validate a supplied entity path without reading any data for it.
+        if (concrete !== path)
+          await deps.pageService.resolvePage(principal, concrete);
+        return { format: "present" as const, page: concrete };
+      }
+      const answer = await deps.pageService.getPage(principal, path, requestId);
+      const allowed = new Set(
+        await visibleDatasets(
+          deps.authorizer,
+          deps.datasets,
+          principal,
+          "query",
+        ),
+      );
+      answer.sections = answer.sections.flatMap((section) => {
+        const blocks = section.blocks.filter((block) => {
+          const inputs = Object.values(block)[0];
+          return (
+            (inputs?.exports ?? page.exports).includes(input.format) &&
+            pageDatasets(block).every((dataset) => allowed.has(dataset))
+          );
+        });
+        return blocks.length ? [{ ...section, blocks }] : [];
+      });
+      if (input.format === "pdf" || input.format === "pptx") {
+        if (!deps.pool || !deps.metricCatalog) throw unavailable();
+        if (
+          principal.kind !== "person" ||
+          !principal.connection ||
+          principal.impersonation ||
+          principal.page_export
+        )
+          throw new ServiceError(
+            403,
+            "forbidden",
+            "Page exports require your own sign-in.",
+          );
+        const connection = principal.connection;
+        const concrete =
+          input.parameter && page.parameter
+            ? withParameter(path, page.parameter, input.parameter)
+            : path;
+        const referenceDate = (deps.now?.() ?? new Date())
+          .toISOString()
+          .slice(0, 10);
+        const applied = pageFilters(
+          answer.filter_definitions ?? [],
+          input.filters ?? {},
+          {
+            today: referenceDate,
+            weekStarts: deps.weekStarts ?? "monday",
+            shown: page.filters,
+          },
+        );
+        const required: object[] = [...applied.input.filters];
+        if (answer.parameter !== null)
+          required.push({
+            field: answer.parameter.dimension,
+            operator: "is",
+            values: [input.parameter ?? answer.parameter.value],
+          });
+        const datasets = [
+          ...new Set(
+            answer.sections.flatMap((section) =>
+              section.blocks.flatMap(pageDatasets),
+            ),
+          ),
+        ];
+        const queryDatasets = datasets.filter((dataset) =>
+          allowed.has(dataset),
+        );
+        const alertSources = new Map<string, string>();
+        const alertReceipts = new Map<string, string>();
+        const recordSources = new Map<string, string[]>();
+        const attachmentSources = new Map<string, string[]>();
+        const described = await visibleDatasets(
+          deps.authorizer,
+          deps.datasets,
+          principal,
+        );
+        const alertNames = answer.sections.flatMap((section) =>
+          section.blocks.flatMap(pageAlertNames),
+        );
+        if (alertNames.length) {
+          for (const rule of deps.alertRules ?? []) {
+            if (!alertNames.includes(rule.name)) continue;
+            const source = await authorizedAlertSource(
+              deps.pool,
+              deps.datasets,
+              deps.gitSha,
+              rule,
+              deps.authorizer,
+              principal,
+            );
+            if (!source || !source.datasets.every((ds) => allowed.has(ds)))
+              continue;
+            alertSources.set(rule.name, rule.metric.dataset);
+            alertReceipts.set(rule.name, source.receipt);
+            for (const ds of source.datasets)
+              if (!datasets.includes(ds)) datasets.push(ds);
+          }
+          required.push({ alert_rules: [...alertSources.keys()] });
+        }
+        for (const section of answer.sections)
+          for (const scope of section.blocks.flatMap(pageRecordScopes))
+            required.push({
+              ...scope,
+              ...(answer.parameter
+                ? { entity_key: input.parameter ?? answer.parameter.value }
+                : {}),
+            });
+        // Records can carry data from datasets absent from the page's metrics.
+        // Pin those memberships too, so a later download rechecks their access.
+        for (const scope of required) {
+          if (
+            !("record_type" in scope) ||
+            typeof scope.record_type !== "string"
+          )
+            continue;
+          const type = answer.record_types.find(
+            (entry) => entry.name === scope.record_type,
+          );
+          if (!type) throw notFound("not_found");
+          const memberships = await recordDatasets(deps.pool, type);
+          recordSources.set(type.name, memberships);
+          for (const dataset of memberships) {
+            if (!allowed.has(dataset)) throw notFound("not_found");
+            if (!datasets.includes(dataset)) datasets.push(dataset);
+          }
+        }
+        const annotation = answer.record_types.find(
+          (type) => type.name === "annotation",
+        );
+        if (annotation?.attach !== undefined) {
+          const attach = annotation.attach;
+          const trendMetrics = new Set(
+            answer.sections.flatMap((section) =>
+              section.blocks.flatMap(({ trend }) =>
+                !trend || trend.annotations === false
+                  ? []
+                  : (trend.metrics ?? []).flatMap((ref) =>
+                      attach.metrics === "any" ||
+                      attach.metrics.some(
+                        ({ dataset, metric }) =>
+                          dataset === ref.dataset && metric === ref.metric,
+                      )
+                        ? [ref.metric]
+                        : [],
+                    ),
+              ),
+            ),
+          );
+          const narrow = Object.fromEntries([
+            ...applied.input.filters.map(
+              ({ field, values }): [string, string[]] => [
+                field,
+                values.map(String),
+              ],
+            ),
+            ...(answer.parameter === null
+              ? []
+              : [
+                  [
+                    answer.parameter.dimension,
+                    [input.parameter ?? answer.parameter.value],
+                  ] satisfies [string, string[]],
+                ]),
+          ]);
+          for (const metric of trendMetrics) {
+            const memberships = await recordDatasets(deps.pool, annotation, {
+              metric,
+            });
+            if (
+              !memberships.length ||
+              !memberships.every((dataset) => allowed.has(dataset))
+            )
+              continue;
+            attachmentSources.set(metric, memberships);
+            for (const dataset of memberships)
+              if (!datasets.includes(dataset)) datasets.push(dataset);
+            required.push({
+              record_type: annotation.name,
+              attachment: {
+                metric,
+                from: applied.range.start,
+                to: applied.range.end,
+                narrow,
+              },
+            });
+          }
+        }
+        required.push(
+          ...(await pageExportPeriods(
+            principal,
+            deps.metricCatalog,
+            answer.sections,
+            [
+              applied.range,
+              ...(applied.comparison ? [applied.comparison] : []),
+            ],
+          )),
+        );
+        const metricCatalog = deps.metricCatalog;
+        required.push({
+          row_scopes: Object.fromEntries(
+            datasets.map((dataset) => [
+              dataset,
+              rowScopeFingerprint(deps.datasets, principal, dataset),
+            ]),
+          ),
+          query_datasets: queryDatasets,
+          owner_metrics: [
+            ...new Set(
+              answer.sections.flatMap((section) =>
+                section.blocks.flatMap(({ metric_card }) =>
+                  metric_card?.metric
+                    ? [
+                        `${metric_card.metric.dataset}.${metric_card.metric.metric}`,
+                      ]
+                    : [],
+                ),
+              ),
+            ),
+          ],
+          alert_sources: Object.fromEntries(alertSources),
+          alert_receipts: Object.fromEntries(alertReceipts),
+          record_sources: Object.fromEntries(recordSources),
+          ...(attachmentSources.size
+            ? {
+                attachment_sources: {
+                  annotation: Object.fromEntries(attachmentSources),
+                },
+              }
+            : {}),
+          catalog_datasets: await exportCatalogDatasets(
+            answer.sections.flatMap((section) => section.blocks),
+            datasets,
+            described,
+            () => metricCatalog.catalogTree(principal),
+          ),
+          reference_date: referenceDate,
+        });
+        const id = randomUUID();
+        await drizzle(deps.pool).transaction(async (transaction) => {
+          // Named columns only: the API holds INSERT on the request columns
+          // (migration 0092), and a Drizzle insert lists the rest as DEFAULT.
+          await transaction.execute(sql`
+            insert into public.page_export(id,page,format,filters,parameter,theme,
+              requested_by,connection,datasets,required_filters)
+            values(${id}::uuid,${concrete},${input.format},
+              ${JSON.stringify(input.filters ?? {})}::jsonb,
+              ${input.parameter ?? resolved.value},${input.theme ?? "light"},
+              ${principal.id},${JSON.stringify(connection)}::jsonb,
+              array(select jsonb_array_elements_text(${JSON.stringify(datasets)}::jsonb)),${JSON.stringify(required)}::jsonb)
+          `);
+          // The API may insert request columns only; timestamps and run state
+          // stay database-owned, including when their values are DEFAULT.
+          await transaction.execute(sql`
+            insert into public.job_request(job,args,trigger,requested_by)
+            values('page_exports',jsonb_build_object('export_id',${id}::text),
+              'manual',${principal.id})
+          `);
+        });
+        return { export_id: id, status: "pending" as const };
+      }
+      return {
+        markdown: await deps.pageMarkdown(
+          principal,
+          answer,
+          input.filters,
+          input.parameter,
+          { requestId, responseSignal },
+        ),
+        link: `/pages/${(input.parameter && page.parameter ? withParameter(path, page.parameter, input.parameter) : path).split("/").map(encodeURIComponent).join("/")}`,
+      };
+    },
+  };
+  return {
+    ...operations,
+    async export(...args: Parameters<typeof operations.export>) {
+      const leave =
+        args[0].kind === "anonymous" ? enterAnonymousPageExport() : undefined;
+      try {
+        return await operations.export(...args);
+      } finally {
+        leave?.();
+      }
+    },
+  };
+}
+export type PageExports = ReturnType<typeof createPageExports>;

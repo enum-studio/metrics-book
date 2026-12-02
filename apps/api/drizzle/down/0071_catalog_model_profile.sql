@@ -1,0 +1,3 @@
+ALTER TABLE public.job_request DROP CONSTRAINT job_request_model_profile_args_check;
+DROP INDEX public.job_request_pending_model_profile_uidx;
+DROP TABLE public.catalog_model_profile;

@@ -1,0 +1,24 @@
+format: 1
+sql: { line_length: 100, join_qualification: both, not_equal: ansi }
+models:
+  prefixes: { staging: [src_], intermediate: [prep_], marts: [fact_] }
+  date_ordered_prefixes: [fact_]
+columns: { boolean_prefixes: [er_], date_suffix: _dato, timestamp_suffix: _tid }
+metrics:
+  money_endings: [_uden_moms]
+  period_words: [sidste_aar]
+  count_prefix: antal_
+  latest_prefix: seneste_
+  opening_prefix: foerste_
+  rate_suffix: _andel
+  ratio_suffix: _forhold
+  required_tags: [owner]
+semantic:
+  { label_folds: { æ: ae, ø: oe, å: aa }, label_stop_words: [af, pr, og] }
+off:
+  - sql.table_aliases
+  - sql.column_aliases
+  - sql.qualified_references
+  - semantic.label_matches_name
+  - semantic.look_alike_links
+  - metrics.importance

@@ -1,0 +1,267 @@
+import { Hono, type Context, type MiddlewareHandler } from "hono";
+import { z } from "zod";
+import { answer } from "../admin/routes.js";
+import type { Authenticate, Resource } from "../auth/authenticate.js";
+import type { Questions } from "../services/questions.js";
+import {
+  answerInput,
+  docsGapShape,
+  questionAnswersQuery,
+  questionDocsQuery,
+  questionEdit,
+  questionId,
+  questionInput,
+  questionListQuery,
+  questionListShape,
+  questionShape,
+  questionSummaryQuery,
+  questionSummaryShape,
+  removedShape,
+  resourceAnswersShape,
+} from "../services/question-shapes.js";
+import {
+  describe,
+  emptyQuery,
+  jsonBody,
+  validate,
+  type RestEnv,
+} from "./validation.js";
+
+/**
+ * Questions on a resource and their answers
+ * (docs/specs/2026-11-30-saved-usage-questions-adoption.md, S3). Every route
+ * checks its own credential; writes also refuse a cross-site request.
+ */
+export function questionRoutes(
+  authenticate: Authenticate,
+  resource: Resource,
+  service: Questions,
+  crossSite: (c: Context) => Response | null,
+) {
+  const routes = new Hono<RestEnv>();
+  const noStore = { "cache-control": "no-store" };
+  const read: MiddlewareHandler<RestEnv> = async (c, next) => {
+    c.set("principal", await authenticate(c, resource));
+    return next();
+  };
+  const write: MiddlewareHandler<RestEnv> = async (c, next) => {
+    c.set("principal", await authenticate(c, resource));
+    return crossSite(c) ?? next();
+  };
+  const body = (example: string) =>
+    jsonBody("Use a JSON object as the request body.", `Send ${example}.`);
+  const reply = <T>(c: Context<RestEnv>, work: () => Promise<T>) =>
+    answer(c, async () => c.json((await work()) as object, 200, noStore));
+
+  // Fixed paths first, so neither reads as a question id.
+  routes.get(
+    "/questions/docs",
+    read,
+    describe("list_question_docs_gaps", docsGapShape),
+    validate("query", questionDocsQuery),
+    (c) =>
+      reply(c, () => service.docsGaps(c.get("principal"), c.get("requestId"))),
+  );
+  routes.get(
+    "/questions/summary",
+    read,
+    describe("question_summary", questionSummaryShape),
+    validate("query", questionSummaryQuery),
+    (c) =>
+      reply(c, () =>
+        service.summary(
+          c.get("principal"),
+          c.get("requestId"),
+          c.req.valid("query"),
+        ),
+      ),
+  );
+  routes.get(
+    "/questions/answers",
+    read,
+    describe("list_resource_answers", resourceAnswersShape),
+    validate("query", questionAnswersQuery),
+    (c) =>
+      reply(c, () =>
+        service.answersOn(
+          c.get("principal"),
+          c.get("requestId"),
+          c.req.valid("query"),
+        ),
+      ),
+  );
+  routes.get(
+    "/questions",
+    read,
+    describe("list_questions", questionListShape),
+    validate("query", questionListQuery),
+    (c) =>
+      reply(c, () =>
+        service.list(
+          c.get("principal"),
+          c.get("requestId"),
+          c.req.valid("query"),
+        ),
+      ),
+  );
+  routes.post(
+    "/questions",
+    write,
+    describe("ask_question", questionShape),
+    validate("query", emptyQuery),
+    body(
+      '{"resource_kind":"metric","resource_key":"sales.net_sales","title":"Does net sales include returns?"}',
+    ),
+    validate("json", questionInput),
+    (c) =>
+      reply(c, () =>
+        service.create(
+          c.get("principal"),
+          c.get("requestId"),
+          c.req.valid("json"),
+        ),
+      ),
+  );
+  routes.get(
+    "/questions/:id",
+    read,
+    describe("get_question", questionShape),
+    validate("query", emptyQuery),
+    validate("param", questionId),
+    (c) =>
+      reply(c, () =>
+        service.get(
+          c.get("principal"),
+          c.get("requestId"),
+          c.req.valid("param"),
+        ),
+      ),
+  );
+  routes.patch(
+    "/questions/:id",
+    write,
+    describe("edit_question", questionShape),
+    validate("query", emptyQuery),
+    validate("param", questionId),
+    body('{"title":"Does net sales include returns?"}'),
+    validate("json", questionEdit),
+    (c) =>
+      reply(c, () =>
+        service.edit(
+          c.get("principal"),
+          c.get("requestId"),
+          c.req.valid("param"),
+          c.req.valid("json"),
+        ),
+      ),
+  );
+  routes.delete(
+    "/questions/:id",
+    write,
+    describe("delete_question", removedShape),
+    validate("query", emptyQuery),
+    validate("param", questionId),
+    (c) =>
+      reply(c, () =>
+        service.remove(
+          c.get("principal"),
+          c.get("requestId"),
+          c.req.valid("param"),
+        ),
+      ),
+  );
+  routes.post(
+    "/questions/:id/answers",
+    write,
+    describe("answer_question", questionShape),
+    validate("query", emptyQuery),
+    validate("param", questionId),
+    body('{"body":"Yes, returns are subtracted on the day they arrive."}'),
+    validate("json", answerInput),
+    (c) =>
+      reply(c, () =>
+        service.answer(
+          c.get("principal"),
+          c.get("requestId"),
+          c.req.valid("param"),
+          c.req.valid("json").body,
+        ),
+      ),
+  );
+  for (const [path, close, operation] of [
+    ["/questions/:id/docs", false, "request_question_docs"],
+    ["/questions/:id/docs/close", true, "close_question_docs"],
+  ] as const)
+    routes.post(
+      path,
+      write,
+      describe(operation, questionShape),
+      validate("query", emptyQuery),
+      validate("param", questionId),
+      (c) =>
+        reply(c, () =>
+          service.docs(
+            c.get("principal"),
+            c.get("requestId"),
+            c.req.valid("param"),
+            close,
+          ),
+        ),
+    );
+  routes.patch(
+    "/answers/:id",
+    write,
+    describe("edit_answer", questionShape),
+    validate("query", emptyQuery),
+    validate("param", questionId),
+    body('{"body":"Yes, returns are subtracted on the day they arrive."}'),
+    validate("json", answerInput),
+    (c) =>
+      reply(c, () =>
+        service.editAnswer(
+          c.get("principal"),
+          c.get("requestId"),
+          c.req.valid("param"),
+          c.req.valid("json").body,
+        ),
+      ),
+  );
+  routes.delete(
+    "/answers/:id",
+    write,
+    describe("delete_answer", questionShape),
+    validate("query", emptyQuery),
+    validate("param", questionId),
+    (c) =>
+      reply(c, () =>
+        service.removeAnswer(
+          c.get("principal"),
+          c.get("requestId"),
+          c.req.valid("param"),
+        ),
+      ),
+  );
+  for (const [method, verified, operation] of [
+    ["post", true, "verify_answer"],
+    ["delete", false, "unverify_answer"],
+  ] as const)
+    routes[method](
+      "/answers/:id/verify",
+      write,
+      describe(operation, questionShape),
+      validate("query", emptyQuery),
+      validate("param", questionId),
+      (c) =>
+        reply(c, () =>
+          service.verify(
+            c.get("principal"),
+            c.get("requestId"),
+            c.req.valid("param"),
+            verified,
+          ),
+        ),
+    );
+  return routes;
+}
+
+export type QuestionShape = z.infer<typeof questionShape>;

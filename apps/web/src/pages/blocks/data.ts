@@ -1,0 +1,528 @@
+import { queryOptions, type QueryClient } from "@tanstack/react-query";
+import { api, ApiError, read } from "../../api/client";
+import {
+  metricDefinition,
+  metricScalars,
+  metricValueData,
+  metricRows,
+  numberCell,
+  type MetricRef,
+  type PageMetricDescriptor,
+} from "../data";
+import type { PageFilters, Range } from "../filters";
+import type { PageMetricRead, PageViewer } from "../viewer";
+import type { Direction } from "../../charts/change";
+import { scopedInput, type Parameter } from "./types";
+
+export type Grain = "day" | "week" | "month";
+export type Point = { date: string; value: number | null };
+
+type TileDisplay = {
+  label: string;
+  format: string | null;
+  direction: Direction;
+  /** A north-star metric's tile is drawn larger. */
+  hero?: boolean;
+};
+
+/** A `direction:` tag's value (or a book answer's direction) as the direction a verdict reads. */
+export function directionOfTag(tag: string | null | undefined): Direction {
+  return tag === "higher_is_better"
+    ? "higher"
+    : tag === "lower_is_better"
+      ? "lower"
+      : null;
+}
+
+export function tileDefinition(
+  metric: Pick<PageMetricDescriptor, "label" | "format" | "tags">,
+  ref: MetricRef,
+): TileDisplay {
+  const direction = directionOfTag(
+    metric.tags
+      .find((each) => each.startsWith("direction:"))
+      ?.slice("direction:".length),
+  );
+  return {
+    label: metric.label ?? ref.metric,
+    format: metric.format,
+    direction,
+    hero: metric.tags.includes("tier:north_star"),
+  };
+}
+
+/** A metric's points over a range, one per grain step, through the query service. */
+async function metricSeriesData(
+  client: QueryClient,
+  signal: AbortSignal,
+  ref: MetricRef,
+  range: Range,
+  grain: Grain,
+  input: PageFilters["input"],
+  reviewedDate?: string | null,
+) {
+  const answer = await metricRows(
+    client,
+    signal,
+    ref,
+    range,
+    input,
+    grain,
+    reviewedDate,
+  );
+  if (answer === null) return { points: [], columns: [], rows: [] };
+  const bucket = answer.result.fields.indexOf("bucket");
+  const value = answer.result.fields.indexOf("value");
+  const rows: readonly (readonly unknown[])[] = answer.result.records;
+  const points = rows.map((row) => {
+    const at = row[bucket];
+    return {
+      date: typeof at === "string" ? at.slice(0, 10) : String(at),
+      value: numberCell(row[value]),
+    };
+  });
+  return { points, columns: answer.columns, rows };
+}
+
+const scope = (filters: PageFilters, parameter: Parameter) => ({
+  input: scopedInput(filters.input, parameter),
+  key: [filters.range, filters.comparison, filters.input, parameter],
+});
+
+/** A tile's totals, comparison and weekly sparkline, with the comparison period's weekly points when the page compares, through the query service. */
+export const tileQuery = (
+  ref: MetricRef,
+  filters: PageFilters,
+  parameter: Parameter,
+  sparkline: boolean,
+  descriptor?: PageMetricRead,
+) =>
+  queryOptions({
+    queryKey: [
+      "pages",
+      "tile",
+      ref,
+      scope(filters, parameter).key,
+      sparkline,
+      ...(descriptor === undefined ? [] : [descriptor]),
+    ],
+    retry: false,
+    queryFn: async ({ client, signal }) => {
+      const { input } = scope(filters, parameter);
+      const metric =
+        descriptor?.metric ??
+        (await metricDefinition(client, ref, descriptor?.viewer));
+      const { label, format, direction, hero } = tileDefinition(metric, ref);
+      const date = metric.values?.date ?? null;
+      const [value, comparison, spark, previousSpark] = await Promise.all([
+        metricValueData(client, signal, ref, filters.range, input, date),
+        filters.comparison === null
+          ? null
+          : metricValueData(
+              client,
+              signal,
+              ref,
+              filters.comparison,
+              input,
+              date,
+            ),
+        sparkline
+          ? metricSeriesData(
+              client,
+              signal,
+              ref,
+              filters.range,
+              "week",
+              input,
+              date,
+            )
+          : null,
+        sparkline && filters.comparison !== null
+          ? metricSeriesData(
+              client,
+              signal,
+              ref,
+              filters.comparison,
+              "week",
+              input,
+              date,
+            )
+          : null,
+      ]);
+      const summary: TileSummary = {
+        label,
+        format,
+        direction,
+        hero,
+        value: value.value,
+        comparison: comparison?.value ?? null,
+        spark: spark?.points ?? [],
+        previousSpark: previousSpark?.points ?? [],
+      };
+      return { ...summary, data: { current: value, comparison, spark } };
+    },
+  });
+
+export type TileSummary = TileDisplay & {
+  value: number | null;
+  comparison: number | null;
+  spark: Point[];
+  /** The comparison period's weekly points, by position against the spark; none when the page does not compare. */
+  previousSpark?: Point[];
+};
+
+type TileRead =
+  { data: TileSummary; error: null } | { data: undefined; error: unknown };
+
+type DatedTile = {
+  index: number;
+  ref: MetricRef;
+  display: TileDisplay;
+  date: string;
+};
+
+async function scalarReads(
+  client: QueryClient,
+  signal: AbortSignal,
+  tiles: readonly DatedTile[],
+  range: Range,
+  input: PageFilters["input"],
+): Promise<PromiseSettledResult<number | null>[]> {
+  const first = tiles[0];
+  if (first !== undefined && tiles.length > 1) {
+    try {
+      const values = await metricScalars(
+        client,
+        signal,
+        first.ref.dataset,
+        tiles.map(({ ref }) => ref.metric),
+        first.date,
+        range,
+        input,
+      );
+      if (values !== null)
+        return values.map((value) => ({ status: "fulfilled", value }));
+    } catch (error) {
+      signal.throwIfAborted();
+      // Retry only an unsupported group. Capacity and transport errors apply
+      // to the original request too, and splitting would amplify them.
+      if (
+        !(error instanceof ApiError) ||
+        ![
+          "invalid_query",
+          "unrelated_dimensions",
+          "query_sql_too_large",
+          "forbidden",
+        ].includes(error.kind)
+      )
+        return tiles.map(() => ({ status: "rejected", reason: error }));
+    }
+  }
+  return Promise.allSettled(
+    tiles.map(
+      async ({ ref, date }) =>
+        (await metricValueData(client, signal, ref, range, input, date)).value,
+    ),
+  );
+}
+
+export const tileGroupQuery = (
+  refs: readonly MetricRef[],
+  filters: PageFilters,
+  parameter: Parameter,
+  sparkline: boolean,
+  viewer: PageViewer,
+  descriptors?: readonly (PageMetricDescriptor | null)[],
+) =>
+  queryOptions({
+    queryKey: [
+      "pages",
+      "tile-group",
+      refs,
+      scope(filters, parameter).key,
+      sparkline,
+      viewer,
+      ...(descriptors === undefined ? [] : [descriptors]),
+    ],
+    retry: false,
+    queryFn: async ({ client, signal }): Promise<TileRead[]> => {
+      const { input } = scope(filters, parameter);
+      const definitions = await Promise.all(
+        refs.map((ref, index) =>
+          Promise.resolve(
+            descriptors?.[index] ?? metricDefinition(client, ref, viewer),
+          ).then(
+            (value) => ({ status: "fulfilled" as const, ref, value }),
+            (error: unknown) => ({ status: "rejected" as const, error }),
+          ),
+        ),
+      );
+      signal.throwIfAborted();
+      const groups = new Map<string, DatedTile[]>();
+      const cards = definitions.map((definition, index): TileRead => {
+        if (definition.status === "rejected")
+          return { data: undefined, error: definition.error };
+        const { ref } = definition;
+        const display = tileDefinition(definition.value, ref);
+        const date = definition.value.values?.date;
+        if (date) {
+          const key = JSON.stringify([ref.dataset, date]);
+          const group = groups.get(key) ?? [];
+          group.push({ index, ref, display, date });
+          groups.set(key, group);
+        }
+        return {
+          data: {
+            ...display,
+            value: null,
+            comparison: null,
+            spark: [],
+            previousSpark: [],
+          },
+          error: null,
+        };
+      });
+      await Promise.all(
+        [...groups.values()].map(async (tiles) => {
+          const series = (range: Range) =>
+            Promise.allSettled(
+              tiles.map(({ ref, date }) =>
+                metricSeriesData(
+                  client,
+                  signal,
+                  ref,
+                  range,
+                  "week",
+                  input,
+                  date,
+                ),
+              ),
+            );
+          const [current, comparison, sparks, previousSparks] =
+            await Promise.all([
+              scalarReads(client, signal, tiles, filters.range, input),
+              filters.comparison === null
+                ? null
+                : scalarReads(client, signal, tiles, filters.comparison, input),
+              sparkline ? series(filters.range) : null,
+              sparkline && filters.comparison !== null
+                ? series(filters.comparison)
+                : null,
+            ]);
+          for (const [index, tile] of tiles.entries()) {
+            const value = current[index];
+            if (value === undefined) throw new Error("Tile value missing");
+            const before = comparison?.[index];
+            const spark = sparks?.[index];
+            const previousSpark = previousSparks?.[index];
+            const rejected = [value, before, spark, previousSpark].find(
+              (result) => result?.status === "rejected",
+            );
+            if (rejected?.status === "rejected") {
+              cards[tile.index] = {
+                data: undefined,
+                error: rejected.reason as unknown,
+              };
+              continue;
+            }
+            cards[tile.index] = {
+              data: {
+                ...tile.display,
+                value: value.status === "fulfilled" ? value.value : null,
+                comparison:
+                  before?.status === "fulfilled" ? before.value : null,
+                spark: spark?.status === "fulfilled" ? spark.value.points : [],
+                previousSpark:
+                  previousSpark?.status === "fulfilled"
+                    ? previousSpark.value.points
+                    : [],
+              },
+              error: null,
+            };
+          }
+        }),
+      );
+      signal.throwIfAborted();
+      return cards;
+    },
+  });
+
+/** A trend line: the period's points and, when the page compares, the comparison period's. */
+export const trendQuery = (
+  ref: MetricRef,
+  filters: PageFilters,
+  parameter: Parameter,
+  grain: Grain,
+  compare: boolean,
+  descriptor?: PageMetricRead,
+) =>
+  queryOptions({
+    queryKey: [
+      "pages",
+      "trend",
+      ref,
+      scope(filters, parameter).key,
+      grain,
+      compare,
+      ...(descriptor === undefined ? [] : [descriptor]),
+    ],
+    retry: false,
+    queryFn: async ({ client, signal }) => {
+      const { input } = scope(filters, parameter);
+      const metric =
+        descriptor?.metric ??
+        (await metricDefinition(client, ref, descriptor?.viewer));
+      const { label, format, direction } = tileDefinition(metric, ref);
+      const date = metric.values?.date ?? null;
+      if (date === null)
+        throw new ApiError(
+          422,
+          "metric_values.unavailable",
+          `Add datasets.${ref.dataset}.date in semantic/metric_values.yml to draw this trend.`,
+          undefined,
+          undefined,
+          {
+            field: `datasets.${ref.dataset}.date`,
+            value: null,
+            rule: "A trend needs a date field",
+            suggestion: `Add datasets.${ref.dataset}.date in semantic/metric_values.yml`,
+          },
+        );
+      const [current, previous] = await Promise.all([
+        metricSeriesData(
+          client,
+          signal,
+          ref,
+          filters.range,
+          grain,
+          input,
+          date,
+        ),
+        compare && filters.comparison !== null
+          ? metricSeriesData(
+              client,
+              signal,
+              ref,
+              filters.comparison,
+              grain,
+              input,
+              date,
+            )
+          : null,
+      ]);
+      return {
+        label,
+        format,
+        direction,
+        current: current.points,
+        previous: previous?.points ?? [],
+        data: { current, previous },
+      };
+    },
+  });
+
+/** A notice's number: the metric over the period. */
+export const noticeQuery = (
+  ref: MetricRef,
+  filters: PageFilters,
+  parameter: Parameter,
+  descriptor?: PageMetricRead,
+) =>
+  queryOptions({
+    queryKey: [
+      "pages",
+      "notice",
+      ref,
+      scope(filters, parameter).key,
+      ...(descriptor === undefined ? [] : [descriptor]),
+    ],
+    retry: false,
+    queryFn: async ({ client, signal }) => {
+      const metric =
+        descriptor?.metric ??
+        (await metricDefinition(client, ref, descriptor?.viewer));
+      const { format } = metric;
+      const value = await metricValueData(
+        client,
+        signal,
+        ref,
+        filters.range,
+        scope(filters, parameter).input,
+        metric.values?.date ?? null,
+      );
+      return { format, value: value.value, data: value };
+    },
+  });
+
+export type Annotation = { id: string; date: string; text: string };
+
+/** The conventional attach record type; a project without it answers 404. */
+export const ANNOTATION_TYPE = "annotation";
+
+export function trendAnnotations(
+  ref: MetricRef,
+  inputs: Readonly<Record<string, unknown>>,
+) {
+  return (
+    inputs.annotations !== false &&
+    (!Array.isArray(inputs.annotation_metrics) ||
+      inputs.annotation_metrics.includes(ref.metric))
+  );
+}
+
+export const annotationsQuery = (
+  ref: MetricRef,
+  filters: PageFilters,
+  parameter: Parameter,
+) =>
+  queryOptions({
+    queryKey: ["pages", "annotations", ref, scope(filters, parameter).key],
+    retry: false,
+    queryFn: async (): Promise<Annotation[]> => {
+      // The records route accepts one value per dimension. Read each selected
+      // combination, then deduplicate notes that apply to more than one line.
+      const input = scopedInput(filters.input, parameter);
+      const scopes = input.filters.reduce<Record<string, string>[]>(
+        (all, filter) =>
+          all.flatMap((narrow) =>
+            filter.values.map((value) => ({
+              ...narrow,
+              [`narrow.${filter.field}`]: String(value),
+            })),
+          ),
+        [{}],
+      );
+      const answers = await Promise.all(
+        scopes.map(async (narrow) => {
+          try {
+            return await read(
+              api.GET("/api/v1/records/{type}", {
+                params: {
+                  path: { type: ANNOTATION_TYPE },
+                  query: {
+                    metric: ref.metric,
+                    from: filters.range.start,
+                    to: filters.range.end,
+                    ...narrow,
+                  },
+                },
+              }),
+            );
+          } catch (error) {
+            if (error instanceof ApiError && error.status === 404)
+              return { records: [] };
+            throw error;
+          }
+        }),
+      );
+      const notes = answers.flatMap(({ records }) =>
+        records.flatMap((record) => {
+          const text: unknown = record.fields.text;
+          return typeof text === "string" && typeof record.from === "string"
+            ? [{ id: record.id, text, date: record.from.slice(0, 10) }]
+            : [];
+        }),
+      );
+      return [...new Map(notes.map((note) => [note.id, note])).values()];
+    },
+  });

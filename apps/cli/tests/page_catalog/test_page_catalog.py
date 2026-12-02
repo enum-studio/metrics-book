@@ -1,0 +1,377 @@
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+import testkit
+import yaml
+
+from metrics_book.checks.project_files import project_of
+from metrics_book.output.refusal import RefusalError
+from metrics_book.page_catalog import page_catalog_json
+from metrics_book.project import ProjectError
+from metrics_book.project.inputs import require_project_files
+
+
+@pytest.fixture
+def catalog_project(tmp_path: Path) -> Path:
+    root = testkit.project(tmp_path / "project")
+    documents = {
+        "shell.yml": {
+            "groups": [
+                {
+                    "name": "Sales",
+                    "pages": [{"page": "overview", "badge": "number_of_orders"}],
+                }
+            ],
+            "filters": [{"name": "country", "dimension": "orders.country"}],
+            "csv": False,
+        },
+        "pages/overview.yml": {
+            "page": "Orders",
+            "subtitle": "Find an order.",
+            "sections": [
+                {
+                    "blocks": [
+                        {"kpi_tiles": {"metrics": ["number_of_orders"]}},
+                        {
+                            "table": {
+                                "rows": "orders.order",
+                                "columns": [
+                                    "number_of_orders",
+                                    {"metric": "number_of_orders", "bar": True},
+                                    "country",
+                                ],
+                                "csv": True,
+                            }
+                        },
+                        {"prose": {"text": "Read [[number_of_orders]]."}},
+                    ]
+                }
+            ],
+        },
+        "pages/[order].yml": {"page": "Order", "exports": [], "sections": []},
+        "actions/add_note.yml": {
+            "label": "Add note",
+            "entity": "orders.order",
+            "fields": [],
+            "target": {"records": "order_note"},
+            "roles": ["admin"],
+        },
+        "records/order_note.yml": {
+            "entity": "orders.order",
+            "key": "orders.id",
+            "fields": [],
+            "edit": "own",
+        },
+        "connections/crm.yml": {
+            "kind": "http",
+            "origin": "https://crm.example.com",
+            "secret_names": ["CONNECTION__CRM__TOKEN"],
+            "allow": [{"operation": "note", "method": "POST", "path": "/notes"}],
+        },
+        "alerts/orders_up.yml": {
+            "metric": "number_of_orders",
+            "when": {"above": 10},
+            "grain": "day",
+            "severity": "info",
+            "notify": ["admin"],
+        },
+        "semantic/areas/sales.yml": {"label": "Sales", "question": "Are we growing?"},
+    }
+    for relative, document in documents.items():
+        path = root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(yaml.safe_dump(document))
+    (root / "semantic/models/orders.aml").write_text(
+        "Model orders { dimension id { type: 'text' primary_key: true } "
+        "dimension order { type: 'text' } dimension country { type: 'text' } }\n"
+        "Dataset sales { models: [orders] metric number_of_orders { type: 'number' } }"
+    )
+    return root
+
+
+def test_catalog_binds_exact_expected_range_to_the_alert(catalog_project: Path) -> None:
+    path = catalog_project / "alerts/orders_up.yml"
+    document = yaml.safe_load(path.read_text())
+    document["when"] = {"outside": "expected"}
+    document["metric"] = "sales.number_of_orders"
+    path.write_text(yaml.safe_dump(document))
+    with pytest.raises(RefusalError) as refused:
+        page_catalog_json(catalog_project)
+    assert refused.value.refusals[0].code == "alerts.expected_range_undeclared"
+    bounds = {"min": "-0.00000000000000000001", "max": "3.30000000000000000001"}
+    values = {"metrics": {"sales.number_of_orders": {"expected": bounds}}}
+    (catalog_project / "semantic/metric_values.yml").write_text(yaml.safe_dump(values))
+    [rule] = json.loads(page_catalog_json(catalog_project))["alert_rules"]
+    assert rule["expected"] == bounds
+    assert rule["when"] == {"outside": "expected"}
+
+
+def test_catalog_preserves_explicit_alert_recipient_ids(catalog_project: Path) -> None:
+    path = catalog_project / "alerts/orders_up.yml"
+    document = yaml.safe_load(path.read_text())
+    document["notify"] = ["admin", "owner", "person:active_User-7"]
+    path.write_text(yaml.safe_dump(document))
+
+    [rule] = json.loads(page_catalog_json(catalog_project))["alert_rules"]
+    assert rule["notify"] == document["notify"]
+
+
+def test_catalog_resolves_metrics_and_defaults(catalog_project: Path) -> None:
+    catalog = json.loads(page_catalog_json(catalog_project))
+    metric = {"metric": "number_of_orders", "dataset": "sales"}
+    assert catalog["shell"]["exports"] == ["present", "markdown", "pdf", "pptx"]
+    assert catalog["shell"]["filters"][0]["kind"] == "dimension"
+    assert catalog["shell"]["groups"][0]["pages"][0]["badge"] == metric
+    entity, overview = catalog["pages"]
+    assert entity["parameter"] == "order"
+    assert entity["dimension"] == "orders.order"
+    assert entity["entity_datasets"] == ["sales"]
+    assert entity["exports"] == []
+    assert overview["title"] == "Orders"
+    assert overview["subtitle"] == "Find an order."
+    assert overview["kind"] == "dashboard"
+    assert overview["filters"] == ["country"]
+    assert overview["csv"] is False
+    blocks = overview["sections"][0]["blocks"]
+    assert blocks[0]["kpi_tiles"]["metrics"] == [metric]
+    assert blocks[1]["table"]["columns"] == [metric, {**metric, "bar": True}, "country"]
+    assert blocks[1]["table"]["csv"] is True
+    assert blocks[2]["prose"]["metrics"] == [metric]
+    assert catalog["actions"][0]["name"] == "add_note"
+    assert catalog["record_types"][0]["name"] == "order_note"
+    assert catalog["connections"][0]["secret_names"] == ["CONNECTION__CRM__TOKEN"]
+    assert catalog["alert_rules"][0]["metric"] == metric
+    assert catalog["areas"] == [
+        {
+            "name": "sales",
+            "label": "Sales",
+            "question": "Are we growing?",
+            "reading_minutes": 1,
+        }
+    ]
+
+
+def test_api_loads_the_exact_python_output(
+    catalog_project: Path, repo_root: Path
+) -> None:
+    catalog = page_catalog_json(catalog_project)
+    (catalog_project / "catalog").mkdir()
+    (catalog_project / "catalog/pages.json").write_text(catalog)
+    result = subprocess.run(
+        [
+            "node",
+            "--import",
+            str(repo_root / "apps/api/node_modules/tsx/dist/loader.mjs"),
+            "--eval",
+            "import {loadPageCatalog} from './apps/api/src/access/page-catalog.ts'; "
+            "console.log(JSON.stringify(loadPageCatalog(process.argv[1])))",
+            str(catalog_project),
+        ],
+        cwd=repo_root,
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert json.loads(result.stdout) == json.loads(catalog)
+
+
+def test_empty_project_has_an_empty_catalog(tmp_path: Path) -> None:
+    catalog = json.loads(page_catalog_json(tmp_path))
+    assert catalog == {
+        "shell": {
+            "groups": [],
+            "filters": [],
+            "exports": ["present", "markdown", "pdf", "pptx"],
+            "csv": True,
+        },
+        "pages": [],
+        "actions": [],
+        "record_types": [],
+        "connections": [],
+        "alert_rules": [],
+    }
+
+
+@pytest.mark.parametrize("replacement", ["missing", "number_of_orders"])
+def test_unresolved_or_ambiguous_metric_refuses(
+    catalog_project: Path, replacement: str
+) -> None:
+    (catalog_project / "alerts/orders_up.yml").write_text(
+        f"metric: {replacement}\nwhen: {{above: 10}}\n"
+        "grain: day\nseverity: info\nnotify: [admin]\n"
+    )
+    if replacement == "number_of_orders":
+        (catalog_project / "semantic/models/other.aml").write_text(
+            "Dataset other { models: [] metric number_of_orders { type: 'number' } }"
+        )
+    with pytest.raises(ProjectError, match=replacement):
+        page_catalog_json(catalog_project)
+
+
+@pytest.mark.parametrize(
+    "folder",
+    [
+        "pages",
+        "blocks",
+        "actions",
+        "records",
+        "connections",
+        "alerts",
+        "palettes",
+        "brand",
+        "semantic/areas",
+    ],
+)
+def test_new_folders_are_project_files_and_refuse_links(
+    tmp_path: Path, folder: str
+) -> None:
+    root = testkit.project(tmp_path / "project")
+    path = root / folder
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.exists():
+        shutil.rmtree(path)
+    target = tmp_path / "outside"
+    target.mkdir(exist_ok=True)
+    path.symlink_to(target, target_is_directory=True)
+    assert project_of(path / "definition.yml") == root
+    with pytest.raises(RefusalError):
+        require_project_files(root)
+
+
+def test_block_exports_resolve_page_then_shell(catalog_project: Path) -> None:
+    path = catalog_project / "pages/overview.yml"
+    document = yaml.safe_load(path.read_text())
+    document["exports"] = ["pdf", "markdown"]
+    document["sections"][0]["blocks"][0]["kpi_tiles"]["exports"] = []
+    path.write_text(yaml.safe_dump(document))
+    overview = json.loads(page_catalog_json(catalog_project))["pages"][1]
+    blocks = overview["sections"][0]["blocks"]
+    assert blocks[0]["kpi_tiles"]["exports"] == []
+    assert blocks[1]["table"]["exports"] == ["pdf", "markdown"]
+    del document["exports"]
+    path.write_text(yaml.safe_dump(document))
+    overview = json.loads(page_catalog_json(catalog_project))["pages"][1]
+    assert overview["sections"][0]["blocks"][1]["table"]["exports"] == [
+        "present",
+        "markdown",
+        "pdf",
+        "pptx",
+    ]
+
+
+def test_catalog_carries_only_used_scripts_with_sha256(catalog_project: Path) -> None:
+    import hashlib
+
+    (catalog_project / "blocks").mkdir(exist_ok=True)
+    script = "document.body.textContent = 'Step chart';"
+    (catalog_project / "blocks/step_chart.js").write_text(script)
+    path = catalog_project / "pages/overview.yml"
+    document = yaml.safe_load(path.read_text())
+    document["sections"][0]["blocks"][0]["kpi_tiles"]["draw"] = "step_chart"
+    document["sections"][0]["blocks"][1]["table"]["draw"] = "step_chart"
+    document["sections"][0]["blocks"].append(
+        {"custom": {"script": "step_chart", "datasets": ["sales"]}}
+    )
+    path.write_text(yaml.safe_dump(document))
+    catalog = json.loads(page_catalog_json(catalog_project))
+    blocks = catalog["pages"][1]["sections"][0]["blocks"]
+    expected = {"text": script, "sha256": hashlib.sha256(script.encode()).hexdigest()}
+    assert blocks[0]["kpi_tiles"]["code"] == expected
+    assert blocks[1]["table"]["code"] == expected
+    assert blocks[-1]["custom"]["code"] == expected
+
+
+def test_builtin_table_infers_its_dataset_without_a_metric(
+    catalog_project: Path,
+) -> None:
+    path = catalog_project / "pages/overview.yml"
+    document = yaml.safe_load(path.read_text())
+    document["sections"] = [{"blocks": [{"table": {"rows": "orders.order"}}]}]
+    path.write_text(yaml.safe_dump(document))
+    catalog = json.loads(page_catalog_json(catalog_project))
+    assert (
+        catalog["pages"][1]["sections"][0]["blocks"][0]["table"]["dataset"] == "sales"
+    )
+
+
+def test_catalog_refuses_invalid_script_encoding(catalog_project: Path) -> None:
+    (catalog_project / "blocks").mkdir(exist_ok=True)
+    (catalog_project / "blocks/step_chart.js").write_bytes(b"\xff")
+    with pytest.raises(RefusalError) as caught:
+        page_catalog_json(catalog_project)
+    problem = next(
+        p for p in caught.value.refusals if p.code == "blocks.invalid_encoding"
+    )
+    assert problem.field == "encoding" and problem.value == "invalid UTF-8"
+    assert "UTF-8" in problem.rule and "UTF-8" in problem.suggestion
+
+
+def test_statement_label_resolves_its_dataset(catalog_project: Path) -> None:
+    path = catalog_project / "pages/[order].yml"
+    path.write_text(
+        yaml.safe_dump(
+            {
+                "page": "Order",
+                "sections": [{"blocks": [{"statement": {"label": "orders.order"}}]}],
+            }
+        )
+    )
+    catalog = json.loads(page_catalog_json(catalog_project))
+    statement = catalog["pages"][0]["sections"][0]["blocks"][0]["statement"]
+    assert statement["label"] == "orders.order"
+    assert statement["dataset"] == "sales"
+
+
+def test_statement_preserves_explicit_dataset_for_shared_entity_model(
+    catalog_project: Path,
+) -> None:
+    (catalog_project / "semantic/models/other.aml").write_text(
+        "Dataset other { models: [orders] }"
+    )
+    (catalog_project / "pages/[order].yml").write_text(
+        yaml.safe_dump(
+            {
+                "page": "Order",
+                "sections": [
+                    {
+                        "blocks": [
+                            {"statement": {"label": "orders.order", "dataset": "other"}}
+                        ]
+                    }
+                ],
+            }
+        )
+    )
+    catalog = json.loads(page_catalog_json(catalog_project))
+    statement = catalog["pages"][0]["sections"][0]["blocks"][0]["statement"]
+    assert statement["dataset"] == "other"
+
+
+def test_table_selects_its_metric_dataset_when_the_row_model_is_shared(
+    catalog_project: Path,
+) -> None:
+    (catalog_project / "semantic/models/profit.aml").write_text(
+        "Dataset profit { models: [orders] metric net_profit { type: 'number' } }"
+    )
+    path = catalog_project / "pages/overview.yml"
+    document = yaml.safe_load(path.read_text())
+    document["sections"] = [
+        {"blocks": [{"table": {"rows": "orders.order", "columns": ["net_profit"]}}]}
+    ]
+    path.write_text(yaml.safe_dump(document))
+    catalog = json.loads(page_catalog_json(catalog_project))
+    table = catalog["pages"][1]["sections"][0]["blocks"][0]["table"]
+    assert table["dataset"] == "profit"
+    assert table["columns"] == [{"dataset": "profit", "metric": "net_profit"}]
+    document["sections"][0]["blocks"][0]["table"]["columns"].append("number_of_orders")
+    path.write_text(yaml.safe_dump(document))
+    with pytest.raises(RefusalError) as caught:
+        page_catalog_json(catalog_project)
+    assert caught.value.refusals[0].code == "pages.table_dataset"
+    assert caught.value.refusals[0].field.endswith(".columns.1")
+    assert caught.value.refusals[0].value == "number_of_orders"
+    assert "profit" in caught.value.refusals[0].suggestion

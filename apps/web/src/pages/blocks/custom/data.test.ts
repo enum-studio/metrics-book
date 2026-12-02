@@ -1,0 +1,479 @@
+import { QueryClient } from "@tanstack/react-query";
+import { expect, it, vi } from "vitest";
+import { api } from "../../../api/client";
+import { treeQuery, type Tree } from "../../../api/catalog";
+import { metricQuery, type Metric } from "../../../catalog/metric/queries";
+import { ownersQuery } from "../../../catalog/metric/ownership";
+import { meQuery } from "../../../shell/theme";
+import { pageFilters } from "../../filters";
+import { historyQuery, recordsQuery } from "../records/data";
+import { record } from "../records/fixtures";
+import { customDataQuery } from "./data";
+import { datasetQuery, type Dataset } from "../../../catalog/dataset/queries";
+import { annotationsQuery, noticeQuery, tileQuery, trendQuery } from "../data";
+import { trendNotesQuery } from "../trend";
+
+const tree: Tree = {
+  bridge: null,
+  domains: [],
+  datasets: [],
+  terms: [],
+  truncated: false,
+  catalog: { git_sha: "abc1234", synced_at: "2026-11-25T00:00:00Z" },
+};
+const links = { anchors: [], truncated: false };
+const metric: Metric = {
+  id: "metric:shop.sales",
+  name: "sales",
+  label: "Sales",
+  dataset: "shop",
+  defined_in: "semantic/sales.aml",
+  definition: "Sales after refunds.",
+  when_to_use: "Compare demand.",
+  formula: "sales",
+  aql: "sales",
+  summary: null,
+  format: null,
+  tags: ["owner:commercial"],
+  built_from: links,
+  used_by: links,
+  mentions: links,
+  mentioned_by: links,
+  related_terms: [],
+  reports: [],
+  lineage_summary: { marts: [], root_columns: [], truncated: false },
+  freshness: null,
+  from_template: false,
+  catalog: tree.catalog,
+};
+const props = {
+  inputs: {},
+  filters: pageFilters([], {}, { today: "2026-11-25", weekStarts: "monday" }),
+  parameter: { name: "partner", dimension: "partners.id", value: "a" },
+  width: "half",
+  theme: "light",
+} as const;
+function clientWithCatalog() {
+  const client = new QueryClient({
+    defaultOptions: { queries: { staleTime: Infinity, retry: false } },
+  });
+  client.setQueryData(treeQuery.queryKey, tree);
+  client.setQueryData(metricQuery("shop", "sales").queryKey, metric);
+  return client;
+}
+
+it("does not share nested metric results across viewer changes", async () => {
+  const client = clientWithCatalog();
+  const ref = { dataset: "shop", metric: "sales" };
+  const tile = (value: number) => ({
+    label: "Sales",
+    value,
+    format: null,
+    direction: null,
+    comparison: null,
+    spark: [],
+    data: {
+      current: { value, columns: [], rows: [[value]] },
+      comparison: null,
+      spark: null,
+    },
+  });
+  const trend = (value: number) => ({
+    label: "Sales",
+    format: null,
+    direction: null,
+    current: [{ date: "2026-11-25", value }],
+    previous: [],
+    data: {
+      current: { points: [], columns: [], rows: [[value]] },
+      previous: null,
+    },
+  });
+  const notice = (value: number) => ({
+    format: null,
+    value,
+    data: { value, columns: [], rows: [[value]] },
+  });
+  client.setQueryData(
+    noticeQuery(ref, props.filters, props.parameter).queryKey,
+    notice(11),
+  );
+  client.setQueryData(
+    tileQuery(ref, props.filters, props.parameter, false).queryKey,
+    tile(11),
+  );
+  client.setQueryData(
+    trendQuery(ref, props.filters, props.parameter, "day", false).queryKey,
+    trend(11),
+  );
+  for (const [viewer, value] of [
+    ["person:A", 11],
+    ["person:B", 22],
+    ["anonymous", 33],
+  ] as const) {
+    client.setQueryData(
+      tileQuery(ref, props.filters, props.parameter, false, { viewer })
+        .queryKey,
+      tile(value),
+    );
+    client.setQueryData(
+      noticeQuery(ref, props.filters, props.parameter, { viewer }).queryKey,
+      notice(value),
+    );
+    expect(
+      await client.query(
+        customDataQuery(
+          {
+            ...props,
+            inputs: { block: "notice", metric: ref },
+          },
+          undefined,
+          viewer,
+        ),
+      ),
+    ).toEqual({ datasets: {}, data: [notice(value)] });
+    client.setQueryData(
+      trendQuery(ref, props.filters, props.parameter, "day", false, { viewer })
+        .queryKey,
+      trend(value),
+    );
+    expect(
+      await client.query(
+        customDataQuery(
+          {
+            ...props,
+            inputs: { block: "kpi_tiles", metrics: [ref] },
+          },
+          undefined,
+          viewer,
+        ),
+      ),
+    ).toEqual({ datasets: {}, data: [tile(value)] });
+    expect(
+      await client.query(
+        customDataQuery(
+          {
+            ...props,
+            inputs: {
+              block: "trend",
+              metrics: [ref],
+              grain: "day",
+              compare: false,
+              annotations: false,
+            },
+          },
+          undefined,
+          viewer,
+        ),
+      ),
+    ).toEqual({ datasets: {}, data: [trend(value)] });
+  }
+  client.clear();
+});
+
+it("does not reuse an annotation cache when drawing the public trend", async () => {
+  const client = clientWithCatalog();
+  const metric = { dataset: "shop", metric: "sales" };
+  const trend = {
+    label: "Sales",
+    format: null,
+    direction: null,
+    current: [{ date: "2026-11-25", value: 42 }],
+    previous: [],
+    data: { current: { points: [], columns: [], rows: [] }, previous: null },
+  };
+  const signedInNotes = [
+    { id: "note", text: "Signed-in note", date: "2026-11-25" },
+  ];
+  const chart = {
+    ...props,
+    inputs: { block: "trend", metrics: [metric], grain: "day", compare: false },
+  };
+  client.setQueryData(
+    annotationsQuery(metric, props.filters, props.parameter).queryKey,
+    signedInNotes,
+  );
+  for (const [preview, viewer] of [
+    [undefined, "person:viewer"],
+    ["person", "preview:person"],
+    ["service_account", "preview:service_account"],
+  ] as const) {
+    client.setQueryData(
+      trendQuery(metric, props.filters, props.parameter, "day", false, {
+        viewer,
+      }).queryKey,
+      trend,
+    );
+    client.setQueryData(
+      trendNotesQuery(metric, props.filters, props.parameter, viewer).queryKey,
+      signedInNotes,
+    );
+    expect(await client.query(customDataQuery(chart, preview, viewer))).toEqual(
+      {
+        datasets: {},
+        data: [{ ...trend, annotations: signedInNotes }],
+      },
+    );
+  }
+  client.setQueryData(
+    trendQuery(metric, props.filters, props.parameter, "day", false, {
+      viewer: "anonymous",
+    }).queryKey,
+    trend,
+  );
+  expect(
+    await client.query(customDataQuery(chart, undefined, "anonymous")),
+  ).toEqual({
+    datasets: {},
+    data: [trend],
+  });
+  expect(client.getQueryState(meQuery.queryKey)).toBeUndefined();
+  expect(
+    client.getQueryState(
+      trendNotesQuery(metric, props.filters, props.parameter, null).queryKey,
+    ),
+  ).toBeUndefined();
+  client.clear();
+});
+
+it.each(["areas", "metrics", "naming", "glossary", "metric_list", "prose"])(
+  "shares the catalog reader for %s without issuing a replacement query",
+  async (block) => {
+    const client = clientWithCatalog();
+    const result = await client.query(
+      customDataQuery({
+        ...props,
+        inputs: { block, text: "Read [[sales]]." },
+        areas: [],
+        hasNaming: true,
+      }),
+    );
+    expect(result).toEqual({
+      datasets: {},
+      data: { tree, areas: [], hasNaming: true, text: "Read [[sales]]." },
+    });
+    client.clear();
+  },
+);
+
+it("shares the metric and tree readers for an equation", async () => {
+  const client = clientWithCatalog();
+  expect(
+    await client.query(
+      customDataQuery({
+        ...props,
+        inputs: {
+          block: "equation",
+          metric: { dataset: "shop", metric: "sales" },
+        },
+      }),
+    ),
+  ).toEqual({ datasets: {}, data: { metric, tree } });
+  client.clear();
+});
+
+it.each([
+  ["person", "shop", "shop.sales"],
+  ["service_account", "shop", "shop.sales"],
+  [
+    "person",
+    "template:shop@1.2/dataset:shop",
+    "template:shop@1.2/metric:shop.sales",
+  ],
+] as const)(
+  "reads metric card ownership for %s previews of %s without requesting a session",
+  async (identity, dataset, name) => {
+    const client = clientWithCatalog();
+    client.setQueryData(metricQuery(dataset, "sales").queryKey, metric);
+    const owners = {
+      owner_team: "commercial",
+      owner: { email: "alex@example.test", name: "Alex", title: "Sales lead" },
+      follower_count: 2,
+      following: false,
+      can_assign: false,
+    };
+    const hasProjectOwner = identity === "person" && dataset === "shop";
+    const get = vi.spyOn(api, "GET");
+    if (hasProjectOwner)
+      client.setQueryData(ownersQuery(name).queryKey, owners);
+    try {
+      expect(
+        await client.query(
+          customDataQuery(
+            {
+              ...props,
+              inputs: {
+                block: "metric_card",
+                metric: { dataset, metric: "sales" },
+              },
+            },
+            identity,
+          ),
+        ),
+      ).toEqual({
+        datasets: {},
+        data: { metric, tree, owners: hasProjectOwner ? owners : null },
+      });
+      expect(client.getQueryState(meQuery.queryKey)).toBeUndefined();
+      if (!hasProjectOwner)
+        expect(
+          client.getQueryState(ownersQuery(name).queryKey),
+        ).toBeUndefined();
+      expect(get).not.toHaveBeenCalled();
+    } finally {
+      get.mockRestore();
+      client.clear();
+    }
+  },
+);
+
+it("shares current record and history readers for the same entity key", async () => {
+  const client = clientWithCatalog();
+  const current = { records: [record("note1", "2026-11-25", "Current")] };
+  const history = { records: [record("note1", "2026-11-24", "Earlier")] };
+  client.setQueryData(
+    recordsQuery("note", ["a"], "person:viewer").queryKey,
+    current,
+  );
+  client.setQueryData(
+    historyQuery("note", "note1", "person:viewer").queryKey,
+    history,
+  );
+  expect(
+    await client.query(
+      customDataQuery(
+        {
+          ...props,
+          inputs: { block: "records", type: "note", history: true },
+        },
+        undefined,
+        "person:viewer",
+      ),
+    ),
+  ).toEqual({
+    datasets: {},
+    data: { ...current, history: { note1: history } },
+  });
+  client.clear();
+});
+
+it("retains the statement's size, entity and resolved dates without a data query", async () => {
+  const client = new QueryClient();
+  expect(
+    await client.query(
+      customDataQuery({
+        ...props,
+        inputs: { block: "statement", size: "letter" },
+      }),
+    ),
+  ).toEqual({
+    datasets: {},
+    data: { size: "letter", title: "a", range: props.filters.range },
+  });
+  expect(
+    client
+      .getQueryCache()
+      .getAll()
+      .every((query) => query.state.status === "success"),
+  ).toBe(true);
+  client.clear();
+});
+
+const dataset: Dataset = {
+  from_template: false,
+  id: "dataset:shop",
+  name: "shop",
+  label: "Shop",
+  description: "Sales",
+  tags: [],
+  dimensions: [],
+  marts: [],
+  truncated: false,
+  catalog: tree.catalog,
+  models: [],
+  relationships: [],
+  metrics: [
+    {
+      id: metric.id,
+      name: metric.name,
+      kind: "metric",
+      summary: "Sales",
+      aliases: [],
+      from_template: false,
+    },
+  ],
+};
+const values = {
+  breakdown: "all",
+  breakdowns: {},
+  compare: "none" as const,
+  date: "orders.date",
+  grain: "day" as const,
+  matures_after_days: 0,
+  period: "month_to_date",
+  periods: [],
+};
+
+it("scopes custom queries to the union of the active and comparison periods using catalog dates", async () => {
+  const client = clientWithCatalog();
+  client.setQueryData(datasetQuery("shop").queryKey, dataset);
+  client.setQueryData(metricQuery("shop", "sales").queryKey, {
+    ...metric,
+    values,
+  });
+  const filters = {
+    ...props.filters,
+    comparison: { start: "2025-11-01", end: "2025-11-25" },
+  };
+  const result = await client.query(
+    customDataQuery({
+      ...props,
+      filters,
+      inputs: { block: "custom", datasets: ["shop"] },
+    }),
+  );
+  expect(result).toMatchObject({
+    dateConditions: {
+      shop: [
+        {
+          expr: "(orders.date >= @2026-11-01 and orders.date <= @2026-11-25) or (orders.date >= @2025-11-01 and orders.date <= @2025-11-25)",
+        },
+      ],
+    },
+  });
+  client.clear();
+});
+
+it.each(["truncated", "conflicting"])(
+  "refuses %s custom dataset date metadata",
+  async (reason) => {
+    const client = clientWithCatalog();
+    client.setQueryData(datasetQuery("shop").queryKey, {
+      ...dataset,
+      truncated: reason === "truncated",
+      metrics: [
+        ...dataset.metrics,
+        ...dataset.metrics.map((entry) => ({ ...entry, name: "refunds" })),
+      ],
+    });
+    client.setQueryData(metricQuery("shop", "sales").queryKey, {
+      ...metric,
+      values,
+    });
+    client.setQueryData(metricQuery("shop", "refunds").queryKey, {
+      ...metric,
+      values: { ...values, date: "orders.refund_date" },
+    });
+    await expect(
+      client.query(
+        customDataQuery({
+          ...props,
+          inputs: { block: "custom", datasets: ["shop"] },
+        }),
+      ),
+    ).rejects.toThrow(
+      reason === "truncated" ? "incomplete" : "conflicting period",
+    );
+    client.clear();
+  },
+);

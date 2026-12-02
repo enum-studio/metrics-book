@@ -1,0 +1,680 @@
+import type { Pool } from "pg";
+import type { AccessResource, Authorizer } from "../access/authorize.js";
+import {
+  actionResource,
+  pageResourcesOf,
+  recordTypeResource,
+  type CatalogPage,
+  type PageCatalog,
+  validPagePath,
+} from "../access/page-catalog.js";
+import type { Principal } from "../access/principal.js";
+import type { AuditLog } from "../audit/audit-log.js";
+import type { CatalogService } from "./catalog.js";
+import type { PageMetricDescriptor } from "./catalog-shapes.js";
+import type { PageDataFreshness } from "./page-freshness.js";
+import { invalidName } from "./audit-name.js";
+import { auditedRead } from "./audited-read.js";
+import { type DatasetCatalog, notFound, unavailable } from "./query.js";
+import { recordDatasets } from "./records.js";
+import { descriptorMetricNames } from "./page-metric-names.js";
+import {
+  authorizeEach,
+  authorizeInChunks,
+  visibleDatasets,
+} from "./visibility.js";
+
+/** One entry of a shell group: a page the reader may view, or the goals app. */
+type ShellEntry = {
+  path: string;
+  title: string;
+  kind: "dashboard" | "guide";
+  subpages: { path: string; title: string; tab: string }[];
+  reading_minutes?: number;
+  badge: { metric: string; dataset: string } | null;
+  app?: "goals";
+};
+
+export type PageDeps = {
+  pool: Pick<Pool, "query">;
+  pages: PageCatalog;
+  authorizer: Authorizer;
+  /** Pages name datasets; a person sees only what they may describe. */
+  catalog: DatasetCatalog;
+  catalogService: Pick<
+    CatalogService,
+    "catalogTree" | "pageMetricDescriptors" | "pageDataFreshness"
+  >;
+  /** Backed by the deadlined audit_writer pool. */
+  audit: AuditLog;
+};
+
+/** A page's family as the person sees it: the parent first, then the sub pages they may view. */
+export type PageFamily = {
+  title: string;
+  tabs: { path: string; tab: string }[];
+};
+
+export type PageAnswer = Omit<
+  CatalogPage,
+  | "audience"
+  | "parameter"
+  | "dimension"
+  | "entity_datasets"
+  | "parent"
+  | "subpages"
+  | "tab"
+> & {
+  family: PageFamily | null;
+  actions: PageCatalog["actions"];
+  record_types: Pick<
+    PageCatalog["record_types"][number],
+    "name" | "entity" | "key" | "fields" | "attach" | "labels"
+  >[];
+  reference_date?: string;
+  metric_descriptors?: {
+    viewer: string;
+    items: Record<string, PageMetricDescriptor>;
+  };
+  filter_definitions?: PageCatalog["shell"]["filters"];
+  areas?: PageCatalog["areas"];
+  data_freshness?: PageDataFreshness;
+  parameter: { name: string; dimension: string; value: string } | null;
+};
+
+const datasetOf = (entry: unknown) =>
+  typeof entry === "object" &&
+  entry !== null &&
+  "dataset" in entry &&
+  typeof entry.dataset === "string"
+    ? entry.dataset
+    : undefined;
+
+/** The sections without a block that names a dataset the person may not describe, and without a section that empties. */
+export const visibleSections = (
+  sections: CatalogPage["sections"],
+  datasets: Set<string>,
+  queryable: Set<string>,
+) =>
+  sections.flatMap((section) => {
+    const blocks = section.blocks.filter((block) =>
+      Object.values(block).every(
+        (inputs) =>
+          (inputs.datasets ?? []).every(
+            (dataset) => datasets.has(dataset) && queryable.has(dataset),
+          ) &&
+          [
+            inputs,
+            inputs.metric,
+            ...(inputs.metrics ?? []),
+            ...(inputs.columns ?? []),
+          ].every((entry) => {
+            const name = datasetOf(entry);
+            return (
+              name === undefined ||
+              (datasets.has(name) &&
+                (inputs.code === undefined || queryable.has(name)))
+            );
+          }),
+      ),
+    );
+    return blocks.length === 0 && section.blocks.length > 0
+      ? []
+      : [{ ...section, blocks }];
+  });
+
+/** Every metric the sections name, in any block, at most 64. */
+function pageMetricNames(sections: CatalogPage["sections"]) {
+  const names = new Set<string>();
+  for (const { blocks } of sections)
+    for (const block of blocks)
+      for (const inputs of Object.values(block))
+        for (const entry of [
+          inputs.metric,
+          ...(inputs.metrics ?? []),
+          ...(inputs.columns ?? []),
+        ]) {
+          if (
+            typeof entry !== "object" ||
+            !("metric" in entry) ||
+            typeof entry.dataset !== "string"
+          )
+            continue;
+          names.add(`${entry.dataset}.${entry.metric}`);
+          if (names.size === 64) return [...names];
+        }
+  return [...names];
+}
+
+export function createPageService({
+  pages,
+  pool,
+  authorizer,
+  catalog,
+  catalogService,
+  audit,
+}: PageDeps) {
+  const byPath = new Map(pages.pages.map((page) => [page.path, page]));
+  const groupOf = new Map<string, string>();
+  for (const group of pages.shell.groups)
+    for (const entry of group.pages) {
+      if (typeof entry !== "string" && "app" in entry) continue;
+      const path = typeof entry === "string" ? entry : entry.page;
+      if (!groupOf.has(path)) groupOf.set(path, group.name);
+    }
+  const resourcesOf = pageResourcesOf(pages);
+
+  /**
+   * One decision per group, in batches of CHUNK; Cerbos failing answers 503.
+   * A group is allowed only when every resource in it is.
+   */
+  async function decideGroups(
+    principal: Principal,
+    groups: AccessResource[][],
+    action = "view",
+  ) {
+    try {
+      return await authorizeEach(authorizer, principal, action, groups);
+    } catch (cause) {
+      throw unavailable(cause);
+    }
+  }
+
+  /** Whether the person may take the action on each page: a sub page needs its parent too. */
+  const decide = (
+    principal: Principal,
+    listed: readonly CatalogPage[],
+    action = "view",
+  ) => decideGroups(principal, listed.map(resourcesOf), action);
+
+  const subpagesOf = (page: CatalogPage) =>
+    page.subpages.flatMap((path) => {
+      const sub = byPath.get(path);
+      return sub === undefined ? [] : [sub];
+    });
+
+  /** The family the person sees, or null when they see no sub page in it. */
+  async function familyOf(
+    principal: Principal,
+    page: CatalogPage,
+  ): Promise<PageFamily | null> {
+    const head = page.parent === null ? page : byPath.get(page.parent);
+    if (head === undefined) return null;
+    const subpages = subpagesOf(head);
+    if (subpages.length === 0) return null;
+    const decisions = await decide(principal, subpages);
+    const visible = subpages.filter((_, index) => decisions[index]);
+    if (visible.length === 0) return null;
+    return {
+      title: head.title,
+      tabs: [head, ...visible].map(({ path, tab }) => ({ path, tab })),
+    };
+  }
+
+  /** The exact page, then the entity page whose other segments match, with the value its parameter takes. */
+  function candidates(path: string) {
+    const found: { page: CatalogPage; value: string | null }[] = [];
+    if (!validPagePath(path)) return found;
+    const exact = byPath.get(path);
+    if (exact !== undefined && exact.parameter === null)
+      found.push({ page: exact, value: null });
+    const parts = path.split("/");
+    for (const page of pages.pages) {
+      const segments = page.path.split("/");
+      if (page.parameter === null || segments.length !== parts.length) continue;
+      const at = segments.indexOf(`[${page.parameter}]`);
+      if (
+        at >= 0 &&
+        segments.every(
+          (segment, index) => index === at || segment === parts[index],
+        )
+      ) {
+        found.push({ page, value: parts[at] ?? "" });
+        break;
+      }
+    }
+    return found;
+  }
+
+  async function resolvePage(principal: Principal, path: string) {
+    const found = candidates(path);
+    const decisions = await decideGroups(
+      principal,
+      found.length === 0
+        ? [
+            [
+              {
+                kind: "page",
+                id: validPagePath(path) ? `page:${path}` : invalidName(path),
+                attr: {},
+              },
+            ],
+          ]
+        : found.map(({ page }) => resourcesOf(page)),
+    );
+    // A sub page whose parent Cerbos refuses answers like a missing page.
+    const chosen = found.find((_, index) => decisions[index]);
+    if (!chosen) throw notFound("page_not_found");
+    return chosen;
+  }
+
+  return {
+    resolvePage,
+    /** Whether Cerbos allows the action on the page and, for a sub page, its parent. */
+    allows: async (principal: Principal, action: string, page: CatalogPage) =>
+      (await decide(principal, [page], action))[0] === true,
+    /**
+     * One unaudited decision of `view` on the exact page at this path, no
+     * parameters, and of its parent for a sub page: for a caller that
+     * decides for other people and writes its own audit row.
+     */
+    mayViewPage: async (principal: Principal, path: string) => {
+      const page = byPath.get(path);
+      if (page === undefined || page.parameter !== null) return false;
+      const [allowed] = await decide(principal, [page]);
+      return allowed === true;
+    },
+    linkPages: (principal: Principal, requestId?: string) =>
+      auditedRead(
+        audit,
+        "page",
+        principal,
+        "pages",
+        async () => {
+          const listed = pages.pages.filter((page) => page.parameter === null);
+          const [decisions, datasets, queryable] = await Promise.all([
+            decide(principal, listed),
+            visibleDatasets(authorizer, catalog, principal),
+            visibleDatasets(authorizer, catalog, principal, "query"),
+          ]);
+          const allowed = new Set(datasets);
+          const visible = listed
+            .filter((_, index) => decisions[index])
+            .map((page) => ({
+              path: page.path,
+              title: page.title,
+              sections: visibleSections(
+                page.sections,
+                allowed,
+                new Set(queryable),
+              ),
+            }));
+          return { answer: visible, rows: visible.length };
+        },
+        requestId,
+      ),
+    getShell: (principal: Principal, requestId?: string) =>
+      auditedRead(
+        audit,
+        "page",
+        principal,
+        "pages",
+        async () => {
+          const listed = [...groupOf.keys()].flatMap((path) => {
+            const page = byPath.get(path);
+            return page === undefined ? [] : [page, ...subpagesOf(page)];
+          });
+          const decisions = await decide(principal, listed);
+          const visible = new Set(
+            listed.filter((_, index) => decisions[index]),
+          );
+          const datasets = new Set(
+            await visibleDatasets(authorizer, catalog, principal),
+          );
+          const admin = principal.roles.includes("admin");
+          const groups = pages.shell.groups
+            .map((group) => ({
+              name: group.name,
+              ...(group.teams === undefined ? {} : { teams: group.teams }),
+              ...(group.book === true && { book: true }),
+              pages: group.pages.flatMap((entry): ShellEntry[] => {
+                if (typeof entry !== "string" && "app" in entry)
+                  // The build catalog holds a plan only when one is deployed;
+                  // the entry then needs no query, number or decision.
+                  return (pages.goals ?? []).length === 0
+                    ? []
+                    : [
+                        {
+                          path: "goals",
+                          title: "Goals",
+                          kind: "dashboard" as const,
+                          subpages: [],
+                          badge: null,
+                          app: entry.app,
+                        },
+                      ];
+                const path = typeof entry === "string" ? entry : entry.page;
+                const page = byPath.get(path);
+                if (page === undefined || !visible.has(page)) return [];
+                const badge =
+                  typeof entry === "string" ? undefined : entry.badge;
+                return [
+                  {
+                    path,
+                    title: page.title,
+                    kind: page.kind,
+                    subpages: subpagesOf(page)
+                      .filter((sub) => visible.has(sub))
+                      .map((sub) => ({
+                        path: sub.path,
+                        title: sub.title,
+                        tab: sub.tab,
+                      })),
+                    ...(page.reading_minutes !== undefined && {
+                      reading_minutes: page.reading_minutes,
+                    }),
+                    badge:
+                      badge !== undefined && datasets.has(badge.dataset)
+                        ? badge
+                        : null,
+                  },
+                ];
+              }),
+            }))
+            // The Goals entry is open to everyone, so on its own it would show
+            // a team's group, its name and teams, to people outside the team.
+            // Alone in a team's group, it shows to that team and admins only.
+            .filter(
+              (group) =>
+                group.pages.some((page) => !("app" in page)) ||
+                (group.pages.length > 0 &&
+                  (group.teams === undefined ||
+                    admin ||
+                    group.teams.some((team) =>
+                      principal.roles.includes(team),
+                    ))),
+            );
+          const { filters, exports, csv } = pages.shell;
+          return {
+            answer: { groups, filters, exports, csv },
+            // The goals entry is navigation, not a page read: leave it out.
+            rows: groups.reduce(
+              (sum, group) =>
+                sum + group.pages.filter((page) => !("app" in page)).length,
+              0,
+            ),
+          };
+        },
+        requestId,
+      ),
+    getPage: (principal: Principal, path: string, requestId?: string) => {
+      const found = candidates(path);
+      return auditedRead(
+        audit,
+        "page",
+        principal,
+        found[0] === undefined
+          ? invalidName(path)
+          : `page:${found[0].page.path}`,
+        async () => {
+          const chosen = await resolvePage(principal, path);
+          const datasets = new Set(
+            await visibleDatasets(authorizer, catalog, principal),
+          );
+          const { page, value } = chosen;
+          const family = await familyOf(principal, page);
+          const hasCustom = page.sections.some((section) =>
+            section.blocks.some((block) =>
+              Object.entries(block).some(
+                ([name, inputs]) =>
+                  name === "custom" || inputs.code !== undefined,
+              ),
+            ),
+          );
+          const needsQuery =
+            hasCustom ||
+            pages.actions.length > 0 ||
+            pages.record_types.some((type) => type.entity !== undefined);
+          const queryable = needsQuery
+            ? new Set(
+                await visibleDatasets(authorizer, catalog, principal, "query"),
+              )
+            : datasets;
+          const actionDecisions = await authorizeInChunks(
+            authorizer,
+            principal,
+            "run",
+            pages.actions.map(actionResource),
+          );
+          const typeDecisions = await authorizeInChunks(
+            authorizer,
+            principal,
+            "read",
+            pages.record_types.map((type) => recordTypeResource(type)),
+          );
+          const entities = new Set([
+            ...pages.actions.map((action) => action.entity),
+            ...pages.record_types.flatMap((type) =>
+              type.entity === undefined ? [] : [type.entity],
+            ),
+          ]);
+          const memberships = await Promise.all(
+            [...entities].map(async (entity) => ({
+              entity,
+              datasets: await recordDatasets(pool, { name: entity, entity }),
+            })),
+          );
+          const visibleEntities = new Set(
+            memberships
+              .filter(
+                ({ datasets }) =>
+                  datasets.length > 0 &&
+                  datasets.every((name) => queryable.has(name)),
+              )
+              .map(({ entity }) => entity),
+          );
+          const sections = visibleSections(page.sections, datasets, queryable);
+          const needsAreas = sections.some((section) =>
+            section.blocks.some((block) =>
+              ["areas", "metrics", "metric_list"].some((name) => name in block),
+            ),
+          );
+
+          const tree = needsAreas
+            ? await catalogService.catalogTree(principal)
+            : null;
+          const visibleMetrics = new Set(
+            tree?.domains.flatMap((domain) =>
+              domain.metrics.map(
+                (metric) => `${metric.dataset}.${metric.name}`,
+              ),
+            ),
+          );
+          const nativeMetrics =
+            !principal.page_export &&
+            !principal.observePreviewCatalog &&
+            !principal.impersonation &&
+            principal.kind !== "service_account"
+              ? descriptorMetricNames(sections)
+              : [];
+          const descriptors =
+            nativeMetrics.length === 0
+              ? undefined
+              : await catalogService.pageMetricDescriptors(
+                  principal,
+                  nativeMetrics,
+                );
+          // Only the metrics of sections this principal may see: the
+          // freshness of a hidden block's metric is never asked for.
+          const freshnessMetrics =
+            !principal.page_export &&
+            !principal.observePreviewCatalog &&
+            !principal.impersonation
+              ? pageMetricNames(sections)
+              : [];
+          const freshness =
+            freshnessMetrics.length === 0
+              ? undefined
+              : await catalogService.pageDataFreshness(
+                  principal,
+                  freshnessMetrics,
+                );
+          const answer: PageAnswer = {
+            ...(freshness !== undefined && { data_freshness: freshness }),
+            ...(descriptors !== undefined && {
+              metric_descriptors: {
+                viewer:
+                  principal.kind === "anonymous"
+                    ? "anonymous"
+                    : `person:${principal.id}`,
+                items: descriptors,
+              },
+            }),
+            ...(principal.page_export && {
+              reference_date: principal.page_export.reference_date,
+            }),
+            actions: pages.actions.filter(
+              (action, index) =>
+                actionDecisions[index] && visibleEntities.has(action.entity),
+            ),
+            record_types: pages.record_types
+              .filter(
+                (type, index) =>
+                  typeDecisions[index] &&
+                  (type.attach !== undefined ||
+                    (type.entity !== undefined &&
+                      visibleEntities.has(type.entity))),
+              )
+              .map(({ name, entity, key, fields, attach, labels }) => ({
+                name,
+                entity,
+                key,
+                fields,
+                labels: labels ?? [],
+                attach:
+                  attach === undefined || attach.metrics === "any"
+                    ? attach
+                    : {
+                        ...attach,
+                        metrics: attach.metrics.filter(({ dataset }) =>
+                          datasets.has(dataset),
+                        ),
+                      },
+              })),
+            ...(needsAreas
+              ? {
+                  areas: (pages.areas ?? []).flatMap((area) => {
+                    if (area.metrics === undefined)
+                      return tree?.domains.some(
+                        (domain) =>
+                          domain.name === area.name ||
+                          domain.name?.startsWith(`${area.name}.`),
+                      )
+                        ? [area]
+                        : [];
+                    const metrics = area.metrics.filter((metric) =>
+                      visibleMetrics.has(`${metric.dataset}.${metric.metric}`),
+                    );
+                    return metrics.length === 0 ? [] : [{ ...area, metrics }];
+                  }),
+                }
+              : {}),
+            path: page.path,
+            title: page.title,
+            family,
+            subtitle: page.subtitle,
+            labels: page.labels ?? [],
+            kind: page.kind,
+            ...(page.reading_minutes !== undefined && {
+              reading_minutes: page.reading_minutes,
+            }),
+            filters: page.filters,
+            filter_definitions: pages.shell.filters.filter((filter) =>
+              page.filters.includes(filter.name),
+            ),
+            exports: page.exports,
+            csv: page.csv,
+            sections: principal.page_export
+              ? sections.map((section) => ({
+                  ...section,
+                  blocks: section.blocks.map((block): typeof block => {
+                    if (block.alerts)
+                      return {
+                        alerts: {
+                          ...block.alerts,
+                          rules: pageAlertNames(block).filter((name) =>
+                            principal.page_export?.alert_rules.includes(name),
+                          ),
+                        },
+                      };
+                    if (block.trend)
+                      return {
+                        trend: {
+                          ...block.trend,
+                          annotation_metrics: Object.keys(
+                            principal.page_export?.attachment_sources
+                              ?.annotation ?? {},
+                          ),
+                        },
+                      };
+                    return block;
+                  }),
+                }))
+              : sections,
+            parameter:
+              page.parameter === null ||
+              page.dimension === null ||
+              value === null
+                ? null
+                : {
+                    name: page.parameter,
+                    dimension:
+                      pages.record_types.find(
+                        (type) => type.entity === page.dimension,
+                      )?.key ?? page.dimension,
+                    value,
+                  },
+          };
+          return { answer, rows: 1 };
+        },
+        requestId,
+      );
+    },
+  };
+}
+
+export function pageRecordScopes(
+  block: CatalogPage["sections"][number]["blocks"][number],
+) {
+  const records = block.records;
+  const scopes: { record_type: string; history?: boolean }[] =
+    typeof records?.type === "string"
+      ? [{ record_type: records.type, history: records.history === true }]
+      : [];
+  for (const column of block.table?.columns ?? [])
+    if (typeof column === "object" && "record" in column)
+      scopes.push({ record_type: column.record });
+  return scopes;
+}
+
+export function pageAlertNames(
+  block: CatalogPage["sections"][number]["blocks"][number],
+) {
+  const rules = block.alerts?.rules;
+  return typeof rules === "string"
+    ? [rules]
+    : Array.isArray(rules)
+      ? rules.filter((name): name is string => typeof name === "string")
+      : [];
+}
+
+/** The declared set bounds both browser query admission and preview downloads. */
+export function pageDatasets(value: unknown): string[] {
+  if (Array.isArray(value))
+    return [...new Set(value.flatMap(pageDatasets))].sort();
+  if (typeof value !== "object" || value === null) return [];
+  const direct = datasetOf(value);
+  return [
+    ...new Set([
+      ...(direct === undefined ? [] : [direct]),
+      ...("datasets" in value && Array.isArray(value.datasets)
+        ? value.datasets.filter(
+            (name): name is string => typeof name === "string",
+          )
+        : []),
+      ...Object.entries(value)
+        .filter(([key]) => key !== "code")
+        .flatMap(([, entry]) => pageDatasets(entry)),
+    ]),
+  ].sort();
+}

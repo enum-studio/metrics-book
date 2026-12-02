@@ -1,0 +1,13 @@
+# Config scans read only recognized types, not Compose. Unrecognized or malformed
+# files can drop out silently. Image scans cover the built core and project images.
+format: table
+# A finding at or above the severity below fails the run.
+exit-code: 1
+severity:
+  - HIGH
+  - CRITICAL
+# mb check supplies skips from Git's ignored, untracked build paths.
+scan:
+  scanners:
+    - vuln
+    - misconfig

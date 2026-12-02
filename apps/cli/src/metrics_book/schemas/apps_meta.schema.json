@@ -1,0 +1,107 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Every _meta.yaml under semantic/apps/, project format 1",
+  "description": "Each file lists the apps of its own folder, keyed relative to that folder, in the anfra host's format. The core adds audience, owner and template to each app, and refuses a key that is neither the host's nor ours.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "folders": {
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/relative_path" },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "labels": {
+            "description": "The project's labels on this resource, each declared in labels.yml. Labels organize; they never decide access.",
+            "type": "array",
+            "uniqueItems": true,
+            "maxItems": 20,
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,62}$",
+              "patternErrorMessage": "a label is named in snake_case, 1 to 63 characters, like shopify"
+            },
+            "suggestion": "Use labels: [shopify], with each name declared in labels.yml."
+          },
+          "name": { "$ref": "#/$defs/host" },
+          "order": { "$ref": "#/$defs/host" },
+          "icon": { "$ref": "#/$defs/icon" },
+          "tags": { "$ref": "#/$defs/tags" },
+          "description": { "type": "string" }
+        }
+      }
+    },
+    "apps": {
+      "description": "The reports of this folder; mb check reads each key as a file.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["audience", "owner"],
+        "additionalProperties": false,
+        "properties": {
+          "labels": {
+            "description": "The project's labels on this resource, each declared in labels.yml. Labels organize; they never decide access.",
+            "type": "array",
+            "uniqueItems": true,
+            "maxItems": 20,
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,62}$",
+              "patternErrorMessage": "a label is named in snake_case, 1 to 63 characters, like shopify"
+            },
+            "suggestion": "Use labels: [shopify], with each name declared in labels.yml."
+          },
+          "name": { "$ref": "#/$defs/host" },
+          "icon": { "$ref": "#/$defs/icon" },
+          "tags": { "$ref": "#/$defs/tags" },
+          "endorsed": { "type": "boolean" },
+          "order": { "$ref": "#/$defs/host" },
+          "audience": {
+            "description": "The roles that may open the report.",
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]*$",
+              "patternErrorMessage": "a role is named in snake_case, like finance_viewer"
+            }
+          },
+          "owner": {
+            "type": "string",
+            "pattern": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$",
+            "patternErrorMessage": "an owner is an email address, like data@example.com"
+          },
+          "template": {
+            "description": "Set on a report copied from a template.",
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*@[1-9][0-9]*$",
+            "patternErrorMessage": "template is the template and its major version, like ecommerce@1"
+          }
+        }
+      }
+    },
+    "redirects": {
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/relative_path" }
+    }
+  },
+  "$defs": {
+    "icon": {
+      "type": "string",
+      "pattern": "^[a-z0-9-]+$",
+      "patternErrorMessage": "an icon is a lowercase lucide name, like chart-line",
+      "code": "report.invalid_icon",
+      "suggestion": "Use icon: chart-line"
+    },
+    "tags": { "type": "array", "items": { "type": "string" } },
+    "host": {
+      "description": "A key of the anfra host, whose value the core does not check."
+    },
+    "relative_path": {
+      "type": "string",
+      "pattern": "^(?!/)(?!(.*/)?\\.\\.(/|$))",
+      "patternErrorMessage": "a key is a path inside this folder"
+    }
+  }
+}

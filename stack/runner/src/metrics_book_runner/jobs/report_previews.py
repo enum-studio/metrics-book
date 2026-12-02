@@ -1,0 +1,1595 @@
+"""Render role-scoped previews without giving the browser a worker credential."""
+
+import hashlib
+import io
+import json
+import os
+import selectors
+import struct
+import subprocess
+import sys
+import time
+from collections.abc import Generator
+from contextlib import ExitStack, closing, contextmanager, nullcontext
+from datetime import UTC, datetime
+from html.parser import HTMLParser
+from pathlib import Path
+from typing import Any
+from urllib.parse import parse_qs, unquote, urlencode, urljoin, urlsplit
+
+import httpx
+from PIL import Image
+from playwright.sync_api import Browser, Page, Request, Route, sync_playwright
+from playwright.sync_api import Error as BrowserError
+from playwright.sync_api import TimeoutError as BrowserTimeout
+
+from metrics_book.brand.look import modes_of
+from metrics_book.page_catalog import page_catalog_json
+from metrics_book.project import parse_yaml
+from metrics_book.remote.key_material import (
+    SigningKey,
+    client_assertion,
+    parse_private_jwk,
+)
+from metrics_book.report_catalog import report_catalog
+from metrics_book_runner.context import JobContext
+from metrics_book_runner.descendants import (
+    descendant_ids,
+    refuse_after_failure,
+    stop_descendants,
+)
+from metrics_book_runner.identity import render_command
+from metrics_book_runner.protection import enable_subreaper
+from metrics_book_runner.records import Finished
+from metrics_book_runner.report import Outcome, report
+
+ACCOUNT = "report_preview"
+TIMEOUT_SECONDS = 180
+TOTAL_TIMEOUT_SECONDS = 360
+TOKEN_REUSE_SECONDS = 540
+PNG_MAX_BYTES = 5 * 1024 * 1024
+OUTPUT_MAX_BYTES = PNG_MAX_BYTES + 1024
+PDF_MAX_BYTES = 20 * 1024 * 1024
+PPTX_MAX_BYTES = 50 * 1024 * 1024
+
+
+def checked_pdf(data: bytes) -> None:
+    if len(data) > PDF_MAX_BYTES:
+        raise ValueError("preview_output_too_large")
+    if not data.startswith(b"%PDF-") or not data.rstrip().endswith(b"%%EOF"):
+        raise ValueError("preview_render_failed")
+
+
+def decoded_png(data: bytes) -> None:
+    buffer = io.BytesIO(data)
+    with Image.open(buffer) as image:
+        if image.format != "PNG" or image.size != (1280, 800):
+            raise ValueError("preview_png_dimensions")
+        image.verify()
+        # Pillow stops before IEND's CRC; nothing may follow that final chunk.
+        if buffer.read() != b"\xaeB`\x82":
+            raise ValueError("preview_png_trailing_bytes")
+    with Image.open(io.BytesIO(data)) as image:
+        image.load()
+
+
+def checked_powerpoint_index(data: bytes) -> None:
+    end = data.rfind(b"PK\x05\x06", max(0, len(data) - 65557))
+    if end < 0 or end + 22 > len(data):
+        raise ValueError("preview_render_failed")
+    disk, directory_disk, disk_count, count, size, offset, comment = struct.unpack_from(
+        "<4H2IH", data, end + 4
+    )
+    if disk or directory_disk or disk_count != count or end + 22 + comment != len(data):
+        raise ValueError("preview_render_failed")
+    if count > 4096 or size > 1024 * 1024:
+        raise ValueError("preview_output_too_large")
+    if offset + size != end:
+        raise ValueError("preview_render_failed")
+    position = offset
+    actual = 0
+    required = {b"[Content_Types].xml", b"ppt/presentation.xml"}
+    while position < end:
+        if position + 46 > end or data[position : position + 4] != b"PK\x01\x02":
+            raise ValueError("preview_render_failed")
+        name, extra, note = struct.unpack_from("<3H", data, position + 28)
+        if extra:
+            raise ValueError("preview_render_failed")
+        required.discard(data[position + 46 : position + 46 + name])
+        position += 46 + name + extra + note
+        actual += 1
+        if actual > 4096:
+            raise ValueError("preview_output_too_large")
+    if position != end or actual != count or required:
+        raise ValueError("preview_render_failed")
+
+
+def checked_output(data: bytes, output_format: str) -> None:
+    if output_format == "png":
+        decoded_png(data)
+    elif output_format == "pdf":
+        checked_pdf(data)
+    elif output_format == "pptx":
+        if len(data) > PPTX_MAX_BYTES:
+            raise ValueError("preview_output_too_large")
+        checked_powerpoint_index(data)
+    else:
+        raise ValueError("preview_render_failed")
+
+
+DIAGNOSTIC_MAX_LENGTH = 256
+FAILURE_CODES = frozenset(
+    {
+        "preview_timeout",
+        "preview_token_refused",
+        "preview_host_refused",
+        "preview_query_failed",
+        "preview_dataset_undeclared",
+        "preview_catalog_scope_missing",
+        "preview_query_rate_limited",
+        "preview_query_unavailable",
+        "preview_did_not_settle",
+        "preview_script_failed",
+        "preview_render_failed",
+        "preview_output_too_large",
+        "preview_asset_checksum",
+        "preview_api_sha_mismatch",
+        "preview_api_unavailable",
+        "preview_assets_uri",
+        "preview_key_missing",
+        "preview_run_not_publishable",
+        "preview_audience_missing",
+        "preview_budget_exhausted",
+        "preview_worker_identity",
+        "preview_png_dimensions",
+        "preview_png_trailing_bytes",
+        "preview_request_blocked",
+    }
+)
+
+
+def failure_code(error: BaseException) -> str:
+    value = str(error)
+    return (
+        value
+        if isinstance(error, ValueError) and value in FAILURE_CODES
+        else "preview_render_failed"
+    )
+
+
+def query_failure_code(status: int, error: str | None = None) -> str:
+    # The API's code names the cause: engine_query_failed is a query the
+    # warehouse could not run (400), engine_unavailable an engine that failed or
+    # timed out (502). Without a code the status decides.
+    if error == "engine_query_failed":
+        return "preview_query_failed"
+    if status == 429:
+        return "preview_query_rate_limited"
+    if status in (502, 503) or error == "engine_unavailable":
+        return "preview_query_unavailable"
+    return "preview_query_failed"
+
+
+def api_error(body: bytes) -> str | None:
+    # A proxy in front of the API can answer with a body that is not JSON, and
+    # a hostile one with JSON nested past the parser's recursion limit.
+    try:
+        document = json.loads(body)
+    except (ValueError, RecursionError):
+        return None
+    error = document.get("error") if isinstance(document, dict) else None
+    return error if isinstance(error, str) else None
+
+
+def safe_url(value: str, api: str = "", assets: Path | None = None) -> str:
+    digest = (
+        "sha256:" + hashlib.sha256(value.encode("utf-8", "surrogatepass")).hexdigest()
+    )
+    try:
+        url = urlsplit(value)
+    except ValueError:
+        return digest
+    trusted = {api} if api else set()
+    if assets is not None:
+        for asset in json.loads((assets / "lock.json").read_text()):
+            parsed = urlsplit(asset["url"])
+            trusted.add(parsed.scheme + "://" + parsed.netloc)
+    origin = url.scheme + "://" + url.netloc
+    if origin not in trusted or len(origin) > DIAGNOSTIC_MAX_LENGTH - 73:
+        return digest
+    rest = (
+        url.path
+        + ("?" + url.query if url.query else "")
+        + ("#" + url.fragment if url.fragment else "")
+    )
+    return (
+        origin
+        + "/sha256:"
+        + hashlib.sha256(rest.encode("utf-8", "surrogatepass")).hexdigest()
+    )
+
+
+class BlockedRequestError(ValueError):
+    def __init__(self, url: str, api: str = "", assets: Path | None = None) -> None:
+        self.url = url
+        super().__init__("preview_request_blocked: " + safe_url(url, api, assets))
+
+
+def token_for(api: str, public: str, key: SigningKey, role: str) -> str:
+    assertion = client_assertion(
+        key, "sa:" + ACCOUNT, public + "/api/auth/oauth2/token", now=int(time.time())
+    )
+    with httpx.Client(timeout=15, follow_redirects=False, trust_env=False) as client:
+        response = client.post(
+            api + "/api/auth/oauth2/token",
+            data={
+                "grant_type": "client_credentials",
+                "client_id": "sa:" + ACCOUNT,
+                "client_assertion_type": (
+                    "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"
+                ),
+                "client_assertion": assertion,
+                "resource": public + "/api/v1",
+                "scope": "metrics:read session:role:" + role,
+            },
+        )
+    if response.status_code != 200:
+        raise ValueError("preview_token_refused")
+    return str(response.json()["access_token"])
+
+
+def page_targets(catalog: dict[str, Any], roles: list[str]) -> list[dict[str, Any]]:
+    alert_datasets = {
+        rule["name"]: rule["metric"]["dataset"]
+        for rule in catalog.get("alert_rules", [])
+    }
+
+    def datasets(value: Any) -> set[str]:
+        if isinstance(value, list):
+            return set().union(*(datasets(item) for item in value))
+        if isinstance(value, dict):
+            declared = value.get("datasets", [])
+            custom = (
+                {name for name in declared if isinstance(name, str)}
+                if isinstance(declared, list)
+                else set()
+            )
+            rules = value.get("rules", [])
+            named = (
+                {
+                    alert_datasets[name]
+                    for name in rules
+                    if isinstance(name, str) and name in alert_datasets
+                }
+                if isinstance(rules, list)
+                else set()
+            )
+            return (
+                ({value["dataset"]} if isinstance(value.get("dataset"), str) else set())
+                | named
+                | custom
+                | set().union(*(datasets(item) for item in value.values()))
+            )
+        return set()
+
+    by_path = {page["path"]: page for page in catalog["pages"]}
+    return [
+        {
+            **page,
+            "kind": "page",
+            "datasets": sorted(datasets(page["sections"])),
+            "alert_rules": sorted(
+                {
+                    name
+                    for section in page["sections"]
+                    for block in section["blocks"]
+                    for name in block.get("alerts", {}).get("rules", [])
+                    if name in alert_datasets
+                }
+            ),
+            # A sub page renders only for roles its parent admits too, the
+            # intersection the api serves.
+            "audience": [
+                role
+                for role in roles
+                if admits(page, role)
+                and (
+                    page.get("parent") is None or admits(by_path[page["parent"]], role)
+                )
+            ],
+        }
+        for page in catalog["pages"]
+    ]
+
+
+def admits(page: dict[str, Any], role: str) -> bool:
+    return bool(page["audience"] == "everyone" or role in page["audience"])
+
+
+def entity_path(page: dict[str, Any], answer: dict[str, Any]) -> str | None:
+    if page["parameter"] is None:
+        return str(page["path"])
+    rows = answer["result"]["records"]
+    if not rows:
+        return None
+    value = str(rows[0][0])
+    if value in {".", ".."} or any(
+        character in "/\\" or ord(character) < 32 or 127 <= ord(character) <= 159
+        for character in value
+    ):
+        raise ValueError("preview_entity_invalid")
+    return str(page["path"]).replace("[" + page["parameter"] + "]", value)
+
+
+def page_entity(
+    api: str, token: str, entry: dict[str, Any], *, deadline: float
+) -> str | None:
+    if entry["parameter"] is None:
+        return str(entry["path"])
+    dimension = entry["dimension"]
+
+    def timeout() -> float:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise ValueError("preview_budget_exhausted")
+        return min(15, remaining)
+
+    with httpx.Client(
+        timeout=timeout(),
+        follow_redirects=False,
+        trust_env=False,
+        headers={"authorization": "Bearer " + token},
+    ) as client:
+        candidates = entry.get("entity_datasets", entry["datasets"])
+        for name in sorted(candidates, key=lambda name: name not in entry["datasets"]):
+            response = client.get(api + "/api/v1/datasets/" + name, timeout=timeout())
+            if response.status_code in (403, 404):
+                continue
+            if response.status_code != 200:
+                raise ValueError(query_failure_code(response.status_code))
+            detail = response.json()
+            if not (
+                any(field["name"] == dimension for field in detail["dimensions"])
+                or any(
+                    model["name"] + "." + field["name"] == dimension
+                    for model in detail["models"]
+                    for field in model["fields"]
+                )
+            ):
+                continue
+            response = client.post(
+                api + "/api/v1/query",
+                timeout=timeout(),
+                json={
+                    "dataset": name,
+                    "aql": "explore { dimensions { value: "
+                    + dimension
+                    + " } sorts { value asc } }",
+                    "limit": 1,
+                    "page_size": 1,
+                },
+            )
+            if response.status_code in (403, 404):
+                continue
+            if response.status_code != 200:
+                raise ValueError(query_failure_code(response.status_code))
+            path = entity_path(entry, response.json())
+            if path is not None:
+                return path
+    return None
+
+
+class ReportAssets(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self.urls: list[str] = []
+
+    def handle_starttag(
+        self, tag: str, attributes: list[tuple[str, str | None]]
+    ) -> None:
+        values = dict(attributes)
+        url = values.get("href") if tag == "link" else values.get("src")
+        if (
+            tag in {"script", "link", "img", "iframe", "source", "video", "audio"}
+            and url
+        ):
+            self.urls.append(url)
+
+
+class BrowserRequests:
+    def __init__(
+        self,
+        origin: str,
+        token: str,
+        assets: Path,
+        datasets: tuple[str, ...] = (),
+        kind: str = "report",
+        alert_rules: tuple[str, ...] | None = None,
+    ) -> None:
+        self.kind = kind
+        self.alert_rules = None if alert_rules is None else frozenset(alert_rules)
+        self.origin = origin
+        self.token = token
+        self.assets = assets
+        self.lock = {
+            asset["url"]: asset
+            for asset in json.loads((assets / "lock.json").read_text())
+        }
+        self.blocked: list[str] = []
+        self.last_failure: str | None = None
+        self.datasets = frozenset(datasets)
+        self.queried_datasets: set[str] = set()
+        self.result_ids: set[str] = set()
+
+    def block(self, value: str) -> None:
+        url = urlsplit(value)
+        safe = url.scheme + "://" + url.netloc.rsplit("@", 1)[-1] + url.path
+        if url.query:
+            safe += "?" + url.query
+        if url.fragment:
+            safe += "#" + url.fragment
+        self.blocked.append(safe.replace(self.token, "[redacted]"))
+
+    def allowed(self, method: str, path: str) -> bool:
+        import re
+
+        if method == "POST":
+            return path == "/api/v1/query"
+        if method != "GET":
+            return False
+        if ".." in path or "\\" in path:
+            return False
+        if any(segment in {"", "."} for segment in path.split("/")[1:]):
+            return False
+        if path == "/brand/palette.css" or any(
+            re.fullmatch(pattern, path)
+            for pattern in (
+                r"/api/v1/datasets/[a-z][a-z0-9_]*",
+                r"/api/v1/query-results/[0-9a-f-]{36}",
+            )
+        ):
+            return True
+        if self.kind == "page":
+            return path in {
+                "/page-preview",
+                "/report-preview-frame",
+                "/brand/brand.json",
+                "/brand/look.css",
+                "/api/v1/catalog/tree",
+                "/api/v1/alerts",
+            } or any(
+                re.fullmatch(pattern, path)
+                for pattern in (
+                    r"/page-preview/assets/[A-Za-z0-9_-]+\.(?:js|css|woff2)",
+                    r"/api/v1/pages/(?!.*[/]preview$)[^\\\x00-\x1f\x7f-\x9f]+",
+                    r"/api/v1/metrics/[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*(?:/owners)?",
+                    # Equation and metric card blocks read the same metric by id.
+                    r"/api/v1/metrics/metric:[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*",
+                    r"/api/v1/records/[a-z][a-z0-9_]*(?:/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/history)?",
+                    r"/brand/fonts/[a-z0-9]+(?:-[a-z0-9]+)*-(?:[1-9]00|regular|bold)(?:-italic)?\.(?:woff2|woff|ttf|otf)",
+                )
+            )
+        return path in {"/report-preview", "/report-preview-frame"} or any(
+            re.fullmatch(pattern, path)
+            for pattern in (
+                r"/report-preview/assets/[A-Za-z0-9_.-]+\.(?:js|css|woff2)",
+                r"/api/v1/reports/(?!.*\.\.)[^\\\x00-\x1f]+\.html(?:/definition)?",
+            )
+        )
+
+    def handle(self, route: Route) -> None:
+        request = route.request
+        asset = self.lock.get(request.url)
+        if asset is not None and request.method == "GET":
+            data = (self.assets / asset["file"]).read_bytes()
+            if hashlib.sha256(data).hexdigest() != asset["sha256"]:
+                raise ValueError("preview_asset_checksum")
+            route.fulfill(
+                body=data,
+                content_type=asset["content_type"],
+                headers={"access-control-allow-origin": "*"},
+            )
+            return
+        url = urlsplit(request.url)
+        path = unquote(url.path)
+        if url.scheme + "://" + url.netloc == self.origin and self.allowed(
+            request.method, path
+        ):
+            if path == "/api/v1/alerts" and self.alert_rules is not None:
+                asked = parse_qs(url.query).get("rules", [])
+                if len(asked) != 1 or not set(asked[0].split(",")) <= self.alert_rules:
+                    self.last_failure = "preview_dataset_undeclared"
+                    route.abort()
+                    return
+            if request.method == "POST":
+                try:
+                    body = json.loads(request.post_data or "null")
+                except json.JSONDecodeError:
+                    body = None
+                dataset = body.get("dataset") if isinstance(body, dict) else None
+                if isinstance(dataset, str):
+                    self.queried_datasets.add(dataset)
+                if (
+                    not isinstance(dataset, str)
+                    or not self.queried_datasets <= self.datasets
+                ):
+                    self.last_failure = "preview_dataset_undeclared"
+                    route.abort()
+                    return
+            if (
+                path.startswith("/api/v1/query-results/")
+                and path.rsplit("/", 1)[-1] not in self.result_ids
+            ):
+                self.last_failure = "preview_dataset_undeclared"
+                route.abort()
+                return
+            # continue(headers=...) would forward the credential across redirects.
+            response = route.fetch(
+                headers={
+                    **{
+                        name: value
+                        for name, value in request.headers.items()
+                        if name.lower()
+                        not in {
+                            "authorization",
+                            "cookie",
+                            "proxy-authorization",
+                            "origin",
+                            "referer",
+                        }
+                    },
+                    "authorization": "Bearer " + self.token,
+                },
+                max_redirects=0,
+                timeout=60000,
+            )
+            if 300 <= response.status < 400:
+                self.block(urljoin(request.url, response.headers.get("location", "")))
+                response.dispose()
+                route.abort()
+                return
+            if path == "/api/v1/query" and response.status >= 400:
+                self.last_failure = query_failure_code(
+                    response.status, api_error(response.body())
+                )
+            elif path == "/api/v1/query" and response.status == 200:
+                self.result_ids.add(response.json()["result_id"])
+            if path == "/api/v1/alerts" and response.status == 200:
+                self.queried_datasets.update(
+                    alert["metric"]["dataset"] for alert in response.json()["alerts"]
+                )
+                if not self.queried_datasets <= self.datasets:
+                    self.last_failure = "preview_dataset_undeclared"
+                    response.dispose()
+                    route.abort()
+                    return
+            if path.endswith("/definition") and response.status == 200:
+                definition = response.json()
+                parser = ReportAssets()
+                parser.feed(definition["html"])
+                for source in parser.urls:
+                    absolute = urljoin(request.url, source)
+                    if (
+                        urlsplit(absolute).scheme in {"http", "https"}
+                        and absolute not in self.lock
+                    ):
+                        self.block(absolute)
+                if self.blocked:
+                    response.dispose()
+                    route.abort()
+                    return
+            route.fulfill(response=response)
+            response.dispose()
+            return
+        self.block(request.url)
+        route.abort()
+
+
+def render(
+    api: str,
+    token: str,
+    path: str,
+    theme: str,
+    assets: Path,
+    datasets: tuple[str, ...] = (),
+    kind: str = "report",
+    output_format: str = "png",
+    filters: dict[str, object] | None = None,
+    alert_rules: tuple[str, ...] | None = None,
+) -> bytes:
+    if output_format not in {"png", "pdf", "pptx"} or (
+        output_format != "png" and kind != "page"
+    ):
+        raise ValueError("preview_render_failed")
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(
+            args=[
+                "--proxy-server=http://127.0.0.1:9",
+                "--proxy-bypass-list=<-loopback>",
+                "--host-resolver-rules=MAP * ~NOTFOUND",
+                "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+                "--dns-prefetch-disable",
+                "--disable-quic",
+            ]
+        )
+        try:
+            return render_page(
+                browser,
+                api,
+                token,
+                path,
+                theme,
+                assets,
+                datasets,
+                kind,
+                output_format,
+                filters,
+                alert_rules,
+            )
+        finally:
+            browser.close()
+
+
+def render_targets(
+    api: str, token: str, targets: list[dict[str, Any]], assets: Path
+) -> Generator[bytes]:
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(
+            args=[
+                "--proxy-server=http://127.0.0.1:9",
+                "--proxy-bypass-list=<-loopback>",
+                "--host-resolver-rules=MAP * ~NOTFOUND",
+                "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+                "--dns-prefetch-disable",
+                "--disable-quic",
+            ]
+        )
+        try:
+            for target in targets:
+                try:
+                    output = render_page(
+                        browser,
+                        api,
+                        token,
+                        target["path"],
+                        target["theme"],
+                        assets,
+                        tuple(target["datasets"]),
+                        target["kind"],
+                        alert_rules=tuple(target.get("alert_rules", [])),
+                    )
+                    if len(output) > OUTPUT_MAX_BYTES:
+                        raise ValueError("preview_output_too_large")
+                except Exception as error:
+                    if not browser.is_connected():
+                        raise
+                    output = json.dumps(
+                        {"blocked_url": error.url}
+                        if isinstance(error, BlockedRequestError)
+                        else {"code": failure_code(error)}
+                    ).encode()
+                yield output
+        finally:
+            browser.close()
+
+
+@contextmanager
+def expose_page_drawings(page: Page) -> Generator[None]:
+    """Chromium pauses animation frames in offscreen sandboxed drawings."""
+    restore = page.evaluate_handle("""() => {
+        const positions = new Map();
+        let active;
+        const expose = () => {
+            const frame = document.querySelector(
+                'iframe[data-custom-settled="pending"]'
+            );
+            if (!frame) return;
+            const rect = frame.getBoundingClientRect();
+            if (frame === active && rect.top < innerHeight && rect.bottom > 0) return;
+            active = frame;
+            for (let node = frame.parentElement; node; node = node.parentElement) {
+                if (!positions.has(node))
+                    positions.set(node, [node.scrollLeft, node.scrollTop]);
+            }
+            frame.scrollIntoView({
+                behavior: "instant", block: "center", inline: "nearest",
+            });
+        };
+        const observer = new MutationObserver(expose);
+        observer.observe(document.body, {
+            childList: true, subtree: true, attributes: true,
+            attributeFilter: ["data-custom-settled"],
+        });
+        expose();
+        return () => {
+            observer.disconnect();
+            for (const [node, [left, top]] of positions)
+                node.scrollTo({left, top, behavior: "instant"});
+        };
+    }""")
+    try:
+        yield
+    finally:
+        if not page.is_closed():
+            try:
+                restore.evaluate("restore => restore()")
+            finally:
+                restore.dispose()
+
+
+def render_page(
+    browser: Browser,
+    api: str,
+    token: str,
+    path: str,
+    theme: str,
+    assets: Path,
+    datasets: tuple[str, ...] = (),
+    kind: str = "report",
+    output_format: str = "png",
+    filters: dict[str, object] | None = None,
+    alert_rules: tuple[str, ...] | None = None,
+) -> bytes:
+    deadline = time.monotonic() + TIMEOUT_SECONDS
+
+    def remaining(maximum: int) -> float:
+        milliseconds = (deadline - time.monotonic()) * 1000
+        if milliseconds <= 0:
+            raise ValueError("preview_timeout")
+        return min(maximum, milliseconds)
+
+    context = browser.new_context(
+        viewport={"width": 1280, "height": 800},
+        device_scale_factor=2 if output_format == "pptx" else 1,
+        color_scheme="dark" if theme == "dark" else "light",
+        service_workers="block",
+    )
+    shutting_down = False
+    try:
+        policy = BrowserRequests(api, token, assets, datasets, kind, alert_rules)
+
+        def guard(route: Route) -> None:
+            try:
+                if shutting_down:
+                    route.abort()
+                else:
+                    policy.handle(route)
+            except BrowserError:
+                # A refused page cancels its other in-flight routes during close.
+                if not shutting_down:
+                    raise
+
+        context.route("**/*", guard)
+        page = context.new_page()
+        failed: list[str] = []
+
+        def stop_page() -> None:
+            nonlocal shutting_down
+            if not shutting_down:
+                shutting_down = True
+                page.close()
+
+        def script_failed(error: Exception) -> None:
+            failed.append(type(error).__name__)
+            # Closing wakes goto/wait_for immediately; never wait 90 seconds
+            # for a marker a crashed React/custom block cannot publish.
+            stop_page()
+
+        page.on("pageerror", script_failed)
+
+        def request_failed(request: Request) -> None:
+            if shutting_down:
+                return
+            # Reports execute again while their initial filters are applied.
+            # An intentionally aborted query can be replaced; other failed
+            # resources and routed refusals must not leave a usable preview.
+            url = urlsplit(request.url)
+            superseded = (
+                url.scheme + "://" + url.netloc == api
+                and request.method == "POST"
+                and unquote(url.path) == "/api/v1/query"
+                and request.failure == "net::ERR_ABORTED"
+            )
+            if not superseded:
+                policy.block(request.url)
+            if policy.blocked or policy.last_failure:
+                stop_page()
+
+        page.on("requestfailed", request_failed)
+        try:
+            response = page.goto(
+                api
+                + ("/page-preview?" if kind == "page" else "/report-preview?")
+                + urlencode(
+                    {
+                        "path": path,
+                        "theme": theme,
+                        **(
+                            {
+                                "export": output_format,
+                                "filters": json.dumps(filters or {}),
+                            }
+                            if output_format in {"pdf", "pptx"}
+                            else {}
+                        ),
+                    }
+                ),
+                timeout=remaining(60000),
+            )
+            if response is None or response.status != 200:
+                raise ValueError("preview_host_refused")
+            marker = (
+                page.locator("body[data-page-settled]")
+                if kind == "page"
+                else page.frame_locator("iframe").locator("body[data-report-settled]")
+            )
+            with expose_page_drawings(page) if kind == "page" else nullcontext():
+                marker.wait_for(timeout=remaining(90000))
+            if (
+                marker.get_attribute(
+                    "data-page-settled" if kind == "page" else "data-report-settled",
+                    timeout=remaining(30000),
+                )
+                != "passed"
+            ):
+                raise ValueError(policy.last_failure or "preview_query_failed")
+            if output_format == "pptx":
+                from metrics_book_runner.page_powerpoint import (
+                    capture_powerpoint,
+                )
+
+                try:
+                    png = capture_powerpoint(page, filters)
+                except ValueError as error:
+                    if str(error) == "too_large":
+                        raise ValueError("preview_output_too_large") from None
+                    raise
+            elif output_format == "pdf":
+                size = page.locator("[data-statement-size]").first
+                paper = (
+                    size.get_attribute("data-statement-size") if size.count() else "a4"
+                )
+                png = page.pdf(
+                    format="Letter" if paper == "letter" else "A4",
+                    print_background=True,
+                    prefer_css_page_size=True,
+                )
+            else:
+                png = page.screenshot(
+                    type="png", animations="disabled", timeout=remaining(30000)
+                )
+        except Exception as error:
+            if policy.last_failure:
+                raise ValueError(policy.last_failure) from None
+            if policy.blocked:
+                raise BlockedRequestError(policy.blocked[0], api, assets) from None
+            if failed:
+                raise ValueError("preview_script_failed") from None
+            if isinstance(error, BrowserTimeout):
+                raise ValueError("preview_timeout") from None
+            if isinstance(error, ValueError) and str(error) in FAILURE_CODES:
+                raise
+            raise ValueError("preview_did_not_settle") from None
+        if policy.last_failure:
+            raise ValueError(policy.last_failure)
+        if policy.blocked:
+            raise BlockedRequestError(policy.blocked[0], api, assets)
+        if failed:
+            raise ValueError("preview_script_failed")
+        checked_output(png, output_format)
+        return png
+
+    finally:
+        shutting_down = True
+        try:
+            context.close()
+        except Exception:
+            # Never reuse the browser if a context could not be isolated.
+            browser.close()
+            raise
+
+
+def frame_length(header: bytes | bytearray) -> int:
+    size = int.from_bytes(header, "big")
+    if size > OUTPUT_MAX_BYTES:
+        raise ValueError("preview_output_too_large")
+    if size == 0:
+        raise ValueError("preview_render_failed")
+    return size
+
+
+def frame_result(
+    output: bytes, token: str, api: str, assets: Path, output_format: str = "png"
+) -> bytes | Exception:
+    if (
+        (output_format == "png" and output.startswith(b"\x89PNG\r\n\x1a\n"))
+        or (output_format == "pdf" and output.startswith(b"%PDF-"))
+        or (output_format == "pptx" and output.startswith(b"PK"))
+    ):
+        checked_output(output, output_format)
+        return output
+    # The child is untrusted. Redact its token before hashing a blocked URL.
+    try:
+        message = json.loads(output)
+    except (ValueError, RecursionError):
+        raise ValueError("preview_render_failed") from None
+    if isinstance(message, dict) and isinstance(message.get("blocked_url"), str):
+        return BlockedRequestError(
+            message["blocked_url"].replace(token, "[redacted]"), api, assets
+        )
+    if (
+        isinstance(message, dict)
+        and isinstance(message.get("code"), str)
+        and message["code"] in FAILURE_CODES
+    ):
+        return ValueError(message["code"])
+    raise ValueError("preview_render_failed")
+
+
+def render_child(
+    api: str,
+    token: str,
+    path: str,
+    theme: str,
+    assets: Path,
+    *,
+    datasets: tuple[str, ...] = (),
+    kind: str = "report",
+    output_format: str = "png",
+    filters: dict[str, object] | None = None,
+    alert_rules: tuple[str, ...] | None = None,
+    timeout_seconds: float = TIMEOUT_SECONDS,
+) -> bytes:
+    with closing(
+        child_results(
+            api,
+            token,
+            path,
+            theme,
+            assets,
+            datasets=datasets,
+            kind=kind,
+            output_format=output_format,
+            filters=filters,
+            alert_rules=alert_rules,
+            timeout_seconds=min(TIMEOUT_SECONDS, timeout_seconds),
+        )
+    ) as results:
+        result = next(results)
+    if isinstance(result, Exception):
+        raise result
+    return result
+
+
+def render_batch_child(
+    api: str,
+    token: str,
+    targets: list[dict[str, Any]],
+    assets: Path,
+    *,
+    timeout_seconds: float,
+) -> Generator[bytes | Exception]:
+    if targets:
+        yield from child_results(
+            api, token, "", "", assets, targets=targets, timeout_seconds=timeout_seconds
+        )
+
+
+def child_results(
+    api: str,
+    token: str,
+    path: str,
+    theme: str,
+    assets: Path,
+    *,
+    datasets: tuple[str, ...] = (),
+    kind: str = "report",
+    output_format: str = "png",
+    filters: dict[str, object] | None = None,
+    alert_rules: tuple[str, ...] | None = None,
+    timeout_seconds: float = TIMEOUT_SECONDS,
+    targets: list[dict[str, Any]] | None = None,
+) -> Generator[bytes | Exception]:
+    deadline = time.monotonic() + timeout_seconds
+    refuse_after_failure()
+    enable_subreaper()
+    existing = descendant_ids(set())
+    # The dedicated uid owns this directory. The worker can drop to it to clean
+    # crash leftovers, without granting the renderer access to worker files.
+    environment = {"PATH": os.defpath, "PYTHONDONTWRITEBYTECODE": "1"}
+    for name in ("PLAYWRIGHT_BROWSERS_PATH", "LANG"):
+        if value := os.environ.get(name):
+            environment[name] = value
+    prepared = subprocess.run(
+        render_command(
+            [
+                sys.executable,
+                "-I",
+                "-c",
+                "import tempfile; print(tempfile.mkdtemp(prefix='mb-preview-'))",
+            ]
+        ),
+        env=environment,
+        capture_output=True,
+        check=True,
+        timeout=5,
+    )
+    directory = prepared.stdout.decode().strip()
+    environment.update(HOME=directory, TMPDIR=directory)
+    page_deadline = min(deadline, time.monotonic() + TIMEOUT_SECONDS)
+    payload = json.dumps(
+        {
+            "api": api,
+            "token": token,
+            "path": path,
+            "theme": theme,
+            "assets": str(assets),
+            "datasets": datasets,
+            "kind": kind,
+            "output_format": output_format,
+            "filters": filters,
+            "alert_rules": alert_rules,
+            **({"targets": targets} if targets is not None else {}),
+        }
+    ).encode()
+    output_limit = (
+        PPTX_MAX_BYTES
+        if output_format == "pptx"
+        else PDF_MAX_BYTES
+        if output_format == "pdf"
+        else OUTPUT_MAX_BYTES
+    )
+    output = bytearray()
+    if targets is not None:
+        payload += b"\n"
+    final_result: bytes | Exception = ValueError("preview_render_failed")
+    try:
+        child = subprocess.Popen(
+            render_command([sys.executable, "-I", "-m", __name__]),
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            env=environment,
+            start_new_session=True,
+            bufsize=0,
+        )
+        assert child.stdin is not None and child.stdout is not None
+        try:
+            os.set_blocking(child.stdin.fileno(), False)
+            sent = 0
+            ended = False
+            received = 0
+            frame_size: int | None = None
+            with selectors.DefaultSelector() as selector:
+                selector.register(child.stdin, selectors.EVENT_WRITE)
+                selector.register(child.stdout, selectors.EVENT_READ)
+                while not ended:
+                    if time.monotonic() >= page_deadline:
+                        raise ValueError("preview_timeout")
+                    for ready, _events in selector.select(0.05):
+                        if ready.fileobj is child.stdin:
+                            sent += os.write(
+                                child.stdin.fileno(), payload[sent : sent + 65536]
+                            )
+                            if sent == len(payload):
+                                selector.unregister(child.stdin)
+                                if targets is None:
+                                    child.stdin.close()
+                        else:
+                            chunk = os.read(
+                                child.stdout.fileno(),
+                                min(
+                                    65536,
+                                    (frame_size if frame_size is not None else 4)
+                                    - len(output),
+                                )
+                                if targets is not None
+                                else min(65536, output_limit + 1 - len(output)),
+                            )
+                            if not chunk:
+                                ended = True
+                                break
+                            output.extend(chunk)
+                            if len(output) > output_limit:
+                                raise ValueError("preview_output_too_large")
+                            if targets is not None:
+                                while True:
+                                    if frame_size is None:
+                                        if len(output) < 4:
+                                            break
+                                        frame_size = frame_length(output[:4])
+                                        del output[:4]
+                                        if received >= len(targets):
+                                            raise ValueError("preview_render_failed")
+                                    if len(output) < frame_size:
+                                        break
+                                    result = frame_result(
+                                        bytes(output[:frame_size]), token, api, assets
+                                    )
+                                    del output[:frame_size]
+                                    frame_size = None
+                                    received += 1
+                                    if received == len(targets):
+                                        final_result = result
+                                    else:
+                                        yield result
+                                        # Wait for the next page's worker checks.
+                                        page_deadline = min(
+                                            deadline, time.monotonic() + TIMEOUT_SECONDS
+                                        )
+                                        payload, sent = b"\n", 0
+                                        selector.register(
+                                            child.stdin, selectors.EVENT_WRITE
+                                        )
+
+            if targets is not None and (
+                output or frame_size is not None or received != len(targets)
+            ):
+                raise ValueError("preview_render_failed")
+            remaining = page_deadline - time.monotonic()
+            if remaining <= 0:
+                raise ValueError("preview_timeout")
+            try:
+                code = child.wait(timeout=remaining)
+            except subprocess.TimeoutExpired:
+                raise ValueError("preview_timeout") from None
+        finally:
+            try:
+                reaped = stop_descendants(existing, child.pid, child.poll() is not None)
+                if reaped is not None:
+                    child.returncode = reaped[0]
+            finally:
+                child.stdin.close()
+                child.stdout.close()
+    finally:
+        subprocess.run(
+            render_command(
+                [sys.executable, "-I", "-m", "metrics_book_runner.preview_cleanup"]
+            ),
+            input=directory.encode(),
+            env={"PATH": os.defpath},
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=True,
+            timeout=5,
+        )
+    if targets is not None:
+        if code != 0:
+            raise ValueError("preview_render_failed")
+        yield final_result
+    else:
+        result = frame_result(bytes(output), token, api, assets, output_format)
+        if code != 0 and isinstance(result, bytes):
+            raise ValueError("preview_render_failed")
+        yield result
+
+
+def exchange_export_grant(api: str, grant: str) -> str:
+    with httpx.Client(timeout=15, follow_redirects=False, trust_env=False) as client:
+        response = client.post(
+            api + "/api/v1/page-export-render/exchange",
+            headers={"authorization": "Bearer " + grant},
+        )
+        if response.status_code != 200:
+            raise ValueError("preview_token_refused")
+        token = response.json().get("access_token")
+        if not isinstance(token, str) or not token.startswith("mb_pr_"):
+            raise ValueError("preview_token_refused")
+        return token
+
+
+def confirm_api_sha(api: str, expected: str, *, wait_seconds: float = 300) -> None:
+    deadline = time.monotonic() + wait_seconds
+    with httpx.Client(timeout=15, follow_redirects=False, trust_env=False) as client:
+        while True:
+            try:
+                response = client.get(api + "/health")
+            except httpx.TransportError:
+                response = None
+            if response is not None:
+                if response.headers.get("content-type", "").startswith(
+                    "application/json"
+                ):
+                    answer = response.json()
+                    if "git_sha" in answer and answer["git_sha"] != expected:
+                        raise ValueError("preview_api_sha_mismatch")
+                if response.status_code == 200:
+                    if response.json()["git_sha"] != expected:
+                        raise ValueError("preview_api_sha_mismatch")
+                    return
+                if response.status_code not in (429, 500, 502, 503, 504):
+                    raise ValueError("preview_api_unavailable")
+            if time.monotonic() >= deadline:
+                raise ValueError("preview_api_unavailable")
+            time.sleep(0.5)
+
+
+def run(context: JobContext) -> None:
+    if not context.project.stack.report_previews:
+        return
+    started = datetime.now(UTC)
+    start = time.monotonic()
+    status: Finished = "passed"
+    completed: list[tuple[str, str]] = []
+    completed_pages: list[tuple[str, str]] = []
+    children = ExitStack()
+    try:
+        reports = report_catalog(context.project.root)
+        if (context.project.root / "pages").is_dir():
+            accounts = parse_yaml(
+                "access/service_accounts.yml",
+                (context.project.root / "access/service_accounts.yml").read_text(),
+            )
+            roles = next(
+                account["roles"] for account in accounts if account["name"] == ACCOUNT
+            )
+            reports += page_targets(
+                json.loads(page_catalog_json(context.project.root)), roles
+            )
+        if not reports:
+            with context.connection.transaction():
+                context.connection.execute("delete from report_preview")
+                context.connection.execute("delete from page_preview")
+            return
+        api = os.environ["REPORT_PREVIEW_API_URL"].rstrip("/")
+        public = os.environ["PUBLIC_BASE_URL"].rstrip("/")
+        location = urlsplit(os.environ["REPORT_PREVIEW_ASSETS_URI"])
+        if (
+            location.scheme != "file"
+            or location.netloc
+            or location.query
+            or location.fragment
+        ):
+            raise ValueError("preview_assets_uri")
+        assets = Path(unquote(location.path))
+        if "REPORT_PREVIEW_PRIVATE_JWK" not in os.environ:
+            raise ValueError("preview_key_missing")
+        key = parse_private_jwk(json.loads(os.environ["REPORT_PREVIEW_PRIVATE_JWK"]))
+        # Published data remains valid even if an optional preview later fails.
+        served = context.connection.execute(
+            "select git_sha from run where id=%s and status in ('running','passed')",
+            (context.run_id,),
+        ).fetchone()
+        if served != (context.git_sha,):
+            raise ValueError("preview_run_not_publishable")
+        tokens: dict[str, tuple[str, float]] = {}
+        entity_paths: dict[tuple[str, str], str | None] = {}
+        invalid_entities: set[tuple[str, str]] = set()
+        deadline = start + TOTAL_TIMEOUT_SECONDS
+        grouped: dict[str, list[tuple[dict[str, Any], str, list[str]]]] = {}
+        for entry in reports:
+            alert_rules = entry.get("alert_rules", [])
+            if not isinstance(alert_rules, list) or not all(
+                isinstance(rule, str) for rule in alert_rules
+            ):
+                raise ValueError("preview_dataset_undeclared")
+            if not isinstance(entry["audience"], list):
+                raise ValueError("preview_audience_missing")
+            if not isinstance(entry["datasets"], list):
+                raise ValueError("preview_dataset_undeclared")
+            if entry.get("kind") == "page" and not entry["audience"]:
+                context.record_step(
+                    "page_preview",
+                    "preview",
+                    started_at=datetime.now(UTC),
+                    wall_ms=0,
+                    status="skipped",
+                    detail={"page": entry["path"], "code": "preview_no_audience_role"},
+                )
+            for role in entry["audience"]:
+                grouped.setdefault(str(role), []).extend(
+                    (entry, theme, alert_rules)
+                    for theme in modes_of(context.project.stack.brand)
+                )
+        for role, targets in grouped.items():
+            children.close()
+            results: Generator[bytes | Exception] | None = None
+            entity_errors: dict[tuple[str, str], Exception] = {}
+            for index, (entry, theme, alert_rules) in enumerate(targets):
+                path = str(entry["path"])
+                is_page = entry.get("kind") == "page"
+                if time.monotonic() >= deadline:
+                    raise ValueError("preview_budget_exhausted")
+                at, tick = datetime.now(UTC), time.monotonic()
+                detail: dict[str, object] = {
+                    "page" if is_page else "report": path,
+                    "role": role,
+                    "theme": theme,
+                }
+                step_status = "passed"
+                consumed = False
+                entity_key = (path, str(role))
+                try:
+                    confirm_api_sha(
+                        api,
+                        context.git_sha,
+                        wait_seconds=min(300, max(0, deadline - time.monotonic())),
+                    )
+                    cached = tokens.get(str(role))
+                    if (
+                        cached is None
+                        or cached[1] <= time.monotonic()
+                        or (is_page and alert_rules)
+                    ):
+                        children.close()
+                        results = None
+                        token = token_for(api, public, key, str(role))
+                        tokens[str(role)] = (
+                            token,
+                            time.monotonic() + TOKEN_REUSE_SECONDS,
+                        )
+                    else:
+                        token = cached[0]
+                    if is_page and entity_key not in entity_paths:
+                        try:
+                            entity_paths[entity_key] = page_entity(
+                                api,
+                                token,
+                                entry,
+                                deadline=deadline,
+                            )
+                        except ValueError as error:
+                            if str(error) != "preview_entity_invalid":
+                                raise
+                            entity_paths[entity_key] = None
+                            invalid_entities.add(entity_key)
+                    if entity_key in entity_errors:
+                        raise entity_errors[entity_key]
+                    render_path = entity_paths[entity_key] if is_page else path
+                    if render_path is None:
+                        with context.connection.transaction():
+                            context.connection.execute(
+                                """delete from page_preview
+                                where page_path=%s and role=%s""",
+                                (path, role),
+                            )
+                        context.record_step(
+                            "page_preview",
+                            "preview",
+                            started_at=at,
+                            wall_ms=int((time.monotonic() - tick) * 1000),
+                            status="skipped",
+                            detail={
+                                **detail,
+                                "code": "preview_entity_invalid"
+                                if entity_key in invalid_entities
+                                else "preview_entity_empty",
+                            },
+                        )
+                        continue
+                    if results is None:
+                        batch: list[dict[str, Any]] = []
+                        for later, mode, later_rules in targets[index:]:
+                            if batch and later_rules:
+                                break
+                            later_key = (str(later["path"]), role)
+                            if (
+                                later.get("kind") == "page"
+                                and later_key not in entity_paths
+                            ):
+                                try:
+                                    entity_paths[later_key] = page_entity(
+                                        api, token, later, deadline=deadline
+                                    )
+                                except Exception as error:
+                                    entity_paths[later_key] = None
+                                    if str(error) == "preview_entity_invalid":
+                                        invalid_entities.add(later_key)
+                                    else:
+                                        entity_errors[later_key] = error
+                            resolved = (
+                                entity_paths.get(later_key)
+                                if later.get("kind") == "page"
+                                else later["path"]
+                            )
+                            if resolved is not None:
+                                batch.append(
+                                    {
+                                        "path": resolved,
+                                        "theme": mode,
+                                        "datasets": later["datasets"],
+                                        "kind": later.get("kind", "report"),
+                                        "alert_rules": later_rules,
+                                    }
+                                )
+                        results = children.enter_context(
+                            closing(
+                                render_batch_child(
+                                    api,
+                                    token,
+                                    batch,
+                                    assets,
+                                    timeout_seconds=deadline - time.monotonic(),
+                                )
+                            )
+                        )
+                    png = next(results)
+                    consumed = True
+                    if isinstance(png, Exception):
+                        raise png
+                    confirm_api_sha(
+                        api,
+                        context.git_sha,
+                        wait_seconds=min(300, max(0, deadline - time.monotonic())),
+                    )
+                    with context.connection.transaction():
+                        saved = context.connection.execute(
+                            (
+                                """insert into page_preview
+                            (page_path, role, theme, png, sha256,
+                            rendered_at, run_id, catalog_datasets)
+                            select %s,%s,%s,%s,%s,now(),%s,array(
+                              select name from unnest(catalog_datasets) name
+                              where name not like 'alert:%%'
+                                or split_part(name,':',2)=any(%s::text[])
+                            ) || %s::text[]
+                            from page_preview_catalog_scope where token_digest=%s
+                            and not exists (
+                              select from unnest(%s::text[]) rule
+                              where not exists (
+                                select from unnest(catalog_datasets) seen
+                                where split_part(seen,':',1)='alert'
+                                  and split_part(seen,':',2)=rule
+                              )
+                            )
+                            on conflict (page_path,role,theme) do update set
+                            png=excluded.png, sha256=excluded.sha256,
+                            catalog_datasets=excluded.catalog_datasets,
+                            rendered_at=excluded.rendered_at,
+                            run_id=excluded.run_id"""
+                                if is_page
+                                else """insert into report_preview
+                            (report_path, role, theme, png, sha256,
+                             rendered_at, run_id)
+                            values (%s,%s,%s,%s,%s,now(),%s)
+                            on conflict (report_path,role,theme) do update set
+                            png=excluded.png, sha256=excluded.sha256,
+                            rendered_at=excluded.rendered_at,
+                            run_id=excluded.run_id"""
+                            ),
+                            (
+                                path,
+                                role,
+                                theme,
+                                png,
+                                hashlib.sha256(png).hexdigest(),
+                                context.run_id,
+                                *(
+                                    (
+                                        alert_rules,
+                                        [
+                                            "scope:page-alerts-v1",
+                                            *(
+                                                f"planned-alert:{name}"
+                                                for name in alert_rules
+                                            ),
+                                        ],
+                                        hashlib.sha256(token.encode()).digest(),
+                                        alert_rules,
+                                    )
+                                    if is_page
+                                    else ()
+                                ),
+                            ),
+                        )
+                        if is_page and saved.rowcount != 1:
+                            raise ValueError("preview_catalog_scope_missing")
+                    detail["bytes"] = len(png)
+                except Exception as error:
+                    status = step_status = "failed"
+                    detail["code"] = failure_code(error)
+                    if (
+                        results is not None
+                        and not consumed
+                        and entity_key not in entity_errors
+                    ):
+                        children.close()
+                        # Refuse later pages without reusing a frame.
+                        results.close()
+                    if isinstance(error, BlockedRequestError):
+                        detail["code"] = "preview_request_blocked"
+                        detail["url"] = safe_url(error.url, api, assets)
+                context.record_step(
+                    "page_preview" if is_page else "report_preview",
+                    "preview",
+                    started_at=at,
+                    wall_ms=int((time.monotonic() - tick) * 1000),
+                    status=step_status,
+                    detail=detail,
+                )
+                (completed_pages if is_page else completed).append((path, str(role)))
+        children.close()
+        if status == "passed":
+            with context.connection.transaction():
+                context.connection.execute(
+                    """delete from report_preview p where not exists
+                    (select 1 from unnest(%s::text[],%s::text[]) as live(path,role)
+                    where live.path=p.report_path and live.role=p.role)""",
+                    ([p for p, r in completed], [r for p, r in completed]),
+                )
+                context.connection.execute(
+                    """delete from page_preview p where not exists
+                    (select 1 from unnest(%s::text[],%s::text[]) as live(path,role)
+                    where live.path=p.page_path and live.role=p.role)""",
+                    ([p for p, r in completed_pages], [r for p, r in completed_pages]),
+                )
+    except BaseException as error:
+        status = "failed"
+        context.record_step(
+            "report_previews",
+            "preview",
+            started_at=started,
+            wall_ms=int((time.monotonic() - start) * 1000),
+            status="failed",
+            detail={
+                "code": "preview_budget_exhausted"
+                if isinstance(error, ValueError)
+                and str(error) == "preview_budget_exhausted"
+                else failure_code(error)
+            },
+        )
+        if not isinstance(error, Exception):
+            raise
+    finally:
+        children.close()
+        report(
+            Outcome(
+                "report_previews",
+                context.run_id,
+                status,
+                started,
+                datetime.now(UTC),
+                None,
+            ),
+            os.environ,
+        )
+
+
+if __name__ == "__main__":
+    data: dict[str, Any] = {}
+    try:
+        data = json.loads(sys.stdin.buffer.readline())
+        if "targets" in data:
+            with closing(
+                render_targets(
+                    data["api"], data["token"], data["targets"], Path(data["assets"])
+                )
+            ) as outputs:
+                for index, output in enumerate(outputs):
+                    sys.stdout.buffer.write(len(output).to_bytes(4, "big") + output)
+                    sys.stdout.buffer.flush()
+                    if (
+                        index < len(data["targets"]) - 1
+                        and sys.stdin.buffer.read(1) != b"\n"
+                    ):
+                        raise ValueError("preview_render_failed")
+            sys.exit(0)
+        sys.stdout.buffer.write(
+            render(
+                data["api"],
+                data["token"],
+                data["path"],
+                data["theme"],
+                Path(data["assets"]),
+                tuple(data["datasets"]),
+                data.get("kind", "report"),
+                data.get("output_format", "png"),
+                data.get("filters"),
+                tuple(data["alert_rules"])
+                if data.get("alert_rules") is not None
+                else None,
+            )
+        )
+    except Exception as error:
+        # This pipe is private to render_child; only the worker emits diagnostics.
+        message = (
+            json.dumps({"blocked_url": error.url})
+            if isinstance(error, BlockedRequestError)
+            else json.dumps({"code": failure_code(error)})
+        )
+        if isinstance(data, dict) and "targets" in data:
+            output = message.encode()
+            sys.stdout.buffer.write(len(output).to_bytes(4, "big") + output)
+        else:
+            sys.stdout.write(message)
+        sys.exit(1)

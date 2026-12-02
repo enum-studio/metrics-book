@@ -1,0 +1,76 @@
+# Answers on the dev build (seed 42, scale 0.1, last order day 2026-10-24); each equals plain SQL over the marts.
+- question: How many sessions did the shop have in September 2026?
+  dataset: ecommerce_site
+  aql: >-
+    explore { dimensions { month: dim_ecommerce_high_level__dates.calendar_date | month() }
+    measures { number_of_sessions }
+    filters { dim_ecommerce_high_level__dates.calendar_date | month() == @(2026-09-01) } }
+  expected: [["2026-09-01", "6671"]]
+
+- question: What share of sessions ended in a purchase in September 2026? (sessions with a purchase over sessions, not orders over sessions)
+  dataset: ecommerce_site
+  aql: >-
+    explore { dimensions { month: dim_ecommerce_high_level__dates.calendar_date | month() }
+    measures { conversion_rate }
+    filters { dim_ecommerce_high_level__dates.calendar_date | month() == @(2026-09-01) } }
+  expected: [["2026-09-01", "0.023834507570079447"]]
+  tolerance: 0.000001
+
+- question: What was the conversion rate on mobile in September 2026?
+  dataset: ecommerce_site
+  aql: >-
+    explore { dimensions { month: dim_ecommerce_high_level__dates.calendar_date | month() }
+    measures { conversion_rate }
+    filters { dim_ecommerce_high_level__dates.calendar_date | month() == @(2026-09-01),
+    fct_web_analytics_base__daily_sessions.device == 'mobile' } }
+  expected: [["2026-09-01", "0.021307506053268765"]]
+  tolerance: 0.000001
+
+- question: What is the conversion rate over the whole history of the shop?
+  dataset: ecommerce_site
+  aql: explore { measures { number_of_sessions, conversion_rate } }
+  expected: [["250628", "0.025791212474264646"]]
+  tolerance: 0.000001
+
+- question: Where do visitors drop out in September 2026? Add to cart, reached checkout, checkout completion, cart abandonment and engagement.
+  dataset: ecommerce_site
+  aql: >-
+    explore { dimensions { month: dim_ecommerce_high_level__dates.calendar_date | month() }
+    measures { add_to_cart_rate, reached_checkout_rate, checkout_completion_rate, cart_abandonment_rate, engagement_rate }
+    filters { dim_ecommerce_high_level__dates.calendar_date | month() == @(2026-09-01) } }
+  expected:
+    [
+      [
+        "2026-09-01",
+        "0.09204017388697347",
+        "0.04047369210013491",
+        "0.5888888888888889",
+        "0.741042345276873",
+        "0.5870184380152901",
+      ],
+    ]
+  tolerance: 0.000001
+
+- question: What did one session earn in net sales in September 2026, from web and app orders before refunds?
+  dataset: ecommerce_site
+  aql: >-
+    explore { dimensions { month: dim_ecommerce_high_level__dates.calendar_date | month() }
+    measures { average_net_sales_per_session_excl_vat }
+    filters { dim_ecommerce_high_level__dates.calendar_date | month() == @(2026-09-01) } }
+  expected: [["2026-09-01", "2.98"]]
+  tolerance: 0.01
+
+- question: What is net sales per session over the whole history?
+  dataset: ecommerce_site
+  aql: explore { measures { average_net_sales_per_session_excl_vat } }
+  expected: [["3.29"]]
+  tolerance: 0.01
+
+- question: How many people came into the stores in September 2026, and how many of them bought?
+  dataset: ecommerce_site
+  aql: >-
+    explore { dimensions { month: dim_ecommerce_high_level__dates.calendar_date | month() }
+    measures { number_of_store_visits, store_conversion_rate }
+    filters { dim_ecommerce_high_level__dates.calendar_date | month() == @(2026-09-01) } }
+  expected: [["2026-09-01", "160", "0.21875"]]
+  tolerance: 0.000001

@@ -1,0 +1,2 @@
+ALTER TABLE "run_step" DROP CONSTRAINT "run_step_kind_check";--> statement-breakpoint
+ALTER TABLE "run_step" ADD CONSTRAINT "run_step_kind_check" CHECK ("run_step"."kind" in ('dlt_pipeline', 'dlt_resource', 'dbt_build', 'dbt_model', 'publish', 'rollback', 'prepare_serving', 'lineage', 'embed'));

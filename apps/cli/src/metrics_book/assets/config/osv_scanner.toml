@@ -1,0 +1,3 @@
+# Project configuration must not suppress dependency findings.
+IgnoredVulns = []
+PackageOverrides = []

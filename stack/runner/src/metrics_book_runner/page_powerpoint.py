@@ -1,0 +1,206 @@
+"""Assemble a PowerPoint from the authorized, settled page renderer's DOM."""
+
+from collections.abc import Buffer, Callable
+from datetime import UTC, date, datetime
+from io import BytesIO
+
+from playwright.sync_api import Page
+from pptx import Presentation
+from pptx.dml.color import RGBColor
+from pptx.dml.fill import FillFormat
+from pptx.presentation import Presentation as PresentationDocument
+from pptx.slide import Slide
+from pptx.text.text import TextFrame
+from pptx.util import Inches, Pt
+
+from metrics_book_runner.page_powerpoint_capture import (
+    MAX_POWERPOINT_BYTES,
+    Block,
+    Look,
+    RenderedPage,
+    capture_page,
+)
+
+# The page format permits 200 rows per table page, plus its header.
+MAX_TABLE_ROWS = 201
+
+# python-pptx 1.0.2 leaves these public library methods unannotated.
+_color: Callable[[str], RGBColor] = RGBColor.from_string
+
+
+def _fill(fill: FillFormat, color: str) -> None:
+    solid: Callable[[], None] = fill.solid
+    solid()
+    fill.fore_color.rgb = _color(color)
+
+
+def capture_powerpoint(
+    page: Page,
+    filters: dict[str, object] | None = None,
+    *,
+    exported_on: date | None = None,
+) -> bytes:
+    """Capture after settlement inside the existing renderer, with scale factor 2."""
+    return powerpoint(
+        capture_page(page),
+        filters or {},
+        exported_on=exported_on or datetime.now(UTC).date(),
+    )
+
+
+def _style(frame: TextFrame, look: Look, size: float, *, title: bool = False) -> None:
+    frame.word_wrap = True
+    for paragraph in frame.paragraphs:
+        paragraph.font.name = look.display_font if title else look.text_font
+        paragraph.font.size = Pt(size)
+        paragraph.font.color.rgb = _color(look.ink)
+        paragraph.space_after = Pt(0)
+
+
+def _text(
+    slide: Slide,
+    text: str,
+    box: tuple[float, float, float, float],
+    look: Look,
+    size: float,
+    *,
+    title: bool = False,
+) -> None:
+    shape = slide.shapes.add_textbox(*(Inches(value) for value in box))
+    shape.text = text
+    _style(shape.text_frame, look, size, title=title)
+
+
+def _slide(deck: PresentationDocument, look: Look, title: str) -> Slide:
+    slide: Slide = deck.slides.add_slide(deck.slide_layouts[6])
+    _fill(slide.background.fill, look.surface)
+    _text(slide, title, (0.55, 0.3, 12.2, 0.65), look, 28, title=True)
+    rule = slide.shapes.add_textbox(Inches(0.6), Inches(1), Inches(12.1), Inches(0.04))
+    _fill(rule.fill, look.accent)
+    return slide
+
+
+def _notes(slide: Slide, text: str) -> None:
+    frame = slide.notes_slide.notes_text_frame
+    if frame is None:
+        raise ValueError("powerpoint_notes_missing")
+    frame.text = text
+
+
+def _words(value: object) -> str:
+    if isinstance(value, dict):
+        return "; ".join(
+            f"{str(key).replace('_', ' ').capitalize()}: {_words(item)}"
+            for key, item in value.items()
+        )
+    if isinstance(value, list):
+        return ", ".join(_words(item) for item in value)
+    if value is None:
+        return "None"
+    return str(value).replace("_", " ")
+
+
+class _BoundedOutput(BytesIO):
+    def write(self, data: Buffer) -> int:
+        if self.tell() + memoryview(data).nbytes > MAX_POWERPOINT_BYTES:
+            raise ValueError("too_large")
+        return super().write(data)
+
+
+def powerpoint(
+    page: RenderedPage, filters: dict[str, object], *, exported_on: date
+) -> bytes:
+    """Write native tables/KPIs and captured PNGs, or refuse above 50 MiB."""
+    deck = Presentation()
+    deck.slide_width = Inches(13.333333)
+    deck.slide_height = Inches(7.5)
+    deck.core_properties.title = page.title
+    deck.core_properties.author = "Metrics Book"
+    title = _slide(deck, page.look, page.title)
+    summary = "\n".join(
+        part
+        for part in (
+            page.parameter,
+            page.filter_summary or _words(filters) or "Page default filters",
+            exported_on.isoformat(),
+        )
+        if part
+    )
+    _text(title, summary, (0.6, 1.8, 12.1, 4.5), page.look, 22)
+    font_note = (
+        f"Fonts: {page.look.text_font} (text), {page.look.display_font} (display). "
+        "Fonts are named but not embedded. "
+        "Install the project fonts to preserve the look."
+    )
+    _notes(title, font_note)
+    for section in page.sections:
+        slide = _slide(deck, page.look, section.title)
+        notes = [font_note]
+        if section.blocks:
+            left = min(block.box[0] for block in section.blocks)
+            top = min(block.box[1] for block in section.blocks)
+            width = max(block.box[0] + block.box[2] for block in section.blocks) - left
+            height = max(block.box[1] + block.box[3] for block in section.blocks) - top
+            scale = min(12.1 / max(1, width), 5.8 / max(1, height))
+            for block in section.blocks:
+                x, y, w, h = block.box
+                box = (
+                    0.6 + (x - left) * scale,
+                    1.25 + (y - top) * scale,
+                    max(0.01, w * scale),
+                    max(0.01, h * scale),
+                )
+                _block(slide, block, box, page.look)
+                if block.more_rows:
+                    notes.append(
+                        "Table shows its first page. "
+                        + (
+                            f"Download CSV: {block.csv}"
+                            if block.csv
+                            else "CSV is disabled for this table."
+                        )
+                    )
+        _notes(slide, "\n".join(notes))
+    output = _BoundedOutput()
+    deck.save(output)
+    return output.getvalue()
+
+
+def _block(
+    slide: Slide, block: Block, box: tuple[float, float, float, float], look: Look
+) -> None:
+    x, y, width, height = box
+    if block.kind == "table" and block.cells:
+        if len(block.cells) > MAX_TABLE_ROWS:
+            raise ValueError("too_large")
+        columns = max(len(row) for row in block.cells)
+        table = slide.shapes.add_table(
+            len(block.cells), columns, *(Inches(value) for value in box)
+        ).table
+        for row_index, row in enumerate(block.cells):
+            for column_index, value in enumerate(row):
+                cell = table.cell(row_index, column_index)
+                cell.text = value
+                _fill(cell.fill, look.surface)
+                cell.margin_top = cell.margin_bottom = Inches(0)
+                cell.margin_left = cell.margin_right = Inches(0.04)
+                _style(cell.text_frame, look, min(16, height * 60 / len(block.cells)))
+                if row_index == 0:
+                    cell.text_frame.paragraphs[0].font.bold = True
+        # Theme table styles must not override explicit project colours.
+        table.first_row = False
+        table.horz_banding = False
+    elif block.kind == "kpi_tiles" and block.tiles:
+        count = len(block.tiles)
+        for index, tile in enumerate(block.tiles):
+            _text(
+                slide,
+                "\n".join((tile.label, tile.value, tile.change)),
+                (x + width * index / count, y, width / count, height),
+                look,
+                min(22, max(8, width * 72 / count / 10)),
+            )
+    elif block.png:
+        slide.shapes.add_picture(BytesIO(block.png), *(Inches(value) for value in box))
+    else:
+        raise ValueError("powerpoint_block_missing")

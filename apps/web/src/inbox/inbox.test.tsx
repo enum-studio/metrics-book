@@ -1,0 +1,451 @@
+import type * as apiClient from "../api/client";
+import { notifyManager } from "@tanstack/react-query";
+import { act } from "react";
+import { metricQuery } from "../catalog/values/queries";
+import { afterEach, expect, it, vi } from "vitest";
+import { close, openAt } from "../pages/test-open";
+import { followUpQuery } from "./follow-up";
+import { ApiError } from "../api/client";
+import { inboxQuery, inboxCountQuery } from "./data";
+vi.mock("../api/client", async (original) => {
+  const module = await original<typeof apiClient>();
+  return {
+    ...module,
+    api: module.createApi({
+      baseUrl: "http://api.test",
+      fetch: (request) => fetch(request),
+    }),
+  };
+});
+afterEach(() => {
+  close();
+  vi.restoreAllMocks();
+});
+it("groups the inbox by local day before severity, links metrics and follow-ups and counts unread alerts on the bell", async () => {
+  await openAt("/inbox", (client) => {
+    client.setQueryData(inboxCountQuery().queryKey, { unread_count: 2 });
+    return client.setQueryData(inboxQuery().queryKey, {
+      notifications: [
+        {
+          kind: "alert",
+          id: "1",
+          team: "finance",
+          rule: "sales",
+          severity: "warning",
+          metric: "shop.sales",
+          period: "2026-11-16",
+          group: {},
+          value: "10.25",
+          change: null,
+          withheld: false,
+          link: "/catalog/metrics/shop/sales",
+          follow_up: "record",
+          follow_up_type: "metric_follow_up",
+          created_at: "2026-11-25T12:00:00Z",
+          read_at: null,
+        },
+        {
+          kind: "alert",
+          id: "2",
+          team: null,
+          rule: "profit",
+          severity: "critical",
+          metric: "shop.profit",
+          period: "2026-11-16",
+          group: {},
+          value: null,
+          change: null,
+          withheld: true,
+          link: "/catalog/metrics/shop/profit",
+          follow_up: null,
+          follow_up_type: null,
+          created_at: "2026-11-24T12:00:00Z",
+          read_at: null,
+        },
+      ],
+      unread_count: 3,
+      next_cursor: null,
+    });
+  });
+  expect(document.querySelector("main")?.textContent).toContain("Finance team");
+  expect(
+    [...document.querySelectorAll("[data-inbox-severity]")].map((node) =>
+      node.getAttribute("data-inbox-severity"),
+    ),
+  ).toEqual(["warning", "critical"]);
+  expect(document.body.textContent).toContain("25 Nov 2026");
+  expect(
+    document.querySelector("a[href='/catalog/metrics/shop/sales']"),
+  ).not.toBeNull();
+  expect(
+    document.querySelector("a[href='/inbox#record-record']"),
+  ).not.toBeNull();
+  expect(document.querySelector("[data-inbox-count]")?.textContent).toBe("2");
+  expect(
+    document.querySelector("[data-alerts-bell]")?.getAttribute("aria-label"),
+  ).toBe("Alerts, 2 unread");
+  expect(document.querySelector("main h1")?.textContent).toBe("Alerts");
+  expect(
+    [...document.querySelectorAll("main [data-page-actions] a")].map((link) =>
+      link.getAttribute("href"),
+    ),
+  ).toEqual(["/settings/alerts", "/settings/notifications"]);
+  expect(
+    document.querySelector("main [data-page-actions] button")?.textContent,
+  ).toBe("Mark all read");
+  expect(document.querySelector("[data-withheld]")?.textContent).toContain(
+    "Number not shown here. Open the metric to see it, or to ask for access.",
+  );
+  // A withheld value is not always a missing permission: a row from an older
+  // catalog generation is withheld too, so the line claims neither.
+  expect(document.querySelector("[data-withheld]")?.textContent).not.toContain(
+    "can't see",
+  );
+  expect(document.querySelector("[data-withheld]")?.textContent).not.toContain(
+    "10.25",
+  );
+});
+it("names each alert by its label, and never by a generated rule id", async () => {
+  const row = (
+    id: string,
+    rule: string,
+    team: string | null,
+    label?: string,
+  ) => ({
+    id,
+    kind: "alert" as const,
+    team,
+    rule,
+    ...(label !== undefined && { label }),
+    severity: "warning" as const,
+    metric: "shop.sales",
+    period: "2026-11-16",
+    group: {},
+    value: null,
+    change: null,
+    withheld: true,
+    link: "/catalog/metrics/shop/sales",
+    follow_up: null,
+    follow_up_type: null,
+    created_at: "2026-11-25T12:00:00Z",
+    read_at: null,
+  });
+  await openAt("/inbox", (client) =>
+    client.setQueryData(inboxQuery().queryKey, {
+      notifications: [
+        row(
+          "1",
+          "team_d3a75321648342cf8eb141dc930d7a01",
+          "finance",
+          "Net sales fall",
+        ),
+        row("2", "team_d3a75321648342cf8eb141dc930d7a02", "finance"),
+        row("3", "personal_d3a75321648342cf8eb141dc930d7a03", null),
+        row("4", "net_sales_down", null),
+      ],
+      unread_count: 4,
+      next_cursor: null,
+    }),
+  );
+  const meta = [
+    ...document.querySelectorAll("[data-notification] p:first-of-type"),
+  ].map((node) => node.textContent);
+  expect(meta[0]).toContain("Finance team · Net sales fall ·");
+  expect(meta[1]).toContain("Finance team · Team alert ·");
+  expect(meta[2]).toContain("Your alert ·");
+  expect(meta[3]).toContain("Net sales down ·");
+  expect(document.querySelector("main")?.textContent).not.toMatch(/d3a75321/i);
+});
+it("shows no alerts yet", async () => {
+  await openAt("/inbox", (client) =>
+    client.setQueryData(inboxQuery().queryKey, {
+      notifications: [],
+      unread_count: 0,
+      next_cursor: null,
+    }),
+  );
+  expect(document.querySelector("[data-empty-state]")?.textContent).toContain(
+    "Alerts and questions sent to you appear here.",
+  );
+  expect(
+    document.querySelector("[data-empty-state] a")?.getAttribute("href"),
+  ).toBe("/settings/alerts");
+});
+
+const explainAction = { name: "explain_sales", label: "Explain and close" };
+
+const openFollowUp = (
+  assignee: string,
+  action?: typeof explainAction,
+  status = "open",
+) =>
+  openAt("/inbox#record-record", (client) => {
+    client.setQueryData(inboxQuery().queryKey, {
+      notifications: [
+        {
+          kind: "alert",
+          id: "1",
+          team: null,
+          rule: "sales",
+          severity: "warning",
+          metric: "shop.sales",
+          period: "2026-11-16",
+          group: {},
+          value: "10",
+          change: null,
+          withheld: false,
+          link: "/catalog/metrics/shop/sales",
+          follow_up: "record",
+          follow_up_type: "metric_follow_up",
+          follow_up_action: action,
+          created_at: "2026-11-25T12:00:00Z",
+          read_at: null,
+        },
+      ],
+      unread_count: 1,
+      next_cursor: null,
+    });
+    client.setQueryData(followUpQuery("metric_follow_up", "record").queryKey, {
+      records: [
+        {
+          id: "record",
+          key: null,
+          fields: { status, assignee },
+          author: "alerts",
+          version: 1,
+          hidden: false,
+          metric: "sales",
+          from: "2026-11-16",
+          to: null,
+          attach_grain: null,
+          narrow: {},
+          created_at: "2026-11-25T12:00:00Z",
+          updated_at: "2026-11-25T12:00:00Z",
+        },
+      ],
+    });
+  });
+
+it("opens the linked follow-up through the records service", async () => {
+  await openFollowUp("viewer");
+  expect(document.querySelector("#record-record")?.textContent).toContain(
+    "Status: Open",
+  );
+});
+
+it.each([
+  { assignee: "another-owner", action: explainAction, status: "open" },
+  { assignee: "viewer", action: undefined, status: "open" },
+  { assignee: "viewer", action: explainAction, status: "done" },
+])(
+  "hides the explanation without an open, assigned and permitted follow-up",
+  async ({ assignee, action, status }) => {
+    await openFollowUp(assignee, action, status);
+    expect(document.querySelector("#record-record textarea")).toBeNull();
+  },
+);
+
+it("runs the offered action with the linked record and refreshes trend annotations", async () => {
+  const writes: Request[] = [];
+  vi.spyOn(globalThis, "fetch").mockImplementation((request) => {
+    if (!(request instanceof Request)) throw new Error("Expected a Request");
+    const path = new URL(request.url).pathname;
+    if (path === "/api/auth/impersonation/context")
+      return Promise.resolve(Response.json(null));
+    if (request.method === "POST") {
+      writes.push(request);
+      return Promise.resolve(
+        Response.json({ status: "done", record: { id: "record", version: 2 } }),
+      );
+    }
+    if (path.endsWith("/history"))
+      return Promise.resolve(Response.json({ records: [] }));
+    if (path.endsWith("/count"))
+      return Promise.resolve(Response.json({ unread_count: 0 }));
+    return Promise.resolve(
+      Response.json({ notifications: [], unread_count: 0, next_cursor: null }),
+    );
+  });
+  const { client } = await openFollowUp("viewer", explainAction);
+  const trend = ["pages", "annotations", { metric: "sales", dataset: "shop" }];
+  client.setQueryData(trend, []);
+  const explanation = document.querySelector("#record-record textarea");
+  const submit = document.querySelector<HTMLButtonElement>(
+    "#record-record button[type=submit]",
+  );
+  if (!(explanation instanceof HTMLTextAreaElement) || !submit)
+    throw new Error("Missing explanation form");
+  expect(submit.disabled).toBe(true);
+  act(() => {
+    Object.getOwnPropertyDescriptor(
+      HTMLTextAreaElement.prototype,
+      "value",
+    )?.set?.call(explanation, "  A delivery missed the cut-off. ");
+    explanation.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(submit.disabled).toBe(false);
+  await act(async () => {
+    submit.click();
+    await vi.waitFor(() => {
+      expect(client.getMutationCache().getAll()[0]?.state.status).toBe(
+        "success",
+      );
+    });
+    await new Promise<void>((resolve) => {
+      notifyManager.schedule(resolve);
+    });
+  });
+  expect(writes.map((request) => new URL(request.url).pathname)).toEqual([
+    "/api/v1/actions/explain_sales",
+  ]);
+  expect(await writes[0]?.json()).toEqual({
+    record_id: "record",
+    fields: { text: "A delivery missed the cut-off." },
+  });
+  expect(client.getQueryState(trend)?.isInvalidated).toBe(true);
+});
+it("shows loading while the inbox arrives", async () => {
+  await openAt("/inbox");
+  expect(document.querySelector("main [data-loading]")).not.toBeNull();
+});
+it.each([403, 500])(
+  "shows an inbox refusal or error for %s",
+  async (status) => {
+    await openAt("/inbox", (client) => {
+      client
+        .getQueryCache()
+        .build(client, { queryKey: inboxQuery().queryKey })
+        .setState({
+          status: "error",
+          error: new ApiError(status, "failed", "Cannot read inbox"),
+        });
+    });
+    expect(document.querySelector("main [role=alert]")?.textContent).toContain(
+      "Cannot read inbox",
+    );
+  },
+);
+
+it("keeps an unread metric distinct from a read metric and formats stored decimal values and dates", async () => {
+  await openAt("/inbox", (client) => {
+    client.setQueryData(inboxQuery().queryKey, {
+      notifications: [
+        {
+          kind: "alert",
+          id: "unread",
+          team: null,
+          rule: "sales_down",
+          severity: "warning",
+          metric: "shop.sales",
+          period: "2026-11-16",
+          group: {},
+          value: "1234.5",
+          change: "-0.125",
+          withheld: false,
+          link: "/catalog/metrics/shop/sales",
+          follow_up: null,
+          follow_up_type: null,
+          created_at: "2026-11-24T12:00:00Z",
+          read_at: null,
+        },
+        {
+          kind: "alert",
+          id: "read",
+          team: null,
+          rule: "sales_up",
+          severity: "info",
+          metric: "shop.sales",
+          period: "2026-11-16",
+          group: {},
+          value: "1234.5",
+          change: null,
+          withheld: false,
+          link: "/catalog/metrics/shop/sales",
+          follow_up: null,
+          follow_up_type: null,
+          created_at: "2026-11-23T12:00:00Z",
+          read_at: "2026-11-24T12:00:00Z",
+        },
+      ],
+      unread_count: 1,
+      next_cursor: null,
+    });
+    client.setQueryData(metricQuery("shop.sales").queryKey, {
+      name: "sales",
+      dataset: "shop",
+      format: "[$€]#,##0.00",
+      label: null,
+      tags: [],
+      values: null,
+      from_template: false,
+    });
+  });
+  const unread = document.querySelector('[data-notification="unread"]');
+  const read = document.querySelector('[data-notification="read"]');
+  expect(unread?.querySelector("a")?.className).toContain("font-medium");
+  expect(read?.querySelector("a")?.className).toContain("text-ink-secondary");
+  expect(read?.className).toContain("text-ink-secondary");
+  expect(read?.className).toContain("grid-cols-[minmax(0,1fr)_6rem]");
+  expect(unread?.className).toContain("grid-cols-[minmax(0,1fr)_6rem]");
+  const readAction = read?.querySelector("[data-notification-action]");
+  const unreadAction = unread?.querySelector("[data-notification-action]");
+  expect(readAction).not.toBeNull();
+  expect(readAction?.children.length).toBe(0);
+  expect(unreadAction?.querySelector("button")?.textContent).toBe("Mark read");
+  expect(readAction?.className).toBe(unreadAction?.className);
+  expect(document.body.textContent).toContain("Mark all read");
+  expect(unread?.textContent).toContain("€1,234.50");
+  expect(unread?.textContent).toContain("-12.50%");
+  expect(unread?.textContent).toContain("16 Nov 2026");
+  expect(document.body.textContent).toContain("Today");
+  expect(document.body.textContent).toContain("Yesterday");
+});
+
+it("lists question events with their own icon and wording, linking to the question", async () => {
+  const question = "3b0c1e7a-2d4f-4a6b-9c8d-1e2f3a4b5c6d";
+  const notice = {
+    kind: "question" as const,
+    question_id: question,
+    title: "Why did it drop?",
+    resource_label: "Net sales",
+    withheld: false,
+    link: `/questions/${question}`,
+    created_at: "2026-11-25T12:00:00Z",
+    read_at: null,
+  };
+  await openAt("/inbox", (client) => {
+    client.setQueryData(inboxQuery().queryKey, {
+      notifications: [
+        { ...notice, id: "asked", event: "asked" as const },
+        { ...notice, id: "answered", event: "answered" as const },
+        { ...notice, id: "verified", event: "verified" as const },
+        {
+          ...notice,
+          id: "hidden",
+          event: "asked" as const,
+          title: null,
+          resource_label: null,
+          withheld: true,
+        },
+      ],
+      unread_count: 4,
+      next_cursor: null,
+    });
+  });
+  const row = (id: string) =>
+    document.querySelector(`[data-notification="${id}"]`);
+  const link = (id: string) => row(id)?.querySelector("a");
+  expect(link("asked")?.textContent).toBe(
+    "Asked about Net sales: Why did it drop?",
+  );
+  expect(link("answered")?.textContent).toBe("Answered: Why did it drop?");
+  expect(link("verified")?.textContent).toBe("Verified: Why did it drop?");
+  expect(link("asked")?.getAttribute("href")).toBe(`/questions/${question}`);
+  expect(link("asked")?.querySelector("svg")).not.toBeNull();
+  expect(link("hidden")?.textContent).toBe("A question you can no longer see");
+  expect(row("hidden")?.textContent).not.toContain("Net sales");
+  expect(
+    row("asked")?.querySelector("[data-notification-action] button")
+      ?.textContent,
+  ).toBe("Mark read");
+});

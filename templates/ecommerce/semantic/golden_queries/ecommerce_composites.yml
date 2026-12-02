@@ -1,0 +1,132 @@
+- question: Which whole August 2026 contribution amounts repeat by order_cost_type?
+  dataset: ecommerce_profit
+  aql: "explore { measures { total_expected_contribution_before_marketing_excl_vat, total_expected_contribution_profit_excl_vat, expected_contribution_margin_rate, average_expected_contribution_profit_per_order_excl_vat, total_first_order_contribution_profit_excl_vat, first_order_contribution_to_acquisition_cost_ratio, plan_variance_of_total_expected_contribution_profit_excl_vat } dimensions { c: fct_orders_base__order_costs.order_cost_type } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01 } sorts { c asc } }"
+  tolerance: 1.0e-06
+  expected:
+    - - packaging
+      - "18789.0675"
+      - "13584.4375"
+      - "0.3917077070648856"
+      - "54.33775"
+      - "-46.7028"
+      - "0.9910266820119777"
+      - "0.16047089647419224"
+    - - payment_fees
+      - "18789.0675"
+      - "13584.4375"
+      - "0.3917077070648856"
+      - "54.33775"
+      - "-46.7028"
+      - "0.9910266820119777"
+      - "0.16047089647419224"
+    - - shipping_out
+      - "18789.0675"
+      - "13584.4375"
+      - "0.3917077070648856"
+      - "54.33775"
+      - "-46.7028"
+      - "0.9910266820119777"
+      - "0.16047089647419224"
+- question: Which whole August 2026 contribution amounts repeat by return_reason?
+  dataset: ecommerce_profit
+  aql: "explore { measures { total_expected_contribution_before_marketing_excl_vat, total_expected_contribution_profit_excl_vat, expected_contribution_margin_rate, average_expected_contribution_profit_per_order_excl_vat, total_first_order_contribution_profit_excl_vat, first_order_contribution_to_acquisition_cost_ratio, plan_variance_of_total_expected_contribution_profit_excl_vat } dimensions { c: fct_orders_base__returns.return_reason } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01 } sorts { c asc } }"
+  tolerance: 1.0e-06
+  expected:
+    - - changed_mind
+      - "18789.0675"
+      - "13584.4375"
+      - "0.3917077070648856"
+      - "54.33775"
+      - "-46.7028"
+      - "0.9910266820119777"
+      - "0.16047089647419224"
+    - - damaged
+      - "18789.0675"
+      - "13584.4375"
+      - "0.3917077070648856"
+      - "54.33775"
+      - "-46.7028"
+      - "0.9910266820119777"
+      - "0.16047089647419224"
+    - - not_as_described
+      - "18789.0675"
+      - "13584.4375"
+      - "0.3917077070648856"
+      - "54.33775"
+      - "-46.7028"
+      - "0.9910266820119777"
+      - "0.16047089647419224"
+    - - other
+      - "18789.0675"
+      - "13584.4375"
+      - "0.3917077070648856"
+      - "54.33775"
+      - "-46.7028"
+      - "0.9910266820119777"
+      - "0.16047089647419224"
+    - - size_too_large
+      - "18789.0675"
+      - "13584.4375"
+      - "0.3917077070648856"
+      - "54.33775"
+      - "-46.7028"
+      - "0.9910266820119777"
+      - "0.16047089647419224"
+    - - size_too_small
+      - "18789.0675"
+      - "13584.4375"
+      - "0.3917077070648856"
+      - "54.33775"
+      - "-46.7028"
+      - "0.9910266820119777"
+      - "0.16047089647419224"
+- question: Which whole August 2026 contribution amounts repeat by return_status?
+  dataset: ecommerce_profit
+  aql: "explore { measures { total_expected_contribution_before_marketing_excl_vat, total_expected_contribution_profit_excl_vat, expected_contribution_margin_rate, average_expected_contribution_profit_per_order_excl_vat, total_first_order_contribution_profit_excl_vat, first_order_contribution_to_acquisition_cost_ratio, plan_variance_of_total_expected_contribution_profit_excl_vat } dimensions { c: fct_orders_base__returns.return_status } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01 } sorts { c asc } }"
+  tolerance: 1.0e-06
+  expected:
+    - - received
+      - "18789.0675"
+      - "13584.4375"
+      - "0.3917077070648856"
+      - "54.33775"
+      - "-46.7028"
+      - "0.9910266820119777"
+      - "0.16047089647419224"
+    - - rejected
+      - "18789.0675"
+      - "13584.4375"
+      - "0.3917077070648856"
+      - "54.33775"
+      - "-46.7028"
+      - "0.9910266820119777"
+      - "0.16047089647419224"
+- question: Which whole August 2026 contribution amounts repeat by return_resolution?
+  dataset: ecommerce_profit
+  aql: "explore { measures { total_expected_contribution_before_marketing_excl_vat, total_expected_contribution_profit_excl_vat, expected_contribution_margin_rate, average_expected_contribution_profit_per_order_excl_vat, total_first_order_contribution_profit_excl_vat, first_order_contribution_to_acquisition_cost_ratio, plan_variance_of_total_expected_contribution_profit_excl_vat } dimensions { c: fct_orders_base__returns.return_resolution } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01 } sorts { c asc } }"
+  tolerance: 1.0e-06
+  expected:
+    - - exchange
+      - "18789.0675"
+      - "13584.4375"
+      - "0.3917077070648856"
+      - "54.33775"
+      - "-46.7028"
+      - "0.9910266820119777"
+      - "0.16047089647419224"
+    - - refund
+      - "18789.0675"
+      - "13584.4375"
+      - "0.3917077070648856"
+      - "54.33775"
+      - "-46.7028"
+      - "0.9910266820119777"
+      - "0.16047089647419224"
+    - - store_credit
+      - "18789.0675"
+      - "13584.4375"
+      - "0.3917077070648856"
+      - "54.33775"
+      - "-46.7028"
+      - "0.9910266820119777"
+      - "0.16047089647419224"

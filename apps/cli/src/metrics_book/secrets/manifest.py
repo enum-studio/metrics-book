@@ -1,0 +1,584 @@
+"""Every secret the stack needs, by name and container. Never a value.
+
+The core declares its own in core.yml, which ships with mb; a project declares
+its own in secrets.yml.
+"""
+
+import json
+import re
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, replace
+from fnmatch import fnmatchcase
+from importlib import resources
+from pathlib import Path
+
+import jsonschema
+
+from metrics_book.output import codes
+from metrics_book.output.refusal import Refusal
+from metrics_book.project import ProjectError, StackConfig, parse_yaml, sync_adapters
+from metrics_book.project.connection_operations import has_connection_actions
+from metrics_book.project.notification_operations import NOTIFICATION_SECRET_NAMES
+from metrics_book.project.sync_adapters import SECRET_SUFFIXES
+from metrics_book.project.syncs import SyncDefinition, load_syncs
+from metrics_book.project.warehouse_traits import warehouse_traits
+from metrics_book.project.writes import connection_names
+from metrics_book.secrets.errors import SecretsError
+
+MANIFEST_FILE = "secrets.yml"
+CORE_MANIFEST = Path(__file__).with_name("core.yml")
+SECRETS_DIR = "secrets"
+SOPS_CONFIG = ".sops.yaml"
+# The containers that start with secrets. The schema's used_by enum names the same.
+ENTRYPOINT_CONTAINERS = ("api", "jobs", "serve_init", "anfra")
+NATIVE_MONITORS = (
+    "victoriametrics",
+    "vmalert",
+    "gatus",
+    "postgres_exporter",
+    "alertmanager",
+)
+NATIVE_CONTAINERS = (*NATIVE_MONITORS, "restore")
+PROVIDER_CONTAINERS = (*ENTRYPOINT_CONTAINERS, *NATIVE_CONTAINERS)
+# The upstream Postgres servers: the host holds their first-start passwords and
+# no provider scope reaches them.
+POSTGRES_SERVERS = ("postgres", "restore_sandbox")
+CONTAINERS = (
+    "api",
+    "jobs",
+    "serve_init",
+    "anfra",
+    "restore",
+    "victoriametrics",
+    "vmalert",
+    "gatus",
+    "postgres_exporter",
+    "alertmanager",
+    *POSTGRES_SERVERS,
+)
+# Names that change how a program loads or runs, so a manifest never gives one
+# to a container: whoever can write the folder behind it would run code there.
+# One list: stack/secrets/with_secrets.sh drops the same ones (between the
+# RESERVED_NAMES markers in allowed_names), and a test keeps the two equal.
+RESERVED_NAMES = (
+    "DOCKER",
+    "COMPOSE",
+    "DOCKERCLI_*",
+    "INFISICAL_*",
+    "SOPS_*",
+    "BUILDX_*",
+    "XDG_*",
+    "TMPDIR",
+    "DOCKER_*",
+    "COMPOSE_*",
+    "BUILDKIT_*",
+    *("NODE_OPTIONS", "NODE_PATH", "NODE_EXTRA_CA_CERTS"),
+    *("NODE_TLS_REJECT_UNAUTHORIZED", "LD_*", "DYLD_*", "PYTHON*"),
+    *("BASH_ENV", "ENV", "PATH", "HOME", "IFS", "TMOUT", "SHELLOPTS", "BASHOPTS"),
+    *("PS4", "CDPATH", "GLOBIGNORE", "SSL_CERT_FILE", "SSL_CERT_DIR"),
+    *("SSLKEYLOGFILE", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"),
+    *("sslkeylogfile", "http_proxy", "https_proxy", "all_proxy", "no_proxy"),
+)
+# Restore inputs remain core-owned even when the isolated service is inactive.
+CORE_CONTROL_NAMES = (
+    "BACKUP_AGE_IDENTITY",
+    "RESTORE_DATABASE_URL",
+    "RESTORE_ADMIN_DATABASE_URL",
+    "RESTORE_REQUEST_DATABASE_URL",
+)
+# Project declarations cannot replace core runtime controls or Compose inputs.
+PROJECT_RESERVED_NAMES = (
+    # Core libpq subprocesses derive these inputs from their connection settings.
+    "PG*",
+    "ASTRO_TELEMETRY_DISABLED",
+    "CGO_ENABLED",
+    "EUID",
+    "MB_ALERT_SMARTHOST",
+    "MB_INFISICAL_DOMAIN",
+    "MB_INFISICAL_ENV",
+    "MB_INFISICAL_IDENTITY_FILE",
+    "MB_INFISICAL_PROJECT_ID",
+    "PNPM_HOME",
+    "UV_COMPILE_BYTECODE",
+    "UV_LINK_MODE",
+    "UV_PROJECT_ENVIRONMENT",
+    "UV_PYTHON_DOWNLOADS",
+    "ALERT_EMAIL_FROM",
+    "ALERT_EMAIL_SMARTHOST",
+    "ALERT_EMAIL_TO",
+    "ALERT_EMAIL_USERNAME",
+    "ALERT_RECEIVER",
+    "ALLOW_DEV_SIGN_IN",
+    "ANFRA_CONFIG_URI",
+    "ANFRA_HIDE_ERROR_CAUSES",
+    "ANFRA_QUERY_CACHE_ENABLED",
+    "ANFRA_URL",
+    "BACKUP_AGE_RECIPIENT",
+    "CERBOS_URL",
+    "DOCS_DIR",
+    "GATUS_CONFIG_PATH",
+    "GIT_SHA",
+    "MARTS_URI",
+    "MB_BENCHMARK_WAREHOUSE_CONFIG",
+    "MB_RUNNER_REQUEST_SOCKET",
+    "MB_EXTERNAL_CHECK_URL",
+    "MB_SEARCH_MODEL",
+    "MB_SEARCH_PROVIDER",
+    "MB_SECRETS_PROVIDER",
+    "MICROSOFT_TENANT_ID",
+    "NODE_ENV",
+    # The host metrics service gets this directory from systemd.
+    "CREDENTIALS_DIRECTORY",
+    "NODE_TEXTFILE_DIRECTORY",
+    "OIDC_ISSUER",
+    "OIDC_PROVIDER_ID",
+    "PORT",
+    "POSTGRES_INITDB_ARGS",
+    "PROJECT_ROOT",
+    "PUBLIC_BASE_URL",
+    "DATABASE_ALLOWED_HOSTS",
+    "RESTORE_SANDBOX_URI",
+    "RUNNER_SHARED_STORE_URIS",
+    "SOURCES__SAMPLE_ECOMMERCE__*",
+    "SPA_DIR",
+    "TRAEFIK_METRICS_URL",
+    "TRUSTED_PROXIES",
+    "configAuthKey",
+    "datasource_basicAuth_password",
+    "deleteAuthKey",
+    "flagsAuthKey",
+    "forceFlushAuthKey",
+    "forceMergeAuthKey",
+    "httpAuth_password",
+    "pprofAuthKey",
+    "reloadAuthKey",
+    "remoteRead_basicAuth_password",
+    "remoteWrite_basicAuth_password",
+    "search_resetCacheAuthKey",
+    "snapshotAuthKey",
+    *CORE_CONTROL_NAMES,
+    *RESERVED_NAMES,
+    "ALLOW_ANONYMOUS_ACCESS",
+    "ANONYMOUS_DISK_PATH",
+    "ANFRA_AGE_KEY_FILE",
+    "API_AGE_KEY_FILE",
+    "API_INFISICAL_IDENTITY_FILE",
+    "JOBS_AGE_KEY_FILE",
+    "SERVE_INIT_AGE_KEY_FILE",
+    "RESTORE_ADMIN_PASSWORD",
+    "RESTORE_DATA_CEILING_BYTES",
+    "RESTORE_DISK_FLOOR_BYTES",
+    "RESTORE_OWNER_PASSWORD",
+    "RESTORE_TIMEOUT_SECONDS",
+    "BACKUP_PATH",
+    "BACKUP_URI",
+    "BUILD_ARTIFACTS_URI",
+    "REPORT_PREVIEW_API_URL",
+    "REPORT_PREVIEW_ASSETS_URI",
+    "PLAYWRIGHT_BROWSERS_PATH",
+    "GATUS_URL",
+    "JOBS_INFISICAL_IDENTITY_FILE",
+    "LOG_LEVEL",
+    "MB_ANFRA_IMAGE",
+    "MB_API_BIND",
+    "MB_API_IMAGE",
+    "MB_API_PORT",
+    "MB_CERBOS_IMAGE",
+    "MB_JOBS_IMAGE",
+    "MB_SYNC_API_ORIGIN",
+    "MB_DELIVERY_ROLES",
+    "SYNC_GRANT_CONSUMER_PASSWORD",
+    "SYNC_RESULT_WRITER_PASSWORD",
+    "WAREHOUSE_EXPORT_READER_PASSWORD",
+    "MB_TEXTFILES_PATH",
+    # The runner sets these for its own children: dlt's config and state
+    # folders, dlt telemetry off, and the marts root it hands over.
+    *("DLT_DATA_DIR", "DLT_LOCAL_DIR", "DLT_PROJECT_DIR", "RUNTIME__DLTHUB_TELEMETRY"),
+    *("MB_RUN_ID", "MB_RUN_PROFILES_DIR", "DBT_SEND_ANONYMOUS_USAGE_STATS"),
+    *("RUNNER_MARTS_FD", "RUNNER_MARTS_TRUSTED"),
+    # The jobs lane guard's exec marker and the entrypoint's setup password
+    # constant are core-owned; a project value must never stand in for them.
+    *("MB_LANE", "MONITORING_CONFIGURATION_PLACEHOLDER"),
+    # Warehouses set these for their own dbt step.
+    "MB_RUN_MARTS_DIR",
+    *(
+        name
+        for trait in warehouse_traits().values()
+        for name in trait.fixed_environment_names + trait.dbt_secret_names
+    ),
+    # Sync anchors and locations come from the image and the operator only.
+    *("MB_SYNC_ENABLED", "MB_SYNC_JOBS_CONTAINER", "SYNC_ACTIVATION_SHA"),
+    *("SYNC_API_ORIGIN", "SYNC_BRANCH", "SYNC_DEFINITION_DIGEST", "SYNC_REPOSITORY"),
+    "SYNC_STATE_URI",
+    "VICTORIAMETRICS_ADMIN_KEY",
+    "VICTORIAMETRICS_PASSWORD",
+    "VICTORIAMETRICS_URL",
+)
+# The dbt profile names each warehouse fills in for its own dbt step. They pass
+# the DBT_ENV_SECRET_ prefix, so a project value could stand in for the core's.
+WAREHOUSE_DBT_SECRETS = tuple(
+    name for trait in warehouse_traits().values() for name in trait.dbt_secret_names
+)
+WAREHOUSES: tuple[str, ...] = tuple(
+    json.loads(
+        (resources.files("metrics_book") / "schemas/stack.schema.json").read_text()
+    )["properties"]["warehouse"]["properties"]["type"]["enum"]
+)
+# Match the credential namespaces forwarded by the warehouse child policies.
+# Project pipelines can read them; resolved warehouse credentials do not use them.
+DESTINATION_PREFIXES = tuple(
+    f"DESTINATION__{warehouse.upper()}__CREDENTIALS__" for warehouse in WAREHOUSES
+)
+# A sync destination's name: one destination token without a double underscore,
+# never a warehouse's nor CREDENTIALS, dlt's section for destination credentials,
+# and one suffix the adapter contract defines.
+SYNC_DESTINATION_NAME = re.compile(
+    r"DESTINATION__(?!(?:"
+    + "|".join((*(warehouse.upper() for warehouse in WAREHOUSES), "CREDENTIALS"))
+    + r")__)[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*__(?:"
+    + "|".join(SECRET_SUFFIXES)
+    + ")"
+)
+# The stack.yml settings an only_when in core.yml can name.
+STACK_SETTINGS: Mapping[str, Callable[[StackConfig], str]] = {
+    "warehouse.type": lambda stack: stack.warehouse.type,
+    "secrets.provider": lambda stack: stack.secrets_provider,
+    "search.provider": lambda stack: stack.search_provider,
+}
+
+
+class ManifestNameError(SecretsError):
+    def __init__(
+        self,
+        path: Path,
+        number: int,
+        rule: str,
+        *,
+        name: str | None = None,
+        field: str = "name",
+        suggestion: str = "",
+    ) -> None:
+        self.refusal = Refusal(
+            codes.SECRETS_REFUSED,
+            f"{path.name}[{number - 1}].{field}",
+            name,
+            rule,
+            suggestion
+            or (
+                "Set used_by: [jobs]; project credentials belong to jobs alone."
+                if field == "used_by"
+                else "Remove this entry; core settings belong in the operator's "
+                "service environment in a Compose override outside the project, "
+                "never project secrets.yml."
+            ),
+        )
+        super().__init__(f"{path}: item {number}, field {field}: {rule}.")
+
+
+@dataclass(frozen=True)
+class SecretSpec:
+    name: str
+    used_by: tuple[str, ...]
+    description: str
+    required: bool
+    rotate_days: int
+    # Empty for a secret every project needs; else the stack.yml settings, each
+    # with the values for which it applies.
+    only_when: tuple[tuple[str, tuple[str, ...]], ...] = ()
+    # Each container in used_by holds its own value, and no two the same.
+    per_container: bool = False
+    # "host": the host supplies the value through its reviewed startup mapping,
+    # never a provider folder or mb secrets set, and never through the
+    # names file that tells the entrypoint what to pass its command.
+    held_by: str = ""
+    # Whether core.yml declares it; mb secrets run never hands such a name to a command.
+    core: bool = False
+    # Where the person finds the value: a URL or a sentence.
+    how_to_get: str = ""
+    # A regular expression the value must match.
+    format: str = ""
+    # The number of random bytes mb makes the value of; 0 for a name a person sets.
+    generate: int = 0
+    # False: the hint is the value's length only.
+    show_hint: bool = True
+
+    def applies_to(self, stack: StackConfig) -> bool:
+        return all(
+            STACK_SETTINGS[setting](stack) in values
+            for setting, values in self.only_when
+        )
+
+
+@dataclass(frozen=True)
+class SecretsManifest:
+    secrets: tuple[SecretSpec, ...]
+
+    def get(self, name: str) -> SecretSpec | None:
+        return next((secret for secret in self.secrets if secret.name == name), None)
+
+    def for_container(self, container: str) -> tuple[SecretSpec, ...]:
+        return tuple(secret for secret in self.secrets if container in secret.used_by)
+
+    def environment_names(self, container: str) -> tuple[str, ...]:
+        return tuple(
+            secret.name
+            for secret in self.for_container(container)
+            if not secret.held_by
+        )
+
+    def applying_to(self, stack: StackConfig) -> "SecretsManifest":
+        return SecretsManifest(
+            tuple(secret for secret in self.secrets if secret.applies_to(stack))
+        )
+
+
+def read_yaml(path: Path) -> object:
+    """Parses a YAML file with the project's strict loader, and on a refusal names
+    only the file and the line.
+
+    The strict loader's sentences quote no value, which matters in a file that
+    should hold no value: a pasted one would sit exactly on the offending line.
+    The raise comes after the except block, so the error carries no context.
+    """
+    try:
+        return parse_yaml(str(path), path.read_text(newline=""))
+    except ProjectError as error:
+        refusal = str(error)
+    raise SecretsError(refusal)
+
+
+def load_manifest(project_root: Path) -> SecretsManifest:
+    """The core's secrets from core.yml and the project's from secrets.yml."""
+    path = project_root / MANIFEST_FILE
+    if not path.is_file():
+        raise SecretsError(
+            f"{path} is missing. It lists the project's own secrets, by name."
+        )
+    project = read_entries(path)
+    core = read_entries(CORE_MANIFEST, core=True)
+    core_names = {secret.name for secret in core}
+    declared_names: tuple[str, ...] = ()
+    syncs: tuple[SyncDefinition, ...] | None = None
+    if any(SYNC_DESTINATION_NAME.fullmatch(secret.name) for secret in project):
+        syncs = load_syncs(project_root)
+        declared_names = sync_names(syncs)
+    if any(secret.name.startswith("CONNECTION__") for secret in project):
+        declared_names += connection_names(project_root)
+    if any(secret.name.startswith("NOTIFY__") for secret in project):
+        stack = read_yaml(project_root / "stack.yml")
+        settings = stack.get("notifications", {}) if isinstance(stack, dict) else {}
+        declared_names += tuple(
+            name
+            for channel, name in NOTIFICATION_SECRET_NAMES.items()
+            if settings.get(channel) is True
+        )
+    for number, secret in enumerate(project, start=1):
+        if set(secret.used_by) & {*NATIVE_CONTAINERS, *POSTGRES_SERVERS}:
+            raise ManifestNameError(
+                path,
+                number,
+                "native monitors and Postgres accept only core secrets; "
+                "project secrets must have used_by: [jobs] exactly",
+                name=secret.name,
+                field="used_by",
+            )
+        for core_only in ("only_when", "per_container", "held_by"):
+            if getattr(secret, core_only):
+                raise SecretsError(
+                    f"{path}: item {number}: {core_only} is for the core's own "
+                    "secrets in core.yml, never a project's."
+                )
+        if secret.name in core_names:
+            raise SecretsError(
+                f"{path}: the core declares {secret.name} and mb ships it; "
+                "take it out of this file."
+            )
+        field = "name"
+        rule = (
+            "project names need a nonempty SOURCES__ or DBT_ENV_SECRET_ suffix, "
+            "or DESTINATION__<supported warehouse>__CREDENTIALS__<name>, "
+            "or a name a sync or connection declares"
+        )
+        suggestion = ""
+        if secret.name.startswith("SOURCES__SAMPLE_ECOMMERCE__"):
+            rule = "the core reserves this pipeline setting"
+        elif secret.name in declared_names or any(
+            secret.name.startswith(prefix) and len(secret.name) > len(prefix)
+            for prefix in ("SOURCES__", "DBT_ENV_SECRET_", *DESTINATION_PREFIXES)
+        ):
+            if secret.used_by == ("jobs",):
+                continue
+            field = "used_by"
+            rule = "project secrets must have used_by: [jobs] exactly"
+        elif SYNC_DESTINATION_NAME.fullmatch(secret.name):
+            rule = "a sync destination name must be one a sync's "
+            rule += "destination.secret_names in syncs.yml declares"
+            suggestion = (
+                "Add a sync to syncs.yml whose destination.secret_names lists "
+                "this name."
+            )
+        elif secret.name.startswith("CONNECTION__"):
+            rule = "a connection secret name must be declared by that connection"
+            suggestion = "Declare this name in connections/<name>.yml secret_names."
+        raise ManifestNameError(
+            path, number, rule, name=secret.name, field=field, suggestion=suggestion
+        )
+    syncs_enabled = bool(load_syncs(project_root) if syncs is None else syncs)
+    stack_path = project_root / "stack.yml"
+    stack_document = read_yaml(stack_path) if stack_path.is_file() else {}
+    notifications = (
+        stack_document.get("notifications", {})
+        if isinstance(stack_document, dict)
+        else {}
+    )
+    notifications_enabled = isinstance(notifications, dict) and any(
+        notifications.get(channel) is True for channel in NOTIFICATION_SECRET_NAMES
+    )
+    required = set()
+    if syncs_enabled or has_connection_actions(project_root) or notifications_enabled:
+        required.add("SYNC_GRANT_DATABASE_URL")
+    if syncs_enabled:
+        required.update(
+            {"SYNC_RESULT_WRITER_DATABASE_URL", "WAREHOUSE_EXPORT_READER_DATABASE_URL"}
+        )
+    core = tuple(
+        replace(secret, required=True) if secret.name in required else secret
+        for secret in core
+    )
+    return SecretsManifest(core + project)
+
+
+def sync_names(syncs: tuple[SyncDefinition, ...]) -> tuple[str, ...]:
+    names: list[str] = []
+    for sync in syncs:
+        sync_adapters.registered_adapter(
+            sync.destination.adapter, sync_adapters.ADAPTERS
+        )
+        names.extend(
+            name
+            for name in sync.destination.secret_names
+            if SYNC_DESTINATION_NAME.fullmatch(name)
+        )
+    return tuple(names)
+
+
+def read_entries(path: Path, *, core: bool = False) -> tuple[SecretSpec, ...]:
+    document = read_yaml(path)
+    # Only an empty file needs no secrets yet; {} or false is a manifest written
+    # wrongly. The value is not quoted: a pasted secret could be all the file holds.
+    if document is None:
+        document = []
+    elif not isinstance(document, list):
+        raise SecretsError(
+            f"{path}: the file must be a list of secrets, one entry for each name."
+        )
+    schema = json.loads(
+        resources.files("metrics_book.secrets").joinpath("schema.json").read_text()
+    )
+    name_pattern = schema["items"]["properties"]["name"]["pattern"]
+    for number, entry in enumerate(document, start=1):
+        if not isinstance(entry, Mapping):
+            continue
+        name = entry.get("name")
+        if isinstance(name, str):
+            # Lowercase transport names get the same reserved-name refusal.
+            # A pasted assignment is malformed and must never be quoted.
+            if not re.fullmatch(name_pattern, name, flags=re.IGNORECASE | re.ASCII):
+                raise ManifestNameError(
+                    path, number, f"fails the pattern rule {json.dumps(name_pattern)}"
+                )
+            if not core and re.fullmatch(
+                r"WAREHOUSE_[A-Z0-9]+_READER_(CREDENTIALS_JSON|PRIVATE_KEY)", name
+            ):
+                raise ManifestNameError(
+                    path, number, "reader credential names belong to core.yml only"
+                )
+            if not core and name in WAREHOUSE_DBT_SECRETS:
+                raise ManifestNameError(
+                    path,
+                    number,
+                    "a warehouse supplies this dbt profile credential",
+                    name=name,
+                )
+            patterns = RESERVED_NAMES if core else PROJECT_RESERVED_NAMES
+            for pattern in patterns:
+                if fnmatchcase(name, pattern) and not (
+                    core and entry.get("held_by") == "host"
+                ):
+                    rule = (
+                        f"reserved pattern {pattern} changes how a program "
+                        "loads or runs"
+                    )
+                    if name in CORE_CONTROL_NAMES:
+                        rule += f"; the core declares {name} for restore alone"
+                    raise ManifestNameError(
+                        path,
+                        number,
+                        rule,
+                        name=None if pattern in RESERVED_NAMES else name,
+                    )
+    error = jsonschema.exceptions.best_match(
+        jsonschema.Draft202012Validator(schema).iter_errors(document)
+    )
+    if error is not None:
+        raise SecretsError(f"{path}: {describe(error)}")
+
+    secrets = tuple(
+        SecretSpec(
+            name=entry["name"],
+            used_by=tuple(entry["used_by"]),
+            description=entry["description"],
+            required=entry["required"],
+            rotate_days=entry["rotate_days"],
+            only_when=tuple(
+                (setting, tuple(values))
+                for setting, values in entry.get("only_when", {}).items()
+            ),
+            per_container=entry.get("per_container", False),
+            held_by=entry.get("held_by", ""),
+            core=core,
+            how_to_get=entry.get("how_to_get", ""),
+            format=entry.get("format", ""),
+            generate=entry.get("generate", 0),
+            show_hint=entry.get("hint") != "none",
+        )
+        for entry in document
+    )
+    for number, secret in enumerate(secrets, start=1):
+        try:
+            re.compile(secret.format)
+        except re.error as broken:
+            # Not the pattern's text: a value pasted into the field would be in it.
+            raise SecretsError(
+                f"{path}: item {number}, field format: not a regular expression "
+                f"({broken.msg})."
+            ) from None
+    names = [secret.name for secret in secrets]
+    duplicates = sorted({name for name in names if names.count(name) > 1})
+    if duplicates:
+        raise SecretsError(f"{path} lists {', '.join(duplicates)} more than once.")
+    return secrets
+
+
+def describe(error: jsonschema.ValidationError) -> str:
+    """Where the schema failed and which rule, never the offending value.
+
+    jsonschema's own message quotes the value, and a value in secrets.yml may be
+    a secret pasted into the wrong file.
+    """
+    location = "".join(
+        f" item {part + 1}" if isinstance(part, int) else f", field {part}"
+        for part in error.absolute_path
+    ).strip(" ,")
+    if error.validator == "additionalProperties":
+        allowed = set(error.schema.get("properties", {}))
+        unexpected = sorted(set(error.instance) - allowed)
+        rule = (
+            f"unexpected field {', '.join(unexpected)}; "
+            "a secret's value never goes here"
+        )
+    elif error.validator == "required":
+        rule = f"missing one of {', '.join(error.validator_value)}"
+    else:
+        rule = f"fails the {error.validator} rule {json.dumps(error.validator_value)}"
+    return f"{location or 'the file'}: {rule}."

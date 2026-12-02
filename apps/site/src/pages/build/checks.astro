@@ -1,0 +1,153 @@
+---
+// Build > Checks. From real runs on core 0.1.0 in a project made by mb init
+// with the e-commerce template: `mb check --only semantic_rules` after adding
+// a metric named net_sales_yoy, and `mb check --dry-run --json`, whose plan
+// holds the 18 checks below by area. test_build_pages.py holds the check
+// names and the quoted lines to the code.
+import CardGrid from "../../components/product/CardGrid.astro";
+import Closing from "../../components/Closing.astro";
+import Page from "../../components/Page.astro";
+import Faq from "../../components/product/Faq.astro";
+import FeatureRow from "../../components/product/FeatureRow.astro";
+import FeatureRows from "../../components/product/FeatureRows.astro";
+import Follow from "../../components/product/Follow.astro";
+import NameList from "../../components/product/NameList.astro";
+import ProductHero from "../../components/product/ProductHero.astro";
+import SecurityGrid from "../../components/product/SecurityGrid.astro";
+import SmallFeature from "../../components/product/SmallFeature.astro";
+import WorksWith from "../../components/product/WorksWith.astro";
+import { LINKS } from "../../links";
+
+const title = "Checks: every change tested before you review it | Metrics Book";
+const description =
+  "mb check runs what a change calls for: schemas, naming, lint, types and tests. A failure names the file, the line, the rule and what would pass.";
+
+const run = `<span class="p">$</span> mb check --only semantic_rules
+semantic_rules: <span class="k">FAIL</span>  semantic  1.4s
+semantic_rules:   semantic/…/ecommerce_sales.dataset.aml:78: metric net_sales_yoy: needs exactly one unit: tag (money, count, quantity, rate, ratio or duration); it has 0
+semantic_rules:   semantic/…/ecommerce_sales.dataset.aml:78: metric net_sales_yoy: the name holds 'yoy', but a period comparison is not a metric; compare periods in the query
+<span class="p">…</span>`;
+
+const areas: [string, string][] = [
+  ["access", "assignments_retired, access_admin_guard, agent_readonly_access, policy_tags"],
+  ["sql", "dbt_project_layout, sqlfluff_lint, dbt_rules, staging_contracts, dbt_dialect"],
+  ["semantic", "anfra_validate, metric_values, semantic_rules"],
+  ["project", "definition_files, domains_groups, domains, labels"],
+  ["yaml", "yamllint"],
+  ["syncs", "sync_definitions"],
+];
+
+const finding = `{
+  <span class="k">"file"</span>: "semantic/…/ecommerce_sales.dataset.aml",
+  <span class="k">"line"</span>: 78,
+  <span class="k">"what"</span>: "metric net_sales_yoy: A metric needs an importance: tag unless it is role:building_block",
+  <span class="k">"code"</span>: "semantic.importance_required",
+  <span class="k">"field"</span>: "tags",
+  <span class="k">"value"</span>: 0,
+  <span class="k">"rule"</span>: "A metric needs an importance: tag unless it is role:building_block",
+  <span class="k">"suggestion"</span>: "importance:critical, importance:high, importance:medium, importance:low"
+}`;
+
+const commands = `mb fmt             <span class="p"># every formatter</span>
+mb check           <span class="p"># format, lint, types and tests of what changed</span>
+mb check --all     <span class="p"># everything, with the security scanners</span>
+mb check --only &lt;name&gt; --json  <span class="p"># re-run one failing check</span>`;
+
+const progress = `<span class="p">.metrics_book/state/check/progress-20261202T081924Z-0000035933.jsonl</span>
+[     6.5s] start semantic_rules (weight 1)
+[     8.0s] end semantic_rules: failed after 1.5s, cpu 1.4s`;
+
+const off = `<span class="p"># stack.yml</span>
+checks:
+  off: []`;
+
+const faq = [
+  {
+    q: "What does mb check run on a change?",
+    a: "In a project, every check of each area the change touches: change a metric and the semantic checks run, change a model and the SQL checks run. <code>--all</code> checks every file and adds the security scanners.",
+  },
+  {
+    q: "What does an agent do with a failure?",
+    a: "It reads the finding's rule and suggestion, fixes the file and runs <code>mb check --only NAME</code> again. Once the checks pass, it opens the pull request.",
+  },
+  {
+    q: "Can a check be skipped?",
+    a: "Only by name, in <code>stack.yml</code>, with the reason in the pull request. The checks that guard security boundaries cannot be turned off.",
+  },
+  {
+    q: "Is every finding a failure?",
+    a: "No. A metric finding marked as a warning, such as a description missing an optional section, is shown and lets the check pass. An error fails it, and the command exits 1.",
+  },
+];
+---
+
+<Page title={title} description={description} path="/build/checks/">
+  <ProductHero
+    eyebrow="Checks"
+    title={["Checks that test every change", "before you review it"]}
+    cta={{ label: "Read the quickstart", href: LINKS.quickstart }}
+    link={{ label: "How output reads", href: LINKS.cliOutput }}
+  >
+    mb check runs the schema, naming, lint, type and test checks a change calls for, and says what would pass.
+    <div class="term" slot="show">
+      <pre tabindex="0" aria-label="A failing mb check, shortened" set:html={run} />
+      <p><span class="tag">exit 1</span>The agent fixes it before anyone reviews. Output shortened.</p>
+    </div>
+  </ProductHero>
+
+  <FeatureRows id="how" title="Caught by the checks, not by your team">
+    <Fragment slot="intro">
+      A wrong name or a broken join reads like a right one, so mb check catches both before anyone reviews.
+    </Fragment>
+    <FeatureRow id="areas" title="Run the checks of every area at once">
+      A project with the e-commerce template has 18 checks in six areas, and mb check runs those your change touches.
+      <NameList slot="show" label="mb check --dry-run --json, by area" rows={areas} />
+    </FeatureRow>
+    <FeatureRow id="findings" title="Fix each failure from its suggestion">
+      Each finding names its code, file, line, field, measured value, rule and a suggestion your agent can act on.
+      <Fragment slot="show">
+        <Follow>A new metric next to <code>total_net_sales_excl_vat</code> is refused until it is tagged</Follow>
+        <div class="card file">
+          <p class="file-name">mb check --json, one finding</p>
+          <pre tabindex="0" aria-label="One finding from mb check --json" set:html={finding} />
+        </div>
+      </Fragment>
+    </FeatureRow>
+    <FeatureRow id="commands" title="Check with four commands">
+      Format, check what changed, check everything before a release, and rerun one failing check on its own.
+      <div class="card file" slot="show">
+        <p class="file-name">AGENTS.md, Workflow</p>
+        <pre tabindex="0" aria-label="The check commands in AGENTS.md" set:html={commands} />
+      </div>
+    </FeatureRow>
+    <FeatureRow id="progress" title="Read back a stopped run">
+      Each run writes a progress file, so a run that stops halfway still shows what passed, failed or was running.
+      <div class="card file" slot="show">
+        <p class="file-name">mb check's progress</p>
+        <pre tabindex="0" aria-label="mb check's progress lines" set:html={progress} />
+      </div>
+    </FeatureRow>
+    <FeatureRow id="off" title="Turn checks off only in review">
+      A check is turned off by name in <code>stack.yml</code>, and the checks that guard security never are.
+      <div class="card file" slot="show">
+        <p class="file-name">stack.yml, shortened</p>
+        <pre tabindex="0" aria-label="The checks block of stack.yml" set:html={off} />
+      </div>
+    </FeatureRow>
+  </FeatureRows>
+
+  <CardGrid id="more" columns={4}>
+    <SmallFeature icon="terminal" title="Read every finding as JSON"><code>--json</code> prints every finding in full.</SmallFeature>
+    <SmallFeature icon="code" title="See the plan before it runs"><code>--dry-run</code> lists what would run, and runs nothing.</SmallFeature>
+    <SmallFeature icon="check" title="Script on three exit codes">0 passed, 1 a check failed, 2 used wrongly.</SmallFeature>
+    <SmallFeature icon="clock" title="Stop a check past its deadline">A check past its deadline is stopped and fails.</SmallFeature>
+  </CardGrid>
+
+  <WorksWith items={["dbt Core", "anfra", "Cerbos", "Claude Code", "Codex", "Cursor"]} />
+
+  <SecurityGrid />
+
+  <Faq items={faq} />
+
+  <Closing />
+</Page>

@@ -1,0 +1,197 @@
+---
+// #trust: the same question asked three times, on raw tables and through a
+// semantic layer, then dbt Labs' measured totals as one dot per answer. Every
+// number here comes from that study, folded under the section as its source
+// (test_home_sources.py).
+import AnswerDots from "./AnswerDots.astro";
+import SourceFold from "./SourceFold.astro";
+
+const raw = [
+  "select sum(total_price) from orders",
+  "select sum(subtotal_price) from orders where financial_status = 'paid'",
+  "select sum(price * quantity) from order_lines",
+];
+---
+
+<section class="sec" id="trust" aria-labelledby="trust-h">
+  <div class="wrap">
+    <div class="head wide">
+      <h2 id="trust-h" class="h2">Your agent is smart enough. It needs numbers it can trust.</h2>
+      <p>
+        Ask an agent the same question three times. On raw tables it writes three queries. Through Metrics Book it asks
+        for the one metric your team defined.
+      </p>
+    </div>
+    <div class="tiles">
+      <div class="panel tile" data-reveal>
+        <div>
+          <h3>On raw tables, every run is a new guess</h3>
+          <p>Three ideas of what sales means. Are refunds out? VAT? Test orders?</p>
+        </div>
+        <div class="card runs">
+          <p class="q">What were net sales last month?<span>asked three times</span></p>
+          {
+            raw.map((sql, index) => (
+              <div class="run">
+                <b>run {index + 1}</b>
+                <code>{sql}</code>
+              </div>
+            ))
+          }
+        </div>
+      </div>
+      <div class="panel tile" data-reveal>
+        <div>
+          <h3>With Metrics Book, every run is the same metric</h3>
+          <p>One definition: item sales after discounts, less refunds, without VAT.</p>
+        </div>
+        <div class="card runs">
+          <p class="q">What were net sales last month?<span>asked three times</span></p>
+          {
+            [1, 2, 3].map((run) => (
+              <div class="run">
+                <b>run {run}</b>
+                <code>
+                  query <em>total_net_sales_excl_vat</em>
+                </code>
+              </div>
+            ))
+          }
+        </div>
+      </div>
+      <div class="panel tile" data-reveal data-answer-grid>
+        <div>
+          <h3>Text-to-SQL on raw tables</h3>
+          <p>More than a third of the answers were wrong.</p>
+        </div>
+        <AnswerDots wrong={78} blank={0} />
+      </div>
+      <div class="panel tile" data-reveal>
+        <div>
+          <h3>Through a semantic layer</h3>
+          <p>No answer was wrong. When it could not answer, it said so.</p>
+        </div>
+        <AnswerDots wrong={0} blank={60} />
+      </div>
+    </div>
+    <p class="fine">
+      dbt Labs asked two current models the same 11 business questions, 20 times each. The counts apply the study's
+      overall scores to 220 answers, and the dots show the share, not which answer was which. The queries above are an illustration on the sample shop's tables.
+    </p>
+    <SourceFold cites={["dbt"]} center />
+  </div>
+</section>
+
+<style>
+  .tiles {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-6);
+  }
+  .tile {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-8);
+    padding: calc(var(--space-8) + var(--space-2));
+  }
+  .tile > div:first-child p {
+    max-width: 30rem;
+    margin: var(--space-2) 0 0;
+    text-wrap: pretty;
+  }
+  .tile > :last-child {
+    margin-top: auto;
+  }
+  .runs {
+    flex: 1;
+    padding: var(--space-2) var(--space-6) var(--space-3);
+  }
+  .q {
+    margin: 0;
+    padding: 14px 0;
+    font-size: var(--type-body);
+    font-weight: 500;
+    color: var(--ink);
+  }
+  .q span {
+    margin-left: var(--space-2);
+    font-size: var(--type-ui);
+    font-weight: 400;
+    color: var(--ink-3);
+  }
+  .run {
+    display: grid;
+    grid-template-columns: 3.2rem minmax(0, 1fr);
+    gap: var(--space-3);
+    align-items: baseline;
+    padding: var(--space-3) 0;
+    border-top: 1px solid var(--line);
+    font: 12.5px / 19px var(--font-mono);
+    color: var(--ink);
+  }
+  .run b {
+    font-weight: 400;
+    color: var(--ink-3);
+  }
+  .run code {
+    font: inherit;
+    overflow-wrap: anywhere;
+  }
+  .run em {
+    font-style: normal;
+    font-weight: 500;
+    color: var(--accent);
+  }
+  /* Once the block is in view, the three runs arrive one after another, and
+     again every 14 seconds. Without the script they simply stand. */
+  @keyframes run-in {
+    0%,
+    3% {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+    9%,
+    92% {
+      opacity: 1;
+      transform: none;
+    }
+    97%,
+    100% {
+      opacity: 0;
+    }
+  }
+  :global(.will-reveal:not(.seen)) .run {
+    opacity: 0;
+  }
+  :global(.seen) .run {
+    animation: run-in 14s ease-out infinite both;
+  }
+  :global(.seen) .runs .run:nth-of-type(2) {
+    animation-delay: 0.8s;
+  }
+  :global(.seen) .runs .run:nth-of-type(3) {
+    animation-delay: 1.6s;
+  }
+  .fine {
+    max-width: 47.5rem;
+    margin: var(--space-6) auto 0;
+    font-size: var(--type-ui);
+    line-height: 1.5;
+    text-align: center;
+    text-wrap: pretty;
+  }
+  @media (max-width: 959px) {
+    .tiles {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  @media (max-width: 639px) {
+    .tile {
+      gap: var(--space-6);
+      padding: var(--space-6);
+    }
+    .runs {
+      padding: 6px var(--space-4) var(--space-2);
+    }
+  }
+</style>

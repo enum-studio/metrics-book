@@ -1,0 +1,201 @@
+import { pageFilters, type FilterSearch, type ShellFilter } from "./filters";
+
+/**
+ * Filter values a person set on one page, offered to the next page that has
+ * the same filter. Held by filter name in this browser's localStorage only,
+ * with the id of the person whose data the page shows: another person's
+ * entry is never read. It never goes to the server and grants nothing, since
+ * every query is still decided per person by the api.
+ */
+export const SHARED_FILTERS_KEY = "mb-shared-filters";
+
+export type SharedFilters = Readonly<Record<string, string | string[]>>;
+type Store = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+
+/** Reading `localStorage` itself throws where storage is blocked. */
+function browserStore(): Store | undefined {
+  try {
+    return globalThis.localStorage;
+  } catch {
+    return undefined;
+  }
+}
+
+const isText = (value: unknown): value is string =>
+  typeof value === "string" && value !== "";
+
+/** The values as stored, keeping only what a filter can hold. */
+function cleanValues(parsed: unknown): SharedFilters {
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed))
+    return {};
+  // fromEntries defines own keys, so a stored "__proto__" stays a plain key.
+  return Object.fromEntries(
+    Object.entries(parsed as Record<string, unknown>).flatMap(
+      ([name, value]): [string, string | string[]][] =>
+        isText(value)
+          ? [[name, value]]
+          : Array.isArray(value) && value.length > 0 && value.every(isText)
+            ? [[name, [...value]]]
+            : [],
+    ),
+  );
+}
+
+/**
+ * The shared values of one person, or none when that person is not known yet,
+ * the stored entry belongs to someone else or has the old flat format, or
+ * storage is missing, refuses or holds something else.
+ */
+export function readShared(
+  person: string | undefined,
+  storage: Store | undefined = browserStore(),
+): SharedFilters {
+  if (person === undefined) return {};
+  try {
+    const stored = storage?.getItem(SHARED_FILTERS_KEY);
+    if (stored === null || stored === undefined) return {};
+    const parsed: unknown = JSON.parse(stored);
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed))
+      return {};
+    const entry = parsed as Record<string, unknown>;
+    if (entry["person"] !== person) return {};
+    return cleanValues(entry["values"]);
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Store one person's shared values, dropping whatever entry was there. Nothing
+ * is stored before the person is known; without storage nothing is shared and
+ * nothing fails.
+ */
+export function writeShared(
+  next: SharedFilters,
+  person: string | undefined,
+  storage: Store | undefined = browserStore(),
+) {
+  try {
+    if (person === undefined || Object.keys(next).length === 0)
+      storage?.removeItem(SHARED_FILTERS_KEY);
+    else
+      storage?.setItem(
+        SHARED_FILTERS_KEY,
+        JSON.stringify({ person, values: next }),
+      );
+  } catch {
+    // Full or blocked storage: the page keeps working, unshared.
+  }
+}
+
+/**
+ * Forget every shared value. Sign-out and the start and end of a view as
+ * another person call it, so the next person in this browser starts clean.
+ */
+export function clearShared(storage: Store | undefined = browserStore()) {
+  writeShared({}, undefined, storage);
+}
+
+const ANY_DAY = { today: "2026-01-01", weekStarts: "monday" };
+
+/**
+ * The value the shared state keeps for one filter: one the filter can take,
+ * set explicitly and not its default. Anything else is not stored.
+ */
+export function sharedValue(
+  filter: ShellFilter,
+  value: string | string[] | undefined,
+): string | string[] | undefined {
+  if (value === undefined) return undefined;
+  const chosen = pageFilters([filter], { [filter.name]: value }, ANY_DAY);
+  const otherwise = pageFilters([filter], {}, ANY_DAY);
+  switch (filter.kind) {
+    case "period":
+      return chosen.period === otherwise.period ? undefined : chosen.period;
+    case "compare":
+      return chosen.compare === otherwise.compare ? undefined : chosen.compare;
+    case "currency":
+      return chosen.currency === null || chosen.currency === otherwise.currency
+        ? undefined
+        : chosen.currency;
+    case "dimension": {
+      const values = chosen.dimensions[filter.name] ?? [];
+      return values.length > 0 ? values : undefined;
+    }
+  }
+}
+
+const shared = (state: SharedFilters, filter: ShellFilter) =>
+  Object.hasOwn(state, filter.name)
+    ? sharedValue(filter, state[filter.name])
+    : undefined;
+
+/**
+ * Arriving at a page: an address that already names one of the page's
+ * filters wins as it is. Otherwise the address gains each of the page's
+ * filters the shared state holds. Undefined when the address stays.
+ */
+export function arrivalSearch(
+  address: FilterSearch,
+  declared: readonly ShellFilter[],
+  state: SharedFilters,
+): FilterSearch | undefined {
+  if (declared.some((filter) => address[filter.name] !== undefined))
+    return undefined;
+  const fill = declared.flatMap((filter) => {
+    const value = shared(state, filter);
+    return value === undefined ? [] : [[filter.name, value] as const];
+  });
+  return fill.length === 0
+    ? undefined
+    : { ...address, ...Object.fromEntries(fill) };
+}
+
+/**
+ * The shared state once the page's address is what the person sees: each of
+ * the page's filters takes the address's value, or leaves when the address
+ * has none. Filters the page does not have keep waiting.
+ */
+export function withAddress(
+  state: SharedFilters,
+  declared: readonly ShellFilter[],
+  address: FilterSearch,
+): SharedFilters {
+  const names = new Set(declared.map((filter) => filter.name));
+  return Object.fromEntries([
+    ...Object.entries(state).filter(([name]) => !names.has(name)),
+    ...declared.flatMap((filter) => {
+      const value = sharedValue(filter, address[filter.name]);
+      return value === undefined ? [] : [[filter.name, value] as const];
+    }),
+  ]);
+}
+
+/** The address without the page's own filters: what Clear filters opens. */
+export function clearedSearch(
+  address: FilterSearch,
+  declared: readonly ShellFilter[],
+): FilterSearch {
+  const names = new Set(declared.map((filter) => filter.name));
+  return Object.fromEntries(
+    Object.entries(address).filter(([name]) => !names.has(name)),
+  );
+}
+
+/** Whether any of the page's filters holds more than its default. */
+export const filtersSet = (
+  address: FilterSearch,
+  declared: readonly ShellFilter[],
+) =>
+  declared.some(
+    (filter) => sharedValue(filter, address[filter.name]) !== undefined,
+  );
+
+const ordered = (state: SharedFilters) =>
+  JSON.stringify(
+    Object.entries(state).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+  );
+
+/** Whether two shared states hold the same values. */
+export const sameShared = (a: SharedFilters, b: SharedFilters) =>
+  ordered(a) === ordered(b);

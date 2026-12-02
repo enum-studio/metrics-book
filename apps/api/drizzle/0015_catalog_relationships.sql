@@ -1,0 +1,5 @@
+ALTER TABLE "catalog_edge" DROP CONSTRAINT "catalog_edge_edge_type_check";--> statement-breakpoint
+ALTER TABLE "catalog_node" DROP CONSTRAINT "catalog_node_kind_check";--> statement-breakpoint
+ALTER TABLE "catalog_edge" ADD CONSTRAINT "catalog_edge_edge_type_check" CHECK ("catalog_edge"."edge_type" in ('contains', 'loads', 'child_table', 'depends_on', 'pass_through', 'rename', 'transformation', 'reads', 'uses', 'related', 'joins'));--> statement-breakpoint
+ALTER TABLE "catalog_node" ADD CONSTRAINT "catalog_node_relationship_dataset_check" CHECK ("catalog_node"."kind" <> 'relationship' or "catalog_node"."dataset" is not null);--> statement-breakpoint
+ALTER TABLE "catalog_node" ADD CONSTRAINT "catalog_node_kind_check" CHECK ("catalog_node"."kind" in ('source', 'resource', 'raw_table', 'raw_column', 'dbt_model', 'dbt_column', 'model', 'dimension', 'metric', 'dataset', 'relationship', 'term', 'report'));

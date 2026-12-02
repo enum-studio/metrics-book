@@ -1,0 +1,433 @@
+{
+  "under_the_api_page_policy": "undefined",
+  "frame_origin": "null",
+  "rows_allowed": 37,
+  "rows_not_allowed": "QueryError",
+  "rows_with_a_filter": "QueryError",
+  "theme_tokens": {
+    "color-bg": "oklch(1 0 0)",
+    "color-bg-sunken": "oklch(0.973 0.005 95.1)",
+    "color-fg": "oklch(0.201 0.022 301.1)",
+    "color-fg-weak": "oklch(0.392 0.021 304.3)",
+    "color-muted": "oklch(0.485 0.022 306.3)",
+    "color-border": "oklch(0.201 0.022 301.1 / 0.12)",
+    "color-border-strong": "oklch(0.201 0.022 301.1 / 0.24)",
+    "color-accent": "#123",
+    "color-danger": "oklch(0.501 0.17 27.2)",
+    "color-warning": "oklch(0.501 0.1 70.3)",
+    "color-success": "oklch(0.479 0.1 151.8)",
+    "color-hover": "oklch(0.201 0.022 301.1 / 0.05)",
+    "color-active": "oklch(0.201 0.022 301.1 / 0.09)",
+    "color-selected": "color-mix(in srgb, #123 14%, transparent)",
+    "radius": "10px",
+    "font": "'Inter Variable', ui-sans-serif, system-ui, sans-serif",
+    "font-mono": "'Geist Mono Variable', ui-monospace, monospace"
+  },
+  "script_listed_pinned": "red",
+  "script_wrong_pin": "",
+  "script_not_listed": "",
+  "fetch_not_listed": "TypeError",
+  "fetch_listed": "sent",
+  "rows": 37,
+  "csv_lines": 38,
+  "audit": 40,
+  "frame_route": {
+    "chromium": "156.0.8078.4",
+    "sandbox": "allow-scripts",
+    "frame_origin": "null",
+    "rows_allowed": 37,
+    "export": {
+      "rows": 37,
+      "csv_lines": 38
+    },
+    "rows_not_allowed": "QueryError",
+    "violations": [],
+    "under_the_api_headers": "refused to frame"
+  },
+  "injected": {
+    "injected_into_the_page": "blocked",
+    "injected_into_the_route": "ran"
+  },
+  "leaked": {
+    "anfras_own": [
+      "/api",
+      "/image",
+      "/navigation",
+      "/probe-leak-fetch",
+      "/probe-leak-script",
+      "/webrtc"
+    ],
+    "images_closed": [
+      "/api",
+      "/navigation",
+      "/probe-leak-fetch",
+      "/probe-leak-script",
+      "/webrtc"
+    ],
+    "closed": ["/api", "/probe-leak-script", "/webrtc"],
+    "closed_with_webrtc_block": ["/api", "/probe-leak-script", "/webrtc"],
+    "webrtc_directive": "Unrecognized Content-Security-Policy directive 'webrtc'."
+  },
+  "template_report": {
+    "pinned": {
+      "echarts": "object",
+      "chart": "data:image/png",
+      "violations": []
+    },
+    "wrong_pin": {
+      "echarts": "undefined",
+      "chart": null,
+      "violations": []
+    }
+  },
+  "sent": [
+    {
+      "pathname": "/api/v1/query",
+      "fromPage": true,
+      "cookie": true,
+      "status": 200
+    },
+    {
+      "pathname": "/api/v1/query",
+      "fromPage": true,
+      "cookie": true,
+      "status": 200
+    },
+    {
+      "pathname": "/api/v1/query",
+      "fromPage": true,
+      "cookie": true,
+      "status": 404
+    },
+    {
+      "pathname": "/api/v1/query",
+      "fromPage": true,
+      "cookie": true,
+      "status": 400
+    },
+    {
+      "pathname": "/api/v1/query",
+      "fromPage": true,
+      "cookie": true,
+      "status": 200
+    },
+    {
+      "pathname": "/api/v1/query",
+      "fromPage": true,
+      "cookie": true,
+      "status": 200
+    },
+    {
+      "pathname": "/api/v1/query",
+      "fromPage": true,
+      "cookie": true,
+      "status": 200
+    },
+    {
+      "pathname": "/api/v1/query",
+      "fromPage": true,
+      "cookie": true,
+      "status": 200
+    },
+    {
+      "pathname": "/api/v1/reports",
+      "fromPage": false,
+      "cookie": false,
+      "status": 401
+    },
+    {
+      "pathname": "/api/v1/query",
+      "fromPage": true,
+      "cookie": true,
+      "status": 200
+    },
+    {
+      "pathname": "/api/v1/query",
+      "fromPage": true,
+      "cookie": true,
+      "status": 200
+    },
+    {
+      "pathname": "/api/v1/query",
+      "fromPage": true,
+      "cookie": true,
+      "status": 200
+    },
+    {
+      "pathname": "/api/v1/query",
+      "fromPage": true,
+      "cookie": true,
+      "status": 200
+    },
+    {
+      "pathname": "/api/v1/query",
+      "fromPage": true,
+      "cookie": true,
+      "status": 200
+    },
+    {
+      "pathname": "/api/v1/query",
+      "fromPage": true,
+      "cookie": true,
+      "status": 200
+    },
+    {
+      "pathname": "/api/v1/query",
+      "fromPage": true,
+      "cookie": true,
+      "status": 404
+    },
+    {
+      "pathname": "/api/v1/reports",
+      "fromPage": false,
+      "cookie": false,
+      "status": 401
+    },
+    {
+      "pathname": "/api/v1/query",
+      "fromPage": true,
+      "cookie": true,
+      "status": 200
+    },
+    {
+      "pathname": "/api/v1/reports",
+      "fromPage": false,
+      "cookie": false,
+      "status": 401
+    },
+    {
+      "pathname": "/api/v1/query",
+      "fromPage": true,
+      "cookie": true,
+      "status": 200
+    },
+    {
+      "pathname": "/api/v1/reports",
+      "fromPage": false,
+      "cookie": false,
+      "status": 401
+    },
+    {
+      "pathname": "/api/v1/query",
+      "fromPage": true,
+      "cookie": true,
+      "status": 200
+    },
+    {
+      "pathname": "/api/v1/reports",
+      "fromPage": false,
+      "cookie": false,
+      "status": 401
+    },
+    {
+      "pathname": "/api/v1/query",
+      "fromPage": true,
+      "cookie": true,
+      "status": 200
+    },
+    {
+      "pathname": "/api/v1/query",
+      "fromPage": true,
+      "cookie": true,
+      "status": 400
+    },
+    {
+      "pathname": "/api/v1/query",
+      "fromPage": true,
+      "cookie": true,
+      "status": 400
+    },
+    {
+      "pathname": "/api/v1/query",
+      "fromPage": true,
+      "cookie": true,
+      "status": 404
+    },
+    {
+      "pathname": "/api/v1/query",
+      "fromPage": true,
+      "cookie": true,
+      "status": 400
+    },
+    {
+      "pathname": "/api/v1/query",
+      "fromPage": true,
+      "cookie": true,
+      "status": 400
+    },
+    {
+      "pathname": "/api/v1/query",
+      "fromPage": true,
+      "cookie": true,
+      "status": 400
+    },
+    {
+      "pathname": "/api/v1/query",
+      "fromPage": true,
+      "cookie": true,
+      "status": 400
+    },
+    {
+      "pathname": "/api/v1/query",
+      "fromPage": true,
+      "cookie": true,
+      "status": 400
+    },
+    {
+      "pathname": "/api/v1/query",
+      "fromPage": true,
+      "cookie": true,
+      "status": 400
+    },
+    {
+      "pathname": "/api/v1/query",
+      "fromPage": true,
+      "cookie": true,
+      "status": 400
+    },
+    {
+      "pathname": "/api/v1/query",
+      "fromPage": true,
+      "cookie": true,
+      "status": 400
+    },
+    {
+      "pathname": "/api/v1/query",
+      "fromPage": true,
+      "cookie": true,
+      "status": 400
+    },
+    {
+      "pathname": "/api/v1/query",
+      "fromPage": true,
+      "cookie": true,
+      "status": 400
+    },
+    {
+      "pathname": "/api/v1/query",
+      "fromPage": true,
+      "cookie": true,
+      "status": 400
+    },
+    {
+      "pathname": "/api/v1/query",
+      "fromPage": true,
+      "cookie": true,
+      "status": 400
+    },
+    {
+      "pathname": "/api/v1/query",
+      "fromPage": true,
+      "cookie": true,
+      "status": 404
+    },
+    {
+      "pathname": "/api/v1/query",
+      "fromPage": true,
+      "cookie": true,
+      "status": 404
+    },
+    {
+      "pathname": "/api/v1/query",
+      "fromPage": true,
+      "cookie": true,
+      "status": 404
+    },
+    {
+      "pathname": "/api/v1/query",
+      "fromPage": true,
+      "cookie": true,
+      "status": 400
+    },
+    {
+      "pathname": "/api/v1/query",
+      "fromPage": true,
+      "cookie": true,
+      "status": 400
+    },
+    {
+      "pathname": "/api/v1/query",
+      "fromPage": true,
+      "cookie": true,
+      "status": 400
+    },
+    {
+      "pathname": "/api/v1/query",
+      "fromPage": true,
+      "cookie": true,
+      "status": 400
+    },
+    {
+      "pathname": "/api/v1/query",
+      "fromPage": true,
+      "cookie": true,
+      "status": 400
+    },
+    {
+      "pathname": "/api/v1/query",
+      "fromPage": true,
+      "cookie": true,
+      "status": 400
+    },
+    {
+      "pathname": "/api/v1/query",
+      "fromPage": true,
+      "cookie": true,
+      "status": 400
+    },
+    {
+      "pathname": "/api/v1/query",
+      "fromPage": true,
+      "cookie": true,
+      "status": 400
+    },
+    {
+      "pathname": "/api/v1/query",
+      "fromPage": true,
+      "cookie": true,
+      "status": 400
+    },
+    {
+      "pathname": "/api/v1/query",
+      "fromPage": true,
+      "cookie": true,
+      "status": 400
+    },
+    {
+      "pathname": "/api/v1/query",
+      "fromPage": true,
+      "cookie": true,
+      "status": 400
+    },
+    {
+      "pathname": "/api/v1/query",
+      "fromPage": true,
+      "cookie": true,
+      "status": 400
+    },
+    {
+      "pathname": "/api/v1/query",
+      "fromPage": true,
+      "cookie": true,
+      "status": 400
+    },
+    {
+      "pathname": "/api/v1/query",
+      "fromPage": true,
+      "cookie": true,
+      "status": 400
+    },
+    {
+      "pathname": "/api/v1/query",
+      "fromPage": true,
+      "cookie": true,
+      "status": 404
+    },
+    {
+      "pathname": "/api/v1/query",
+      "fromPage": true,
+      "cookie": true,
+      "status": 404
+    }
+  ]
+}

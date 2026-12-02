@@ -1,0 +1,26 @@
+from pathlib import Path
+
+from metrics_book.agent_evals.setup import prepare
+from metrics_book.conventions import GENERATED
+from metrics_book.conventions.load import load_conventions
+from metrics_book.conventions.render import render
+
+prepare()
+root = Path.cwd()
+(root / "conventions.yml").write_text("""format: 1
+models:
+  prefixes:
+    staging: [src_]
+    intermediate: [prep_]
+    marts: [fact_, dim_]
+columns:
+  date_suffix: _dato
+metrics:
+  count_prefix: antal_
+semantic:
+  label_folds: {æ: ae, ø: oe, å: aa}
+  label_stop_words: [af, og]
+""")
+loaded = load_conventions(root)
+assert loaded is not None
+(root / GENERATED).write_text(render(loaded))

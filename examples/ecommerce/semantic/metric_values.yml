@@ -1,0 +1,154 @@
+# template: ecommerce@1
+# Sample-data Values controls. Metric keys are dataset.metric.
+defaults:
+  periods:
+    - 7d
+    - 28d
+    - 90d
+    - 12m
+  period: 90d
+  compare: last_year
+  grain: auto
+datasets:
+  ecommerce_customers:
+    date: dim_ecommerce_high_level__dates.calendar_date
+    freshness_date: fct_orders_base__orders.order_created_date
+    breakdowns:
+      channel: fct_orders_base__orders.channel
+      country: fct_orders_base__orders.shipping_country_code
+    breakdown: none
+  ecommerce_inventory:
+    date: dim_ecommerce_high_level__dates.calendar_date
+    freshness_date: dim_ecommerce_high_level__dates.actual_calendar_date
+    breakdowns: {}
+    breakdown: none
+  ecommerce_marketing:
+    date: dim_ecommerce_high_level__dates.calendar_date
+    freshness_date: fct_orders_base__orders.order_created_date
+    breakdowns:
+      channel: dim_ecommerce_high_level__channels.channel
+    breakdown: none
+  ecommerce_operations:
+    date: dim_ecommerce_high_level__dates.calendar_date
+    freshness_date: fct_orders_base__orders.order_created_date
+    breakdowns:
+      channel: fct_orders_base__orders.channel
+      country: fct_orders_base__orders.shipping_country_code
+    breakdown: none
+  ecommerce_profit:
+    date: dim_ecommerce_high_level__dates.calendar_date
+    freshness_date: fct_orders_base__orders.order_created_date
+    breakdowns:
+      channel: fct_orders_base__orders.channel
+      country: fct_orders_base__orders.shipping_country_code
+    breakdown: none
+  ecommerce_returns:
+    date: dim_ecommerce_high_level__dates.calendar_date
+    freshness_date: fct_orders_base__orders.order_created_date
+    breakdowns:
+      channel: fct_orders_base__orders.channel
+      country: fct_orders_base__orders.shipping_country_code
+    breakdown: none
+  ecommerce_sales:
+    date: dim_ecommerce_high_level__dates.calendar_date
+    freshness_date: fct_orders_base__orders.order_created_date
+    breakdowns:
+      channel: dim_ecommerce_high_level__channels.channel
+      country: dim_ecommerce_high_level__countries.shipping_country_code
+    breakdown: none
+  ecommerce_site:
+    date: dim_ecommerce_high_level__dates.calendar_date
+    freshness_date: fct_web_analytics_base__daily_sessions.session_date
+    breakdowns:
+      channel: fct_web_analytics_base__daily_sessions.channel
+      device: fct_web_analytics_base__daily_sessions.device
+    breakdown: none
+metrics:
+  ecommerce_sales.total_net_sales_excl_vat:
+    breakdown: channel
+  ecommerce_customers.repeat_purchase_rate_within_90_days:
+    matures_after_days: 90
+    breakdowns: []
+  ecommerce_customers.repeat_purchase_rate_within_365_days:
+    matures_after_days: 365
+    breakdowns: []
+  ecommerce_customers.median_days_to_second_order:
+    breakdowns: []
+  ecommerce_customers.cohort_retention_rate:
+    matures_after_days: 90
+    breakdowns: []
+  ecommerce_customers.cohort_net_sales_retention_rate:
+    matures_after_days: 90
+    breakdowns: []
+  ecommerce_customers.average_90_day_net_sales_per_new_customer_excl_vat:
+    matures_after_days: 90
+    breakdowns: []
+  ecommerce_customers.average_365_day_net_sales_per_new_customer_excl_vat:
+    matures_after_days: 365
+    breakdowns: []
+  ecommerce_customers.average_365_day_gross_profit_per_new_customer_excl_vat:
+    breakdowns: []
+  ecommerce_customers.number_of_active_customers:
+    breakdowns: []
+  ecommerce_customers.plan_number_of_new_customers:
+    breakdowns: []
+  ecommerce_customers.plan_variance_of_number_of_new_customers:
+    breakdowns: []
+  ecommerce_marketing.marketing_efficiency_ratio:
+    breakdowns: []
+  ecommerce_marketing.acquisition_marketing_efficiency_ratio:
+    breakdowns: []
+  ecommerce_marketing.customer_acquisition_cost_excl_vat:
+    breakdowns: []
+  ecommerce_marketing.customer_lifetime_value_to_acquisition_cost_ratio:
+    breakdowns: []
+  ecommerce_marketing.acquisition_cost_payback_period_in_months:
+    breakdowns: []
+  ecommerce_marketing.plan_total_marketing_spend_excl_vat:
+    breakdowns: [channel]
+  ecommerce_marketing.plan_variance_of_total_marketing_spend_excl_vat:
+    breakdowns: [channel]
+  ecommerce_profit.total_expected_contribution_profit_excl_vat:
+    breakdowns: []
+  ecommerce_profit.expected_contribution_margin_rate:
+    breakdowns: []
+  ecommerce_profit.average_expected_contribution_profit_per_order_excl_vat:
+    breakdowns: []
+  ecommerce_profit.total_first_order_contribution_profit_excl_vat:
+    breakdowns: []
+  ecommerce_profit.first_order_contribution_to_acquisition_cost_ratio:
+    breakdowns: []
+  ecommerce_profit.plan_total_expected_contribution_profit_excl_vat:
+    breakdowns: []
+  ecommerce_profit.plan_variance_of_total_expected_contribution_profit_excl_vat:
+    breakdowns: []
+  ecommerce_sales.total_refunds_processed_excl_vat:
+    breakdowns: []
+  ecommerce_sales.plan_total_net_sales_excl_vat:
+    breakdowns: [country, channel]
+  ecommerce_sales.plan_variance_of_total_net_sales_excl_vat:
+    breakdowns: [country, channel]
+  ecommerce_sales.plan_number_of_orders:
+    breakdowns: [country, channel]
+  ecommerce_sales.plan_variance_of_number_of_orders:
+    breakdowns: [country, channel]
+  ecommerce_site.average_net_sales_per_session_excl_vat:
+    breakdowns: []
+  ecommerce_site.number_of_store_visits:
+    breakdowns: []
+  ecommerce_site.store_conversion_rate:
+    breakdowns: []
+  ecommerce_returns.return_rate_items:
+    matures_after_days: 14
+  ecommerce_returns.return_rate_value:
+    matures_after_days: 14
+  ecommerce_returns.size_return_rate_items:
+    matures_after_days: 14
+  ecommerce_returns.share_of_returns_exchanged:
+    matures_after_days: 14
+  ecommerce_returns.median_time_to_refund_in_days:
+    matures_after_days: 14
+  ecommerce_sales.total_refunds_excl_vat:
+    matures_after_days: 14
+  ecommerce_profit.total_return_costs_excl_vat:
+    matures_after_days: 14

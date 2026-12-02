@@ -1,0 +1,355 @@
+import {
+  formatValue,
+  type NumberBrand,
+  type ValuesAnswer,
+} from "@metrics-book/charts";
+import { X } from "lucide-react";
+import { calendarDate } from "../shell/dates";
+import { useEffect, useRef, useState } from "react";
+import { pointTooltip, type Direction } from "./change";
+import { echarts, type ChartOption } from "./echarts";
+import { publishHover, type SeriesScope } from "./hover-sync";
+import { useChartTheme } from "./theme";
+
+export type Line = {
+  name: string;
+  values: readonly (number | null)[];
+  /** The comparison period: a second, quieter line. */
+  previous?: boolean;
+  /** The plan: dashed in the plan role. With an actual line, the tooltip adds the variance. */
+  plan?: true;
+};
+/** A note pinned to a category of the first line. */
+export type Marker = { category: string; text: string };
+const zoomedIn = (option: unknown) => {
+  const zooms =
+    typeof option === "object" && option !== null && "dataZoom" in option
+      ? option.dataZoom
+      : [];
+  return (Array.isArray(zooms) ? (zooms as unknown[]) : []).some(
+    (zoom) =>
+      typeof zoom === "object" &&
+      zoom !== null &&
+      (("start" in zoom && typeof zoom.start === "number" && zoom.start > 0) ||
+        ("end" in zoom && typeof zoom.end === "number" && zoom.end < 100)),
+  );
+};
+
+/** One empty list, so a chart without notes keeps its option between renders. */
+const NO_MARKERS: readonly Marker[] = [];
+
+/** Fewer points than this read at a glance; dragging to zoom would only hide them. */
+const ZOOM_POINTS = 5;
+
+/**
+ * One or more lines over the same categories, drawn in the palette's roles.
+ * `sparkline` is the bare form: no axes, no tooltip, sized by its box.
+ * `scope` publishes the hovered point for other charts and tiles
+ * (`hover-sync.ts`); `zoom` lets a mouse drag across it to zoom, which a
+ * "Reset zoom" button undoes. A zoom is a reading aid: it is never kept and
+ * goes when the data changes.
+ */
+export function LineView({
+  categories,
+  lines,
+  markers = NO_MARKERS,
+  sparkline = false,
+  format,
+  brand,
+  label,
+  dateGrain,
+  comparisonLabel,
+  better = null,
+  scope,
+  zoom = false,
+}: {
+  categories: readonly string[];
+  lines: readonly Line[];
+  markers?: readonly Marker[];
+  sparkline?: boolean;
+  format: string | null;
+  brand: NumberBrand;
+  label: string;
+  dateGrain?: ValuesAnswer["grain"];
+  /** The comparison line's name in the tooltip, such as "Last year". */
+  comparisonLabel?: string;
+  better?: Direction;
+  scope?: SeriesScope;
+  zoom?: boolean;
+}) {
+  const target = useRef<HTMLDivElement>(null);
+  const chartRef = useRef<ReturnType<typeof echarts.init>>(null);
+  const [zoomed, setZoomed] = useState(false);
+  const theme = useChartTheme();
+  const plan = lines.find((line) => line.plan === true);
+  const actual = lines.find(
+    (line) => line.plan !== true && line.previous !== true,
+  );
+  const zoomable = zoom && !sparkline && categories.length >= ZOOM_POINTS;
+  useEffect(() => {
+    const element = target.current;
+    if (!element) return;
+    const { roles } = theme;
+    const chart = echarts.init(element, theme.echarts, { renderer: "svg" });
+    chartRef.current = chart;
+    const colour = (line: Line) =>
+      line.plan === true
+        ? roles.plan
+        : line.previous === true
+          ? roles.previous
+          : roles.current;
+    const series = lines.map((line, index) => ({
+      type: "line" as const,
+      name: line.name,
+      data: [...line.values],
+      showSymbol: false,
+      silent: sparkline,
+      lineStyle: {
+        width: line.previous === true ? 1 : 2,
+        type:
+          line.previous === true || line.plan === true
+            ? ("dashed" as const)
+            : ("solid" as const),
+        color: colour(line),
+      },
+      itemStyle: { color: colour(line) },
+      ...(index === 0 && markers.length > 0
+        ? {
+            markPoint: {
+              symbol: "circle",
+              symbolSize: 10,
+              itemStyle: { color: roles.ink },
+              label: { show: false },
+              data: markers.flatMap((marker) => {
+                const at = categories.indexOf(marker.category);
+                const y = line.values[at];
+                return at < 0 || y === undefined || y === null
+                  ? []
+                  : [{ name: marker.text, coord: [marker.category, y] }];
+              }),
+              tooltip: { formatter: "{b}" },
+            },
+          }
+        : {}),
+    }));
+    const current = lines.find((line) => line.previous !== true);
+    const previous = lines.find((line) => line.previous === true);
+    const option: ChartOption = sparkline
+      ? {
+          animation: false,
+          grid: { left: 0, right: 0, top: 2, bottom: 2 },
+          xAxis: { type: "category", show: false, data: [...categories] },
+          yAxis: { type: "value", show: false, scale: true },
+          series,
+        }
+      : {
+          animation: false,
+          // Series names, so a reader can tell the actual from the plan or
+          // the previous period; one line needs none.
+          ...(lines.length > 1
+            ? {
+                legend: {
+                  top: 0,
+                  left: 8,
+                  itemWidth: 24,
+                  itemHeight: 2,
+                  itemGap: 20,
+                  // A swatch in the line's own style, so dashed reads as dashed.
+                  data: lines.map((line) => ({
+                    name: line.name,
+                    icon:
+                      line.plan === true || line.previous === true
+                        ? "path://M0,0 L9,0 L9,2 L0,2 Z M15,0 L24,0 L24,2 L15,2 Z"
+                        : "path://M0,0 L24,0 L24,2 L0,2 Z",
+                  })),
+                },
+              }
+            : {}),
+          grid: {
+            left: 8,
+            right: 16,
+            top: lines.length > 1 ? 40 : 16,
+            bottom: 8,
+            containLabel: true,
+          },
+          tooltip: {
+            trigger: "axis",
+            formatter: (items) => {
+              const index = [items].flat()[0]?.dataIndex ?? 0;
+              const category = categories[index] ?? "";
+              const date =
+                dateGrain === undefined
+                  ? category
+                  : calendarDate(category, dateGrain);
+              if (plan !== undefined && actual !== undefined) {
+                // Every line's value, then the variance: actual minus plan,
+                // shown when both have a value.
+                const a = actual.values[index] ?? null;
+                const p = plan.values[index] ?? null;
+                return [
+                  date,
+                  ...lines.map(
+                    (line) =>
+                      `${line.name}: ${formatValue(line.values[index] ?? null, format, brand)}`,
+                  ),
+                  ...(a !== null && p !== null
+                    ? [`Variance: ${formatValue(a - p, format, brand)}`]
+                    : []),
+                ].join("\n");
+              }
+              return pointTooltip({
+                date,
+                name: current?.name ?? label,
+                value: current?.values[index] ?? null,
+                ...(previous === undefined
+                  ? {}
+                  : { previous: previous.values[index] ?? null }),
+                comparisonLabel: comparisonLabel ?? previous?.name ?? "",
+                format,
+                brand,
+                direction: better,
+              });
+            },
+          },
+          ...(zoomable
+            ? {
+                toolbox: {
+                  show: true,
+                  itemSize: 0,
+                  showTitle: false,
+                  feature: {
+                    dataZoom: {
+                      yAxisIndex: "none",
+                      icon: { zoom: "path://M0,0", back: "path://M0,0" },
+                      brushStyle: { color: roles.current, opacity: 0.12 },
+                    },
+                  },
+                },
+              }
+            : {}),
+          xAxis: {
+            type: "category",
+            data: [...categories],
+            boundaryGap: false,
+            ...(dateGrain === undefined
+              ? {}
+              : {
+                  axisLabel: {
+                    formatter: (value: string) =>
+                      calendarDate(value, dateGrain),
+                  },
+                }),
+          },
+          yAxis: {
+            type: "value",
+            scale: true,
+            axisLabel: {
+              formatter: (value: number) =>
+                formatValue(value, format, {
+                  ...brand,
+                  notation: "compact",
+                }),
+            },
+          },
+          series,
+        };
+    chart.setOption(option);
+    // Only a mouse drags to zoom; a finger scrolls the page and reads points.
+    const selecting = (active: boolean) => {
+      chart.dispatchAction({
+        type: "takeGlobalCursor",
+        key: "dataZoomSelect",
+        dataZoomSelectActive: active,
+      });
+    };
+    const pointer = (event: PointerEvent) => {
+      selecting(event.pointerType === "mouse");
+    };
+    if (zoomable) {
+      selecting(
+        typeof window.matchMedia === "function" &&
+          window.matchMedia("(hover: hover) and (pointer: fine)").matches,
+      );
+      element.addEventListener("pointerdown", pointer, { capture: true });
+      chart.on("datazoom", () => {
+        setZoomed(zoomedIn(chart.getOption()));
+      });
+    }
+    let published = false;
+    if (scope !== undefined) {
+      chart.on("updateAxisPointer", (event) => {
+        const info = (
+          event as { axesInfo?: { axisDim?: string; value?: unknown }[] }
+        ).axesInfo?.find((axis) => axis.axisDim === "x");
+        const date =
+          typeof info?.value === "number" ? categories[info.value] : undefined;
+        published = date !== undefined;
+        publishHover(date === undefined ? null : { ...scope, date });
+      });
+      chart.on("globalout", () => {
+        published = false;
+        publishHover(null);
+      });
+    }
+    const observer = new ResizeObserver(() => {
+      chart.resize();
+    });
+    observer.observe(element);
+    return () => {
+      observer.disconnect();
+      element.removeEventListener("pointerdown", pointer, { capture: true });
+      if (published) publishHover(null);
+      chartRef.current = null;
+      chart.dispose();
+      setZoomed(false);
+    };
+  }, [
+    categories,
+    lines,
+    markers,
+    sparkline,
+    format,
+    brand,
+    theme,
+    dateGrain,
+    plan,
+    actual,
+    comparisonLabel,
+    better,
+    scope,
+    zoomable,
+    label,
+  ]);
+  const chart = (
+    <div
+      ref={target}
+      role="img"
+      aria-label={label}
+      data-line-chart
+      className={sparkline ? "h-8 min-w-0" : "h-72 min-w-0"}
+    />
+  );
+  if (!zoomable) return chart;
+  return (
+    <div className="relative min-w-0">
+      {chart}
+      {zoomed && (
+        <button
+          type="button"
+          data-zoom-reset
+          className="button absolute top-0 right-0 z-10 text-meta"
+          onClick={() => {
+            chartRef.current?.dispatchAction({
+              type: "dataZoom",
+              start: 0,
+              end: 100,
+            });
+          }}
+        >
+          <X size={13} aria-hidden="true" />
+          Reset zoom
+        </button>
+      )}
+    </div>
+  );
+}

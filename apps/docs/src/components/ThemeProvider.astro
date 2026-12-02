@@ -1,0 +1,11 @@
+---
+// Starlight's theme provider, replaced in the public build (metricsbook.io):
+// it opens light unless the reader picked dark, whatever the system prefers,
+// with the same head script as the rest of the site
+// (apps/site/src/components/ThemeHead.astro), so the docs and the site keep
+// one choice under one key. A deployment keeps Starlight's own provider,
+// which follows the system, as the product app does.
+import ThemeHead from "../../../site/src/components/ThemeHead.astro";
+---
+
+<ThemeHead />

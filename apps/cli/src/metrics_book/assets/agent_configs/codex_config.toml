@@ -1,0 +1,30 @@
+# What Codex may do here: it asks before anything its sandbox does not allow,
+# and its commands cannot read a secret file. docs/security/agents.md lists what
+# this file and rules/default.rules enforce, and what Codex cannot express.
+#
+# Permission profiles are a beta Codex feature, and they replace sandbox_mode: a
+# sandbox_mode in any other config file, or --sandbox, switches this profile off.
+approval_policy = "on-request"
+default_permissions = "metrics-book"
+
+# The local connector. mb dev up prints the port of this checkout's stack
+# (30000 to 39999, from the checkout's path); put it in place of <port>.
+[mcp_servers.metrics_book]
+url = "http://localhost:<port>/api/mcp"
+
+[permissions.metrics-book]
+description = "Edit this checkout; read no secret file."
+extends = ":workspace"
+
+[permissions.metrics-book.filesystem]
+"~/.config/mb" = "deny"
+"~/.config/metrics-book/age" = "deny"
+"~/.config/sops/age" = "deny"
+"~/.infisical" = "deny"
+"/etc/metrics-book" = "deny"
+
+[permissions.metrics-book.filesystem.":workspace_roots"]
+"**/.env*" = "deny"
+"**/.metrics_book/state/dev/*.env" = "deny"
+"**/.metrics_book/state/dev/monitoring/**" = "deny"
+"**/*.key" = "deny"

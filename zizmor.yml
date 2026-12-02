@@ -1,0 +1,6 @@
+rules:
+  unpinned-uses:
+    config:
+      policies:
+        # Every action is pinned by commit SHA, whoever publishes it.
+        "*": hash-pin

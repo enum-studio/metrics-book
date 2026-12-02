@@ -1,0 +1,161 @@
+---
+// #safe: the guard rails, as three tiles. The policy tag is the template's
+// own pii tag, shortened; the page file follows the page schema; the pull
+// request names the metric under expected_changes, as the template asks.
+import { LINKS } from "../links";
+import Thread from "./Thread.astro";
+
+const tag = `tags:
+  pii:
+    description: Identifies or contacts a single person.
+    applies_when: Where the value enters.
+    examples: [email, phone, full_name]
+    mask: <b>sha256</b>
+    aggregates: <b>count_only</b>`;
+
+const page = `<span class="p">pages/sales/overview.yml</span>
+  sections:
+    - blocks:
+        - kpi_tiles:
+            metrics: [number_of_orders]
+<span class="add">+       - trend:</span><span class="add">+           metrics: [number_of_orders]</span><span class="add">+           grain: month</span>`;
+---
+
+<section class="sec" id="safe" aria-labelledby="safe-h">
+  <div class="wrap">
+    <div class="head">
+      <h2 id="safe-h" class="h2">Safe to hand to an agent</h2>
+      <p>
+        An agent works fast, so the guard rails are built in. Access rules are code, every change starts on a branch,
+        and nothing goes live until a person merges it.
+      </p>
+    </div>
+    <Thread step={2}>A change to <code>total_net_sales_excl_vat</code> waits for your review</Thread>
+    <div class="tiles">
+      <div class="panel tile">
+        <div>
+          <h3>Access rules in code</h3>
+          <p>Who may read a dataset, and which columns stay masked, are files in git with tests of their own.</p>
+        </div>
+        <div class="card file">
+          <p class="file-name">access/policy_tags.yml</p>
+          <pre tabindex="0" aria-label="access/policy_tags.yml" set:html={tag} />
+        </div>
+      </div>
+      <div class="panel tile">
+        <div>
+          <h3>Tried on a branch first</h3>
+          <p>
+            A change lives on a branch. Your agent runs the whole stack on its own machine to try it, and what is live
+            stays as it is.
+          </p>
+        </div>
+        <div class="card file">
+          <p class="file-name branch">
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+              ><circle cx="6" cy="5" r="2.5"></circle><circle cx="6" cy="19" r="2.5"></circle><circle
+                cx="18"
+                cy="8"
+                r="2.5"></circle><path d="M6 7.5v9M18 10.5c0 4-6 3-12 6"></path></svg
+            >branch / orders-trend
+          </p>
+          <pre tabindex="0" aria-label="pages/sales/overview.yml on the branch" set:html={page} />
+        </div>
+      </div>
+      <div class="panel tile">
+        <div>
+          <h3>Reviewed in git</h3>
+          <p>No screen or tool writes a metric, a policy or a pipeline. Each change is a pull request a person merges.</p>
+        </div>
+        <div class="card file pr" aria-label="A pull request from an agent">
+          <p class="file-name">pull request, from your agent</p>
+          <p class="pr-title">Exclude test orders from net sales</p>
+          <ul class="steps">
+            <li><span><code>mb check</code> passed</span></li>
+            <li>
+              <span
+                >Closed months that change are named<small
+                  >expected_changes: <code>total_net_sales_excl_vat</code></small
+                ></span
+              >
+            </li>
+            <li class="wait"><span>Waiting for your review</span></li>
+          </ul>
+        </div>
+      </div>
+    </div>
+    <p class="more"><a class="btn btn-secondary btn-small" href={LINKS.govern}>See how access is governed</a></p>
+  </div>
+</section>
+
+<style>
+  .tiles {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-6);
+  }
+  .tile {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-8);
+    padding: var(--space-8);
+  }
+  .tile > div:first-child p {
+    margin: var(--space-2) 0 0;
+    text-wrap: pretty;
+  }
+  .tile > :last-child {
+    margin-top: auto;
+  }
+  .file {
+    min-height: 232px;
+  }
+  .branch {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    border-bottom-color: var(--accent-soft);
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  .pr-title {
+    margin: 0;
+    padding: 14px var(--space-4) 0;
+    font-size: var(--type-body);
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .pr .steps {
+    padding: 14px var(--space-4) 18px;
+  }
+  .pr .steps small {
+    margin-top: 0;
+  }
+  .more {
+    margin: var(--space-8) 0 0;
+    text-align: center;
+  }
+  @media (max-width: 959px) {
+    .tiles {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  @media (max-width: 639px) {
+    .tile {
+      gap: var(--space-6);
+      padding: var(--space-6);
+    }
+    .file {
+      min-height: 0;
+    }
+  }
+</style>

@@ -1,0 +1,1 @@
+CREATE INDEX "run_step_kind_name_run_idx" ON "run_step" USING btree ("kind","name","run_id");

@@ -1,0 +1,12 @@
+html,
+body,
+#root,
+.preview-host {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  border: 0;
+  display: block;
+  background: var(--mb-surface);
+  color: var(--mb-ink);
+}

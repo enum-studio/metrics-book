@@ -1,0 +1,79 @@
+# The layer's config, merged into each model below (docs/standards/sql.md, Layers).
+anchors:
+  - &layer
+    meta:
+      &layer_meta {
+        metrics_book: { profile_every_hours: 24, profile_on_publish: true },
+      }
+    materialized: view
+    tags: ["template:ecommerce"]
+
+models:
+  - name: stg_planning_base__budget
+    description: |
+      ### Description
+      One row per source, period, planned metric, series and optional dimension value.
+
+      ### Transformation purpose
+      - **Pipeline layer**: Staging contract
+      - **Transformation objectives**: Give the downstream models a shared set of fields and types
+      - **Pipeline position**: Takes rows from registered source fillers. Read by `fct_planning_base__targets`, which supplies the plan spread across calendar days.
+
+      ### Key business logic
+      - **Main transformations**: Keep the declared fields from every registered filler and append their rows
+      - **Business rules implemented**: No filtering or deduplication here
+      - **Edge cases**: With no registered filler, the contract has no rows. Amounts and counts share the target column. Filter to one metric and one series before summing.
+
+      ### Context
+      - **Key stakeholders**: Analysts and engineers mapping new source data or tracing a record into the marts
+    config:
+      <<: *layer
+      contract: { enforced: true }
+      meta:
+        {
+          staging_contract: true,
+          metrics_book: { profile_every_hours: 24, profile_on_publish: true },
+          labels: [sales],
+        }
+    columns:
+      - name: target_sk
+        data_type: string
+        description: Source key for one planned metric, period, series and optional member.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - unique
+          - not_null
+      - name: metric_name
+        data_type: string
+        description: The metric planned, by the name it has in the semantic layer, such as 'total_net_sales_excl_vat'.
+      - name: series
+        data_type: string
+        description: >
+          Which plan the value belongs to. Values: 'budget'.
+      - name: month_start_date
+        data_type: date
+        description: The first day of a legacy monthly target; null for a period target.
+        meta: { optional: true }
+      - name: target_value
+        data_type: decimal(18, 4)
+        description: The planned value for the period. EUR excl VAT for an amount, a count for number_of_orders and number_of_new_customers.
+      - name: period_start_date
+        data_type: date
+        description: First day of the period, inclusive; null uses month_start_date.
+        meta: { optional: true }
+      - name: period_end_date
+        data_type: date
+        description: Last day of the period, inclusive; null uses the legacy month end.
+        meta: { optional: true }
+      - name: dimension_name
+        data_type: string
+        description: The metric_values breakdown key; null means a total.
+        meta: { optional: true }
+      - name: dimension_value
+        data_type: string
+        description: The dimension member budgeted; null means a total.
+        meta: { optional: true }
+      - name: record_id
+        data_type: string
+        description: Published record ID; null means a source without record precedence.
+        meta: { optional: true }

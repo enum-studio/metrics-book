@@ -1,0 +1,83 @@
+{
+  "raw_sample_ecommerce.ad_spend": [
+    "date",
+    "platform",
+    "campaign_name",
+    "spend",
+    "impressions",
+    "clicks"
+  ],
+  "raw_sample_ecommerce.budget": ["month_start_date", "metric", "value"],
+  "raw_sample_ecommerce.complaints": [
+    "created_at",
+    "category",
+    "contact_channel"
+  ],
+  "raw_sample_ecommerce.fulfillments": [
+    "created_at",
+    "delivered_at",
+    "carrier",
+    "status"
+  ],
+  "raw_sample_ecommerce.inventory_snapshots": [
+    "snapshot_date",
+    "variant_id",
+    "warehouse_id",
+    "units_on_hand"
+  ],
+  "raw_sample_ecommerce.order_lines": [
+    "variant_id",
+    "unit_price",
+    "quantity",
+    "vat_rate"
+  ],
+  "raw_sample_ecommerce.orders": [
+    "created_at",
+    "sales_channel",
+    "currency",
+    "financial_status",
+    "total_price"
+  ],
+  "raw_sample_ecommerce.orders__discount_codes": ["amount", "code", "type"],
+  "raw_sample_ecommerce.products": [
+    "product_id",
+    "title",
+    "category",
+    "subcategory",
+    "brand"
+  ],
+  "raw_sample_ecommerce.rates": ["date", "base_currency", "currency", "rate"],
+  "raw_sample_ecommerce.refunds": ["created_at", "shipping_refund_amount"],
+  "raw_sample_ecommerce.refunds__refund_lines": [
+    "subtotal",
+    "total_tax",
+    "quantity"
+  ],
+  "raw_sample_ecommerce.returns": [
+    "requested_at",
+    "resolution",
+    "quantity",
+    "status"
+  ],
+  "raw_sample_ecommerce.stock_receipts": [
+    "received_at",
+    "variant_id",
+    "warehouse_id",
+    "units"
+  ],
+  "raw_sample_ecommerce.store_visits": ["date", "location_id", "visits"],
+  "raw_sample_ecommerce.variants": [
+    "variant_id",
+    "size",
+    "color",
+    "price",
+    "is_active"
+  ],
+  "raw_sample_ecommerce.web_sessions": [
+    "date",
+    "channel",
+    "device",
+    "sessions",
+    "sessions_with_purchase"
+  ]
+}

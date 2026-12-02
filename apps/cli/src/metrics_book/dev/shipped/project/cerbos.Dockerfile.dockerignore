@@ -1,0 +1,11 @@
+*
+!access/policies
+!.metrics_book/stack/cerbos/config.yaml
+**/.git
+**/.env*
+**/*.key
+
+# The optional gateway is deployed beside the images.
+compose.warehouse_gateway.yml
+**/__pycache__
+**/.DS_Store

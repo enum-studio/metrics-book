@@ -1,0 +1,97 @@
+@tag('label:sales')
+@tag('template:ecommerce@1')
+Model fct_planning_base__daily_targets {
+  type: 'table'
+  label: 'Daily targets'
+  description: '''One row per planned metric, day and optional member: the period's planned value spread evenly over the days of the period, so a plan can be set against any run of days. Even phasing is a simplification, because a real plan rises with the season and the weekday. A shop that phases its plan keeps its own daily rows in the mart's place.'''
+  data_source_name: 'serve'
+  table_name: 'marts.fct_planning_base__daily_targets'
+
+  dimension daily_target_sk {
+    label: 'Daily target SK'
+    type: 'text'
+    primary_key: true
+    description: '''Unique key for one planned metric, day, series and optional member.'''
+    definition: @sql {{ #SOURCE.daily_target_sk }};;
+  }
+  dimension metric_name {
+    label: 'Metric name'
+    type: 'text'
+    description: '''The metric planned, by the name it has in the semantic layer, such as 'total_net_sales_excl_vat'.'''
+    definition: @sql {{ #SOURCE.metric_name }};;
+  }
+  dimension series {
+    label: 'Series'
+    type: 'text'
+    description: '''Which plan the value belongs to. Values: 'budget'.'''
+    definition: @sql {{ #SOURCE.series }};;
+  }
+  dimension target_date {
+    label: 'Target date'
+    type: 'date'
+    description: '''The planned day, a UTC day.'''
+    definition: @sql {{ #SOURCE.target_date }};;
+  }
+  dimension target_value {
+    label: 'Target value'
+    type: 'number'
+    description: '''The planned value for the day: its period's value over the days of the period. EUR excl VAT for an amount, a count for number_of_orders and number_of_new_customers.'''
+    definition: @sql {{ #SOURCE.target_value }};;
+  }
+  dimension dimension_name {
+    label: 'Dimension name'
+    type: 'text'
+    hidden: true
+    description: 'The budget breakdown key, or null for a total.'
+    definition: @sql {{ #SOURCE.dimension_name }};;
+  }
+  dimension dimension_value {
+    label: 'Dimension value'
+    type: 'text'
+    hidden: true
+    description: 'The budgeted member, or null for a total.'
+    definition: @sql {{ #SOURCE.dimension_value }};;
+  }
+  dimension record_id {
+    label: 'Record id'
+    type: 'text'
+    hidden: true
+    description: 'Published record ID, or null for another source.'
+    definition: @sql {{ #SOURCE.record_id }};;
+  }
+  dimension target_sk {
+    label: 'Target sk'
+    type: 'text'
+    hidden: true
+    description: 'Source target key.'
+    definition: @sql {{ #SOURCE.target_sk }};;
+  }
+  dimension shipping_country_code {
+    label: 'Shipping country code'
+    type: 'text'
+    hidden: true
+    description: 'Country member, or null for a total or another split.'
+    definition: @sql {{ #SOURCE.shipping_country_code }};;
+  }
+  dimension channel {
+    label: 'Channel'
+    type: 'text'
+    hidden: true
+    description: 'Channel member, or null for a total or another split.'
+    definition: @sql {{ #SOURCE.channel }};;
+  }
+  measure total_target_value {
+    hidden: true
+    label: 'Total target value'
+    type: 'number'
+    description: 'Adds up the planned values of the days. Amounts and counts share the column, so filter to one metric name first.'
+    definition: @aql sum(fct_planning_base__daily_targets.target_value) ;;
+  }
+  measure number_of_planned_days {
+    hidden: true
+    label: 'Number of planned days'
+    type: 'number'
+    description: 'Counts the days with a plan, so a report can tell whether the plan covers the days it shows.'
+    definition: @aql count_distinct(fct_planning_base__daily_targets.target_date) ;;
+  }
+}

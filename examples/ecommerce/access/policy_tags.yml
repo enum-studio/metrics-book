@@ -1,0 +1,34 @@
+# The project's column policy tags. Read `mb tags show <tag>` before tagging a
+# column. Only declared tags are masked: tag the dbt source column, then run
+# mb tags apply <tag> <column> --downstream so every column built from it
+# carries the tag too, and mb check refuses one that does not. A column that
+# no longer carries the value states meta.declassify with a reason instead. A template's tags sit between its labelled begin and end lines and
+# leave with it; declare the project's own tags outside those lines. To change
+# a template's tag, first delete its two label lines: the tag becomes the
+# project's own and stays when the template is removed.
+tags:
+  # template:ecommerce@1 policy_tags begin
+  # The ecommerce template's pii tag. Its sample data has one invented
+  # personal column, customers.email, tagged on the dbt source and on every
+  # column built from it. It also shows how a project declares a tag.
+  pii:
+    description: >
+      Identifies or contacts a single person, alone or with other columns.
+    applies_when: >
+      Tag the column where the value first enters the project, usually the
+      dbt source, then run mb tags apply --downstream so every column
+      derived from it carries the tag too. Do not tag ids that only
+      join tables (customer_id) unless they are a natural identifier.
+      Aggregates are count_only: anyone counts tagged values, and only a
+      pii reader sums or compares them. allowed would let anyone compute
+      aggregates on real values, per person too.
+    examples:
+      - email, phone, full_name, street_address, ip_address, birth_date
+      - a free-text note a person wrote about themselves
+    not_examples:
+      - "country_code, city: shared by many people"
+      - "customer_id: a surrogate key with no meaning outside the warehouse"
+    owner: privacy@example.com
+    mask: sha256
+    aggregates: count_only
+  # template:ecommerce@1 policy_tags end

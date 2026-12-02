@@ -1,0 +1,303 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "labels": {
+      "description": "The project's labels on this resource, each declared in labels.yml. Labels organize; they never decide access.",
+      "type": "array",
+      "uniqueItems": true,
+      "maxItems": 20,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]{0,62}$",
+        "patternErrorMessage": "a label is named in snake_case, 1 to 63 characters, like shopify"
+      },
+      "suggestion": "Use labels: [shopify], with each name declared in labels.yml."
+    },
+    "entity": {
+      "type": "string",
+      "minLength": 1
+    },
+    "key": {
+      "type": "string",
+      "minLength": 1
+    },
+    "attach": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "metrics": {
+          "oneOf": [
+            {
+              "const": "any"
+            },
+            {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          ]
+        },
+        "date": {
+          "enum": ["point", "range", "period"]
+        },
+        "narrow_by": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "grains": {
+          "description": "The grains a period record may take; every grain when left out.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": ["day", "week", "month", "quarter", "year"]
+          }
+        }
+      },
+      "required": ["metrics", "date"],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "date": {
+                "const": "period"
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "required": ["narrow_by"]
+            }
+          },
+          "else": {
+            "required": ["narrow_by"],
+            "not": {
+              "required": ["grains"]
+            }
+          }
+        }
+      ]
+    },
+    "fields": {
+      "type": "array",
+      "maxItems": 30,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*$"
+          },
+          "type": {
+            "enum": ["text", "number", "date", "bool", "choice", "person"]
+          },
+          "required": {
+            "type": "boolean",
+            "default": false
+          },
+          "max": {
+            "type": "number"
+          },
+          "min": {
+            "type": "number"
+          },
+          "scale": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9
+          },
+          "options": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "required": ["name", "type"],
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "number"
+                }
+              }
+            },
+            "then": {
+              "required": ["scale"]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "text"
+                }
+              }
+            },
+            "then": {
+              "required": ["max"],
+              "properties": {
+                "max": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 10000
+                },
+                "min": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "choice"
+                }
+              }
+            },
+            "then": {
+              "required": ["options"]
+            }
+          }
+        ]
+      }
+    },
+    "edit": {
+      "enum": ["own", "role", "none", "owner"]
+    },
+    "roles": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]*$"
+      }
+    },
+    "publish": {
+      "type": "boolean",
+      "default": false
+    },
+    "owners_from": {
+      "description": "The metric tag keys whose values name the teams that write this type: a tag budget:finance lets finance_budget_owner write the records of that metric.",
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]*$",
+        "not": {
+          "const": "label"
+        }
+      }
+    },
+    "split_by": {
+      "description": "Breakdown keys offered per attached metric, for period records only.",
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "minLength": 1
+      },
+      "additionalProperties": {
+        "type": "array",
+        "uniqueItems": true,
+        "minItems": 1,
+        "items": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$"
+        }
+      }
+    }
+  },
+  "required": ["fields", "edit"],
+  "oneOf": [
+    {
+      "required": ["entity", "key"],
+      "not": {
+        "required": ["attach"]
+      }
+    },
+    {
+      "required": ["attach"],
+      "not": {
+        "anyOf": [
+          {
+            "required": ["entity"]
+          },
+          {
+            "required": ["key"]
+          }
+        ]
+      }
+    }
+  ],
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "edit": {
+            "const": "role"
+          }
+        }
+      },
+      "then": {
+        "required": ["roles"]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "edit": {
+            "const": "owner"
+          }
+        },
+        "required": ["edit"]
+      },
+      "then": {
+        "required": ["owners_from", "attach"]
+      },
+      "else": {
+        "not": {
+          "required": ["owners_from"]
+        }
+      }
+    },
+    {
+      "if": {
+        "required": ["attach"],
+        "properties": {
+          "attach": {
+            "properties": {
+              "date": {
+                "const": "period"
+              }
+            },
+            "required": ["date"]
+          }
+        }
+      },
+      "else": {
+        "not": {
+          "required": ["split_by"]
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,307 @@
+# Names
+
+If `.metrics_book/conventions.md` exists, read it first.
+It changes only the style rules it lists, counts only when `mb check` passes,
+and never overrides the core rules.
+
+A name says what a thing is in the words the business uses, so a newcomer
+reads it without a glossary. This file holds the rules for every name in the
+stack: files, columns, metrics, dimensions and terms. `mb check` enforces
+each rule it can; a project may turn off a named check in `stack.yml`
+(`checks: { off: [semantic_rules] }`), and the core turns none off.
+
+The names of dbt models and their columns are in `sql.md`, and the names of
+dlt sources and resources in `pipelines.md`. They follow the rules here.
+
+## Names everywhere
+
+- **snake_case, lowercase**, for everything the language allows: SQL,
+  Python, YAML keys, file names outside TypeScript, metric, dimension and
+  column names, and the JSON of the API and the MCP connector.
+- **Docs page files are kebab-case** because their paths become URLs in the docs site.
+- **TypeScript and React follow their language**: camelCase values,
+  PascalCase types and components, kebab-case file names. TypeScript code
+  reads the wire types as they are, in snake_case, with no layer that
+  converts the case (`typescript.md`).
+- **Agent skills follow the Agent Skills format**: lowercase kebab-case names
+  matching their folder names.
+- **Business words, not source words.** The column the ad platforms call
+  `spend` is `marketing_spend_excl_vat_eur` once staging names it. A newcomer
+  reads `current_order_status` where `current_os` would stop them.
+- **No abbreviation in a name unless a newcomer reads it as a word.** `vat`,
+  `id` and `utm` are words to the reader; `aov`, `cogs` and `roas` are not.
+  Abbreviations go into the aliases instead, where search finds them.
+- **Plural for collections, singular for one thing.** Models, tables and
+  resources hold many rows: `fct_orders_base__order_lines`, resource
+  `order_lines`. A term, a type or a resource kind is one thing: the term
+  `Cohort`, the type `Principal`, the resource kind `dataset`.
+- **One name per thing.** A key to the customers table is `customer_id`
+  everywhere, never `user_id` in one model and `buyer_id` in the next.
+
+## Staging names
+
+A contract is `stg_<package>__<entity>`, such as `stg_orders_base__orders`.
+A source table is `stg_<package>__<source>_<table>`; a filler uses the contract's
+entity as its suffix, `stg_orders_base__invented_shop_orders`.
+Fillers supply a contract through `transform/macros/staging_adapters.sql`.
+Build source ids and foreign ids with `{{ adapter_id('<source>', '<column>') }}`
+to keep sources apart. Ad spend keeps platform campaign ids; see `sql.md` (Keys).
+
+## Metric names
+
+A metric's key says what kind of number it is, then what it counts, then its
+qualifiers. Its label is the key in words, sentence case, acronyms upper
+case: `total_net_sales_excl_vat` is "Total net sales excl VAT".
+
+| Kind | Form | Example |
+|---|---|---|
+| count | `number_of_<objects>` | `number_of_orders`, `number_of_active_customers` |
+| sum of an amount or quantity | `total_<amount>` | `total_net_sales_excl_vat` |
+| mean | `average_<thing>[_per_<unit>]` | `average_number_of_items_per_order` |
+| median or percentile | `median_<thing>`, `percentile_<n>_<thing>` | `median_time_to_ship_in_hours` |
+| part of a whole | `share_of_<thing>` | `share_of_total_net_sales_excl_vat` |
+| how often an event happens | `<event>_rate[_<base>]`, the base named when more than one exists | `return_rate_items`, `return_rate_value`, `conversion_rate` |
+| two different quantities | `<a>_to_<b>_ratio`, `<name>_ratio` | `marketing_efficiency_ratio` |
+| a snapshot | `latest_<kind>...`, `opening_<kind>...` | `latest_total_stock_value_at_cost_excl_vat` |
+| the plan for a metric | `plan_<metric>` | `plan_total_net_sales_excl_vat` |
+| how far the actual is from plan, over plan | `plan_variance_of_<metric>` | `plan_variance_of_number_of_orders` |
+
+### Qualifiers, in this order
+
+1. **Deduction stage**: `_after_returns`, `_before_discounts`.
+2. **Basis**: `_at_cost`.
+3. **Unit**: `_per_order`, `_in_hours`.
+4. **VAT**: `_excl_vat` or `_incl_vat`, on every money metric, after every
+   other qualifier.
+
+`average_order_costs_per_order_excl_vat` follows the order;
+`average_order_costs_excl_vat_per_order` does not.
+
+**Currency** is named only when a dataset holds more than one. Otherwise it
+is the metric's format and description, so `total_net_sales_excl_vat` in a
+dataset that is all EUR carries no `_eur`. When a currency is named, it
+comes after VAT: `total_net_sales_excl_vat_eur`. Columns are different: a
+column always ends in its currency (`net_sales_excl_vat_eur`), or in
+`_local` beside a `currency_code` column when each row has its own
+(`net_sales_excl_vat_local`, `sql.md`).
+
+A metric in a currency sums the column dbt converted into it
+(`modeling.md`, Money in more than one currency), so
+`total_net_sales_excl_vat_eur` sums `net_sales_excl_vat_eur`. A `_local`
+metric, such as `total_net_sales_excl_vat_local`, is valid only broken down
+by `currency_code`: a total across currencies adds kroner to euros.
+
+### Period comparisons are not metrics
+
+Year over year, month over month and year to date are the same calculation
+on a shifted period, and anfra shifts the period at query time. So none of
+them is a metric of its own:
+
+- Right: one metric `total_net_sales_excl_vat`, and a report that shows it
+  for this year and last year side by side.
+- Wrong: `total_net_sales_excl_vat_last_year`, `total_net_sales_ytd`.
+
+A currency is different: it is converted once in dbt, never at query time,
+and each currency is its own column in the mart. A metric in another
+currency sums that column, so it is a metric of its own, named with the
+currency. No metric, query or report converts an amount.
+
+A different calculation is a different metric, with its own name.
+`total_net_sales_after_returns_excl_vat` subtracts returns, so it is a new
+metric, never a variant of `total_net_sales_excl_vat`.
+
+### Labels and descriptions
+
+A metric's description starts with three non-empty labelled sections, each once,
+in this order: `Definition`, `When to use`, `Formula`. Optional sections follow
+in the table's order, each at most once and never empty. A section runs to the
+next label or the end. Text before Definition and unknown labels are refused.
+When another metric shares a word of its label, `When to use` must link at
+least one of those metrics with `[[metric_key]]`. The word comparison is in
+`docs/decisions/semantic.md`.
+
+| Section | Form |
+|---|---|
+| `**Definition:**` | What the number is, in one or two sentences. Required. |
+| `**When to use:**` | The question it answers and a link to a look-alike metric. Required. |
+| `**Formula:**` | The calculation in words, its grain and exclusions. Required. |
+| `**Why it matters:**` | Why the metric has its importance. |
+| `**Not for:**` | Questions or decisions this metric cannot answer reliably. |
+| `**Also called:**` | A comma-separated list of plain names. Search reads these aliases. |
+| `**Not the same as:**` | Each sentence links at least one `[[metric_key]]` and explains the difference. |
+| `**Caveats:**` | How not to misread it. |
+| `**Decisions:**` | Which team decides what with it. |
+| `**When it moves:**` | What to check first and who acts. |
+| `**Moves with:**` | One line per `[[metric_key]]: same way`, `opposite way` or `either way`, then a comma and why. Write each pair once; it counts both ways. |
+| `**Read it by:**` | Comma-separated dimension names from this metric's dataset. A model-qualified name is also allowed. |
+
+`Who may see it` and `Where it sits` are generated and must not be written.
+Dimension and term links use `/catalog/terms/dimension:model.dimension` and
+`/catalog/terms/term:term_key`. Every target must exist in the project.
+`mb fmt` moves an existing Definition's "Also called ..." sentence into
+`**Also called:**` without rewriting the rest of the description.
+
+Sections may span lines and contain paragraphs, `- ` lists, `**bold**`,
+inline `code` and `[[metric_key]]` links. Headings, raw HTML and images are
+refused. Ordinary links use http, https or mailto, or a relative # anchor.
+CommonMark text tokens carry metric links; inline code does not.
+Metric keys are unique across the project. Self links are refused.
+Link keys name metrics in the project, never labels, so a label
+rename leaves links intact. An unknown key suggests the nearest existing
+key. Formula must link every metric referenced by bare name in its AQL;
+`model.column` references do not require a metric link. Write arithmetic
+between metrics only in Formula: the catalog withholds a Formula that names a
+metric the reader may not see, but other sections keep the per-name
+replacement, so "[[a]] less [[b]]" in When to use can let a reader subtract a
+hidden value.
+
+Tags go before the metric. The description is a `'''` string:
+
+```
+description: '''
+  **Definition:** The average net sales of one order, before refunds.
+  **When to use:** To see if customers spend more each time.
+  - For how many items they buy, use [[average_number_of_items_per_order]].
+  - For the price of one item, use [[average_sales_price_excl_vat]].
+  **Formula:** [[total_net_sales_before_refunds_excl_vat]] divided by [[number_of_orders]].
+  - One order per row; cancelled and test orders left out; VAT excluded.
+  - Refunds are not taken off, so the value does not fall as refunds arrive.
+  **Also called:** AOV, basket size
+'''
+```
+
+A metric carries exactly one of each of these tags, besides `domain:`:
+
+| Tag | Values | Means |
+|---|---|---|
+| `unit:` | `money`, `count`, `quantity`, `rate`, `ratio`, `duration` | What kind of number it is |
+| `tier:` | `north_star`, `driver`, `guardrail`, `diagnostic` | What a page leads with. Drivers move the north stars; guardrails must not break while they move; diagnostics explain |
+| `direction:` | `higher_is_better`, `lower_is_better`, `in_band`, `neutral` | How a change is coloured and how an agent reads it |
+| `rollup:` | `sum`, `last`, `first`, `average`, `median`, `ratio`, `distinct` | Whether a month is the sum of its days (`sum`) or something to recompute; `last` and `first` are snapshots |
+
+A metric also carries at most one `importance:critical`, `importance:high`,
+`importance:medium` or `importance:low`, and at most one `owner:<team>` where
+team matches `[a-z][a-z0-9_]*`. Importance is required unless the metric has
+`role:building_block` or the project turns off `metrics.importance` in its
+conventions. The only role value is `building_block`.
+
+Area cards live in `semantic/areas/<area>.yml`. The file stem matches the
+first part of a metric's domain. `label` and `question` are required text;
+`line` is optional text on one line, and `order` is an optional integer.
+Optional `metrics` lists metric keys in reading order, each carrying this
+area's domain. A domain without an area file uses its name as its label.
+
+- A `latest_` metric has `rollup:last` and an `opening_` one `rollup:first`.
+- A metric's `domain:` may nest with dots, to any depth: `domain:sales.orders`
+  is Orders inside Sales in the catalog's tree. A dataset's own `domain:` tag
+  stays one word, because the `<domain>_viewer` role reads it exactly.
+
+```
+@tag('domain:sales.orders')
+@tag('unit:money')
+@tag('tier:driver')
+@tag('direction:higher_is_better')
+@tag('rollup:ratio')
+metric average_order_value_excl_vat {
+  label: 'Average order value excl VAT'
+  type: 'number'
+  format: '[$€]#,##0.00'
+  description: '''
+    **Definition:** The average net sales of one order, before refunds.
+    **When to use:** To see if customers spend more each time.
+    - For how many items they buy, use [[average_number_of_items_per_order]].
+    - For the price of one item, use [[average_sales_price_excl_vat]].
+    **Formula:** [[total_net_sales_before_refunds_excl_vat]] divided by [[number_of_orders]].
+    - One order per row; cancelled and test orders left out; VAT excluded.
+    - Refunds are not taken off, so the value does not fall as refunds arrive.
+    **Also called:** AOV, basket size
+  '''
+  definition: @aql safe_divide(total_net_sales_before_refunds_excl_vat, number_of_orders) ;;
+}
+```
+
+- **Definition**: what the number is, in one or two sentences.
+  Other names people use go in **Also called** as a comma-separated list.
+- **When to use**: the question it answers, which metric to use for a nearby
+  question ("For X, use Y"), and when not to trust it.
+- **Formula**: the calculation in words: which metrics or columns it combines,
+  what one row is, and what is left out. It is required even when the AQL
+  `definition:` only points at a dbt column, because then the words are the
+  only place the calculation is visible.
+
+## Dimension names
+
+A dimension is named like the mart column it reads, so the column rules in
+`sql.md` hold for it too.
+
+- **Booleans** start with `is_` or `has_`: `is_cancelled_order`,
+  `is_first_order`, `is_dead_stock`, `has_discount_code`. The name says what
+  true means, so false needs no guessing.
+- **Categories** are singular nouns: `channel`, `return_reason`,
+  `shipping_country_code`. Never `channels` or `return_reason_type`.
+- **Dates and timestamps** name the object and the event:
+  `order_created_date`, `fulfillment_delivered_timestamp`.
+
+### Terms are dimensions tagged `term`
+
+Most business terms are an important dimension. "Cancelled order" is the
+boolean `is_cancelled_order`, "Ad order" is `is_ad_order`, "Channel" is
+`channel`. Such a term is defined on its dimension:
+
+- The dimension carries `@tag('term')`.
+- Its description starts with a definition sentence, then `Aliases` and
+  `Not the same as`.
+- A categorical one (text, and not a primary key: an id is text but has no
+  fixed list of values) adds `Values`: each value and what it means.
+
+The description of `is_cancelled_order`, for example:
+
+```
+True when the order was cancelled before it shipped. False for every order that went ahead, returned or not.
+
+**Aliases:** Cancelled order, Voided order
+**Not the same as:** Returned item, which shipped and came back.
+```
+
+And of `channel`, a categorical one:
+
+```
+The way the customer reached the shop for this order.
+
+**Aliases:** Marketing channel, Traffic source
+**Not the same as:** Sales channel (web, app, marketplace, store), which is where the order was placed.
+**Values:** paid_search (search ads), paid_social (social ads), email (newsletters), affiliate (affiliate partners), organic_search (unpaid search), referral (links from other sites), direct (no tracked source).
+```
+
+The definition then sits next to the logic it describes, and every metric
+that filters or breaks down by the dimension links to it. The e-commerce
+template's flags move this way: "Placed order", "Cancelled order", "Sold
+item", "Returned item", "First order", "Repeat customer", "Recent customer",
+"Ad order", "Paid ads", "Tracked visit", "Dead stock", "Out of stock",
+"Variant for sale", "On time" and "Early order" become `is_` and `has_`
+booleans, and `channel` and `return_reason` stay categorical.
+
+### Term files, only when no field exists
+
+A concept with no field behind it (a cohort, a season, a business rule) is a
+term file: `terms/<term_name>.md`, the file name in snake_case, the `name` a
+singular noun in sentence case.
+
+```
+---
+name: Cohort
+aliases: [Customer cohort]
+related: [ecommerce_customers.cohort_retention_rate, ecommerce_customers.customer_first_order_month]
+owner: data@example.com
+group: name_patterns
+---
+The customers whose first order fell in the same calendar month.
+```
+
+`mb check` refuses a term file whose name or alias matches a dimension
+(define it on the dimension instead), and checks that every `related` entry
+exists. The glossary in the catalog and in search is both together: every
+dimension tagged `term` and every term file.
+
+A term file may declare `group:`, a lowercase name matching `[a-z][a-z0-9_]*`,
+for the glossary group it belongs to.

@@ -1,0 +1,10 @@
+# template: ecommerce@1
+entity: fct_orders_base__orders.order
+key: fct_orders_base__orders.order_id
+fields:
+  - name: note
+    type: text
+    max: 2000
+    required: true
+edit: own
+publish: false

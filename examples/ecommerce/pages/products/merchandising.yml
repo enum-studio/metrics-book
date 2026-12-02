@@ -1,0 +1,47 @@
+# template: ecommerce@1
+page: Merchandising
+filters:
+  - period
+  - compare
+sections:
+  - title: Sales and pricing
+    blocks:
+      - kpi_tiles:
+          query_together: true
+          metrics:
+            - total_net_sales_excl_vat
+            - share_of_net_sales_at_full_price
+            - markdown_rate
+      - kpi_tiles:
+          metrics:
+            - return_rate_items
+      - trend:
+          metrics:
+            - total_net_sales_excl_vat
+            - share_of_net_sales_at_full_price
+            - markdown_rate
+            - share_of_orders_with_discount_code
+          grain: month
+  - title: Products ranked by net sales
+    blocks:
+      - table:
+          rows: dim_products_base__products.product
+          columns:
+            - dimension: product_title
+            - dimension: product_category
+            - metric: total_net_sales_excl_vat
+              bar: true
+            - metric: share_of_total_net_sales_excl_vat
+            - metric: average_markdown_depth
+          search: true
+          page_size: 10
+          link: products/[product]
+  - title: Returns by product category
+    blocks:
+      - table:
+          rows: dim_products_base__products.product_category
+          columns:
+            - metric: return_rate_items
+              bar: true
+            - metric: return_rate_value
+            - metric: size_return_rate_items

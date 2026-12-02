@@ -1,0 +1,107 @@
+rules:
+  - id: no-sql-built-by-string-formatting-python
+    mode: taint
+    languages: [python]
+    severity: ERROR
+    message: >-
+      SQL text built by string formatting or joining goes to execute. Pass values
+      as parameters (cursor.execute("... %s", (value,))) and build identifiers
+      with psycopg.sql.Identifier.
+    pattern-sources:
+      - pattern-either:
+          - pattern: f"...{...}..."
+          # match selects tree-sitter, whose interpolation AST differs from menhir.
+          - pattern: f"..."
+      # Tree-sitter drops adjacent f-string wrappers. The regression probe puts a
+      # quote inside an interpolation after a backslash. Balance interpolations
+      # to keep quotes aligned so that prefix cannot hide the following sink.
+      # Possessive chunks avoid PCRE depth limits on long literals.
+      # In F, a backslash cannot escape either brace: Python still interpolates
+      # or requires a doubled literal brace after it. Q keeps ordinary escapes.
+      # On 3.14, decide before adding t/tr/rt to S's lookbehinds and the alternation:
+      # psycopg 3.3 binds t-strings as parameters, unlike f-strings.
+      - pattern-regex: >-
+          (?isx)(?(DEFINE)
+          (?<Q>"""(?:[^"\\]++|\\.|"(?!""))*+"""|'''(?:[^'\\]++|\\.|'(?!''))*+'''|"(?:[^"\\]++|\\.)*+"|'(?:[^'\\]++|\\.)*+')
+          (?<S>(?:(?<=\bfr)|(?<=\brf)|(?<=\bf))(?&F)|(?&Q))
+          (?<A>\#[^\r\n]*|(?&S)|(?&G)|[^()\[\]{}"'\#]++)
+          (?<G>\((?&A)*+\)|\[(?&A)*+\]|\{(?&A)*+\})
+          (?<E>\{(?:\#[^\r\n]*|(?&S)|(?&G)|[^()\[\]{}"'\#:]++)*+(?::(?:(?&E)|[^{}]++)*+)?\})
+          (?<F>"""(?:\{\{|\}\}|(?&E)|[^"{}\\]++|\\[^{}]|\\(?=[{}])|"(?!""))*+"""|'''(?:\{\{|\}\}|(?&E)|[^'{}\\]++|\\[^{}]|\\(?=[{}])|'(?!''))*+'''|"(?:\{\{|\}\}|(?&E)|[^"{}\\]++|\\[^{}]|\\(?=[{}]))*+"|'(?:\{\{|\}\}|(?&E)|[^'{}\\]++|\\[^{}]|\\(?=[{}]))*+'))
+          \#[^\r\n]*(*SKIP)(*FAIL)|\b(?:fr|rf|f)(?:(?&F)|(?&Q))|(?&Q)(*SKIP)(*FAIL)
+      - pattern-either:
+          - pattern: '"..." % ...'
+          - pattern: string.Formatter().vformat(...)
+          - pattern: string.Template(...)
+          - pattern: "$LEFT % ..."
+          - pattern: '"..." + $X'
+          - pattern: '$X + "..."'
+      - patterns:
+          - pattern-either:
+              - pattern: $X.format(...)
+              - pattern: $X.format_map(...)
+              - pattern: $X.join(...)
+          - pattern-not: psycopg.sql.SQL(...).$M(...)
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: psycopg.sql.Identifier(...)
+          - pattern: psycopg.sql.Literal(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $DB.execute($QUERY, ...)
+              - pattern: $DB.executemany($QUERY, ...)
+              - pattern: $DB.executescript($QUERY, ...)
+              # ddl.py runs any query it is given, so a query built outside it
+              # is caught on its way in.
+              - pattern: $M.copy_to_parquet($C, $QUERY, ...)
+              - pattern: $M.copy_to_parquet(..., query=$QUERY, ...)
+          - focus-metavariable: $QUERY
+    paths:
+      exclude:
+        - ".semgrep/**"
+        - "**/node_modules/**"
+        # DuckDB binds no parameter in DDL, a COPY target or a setting, so this
+        # one module writes names and paths into SQL text. It refuses every name
+        # that is not a plain identifier and doubles the quotes of every path,
+        # and stack/runner/tests/warehouses/ddl_security_test.py proves both.
+        - "stack/runner/src/metrics_book_runner/warehouses/ddl.py"
+        # Cloud identifiers also need literal quoting. This module refuses names
+        # outside its identifier pattern before quoting or changing their case.
+        # warehouses/cloud_sql_security_test.py guards this exception.
+        - "stack/runner/src/metrics_book_runner/warehouses/cloud_sql.py"
+    metadata:
+      spec: "docs/specs/2026-10-25-open-data-stack.md, Security: Checks that run"
+
+  - id: no-sql-built-by-string-formatting-typescript
+    mode: taint
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      SQL text built by a template literal or + goes to query or sql.raw. Pass
+      values as parameters (pool.query("... $1", [value])) or use the sql tag,
+      which parameterizes every interpolation.
+    pattern-sources:
+      - pattern-either:
+          - pattern: |
+              `...${$X}...`
+          - pattern: '"..." + $X'
+          - pattern: '$X + "..."'
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $DB.query($QUERY, ...)
+              - pattern: sql.raw($QUERY)
+          - focus-metavariable: $QUERY
+    paths:
+      exclude:
+        - ".semgrep/**"
+        - "**/node_modules/**"
+        # The API test harness creates and drops per-worker and migration databases.
+        # Postgres binds no parameter in CREATE or DROP DATABASE, so this one
+        # test file writes database names into SQL text, each through pg's
+        # client.escapeIdentifier. Test code only; never copy it for input.
+        # Martin approved on 16 November 2026.
+        - "apps/api/test/database.ts"
+    metadata:
+      spec: "docs/specs/2026-10-25-open-data-stack.md, Security: Checks that run"

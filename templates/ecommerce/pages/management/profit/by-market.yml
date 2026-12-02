@@ -1,0 +1,20 @@
+# template: ecommerce@1
+page: Profit by market
+tab: By market
+subtitle: What each shipping country earns before marketing.
+filters:
+  - period
+  - compare
+  - channel
+sections:
+  - blocks:
+      - prose:
+          text: Marketing spend has no shipping country, so this page stops at contribution before marketing. Read contribution profit on the Overview tab.
+      - table:
+          rows: fct_orders_base__orders.shipping_country_code
+          columns:
+            - metric: total_expected_contribution_before_marketing_excl_vat
+              bar: true
+            - total_gross_profit_excl_vat
+            - gross_margin_rate
+            - total_net_sales_on_order_lines_excl_vat

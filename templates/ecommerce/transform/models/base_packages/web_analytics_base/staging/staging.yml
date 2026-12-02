@@ -1,0 +1,77 @@
+# The layer's config, merged into each model below (docs/standards/sql.md, Layers).
+anchors:
+  - &layer
+    meta:
+      &layer_meta {
+        metrics_book: { profile_every_hours: 24, profile_on_publish: true },
+      }
+    materialized: view
+    tags: ["template:ecommerce"]
+
+models:
+  - name: stg_web_analytics_base__web_sessions
+    description: |
+      ### Description
+      One row per day, marketing channel and device, with total sessions and counts
+      reaching key shop steps.
+
+      ### Transformation purpose
+      - **Pipeline layer**: Staging contract
+      - **Transformation objectives**: Give the downstream models a shared set of fields and types
+      - **Pipeline position**: Takes rows from registered source fillers. Read by `fct_web_analytics_base__daily_sessions` for traffic and the online buying funnel.
+
+      ### Key business logic
+      - **Main transformations**: Keep the declared fields from every registered filler and append their rows
+      - **Business rules implemented**: No filtering or deduplication here
+      - **Edge cases**: With no registered filler, the contract has no rows. Session counts are already grouped, and purchase sessions are not order counts. Use the order mart to count orders and the store visits mart for footfall.
+
+      ### Context
+      - **Key stakeholders**: Analysts and engineers mapping new source data or tracing a record into the marts
+    config:
+      <<: *layer
+      contract: { enforced: true }
+      meta:
+        {
+          staging_contract: true,
+          metrics_book: { profile_every_hours: 24, profile_on_publish: true },
+          labels: [site],
+        }
+    columns:
+      - name: daily_sessions_sk
+        data_type: string
+        description: Unique key for one day of visits from one channel on one device.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - unique
+          - not_null
+      - name: session_date
+        data_type: date
+        description: The UTC day of the visits.
+      - name: channel
+        data_type: string
+        description: >
+          The marketing channel the visits came from. Values: 'organic_search',
+          'paid_search', 'paid_social', 'email', 'affiliate', 'direct', 'other' and
+          'referral'.
+      - name: device
+        data_type: string
+        description: >
+          The device the visits were made on. Values: 'desktop', 'mobile' and
+          'tablet'.
+      - name: sessions
+        data_type: bigint
+        description: >
+          How many visits the web shop had. One session is one tracked visit,
+          however many pages it viewed.
+      - name: sessions_with_add_to_cart
+        data_type: bigint
+        description: How many of the sessions put at least one item in the cart.
+      - name: sessions_with_checkout_started
+        data_type: bigint
+        description: How many of the sessions started the checkout.
+      - name: sessions_with_purchase
+        data_type: bigint
+        description: How many of the sessions ended in an order. Never above the sessions that started checkout.
+      - name: engaged_sessions
+        data_type: bigint
+        description: How many of the sessions stayed, viewed two pages or bought.

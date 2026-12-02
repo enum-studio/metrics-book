@@ -1,0 +1,184 @@
+---
+// The Guides page, on the product template: a guide is a page of prose with
+// live numbers in it, built from reading blocks (prose, equation, bridge,
+// drivers, areas). The capture is the live demo's guide, beside the file in
+// the sample project (examples/ecommerce) that writes it, shortened. Every
+// block named is in `mb blocks list` (test_product_pages.py holds the page's
+// files and wording).
+import Closing from "../../components/Closing.astro";
+import Page from "../../components/Page.astro";
+import CardGrid from "../../components/product/CardGrid.astro";
+import Faq from "../../components/product/Faq.astro";
+import FeatureCard from "../../components/product/FeatureCard.astro";
+import Follow from "../../components/product/Follow.astro";
+import Lead from "../../components/product/Lead.astro";
+import ProductHero from "../../components/product/ProductHero.astro";
+import SecurityGrid from "../../components/product/SecurityGrid.astro";
+import Shot from "../../components/product/Shot.astro";
+import SmallFeature from "../../components/product/SmallFeature.astro";
+import WorksWith from "../../components/product/WorksWith.astro";
+import { hangingLines } from "../../lib/code";
+import { LINKS } from "../../links";
+
+const title = "Guides to how the business works | Metrics Book";
+const description =
+  "A guide is a page of prose with live numbers in it: the sum behind the business, where each euro goes and what to read with care.";
+
+const guide = `page: How the shop makes money
+kind: <b>guide</b>
+audience: everyone
+filters: []
+sections:
+- title: The one sum
+  blocks:
+  - <b>prose</b>:
+      text: |
+        The shop's money comes down
+        to one sum.
+        ...
+        The contribution margin rate
+        times [[total_net_sales_excl_vat]]
+        gives the profit.
+  - <b>equation</b>:
+      metric: total_expected_contribution_profit_excl_vat`;
+
+const bridge = `- title: Where a euro goes
+  blocks:
+  - prose:
+      text: |
+        Read the bridge from the top.
+        ...
+  - <b>bridge</b>:
+      metric: total_expected_contribution_profit_excl_vat`;
+
+const drivers = `- title: What moves sales
+  blocks:
+  - <b>equation</b>:
+      metric: total_net_sales_excl_vat
+  - <b>drivers</b>:
+      metric: total_net_sales_before_refunds_excl_vat`;
+
+const area = `label: Sales
+line: Revenue, orders and price cuts
+question: Are we selling more, and what
+  do price cuts and refunds take back?
+order: 1`;
+
+const care = `- title: Read it with care
+  blocks:
+  - <b>prose</b>:
+      text: |
+        Three cautions from the
+        metrics' own definitions.
+
+        - **Recent weeks read high.**
+          [[total_net_sales_excl_vat]]
+          is not final until refunds
+          arrive, so wait before you
+          judge the latest weeks.
+        ...`;
+
+const faq = [
+  {
+    q: "Who writes a guide?",
+    a: "Your agent, as a file in <code>pages/</code> with <code>kind: guide</code>, from the metrics and definitions already in the project. <code>mb check</code> tests it like any page, and it goes live when you merge.",
+  },
+  {
+    q: "Do the numbers in a guide go stale?",
+    a: "No. Every number is read live from the governed metrics when the page opens, with the reader's own access.",
+  },
+  {
+    q: "What does a link in the text open?",
+    a: "<code>[[total_net_sales_excl_vat]]</code> opens that metric's catalog entry, and a term in double brackets opens its glossary entry.",
+  },
+  {
+    q: "Where do readers find guides?",
+    a: "In the Metrics Book, the sidebar group a project marks <code>book: true</code>. The sample project's book holds How the shop makes money and Reading a metric name, and each area gets a page of its own.",
+  },
+  {
+    q: "How long is the book?",
+    a: "Each guide shows its reading time, worked out from its blocks. <code>mb check</code> refuses a book whose guides take over 11 minutes, and <code>mb book coverage</code> lists the metrics no guide names yet.",
+  },
+];
+---
+
+<Page title={title} description={description} path="/read/guides/">
+  <ProductHero
+    eyebrow="Guides"
+    title="Guides that explain how the business works"
+    link={{ label: "Read the pages guide", href: LINKS.pagesGuide }}
+  >
+    A guide is prose your agent writes with live governed numbers in it, from the sum behind the business down.
+    <Shot
+      slot="show"
+      shot="guide"
+      eager
+      alt="The guide How the shop makes money in the live demo: a paragraph, then contribution before marketing less marketing spend equals contribution profit, with live values."
+    />
+  </ProductHero>
+
+  <Lead id="file" title="Explain a number right where it shows">
+    The text says how to read a number, and the block beside it shows that number live.
+    <Follow slot="thread"><code>total_net_sales_excl_vat</code> is a link in the text and a line in the sum</Follow>
+    <div class="card file" slot="show">
+      <p class="file-name">pages/guides/how-the-shop-makes-money.yml, shortened</p>
+      <pre tabindex="0" aria-label="pages/guides/how-the-shop-makes-money.yml, shortened" set:html={hangingLines(guide)} />
+    </div>
+  </Lead>
+
+  <CardGrid id="features" title="Every block explains the number it shows" columns={2}>
+    <Fragment slot="intro">Each block reads the metric definitions, so the explanation and the number agree.</Fragment>
+    <FeatureCard id="bridge" title="Show where each euro goes">
+      A bridge splits a metric into the lines of its sum, each with its share of the start.
+      <div class="card file" slot="show">
+        <p class="file-name">The same guide, shortened</p>
+        <pre tabindex="0" aria-label="The bridge section of the guide, shortened" set:html={hangingLines(bridge)} />
+      </div>
+    </FeatureCard>
+    <FeatureCard id="drivers" title="Explain why a number moved">
+      The drivers block writes one paragraph on why a metric moved, with each part's share of the change.
+      <div class="card file" slot="show">
+        <p class="file-name">The same guide, shortened</p>
+        <pre tabindex="0" aria-label="The What moves sales section of the guide, shortened" set:html={hangingLines(drivers)} />
+      </div>
+    </FeatureCard>
+    <FeatureCard id="areas" title="Introduce each part of the business">
+      The areas block shows one card per area with the question it answers. The sample shop has eight.
+      <div class="card file" slot="show">
+        <p class="file-name">semantic/areas/sales.yml</p>
+        <pre tabindex="0" aria-label="semantic/areas/sales.yml" set:html={hangingLines(area)} />
+      </div>
+    </FeatureCard>
+    <FeatureCard id="care" title="Flag what to read with care">
+      A metric's name in double brackets links to its catalog entry. The sample guide ends with three cautions.
+      <div class="card file" slot="show">
+        <p class="file-name">The same guide, shortened</p>
+        <pre tabindex="0" aria-label="The Read it with care section of the guide, shortened" set:html={hangingLines(care)} />
+      </div>
+    </FeatureCard>
+  </CardGrid>
+
+  <CardGrid id="more" columns={4}>
+    <SmallFeature icon="book" title="Keep guides together as a book">The guides sit together in the sidebar as one book.</SmallFeature>
+    <SmallFeature icon="clock" title="Keep the book short">mb check refuses a book that takes over 11 minutes to read.</SmallFeature>
+    <SmallFeature icon="terminal" title="Point agents to the book">The MCP connector tells an agent to read the book first.</SmallFeature>
+    <SmallFeature icon="download" title="Export guides like any page">A guide leaves as Markdown, PDF or PowerPoint.</SmallFeature>
+  </CardGrid>
+
+  <WorksWith
+    items={[
+      { name: "anfra", role: "Answers every number" },
+      { name: "DuckDB", role: "The default warehouse" },
+      { name: "dbt Core", role: "Builds the models it reads" },
+      { name: "Claude Code", role: "Writes guides from definitions" },
+      { name: "Codex", role: "Writes guides from definitions" },
+      { name: "GitHub", role: "Reviews each change" },
+    ]}
+  />
+
+  <SecurityGrid />
+
+  <Faq items={faq} />
+
+  <Closing />
+</Page>

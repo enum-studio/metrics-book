@@ -1,0 +1,20 @@
+---
+title: Masking
+description: Tag a column once in git. Anyone a policy does not let see it gets a masked value, computed on the server, in answers, downloads and syncs.
+---
+
+## Mask personal columns everywhere they go
+
+A project declares its own tags in `access/policy_tags.yml`, each with a mask and guidance for agents. Cerbos decides who unmasks. The API computes every mask before a result is kept, sent or stored, so nothing is hidden in the browser.
+
+## Set it up in your project
+
+- No tag is built in. The e-commerce template brings one, `pii`, as an example.
+- `mb tags apply` tags a column. `mb check` refuses a column built from a tagged one unless it carries the tag or declassifies it with a reason.
+- A hash is keyed with a secret from your server, so hashing a list of guesses does not match it. For a column with few values, use `null`, `constant` or `deny`.
+
+## Learn more
+
+- [Masking on metricsbook.io](https://metricsbook.io/govern/masking/)
+- [The sample's personal column](/docs/guides/templates/#the-samples-personal-column)
+- [Security model](/docs/concepts/security/)

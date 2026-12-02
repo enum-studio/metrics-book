@@ -1,0 +1,187 @@
+# Layered over a project's compose.yml by `mb dev up`, and by nothing else:
+# the dev sign-in on, secrets taken from the environment instead of a secrets
+# provider, and sample data at scale 1.
+#
+# Nothing here is a password. mb dev up writes throwaway ones for this
+# checkout to .metrics_book/state/dev/passwords.env (gitignored) and hands
+# them to compose with --env-file, so the URLs below are built from them.
+# .env.local, also gitignored and written by the developer, holds the keys of
+# a source or an embedding provider, taken from that system's test account;
+# api and jobs read it, and no other container.
+# MB_API_PORT is set by mb dev up, from MB_DEV_PORT or a hash of the checkout's path.
+
+x-secrets-from-the-environment: &secrets_from_the_environment
+  MB_SECRETS_PROVIDER: env
+
+x-developer-keys: &developer_keys
+  - path: .env.local
+    required: false
+
+# No host age key or machine identity, whatever .env.local or the shell names:
+# under the env provider no entrypoint checks a mounted file's owner.
+x-no-age-key: &no_age_key
+  type: bind
+  source: /dev/null
+  target: /run/secrets/age.key
+  read_only: true
+  bind:
+    create_host_path: false
+x-no-identity: &no_identity
+  <<: *no_age_key
+  target: /run/secrets/infisical_identity
+
+services:
+  api:
+    ulimits:
+      core: 1
+    env_file: *developer_keys
+    environment:
+      <<: *secrets_from_the_environment
+      # The dev sign-in opens only when both of these say so.
+      NODE_ENV: development
+      ALLOW_DEV_SIGN_IN: "1"
+      PUBLIC_BASE_URL: http://localhost:${MB_API_PORT:?mb dev up sets MB_API_PORT}
+      DATABASE_URL: postgres://api_rw:${API_RW_PASSWORD:?mb dev up writes the passwords}@postgres:5432/metrics_book
+      MIGRATOR_DATABASE_URL: postgres://migrator:${MIGRATOR_PASSWORD:?mb dev up writes the passwords}@postgres:5432/metrics_book
+      AUDIT_DATABASE_URL: postgres://audit_writer:${AUDIT_WRITER_PASSWORD:?mb dev up writes the passwords}@postgres:5432/metrics_book
+      AUTH_SECRET: ${AUTH_SECRET:?mb dev up writes the passwords}
+      # Where the api reads service-account declarations and anonymous policy,
+      # once at start: the project's own folder, read-only.
+      PROJECT_ROOT: /project
+      VICTORIAMETRICS_URL: ${MB_DEV_VICTORIAMETRICS_URL:-}
+    volumes:
+      - ./access:/project/access:ro
+      - *no_age_key
+      - *no_identity
+
+  jobs:
+    ulimits:
+      core: 1
+    env_file:
+      - path: .env.local
+        required: false
+      - path: ${MB_DEV_PREVIEW_ENV_FILE:-/dev/null}
+        required: false
+    # Docker seeds ownership from the image, including uid 1001 and mode 0700.
+    volumes:
+      - type: volume
+        source: dev_backups
+        target: /data/backups
+      - *no_age_key
+      - *no_identity
+    environment:
+      <<: *secrets_from_the_environment
+      PUBLIC_BASE_URL: http://localhost:${MB_API_PORT:?mb dev up sets MB_API_PORT}
+      DATABASE_URL: postgres://jobs_rw:${JOBS_RW_PASSWORD:?mb dev up writes the passwords}@postgres:5432/metrics_book
+      WAREHOUSE_DATABASE_URL: postgres://warehouse:${WAREHOUSE_PASSWORD:?mb dev up writes the passwords}@postgres:5432/warehouse
+      WAREHOUSE_PUBLISHER_DATABASE_URL: postgres://warehouse_publisher:${WAREHOUSE_PUBLISHER_PASSWORD:?mb dev up writes the passwords}@postgres:5432/warehouse
+      WAREHOUSE_READER_DATABASE_URL: postgres://warehouse_reader:${WAREHOUSE_READER_PASSWORD:?mb dev up writes the passwords}@postgres:5432/warehouse
+      WAREHOUSE_DIAGNOSTICS_DATABASE_URL: postgres://warehouse_diagnostics:${WAREHOUSE_DIAGNOSTICS_PASSWORD:?mb dev up writes the passwords}@postgres:5432/warehouse
+      BENCHMARK_WAREHOUSE_DATABASE_URL: postgres://benchmark_owner:${BENCHMARK_OWNER_PASSWORD:?mb dev up writes the passwords}@postgres:5432/warehouse_benchmark
+      BACKUP_DATABASE_URL: postgres://backup_reader:${BACKUP_READER_PASSWORD:?mb dev up writes the passwords}@postgres:5432/metrics_book
+      BACKUP_AGE_RECIPIENT: ${BACKUP_AGE_RECIPIENT:?mb dev up writes the recipient}
+      SOURCES__SAMPLE_ECOMMERCE__SCALE: "${SOURCES__SAMPLE_ECOMMERCE__SCALE:-1}"
+      VICTORIAMETRICS_URL: ${MB_DEV_VICTORIAMETRICS_URL:-}
+      GATUS_URL: ${MB_DEV_GATUS_URL:-}
+
+  restore:
+    ulimits:
+      core: 1
+    # The volume jobs writes, read-only. Both run as uid 1001.
+    volumes:
+      - type: volume
+        source: dev_backups
+        target: /data/backups
+        read_only: true
+    environment:
+      <<: *secrets_from_the_environment
+      RESTORE_ADMIN_DATABASE_URL: postgres://postgres:${RESTORE_ADMIN_PASSWORD:?mb dev up writes the passwords}@restore_sandbox:5432/postgres
+      RESTORE_REQUEST_DATABASE_URL: postgres://jobs_rw:${JOBS_RW_PASSWORD:?mb dev up writes the passwords}@postgres:5432/metrics_book
+      RESTORE_DATABASE_URL: postgres://restore_owner:${RESTORE_OWNER_PASSWORD:?mb dev up writes the passwords}@restore_sandbox:5432/restore_sandbox
+      BACKUP_AGE_IDENTITY: ${BACKUP_AGE_IDENTITY:?mb dev up writes a throwaway identity}
+
+  # The reader's login alone: serve_init writes anfra's data-source file, which
+  # names the reader. It needs neither the warehouse owner's login nor the
+  # developer's keys, which only api and jobs read.
+  serve_init:
+    ulimits:
+      core: 1
+    volumes: [*no_age_key]
+    environment:
+      <<: *secrets_from_the_environment
+      WAREHOUSE_READER_DATABASE_URL: postgres://warehouse_reader:${WAREHOUSE_READER_PASSWORD:?mb dev up writes the passwords}@postgres:5432/warehouse
+
+  # The reader's password alone, which anfra logs in to a postgres warehouse
+  # with; never the owner's, and none of the developer's keys.
+  anfra:
+    ulimits:
+      core: 1
+    volumes: [*no_age_key]
+    environment:
+      <<: *secrets_from_the_environment
+      PGPASSWORD: ${WAREHOUSE_READER_PASSWORD:?mb dev up writes the passwords}
+
+  postgres_exporter:
+    ulimits:
+      core: 1
+    environment:
+      DATA_SOURCE_NAME: postgresql://postgres_exporter:${POSTGRES_EXPORTER_PASSWORD:?mb dev up writes the passwords}@postgres:5432/metrics_book?sslmode=disable
+
+volumes:
+  dev_backups: {}
+
+# Docker's automatic pools allocate a /16 per network and run out with several
+# worktrees. Each checkout uses one hashed /24, split into separate /28s.
+networks:
+  edge:
+    ipam:
+      config:
+        - subnet: ${MB_DEV_SUBNET_PREFIX:?mb dev up sets MB_DEV_SUBNET_PREFIX}.0/28
+  egress:
+    ipam:
+      config:
+        - subnet: ${MB_DEV_SUBNET_PREFIX:?mb dev up sets MB_DEV_SUBNET_PREFIX}.16/28
+  app:
+    ipam:
+      config:
+        - subnet: ${MB_DEV_SUBNET_PREFIX:?mb dev up sets MB_DEV_SUBNET_PREFIX}.32/28
+  query:
+    ipam:
+      config:
+        - subnet: ${MB_DEV_SUBNET_PREFIX:?mb dev up sets MB_DEV_SUBNET_PREFIX}.48/28
+  data:
+    ipam:
+      config:
+        - subnet: ${MB_DEV_SUBNET_PREFIX:?mb dev up sets MB_DEV_SUBNET_PREFIX}.64/28
+  warehouse:
+    ipam:
+      config:
+        - subnet: ${MB_DEV_SUBNET_PREFIX:?mb dev up sets MB_DEV_SUBNET_PREFIX}.80/28
+  monitoring:
+    ipam:
+      config:
+        - subnet: ${MB_DEV_SUBNET_PREFIX:?mb dev up sets MB_DEV_SUBNET_PREFIX}.96/28
+  monitoring_ingest:
+    ipam:
+      config:
+        - subnet: ${MB_DEV_SUBNET_PREFIX:?mb dev up sets MB_DEV_SUBNET_PREFIX}.112/28
+  monitoring_egress:
+    ipam:
+      config:
+        - subnet: ${MB_DEV_SUBNET_PREFIX:?mb dev up sets MB_DEV_SUBNET_PREFIX}.128/28
+  report_preview:
+    ipam:
+      config:
+        - subnet: ${MB_DEV_SUBNET_PREFIX:?mb dev up sets MB_DEV_SUBNET_PREFIX}.144/28
+  restore_sandbox:
+    ipam:
+      config:
+        - subnet: ${MB_DEV_SUBNET_PREFIX:?mb dev up sets MB_DEV_SUBNET_PREFIX}.160/28
+  warehouse_gateway:
+    ipam:
+      config:
+        - subnet: ${MB_DEV_SUBNET_PREFIX:?mb dev up sets MB_DEV_SUBNET_PREFIX}.176/28
+  warehouse_relay:
+    ipam:
+      config:
+        - subnet: ${MB_DEV_SUBNET_PREFIX:?mb dev up sets MB_DEV_SUBNET_PREFIX}.192/28

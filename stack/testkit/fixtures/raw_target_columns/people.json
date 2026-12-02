@@ -1,0 +1,38 @@
+{
+  "source": {
+    "source_name": "crm",
+    "name": "people",
+    "meta": {},
+    "config": { "meta": {} }
+  },
+  "columns": [
+    {
+      "raw": "person_id",
+      "declared": "person_id",
+      "meta": {},
+      "config_meta": {},
+      "attrs": { "dlt_type": "text" }
+    },
+    {
+      "raw": "phone",
+      "declared": "Phone",
+      "meta": { "pii": true },
+      "config_meta": {},
+      "attrs": { "dlt_type": "text", "pii": true }
+    },
+    {
+      "raw": "tax_number",
+      "declared": "tax_number",
+      "meta": { "hidden": true },
+      "config_meta": {},
+      "attrs": { "dlt_type": "text", "hidden": true, "pii": true }
+    },
+    {
+      "raw": "salary",
+      "declared": "salary",
+      "meta": {},
+      "config_meta": { "sensitivity": "restricted" },
+      "attrs": { "dlt_type": "text", "pii": true }
+    }
+  ]
+}

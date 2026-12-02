@@ -1,0 +1,86 @@
+import { Hono, type Context } from "hono";
+import { z } from "zod";
+import { describeRoute, resolver } from "hono-openapi";
+import { getCookies } from "better-auth/cookies";
+import { answer } from "../admin/routes.js";
+import type { AppEnv } from "../app.js";
+import type { Authenticate, Resource } from "../auth/authenticate.js";
+import { bodyLimit } from "../http/body-limit.js";
+import { originCheck } from "../http/origin-check.js";
+import { emptyQuery, describe, validate, jsonBody } from "./validation.js";
+import {
+  syncDiscardBody,
+  syncRequest,
+  syncRunBody,
+  type SyncRequests,
+} from "../services/sync-requests.js";
+
+export function syncRoutes(
+  authenticate: Authenticate,
+  resource: Resource,
+  service: SyncRequests,
+  address: (c: Context<AppEnv>) => Promise<string | null>,
+) {
+  const routes = new Hono<AppEnv>();
+  const credential = async (c: Context<AppEnv>, next: () => Promise<void>) => {
+    c.header("cache-control", "no-store");
+    c.set("principal", await authenticate(c, resource));
+    await next();
+  };
+  const context = (c: Context<AppEnv>) => ({
+    principal: c.get("principal"),
+    requestId: c.get("requestId"),
+  });
+  routes.get(
+    "/",
+    credential,
+    describe("list_syncs", z.object({ syncs: z.array(z.string()) })),
+    validate("query", emptyQuery),
+    (c) => answer(c, async () => c.json(await service.list(context(c)))),
+  );
+  routes.get(
+    "/:name",
+    credential,
+    describe("sync_status", syncRequest),
+    validate("query", emptyQuery),
+    (c) =>
+      answer(c, async () =>
+        c.json(await service.status(context(c), c.req.param("name"))),
+      ),
+  );
+  for (const discard of [false, true]) {
+    const schema = discard ? syncDiscardBody : syncRunBody;
+    routes.post(
+      `/:name/${discard ? "discard" : "run"}`,
+      credential,
+      originCheck(
+        new URL(resource.url).origin,
+        getCookies({ baseURL: resource.url }).sessionToken.name,
+      ),
+      bodyLimit(16384),
+      describe(discard ? "sync_discard" : "sync_run", syncRequest, 202),
+      describeRoute({
+        requestBody: {
+          required: true,
+          content: { "application/json": { schema: resolver(schema) } },
+        },
+      }),
+      validate("query", emptyQuery),
+      jsonBody("Use a JSON sync body."),
+      (c) =>
+        answer(c, async () =>
+          c.json(
+            await service.enqueue(
+              context(c),
+              c.req.param("name"),
+              await c.req.json<unknown>(),
+              discard,
+              await address(c),
+            ),
+            202,
+          ),
+        ),
+    );
+  }
+  return routes;
+}

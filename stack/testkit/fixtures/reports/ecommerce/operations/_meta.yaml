@@ -1,0 +1,7 @@
+apps:
+  operations.html:
+    name: Operations and returns
+    audience: [viewer]
+    owner: data@example.com
+    template: ecommerce@1
+    order: 8

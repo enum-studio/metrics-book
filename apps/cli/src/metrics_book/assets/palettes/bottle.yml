@@ -1,0 +1,99 @@
+# Bottle: Martin's choice from side-by-side report renders on 2026-10-30.
+light:
+  page: "#f8f9fa"
+  surface: "#ffffff"
+  surface-raised: "#ffffff"
+  sunken: "#f1f3f4"
+  ink: "#171b1e"
+  ink-secondary: "#444d54"
+  ink-muted: "#59636b"
+  border: "#e4e7e9"
+  input: "#7d858a"
+  accent: "#1f4a3a"
+  accent-ink: "#ffffff"
+  accent-soft: "#e5efe9"
+  nav-highlight: "#e5efe9"
+  badge: "#1f4a3a"
+  badge-ink: "#ffffff"
+  chart-text: "#59636b"
+  chart-grid: "#e4e7e9"
+  chart-axis: "#cdd3d7"
+  current: "#2f6e55"
+  previous: "#94958f"
+  plan: "#444d54"
+  cat:
+    [
+      "#1d865a",
+      "#d2983f",
+      "#3d73b6",
+      "#cc7044",
+      "#7955a0",
+      "#83963a",
+      "#c66b89",
+      "#4f509c",
+    ]
+  seq:
+    [
+      "#cfeddc",
+      "#a3d9bb",
+      "#6fbe95",
+      "#3f9a6f",
+      "#277a55",
+      "#1b5a3e",
+      "#133f2b",
+    ]
+  better: "#1f4a3a"
+  better-soft: "#e5efe9"
+  worse: "#9a2f22"
+  worse-soft: "#f4e4e1"
+  warning: "#444d54"
+  warning-soft: "#f1f3f4"
+dark:
+  page: "#111416"
+  surface: "#191e22"
+  surface-raised: "#21272b"
+  sunken: "#21272b"
+  ink: "#edf0f2"
+  ink-secondary: "#b0bac1"
+  ink-muted: "#99a4ac"
+  border: "#2d353b"
+  input: "#737e86"
+  accent: "#8fc1a6"
+  accent-ink: "#111416"
+  accent-soft: "#21332b"
+  nav-highlight: "#21332b"
+  badge: "#8fc1a6"
+  badge-ink: "#111416"
+  chart-text: "#99a4ac"
+  chart-grid: "#2d353b"
+  chart-axis: "#3d484f"
+  current: "#8fc1a6"
+  previous: "#737e86"
+  plan: "#b0bac1"
+  cat:
+    [
+      "#339c6d",
+      "#b57e26",
+      "#4c88d3",
+      "#cc7044",
+      "#926abe",
+      "#83963a",
+      "#ca6e8c",
+      "#6769bf",
+    ]
+  seq:
+    [
+      "#133f2b",
+      "#1b5a3e",
+      "#277a55",
+      "#3f9a6f",
+      "#6fbe95",
+      "#a3d9bb",
+      "#cfeddc",
+    ]
+  better: "#8fc1a6"
+  better-soft: "#21332b"
+  worse: "#d98a80"
+  worse-soft: "#d98a801f"
+  warning: "#b0bac1"
+  warning-soft: "#21272b"

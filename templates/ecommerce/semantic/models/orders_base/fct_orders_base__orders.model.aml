@@ -1,0 +1,427 @@
+@tag('label:sales')
+@tag('label:shopify')
+@tag('template:ecommerce@1')
+Model fct_orders_base__orders {
+  type: 'table'
+  label: 'Orders'
+  description: '''One row per order placed, online and in store, with where and when it was placed, how the customer found the shop, whether it went ahead, and how it shipped. The one place orders are counted.'''
+  data_source_name: 'serve'
+  table_name: 'marts.fct_orders_base__orders'
+
+  dimension order {
+    label: 'Order'
+    type: 'text'
+    description: '''Stable order key used by the entity page.'''
+    definition: @sql {{ #SOURCE.order_id }};;
+  }
+  @tag('term')
+  @tag('template:ecommerce@1')
+  dimension order_id {
+    label: 'Order ID'
+    type: 'text'
+    primary_key: true
+    description: '''
+      One order a customer placed, online or in store, cancelled or not.
+
+      **Aliases:** Placed order
+      **Not the same as:** An order that went ahead, which leaves out cancelled orders: the number of orders counts only those. Order number, which is the number the customer sees. Order line, which is one item on an order.
+    '''
+    definition: @sql {{ #SOURCE.order_id }};;
+  }
+  dimension order_number {
+    label: 'Order number'
+    type: 'number'
+    description: '''The number the customer sees, counted up from 1001.'''
+    definition: @sql {{ #SOURCE.order_number }};;
+  }
+  dimension customer_id {
+    label: 'Customer ID'
+    type: 'text'
+    description: '''Unique ID for the customer who placed the order. Join to dim_customers_base__customers. Null when the order has no customer, as on every marketplace order and some store orders.'''
+    definition: @sql {{ #SOURCE.customer_id }};;
+  }
+  dimension is_identified_customer {
+    label: 'Is identified customer'
+    type: 'truefalse'
+    description: '''True when the order has a customer the shop knows. False for every marketplace order and store orders paid without a receipt email or loyalty card.'''
+    definition: @sql {{ #SOURCE.is_identified_customer }};;
+  }
+  dimension order_created_timestamp {
+    label: 'Order created timestamp'
+    type: 'datetime'
+    description: '''When the order was placed, in UTC.'''
+    definition: @sql {{ #SOURCE.order_created_timestamp }};;
+  }
+  dimension order_created_date {
+    label: 'Order created date'
+    type: 'date'
+    description: '''The UTC day the order was placed.'''
+    definition: @sql {{ #SOURCE.order_created_date }};;
+  }
+  dimension sales_channel {
+    label: 'Sales channel'
+    type: 'text'
+    description: '''Where the order was placed. Values: 'web', 'app', 'marketplace', 'store'.'''
+    definition: @sql {{ #SOURCE.sales_channel }};;
+  }
+  dimension is_online_shop_order {
+    label: 'Is online shop order'
+    type: 'truefalse'
+    description: '''True for web and app orders, the ones web analytics tracks. False for marketplace and store orders.'''
+    definition: @sql {{ #SOURCE.is_online_shop_order }};;
+  }
+  dimension location_id {
+    label: 'Location ID'
+    type: 'text'
+    description: '''The store where the order was paid, as identified by its source. Null for orders not placed in a store.'''
+    definition: @sql {{ #SOURCE.location_id }};;
+  }
+  @tag('term')
+  @tag('template:ecommerce@1')
+  dimension channel {
+    label: 'Channel'
+    type: 'text'
+    description: '''
+      The marketing channel of the visit the order came from.
+
+      **Aliases:** Channel, Marketing channel, Traffic source
+      **Not the same as:** Sales channel (web, app, marketplace, store), which is where the order was placed.
+      **Values:** paid_search (search ads), paid_social (social ads), email (newsletters), affiliate (affiliate partners), organic_search (unpaid search), referral (links from other sites), direct (no tracked source), other (an unrecognised medium), no_tracked_visit (marketplace and store orders, which do not come from a visit to the web shop).
+    '''
+    definition: @sql {{ #SOURCE.channel }};;
+  }
+  dimension landing_utm_source {
+    label: 'Landing UTM source'
+    type: 'text'
+    description: '''The source of the visit the order came from, such as google or newsletter. Null when the visit had none.'''
+    definition: @sql {{ #SOURCE.landing_utm_source }};;
+  }
+  dimension landing_utm_medium {
+    label: 'Landing UTM medium'
+    type: 'text'
+    description: '''The medium of the visit the order came from, such as cpc or email. Null for a direct visit and for orders without a visit.'''
+    definition: @sql {{ #SOURCE.landing_utm_medium }};;
+  }
+  dimension landing_utm_campaign {
+    label: 'Landing UTM campaign'
+    type: 'text'
+    description: '''The paid campaign the customer arrived from. Null for every unpaid visit, so most rows are null; join to ad spend only where it is set.'''
+    definition: @sql {{ #SOURCE.landing_utm_campaign }};;
+  }
+  @tag('term')
+  @tag('template:ecommerce@1')
+  dimension is_ad_order {
+    label: 'Is ad order'
+    type: 'truefalse'
+    description: '''
+      True when the visit the order came from was a paid search or paid social ad. False for every other order, store orders included.
+
+      **Aliases:** Ad order, Order from ads, Paid-ad order
+      **Not the same as:** Paid ads, which marks the spend on Google, Meta and TikTok ads, not the orders that came from them.
+    '''
+    definition: @sql {{ #SOURCE.is_ad_order }};;
+  }
+  dimension shipping_country_code {
+    label: 'Shipping country code'
+    type: 'text'
+    description: '''The country the order ships to, in upper case. Values: 'DK', 'SE', 'DE', 'NL'.'''
+    definition: @sql {{ #SOURCE.shipping_country_code }};;
+  }
+  dimension financial_status {
+    label: 'Financial status'
+    type: 'text'
+    description: '''Where the money stands. Values: 'paid', 'partially_refunded', 'refunded', 'voided'.'''
+    definition: @sql {{ #SOURCE.financial_status }};;
+  }
+  dimension fulfillment_status {
+    label: 'Fulfillment status'
+    type: 'text'
+    description: '''How much of the order has shipped. Values: 'fulfilled' (every line), 'partial' (some lines), 'unfulfilled' (nothing, or cancelled).'''
+    definition: @sql {{ #SOURCE.fulfillment_status }};;
+  }
+  @tag('term')
+  @tag('template:ecommerce@1')
+  dimension is_cancelled_order {
+    label: 'Is cancelled order'
+    type: 'truefalse'
+    description: '''
+      True when the order was cancelled before it shipped. False for every order that went ahead, returned or not.
+
+      **Aliases:** Cancelled order, Voided order
+      **Not the same as:** Returned item, which shipped and came back.
+    '''
+    definition: @sql {{ #SOURCE.is_cancelled_order }};;
+  }
+  dimension order_cancelled_timestamp {
+    label: 'Order cancelled timestamp'
+    type: 'datetime'
+    description: '''When the order was cancelled, in UTC. Null for an order that went ahead.'''
+    definition: @sql {{ #SOURCE.order_cancelled_timestamp }};;
+  }
+  dimension cancellation_reason {
+    label: 'Cancellation reason'
+    type: 'text'
+    description: '''Why it was cancelled. Values: 'customer', 'fraud', 'inventory', 'other'. Null unless cancelled.'''
+    definition: @sql {{ #SOURCE.cancellation_reason }};;
+  }
+  dimension has_discount_code {
+    label: 'Has discount code'
+    type: 'truefalse'
+    description: '''True when the customer used at least one discount code, of any type, free shipping included. False when none.'''
+    definition: @sql {{ #SOURCE.has_discount_code }};;
+  }
+  @tag('term')
+  @tag('template:ecommerce@1')
+  dimension is_first_order {
+    label: 'Is first order'
+    type: 'truefalse'
+    description: '''
+      True if this is the customer's first order that went ahead. False for every other order, cancelled ones and those with no customer included.
+
+      **Aliases:** First order, New customer order, First purchase
+      **Not the same as:** Early order, which is any order within 12 months of the first. Repeat customer, who ordered a second time soon after the first.
+    '''
+    definition: @sql {{ #SOURCE.is_first_order }};;
+  }
+  @tag('term')
+  @tag('template:ecommerce@1')
+  dimension customer_type {
+    label: 'Customer type'
+    type: 'text'
+    description: '''
+      Whether the order came from a new customer, a returning one, or a buyer the shop does not know.
+
+      **Aliases:** Customer type, New vs returning, New and repeat customers
+      **Not the same as:** Repeat customer, who ordered a second time within 90 days of the first. Active customer, counted per month. New and returning rates count identified customers only, so read them beside the share of orders with an identified customer.
+      **Values:** new (an identified customer's first order that went ahead, or a cancelled order before it), returning (an identified customer's later orders), unidentified (no known customer: every marketplace order and store orders paid without a receipt email or loyalty card).
+    '''
+    definition: @sql {{ #SOURCE.customer_type }};;
+  }
+  dimension customer_first_order_date {
+    label: 'Customer first order date'
+    type: 'date'
+    description: '''The UTC day of the customer's first order that went ahead. Null for a customer whose orders were all cancelled.'''
+    definition: @sql {{ #SOURCE.customer_first_order_date }};;
+  }
+  @tag('term')
+  @tag('template:ecommerce@1')
+  dimension is_early_order {
+    label: 'Is early order'
+    type: 'truefalse'
+    description: '''
+      True when the order went ahead and was placed within 12 months of the customer's first order. False for cancelled orders and later ones.
+
+      **Aliases:** Early order, Early-life order
+      **Not the same as:** First order, which is only the customer's first.
+    '''
+    definition: @sql {{ #SOURCE.is_early_order }};;
+  }
+  @tag('term')
+  @tag('template:ecommerce@1')
+  dimension is_repeat_customer {
+    label: 'Is repeat customer'
+    type: 'truefalse'
+    description: '''
+      True when the customer's second order came within 90 days of their first. The same on every order of the customer. False for a customer with one order or a slower second.
+
+      **Aliases:** Repeat customer, Repeat buyer, Quick second order
+      **Not the same as:** Returning customer, who orders in a period after their first order in an earlier one, however long the wait.
+    '''
+    definition: @sql {{ #SOURCE.is_repeat_customer }};;
+  }
+  dimension time_to_ship_in_hours {
+    label: 'Time to ship in hours'
+    type: 'number'
+    description: '''Hours from placing the order to the carrier taking its first parcel. Null when nothing has shipped.'''
+    definition: @sql {{ #SOURCE.time_to_ship_in_hours }};;
+  }
+  dimension is_delivered_order {
+    label: 'Is delivered order'
+    type: 'truefalse'
+    description: '''True when every parcel has been delivered. False when any is still on its way or failed, and for orders with no parcel.'''
+    definition: @sql {{ #SOURCE.is_delivered_order }};;
+  }
+  @tag('term')
+  @tag('template:ecommerce@1')
+  dimension is_delivered_on_time {
+    label: 'Is delivered on time'
+    type: 'truefalse'
+    description: '''
+      True when every parcel was delivered on or before its promised day. False when any is late or not delivered, and for orders with no parcel.
+
+      **Aliases:** On time, On-time delivery, Delivered on time
+      **Not the same as:** Delivered order, which has every parcel delivered, late or not.
+    '''
+    definition: @sql {{ #SOURCE.is_delivered_on_time }};;
+  }
+  dimension time_to_deliver_in_days {
+    label: 'Time to deliver in days'
+    type: 'number'
+    description: '''Days from placing the order to its last parcel's delivery. Null until every parcel is delivered, and for orders with no parcel.'''
+    definition: @sql {{ #SOURCE.time_to_deliver_in_days }};;
+  }
+  dimension is_failed_delivery {
+    label: 'Is failed delivery'
+    type: 'truefalse'
+    description: '''True when the carrier could not deliver at least one parcel. False when every parcel was delivered or is on its way, and for orders with no parcel.'''
+    definition: @sql {{ #SOURCE.is_failed_delivery }};;
+  }
+  dimension shipping_price_excl_vat_eur {
+    label: 'Shipping price excl VAT EUR'
+    type: 'number'
+    description: '''What the customer paid for shipping, excl VAT, in EUR.'''
+    definition: @sql {{ #SOURCE.shipping_price_excl_vat_eur }};;
+  }
+  dimension shipping_refunds_excl_vat_eur {
+    label: 'Shipping refunds excl VAT EUR'
+    type: 'number'
+    description: '''Shipping paid back to the customer, excl VAT, in EUR. 0 when none.'''
+    definition: @sql {{ #SOURCE.shipping_refunds_excl_vat_eur }};;
+  }
+  dimension shipping_revenue_excl_vat_eur {
+    label: 'Shipping revenue excl VAT EUR'
+    type: 'number'
+    description: '''What the shop kept of the shipping the customer paid, excl VAT, in EUR. Shipping price less shipping refunds.'''
+    definition: @sql {{ #SOURCE.shipping_revenue_excl_vat_eur }};;
+  }
+  dimension order_total_incl_vat_eur {
+    label: 'Order total incl VAT EUR'
+    type: 'number'
+    description: '''What the customer paid at checkout, in EUR. The lines after every discount plus shipping, incl VAT, before any refund.'''
+    definition: @sql {{ #SOURCE.order_total_incl_vat_eur }};;
+  }
+  dimension transaction_fee_excl_vat_eur {
+    label: 'Transaction fee excl VAT EUR'
+    type: 'number'
+    description: '''The payment provider's fee for the order, excl VAT, in EUR. 0 for store orders paid in cash.'''
+    definition: @sql {{ #SOURCE.transaction_fee_excl_vat_eur }};;
+  }
+
+  measure number_of_orders {
+    hidden: true
+    label: 'Number of orders'
+    type: 'number'
+    description: '''The orders that went ahead: cancelled orders left out.'''
+    definition: @aql count(fct_orders_base__orders.order_id) | where(fct_orders_base__orders.is_cancelled_order == false) ;;
+  }
+
+  measure number_of_cancelled_orders {
+    hidden: true
+    label: 'Number of cancelled orders'
+    type: 'number'
+    description: '''The orders cancelled before they shipped.'''
+    definition: @aql count(fct_orders_base__orders.order_id) | where(fct_orders_base__orders.is_cancelled_order == true) ;;
+  }
+
+  measure number_of_new_customers {
+    hidden: true
+    label: 'Number of new customers'
+    type: 'number'
+    description: '''The first orders of customers, one per customer who has an order that went ahead.'''
+    definition: @aql count(fct_orders_base__orders.order_id) | where(fct_orders_base__orders.is_first_order == true) ;;
+  }
+
+  measure number_of_ordering_customers {
+    hidden: true
+    label: 'Number of ordering customers'
+    type: 'number'
+    description: '''The different customers with an order that went ahead.'''
+    definition: @aql count_distinct(fct_orders_base__orders.customer_id) | where(fct_orders_base__orders.is_cancelled_order == false) ;;
+  }
+
+  measure number_of_new_customers_who_ordered_again {
+    hidden: true
+    label: 'Number of new customers who ordered again'
+    type: 'number'
+    description: '''The first orders of customers whose second order came within 90 days.'''
+    definition: @aql count(fct_orders_base__orders.order_id) | where(fct_orders_base__orders.is_first_order == true) | where(fct_orders_base__orders.is_repeat_customer == true) ;;
+  }
+
+  measure number_of_online_shop_orders {
+    hidden: true
+    label: 'Number of online shop orders'
+    type: 'number'
+    description: '''The web and app orders that went ahead: marketplace and store orders left out.'''
+    definition: @aql count(fct_orders_base__orders.order_id) | where(fct_orders_base__orders.is_online_shop_order == true) | where(fct_orders_base__orders.is_cancelled_order == false) ;;
+  }
+
+  measure median_time_to_ship_in_hours {
+    hidden: true
+    label: 'Median time to ship in hours'
+    type: 'number'
+    description: '''The middle number of hours from placing an order that went ahead to the carrier taking its first parcel.'''
+    definition: @aql median(fct_orders_base__orders.time_to_ship_in_hours) | where(fct_orders_base__orders.is_cancelled_order == false) ;;
+  }
+
+  measure number_of_delivered_orders {
+    hidden: true
+    label: 'Number of delivered orders'
+    type: 'number'
+    description: '''The orders with every parcel delivered.'''
+    definition: @aql count(fct_orders_base__orders.order_id) | where(fct_orders_base__orders.is_delivered_order == true) ;;
+  }
+
+  measure number_of_orders_delivered_on_time {
+    hidden: true
+    label: 'Number of orders delivered on time'
+    type: 'number'
+    description: '''The orders with every parcel delivered by its promised day.'''
+    definition: @aql count(fct_orders_base__orders.order_id) | where(fct_orders_base__orders.is_delivered_on_time == true) ;;
+  }
+
+  measure number_of_orders_with_discount_code {
+    hidden: true
+    label: 'Number of orders with discount code'
+    type: 'number'
+    description: '''The orders that went ahead with at least one discount code, free shipping included.'''
+    definition: @aql count(fct_orders_base__orders.order_id) | where(fct_orders_base__orders.has_discount_code == true) | where(fct_orders_base__orders.is_cancelled_order == false) ;;
+  }
+
+  measure number_of_identified_orders {
+    hidden: true
+    label: 'Number of identified orders'
+    type: 'number'
+    description: '''The orders that went ahead with a customer the shop knows: marketplace orders and store orders with no customer left out.'''
+    definition: @aql count(fct_orders_base__orders.order_id) | where(fct_orders_base__orders.is_identified_customer == true) | where(fct_orders_base__orders.is_cancelled_order == false) ;;
+  }
+
+  measure total_shipping_revenue_excl_vat {
+    hidden: true
+    label: 'Total shipping revenue excl VAT'
+    type: 'number'
+    description: '''The shipping customers paid on orders that went ahead, less shipping paid back, excl VAT, in EUR.'''
+    definition: @aql sum(fct_orders_base__orders.shipping_revenue_excl_vat_eur) | where(fct_orders_base__orders.is_cancelled_order == false) ;;
+  }
+
+  measure total_order_value_incl_vat {
+    hidden: true
+    label: 'Total order value incl VAT'
+    type: 'number'
+    description: '''What customers paid at checkout for orders that went ahead: the lines after every discount, shipping and VAT, before refunds, in EUR.'''
+    definition: @aql sum(fct_orders_base__orders.order_total_incl_vat_eur) | where(fct_orders_base__orders.is_cancelled_order == false) ;;
+  }
+
+  measure median_time_to_deliver_in_days {
+    hidden: true
+    label: 'Median time to deliver in days'
+    type: 'number'
+    description: '''The middle number of days from placing an order that went ahead to its last parcel's delivery, over the orders with every parcel delivered.'''
+    definition: @aql median(fct_orders_base__orders.time_to_deliver_in_days) | where(fct_orders_base__orders.is_cancelled_order == false) ;;
+  }
+
+  measure number_of_shipments {
+    hidden: true
+    label: 'Number of shipments'
+    type: 'number'
+    description: '''The orders with at least one parcel: delivery is judged per order, so a shipment is an order that shipped.'''
+    definition: @aql count(fct_orders_base__orders.order_id) | where(fct_orders_base__orders.time_to_ship_in_hours is not null) ;;
+  }
+
+  measure number_of_failed_deliveries {
+    hidden: true
+    label: 'Number of failed deliveries'
+    type: 'number'
+    description: '''The orders with a parcel the carrier could not deliver.'''
+    definition: @aql count(fct_orders_base__orders.order_id) | where(fct_orders_base__orders.is_failed_delivery == true) ;;
+  }
+}

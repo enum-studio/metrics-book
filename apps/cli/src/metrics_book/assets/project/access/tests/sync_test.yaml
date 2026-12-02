@@ -1,0 +1,14 @@
+name: SyncDefaults
+description: Data access does not imply export or preview access.
+tests:
+  - name: Existing roles and undeclared export roles cannot send or preview
+    input:
+      principals: [viewer, admin, stranger, admin_service, ops_service]
+      resources: [sync]
+      actions: [send, preview]
+    expected:
+      - principals: [viewer, admin, stranger, admin_service, ops_service]
+        resource: sync
+        actions:
+          send: EFFECT_DENY
+          preview: EFFECT_DENY

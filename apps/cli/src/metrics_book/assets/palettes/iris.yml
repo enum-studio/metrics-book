@@ -1,0 +1,66 @@
+# Iris: cool paper, midnight ink and a violet accent for the active view.
+# Keep Harbor's validated categorical order.
+extends: harbor
+light:
+  page: "#f8f9fa"
+  surface-raised: "#fdfdff"
+  sunken: "#edf0f8"
+  ink: "#1a2035"
+  ink-secondary: "#424960"
+  ink-muted: "#596179"
+  border: "#dce0ed"
+  input: "#797f96"
+  accent: "#5445bc"
+  accent-soft: "#e9e6fb"
+  nav-highlight: "#e9e6fb"
+  badge: "#5445bc"
+  chart-text: "#596179"
+  chart-grid: "#dce0ed"
+  chart-axis: "#c4cadc"
+  current: "#5445bc"
+  previous: "#797f96"
+  plan: "#424960"
+  worse: "#b63236"
+  seq:
+    [
+      "#e9e6fb",
+      "#cbc3f5",
+      "#b0a3eb",
+      "#8979dc",
+      "#6959cc",
+      "#5445bc",
+      "#3b2f8e",
+    ]
+dark:
+  page: "#111416"
+  surface: "#191c2e"
+  surface-raised: "#21253a"
+  sunken: "#23273c"
+  ink: "#eef0fc"
+  ink-secondary: "#c5cae0"
+  ink-muted: "#a1aac6"
+  border: "#323750"
+  input: "#7983a4"
+  accent: "#b4a9ff"
+  accent-ink: "#111322"
+  accent-soft: "#30284e"
+  nav-highlight: "#30284e"
+  badge: "#b4a9ff"
+  badge-ink: "#111322"
+  chart-text: "#a1aac6"
+  chart-grid: "#323750"
+  chart-axis: "#4b5473"
+  current: "#b4a9ff"
+  previous: "#7983a4"
+  plan: "#c5cae0"
+  worse: "#f3958e"
+  seq:
+    [
+      "#30284e",
+      "#463778",
+      "#6150a9",
+      "#806dd1",
+      "#a08ced",
+      "#b4a9ff",
+      "#d6ccff",
+    ]

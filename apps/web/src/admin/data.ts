@@ -1,0 +1,91 @@
+import { queryOptions } from "@tanstack/react-query";
+import { api, read } from "../api/client";
+import type { operations } from "../api/schema";
+export type Person =
+  operations["list_people"]["responses"][200]["content"]["application/json"]["people"][number];
+/** Everyone, page by page: the search runs over the whole list, in the browser. */
+/** At most this many people are read for the search: ten pages of the api's largest. */
+export const PEOPLE_READ = 2000;
+export const peopleQuery = queryOptions({
+  queryKey: ["people"],
+  queryFn: async () => {
+    const people: Person[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await read(
+        api.GET("/api/v1/admin/people", {
+          params: { query: { limit: 200, cursor } },
+        }),
+      );
+      people.push(...page.people);
+      cursor = page.next_cursor ?? undefined;
+    } while (cursor !== undefined && people.length < PEOPLE_READ);
+    return { people, complete: cursor === undefined };
+  },
+});
+export type AuditUser = { id: string; email: string };
+export const alertRecipientDirectoryQuery = queryOptions({
+  queryKey: ["alert-recipient-directory"],
+  queryFn: async () => {
+    const people: AuditUser[] = [];
+    let cursor: string | undefined;
+    let roles: string[];
+    do {
+      const page = await read(
+        api.GET("/api/v1/me/alert-recipients", {
+          params: { query: { cursor } },
+        }),
+      );
+      people.push(...page.people);
+      roles = page.roles;
+      cursor = page.next_cursor ?? undefined;
+    } while (cursor);
+    people.sort((a, b) => a.email.localeCompare(b.email));
+    return { people, roles };
+  },
+});
+export const accountsQuery = queryOptions({
+  queryKey: ["service-accounts"],
+  queryFn: () => read(api.GET("/api/v1/admin/service-accounts")),
+});
+export const connectionsQuery = (own: boolean) =>
+  queryOptions({
+    queryKey: ["connections", own ? "own" : "all"],
+    queryFn: () =>
+      read(
+        api.GET(own ? "/api/v1/me/connections" : "/api/v1/admin/connections"),
+      ),
+  });
+export type AuditFilters = NonNullable<
+  operations["read_audit"]["parameters"]["query"]
+>;
+export const auditQuery = (filters: AuditFilters) =>
+  queryOptions({
+    queryKey: ["audit", filters],
+    queryFn: () =>
+      read(
+        api.GET("/api/v1/admin/audit", {
+          params: { query: { limit: 20, ...filters } },
+        }),
+      ),
+  });
+export const revokeConnection = (own: boolean, id: string) =>
+  read(
+    api.DELETE(
+      own ? "/api/v1/me/connections/{id}" : "/api/v1/admin/connections/{id}",
+      { params: { path: { id } } },
+    ),
+  );
+export async function revokeKey(account: string, kind: string, id: string) {
+  return kind === "key_pair"
+    ? read(
+        api.DELETE("/api/v1/admin/service-accounts/{name}/keys/{kid}", {
+          params: { path: { name: account, kid: id } },
+        }),
+      )
+    : read(
+        api.DELETE("/api/v1/admin/service-accounts/{name}/api-keys/{id}", {
+          params: { path: { name: account, id } },
+        }),
+      );
+}

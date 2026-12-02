@@ -1,0 +1,16 @@
+@tag('label:sales')
+@tag('template:ecommerce@1')
+Model dim_ecommerce_high_level__countries {
+  type: 'table'
+  label: 'Countries'
+  description: 'One row per shipping country code in actuals or budgets. Null fact keys keep total budgets and budgets at another level in the null group.'
+  data_source_name: 'serve'
+  table_name: 'marts.dim_ecommerce_high_level__countries'
+  dimension shipping_country_code {
+    label: 'Shipping country code'
+    type: 'text'
+    primary_key: true
+    description: 'Shared shipping country code member for actuals and budgets.'
+    definition: @sql {{ #SOURCE.shipping_country_code }};;
+  }
+}

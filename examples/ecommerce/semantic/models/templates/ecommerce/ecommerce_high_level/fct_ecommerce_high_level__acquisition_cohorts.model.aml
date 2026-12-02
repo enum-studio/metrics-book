@@ -1,0 +1,119 @@
+@tag('label:marketing')
+@tag('template:ecommerce@1')
+Model fct_ecommerce_high_level__acquisition_cohorts {
+  type: 'table'
+  label: 'Acquisition cohorts'
+  description: '''One row per acquisition cohort, the customers whose first order fell in one month, with that month's marketing spend, what acquiring each customer cost, their net sales and gross profit per customer within 90 and 365 days, and the months it took to earn the cost back.'''
+  data_source_name: 'serve'
+  table_name: 'marts.fct_ecommerce_high_level__acquisition_cohorts'
+
+  dimension cohort_month_start_date {
+    label: 'Cohort month start date'
+    type: 'date'
+    primary_key: true
+    description: '''The first day of the month of the cohort's first orders.'''
+    definition: @sql {{ #SOURCE.cohort_month_start_date }};;
+  }
+  dimension number_of_cohort_customers {
+    label: 'Number of cohort customers'
+    type: 'number'
+    description: '''The cohort's size, its new customers: identified customers whose first order that went ahead fell in the month. 0 in a month with spend and none.'''
+    definition: @sql {{ #SOURCE.number_of_cohort_customers }};;
+  }
+  dimension marketing_spend_excl_vat_eur {
+    label: 'Marketing spend excl VAT EUR'
+    type: 'number'
+    description: '''Marketing spend of every platform in the cohort's month, excl VAT, in EUR. 0 for a month without spend.'''
+    definition: @sql {{ #SOURCE.marketing_spend_excl_vat_eur }};;
+  }
+  dimension customer_acquisition_cost_excl_vat_eur {
+    label: 'Customer acquisition cost excl VAT EUR'
+    type: 'number'
+    description: '''The month's marketing spend over its new customers, excl VAT, in EUR. Null in a month without new customers.'''
+    definition: @sql {{ #SOURCE.customer_acquisition_cost_excl_vat_eur }};;
+  }
+  dimension net_sales_within_90_days_per_customer_excl_vat_eur {
+    label: 'Net sales within 90 days per customer excl VAT EUR'
+    type: 'number'
+    description: '''The cohort's net sales after refunds within 90 days of each first order, over its new customers, excl VAT, in EUR. Null in a month without new customers.'''
+    definition: @sql {{ #SOURCE.net_sales_within_90_days_per_customer_excl_vat_eur }};;
+  }
+  dimension net_sales_within_365_days_per_customer_excl_vat_eur {
+    label: 'Net sales within 365 days per customer excl VAT EUR'
+    type: 'number'
+    description: '''The cohort's net sales after refunds within 365 days of each first order, over its new customers, excl VAT, in EUR. Null in a month without new customers.'''
+    definition: @sql {{ #SOURCE.net_sales_within_365_days_per_customer_excl_vat_eur }};;
+  }
+  dimension gross_profit_within_90_days_per_customer_excl_vat_eur {
+    label: 'Gross profit within 90 days per customer excl VAT EUR'
+    type: 'number'
+    description: '''The cohort's gross profit within 90 days of each first order, over its new customers, excl VAT, in EUR. Null in a month without new customers.'''
+    definition: @sql {{ #SOURCE.gross_profit_within_90_days_per_customer_excl_vat_eur }};;
+  }
+  dimension gross_profit_within_365_days_per_customer_excl_vat_eur {
+    label: 'Gross profit within 365 days per customer excl VAT EUR'
+    type: 'number'
+    description: '''The cohort's gross profit within 365 days of each first order, over its new customers, excl VAT, in EUR. Null in a month without new customers.'''
+    definition: @sql {{ #SOURCE.gross_profit_within_365_days_per_customer_excl_vat_eur }};;
+  }
+  dimension months_to_payback {
+    label: 'Months to payback'
+    type: 'number'
+    description: '''The first month since acquisition, 0 in the cohort's own, whose cumulative gross profit per customer reaches the acquisition cost. Null when it has not yet, and in a month without new customers.'''
+    definition: @sql {{ #SOURCE.months_to_payback }};;
+  }
+  dimension has_finished_90_days {
+    label: 'Has finished 90 days'
+    type: 'truefalse'
+    description: '''True when every customer of the cohort has finished 90 days from their first order, so no more orders fall in them; net sales and gross profit can still fall while a return window is open. False while orders can still come. Null in a month without new customers.'''
+    definition: @sql {{ #SOURCE.has_finished_90_days }};;
+  }
+  dimension has_finished_365_days {
+    label: 'Has finished 365 days'
+    type: 'truefalse'
+    description: '''True when every customer of the cohort has finished 365 days from their first order, so no more orders fall in them; net sales and gross profit can still fall while a return window is open. False while orders can still come. Null in a month without new customers.'''
+    definition: @sql {{ #SOURCE.has_finished_365_days }};;
+  }
+  measure total_marketing_spend_excl_vat {
+    hidden: true
+    label: 'Total marketing spend excl VAT'
+    type: 'number'
+    description: 'Adds up the marketing spend excl VAT in EUR of every platform by month, months without new customers included, so it adds up to all marketing spend.'
+    definition: @aql sum(fct_ecommerce_high_level__acquisition_cohorts.marketing_spend_excl_vat_eur) ;;
+  }
+  measure number_of_new_customers {
+    hidden: true
+    label: 'Number of new customers'
+    type: 'number'
+    description: 'Adds up the new customers of the cohorts, by the month of their first order.'
+    definition: @aql sum(fct_ecommerce_high_level__acquisition_cohorts.number_of_cohort_customers) ;;
+  }
+  measure total_cohort_customers_payback_weighted_months {
+    hidden: true
+    label: 'Total cohort customers payback weighted months'
+    type: 'number'
+    description: 'Adds up the months to payback times the cohort size, of cohorts that have paid back; divide by the cohort customers with payback for the average weighted by size.'
+    definition: @aql sum(fct_ecommerce_high_level__acquisition_cohorts, fct_ecommerce_high_level__acquisition_cohorts.months_to_payback * fct_ecommerce_high_level__acquisition_cohorts.number_of_cohort_customers) ;;
+  }
+  measure number_of_cohort_customers_with_payback {
+    hidden: true
+    label: 'Number of cohort customers with payback'
+    type: 'number'
+    description: 'Adds up the new customers of the cohorts that have paid back: the customers the payback weighted months cover.'
+    definition: @aql sum(fct_ecommerce_high_level__acquisition_cohorts.number_of_cohort_customers) | where(fct_ecommerce_high_level__acquisition_cohorts.months_to_payback is not null) ;;
+  }
+  measure total_finished_365_day_cohort_gross_profit_excl_vat {
+    hidden: true
+    label: 'Total finished 365 day cohort gross profit excl VAT'
+    type: 'number'
+    description: 'Adds up the gross profit excl VAT in EUR within 365 days of the first order, over the customers of the cohorts that have finished 365 days (a cohort of no customers is none); divide by the spend of the same cohorts.'
+    definition: @aql sum(fct_ecommerce_high_level__acquisition_cohorts, fct_ecommerce_high_level__acquisition_cohorts.gross_profit_within_365_days_per_customer_excl_vat_eur * fct_ecommerce_high_level__acquisition_cohorts.number_of_cohort_customers) | where(fct_ecommerce_high_level__acquisition_cohorts.has_finished_365_days == true) ;;
+  }
+  measure total_finished_365_day_cohort_marketing_spend_excl_vat {
+    hidden: true
+    label: 'Total finished 365 day cohort marketing spend excl VAT'
+    type: 'number'
+    description: 'Adds up the marketing spend excl VAT in EUR of the months whose cohorts have finished 365 days: the cost of acquiring the customers the 365 day gross profit measure covers.'
+    definition: @aql sum(fct_ecommerce_high_level__acquisition_cohorts.marketing_spend_excl_vat_eur) | where(fct_ecommerce_high_level__acquisition_cohorts.has_finished_365_days == true) ;;
+  }
+}

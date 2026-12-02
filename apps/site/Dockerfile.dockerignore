@@ -1,0 +1,14 @@
+# The context is the repository root; the image needs only the workspace
+# manifests, the site, the docs and the tokens.
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!.npmrc
+!apps/site
+!apps/docs
+!packages/tokens
+**/node_modules
+**/dist
+**/.astro
+**/*.test.ts

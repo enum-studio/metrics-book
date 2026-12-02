@@ -1,0 +1,199 @@
+---
+// Govern, Audit log. Every claim traces to the code: audit_event's columns
+// (apps/api/src/db/schema.ts), written by audit_writer, which may only insert
+// and cannot read, while api_rw only reads (apps/api/drizzle/0009_audit_event.sql);
+// the decision is written before anfra is called and the result after, under
+// one request_id (docs/concepts/security.md, "Audit"); a request that cannot
+// be decided or recorded is refused (docs/guides/access-policies.md); access
+// changes and their audit row are one transaction and View as records both
+// people (docs/decisions/people_access.md); masking decisions are kept per
+// request (column policy tags spec, decision 3); the admin screen's filters
+// (apps/web/src/admin/audit.tsx) and mb ops audit's
+// (apps/cli/src/metrics_book/ops/audit.py), both behind read_audit.
+import Closing from "../../components/Closing.astro";
+import Page from "../../components/Page.astro";
+import CardGrid from "../../components/product/CardGrid.astro";
+import Faq from "../../components/product/Faq.astro";
+import FeatureRow from "../../components/product/FeatureRow.astro";
+import FeatureRows from "../../components/product/FeatureRows.astro";
+import Follow from "../../components/product/Follow.astro";
+import Lead from "../../components/product/Lead.astro";
+import ProductHero from "../../components/product/ProductHero.astro";
+import SecurityGrid from "../../components/product/SecurityGrid.astro";
+import SmallFeature from "../../components/product/SmallFeature.astro";
+import WorksWith from "../../components/product/WorksWith.astro";
+import { LINKS } from "../../links";
+
+const title = "Audit log: every request on record | Metrics Book";
+const description =
+  "Every data request, allowed or refused, is a row in the audit log before an answer goes out. Admins read it on a screen or from the CLI.";
+
+const read = `<span class="p">$</span> mb ops audit \\
+    --decision deny --json
+<span class="p"># newest first, shortened</span>
+{"events": [{
+  "principal_id": "sam",
+  "via": "<b>mcp</b>",
+  "action": "query",
+  "dataset":
+    "ecommerce_profit",
+  "decision": "<b>deny</b>",
+  "reason": "policy"
+}]}`;
+
+const trace = [
+  ["1", "decision", "Cerbos allows Ana to query ecommerce_sales", "written before anfra is asked"],
+  ["2", "result", "the answer: its rows, bytes and time", "written after anfra answers"],
+];
+
+const columns = [
+  ["at", "when it was decided"],
+  ["principal_kind", "person or service_account, among others"],
+  ["principal_id", "who asked"],
+  ["via", "mcp, api, cli or the browser, among others"],
+  ["dataset", "what they asked for"],
+  ["decision", "allow or deny"],
+  ["reason", "the rule behind it"],
+  ["request_id", "joins a request's rows"],
+];
+
+const grants = `<span class="k">grant insert</span> on audit_event
+  to audit_writer;
+<span class="k">grant select</span> on audit_event
+  to api_rw;`;
+
+const filters = [
+  ["--principal", "one person or service account"],
+  ["--decision", "allow or deny"],
+  ["--dataset", "one dataset"],
+  ["--status", "how the request ended"],
+  ["--from, --to", "a time window"],
+  ["--cursor", "the next page"],
+];
+
+const change = `<span class="p">$</span> mb access assignments revoke \\
+    &lt;id&gt; --revision 3 --json
+<span class="p"># the change and its audit row
+# commit together, or neither
+# does</span>`;
+
+const faq = [
+  {
+    q: "Who can read the audit log?",
+    a: "A person with the admin role, through the admin screen, <code>mb ops audit</code> or <code>GET /api/v1/admin/audit</code>. Reading it is a permission of its own, <code>read_audit</code>, decided by Cerbos like any other.",
+  },
+  {
+    q: "Can anyone change a row?",
+    a: "The role that writes the log may add rows and do nothing else, not even read them back. The role the API reads it with cannot write it.",
+  },
+  {
+    q: "Does it keep the query itself?",
+    a: "It keeps a hash of the query, the dataset, the metrics asked for and the size of the answer. Not the rows.",
+  },
+  {
+    q: "What happens if the log cannot be written?",
+    a: "The request is refused. No answer goes out and no access change applies without its row.",
+  },
+  {
+    q: "Is it in the backups?",
+    a: "Yes. Backups hold the audit log with the run records.",
+  },
+];
+---
+
+<Page title={title} description={description} path={LINKS.governAudit}>
+  <ProductHero
+    eyebrow="Audit log"
+    title="An audit log of every request, allowed or refused"
+    cta={{ label: "Start with the quickstart", href: LINKS.quickstart }}
+    link={{ label: "Read how audit works", href: LINKS.auditDocs }}
+  >
+    Each data request, allowed or refused, is a row before an answer goes out. Read it on a screen or from the CLI.
+    <div class="term" slot="show">
+      <pre tabindex="0" aria-label="Reading refused requests with mb ops audit" set:html={read} />
+    </div>
+  </ProductHero>
+
+  <Lead id="record" title="On record before the answer goes out">
+    Each answered request leaves two rows: the decision before the metric layer is asked, and the result after.
+    <Follow slot="thread">Ana asks for <code>total_net_sales_excl_vat</code>: one request, two rows</Follow>
+    <div class="card file" slot="show">
+      <p class="file-name">audit_event, one request</p>
+      <ol class="rows">
+        {
+          trace.map(([n, kind, what, when]) => (
+            <li>
+              <code>
+                {n} · {kind}
+              </code>
+              {what}, {when}
+            </li>
+          ))
+        }
+      </ol>
+    </div>
+  </Lead>
+
+  <FeatureRows id="how" title="Every row says who asked and what Cerbos decided">
+    <FeatureRow title="Record each decision, allow or deny" id="columns">
+      A row names who asked, the route they came by, the dataset and the rule behind the decision.
+      <div class="card file" slot="show">
+        <p class="file-name">audit_event, some of its columns</p>
+        <ul class="rows">
+          {
+            columns.map(([name, what]) => (
+              <li>
+                <code>{name}</code>
+                {what}
+              </li>
+            ))
+          }
+        </ul>
+      </div>
+    </FeatureRow>
+    <FeatureRow title="Add rows, never change them" id="writer">
+      The log's own database role may only insert: it cannot read the log back, change a row or delete one.
+      <div class="card file" slot="show">
+        <p class="file-name">the audit_event migration, its grants</p>
+        <pre tabindex="0" aria-label="The audit_event grants" set:html={grants} />
+      </div>
+    </FeatureRow>
+    <FeatureRow title="Refuse what cannot be recorded" id="refused">
+      A request that cannot be recorded is refused, and an access change commits together with its row.
+      <div class="term" slot="show">
+        <pre tabindex="0" aria-label="An access change and its audit row" set:html={change} />
+      </div>
+    </FeatureRow>
+    <FeatureRow title="Filter the log where you work" id="read">
+      Filter by person, decision, route and time on the admin screen, or page through <code>mb ops audit --json</code>.
+      <div class="card file" slot="show">
+        <p class="file-name">mb ops audit, its filters</p>
+        <ul class="rows">
+          {
+            filters.map(([name, what]) => (
+              <li>
+                <code>{name}</code>
+                {what}
+              </li>
+            ))
+          }
+        </ul>
+      </div>
+    </FeatureRow>
+  </FeatureRows>
+
+  <CardGrid id="more" columns={4}>
+    <SmallFeature icon="team" title="Record both people in View as">The admin and the person they view as are both on record.</SmallFeature>
+    <SmallFeature icon="lock" title="Keep masking on record">Each request lists the tags it showed and the tags it masked.</SmallFeature>
+    <SmallFeature icon="download" title="Count every download">A CSV link's download is a row of its own.</SmallFeature>
+    <SmallFeature icon="code" title="Keep hashes, not queries">The query is kept as a hash, and the rows not at all.</SmallFeature>
+  </CardGrid>
+
+  <WorksWith items={["Postgres", "Cerbos", "Claude Code", "Codex", "Cursor"]} />
+
+  <SecurityGrid />
+
+  <Faq items={faq} />
+
+  <Closing />
+</Page>

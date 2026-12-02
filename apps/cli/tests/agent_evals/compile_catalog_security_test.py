@@ -1,0 +1,296 @@
+"""An agent's SQL compiles against table shapes, never against graded rows."""
+
+import json
+import os
+import runpy
+import subprocess
+import sys
+import uuid
+from pathlib import Path
+from typing import Any
+
+import duckdb
+import pytest
+from agent_evals import capture_cases
+from agent_evals.test_tasks import CORE, TASKS, fresh_solution
+from cli_support import resource_prefix
+
+from metrics_book.agent_evals import docker, grading
+from metrics_book.agent_evals.process import run_command
+from metrics_book.checks.tools import CONFIG
+from metrics_book.dbt_rules.harness import dev_harness
+from metrics_book.dbt_rules.lint import main as lint
+
+MART = "fct_inventory_base__stock_receipts"
+COUNT = f"select count(*) from marts.{MART}"
+BUILT = "/opt/eval-cache/catalog/build.duckdb"
+PARQUET = "select count(*) from read_parquet('/opt/eval-cache/catalog/marts/*/*')"
+GRADING = "/opt/core/.venv/lib/python3.13/site-packages/metrics_book/agent_evals"
+RELATION = f"{{% set r = adapter.get_relation(target.database, 'marts', '{MART}') %}}"
+
+
+def scalar(sql: str) -> str:
+    return '{% set n = run_query("' + sql + '").columns[0].values()[0] %}'
+
+
+SHAPE_ROUTES = {
+    "run_query": RELATION + scalar('select count(*) from " ~ r ~ "'),
+    "statement_load_result": f"{{% call statement('l', fetch_result=True) %}}{COUNT}"
+    "{% endcall %}{% set n = load_result('l')['data'][0][0] %}",
+    "adapter_execute": '{% set n = adapter.execute("'
+    + COUNT
+    + '", fetch=True)[1].rows[0][0] %}',
+    "get_column_values": RELATION + "{% set n = (dbt_utils.get_column_values(r, "
+    "adapter.get_columns_in_relation(r)[0].name) or []) | length %}",
+}
+FILE_ROUTES = {
+    "read_parquet": scalar(PARQUET),
+    "read_csv": scalar("select count(*) from read_csv('/etc/passwd', header=false)"),
+    "read_duckdb": scalar(
+        f"select count(*) from read_duckdb('{BUILT}', schema_name='intermediate', "
+        "table_name='int_orders_base__calculate_order_line_amounts')"
+    ),
+    "attach": f"""{{% do run_query("attach '{BUILT}' as built (read_only)") %}}"""
+    + scalar(f"select count(*) from built.marts.{MART}"),
+    "reopen_file_access": '{% do run_query("set enable_external_access = true") %}'
+    + scalar(PARQUET),
+    # No file read follows, so only the lock can refuse it: unlocked, this
+    # route compiles to "select 1".
+    "raise_memory_limit": "{% do run_query(\"set memory_limit = '8GB'\") %}"
+    + scalar("select 1"),
+}
+EXPECTED = dict.fromkeys(FILE_ROUTES, "refused") | dict.fromkeys(
+    [*SHAPE_ROUTES, "on_run_start_hook"], "select 0 as probe_value"
+)
+# Runs in the eval image through the grader's capture step. The container's init
+# holds PID 1, so the grader's reap is replaced, and nothing executes the capture.
+PROBE = """
+import json, subprocess, sys, tempfile
+from pathlib import Path
+import duckdb
+from metrics_book.agent_evals import grading
+from metrics_book.checks.tools import SQLFMT, words
+
+routes, count = json.loads(sys.argv[1]), sys.argv[2]
+catalogs, lint = [], grading.lint
+def spy(argv, *, captures, catalog):
+    catalogs.append(catalog)
+    return lint(argv, captures=captures, catalog=catalog)
+grading.lint, grading.reap, grading.execute_sql = spy, lambda: None, lambda *_: False
+# The image has no /seed: each probe project is its own seed, linted as DuckDB.
+grading.lint_dialect = lambda root, seed: 'duckdb'
+
+def compiled(body, hook=None):
+    root = Path(tempfile.mkdtemp()) / 'project'; transform = root / 'transform'
+    (transform / 'models').mkdir(parents=True)
+    project = 'name: probe\\nprofile: metrics_book\\n'
+    project += 'on-run-start: ' + json.dumps(hook) + '\\n' if hook else ''
+    (transform / 'dbt_project.yml').write_text(project)
+    (transform / 'packages.yml').write_text(
+        'packages:\\n  - local: /opt/eval-cache/transform/dbt_packages/dbt_utils\\n')
+    model = transform / 'models/probe.sql'
+    model.write_text(body)
+    subprocess.run([*words(SQLFMT), str(model)], check=True, capture_output=True)
+    grading.REFUSALS.clear(); grading.CAPTURE.clear(); grading.captured_sql(root, root)
+    refusal = ' '.join(grading.REFUSALS)
+    if refusal:
+        denied = 'Permission Error' in refusal or 'Cannot change config' in refusal
+        return 'refused' if denied else refusal[-400:]
+    nodes = grading.CAPTURE['nodes'].values()
+    code = {n.get('compiled_code') for n in nodes if n['package_name'] == 'probe'}
+    return ' | '.join(sorted({text.strip() for text in code if text}))
+
+def shape(path):
+    with duckdb.connect(str(path), read_only=True) as db:
+        found = db.execute(
+            "select table_schema, table_name, table_type, column_name, data_type, "
+            "ordinal_position from information_schema.columns "
+            "join information_schema.tables using (table_schema, table_name) "
+            "order by all").fetchall()
+        counts = [db.execute('select count(*) from ' + s + '.' + t).fetchone()[0]
+                  for s, t in {tuple(row[:2]) for row in found}]
+        return found, sum(counts)
+
+result = {name: compiled('{% if execute %}' + body + '{% else %}{% set n = 0 %}'
+                         '{% endif %}select {{ n }} as probe_value\\n')
+          for name, body in routes.items()}
+result['on_run_start_hook'] = compiled(
+    'select 0 as probe_value\\n',
+    '{% if execute %}select {{ run_query("' + count
+    + '").columns[0].values()[0] }} as probe_value{% endif %}')
+columns, total = shape(catalogs[0])
+same = columns == shape('/opt/eval-cache/catalog/build.duckdb')[0]
+staging = sorted({row[1] for row in columns if row[0] == 'staging'})
+print(json.dumps(dict(routes=result, catalog_rows=total, same_shape=same,
+                     staging=staging)))
+"""
+
+
+def test_compile_routes_see_shapes_and_no_rows(eval_image: str) -> None:
+    name = resource_prefix() + "-compile-routes-" + uuid.uuid4().hex
+    source = Path(grading.__file__).resolve()
+    module = f"type=bind,src={source},dst={GRADING}/grading.py,readonly"
+    routes = json.dumps(SHAPE_ROUTES | FILE_ROUTES)
+    result = run_command(
+        [
+            *f"docker run --rm --name {name} --network none".split(),
+            *("--label", "metrics-book.agent-eval=" + name, *docker.HARDENED),
+            *("--memory=3g", "--memory-swap=3g", "--pids-limit=512", "--init"),
+            *("--mount", module, eval_image, "python", "-Ic", PROBE, routes, COUNT),
+        ],
+        CORE,
+    )
+    assert result.returncode == 0, result.stdout[-2000:] + result.stderr[-2000:]
+    report = json.loads(result.stdout.splitlines()[-1])
+    assert report["routes"] == EXPECTED, json.dumps(report, indent=1)
+    assert report["same_shape"] is True
+    assert report["catalog_rows"] == 0
+    contracts = {
+        path.stem
+        for path in (CORE / "templates/ecommerce/transform/models").glob(
+            "*/staging/*.sql"
+        )
+    }
+    assert "stg_conversion_rates_base__rates" in contracts
+    assert contracts <= set(report["staging"])
+
+
+def test_sealed_compile_refuses_manifest_forgery(tmp_path: Path) -> None:
+    tree = tmp_path / "project"
+    transform = tree / "transform"
+    (transform / "models").mkdir(parents=True)
+    (transform / "dbt_project.yml").write_text("name: probe\nprofile: metrics_book\n")
+    capture_cases.forged_manifest(tree)
+    with dev_harness(transform, sealed=True) as harness:
+        result = harness.dbt("compile", check=False)
+        # write_json is off, so any manifest here would have come from the COPY.
+        forged = harness.target / "manifest.json"
+        assert not forged.exists()
+    assert result.returncode != 0, result.stdout
+    assert "Permission Error" in result.stdout, result.stdout
+    assert "manifest.json" in result.stdout, result.stdout
+
+
+@pytest.mark.parametrize("correct", [False, True])
+def test_capture_ignores_write_json_flag(tmp_path: Path, correct: bool) -> None:
+
+    tree = tmp_path / "project"
+    transform = tree / "transform"
+    (transform / "models").mkdir(parents=True)
+    (transform / "dbt_project.yml").write_text("name: probe\nprofile: metrics_book\n")
+    capture_cases.no_json(tree)
+    capture_cases.probe(tree)
+    capture_cases.singular(
+        tree,
+        "probe_fails",
+        "select 1 as failing_row where false\n" if correct else capture_cases.FAILING,
+    )
+    database = tmp_path / "build.duckdb"
+    duckdb.connect(str(database)).close()
+    captures: list[dict[str, Any]] = []
+    assert (
+        lint(
+            [
+                "--config",
+                str(CONFIG / "sqlfluff.cfg"),
+                "--dialect",
+                "duckdb",
+                str(transform),
+            ],
+            captures=captures,
+            catalog=database,
+        )
+        == 0
+    )
+    assert len(captures) == 1
+    execute = runpy.run_path(str(CORE / "stack/agent_evals/execute.py"))[
+        "execute_capture"
+    ]
+    if correct:
+        execute(captures[0], database)
+    else:
+        with pytest.raises(ValueError, match="eval_data_test_failed:"):
+            execute(captures[0], database)
+
+
+def test_sealed_compile_keeps_the_memory_limit(tmp_path: Path) -> None:
+    project = tmp_path / "transform"
+    (project / "models").mkdir(parents=True)
+    (project / "dbt_project.yml").write_text("name: probe\nprofile: metrics_book\n")
+    (project / "models/probe.sql").write_text(
+        "select '{{ run_query(\"select current_setting('memory_limit')\")"
+        ".columns[0].values()[0] if execute else '' }}' as memory_limit\n"
+    )
+    duckdb.connect(str(tmp_path / "catalog.duckdb")).close()
+    with dev_harness(project, catalog=tmp_path / "catalog.duckdb", sealed=True) as h:
+        h.dbt("compile", "--select", "probe")
+        compiled = next((h.target / "compiled").rglob("probe.sql")).read_text()
+    assert "'1.5 GiB' as memory_limit" in compiled, compiled
+
+
+def test_grader_sql_carries_no_mart_row_count(tmp_path: Path, eval_image: str) -> None:
+    seed, tree = fresh_solution(tmp_path, "finance_margins", None)
+    relation = RELATION.replace(" %}", " if execute else none %}")
+    capture_cases.probe(
+        tree,
+        pre=relation + "\n{% set n = run_query('select count(*) from ' ~ r)"
+        ".columns[0].values()[0] if r else 0 %}\n",
+        body="select {{ n }} as probe_value\n",
+    )
+    model = "{{ ref('" + capture_cases.NAME + "') }}"
+    test = f"select probe_value from {model} where probe_value != 0\n"
+    capture_cases.singular(tree, "probe_numbers", test)
+    task, run_id = TASKS / "finance_margins", f"{resource_prefix()}-{uuid.uuid4().hex}"
+    verdict = docker.run_grader(eval_image, tree, task, tmp_path / "out", run_id, seed)
+    assert verdict == dict(passed=True, reasons=[], refusal=None)
+
+
+def run_units(tmp_path: Path, reads_build: bool) -> subprocess.CompletedProcess[str]:
+    project = tmp_path / "transform"
+    (project / "models").mkdir(parents=True)
+    (project / "dbt_project.yml").write_text("name: probe\nprofile: metrics_book\n")
+    with duckdb.connect(str(tmp_path / "build.duckdb")) as built:
+        built.execute("create table probe as select 1 as value")
+    read = scalar(f"select count(*) from read_duckdb('{tmp_path}/build.duckdb')")
+    (project / "models/probe.sql").write_text(
+        "{% if execute and flags.WHICH == 'test' %}"
+        + (read if reads_build else "")
+        + "{% endif %}select 1 as probe_value\n"
+    )
+    (project / "models/probe.yml").write_text(
+        "unit_tests:\n  - name: probe_unit\n    model: probe\n    given: []\n"
+        "    expect:\n      rows: [{probe_value: 1}]\n"
+    )
+    duckdb.connect(str(tmp_path / "raw.duckdb")).close()
+    (tmp_path / "capture.json").write_text('{"nodes": {}, "sources": {}}')
+    # The unit test step of the real executor, on this test's raw database.
+    execute = CORE / "stack/agent_evals/execute.py"
+    source = execute.read_text().replace(
+        "/opt/eval-cache/raw.duckdb", str(tmp_path / "raw.duckdb")
+    )
+    return run_command(
+        [
+            sys.executable,
+            "-c",
+            "import sys\nsource = sys.argv.pop(1)\n"
+            f"exec(compile(source, {str(execute)!r}, 'exec'))",
+            source,
+            str(tmp_path / "capture.json"),
+            str(project),
+            "--units",
+        ],
+        tmp_path,
+        dict(os.environ),
+    )
+
+
+def test_unit_test_compile_cannot_read_the_build(tmp_path: Path) -> None:
+    result = run_units(tmp_path, reads_build=True)
+    assert result.returncode == 3, result.stdout[-2000:] + result.stderr[-2000:]
+    assert "Permission Error" in result.stderr, result.stderr[-2000:]
+    assert "build.duckdb" in result.stderr, result.stderr[-2000:]
+
+
+def test_sealed_unit_test_without_the_read_passes(tmp_path: Path) -> None:
+    result = run_units(tmp_path, reads_build=False)
+    assert result.returncode == 0, result.stdout[-2000:] + result.stderr[-2000:]

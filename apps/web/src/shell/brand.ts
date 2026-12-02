@@ -1,0 +1,147 @@
+import { type NumberBrand } from "@metrics-book/charts";
+import { queryOptions } from "@tanstack/react-query";
+import { configureTheme, type ThemeChoice, type ThemeModes } from "./theme";
+import { failed } from "../api/client";
+
+/** What the shell shows of the project's brand.json, which mb build bakes and the api serves at /brand/. */
+export type Brand = NumberBrand & {
+  modes: ThemeModes;
+  default_mode: ThemeChoice;
+  density: "compact" | "comfortable";
+  components: {
+    rail: { style: "light" | "dark" };
+    page: { inset: "normal" | "none" };
+    kpi_tiles: { layout: "joined" | "cards" };
+    segmented: { style: "joined" | "pills" };
+    section_titles: { numbered: boolean };
+  };
+  name: string;
+  /** The weekday a week starts on (brand.json `week_starts`). */
+  weekStarts: string;
+  paths: Readonly<Record<string, string>>;
+};
+
+export const brandQuery = queryOptions({
+  queryKey: ["brand"],
+  staleTime: Infinity,
+  queryFn: async (): Promise<Brand> => {
+    const response = await fetch("/brand/brand.json");
+    if (!response.ok) throw failed(response.status, null);
+    const brand = parseBrand(await response.json());
+    applyBrand(brand);
+    return brand;
+  },
+});
+
+export function parseBrand(document: unknown): Brand {
+  if (typeof document !== "object" || document === null)
+    throw new Error("brand.json is not an object");
+  const name: unknown = Reflect.get(document, "name");
+  const paths: unknown = Reflect.get(document, "paths");
+  if (typeof name !== "string" || typeof paths !== "object" || paths === null)
+    throw new Error("brand.json needs name and paths");
+  const entries = Object.entries(paths).filter(
+    (entry): entry is [string, string] => typeof entry[1] === "string",
+  );
+  const locale: unknown = Reflect.get(document, "locale");
+  const currency: unknown = Reflect.get(document, "currency");
+  if (typeof locale !== "string" || typeof currency !== "string")
+    throw new Error("brand.json needs locale and currency");
+  const modes: unknown = Reflect.get(document, "modes");
+  const defaultMode: unknown = Reflect.get(document, "default_mode");
+  const density: unknown = Reflect.get(document, "density");
+  if (!isModes(modes) || !isChoice(defaultMode) || !isDensity(density))
+    throw new Error("brand.json has invalid modes or density");
+  const components: unknown = Reflect.get(document, "components");
+  const read = <T extends string>(
+    group: string,
+    key: string,
+    options: readonly T[],
+  ): T => {
+    const entry: unknown =
+      typeof components === "object" && components !== null
+        ? Reflect.get(components, group)
+        : undefined;
+    const value: unknown =
+      typeof entry === "object" && entry !== null
+        ? Reflect.get(entry, key)
+        : undefined;
+    const option = options.find((candidate) => candidate === value);
+    if (option === undefined)
+      throw new Error(`brand.json has invalid ${group}`);
+    return option;
+  };
+  const section: unknown =
+    typeof components === "object" && components !== null
+      ? Reflect.get(components, "section_titles")
+      : undefined;
+  const numbered: unknown =
+    typeof section === "object" && section !== null
+      ? Reflect.get(section, "numbered")
+      : undefined;
+  if (typeof numbered !== "boolean")
+    throw new Error("brand.json has invalid section_titles");
+  const weekStarts: unknown = Reflect.get(document, "week_starts");
+  if (typeof weekStarts !== "string")
+    throw new Error("brand.json needs week_starts");
+  return {
+    name,
+    locale,
+    currency,
+    weekStarts,
+    paths: Object.fromEntries(entries),
+    modes,
+    default_mode: defaultMode,
+    density,
+    components: {
+      rail: { style: read("rail", "style", ["light", "dark"]) },
+      page: { inset: read("page", "inset", ["normal", "none"]) },
+      kpi_tiles: { layout: read("kpi_tiles", "layout", ["joined", "cards"]) },
+      segmented: { style: read("segmented", "style", ["joined", "pills"]) },
+      section_titles: { numbered },
+    },
+  };
+}
+
+function isModes(value: unknown): value is Brand["modes"] {
+  return (
+    Array.isArray(value) &&
+    value.length >= 1 &&
+    value.length <= 2 &&
+    value.every((mode) => mode === "light" || mode === "dark") &&
+    new Set(value).size === value.length
+  );
+}
+
+function isChoice(value: unknown): value is ThemeChoice {
+  return value === "light" || value === "dark" || value === "system";
+}
+
+function isDensity(value: unknown): value is Brand["density"] {
+  return value === "compact" || value === "comfortable";
+}
+
+/** The file for a role in the shown theme: its dark variant when the brand has one. */
+export function brandFile(
+  brand: Brand,
+  role: "logo" | "mark",
+  dark: boolean,
+): string | undefined {
+  return (dark ? brand.paths[`${role}_dark`] : undefined) ?? brand.paths[role];
+}
+
+export function applyBrand(brand: Brand): void {
+  const root = document.documentElement;
+  const { components } = brand;
+  root.setAttribute("data-corners", "round");
+  root.setAttribute("data-density", brand.density);
+  root.setAttribute("data-rail", components.rail.style);
+  root.setAttribute("data-page-inset", components.page.inset);
+  root.setAttribute("data-kpi-layout", components.kpi_tiles.layout);
+  root.setAttribute("data-segmented", components.segmented.style);
+  root.setAttribute(
+    "data-section-numbers",
+    String(components.section_titles.numbered),
+  );
+  configureTheme(brand.modes, brand.default_mode);
+}

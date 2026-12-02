@@ -1,0 +1,312 @@
+"""mb dev: the stack on this machine, in Docker."""
+
+from pathlib import Path
+from typing import Annotated
+
+import typer
+
+from metrics_book.commands import JsonOption, project_unusable
+from metrics_book.dev import DevError, stack
+from metrics_book.dev.images import CoreImageError
+from metrics_book.dev.process import Executor, SubprocessExecutor
+from metrics_book.dev.workspace import Workspace, locate
+from metrics_book.output import codes
+from metrics_book.output.refusal import RefusalError, refuse
+from metrics_book.output.result import Result, emit, refusing
+
+executor: Executor = SubprocessExecutor()
+
+CoreOption = Annotated[
+    Path | None,
+    typer.Option(
+        "--core",
+        help=(
+            "A checkout of the Metrics Book core to build the core's images from, "
+            "instead of the release this project's stack.yml pins."
+        ),
+    ),
+]
+
+app = typer.Typer(
+    no_args_is_help=True,
+    help=(
+        "Run the whole stack on this machine, in Docker. In a project it runs the "
+        "core's images at the version stack.yml pins; in the core's checkout it "
+        "builds them and runs examples/ecommerce. The compose project name and the "
+        "api's port come from a hash of the project's path, so several checkouts "
+        "run side by side. MB_DEV_PORT sets the port instead, for a tool that must "
+        "know it up front. MB_DEV_NAMESPACE gives parallel runs their own compose "
+        "name and port."
+    ),
+)
+
+
+DEV_CODES = (
+    codes.DEV_REFUSED,
+    codes.PROJECT_UNUSABLE,
+    codes.BUILD_CORE_VERSION_MISMATCH,
+    codes.BUILD_CORE_IMAGE_UNAVAILABLE,
+    codes.WAREHOUSE_DROPS_INVALID,
+)
+
+
+def stack_refused(error: DevError) -> RefusalError:
+    """The stack could not do what was asked: Docker, the images, a service."""
+    if isinstance(error, CoreImageError):
+        error.refusal.changed = error.changed + error.refusal.changed
+        return error.refusal
+    refusal = refuse(
+        codes.DEV_REFUSED,
+        str(error),
+        field=error.field,
+        value=error.value,
+        suggestion=error.suggestion,
+    )
+    refusal.changed = error.changed
+    return refusal
+
+
+def workspace_here(core: Path | None = None) -> Workspace:
+    try:
+        return locate(Path.cwd(), core)
+    except DevError as error:
+        raise project_unusable(error) from error
+
+
+def document(started: stack.Stack, **extra: object) -> dict[str, object]:
+    return {
+        "project_name": started.identity.project_name,
+        "port": started.identity.port,
+        "url": started.url,
+        "connector_url": started.connector_url,
+        **extra,
+    }
+
+
+@app.command()
+@refusing(
+    "dev up",
+    (
+        *DEV_CODES,
+        codes.DEV_REMOTE_TARGET,
+        codes.PROJECT_ASSIGNMENTS_RETIRED,
+        *codes.BRAND,
+        codes.SECRETS_CHECK,
+        codes.SECRETS_REFUSED,
+        *codes.CODEOWNERS_PARSE,
+        codes.SYNC_ADAPTER_UNREGISTERED,
+    ),
+)
+def up(
+    core: CoreOption = None,
+    json_output: JsonOption = False,
+    with_monitoring: Annotated[
+        bool,
+        typer.Option(
+            "--with-monitoring",
+            help=(
+                "Bootstrap local monitoring credentials and start the "
+                "restarts_only profile. Create the local textfiles folder "
+                "and empty .gitkeep when absent; JSON lists created paths in changed."
+            ),
+        ),
+    ] = False,
+) -> None:
+    """Build the images and start the stack, with the dev sign-in on and sample data.
+
+    Stage a pending dev admin with the local first-admin command.
+    Both dev sign-in locks are required. Startup never recovers initialized state.
+
+    Requests chain unless a run passed, is alive or a request remains untaken.
+    Sample data loads in the background; watch it with mb dev logs jobs.
+    A declared report_preview account gets a checkout-local throwaway key,
+    kept privately under .metrics_book/state/dev and delivered only to jobs.
+    A preview bootstrap refusal leaves previews off and reports how to enable them.
+
+    Needs Docker Engine 28 or newer. The secrets provider is `env`: the developer's
+    own keys for a source go in .env.local, which Git ignores, and the database
+    passwords are made for this checkout and kept under .metrics_book/state, which
+    Git ignores too. Prints the preview URL and the connector's URL: put its port
+    in place of <port> in .mcp.json (Claude Code), .codex/config.toml (Codex) and
+    .cursor/mcp.json (Cursor).
+
+    build.core_version_mismatch means stack.core differs from this mb's version.
+    build.core_image_unavailable means a core image is neither local nor available
+    from the registry. Use --core <path> to build from a core checkout.
+
+    --with-monitoring requires dev admin access and a monitoring service account
+    declared in access/. Configure Alertmanager's test receiver before
+    starting it: public settings in stack.yml monitoring:, receiver credentials
+    in .metrics_book/state/dev/receiver.env (gitignored, mode 0600; Alertmanager only).
+    Bootstrap never changes access declarations or prints a token.
+
+    Example: mb dev up --json
+    """
+    workspace = workspace_here(core)
+    try:
+        started = stack.up(workspace, executor, with_monitoring=with_monitoring)
+    except DevError as error:
+        raise stack_refused(error) from error
+    emit(
+        "dev up",
+        Result(
+            changed=started.changed,
+            details=document(
+                started,
+                images=started.images.environment(),
+                sample_data_request_id=started.sample_data_request_id,
+                sample_data_watch="mb dev logs jobs",
+                previews=started.previews,
+            ),
+        ),
+        json_output=json_output,
+        text=(
+            f"The stack {started.identity.project_name} is up.\n"
+            f"Preview: {started.url}\nConnector: {started.connector_url}"
+            + (
+                f"\nReport previews are off ({started.previews['code']}). "
+                f"{started.previews['suggestion']}"
+                if started.preview_refusal
+                else ""
+            )
+            + (
+                "\nSample data is loading. Watch it with mb dev logs jobs."
+                if started.sample_data_request_id
+                else ""
+            )
+        ),
+    )
+
+
+@app.command()
+@refusing("dev down", DEV_CODES)
+def down(json_output: JsonOption = False) -> None:
+    """Stop the stack and remove its containers. The database and the data stay.
+
+    Example: mb dev down --json
+    """
+    stopped = _stop(volumes=False)
+    emit(
+        "dev down",
+        Result(details=document(stopped, volumes_removed=False)),
+        json_output=json_output,
+        text=f"The stack {stopped.identity.project_name} is down; its data stays.",
+    )
+
+
+@app.command()
+@refusing("dev reset", DEV_CODES)
+def reset(json_output: JsonOption = False) -> None:
+    """Stop the stack and throw its data away: the database, the marts, the build.
+
+    Nothing asks first: the command is the confirmation.
+
+    Example: mb dev reset --json
+    """
+    stopped = _stop(volumes=True)
+    emit(
+        "dev reset",
+        Result(details=document(stopped, volumes_removed=True)),
+        json_output=json_output,
+        text=f"The stack {stopped.identity.project_name} is down, its data gone.",
+    )
+
+
+@app.command()
+@refusing("dev logs", DEV_CODES)
+def logs(
+    service: Annotated[
+        str, typer.Argument(help="A service of compose.yml, like api or jobs.")
+    ],
+    tail: Annotated[
+        int, typer.Option("--tail", min=1, help="How many of the last lines to show.")
+    ] = 200,
+    json_output: JsonOption = False,
+) -> None:
+    """Show the last lines a service wrote.
+
+    Example: mb dev logs api --tail 50 --json
+    """
+    workspace = workspace_here()
+    try:
+        text = stack.logs(workspace, executor, service, tail)
+    except DevError as error:
+        raise stack_refused(error) from error
+    emit(
+        "dev logs",
+        Result(details={"service": service, "log": text}),
+        json_output=json_output,
+        text=text.rstrip("\n"),
+    )
+
+
+@app.command()
+@refusing(
+    "dev run",
+    (
+        *DEV_CODES,
+        codes.DEV_STACK_STOPPED,
+        codes.DEV_CHAIN_RUNNING,
+        codes.DEV_PIPELINE_UNKNOWN,
+        codes.DEV_REMOTE_TARGET,
+        codes.DEV_REQUEST_ID_INVALID,
+        codes.DEV_RUN_FAILED,
+        codes.DEV_RUN_PENDING,
+        codes.DEV_RUN_STATUS_INVALID,
+        *codes.BRAND,
+    ),
+)
+def run(
+    pipeline: Annotated[str, typer.Argument(help="A runner job, usually chain.")],
+    wait: Annotated[
+        bool, typer.Option("--wait", help="Wait for the run and exit by its outcome.")
+    ] = False,
+    dry_run: Annotated[
+        bool, typer.Option("--dry-run", help="Show the job without requesting it.")
+    ] = False,
+    timeout: Annotated[
+        int,
+        typer.Option(
+            "--timeout",
+            min=1,
+            help="Seconds to wait with --wait; the run continues after timeout.",
+        ),
+    ] = 600,
+    json_output: JsonOption = False,
+) -> None:
+    """Request one job on this checkout's local dev stack.
+
+    Only the local stack is reachable. --wait reports measured rows, duration
+    and the failed step. A failure's detail is in `mb dev logs jobs`.
+    A second pending chain is refused; wait for the first to finish and retry.
+
+    Example: mb dev run chain --wait --json
+    """
+    workspace = workspace_here()
+    try:
+        details = stack.run_job(
+            workspace, executor, pipeline, wait=wait, dry_run=dry_run, timeout=timeout
+        )
+    except DevError as error:
+        raise stack_refused(error) from error
+    emit(
+        "dev run",
+        Result(details=details),
+        json_output=json_output,
+        text=(
+            f"Would run {pipeline} on the local dev stack."
+            if dry_run
+            else (
+                f"Run {details['run_id'] or details['request_id']}: "
+                f"{details['outcome']}"
+            )
+        ),
+    )
+
+
+def _stop(*, volumes: bool) -> stack.Stack:
+    workspace = workspace_here()
+    try:
+        return stack.down(workspace, executor, volumes=volumes)
+    except DevError as error:
+        raise stack_refused(error) from error

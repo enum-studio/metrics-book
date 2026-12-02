@@ -1,0 +1,211 @@
+@tag('label:returns')
+@tag('label:shopify')
+@tag('template:ecommerce@1')
+Model fct_orders_base__returns {
+  type: 'table'
+  label: 'Returns'
+  description: '''One row per return: an order line a customer sent back, with the units, the reason, how far the return has got and the value of the units at list price.'''
+  data_source_name: 'serve'
+  table_name: 'marts.fct_orders_base__returns'
+
+  dimension return_id {
+    label: 'Return ID'
+    type: 'text'
+    primary_key: true
+    description: '''Unique ID for the return.'''
+    definition: @sql {{ #SOURCE.return_id }};;
+  }
+  dimension order_id {
+    hidden: true
+    label: 'Order ID'
+    type: 'text'
+    description: '''Unique ID for the order the return came from. Defined as a term on fct_orders_base__orders.'''
+    definition: @sql {{ #SOURCE.order_id }};;
+  }
+  dimension order_line_id {
+    hidden: true
+    label: 'Order line ID'
+    type: 'text'
+    description: '''Unique ID for the order line sent back. Join to fct_orders_base__order_lines.'''
+    definition: @sql {{ #SOURCE.order_line_id }};;
+  }
+  dimension product_id {
+    hidden: true
+    label: 'Product ID'
+    type: 'text'
+    description: '''Unique ID for the product sent back. Join to dim_products_base__products.'''
+    definition: @sql {{ #SOURCE.product_id }};;
+  }
+  dimension variant_id {
+    hidden: true
+    label: 'Variant ID'
+    type: 'text'
+    description: '''Unique ID for the variant sent back. Join to dim_products_base__variants.'''
+    definition: @sql {{ #SOURCE.variant_id }};;
+  }
+  dimension order_created_date {
+    hidden: true
+    label: 'Order created date'
+    type: 'date'
+    description: '''The UTC day the order was placed, so a return counts against the order it came from.'''
+    definition: @sql {{ #SOURCE.order_created_date }};;
+  }
+  dimension is_sold_item {
+    hidden: true
+    label: 'Is sold item'
+    type: 'truefalse'
+    description: '''True when the order line is a sold item. False for gift cards and cancelled orders. Defined as a term on fct_orders_base__order_lines.'''
+    definition: @sql {{ #SOURCE.is_sold_item }};;
+  }
+  dimension return_requested_timestamp {
+    label: 'Return requested timestamp'
+    type: 'datetime'
+    description: '''When the customer asked to return, in UTC.'''
+    definition: @sql {{ #SOURCE.return_requested_timestamp }};;
+  }
+  dimension return_requested_date {
+    label: 'Return requested date'
+    type: 'date'
+    description: '''The UTC day the customer asked to return.'''
+    definition: @sql {{ #SOURCE.return_requested_date }};;
+  }
+  dimension return_received_timestamp {
+    label: 'Return received timestamp'
+    type: 'datetime'
+    description: '''When the return arrived at the warehouse, in UTC. Null until it is received.'''
+    definition: @sql {{ #SOURCE.return_received_timestamp }};;
+  }
+  @tag('term')
+  @tag('template:ecommerce@1')
+  dimension return_reason {
+    label: 'Return reason'
+    type: 'text'
+    description: '''
+      Why the customer sent the item back.
+
+      **Aliases:** Return reason, Reason for return
+      **Not the same as:** Refund reason (return, cancellation, goodwill), which is why money was paid back.
+      **Values:** size_too_small (the item ran small), size_too_large (the item ran large), not_as_described (differs from the shop's description), damaged (arrived damaged), changed_mind (the customer no longer wanted it), other (any other reason).
+    '''
+    definition: @sql {{ #SOURCE.return_reason }};;
+  }
+  dimension return_status {
+    label: 'Return status'
+    type: 'text'
+    description: '''How far it has got. Values: 'requested', 'in_transit', 'received', 'rejected'.'''
+    definition: @sql {{ #SOURCE.return_status }};;
+  }
+  @tag('term')
+  @tag('template:ecommerce@1')
+  dimension is_returned_item {
+    label: 'Is returned item'
+    type: 'truefalse'
+    description: '''
+      True when the return was received and accepted. One unit of returned_quantity is one returned item. False while the return is on its way and when it was rejected.
+
+      **Aliases:** Returned item, Returned unit, Item sent back
+      **Not the same as:** Refunded item, which was paid back for any reason, sent back or not. Cancelled order, which never shipped.
+    '''
+    definition: @sql {{ #SOURCE.is_returned_item }};;
+  }
+  @tag('term')
+  @tag('template:ecommerce@1')
+  dimension return_resolution {
+    label: 'Return resolution'
+    type: 'text'
+    description: '''
+      What the customer chose to get for the item sent back.
+
+      **Aliases:** Return resolution, Return outcome, Refund or exchange
+      **Not the same as:** Return status, which is how far the return has got. Refund reason, which is why money was paid back.
+      **Values:** refund (money back, paid once the return is received), exchange (another item, often another size, with no money back), store_credit (credit to spend later, with no money back).
+    '''
+    definition: @sql {{ #SOURCE.return_resolution }};;
+  }
+  dimension returned_quantity {
+    label: 'Returned quantity'
+    type: 'number'
+    description: '''Units sent back.'''
+    definition: @sql {{ #SOURCE.returned_quantity }};;
+  }
+  dimension returned_gross_sales_excl_vat_eur {
+    label: 'Returned gross sales excl VAT EUR'
+    type: 'number'
+    description: '''The list price of the returned units, excl VAT, in EUR. The line's gross sales per unit times returned_quantity.'''
+    definition: @sql {{ #SOURCE.returned_gross_sales_excl_vat_eur }};;
+  }
+  dimension return_costs_excl_vat_eur {
+    label: 'Return costs excl VAT EUR'
+    type: 'number'
+    description: '''What the return cost the shop, excl VAT, in EUR. Its share of the return label plus inspecting and restocking; 0 for a rejected return.'''
+    definition: @sql {{ #SOURCE.return_costs_excl_vat_eur }};;
+  }
+  dimension refunded_excl_vat_eur {
+    label: 'Refunded excl VAT EUR'
+    type: 'number'
+    description: '''Money paid back for the return, excl VAT, in EUR. 0 for an exchange, store credit or rejected return.'''
+    definition: @sql {{ #SOURCE.refunded_excl_vat_eur }};;
+  }
+  dimension time_to_refund_in_days {
+    label: 'Time to refund in days'
+    type: 'number'
+    description: '''Days from receiving the return to paying the refund. Null when nothing was paid back for it yet.'''
+    definition: @sql {{ #SOURCE.time_to_refund_in_days }};;
+  }
+
+  measure total_number_of_returned_items {
+    hidden: true
+    label: 'Total number of returned items'
+    type: 'number'
+    description: '''The units of sold items sent back, received and accepted: returns on their way and rejected ones left out.'''
+    definition: @aql sum(fct_orders_base__returns.returned_quantity) | where(fct_orders_base__returns.is_returned_item == true) | where(fct_orders_base__returns.is_sold_item == true) ;;
+  }
+
+  measure total_number_of_size_returned_items {
+    hidden: true
+    label: 'Total number of size returned items'
+    type: 'number'
+    description: '''The units of sold items sent back, received and accepted, because they ran too small or too large.'''
+    definition: @aql sum(fct_orders_base__returns.returned_quantity) | where(fct_orders_base__returns.return_reason in ['size_too_small', 'size_too_large']) | where(fct_orders_base__returns.is_returned_item == true) | where(fct_orders_base__returns.is_sold_item == true) ;;
+  }
+
+  measure total_return_costs_excl_vat {
+    hidden: true
+    label: 'Total return costs excl VAT'
+    type: 'number'
+    description: '''What returns of sold items cost the shop in return labels and handling, excl VAT, in EUR, on the day of the order they came from.'''
+    definition: @aql sum(fct_orders_base__returns.return_costs_excl_vat_eur) | where(fct_orders_base__returns.is_sold_item == true) ;;
+  }
+
+  measure total_refunded_value_of_returns_excl_vat {
+    hidden: true
+    label: 'Total refunded value of returns excl VAT'
+    type: 'number'
+    description: '''The money paid back for returned sold items, excl VAT, in EUR: exchanges and store credit pay nothing back.'''
+    definition: @aql sum(fct_orders_base__returns.refunded_excl_vat_eur) | where(fct_orders_base__returns.is_sold_item == true) ;;
+  }
+
+  measure number_of_returns_received {
+    hidden: true
+    label: 'Number of returns received'
+    type: 'number'
+    description: '''The returns of sold items received and accepted: returns on their way and rejected ones left out.'''
+    definition: @aql count(fct_orders_base__returns.return_id) | where(fct_orders_base__returns.is_returned_item == true) | where(fct_orders_base__returns.is_sold_item == true) ;;
+  }
+
+  measure number_of_returns_exchanged {
+    hidden: true
+    label: 'Number of returns exchanged'
+    type: 'number'
+    description: '''The returns of sold items received and resolved as an exchange.'''
+    definition: @aql count(fct_orders_base__returns.return_id) | where(fct_orders_base__returns.return_resolution == 'exchange') | where(fct_orders_base__returns.is_returned_item == true) | where(fct_orders_base__returns.is_sold_item == true) ;;
+  }
+
+  measure median_time_to_refund_in_days {
+    hidden: true
+    label: 'Median time to refund in days'
+    type: 'number'
+    description: '''The middle number of days from receiving a return of a sold item to paying its refund, over the returns paid back.'''
+    definition: @aql median(fct_orders_base__returns.time_to_refund_in_days) | where(fct_orders_base__returns.is_sold_item == true) ;;
+  }
+}

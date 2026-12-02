@@ -1,0 +1,115 @@
+month_dimension: dim_ecommerce_high_level__dates.calendar_date
+roots: [total_expected_contribution_profit_excl_vat, total_net_sales_excl_vat]
+edges:
+  - parent: total_expected_contribution_profit_excl_vat
+    operator: sum
+    children:
+      - { metric: total_expected_contribution_before_marketing_excl_vat }
+      - { metric: total_marketing_spend_excl_vat, sign: -1 }
+  - parent: total_expected_contribution_before_marketing_excl_vat
+    operator: sum
+    children:
+      - { metric: total_gross_profit_excl_vat }
+      - { metric: total_shipping_revenue_excl_vat }
+      - { metric: total_order_costs_excl_vat, sign: -1 }
+      - { metric: total_return_costs_excl_vat, sign: -1 }
+      - { metric: total_expected_return_losses_excl_vat, sign: -1 }
+  - parent: total_gross_profit_excl_vat
+    operator: sum
+    children:
+      - { metric: total_net_sales_on_order_lines_excl_vat }
+      - { metric: total_cost_of_goods_sold_excl_vat, sign: -1 }
+  - parent: total_net_sales_excl_vat
+    operator: sum
+    children:
+      - { metric: total_net_sales_before_refunds_excl_vat }
+      - { metric: total_refunds_excl_vat, sign: -1 }
+  - parent: total_net_sales_before_refunds_excl_vat
+    operator: sum
+    children:
+      - { metric: total_gross_sales_excl_vat }
+      - { metric: total_discounts_excl_vat, sign: -1 }
+  - parent: total_net_sales_before_refunds_excl_vat
+    operator: product
+    children:
+      [{ metric: number_of_orders }, { metric: average_order_value_excl_vat }]
+  - parent: total_discounts_excl_vat
+    operator: sum
+    children:
+      [
+        { metric: total_markdowns_excl_vat },
+        { metric: total_promotional_discounts_excl_vat },
+      ]
+  - parent: average_order_value_excl_vat
+    operator: product
+    children:
+      [
+        { metric: average_number_of_items_per_order },
+        { metric: average_sales_price_excl_vat },
+      ]
+  - parent: total_marketing_spend_excl_vat
+    operator: product
+    children:
+      [
+        { metric: customer_acquisition_cost_excl_vat },
+        { metric: number_of_new_customers },
+      ]
+  - parent: total_gross_profit_excl_vat
+    operator: product
+    children:
+      [
+        { metric: gross_margin_rate },
+        { metric: total_net_sales_on_order_lines_excl_vat },
+      ]
+  - parent: total_expected_contribution_profit_excl_vat
+    operator: product
+    children:
+      [
+        { metric: expected_contribution_margin_rate },
+        { metric: total_net_sales_excl_vat },
+      ]
+  - parent: number_of_orders
+    operator: influences
+    children:
+      [
+        { metric: number_of_sessions },
+        { metric: conversion_rate },
+        { metric: number_of_new_customers },
+        { metric: returning_customer_rate },
+      ]
+  - parent: returning_customer_rate
+    operator: influences
+    children:
+      [
+        { metric: repeat_purchase_rate_within_90_days },
+        { metric: cohort_retention_rate },
+        { metric: median_time_to_ship_in_hours },
+      ]
+  - parent: total_expected_contribution_profit_excl_vat
+    operator: influences
+    children:
+      - { metric: marketing_efficiency_ratio }
+      - { metric: acquisition_marketing_efficiency_ratio }
+      - { metric: acquisition_cost_payback_period_in_months }
+      - { metric: total_first_order_contribution_profit_excl_vat }
+  - parent: total_gross_profit_excl_vat
+    operator: influences
+    children:
+      - { metric: return_rate_items }
+      - { metric: return_rate_value }
+      - { metric: markdown_rate }
+      - { metric: average_365_day_gross_profit_per_new_customer_excl_vat }
+      - { metric: latest_total_stock_value_at_cost_excl_vat }
+      - { metric: gross_margin_return_on_inventory }
+  - parent: total_net_sales_excl_vat
+    operator: influences
+    children:
+      - { metric: average_net_sales_per_session_excl_vat }
+      - { metric: total_new_customer_net_sales_excl_vat }
+      - { metric: share_of_net_sales_from_returning_customers }
+      - { metric: share_of_net_sales_at_full_price }
+      - { metric: average_90_day_net_sales_per_new_customer_excl_vat }
+      - { metric: sell_through_rate }
+      - { metric: full_price_sell_through_rate }
+      - { metric: latest_share_of_variants_out_of_stock }
+      - { metric: total_estimated_lost_net_sales_excl_vat }

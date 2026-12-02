@@ -1,0 +1,175 @@
+---
+// Govern, Access: who may read each dataset. Every claim traces to the code:
+// the reader rules are the project's access/policies/dataset_readers.yaml
+// (apps/cli/src/metrics_book/assets/project/access/policies/), a domain's
+// restricted flag is access/domains.yml (project/domains.py), people's roles
+// are database state changed through People or mb access with an access:write
+// grant of at most one hour (docs/decisions/people_access.md), service
+// accounts and MCP sign-in are docs/concepts/security.md, row rules are
+// docs/guides/access-policies.md, and the policy tests run strict in mb check.
+import AccessGate from "../../components/AccessGate.astro";
+import Closing from "../../components/Closing.astro";
+import Page from "../../components/Page.astro";
+import CardGrid from "../../components/product/CardGrid.astro";
+import Faq from "../../components/product/Faq.astro";
+import FeatureRow from "../../components/product/FeatureRow.astro";
+import FeatureRows from "../../components/product/FeatureRows.astro";
+import Follow from "../../components/product/Follow.astro";
+import Lead from "../../components/product/Lead.astro";
+import ProductHero from "../../components/product/ProductHero.astro";
+import SecurityGrid from "../../components/product/SecurityGrid.astro";
+import Shot from "../../components/product/Shot.astro";
+import SmallFeature from "../../components/product/SmallFeature.astro";
+import WorksWith from "../../components/product/WorksWith.astro";
+import { LINKS } from "../../links";
+
+const title = "Access: who reads each dataset | Metrics Book";
+const description =
+  "People sign in as themselves and an agent asks as the person using it. Cerbos checks every request against policies in your git repository before any data is read.";
+
+const domains = `customers:
+  owner: data@example.com
+profit:
+  owner: data@example.com
+  <b>restricted: true</b>`;
+
+const readers = `derivedRoles:
+  name: dataset_readers
+  definitions:
+    - name: <b>open_reader</b>
+      parentRoles: [viewer]
+      condition: ...
+        - expr: ... &&
+            R.attr.restricted == false
+    - name: <b>domain_reader</b>
+      parentRoles: ["*"]
+      condition: ...
+        - expr: R.attr.domain
+            + "_viewer" in P.roles`;
+
+const assign = `<span class="p">$</span> mb login --scopes access:write
+<span class="p"># one hour at most, no refresh</span>
+<span class="p">$</span> mb access assignments create \\
+    --email sam@example.com \\
+    --provider google \\
+    --role profit_viewer --json`;
+
+const rows = `permission partner_units {
+  field: r(partners.business_unit)
+  operator: <b>'matches_user_attribute'</b>
+  value: 'business_units'
+}`;
+
+const accounts = `- name: <b>report_preview</b>
+  owner: data@example.com
+  roles: [viewer]
+  credential_kinds: [<b>key_pair</b>]
+  max_key_age_days: 90`;
+
+const tests = `<span class="p">$</span> mb check --all --json
+<span class="p"># runs access/tests/*_test.yaml
+# in the pinned Cerbos: strict,
+# no network. A skipped or empty
+# suite fails.</span>`;
+
+const faq = [
+  {
+    q: "Does an agent hold a warehouse key?",
+    a: "No. It signs in over MCP with OAuth as the person using it, and gets what that person may see. Nothing is granted until the person presses Allow on a screen that names the client.",
+  },
+  {
+    q: "Who can change who sees what?",
+    a: "Admins, in People or with <code>mb access</code>, signed in as themselves. From the CLI a change needs its own <code>access:write</code> grant, for at most one hour with no refresh. A read login, a service account, an API key or an MCP token cannot change access.",
+  },
+  {
+    q: "Do I redeploy when someone joins?",
+    a: "No. People's roles are kept in the app database and looked up on every request, so a new assignment counts on their next request. Policies change in git and ship with the next deploy.",
+  },
+  {
+    q: "What does someone see when they ask for a dataset they may not read?",
+    a: `The same answer as for a dataset that does not exist. The <a href="${LINKS.securityModel}">security model</a> has the rest.`,
+  },
+  {
+    q: "Can an admin check what someone else sees?",
+    a: "Yes, with View as in People. It works only in the browser, is read only, never targets another admin and ends after 15 minutes. Both people are on record.",
+  },
+];
+---
+
+<Page title={title} description={description} path={LINKS.governAccess}>
+  <ProductHero
+    eyebrow="Access"
+    title="Access control for every dataset, in files you review"
+    cta={{ label: "Start with the quickstart", href: LINKS.quickstart }}
+    link={{ label: "Read the access guide", href: LINKS.accessPolicies }}
+  >
+    People sign in as themselves, and an agent asks as the person using it. Cerbos checks each request before any data is read.
+    <Shot
+      slot="show"
+      shot="access"
+      eager
+      alt="The Customers dataset's Access tab in the live demo: you can read it, its domain is customers, and Customer email, tagged pii, is hashed for you."
+    />
+    <div class="card file" slot="show">
+      <p class="file-name">access/domains.yml, with profit restricted</p>
+      <pre tabindex="0" aria-label="access/domains.yml, with profit restricted" set:html={domains} />
+    </div>
+  </ProductHero>
+
+  <Lead id="decide" title="Every question is checked before it reaches your data">
+    An agent asks as the person using it, Cerbos decides, and the decision is logged before any answer goes out.
+    <Follow slot="thread"><code>total_net_sales_excl_vat</code> is Net sales below: pick who asks for it</Follow>
+    <AccessGate slot="show" />
+  </Lead>
+
+  <FeatureRows id="how" title="Rules in git, enforced on every request">
+    <FeatureRow title="Restrict a domain to its team" id="domains">
+      A viewer reads every open domain, and a restricted one needs its own <code>&lt;domain&gt;_viewer</code> role.
+      <div class="card file" slot="show">
+        <p class="file-name">access/policies/dataset_readers.yaml, shortened</p>
+        <pre tabindex="0" aria-label="access/policies/dataset_readers.yaml, shortened" set:html={readers} />
+      </div>
+    </FeatureRow>
+    <FeatureRow title="Assign roles in People or mb" id="people">
+      An admin matches an email, a company domain or a sign-in group to roles, and the change goes on record.
+      <div class="term" slot="show">
+        <pre tabindex="0" aria-label="Giving a role from the CLI" set:html={assign} />
+      </div>
+    </FeatureRow>
+    <FeatureRow title="Limit rows to what someone covers" id="rows">
+      Assign a rep's business units in People, and the API checks that filter in the compiled query.
+      <div class="card file" slot="show">
+        <p class="file-name">a dataset's AML</p>
+        <pre tabindex="0" aria-label="A row permission in a dataset's AML" set:html={rows} />
+      </div>
+    </FeatureRow>
+    <FeatureRow title="Give each tool its own account" id="accounts">
+      A report or a script signs in as a service account declared in git, with a key pair and 10-minute tokens.
+      <div class="card file" slot="show">
+        <p class="file-name">access/service_accounts.yml</p>
+        <pre tabindex="0" aria-label="access/service_accounts.yml" set:html={accounts} />
+      </div>
+    </FeatureRow>
+    <FeatureRow title="Test every policy before it ships" id="tests">
+      Cerbos tests sit beside the policies, and <code>mb check</code> runs them strict, with no network.
+      <div class="term" slot="show">
+        <pre tabindex="0" aria-label="Running the policy tests" set:html={tests} />
+      </div>
+    </FeatureRow>
+  </FeatureRows>
+
+  <CardGrid id="more" columns={4}>
+    <SmallFeature icon="team" title="Sign in as the person">An agent connects over MCP with OAuth, as its user.</SmallFeature>
+    <SmallFeature icon="lock" title="Hide what someone may not read">A refused dataset answers like one that does not exist.</SmallFeature>
+    <SmallFeature icon="clock" title="Expire invites after seven days">An invite needs a verified sign-in to become active.</SmallFeature>
+    <SmallFeature icon="check" title="Look up roles on every request">Roles are never kept in a token, so a change counts on the next request.</SmallFeature>
+  </CardGrid>
+
+  <WorksWith items={["Cerbos", "Postgres", "Claude Code", "Codex", "Cursor"]} />
+
+  <SecurityGrid />
+
+  <Faq items={faq} />
+
+  <Closing />
+</Page>

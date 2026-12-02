@@ -1,0 +1,54 @@
+# template: ecommerce@1
+page: Customer retention
+filters:
+  - period
+  - compare
+sections:
+  - blocks:
+      - kpi_tiles:
+          query_together: true
+          metrics:
+            - number_of_active_customers
+            - number_of_returning_customers
+            - returning_customer_rate
+            - repeat_purchase_rate_within_90_days
+  - title: New and returning customers
+    blocks:
+      - trend:
+          grain: month
+          metrics:
+            - number_of_returning_customers
+            - number_of_new_customers
+            - returning_customer_rate
+            - average_number_of_orders_per_customer
+            - share_of_orders_with_identified_customer
+  - title: Retention by months since the first order
+    blocks:
+      - prose:
+          text: Each row compares customers who have had time to reach that month. Sales retention uses the cohort's first-order month as its starting point.
+      - table:
+          rows: fct_ecommerce_high_level__cohort_months.months_since_first_order
+          columns:
+            - metric: cohort_retention_rate
+              bar: true
+            - cohort_net_sales_retention_rate
+  - title: Repeat purchases and customer value
+    blocks:
+      - trend:
+          grain: month
+          annotations: false
+          metrics:
+            - repeat_purchase_rate_within_90_days
+            - repeat_purchase_rate_within_365_days
+            - median_days_to_second_order
+            - average_90_day_net_sales_per_new_customer_excl_vat
+            - average_365_day_net_sales_per_new_customer_excl_vat
+            - average_365_day_gross_profit_per_new_customer_excl_vat
+  - title: New customers against plan
+    blocks:
+      - trend:
+          grain: month
+          annotations: false
+          metrics:
+            - plan_variance_of_number_of_new_customers
+            - plan_number_of_new_customers

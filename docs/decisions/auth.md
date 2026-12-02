@@ -1,0 +1,652 @@
+# Sign-in and sessions
+
+## Bound Cerbos decisions before sending them
+
+Each authorizer admits 8 calls, queues at most 512 more in arrival order,
+and refuses a full queue immediately with `AuthorizerUnavailable` (503).
+Waiting expires after 10 seconds without sending a call. The existing 2-second
+decision deadline starts at admission. Every exit releases the slot. There is
+no decision cache. Production creates one authorizer per api process.
+
+Measured 2026-11-02 on Node 24.20.0, Cerbos 0.57.0, the example policies,
+and compose's 0.5 CPU / 256 MiB limit: 369 calls of 50 resources each gave
+101 calls/s serially, 127 at concurrency 8, and 127 at 16, for `viewer`.
+At 8 the slowest call took 107 ms; Cerbos used 1.51 CPU seconds in 2.91
+seconds, against Node's 0.37 CPU seconds. Cerbos's CPU quota limits throughput.
+The SDK uses HTTP fetch on port 3592, not an HTTP/2 client; Cerbos's internal
+HTTP-to-gRPC gateway can still report gRPC cancellation. At 369 concurrent
+calls, 159 timed out. Admin measurements gave 122 calls/s at concurrency 8.
+
+One real template describe (`ecommerce_sales`, 8 datasets) made 2 Cerbos calls:
+one decision and one visibility batch. Five viewer describes took 860 ms cold
+and 49-62 ms warm, including anfra and Postgres; Cerbos took 7-10 ms total.
+Eight active calls keep throughput near its plateau with ample deadline margin.
+The queue fits the 369-call burst; 512 calls drain in about 4 seconds at this
+rate, leaving margin inside the 10-second wait. These are measurements, not a
+latency guarantee. Queueing happens before database checkout in describe and
+catalog reads, after rate-count statements have released their connections.
+
+Visibility submits all batches together and refuses the whole list on any
+failure. Each batch has its own bounded wait and decision deadline, not a
+shared 2-second list deadline. The concurrency test still proves submission
+overlaps, rather than multiplying a slow batch's delay by the batch count.
+Stops being right: multiple authorizers or api replicas share one Cerbos,
+its CPU limits or policies change, or measured queue drain approaches 10 seconds.
+Remeasure before changing these limits; sustained floods can deny service but
+cannot turn a missing decision into an allow.
+
+## Session tokens are stored raw
+
+**Better Auth keeps each session's token in `session.token` as it is, not as
+a digest.** This departs from the spec's line on tokens and credentials
+("digests or public keys only at rest"). Martin approved it on 10 November
+2026, in the Phase 8 pull request.
+
+It holds because no way in accepts the token alone. The session cookie
+carries the token with an HMAC of it under `AUTH_SECRET`, and Better Auth
+reads no session from a cookie whose signature fails. The bearer plugin, the
+one way Better Auth takes a token from the `Authorization` header, is not
+installed. `src/auth/dev-sign-in_security_test.ts` proves it: the raw token
+from the table, sent as a bearer or as an unsigned cookie, gets 401 from
+`/api/auth/list-sessions`, and the signed cookie gets 200. Someone who reads
+the table therefore also needs `AUTH_SECRET` to use a token.
+
+Better Auth 1.7.12 has no option to hash session tokens. Holds until it gets
+one, or until the bearer plugin or any other way to present a token is added:
+that change must take the signature too (`requireSignature: true` on the
+bearer plugin), or store digests.
+
+Since migration 0036 the backup role cannot read `session`, so a backup
+holds no token. Impersonation adds one more raw token: the admin's own
+session token, inside the signed, httpOnly `admin_session` cookie, so that
+returning restores the admin's session. The browser already holds a raw token
+in the session cookie, so this cookie exposes nothing new. Martin approved it
+on 10 November 2026 with the stored token.
+
+## AUTH_SECRET also keys the opaque dbt test ids
+
+The model tests route shows a test whose details a reader may not see under
+an opaque id: an HMAC of dbt's id under a key derived from `AUTH_SECRET` by
+HKDF with the label "metrics-book model test ids"
+(`apps/api/src/services/model-tests.ts`, `modelTestIdKey`). The key is never
+stored. Whoever holds `AUTH_SECRET` can confirm guessed test arguments behind
+those ids. Holds while those ids carry nothing a holder of `AUTH_SECRET`
+could not already read with the token issuer's signing key it decrypts.
+
+## What a sign-in proves, and how long it holds
+
+The access check reads facts that each sign-in writes onto the user row
+(`email_verified_at_sign_in`, `domain_verified`, `groups`, `provider`), never
+Better Auth's `emailVerified`: Better Auth keeps that one true once set for
+an address, whatever a later sign-in says. Better Auth also rewrites `email`
+at every sign-in, verified or not. So a row is made, and an address is
+taken, only when the provider verified that address in that sign-in: a
+`user.create.before` hook and a `user.update.before` hook both refuse
+otherwise, and the person is told why. The row keeps the old address. The
+email column is unique, so an unverified address on a row would lock its real
+owner out of signing in for good. **The identity provider must therefore send
+`email_verified: true` in the ID token**, or nobody signs in through it. A
+rename to an address another person holds is refused in a sentence too
+(`validateUserInfo`, which sees the person's id before any write).
+
+- **Sessions last one day and never slide** (`expiresIn` 86400,
+  `disableSessionRefresh`). The facts are written at sign-in, so a session
+  that slid for a week would outlive a removed rule or a dropped group.
+- **A rule that names an address names a provider too.** The example
+  project's dev rule says `provider: dev`. The address alone proves nothing,
+  because any provider can assert any address as verified.
+- **At most 256 groups**, refused with a sentence before the write for a new
+  person and an existing one alike.
+- **`POST /sign-in` refuses `Sec-Fetch-Site: cross-site`** with a 403, so
+  another site cannot start a sign-in for a visitor.
+
+### Microsoft
+
+Entra's `email` comes from the `mail` attribute, which a tenant admin can set
+to any domain, and a B2B guest carries the resource tenant's `tid`. The email
+and the domain are verified only when `tid` is the configured tenant,
+`xms_edov` is `true` and `acct` is `0` (a member). A token without those
+claims proves neither, so nothing that needs a verified email or domain
+matches. A missing `acct` counts as a guest, because the claim cannot rule
+one out.
+
+**The operator must add the `xms_edov` and `acct` optional claims to the ID
+token in the app registration** (Token configuration, Add optional claim,
+ID). Without them no Microsoft sign-in matches an email or domain rule.
+
+## The OIDC issuer is not fetched through the guarded fetcher
+
+**This departs from `docs/security/agents.md` section 4 and threat model B6,
+which send every outbound request through the guarded fetcher. Martin
+approves it in the pull request that brings it.**
+
+OIDC_ISSUER is the operator's own configuration, never a client's, and an
+identity provider inside the cluster legitimately sits at a private address,
+which the guarded fetcher refuses. So `src/auth/oidc-discovery.ts` calls
+`fetch` itself, and semgrep's rule for `fetch` excludes that one file and
+says why. These bounds stand in for the guard:
+
+- At start-up the api fetches the discovery document and the key set once,
+  each with a 10 s deadline, a 1 MiB cap and no redirects. It refuses to
+  start unless `issuer` equals OIDC_ISSUER and the authorization, token and
+  `jwks_uri` endpoints are https. Plain http passes only for a loopback host
+  when NODE_ENV is development or test.
+- The authorization and token endpoints it checked are handed to Better Auth
+  as given, so those are the ones used.
+- **Better Auth 1.7.12 verifies ID tokens only with the issuer and keys of
+  its own discovery**, which it fetches with no deadline and follows
+  redirects for. That copy cannot be replaced, so it is held to the checked
+  one before the api serves anything: it must be built within 10 s, name the
+  checked issuer, and hold a key set, fetched at that moment, equal to the
+  checked one. Otherwise the api refuses to start. After start-up, Better
+  Auth refetches the keys from its copy of the URL with jose's 5 s timeout,
+  and checks every ID token's issuer, audience and nonce.
+- The URL is never client-chosen: no runtime provider registration.
+- Sign-out ends only the api's own session (`disableProviderLogout`): the
+  provider's `end_session_endpoint` is neither compared nor checked, so it is
+  never followed.
+
+What does not hold: the token exchange has no deadline. That is Better
+Auth's, and it predates this issue. A key set that rotates between the check
+and the confirmation stops start-up, and a restart fixes it.
+
+The exception is this one issuer. Everything else the api fetches still goes
+through the guarded fetcher.
+
+## The OAuth provider for MCP clients
+
+Better Auth's OAuth provider through its MCP plugin, with Client ID Metadata
+Documents and the jwt plugin. Resources are `<PUBLIC_BASE_URL>/api/mcp` and
+`/api/v1`; every `resource` on an authorize or token request must be exactly
+one of them, and a client is linked only to `/api/mcp`.
+
+- **Only public clients register** (`token_endpoint_auth_method: none`). A
+  before-hook on `/oauth2/register` refuses a back-channel logout address,
+  keys (`jwks`, `jwks_uri`), post-logout redirects, any other
+  authentication method and `require_pkce: false`. Better Auth fetches a
+  `jwks_uri` and POSTs logout tokens with the global `fetch`, past the
+  guarded fetcher, so a confidential client would reopen the request forgery
+  the guarded fetcher closes. Migration 0007 (a new file, because 0006 may
+  have run) adds `CHECK (backchannel_logout_uri IS NULL)`, beside the check
+  that refuses `skip_consent`.
+- **Connectors re-authorize once a day.** A refresh token is only as good as
+  the session it came from: the token endpoint refuses `invalid_grant` when
+  that session is signed out, deleted or past its 24 h. So sign-out cuts a
+  client off within the access token's hour, and the daily sign-in is when
+  the facts a sign-in proved (verified email, domain, groups) are read again;
+  they are never more than a day old. With a remembered consent the client
+  re-authorizes silently while the person has a live session. An admin ends
+  a grant at once with the revoke below.
+- **The metadata says only what runs.** No `openid` scope (MCP needs no ID
+  token; with it Better Auth adds its userinfo URL as a second audience and
+  advertises OIDC features this server lacks). The two well-known documents
+  are cut to an allowlist of keys, with `none` as the only
+  `token_endpoint_auth_methods_supported`.
+- **A URL `client_id` is not resolved before a sign-in.** An authorize
+  request for one, with no session, is answered with a redirect to
+  `/sign-in?return=<the request's own /api/auth/oauth2/authorize address>`:
+  no fetch, no client row, and nothing signed. The return address is
+  unsigned and trusted with nothing: `POST /sign-in` hands it to Better Auth
+  as `callbackURL` only if it starts with that authorize path (Better Auth
+  checks `callbackURL` against its trusted origins too, and refuses an
+  off-origin or protocol-relative one with a 403; both are tested). After
+  sign-in the browser asks again with a session, and the provider resolves
+  the client, checks the redirect URI and signs the consent query itself.
+  An earlier version signed the query before any of that, so `/consent`
+  trusted a request nobody had validated; there is no replicated signer now.
+  `/consent` accepts only the provider's own signature.
+- **Registration rows with no credential are not cleaned up yet.** A client
+  row with no consent on it is never removed. The per-origin fetch policy is
+  lowered to what one real client needs (2 in flight and 6 a minute for an
+  origin), and a signed-in person (one a rule names) or dynamic
+  registration's rate limit (5 a minute for an address) bounds how many are
+  made. A cleanup job is owed before launch.
+- **The consent page** shows a client's name capped at 64 characters, without
+  control or bidi characters, inside `<bdi>`.
+
+What does not hold, yet:
+
+- **One EdDSA signing key**, encrypted in `jwks` under `AUTH_SECRET`. Changing
+  `AUTH_SECRET` makes the key unreadable and signing fails. A rotation plan
+  (a second key, a grace period) is owed. Storing a private key departs from
+  rule 7 (digests or public keys only); Martin approved the exception on
+  11 November 2026, and rule 7 names it.
+- **A consent never expires and is not bound to a redirect URI.** A CIMD
+  client that changes its `redirect_uris` keeps the consent it was given
+  until an admin revokes it.
+
+## Verifying access tokens, and the MCP connector
+
+`src/auth/authenticate.ts` turns a request into a `Principal`; `/api/mcp`
+(`src/mcp/endpoint.ts`) is behind it. The connector takes a Bearer access
+token only, never the session cookie: a cookie is ambient, and the connector
+has no CSRF defence of its own beyond the Origin check below.
+
+- **Each check is a named call.** `jose.jwtVerify` does the signature with
+  `algorithms: ["EdDSA"]`, `issuer`, `audience` (the route's resource URL,
+  never the base URL), `typ: "at+jwt"`, `exp` with a 5 s leeway, and
+  `maxTokenAge` of the access token's hour, with `exp` and `iat` required.
+  Our own code adds: `aud` is one string, `exp - iat` is at most an hour, and
+  `azp`, `sid`, `scope` and `sub` are strings.
+- **Every request is checked against the database too**, not only the
+  signature: the client named by `azp` must exist and not be disabled, the
+  session named by `sid` must be live and belong to `sub`, and the person's
+  row must still be named by a rule. A sign-out, a deleted client or a
+  removed rule therefore stops the token at its next request, not at the end
+  of its hour. Any failure is the same 401 `invalid_token`, so a refusal does
+  not say whether a person exists. `insufficient_scope` (403) is decided last.
+- **Keys come from Postgres, not over HTTP.** The `jwks` table is read in
+  process and kept for 60 s. A `kid` the cache has not seen reloads it, at
+  most once every 5 s, so a new key verifies within seconds of its first use.
+  Reads are single-flight: requests that arrive while one is under way wait
+  for it, so any burst of junk key ids costs one query, and a stream of them
+  at most one per 5 s (tested with 50 at once). A key removed from the
+  table stops verifying within 60 s. Keys retired more than an access token's
+  life ago are left out: Better Auth publishes a retired key for 30 days, and
+  that must not stretch a token's life. A token with no readable header or
+  `kid` is refused before any database work.
+- **Origin and Host.** A present `Origin` other than the public origin is a
+  403 before the token is looked at (MCP transport spec), and the SDK's
+  `enableDnsRebindingProtection` allows only the public `Host`, compared
+  exactly. The reverse proxy must pass `Host` through unchanged: Caddy does by
+  default, nginx needs `proxy_set_header Host $host;` beside `proxy_pass`. No CORS is served, so no browser page of
+  another site can read an answer; a browser-based MCP client cannot work.
+- **No bearer sent is not an invalid token.** Another scheme or an empty
+  `Bearer ` gets a plain challenge without `error="invalid_token"` (RFC 6750).
+- **Metadata.** Only `/.well-known/oauth-protected-resource/api/mcp` is
+  served (RFC 9728); the bare name would have to name the origin as its
+  resource. The 401 challenge points at the served one. `/api/mcp/` with a
+  trailing slash is a 404.
+- **Stateless.** Each POST is its own SDK server and transport; GET and DELETE
+  are 405. MCP protocol 2025-11-25 is what SDK 1.32.2 negotiates: an
+  `initialize` naming 2026-07-28 is answered with 2025-11-25, and a later
+  `Mcp-Protocol-Version: 2026-07-28` header would get a 400 from the SDK.
+- **Phase 5 tools must never log `extra.requestInfo`.** It holds the raw
+  Authorization header, so it would put the access token in a log.
+- **People's access is database state.** Admission and every credential read
+  resolve current grants through SQL. Revocation takes effect on the next
+  request. Service-account declarations remain in the image and load at start.
+- **Not done yet:** a rate limit on `/api/mcp`.
+
+## Ending a connection
+
+`DELETE /api/v1/admin/connections/:id` ends an OAuth grant or a CLI sign-in
+in one transaction: the consent, the token rows, the pending codes, and an
+`oauth_revocation` row written last. The threat model (B1) has the full
+rules; these are the choices behind them.
+
+- **The consent is the boundary, the revocation row the backstop.** Better
+  Auth keeps pending codes in `verification`, tied to nothing
+  (better-auth#11318), so a code read just before the revoke can still be
+  redeemed after it. An access token therefore works only while a consent
+  made no later than the token exists. A token from a raced code fails
+  however late it is redeemed, and approving the client again does not
+  revive it. Stops being right: when Better Auth ties codes to the consent
+  and deletes them with it, the consent check at each request could go.
+- **One 5 s margin.** A token issued up to `revoked_at` plus 5 s
+  (`CLOCK_TOLERANCE_SECONDS`) is refused. It is the one stated clock skew
+  limit between api instances and Postgres, the same 5 s as the token
+  verifier's `exp` leeway. Stops being right: if instances run on hosts
+  whose clocks may drift further apart, which one VM does not.
+- **The CLI has no consent, and needs none.** Its tokens are bound to the
+  approving session (`sid`), and a device exchange takes its issue time in
+  the same step as it claims the code. In Better Auth 1.7.12 that is
+  `redeemDeviceCode` (device-authorization `routes.mjs`) and the first line
+  of `createUserTokens`. A held exchange therefore carries an issue time from
+  before the revoke, and the revocation row refuses it. **On any Better Auth
+  upgrade, read those two places again**: a database wait between the claim
+  and the issue time would reopen the race, and the test holds the exchange
+  only after the issue time is set.
+- **Every check runs on the deadlined pool** and answers 503 when it cannot
+  read, so a stalled database refuses rather than waves a token through.
+  The refresh grant's check still surfaces as Better Auth's 500; it refuses
+  either way.
+- **`api_rw` may delete a consent.** That grant exists for the revoke alone;
+  the earlier test that refused it was replaced by one that proves the
+  revoke. Stops being right: a `SECURITY DEFINER` function for the revoke
+  would let the grant go, if a second deleter of consents ever appears.
+
+## Service account credentials
+
+Key pairs and API keys (threat model B1) share these choices.
+
+- **The database clock dates a key.** `api_rw` may not write `created_at`,
+  so a caller that bypasses the handler cannot back-date a key past its age
+  limit.
+- **Removing a declaration revokes its keys, disabling first.** One
+  transaction disables the account, which waits for any key insert in
+  flight, then revokes the keys in a statement of its own that sees that
+  insert. A key also counts only when made after the account last became
+  allowed (`enabled_at`, set by a trigger), a backstop for a key that
+  slipped past.
+- **Only a person manages credentials.** A service account holding `admin`
+  gets the same audited 403, so no agent with a service account can mint
+  itself a key (rule 14).
+- **Failed keys are counted per address, with no global ceiling.** A
+  ceiling would let anyone with many addresses lock every key out. IPv6
+  counts by /64. Stops being right: if a flood from many networks ever
+  loads the limiter's pool enough to matter, which its deadlines contain.
+
+## Open the sample demo without signing in
+
+Martin decided on 2 November 2026 that the public demo opens directly, with
+no sign-up, sign-in or button. Copy Grafana's `auth.anonymous`: the project
+file `access/anonymous.yml` and `ALLOW_ANONYMOUS_ACCESS=1` must both be set.
+The flag without the file stops startup. Other deployments stay closed.
+The fixed anonymous principal has viewer roles from the file, no client id,
+and the door as via. Cerbos and the data audit apply as for any principal.
+
+An explicit method and path list opens read routes, query POST and MCP.
+Everything else remains closed, including preferences, admin and ops.
+A bad bearer, API key or session is refused. A dead session cookie on a
+screen redirects to sign-in, so an expired credential never becomes an
+anonymous grant. Removing that cookie opens the demo again. Sign-in stays
+for operators at `/sign-in`, with no sign-in link on the demo. Dynamic registration and CIMD are disabled on an open demo.
+Anonymous CSV URLs use the normal authenticated result route, without a
+credential-bearing link. All visitors share the sample result principal.
+
+The required `anonymous_access` check runs on every change whenever the file
+exists and cannot be disabled through `checks.off`. It permits viewer only,
+data and policy files byte for byte from the installed sample template or mb init,
+the default DuckDB warehouse, no search provider and no project secret
+declarations. `mb build` runs it before baking the checked file into the image.
+Startup requires a nonempty dataset catalog with a template label on every
+dataset. Its warning states those checks, rather than claiming to inspect rows.
+The check prevents mistakes, not an owner deliberately opening their own data.
+The lock only names installed templates; their sample marker, version, bytes and
+hub packages come from the installed mb. No secret files are allowed, apart from
+the empty directory marker written by mb init. Generated outputs excluded from
+images are ignored; the shipped dbt package lock is compared. Startup refuses
+MB_SEARCH_PROVIDER and requires every catalog label to name a shipped sample
+template. It cannot inspect warehouse rows.
+
+An owner can deliberately bypass the build check with a stock Dockerfile's
+ANONYMOUS_ACCESS build argument, a volume mounted over
+/project/access/anonymous.yml on a closed image, a compose override mounting
+another volume, a changed mb or a custom Dockerfile. Every bypass also needs
+ALLOW_ANONYMOUS_ACCESS=1. Always start the demo from a fresh volume.
+
+The demo must start from a fresh volume. Converting a real project in place
+can retain old rows. these checks do not prove the contents of an existing volume. A secret's name cannot prove its use is free,
+so this deliberately refuses all project keys. Core database credentials
+are unaffected. API search uses words alone while anonymous access is on,
+even if a core embedding key was supplied. The shell stores the demo theme in browser storage.
+
+The trusted initializer package lock is generated with dbt's `_create_sha1_hash`
+and `dbtPackageDumper`. Its exact bytes are pinned by
+`test_generated_sample_lock_bytes_require_an_upgrade_to_change`. A dbt pin bump
+that changes either output needs an `mb upgrade` step to regenerate the lock,
+with the project format migration and test required by rule 16. Existing projects
+must not become invalid merely because the installed dbt pin changed.
+
+Stops being right: real data, another sample source, paid services, private
+results between visitors, or a connector requiring OAuth on the demo need
+a new decision and tests. Flood limits belong to the separate demo abuse
+issue; this change does not claim to make the instance flood resistant.
+
+## Keep the public sample demo alive
+
+Anonymous data reads enter one process-local gate before Cerbos or a data
+pool: four active, 20 waiting, two seconds of waiting, then 429 `demo_busy`.
+Four of those waiting slots are reserved for addresses with at most 20
+requests in the existing one-minute address counter; this adds no capacity.
+Priority waiters with fewer recent requests go first, with arrival order
+breaking ties. When the queue is full, a newly eligible quiet caller may
+replace a strictly busier priority waiter. Among equally busy candidates,
+the newest gives way. The displaced request answers the existing 429
+`demo_busy`; its timer and abort listener are removed. The capacity check
+before reading a body only checks eligibility, and admission checks again
+afterwards. No active request or general waiter is displaced, no deadline
+is extended, and an address still holds at most one priority waiter.
+Many indistinguishable fresh addresses can still fill the reservation.
+This scheduling change is a mitigation candidate for the 24 November warmup
+starvation; a passing flood with every existing bar remains required.
+Catalog and search reads share that gate so they cannot fill Cerbos's queue.
+Screens use only the address allowance. Requests, queries and CSVs allow
+120, 60 and five per minute per address. IPv6 shares a /64. Refusals carry
+the normal fields and `Retry-After`. MCP batch queries cannot multiply one
+request's admission. Anonymous MCP batches have at most four items.
+A verified principal bypasses anonymous request, body and data-admission
+limits, but a credential from an address over its failure allowance can
+still be refused for that window. Health shares only the address
+allowance and bypasses data admission and low-disk refusal. Every
+request without credentials counts, including sign-in and unknown paths;
+an authentication result that is anonymous counts too, including MCP with
+an ignored junk cookie. Body reads have a separate 16-reader cap and two
+per address before acquiring a data slot. Eight addresses can still fill
+that cap until Node closes stalled bodies after its ten-second deadline.
+Unknown download lookups and credential-less /api/auth/* calls acquire a
+data slot before using the credential pool. Verified sessions skip that
+gate on auth routes. New sign-ins may retry demo_busy when it is full. Device issuance is refused on the demo; browser operator
+sign-in remains available. On an open instance Better Auth keeps OAuth
+state in its encrypted cookie, without a verification row; closed instances
+keep the database strategy. The provider round-trip regression proves both
+the callback and the resulting session. Preview refusal audits retain their 60-address
+and 300-global bounds and are pruned as anonymous history.
+
+`config.ts` holds the API's demo numbers. Anonymous queries have five seconds
+through definition lookup and anfra, the existing page bounds, and 1 MiB
+result and CSV ceilings. Oversized answers return `demo_result_too_large`
+with measured bytes and a suggestion to narrow the query. Definition reads retain only successful cached answers; concurrent misses
+use their own abort signals. Anonymous results expire after one
+hour and share 64 MiB,
+with the oldest removed first. The daily `anonymous_prune` job removes only
+anonymous audit rows and their query evidence older than 24 hours. Both
+closed and open instances run this cleanup, so closing a demo does not retain
+expired anonymous history. The database owns that restricted deletion
+function and the result retention constraint. The audit ownership link stays
+until its query evidence is also old enough to prune.
+
+The shared database query bucket excludes the anonymous principal. Its
+address allowance supports three views of the heaviest template report,
+which has 12 queries. Twenty addresses each loading that report pass the
+real-app test in one minute. Four anonymous CSV streams can run together.
+Each releases its database snapshot before yielding its bounded body, and
+a slow reader loses its stream after 30 seconds. Anonymous engine overload
+and deadline failures answer 503 `demo_busy` with `Retry-After`.
+
+Migration `0026_public_demo_flood.sql` sets result heap and TOAST autovacuum
+thresholds and scale factors to zero, with no cost delay. It changes
+maintenance only. Closed-instance answers remain unchanged. The archived
+`0e297bf3` base and the current implementation each pass the same 120
+closed-instance SPA, result-store and result-route cases.
+
+Anonymous page shells permit public caching for 60 seconds. Hashed assets
+permit public caching for one year with `immutable`. Neither sets a cookie.
+Signed-in themed shells retain their private behavior. On an open instance,
+a session-cookie-only 401 also expires the session token with Better Auth's
+cookie attributes; a screen's existing 302 does the same. The failure still
+spends the address's authentication allowance. Following /catalog's 302
+therefore reaches the HTML sign-in page anonymously, without an intervening
+JSON page. A direct stale-cookie GET or POST /sign-in keeps its 401; after
+applying the expiry, GET /sign-in answers HTML 200 and sign-in can succeed.
+An explicit rejected bearer never expires an otherwise valid session.
+
+The address counters, including Better Auth's demo counters, share a
+10,000-entry FIFO map. Closed instances retain their database counters.
+The credential pool keeps its ten connections and, on the demo, allows 20
+waiting acquisitions. It reports 503 when full or timed out. Flood-only pool timing and per-second capacity logs are removed after
+measurement; monitoring counters and recovery handling remain. No pool was
+added. Shape failures use memory, and public signing keys refresh on a timer.
+Malformed API keys, malformed bearers, failed signatures and failed cookie
+signatures therefore start no credential read. A plausible unknown key costs
+one read. Verification 503s spend the address failure counter too. After
+600 credential failures in a minute, the address gets 429
+before any credential read. This can temporarily refuse a valid credential
+from the same address; a clean address is untouched. Junk CSV links share
+that failure counter without creating limiter rows.
+
+On an open instance, /health uses database and anfra snapshots from one
+non-overlapping five-second timer. An unready or older-than-15-second
+database sample reports database.ok false; main awaits the initial sample
+before listening. Closed health checks keep their per-request database read.
+
+REST query-path recognition and the query credit remain to enforce the
+allowance without charging a valid REST query twice. Malformed query
+traffic is not exercised by the completed query workload and remains a
+measurement limit. Separate slow clients intentionally stall incomplete bodies.
+
+The API samples its filesystem every 30 seconds. It refuses anonymous data
+work below 15% free space, or when a fresh disk sample fails. `ops_disk`
+measures warehouse bytes, so cannot supply that reading. HTTP headers, request
+bodies and idle keep-alive connections have five, ten and one second timeouts
+on a demo instance. Node's one-second checking interval and keep-alive buffer
+can delay the socket close. Search uses no embedder, even if a key was supplied.
+
+Measured evidence and the residual edge protection requirement are in
+[evidence/public_demo_flood.md](evidence/public_demo_flood.md). Revisit these
+limits when the API has multiple processes, serves real data, changes
+warehouses, or changes its compose memory and CPU limits.
+
+The measured quiet-address query and preview share was 0.211 without the
+reservation at `69fdf45c` over 300 seconds: query 13 of 71 and preview 17 of
+71. At `2b544c23` with the reservation, 300 seconds reached 0.583: query 33
+of 60 and preview 37 of 60, with only `storage_plateau_30m` false.
+
+The completed 1800-second run at `2b544c23` reached 0.430: query 131 of 343
+and preview 164 of 343. It answered 903,613 requests, had no 5xx, recovered
+in 0.58 seconds and passed storage at about 0.5 MB per minute. One worker
+ConnectTimeout, a failed proxy-ping cycle and anonymous success gaps above
+60 seconds remain failures. The share by five-minute interval was 0.54,
+0.46, 0.43, 0.37, 0.41 and 0.37. Other stacks on the machine started during
+the run and load was about 12; the cause of the decline is not established.
+It does not show the reservation holds 50% over 30 minutes. One quiet
+1800-second run is owed before go-live, using the command in
+[the flood runbook](../build/demo_flood.md). Cloudflare and the origin
+firewall must absorb floods from many fresh addresses before go-live.
+
+The daily anonymous prune retains 24 hours instead of the issue's seven days
+to bound the measured audit and evidence growth, with the anonymous-only and
+anonymous-instance-only guards unchanged. At the measured 14.5 MB per ten
+minutes, audit and evidence use about 2 to 4 GB over the 24 to 48 hours
+between daily runs, rather than about 15 GB with seven-day retention.
+PostgreSQL wakes autovacuum every 15 seconds. This changes maintenance only.
+A flood passes storage only if a least-squares fit to the final ten
+minutes of app database bytes minus audit and evidence grows by less than
+1 MiB per minute, with result tables below 512 MiB throughout.
+
+The disk guard does not reclaim physical PostgreSQL space. An operator must
+expand the VM disk and filesystem until free space is above 15%; the next
+30-second sample resumes anonymous queries. Anonymous results remain in
+PostgreSQL. The memory-only fallback is not selected.
+
+## People and own connections
+
+Sign-in admission records matched assignment UUIDs, revisions, matcher and
+grant snapshots, and roles in `audit_event`, for success and access refusal,
+with `verified` evidence. Legacy events retain their zero-based indexes;
+the people service resolves them only against an identical current grant.
+The people list shows null for legacy events with no such evidence. People are read from the user
+rows and the latest sign-in event per address. Refused addresses are personal
+data, readable only by admin people through the people and audit services.
+The daily retention job anonymizes denied person sign-in addresses after 90 days when
+no user row owns the address. It calls `anonymize_refused_sign_ins`, a
+SECURITY DEFINER function with a fixed search path and EXECUTE for `jobs_rw`
+only. Audit writers remain insert-only, and direct audit updates stay
+forbidden to jobs. Independent random values retain the legacy `sha256:` format;
+they contain no address-derived information and cannot recover the old address
+or link it to a later sign-up. Re-running preserves them. Counts and all other
+event fields survive. Anonymized events
+are hidden from the people list. Existing users keep their sign-in history.
+This step commits separately from query and plan retention. A failure cannot
+undo their completed cleanup. Backup expiry is not a guaranteed 30-day maximum
+when backups stop or cleanup fails (threat model B10). Older backups may still
+contain the address.
+
+The address tester uses the sign-in evaluator's rule evidence. Email and
+domain rules require their respective verification. Provider and group
+requirements remain conditional; an address cannot prove group membership.
+`definite` means every possible provider, verification and group set produces
+the same roles. Its summary lists possible verified-case roles, with the
+remaining requirements explicit. `first_sign_in_requires: ["email_verified"]`
+reports the additional user-creation requirement without refusing returning
+group members. The address tester retains the legacy schema's address pattern,
+capped at 320 characters. Providers mark non-string addresses and Unicode case-folding
+aliases unverified before Better Auth can normalize them. This also refuses
+capitalized non-ASCII addresses such as `Élise@`, `Åse@` and `Ørn@` at first
+sign-in (`access_denied` or `email_not_verified`), even with a lowercase rule.
+Ask the identity-provider administrator to return the canonical verified
+lowercase address and test it again. The check stays because the Angstrom sign
+also folds to `å`; adding a folded assignment is not a safe workaround.
+The tester explains why these claims cannot be verified.
+Refused free-address renames and excess groups are audited. Better Auth's
+`account_not_linked` happens before our admission hooks and is not one of our
+audited admission decisions. It is a read, takes the address in a POST
+body, and records only that it ran. Its rolling limit is 20 per admin person
+per minute in Postgres, shared across API instances.
+
+Own connections use the same revoke transaction and token checks as admin
+revocation. The ownership predicate runs before the list cap and in the
+revoke SQL. Sign-out-everywhere locks the user, revokes every client's grants
+and pending exchanges, then deletes all sessions in one transaction.
+Own routes use `requireSession` and audit without a project policy action,
+so existing projects can revoke their own grants. Admin operations keep
+Cerbos. A person cannot sign out their owned service accounts: those keys
+belong to the account and stay live. A transaction retries once on a
+Postgres deadlock (`40P01`), releasing its connection before the retry.
+
+Service-account key-pair fingerprints are RFC 7638 thumbprints. API-key
+fingerprints are their opaque ids, never their digests. Key-pair last use
+records requests authenticated by a key-pair token on the deadlined auth pool,
+after scope and role checks, at most once per minute, skipping locked rows.
+A stamp failure is logged and does not fail authentication. Credential and
+revocation reads still fail closed.
+`api_rw` can update only that timestamp and revocation, and cannot set the
+timestamp at insertion. Rotation uses the earlier of the
+configured maximum key age and the credential's expiry.
+
+The complete rerun on `901a7238` failed valid-user availability. Its final
+window has only three storage points, and required postflight diagnostics
+were lost on a recovery timeout. Those measurements cannot establish a
+pass or attribute all failures to unrelated machine load. The driver now
+retains probe timestamps, proxy/API log fields and final container state
+through postflight exceptions. A new full run is needed to validate it.
+
+## Database access administration
+
+People's assignments are resolved from Postgres on sign-in and each request.
+The project loader refuses a leftover `access/assignments.yml`; it never
+imports that file into live access. Policies and service accounts stay in git.
+The [People access decision](people_access.md) defines the person-admin
+exception: browser changes and fixed mb-cli device grants use one service,
+current Cerbos authorization and transactional audit. CLI writes need a separate
+one-hour `access:write` grant with no refresh. Read, ops, MCP, service and
+impersonated credentials cannot change access.
+
+The transaction-bound adapter shares its client with admission hooks.
+Admission reserves the singleton state lock before identity writes. Statement
+triggers enforce that order for access tables and protected user changes.
+Unproved identity creation, profile-only changes and ordinary token/code
+writes do not take the singleton lock. Issuance and connection revocation
+serialize on the person's row. Sign-in audit runs after commit or rollback,
+without holding those locks across a separate audit-pool write.
+The broader locking requirement in the dated design, and the narrower lock
+order that was built, are in the [threat model](../security/threat_model.md#approved-access-boundary-7-november-2026).
+
+Browser impersonation uses Better Auth's internal adapter and signed cookies,
+ends within 15 minutes, and records both people. All raw admin plugin routes
+stay closed. Policy plans exclude targets with any admin permission. Request
+admission checks both live sessions, grants and suspension; no token or bearer
+link can escape the context. Return revokes the target session; sign-out revokes
+both. Restore clears sessions, OAuth tokens, device codes and impersonation
+contexts before traffic resumes. Service-account public keys and key digests
+remain part of the restored access state.
+
+## The database stops api bugs, not a compromised api
+
+**The admin checks in the impersonation and access functions (migration
+0035) refuse a non-admin session, but `api_rw` can insert a session for any
+person, admin included.** So the checks catch an api bug that records
+impersonation or applies access for a non-admin. They do not stop someone
+holding `api_rw`. Martin accepted this on 10 November 2026, in the Phase 8
+pull request.
+
+It holds because whoever holds `api_rw` is already inside the api. The api
+also holds `AUTH_SECRET` and `AUDIT_DATABASE_URL`, so that person can sign
+any cookie, call Cerbos as anyone and write audit rows. A database check
+adds little against them. Closing the gap would move session creation behind
+`access_owner`, with proof from the identity provider that the database can
+verify.
+
+Stops being right: when a second service writes to the app database, or when
+`api_rw`'s login is held anywhere outside the api container.

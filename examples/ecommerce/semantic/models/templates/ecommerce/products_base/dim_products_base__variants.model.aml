@@ -1,0 +1,109 @@
+@tag('label:sales')
+@tag('label:shopify')
+@tag('template:ecommerce@1')
+Model dim_products_base__variants {
+  type: 'table'
+  label: 'Product variants'
+  description: '''One row per variant, a size and colour of a product, with its product's title, category and brand, its list price and unit cost today, and whether it is on offer.'''
+  data_source_name: 'serve'
+  table_name: 'marts.dim_products_base__variants'
+
+  dimension variant_id {
+    label: 'Variant ID'
+    type: 'text'
+    primary_key: true
+    description: '''Unique ID for the variant.'''
+    definition: @sql {{ #SOURCE.variant_id }};;
+  }
+  dimension product_id {
+    label: 'Product ID'
+    type: 'text'
+    description: '''Unique ID for the product. Join to dim_products_base__products.'''
+    definition: @sql {{ #SOURCE.product_id }};;
+  }
+  dimension product_title {
+    label: 'Product title'
+    type: 'text'
+    description: '''The product's name as shown in the shop.'''
+    definition: @sql {{ #SOURCE.product_title }};;
+  }
+  dimension product_category {
+    label: 'Product category'
+    type: 'text'
+    description: '''The product's top level of the catalogue. Values: 'apparel', 'footwear', 'accessories', 'home', 'gift_card'.'''
+    definition: @sql {{ #SOURCE.product_category }};;
+  }
+  dimension product_subcategory {
+    label: 'Product subcategory'
+    type: 'text'
+    description: '''The product's second level of the catalogue, such as jackets, sneakers, bags or candles.'''
+    definition: @sql {{ #SOURCE.product_subcategory }};;
+  }
+  dimension brand {
+    label: 'Brand'
+    type: 'text'
+    description: '''The brand that makes the product.'''
+    definition: @sql {{ #SOURCE.brand }};;
+  }
+  dimension is_gift_card {
+    label: 'Is gift card'
+    type: 'truefalse'
+    description: '''True when the product is the gift card. False for every other product.'''
+    definition: @sql {{ #SOURCE.is_gift_card }};;
+  }
+  dimension sku {
+    label: 'SKU'
+    type: 'text'
+    description: '''The stock keeping unit code the warehouse and the stores use.'''
+    definition: @sql {{ #SOURCE.sku }};;
+  }
+  dimension size {
+    label: 'Size'
+    type: 'text'
+    description: '''The size of the variant. Null for products that have no sizes.'''
+    definition: @sql {{ #SOURCE.size }};;
+  }
+  dimension color {
+    label: 'Color'
+    type: 'text'
+    description: '''The colour of the variant.'''
+    definition: @sql {{ #SOURCE.color }};;
+  }
+  dimension list_price_incl_vat_eur {
+    label: 'List price incl VAT EUR'
+    type: 'number'
+    description: '''Today's list price of one unit, incl VAT, in EUR.'''
+    definition: @sql {{ #SOURCE.list_price_incl_vat_eur }};;
+  }
+  dimension unit_cost_excl_vat_eur {
+    label: 'Unit cost excl VAT EUR'
+    type: 'number'
+    description: '''Today's purchase cost of one unit, excl VAT, in EUR.'''
+    definition: @sql {{ #SOURCE.unit_cost_excl_vat_eur }};;
+  }
+  dimension is_active_variant {
+    label: 'Is active variant'
+    type: 'truefalse'
+    description: '''True while the variant is sold. False once it is discontinued.'''
+    definition: @sql {{ #SOURCE.is_active_variant }};;
+  }
+  dimension variant_created_timestamp {
+    label: 'Variant created timestamp'
+    type: 'datetime'
+    description: '''When the variant was added to the catalogue, in UTC.'''
+    definition: @sql {{ #SOURCE.variant_created_timestamp }};;
+  }
+  @tag('term')
+  @tag('template:ecommerce@1')
+  dimension is_variant_for_sale {
+    label: 'Is variant for sale'
+    type: 'truefalse'
+    description: '''
+      True when the variant is active and is not the gift card. False for discontinued variants and the gift card.
+
+      **Aliases:** Variant for sale, Sellable variant
+      **Not the same as:** Active variant, which is also true for the gift card.
+    '''
+    definition: @sql {{ #SOURCE.is_variant_for_sale }};;
+  }
+}

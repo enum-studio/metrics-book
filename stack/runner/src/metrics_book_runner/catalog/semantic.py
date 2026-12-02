@@ -1,0 +1,376 @@
+"""AML nodes and dependencies, using the reader shared with mb check."""
+
+import re
+from collections.abc import Mapping
+from pathlib import Path
+
+from metrics_book.project.labels import access_tags, tag_labels
+from metrics_book.semantic_rules.aml import (
+    TOKEN,
+    AmlBlock,
+    AmlField,
+    AmlReadError,
+    files_under,
+    metric_references,
+)
+from metrics_book.semantic_rules.row_permissions import validate_row_policy_sources
+from metrics_book.semantic_rules.rules import (
+    LINE_LABEL,
+    METRIC_LINK,
+    metric_link_spelling,
+    metric_links,
+    metric_sections,
+)
+from metrics_book.semantic_source import read_semantic_source
+from metrics_book_runner.artifacts import read_file
+from metrics_book_runner.catalog.graph import Edge, Graph, GraphError, Node
+from metrics_book_runner.catalog.tree import read_tree
+from metrics_book_runner.catalog.values import read_values
+
+SOURCE = re.compile(r"\{\{\s*#SOURCE\.([\w]+)\s*\}\}")
+MART = re.compile(r'(?:"marts"\."([^"]+)"|marts\.([a-z0-9_]+))')
+
+
+def project_name(path: Path, name: str) -> None:
+    # Only library.py may mint the prefix that bypasses dataset visibility.
+    if any(part.startswith("template:") for part in (*path.parts, *name.split("/"))):
+        raise AmlReadError(f"{path}: reserved template: name {name!r}; rename it")
+
+
+def project_files(folder: Path) -> list[Path]:
+    paths = files_under(folder, missing_ok=True)
+    for path in paths:
+        project_name(path, path.name)
+    return paths
+
+
+def description_attrs(
+    description: str | None, *, metric: bool = False
+) -> dict[str, object]:
+    if metric and (suggestion := metric_link_spelling(description or "")):
+        raise GraphError(suggestion)
+    parts = LINE_LABEL.split(description or "")
+    sections = {
+        parts[i].lower().replace(" ", "_"): parts[i + 1].strip()
+        for i in range(1, len(parts), 2)
+    }
+    if metric:
+        sections = {
+            key.lower().replace(" ", "_"): value
+            for key, value in metric_sections(description or "").items()
+        }
+        if "also_called" in sections:
+            aliases = sections["also_called"].split(",")
+        else:
+            aliases = [
+                alias
+                for sentence in re.findall(
+                    r"Also called ([^.]+)\.", sections.get("definition", "")
+                )
+                for alias in re.split(r",\s*|\s+or\s+", sentence)
+            ]
+        return {
+            "aliases": [
+                alias.strip()
+                for alias in aliases
+                if alias.strip() and not METRIC_LINK.search(alias)
+            ],
+            "definition_text": sections.get("definition", ""),
+            "when_to_use": sections.get("when_to_use", ""),
+            "formula": sections.get("formula", ""),
+            "summary": sections.get("definition", ""),
+        }
+    result: dict[str, object] = dict(sections)
+    result["summary"] = re.split(r"(?<=[.!?])\s+", parts[0].strip(), maxsplit=1)[0]
+    result["aliases"] = [
+        alias.strip()
+        for alias in sections.get("aliases", "").split(",")
+        if alias.strip().lower() not in ("", "none")
+    ]
+    return result
+
+
+class References:
+    def __init__(self, blocks: tuple[AmlBlock, ...]) -> None:
+        self.datasets = {b.name: b for b in blocks if b.kind == "dataset"}
+        self.fields = {
+            f"{f.model or b.name}.{f.name}": f for b in blocks for f in b.fields
+        }
+
+    def scan(
+        self, text: str, dataset: str, visiting: frozenset[str] = frozenset()
+    ) -> set[str]:
+        if dataset not in self.datasets:
+            raise GraphError(f"dataset {dataset} is not in the semantic graph")
+        found: set[str] = set()
+        declared = self.datasets[dataset]
+        metrics = {f.name for f in declared.fields if f.kind == "metric"}
+        found.update(
+            f"metric:{dataset}.{name}" for name in metric_references(text, metrics)
+        )
+        tokens = [token for token in TOKEN.finditer(text) if token.lastgroup != "skip"]
+        for token in tokens:
+            if token.lastgroup != "word":
+                continue
+            name = token[0]
+            if "." not in name:
+                continue
+            model = name.rsplit(".", 1)[0]
+            if model not in declared.models:
+                continue
+            item = self.fields.get(name)
+            if item is None:
+                raise GraphError(
+                    f"{declared.path}: dataset {dataset}: unknown field {name}"
+                )
+            if item.kind == "dimension":
+                found.add(f"dimension:{name}")
+            if item.kind == "measure" or item.model is not None:
+                if name in visiting:
+                    raise GraphError(f"{item.path}: cyclic measure {name}")
+                found |= self.scan(item.definition or "", dataset, visiting | {name})
+        return found
+
+
+def read_semantic(
+    project_root: Path,
+    transform: Graph | None = None,
+    *,
+    mart_aliases: Mapping[str, str] | None = None,
+    warnings: dict[str, int] | None = None,
+) -> Graph:
+    """Read semantic nodes, optionally extending a transform graph.
+
+    mart_aliases maps serving aliases from the dbt manifest to dbt model names.
+    Without transform artifacts, return the semantic graph alone; never invent
+    warehouse nodes for tables that have not been built.
+    """
+    folder = project_root / "semantic"
+    project_files(folder)
+    source_digest, blocks = read_semantic_source(folder, read_file)
+    validate_row_policy_sources(blocks)
+    values = read_values(folder, blocks)
+    if warnings is not None:
+        warnings["metric_values"] = values.warnings
+    graph = Graph(transform.nodes.values(), transform.edges) if transform else Graph()
+    references = References(blocks)
+    by_key: dict[str, str] = {}
+    for block in blocks:
+        for field in block.fields:
+            if field.kind == "metric":
+                if field.name in by_key:
+                    raise GraphError(
+                        f"{field.path}: metric key {field.name} must be unique; "
+                        "added twice"
+                    )
+                by_key[field.name] = f"metric:{block.name}.{field.name}"
+    memberships: dict[str, set[str]] = {}
+    for block in blocks:
+        if block.kind == "dataset":
+            for model in block.models:
+                memberships.setdefault(model, set()).add(block.name)
+    for block in blocks:
+        project_name(block.path, block.name)
+        attrs = {
+            **description_attrs(block.description),
+            "tags": access_tags(block.tags),
+            "labels": tag_labels(block.tags),
+            **(
+                {
+                    "semantic_source_digest": source_digest,
+                    "row_scoped": bool(block.row_rules),
+                }
+                if block.kind == "dataset"
+                else {}
+            ),
+            "path": block.path.relative_to(project_root).as_posix(),
+        }
+        graph.add_node(
+            Node(
+                f"{block.kind}:{block.name}",
+                block.kind,
+                "semantic",
+                block.name,
+                label=block.label,
+                description=block.description,
+                attrs=attrs,
+                dataset=block.name if block.kind == "dataset" else None,
+                template=_template(block),
+            )
+        )
+        for field in block.fields:
+            project_name(field.path, field.name)
+            if field.kind == "measure":
+                continue
+            field_id = f"{field.kind}:{field.model or block.name}.{field.name}"
+            if field.model is not None and field_id in graph.nodes:
+                previous = graph.nodes[field_id]
+                if (
+                    previous.attrs != _field_attrs(field)
+                    or previous.label != field.label
+                ):
+                    raise GraphError(f"{field.path}: conflicting dimension {field_id}")
+                continue
+            field_attrs = _field_attrs(field)
+            if (
+                field.kind == "metric"
+                and f"{block.name}.{field.name}" in values.metrics
+            ):
+                field_attrs["values"] = values.metrics[f"{block.name}.{field.name}"]
+            graph.add_node(
+                Node(
+                    field_id,
+                    field.kind,
+                    "semantic",
+                    field.name,
+                    label=field.label,
+                    description=field.description,
+                    attrs=field_attrs,
+                    dataset=block.name if field.kind == "metric" else None,
+                    datasets=tuple(
+                        sorted(memberships.get(field.model or block.name, ()))
+                    )
+                    if field.kind == "dimension"
+                    else (),
+                    template=_template(block),
+                )
+            )
+    for block in blocks:
+        if block.kind == "model":
+            _model_edges(graph, block, transform is not None, mart_aliases or {})
+            continue
+        for model in block.models:
+            graph.add_edge(
+                Edge(f"dataset:{block.name}", f"model:{model}", "table", "contains")
+            )
+        for field in block.fields:
+            if field.kind == "dimension" and field.model is not None:
+                edge = Edge(
+                    f"dimension:{field.model}.{field.name}",
+                    f"model:{field.model}",
+                    "column",
+                    "contains",
+                )
+                if edge not in graph.edges:
+                    graph.add_edge(edge)
+            if field.kind == "metric":
+                for parent in sorted(
+                    references.scan(field.definition or "", block.name)
+                ):
+                    graph.add_edge(
+                        Edge(
+                            f"metric:{block.name}.{field.name}",
+                            parent,
+                            "column",
+                            "uses",
+                        )
+                    )
+                keys = {f.name for f in block.fields if f.kind == "metric"}
+                for key in sorted(metric_references(field.definition or "", keys)):
+                    graph.add_edge(
+                        Edge(
+                            f"metric:{block.name}.{field.name}",
+                            f"metric:{block.name}.{key}",
+                            "column",
+                            "built_from",
+                        )
+                    )
+                for key in sorted(metric_links(field.description or "") - {field.name}):
+                    if key not in by_key:
+                        raise GraphError(f"{field.path}: unknown metric link [[{key}]]")
+                    graph.add_edge(
+                        Edge(
+                            f"metric:{block.name}.{field.name}",
+                            by_key[key],
+                            "column",
+                            "mentions",
+                        )
+                    )
+        for (
+            left,
+            from_field,
+            right,
+            key,
+            active,
+            direction,
+            operator,
+        ) in block.relationships:
+            name = f"{block.name}/{left}.{from_field}>{right}.{key}"
+            node = Node(
+                f"relationship:{name}",
+                "relationship",
+                "semantic",
+                name,
+                dataset=block.name,
+                attrs={
+                    "from": {"model": left, "field": from_field},
+                    "to": {"model": right, "field": key},
+                    "active": active,
+                    "direction": direction,
+                    "cardinality": "many_to_one" if operator == ">" else "one_to_one",
+                },
+            )
+            graph.add_node(node)
+            for model, column in ((left, from_field), (right, key)):
+                parent = f"dimension:{model}.{column}"
+                if model not in block.models or parent not in graph.nodes:
+                    raise GraphError(
+                        f"{block.path}: dataset {block.name}: "
+                        f"unknown join field {model}.{column}"
+                    )
+                graph.add_edge(Edge(node.id, parent, "column", "joins"))
+    read_tree(folder, graph, warnings)
+    return graph
+
+
+def _template(block: AmlBlock) -> str | None:
+    return next(
+        (
+            tag.removeprefix("template:")
+            for tag in block.tags
+            if tag.startswith("template:")
+        ),
+        None,
+    )
+
+
+def _field_attrs(field: AmlField) -> dict[str, object]:
+    return {
+        **description_attrs(field.description, metric=field.kind == "metric"),
+        "type": field.type,
+        "format": field.format,
+        "tags": access_tags(field.tags),
+        "labels": tag_labels(field.tags),
+        "aql": field.definition,
+        **(
+            {"defined_in_dataset": field.model is not None}
+            if field.kind == "dimension"
+            else {}
+        ),
+        "hidden": field.hidden,
+        "primary_key": field.primary_key,
+        "term": "term" in field.tags,
+        "searchable": not field.hidden,
+    }
+
+
+def _model_edges(
+    graph: Graph, model: AmlBlock, link: bool, aliases: Mapping[str, str]
+) -> None:
+    table = MART.fullmatch(model.table_name or "")
+    name = (table[1] or table[2]) if table else None
+    mart = aliases.get(name, name) if name else None
+    if link and mart:
+        graph.add_edge(
+            Edge(f"model:{model.name}", f"dbt_model:{mart}", "table", "reads")
+        )
+    for field in model.fields:
+        if field.kind != "dimension":
+            continue
+        child = f"dimension:{model.name}.{field.name}"
+        graph.add_edge(Edge(child, f"model:{model.name}", "column", "contains"))
+        if link and mart:
+            for column in sorted(set(SOURCE.findall(field.definition or ""))):
+                graph.add_edge(
+                    Edge(child, f"dbt_column:{mart}.{column}", "column", "reads")
+                )

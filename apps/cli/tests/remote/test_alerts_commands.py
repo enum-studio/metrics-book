@@ -1,0 +1,562 @@
+import json
+import secrets
+from collections.abc import Callable, Iterator
+from contextlib import AbstractContextManager, contextmanager
+from http.server import BaseHTTPRequestHandler
+
+import pytest
+from transport_security_test import listener, send
+from typer.testing import CliRunner
+
+from metrics_book.cli import app
+from metrics_book.remote.store import LoginToken, write_login
+
+Serve = Callable[
+    [Callable[[BaseHTTPRequestHandler], None]], AbstractContextManager[str]
+]
+
+
+@pytest.fixture
+def serve() -> Serve:
+    """Run a local API for one test with a read login stored for its origin."""
+
+    @contextmanager
+    def serving(respond: Callable[[BaseHTTPRequestHandler], None]) -> Iterator[str]:
+        with listener(respond) as origin:
+            write_login(
+                origin,
+                LoginToken(
+                    secrets.token_urlsafe(32),
+                    secrets.token_urlsafe(32),
+                    4_000_000_000,
+                    "metrics:read",
+                ),
+            )
+            yield origin
+
+    return serving
+
+
+def test_alert_test_requires_explicit_dry_run() -> None:
+    reply = CliRunner().invoke(app, ["alerts", "test", "sales_down", "--json"])
+    assert reply.exit_code == 2
+    refusal = json.loads(reply.stdout)["refusals"][0]
+    assert refusal["code"] == "usage"
+    assert refusal["field"] == "dry_run"
+
+
+def test_alert_dry_run_uses_remote_authorization() -> None:
+    reply = CliRunner().invoke(
+        app,
+        [
+            "alerts",
+            "test",
+            "sales_down",
+            "--as",
+            "person@example.com",
+            "--dry-run",
+            "--url",
+            "https://metrics.example.com",
+            "--json",
+        ],
+    )
+    assert reply.exit_code == 1
+    assert json.loads(reply.stdout)["refusals"][0]["code"] == "auth.missing"
+
+
+def test_alert_preview_reports_failures_from_the_remote_harness(serve: Serve) -> None:
+    requests: list[tuple[str, str, object]] = []
+
+    def respond(request: BaseHTTPRequestHandler) -> None:
+        requests.append(
+            (
+                request.command,
+                request.path,
+                json.loads(
+                    request.rfile.read(int(request.headers.get("Content-Length", "0")))
+                ),
+            )
+        )
+        send(request, json.dumps({"notifications": [], "failures": 2}).encode())
+
+    with serve(respond) as origin:
+        for output in (["--json"], []):
+            result = CliRunner().invoke(
+                app,
+                ["alerts", "test", "sales_down", "--dry-run", "--url", origin, *output],
+            )
+            assert result.exit_code == 0, result.stdout
+            if output:
+                assert json.loads(result.stdout)["data"]["failures"] == 2
+            else:
+                assert "failures" in result.stdout.lower() and "2" in result.stdout
+    assert (
+        requests == [("POST", "/api/v1/alerts/sales_down/test", {"dry_run": True})] * 2
+    )
+
+
+@pytest.mark.parametrize(
+    ("options", "expected"),
+    [
+        (["--above", "100"], {"above": 100}),
+        (["--below", "0"], {"below": 0}),
+        (["--change=-10%"], {"change": "-10%", "against": "prior_period"}),
+    ],
+)
+def test_personal_preview_is_local(
+    options: list[str], expected: dict[str, object]
+) -> None:
+    reply = CliRunner().invoke(
+        app,
+        [
+            "alerts",
+            "create",
+            "shop.sales",
+            "--label",
+            "Sales",
+            *options,
+            "--channel",
+            "none",
+            "--dry-run",
+            "--json",
+        ],
+    )
+    assert reply.exit_code == 0, reply.stdout
+    result = json.loads(reply.stdout)
+    assert result["applied"] is False and result["authorization_checked"] is False
+    proposed = json.loads(
+        "\n".join(
+            line[1:]
+            for line in result["diff"].splitlines()
+            if line.startswith("+") and not line.startswith("+++")
+        )
+    )
+    assert proposed["when"] == expected and proposed["channels"] == []
+
+
+def test_personal_alert_rejects_conflicting_conditions() -> None:
+    reply = CliRunner().invoke(
+        app,
+        [
+            "alerts",
+            "create",
+            "shop.sales",
+            "--label",
+            "Sales",
+            "--above",
+            "4",
+            "--below",
+            "2",
+            "--json",
+        ],
+    )
+    assert reply.exit_code == 2
+    assert json.loads(reply.stdout)["refusals"][0]["field"] == "condition"
+
+
+ALERT_ID = "11111111-1111-4111-8111-111111111111"
+REVISION = "22222222-2222-4222-8222-222222222222"
+TEAM_ALERT = {
+    "id": ALERT_ID,
+    "name": "team_sample",
+    "team": "finance",
+    "label": "Sales",
+    "metric": "shop.sales",
+    "when": {"below": 38},
+    "grain": "month",
+    "severity": "warning",
+    "enabled": True,
+    "revision": REVISION,
+    "muted": False,
+    "can_edit": True,
+    "created_by": {"id": "ana", "name": "Ana"},
+    "latest_change": None,
+    "last_fired_at": None,
+    "recipient_count": 12,
+    "withheld": False,
+}
+
+
+UPDATE_OPTIONS = ["--team", "finance", "--id", ALERT_ID, "--expect-revision", REVISION]
+TEAM_PATH = f"/api/v1/teams/finance/alerts/{ALERT_ID}"
+TEAM_RESULT = {"applied": True, "alert": TEAM_ALERT}
+
+
+@pytest.mark.parametrize(
+    "arguments,method,path,body,response",
+    [
+        (
+            [
+                "set",
+                "shop.sales",
+                "--team",
+                "finance",
+                "--label",
+                "Sales",
+                "--below",
+                "38",
+            ],
+            "POST",
+            "/api/v1/teams/finance/alerts",
+            {
+                "metric": "shop.sales",
+                "label": "Sales",
+                "when": {"below": 38},
+                "grain": "week",
+                "severity": "warning",
+            },
+            TEAM_RESULT,
+        ),
+        (
+            ["set", *UPDATE_OPTIONS, "--below", "40", "--label", "Changed"],
+            "PATCH",
+            TEAM_PATH,
+            {"revision": REVISION, "when": {"below": 40}, "label": "Changed"},
+            TEAM_RESULT,
+        ),
+        (
+            ["set", *UPDATE_OPTIONS, "--pause"],
+            "PATCH",
+            TEAM_PATH,
+            {"revision": REVISION, "enabled": False},
+            TEAM_RESULT,
+        ),
+        (
+            ["set", *UPDATE_OPTIONS, "--resume"],
+            "PATCH",
+            TEAM_PATH,
+            {"revision": REVISION, "enabled": True},
+            TEAM_RESULT,
+        ),
+        (
+            ["remove", ALERT_ID, "--team", "finance", "--expect-revision", REVISION],
+            "DELETE",
+            f"{TEAM_PATH}?revision={REVISION}",
+            None,
+            {"applied": True, "removed": True, "id": ALERT_ID},
+        ),
+        (
+            ["mute", ALERT_ID],
+            "PUT",
+            f"/api/v1/me/team-alerts/{ALERT_ID}/mute",
+            {"muted": True},
+            {"applied": True, "id": ALERT_ID, "muted": True},
+        ),
+        (
+            ["unmute", ALERT_ID],
+            "PUT",
+            f"/api/v1/me/team-alerts/{ALERT_ID}/mute",
+            {"muted": False},
+            {"applied": True, "id": ALERT_ID, "muted": False},
+        ),
+        (
+            ["history", ALERT_ID, "--team", "finance"],
+            "GET",
+            TEAM_PATH + "/history",
+            None,
+            {
+                "history": [
+                    {
+                        "actor": {"id": "ana", "name": "Ana"},
+                        "action": "create",
+                        "at": "2026-11-30T15:00:00.000Z",
+                        "withheld": False,
+                        "before": None,
+                        "after": {
+                            "label": "Sales",
+                            "metric": "shop.sales",
+                            "grain": "month",
+                            "severity": "warning",
+                            "condition": {"below": 38},
+                            "enabled": True,
+                        },
+                    }
+                ]
+            },
+        ),
+    ],
+)
+def test_team_alert_requests(
+    arguments: list[str],
+    method: str,
+    path: str,
+    body: dict[str, object] | None,
+    response: dict[str, object],
+    serve: Serve,
+) -> None:
+    requests = []
+
+    def respond(request: BaseHTTPRequestHandler) -> None:
+        size = int(request.headers.get("Content-Length", "0"))
+        requests.append(
+            (
+                request.command,
+                request.path,
+                json.loads(request.rfile.read(size)) if size else None,
+            )
+        )
+        send(request, json.dumps(response).encode())
+
+    with serve(respond) as origin:
+        result = CliRunner().invoke(
+            app, ["alerts", *arguments, "--url", origin, "--json"]
+        )
+    assert result.exit_code == 0, result.stdout
+    assert json.loads(result.stdout)["data"] == response
+    assert requests == [(method, path, body)]
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        ["set", "shop.sales", "--team", "finance", "--label", "Sales", "--above", "10"],
+        ["set", *UPDATE_OPTIONS, "--pause"],
+        ["remove", ALERT_ID, "--team", "finance", "--expect-revision", REVISION],
+        ["mute", ALERT_ID],
+        ["unmute", ALERT_ID],
+    ],
+)
+def test_team_alert_preview_is_offline(arguments: list[str]) -> None:
+    result = CliRunner().invoke(app, ["alerts", *arguments, "--dry-run", "--json"])
+    assert result.exit_code == 0, result.stdout
+    document = json.loads(result.stdout)
+    assert document["applied"] is False
+    assert document["authorization_checked"] is False
+    assert document["diff"]
+
+
+@pytest.mark.parametrize(
+    "arguments,field",
+    [
+        (["set", "shop.sales", "--label", "Sales", "--above", "1"], "team"),
+        (["set", "--team", "finance", "--id", ALERT_ID, "--pause"], "expect_revision"),
+        (
+            ["set", *UPDATE_OPTIONS, "--pause", "--resume"],
+            "enabled",
+        ),
+    ],
+)
+def test_team_alert_usage_errors(arguments: list[str], field: str) -> None:
+    result = CliRunner().invoke(app, ["alerts", *arguments, "--json"])
+    assert result.exit_code == 2, result.stdout
+    refusal = json.loads(result.stdout)["refusals"][0]
+    assert refusal["code"] == "usage" and refusal["field"] == field
+    if field == "team":
+        assert "mb alerts create" in refusal["suggestion"]
+
+
+def test_alert_list_combines_scopes_and_groups_text(serve: Serve) -> None:
+    personal = {
+        key: TEAM_ALERT[key]
+        for key in (
+            "id",
+            "name",
+            "label",
+            "metric",
+            "when",
+            "grain",
+            "severity",
+            "enabled",
+        )
+    }
+    personal["channels"] = None
+    project = {
+        "name": "project_sales",
+        "metric": "shop.sales",
+        "severity": "warning",
+    }
+    withheld = {
+        **TEAM_ALERT,
+        "label": None,
+        "metric": None,
+        "when": None,
+        "withheld": True,
+        "can_edit": False,
+    }
+    requests = []
+
+    def respond(request: BaseHTTPRequestHandler) -> None:
+        requests.append(request.path)
+        payload = (
+            {
+                "alerts": [personal],
+                "teams": [],
+                "team_alerts": [TEAM_ALERT, withheld],
+            }
+            if request.path == "/api/v1/me/alerts"
+            else {
+                "channels": ["inbox"],
+                "rule_channels": {},
+                "available_channels": ["inbox"],
+                "questions": [],
+                "rules": [
+                    project,
+                    {**project, "source": "personal"},
+                    {**project, "name": "team_x", "source": "team", "team": "finance"},
+                ],
+                "digest": "immediate",
+                "digest_hour": 9,
+                "timezone": "UTC",
+                "quiet_start": None,
+                "quiet_end": None,
+            }
+        )
+        send(request, json.dumps(payload).encode())
+
+    with serve(respond) as origin:
+        for output in (["--json"], []):
+            result = CliRunner().invoke(
+                app, ["alerts", "list", "--url", origin, *output]
+            )
+            assert result.exit_code == 0, result.stdout
+            if output:
+                alerts = json.loads(result.stdout)["data"]["alerts"]
+                assert [row["scope"] for row in alerts] == [
+                    "personal",
+                    "team",
+                    "team",
+                    "project",
+                ]
+                assert alerts[0] == {
+                    **personal,
+                    "scope": "personal",
+                    "team": None,
+                    "can_edit": True,
+                    "muted": False,
+                }
+                assert alerts[1]["team"] == "finance" and alerts[1]["can_edit"]
+                assert alerts[3]["muted"] is False and alerts[3]["can_edit"] is False
+                assert alerts[2]["metric"] is None and alerts[2]["withheld"] is True
+            else:
+                assert "Finance team\n" in result.stdout
+                assert (
+                    f"  {ALERT_ID}  Sales  shop.sales  below 38  warning"
+                    in result.stdout
+                )
+                assert "{" not in result.stdout
+                assert all(
+                    group in result.stdout for group in ("Yours", "From the project")
+                )
+                assert "An alert on a metric you can't see" in result.stdout
+                assert "team_x" not in result.stdout
+    assert requests == ["/api/v1/me/alerts", "/api/v1/me/notification-settings"] * 2
+
+
+def test_team_editor_refusal_keeps_code_and_suggestion(serve: Serve) -> None:
+    def respond(request: BaseHTTPRequestHandler) -> None:
+        send(
+            request,
+            json.dumps(
+                {
+                    "error": "alerts.not_team_editor",
+                    "message": "Editor required",
+                    "field": "team",
+                    "value": "finance",
+                    "rule": "editor appointment",
+                    "suggestion": "Ask Ana, the finance team's alert editor.",
+                    "team": "finance",
+                }
+            ).encode(),
+            status=403,
+        )
+
+    with serve(respond) as origin:
+        result = CliRunner().invoke(
+            app,
+            [
+                "alerts",
+                "set",
+                "shop.sales",
+                "--team",
+                "finance",
+                "--label",
+                "Sales",
+                "--below",
+                "38",
+                "--url",
+                origin,
+                "--json",
+            ],
+        )
+    assert result.exit_code == 1, result.stdout
+    refusal = json.loads(result.stdout)["refusals"][0]
+    assert refusal == {
+        "code": "alerts.not_team_editor",
+        "field": "team",
+        "value": "finance",
+        "rule": "editor appointment",
+        "suggestion": "Ask Ana, the finance team's alert editor.",
+    }
+
+
+def test_team_alert_codes_are_declared_where_they_can_be_returned() -> None:
+    listed = {
+        command["name"]: command["refusal_codes"]
+        for command in json.loads(CliRunner().invoke(app, ["--help", "--json"]).stdout)[
+            "commands"
+        ]
+    }
+
+    def codes_of(*words: str) -> list[str]:
+        return listed[" ".join(words)]
+
+    for words in (["alerts", "set"], ["alerts", "list"], ["alerts", "mute"]):
+        assert "alerts.not_team_editor" in codes_of(*words)
+    editors = codes_of("curation", "alert-editors", "set")
+    assert "alert_editors.not_member" in editors
+    assert "alert_editors.unknown_team" in editors
+    assert "alerts.not_team_editor" not in codes_of("query")
+
+
+def test_changing_a_comparison_needs_against() -> None:
+    result = CliRunner().invoke(
+        app, ["alerts", "set", *UPDATE_OPTIONS, "--change=-5%", "--dry-run", "--json"]
+    )
+    assert result.exit_code == 2, result.stdout
+    assert json.loads(result.stdout)["refusals"][0]["field"] == "against"
+    ok = CliRunner().invoke(
+        app,
+        [
+            "alerts",
+            "set",
+            *UPDATE_OPTIONS,
+            "--change=-5%",
+            "--against",
+            "prior_year",
+            "--dry-run",
+            "--json",
+        ],
+    )
+    assert ok.exit_code == 0 and "prior_year" in ok.stdout
+
+
+@pytest.mark.parametrize("update", [False, True])
+def test_team_alert_can_trigger_outside_expected_range(update: bool) -> None:
+    arguments = (
+        ["set", *UPDATE_OPTIONS]
+        if update
+        else ["set", "shop.sales", "--team", "finance", "--label", "Sales"]
+    )
+    result = CliRunner().invoke(
+        app, ["alerts", *arguments, "--outside-expected", "--dry-run", "--json"]
+    )
+    assert result.exit_code == 0, result.stdout
+    assert '\\"outside\\": \\"expected\\"' in result.stdout
+    clash = CliRunner().invoke(
+        app,
+        ["alerts", *arguments, "--outside-expected", "--above", "1", "--json"],
+    )
+    assert clash.exit_code == 2
+
+
+def test_creating_a_team_alert_without_a_metric_names_the_argument() -> None:
+    result = CliRunner().invoke(
+        app,
+        [
+            *("alerts", "set", "--team", "finance", "--label", "Sales"),
+            *("--above", "1", "--json"),
+        ],
+    )
+    assert result.exit_code == 2, result.stdout
+    refusal = json.loads(result.stdout)["refusals"][0]
+    assert refusal["field"] == "metric" and "metric" in refusal["suggestion"]

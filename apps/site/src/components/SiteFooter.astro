@@ -1,0 +1,113 @@
+---
+// The site's footer: the name and who makes it, then the links that are not
+// in the header's top row. The public docs (apps/docs) render it under each
+// page's text, where `fill` sets it to that column's width, not the page's.
+// The theme switch is in the header.
+import mark from "@enum-studio/tokens/mark.svg?raw";
+import { LINKS, repositoryLink } from "../links";
+
+interface Props {
+  fill?: boolean;
+}
+
+const { fill = false } = Astro.props;
+const repository = repositoryLink();
+---
+
+<footer class:list={{ fill }}>
+  <div class:list={["row", { wrap: !fill }]}>
+    <a class="brand" href="/">
+      <span class="mark" aria-hidden="true" set:html={mark} />
+      <span translate="no">Metrics Book</span>
+    </a>
+    <nav aria-label="Footer">
+      <a href={LINKS.docs}>Docs</a>
+      <a href={LINKS.changelog}>Changelog</a>
+      <a href={LINKS.securityModel}>Security</a>
+      {repository && <a href={repository}>GitHub</a>}
+      <a href={LINKS.openSource}>Apache-2.0</a>
+    </nav>
+    <p>
+      Built and maintained by <a href={LINKS.enumStudio}>enumstudio</a>. Copyright 2026 Enum Studio ApS.
+    </p>
+  </div>
+</footer>
+
+<style>
+  footer {
+    margin-top: var(--space-8);
+    padding-block: var(--space-7) calc(var(--space-8) + var(--space-4));
+    border-top: 1px solid var(--line);
+    font-size: var(--type-ui);
+  }
+  .row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-4) var(--space-8);
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    color: var(--ink);
+    font-weight: 600;
+    text-decoration: none;
+  }
+  .mark {
+    display: flex;
+    color: var(--mark);
+    width: 1rem;
+  }
+  nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2) var(--space-5);
+  }
+  nav a {
+    color: var(--ink-2);
+    text-decoration: none;
+  }
+  nav a:hover {
+    color: var(--ink);
+    text-decoration: underline;
+  }
+  p {
+    margin: 0 0 0 auto;
+    color: var(--ink-3);
+  }
+  p a {
+    color: inherit;
+  }
+  @media (max-width: 959px) {
+    p {
+      flex-basis: 100%;
+      margin: 0;
+    }
+  }
+  /* On a touch screen each link is a 44px target. */
+  @media (pointer: coarse) {
+    .brand,
+    nav a,
+    p a {
+      display: inline-flex;
+      align-items: center;
+      min-height: var(--tap);
+    }
+    /* Each link is padded on both sides, so a short one such as Docs is
+       44px wide and the words stay 20px apart and in line with the brand. */
+    nav a {
+      justify-content: center;
+      min-width: var(--tap);
+      padding-inline: var(--space-2);
+    }
+    nav {
+      gap: 0 var(--space-1);
+      margin-inline: calc(-1 * var(--space-2));
+    }
+  }
+  .fill p {
+    flex-basis: 100%;
+    margin: 0;
+  }
+</style>

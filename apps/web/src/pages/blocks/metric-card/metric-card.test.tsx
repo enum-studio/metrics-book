@@ -1,0 +1,417 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { act, type ReactNode } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, expect, it, vi } from "vitest";
+import { treeQuery, type Tree } from "../../../api/catalog";
+import { api } from "../../../api/client";
+import { metricId } from "../../../catalog/metric/identity";
+import { metricQuery } from "../../../catalog/metric/queries";
+import { meQuery } from "../../../shell/theme";
+import { PreviewIdentity } from "../../preview-context";
+import { pageFilters } from "../../filters";
+import MetricCard, { MetricCardContent, type CardMetric } from "./metric-card";
+import { EquationContent } from "../equation/equation";
+
+let root: Root;
+afterEach(() => {
+  act(() => {
+    root.unmount();
+  });
+  document.body.replaceChildren();
+});
+async function show(content: ReactNode) {
+  const router = createRouter({
+    routeTree: createRootRoute({ component: () => content }),
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  });
+  await act(async () => {
+    root = createRoot(document.body.appendChild(document.createElement("div")));
+    root.render(<RouterProvider router={router} />);
+    await router.load();
+  });
+}
+const names = "sales orders costs returns profit visits items buyers".split(
+  " ",
+);
+const tree: Tree = {
+  bridge: null,
+  domains: [
+    {
+      name: "sales",
+      metrics: names.map((name) => ({
+        name,
+        label: name.toUpperCase(),
+        dataset: "shop",
+        tier: null,
+      })),
+    },
+  ],
+  datasets: [],
+  terms: [],
+  truncated: false,
+  catalog: { git_sha: "abc1234", synced_at: "2026-11-24T00:00:00Z" },
+};
+const ownership = {
+  owner_team: "commercial",
+  owner: null,
+  follower_count: 0,
+  following: false,
+  can_assign: false,
+};
+const metric: CardMetric = {
+  name: "sales",
+  label: "Sales",
+  tags: ["owner:commercial"],
+  when_to_use: "Compare demand.",
+  formula: "[[sales]] / [[orders]]",
+  documentation: {
+    "Why it matters": "Pays for the shop.",
+    "Not for": "Counting buyers.",
+    Decisions: "Choose a range.",
+    "When it moves": "Check orders.",
+    "Read it by": "Country",
+    "Not the same as": "[[orders]] counts purchases.",
+    Caveats: "Refunds arrive later.",
+    "Also called": "Revenue",
+  },
+  who_may_see: "Everyone signed in",
+  moves_with: names.slice(1).map((name, index) => ({
+    metric: name,
+    dataset: "shop",
+    label: name.toUpperCase(),
+    importance: index === 6 ? "critical" : index === 0 ? "high" : "low",
+    direction: "same way",
+    reason: "Changes demand.",
+  })),
+};
+it.each(["/", "divided by"])(
+  "draws every filled field in reading order and typesets %s",
+  async (operator) => {
+    await show(
+      <MetricCardContent
+        metric={{ ...metric, formula: `[[sales]] ${operator} [[orders]].` }}
+        tree={tree}
+        dataset="shop"
+        show={6}
+        owners={ownership}
+      />,
+    );
+    expect(
+      [...document.querySelectorAll("h4")].map((node) => node.textContent),
+    ).toEqual([
+      "Why it matters",
+      "Use for",
+      "Not for",
+      "Decisions",
+      "When it moves",
+      "Read it by",
+      "Formula",
+      "Not the same as",
+      "Caveats",
+      "Also called",
+      "Who may see it",
+      "Owner",
+      "Moves with it",
+    ]);
+    expect(document.querySelector("[data-fraction]")).not.toBeNull();
+    expect(
+      document.querySelector("[data-denominator] a")?.getAttribute("href"),
+    ).toBe("/catalog/metrics/shop/orders");
+    expect(document.body.textContent).toContain("Commercial");
+    expect(document.body.textContent).toContain("Counting buyers.");
+  },
+);
+it("omits empty fields and leaves a rule in words as written", async () => {
+  await show(
+    <MetricCardContent
+      metric={{
+        ...metric,
+        documentation: {},
+        tags: [],
+        when_to_use: null,
+        who_may_see: null,
+        moves_with: [],
+        formula: "Count [[orders]] where the order is paid.",
+      }}
+      tree={tree}
+      dataset="shop"
+      show={6}
+      owners={{ ...ownership, owner_team: null }}
+    />,
+  );
+  expect(
+    [...document.querySelectorAll("h4")].map((node) => node.textContent),
+  ).toEqual(["Formula"]);
+  expect(document.querySelector("[data-fraction]")).toBeNull();
+  expect(document.body.textContent).toContain(
+    "Count ORDERS where the order is paid.",
+  );
+});
+it("orders moves by importance, shows six, and reveals the rest", async () => {
+  await show(
+    <MetricCardContent
+      metric={metric}
+      tree={tree}
+      dataset="shop"
+      show={6}
+      owners={ownership}
+    />,
+  );
+  const links = () =>
+    [...document.querySelectorAll("[data-moves-with] li a")].map(
+      (node) => node.textContent,
+    );
+  expect(links()).toHaveLength(6);
+  expect(links().slice(0, 2)).toEqual(["BUYERS", "ORDERS"]);
+  const button = document.querySelector("button");
+  expect(button?.textContent).toContain("Show all");
+  act(() => {
+    button?.click();
+  });
+  expect(links()).toHaveLength(7);
+});
+it("honours the moves_with count", async () => {
+  await show(
+    <MetricCardContent
+      metric={metric}
+      tree={tree}
+      dataset="shop"
+      show={2}
+      owners={ownership}
+    />,
+  );
+  expect(document.querySelectorAll("[data-moves-with] li")).toHaveLength(2);
+});
+it("draws the sum's signs and catalog links with a phone column below 768", async () => {
+  await show(
+    <EquationContent
+      metric={{
+        ...metric,
+        where_it_sits: {
+          parent: null,
+          siblings: [],
+          children: [
+            { metric: "orders", sign: 1, dataset: "shop" },
+            { metric: "costs", sign: -1, dataset: "shop" },
+            { metric: "returns", sign: 1, dataset: "shop" },
+          ],
+        },
+      }}
+      tree={{ ...tree, domains: [] }}
+      dataset="shop"
+    />,
+  );
+  expect(
+    [...document.querySelectorAll("[data-equation-sign]")].map(
+      (node) => node.textContent,
+    ),
+  ).toEqual(["−", "+", "="]);
+  expect(
+    [...document.querySelectorAll("[data-equation] a")].map((node) =>
+      node.getAttribute("href"),
+    ),
+  ).toEqual([
+    "/catalog/metrics/shop/orders",
+    "/catalog/metrics/shop/costs",
+    "/catalog/metrics/shop/returns",
+    "/catalog/metrics/shop/sales",
+  ]);
+  expect(document.querySelector("[data-equation]")?.className).toContain(
+    "flex-col",
+  );
+  expect(document.querySelector("[data-equation]")?.className).toContain(
+    "md:flex-row",
+  );
+});
+it("explains a sum that cannot be shown without exposing hidden operands", async () => {
+  await show(
+    <EquationContent
+      metric={{
+        ...metric,
+        where_it_sits: {
+          parent: null,
+          siblings: [],
+          children: [],
+          incomplete: true,
+        },
+      }}
+      tree={tree}
+      dataset="shop"
+    />,
+  );
+  expect(document.body.textContent).toContain("Not visible to you");
+  expect(document.body.textContent).not.toContain("has no sum");
+  // The parent stands alone; no term is drawn beside the hidden one.
+  expect(document.querySelectorAll("[data-equation-card]")).toHaveLength(2);
+  expect(
+    document.querySelector("[data-equation-card][data-result] a")?.textContent,
+  ).toBe("SALES");
+});
+it("shows the declared Not for field between use and decisions", async () => {
+  await show(
+    <MetricCardContent
+      metric={metric}
+      tree={tree}
+      dataset="shop"
+      show={6}
+      owners={ownership}
+    />,
+  );
+  expect(
+    [...document.querySelectorAll("h4")].map((node) => node.textContent),
+  ).toContain("Not for");
+});
+
+it("capitalises related labels and reasons while preserving metric keys in links", async () => {
+  await show(
+    <MetricCardContent
+      metric={{
+        ...metric,
+        moves_with: [
+          {
+            metric: "orders",
+            dataset: "shop",
+            label: "orders",
+            importance: "high",
+            direction: "same way",
+            reason: "more [[total_net_sales]] follows demand.",
+          },
+        ],
+      }}
+      tree={{
+        ...tree,
+        domains: [
+          {
+            name: "sales",
+            metrics: [
+              {
+                name: "total_net_sales",
+                label: "Total net sales",
+                dataset: "shop",
+                tier: null,
+              },
+            ],
+          },
+        ],
+      }}
+      dataset="shop"
+      show={6}
+      owners={ownership}
+    />,
+  );
+  const related = document.querySelector("[data-moves-with]");
+  expect(related?.querySelector("li > a")?.textContent).toBe("Orders");
+  expect(related?.querySelector("li > a")?.className).toBe("link");
+  expect(related?.textContent).toContain("Same way");
+  expect(related?.textContent).toContain(
+    "More Total net sales follows demand.",
+  );
+  expect(
+    related?.querySelector('a[href="/catalog/metrics/shop/total_net_sales"]'),
+  ).not.toBeNull();
+});
+
+it("keeps the server's owner, title and follower line last among fields", async () => {
+  await show(
+    <MetricCardContent
+      metric={metric}
+      tree={tree}
+      dataset="shop"
+      show={6}
+      owners={{
+        owner_team: "finance",
+        owner: {
+          email: "owner@example.com",
+          name: "Alex",
+          title: "Finance lead",
+        },
+        follower_count: 4,
+        following: false,
+        can_assign: false,
+      }}
+    />,
+  );
+  const fields = document.querySelector("article > div");
+  expect(fields?.lastElementChild?.textContent).toBe(
+    "OwnerFinance · Alex, Finance lead · 4 followers",
+  );
+});
+
+it.each(["visitor", "preview"])(
+  "shows the library team's metric card for a signed-in %s without querying ownership",
+  async (mode) => {
+    const dataset = "template:shop@1.2/dataset:shop";
+    const client = new QueryClient({
+      defaultOptions: { queries: { staleTime: Infinity, retry: false } },
+    });
+    const links = { anchors: [], truncated: false };
+    client.setQueryData(metricQuery(dataset, "sales").queryKey, {
+      ...metric,
+      id: metricId(dataset, "sales"),
+      dataset,
+      from_template: true,
+      defined_in: "semantic/sales.aml",
+      definition: "Sales after refunds.",
+      aql: null,
+      summary: null,
+      format: null,
+      built_from: links,
+      used_by: links,
+      mentions: links,
+      mentioned_by: links,
+      related_terms: [],
+      reports: [],
+      lineage_summary: { marts: [], root_columns: [], truncated: false },
+      freshness: null,
+      catalog: tree.catalog,
+    });
+    client.setQueryData(treeQuery.queryKey, tree);
+    if (mode === "visitor") {
+      client.setQueryData(meQuery.queryKey, {
+        kind: "person",
+        id: "reader",
+        email: "reader@example.com",
+        name: "Reader",
+        theme: "system",
+        may_admin: false,
+      });
+    }
+    const get = vi.spyOn(api, "GET");
+    try {
+      await show(
+        <QueryClientProvider client={client}>
+          <PreviewIdentity value={mode === "preview" ? "person" : undefined}>
+            <MetricCard
+              inputs={{
+                block: "metric_card",
+                metric: { dataset, metric: "sales" },
+              }}
+              filters={pageFilters(
+                [],
+                {},
+                { today: "2026-11-25", weekStarts: "monday" },
+              )}
+              width="half"
+              theme="light"
+              parameter={null}
+            />
+          </PreviewIdentity>
+        </QueryClientProvider>,
+      );
+      expect(get).not.toHaveBeenCalled();
+      expect(document.querySelector("article h3")?.textContent).toBe("Sales");
+      expect(
+        document.querySelector('article [title="commercial"]')?.textContent,
+      ).toBe("Commercial");
+    } finally {
+      get.mockRestore();
+      client.clear();
+    }
+  },
+);

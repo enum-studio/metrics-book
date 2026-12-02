@@ -1,0 +1,48 @@
+  # template:ecommerce@1 labels begin
+  # label:sales is a topic to find work by; domain:sales decides who may read it.
+  # A resource can carry both, and a label never opens a dataset.
+  sales:
+    description: Orders, revenue, discounts and the sales plan.
+    applies_when: Label what measures or builds on orders, net sales, discounts, prices or the budget.
+    color: blue
+    template: ecommerce@1
+  marketing:
+    description: Paid and owned marketing, campaigns, spend and attribution.
+    applies_when: Label what measures ad spend, clicks, acquisition or campaign results.
+    color: violet
+    template: ecommerce@1
+  customers:
+    description: Who buys, how often, and whether they come back.
+    applies_when: Label what measures the customer base, cohorts, retention or lifetime value.
+    color: teal
+    template: ecommerce@1
+  inventory:
+    description: Stock, receipts and how fast products sell through.
+    applies_when: Label what measures stock on hand, stock receipts, sell-through or product movement.
+    color: amber
+    template: ecommerce@1
+  operations:
+    description: Fulfilment, delivery and customer service.
+    applies_when: Label what measures parcels, delivery times, complaints or service load.
+    color: gray
+    template: ecommerce@1
+  profit:
+    description: Gross profit, order economics and contribution margin.
+    applies_when: Label what measures costs, margin or profit per order, line or channel.
+    color: green
+    template: ecommerce@1
+  returns:
+    description: Returns, refunds and expected return rates.
+    applies_when: Label what measures returned items, refund amounts or return handling.
+    color: red
+    template: ecommerce@1
+  site:
+    description: The web shop and the stores, with sessions, conversion and store visits.
+    applies_when: Label what measures traffic, conversion or footfall.
+    color: pink
+    template: ecommerce@1
+  shopify:
+    description: Data that comes from or about the Shopify store.
+    applies_when: Label pipelines, sources, models, metrics and reports built on Shopify data such as orders, customers and products.
+    template: ecommerce@1
+  # template:ecommerce@1 labels end

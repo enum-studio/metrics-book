@@ -1,0 +1,341 @@
+import type { QueryClient } from "@tanstack/react-query";
+import { act } from "react";
+import { afterEach, expect, it } from "vitest";
+import { type Tree, treeQuery } from "../api/catalog";
+import { ApiError } from "../api/client";
+import { tileQuery } from "./blocks/data";
+import { pageQuery, type Page } from "./data";
+import { pageFilters } from "./filters";
+import { close, openAt, PAGE, SHELL, TODAY } from "./test-open";
+
+afterEach(close);
+
+it("says a missing or hidden page was not found, with a way on, not a reload", async () => {
+  await openAt("/pages/sales/missing", (client) => {
+    void client
+      .query({
+        queryKey: pageQuery("sales/missing").queryKey,
+        queryFn: () => Promise.reject(new ApiError(404, "not_found", "No")),
+        retry: false,
+      })
+      .catch(() => undefined);
+  });
+  expect(document.querySelector("h1")?.textContent).toBe("Page not found");
+  expect(document.querySelector("main")?.textContent).not.toContain(
+    "Something went wrong",
+  );
+  expect(document.querySelector("main a[href='/catalog']")?.textContent).toBe(
+    "Open the catalog",
+  );
+});
+
+it("leads with the page title and actions, then the filters and named sections", async () => {
+  await openAt("/pages/sales/overview", (client) => {
+    client.setQueryData(pageQuery(PAGE.path).queryKey, {
+      ...PAGE,
+      exports: ["pdf"],
+    });
+  });
+  const main = document.querySelector("main");
+  expect(
+    [
+      ...(main?.querySelectorAll(
+        "h1, [data-export-menu], fieldset, .section-title",
+      ) ?? []),
+    ].map((each) =>
+      each.tagName === "FIELDSET"
+        ? each.querySelector("legend")?.textContent
+        : each.textContent,
+    ),
+  ).toEqual(["Sales overview", "Export", "Filters", "Trend", "Questions"]);
+});
+
+it("offers only catalog-visible Page metrics for an alert", async () => {
+  const catalog: Tree = {
+    bridge: null,
+    domains: [
+      {
+        name: "sales",
+        metrics: [
+          { name: "orders", dataset: "shop", label: "Orders", tier: null },
+          { name: "revenue", dataset: "shop", label: "Revenue", tier: null },
+          {
+            name: "unrelated",
+            dataset: "shop",
+            label: "Unrelated",
+            tier: null,
+          },
+        ],
+      },
+    ],
+    datasets: [],
+    terms: [],
+    truncated: false,
+    catalog: { git_sha: "abc1234", synced_at: "2026-10-30T10:00:00Z" },
+  };
+  await openAt("/pages/sales/overview", (client) => {
+    client.setQueryData(treeQuery.queryKey, catalog);
+    client.setQueryData(pageQuery(PAGE.path).queryKey, {
+      ...PAGE,
+      sections: [
+        {
+          blocks: [
+            {
+              kpi_tiles: {
+                metrics: [
+                  { dataset: "shop", metric: "orders" },
+                  { dataset: "private", metric: "hidden" },
+                ],
+              },
+            },
+            {
+              table: {
+                columns: [
+                  { dataset: "shop", metric: "orders" },
+                  { dataset: "shop", metric: "revenue" },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    });
+  });
+  const trigger = document.querySelector<HTMLButtonElement>(
+    "[data-metric-alert-action] button",
+  );
+  expect(trigger?.textContent).toContain("Set up alert");
+  act(() => trigger?.click());
+  const choices = document.querySelector('[aria-label="Metrics in this page"]');
+  expect(
+    [...(choices?.querySelectorAll("a") ?? [])].map((link) =>
+      link.getAttribute("href"),
+    ),
+  ).toEqual([
+    "/settings/alerts?metric=shop.orders#draft-alert",
+    "/settings/alerts?metric=shop.revenue#draft-alert",
+  ]);
+  act(() => {
+    document.body.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+  });
+  expect(trigger?.getAttribute("aria-expanded")).toBe("false");
+
+  act(() => trigger?.click());
+  const metric = document.querySelector<HTMLAnchorElement>(
+    '[aria-label="Metrics in this page"] a',
+  );
+  const outside = document.querySelector<HTMLElement>("main");
+  if (!outside) throw new Error("Missing Page main landmark");
+  outside.tabIndex = -1;
+  act(() => {
+    metric?.focus();
+    outside.focus();
+  });
+  expect(trigger?.getAttribute("aria-expanded")).toBe("false");
+});
+
+it("omits the alert action on a Page with no referenced metrics", async () => {
+  await openAt("/pages/sales/overview");
+  expect(document.querySelector("[data-metric-alert-action]")).toBeNull();
+});
+
+const withSections = (
+  sections: Page["sections"],
+  parameter: Page["parameter"] = null,
+): Page => ({ ...PAGE, parameter, sections });
+
+const seedPage = (page: Page) => (client: QueryClient) => {
+  client.setQueryData(pageQuery(PAGE.path).queryKey, page);
+};
+
+const classesOf = (name: string) =>
+  document.querySelector(`[data-block=${name}]`)?.className.split(" ") ?? [];
+
+it("draws the sections in file order, each title above its blocks", async () => {
+  await openAt(
+    "/pages/sales/overview",
+    seedPage(
+      withSections([
+        { title: "First", blocks: [{ sparkles: {} }] },
+        { title: "Second", blocks: [{ glitter: {} }] },
+      ]),
+    ),
+  );
+  const sections = [...document.querySelectorAll(".block-stack > section")];
+  expect(
+    sections.map((each) => each.querySelector(".section-title")?.textContent),
+  ).toEqual(["First", "Second"]);
+  expect(
+    sections[1]?.querySelector("[data-block]")?.getAttribute("data-block"),
+  ).toBe("glitter");
+});
+
+it("collapses and reopens a named report section independently", async () => {
+  await openAt(
+    "/pages/sales/overview",
+    seedPage(
+      withSections([
+        { title: "Revenue", blocks: [{ sparkles: {} }] },
+        { title: "Costs", blocks: [{ glitter: {} }] },
+      ]),
+    ),
+  );
+  const [revenue, costs] = document.querySelectorAll<HTMLButtonElement>(
+    ".report-section-toggle",
+  );
+  if (!revenue || !costs) throw new Error("Missing report headings");
+  const panel = document.getElementById(
+    revenue.getAttribute("aria-controls") ?? "",
+  );
+  act(() => {
+    revenue.click();
+  });
+  expect(revenue.getAttribute("aria-expanded")).toBe("false");
+  expect(panel?.hidden).toBe(true);
+  expect(costs.getAttribute("aria-expanded")).toBe("true");
+  act(() => {
+    revenue.click();
+  });
+  expect(panel?.hidden).toBe(false);
+});
+
+it("gives titles the class the look's numbering counts, so the setting alone numbers them", async () => {
+  await openAt(
+    "/pages/sales/overview",
+    seedPage(withSections([{ title: "First", blocks: [] }])),
+  );
+  expect(document.querySelector("h2.section-title")?.textContent).toBe("First");
+  expect(
+    document.querySelector(".block-stack h2.section-title"),
+  ).not.toBeNull();
+});
+
+it("lays blocks out by width on a wide screen and stacks every block below 1024 px", async () => {
+  await openAt(
+    "/pages/sales/overview",
+    seedPage(
+      withSections([
+        {
+          blocks: [
+            { a: { width: "half" } },
+            { b: { width: "third" } },
+            { c: {} },
+          ],
+        },
+      ]),
+    ),
+  );
+  expect(classesOf("a")).toContain("lg:col-span-3");
+  expect(classesOf("b")).toContain("lg:col-span-2");
+  expect(classesOf("c")).toContain("lg:col-span-6");
+  for (const name of ["a", "b", "c"])
+    expect(classesOf(name)).toContain("col-span-1");
+  expect(
+    document.querySelector("[data-block=a]")?.getAttribute("data-width"),
+  ).toBe("half");
+});
+
+it("puts consecutive full-width native KPI blocks on one grid and keeps other blocks in place", async () => {
+  const metric = { dataset: "shop", metric: "orders" };
+  const kpi = { metrics: [metric] };
+  await openAt(
+    "/pages/sales/overview",
+    seedPage(
+      withSections([
+        {
+          title: "Sales",
+          blocks: [
+            { kpi_tiles: kpi },
+            { kpi_tiles: { ...kpi, query_together: true } },
+            { kpi_tiles: { ...kpi, width: "half" } },
+            { kpi_tiles: kpi },
+            { kpi_tiles: { ...kpi, draw: "custom_chart" } },
+            { kpi_tiles: kpi },
+          ],
+        },
+        { title: "Stock", blocks: [{ kpi_tiles: kpi }] },
+      ]),
+    ),
+  );
+
+  const grid = document.querySelector(".block-stack > section > .grid");
+  const rows = [...(grid?.children ?? [])];
+  expect(rows).toHaveLength(5);
+  expect(rows[0]?.querySelectorAll("[data-block=kpi_tiles]")).toHaveLength(2);
+  expect(rows[1]?.getAttribute("data-width")).toBe("half");
+  expect(rows[2]?.querySelectorAll("[data-block=kpi_tiles]")).toHaveLength(1);
+  expect(rows[3]?.getAttribute("data-block")).toBe("kpi_tiles");
+  expect(rows[4]?.querySelectorAll("[data-block=kpi_tiles]")).toHaveLength(1);
+  expect(document.querySelectorAll(".dashboard-metrics")).toHaveLength(4);
+});
+
+it("shows a quiet panel naming a block that is not drawn yet, not an error", async () => {
+  await openAt(
+    "/pages/sales/overview",
+    seedPage(withSections([{ blocks: [{ unimplemented_block: {} }] }])),
+  );
+  expect(document.querySelector("[data-not-drawn]")?.textContent).toBe(
+    "The Unimplemented block block is not drawn yet.",
+  );
+  expect(document.querySelector("[role=alert]")).toBeNull();
+});
+
+const PARTNER = {
+  name: "partner",
+  dimension: "partners.partner",
+  value: "acme",
+};
+
+it("names an entity page's value under its title", async () => {
+  await openAt(
+    "/pages/sales/overview",
+    seedPage(withSections([{ blocks: [] }], PARTNER)),
+  );
+  expect(document.querySelector("[data-parameter-title]")?.textContent).toBe(
+    "Partner: acme",
+  );
+  expect(
+    document
+      .querySelector("[data-parameter-title] strong")
+      ?.getAttribute("title"),
+  ).toBe("acme");
+  expect(
+    document
+      .querySelector("h1")
+      ?.closest("header")
+      ?.classList.contains("mb-(--density-gap)"),
+  ).toBe(true);
+  expect(
+    document
+      .querySelector(".block-stack .grid")
+      ?.classList.contains("gap-(--density-gap)"),
+  ).toBe(true);
+});
+
+it("passes the entity to the blocks as a filter: a tile reads the answer held for that entity", async () => {
+  const ref = { metric: "orders", dataset: "shop" };
+  const filters = pageFilters(
+    SHELL.filters,
+    {},
+    { today: TODAY, weekStarts: "monday" },
+  );
+  await openAt("/pages/sales/overview", (client) => {
+    seedPage(
+      withSections([{ blocks: [{ kpi_tiles: { metrics: [ref] } }] }], PARTNER),
+    )(client);
+    client.setQueryData(tileQuery(ref, filters, PARTNER, false).queryKey, {
+      label: "Orders",
+      format: null,
+      direction: null,
+      value: 7,
+      data: {
+        current: { value: 7, columns: [], rows: [["7"]] },
+        comparison: null,
+        spark: null,
+      },
+      comparison: null,
+      spark: [],
+    });
+  });
+  expect(document.querySelector("[data-kpi-value]")?.textContent).toBe("7");
+});

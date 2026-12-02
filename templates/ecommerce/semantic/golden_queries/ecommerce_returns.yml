@@ -1,0 +1,99 @@
+- question: What share of the items sold in September 2026 have come back?
+  dataset: ecommerce_returns
+  aql: >-
+    explore { dimensions { month: fct_orders_base__orders.order_created_date | month() } measures { return_rate_items } filters { fct_orders_base__orders.order_created_date | month() == @2026-09 } }
+  tolerance: 0.000001
+  expected:
+    - ["2026-09-01", "0.091408"]
+- question: What share of September 2026's sales has been paid back to customers for returns?
+  dataset: ecommerce_returns
+  aql: >-
+    explore { dimensions { month: fct_orders_base__orders.order_created_date | month() } measures { return_rate_value } filters { fct_orders_base__orders.order_created_date | month() == @2026-09 } }
+  tolerance: 0.000001
+  expected:
+    - ["2026-09-01", "0.078827"]
+- question: What share of the items sold in September 2026 came back because the size was wrong?
+  dataset: ecommerce_returns
+  aql: >-
+    explore { dimensions { month: fct_orders_base__orders.order_created_date | month() } measures { size_return_rate_items } filters { fct_orders_base__orders.order_created_date | month() == @2026-09 } }
+  tolerance: 0.000001
+  expected:
+    - ["2026-09-01", "0.047532"]
+- question: How much of September 2026's net sales does the shop still expect to come back?
+  dataset: ecommerce_returns
+  aql: >-
+    explore { dimensions { month: fct_orders_base__orders.order_created_date | month() } measures { expected_return_rate_value } filters { fct_orders_base__orders.order_created_date | month() == @2026-09 } }
+  tolerance: 0.000001
+  expected:
+    - ["2026-09-01", "0.088849"]
+- question: What share of the orders placed in September 2026 were cancelled?
+  dataset: ecommerce_returns
+  aql: >-
+    explore { dimensions { month: fct_orders_base__orders.order_created_date | month() } measures { cancellation_rate } filters { fct_orders_base__orders.order_created_date | month() == @2026-09 } }
+  tolerance: 0.000001
+  expected:
+    - ["2026-09-01", "0.052133"]
+- question: What share of September 2026's returns were exchanged for another item?
+  dataset: ecommerce_returns
+  aql: >-
+    explore { dimensions { month: fct_orders_base__orders.order_created_date | month() } measures { share_of_returns_exchanged } filters { fct_orders_base__orders.order_created_date | month() == @2026-09 } }
+  tolerance: 0.000001
+  expected:
+    - ["2026-09-01", "0.083333"]
+- question: How many days did customers wait for their refund on September 2026's returns, in the middle?
+  dataset: ecommerce_returns
+  aql: >-
+    explore { dimensions { month: fct_orders_base__orders.order_created_date | month() } measures { median_time_to_refund_in_days } filters { fct_orders_base__orders.order_created_date | month() == @2026-09 } }
+  tolerance: 0.000001
+  expected:
+    - ["2026-09-01", "1.068171"]
+- question: Over the whole history, what share of sold items came back, and what share of sales was paid back for them?
+  dataset: ecommerce_returns
+  aql: >-
+    explore { measures { return_rate_items, return_rate_value } }
+  tolerance: 0.000001
+  expected:
+    - ["0.077584", "0.062501"]
+- question: Over the whole history, what share of sold items came back for the wrong size, and how many returns were exchanged?
+  dataset: ecommerce_returns
+  aql: >-
+    explore { measures { size_return_rate_items, share_of_returns_exchanged } }
+  tolerance: 0.000001
+  expected:
+    - ["0.033294", "0.121007"]
+- question: Over the whole history, how long did a refund take in the middle, and how many orders were cancelled?
+  dataset: ecommerce_returns
+  aql: >-
+    explore { measures { median_time_to_refund_in_days, cancellation_rate } }
+  tolerance: 0.000001
+  expected:
+    - ["1.023709", "0.033720"]
+- question: Why do customers send items back, as a share of sales paid back?
+  dataset: ecommerce_returns
+  aql: >-
+    explore { dimensions { c: fct_orders_base__returns.return_reason } measures { return_rate_value, return_rate_items } sorts { c asc } }
+  tolerance: 0.000001
+  expected:
+    - ["changed_mind", "0.016694", "0.018894"]
+    - ["damaged", "0.004253", "0.005367"]
+    - ["not_as_described", "0.012435", "0.014094"]
+    - ["other", "0.004876", "0.005934"]
+    - ["size_too_large", "0.010284", "0.014269"]
+    - ["size_too_small", "0.013958", "0.019025"]
+- question: Which product categories have the highest return rate and the most exchanges?
+  dataset: ecommerce_returns
+  aql: >-
+    explore { dimensions { c: dim_products_base__products.product_category } measures { return_rate_items, return_rate_value, size_return_rate_items, share_of_returns_exchanged } sorts { return_rate_items desc } }
+  tolerance: 0.000001
+  expected:
+    - ["footwear", "0.086646", "0.061566", "0.048191", "0.183673"]
+    - ["apparel", "0.086534", "0.070064", "0.038999", "0.111111"]
+    - ["accessories", "0.055947", "0.047358", "0.000000", "0.017094"]
+    - ["home", "0.032742", "0.033180", "0.000000", "0.000000"]
+- question: Over the last 60 days, the orders still inside their return window, how much of net sales does the shop expect to come back?
+  dataset: ecommerce_returns
+  aql: >-
+    explore { measures { expected_return_rate_value } filters { fct_orders_base__orders.order_created_date >= @2026-08-26 } }
+  tolerance: 0.000001
+  expected:
+    - ["0.087334"]

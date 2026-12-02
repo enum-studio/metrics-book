@@ -1,0 +1,232 @@
+# Datasets, domains and reports with the attributes the api sends, and with
+# every shape of a missing or mistyped attribute and audience.
+resources:
+  sync:
+    kind: sync
+    id: customers
+    attr: {}
+  restricted_dataset:
+    kind: dataset
+    id: margins
+    attr:
+      {
+        domain: finance,
+        restricted: true,
+        declared: true,
+        tags: ["domain:finance"],
+      }
+  open_dataset:
+    kind: dataset
+    id: orders
+    attr:
+      {
+        domain: sales,
+        restricted: false,
+        declared: true,
+        tags: ["domain:sales"],
+      }
+  open_finance_dataset:
+    kind: dataset
+    id: invoices
+    attr:
+      {
+        domain: finance,
+        restricted: false,
+        declared: true,
+        tags: ["domain:finance"],
+      }
+  fin_restricted_dataset:
+    kind: dataset
+    id: fin_margins
+    attr:
+      { domain: fin, restricted: true, declared: true, tags: ["domain:fin"] }
+  # The retired tag decides nothing: an unrestricted domain stays open.
+  retired_tag_dataset:
+    kind: dataset
+    id: retired_tag
+    attr:
+      {
+        domain: sales,
+        restricted: false,
+        declared: true,
+        tags: ["domain:sales", "sensitivity:restricted"],
+      }
+  # Tags decide nothing either way: a restricted domain stays closed whatever
+  # its tags say.
+  tag_mismatch_dataset:
+    kind: dataset
+    id: tag_mismatch
+    attr:
+      {
+        domain: finance,
+        restricted: true,
+        declared: true,
+        tags: ["domain:sales"],
+      }
+  undeclared_dataset:
+    kind: dataset
+    id: undeclared
+    attr:
+      {
+        domain: finance,
+        restricted: false,
+        declared: false,
+        tags: ["domain:finance"],
+      }
+  missing_declared_dataset:
+    kind: dataset
+    id: missing_declared
+    attr: { domain: finance, restricted: false, tags: ["domain:finance"] }
+  missing_restricted_dataset:
+    kind: dataset
+    id: missing_restricted
+    attr: { domain: finance, declared: true, tags: ["domain:finance"] }
+  missing_domain_dataset:
+    kind: dataset
+    id: missing_domain
+    attr: { restricted: false, declared: true, tags: ["domain:finance"] }
+  string_declared_dataset:
+    kind: dataset
+    id: string_declared
+    attr: { domain: finance, restricted: false, declared: "true" }
+  string_restricted_dataset:
+    kind: dataset
+    id: string_restricted
+    attr: { domain: finance, restricted: "false", declared: true }
+  null_restricted_dataset:
+    kind: dataset
+    id: null_restricted
+    attr: { domain: finance, restricted: null, declared: true }
+  list_domain_dataset:
+    kind: dataset
+    id: list_domain
+    attr: { domain: [finance], restricted: false, declared: true }
+  blank_domain_dataset:
+    kind: dataset
+    id: blank_domain
+    attr: { domain: "", restricted: false, declared: true }
+  capitalised_domain_dataset:
+    kind: dataset
+    id: capitalised_domain
+    attr: { domain: Finance, restricted: true, declared: true }
+  nested_domain_dataset:
+    kind: dataset
+    id: nested_domain
+    attr: { domain: finance.extra, restricted: true, declared: true }
+  untagged_dataset:
+    kind: dataset
+    id: untagged
+    attr: {}
+  finance_report:
+    kind: report
+    id: margins_by_month
+    attr: { audience: [finance_viewer] }
+  viewer_report:
+    kind: report
+    id: orders_by_day
+    attr: { audience: [viewer] }
+  report_without_audience:
+    kind: report
+    id: drafts
+    attr: {}
+  empty_audience_report:
+    kind: report
+    id: empty_audience
+    attr: { audience: [] }
+  string_audience_report:
+    kind: report
+    id: string_audience
+    attr: { audience: viewer }
+  null_audience_report:
+    kind: report
+    id: null_audience
+    attr: { audience: null }
+  map_audience_report:
+    kind: report
+    id: map_audience
+    attr: { audience: { viewer: "yes" } }
+  ops:
+    kind: ops
+    id: stack
+  admin:
+    kind: admin
+    id: stack
+  metrics:
+    kind: ops
+    id: metrics
+  everyone_page:
+    kind: page
+    id: overview
+    attr: { path: overview, group: Sales, audience: everyone }
+  finance_page:
+    kind: page
+    id: margins
+    attr: { path: margins, group: Finance, audience: [finance_viewer] }
+  viewer_page:
+    kind: page
+    id: orders
+    attr: { path: orders, group: "", audience: [viewer] }
+  page_without_audience:
+    kind: page
+    id: drafts
+    attr: { path: drafts, group: "" }
+  empty_audience_page:
+    kind: page
+    id: empty
+    attr: { path: empty, group: "", audience: [] }
+  other_string_audience_page:
+    kind: page
+    id: viewer_string
+    attr: { path: viewer_string, group: "", audience: viewer }
+  map_audience_page:
+    kind: page
+    id: map
+    attr: { path: map, group: "", audience: { viewer: "yes" } }
+  pii_tag:
+    kind: policy_tag
+    id: pii
+    attr: { tag: pii }
+  salary_tag:
+    kind: policy_tag
+    id: salary
+    attr: { tag: salary }
+  uppercase_tag:
+    kind: policy_tag
+    id: PII
+    attr: { tag: PII }
+  ops_tag:
+    kind: policy_tag
+    id: ops
+    attr: { tag: ops }
+  nameless_tag:
+    kind: policy_tag
+    id: nameless
+    attr: {}
+  numeric_tag:
+    kind: policy_tag
+    id: numeric
+    attr: { tag: 7 }
+  restricted_domain:
+    kind: domain
+    id: finance
+    attr: { restricted: true }
+  open_domain:
+    kind: domain
+    id: sales
+    attr: { restricted: false }
+  fin_domain:
+    kind: domain
+    id: fin
+    attr: { restricted: true }
+  string_flag_domain:
+    kind: domain
+    id: ledger
+    attr: { restricted: "false" }
+  null_flag_domain:
+    kind: domain
+    id: ledger
+    attr: { restricted: null }
+  missing_flag_domain:
+    kind: domain
+    id: ledger
+    attr: {}

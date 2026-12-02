@@ -1,0 +1,166 @@
+---
+// The Goals page, on the product template: a plan is one file a year, paced
+// against the budget to date, marked by each metric's direction, with
+// guardrails, team plans and the same answer for agents. The capture is the
+// live demo's Goals page, beside the file in the sample project
+// (examples/ecommerce) that sets it, shortened. Every claim traces to the code
+// (goals-data.ts, goals/page.tsx, get_goals, mb goals show); test_product_pages.py
+// holds the page's files and wording.
+import Closing from "../../components/Closing.astro";
+import Page from "../../components/Page.astro";
+import CardGrid from "../../components/product/CardGrid.astro";
+import Faq from "../../components/product/Faq.astro";
+import FeatureCard from "../../components/product/FeatureCard.astro";
+import Follow from "../../components/product/Follow.astro";
+import Lead from "../../components/product/Lead.astro";
+import ProductHero from "../../components/product/ProductHero.astro";
+import SecurityGrid from "../../components/product/SecurityGrid.astro";
+import Shot from "../../components/product/Shot.astro";
+import SmallFeature from "../../components/product/SmallFeature.astro";
+import WorksWith from "../../components/product/WorksWith.astro";
+import { hangingLines } from "../../lib/code";
+import { LINKS } from "../../links";
+
+const title = "Goals that show what is on track | Metrics Book";
+const description =
+  "A plan is one file a year. Goals paces every number in it against its target to date and marks it on track, at risk or off track.";
+
+const plan = `title: 2026 plan
+objective: Grow contribution profit 12%
+  on last year, without buying it
+  with discounts or returns.
+root: <b>total_expected_contribution_profit_excl_vat</b>
+show:
+  total_expected_contribution_profit_excl_vat:
+    [
+      <b>total_net_sales_excl_vat</b>,
+      total_marketing_spend_excl_vat,
+      gross_margin_rate,
+    ]
+  total_net_sales_excl_vat:
+    [number_of_orders, average_order_value_excl_vat]
+status: { at_risk: 0.98, off_track: 0.93 }`;
+
+const guardrails = `guardrails: [return_rate_value, on_time_delivery_rate, complaint_rate]
+levels:
+  conversion_rate: 0.0215
+  average_order_value_excl_vat: 89
+  return_rate_value: 0.2
+  on_time_delivery_rate: 0.93
+  ...
+vs_last_year:
+  number_of_sessions: 0.10`;
+
+const team = `title: 2026 marketing plan
+objective: Grow new customers within the
+  marketing budget and acquisition
+  cost target.
+root: <b>total_marketing_spend_excl_vat</b>
+show:
+  total_marketing_spend_excl_vat:
+    - number_of_new_customers
+    - ...`;
+
+const show = `<span class="p">$</span> mb goals show --period 2026-Q4 \\
+    --split revenue=country --json`;
+
+const faq = [
+  {
+    q: "Where does a target come from?",
+    a: `A summed metric is paced against its plan, the budget its owners set, spread over the days so far. A rate holds a fixed level, and a metric can aim for a share more than last year. <a href="${LINKS.budgets}">How budgets are set</a>.`,
+  },
+  {
+    q: "Can I change a goal in the app?",
+    a: "No. A plan is a file in your project. Your agent edits it, <code>mb check</code> tests it against the metric tree, and it changes when you merge.",
+  },
+  {
+    q: "What if someone may not read a metric in the plan?",
+    a: "That goal is left out for them, and the page counts how many were left out without naming them. The numbers they can see are not affected.",
+  },
+  {
+    q: "Can a team have its own plan?",
+    a: "Yes. A file under <code>goals/2026/</code> named after the team's role is that team's plan, and the page switches between it and the company's.",
+  },
+];
+---
+
+<Page title={title} description={description} path="/read/goals/">
+  <ProductHero
+    eyebrow="Goals"
+    title="Goals that show which numbers are on track"
+    link={{ label: "Read the mb goals reference", href: `${LINKS.cliCommands}#goals` }}
+  >
+    A plan is one file a year. Goals paces every number in it against its target to date.
+    <Shot
+      slot="show"
+      shot="goals"
+      eager
+      alt="The Goals page in the live demo: the 2026 plan as a tree, each goal with what it has reached so far, its target to date, its progress and whether it is on track."
+    />
+  </ProductHero>
+
+  <Lead id="plan" title="See where a miss starts, not only that it happened">
+    The root is the year's number, and the numbers under it add up to it.
+    <Follow slot="thread"><code>total_net_sales_excl_vat</code> sits under contribution profit and is paced against its budget</Follow>
+    <div class="card file" slot="show">
+      <p class="file-name">goals/2026.yml, shortened</p>
+      <pre tabindex="0" aria-label="goals/2026.yml, shortened" set:html={hangingLines(plan)} />
+    </div>
+  </Lead>
+
+  <CardGrid id="features" title="Judge every goal against its budget to date" columns={2}>
+    <Fragment slot="intro">Every number on the page is a governed query, with the reader's own access.</Fragment>
+    <FeatureCard id="pace" title="Pace against the budget to date">
+      The target to date is what the budget expected by now. The landing is where the year ends at this pace.
+    </FeatureCard>
+    <FeatureCard id="status" title="Know which way is good for each number">
+      Below 98% of pace a goal is at risk, and below 93% it is off track. Costs read the other way.
+    </FeatureCard>
+    <FeatureCard id="guardrails" title="Hold guardrails while you grow">
+      Levels hold rates to a number, and guardrails list what growth must not cost, such as returns.
+      <div class="card file" slot="show">
+        <p class="file-name">goals/2026.yml, shortened</p>
+        <pre tabindex="0" aria-label="goals/2026.yml guardrails and levels, shortened" set:html={hangingLines(guardrails)} />
+      </div>
+    </FeatureCard>
+    <FeatureCard id="teams" title="Give each team its own plan">
+      A team's plan starts from the number that team owns, and the page switches between plans.
+      <div class="card file" slot="show">
+        <p class="file-name">goals/2026/marketing.yml, shortened</p>
+        <pre tabindex="0" aria-label="goals/2026/marketing.yml, shortened" set:html={hangingLines(team)} />
+      </div>
+    </FeatureCard>
+  </CardGrid>
+
+  <Lead id="agents" title="Your agent gets the same answer as the page">
+    get_goals and mb goals show return the page's actuals, pace, landing and status. Splits follow row permissions.
+    <div class="term" slot="show">
+      <pre tabindex="0" aria-label="Reading the fourth quarter's goals split by country with mb goals show" set:html={show} />
+      <p>Plan numbers are never spread over a breakdown.</p>
+    </div>
+  </Lead>
+
+  <CardGrid id="more" columns={4}>
+    <SmallFeature icon="layers" title="Switch between list and map">Read the plan as a list, or as a map on a wide screen.</SmallFeature>
+    <SmallFeature icon="calendar" title="Pick any period">A year, a quarter or a month, the current quarter by default.</SmallFeature>
+    <SmallFeature icon="check" title="Check plans before they ship">mb check refuses a goal outside the metric tree.</SmallFeature>
+    <SmallFeature icon="lock" title="Keep hidden goals hidden">A goal you may not read is counted, never named.</SmallFeature>
+  </CardGrid>
+
+  <WorksWith
+    items={[
+      { name: "anfra", role: "Answers actual and plan" },
+      { name: "DuckDB", role: "The default warehouse" },
+      { name: "dbt Core", role: "Spreads budgets over days" },
+      { name: "Claude Code", role: "Reads goals with get_goals" },
+      { name: "Codex", role: "Reads goals with get_goals" },
+      { name: "GitHub", role: "Reviews each plan change" },
+    ]}
+  />
+
+  <SecurityGrid />
+
+  <Faq items={faq} />
+
+  <Closing />
+</Page>

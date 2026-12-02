@@ -1,0 +1,93 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "access/policy_tags.yml: the project's column policy tags, project format 1",
+  "type": "object",
+  "required": ["tags"],
+  "additionalProperties": false,
+  "properties": {
+    "tags": {
+      "type": "object",
+      "maxProperties": 50,
+      "propertyNames": { "pattern": "^[a-z][a-z0-9_]{0,62}$" },
+      "additionalProperties": { "$ref": "#/$defs/tag" },
+      "suggestion": "Name each tag in lower case, such as pii or salary, and give it description, applies_when, examples, mask and aggregates. A project declares at most 50 tags, the most one Cerbos batch decides."
+    }
+  },
+  "$defs": {
+    "text": { "type": "string", "pattern": "\\S", "maxLength": 2000 },
+    "examples": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 50,
+      "items": { "$ref": "#/$defs/text" }
+    },
+    "round": {
+      "type": "object",
+      "required": ["round"],
+      "additionalProperties": false,
+      "properties": {
+        "round": {
+          "type": "object",
+          "required": ["step"],
+          "additionalProperties": false,
+          "properties": { "step": { "type": "integer", "minimum": 1 } }
+        }
+      }
+    },
+    "tag": {
+      "type": "object",
+      "required": [
+        "description",
+        "applies_when",
+        "examples",
+        "mask",
+        "aggregates"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "description": { "$ref": "#/$defs/text" },
+        "applies_when": { "$ref": "#/$defs/text" },
+        "examples": { "$ref": "#/$defs/examples" },
+        "not_examples": { "$ref": "#/$defs/examples" },
+        "owner": { "type": "string", "pattern": "\\S", "maxLength": 254 },
+        "mask": {
+          "anyOf": [
+            {
+              "enum": [
+                "sha256",
+                "sha256_number",
+                null,
+                "null",
+                "constant",
+                "deny",
+                "last4",
+                "year"
+              ]
+            },
+            { "$ref": "#/$defs/round" }
+          ],
+          "errorMessage": "must be sha256, sha256_number, null, constant, deny, last4, year or {round: {step: <an integer above 0>}}",
+          "suggestion": "Use mask: sha256, or mask: {round: {step: 10000}} to round a number down to a step."
+        },
+        "aggregates": {
+          "enum": ["allowed", "count_only", "deny"],
+          "suggestion": "Use aggregates: allowed, count_only or deny."
+        }
+      },
+      "if": {
+        "required": ["mask"],
+        "properties": { "mask": { "const": "deny" } }
+      },
+      "then": {
+        "properties": {
+          "aggregates": {
+            "const": "deny",
+            "errorMessage": "must be deny when the mask is deny",
+            "suggestion": "Set aggregates: deny: a deny mask blocks every use of the field, aggregates included."
+          }
+        }
+      },
+      "suggestion": "Give the tag description, applies_when, examples, mask and aggregates; not_examples and owner are optional."
+    }
+  }
+}

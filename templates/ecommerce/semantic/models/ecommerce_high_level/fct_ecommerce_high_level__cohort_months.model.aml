@@ -1,0 +1,80 @@
+@tag('label:customers')
+@tag('template:ecommerce@1')
+Model fct_ecommerce_high_level__cohort_months {
+  type: 'table'
+  label: 'Cohort months'
+  description: '''One row per acquisition cohort, the customers whose first order fell in one month, and calendar month since that month, with the cohort's size, the customers of it who ordered, their net sales, and its gross profit per customer so far.'''
+  data_source_name: 'serve'
+  table_name: 'marts.fct_ecommerce_high_level__cohort_months'
+
+  dimension cohort_month_sk {
+    label: 'Cohort month SK'
+    type: 'text'
+    primary_key: true
+    description: '''Unique ID for one cohort and month since its first orders.'''
+    definition: @sql {{ #SOURCE.cohort_month_sk }};;
+  }
+  dimension cohort_month_start_date {
+    label: 'Cohort month start date'
+    type: 'date'
+    description: '''The first day of the month of the cohort's first orders. Join to fct_ecommerce_high_level__acquisition_cohorts.'''
+    definition: @sql {{ #SOURCE.cohort_month_start_date }};;
+  }
+  dimension months_since_first_order {
+    label: 'Months since first order'
+    type: 'number'
+    description: '''Calendar months from the cohort's month. 0 in that month.'''
+    definition: @sql {{ #SOURCE.months_since_first_order }};;
+  }
+  dimension number_of_cohort_customers {
+    label: 'Number of cohort customers'
+    type: 'number'
+    description: '''The customers in the cohort, the same in every month of it.'''
+    definition: @sql {{ #SOURCE.number_of_cohort_customers }};;
+  }
+  dimension number_of_ordering_customers {
+    label: 'Number of ordering customers'
+    type: 'number'
+    description: '''Customers of the cohort with an order that went ahead in the month.'''
+    definition: @sql {{ #SOURCE.number_of_ordering_customers }};;
+  }
+  dimension net_sales_excl_vat_eur {
+    label: 'Net sales excl VAT EUR'
+    type: 'number'
+    description: '''Net sales after refunds of the cohort's sold items in the month, excl VAT, in EUR. 0 when none.'''
+    definition: @sql {{ #SOURCE.net_sales_excl_vat_eur }};;
+  }
+  dimension cumulative_gross_profit_per_customer_excl_vat_eur {
+    label: 'Cumulative gross profit per customer excl VAT EUR'
+    type: 'number'
+    description: '''The cohort's gross profit from month 0 to this month, divided by its customers, excl VAT, in EUR. Payback is measured against it.'''
+    definition: @sql {{ #SOURCE.cumulative_gross_profit_per_customer_excl_vat_eur }};;
+  }
+  dimension has_finished_month {
+    label: 'Has finished month'
+    type: 'truefalse'
+    description: '''True once the month has ended by the last order day of the data, so the cohort has been through all of it. False for the month still running, whose counts are still growing.'''
+    definition: @sql {{ #SOURCE.has_finished_month }};;
+  }
+  measure total_number_of_cohort_customers {
+    hidden: true
+    label: 'Total number of cohort customers'
+    type: 'number'
+    description: 'Adds up the cohort sizes of the cohort months that have finished, so month N counts only the cohorts that have been through it.'
+    definition: @aql sum(fct_ecommerce_high_level__cohort_months.number_of_cohort_customers) | where(fct_ecommerce_high_level__cohort_months.has_finished_month == true) ;;
+  }
+  measure total_number_of_ordering_cohort_customers {
+    hidden: true
+    label: 'Total number of ordering cohort customers'
+    type: 'number'
+    description: 'Adds up the cohort customers with an order that went ahead in the month, for the cohort months that have finished.'
+    definition: @aql sum(fct_ecommerce_high_level__cohort_months.number_of_ordering_customers) | where(fct_ecommerce_high_level__cohort_months.has_finished_month == true) ;;
+  }
+  measure total_cohort_net_sales_excl_vat {
+    hidden: true
+    label: 'Total cohort net sales excl VAT'
+    type: 'number'
+    description: 'Adds up the net sales after refunds excl VAT in EUR of the sold items of cohort customers in each month, for the cohort months that have finished.'
+    definition: @aql sum(fct_ecommerce_high_level__cohort_months.net_sales_excl_vat_eur) | where(fct_ecommerce_high_level__cohort_months.has_finished_month == true) ;;
+  }
+}

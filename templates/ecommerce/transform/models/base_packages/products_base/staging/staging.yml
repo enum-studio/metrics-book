@@ -1,0 +1,126 @@
+# The layer's config, merged into each model below (docs/standards/sql.md, Layers).
+anchors:
+  - &layer
+    meta:
+      &layer_meta {
+        metrics_book: { profile_every_hours: 24, profile_on_publish: true },
+      }
+    materialized: view
+    tags: ["template:ecommerce"]
+
+models:
+  - name: stg_products_base__products
+    description: |
+      ### Description
+      One row per catalogue product, with its current title, category, subcategory,
+      brand and gift-card flag.
+
+      ### Transformation purpose
+      - **Pipeline layer**: Staging contract
+      - **Transformation objectives**: Give the downstream models a shared set of fields and types
+      - **Pipeline position**: Takes rows from registered source fillers. Read by the product and variant dimensions for catalogue attributes.
+
+      ### Key business logic
+      - **Main transformations**: Keep the declared fields from every registered filler and append their rows
+      - **Business rules implemented**: No filtering or deduplication here
+      - **Edge cases**: With no registered filler, the contract has no rows. Product is a higher grain than variant. The current category and brand do not reconstruct how an item was classified on an old order.
+
+      ### Context
+      - **Key stakeholders**: Analysts and engineers mapping new source data or tracing a record into the marts
+    config:
+      <<: *layer
+      contract: { enforced: true }
+      meta:
+        {
+          staging_contract: true,
+          metrics_book: { profile_every_hours: 24, profile_on_publish: true },
+          labels: [sales, shopify],
+        }
+    columns:
+      - name: product_id
+        data_type: string
+        description: Unique ID for the product.
+        tags: ["template:ecommerce"]
+        data_tests: [unique, not_null]
+      - name: product_title
+        data_type: string
+        description: The product's name as shown in the shop.
+      - name: product_category
+        data_type: string
+        description: "The top level of the catalogue. Values: 'apparel', 'footwear', 'accessories', 'home', 'gift_card'."
+      - name: product_subcategory
+        data_type: string
+        description: The second level of the catalogue, such as jackets, sneakers, bags or candles.
+      - name: brand
+        data_type: string
+        description: The brand that makes the product.
+      - name: is_gift_card
+        data_type: boolean
+        description: True for the gift card, which is paid for now and spent later. False for every other product.
+      - name: product_created_timestamp
+        data_type: timestamp
+        description: When the product was added to the catalogue, in UTC.
+      - name: product_updated_timestamp
+        data_type: timestamp
+        description: When the product was last changed in the source, in UTC.
+
+  - name: stg_products_base__variants
+    description: |
+      ### Description
+      One row per catalogue variant, with its product, SKU, size, colour, current prices
+      and whether it is active.
+
+      ### Transformation purpose
+      - **Pipeline layer**: Staging contract
+      - **Transformation objectives**: Give the downstream models a shared set of fields and types
+      - **Pipeline position**: Takes rows from registered source fillers. Read by `dim_products_base__variants` for adding catalogue attributes to item and stock analysis.
+
+      ### Key business logic
+      - **Main transformations**: Keep the declared fields from every registered filler and append their rows
+      - **Business rules implemented**: No filtering or deduplication here
+      - **Edge cases**: With no registered filler, the contract has no rows. Use the price on the order line for historical selling prices. An inactive variant can still have stock or past sales.
+
+      ### Context
+      - **Key stakeholders**: Analysts and engineers mapping new source data or tracing a record into the marts
+    config:
+      <<: *layer
+      contract: { enforced: true }
+      meta:
+        {
+          staging_contract: true,
+          metrics_book: { profile_every_hours: 24, profile_on_publish: true },
+          labels: [sales, shopify],
+        }
+    columns:
+      - name: variant_id
+        data_type: string
+        description: Unique ID for the variant.
+        tags: ["template:ecommerce"]
+        data_tests: [unique, not_null]
+      - name: product_id
+        data_type: string
+        description: Unique ID for the product the variant belongs to.
+      - name: sku
+        data_type: string
+        description: The stock keeping unit code the warehouse and the stores use.
+      - name: size
+        data_type: string
+        description: The size of the variant. Null for products that have no sizes.
+      - name: color
+        data_type: string
+        description: The colour of the variant.
+      - name: list_price_incl_vat_eur
+        data_type: decimal(18, 4)
+        description: Today's list price of one unit, incl VAT, in EUR.
+      - name: unit_cost_excl_vat_eur
+        data_type: decimal(18, 4)
+        description: Today's purchase cost of one unit, excl VAT, in EUR.
+      - name: is_active_variant
+        data_type: boolean
+        description: True while the variant is sold. False once it is discontinued.
+      - name: variant_created_timestamp
+        data_type: timestamp
+        description: When the variant was added to the catalogue, in UTC.
+      - name: variant_updated_timestamp
+        data_type: timestamp
+        description: When the variant was last changed in the source, in UTC.

@@ -1,0 +1,317 @@
+import { cerbosUrl } from "../../test/database.js";
+import { createAuthorizer } from "../access/authorize.js";
+import { signInAudit } from "../../test/sign-in-audit.js";
+import pg from "pg";
+import { afterAll, describe, expect, it } from "vitest";
+import { accessWith } from "../../test/access.js";
+import { bakedProject, brandJson } from "../../test/brand.js";
+import { roleUrl } from "../../test/database.js";
+import { createApp } from "../app.js";
+import { DEFAULT_BRAND, loadBrand } from "./load.js";
+import { pageBrand, pageContentSecurityPolicy } from "./page.js";
+import { CONTENT_SECURITY_POLICY } from "../http/security-headers.js";
+import { logger } from "../../test/log-sink.js";
+import { createAuth } from "../auth/auth.js";
+import { CONSENT_PAGE_HEADERS, consentPage } from "../auth/consent-page.js";
+import {
+  deviceAnsweredPage,
+  deviceEntryPage,
+  deviceReviewPage,
+} from "../auth/device-page.js";
+import { SIGN_IN_PAGE_HEADERS, signInPage } from "../auth/sign-in-page.js";
+
+const BASE = new URL("https://metrics.acme.example");
+const pool = new pg.Pool({ connectionString: roleUrl("api_rw") });
+afterAll(() => pool.end());
+const auth = createAuth({
+  authorizer: createAuthorizer(cerbosUrl()),
+  audit: signInAudit,
+  pool,
+  deadlinePool: pool,
+  rateLimitPool: pool,
+  baseUrl: BASE,
+  secret: "a-test-secret-of-at-least-32-characters",
+  devSignIn: true,
+  trustedProxies: [],
+  logger,
+  access: accessWith(),
+  providers: {},
+});
+const HOSTILE = `<script>alert(1)</script>"><img src=x onerror=alert(1)>`;
+const brand = loadBrand(bakedProject());
+const app = createApp({ pool, gitSha: "3b5aa24", logger, auth, brand });
+const person = { name: "Ada", email: "ada@acme.example" };
+const request = {
+  person,
+  client: { id: "c1", name: "Claude", registeredBy: "metadata" as const },
+  redirectUri: "https://claude.example/callback",
+  scopes: ["openid"],
+  resources: [],
+  oauthQuery: "a=b",
+};
+
+describe("the sign-in page with a brand", () => {
+  it("carries the mark, the name, the line, the contact, the favicons and the Open Graph tags", async () => {
+    const response = await app.request("/sign-in", {
+      headers: { host: BASE.host },
+    });
+    const page = await response.text();
+    expect(response.status).toBe(200);
+    expect(page).toContain("<title>Sign in to Acme Metrics</title>");
+    expect(page).toContain("Sign in with your Acme account.");
+    expect(page).toMatch(
+      /<a\s+href="https:\/\/intranet\.acme\.example\/data-help"/,
+    );
+    expect(page).toContain('src="/brand/mark.svg"');
+    expect(page).toContain('srcset="/brand/mark-dark.svg"');
+    expect(page).toMatch(/rel="icon"\s+href="\/brand\/favicon\.svg"/);
+    expect(page).toMatch(/rel="icon"\s+href="\/brand\/favicon\.ico"/);
+    // An address a crawler reads from another site is absolute.
+    expect(page).toContain(
+      'property="og:image" content="https://metrics.acme.example/brand/social.png"',
+    );
+    expect(page).toContain('property="og:site_name" content="Acme Metrics"');
+  });
+
+  it("sends the page's policy after the api's, which lets in images from this site's /brand/ and the two stylesheets by their exact names", async () => {
+    const response = await app.request("/sign-in");
+    expect(response.headers.get("content-security-policy")).toBe(
+      `${CONTENT_SECURITY_POLICY}, default-src 'none'; style-src https://metrics.acme.example/brand/access.css https://metrics.acme.example/brand/palette.css; img-src https://metrics.acme.example/brand/; frame-ancestors 'none'`,
+    );
+    // The origin as PUBLIC_BASE_URL gives it, port included, and no 'self'.
+    expect(pageContentSecurityPolicy(new URL("http://localhost:3000"))).toBe(
+      "default-src 'none'; style-src http://localhost:3000/brand/access.css http://localhost:3000/brand/palette.css; img-src http://localhost:3000/brand/; frame-ancestors 'none'",
+    );
+    expect(response.headers.get("x-frame-options")).toBe("DENY");
+  });
+
+  it("looks as it did with no brand", async () => {
+    const plain = createApp({ pool, gitSha: "3b5aa24", logger, auth });
+    const page = await (await plain.request("/sign-in")).text();
+    expect(page).toContain("<title>Sign in to Metrics Book</title>");
+    expect(page).not.toMatch(/<img|rel="icon"|og:image|Need help/);
+  });
+});
+
+describe("brand text on the api's pages is escaped", () => {
+  const hostile = pageBrand(
+    {
+      ...DEFAULT_BRAND,
+      name: HOSTILE,
+      signInLine: HOSTILE,
+      support: `https://x.example/?q=${HOSTILE}`,
+      mark: `/brand/mark.svg?${HOSTILE}`,
+    },
+    BASE,
+  );
+  const pages = async () => [
+    String(await signInPage([], hostile)),
+    String(await consentPage(request, hostile)),
+    String(await deviceEntryPage(person, hostile)),
+    String(await deviceAnsweredPage("approve", hostile)),
+    String(
+      await deviceReviewPage(
+        {
+          person,
+          client: { id: "c1", name: "Claude" },
+          scopes: [],
+          resources: [],
+          userCode: "ABCD",
+          requestedFrom: null,
+          requestedAt: new Date(),
+          approvingFrom: null,
+        },
+        hostile,
+      ),
+    ),
+  ];
+
+  it.each([0, 1, 2, 3, 4])("on page %i", async (index) => {
+    const page = (await pages())[index] ?? "";
+    expect(page).not.toContain("<script>");
+    // Only the one <img> the page draws; the one in the text is escaped.
+    expect(page.match(/<img /g)?.length ?? 0).toBeLessThanOrEqual(1);
+    expect(page).not.toContain('"><img');
+    expect(page).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
+  });
+});
+
+describe("what the sign-in page shows", () => {
+  const closed = createApp({
+    pool,
+    gitSha: "3b5aa24",
+    logger,
+    brand,
+    auth: createAuth({
+      authorizer: createAuthorizer(cerbosUrl()),
+      audit: signInAudit,
+      pool,
+      deadlinePool: pool,
+      rateLimitPool: pool,
+      baseUrl: BASE,
+      secret: "a-test-secret-of-at-least-32-characters",
+      devSignIn: false,
+      trustedProxies: [],
+      logger,
+      access: accessWith(),
+      providers: {},
+    }),
+  });
+  const shown = async (path: string, on = app) =>
+    (await (await on.request(path)).text()).replaceAll(/\s+/g, " ");
+  const REFUSAL = /Ask your admin to give access in People or with mb access\./;
+
+  it("loads the core's stylesheet after the palette, by exact name, and no inline style or script", async () => {
+    const page = await shown("/sign-in");
+    expect(
+      [...page.matchAll(/rel="stylesheet" href="([^"]+)"/g)].map(
+        ([, at]) => at,
+      ),
+    ).toEqual(["/brand/palette.css", "/brand/access.css"]);
+    expect(page).not.toMatch(/<style|<script|\sstyle=|\son[a-z]+=/i);
+  });
+
+  it("links no palette the project lacks, and still its own stylesheet", async () => {
+    const plain = createApp({ pool, gitSha: "3b5aa24", logger, auth });
+    const page = await shown("/sign-in", plain);
+    expect(page).toContain('href="/brand/access.css"');
+    expect(page).not.toContain("palette.css");
+  });
+
+  it("says a refusal in its own words, whatever the address carries", async () => {
+    expect(await shown("/sign-in")).not.toMatch(/role="alert"/);
+    const refusal = await shown("/sign-in?error=access_denied");
+    expect(refusal).toMatch(REFUSAL);
+    expect(refusal).not.toContain("access/assignments.yml");
+    const hostile = encodeURIComponent(HOSTILE);
+    const page = await shown(
+      `/sign-in?error=${hostile}&error_description=${hostile}`,
+    );
+    expect(page).toContain("Sign-in did not finish.");
+    expect(page).not.toContain("alert(1)");
+  });
+
+  it("sends a refused sign-in from Better Auth's error page to that sentence, and leaves the bare page", async () => {
+    const refused = await app.request(
+      "/api/auth/error?error=access_denied&error_description=x",
+    );
+    expect(refused.status).toBe(303);
+    expect(refused.headers.get("location")).toBe(
+      "/sign-in?error=access_denied",
+    );
+    const hostile = await app.request(
+      `/api/auth/error?error=${encodeURIComponent(`https://evil.example/\r\n${HOSTILE}`)}`,
+    );
+    const location = new URL(hostile.headers.get("location") ?? "", BASE);
+    expect(location.origin).toBe(BASE.origin);
+    expect(location.pathname).toBe("/sign-in");
+    expect((await app.request("/api/auth/error")).status).toBe(200);
+  });
+
+  it("shows the MCP-client variant only for a client's request, with the two marks joined and one mark drawn", async () => {
+    expect(await shown("/sign-in")).not.toContain("MCP client");
+    const page = await shown(
+      `/sign-in?return=${encodeURIComponent("/api/auth/oauth2/authorize?client_id=c1")}`,
+    );
+    expect(page).toContain("An MCP client asks to connect as you.");
+    expect(page).toContain('class="marks"');
+    expect(page.match(/<img /g)).toHaveLength(1);
+    expect(await shown("/sign-in?return=/device")).not.toContain("MCP client");
+  });
+
+  it("offers the dev sign-in only while the api has it, and the closed api signs nobody in through the form", async () => {
+    expect(await shown("/sign-in")).toContain('name="dev_email"');
+    expect(await shown("/sign-in", closed)).not.toContain("dev_email");
+    const refused = await closed.request("/sign-in", {
+      method: "POST",
+      headers: {
+        origin: BASE.origin,
+        "content-type": "application/x-www-form-urlencoded",
+      },
+      body: "dev_email=ada%40acme.example",
+    });
+    expect(refused.status).toBe(404);
+    expect(refused.headers.getSetCookie()).toEqual([]);
+  });
+
+  it("takes the dev form from this site's own page only", async () => {
+    const refused = await app.request("/sign-in", {
+      method: "POST",
+      headers: {
+        origin: BASE.origin,
+        "sec-fetch-site": "cross-site",
+        "content-type": "application/x-www-form-urlencoded",
+      },
+      body: "dev_email=ada%40acme.example",
+    });
+    expect(refused.status).toBe(403);
+    expect(refused.headers.getSetCookie()).toEqual([]);
+  });
+});
+
+describe("a client's own words on the consent page are escaped", () => {
+  const shown = pageBrand(DEFAULT_BRAND, BASE);
+  const hostile = async (registeredBy: "metadata" | "self") =>
+    String(
+      await consentPage(
+        {
+          ...request,
+          client: { id: HOSTILE, name: HOSTILE, registeredBy },
+          redirectUri: HOSTILE,
+        },
+        shown,
+      ),
+    );
+
+  it.each(["metadata", "self"] as const)("registered by %s", async (how) => {
+    const page = await hostile(how);
+    expect(page).not.toContain("<script>");
+    expect(page).not.toContain("<img");
+    expect(page).not.toContain('"><img');
+    expect(page).toContain("<bdi>&lt;script&gt;alert(1)&lt;/script&gt;");
+    expect(page).toContain(how === "self" ? "(name not checked)" : ">by<");
+  });
+
+  it("shows the redirect in mono, escaped, and a client's checked host", async () => {
+    const page = String(
+      await consentPage(
+        {
+          ...request,
+          client: {
+            id: "https://claude.ai/client.json",
+            name: "Claude",
+            registeredBy: "metadata",
+          },
+          redirectUri: `https://claude.example/cb?x=${HOSTILE}`,
+        },
+        shown,
+      ),
+    ).replaceAll(/\s+/g, " ");
+    expect(page).toContain('<span class="mono">claude.ai</span>');
+    expect(page).not.toContain("(name not checked)");
+    expect(page).toContain("<strong>claude.example</strong>");
+    expect(page).toContain(
+      '<span class="mono">https://claude.example/cb?x=&lt;script&gt;',
+    );
+  });
+});
+
+describe("the pages that post a form keep the real Origin", () => {
+  it("keeps same-origin on the consent and device pages and sets no policy that sends Origin: null", () => {
+    expect(CONSENT_PAGE_HEADERS["Referrer-Policy"]).toBe("same-origin");
+    // The policy comes with the brand's address, not from the constants.
+    expect(CONSENT_PAGE_HEADERS).not.toHaveProperty("Content-Security-Policy");
+    expect(SIGN_IN_PAGE_HEADERS).not.toHaveProperty("Referrer-Policy");
+  });
+});
+
+describe("a brand that would put a link on a page is refused at start", () => {
+  it.each(["javascript:alert(1)", "data:text/html,x", "http://help.example"])(
+    "%s",
+    (support) => {
+      expect(() => loadBrand(bakedProject({}, brandJson({ support })))).toThrow(
+        /support/,
+      );
+    },
+  );
+});

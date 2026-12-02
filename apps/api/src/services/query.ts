@@ -1,0 +1,2537 @@
+import { verifyRowPlan } from "../semantic/row-plan.js";
+import {
+  catalogTagPolicies,
+  type MaskedField,
+  type QueryMasking,
+  recheckStoredMasking,
+  requestMasking,
+  SOURCE_CHECK_PREFIX,
+  STORED_RESULT_REFUSAL,
+  StoredMaskingChanged,
+  type StoredMasking,
+  type TagPolicies,
+} from "./query-masking.js";
+import {
+  publishedRowPolicies,
+  resolvedRowRules,
+  rowScopeFingerprint,
+} from "./row-scope.js";
+import type { RowRule, RowJoin } from "./row-scope.js";
+import type { MetricDocumentation } from "./catalog-shapes.js";
+import { validateQueryRows } from "../semantic/parse.js";
+import type { CalendarGrain } from "@metrics-book/charts";
+import { ANONYMOUS_LIMITS } from "../config.js";
+import {
+  enterAnonymousQuery,
+  demoRefusal,
+  demoResultTooLarge,
+} from "../http/anonymous-limits.js";
+import type { QueryTransforms } from "../semantic/query-input.js";
+import { createHash, randomUUID } from "node:crypto";
+import type { Pool } from "pg";
+import { z } from "zod";
+import { createLogger, type Logger } from "../log.js";
+import {
+  type QueryEvidence,
+  QueryEvidenceUnavailable,
+} from "./query-evidence.js";
+import type {
+  QueryResultStore,
+  ResultColumn,
+  ResultWriter,
+} from "./query-results-store.js";
+import {
+  type AccessResource,
+  type AttributeValue,
+  type Authorizer,
+  AuthorizerUnavailable,
+  DuplicateResource,
+} from "../access/authorize.js";
+import { NAME } from "../access/catalog.js";
+import type { Principal } from "../access/principal.js";
+import {
+  type AuditEvent,
+  type AuditLog,
+  AuditUnavailable,
+} from "../audit/audit-log.js";
+import {
+  AnfraError,
+  AnswerTooLarge,
+  QUERY_REST_MAX_BYTES,
+  ROW_CAP,
+  QUERY_MCP_MAX_BYTES,
+  AnfraQueueTimeout,
+  QUERY_ANSWER_BYTES_HELD,
+  type SemanticEngine,
+  SemanticRefusal,
+} from "../semantic/engine.js";
+import type {
+  QueryColumn,
+  QueryResult,
+  ShowDataset,
+} from "../semantic/types.js";
+import type { ServiceCode } from "./codes.js";
+import { ServiceError, notFound, unavailable } from "./service-error.js";
+export {
+  ServiceError,
+  notFound,
+  unavailable,
+  type RefusalDetail,
+} from "./service-error.js";
+import { invalidName, sha256 } from "./audit-name.js";
+import {
+  relationshipAnswer,
+  type RelationshipAnswer,
+} from "./catalog-shapes.js";
+import {
+  confirmRunsInForce,
+  readRunsInForce,
+  type RunsInForce,
+} from "./lineage-flags.js";
+import { describedMetricTexts, metricText } from "./metric-text.js";
+import { visibleDatasets } from "./visibility.js";
+import type { RateLimiter } from "./rate-limit.js";
+
+/** Where a dataset's attributes (its AML tags and template) come from. */
+export interface DatasetCatalog {
+  /** Every dataset the api serves, in no particular order. */
+  names(): string[];
+  semanticSourceDigest?: string;
+  rowRules?(dataset: string): readonly RowRule[];
+  rowJoins?(dataset: string): readonly RowJoin[];
+  /** Built documentation only; never used to authorize a request. */
+  metricDocumentation?(
+    dataset: string,
+    metric: string,
+  ): MetricDocumentation | null;
+  /** The attributes the policies read, or null when no such dataset exists. */
+  attributes(dataset: string): Promise<Record<string, AttributeValue> | null>;
+}
+
+export type QueryDeps = {
+  pool: Pool;
+  results: QueryResultStore;
+  catalog: DatasetCatalog;
+  authorizer: Authorizer;
+  engine: SemanticEngine;
+  audit: AuditLog;
+  logger?: Logger;
+  evidence?: QueryEvidence;
+  limiter: RateLimiter;
+  /** PUBLIC_BASE_URL, for the link an answer carries. */
+  publicBaseUrl: URL;
+  /** The HMAC key of sha256 masks, from AUTH_SECRET; without it they refuse. */
+  maskingKey?: Buffer;
+  /** Where tag policies come from; the catalog's policy_tag nodes by default. */
+  tagPolicies?: TagPolicies;
+};
+
+export type QueryInput = {
+  dataset: string;
+  aql: string;
+  limit?: number;
+  page_size?: number;
+  sort?: string;
+  input?: QueryTransforms;
+};
+export const queryHash = (aql: string, input?: QueryTransforms) =>
+  input === undefined
+    ? sha256(aql)
+    : createHash("sha256")
+        // No UTF-8 encoded AQL can start with this byte.
+        .update(new Uint8Array([0xff]))
+        .update(JSON.stringify([aql, input]))
+        .digest("hex");
+export type PageInput = { cursor?: string; page_size?: number; sort?: string };
+export type QueryPage = {
+  result_id: string;
+  total_rows: number;
+  next_cursor: string | null;
+  columns: QueryColumn[];
+  result: QueryResult["result"];
+  /** Output columns masked for this caller, one entry per masked tag. */
+  masked_fields?: MaskedField[];
+};
+type StoredColumn = ResultColumn & {
+  query_column: QueryColumn;
+  masked_fields?: MaskedField[];
+  /** Policy tags the column shows in the clear, rechecked on every read. */
+  unmasked_tags?: string[];
+};
+const RESULT_MAX_BYTES = 256 * 1024 * 1024;
+
+/** Something an agent should know about an answer it did get. */
+export type QueryWarning =
+  | { code: "warnings_incomplete" | "warnings_not_checked"; suggestion: string }
+  | {
+      code: "filter_not_applied" | "breakdown_not_applied";
+      field: string;
+      metric: string;
+      suggestion: string;
+    }
+  | {
+      code: "filter_applied_through_relationship";
+      field: string;
+      metric: string;
+      /** The relationship at the fan-out, as AML writes it. */
+      relationship: string;
+      message: string;
+      suggestion: string;
+    }
+  | {
+      code: "repeated_total";
+      message: string;
+      /** The measure column whose value repeats. */
+      field: string;
+      /** The value that repeats; the caller already holds it in the answer. */
+      value: string | number | boolean;
+      rule: string;
+      suggestion: string;
+    };
+
+/**
+ * What the api answers to a query. The SQL that ran stays in the service, in
+ * the audit log as sql_hash; the answer carries only the hash.
+ */
+export type QueryAnswer = Omit<QueryResult, "sql"> &
+  QueryPage & {
+    /** The id `explain query:<id>` accepts: the audit id of this query. */
+    request_id: string;
+    sql_hash: string;
+    /** The catalog page that reruns the query, or null past MAX_LINK characters. */
+    link: string | null;
+    warnings: QueryWarning[];
+  };
+
+export interface QueryService {
+  readonly weekStarts: string;
+  /**
+   * Whether row rules scope the dataset, so its queries must be plain
+   * filtered selects the row-plan verifier can prove. Without it a caller
+   * sends its usual query, which the verifier refuses: it fails closed.
+   */
+  rowRuled?(dataset: string): boolean;
+  readQueryPage(
+    principal: Principal,
+    id: string,
+    input: PageInput,
+    options?: {
+      responseSignal?: AbortSignal;
+      answerMaxBytes?: number;
+      answerEnvelopeBytes?: number;
+      prepareAnswer?: (
+        answer: QueryPage,
+        signal?: AbortSignal,
+      ) => (() => void) | Promise<() => void>;
+    },
+  ): Promise<QueryPage>;
+  downloadQueryResult(
+    principal: Principal,
+    id: string,
+  ): Promise<AsyncIterable<Uint8Array>>;
+  responseContext(
+    principal: Principal,
+    requestId?: string,
+    item?: { input?: QueryInput; rpcId?: string | number },
+  ): object;
+  describeDataset(principal: Principal, name: string): Promise<ShowDataset>;
+  queryDataset(
+    principal: Principal,
+    input: QueryInput,
+    options?: {
+      /** Parent request ID; the query keeps its own execution ID. */
+      requestId?: string;
+      responseSignal?: AbortSignal;
+      answerMaxBytes?: number;
+      answerEnvelopeBytes?: number;
+      prepareAnswer?: (
+        answer: QueryAnswer,
+        heldSignal?: AbortSignal,
+      ) => (() => void) | Promise<() => void>;
+      /**
+       * The alert service's own `mb_source_<digest>` metric. Only that exact
+       * name may appear in the AQL; any other `mb_source_` name is refused.
+       */
+      sourceCheck?: string;
+      /** Called with the answer's masking decision once it is decided. */
+      onMasking?: (decision: StoredMasking | null) => void;
+      /** From prepayRead: the caller already paid this query's token. */
+      prepaid?: PrepaidRead;
+    },
+  ): Promise<QueryAnswer>;
+}
+
+/** Past this a URL is not safe to hand to a browser or a proxy (decisions/catalog.md). */
+const MAX_LINK = 2048;
+
+type DatasetAction =
+  "describe" | "query" | "read_query_result" | "download_query_result";
+
+const auditError = (error: unknown) =>
+  error instanceof AnfraQueueTimeout
+    ? error.cancelled
+      ? "engine_queue_cancelled"
+      : "engine_queue_timeout"
+    : error instanceof ServiceError || error instanceof QueryEvidenceUnavailable
+      ? error.code
+      : "engine_error";
+
+/**
+ * Query-bucket tokens paid for a read that runs several queries, one per
+ * dataset batch. Only the goals service mints one (docs/security/threat_model.md,
+ * B2); queryDataset skips its own count for a receipt it minted for the same
+ * principal, and still decides, masks and audits every query.
+ */
+export type PrepaidRead = { readonly kind: "prepaid_read" };
+type Prepaid = {
+  principal: Principal;
+  limiter: RateLimiter;
+  /** The read's opening token covers its first batch. */
+  credit: number;
+  /** Each batch's payment, held from the moment it starts so concurrent first queries share one. */
+  paid: Map<string, Promise<void>>;
+};
+const prepaidReads = new WeakMap<object, Prepaid>();
+
+async function takeToken(limiter: RateLimiter, principal: Principal) {
+  let taken: Awaited<ReturnType<RateLimiter["take"]>>;
+  try {
+    taken = await limiter.take(principal, "query", "dataset_query");
+  } catch (cause) {
+    throw unavailable(cause);
+  }
+  if (!taken.allowed)
+    throw new ServiceError(
+      429,
+      "rate_limited",
+      `Rate limited. Retry after ${String(taken.retryAfter)} s.`,
+      taken.retryAfter,
+    );
+}
+
+/** Takes the read's opening token and returns the receipt its batches draw on. */
+export async function openPrepaidRead(
+  limiter: RateLimiter,
+  principal: Principal,
+): Promise<PrepaidRead> {
+  await takeToken(limiter, principal);
+  const receipt = Object.freeze({ kind: "prepaid_read" as const });
+  prepaidReads.set(receipt, { principal, limiter, credit: 1, paid: new Map() });
+  return receipt;
+}
+
+/**
+ * Pays for one batch of the read, once per key: the opening token for the
+ * first batch, one more token for each batch after it.
+ */
+export async function payPrepaidBatch(
+  receipt: PrepaidRead,
+  principal: Principal,
+  batch: string,
+): Promise<void> {
+  const state = prepaidReads.get(receipt);
+  if (state?.principal !== principal)
+    throw new Error("Prepaid read does not belong to this principal");
+  const pending = state.paid.get(batch);
+  // A query that arrives while the batch's token is in flight waits for that
+  // payment and never runs before it clears; it does not take a token of its own.
+  if (pending) return pending;
+  if (state.credit > 0) {
+    state.credit -= 1;
+    state.paid.set(batch, Promise.resolve());
+    return;
+  }
+  const payment = takeToken(state.limiter, principal);
+  state.paid.set(batch, payment);
+  try {
+    await payment;
+  } catch (error) {
+    // An unpaid batch is charged again by the next query that needs it.
+    if (state.paid.get(batch) === payment) state.paid.delete(batch);
+    throw error;
+  }
+}
+
+// Five seconds allows startup congestion; 256 KiB/s bounds a stalled reader's share.
+export const QUERY_SEND_GRACE_MS = 5000;
+export const QUERY_MINIMUM_SEND_BYTES_PER_SECOND = 256 * 1024;
+const ANSWER_SHARE = QUERY_ANSWER_BYTES_HELD / 2;
+export const QUERY_BUDGET_RETRY_SECONDS = Math.ceil(
+  QUERY_SEND_GRACE_MS / 1000 +
+    ANSWER_SHARE / 2 / QUERY_MINIMUM_SEND_BYTES_PER_SECOND,
+);
+let smallAnswerBytes = 0;
+let answerBytes = 0;
+export const queryAnswerBytesInFlight = () => answerBytes + smallAnswerBytes;
+
+export class AnswerBudgetFull extends Error {
+  constructor(
+    readonly bytes: number,
+    readonly limit: number,
+    readonly batch: boolean,
+    readonly page: boolean = false,
+  ) {
+    super("Completed answer does not fit the send budget");
+    this.name = "AnswerBudgetFull";
+  }
+}
+const principalBytes = new Map<string, number>();
+const principalSmallBytes = new Map<string, number>();
+const answers = new WeakMap<
+  object,
+  {
+    principal: string;
+    sizing?: WeakRef<Pick<QueryAnswer, "result">>;
+    page?: boolean;
+    mcp?: boolean;
+    bytes?: number;
+    rowBytes?: number;
+    fixedBytes?: number;
+    dropped: (code: ServiceCode) => Promise<void>;
+  }
+>();
+export function bufferQueryAnswer(
+  answer: object | object[],
+  bytes: number,
+  signal?: AbortSignal,
+): () => void {
+  const owners = [answer].flat().map((context) => {
+    const owner = answers.get(context);
+    if (!owner) throw new Error("Query answer has no audit context");
+    return owner;
+  });
+  const owner = owners[0];
+  if (!owner) throw new Error("Query answer has no audit context");
+  if (!Array.isArray(answer)) owner.bytes = bytes;
+  if (bytes * 2 > ANSWER_SHARE) {
+    let rowBytes = 0;
+    let fixedBytes = 0;
+    for (const item of owners) {
+      if (item.rowBytes === undefined) {
+        const result = item.sizing?.deref();
+        if (result) {
+          let contentBytes = 0;
+          item.rowBytes = 1;
+          for (const row of result.result.records) {
+            const wire = JSON.stringify(row);
+            const size =
+              Buffer.byteLength(wire) +
+              1 +
+              (item.mcp ? Buffer.byteLength(JSON.stringify(wire)) + 1 : 0);
+            contentBytes += size;
+            item.rowBytes = Math.max(item.rowBytes, size);
+          }
+          item.fixedBytes = Math.max(0, (item.bytes ?? bytes) - contentBytes);
+        }
+      }
+      rowBytes += item.rowBytes ?? 1;
+      fixedBytes += item.fixedBytes ?? item.bytes ?? bytes;
+    }
+    const available = ANSWER_SHARE / 2 - fixedBytes - 1024;
+    const limit = Math.max(1, Math.floor(available / Math.max(1, rowBytes)));
+    throw new AnswerBudgetFull(
+      bytes,
+      limit,
+      Array.isArray(answer),
+      owners.every((item) => item.page),
+    );
+  }
+  if (!signal || signal.aborted) {
+    const release = () => undefined;
+    answers.set(release, owner);
+    return release;
+  }
+  const smallHeld = principalSmallBytes.get(owner.principal) ?? 0;
+  const small =
+    bytes * 2 <= 64 * 1024 &&
+    smallAnswerBytes + bytes * 2 <= 2 * 1024 * 1024 &&
+    smallHeld + bytes * 2 <= 256 * 1024;
+  bytes *= 2; // Held Buffer copies measured <= 1.28x; allow 2x.
+  const held = principalBytes.get(owner.principal) ?? 0;
+  if (
+    !small &&
+    (answerBytes + bytes > QUERY_ANSWER_BYTES_HELD ||
+      held + bytes > ANSWER_SHARE)
+  ) {
+    throw new AnswerBudgetFull(bytes / 2, 1, false, owner.page);
+  }
+  if (small) {
+    smallAnswerBytes += bytes;
+    principalSmallBytes.set(owner.principal, smallHeld + bytes);
+  } else {
+    answerBytes += bytes;
+    principalBytes.set(owner.principal, held + bytes);
+  }
+  let active = true;
+  const release = () => {
+    if (!active) return;
+    active = false;
+    signal.removeEventListener("abort", release);
+    if (small) smallAnswerBytes -= bytes;
+    else answerBytes -= bytes;
+    const pool = small ? principalSmallBytes : principalBytes;
+    const remaining = (pool.get(owner.principal) ?? 0) - bytes;
+    if (remaining === 0) pool.delete(owner.principal);
+    else pool.set(owner.principal, remaining);
+  };
+  signal.addEventListener("abort", release, { once: true });
+  answers.set(release, owner);
+  return release;
+}
+export async function refuseQueryAnswers(
+  contexts: object[],
+  failure: AnswerBudgetFull,
+  signal?: AbortSignal,
+): Promise<ServiceError> {
+  const refusal = engineFailure(failure);
+  try {
+    const owners = contexts.map((context) => {
+      const owner = answers.get(context);
+      if (!owner) throw new Error("Query answer has no audit context");
+      return owner;
+    });
+    await Promise.all(
+      [...new Set(owners)].map((owner) => owner.dropped(refusal.code)),
+    );
+  } catch (error) {
+    if (!(error instanceof AuditUnavailable)) throw error;
+    if (signal?.aborted) throw error.cause;
+    throw unavailable(error);
+  }
+  return refusal;
+}
+
+const WARNING_BUDGET_MS = 300;
+// One compile pair takes about 150 ms, so this is some 40 s of queued work.
+const WARNING_QUEUE_LIMIT = 256;
+const WARNING_COMPILE_TRIES = 3;
+const UNCHECKED_QUERY =
+  /\b(with_relationships|relationships|of_all|of_all_except|select|where)\b/;
+const incompleteWarnings = (): QueryWarning => ({
+  code: "warnings_incomplete",
+  suggestion:
+    "Repeat the query to receive warning decisions still compiling in the background.",
+});
+const notChecked = (what: string): QueryWarning => ({
+  code: "warnings_not_checked",
+  suggestion: `${what} Repeating will not help. Silence here says nothing about whether every field applied.`,
+});
+export const WARNING_PLAN_MAX_CHARS = 64 * 1024;
+
+/** Scan each character once; unfinished quotes and comments consume the rest. */
+function scanWarningText(text: string) {
+  const filters = new Set<string>(),
+    breakdowns = new Set<string>();
+  const measureRanges: [number, number][] = [];
+  const rootFrame = { kind: "", root: false, start: 0 };
+  const stack = [rootFrame];
+  const masked: string[] = [];
+  const word = /\w+(?:\.\w+)?/y;
+  const date = /@[0-9][0-9TtWwZz:.+\-]*/y;
+  const freshFilter = () => ({
+    fields: new Set<string>(),
+    pending: false,
+    unknown: false,
+  });
+  let filter: ReturnType<typeof freshFilter> | undefined;
+  let at = 0,
+    copied = 0,
+    previous = "",
+    unfinished = false,
+    uncertain = false,
+    explores = 0;
+  const finishFilter = () => {
+    if (!filter) return;
+    const checked =
+      !filter.unknown && !filter.pending && filter.fields.size === 1;
+    uncertain ||= !checked;
+  };
+  const finish = (frame: typeof rootFrame, end: number) => {
+    if (!frame.root) return;
+    if (frame.kind === "filters") finishFilter();
+    if (frame.kind === "measures") measureRanges.push([frame.start, end]);
+  };
+  while (at < text.length) {
+    const start = at,
+      character = text[at];
+    const frame = stack.at(-1) ?? rootFrame;
+    const comment = text.startsWith("//", at) || text.startsWith("/*", at);
+    if (filter?.pending && !comment && character?.trim()) {
+      filter.unknown ||= character !== "(" && character !== ":";
+      filter.pending = false;
+    }
+    if (character === "'" || character === '"' || comment) {
+      if (text.startsWith("//", at)) {
+        const end = text.indexOf("\n", at + 2);
+        at = end < 0 ? text.length : end;
+      } else if (text.startsWith("/*", at)) {
+        const end = text.indexOf("*/", at + 2);
+        at = end < 0 ? text.length : end + 2;
+      } else {
+        unfinished = true;
+        at++;
+        while (at < text.length) {
+          if (text[at] === "\\") at += 2;
+          else if (text[at++] === character) {
+            unfinished = false;
+            break;
+          }
+        }
+        at = Math.min(at, text.length);
+      }
+      masked.push(text.slice(copied, start), " ".repeat(at - start));
+      copied = at;
+      continue;
+    }
+    date.lastIndex = word.lastIndex = at;
+    const token = date.exec(text)?.[0] ?? word.exec(text)?.[0];
+    if (token) {
+      at += token.length;
+      if (/^[a-zA-Z_]\w*\.[a-zA-Z_]\w*$/.test(token)) {
+        if (filter) {
+          filter.fields.add(token);
+          filters.add(token);
+        }
+        if (frame.kind === "dimensions") breakdowns.add(token);
+      } else if (
+        filter &&
+        !/^(and|or|not|in|is|null|true|false|like|ilike|matches)$/.test(
+          token,
+        ) &&
+        !token.startsWith("@") &&
+        Number.isNaN(Number(token))
+      )
+        filter.pending = true;
+      if (token === "explore") explores++;
+      previous = token;
+      continue;
+    }
+    at++;
+    if (character === "." && frame.kind) uncertain = true;
+    if (character !== undefined && "([{".includes(character)) {
+      const root =
+        frame.kind === "" &&
+        character === "{" &&
+        ["filters", "dimensions", "measures"].includes(previous);
+      if (root && previous === "filters") filter = freshFilter();
+      stack.push({ kind: root ? previous : frame.kind, root, start: at });
+    } else if (
+      character !== undefined &&
+      ")]}".includes(character) &&
+      stack.length > 1
+    ) {
+      finish(frame, start);
+      if (frame.root && frame.kind === "filters") filter = undefined;
+      stack.pop();
+    } else if (character === "," && frame.root) {
+      finish(frame, start);
+      if (filter) filter = freshFilter();
+      frame.start = at;
+    }
+    if (character?.trim()) previous = "";
+  }
+  for (const frame of stack) finish(frame, text.length);
+  masked.push(text.slice(copied));
+  const source = masked.join("");
+  return {
+    source,
+    filters,
+    breakdowns,
+    explores,
+    uncertain,
+    unfinished,
+    measures: measureRanges
+      .map(([start, end]) => source.slice(start, end).trim())
+      .filter(Boolean),
+  };
+}
+
+/** What failed, for the log: never its message, which may carry the query. */
+const failureFields = (error: unknown) => ({
+  error: error instanceof Error ? error.name : typeof error,
+  ...(error instanceof AnfraError && {
+    status: error.status,
+    code: error.code,
+  }),
+});
+
+export function warningPlan(aql: string, input?: QueryTransforms) {
+  const filters = [
+    ...(input?.conditions.map((c) => c.expr) ?? []),
+    ...(input?.filters.map((f) => f.field) ?? []),
+  ];
+  const tooLong =
+    aql.length +
+      (input?.conditions.reduce((n, c) => n + c.expr.length, 0) ?? 0) +
+      (input?.filters.reduce((n, f) => n + f.field.length, 0) ?? 0) >
+    WARNING_PLAN_MAX_CHARS;
+  // Newlines keep each input's line comments from masking the following input.
+  const scanned = scanWarningText(
+    tooLong ? "" : aql + filters.map((f) => `\nfilters { ${f}\n}`).join(""),
+  );
+  const unchecked = tooLong
+    ? "This query is too long to check for field warnings (over 64 KiB)."
+    : scanned.unfinished
+      ? "A quoted string could not be scanned safely."
+      : scanned.uncertain || input?.filters.some((f) => f.aggregation)
+        ? "A filter clause could not be proved to use isolated fields; its effects are not checked."
+        : scanned.breakdowns.size > 1
+          ? "Breakdowns with more than one field are not checked."
+          : scanned.explores > 1
+            ? "Queries with multiple explores are not checked."
+            : UNCHECKED_QUERY.test(scanned.source)
+              ? "Queries using with_relationships, relationships, of_all, select or where are not checked for filters and breakdowns that miss a metric."
+              : undefined;
+  return { ...scanned, unchecked };
+}
+
+/** Display grain is query context, retained with stored columns for later pages. */
+export function queryDateGrains(aql: string): Record<string, CalendarGrain> {
+  const grains: Record<string, CalendarGrain> = {};
+  const plan = warningPlan(aql);
+  if (plan.unfinished || plan.explores !== 1) return grains;
+  for (const dimensions of plan.source.matchAll(
+    /\bdimensions\s*\{([^{}]*)\}/g,
+  )) {
+    for (const match of (dimensions[1] ?? "").matchAll(
+      /(?:^|,)\s*(?:(\w+)\s*:\s*)?(\w+\.\w+)\s*\|\s*(day|month|year)\(\s*\)/g,
+    )) {
+      const grain = match[3];
+      if (grain === "day" || grain === "month" || grain === "year")
+        grains[match[1] ?? match[2] ?? ""] = grain;
+    }
+  }
+  return grains;
+}
+
+/**
+ * Follow AQL definitions, including model measures. A hidden dataset dimension
+ * can be absent from show; then its regrouping cannot be checked safely.
+ */
+export function metricSources(
+  definition: ShowDataset,
+  metric: string,
+  dimensions?: Map<string, boolean | null>,
+) {
+  const fields = new Map([
+    ...(definition.metrics ?? []).map(
+      (field) => [field.name, field.definition] as const,
+    ),
+    ...(definition.models ?? []).flatMap((model) =>
+      model.fields.map(
+        (field) =>
+          [
+            `${model.name}.${field.name}`,
+            field.role === "measure" ? field.definition : undefined,
+          ] as const,
+      ),
+    ),
+  ]);
+  for (const name of dimensions?.keys() ?? []) fields.set(name, undefined);
+  const models = new Set(definition.models?.map((model) => model.name));
+  const read = new Set<string>();
+  const named = new Set([metric]);
+  let regrouped = false,
+    overrides = false;
+  for (const name of named) {
+    // Filter exclusions do not supply the metric's rows or regroup them.
+    const text = scanWarningText(fields.get(name) ?? "").source.replace(
+      /\bof_all(?:_except)?\s*\([^()]*\)/g,
+      "",
+    );
+    regrouped ||= /\bdimensionalize\s*\(/.test(text);
+    overrides ||= /\bwith_relationships\s*\(/.test(text);
+    for (const [word] of text.matchAll(
+      /\b[a-zA-Z_]\w*(?:\.[a-zA-Z_]\w*)?\b/g,
+    )) {
+      const model = word.split(".")[0] ?? "";
+      if (models.has(model)) read.add(model);
+      regrouped ||=
+        (models.has(model) && word.includes(".") && !fields.has(word)) ||
+        (dimensions?.has(word) === true && dimensions.get(word) !== false);
+      if (fields.has(word)) named.add(word);
+    }
+  }
+  return { models: read, regrouped: regrouped || overrides, overrides };
+}
+
+/**
+ * Where a filter on `source` first crosses to the one side of a relationship on
+ * its way to `targets`, or null when one target has a path with no such step. A
+ * filter flows freely from the one side to the many, where each row has one
+ * value. Back across a two-way relationship it can only keep the keys that have
+ * a match, so the rows it keeps there are not the rows that matched.
+ */
+export function fanOutOnPath(
+  relationships: RelationshipAnswer[],
+  source: string,
+  targets: Set<string>,
+) {
+  const via = new Map<string, RelationshipAnswer | null>([[source, null]]);
+  for (const crossFanOut of [false, true]) {
+    for (const [model, first] of via)
+      for (const relationship of relationships) {
+        const { from, to, active, cardinality, direction } = relationship;
+        if (!active) continue;
+        const onward = from.model === model && direction === "two_way";
+        const next =
+          to.model === model ? from.model : onward ? to.model : undefined;
+        if (next === undefined || via.has(next)) continue;
+        const fansOut = to.model !== model && cardinality === "many_to_one";
+        if (fansOut && !crossFanOut) continue;
+        via.set(next, first ?? (fansOut ? relationship : null));
+      }
+    if (!crossFanOut && [...targets].some((target) => via.has(target)))
+      return null;
+  }
+  const paths = [...targets]
+    .map((target) => via.get(target))
+    .filter((path) => path !== undefined);
+  const first = paths[0];
+  return first && paths.every((path) => path === first) ? first : null;
+}
+
+export async function compileWarningDecision(
+  engine: SemanticEngine,
+  dataset: string,
+  metric: string,
+  field: string,
+) {
+  const compile = async (predicate: string) =>
+    (
+      await engine.compile({
+        dataset,
+        aql: `explore { measures { ${metric} } filters { ${field} ${predicate} } }`,
+      })
+    ).sql;
+  const empty = await compile("== null");
+  const present = await compile("!= null");
+  return empty !== present;
+}
+
+export function createQueryService(
+  deps: QueryDeps,
+): QueryService & { close(): void } {
+  const {
+    catalog,
+    authorizer,
+    engine,
+    audit,
+    limiter,
+    publicBaseUrl,
+    results,
+    pool,
+    maskingKey,
+  } = deps;
+  const tagPolicies = deps.tagPolicies ?? catalogTagPolicies(pool);
+  const logger = deps.logger ?? createLogger("warn");
+  // Definitions change on redeploy, so successful reads live with this service.
+  const governedNames = new Map<string, ReadonlySet<string>>();
+  const definitions = new Map<string, ShowDataset>();
+  type Decision = { reaches: boolean; unchecked?: boolean };
+  const failedDecisions = new Set<string>();
+  type DecisionEntry = {
+    done: Promise<void>;
+    value?: Decision;
+    tries: number;
+    finished?: number;
+  };
+  // Keys are metric times field, so the catalog bounds them, and the cache lives
+  // and dies with the process as definitions do. Failed attempts settle after three tries.
+  // Failed query-defined names are bounded separately because callers choose them.
+  const decisions = new Map<string, DecisionEntry>();
+  const decisionKey = (dataset: string, metric: string, field: string) =>
+    JSON.stringify([dataset, metric, field]);
+  const queued: { key: string; run: () => Promise<void>; drop: () => void }[] =
+    [];
+  let draining = false;
+  let closed = false;
+  const drain = async () => {
+    if (draining) return;
+    draining = true;
+    for (let job = queued.shift(); job; job = queued.shift()) await job.run();
+    draining = false;
+  };
+
+  /** The shared decision for this pair, or undefined when the queue refuses it. */
+  function warningDecision(dataset: string, metric: string, field: string) {
+    const key = decisionKey(dataset, metric, field);
+    const cached = decisions.get(key);
+    if (
+      cached &&
+      (cached.value ||
+        !cached.finished ||
+        performance.now() - cached.finished < 1000)
+    )
+      return cached;
+    if (closed || queued.length >= WARNING_QUEUE_LIMIT) return undefined;
+    const { promise, resolve } = Promise.withResolvers<undefined>();
+    failedDecisions.delete(key);
+    const entry: DecisionEntry = {
+      done: promise,
+      tries: (cached?.tries ?? 0) + 1,
+    };
+    decisions.set(key, entry);
+    queued.push({
+      key,
+      drop: () => {
+        resolve(undefined);
+      },
+      run: async () => {
+        try {
+          entry.value = {
+            reaches: await compileWarningDecision(
+              engine,
+              dataset,
+              metric,
+              field,
+            ),
+          };
+        } catch (error) {
+          if (
+            (error instanceof AnfraError && error.status === 422) ||
+            entry.tries >= WARNING_COMPILE_TRIES
+          )
+            entry.value = { reaches: false, unchecked: true };
+          failedDecisions.add(key);
+          if (failedDecisions.size > WARNING_QUEUE_LIMIT) {
+            const oldest = failedDecisions.values().next().value;
+            if (oldest !== undefined) {
+              failedDecisions.delete(oldest);
+              decisions.delete(oldest);
+            }
+          }
+          logger.warn("Could not compile query warning decision", {
+            dataset,
+            metric,
+            field,
+            ...failureFields(error),
+          });
+        } finally {
+          entry.finished = performance.now();
+          resolve(undefined);
+        }
+      },
+    });
+    void drain();
+    return entry;
+  }
+
+  // The catalog job writes these after each publish. An api that starts first
+  // sees none, so an empty read stays out of the cache and the next query retries.
+  type RelationshipEntry = {
+    done: Promise<void>;
+    value?: RelationshipAnswer[];
+    fields?: Map<string, boolean | null>;
+    finished?: boolean;
+  };
+  const relationshipReads = new Map<string, RelationshipEntry>();
+  function datasetRelationships(dataset: string) {
+    const cached = relationshipReads.get(dataset);
+    if (cached) return cached;
+    const entry: RelationshipEntry = { done: Promise.resolve() };
+    relationshipReads.set(dataset, entry);
+    entry.done = (async () => {
+      try {
+        const { rows } = await pool.query<{
+          kind: string;
+          id: string;
+          attrs: unknown;
+          declared: unknown;
+        }>(
+          "select kind, id, case when kind = 'relationship' then attrs end as attrs, attrs->'defined_in_dataset' as declared from catalog_node where (kind = 'relationship' and dataset = $1) or (kind = 'dimension' and $1 = any(datasets))",
+          [dataset],
+        );
+        entry.fields = new Map(
+          rows
+            .filter((r) => r.kind === "dimension")
+            .map((r) => [
+              r.id.slice("dimension:".length),
+              z.boolean().nullable().parse(r.declared),
+            ]),
+        );
+        entry.value = rows
+          .filter((r) => r.kind === "relationship")
+          .map(({ attrs }) => relationshipAnswer.parse(attrs));
+        if (!rows.length) {
+          entry.value = undefined;
+          relationshipReads.delete(dataset);
+        }
+      } catch (error) {
+        relationshipReads.delete(dataset);
+        logger.warn("Could not read relationships for query warnings", {
+          dataset,
+          ...failureFields(error),
+        });
+      } finally {
+        entry.finished = true;
+      }
+    })();
+    return entry;
+  }
+
+  async function governedMetricNames(
+    dataset: string,
+    signal: AbortSignal,
+  ): Promise<ReadonlySet<string>> {
+    const cached = governedNames.get(dataset);
+    if (cached !== undefined) return cached;
+    try {
+      const { object } = await engine.show({ dataset, signal });
+      if (object.kind !== "dataset")
+        throw new Error("anfra did not return dataset definitions");
+      const names = new Set(
+        (object.metrics ?? []).map((metric) => metric.name),
+      );
+      governedNames.set(dataset, names);
+      definitions.set(dataset, object);
+      return names;
+    } catch {
+      // Statistics do not decide the answer, and the next query can retry.
+      logger.warn("Could not read governed metric names for query statistics", {
+        dataset,
+      });
+      return new Set<string>();
+    }
+  }
+
+  async function unappliedFields(
+    dataset: string,
+    plan: ReturnType<typeof warningPlan>,
+    columns: QueryColumn[],
+    repeats: (name: string) => boolean,
+  ): Promise<QueryWarning[]> {
+    const started = performance.now();
+    if (plan.unchecked) return [notChecked(plan.unchecked)];
+    const definition = definitions.get(dataset);
+    if (!definition) return [incompleteWarnings()];
+    const metricNames = new Set(definition.metrics?.map(({ name }) => name));
+    const requested = columns.filter(
+      (column) =>
+        column.modelId === undefined &&
+        (!column.adhoc || !column.isMeasure) &&
+        metricNames.has(column.fieldName),
+    );
+    const fields = new Set([...plan.filters, ...plan.breakdowns]);
+    const waits: Promise<void>[] = [];
+    let full = false;
+    for (const { fieldName } of requested)
+      for (const field of fields) {
+        const entry = warningDecision(dataset, fieldName, field);
+        if (entry) waits.push(entry.done);
+        else full = true;
+      }
+    const relationships =
+      requested.length && fields.size
+        ? datasetRelationships(dataset)
+        : undefined;
+    if (relationships) waits.push(relationships.done);
+    if (!full && waits.length) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        await Promise.race([
+          Promise.all(waits),
+          new Promise<void>((resolve) => {
+            timer = setTimeout(
+              resolve,
+              Math.max(0, WARNING_BUDGET_MS - (performance.now() - started)),
+            );
+          }),
+        ]);
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    const warnings = new Map<string, QueryWarning>();
+    const add = (warning: QueryWarning & { field: string; metric: string }) =>
+      warnings.set(
+        JSON.stringify([warning.code, warning.field, warning.metric]),
+        warning,
+      );
+    let incomplete = full || (!!relationships && !relationships.finished);
+    let scoped = !!relationships?.finished && !relationships.value;
+    const state = { refused: false };
+    const decided = (metric: string, field: string) => {
+      const value = decisions.get(decisionKey(dataset, metric, field))?.value;
+      if (!value) incomplete = true;
+      if (value?.unchecked) {
+        state.refused = true;
+        return undefined;
+      }
+      return value;
+    };
+    for (const column of requested) {
+      const metric = column.fieldName;
+      const scope = metricSources(definition, metric, relationships?.fields);
+      for (const field of plan.filters) {
+        const decision = decided(metric, field);
+        if (!decision) continue;
+        if (decision.reaches) {
+          if (!relationships?.value) continue;
+          if (scope.overrides) {
+            scoped = true;
+            continue;
+          }
+          const fanOut = fanOutOnPath(
+            relationships.value,
+            field.slice(0, field.indexOf(".")),
+            scope.models,
+          );
+          if (fanOut) {
+            const { from, to, cardinality } = fanOut;
+            const key = `${to.model}.${to.field}`;
+            const relationship = `${from.model}.${from.field} ${cardinality === "many_to_one" ? ">" : "-"} ${key}`;
+            add({
+              code: "filter_applied_through_relationship",
+              field,
+              metric,
+              relationship,
+              message: `${field} reaches ${metric} only through ${relationship}. It keeps ${key} values that have a match, not only the rows that match.`,
+              suggestion: `Read ${metric} for the whole ${key} value, or filter on a field of a model it reads.`,
+            });
+          }
+          continue;
+        }
+        add({
+          code: "filter_not_applied",
+          field,
+          metric,
+          suggestion: `${field} does not filter ${metric}. Remove it, or query a metric whose population this field affects.`,
+        });
+      }
+      for (const field of plan.breakdowns) {
+        const decision = decided(metric, field);
+        if (!decision || decision.reaches) continue;
+        if (!relationships?.value) continue;
+        if (scope.regrouped) {
+          scoped = true;
+          continue;
+        }
+        if (repeats(column.name))
+          add({
+            code: "breakdown_not_applied",
+            field,
+            metric,
+            suggestion: `Remove ${field} for ${metric}, or query a metric whose population this field affects.`,
+          });
+      }
+    }
+    if (state.refused) {
+      incomplete = false;
+      scoped = true;
+    }
+    const answer: QueryWarning[] = [...warnings.values()];
+    if (incomplete) answer.push(incompleteWarnings());
+    if (scoped)
+      answer.push(
+        notChecked(
+          "Combined-field expressions, failed isolated compile checks, dataset-defined dimensions (including dimensionalize), missing dependency metadata and overridden relationship paths are not checked.",
+        ),
+      );
+    if (
+      fields.size &&
+      plan.measures.some(
+        (measure) => !metricNames.has(measure.replace(/^\w+\s*:\s*/, "")),
+      )
+    )
+      answer.push(
+        notChecked(
+          "Only dataset metrics requested by name are checked for filters and breakdowns that miss them. Ad hoc expressions and model measures are not.",
+        ),
+      );
+    return answer;
+  }
+
+  /** What the audit log calls the dataset a request named, when that is not a name at all. */
+  const named = (name: string) =>
+    NAME.test(name)
+      ? { id: name, dataset: name }
+      : { id: invalidName(name), dataset: undefined };
+
+  /** Writes the one row of a request that goes no further, then throws what it answers. */
+  async function refuse(
+    principal: Principal,
+    requestId: string,
+    action: DatasetAction,
+    name: string,
+    reason: string,
+    answer: ServiceError,
+  ): Promise<never> {
+    const { id, dataset } = named(name);
+    await audit.record({
+      principal,
+      requestId,
+      action,
+      resource: { kind: "dataset", id },
+      ...(dataset !== undefined && { dataset }),
+      decision: "deny",
+      reason,
+      status: answer.code,
+      ...(answer.cause !== undefined && { error: auditError(answer.cause) }),
+    });
+    throw answer;
+  }
+
+  async function takeRate(
+    principal: Principal,
+    deny: (reason: string, error: ServiceError) => Promise<never>,
+  ) {
+    let taken: Awaited<ReturnType<RateLimiter["take"]>>;
+    try {
+      taken = await limiter.take(
+        principal.alert_test?.actor ?? principal,
+        "query",
+        "dataset_query",
+      );
+    } catch (cause) {
+      return deny("rate_limit_unavailable", unavailable(cause));
+    }
+    if (!taken.allowed)
+      return deny(
+        "rate_limited",
+        new ServiceError(
+          429,
+          "rate_limited",
+          `Rate limited. Retry after ${String(taken.retryAfter)} s.`,
+          taken.retryAfter,
+        ),
+      );
+  }
+
+  /**
+   * Counts the request against the principal's limit, then lets it through when
+   * principal may do action to the dataset, and writes that decision. Anfra is
+   * called only after this returns (docs/security/threat_model.md, B3). A
+   * missing dataset takes the same path, Cerbos call included, so it answers in
+   * the same time as a hidden one, and with the same ServiceError.
+   */
+  async function decide(
+    principal: Principal,
+    requestId: string,
+    action: DatasetAction,
+    name: string,
+    auditAction: DatasetAction = action,
+    counted = false,
+  ): Promise<void> {
+    const deny = (reason: string, answer: ServiceError) =>
+      refuse(principal, requestId, auditAction, name, reason, answer);
+    if (!counted) await takeRate(principal, deny);
+
+    let reason: string;
+    try {
+      const attr = NAME.test(name) ? await catalog.attributes(name) : null;
+      const resource: AccessResource = {
+        kind: "dataset",
+        id: named(name).id,
+        attr: attr ?? {},
+      };
+      const [allowed] = await authorizer.authorize(
+        principal,
+        action === "describe" ? "describe" : "query",
+        [resource],
+      );
+      if (
+        attr !== null &&
+        allowed === true &&
+        (action === "describe" ||
+          (await publishedRowPolicies(pool, catalog, [name])).get(name)
+            ?.matches === true)
+      ) {
+        await audit.record({
+          principal,
+          requestId,
+          action: auditAction,
+          resource: { kind: "dataset", id: name },
+          dataset: name,
+          decision: "allow",
+          status: "decided",
+        });
+        return;
+      }
+      reason = attr === null ? "not_found" : "policy";
+    } catch (error) {
+      if (error instanceof AuditUnavailable) throw error;
+      // Cerbos, or the catalog behind it, could not say: refused, not allowed.
+      const failure =
+        error instanceof AuthorizerUnavailable
+          ? "authorizer_unavailable"
+          : error instanceof DuplicateResource
+            ? "duplicate_resource"
+            : "catalog_unavailable";
+      return deny(failure, unavailable(error));
+    }
+    return deny(
+      reason,
+      notFound(auditAction === action ? "dataset_not_found" : "not_found"),
+    );
+  }
+
+  /** Runs one engine call and records its result under the request's id, or records why it failed. */
+  async function engineCall<T>(
+    principal: Principal,
+    requestId: string,
+    event: Omit<AuditEvent, "principal" | "requestId" | "decision">,
+    call: () => Promise<T>,
+    describeResult: (result: T) => Partial<AuditEvent> = () => ({}),
+    signal?: AbortSignal,
+  ): Promise<T> {
+    const started = performance.now();
+    const took = () => Math.round(performance.now() - started);
+    let result: { value: T } | undefined;
+    try {
+      result = { value: await call() };
+    } catch (error) {
+      const answer = engineFailure(error, principal);
+      await audit.record({
+        ...event,
+        principal,
+        requestId,
+        decision: "allow",
+        durationMs: took(),
+        status: answer.code,
+        error: auditError(error),
+      });
+      if (
+        principal.kind !== "anonymous" &&
+        error instanceof Error &&
+        error.name === "AbortError"
+      )
+        throw error;
+      if (
+        principal.kind === "anonymous" &&
+        answer.code === "engine_unavailable"
+      )
+        throw error;
+      throw answer;
+    }
+    const summary = describeResult(result.value);
+    const discard = () => {
+      result = undefined;
+    };
+    if (signal?.aborted) discard();
+    else signal?.addEventListener("abort", discard, { once: true });
+    await audit
+      .record({
+        ...event,
+        ...summary,
+        principal,
+        requestId,
+        decision: "allow",
+        durationMs: took(),
+        status: "ok",
+      })
+      .finally(() => signal?.removeEventListener("abort", discard));
+    const completed = result;
+    signal?.throwIfAborted();
+    return completed.value;
+  }
+
+  async function owned(
+    principal: Principal,
+    requestId: string,
+    id: string,
+    action: DatasetAction,
+  ) {
+    const resourceId = z.uuid().safeParse(id).success ? id : invalidName(id);
+    if (principal.via !== "download_link")
+      await takeRate(principal, async (reason, error) => {
+        await audit.record({
+          principal,
+          requestId,
+          action,
+          resource: {
+            kind: "query_result",
+            id: resourceId,
+          },
+          decision: "deny",
+          reason,
+          status: error.code,
+        });
+        throw error;
+      });
+    const metadata =
+      resourceId === id
+        ? (
+            await pool.query<{
+              dataset: string;
+              columns: StoredColumn[];
+              row_scope: string | null;
+              masking: StoredMasking | null;
+            }>(
+              "select dataset, columns,row_scope,masking from query_result where id = $1 and principal_kind = $2 and principal_id = $3 and expires_at > now()",
+              [id, principal.kind, principal.id],
+            )
+          ).rows[0]
+        : undefined;
+    if (
+      metadata === undefined ||
+      metadata.row_scope !==
+        rowScopeFingerprint(catalog, principal, metadata.dataset)
+    ) {
+      await audit.record({
+        principal,
+        requestId,
+        action,
+        resource: {
+          kind: "query_result",
+          id: resourceId,
+        },
+        decision: "deny",
+        status: "not_found",
+        reason: "not_found",
+      });
+      throw notFound("not_found");
+    }
+    try {
+      await decide(
+        principal,
+        requestId,
+        "query",
+        metadata.dataset,
+        action,
+        true,
+      );
+    } catch (error) {
+      await audit.record({
+        principal,
+        requestId,
+        action,
+        resource: { kind: "query_result", id },
+        dataset: metadata.dataset,
+        decision: "deny",
+        rows: 0,
+        bytes: 0,
+        status: error instanceof ServiceError ? error.code : "unavailable",
+      });
+      throw error;
+    }
+    // The stored answer's tags, decided again for this reader. A tag it shows
+    // in the clear that is masked for the reader now refuses the read; the
+    // stored values are never masked again.
+    let masking: Awaited<ReturnType<typeof recheckStoredMasking>>;
+    try {
+      masking = await recheckStoredMasking({
+        db: pool,
+        authorizer,
+        principal,
+        stored: metadata.masking,
+        columns: metadata.columns,
+        refusal: STORED_RESULT_REFUSAL,
+        unavailable,
+      });
+    } catch (error) {
+      const refused =
+        error instanceof ServiceError ? error : unavailable(error);
+      await audit.record({
+        principal,
+        requestId,
+        action,
+        resource: { kind: "query_result", id },
+        dataset: metadata.dataset,
+        decision: "deny",
+        rows: 0,
+        bytes: 0,
+        status: refused.code,
+        ...(error instanceof StoredMaskingChanged && {
+          reason: "stored_result_masking_changed",
+          masking: error.audit,
+        }),
+      });
+      throw refused;
+    }
+    return { ...metadata, masking };
+  }
+  async function page(
+    principal: Principal,
+    id: string,
+    input: PageInput,
+  ): Promise<QueryPage> {
+    const result = await results.page(id, principal, {
+      cursor: input.cursor,
+      pageSize: input.page_size ?? 100,
+      sort: input.sort,
+    });
+    if (result === undefined) throw notFound("not_found");
+    const columns = (
+      await pool.query<{ columns: StoredColumn[] }>(
+        "select columns from query_result where id = $1 and principal_kind = $2 and principal_id = $3",
+        [id, principal.kind, principal.id],
+      )
+    ).rows[0]?.columns;
+    if (columns === undefined) throw notFound("not_found");
+    const maskedFields = columns.flatMap(
+      (column) => column.masked_fields ?? [],
+    );
+    try {
+      validateQueryRows(
+        columns.map((column) => column.query_column),
+        {
+          fields: result.columns.map((column) => column.name),
+          records: result.rows,
+        },
+        "stored page",
+      );
+    } catch (error) {
+      throw engineFailure(error, principal);
+    }
+    return {
+      result_id: id,
+      total_rows: result.totalRows,
+      next_cursor: result.nextCursor,
+      columns: columns.map((column) => column.query_column),
+      result: {
+        fields: result.columns.map((column) => column.name),
+        records: result.rows,
+      },
+      ...(maskedFields.length > 0 && { masked_fields: maskedFields }),
+    };
+  }
+
+  return {
+    weekStarts: engine.weekStarts,
+    rowRuled: (dataset) => (catalog.rowRules?.(dataset) ?? []).length > 0,
+    /** Drops queued warning work, so the process can exit. */
+    close() {
+      closed = true;
+      for (const { key, drop } of queued.splice(0)) {
+        decisions.delete(key);
+        drop();
+      }
+    },
+    readQueryPage: (
+      principal,
+      id,
+      input,
+      {
+        responseSignal,
+        answerMaxBytes,
+        answerEnvelopeBytes = 0,
+        prepareAnswer,
+      } = {},
+    ) =>
+      guardAudit(async () => {
+        const requestId = randomUUID();
+        const metadata = await owned(
+          principal,
+          requestId,
+          id,
+          "read_query_result",
+        );
+        const event = {
+          action: "read_query_result",
+          resource: { kind: "query_result", id },
+          dataset: metadata.dataset,
+          ...(metadata.masking && { masking: metadata.masking }),
+        };
+        let release: (() => void) | undefined;
+        try {
+          return await engineCall(
+            principal,
+            requestId,
+            event,
+            async () => {
+              let answer = await page(principal, id, input);
+              const bytes = () => {
+                const wire = JSON.stringify(answer);
+                return (
+                  Buffer.byteLength(wire) +
+                  Buffer.byteLength(JSON.stringify(wire)) +
+                  answerEnvelopeBytes +
+                  1024
+                );
+              };
+              while (
+                answerMaxBytes === QUERY_MCP_MAX_BYTES &&
+                bytes() > answerMaxBytes &&
+                answer.result.records.length > 1
+              ) {
+                answer = await page(principal, id, {
+                  ...input,
+                  page_size: Math.max(
+                    1,
+                    Math.floor(answer.result.records.length / 2),
+                  ),
+                });
+              }
+              if (
+                answerMaxBytes === QUERY_MCP_MAX_BYTES &&
+                bytes() > answerMaxBytes
+              )
+                throw new AnswerTooLarge(bytes(), answerMaxBytes);
+              answers.set(answer, {
+                principal: `${principal.kind}:${principal.id}`,
+                sizing: new WeakRef(answer),
+                page: true,
+                mcp: answerMaxBytes === QUERY_MCP_MAX_BYTES,
+                dropped: (code) =>
+                  audit.record({
+                    ...event,
+                    principal,
+                    requestId,
+                    decision: "deny",
+                    status: code,
+                  }),
+              });
+              release = prepareAnswer
+                ? await prepareAnswer(answer, responseSignal)
+                : bufferQueryAnswer(
+                    answer,
+                    Buffer.byteLength(JSON.stringify(answer)),
+                    responseSignal,
+                  );
+              return answer;
+            },
+            (result) => ({
+              rows: result.result.records.length,
+              bytes: Buffer.byteLength(JSON.stringify(result)),
+            }),
+            responseSignal,
+          );
+        } catch (error) {
+          release?.();
+          throw error;
+        }
+      }),
+    downloadQueryResult: (principal, id) =>
+      guardAudit(async () => {
+        const requestId = randomUUID();
+        const metadata = await owned(
+          principal,
+          requestId,
+          id,
+          "download_query_result",
+        );
+        const event = {
+          principal,
+          requestId,
+          action: "download_query_result",
+          resource: { kind: "query_result", id },
+          dataset: metadata.dataset,
+          decision: "allow" as const,
+          ...(metadata.masking && { masking: metadata.masking }),
+        };
+        let source: AsyncIterator<Uint8Array>;
+        let first: IteratorResult<Uint8Array>;
+        try {
+          const csv = await results.csv(id, principal);
+          if (csv === undefined) throw notFound("not_found");
+          source = csv.body[Symbol.asyncIterator]();
+          first = await source.next();
+        } catch (error) {
+          await audit.record({
+            ...event,
+            status: engineFailure(error).code,
+            rows: 0,
+            bytes: 0,
+          });
+          throw engineFailure(error);
+        }
+        let rows = 0,
+          bytes = 0,
+          complete = false,
+          closed = false;
+        const close = async () => {
+          if (closed) return;
+          closed = true;
+          try {
+            await source.return?.();
+          } finally {
+            await audit.record({
+              ...event,
+              rows,
+              bytes,
+              status: complete ? "ok" : "interrupted",
+            });
+          }
+        };
+        const body = (async function* () {
+          try {
+            if (!first.done) {
+              bytes += first.value.byteLength;
+              yield first.value;
+            }
+            for (;;) {
+              const chunk = await source.next();
+              if (chunk.done) {
+                complete = true;
+                break;
+              }
+              let quoted = false;
+              for (const character of Buffer.from(chunk.value).toString(
+                "utf8",
+              )) {
+                if (character === '"') quoted = !quoted;
+                if (character === "\n" && !quoted) rows++;
+              }
+              bytes += chunk.value.byteLength;
+              yield chunk.value;
+            }
+          } finally {
+            await close();
+          }
+        })();
+        return {
+          [Symbol.asyncIterator]: () => ({
+            next: () => body.next(),
+            return: async () => {
+              await close();
+              return body.return();
+            },
+          }),
+        };
+      }),
+    responseContext: (principal, requestId = randomUUID(), item) => {
+      const context = {};
+      answers.set(context, {
+        principal: `${principal.kind}:${principal.id}`,
+        dropped: (code) =>
+          audit.record({
+            principal,
+            requestId,
+            action: "query_response",
+            resource: {
+              kind: "query_response",
+              id:
+                item?.rpcId === undefined
+                  ? "rest"
+                  : `mcp:${typeof item.rpcId}:${/^[A-Za-z0-9_-]{1,64}$/.test(String(item.rpcId)) ? String(item.rpcId) : invalidName(String(item.rpcId))}`,
+            },
+            ...(item?.input && {
+              dataset: named(item.input.dataset).dataset,
+              aqlHash: queryHash(item.input.aql, item.input.input),
+            }),
+            decision: "deny",
+            status: code,
+          }),
+      });
+      return context;
+    },
+    describeDataset: (principal, name) =>
+      guardAudit(async () => {
+        const requestId = randomUUID();
+        await decide(principal, requestId, "describe", name);
+        return engineCall(
+          principal,
+          requestId,
+          {
+            action: "describe",
+            resource: { kind: "dataset", id: name },
+            dataset: name,
+          },
+          async () => {
+            const { object } = await engine.show({ dataset: name });
+            if (object.kind !== "dataset")
+              throw new Error(
+                "anfra answered with something other than the dataset",
+              );
+            const allowed = await visibleDatasets(
+              authorizer,
+              catalog,
+              principal,
+            );
+            const client = await pool.connect().catch((cause: unknown) => {
+              throw unavailable(cause);
+            });
+            let text: Awaited<ReturnType<typeof metricText>>;
+            try {
+              await client.query(
+                "begin isolation level repeatable read read only",
+              );
+              text = await metricText(client, [allowed, []]);
+            } catch (cause) {
+              throw unavailable(cause);
+            } finally {
+              await client.query("rollback").then(
+                () => {
+                  client.release();
+                },
+                (cause: unknown) => {
+                  client.release(
+                    cause instanceof Error ? cause : new Error(String(cause)),
+                  );
+                },
+              );
+            }
+
+            return {
+              ...object,
+              description:
+                text(object.description ?? null, `dataset:${name}`) ??
+                undefined,
+              models: object.models?.map((model) => ({
+                ...model,
+                description:
+                  text(model.description ?? null, `model:${model.name}`) ??
+                  undefined,
+                fields: model.fields.map((field) => ({
+                  ...field,
+                  description:
+                    text(
+                      field.description ?? null,
+                      `dimension:${model.name}.${field.name}`,
+                    ) ?? undefined,
+                  definition:
+                    text(
+                      field.definition ?? null,
+                      `model:${model.name}`,
+                      "aql",
+                    ) ?? undefined,
+                })),
+              })),
+              metrics: object.metrics?.map((metric) => {
+                // Withheld whole, as getMetric withholds it: the per-name
+                // replacement would still show the arrangement.
+                const shown = describedMetricTexts(
+                  text,
+                  `metric:${name}.${metric.name}`,
+                  metric.description ?? null,
+                  metric.definition ?? null,
+                );
+                return {
+                  ...metric,
+                  definition: shown.aql ?? undefined,
+                  description: shown.description ?? undefined,
+                };
+              }),
+            };
+          },
+        );
+      }),
+
+    queryDataset: (
+      principal,
+      { dataset, aql, limit, page_size, sort, input },
+      {
+        requestId: parentRequestId,
+        responseSignal,
+        answerMaxBytes = QUERY_REST_MAX_BYTES,
+        answerEnvelopeBytes = 0,
+        prepareAnswer,
+        sourceCheck,
+        onMasking,
+        prepaid,
+      } = {},
+    ) =>
+      guardAudit(async () => {
+        const requestId = randomUUID();
+        // SQL evidence keys each execution by its own ID. Link aggregate reads
+        // without collapsing their queries onto that unique key.
+        if (parentRequestId !== undefined)
+          await audit.record({
+            principal,
+            requestId: parentRequestId,
+            action: "link_query",
+            resource: { kind: "query_request", id: requestId },
+            decision: "allow",
+            status: "linked",
+          });
+        const deadline = AbortSignal.any([
+          AbortSignal.timeout(
+            principal.kind === "anonymous"
+              ? ANONYMOUS_LIMITS.deadlineMs
+              : engine.timeoutMs,
+          ),
+          ...(responseSignal ? [responseSignal] : []),
+        ]);
+        const leave = enterAnonymousQuery();
+        let release: (() => void) | undefined;
+        let writer: ResultWriter | undefined;
+        let storedId: string | undefined;
+        let storedRows = 0,
+          storedBytes = 0;
+        const lease = new AbortController();
+        const close = () => {
+          responseSignal?.removeEventListener("abort", close);
+          lease.abort();
+        };
+        if (responseSignal?.aborted) close();
+        else responseSignal?.addEventListener("abort", close, { once: true });
+        try {
+          await decide(
+            principal,
+            requestId,
+            "query",
+            dataset,
+            "query",
+            prepaid !== undefined &&
+              prepaidReads.get(prepaid)?.principal === principal,
+          );
+          const rules = resolvedRowRules(catalog, principal, dataset);
+          const rowScope = rowScopeFingerprint(catalog, principal, dataset);
+          const verifyPlan = rules.length
+            ? (sql: string) =>
+                verifyRowPlan(sql, rules, catalog.rowJoins?.(dataset) ?? [])
+            : undefined;
+          if (
+            (principal.page_export &&
+              (principal.page_export.row_scopes[dataset] ?? null) !==
+                rowScope) ||
+            rules.some(
+              (rule) =>
+                !rule.values.length ||
+                rule.values.length > 1000 ||
+                !rule.table ||
+                !rule.column,
+            )
+          ) {
+            await refuse(
+              principal,
+              requestId,
+              "query",
+              dataset,
+              "row_scope_unavailable",
+              notFound("not_found"),
+            );
+          }
+          let metrics: string[] = [];
+          const queryEvent: Omit<
+            AuditEvent,
+            "principal" | "requestId" | "decision"
+          > = {
+            action: "query",
+            resource: { kind: "dataset", id: dataset },
+            dataset,
+            aqlHash: queryHash(aql, input),
+          };
+          let masking: QueryMasking | null = null;
+          // The runs in force, read once: the masking reads their lineage,
+          // and they are read again after anfra answers, so a publish or
+          // rollback that begins in between refuses the answer instead of
+          // serving a generation the masking was not read for.
+          let inForce: RunsInForce | undefined;
+          try {
+            inForce = await readRunsInForce(pool);
+            masking = await requestMasking({
+              db: pool,
+              authorizer,
+              policies: tagPolicies,
+              principal,
+              dataset,
+              key: maskingKey,
+              record: (decided) => {
+                queryEvent.masking = decided;
+              },
+              unavailable,
+              runsInForce: inForce,
+              ...(sourceCheck !== undefined && { sourceCheck }),
+            });
+          } catch (error) {
+            if (error instanceof AuditUnavailable) throw error;
+            await refuse(
+              principal,
+              requestId,
+              "query",
+              dataset,
+              error instanceof AuthorizerUnavailable
+                ? "authorizer_unavailable"
+                : "catalog_unavailable",
+              // A refusal that names its run or tag (lineage-flags.ts) keeps it.
+              error instanceof ServiceError && error.status === 503
+                ? error
+                : unavailable(error),
+            );
+          }
+          const confirmRuns = () =>
+            inForce === undefined
+              ? Promise.resolve()
+              : confirmRunsInForce(pool, inForce);
+          // A catalog with tags proves every plan: the tags its columns carry
+          // are decided as it names them, and a masked one must hold.
+          const verifyAll =
+            verifyPlan || masking
+              ? async (sql: string) => {
+                  await verifyPlan?.(sql);
+                  await masking?.verify(sql);
+                }
+              : undefined;
+          const requestedHash = queryHash(aql, input);
+          // The caller's own AQL and input, before row rules join its filters.
+          const callerInput = input;
+          if (verifyPlan) {
+            input ??= {
+              filters: [],
+              conditions: [],
+              sorts: [],
+              dateDrills: [],
+            };
+            input = {
+              ...input,
+              filters: [
+                ...input.filters,
+                ...rules.map(({ field, values }) => ({
+                  field,
+                  operator: "is",
+                  values,
+                })),
+              ],
+            };
+          }
+          // A lone surrogate cannot be encoded for the link, and anfra would
+          // have run the query before that was found out.
+          if (!aql.isWellFormed())
+            await refuse(
+              principal,
+              requestId,
+              "query",
+              dataset,
+              "aql_not_well_formed",
+              new ServiceError(
+                400,
+                "invalid_query",
+                "The AQL holds a character that is half of a pair and is not text. Remove it and try again.",
+                undefined,
+                {
+                  field: "aql",
+                  rule: "AQL is well-formed Unicode: no unpaired surrogate (U+D800 to U+DFFF).",
+                  suggestion:
+                    "Replace the unpaired character with the one you meant, or delete it.",
+                },
+              ),
+            );
+          // `mb_source_` names the core's alert source check, which reads no
+          // column and so carries no tag. A caller may not name it, alias
+          // included; the alert service names only its own exact metric.
+          const reserved = reservedSourceName(aql, callerInput, sourceCheck);
+          if (reserved)
+            await refuse(
+              principal,
+              requestId,
+              "query",
+              dataset,
+              "reserved_source_check",
+              new ServiceError(
+                400,
+                "reserved_source_check",
+                `The name ${reserved.value} is reserved for the alert source check. Rename it and try again.`,
+                undefined,
+                {
+                  ...reserved,
+                  rule: `No field, metric, alias or input of a query may contain ${SOURCE_CHECK_PREFIX}, in any case: the core binds alerts to their served AML under that name.`,
+                  suggestion: `Use a name that does not contain ${SOURCE_CHECK_PREFIX}, such as ${reserved.value.slice(SOURCE_CHECK_PREFIX.length).replace(/^[^A-Za-z]+/, "") || "value"}.`,
+                },
+              ),
+            );
+          const answer = await engineCall(
+            principal,
+            requestId,
+            queryEvent,
+            async () => {
+              // Caller AQL calling a SQL passthrough function while a tag is
+              // masked is refused before anfra sees a compile request.
+              await masking?.passthrough(aql, callerInput);
+              // Resolve definitions before the result writer opens a transaction.
+              const governed = await governedMetricNames(dataset, deadline);
+              deadline.throwIfAborted();
+              const columns: StoredColumn[] = [];
+              const openWriter = async () =>
+                (writer ??= await results.create(principal, {
+                  dataset,
+                  aqlHash: requestedHash,
+                  columns,
+                  rowScope,
+                  // Read when the answer is finished, after every tag it
+                  // touches is decided.
+                  masking: () => masking?.stored() ?? null,
+                }));
+              // One row and change flags cover all batches without retaining the answer.
+              let firstRow:
+                QueryResult["result"]["records"][number] | undefined;
+              const differs: boolean[] = [];
+              const plan = warningPlan(aql, input);
+              let executionVerified = !verifyAll;
+              if (verifyAll) {
+                const candidate = await engine.compile({
+                  dataset,
+                  aql,
+                  input,
+                  signal: deadline,
+                });
+                await verifyAll(candidate.sql);
+              }
+              const streamed = await engine.queryRows(
+                principal,
+                {
+                  dataset,
+                  aql,
+                  input,
+                  limit: limit ?? ROW_CAP.default,
+                  signal: deadline,
+                  ...(verifyAll && {
+                    verifyPlan: async (sql: string) => {
+                      await verifyAll(sql);
+                      executionVerified = true;
+                    },
+                  }),
+                  onHeader: async (header: QueryColumn[], fields: string[]) => {
+                    await confirmRuns();
+                    await masking?.header(header, fields);
+                  },
+                  maxBytes:
+                    principal.kind === "anonymous"
+                      ? ANONYMOUS_LIMITS.answerBytes
+                      : RESULT_MAX_BYTES,
+                },
+                async (received, signal) => {
+                  if (!executionVerified) throw notFound("not_found");
+                  // Masked here, before the batch is kept, stored or paged.
+                  const rows = masking ? masking.mask(received) : received;
+                  signal.throwIfAborted();
+                  const active = await openWriter();
+                  if (signal.aborted || lease.signal.aborted) {
+                    await active.abort();
+                    signal.throwIfAborted();
+                    lease.signal.throwIfAborted();
+                  }
+                  await active.append(rows);
+                  signal.throwIfAborted();
+                  for (const row of rows) {
+                    firstRow ??= row;
+                    row.forEach((cell, index) => {
+                      if (cell !== firstRow?.[index]) differs[index] = true;
+                    });
+                  }
+                },
+              );
+              deadline.throwIfAborted();
+              if (rowScope === null)
+                await deps.evidence?.record({
+                  request_id: requestId,
+                  sql: streamed.sql,
+                });
+              // In anfra 0.14.2 to 0.22.0, bare dataset metrics have
+              // adhoc=true and isMeasure=false; from 0.24.0, adhoc=false and
+              // isMeasure=true. The filter admits both. Direct aliases retain
+              // their governed fieldName.
+              metrics = [
+                ...new Set(
+                  streamed.queryColumns
+                    .filter(
+                      (column) =>
+                        column.modelId === undefined &&
+                        (!column.adhoc || !column.isMeasure) &&
+                        governed.has(column.fieldName),
+                    )
+                    .map((column) => column.fieldName),
+                ),
+              ];
+              deadline.throwIfAborted();
+              const dateGrains = queryDateGrains(aql);
+              for (const name of streamed.fields) {
+                const typed = streamed.columns.find(
+                  (column) => column.name === name,
+                );
+                const original = streamed.queryColumns.find(
+                  (column) => column.name === name,
+                );
+                if (!typed || !original)
+                  throw new Error("Query columns do not match its fields");
+                const field = `${original.modelId ?? ""}.${original.fieldName}`;
+                const override = input?.dateDrills.find(
+                  (drill) => drill.field === field || drill.field === name,
+                )?.grain;
+                const grain =
+                  override === "day" ||
+                  override === "month" ||
+                  override === "year"
+                    ? override
+                    : (dateGrains[name] ?? dateGrains[field] ?? "day");
+                const maskedColumn = masking?.column(name, original);
+                const clear = masking?.unmaskedTags(name) ?? [];
+                columns.push({
+                  ...(maskedColumn
+                    ? {
+                        ...typed,
+                        type:
+                          maskedColumn.query_column.semantic_type === "number"
+                            ? "number"
+                            : "string",
+                        ...maskedColumn,
+                      }
+                    : {
+                        ...typed,
+                        query_column:
+                          original.semantic_type === "date"
+                            ? { ...original, date_grain: grain }
+                            : original,
+                      }),
+                  ...(clear.length > 0 && { unmasked_tags: clear }),
+                });
+              }
+              // anfra has read every row: confirm again before the answer
+              // is kept, so a switch that began during the read refuses it.
+              await confirmRuns();
+              const active = await openWriter();
+              deadline.throwIfAborted();
+              const stored = await active.finish(sha256(streamed.sql));
+              storedId = stored.id;
+              storedRows = stored.totalRows;
+              storedBytes = stored.bytes;
+              let warningColumns = streamed.queryColumns;
+              const definition = definitions.get(dataset);
+              // anfra 0.14.2 marks shorthand metrics and model measures as adhoc dimensions.
+              if (
+                definition &&
+                differs.some(Boolean) &&
+                warningColumns.some(
+                  (column) =>
+                    column.adhoc &&
+                    !column.isMeasure &&
+                    !differs[streamed.fields.indexOf(column.name)],
+                )
+              ) {
+                const metrics = new Set([
+                  ...(definition.metrics ?? []).map((metric) => metric.name),
+                  ...(definition.models ?? []).flatMap((model) =>
+                    model.fields
+                      .filter((field) => field.role === "measure")
+                      .map((field) => `${model.name}->${field.name}`),
+                  ),
+                ]);
+                warningColumns = warningColumns.map((column) => ({
+                  ...column,
+                  isMeasure: column.isMeasure || metrics.has(column.fieldName),
+                }));
+              }
+              let first = await page(principal, stored.id, { page_size, sort });
+              const warnings = repeatedTotals({
+                columns: warningColumns,
+                result: {
+                  fields: streamed.fields,
+                  records:
+                    firstRow === undefined
+                      ? []
+                      : [
+                          firstRow,
+                          firstRow.map((cell, index) =>
+                            differs[index]
+                              ? cell === null
+                                ? false
+                                : null
+                              : cell,
+                          ),
+                        ],
+                },
+              });
+              if (storedRows > 0 || plan.unchecked)
+                warnings.push(
+                  ...(await unappliedFields(
+                    dataset,
+                    plan,
+                    streamed.queryColumns,
+                    (name) => {
+                      const index = streamed.fields.indexOf(name);
+                      return !differs[index] && firstRow?.[index] != null;
+                    },
+                  )),
+                );
+              const build = () => ({
+                ...first,
+                aql,
+                request_id: requestId,
+                sql_hash: sha256(streamed.sql),
+                has_more: streamed.has_more,
+                timings: streamed.timings,
+                link:
+                  input === undefined
+                    ? queryLink(publicBaseUrl, dataset, aql)
+                    : null,
+                warnings,
+              });
+              let answer = build();
+              const pageBytes = () => {
+                const wire = JSON.stringify(answer);
+                return (
+                  Buffer.byteLength(wire) +
+                  Buffer.byteLength(JSON.stringify(wire)) +
+                  answerEnvelopeBytes +
+                  1024
+                );
+              };
+              while (
+                answerMaxBytes === QUERY_MCP_MAX_BYTES &&
+                pageBytes() > answerMaxBytes &&
+                first.result.records.length > 1
+              ) {
+                first = await page(principal, stored.id, {
+                  page_size: Math.max(
+                    1,
+                    Math.floor(first.result.records.length / 2),
+                  ),
+                  sort,
+                });
+                answer = build();
+              }
+              if (
+                answerMaxBytes === QUERY_MCP_MAX_BYTES &&
+                pageBytes() > answerMaxBytes
+              )
+                throw new AnswerTooLarge(pageBytes(), answerMaxBytes);
+              const sqlHash = answer.sql_hash;
+              const rows = answer.result.records.length;
+              answers.set(answer, {
+                sizing: new WeakRef(answer),
+                mcp: answerMaxBytes === QUERY_MCP_MAX_BYTES,
+                principal: `${principal.kind}:${principal.id}`,
+                dropped: (code) =>
+                  audit.record({
+                    principal,
+                    requestId,
+                    action: "query",
+                    resource: { kind: "dataset", id: dataset },
+                    dataset,
+                    aqlHash: requestedHash,
+                    ...(rowScope === null && { sqlHash }),
+                    rows,
+                    decision: "allow",
+                    status: code,
+                  }),
+              });
+              release = prepareAnswer
+                ? await prepareAnswer(answer, lease.signal)
+                : bufferQueryAnswer(
+                    answer,
+                    Buffer.byteLength(JSON.stringify(answer)),
+                    lease.signal,
+                  );
+              return answer;
+            },
+            (result) => ({
+              ...(rowScope === null && { sqlHash: result.sql_hash }),
+              rows: storedRows,
+              bytes: storedBytes,
+              metrics,
+            }),
+            responseSignal,
+          );
+          if (!responseSignal || responseSignal.aborted) close();
+          onMasking?.(masking?.stored() ?? null);
+          return answer;
+        } catch (error) {
+          close();
+          release?.();
+          await writer?.abort();
+          if (storedId)
+            await pool.query(
+              "delete from query_result where id = $1 and principal_kind = $2 and principal_id = $3",
+              [storedId, principal.kind, principal.id],
+            );
+          if (responseSignal?.aborted && error instanceof AuditUnavailable)
+            throw error.cause;
+          throw error;
+        } finally {
+          leave();
+        }
+      }),
+  };
+}
+
+// No left boundary: JSON escapes such as \n put a letter before a name in
+// the stringified input, and a lexer may split 1mb_source_x. Refusing a name
+// that only contains the prefix is the safe side.
+const RESERVED_SOURCE = new RegExp(`${SOURCE_CHECK_PREFIX}\\w*`, "gi");
+
+/**
+ * The first `mb_source_` name a query's AQL or input holds other than the
+ * alert service's own exact source check, with the part it was found in.
+ */
+function reservedSourceName(
+  aql: string,
+  input: QueryTransforms | undefined,
+  sourceCheck: string | undefined,
+): { field: string; value: string } | undefined {
+  for (const [field, text] of [
+    ["aql", aql],
+    ["input", input === undefined ? "" : JSON.stringify(input)],
+  ] as const)
+    for (const [name] of text.matchAll(RESERVED_SOURCE))
+      if (name !== sourceCheck) return { field, value: name };
+  return undefined;
+}
+
+/** Where the catalog page for this query lives, or null past MAX_LINK characters. */
+function queryLink(base: URL, dataset: string, aql: string): string | null {
+  const link = `${base.origin}/catalog/datasets/${encodeURIComponent(dataset)}?aql=${encodeURIComponent(aql)}`;
+  return link.length > MAX_LINK ? null : link;
+}
+
+/**
+ * A breakdown by a dimension with no path to the fact repeats the fact's total
+ * in every row, and nothing errors. It looks like this: two rows or more, a
+ * dimension that varies, a measure that does not.
+ */
+function repeatedTotals(
+  result: Pick<QueryResult, "columns" | "result">,
+): QueryWarning[] {
+  const { fields, records } = result.result;
+  if (records.length < 2) return [];
+  const distinct = (column: QueryColumn) => {
+    const index = fields.indexOf(column.name);
+    return new Set(records.map((row) => JSON.stringify(row[index])));
+  };
+  const varies = result.columns.some(
+    (column) => !column.isMeasure && distinct(column).size >= 2,
+  );
+  if (!varies) return [];
+  const warnings: QueryWarning[] = [];
+  for (const column of result.columns) {
+    if (!column.isMeasure || distinct(column).size !== 1) continue;
+    const repeated = records[0]?.[fields.indexOf(column.name)];
+    // A measure that is null everywhere has no total to repeat.
+    if (
+      typeof repeated !== "string" &&
+      typeof repeated !== "number" &&
+      typeof repeated !== "boolean"
+    )
+      continue;
+    // anfra 0.24.0 names a model measure's model apart: name it as AQL does.
+    const field =
+      column.modelId === undefined
+        ? column.fieldName
+        : `${column.modelId}.${column.fieldName}`;
+    warnings.push({
+      code: "repeated_total",
+      message: `${field} is ${String(repeated)} in every row, though the rows differ by a dimension. It is probably the fact's total, repeated.`,
+      field,
+      value: repeated,
+      rule: "A breakdown by a dimension with no path to the fact repeats the fact's total in every row.",
+      suggestion:
+        "Break down by a dimension related to the fact, or drop the dimension to get the one total.",
+    });
+  }
+  return warnings;
+}
+
+/** A request whose audit row could not be written is not answered. */
+async function guardAudit<T>(work: () => Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } catch (error) {
+    if (error instanceof AuditUnavailable) throw unavailable(error);
+    throw error;
+  }
+}
+
+/** What an agent is told when the engine fails: our wording, never anfra's. */
+function engineFailure(error: unknown, principal?: Principal): ServiceError {
+  const busy = () =>
+    demoRefusal("demo_busy", 0, "The engine is busy or timed out.", 2, 503);
+  if (error instanceof ServiceError) return error;
+  if (error instanceof QueryEvidenceUnavailable) {
+    if (error.code === "query_evidence_too_large")
+      return new ServiceError(
+        400,
+        "query_sql_too_large",
+        "The query compiles to more SQL than can be recorded. Simplify the AQL.",
+        undefined,
+        {
+          field: "aql",
+          rule: "Compiled SQL is at most 256 KiB (262,144 bytes).",
+          suggestion: "Select fewer measures or simplify the AQL.",
+        },
+      );
+    return unavailable();
+  }
+  if (error instanceof AnswerBudgetFull)
+    return new ServiceError(
+      error.bytes * 2 > ANSWER_SHARE ? 400 : 503,
+      error.bytes * 2 > ANSWER_SHARE
+        ? "answer_over_share"
+        : "answer_budget_full",
+      "This answer does not fit the held-answer budget.",
+      error.bytes * 2 > ANSWER_SHARE ? undefined : QUERY_BUDGET_RETRY_SECONDS,
+      {
+        field: "answer_bytes",
+        value: error.bytes,
+        rule: `This answer charges ${String(error.bytes * 2)} bytes. One principal may hold at most ${String(ANSWER_SHARE)} charged bytes; the main budget is ${String(QUERY_ANSWER_BYTES_HELD)} bytes with a separate 2 MiB small pool capped at 256 KiB per principal.`,
+        suggestion:
+          error.bytes * 2 > ANSWER_SHARE
+            ? `${error.batch ? "Split the batch, or " : ""}lower ${error.page ? "page_size" : "limit"} to ${String(error.limit)}.`
+            : `Retry after ${String(QUERY_BUDGET_RETRY_SECONDS)} s, or lower ${error.page ? "page_size" : "limit"}.`,
+        cause: error,
+      },
+    );
+  if (error instanceof AnswerTooLarge && principal?.kind === "anonymous")
+    return demoResultTooLarge(error.bytes);
+  if (error instanceof AnswerTooLarge)
+    return new ServiceError(400, "answer_too_large", error.message, undefined, {
+      field: "answer_bytes",
+      value: `at least ${String(error.bytes)} bytes`,
+      rule:
+        error.cap === RESULT_MAX_BYTES
+          ? "Stored results are at most 256 MiB (268,435,456 bytes)."
+          : error.cap === QUERY_MCP_MAX_BYTES
+            ? "MCP pages are at most 2 MiB (2,097,152 bytes) serialized."
+            : "REST answers are at most 8 MiB (8,388,608 bytes) before parsing.",
+      suggestion:
+        error.cap === QUERY_MCP_MAX_BYTES
+          ? "Download the earlier csv_url into your workspace for rows that cannot fit in an MCP page, or rerun with fewer columns or aggregates."
+          : "Lower limit, select fewer columns or aggregate.",
+    });
+  if (
+    principal?.kind === "anonymous" &&
+    (error instanceof AnfraQueueTimeout ||
+      (error instanceof AnfraError && [408, 429, 503].includes(error.status)) ||
+      (error instanceof DOMException &&
+        ["TimeoutError", "AbortError"].includes(error.name)) ||
+      (error instanceof Error &&
+        error.cause instanceof DOMException &&
+        ["TimeoutError", "AbortError"].includes(error.cause.name)))
+  )
+    return busy();
+  if (error instanceof AnfraQueueTimeout)
+    return new ServiceError(
+      503,
+      "unavailable",
+      "The query engine is busy. Retry in a few seconds.",
+      undefined,
+      { suggestion: "Retry in a few seconds." },
+    );
+  if (error instanceof SemanticRefusal && error.reason === "limit")
+    return new ServiceError(400, "invalid_limit", error.message);
+  if (error instanceof AnfraError && error.reason === "relationship_not_found")
+    return new ServiceError(
+      400,
+      "unrelated_dimensions",
+      "The selected fields have no relationship in this dataset.",
+      undefined,
+      {
+        field: "aql",
+        rule: "Selected dimension fields must have a relationship in the dataset.",
+        suggestion: "Query the unrelated facts separately.",
+      },
+    );
+  // anfra compiled the AQL, but its data source could not run the SQL: a mart
+  // not built yet, a dropped table or a full disk (SQLSTATE 53100). anfra's
+  // message can carry the source's cause, so none of it is passed on.
+  if (
+    error instanceof AnfraError &&
+    error.status === 422 &&
+    error.code === "query_failed"
+  )
+    return new ServiceError(
+      400,
+      "engine_query_failed",
+      "The data source failed to run the query; the AQL itself was accepted.",
+      undefined,
+      {
+        field: "dataset",
+        rule: "A query runs only against marts the warehouse has built and can read.",
+        suggestion:
+          "Check the warehouse and the dataset's models with mb ops doctor --json and mb ops run --json, then retry.",
+        cause: error,
+      },
+    );
+  if (error instanceof AnfraError && error.status >= 400 && error.status < 500)
+    return new ServiceError(
+      400,
+      "invalid_query",
+      `The query engine refused the query (${error.code ?? "no code"}). Check the AQL against the dataset's fields and try again.`,
+    );
+  return new ServiceError(
+    502,
+    "engine_unavailable",
+    "The query engine did not answer. Retry in a few seconds.",
+    undefined,
+    { cause: error },
+  );
+}

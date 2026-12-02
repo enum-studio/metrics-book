@@ -1,0 +1,174 @@
+---
+// One integration on /integrations/: a lettermark tile, the name, one line and
+// its status. The category is the heading above the card, so the card leaves
+// it out. The name's link covers the whole card, so the card is the touch
+// target; a second link (a licence) sits above it. `kind` ends the link's
+// accessible name, so DuckDB the warehouse and DuckDB the dlt destination read
+// apart. No third-party logos: the tile is the name's first letter.
+import { haystack, letter } from "../../lib/integrations";
+
+interface Props {
+  group: string;
+  name: string;
+  /** The group, said after the name to a screen reader: "warehouse". */
+  kind: string;
+  /** Searched, never shown: the heading above the card says it. */
+  category: string;
+  line: string;
+  href: string;
+  /** Left out where the group heading already says it, as on Built on. */
+  status?: string;
+  /** A status that is not working today in Metrics Book reads quiet, not green. */
+  quiet?: boolean;
+  /** Plain small text where a card credits someone instead of a status. */
+  credit?: string;
+  /** Who makes it and its licence, for the projects Metrics Book is built on. */
+  by?: { name: string; licence: string; href: string };
+}
+
+const { group, name, kind, category, line, href, status = "", quiet = false, credit, by } = Astro.props;
+---
+
+<li class="i" data-card={group} data-text={haystack(name, category, line, status, group)}>
+  <span class="tile" aria-hidden="true">{letter(name)}</span>
+  <div class="body">
+    <a class="name" href={href}>{name}<span class="visually-hidden">, {kind}</span></a>
+    <p class="line">{line}</p>
+    <p class="foot">
+      {status && <span class:list={[quiet ? "waiting" : "tag"]}>{status}</span>}
+      {credit && <span class="credit">{credit}</span>}
+      {
+        by && (
+          <span class="by">
+            {by.name} · <a href={by.href}>{by.licence}</a>
+          </span>
+        )
+      }
+    </p>
+  </div>
+</li>
+
+<style>
+  .i {
+    position: relative;
+    display: grid;
+    grid-template-columns: 40px minmax(0, 1fr);
+    gap: var(--space-4);
+    padding: var(--space-5);
+    border-radius: var(--radius-card);
+    background: var(--surface);
+    box-shadow: inset 0 0 0 1px var(--line);
+    transition: box-shadow 0.2s ease;
+  }
+  .i[hidden] {
+    display: none;
+  }
+  .i:hover {
+    box-shadow: inset 0 0 0 1px var(--line-control);
+  }
+  .i:has(.name:focus-visible) {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+  }
+  .tile {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    border-radius: var(--radius-control);
+    box-shadow: inset 0 0 0 1px var(--line-strong);
+    color: var(--ink);
+    font-size: var(--type-body);
+    font-weight: 600;
+  }
+  .body {
+    min-width: 0;
+  }
+  /* The padding makes the link's own box a 45px target; the negative margin
+     keeps the card's layout as it was. */
+  .name {
+    display: block;
+    margin-block: -12px;
+    padding-block: 12px;
+    font-size: var(--type-body);
+    line-height: 1.4;
+    font-weight: 600;
+    color: var(--ink);
+    text-decoration: none;
+    overflow-wrap: anywhere;
+  }
+  .name:focus-visible {
+    outline: none;
+  }
+  /* The name's link reaches over the whole card. */
+  .name::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+  }
+  .i:hover .name {
+    text-decoration: underline;
+  }
+  p {
+    margin: 0;
+  }
+  .visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .line {
+    margin-top: var(--space-1);
+    font-size: var(--type-ui);
+    line-height: 1.5;
+    color: var(--ink-2);
+    text-wrap: pretty;
+  }
+  .foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1) var(--space-3);
+    margin-top: var(--space-3);
+  }
+  /* Not working in Metrics Book today: plain text after a ring, never green. */
+  .waiting {
+    display: inline-flex;
+    align-items: baseline;
+    gap: var(--space-2);
+    font-size: var(--type-meta);
+    line-height: 1.5;
+    color: var(--ink-3);
+  }
+  .waiting::before {
+    content: "";
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: var(--radius-pill);
+    box-shadow: inset 0 0 0 2px var(--line-control);
+  }
+  .credit {
+    font-size: var(--type-meta);
+    color: var(--ink-3);
+  }
+  .by {
+    font-size: var(--type-meta);
+    color: var(--ink-3);
+  }
+  /* The licence link sits above the card's link and is a full touch target. */
+  .by a {
+    position: relative;
+    z-index: 1;
+    display: inline-flex;
+    align-items: center;
+    min-width: var(--tap);
+    min-height: var(--tap);
+    color: inherit;
+  }
+</style>

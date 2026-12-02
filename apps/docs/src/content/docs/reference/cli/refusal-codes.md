@@ -1,0 +1,921 @@
+---
+title: Refusal codes
+description: Every code a refusal can carry, and how a change to one is announced.
+---
+
+A command that refuses prints a refusal with a `code`, the `field`, the measured
+`value`, the `rule` and a `suggestion` that would pass. Agents and scripts match
+on the code, so a code never changes silently. `mb --help --json` lists the codes
+each command can return; the codes themselves are constants in
+`metrics_book.output.codes`.
+
+Exit codes: 0 done, 1 refused or a check failed, 2 used wrongly (flags that
+conflict, or no project or repository to run in).
+
+`mb python-packages-lock --json` compiles the project's reviewed Python package
+pins. Its refusals use the `python_packages.*` codes below.
+
+Conventions refusals escape non-printing characters and limit displayed fields and
+values to 200 characters. A truncated field or value ends with its full character
+count before escaping, such as `...[2097152 characters]`. Lists and mappings are
+reported by type.
+
+`mbr worker --with-scheduler` refuses `sync.credentials_too_large` before starting
+children when the complete sync worker credential payload exceeds 16384 encoded
+bytes. The field is `sync.credentials.bytes`, and the value is the encoded size.
+Reduce the combined sync credentials to fit that limit. The suggestion names the
+three largest credentials by encoded size and never includes their values.
+
+`mbr` refuses `sync.credentials_invalid` when its bootstrap pipe or credential
+object is invalid. Restart through the protected supervisor. The refusal never
+includes pipe contents or parser diagnostics.
+
+`mbr` refuses `lane.arguments_invalid` for an invalid arguments pipe or more than
+65536 encoded argument bytes. A size refusal reports the measured byte count.
+Pass job arguments of at most 65536 encoded bytes. Pipe refusals never include
+argument bytes or parser diagnostics.
+
+## Codes
+
+A test fails when this table and `metrics_book.output.codes` differ. To remove a
+code, or rename it, change its status here to `removed` or `renamed to <code>`
+and add a line under Changes. Do not delete the row.
+
+| Code | Status |
+|---|---|
+| `action_not_found` | current |
+| `actions.batch_duplicate` | current |
+| `actions.batch_size` | current |
+| `actions.field_required` | current |
+| `actions.connection_not_yet` | current |
+| `conventions.required_section_off` | current |
+| `quality.documentation_missing` | current |
+| `quality.freshness_missing` | current |
+| `quality.manifest_unavailable` | current |
+| `quality.ownership_missing` | current |
+| `quality.response_invalid` | current |
+| `quality.tests_missing` | current |
+| `records.field_unknown` | current |
+| `pipelines.reserved_name` | current |
+| `records.field_required` | current |
+| `records.field_type` | current |
+| `records.field_too_long` | current |
+| `records.field_out_of_range` | current |
+| `records.field_scale` | current |
+| `records.number_scale` | removed |
+| `records.declaration_narrowed` | current |
+| `records.publish_invariant` | current |
+| `records.choice_unknown` | current |
+| `records.person_unknown` | current |
+| `records.type_retired` | current |
+| `records.type_unknown` | current |
+| `records.target_invalid` | current |
+| `records.record_unknown` | current |
+| `records.edit_own` | current |
+| `records.edit_none` | current |
+| `records.follow_up_action_required` | current |
+| `records.split_and_total` | current |
+| `records.split_conflict` | current |
+| `records.split_value_case` | current |
+| `records.period_taken` | current |
+| `records.period_overlaps` | current |
+| `records.period_closed` | current |
+| `areas.metric_domain` | current |
+| `areas.unknown_domain` | current |
+| `areas.unknown_metric` | current |
+| `semantic.importance_required` | current |
+| `semantic.moves_with_form` | current |
+| `semantic.moves_with_repeated` | current |
+| `semantic.moves_with_twice` | current |
+| `semantic.read_it_by_unknown` | current |
+| `semantic.section_aliases` | current |
+| `semantic.section_comparison` | current |
+| `semantic.section_form` | current |
+| `semantic.section_generated` | current |
+| `semantic.section_link_unknown` | current |
+| `semantic.section_missing` | current |
+| `semantic.tag_count` | current |
+| `semantic.tag_value` | current |
+| `actions.entity_mismatch` | current |
+| `actions.field_duplicate` | current |
+| `actions.field_limits` | current |
+| `actions.field_unknown` | current |
+| `actions.field_wider` | current |
+| `actions.invalid` | current |
+| `actions.unknown_connection` | current |
+| `actions.unknown_dimension` | current |
+| `actions.unknown_operation` | current |
+| `actions.unknown_record_type` | current |
+| `alerts.dimension_other_dataset` | current |
+| `alerts.expected_range_undeclared` | current |
+| `alerts.follow_up_attach` | renamed to `alerts.follow_up_type` |
+| `alerts.follow_up_status` | renamed to `alerts.follow_up_type` |
+| `alerts.follow_up_policy` | current |
+| `alerts.follow_up_type` | current |
+| `alerts.invalid` | current |
+| `alerts.no_expected_range` | renamed to alerts.expected_range_undeclared |
+| `alerts.unknown_dimension` | current |
+| `alerts.unknown_metric` | current |
+| `alerts.unknown_record_type` | current |
+| `alerts.not_team_editor` | current |
+| `alerts.stale_revision` | current |
+| `alerts.team_limit` | current |
+| `alerts.no_change` | current |
+| `alert_editors.not_member` | current |
+| `alert_editors.unknown_team` | current |
+| `connections.invalid` | current |
+| `connections.kind_unsupported` | current |
+| `connections.operation_duplicate` | current |
+| `connections.origin_invalid` | current |
+| `connections.path_field_unknown` | current |
+| `connections.path_invalid` | current |
+| `connections.secret_name_invalid` | current |
+| `connections.secret_undeclared` | current |
+| `connections.secrets_invalid` | current |
+| `records.field_duplicate` | current |
+| `records.field_limits` | current |
+| `records.invalid` | current |
+| `pages.block_export_off` | current |
+| `notifications.secret_missing` | current |
+| `pages.export_off` | current |
+| `pages.export_not_yet` | current |
+| `policy_tags.column_unknown` | current |
+| `policy_tags.declassified` | current |
+| `policy_tags.declassify_not_inherited` | current |
+| `policy_tags.declassify_reason` | current |
+| `policy_tags.declassify_unchanged` | current |
+| `policy_tags.edit_refused` | current |
+| `policy_tags.field_invalid` | current |
+| `policy_tags.field_missing` | current |
+| `policy_tags.invalid` | current |
+| `policy_tags.lineage_untagged` | current |
+| `policy_tags.mask_type` | current |
+| `policy_tags.package_hook` | current |
+| `policy_tags.rollback_unrecorded` | current |
+| `policy_tags.undeclared` | current |
+| `policy_tags.upstream_untagged` | current |
+| `records.drop_required` | current |
+| `records.key_not_unique` | current |
+| `records.key_other_model` | current |
+| `records.unknown_dimension` | current |
+| `records.unknown_metric` | current |
+| `records.metrics_any` | current |
+| `budgets.split_not_a_dimension` | current |
+| `budgets.split_unlisted` | current |
+| `budgets.split_not_in_plan` | current |
+| `budgets.split_binding_conflict` | current |
+| `budgets.no_owner_tag` | current |
+| `budgets.owner_tag_unlisted` | current |
+| `budgets.no_plan_metric` | current |
+| `budgets.not_additive` | current |
+| `budgets.metric_unlisted` | current |
+| `budgets.several_owner_tags` | current |
+| `alerts.policies_outdated` | current |
+| `budgets.policies_outdated` | current |
+| `accent_format` | current |
+| `access.admin_required` | current |
+| `access.assignment_exists` | current |
+| `access.impersonation_read_only` | current |
+| `access.invitation_expired` | current |
+| `access.last_admin` | current |
+| `access.owner_cannot_query` | current |
+| `access.person_required` | current |
+| `access.policies_overwrite` | current |
+| `access.recovery_local_only` | current |
+| `access.scope_required` | current |
+| `access.self_suspend` | current |
+| `access.sensitivity_tag_retired` | current |
+| `access.stale_revision` | current |
+| `access.target_unavailable` | current |
+| `anonymous_needs_sample_data` | current |
+| `anonymous_not_sample_project` | current |
+| `anonymous_paid_key` | current |
+| `anonymous_role_not_viewer` | current |
+| `anonymous_schema` | current |
+| `asset_conflict` | current |
+| `auth.config` | current |
+| `auth.denied` | current |
+| `auth.expired` | current |
+| `auth.interrupted` | current |
+| `auth.key` | current |
+| `auth.missing` | current |
+| `auth.storage` | current |
+| `auth.timeout` | current |
+| `auth.write_uncertain` | current |
+| `bad_document` | current |
+| `brand.contrast` | current |
+| `brand.logo.text` | current |
+| `brand.outside_project` | current |
+| `brand.reset_part` | current |
+| `brand.source_not_regular` | current |
+| `brand.svg.not_clean` | current |
+| `brand.svg.processing_instruction` | current |
+| `brand.symlink` | current |
+| `build.core_image_unavailable` | current |
+| `build.core_version_mismatch` | current |
+| `build.target_requires_env` | current |
+| `build.target_requires_postgres` | current |
+| `check.test_image` | current |
+| `check.deadline` | current |
+| `check.duration_exceeded` | current |
+| `check.cpu_ledger_invalid` | current |
+| `check.duration_ledger_invalid` | current |
+| `check.unknown_name` | current |
+| `check.duration_missing` | current |
+| `check.duration_stale` | current |
+| `check.e2e_unavailable` | current |
+| `check.node_modules_missing` | current |
+| `check.release_only` | current |
+| `check.run` | current |
+| `check.eval_token_cap` | current |
+| `check_required` | current |
+| `codeowners.coverage` | current |
+| `codeowners.encoding` | current |
+| `codeowners.git` | current |
+| `codeowners.host` | current |
+| `codeowners.missing` | current |
+| `codeowners.owner` | current |
+| `codeowners.path` | current |
+| `codeowners.pattern` | current |
+| `codeowners.size` | current |
+| `codeowners.syntax` | current |
+| `codeowners.unsafe` | current |
+| `conventions.conflict` | current |
+| `conventions.exception_invalid` | current |
+| `conventions.exception_unused` | current |
+| `conventions.fact_prefix_unknown` | current |
+| `conventions.fixed` | current |
+| `conventions.invalid` | current |
+| `conventions.stale` | current |
+| `conventions.unknown` | current |
+| `curation.invalid_home` | current |
+| `curation.item_replaced` | current |
+| `curation.target_unavailable` | current |
+| `currency_unknown` | current |
+| `dev.chain_running` | current |
+| `dev.pipeline_unknown` | current |
+| `dev.refused` | current |
+| `dev.remote_target` | current |
+| `dev.request_id_invalid` | current |
+| `dev.run_failed` | current |
+| `dev.run_pending` | current |
+| `dev.run_status_invalid` | current |
+| `dev.stack_stopped` | current |
+| `export_unsealed_generation` | current |
+| `filesystem.error` | current |
+| `fmt.path_outside` | current |
+| `fmt.run` | current |
+| `font_unknown` | current |
+| `goals.invalid` | current |
+| `goals.invalid_change` | current |
+| `goals.invalid_team` | current |
+| `goals.level_on_budget` | current |
+| `goals.no_direction` | current |
+| `goals.no_target` | current |
+| `goals.not_additive` | current |
+| `goals.not_connected` | current |
+| `goals.not_in_tree` | current |
+| `goals.shown_twice` | current |
+| `goals.status_thresholds` | current |
+| `goals.target_not_shown` | current |
+| `goals.two_targets` | current |
+| `goals.unknown_metric` | current |
+| `goals.unknown_team` | current |
+| `goals.year_invalid` | current |
+| `host_metrics.not_linux` | current |
+| `host_metrics.not_root` | current |
+| `host_metrics.path_invalid` | current |
+| `host_metrics.project_invalid` | current |
+| `host_metrics.systemd_failed` | current |
+| `image_build_holds_credential` | current |
+| `image_format` | current |
+| `image_missing` | current |
+| `init.code_owner_invalid` | current |
+| `init.name_invalid` | current |
+| `init.refused` | current |
+| `domains.changed` | current |
+| `domains.dataset_missing` | current |
+| `domains.groups_stale` | current |
+| `domains.invalid` | current |
+| `domains.literal_restricted_read` | current |
+| `domains.manifest_unavailable` | current |
+| `domains.metric_mismatch` | current |
+| `domains.misplaced` | current |
+| `domains.restricted_exposed` | current |
+| `domains.policies_outdated` | current |
+| `domains.undeclared` | current |
+| `domains.unknown` | current |
+| `domains.unresolved_model` | current |
+| `domains.unresolved_relation` | current |
+| `labels.edit_unsafe` | current |
+| `labels.invalid` | current |
+| `labels.misplaced` | current |
+| `labels.undeclared` | current |
+| `labels.unknown` | current |
+| `labels.unknown_resource` | current |
+| `lane.arguments_invalid` | current |
+| `local_uri_invalid` | current |
+| `locale_invalid` | current |
+| `mark_not_square` | current |
+| `marts.build_failed` | current |
+| `marts.date_unordered` | current |
+| `marts.differ` | current |
+| `marts.not_found` | current |
+| `marts.out_not_empty` | current |
+| `marts.path_glob` | current |
+| `marts.unknown_column` | current |
+| `marts.unreadable` | current |
+| `monitoring_config_stale` | current |
+| `monitoring_setting_invalid` | current |
+| `monitoring_traefik_host` | current |
+| `monitoring_url_host` | current |
+| `name_control_character` | current |
+| `name_length` | current |
+| `ops.chain_pending` | current |
+| `ops.check_failed` | current |
+| `ops.expected_run_required` | current |
+| `ops.external_check_missing` | current |
+| `ops.pending` | current |
+| `ops.request_failed` | current |
+| `ops.write_uncertain` | current |
+| `pages.entity_parameter` | current |
+| `pages.area_too_long` | current |
+| `pages.book_group_repeated` | current |
+| `pages.book_too_long` | current |
+| `pages.bridge_needs_sum` | current |
+| `pages.drivers_needs_product` | current |
+| `pages.exists` | current |
+| `pages.link_parameter` | current |
+| `pages.notice_value` | current |
+| `pages.reserved_path` | current |
+| `pages.subpage_entity` | current |
+| `pages.subpage_in_shell` | current |
+| `pages.subpage_missing` | current |
+| `pages.subpage_nested` | current |
+| `pages.subpage_unlisted` | current |
+| `pages.table_dataset` | current |
+| `pages.block_export_off` | current |
+| `pages.unknown_action` | current |
+| `pages.unknown_alert_rule` | current |
+| `pages.unknown_area` | current |
+| `pages.unknown_block` | current |
+| `blocks.unknown_script` | current |
+| `blocks.unused_script` | current |
+| `blocks.too_large` | current |
+| `blocks.integrity_missing` | current |
+| `blocks.unknown_dataset` | current |
+| `blocks.invalid_file` | current |
+| `blocks.invalid_encoding` | current |
+| `blocks.draw_unsupported` | current |
+| `pages.unknown_dimension` | current |
+| `pages.unknown_filter` | current |
+| `pages.unknown_metric` | current |
+| `pages.unknown_page` | current |
+| `pages.unknown_record_type` | current |
+| `palette.categorical.chroma` | current |
+| `palette.categorical.lightness` | current |
+| `palette.categorical.separation.deutan` | current |
+| `palette.categorical.separation.normal` | current |
+| `palette.categorical.separation.protan` | current |
+| `palette.contrast.change` | current |
+| `palette.contrast.mark` | current |
+| `palette.contrast.text` | current |
+| `palette.cycle` | current |
+| `palette.invalid` | current |
+| `palette.report.colour` | current |
+| `palette.report.duplicate` | current |
+| `palette.report.missing` | current |
+| `palette.report.stale` | current |
+| `palette.role.missing` | current |
+| `palette.sequential.order` | current |
+| `palette.unknown` | current |
+| `perf_rules_invalid` | current |
+| `perf_rules_stale` | current |
+| `png_invalid` | current |
+| `png_too_large` | current |
+| `png_too_small` | current |
+| `png_unsupported` | current |
+| `project.assignments_retired` | current |
+| `project.definition_file` | current |
+| `project.input_type` | current |
+| `project.unusable` | current |
+| `python_packages.architecture_differs` | current |
+| `python_packages.compile_failed` | current |
+| `python_packages.core_version` | current |
+| `python_packages.hash_required` | current |
+| `python_packages.input_missing` | current |
+| `python_packages.invalid_requirement` | current |
+| `python_packages.local_version` | current |
+| `python_packages.unreadable` | current |
+| `python_packages.uv_missing` | current |
+| `release.io_failed` | current |
+| `release.tool_failed` | current |
+| `remote.forbidden` | current |
+| `remote.network` | current |
+| `remote.not_found` | current |
+| `remote.protocol` | current |
+| `remote.rate_limited` | current |
+| `remote.redirect` | current |
+| `remote.refused` | current |
+| `remote.unauthenticated` | current |
+| `remote.unavailable` | current |
+| `auth.config` | current |
+| `auth.denied` | current |
+| `auth.expired` | current |
+| `auth.interrupted` | current |
+| `auth.key` | current |
+| `auth.missing` | current |
+| `auth.storage` | current |
+| `auth.timeout` | current |
+| `auth.write_uncertain` | current |
+| `dbt_packages_locked` | current |
+| `dbt_child_timeout` | current |
+| `dbt_lint_compile` | current |
+| `dbt_lint` | current |
+| `dbt_sealed_target` | current |
+| `dialect_adapter_missing` | current |
+| `dialect_golden_compile` | current |
+| `dialect_table_name` | current |
+| `ops.check_failed` | current |
+| `ops.expected_run_required` | current |
+| `ops.pending` | current |
+| `ops.request_failed` | current |
+| `ops.write_uncertain` | current |
+| `perf_rules_invalid` | current |
+| `perf_rules_stale` | current |
+| `remote.url` | current |
+| `report.preview.attributes` | current |
+| `repository.not_found` | current |
+| `secrets.already_set` | current |
+| `secrets.backup_keygen_required` | current |
+| `secrets.backup_pair_incomplete` | current |
+| `secrets.backup_pair_mismatch` | current |
+| `secrets.check` | current |
+| `secrets.container` | current |
+| `secrets.core_name` | current |
+| `secrets.database_allowed_hosts` | current |
+| `secrets.empty_value` | current |
+| `secrets.entry_timeout` | removed |
+| `secrets.format_mismatch` | current |
+| `secrets.held_by_host` | current |
+| `secrets.no_clipboard` | current |
+| `secrets.not_generated` | current |
+| `secrets.not_set` | current |
+| `secrets.provision_path_in_git` | current |
+| `secrets.provision_path_inside` | current |
+| `secrets.provision_unsupported` | current |
+| `secrets.refused` | current |
+| `secrets.run_failed` | current |
+| `secrets.shared_split` | current |
+| `secrets.unknown_name` | current |
+| `secrets.value_on_command_line` | current |
+| `secrets.value_too_large` | current |
+| `serving_directory_unsafe` | current |
+| `serving_manifest_unsupported` | current |
+| `serving_retirement_unreadable` | current |
+| `shell.unknown_default` | current |
+| `sign_in_line_control_character` | current |
+| `sign_in_line_length` | current |
+| `skills.ambiguous_source` | current |
+| `skills.refused` | current |
+| `skills.unknown_source` | current |
+| `social_size` | current |
+| `stack_invalid` | current |
+| `staging_contract.adapter_model_unused` | current |
+| `staging_contract.column_extra` | current |
+| `staging_contract.column_missing` | current |
+| `staging_contract.column_unfilled` | current |
+| `staging_contract.not_enforced` | current |
+| `staging_contract.reads_adapter_directly` | current |
+| `staging_contract.sample_mixed` | current |
+| `staging_contract.type_differs` | current |
+| `staging_contract.unfilled` | current |
+| `support_invalid` | current |
+| `svg_attribute` | current |
+| `svg_doctype` | current |
+| `svg_element` | current |
+| `svg_event_handler` | current |
+| `svg_external_reference` | current |
+| `svg_not_utf8` | current |
+| `svg_not_xml` | current |
+| `svg_reference_cycle` | current |
+| `svg_root` | current |
+| `svg_size_unknown` | current |
+| `svg_style_url` | current |
+| `svg_too_large` | current |
+| `svg_use_limit` | current |
+| `svg_value` | current |
+| `sync.adapter_unregistered` | current |
+| `sync.busy` | current |
+| `sync.contract` | current |
+| `sync.credentials_invalid` | current |
+| `sync.credentials_too_large` | current |
+| `sync.deadline` | current |
+| `sync.definition_changed` | current |
+| `sync.delivery_ambiguous` | current |
+| `sync.destination_address` | current |
+| `sync.field_denied` | current |
+| `sync.invalid` | current |
+| `sync.key_masked` | current |
+| `sync.limit_exceeded` | current |
+| `sync.lock_lost` | current |
+| `sync.masking_key_missing` | current |
+| `sync.non_idempotent` | current |
+| `sync.package_contents_unpinned` | current |
+| `sync.package_lock_untracked` | current |
+| `sync.pending_load` | current |
+| `sync.preview_local_only` | current |
+| `sync.quota_exceeded` | current |
+| `sync.result_failed` | current |
+| `sync.review_required` | current |
+| `sync.review_unverified` | current |
+| `sync.snapshot_unavailable` | current |
+| `sync.state_insecure` | current |
+| `sync.state_lost` | current |
+| `sync.storage_exceeded` | current |
+| `sync.transaction` | current |
+| `sync.unavailable` | current |
+| `sync.uncertain` | current |
+| `sync.unmask_refused` | current |
+| `sync.unmask_undeclared` | current |
+| `sync.unmask_unused` | current |
+| `sync_warehouse_unsupported` | current |
+| `template.differs` | current |
+| `template.fills_unreadable` | current |
+| `template.package_seed_enabled` | current |
+| `template.refused` | current |
+| `template.sample_not_installed` | current |
+| `template.unknown` | current |
+| `transaction.busy` | current |
+| `transaction.rollback_failed` | current |
+| `unknown_field` | current |
+| `upgrade.changelog_missing` | current |
+| `upgrade.check_failed` | current |
+| `upgrade.dirty_tree` | current |
+| `upgrade.downgrade` | current |
+| `upgrade.format_ahead` | current |
+| `upgrade.mb_version_mismatch` | current |
+| `upgrade.migration_failed` | current |
+| `upgrade.no_migration` | current |
+| `upgrade.version_invalid` | current |
+| `usage.conflict` | current |
+| `usage.root_option` | current |
+| `usage.unknown_help_topic` | current |
+| `usage` | current |
+| `verify.baseline_unreadable` | current |
+| `verify.budget` | current |
+| `verify.doctor` | current |
+| `verify.host_crash_dumps` | current |
+| `verify.metric_unanswered` | current |
+| `verify.not_first_deploy` | current |
+| `verify.number_moved` | current |
+| `verify.pr_body_unreadable` | current |
+| `verify.sha_mismatch` | current |
+| `warehouse.schedule_budget` | current |
+| `warehouse.schedule_invalid` | current |
+| `warehouse_drops.invalid` | current |
+| `warehouse_switch` | current |
+| `warehouse_type_invalid` | current |
+| `week_starts_unknown` | current |
+| `brand.modes` | current |
+| `brand.default_mode` | current |
+| `brand.default_mode_one_mode` | current |
+| `brand.font_twice` | current |
+| `brand.font_family` | current |
+| `brand.font_files` | current |
+| `brand.font_not_font` | current |
+| `brand.font_name` | current |
+| `brand.font_no_regular` | current |
+| `brand.font_too_large` | current |
+| `brand.font_too_many` | current |
+| `brand.labels` | current |
+| `brand.tracking` | current |
+| `brand.radius` | current |
+| `brand.shadow` | current |
+| `brand.density` | current |
+| `brand.component` | current |
+| `brand.look_key` | current |
+| `saved.target_unavailable` | current |
+| `saved.folder_unavailable` | current |
+| `saved.folder_limit` | current |
+| `saved.item_limit` | current |
+| `saved.depth` | current |
+| `saved.cycle` | current |
+| `saved.name_taken` | current |
+| `saved.restore_conflict` | current |
+| `saved.person_required` | current |
+| `pins.limit` | current |
+| `pins.revision_conflict` | current |
+| `pins.order_invalid` | current |
+| `question_not_found` | current |
+| `questions.person_required` | current |
+| `questions.forbidden` | current |
+| `questions.rate_limited` | current |
+| `questions.not_verified` | current |
+| `questions.docs_state` | current |
+| `questions.already_verified` | current |
+| `questions.self_verify` | current |
+
+## Sync definition refusals
+
+Syncs require reviewed definitions and exact fields within the schema's limits.
+Use origin's default branch, or a distinct origin branch via `--protected-base`.
+Local refs can be forged; later `mb verify` must bind real GitHub default-branch review.
+
+Policy tags (spec decision 5). A sync sends a tagged column in the clear only
+when it names the tag under `unmask`; every other tagged column is sent with its
+tag's mask. `mb check` refuses:
+
+- `sync.unmask_undeclared`: field `syncs.<name>.unmask`, value the tag. A sync
+  unmasks only tags `access/policy_tags.yml` declares. Declare the tag or remove it.
+- `sync.unmask_unused`: field `syncs.<name>.unmask`, value the tag. No column of
+  the sync carries it, upstream tags included. Remove it from `unmask`.
+- `sync.field_denied`: field `syncs.<name>.columns.<column>`, value the tag. The
+  tag's mask is `deny` or cannot apply to the column, so it has no masked form.
+  Remove the column, or add the tag to `unmask` and grant the sync's account
+  `policy_tag` `unmask`.
+- `sync.key_masked`: field `syncs.<name>.primary_key.<column>`, value the tag.
+  The destination upserts on the key, so a masked key would merge the wrong
+  rows. Add the tag to `unmask` and grant the account, or choose another key.
+
+A sync column carries the tags its YAML declares, plus its AML field's
+`policy:` tags; nothing is inherited. `mb check`'s policy_tags check guards
+that every column a tagged value reaches declares the tag. The same three codes reach a sync run
+and `mb sync` when the API refuses the sync: `sync.unmask_refused` (field
+`syncs.<name>.unmask`, value the tag Cerbos refused), `sync.field_denied` and
+`sync.key_masked`.
+
+`policy_tags.lineage_untagged`: field `<file>:<model>.<column>.meta.policy_tags`,
+value the tag. Masking applies only declared tags, so a column whose lineage
+reaches a column carrying a tag carries it too or declassifies it with a
+reason. `mb check` traces the SQL `dbt compile` writes offline, and fails
+closed: a column it cannot trace takes every tag upstream of its model, a model
+reading a relation outside its `depends_on` reaches every tag, and a model
+whose output columns it cannot name is refused on `<model>.*` until its
+contract is enforced. The suggestion is the fix: `mb tags apply <tag> <origin
+column> --downstream` for a traced column, `mb tags apply <tag> <column>` for
+one it cannot trace, or a declassify.
+
+`policy_tags.package_hook`: field `transform/package-lock.yml:<package>`, value
+the hook's node and key. A pre-hook, post-hook or on-run hook from a dbt
+package runs SQL that may write any value into any relation, a served mart
+included, so in a project that declares a policy tag it is refused, and every
+project model is untraced, unless the core's allowlist
+(`metrics_book/project/package_hooks.py`) names the package at the revision
+the lock pins and the hook's exact text, and every macro the hook reaches
+comes from the package, dbt or a pinned dependency. A project `dispatch:`
+override or a macro named like one the hook reaches, such as
+`default__get_node_values` or `statement`, makes an allowed hook unlisted. The
+suggestion is to remove the package or the hook, or pin the allowed revision.
+
+`policy_tags.rollback_unrecorded`: field `target_run_id`, value the run. A
+rollback is refused before any switch when its target has no policy tag
+lineage record, a generation from before the `policy_tag_lineage` step, in a
+project that declares a tag: every data exit would refuse it once served. A
+target the run ledger no longer holds is refused in every project, because
+the switch cannot record its intent against it.
+Publish a new run with `mb run chain` instead.
+
+`policy_tags.upstream_untagged`: field `<file>:<model>.<column>.meta.policy_tags`,
+value the upstream column. A tag on a model column is on every column it passes
+through unchanged or renamed too, so an upstream preview never shows what the
+column masks. Run the suggested `mb tags apply <tag> <column> --upstream`;
+where `mb check` cannot trace the column, tag the same-named upstream column.
+
+## Delivery refusal details
+
+- `sync.snapshot_unavailable`: field `source_run_id`. Rule: The source must be a successful published build from the deployed commit. Wait for a publish from the deployed commit, then select that source run.
+- `sync.lock_lost`: field `sync`. Rule: The sync worker must retain its run locks until delivery stops. Wait for worker recovery, then resume the failed run with new authorization.
+- `sync.contract`: field `selection`. Rule: Every scalar, key and acknowledgement must meet the adapter contract. Use supported exact scalars, unique keys and the approved response.
+- `sync.deadline`: field `deadline`. Rule: Authorization and attempt deadlines must remain valid. Request a new authorized attempt within the declared deadline.
+- `sync.state_lost`: field `load_ids`. Rule: Unresolved recorded packages must remain available. Have a person review a fresh full upsert before recreating lost state.
+- `sync.state_insecure`: field `state`. Rule: State requires private ownership, permissions and regular unlinked files. Restore the private uid-1003 state root and safe ancestors.
+- `sync.storage_exceeded`: field `storage`. Rule: Private storage must fit the approved byte and entry bounds. Resolve retained work or review the bounded storage limit.
+- `sync.busy`: field `sync`. Rule: Only one operation may hold the sync lock. Wait for the current operation to finish and retry explicitly.
+- `sync.masking_key_missing`: field `SYNC_MASKING_KEY`. Rule: A keyed mask in a sync needs the sync's own masking key. Ask a person to run `mb secrets set SYNC_MASKING_KEY` or `mb secrets provision`, then rerun the sync. It refuses before any row is read.
+- `sync.invalid`: field `parameters`. Rule: Operation metadata must satisfy the database contract. Correct the named operation parameters.
+- `sync.quota_exceeded`: field `limits`. Rule: Requests and bytes must fit current database quotas. Reduce the selection or wait for the declared quota window.
+- `sync.result_failed`: field `result`. Rule: Every attempted send needs an insert-only audit result. Inspect the failed run and reconcile possible remote effects before resume.
+- `sync.transaction`: field `connection`. Rule: Grant and result operations require autocommit. Use dedicated autocommit consumer and result-writer connections.
+- `sync.uncertain`: field `authorization`. Rule: An uncertain consumption must never be blindly replayed. Inspect existing run facts and resume with new authorization.
+
+- `records.drop_required`: field `records.<type>.publish`. Rule: A disabled or removed published type needs a reviewed drop for its retained raw_records table. Add the named entry to warehouse_drops.yml.
+
+## Label refusals
+
+`mb check` and `mb labels` refuse labels with these codes. A label organizes
+and never decides access (`docs/decisions/labels.md`).
+
+- `labels.undeclared`: field `<file>:<where>`, the label as value. Rule: every
+  label on a resource is declared in `labels.yml`. Suggestion: the nearest
+  declared label, or the `labels.yml` entry that declares it.
+- `labels.invalid`: a `labels.yml` that breaks its schema, or a label that is
+  not a snake_case name of 1 to 63 characters (in AML, `@tag('label:<name>')`).
+- `labels.misplaced`: a `labels` key where no resource reads it, such as on a
+  dbt column or straight on a dbt model instead of under `config.meta`.
+- `labels.unknown`: `mb labels show` or `apply` named a label `labels.yml` does
+  not declare, or `remove` named an undeclared label that no named resource
+  carries. `remove` takes an undeclared label off a resource that carries it,
+  which is how a stale label is cleaned up. The suggestion names the nearest
+  declared label.
+- `labels.unknown_resource`: `mb labels apply` or `remove` named a resource the
+  project does not have, or a bare name that two resources share. Name a
+  resource as `kind:name`, like `dbt_model:orders`; the suggestion names the
+  nearest resources.
+- `labels.edit_unsafe`: the resource's file is written in a form `mb labels`
+  cannot change without touching anything else, such as a flow mapping. Edit
+  the `labels` key by hand.
+
+## Domain refusals
+
+`mb check` and `mb domains` refuse domains with these codes. A domain names an
+owner and decides access; a label never does (`docs/decisions/access.md`).
+
+- `domains.invalid`: an `access/domains.yml` that breaks its schema, such as a
+  domain with no `owner` or a name that is not snake_case.
+- `domains.undeclared`: field `<file>:<where>`, the domain as value. Rule: a
+  dataset, metric, dbt group or source table names only a domain declared in
+  `access/domains.yml`. A metric's `domain:` value counts by its first
+  segment; a dataset's counts in full, so `domain:people.hr` on a dataset is
+  undeclared. A value that is not a string is refused with its JSON as the
+  value. Suggestion: the closest declared name, or the entry that declares it.
+- `domains.misplaced`: a model, seed, snapshot or column names a domain in
+  `meta`. A model takes its domain from its dbt `group` alone; only a source
+  and its tables use `meta: {domain: ...}`. Suggestion: remove `meta.domain`
+  and set `+group:` on the model's folder in `dbt_project.yml`.
+- `domains.dataset_missing`: a dataset with no `domain:` tag, or more than one.
+  Suggestion: `@tag('domain:<name>')` with a declared name.
+- `domains.metric_mismatch`: a metric whose first domain segment is not the
+  domain of the dataset that serves it. Suggestion: the dataset's domain.
+- `domains.restricted_exposed`: a dataset exposes a model built on a model or
+  raw table of a restricted domain other than the dataset's own. Suggestion:
+  move the dataset into that domain, or remove the dependency. A model built
+  on two restricted domains has no single dataset domain that passes; the
+  suggestion says to remove the dependency on all but one. A `table_name`
+  resolves the way the runner reads it: an alias, the quoted form and any case
+  name the same model, and `<schema>.<table>` names a dbt source table. A
+  source table's own domain never lifts its source's restriction.
+- `domains.unresolved_model`: field `dataset <name>:models:<model>`, the
+  `table_name` as value. A dataset's model resolves to no dbt model or source
+  table: a query model, a misspelt `table_name`, or a model name no block
+  declares. It counts as built on every restricted domain, so the check fails
+  closed. Suggestion: point `table_name` at `marts.<dbt model>` or a source
+  table, or build the query as a dbt model.
+- `domains.literal_restricted_read`: field `dbt_model:<name>`, the relation as
+  written. A model reads a restricted model or raw table by its literal name,
+  which dbt records no dependency for, so the restriction would not travel.
+  Suggestion: the `source()` or `ref()` that reads it.
+- `domains.manifest_unavailable`: a project declares a restricted domain and
+  dbt cannot parse it, so the manifest checks above cannot run. The check
+  fails rather than skip them. Suggestion: `mb check --only dbt_rules` to see
+  dbt's error.
+- `domains.changed`: never fails the check. A dataset, metric, dbt model or raw
+  table whose domain differs from the merge base with the default branch, by
+  name; a dbt node by the domain dbt resolves, folder `+group` included. The
+  value is `{before, after}`. `mb check` prints it on a pass, and `--json`
+  carries it in the check's `findings`.
+- `domains.groups_stale`: the `_groups.yml` in the first `model-paths` folder
+  differs from `access/domains.yml`. Suggestion: `mb domains sync`.
+- `domains.policies_outdated`: `access/domains.yml` declares a restricted
+  domain, but the project's own `access/policies` lacks the `domain` resource
+  with its `open` action, or the `open_reader` and `domain_reader` conditions
+  on `declared` and `restricted`, so nothing would close it. The YAML is parsed:
+  a comment or another rule naming the attributes does not count. The project
+  owns its copy of the policies. `mb check` and the api build both refuse it,
+  and the api refuses to start when Cerbos lets `viewer` or the anonymous roles
+  read a restricted domain, so an older Cerbos image cannot open one.
+  Suggestion: run `mb access policies sync --dry-run` to see the files it would
+  replace, carry any rule of the project's own into a file of its own, then
+  `mb access policies sync --overwrite <file>` for each replaced file, which
+  writes the core's policies and their tests, all or none. `domain.yaml` is
+  where a project widens who opens a domain.
+- `access.sensitivity_tag_retired`: a `sensitivity:` tag on a dataset, model,
+  field or metric. No policy reads it; a dataset is closed by putting it in a
+  restricted domain. `mb check`, the api build and the api start refuse it, so
+  a dataset never opens silently once older policies are synced. Suggestion:
+  remove the tag and set `restricted: true` on the dataset's domain in
+  `access/domains.yml`, naming each dataset it reaches.
+- `domains.unresolved_relation`: field `<node>:compiled_code` or
+  `<file>:<model or dataset> <name>:@sql`, the relation as value. A project
+  model's compiled SQL, or an AML `@sql` fragment, reads a relation that is no
+  dbt model, seed, snapshot or source table, so its restricted domains cannot
+  be known. Relations built in Jinja, returned by a macro, read through `var()`
+  or a `source()` inside `{% if execute %}` all show in the compiled SQL.
+  An unqualified name counts as a relation unless a CTE of its own scope
+  defines it. A table function other than `range`, `generate_series` and
+  `unnest` is refused too, the function as value; `query`, `query_table`, the
+  `*_to_xml` readers, `dblink`, tablefunc's `crosstab*` and `connectby`, and
+  `read_*` are refused by name wherever they appear. `mb check` and the api build both refuse it. Suggestion: read it
+  through `ref()` or `source()`, declaring the table in a dbt source if it is
+  raw.
+- `access.policies_overwrite`: `mb access policies sync` would replace a
+  shipped file the project has with other contents, which may hold its own
+  narrowed rules. Nothing is written. Suggestion: read the `--dry-run` diff,
+  carry any rule the project needs into a file of its own, then pass
+  `--overwrite <file>` for each file listed.
+- `domains.unknown`: `mb domains show` named a domain `access/domains.yml` does
+  not declare. The suggestion names the closest.
+
+- `saved.*` and `pins.*`: the api refused a saved item, folder or pin
+  change. The field and suggestion say which limit, name or target; a folder
+  path is given as `Parent/Child` or a folder id.
+- `question_not_found` and `questions.*`: the api refused a question, answer,
+  verification or docs request. `questions.rate_limited` carries `retry_after`.
+
+## Changes
+
+- 2026-11-30: `saved.*`, `pins.*`, `question_not_found` and `questions.*` added for
+  `mb saved` and `mb questions`; they are the api's own codes.
+- 2026-11-29: `domains.invalid`, `domains.undeclared`, `domains.dataset_missing`,
+  `domains.metric_mismatch`, `domains.restricted_exposed`, `domains.groups_stale`,
+  `domains.restricted_unused` and `domains.unknown` added.
+- 2026-11-29: `domains.policies_outdated` and `access.sensitivity_tag_retired`
+  added; `domains.restricted_unused` removed, since a restricted domain now
+  closes its datasets.
+- 2026-11-29: `domains.unresolved_model`, `domains.literal_restricted_read`,
+  `domains.manifest_unavailable`, `domains.misplaced` and `domains.changed`
+  added. The api build refuses the first two, an undeclared node domain and a
+  model's `meta` domain, as `mb check` does.
+- 2026-11-29: `domains.unresolved_relation` and `access.policies_overwrite`
+  added. The api build refuses `domains.policies_outdated` and
+  `access.sensitivity_tag_retired`, and the api start refuses a dataset tagged
+  `sensitivity:`.
+- 2026-11-29: `labels.undeclared`, `labels.invalid`, `labels.misplaced`,
+  `labels.unknown`, `labels.unknown_resource` and `labels.edit_unsafe` added.
+
+- `records.number_scale` was removed. The schema reports `records.invalid` for an unsupported scale.
+
+
+- 2026-11-25: `alerts.follow_up_attach` and `alerts.follow_up_status` were
+  consolidated into `alerts.follow_up_type`.
+
+- 2026-11-24: `alerts.no_expected_range` renamed to
+  `alerts.expected_range_undeclared`. An outside alert needs a valid
+  `metrics.<dataset.metric>.expected` entry in `semantic/metric_values.yml`.
+
+- 2026-11-23: `check.unknown_name` added. `mb check --only` refuses unknown check names and suggests registered names.
+
+- 2026-11-23: `check.release_only` added. `mb check --all` names each check it
+  leaves out until a release (`MB_TEST_ROTATION=all`) under `left_out_by_design`;
+  it is a note, not a refusal, and the exit code ignores it.
+
+- 2026-11-22: `secrets.database_allowed_hosts` added. `mb secrets provision`
+  refusals for malformed database host lists or a missing database host moved
+  from `secrets.format_mismatch`, which still covers malformed host-file lines.
+
+- 2026-11-19: `check.eval_token_cap` added. `mb agents eval` refuses without
+  `MB_EVAL_TOKEN_CAP`, the tokens one agent run may spend.
+
+- 2026-11-14: `ops.chain_pending` added. `mbr request chain` refuses while a
+  chain request is pending. Development commands retain `dev.chain_running`.
+
+- 2026-11-14: `dev.chain_running` added. `mb dev run chain` refuses while a
+  chain request is pending. Wait for it to finish and retry.
+
+- 2026-11-10: `codeowners.*` added for offline commit ownership refusals.
+  Each refusal names its source location, measured value and a passing correction.
+
+- 2026-11-10: `curation.item_replaced` added. A kept item ID is absent from
+  the current home. Read the team home again and add the item by name.
+
+- 2026-11-09: `curation.invalid_home` added. A home violates a database
+  constraint. Use a nonblank heading of 1-80 characters or null and at most
+  50 unique targets.
+
+- 2026-10-26: the first listing. The palette codes moved into the same module;
+  their values are unchanged.
+- 2026-10-26: `usage` added. Under `--json` a usage error (an unknown option, a
+  missing argument, a bad choice) is a refusal with this code; the exit code is 2.
+- 2026-10-26: `filesystem.error` added. A read or write the operating system refuses is
+  a refusal with this code, naming the path and the error, and not a traceback.
+- 2026-10-27: `secrets.value_too_large` added. `mb secrets set` refuses a value on
+  stdin over 64 KiB after the trailing line break is trimmed; `value` is the
+  bytes read after trailing line breaks are trimmed, which is not the true size
+  when reading stopped at the limit.
+- 2026-10-27: `secrets.entry_timeout` removed. `mb secrets set` no longer opens an
+  entry page; with no terminal it reads the value from stdin, as `gh secret set` does.
+- 2026-10-27: `usage.unknown_help_topic` added. `mb help <topic>` with a topic that
+  does not exist is a refusal with this code; its suggestion lists the topics.
+
+`report.preview.attributes`: dataset policy reads principal attributes while previews are enabled. Set `reports: { previews: false }` in `stack.yml`, or use role-only dataset access.
+
+Metric reading metadata refuses these forms:
+
+| Code | Rule |
+|---|---|
+| semantic.importance_required | Add importance:critical, high, medium or low, or mark a building block. The metrics.importance convention can turn off this requirement. |
+| semantic.tag_count | Keep at most one importance, owner and role tag. |
+| semantic.tag_value | Use an allowed importance or role value, or a lowercase owner team name. |
+| semantic.section_form | Write nonempty sections once, in their documented order. |
+| semantic.section_generated | Remove the section because it is generated. |
+| semantic.section_aliases | Separate plain alias names with commas. |
+| semantic.section_comparison | Link a metric in every comparison sentence. |
+| semantic.section_link_unknown | Use an existing dimension or term. The finding suggests the nearest name. |
+| semantic.section_missing | A warning, not a refusal: write the listed sections of a critical or high importance metric. |
+| semantic.moves_with_form | Write [[metric]]: same way, opposite way or either way, followed by a comma and a reason. |
+| semantic.moves_with_repeated | Name each metric once in a Moves with section. |
+| semantic.moves_with_twice | Keep the pair on one metric because the link counts both ways. |
+| semantic.read_it_by_unknown | Name a dimension in the metric's dataset. The finding suggests the nearest name. |
+| areas.unknown_domain | Name the area file after the first part of an existing metric domain. |
+| areas.unknown_metric | List existing metric keys. The finding suggests the nearest key. |
+| areas.metric_domain | Give each listed metric this area's domain tag. |

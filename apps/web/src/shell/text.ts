@@ -1,0 +1,27 @@
+import { sentence, spelled } from "@metrics-book/charts";
+
+export { sentence, spelled };
+
+/**
+ * A table, a field or table.field in words. The layer prefix goes because the
+ * screen says the layer: fct_orders_base__order_lines is "Orders base: order lines".
+ */
+export const readable = (name: string): string => {
+  const dot = name.lastIndexOf(".");
+  if (dot >= 0)
+    return `${readable(name.slice(0, dot))} · ${sentence(name.slice(dot + 1))}`;
+  const [first = "", ...rest] = name
+    .replace(/^(?:stg|int|fct|dim)_/u, "")
+    .split("__");
+  return [sentence(first), ...rest.map(spelled)].join(": ");
+};
+
+const FIELD_TYPES: Readonly<Record<string, string>> = {
+  truefalse: "Yes/no",
+  boolean: "Yes/no",
+  string: "Text",
+  datetime: "Date and time",
+};
+
+/** A field's type as the warehouse and AML spell it, in everyday words. */
+export const fieldType = (type: string) => FIELD_TYPES[type] ?? sentence(type);

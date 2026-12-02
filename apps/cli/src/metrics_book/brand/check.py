@@ -1,0 +1,414 @@
+"""The brand's rules (docs/design/brand.md, "Rules mb check applies"): the files in
+`brand/` and the values in stack.yml's `brand:` block. Each rule that measures
+something returns its measurement, whether it passed or not."""
+
+import difflib
+import re
+from collections.abc import Mapping
+from functools import cache
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from babel.core import get_global
+from babel.localedata import locale_identifiers
+
+from metrics_book.brand import (
+    BRAND_FOLDER,
+    CONTRAST_MIN,
+    DEFAULTS,
+    FONTS,
+    FONTS_FOLDER,
+    ROLES,
+    SOCIAL,
+    WEEK_DAYS,
+    Settings,
+)
+from metrics_book.brand.assets import EXTENSIONS
+from metrics_book.brand.contrast import measure
+from metrics_book.brand.look import check_look
+from metrics_book.brand.png import MAX_BYTES as PNG_MAX_BYTES
+from metrics_book.brand.png import PngError, read
+from metrics_book.brand.rules import choice, nearest_name, verdict
+from metrics_book.brand.svg import MAX_BYTES as SVG_MAX_BYTES
+from metrics_book.brand.svg import check_svg, clean_svg, size_of
+from metrics_book.output import codes
+from metrics_book.output.result import Check
+from metrics_book.palettes import Palette
+from metrics_book.palettes.suggest import nearest_passing
+
+NAME_MAX = 40
+SIGN_IN_LINE_MAX = 120
+SQUARE_WITHIN = 0.01
+MARK_MIN_SIDE = 512
+LOGO_MIN_HEIGHT = 200
+SOCIAL_SIZE = (1200, 630)
+CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+# Nothing that could end an HTML attribute or start a tag, and no whitespace.
+UNSAFE = re.compile(r"[<>\"'\\\s\x00-\x1f\x7f]")
+# Plain characters only, so a mailto: link carries no header (?bcc=), no fragment
+# and no %0D%0A, which a mail client decodes into a header line.
+EMAIL = re.compile(r"[A-Za-z0-9._+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+# The active ISO 4217 codes.
+CURRENCIES = frozenset(
+    re.findall(
+        r"[A-Z]{3}",
+        """AED AFN ALL AMD ANG AOA ARS AUD AWG AZN BAM BBD BDT BGN BHD BIF BMD BND BOB
+        BRL BSD BTN BWP BYN BZD CAD CDF CHF CLP CNY COP CRC CUP CVE CZK DJF DKK DOP
+        DZD EGP ERN ETB EUR FJD FKP GBP GEL GHS GIP GMD GNF GTQ GYD HKD HNL HTG HUF
+        IDR ILS INR IQD IRR ISK JMD JOD JPY KES KGS KHR KMF KPW KRW KWD KYD KZT LAK
+        LBP LKR LRD LSL LYD MAD MDL MGA MKD MMK MNT MOP MRU MUR MVR MWK MXN MYR MZN
+        NAD NGN NIO NOK NPR NZD OMR PAB PEN PGK PHP PKR PLN PYG QAR RON RSD RUB RWF
+        SAR SBD SCR SDG SEK SGD SHP SLE SOS SRD SSP STN SVC SYP SZL THB TJS TMT TND
+        TOP TRY TTD TWD TZS UAH UGX USD UYU UZS VES VND VUV WST XAF XCD XOF XPF YER
+        ZAR ZMW ZWG""",
+    )
+)
+
+
+def check_brand(
+    settings: Settings,
+    files: Mapping[str, bytes],
+    palette: Palette | None = None,
+) -> list[Check]:
+    """Every check of the settings the project gives and the files it has; with the
+    resolved palette, the contrast of the mark and the logo on its surface too."""
+    checks = _settings(settings) + check_look(settings, files)
+    for role in ROLES:
+        formats = [name for name in files if Path(name).stem == role]
+        if len(formats) > 1:
+            checks.append(
+                verdict(
+                    codes.ASSET_CONFLICT,
+                    f"{BRAND_FOLDER}/{role}",
+                    " and ".join(sorted(formats)),
+                    "one file for each of the logo and the mark, in each mode",
+                    False,
+                    f"delete {formats[-1]} or {formats[0]}",
+                )
+            )
+    for name, data in files.items():
+        if not name.startswith(f"{FONTS_FOLDER}/"):
+            checks += _file(name, data)
+    if palette is not None:
+        broken = {check.field for check in checks if not check.passed}
+        checks += _contrast(files, palette, broken)
+    return checks
+
+
+def _contrast(
+    files: Mapping[str, bytes], palette: Palette, broken: set[str]
+) -> list[Check]:
+    """The mark and the logo against the palette's surface, in each mode: at least
+    3:1, measured on what they draw."""
+    checks: list[Check] = []
+    for role in ("mark", "logo"):
+        for mode in palette:
+            dark = mode == "dark"
+            names = [f"{role}-dark{e}" for e in EXTENSIONS] if dark else []
+            names += [f"{role}{e}" for e in EXTENSIONS]
+            name = next((n for n in names if n in files), None)
+            if name is None or f"{BRAND_FOLDER}/{name}" in broken:
+                continue
+            surface = palette[mode]["surface"]
+            found = measure(name, files[name], surface)
+            ratio, colour = found if found else (0.0, surface)
+            own_dark = dark and "-dark" not in name
+            checks.append(
+                verdict(
+                    codes.CONTRAST,
+                    f"{BRAND_FOLDER}/{name} ({mode})",
+                    f"{ratio:.2f}:1" if found else "draws nothing opaque",
+                    f"at least {CONTRAST_MIN:g}:1 on the {mode} surface {surface}, "
+                    "the median of its opaque pixels",
+                    ratio >= CONTRAST_MIN,
+                    f"add {BRAND_FOLDER}/{role}-dark.svg, drawn for the dark surface"
+                    if own_dark
+                    else _lighter(colour, surface),
+                )
+            )
+    return checks
+
+
+def _lighter(colour: str, surface: str) -> str:
+    nearest = nearest_passing(colour, CONTRAST_MIN, surface)
+    return (
+        f"redraw it with {nearest} where it is {colour}"
+        if nearest
+        else "redraw it with more contrast"
+    )
+
+
+def _settings(given: Settings) -> list[Check]:
+    # The schema holds each flat key to text; a look key is not one of them.
+    settings = {key: v for key, v in given.items() if isinstance(v, str)}
+    checks: list[Check] = []
+    if (name := settings.get("name")) is not None:
+        checks += _text(
+            "brand.name", name, NAME_MAX, codes.NAME_LENGTH, codes.NAME_CONTROL
+        )
+    if (line := settings.get("sign_in_line")) is not None:
+        checks += _text(
+            "brand.sign_in_line",
+            line,
+            SIGN_IN_LINE_MAX,
+            codes.SIGN_IN_LINE_LENGTH,
+            codes.SIGN_IN_LINE_CONTROL,
+        )
+    if (font := settings.get("font")) is not None:
+        checks.append(
+            choice(codes.FONT_UNKNOWN, "brand.font", font, FONTS, "a pinned typeface")
+        )
+    if (day := settings.get("week_starts")) is not None:
+        checks.append(
+            choice(
+                codes.WEEK_STARTS_UNKNOWN, "brand.week_starts", day, WEEK_DAYS, "a day"
+            )
+        )
+    if (locale := settings.get("locale")) is not None:
+        checks.append(
+            verdict(
+                codes.LOCALE_INVALID,
+                "brand.locale",
+                locale,
+                "a locale CLDR knows, as a BCP 47 tag like da-DK",
+                locale in _locales().values(),
+                _locale_suggestion(locale),
+            )
+        )
+    if (currency := settings.get("currency")) is not None:
+        checks.append(
+            verdict(
+                codes.CURRENCY_UNKNOWN,
+                "brand.currency",
+                currency,
+                "an ISO 4217 code like DKK",
+                currency in CURRENCIES,
+                nearest_name(currency.upper(), _alike(currency.upper())),
+            )
+        )
+    if (support := settings.get("support")) is not None:
+        checks.append(
+            verdict(
+                codes.SUPPORT_INVALID,
+                "brand.support",
+                support,
+                "an https URL or an email address",
+                _support_ok(support),
+                _support_suggestion(support),
+            )
+        )
+    return checks
+
+
+def _text(
+    field: str, value: str, most: int, length_code: str, control_code: str
+) -> list[Check]:
+    """A line of text: 1 to `most` characters, with no control characters."""
+    controls = CONTROL.search(value)
+    return [
+        verdict(
+            length_code,
+            field,
+            f"{len(value)} characters",
+            f"1 to {most} characters",
+            0 < len(value) <= most,
+            value[:most].rstrip() or "write at least one character",
+        ),
+        verdict(
+            control_code,
+            field,
+            repr(value) if controls else "none",
+            "no control characters",
+            not controls,
+            CONTROL.sub(" ", value).strip(),
+        ),
+    ]
+
+
+def _support_ok(value: str) -> bool:
+    """An https URL with a host, or an email address; nothing else, so it is safe
+    to put in a link. mb build writes the same rule into brand.json."""
+    if UNSAFE.search(value):
+        return False
+    if "@" in value and ":" not in value and "/" not in value:
+        return bool(EMAIL.fullmatch(value))
+    try:
+        parts = urlsplit(value)
+        # No userinfo: in https://metrics.acme.example@evil.example the reader sees
+        # one host and the link goes to another.
+        return (
+            parts.scheme == "https" and bool(parts.hostname) and "@" not in parts.netloc
+        )
+    except ValueError:
+        return False
+
+
+def _support_suggestion(value: str) -> str | None:
+    if value.startswith("http://") and not UNSAFE.search(value):
+        return f"https://{value.removeprefix('http://')}"
+    bare = "." in value and "@" not in value
+    return (
+        f"https://{value}"
+        if bare and not UNSAFE.search(value) and ":" not in value
+        else None
+    )
+
+
+def _alike(code: str) -> list[str]:
+    """The currencies that start as code does, else all: a typo rarely changes
+    the first letter, so DKR means DKK and not PKR."""
+    same = [known for known in sorted(CURRENCIES) if known[0] == code[:1]]
+    return same or sorted(CURRENCIES)
+
+
+@cache
+def _locales() -> dict[str, str]:
+    """The locales CLDR has data for (as babel ships them), written as BCP 47 tags
+    like da-DK, by their lower-case form."""
+    tags = (identifier.replace("_", "-") for identifier in locale_identifiers())
+    return {tag.lower(): tag for tag in sorted(tags)}
+
+
+def _locale_suggestion(locale: str) -> str:
+    """A known tag for the locale: it with its case or separator mended; else the
+    closest of its language's, or the language's main one (da-DK for da-XX); else, when
+    not even the language is known, the default."""
+    known = _locales()
+    tidy = locale.replace("_", "-").lower()
+    if tidy in known:
+        return known[tidy]
+    languages = sorted(key for key in known if "-" not in key)
+    language = tidy.split("-")[0]
+    if language not in languages:
+        close = difflib.get_close_matches(language, languages, n=1, cutoff=0.6)
+        if not close:
+            return DEFAULTS["locale"]
+        language = close[0]
+    of_language = [key for key in known if key.startswith(f"{language}-")]
+    close = difflib.get_close_matches(tidy, of_language, n=1, cutoff=0.85)
+    if close:
+        return known[close[0]]
+    likely = get_global("likely_subtags").get(language, "").split("_")
+    main = f"{language}-{likely[-1]}".lower()
+    return known.get(main, known[language])
+
+
+def _file(name: str, data: bytes) -> list[Check]:
+    field = f"{BRAND_FOLDER}/{name}"
+    stem = Path(name).stem
+    if name.endswith(".svg"):
+        refusals = check_svg(field, data)
+        if refusals:
+            return [
+                verdict(r.code, r.field, r.value, r.rule, False, r.suggestion)
+                for r in refusals
+            ]
+        checks = [
+            verdict(
+                codes.SVG_TOO_LARGE,
+                field,
+                f"{len(data)} bytes",
+                f"at most {SVG_MAX_BYTES} bytes",
+                True,
+            )
+        ]
+        clean = clean_svg(data) == data
+        checks.append(
+            verdict(
+                codes.SVG_NOT_CLEAN,
+                field,
+                "as stored" if clean else "differs from its checked form",
+                "stored as the checked tree, with no comment or declaration",
+                clean,
+                "run mb fmt",
+            )
+        )
+        size = size_of(data)
+        if size is None:
+            return [
+                *checks,
+                verdict(
+                    codes.SVG_SIZE_UNKNOWN,
+                    field,
+                    "no usable viewBox, width or height",
+                    "a viewBox, or a width and a height, finite and above zero",
+                    False,
+                    'add viewBox="0 0 <width> <height>" to the <svg> element',
+                ),
+            ]
+        return [*checks, *_shape(field, stem, *size)]
+    return _png(field, stem, data)
+
+
+def _png(field: str, stem: str, data: bytes) -> list[Check]:
+    if len(data) > PNG_MAX_BYTES:
+        return [
+            verdict(
+                codes.PNG_TOO_LARGE,
+                field,
+                f"{len(data)} bytes",
+                f"at most {PNG_MAX_BYTES} bytes",
+                False,
+                "export a smaller PNG or use an SVG",
+            )
+        ]
+    try:
+        image = read(data)
+    except PngError as error:
+        return [
+            verdict(
+                codes.PNG_INVALID,
+                field,
+                str(error),
+                "a PNG that decodes",
+                False,
+                "export it again as an 8-bit RGBA PNG",
+            )
+        ]
+    if stem == Path(SOCIAL).stem:
+        ok = (image.width, image.height) == SOCIAL_SIZE
+        return [
+            verdict(
+                codes.SOCIAL_SIZE,
+                field,
+                f"{image.width} x {image.height}",
+                "1200 x 630",
+                ok,
+                "resize to 1200 x 630",
+            )
+        ]
+    return _shape(field, stem, image.width, image.height, png=True)
+
+
+def _shape(
+    field: str, stem: str, width: float, height: float, *, png: bool = False
+) -> list[Check]:
+    checks: list[Check] = []
+    if stem.startswith("mark"):
+        ratio = abs(width - height) / max(width, height)
+        checks.append(
+            verdict(
+                codes.MARK_NOT_SQUARE,
+                field,
+                f"{width:g} x {height:g}",
+                f"square, within {SQUARE_WITHIN:.0%}",
+                ratio <= SQUARE_WITHIN,
+                f"crop to {min(width, height):g} x {min(width, height):g}",
+            )
+        )
+        if png:
+            checks.append(_minimum(field, "width", int(width), MARK_MIN_SIDE, "a mark"))
+    elif png:
+        checks.append(_minimum(field, "height", int(height), LOGO_MIN_HEIGHT, "a logo"))
+    return checks
+
+
+def _minimum(field: str, side: str, found: int, least: int, what: str) -> Check:
+    return verdict(
+        codes.PNG_TOO_SMALL,
+        field,
+        f"{found} px {side}",
+        f"{what} is at least {least} px {side}",
+        found >= least,
+        f"export at {least} px or more, or use an SVG",
+    )

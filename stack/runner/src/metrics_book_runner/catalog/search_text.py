@@ -1,0 +1,95 @@
+"""Words for search, with the first marts and at most three source roots."""
+
+from collections import deque
+from collections.abc import Mapping, Sequence
+
+from metrics_book.project.labels import Label
+from metrics_book.semantic_rules.rules import METRIC_LINK
+from metrics_book_runner.catalog.graph import Graph, Node
+
+
+def lineage_parents(graph: Graph) -> dict[str, list[str]]:
+    parents: dict[str, list[str]] = {}
+    for edge in graph.edges:
+        if edge.edge_type not in {
+            "contains",
+            "related",
+            "joins",
+            "built_from",
+            "mentions",
+        }:
+            parents.setdefault(edge.child_id, []).append(edge.parent_id)
+    return parents
+
+
+def label_text(node: Node, declared: Mapping[str, Label]) -> str | None:
+    """`Labels: shopify (Data from the Shopify store.), ...`, so a search for a
+    label's name or its words finds what carries it. None without labels."""
+    labels = node.attrs.get("labels")
+    if not isinstance(labels, list) or not labels:
+        return None
+    return "Labels: " + ", ".join(
+        f"{name} ({declared[name].description})" if name in declared else str(name)
+        for name in labels
+    )
+
+
+def search_text(
+    graph: Graph,
+    node: Node,
+    parents: Mapping[str, Sequence[str]] | None = None,
+    declared: Mapping[str, Label] | None = None,
+) -> str:
+    aliases = node.attrs.get("aliases", [])
+    lines = [node.label or node.name]
+    if (text := label_text(node, declared or {})) is not None:
+        lines.append(text)
+    labels = {
+        linked.name: linked.label or linked.name
+        for id in graph.mentions.get(node.id, ())
+        for linked in [graph.nodes[id]]
+        if linked.dataset == node.dataset
+    }
+    if node.description:
+        description = METRIC_LINK.sub(
+            lambda match: labels.get(match[1], "another metric"), node.description
+        )
+        lines.append(description)
+    alias_text = ", ".join(str(a) for a in aliases) if isinstance(aliases, list) else ""
+    lines.append(
+        "Aliases: "
+        + METRIC_LINK.sub(
+            lambda match: labels.get(match[1], "another metric"), alias_text or "none"
+        )
+    )
+    upstream = parents if parents is not None else lineage_parents(graph)
+    queue = deque(upstream.get(node.id, ()))
+    seen = {node.id}
+    template = node.id.startswith("template:")
+    datasets = set(node.datasets)
+    marts: list[str] = []
+    roots: list[str] = []
+    while queue:
+        id = queue.popleft()
+        if id in seen:
+            continue
+        seen.add(id)
+        parent = graph.nodes[id]
+        # The summary is served with this node's visibility, not its parents'.
+        if template:
+            if not id.startswith("template:"):
+                continue
+        elif not datasets.issubset(parent.datasets):
+            continue
+        name = id.split("/", 1)[-1].split(":", 1)[1]
+        if parent.layer == "mart" and len(marts) < 3:
+            marts.append(name)
+        if parent.kind in {"raw_column", "raw_table"}:
+            if len(roots) < 3:
+                dataset, field = name.split(".", 1)
+                roots.append(f"{dataset.removeprefix('raw_')} {field}")
+        else:
+            queue.extend(upstream.get(id, ()))
+    if marts or roots:
+        lines.append(", ".join(f"from {name}" for name in [*marts, *roots]))
+    return "\n".join(lines)

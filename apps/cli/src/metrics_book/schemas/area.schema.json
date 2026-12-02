@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "An area's reading card, project format 1",
+  "type": "object",
+  "required": ["label", "question"],
+  "additionalProperties": false,
+  "properties": {
+    "label": { "type": "string", "pattern": "\\S" },
+    "line": { "type": "string", "pattern": "^[^\\r\\n]*\\S[^\\r\\n]*$" },
+    "question": { "type": "string", "pattern": "\\S" },
+    "order": { "type": "integer" },
+    "metrics": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" }
+    }
+  }
+}

@@ -1,0 +1,962 @@
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+import testkit
+import yaml
+from typer.testing import CliRunner
+
+from metrics_book.checks.project_files import project_of
+from metrics_book.checks.semantic import is_semantic_input
+from metrics_book.cli import app
+from metrics_book.output.refusal import RefusalError
+from metrics_book.page_catalog import page_catalog_json
+from metrics_book.project import ProjectError, load_project
+from metrics_book.project.pages import block_catalog, load_pages, load_shell
+from metrics_book.semantic_rules.__main__ import main
+from metrics_book.semantic_rules.aml import read_repo
+from metrics_book.semantic_rules.pages import check_pages
+from metrics_book.semantic_rules.rules import Problem
+
+BLOCKS = {
+    "kpi_tiles",
+    "trend",
+    "table",
+    "notice",
+    "alerts",
+    "records",
+    "prose",
+    "equation",
+    "bridge",
+    "drivers",
+    "areas",
+    "metrics",
+    "metric_card",
+    "naming",
+    "glossary",
+    "metric_list",
+    "statement",
+    "custom",
+}
+
+
+def write_page(root: Path, blocks: list[dict[str, object]]) -> Path:
+    path = root / "pages/partners/overview.yml"
+    document = {
+        "page": "Partners overview",
+        "filters": ["period"],
+        "sections": [{"blocks": blocks}],
+    }
+    path.write_text(yaml.safe_dump(document))
+    return path
+
+
+@pytest.mark.parametrize("setting", [True, False, "yes"])
+def test_kpi_tiles_accept_boolean_query_together(
+    page_project: Path, setting: bool | str
+) -> None:
+    write_page(
+        page_project,
+        [{"kpi_tiles": {"metrics": ["number_of_partners"], "query_together": setting}}],
+    )
+    if isinstance(setting, bool):
+        assert findings(page_project) == []
+    else:
+        with pytest.raises(ProjectError, match=r"pages/partners/overview\.yml"):
+            load_pages(page_project)
+
+
+def findings(root: Path) -> list[Problem]:
+    return check_pages(root / "semantic", read_repo(root / "semantic"))
+
+
+def test_partner_dashboard_and_catalog_examples_pass(page_project: Path) -> None:
+    (page_project / "blocks").mkdir(exist_ok=True)
+    (page_project / "blocks/step_chart.js").write_text(
+        "document.body.textContent = 'Chart';"
+    )
+    catalog = block_catalog()
+    assert set(catalog) == BLOCKS
+    write_page(
+        page_project,
+        [{name: schema["examples"][0]} for name, schema in catalog.items()],
+    )
+    load_project(page_project)
+    assert findings(page_project) == []
+    pages = load_pages(page_project)
+    assert [(page.path, page.title, page.kind, page.parameter) for page in pages] == [
+        ("partners/[partner]", "Partner", "dashboard", "partner"),
+        ("partners/overview", "Partners overview", "dashboard", None),
+    ]
+    shell = load_shell(page_project)
+    assert shell == yaml.safe_load((page_project / "shell.yml").read_text())
+
+
+@pytest.mark.parametrize("component", ["__pycache__", ".git", "foo.key"])
+def test_page_loader_ignores_digest_excluded_components(
+    page_project: Path, component: str
+) -> None:
+    before = load_pages(page_project)
+    path = page_project / "pages" / component / "unchecked.yml"
+    path.parent.mkdir()
+    path.write_text("page: Unchecked\nsections: []\n")
+    assert load_pages(page_project) == before
+    assert findings(page_project) == []
+
+
+def test_example_pages_keep_their_paths_and_documents(tmp_path: Path) -> None:
+    root = testkit.example(tmp_path / "project")
+    loaded = load_pages(root)
+    assert {page.path for page in loaded} == {
+        "guides/how-the-shop-makes-money",
+        "guides/reading-a-metric-name",
+        "management/acquisition",
+        "management/funnel",
+        "management/overview",
+        "management/profit",
+        "management/profit/by-market",
+        "management/retention",
+        "operations/[order]",
+        "operations/orders",
+        "operations/performance",
+        "products/[product]",
+        "products/inventory",
+        "products/merchandising",
+        "products/overview",
+    }
+    for page in loaded:
+        assert page.document == yaml.safe_load(
+            (root / "pages" / f"{page.path}.yml").read_text()
+        )
+
+
+@pytest.mark.parametrize("dangling", [False, True])
+def test_linked_page_has_a_structured_input_refusal(
+    page_project: Path, dangling: bool
+) -> None:
+    path = page_project / "pages/x.yml"
+    path.symlink_to("missing.yml" if dangling else "partners/overview.yml")
+    with pytest.raises(RefusalError) as refused:
+        load_pages(page_project)
+    assert refused.value.refusals[0].code == "project.input_type"
+    assert refused.value.refusals[0].field == "pages/x.yml"
+    result = subprocess.run(
+        [sys.executable, "-I", "-m", "metrics_book.semantic_rules", str(path)],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
+    )
+    assert result.returncode == 1, result.stderr
+    assert "Traceback" not in result.stderr
+    finding = json.loads(result.stdout)
+    assert finding["code"] == "project.input_type"
+    assert finding["field"] == "pages/x.yml"
+    assert finding["file"] == str(path)
+
+
+@pytest.mark.parametrize(
+    "folder,name,block,code",
+    [
+        (
+            "records",
+            "partner_note",
+            {"records": {"type": "partner_note"}},
+            "pages.unknown_record_type",
+        ),
+        (
+            "actions",
+            "add_note",
+            {"table": {"rows": "partners.partner", "actions": ["add_note"]}},
+            "pages.unknown_action",
+        ),
+        (
+            "alerts",
+            "partner_alerts",
+            {"alerts": {"rules": ["partner_alerts"]}},
+            "pages.unknown_alert_rule",
+        ),
+    ],
+)
+def test_page_references_use_only_selected_write_definitions(
+    page_project: Path, folder: str, name: str, block: dict[str, object], code: str
+) -> None:
+    write_page(page_project, [block])
+    assert findings(page_project) == []
+    source = page_project / folder / f"{name}.yml"
+    nested = page_project / folder / "nested"
+    nested.mkdir()
+    source.rename(nested / source.name)
+    assert any(problem.code == code for problem in findings(page_project))
+    (nested / source.name).rename(source)
+    assert findings(page_project) == []
+
+
+@pytest.mark.parametrize(
+    ("block", "code", "suggestion"),
+    [
+        (
+            {"kpi_tiles": {"metrics": ["number_of_partner"]}},
+            "pages.unknown_metric",
+            "number_of_partners",
+        ),
+        (
+            {"table": {"rows": "partners.partnr"}},
+            "pages.unknown_dimension",
+            "partners.partner",
+        ),
+        (
+            {"table": {"rows": "partners.partner", "link": "partners/overviw"}},
+            "pages.unknown_page",
+            "partners/overview",
+        ),
+        ({"prose": {"text": "<b>Unsafe</b>"}}, "semantic_rule", "Use Markdown"),
+        (
+            {"prose": {"text": "[Unsafe](javascript:alert%281%29)"}},
+            "semantic_rule",
+            "Use an http",
+        ),
+        (
+            {"prose": {"text": "[Unsafe](data:text/html,unsafe)"}},
+            "semantic_rule",
+            "Use an http",
+        ),
+        ({"trnd": {}}, "pages.unknown_block", "trend"),
+        (
+            {"records": {"type": "partner_not"}},
+            "pages.unknown_record_type",
+            "partner_note",
+        ),
+        (
+            {"table": {"rows": "partners.partner", "actions": ["add_not"]}},
+            "pages.unknown_action",
+            "add_note",
+        ),
+        (
+            {"alerts": {"rules": ["partner_alert"]}},
+            "pages.unknown_alert_rule",
+            "partner_alerts",
+        ),
+        ({"metrics": {"area": "sale"}}, "pages.unknown_area", "sales"),
+        (
+            {"notice": {"metric": "number_of_partners", "text": "Partners"}},
+            "pages.notice_value",
+            "{value}",
+        ),
+        (
+            {"table": {"rows": "partners.country", "link": "partners/[partner]"}},
+            "pages.link_parameter",
+            "partners.partner",
+        ),
+        (
+            {"prose": {"text": "Read [[number_of_partner]]."}},
+            "pages.unknown_metric",
+            "number_of_partners",
+        ),
+        (
+            {"table": {"rows": "partners.partner", "columns": ["countri"]}},
+            "pages.unknown_dimension",
+            "country",
+        ),
+        (
+            {
+                "table": {
+                    "rows": "partners.partner",
+                    "segments": {"mine": "account_managr"},
+                }
+            },
+            "pages.unknown_dimension",
+            "account_manager",
+        ),
+    ],
+)
+def test_reference_refusals(
+    page_project: Path, block: dict[str, object], code: str, suggestion: str
+) -> None:
+    write_page(page_project, [block])
+    found = findings(page_project)
+    match = next(problem for problem in found if problem.code == code)
+    assert match.field and match.rule and match.value is not None
+    assert suggestion in match.suggestion
+    assert match.line > 0
+    if code == "pages.link_parameter":
+        assert match.field.endswith(".rows") and match.value == "partners.country"
+
+
+@pytest.mark.parametrize(
+    "kind,default,suggestion",
+    [
+        ("period", "month_to_dat", "month_to_date"),
+        ("compare", "prior_yea", "prior_year"),
+        ("currency", "EU", "EUR"),
+    ],
+)
+def test_shell_defaults(
+    page_project: Path, kind: str, default: str, suggestion: str
+) -> None:
+    (page_project / "shell.yml").write_text(
+        yaml.safe_dump({"filters": [{"name": kind, "kind": kind, "default": default}]})
+    )
+    problem = next(
+        p for p in findings(page_project) if p.code == "shell.unknown_default"
+    )
+    assert problem.value == default
+    assert suggestion in problem.suggestion
+    assert problem.field and problem.rule
+
+
+def test_filter_and_entity_refusals(page_project: Path) -> None:
+    write_page(page_project, [])
+    path = page_project / "pages/partners/overview.yml"
+    path.write_text(path.read_text().replace("period", "perio"))
+    problem = next(
+        p for p in findings(page_project) if p.code == "pages.unknown_filter"
+    )
+    assert problem.suggestion == "period"
+    entity = page_project / "pages/partners/[partner].yml"
+    entity.rename(entity.with_name("[partnr].yml"))
+    problem = next(
+        p for p in findings(page_project) if p.code == "pages.entity_parameter"
+    )
+    assert problem.value == "partnr" and problem.suggestion == "partner"
+
+
+def test_duplicate_entity_dimension_is_refused(page_project: Path) -> None:
+    (page_project / "semantic/models/other.aml").write_text(
+        "Model other { dimension partner { type: 'text' } }"
+    )
+    problem = next(
+        p for p in findings(page_project) if p.code == "pages.entity_parameter"
+    )
+    assert "exactly one" in problem.rule
+    assert problem.value == "partner" and problem.suggestion != problem.value
+    assert "other.partner" in problem.suggestion
+    assert "partners.partner" in problem.suggestion
+
+
+def test_columns_resolve_metrics_before_row_model_dimensions(
+    page_project: Path,
+) -> None:
+    write_page(
+        page_project,
+        [
+            {
+                "table": {
+                    "rows": "partners.partner",
+                    "columns": [
+                        "number_of_partners",
+                        "country",
+                        {"dimension": "partners.country"},
+                        {"metric": "number_of_partners", "bar": True},
+                        {"record": "partner_note", "show": "count"},
+                    ],
+                    "segments": {"country": ["DK"], "mine": "account_manager"},
+                }
+            }
+        ],
+    )
+    assert findings(page_project) == []
+    (page_project / "semantic/models/other.aml").write_text(
+        "Model other { dimension city { type: 'text' } }"
+    )
+    write_page(
+        page_project, [{"table": {"rows": "partners.partner", "columns": ["city"]}}]
+    )
+    assert any(p.code == "pages.unknown_dimension" for p in findings(page_project))
+
+
+@pytest.mark.parametrize(
+    "document",
+    [
+        {"page": "Bad", "sections": [{"blocks": [{"trend": {"metrics": []}}]}]},
+        {"page": "Bad", "sections": [{"blocks": [{"naming": {}, "glossary": {}}]}]},
+        {"sections": []},
+        {
+            "page": "Bad",
+            "sections": [
+                {"blocks": [{"table": {"rows": "partners.partner", "page_size": 201}}]}
+            ],
+        },
+    ],
+)
+def test_load_project_validates_pages(page_project: Path, document: object) -> None:
+    (page_project / "pages/partners/overview.yml").write_text(yaml.safe_dump(document))
+    with pytest.raises(ProjectError, match=r"pages/partners/overview\.yml"):
+        load_project(page_project)
+
+
+@pytest.mark.parametrize("audience", ["everyone", ["viewer", "finance_viewer"]])
+def test_page_audience_is_everyone_or_role_names(
+    page_project: Path, audience: str | list[str]
+) -> None:
+    write_page(page_project, [])
+    path = page_project / "pages/partners/overview.yml"
+    document = yaml.safe_load(path.read_text())
+    path.write_text(yaml.safe_dump({**document, "audience": audience}))
+    load_project(page_project)
+    assert load_pages(page_project)[1].document["audience"] == audience
+
+
+@pytest.mark.parametrize("audience", ["Everyone", "viewer", [], ["Viewer"], ["a", "a"]])
+def test_page_audience_refuses_bad_spelling(
+    page_project: Path, audience: str | list[str]
+) -> None:
+    write_page(page_project, [])
+    path = page_project / "pages/partners/overview.yml"
+    document = yaml.safe_load(path.read_text())
+    path.write_text(yaml.safe_dump({**document, "audience": audience}))
+    with pytest.raises(ProjectError, match=r"pages/partners/overview\.yml"):
+        load_project(page_project)
+
+
+def test_load_project_validates_shell(page_project: Path) -> None:
+    (page_project / "shell.yml").write_text("csv: yes\n")
+    with pytest.raises(ProjectError, match=r"shell\.yml"):
+        load_project(page_project)
+
+
+def test_shell_navigation_teams_reach_the_page_catalog(page_project: Path) -> None:
+    path = page_project / "shell.yml"
+    shell = yaml.safe_load(path.read_text())
+    teams = ["sales", "finance_viewer"]
+    shell["groups"][0]["teams"] = teams
+    path.write_text(yaml.safe_dump(shell))
+
+    assert (
+        json.loads(page_catalog_json(page_project))["shell"]["groups"][0]["teams"]
+        == teams
+    )
+
+
+@pytest.mark.parametrize("teams", [[], ["Sales"], ["sales", "sales"], "sales"])
+def test_shell_refuses_invalid_navigation_teams(
+    page_project: Path, teams: list[str] | str
+) -> None:
+    path = page_project / "shell.yml"
+    shell = yaml.safe_load(path.read_text())
+    shell["groups"][0]["teams"] = teams
+    path.write_text(yaml.safe_dump(shell))
+
+    with pytest.raises(ProjectError, match=r"shell\.yml"):
+        load_shell(page_project)
+
+
+def test_optional_files_and_area_files(page_project: Path) -> None:
+    (page_project / "shell.yml").unlink()
+    write_page(page_project, [{"metrics": {"area": "sales"}}])
+    # No filters are declared without a shell.
+    path = page_project / "pages/partners/overview.yml"
+    path.write_text(path.read_text().replace("filters:\n- period\n", ""))
+    assert findings(page_project) == []
+    area = page_project / "semantic/areas/partners.yml"
+    area.parent.mkdir()
+    area.write_text("{}\n")
+    assert any(p.code == "pages.unknown_area" for p in findings(page_project))
+
+
+def test_page_inputs_reach_both_checks(
+    page_project: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = write_page(page_project, [{"metric_card": {"metric": "number_of_partner"}}])
+    for selected in (path, page_project / "shell.yml"):
+        assert project_of(selected) == page_project
+        assert is_semantic_input(selected)
+    assert main([str(path)]) == 1
+    output = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert any(p["code"] == "pages.unknown_metric" for p in output)
+
+
+@pytest.mark.parametrize("path", ["guides/overview", "guides/overview.yml"])
+def test_blocks_list_and_page_commands(page_project: Path, path: str) -> None:
+    runner = CliRunner()
+    result = runner.invoke(app, ["blocks", "list", "--json"])
+    assert result.exit_code == 0, result.output
+    listed = json.loads(result.output)["blocks"]
+    assert {block["name"] for block in listed} == BLOCKS
+    assert all(block["inputs"] and block["example"] is not None for block in listed)
+    argv = ["page", "add", path, "--title", "Overview", "--json"]
+    result = runner.invoke(app, [*argv, "--dry-run"])
+    assert result.exit_code == 0, result.output
+    assert "+page: Overview" in json.loads(result.output)["diff"]
+    assert not (page_project / "pages/guides").exists()
+    result = runner.invoke(app, argv)
+    assert result.exit_code == 0, result.output
+    document = yaml.safe_load((page_project / "pages/guides/overview.yml").read_text())
+    assert document == {"page": "Overview", "sections": [{"blocks": []}]}
+    result = runner.invoke(app, ["page", "list", "--json"])
+    assert result.exit_code == 0, result.output
+    listed = json.loads(result.output)["pages"]
+    assert {item["path"] for item in listed} == {
+        "partners/overview",
+        "partners/[partner]",
+        "guides/overview",
+    }
+    result = runner.invoke(app, argv)
+    assert result.exit_code == 1
+    assert json.loads(result.output)["refusals"][0]["code"] == "pages.exists"
+
+
+@pytest.mark.parametrize("path", ["../outside", "/absolute", "partners/../../outside"])
+def test_page_add_stays_under_pages(page_project: Path, path: str) -> None:
+    result = CliRunner().invoke(
+        app, ["page", "add", path, "--title", "Outside", "--json"]
+    )
+    assert result.exit_code == 2, result.output
+    assert json.loads(result.output)["refusals"][0]["code"] == "brand.outside_project"
+
+
+def test_shell_page_badge_and_dimension_names(page_project: Path) -> None:
+    shell = page_project / "shell.yml"
+    shell.write_text(
+        shell.read_text()
+        .replace("partners/overview", "partners/overviw")
+        .replace("number_of_partners", "number_of_partner")
+        .replace("partners.country", "partners.countri")
+    )
+    found = {p.code: p for p in findings(page_project)}
+    assert found["pages.unknown_page"].suggestion == "partners/overview"
+    assert found["pages.unknown_metric"].suggestion == "number_of_partners"
+    assert found["pages.unknown_dimension"].suggestion == "partners.country"
+
+
+def test_equation_requires_a_tree_root(page_project: Path) -> None:
+    write_page(page_project, [{"equation": {"metric": "number_of_partners"}}])
+    assert findings(page_project) == []
+    (page_project / "semantic/metric_tree/sales/metric_tree.yml").unlink()
+    problem = next(
+        p for p in findings(page_project) if p.code == "pages.unknown_metric"
+    )
+    assert "roots" in problem.rule and problem.suggestion
+
+
+def test_prose_checks_term_links_and_ignores_code(page_project: Path) -> None:
+    (page_project / "terms/cohort.md").write_text(
+        "---\nname: Cohort\naliases: []\nrelated: []\n"
+        "owner: data@example.com\n---\nA cohort.\n"
+    )
+    write_page(
+        page_project,
+        [
+            {
+                "prose": {
+                    "text": "[Cohort](/catalog/terms/term%3Acohort), "
+                    "[Country](/catalog/terms/dimension%3Apartners.country). "
+                    "`[[not_a_metric]]`"
+                }
+            }
+        ],
+    )
+    assert findings(page_project) == []
+    write_page(
+        page_project,
+        [{"prose": {"text": "[Country](/catalog/terms/dimension%3Apartners.countri)"}}],
+    )
+    problem = next(
+        p for p in findings(page_project) if p.code == "pages.unknown_dimension"
+    )
+    assert problem.suggestion == "partners.country"
+    write_page(
+        page_project, [{"prose": {"text": "[Cohort](/catalog/terms/term%3Acohrt)"}}]
+    )
+    problem = next(p for p in findings(page_project) if "term" in p.rule)
+    assert "cohort" in problem.suggestion
+
+
+def test_deleted_and_dependent_definitions_select_semantic_check(
+    page_project: Path,
+) -> None:
+    for relative in (
+        "pages/missing.yml",
+        "blocks/missing.js",
+        "records/missing.yml",
+        "actions/missing.yml",
+        "alerts/missing.yml",
+        "semantic/areas/missing.yml",
+        "semantic/metric_tree/sales/metric_tree.yml",
+    ):
+        assert is_semantic_input(page_project / relative), relative
+
+
+@pytest.mark.parametrize("is_template", [False, True])
+def test_only_template_fragments_inherit_core_filters(
+    page_project: Path, is_template: bool
+) -> None:
+    path = write_page(page_project, [])
+    document = yaml.safe_load(path.read_text())
+    document["filters"] = ["period", "compare"]
+    path.write_text(yaml.safe_dump(document))
+    (page_project / "shell.yml").write_text("groups: []\nfilters: []\n")
+    (page_project / "template.yml").write_text("id: ecommerce\nversion: 1\nparts: []\n")
+    if is_template:
+        (page_project / "stack.yml").unlink()
+    unknown = {
+        p.value for p in findings(page_project) if p.code == "pages.unknown_filter"
+    }
+    assert unknown == (set() if is_template else {"period", "compare"})
+
+
+@pytest.mark.parametrize("level", [2, 3])
+def test_custom_block_levels_pass(page_project: Path, level: int) -> None:
+    (page_project / "blocks").mkdir(exist_ok=True)
+    (page_project / "blocks/step_chart.js").write_text(
+        "document.body.textContent = 'Chart';"
+    )
+    block = (
+        {"trend": {"metrics": ["number_of_partners"], "draw": "step_chart"}}
+        if level == 2
+        else {"custom": {"script": "step_chart", "datasets": ["sales"]}}
+    )
+    write_page(page_project, [block])
+    load_pages(page_project)
+    assert findings(page_project) == []
+
+
+@pytest.mark.parametrize(
+    ("block", "script", "code", "value"),
+    [
+        (
+            {"custom": {"script": "step_chrt", "datasets": ["sales"]}},
+            "",
+            "blocks.unknown_script",
+            "step_chrt",
+        ),
+        (
+            {"custom": {"script": "step_chart", "datasets": ["sale"]}},
+            "",
+            "blocks.unknown_dataset",
+            "sale",
+        ),
+        ({"prose": {"text": "Intro"}}, "", "blocks.unused_script", "step_chart"),
+        (
+            {"custom": {"script": "step_chart", "datasets": ["sales"]}},
+            " " * (256 * 1024 + 1),
+            "blocks.too_large",
+            256 * 1024 + 1,
+        ),
+        (
+            {"custom": {"script": "step_chart", "datasets": ["sales"]}},
+            'import "https://cdn.jsdelivr.net/npm/chart.js";',
+            "blocks.integrity_missing",
+            "https://cdn.jsdelivr.net/npm/chart.js",
+        ),
+        (
+            {"custom": {"script": "step_chart", "datasets": ["sales"]}},
+            'const html = `<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>`;',
+            "blocks.integrity_missing",
+            None,
+        ),
+    ],
+)
+def test_block_script_refusals(
+    page_project: Path, block: dict[str, object], script: str, code: str, value: object
+) -> None:
+    (page_project / "blocks").mkdir(exist_ok=True)
+    (page_project / "blocks/step_chart.js").write_text(script)
+    write_page(page_project, [block])
+    problem = next(p for p in findings(page_project) if p.code == code)
+    assert problem.field and problem.rule and problem.suggestion
+    assert problem.value == value
+    if code == "blocks.unknown_script":
+        assert problem.suggestion == "step_chart"
+    if code == "blocks.unknown_dataset":
+        assert problem.suggestion == "sales"
+
+
+def test_blocks_refuse_unshipped_file_types_without_reading(page_project: Path) -> None:
+    (page_project / "blocks").mkdir(exist_ok=True)
+    (page_project / "blocks/private.txt").write_text("not executable")
+    problem = next(p for p in findings(page_project) if p.code == "blocks.invalid_file")
+    assert problem.field and problem.value and problem.rule and problem.suggestion
+
+
+def test_draw_requires_a_builtin_data_function(page_project: Path) -> None:
+    write_page(
+        page_project,
+        [
+            {
+                "custom": {
+                    "script": "step_chart",
+                    "datasets": ["sales"],
+                    "draw": "step_chart",
+                }
+            }
+        ],
+    )
+    problem = next(
+        p for p in findings(page_project) if p.code == "blocks.draw_unsupported"
+    )
+    assert problem.field.endswith(".custom.draw")
+    assert problem.value == "custom" and problem.rule
+    assert problem.suggestion == "Use draw on: " + ", ".join(
+        sorted(BLOCKS - {"custom"})
+    )
+    assert {
+        name
+        for name, definition in block_catalog().items()
+        if "draw" in definition["properties"]
+    } == BLOCKS - {"custom"}
+
+
+def test_block_script_refuses_invalid_utf8(page_project: Path) -> None:
+    (page_project / "blocks").mkdir(exist_ok=True)
+    (page_project / "blocks/step_chart.js").write_bytes(b"\xff")
+    write_page(
+        page_project, [{"custom": {"script": "step_chart", "datasets": ["sales"]}}]
+    )
+    problem = next(
+        p for p in findings(page_project) if p.code == "blocks.invalid_encoding"
+    )
+    assert problem.field == "encoding" and problem.value == "invalid UTF-8"
+    assert problem.rule and "UTF-8" in problem.suggestion
+
+
+def test_metric_list_accepts_a_bounded_preview(page_project: Path) -> None:
+    write_page(page_project, [{"metric_list": {"show": 10, "search": True}}])
+    load_project(page_project)
+    assert findings(page_project) == []
+
+
+@pytest.mark.parametrize("allowed", [[], ["pdf"]])
+def test_block_cannot_enable_a_page_export(
+    page_project: Path, allowed: list[str]
+) -> None:
+    path = write_page(
+        page_project, [{"prose": {"text": "Hello", "exports": ["markdown"]}}]
+    )
+    document = yaml.safe_load(path.read_text())
+    document["exports"] = allowed
+    path.write_text(yaml.safe_dump(document))
+    problem = next(
+        p for p in findings(page_project) if p.code == "pages.block_export_off"
+    )
+    assert problem.value == ["markdown"]
+    assert "exports" in problem.field
+    assert (
+        problem.suggestion == yaml.safe_dump(allowed, default_flow_style=True).strip()
+    )
+
+
+def test_block_exports_inherit_shell_and_may_be_empty(page_project: Path) -> None:
+    shell_path = page_project / "shell.yml"
+    shell = yaml.safe_load(shell_path.read_text())
+    shell["exports"] = ["pdf"]
+    shell_path.write_text(yaml.safe_dump(shell))
+    write_page(page_project, [{"prose": {"text": "Hello", "exports": []}}])
+    assert findings(page_project) == []
+    write_page(page_project, [{"prose": {"text": "Hello", "exports": ["markdown"]}}])
+    assert any(p.code == "pages.block_export_off" for p in findings(page_project))
+
+
+@pytest.mark.parametrize("shell_exports", [None, ["markdown", "pdf"], []])
+def test_page_list_reports_resolved_exports_without_reading_metrics(
+    page_project: Path, shell_exports: list[str] | None
+) -> None:
+    shell_path = page_project / "shell.yml"
+    shell = yaml.safe_load(shell_path.read_text())
+    if shell_exports is not None:
+        shell["exports"] = shell_exports
+    shell_path.write_text(yaml.safe_dump(shell))
+    page_path = write_page(
+        page_project, [{"kpi_tiles": {"metrics": ["not_defined_yet"]}}]
+    )
+    entity_path = page_project / "pages/partners/[partner].yml"
+    entity = yaml.safe_load(entity_path.read_text())
+    entity["exports"] = []
+    entity_path.write_text(yaml.safe_dump(entity))
+    before = {path: path.read_bytes() for path in (shell_path, page_path, entity_path)}
+    result = CliRunner().invoke(app, ["page", "list", "--json"])
+    assert result.exit_code == 0, result.output
+    pages = {page["path"]: page for page in json.loads(result.output)["pages"]}
+    assert pages["partners/overview"]["exports"] == (
+        ["present", "markdown", "pdf", "pptx"]
+        if shell_exports is None
+        else shell_exports
+    )
+    assert pages["partners/[partner]"]["exports"] == []
+    assert {path: path.read_bytes() for path in before} == before
+
+
+def test_table_can_change_only_its_drawing(page_project: Path) -> None:
+    (page_project / "blocks").mkdir(exist_ok=True)
+    (page_project / "blocks/step_chart.js").write_text(
+        "document.body.textContent = 'Rows';"
+    )
+    write_page(
+        page_project, [{"table": {"rows": "partners.partner", "draw": "step_chart"}}]
+    )
+    assert findings(page_project) == []
+    assert "draw" in block_catalog()["table"]["properties"]
+
+
+@pytest.mark.parametrize("name", sorted(BLOCKS - {"custom"}))
+def test_every_builtin_can_change_its_drawing(page_project: Path, name: str) -> None:
+    (page_project / "blocks").mkdir(exist_ok=True)
+    (page_project / "blocks/step_chart.js").write_text(
+        "document.body.textContent = 'Drawing';"
+    )
+    inputs = {**block_catalog()[name]["examples"][0], "draw": "step_chart"}
+    write_page(page_project, [{name: inputs}])
+    load_pages(page_project)
+    assert findings(page_project) == []
+
+
+def test_statement_label_names_a_dimension_of_its_entity(page_project: Path) -> None:
+    path = page_project / "pages/partners/[partner].yml"
+    path.write_text(
+        yaml.safe_dump(
+            {
+                "page": "Partner",
+                "sections": [
+                    {"blocks": [{"statement": {"label": "partners.partner"}}]}
+                ],
+            }
+        )
+    )
+    assert findings(page_project) == []
+    path.write_text(path.read_text().replace("partners.partner", "partners.partnr"))
+    problem = next(
+        p for p in findings(page_project) if p.code == "pages.unknown_dimension"
+    )
+    assert problem.field.endswith(".statement.label")
+    assert problem.suggestion == "partners.partner"
+
+
+def test_statement_label_requires_an_entity_page(page_project: Path) -> None:
+    write_page(page_project, [{"statement": {"label": "partners.partner"}}])
+    problem = next(
+        p for p in findings(page_project) if p.code == "pages.entity_parameter"
+    )
+    assert problem.field.endswith(".statement.label")
+    assert problem.rule and problem.suggestion
+
+
+@pytest.mark.parametrize("chosen", [None, "sales", "other", "unrelated"])
+def test_statement_label_disambiguates_shared_models(
+    page_project: Path, chosen: str | None
+) -> None:
+    (page_project / "semantic/models/other.aml").write_text(
+        "Dataset other { models: [partners] }\n"
+        "Model unrelated { dimension id { type: 'text' } }\n"
+        "Dataset unrelated { models: [unrelated] }"
+    )
+    statement = {"label": "partners.partner"}
+    if chosen is not None:
+        statement["dataset"] = chosen
+    (page_project / "pages/partners/[partner].yml").write_text(
+        yaml.safe_dump(
+            {"page": "Partner", "sections": [{"blocks": [{"statement": statement}]}]}
+        )
+    )
+    load_pages(page_project)
+    problems = findings(page_project)
+    if chosen in ("sales", "other"):
+        assert problems == []
+    else:
+        problem = next(p for p in problems if p.field.endswith(".statement.dataset"))
+        assert problem.code == (
+            "pages.entity_parameter" if chosen is None else "blocks.unknown_dataset"
+        )
+        assert "dataset" in problem.rule
+        assert problem.suggestion
+
+
+@pytest.mark.parametrize(
+    "column", ["net_profit", {"metric": "net_profit", "bar": True}]
+)
+def test_table_refuses_metrics_from_another_dataset(
+    page_project: Path, column: str | dict[str, object]
+) -> None:
+    (page_project / "semantic/models/profit.aml").write_text(
+        "Dataset profit { models: [partners] metric net_profit { type: 'number' } }"
+    )
+    write_page(
+        page_project,
+        [
+            {
+                "table": {
+                    "rows": "partners.partner",
+                    "columns": ["number_of_partners", column],
+                }
+            }
+        ],
+    )
+    problem = next(p for p in findings(page_project) if p.code == "pages.table_dataset")
+    suffix = ".columns.1" if isinstance(column, str) else ".columns.1.metric"
+    assert problem.field.endswith(suffix)
+    assert problem.value == "net_profit"
+    assert "one dataset" in problem.rule
+    assert "sales" in problem.suggestion
+    assert "separate table or custom block" in problem.suggestion
+
+
+def test_table_refuses_a_metric_whose_dataset_does_not_contain_its_rows(
+    page_project: Path,
+) -> None:
+    (page_project / "semantic/models/site.aml").write_text(
+        "Model visits { dimension id { type: 'text' primary_key: true } }\n"
+        "Dataset site { models: [visits] metric total_visits { type: 'number' } }"
+    )
+    write_page(
+        page_project,
+        [{"table": {"rows": "partners.partner", "columns": ["total_visits"]}}],
+    )
+    problem = next(p for p in findings(page_project) if p.code == "pages.table_dataset")
+    assert problem.field.endswith(".columns.0")
+    assert problem.value == "total_visits"
+    assert "sales" in problem.suggestion
+
+
+def test_table_keeps_metrics_together_when_its_row_model_is_shared(
+    page_project: Path,
+) -> None:
+    (page_project / "semantic/models/profit.aml").write_text(
+        "Dataset profit { models: [partners] metric net_profit { type: 'number' } "
+        "metric total_cost { type: 'number' } }"
+    )
+    write_page(
+        page_project,
+        [
+            {
+                "table": {
+                    "rows": "partners.partner",
+                    "columns": ["net_profit", {"metric": "total_cost"}],
+                }
+            }
+        ],
+    )
+    assert findings(page_project) == []
+
+
+def test_shell_accepts_goals_without_a_page_definition(page_project: Path) -> None:
+    path = page_project / "shell.yml"
+    shell = yaml.safe_load(path.read_text())
+    shell["groups"][0]["pages"].insert(1, {"app": "goals"})
+    path.write_text(yaml.safe_dump(shell))
+    assert load_shell(page_project) == shell
+    assert (
+        check_pages(page_project / "semantic", read_repo(page_project / "semantic"))
+        == []
+    )
+    built = json.loads(page_catalog_json(page_project))
+    assert built["shell"]["groups"][0]["pages"][1] == {"app": "goals"}
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        {"app": "unknown"},
+        {"app": "goals", "page": "partners/overview"},
+        {"app": "goals", "badge": "number_of_partners"},
+    ],
+)
+def test_shell_refuses_unknown_or_mixed_app_entries(
+    page_project: Path, entry: dict[str, str]
+) -> None:
+    path = page_project / "shell.yml"
+    shell = yaml.safe_load(path.read_text())
+    shell["groups"][0]["pages"].append(entry)
+    path.write_text(yaml.safe_dump(shell))
+    with pytest.raises(ProjectError, match=r"shell\.yml"):
+        load_shell(page_project)

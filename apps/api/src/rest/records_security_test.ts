@@ -1,0 +1,1164 @@
+import { datasetAttributes } from "../../test/project-catalog.js";
+import { randomUUID } from "node:crypto";
+import pg from "pg";
+import { z } from "zod";
+import { afterAll, beforeAll, expect, it, onTestFinished } from "vitest";
+import {
+  BASE,
+  body,
+  build,
+  from,
+  migrator,
+  pool,
+  signIn,
+} from "../../test/service-account.js";
+import { cerbosUrl, roleUrl } from "../../test/database.js";
+import { logger } from "../../test/log-sink.js";
+import {
+  addRecordWriter,
+  budgetType,
+  publishRecordRowPolicy,
+  RECORD_ACTIONS,
+  RECORD_TYPES,
+} from "../../test/records.js";
+import { createApp } from "../app.js";
+import {
+  type Authorizer,
+  AuthorizerUnavailable,
+  createAuthorizer,
+} from "../access/authorize.js";
+import { apiKeyRuntime } from "../auth/api-keys.js";
+import { type AuditLog, createAuditLog } from "../audit/audit-log.js";
+import { deployRecordTypes } from "../db/migrate.js";
+import type { Principal } from "../access/principal.js";
+import { createRecordStore } from "../services/record-store.js";
+import { createRecordService } from "../services/records.js";
+import { createActionService } from "../services/actions.js";
+import type { CatalogAction } from "../access/page-catalog.js";
+import { rowScopeFingerprint } from "../services/row-scope.js";
+import type { DatasetCatalog, QueryService } from "../services/query.js";
+
+const real = createAuthorizer(cerbosUrl());
+const auditPool = new pg.Pool({ connectionString: roleUrl("audit_writer") });
+const audit = createAuditLog(auditPool, pool);
+const store = createRecordStore(pool, real, {
+  actions: RECORD_ACTIONS,
+  record_types: RECORD_TYPES,
+});
+const open: DatasetCatalog = {
+  names: () => ["partners", "orders"],
+  attributes: () => Promise.resolve(datasetAttributes(["domain:sales"])),
+};
+const restrictedPartners: DatasetCatalog = {
+  names: () => ["partners", "orders"],
+  attributes: (name) =>
+    Promise.resolve(
+      datasetAttributes(
+        name === "partners" ? ["domain:finance"] : ["domain:sales"],
+      ),
+    ),
+};
+const down: Authorizer = {
+  hasAdminPermission: () => Promise.reject(new AuthorizerUnavailable()),
+  authorize: () => Promise.reject(new AuthorizerUnavailable()),
+};
+const brokenAudit: AuditLog = {
+  ...audit,
+  record: () => Promise.reject(new Error("audit store is down")),
+};
+
+function application(
+  auth: ReturnType<typeof build>["auth"],
+  catalog: DatasetCatalog = open,
+  authorizer: Authorizer = real,
+  log: AuditLog = audit,
+  recordStore: typeof store = store,
+) {
+  return createApp({
+    pool,
+    auth,
+    logger,
+    gitSha: "test",
+    recordService: createRecordService({
+      store: recordStore,
+      authorizer,
+      catalog,
+      recordTypes: RECORD_TYPES,
+      pool,
+      audit: log,
+    }),
+    apiKeys: apiKeyRuntime(pool),
+  });
+}
+const get = (
+  app: ReturnType<typeof createApp>,
+  path: string,
+  cookie?: string,
+) =>
+  from(app, `/api/v1${path}`, {
+    headers: cookie === undefined ? {} : { cookie, origin: BASE },
+  });
+const stable = async (response: Response) => ({
+  status: response.status,
+  body: await response.text(),
+  headers: [...response.headers]
+    .filter(([name]) => !["x-request-id", "date"].includes(name))
+    .sort(),
+});
+
+const key = `P-${randomUUID()}`;
+const metricId = `metric:records_security.${randomUUID()}`;
+let noteId = "";
+let hiddenId = "";
+let annotationId = "";
+
+beforeAll(async () => {
+  await deployRecordTypes(roleUrl("migrator"), RECORD_TYPES);
+  await migrator.query(
+    "insert into catalog_node(id,kind,layer,name) values ($1, 'dataset', 'semantic', $2) on conflict do nothing",
+    ["dataset:partners", "partners"],
+  );
+  await migrator.query(
+    "insert into catalog_node(id,kind,layer,name,datasets) values ($1,'dimension','semantic',$2,'{}') on conflict(id) do update set datasets=excluded.datasets",
+    ["dimension:partners.partner", "partner"],
+  );
+  const writer = await addRecordWriter(migrator);
+  const author: Principal = {
+    kind: "person",
+    id: writer.id,
+    roles: ["account_manager"],
+    attributes: {},
+    via: "browser",
+    client_id: null,
+    connection: { kind: "session", id: writer.session },
+  };
+  noteId = (
+    await store.createRecord(
+      author,
+      randomUUID(),
+      "partner_note",
+      { entity_key: key },
+      { text: "called" },
+    )
+  ).id;
+  for (const entityKey of ["A", "B", "A,B"]) {
+    await store.createRecord(
+      author,
+      randomUUID(),
+      "partner_note",
+      { entity_key: entityKey },
+      { text: `exact ${entityKey}` },
+    );
+  }
+  hiddenId = (
+    await store.createRecord(
+      author,
+      randomUUID(),
+      "partner_note",
+      { entity_key: key },
+      { text: "secret" },
+    )
+  ).id;
+  await store.hideRecord(author, randomUUID(), "partner_note", hiddenId);
+  annotationId = (
+    await store.createRecord(
+      author,
+      randomUUID(),
+      "annotation",
+      {
+        attach_metric: "net_sales",
+        attach_from: "2026-03-10",
+        attach_to: "2026-03-12",
+        narrow: { "orders.country": "DK" },
+      },
+      { text: "launch" },
+    )
+  ).id;
+  await migrator.query(
+    "insert into catalog_node (id, kind, layer, name, dataset, datasets) values ($1, 'metric', 'semantic', 'net_sales', 'orders', array['orders']) on conflict do nothing",
+    [metricId],
+  );
+});
+
+it("lists and opens only entity keys visible through the declared stable key", async () => {
+  const person = await addRecordWriter(migrator);
+  const principal: Principal = {
+    kind: "person",
+    id: person.id,
+    roles: ["viewer"],
+    attributes: { business_units: ["north"] },
+    via: "browser",
+    client_id: null,
+  };
+  const catalog: DatasetCatalog = {
+    ...open,
+    semanticSourceDigest: "a".repeat(64),
+    rowRules: (dataset) =>
+      dataset === "partners"
+        ? [{ field: "partners.business_unit", attribute: "business_units" }]
+        : [],
+  };
+  onTestFinished(
+    await publishRecordRowPolicy(migrator, "partners", "a".repeat(64)),
+  );
+  const denied = (await store.currentByKeys("partner_note", ["B"])).at(0);
+  if (!denied) throw new Error("Missing restricted key fixture");
+  const selected = "partners.partner_id";
+  const queries: Pick<QueryService, "queryDataset"> = {
+    queryDataset: (actor, input) => {
+      expect(actor).toBe(principal);
+      expect(input.dataset).toBe("partners");
+      expect(input.aql).toContain(selected);
+      const requested = input.input?.filters.find(
+        (filter) => filter.field === selected,
+      )?.values;
+      if (requested === undefined) throw new Error("Missing entity filter");
+      const records = requested.includes(key) ? [[key]] : [];
+      return Promise.resolve({
+        columns: [
+          {
+            name: "entity_key",
+            fieldName: selected,
+            label: selected,
+            adhoc: false,
+            isMeasure: false,
+          },
+        ],
+        result: { fields: ["entity_key"], records },
+        result_id: randomUUID(),
+        total_rows: records.length,
+        next_cursor: null,
+        request_id: randomUUID(),
+        sql_hash: "test",
+        link: null,
+        warnings: [],
+        timings: { steps: [], end_ms: 0 },
+        has_more: false,
+      });
+    },
+  };
+  const deps = {
+    store,
+    authorizer: real,
+    catalog,
+    recordTypes: RECORD_TYPES,
+    pool,
+    audit,
+  };
+  const service = createRecordService({ ...deps, queries });
+  await expect(
+    service.listByKeys(principal, "partner_note", ["B", key]),
+  ).resolves.toMatchObject({ records: [{ id: noteId, key }] });
+  await expect(
+    service.history(principal, "partner_note", noteId),
+  ).resolves.toMatchObject({
+    records: [{ id: noteId, key }],
+  });
+  await expect(
+    service.history(principal, "partner_note", denied.id),
+  ).rejects.toMatchObject({
+    code: "record_type_not_found",
+  });
+  const missingQueries = createRecordService(deps);
+  await expect(
+    missingQueries.listByKeys(principal, "partner_note", [key]),
+  ).rejects.toMatchObject({
+    code: "record_type_not_found",
+  });
+});
+
+it("counts only visible attachments omitted by the result limit", async () => {
+  const person = await addRecordWriter(migrator);
+  const principal: Principal = {
+    kind: "person",
+    id: person.id,
+    roles: ["viewer"],
+    attributes: { markets: ["DK", "SE"], approved_markets: ["DK"] },
+    via: "browser",
+    client_id: null,
+  };
+  const { rows } = await migrator.query<{
+    id: string;
+    narrow: Record<string, string>;
+  }>(
+    `with inserted as (
+      insert into record(type,attach_metric,attach_from,attach_to,narrow,created_by,created_by_kind,created_at)
+      select 'annotation','net_sales','2046-01-01','2046-01-01',
+        case when entry=201 then '{}'::jsonb
+             else jsonb_build_object('orders.country',case when entry<=200 then 'SE' else 'DK' end) end,
+        $1,'person','2046-01-01T00:00:00Z'::timestamptz + entry * interval '1 microsecond'
+      from generate_series(1,205) entry returning id,narrow
+    ), versioned as (
+      insert into record_version(record_id,version,fields,author)
+      select id,1,'{"text":"Scheduled note"}'::jsonb,$1 from inserted returning record_id
+    ) select id,narrow from inserted join versioned on record_id=id`,
+    [person.id],
+  );
+  const blocked = rows.find((row) => row.narrow["orders.country"] === "SE");
+  const unscoped = rows.find((row) => Object.keys(row.narrow).length === 0);
+  if (!blocked || !unscoped)
+    throw new Error("Missing hidden attachment fixtures");
+  const catalog: DatasetCatalog = {
+    ...open,
+    semanticSourceDigest: "b".repeat(64),
+    rowRules: (dataset) =>
+      dataset === "orders"
+        ? [
+            { field: "orders.country", attribute: "markets" },
+            { field: "orders.country", attribute: "approved_markets" },
+          ]
+        : [],
+  };
+  const restore = await publishRecordRowPolicy(
+    migrator,
+    "orders",
+    "b".repeat(64),
+  );
+  onTestFinished(restore);
+  const service = createRecordService({
+    store,
+    authorizer: real,
+    catalog,
+    recordTypes: RECORD_TYPES,
+    pool,
+    audit,
+  });
+  const period = { metric: "net_sales", from: "2046-01-01", to: "2046-01-01" };
+  const first = await service.listByAttachment(principal, "annotation", {
+    ...period,
+    limit: 1,
+  });
+  expect(first.records).toMatchObject([{ narrow: { "orders.country": "DK" } }]);
+  expect(first.truncated).toBe(3);
+  const visible = await service.listByAttachment(principal, "annotation", {
+    ...period,
+    limit: 10,
+  });
+  expect(visible.records.map((record) => record.narrow)).toEqual([
+    { "orders.country": "DK" },
+    { "orders.country": "DK" },
+    { "orders.country": "DK" },
+    { "orders.country": "DK" },
+  ]);
+  expect(visible.truncated).toBe(0);
+  const requestedHidden = await service.listByAttachment(
+    principal,
+    "annotation",
+    {
+      ...period,
+      limit: 1,
+      narrow: { "orders.country": "SE" },
+    },
+  );
+  expect(requestedHidden).toEqual({ records: [], truncated: 0 });
+  for (const { id } of [blocked, unscoped])
+    await expect(
+      service.history(principal, "annotation", id),
+    ).rejects.toMatchObject({
+      code: "record_type_not_found",
+    });
+  const [allowed] = visible.records;
+  if (!allowed) throw new Error("Missing visible attachment");
+  await expect(
+    service.history(principal, "annotation", allowed.id),
+  ).resolves.toMatchObject({
+    records: [{ id: allowed.id }],
+  });
+  const renderer: Principal = {
+    ...principal,
+    page_export: {
+      id: randomUUID(),
+      catalog_datasets: ["orders"],
+      query_datasets: [],
+      row_scopes: { orders: rowScopeFingerprint(catalog, principal, "orders") },
+      alert_sources: {},
+      record_sources: {},
+      attachment_sources: { annotation: { net_sales: ["orders"] } },
+      alert_rules: [],
+      reference_date: period.from,
+      conditions: [],
+    },
+  };
+  expect(
+    await service.listByAttachment(renderer, "annotation", period),
+  ).toEqual({
+    records: visible.records,
+  });
+  await expect(
+    service.listByAttachment(
+      {
+        ...renderer,
+        attributes: { markets: ["DK", "SE"], approved_markets: ["SE"] },
+      },
+      "annotation",
+      period,
+    ),
+  ).rejects.toMatchObject({ code: "record_type_not_found" });
+  expect(
+    await service.listByAttachment(renderer, "annotation", period),
+  ).toEqual({
+    records: visible.records,
+  });
+  await restore();
+  const openService = createRecordService({
+    store,
+    authorizer: real,
+    catalog: open,
+    recordTypes: RECORD_TYPES,
+    pool,
+    audit,
+  });
+  const all = await openService.listByAttachment(principal, "annotation", {
+    ...period,
+    limit: 1,
+  });
+  expect(all.records).toHaveLength(1);
+  expect(all.truncated).toBe(204);
+  const requested = await openService.listByAttachment(
+    principal,
+    "annotation",
+    {
+      ...period,
+      limit: 2,
+      narrow: { "orders.country": "DK" },
+    },
+  );
+  expect(requested.records.map((record) => record.narrow)).toEqual([
+    {},
+    { "orders.country": "DK" },
+  ]);
+  expect(requested.truncated).toBe(3);
+});
+it("shows a row-limited reader only the budget splits its row rules allow, mapped through the catalog's breakdowns", async () => {
+  const metric = `split_sales_${randomUUID().replaceAll("-", "").slice(0, 12)}`;
+  const budget = budgetType([{ metric, dataset: "orders" }]);
+  // "market" is a split key the catalog binds to no breakdown of the metric.
+  budget.split_by = { [metric]: ["country", "channel", "market"] };
+  const types = [...RECORD_TYPES, budget];
+  await deployRecordTypes(roleUrl("migrator"), types);
+  const nodes = [`metric:${metric}`, `template:ecommerce@1/metric:${metric}`];
+  onTestFinished(async () => {
+    await migrator.query("delete from catalog_node where id=any($1::text[])", [
+      nodes,
+    ]);
+  });
+  await migrator.query(
+    `insert into catalog_node(id,kind,layer,name,dataset,datasets,attrs)
+      values ($1,'metric','semantic',$2,'orders',array['orders'],$3::jsonb)`,
+    [
+      nodes[0],
+      metric,
+      JSON.stringify({
+        values: {
+          breakdowns: { country: "orders.country", channel: "channel" },
+        },
+      }),
+    ],
+  );
+  const writer = await addRecordWriter(migrator);
+  const ids = new Map<string, string>();
+  for (const [month, narrow] of [
+    ["01", {}],
+    ["02", { country: "DK" }],
+    ["02", { country: "SE" }],
+    ["03", { channel: "web" }],
+    ["04", { market: "DK" }],
+  ] as const) {
+    const {
+      rows: [row],
+    } = await migrator.query<{ id: string }>(
+      `with inserted as (
+        insert into record(type,attach_metric,attach_from,attach_to,attach_grain,narrow,created_by,created_by_kind)
+        values ('budget',$1,$2::date,($2::date + interval '1 month' - interval '1 day')::date,'month',$3::jsonb,$4,'person')
+        returning id
+      ), versioned as (
+        insert into record_version(record_id,version,fields,author)
+        select id,1,'{"value":10}'::jsonb,$4 from inserted returning record_id
+      ) select record_id as id from versioned`,
+      [metric, `2047-${month}-01`, JSON.stringify(narrow), writer.id],
+    );
+    if (row === undefined) throw new Error("Missing budget fixture");
+    ids.set(JSON.stringify(narrow), row.id);
+  }
+  const idOf = (narrow: Record<string, string>) =>
+    ids.get(JSON.stringify(narrow)) ?? "";
+  const digest = "c".repeat(64);
+  const limited = (field: string): DatasetCatalog => ({
+    ...open,
+    semanticSourceDigest: digest,
+    rowRules: (dataset) =>
+      dataset === "orders" ? [{ field, attribute: "markets" }] : [],
+  });
+  const service = (catalog: DatasetCatalog) =>
+    createRecordService({
+      store,
+      authorizer: real,
+      catalog,
+      recordTypes: types,
+      pool,
+      audit,
+    });
+  const reader = (markets: string[]): Principal => ({
+    kind: "person",
+    id: writer.id,
+    roles: ["viewer"],
+    attributes: { markets },
+    via: "browser",
+    client_id: null,
+  });
+  const year = { metric, from: "2047-01-01", to: "2047-12-31" };
+  const narrows = async (
+    catalog: DatasetCatalog,
+    markets: string[],
+    narrow?: Record<string, string>,
+  ) =>
+    (
+      await service(catalog).listByAttachment(reader(markets), "budget", {
+        ...year,
+        ...(narrow && { narrow }),
+      })
+    ).records.map((record) => record.narrow);
+
+  // Without row rules on the dataset, a reader sees every level.
+  expect(await narrows(open, [])).toEqual([
+    {},
+    { country: "DK" },
+    { country: "SE" },
+    { channel: "web" },
+    { market: "DK" },
+  ]);
+
+  // Through the route, a DK reader of a dataset without row rules sees SE too.
+  const built = build([]);
+  const route = (catalog: DatasetCatalog) =>
+    createApp({
+      pool,
+      auth: built.auth,
+      logger,
+      gitSha: "test",
+      recordService: service(catalog),
+      apiKeys: apiKeyRuntime(pool),
+    });
+  const dkCookie = await signIn(built, ["viewer"], { markets: ["DK"] });
+  const listed = async (
+    catalog: DatasetCatalog,
+    cookie: string,
+    query: string,
+  ) => {
+    const response = await get(
+      route(catalog),
+      `/records/budget?metric=${metric}&from=2047-01-01&to=2047-12-31${query}`,
+      cookie,
+    );
+    expect(response.status).toBe(200);
+    return z
+      .object({ records: z.array(z.object({ narrow: z.unknown() })) })
+      .parse(await response.json())
+      .records.map((record) => record.narrow);
+  };
+  expect(await listed(open, dkCookie, "&narrow.country=SE")).toEqual([
+    {},
+    { country: "SE" },
+  ]);
+  // With a row rule on orders.country, a DK reader sees DK's split, never
+  // SE's, the total, a channel split that covers every country, or a split
+  // under a key the catalog does not bind.
+  const unpublish = await publishRecordRowPolicy(migrator, "orders", digest);
+  onTestFinished(unpublish);
+  const countries = limited("orders.country");
+  expect(await narrows(countries, ["DK"])).toEqual([{ country: "DK" }]);
+  expect(await narrows(countries, ["DK", "SE"])).toEqual([
+    { country: "DK" },
+    { country: "SE" },
+  ]);
+  expect(await narrows(countries, [])).toEqual([]);
+  // The request cannot choose the mapping: a qualified spelling of the key
+  // fits the total only, which the reader may not see.
+  expect(await narrows(countries, ["DK"], { "orders.country": "DK" })).toEqual(
+    [],
+  );
+  expect(await narrows(countries, ["DK"], { country: "SE" })).toEqual([]);
+  // An unqualified breakdown field maps to no rule. The dataset "orders" is
+  // named like the model "orders", so qualifying "channel" with the dataset
+  // would bind it to the model field orders.channel, which may mean something
+  // else. The channel split stays hidden, in the list and the history.
+  expect(await narrows(limited("orders.channel"), ["web"])).toEqual([]);
+  await expect(
+    service(limited("orders.channel")).history(
+      reader(["web"]),
+      "budget",
+      idOf({ channel: "web" }),
+    ),
+  ).rejects.toMatchObject({ code: "record_type_not_found" });
+  // A rule on a field that is no breakdown of the metric hides every split.
+  expect(await narrows(limited("orders.region"), ["DK"])).toEqual([]);
+  // The history follows the same rule.
+  const dk = reader(["DK"]);
+  await expect(
+    service(countries).history(dk, "budget", idOf({ country: "DK" })),
+  ).resolves.toMatchObject({ records: [{ id: idOf({ country: "DK" }) }] });
+  const hiddenNarrows: Record<string, string>[] = [
+    {},
+    { country: "SE" },
+    { market: "DK" },
+  ];
+  for (const hidden of hiddenNarrows)
+    await expect(
+      service(countries).history(dk, "budget", idOf(hidden)),
+    ).rejects.toMatchObject({ code: "record_type_not_found" });
+  // The route answers the same, with the reader's attributes from their assignment.
+  expect(await listed(countries, dkCookie, "&narrow.country=DK")).toEqual([
+    { country: "DK" },
+  ]);
+  expect(await listed(countries, dkCookie, "&narrow.country=SE")).toEqual([]);
+  expect(await listed(countries, dkCookie, "")).toEqual([]);
+
+  // A split key the metric and its template copy bind to different fields
+  // refuses a row-limited reader's list, through the service and the route.
+  await migrator.query(
+    `insert into catalog_node(id,kind,layer,name,dataset,datasets,attrs)
+      values ($1,'metric','semantic',$2,'partners',array['partners'],$3::jsonb)`,
+    [
+      nodes[1],
+      metric,
+      JSON.stringify({
+        values: { breakdowns: { country: "partners.region" } },
+      }),
+    ],
+  );
+  const conflict = {
+    code: "records.split_binding_conflict",
+    field: "narrow",
+    value: "country",
+    rule: "a split key binds to one field in every catalog node of the metric",
+    suggestion: `Bind the breakdown country of ${metric} to the same model field in every dataset that holds the metric, deploy, then read again.`,
+  };
+  await expect(narrows(countries, ["DK"])).rejects.toMatchObject(conflict);
+  await expect(narrows(countries, [])).rejects.toMatchObject(conflict);
+  const refused = await get(
+    route(countries),
+    `/records/budget?metric=${metric}&from=2047-01-01&to=2047-12-31&narrow.country=DK`,
+    dkCookie,
+  );
+  expect(refused.status).toBe(409);
+  const { code, ...detail } = conflict;
+  expect(await refused.json()).toMatchObject({ error: code, ...detail });
+  // The history answers like a missing record, so the refusal never tells a
+  // reader that an id exists.
+  const conflicted: Record<string, string>[] = [
+    { country: "DK" },
+    { country: "SE" },
+    {},
+  ];
+  for (const narrow of conflicted)
+    await expect(
+      service(countries).history(dk, "budget", idOf(narrow)),
+    ).rejects.toMatchObject({ code: "record_type_not_found" });
+  // Where no row rule is published, a reader needs no mapping and still
+  // reads every level despite the conflicting binding.
+  await unpublish();
+  expect(await narrows(open, [])).toEqual([
+    {},
+    { country: "DK" },
+    { country: "SE" },
+    { channel: "web" },
+    { market: "DK" },
+  ]);
+});
+
+// The trigger is the one validator for both routes. This proves the action
+// route hands a split value to it unchanged, so each invisible value the SQL
+// tests refuse is refused here too, with the same code and field.
+it.each([
+  ["U+E0100", "DK\u{e0100}"],
+  ["U+E01EF", "D\u{e01ef}K"],
+  ["U+2800", "\u{2800}DK"],
+  ["U+E000", "DK\u{e000}"],
+  ["U+3000", "D\u{3000}K"],
+  ["a lone combining mark", "\u{0301}"],
+  ["DK+U+E0080", "DK\u{e0080}"],
+  ["DK+U+FFF0", "DK\u{fff0}"],
+  ["U+E01F0+DK", "\u{e01f0}DK"],
+])(
+  "refuses a split value with %s through the budget action route",
+  async (_label, value) => {
+    const metric = `route_sales_${randomUUID().replaceAll("-", "").slice(0, 12)}`;
+    const budget = budgetType([{ metric, dataset: "orders" }]);
+    budget.split_by = { [metric]: ["country"] };
+    const types = [...RECORD_TYPES, budget];
+    await deployRecordTypes(roleUrl("migrator"), types);
+    const id = `metric:orders.${metric}`;
+    onTestFinished(async () => {
+      await migrator.query("delete from catalog_node where id=$1", [id]);
+    });
+    await migrator.query(
+      `insert into catalog_node(id,kind,layer,name,dataset,datasets,attrs)
+        values ($1,'metric','semantic',$2,'orders',array['orders'],'{"tags":["budget:finance","rollup:sum"]}'::jsonb)`,
+      [id, metric],
+    );
+    const actions: CatalogAction[] = [
+      {
+        name: "set_budget",
+        label: "Set budget",
+        entity: "orders.day",
+        fields: [{ name: "value", type: "number", required: true }],
+        target: { records: "budget" },
+        roles: ["finance_budget_owner"],
+      },
+    ];
+    const recordStore = createRecordStore(pool, real, {
+      actions,
+      record_types: types,
+    });
+    const built = build([]);
+    const app = createApp({
+      pool,
+      auth: built.auth,
+      logger,
+      gitSha: "test",
+      apiKeys: apiKeyRuntime(pool),
+      actionService: createActionService({
+        actions,
+        recordTypes: types,
+        authorizer: real,
+        logger,
+        pool,
+        audit,
+        records: recordStore,
+        catalog: open,
+      }),
+    });
+    const cookie = await signIn(built, ["viewer", "finance_budget_owner"]);
+    const write = (month: string, country: string) =>
+      from(app, "/api/v1/actions/set_budget", {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: BASE, cookie },
+        body: JSON.stringify({
+          attach_metric: metric,
+          attach_grain: "month",
+          attach_from: `2048-${month}-01`,
+          attach_to: `2048-${month}-${month === "01" ? "31" : "29"}`,
+          narrow: { country },
+          fields: { value: "10" },
+        }),
+      });
+    const refused = await write("01", value);
+    expect(refused.status).toBe(400);
+    expect(await refused.json()).toMatchObject({
+      error: "records.target_invalid",
+      field: "narrow",
+      rule: expect.stringContaining("for: country") as unknown,
+    });
+    const count = await migrator.query<{ count: number }>(
+      "select count(*)::int as count from record where attach_metric=$1",
+      [metric],
+    );
+    expect(count.rows[0]?.count).toBe(0);
+    // The same writer, metric and route accept a visible value.
+    expect((await write("02", "DK")).status).toBe(200);
+  },
+);
+
+afterAll(async () => {
+  await migrator.query(
+    "delete from audit_event where resource_kind = 'record_read'",
+  );
+  await migrator.query("delete from catalog_node where id = $1", [metricId]);
+  await auditPool.end();
+});
+
+const entityPath = (suffix = "") =>
+  `/records/partner_note?keys=${encodeURIComponent(key)}${suffix}`;
+const annotationPath =
+  "/records/annotation?metric=net_sales&from=2026-03-01&to=2026-03-31";
+
+it("masks records when baked and published row policies differ", async () => {
+  const built = build([]);
+  const cookie = await signIn(built, ["viewer"]);
+  const app = application(built.auth);
+  const paths = [
+    entityPath(),
+    `/records/partner_note/${noteId}/history`,
+    annotationPath,
+    `/records/annotation/${annotationId}/history`,
+  ];
+  for (const path of paths)
+    expect((await get(app, path, cookie)).status).toBe(200);
+  const semanticSourceDigest = "a".repeat(64);
+  const scoped = application(built.auth, {
+    ...open,
+    semanticSourceDigest,
+    rowRules: (dataset) =>
+      dataset === "orders"
+        ? [{ field: "orders.country", attribute: "markets" }]
+        : [],
+  });
+  expect((await get(scoped, annotationPath, cookie)).status).toBe(404);
+  onTestFinished(
+    await publishRecordRowPolicy(migrator, "partners", semanticSourceDigest),
+  );
+  onTestFinished(
+    await publishRecordRowPolicy(migrator, "orders", semanticSourceDigest),
+  );
+  for (const path of paths)
+    expect((await get(app, path, cookie)).status).toBe(404);
+});
+
+it("answers 401 on every route without a credential", async () => {
+  const app = application(build([]).auth);
+  for (const path of [
+    entityPath(),
+    annotationPath,
+    `/records/partner_note/${noteId}/history`,
+  ])
+    expect((await get(app, path)).status, path).toBe(401);
+});
+
+it("reads the current shown records of the keys, and an unknown key adds nothing", async () => {
+  const built = build([]);
+  const app = application(built.auth);
+  const cookie = await signIn(built, ["viewer"]);
+  const found = await body(
+    await get(app, entityPath(`,${encodeURIComponent("P-missing")}`), cookie),
+  );
+  expect(found.records).toMatchObject([
+    {
+      id: noteId,
+      key,
+      fields: { text: "called" },
+      version: 1,
+      hidden: false,
+      metric: null,
+    },
+  ]);
+  expect(JSON.stringify(found)).not.toContain("secret");
+});
+
+it("answers a dataset the person may not query like a type that does not exist, for the list and the history", async () => {
+  const built = build([]);
+  const viewer = await signIn(built, ["viewer"]);
+  const denied = application(built.auth, restrictedPartners);
+  const missing = await stable(
+    await get(denied, "/records/no_such_type?keys=a", viewer),
+  );
+  expect(missing.status).toBe(404);
+  const hidden = await stable(await get(denied, entityPath(), viewer));
+  expect(hidden).toEqual(missing);
+  const history = await stable(
+    await get(denied, `/records/partner_note/${noteId}/history`, viewer),
+  );
+  expect(history).toEqual(
+    await stable(
+      await get(denied, `/records/no_such_type/${noteId}/history`, viewer),
+    ),
+  );
+  expect(history.status).toBe(404);
+  expect(missing.body).not.toContain("partner_note");
+  const allowed = application(built.auth);
+  expect((await get(allowed, entityPath(), viewer)).status).toBe(200);
+  const unknownId = await stable(
+    await get(allowed, `/records/partner_note/${randomUUID()}/history`, viewer),
+  );
+  expect(unknownId.status).toBe(404);
+});
+
+it("shows a hidden version only in the history, marked", async () => {
+  const built = build([]);
+  const app = application(built.auth);
+  const cookie = await signIn(built, ["viewer"]);
+  const history = await body(
+    await get(app, `/records/partner_note/${hiddenId}/history`, cookie),
+  );
+  expect(
+    (history.records as { version: number; hidden: boolean }[]).map(
+      (version) => [version.version, version.hidden],
+    ),
+  ).toEqual([
+    [1, false],
+    [2, true],
+  ]);
+  const list = await body(await get(app, entityPath(), cookie));
+  expect((list.records as { id: string }[]).map((record) => record.id)).toEqual(
+    [noteId],
+  );
+});
+
+it("reads annotations on the metric's dataset and narrows them", async () => {
+  const built = build([]);
+  const cookie = await signIn(built, ["viewer"]);
+  const app = application(built.auth);
+  const narrowed = await body(
+    await get(app, `${annotationPath}&narrow.orders.country=DK`, cookie),
+  );
+  expect(narrowed.records).toMatchObject([
+    {
+      id: annotationId,
+      from: "2026-03-10",
+      narrow: { "orders.country": "DK" },
+    },
+  ]);
+  const other = await body(
+    await get(app, `${annotationPath}&narrow.orders.country=SE`, cookie),
+  );
+  expect(other.records).toEqual([]);
+  const closed = application(built.auth, {
+    ...open,
+    attributes: (name) =>
+      Promise.resolve(
+        datasetAttributes(name === "orders" ? ["domain:finance"] : []),
+      ),
+  });
+  const refused = await stable(await get(closed, annotationPath, cookie));
+  expect(refused).toEqual(
+    await stable(
+      await get(
+        closed,
+        annotationPath.replace("net_sales", "no_metric"),
+        cookie,
+      ),
+    ),
+  );
+  expect(refused.status).toBe(404);
+});
+
+it("writes one audit row per read before rows are returned", async () => {
+  const built = build([]);
+  const app = application(built.auth);
+  const cookie = await signIn(built, ["viewer"]);
+  await migrator.query(
+    "delete from audit_event where resource_kind = 'record_read'",
+  );
+  expect((await get(app, entityPath(), cookie)).status).toBe(200);
+  const { rows } = await migrator.query(
+    "select resource_id, decision, status from audit_event where resource_kind = 'record_read'",
+  );
+  expect(rows).toEqual([
+    { resource_id: "record:partner_note", decision: "allow", status: "ok" },
+  ]);
+});
+
+it("answers unavailable with no rows when the audit cannot record, or Cerbos is down", async () => {
+  const built = build([]);
+  const cookie = await signIn(built, ["viewer"]);
+  for (const app of [
+    application(built.auth, open, real, brokenAudit),
+    application(built.auth, open, down),
+  ])
+    for (const path of [
+      entityPath(),
+      annotationPath,
+      `/records/partner_note/${noteId}/history`,
+    ]) {
+      const response = await get(app, path, cookie);
+      expect(response.status, path).toBe(503);
+      const text = await response.text();
+      expect(text).toContain("unavailable");
+      expect(text).not.toContain("called");
+    }
+});
+
+it("refuses more than 200 keys with a code, and malformed input with invalid_input", async () => {
+  const built = build([]);
+  const app = application(built.auth);
+  const cookie = await signIn(built, ["viewer"]);
+  const many = Array.from(
+    { length: 201 },
+    (_, index) => `k${String(index)}`,
+  ).join(",");
+  const response = await get(app, `/records/partner_note?keys=${many}`, cookie);
+  expect(response.status).toBe(400);
+  expect(await body(response)).toMatchObject({
+    error: "records.too_many_keys",
+    field: "keys",
+    value: "201",
+  });
+  const exact = Array.from(
+    { length: 200 },
+    (_, index) => `k${String(index)}`,
+  ).join(",");
+  expect(
+    (await get(app, `/records/partner_note?keys=${exact}`, cookie)).status,
+  ).toBe(200);
+  for (const bad of [
+    "/records/partner_note",
+    "/records/annotation?metric=net_sales&from=2026-02-31&to=2026-03-01",
+    "/records/annotation?metric=net_sales&from=2026-03-01",
+    "/records/partner_note?keys=a&other=b",
+  ])
+    expect((await get(app, bad, cookie)).status, bad).toBe(400);
+});
+
+it("answers a declared type read in the wrong form byte for byte like a missing type", async () => {
+  const built = build([]);
+  const app = application(built.auth);
+  const cookie = await signIn(built, ["viewer"]);
+  const missingByKeys = await stable(
+    await get(app, "/records/no_such_type?keys=a", cookie),
+  );
+  const attachByKeys = await stable(
+    await get(app, "/records/annotation?keys=a", cookie),
+  );
+  expect(attachByKeys).toEqual(missingByKeys);
+  expect(missingByKeys.status).toBe(404);
+  const missingByRange = await stable(
+    await get(
+      app,
+      "/records/no_such_type?metric=net_sales&from=2026-03-01&to=2026-03-31",
+      cookie,
+    ),
+  );
+  const entityByRange = await stable(
+    await get(
+      app,
+      "/records/partner_note?metric=net_sales&from=2026-03-01&to=2026-03-31",
+      cookie,
+    ),
+  );
+  expect(entityByRange).toEqual(missingByRange);
+  expect(entityByRange.status).toBe(404);
+  expect(entityByRange.body).not.toContain("invalid_query");
+});
+
+it("decides an entity type's history before the store is read, and reads an attach type's history", async () => {
+  const built = build([]);
+  const viewer = await signIn(built, ["viewer"]);
+  const reads: string[] = [];
+  const spy: typeof store = {
+    ...store,
+    history: (...args) => {
+      reads.push(args[0]);
+      return store.history(...args);
+    },
+  };
+  const denied = application(built.auth, restrictedPartners, real, audit, spy);
+  expect(
+    (await get(denied, `/records/partner_note/${noteId}/history`, viewer))
+      .status,
+  ).toBe(404);
+  expect(
+    (await get(denied, `/records/no_such_type/${noteId}/history`, viewer))
+      .status,
+  ).toBe(404);
+  expect(reads).toEqual([]);
+  const allowed = application(built.auth, open, real, audit, spy);
+  const attach = await body(
+    await get(allowed, `/records/annotation/${annotationId}/history`, viewer),
+  );
+  expect(attach.records).toMatchObject([
+    { id: annotationId, metric: "net_sales" },
+  ]);
+  expect(reads).toEqual(["annotation"]);
+});
+
+it("refuses a key longer than 1024 characters with a code", async () => {
+  const built = build([]);
+  const app = application(built.auth);
+  const cookie = await signIn(built, ["viewer"]);
+  const response = await get(
+    app,
+    `/records/partner_note?keys=a,${"k".repeat(1025)}`,
+    cookie,
+  );
+  expect(response.status).toBe(400);
+  expect(await body(response)).toMatchObject({
+    error: "invalid_input",
+    field: "keys",
+  });
+});
+
+it("reads all annotation narrowings for a check-in after the same dataset decision", async () => {
+  const built = build([]);
+  const cookie = await signIn(built, ["viewer"]);
+  const session = await built.auth.api.getSession({
+    headers: new Headers({ cookie }),
+  });
+  if (!session) throw new Error("Missing reader");
+  const principal: Principal = {
+    kind: "person",
+    id: session.user.id,
+    roles: ["viewer"],
+    attributes: {},
+    via: "browser",
+    client_id: null,
+  };
+  const service = createRecordService({
+    store,
+    authorizer: real,
+    catalog: open,
+    recordTypes: RECORD_TYPES,
+    pool,
+    audit,
+  });
+  const query = { metric: "net_sales", from: "2026-03-01", to: "2026-03-31" };
+  expect(
+    (
+      await service.listByAttachment(principal, "annotation", query)
+    ).records.map((record) => record.id),
+  ).toContain(annotationId);
+  expect(
+    (
+      await service.listByAttachment(principal, "annotation", {
+        ...query,
+        narrow: {},
+      })
+    ).records,
+  ).toEqual([]);
+  const restricted = createRecordService({
+    store,
+    authorizer: real,
+    catalog: {
+      ...open,
+      attributes: () => Promise.resolve(datasetAttributes(["domain:finance"])),
+    },
+    recordTypes: RECORD_TYPES,
+    pool,
+    audit,
+  });
+  await expect(
+    restricted.listByAttachment(principal, "annotation", query),
+  ).rejects.toMatchObject({ status: 404 });
+});
+
+it.each(["2026-99-99", "2026-02-30", "9999-13-01"])(
+  "refuses invalid attachment date %s with a stable client error",
+  async (date) => {
+    const built = build([]);
+    const app = application(built.auth);
+    const cookie = await signIn(built, ["viewer"]);
+    const response = await get(
+      app,
+      `/records/annotation?metric=net_sales&from=${date}&to=2026-12-31`,
+      cookie,
+    );
+    expect(response.status).toBe(400);
+    expect(await response.text()).not.toContain("RangeError");
+  },
+);
+
+it("reads a comma-bearing entity key without reading either separate entity", async () => {
+  const built = build([]);
+  const app = application(built.auth);
+  const cookie = await signIn(built, ["viewer"]);
+  const query = new URLSearchParams({ keys_json: JSON.stringify(["A,B"]) });
+  const response = await get(
+    app,
+    `/records/partner_note?${query.toString()}`,
+    cookie,
+  );
+  expect(response.status).toBe(200);
+  expect((await body(response)).records).toMatchObject([
+    { key: "A,B", fields: { text: "exact A,B" } },
+  ]);
+  const separate = await body(
+    await get(app, "/records/partner_note?keys=A,B", cookie),
+  );
+  expect(separate.records).toHaveLength(2);
+  if (!Array.isArray(separate.records)) throw new Error("Missing records");
+  expect(
+    separate.records.map((record: { key: string }) => record.key).sort(),
+  ).toEqual(["A", "B"]);
+  expect(
+    (await get(app, `/records/partner_note?${query.toString()}&keys=A`, cookie))
+      .status,
+  ).toBe(400);
+});

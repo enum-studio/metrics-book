@@ -1,0 +1,1107 @@
+import { teamAlertRows } from "./team-alert-rows.js";
+import type pg from "pg";
+import { z } from "zod";
+import type { Authorizer } from "../access/authorize.js";
+import { databaseRolesForUser } from "../access/database-access.js";
+import {
+  actionResource,
+  type CatalogAction,
+  type CatalogAlertRule,
+} from "../access/page-catalog.js";
+import type { Principal } from "../access/principal.js";
+import { decideTags } from "../access/policy-tags.js";
+import type { AuditLog } from "../audit/audit-log.js";
+import type { Logger } from "../log.js";
+import type { AlertWindow, createAlertService } from "./alerts.js";
+import { auditedRead } from "./audited-read.js";
+import { personalAlertRows } from "./personal-alert-rows.js";
+import type { MetricOwners } from "./metric-owners.js";
+import {
+  notFound,
+  ServiceError,
+  unavailable,
+  type DatasetCatalog,
+} from "./query.js";
+import type { RecordStore } from "./record-store.js";
+import { CURRENT_CATALOG, metricResources } from "./alert-source.js";
+import { authorizeInChunks } from "./visibility.js";
+
+/**
+ * The policy tags of these notifications that are masked for the reader now,
+ * decided in one batched Cerbos `policy_tag` decision. Cerbos failing never
+ * unmasks: the read fails.
+ */
+export async function maskedNow(
+  authorizer: Authorizer,
+  principal: Principal,
+  items: readonly { unmasked_tags: readonly string[] }[],
+): Promise<ReadonlySet<string>> {
+  const tags = [...new Set(items.flatMap((item) => item.unmasked_tags))];
+  if (tags.length === 0) return new Set();
+  try {
+    return (await decideTags(authorizer, principal, tags)).masked;
+  } catch (cause) {
+    throw unavailable(cause);
+  }
+}
+
+function withoutTags<T extends { unmasked_tags: string[] }>(
+  notice: T,
+): Omit<T, "unmasked_tags"> {
+  const item: Partial<T> = { ...notice };
+  delete item.unmasked_tags;
+  return item as Omit<T, "unmasked_tags">;
+}
+
+export const notificationShape = z.object({
+  kind: z.literal("alert"),
+  id: z.uuid(),
+  rule: z.string(),
+  label: z.string().optional(),
+  team: z.string().nullable(),
+  severity: z.enum(["critical", "warning", "info"]),
+  metric: z.string(),
+  period: z.string(),
+  group: z.record(z.string(), z.union([z.string(), z.boolean(), z.null()])),
+  value: z.string().nullable(),
+  change: z.string().nullable(),
+  withheld: z.boolean(),
+  link: z.string(),
+  follow_up: z.string().nullable(),
+  follow_up_type: z.string().nullable(),
+  follow_up_action: z
+    .object({ name: z.string(), label: z.string() })
+    .optional(),
+  created_at: z.string(),
+  read_at: z.string().nullable(),
+});
+/**
+ * An event on a question the reader may see: its title and the resource's
+ * label, never the question's or an answer's body. A question the reader can
+ * no longer see is withheld, with no title or label.
+ */
+export const questionNotificationShape = z.object({
+  kind: z.literal("question"),
+  id: z.uuid(),
+  event: z.enum(["asked", "answered", "verified"]),
+  question_id: z.uuid(),
+  title: z.string().nullable(),
+  resource_label: z.string().nullable(),
+  withheld: z.boolean(),
+  link: z.string(),
+  created_at: z.string(),
+  read_at: z.string().nullable(),
+});
+export const inboxAnswer = z.object({
+  notifications: z.array(
+    z.discriminatedUnion("kind", [
+      notificationShape,
+      questionNotificationShape,
+    ]),
+  ),
+  unread_count: z.number(),
+  next_cursor: z.string().nullable(),
+});
+function person(principal: Principal, writing = false) {
+  if (principal.kind !== "person" || (writing && principal.impersonation))
+    throw new ServiceError(403, "forbidden", "Use your own person sign-in.");
+}
+export function createNotifications(
+  pool: Pick<pg.Pool, "query">,
+  deps: {
+    authorizer: Authorizer;
+    datasets: DatasetCatalog;
+    audit: AuditLog;
+    gitSha: string;
+    actions?: readonly CatalogAction[];
+    /** Of these questions, the ones the principal may see now (the questions service). */
+    questionsVisibleTo?: (
+      principal: Principal,
+      ids: readonly string[],
+    ) => Promise<ReadonlySet<string>>;
+  },
+) {
+  return {
+    async list(
+      principal: Principal,
+      unread: boolean,
+      cursor?: string,
+      requestId?: string,
+      metrics?: string[],
+      windows?: readonly AlertWindow[],
+    ) {
+      person(principal);
+      return auditedRead(
+        deps.audit,
+        "notifications",
+        principal,
+        principal.id,
+        async () => {
+          const { rows: listed } = await pool.query<{
+            [key: string]: unknown;
+            kind: "alert" | "question";
+            question_id: string | null;
+            metric: string;
+            label: string | null;
+            withheld: boolean;
+            catalog_sync_id: string | null;
+            semantic_source_digest: string | null;
+            follow_up_type: string | null;
+            can_explain: boolean | null;
+            unmasked_tags: string[];
+          }>(
+            `select id,kind,question_id,question_event,question_label,(select q.title from question q where q.id=notification.question_id) as question_title,
+              rule,coalesce(team_alert_label,personal_alert_label) as label,team_role as team,severity,metric,period::text,"group",value::text,change::text,withheld,link,follow_up,catalog_sync_id,semantic_source_digest,unmasked_tags,
+              f.follow_up_type,f.can_explain,created_at,read_at
+              from notification left join lateral (
+                select r.type as follow_up_type,
+                  (not v.hidden and v.fields->>'status'='open' and v.fields->>'assignee'=$1) as can_explain
+                from record r join record_version v on v.record_id=r.id
+                where r.id=notification.follow_up order by v.version desc limit 1
+              ) f on true
+              where recipient_user_id=$1 and inbox_visible and (not $2 or read_at is null)
+              and ($6::boolean or personal_rule_id is null)
+              and ($4::text[] is null or metric=any($4::text[]))
+              and ($5::jsonb is null or exists (
+                select from jsonb_to_recordset($5::jsonb) as active(rule text, metric text, period date)
+                where (active.rule,active.metric,active.period)=(notification.rule,notification.metric,notification.period)
+              ))
+              and ($3::uuid is null or (created_at,id)<(select created_at,id from notification where id=$3 and recipient_user_id=$1 and inbox_visible and ($6::boolean or personal_rule_id is null)))
+              order by created_at desc,id desc limit 51`,
+            [
+              principal.id,
+              unread,
+              cursor ?? null,
+              metrics ?? null,
+              windows === undefined ? null : JSON.stringify(windows),
+              !principal.impersonation,
+            ],
+          );
+          const rows = listed.filter((row) => row.kind === "alert");
+          const questionIds = [
+            ...new Set(listed.flatMap(({ question_id: id }) => id ?? [])),
+          ];
+          const visibleQuestions =
+            questionIds.length && deps.questionsVisibleTo
+              ? await deps.questionsVisibleTo(principal, questionIds)
+              : new Set<string>();
+          const personalDetail = new Set<string>();
+          const allowed = new Map<
+            string,
+            { generation: string; digest: string }
+          >();
+          for (const metric of new Set(
+            rows
+              .filter((row) => !row.withheld && row.catalog_sync_id !== null)
+              .map((row) => row.metric),
+          )) {
+            const { resources, catalogSyncId, sourceDigest, rowScoped } =
+              await metricResources(pool, deps.datasets, metric, deps.gitSha);
+            if (
+              !rowScoped &&
+              sourceDigest !== null &&
+              resources.length &&
+              rows.some(
+                (row) =>
+                  row.metric === metric &&
+                  row.catalog_sync_id === catalogSyncId &&
+                  row.semantic_source_digest === sourceDigest &&
+                  !row.withheld,
+              ) &&
+              (
+                await authorizeInChunks(
+                  deps.authorizer,
+                  principal,
+                  "query",
+                  resources,
+                )
+              ).every(Boolean)
+            ) {
+              allowed.set(metric, {
+                generation: catalogSyncId,
+                digest: sourceDigest,
+              });
+              if (
+                rows.some((row) => row.metric === metric && row.label !== null)
+              ) {
+                const primary = resources.find(
+                  ({ id }) => id === metric.split(".")[0],
+                );
+                if (
+                  primary &&
+                  (
+                    await deps.authorizer.authorize(principal, "describe", [
+                      primary,
+                    ])
+                  )[0] === true
+                )
+                  personalDetail.add(metric);
+              }
+            }
+          }
+          const current =
+            allowed.size === 0
+              ? null
+              : (
+                  await pool.query<{ id: string; git_sha: string }>(
+                    CURRENT_CATALOG,
+                  )
+                ).rows[0];
+          for (const row of rows)
+            if (
+              row.withheld ||
+              (row.label !== null && !personalDetail.has(row.metric)) ||
+              row.catalog_sync_id === null ||
+              current?.git_sha !== deps.gitSha ||
+              row.catalog_sync_id !== current.id ||
+              row.catalog_sync_id !== allowed.get(row.metric)?.generation ||
+              row.semantic_source_digest !== allowed.get(row.metric)?.digest
+            )
+              Object.assign(row, {
+                group: {},
+                value: null,
+                change: null,
+                withheld: true,
+                follow_up: null,
+                follow_up_type: null,
+              });
+          // A notification shows its value only while every policy tag it
+          // shows in the clear may still be unmasked by its reader.
+          const masked = await maskedNow(
+            deps.authorizer,
+            principal,
+            rows.filter((row) => !row.withheld),
+          );
+          for (const row of rows)
+            if (
+              !row.withheld &&
+              row.unmasked_tags.some((tag) => masked.has(tag))
+            )
+              Object.assign(row, {
+                group: {},
+                value: null,
+                change: null,
+                withheld: true,
+                follow_up: null,
+                follow_up_type: null,
+              });
+          const count = await pool.query<{ count: number }>(
+            "select count(*)::int as count from notification where recipient_user_id=$1 and inbox_visible and read_at is null and ($2::text[] is null or metric=any($2::text[])) and ($3::boolean or personal_rule_id is null)",
+            [principal.id, metrics ?? null, !principal.impersonation],
+          );
+          const page = rows.filter((row) => listed.indexOf(row) < 50);
+          const explainableTypes = new Set(
+            page
+              .filter((row) => !row.withheld && row.can_explain)
+              .map((row) => row.follow_up_type),
+          );
+          const candidates = principal.impersonation
+            ? []
+            : (deps.actions ?? []).filter(
+                ({ target }) =>
+                  "records" in target &&
+                  "explanation" in target &&
+                  target.explanation !== undefined &&
+                  explainableTypes.has(target.records),
+              );
+          const grants = await authorizeInChunks(
+            deps.authorizer,
+            principal,
+            "run",
+            candidates.map(actionResource),
+          );
+          const alerts = new Map(
+            page
+              .map((row) => {
+                const { label, ...stored } = notificationShape
+                  .extend({
+                    label: z.string().nullable(),
+                    created_at: z.date(),
+                    read_at: z.date().nullable(),
+                  })
+                  .parse(row);
+                const action =
+                  !row.withheld && row.can_explain
+                    ? candidates.find(
+                        ({ target }, index) =>
+                          grants[index] === true &&
+                          "records" in target &&
+                          target.records === row.follow_up_type,
+                      )
+                    : undefined;
+                // A team alert's label describes its dataset to every member, so it
+                // goes the moment this reader can no longer describe that dataset.
+                const describable =
+                  typeof row.team !== "string" ||
+                  personalDetail.has(row.metric);
+                return {
+                  ...stored,
+                  ...(label !== null && describable && { label }),
+                  ...(action && {
+                    follow_up_action: {
+                      name: action.name,
+                      label: action.label,
+                    },
+                  }),
+                  created_at: stored.created_at.toISOString(),
+                  read_at: stored.read_at?.toISOString() ?? null,
+                };
+              })
+              .map((notice) => [notice.id, notice]),
+          );
+          const notifications = listed.slice(0, 50).map((row) => {
+            const alert = alerts.get(row.id as string);
+            if (alert) return alert;
+            const visible =
+              row.question_id !== null && visibleQuestions.has(row.question_id);
+            return questionNotificationShape.parse({
+              kind: "question",
+              id: row.id,
+              event: row.question_event,
+              question_id: row.question_id,
+              title: visible ? row.question_title : null,
+              resource_label: visible ? row.question_label : null,
+              withheld: !visible,
+              link: row.link,
+              created_at: (row.created_at as Date).toISOString(),
+              read_at: (row.read_at as Date | null)?.toISOString() ?? null,
+            });
+          });
+          const counted = count.rows[0];
+          if (!counted) throw new Error("Missing inbox count");
+          return {
+            answer: {
+              notifications,
+              unread_count: counted.count,
+              next_cursor:
+                listed.length > 50 ? (notifications.at(-1)?.id ?? null) : null,
+            },
+            rows: notifications.length,
+          };
+        },
+        requestId,
+      );
+    },
+    async count(principal: Principal, requestId?: string) {
+      person(principal);
+      return auditedRead(
+        deps.audit,
+        "notifications",
+        principal,
+        principal.id,
+        async () => {
+          const { rows } = await pool.query<{ unread_count: number }>(
+            "select count(*)::int as unread_count from notification where recipient_user_id=$1 and inbox_visible and read_at is null and ($2::boolean or personal_rule_id is null)",
+            [principal.id, !principal.impersonation],
+          );
+          if (!rows[0]) throw new Error("Missing inbox count");
+          return { answer: rows[0], rows: 1 };
+        },
+        requestId,
+      );
+    },
+    async readAll(principal: Principal, requestId: string) {
+      person(principal, true);
+      const { rows } = await pool
+        .query<{ read: boolean }>(
+          "select notification_read($1,null,$2,$3,$4) as read",
+          [principal.id, requestId, principal.via, principal.roles],
+        )
+        .catch((cause: unknown) => {
+          throw unavailable(cause);
+        });
+      if (!rows[0]?.read) throw unavailable();
+      return { read: true };
+    },
+    async read(principal: Principal, id: string, requestId: string) {
+      person(principal, true);
+      const { rows } = await pool.query<{ read: boolean }>(
+        "select notification_read($1,$2,$3,$4,$5) as read",
+        [principal.id, id, requestId, principal.via, principal.roles],
+      );
+      if (!rows[0]?.read) throw notFound("not_found");
+      return { read: true };
+    },
+  };
+}
+
+export function createAlertChecks(deps: {
+  pool: pg.Pool;
+  gitSha: string;
+  listener: () => Promise<pg.PoolClient>;
+  rules: readonly CatalogAlertRule[];
+  notificationChannels?: readonly string[];
+  alerts: Pick<ReturnType<typeof createAlertService>, "evaluate"> &
+    Partial<Pick<ReturnType<typeof createAlertService>, "evaluatePersonal">>;
+  owners: MetricOwners;
+  datasets: DatasetCatalog;
+  authorizer: Authorizer;
+  audit: AuditLog;
+  records: RecordStore;
+  logger: Logger;
+  now?: () => Date;
+}) {
+  type Notice = {
+    recipient: string;
+    email: string;
+    rule: string;
+    severity: CatalogAlertRule["severity"];
+    metric: string;
+    period: string;
+    group: Record<string, string | boolean | null>;
+    value: string | null;
+    change: number | null;
+    withheld: boolean;
+    link: string;
+    follow_up: string | null;
+    /** The policy tags the notice shows in the clear, kept with the notification. */
+    unmasked_tags: string[];
+  };
+  async function recipients(check: string, owners?: readonly string[]) {
+    const { rows } = await deps.pool.query<{ id: string; email: string }>(
+      'select id,email from "user" where not banned and ($1::text[] is null or id=any($1)) order by id',
+      [owners ?? null],
+    );
+    const people = [];
+    let failures = 0;
+    for (const user of rows) {
+      try {
+        const grant = await databaseRolesForUser(deps.pool, user.id);
+        if (grant && grant.roles.length) people.push({ ...user, grant });
+      } catch (error) {
+        failures++;
+        failure(check, "recipient", error);
+      }
+    }
+    return { people, failures, followed: new Map<string, Set<string>>() };
+  }
+  type Recipients = Awaited<ReturnType<typeof recipients>>;
+  function failure(check: string, rule: string, error: unknown) {
+    deps.logger.error("Alert operation failed", {
+      check_id: check,
+      rule,
+      error: error instanceof Error ? error.name : typeof error,
+    });
+  }
+  async function evaluate(
+    rule: CatalogAlertRule,
+    check: string,
+    asOf: Date,
+    recipients: Recipients,
+    preview?: Principal,
+    personal?: { owner: string },
+    team?: { id: string; role: string },
+  ): Promise<{
+    notices: Notice[];
+    evaluated: number;
+    failures: number;
+    catalogSyncId: string | null;
+    sourceDigest: string | null;
+    rowScoped: boolean;
+  }> {
+    const metric = `${rule.metric.dataset}.${rule.metric.metric}`;
+    let { people } = recipients;
+    if (team) {
+      const muted = await deps.pool.query<{ user_id: string }>(
+        "select user_id from team_alert_mute where rule_id=$1",
+        [team.id],
+      );
+      const excluded = new Set(muted.rows.map((row) => row.user_id));
+      people = people.filter(
+        (user) =>
+          user.grant.roles.includes(team.role) && !excluded.has(user.id),
+      );
+    }
+    let candidates: Set<string>;
+    let roles: string[];
+    const named = new Set<string>();
+    if (personal) {
+      candidates = new Set([personal.owner]);
+      roles = [];
+    } else {
+      const followed = rule.notify.filter(
+        (name): name is "owner" | "followers" =>
+          name === "owner" || name === "followers",
+      );
+      const key = JSON.stringify([metric, followed]);
+      candidates = recipients.followed.get(key) ?? new Set();
+      if (!recipients.followed.has(key)) {
+        candidates = new Set(
+          await deps.owners.recipients(metric, followed, true),
+        );
+        recipients.followed.set(key, candidates);
+      }
+      roles = [];
+      for (const target of rule.notify) {
+        if (target === "owner" || target === "followers") continue;
+        if (target.startsWith("person:"))
+          named.add(target.slice("person:".length));
+        else roles.push(target);
+      }
+    }
+    const {
+      resources,
+      catalogSyncId,
+      sourceDigest,
+      rowScoped,
+      calculationDigest,
+    } = await metricResources(deps.pool, deps.datasets, metric, deps.gitSha);
+    if (calculationDigest === null)
+      return {
+        notices: [],
+        evaluated: 0,
+        failures: resources.length ? 1 : 0,
+        catalogSyncId,
+        sourceDigest,
+        rowScoped,
+      };
+    let evaluated = 0;
+    let failures = 0;
+    const notices: Notice[] = [];
+    const denied: typeof people = [];
+    const triggered = new Map<string, Notice>();
+    for (const user of people) {
+      const grant = user.grant;
+      const viaOwnerFollowerOrRole =
+        candidates.has(user.id) ||
+        roles.some((role) => grant.roles.includes(role));
+      if (!viaOwnerFollowerOrRole && !named.has(user.id)) continue;
+      const principal: Principal = {
+        ...grant,
+        id: user.id,
+        kind: "person",
+        via: preview ? "alert_test" : "alert_check",
+        ...(preview
+          ? { alert_test: { actor: preview, request_id: check } }
+          : {}),
+        client_id: check,
+      };
+      try {
+        let allowed = false;
+        try {
+          await auditedRead(
+            deps.audit,
+            "alert_check_recipient",
+            principal,
+            rule.name,
+            async () => {
+              if (
+                !(
+                  await authorizeInChunks(
+                    deps.authorizer,
+                    principal,
+                    "query",
+                    resources,
+                  )
+                ).every(Boolean)
+              )
+                throw notFound("not_found");
+              return { answer: true, rows: 0 };
+            },
+          );
+          allowed = true;
+        } catch (error) {
+          if (!(error instanceof ServiceError && error.status === 404))
+            throw error;
+        }
+        if (!allowed) {
+          if (viaOwnerFollowerOrRole) denied.push(user);
+          continue;
+        }
+        evaluated++;
+        const shown = new Set<string>();
+        const answers =
+          personal || team
+            ? await deps.alerts.evaluatePersonal?.(
+                principal,
+                personal?.owner ?? user.id,
+                rule,
+                asOf,
+                calculationDigest,
+                shown,
+              )
+            : await deps.alerts.evaluate(
+                principal,
+                [rule.name],
+                asOf,
+                undefined,
+                calculationDigest,
+                shown,
+              );
+        if (!answers) throw new Error("Personal alert evaluator unavailable");
+        // Each recipient's values come from their own query, masked for them.
+        // A metric masked for this recipient evaluates to null and never
+        // triggers, and a query masking refused, on a breakdown dimension
+        // for one, has no groups at all. Either way they are told as a
+        // recipient without access is, with the value withheld, never the
+        // real value another recipient saw.
+        if (
+          viaOwnerFollowerOrRole &&
+          answers.some((answer) =>
+            answer.masked_fields?.some(
+              (entry) => entry.field === metric || entry.mask === undefined,
+            ),
+          )
+        )
+          denied.push(user);
+        for (const answer of answers)
+          for (const group of answer.groups.filter(
+            (group) => group.triggered,
+          )) {
+            const notice: Notice = {
+              recipient: user.id,
+              email: user.email,
+              rule: rule.name,
+              severity: rule.severity,
+              metric,
+              period: answer.period.start,
+              group: rowScoped ? {} : group.by,
+              value: rowScoped ? null : group.value,
+              change: rowScoped ? null : group.change,
+              withheld: rowScoped,
+              link: `/catalog/metrics/${rule.metric.dataset}/${rule.metric.metric}`,
+              follow_up: null,
+              unmasked_tags: rowScoped ? [] : [...shown].sort(),
+            };
+            if (rowScoped && triggered.has(user.id)) continue;
+            notices.push(notice);
+            triggered.set(
+              rowScoped
+                ? user.id
+                : JSON.stringify(Object.entries(group.by).sort()),
+              notice,
+            );
+          }
+      } catch (error) {
+        failures++;
+        failure(check, rule.name, error);
+      }
+    }
+    if (personal || team || rowScoped || triggered.size === 0)
+      return {
+        notices,
+        evaluated,
+        failures,
+        catalogSyncId,
+        sourceDigest,
+        rowScoped,
+      };
+    const first = triggered.values().next().value;
+    if (!first) throw new Error("Missing triggered alert");
+    for (const user of denied)
+      notices.push({
+        ...first,
+        recipient: user.id,
+        email: user.email,
+        group: {},
+        value: null,
+        change: null,
+        withheld: true,
+        follow_up: null,
+        unmasked_tags: [],
+      });
+    return {
+      notices,
+      evaluated,
+      failures,
+      catalogSyncId,
+      sourceDigest,
+      rowScoped,
+    };
+  }
+  async function drain() {
+    const client = await deps.pool.connect();
+    let locked = false;
+    try {
+      locked =
+        (
+          await client.query<{ locked: boolean }>(
+            "select pg_try_advisory_lock(hashtextextended('alert_check_worker',0)) as locked",
+          )
+        ).rows[0]?.locked === true;
+      if (!locked) return;
+      const { rows } = await client.query<{
+        id: string;
+        datasets: string[];
+        requested_at: Date;
+        personal_rule_id: string | null;
+        team_rule_id: string | null;
+      }>(
+        "select id,datasets,requested_at,personal_rule_id,team_rule_id from alert_check where status='pending' order by requested_at,id limit 20",
+      );
+      for (const check of rows) {
+        let evaluated = 0;
+        let failures = 0;
+        const deliveries: {
+          rule: CatalogAlertRule;
+          notice: Notice;
+          id: string;
+        }[] = [];
+        try {
+          const personal = check.team_rule_id
+            ? []
+            : await personalAlertRows(deps.pool, {
+                datasets: check.datasets,
+                target: check.personal_rule_id,
+              });
+          const teams = check.personal_rule_id
+            ? []
+            : await teamAlertRows(
+                deps.pool,
+                check.datasets,
+                check.team_rule_id,
+              );
+          const boundOwner =
+            check.personal_rule_id !== null ? personal[0]?.owner : undefined;
+          if (check.personal_rule_id !== null && boundOwner === undefined) {
+            await client.query(
+              "update alert_check set status='passed',finished_at=now() where id=$1",
+              [check.id],
+            );
+            continue;
+          }
+          const configured =
+            check.personal_rule_id === null && check.team_rule_id === null
+              ? deps.rules
+                  .filter((rule) =>
+                    check.datasets.includes(rule.metric.dataset),
+                  )
+                  .map((rule) => ({
+                    rule,
+                    personal: undefined,
+                    team: undefined,
+                  }))
+              : [];
+          const resolved = await recipients(
+            check.id,
+            configured.length > 0 || teams.length > 0
+              ? undefined
+              : personal.map(({ owner }) => owner),
+          );
+          failures += resolved.failures;
+          for (const { rule, personal: scoped, team } of [
+            ...configured,
+            ...personal.map((entry) => ({
+              rule: entry.rule,
+              personal: entry,
+              team: undefined,
+            })),
+            ...teams.map((entry) => ({
+              rule: entry.rule,
+              personal: undefined,
+              team: entry,
+            })),
+          ]) {
+            try {
+              const result = await evaluate(
+                rule,
+                check.id,
+                check.requested_at,
+                resolved,
+                undefined,
+                scoped,
+                team,
+              );
+              evaluated += result.evaluated;
+              failures += result.failures;
+              for (const notice of result.notices) {
+                try {
+                  const applied = await client.query<{ id: string | null }>(
+                    "select notification_queue(notification_apply($1,$2,$3),$4) as id",
+                    [
+                      check.id,
+                      notice.recipient,
+                      JSON.stringify({
+                        ...notice,
+                        ...(scoped && {
+                          personal_rule_id: scoped.id,
+                          personal_alert_revision: scoped.revision,
+                        }),
+                        ...(team && {
+                          team_rule_id: team.id,
+                          team_alert_revision: team.revision,
+                        }),
+                        catalog_sync_id: result.catalogSyncId,
+                        semantic_source_digest: result.sourceDigest,
+                        row_scope_subject: result.rowScoped
+                          ? notice.recipient
+                          : null,
+                      }),
+                      deps.notificationChannels ?? ["inbox"],
+                    ],
+                  );
+                  const id = applied.rows[0]?.id;
+                  if (id) deliveries.push({ rule, notice, id });
+                } catch (error) {
+                  failures++;
+                  failure(check.id, rule.name, error);
+                }
+              }
+            } catch (error) {
+              failures++;
+              failure(check.id, rule.name, error);
+            }
+          }
+          // A refused follow-up must never suppress a notification or another rule.
+          const opened = new Map<string, string | null>();
+          for (const { rule, notice, id: notificationId } of deliveries) {
+            if (!rule.follow_up || notice.withheld) continue;
+            const key = JSON.stringify([
+              rule.name,
+              notice.period,
+              Object.entries(notice.group).sort(),
+            ]);
+            if (opened.has(key) && opened.get(key) === null) continue;
+            try {
+              let id = opened.get(key);
+              if (!id) {
+                opened.set(key, null);
+                const { rows } = await deps.pool.query<{ id: string }>(
+                  'select u.id from metric_owner o join "user" u on public.access_fold(u.email)=o.email where o.metric_key=$1 and not u.banned order by u.id limit 1',
+                  [notice.metric],
+                );
+                const created = await deps.records.openAlertFollowUp(
+                  check.id,
+                  rule.name,
+                  notice.period,
+                  notice.group,
+                  rule.follow_up.records,
+                  rule.metric.metric,
+                  rows[0]?.id ?? null,
+                );
+                if (!created) throw new Error("Missing follow-up id");
+                id = created;
+                opened.set(key, id);
+              }
+              const attached = await client.query<{ attached: boolean }>(
+                "select notification_attach_follow_up($1,$2,$3) as attached",
+                [check.id, notificationId, id],
+              );
+              if (!attached.rows[0]?.attached)
+                throw new Error("Follow-up attachment refused");
+            } catch (error) {
+              failures++;
+              failure(check.id, rule.name, error);
+            }
+          }
+        } catch (error) {
+          failures++;
+          failure(check.id, "recipients", error);
+        }
+        await client.query(
+          "update alert_check set status=$2,finished_at=now(),evaluated=$3,failures=$4 where id=$1",
+          [check.id, failures ? "failed" : "passed", evaluated, failures],
+        );
+      }
+    } finally {
+      if (locked) {
+        try {
+          await client.query(
+            "select pg_advisory_unlock(hashtextextended('alert_check_worker',0))",
+          );
+        } catch (error) {
+          client.release(true);
+          throw error;
+        }
+      }
+      client.release();
+    }
+  }
+  let stopped = true;
+  let timer: ReturnType<typeof setInterval> | undefined;
+  let listener: pg.PoolClient | undefined;
+  let running: Promise<void> | undefined;
+  const listenerError = (error: Error) => {
+    const failed = listener;
+    listener = undefined;
+    failed?.removeListener("notification", wake);
+    failed?.release(true);
+    deps.logger.error("Alert listener failed; scan remains active", {
+      error: error.name,
+    });
+  };
+  const wake = () => {
+    if (stopped) return;
+    running ??= drain()
+      .catch((error: unknown) => {
+        deps.logger.error("Alert scan failed", {
+          error: error instanceof Error ? error.name : typeof error,
+        });
+      })
+      .finally(() => {
+        running = undefined;
+      });
+  };
+  return {
+    drain,
+    async test(
+      principal: Principal,
+      requestId: string,
+      name: string,
+      as?: string,
+    ) {
+      return auditedRead(
+        deps.audit,
+        "alert_test",
+        {
+          ...principal,
+          via: "alert_test",
+          alert_test: { actor: principal, request_id: requestId },
+        },
+        name,
+        async () => {
+          if (
+            principal.impersonation ||
+            !(await deps.authorizer.hasAdminPermission(principal, [
+              "test_alerts",
+            ]))
+          )
+            throw new ServiceError(
+              403,
+              "forbidden",
+              "Only an admin can test an alert rule.",
+            );
+          const rule = deps.rules.find((rule) => rule.name === name);
+          if (!rule) throw notFound("not_found");
+          const resolved = await recipients(requestId);
+          const result = await evaluate(
+            rule,
+            requestId,
+            deps.now?.() ?? new Date(),
+            resolved,
+            principal,
+          );
+          const {
+            resources: asked,
+            catalogSyncId,
+            rowScoped,
+            calculationDigest,
+          } = await metricResources(
+            deps.pool,
+            deps.datasets,
+            `${rule.metric.dataset}.${rule.metric.metric}`,
+            deps.gitSha,
+          );
+          let allowed =
+            !rowScoped &&
+            result.catalogSyncId !== null &&
+            catalogSyncId === result.catalogSyncId &&
+            asked.length > 0 &&
+            (
+              await authorizeInChunks(
+                deps.authorizer,
+                principal,
+                "query",
+                asked,
+              )
+            ).every(Boolean);
+          const {
+            rows: [current],
+          } = await deps.pool.query<{ id: string; git_sha: string }>(
+            CURRENT_CATALOG,
+          );
+          allowed =
+            allowed &&
+            current?.id === catalogSyncId &&
+            current.git_sha === deps.gitSha;
+          // A recipient's value reaches the admin only while every policy tag
+          // it shows in the clear may be unmasked by the admin too.
+          const maskedForActor = await maskedNow(
+            deps.authorizer,
+            principal,
+            result.notices,
+          );
+          const unique = new Map<string, Notice>();
+          for (const notice of result.notices) {
+            if (
+              (result.rowScoped || rowScoped) &&
+              (!result.rowScoped ||
+                !rowScoped ||
+                !calculationDigest ||
+                calculationDigest !== result.sourceDigest ||
+                notice.recipient !== principal.id ||
+                result.catalogSyncId !== current?.id ||
+                current.git_sha !== deps.gitSha)
+            )
+              continue;
+            const item =
+              allowed &&
+              !notice.unmasked_tags.some((tag) => maskedForActor.has(tag))
+                ? notice
+                : {
+                    ...notice,
+                    withheld: true,
+                    value: null,
+                    change: null,
+                    group: {},
+                    follow_up: null,
+                    unmasked_tags: [],
+                  };
+            unique.set(
+              JSON.stringify([
+                item.recipient,
+                item.rule,
+                item.period,
+                item.group,
+              ]),
+              item,
+            );
+          }
+          // The tags stay with the stored notification; the preview names none.
+          const notifications = [...unique.values()].map(withoutTags);
+          return {
+            answer: {
+              failures: result.failures + resolved.failures,
+              notifications:
+                as === undefined
+                  ? notifications
+                  : notifications.filter(
+                      (item) => item.email.toLowerCase() === as.toLowerCase(),
+                    ),
+            },
+            rows: 0,
+          };
+        },
+        requestId,
+      );
+    },
+    async start() {
+      if (!stopped) return;
+      listener = await deps.listener();
+      listener.on("notification", wake);
+      listener.once("error", listenerError);
+      try {
+        await listener.query("listen alert_check");
+      } catch (error) {
+        const failed = listener;
+        listener = undefined;
+        failed.removeListener("notification", wake);
+        failed.removeListener("error", listenerError);
+        failed.release(true);
+        throw error;
+      }
+      stopped = false;
+      timer = setInterval(wake, 1000);
+      wake();
+    },
+    async stop() {
+      stopped = true;
+      clearInterval(timer);
+      timer = undefined;
+      await running;
+      const client = listener;
+      listener = undefined;
+      if (client) {
+        client.removeListener("notification", wake);
+        client.removeListener("error", listenerError);
+        let broken = true;
+        try {
+          await client.query("unlisten alert_check");
+          broken = false;
+        } finally {
+          client.release(broken);
+        }
+      }
+    },
+  };
+}

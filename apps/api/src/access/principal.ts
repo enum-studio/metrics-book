@@ -1,0 +1,90 @@
+/** The credential a download follows after its bearer has left the request. */
+export type Connection =
+  | { kind: "session"; id: string }
+  | { kind: "api_key"; id: string }
+  | {
+      kind: "oauth";
+      id: string;
+      sessionId: string;
+      issuedAt: number;
+      expiresAt: number;
+    }
+  | { kind: "key_pair"; id: string; expiresAt: number };
+
+/** Who is calling, and through which door. */
+export type Principal = {
+  kind: "person" | "service_account" | "anonymous";
+  /** The user id, the service account name, or "anonymous". */
+  id: string;
+  /** Resolved on every request, never kept in a token or session. */
+  roles: string[];
+  /** Assigned values used by Cerbos policies and declared semantic row rules. */
+  attributes: Record<string, string[]>;
+  via:
+    | "browser"
+    | "mcp"
+    | "api"
+    | "cli"
+    | "download_link"
+    | "alert_check"
+    | "alert_test";
+  /** OAuth client for mcp and cli, or the check id for alert_check. */
+  client_id: string | null;
+  /**
+   * The browser session that approved the token, for mcp and cli tokens, so an
+   * audited query traces back to it. Absent for a session or a service account.
+   */
+  sid?: string;
+  scopes?: readonly string[];
+  /** The verified single-role preview token records the inputs of metadata responses. */
+  observePreviewCatalog?: (datasets: string[]) => Promise<void>;
+  /** A short, read-only export renderer; never a browser or write credential. */
+  page_export?: {
+    id: string;
+    catalog_datasets: string[];
+    query_datasets: string[];
+    row_scopes: Record<string, string | null>;
+    alert_sources: Record<string, string>;
+    alert_receipts?: Record<string, string>;
+    record_sources: Record<string, string[]>;
+    attachment_sources?: Record<string, Record<string, string[]>>;
+    alert_rules: string[];
+    reference_date: string;
+    conditions: { dataset: string; condition: string }[];
+  };
+  /** Internal alert preview context; credentials never populate it. */
+  alert_test?: { actor: Principal; request_id: string };
+  connection?: Connection;
+  impersonation?: {
+    id: string;
+    actor_person_id: string;
+    actor_session_id: string;
+    expires_at: string;
+  };
+};
+
+/**
+ * Whether the caller is a person signed in through `mb`, the first-party CLI:
+ * an OAuth token issued to the fixed `mb-cli` client and presented to the
+ * API. Another OAuth client, an API key or MCP is not `mb`.
+ */
+export function viaMbCli(principal: Principal): boolean {
+  const connection = principal.connection;
+  return (
+    principal.kind === "person" &&
+    principal.via === "api" &&
+    principal.client_id === "mb-cli" &&
+    connection?.kind === "oauth" &&
+    connection.id === "mb-cli"
+  );
+}
+
+/** The original sign-in behind a browser or delegated person credential. */
+export function session(principal: Principal): string | null {
+  const connection = principal.connection;
+  return connection?.kind === "session"
+    ? connection.id
+    : connection?.kind === "oauth"
+      ? connection.sessionId
+      : null;
+}

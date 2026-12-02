@@ -1,0 +1,246 @@
+import json
+import os
+import shlex
+import subprocess
+import sys
+from collections.abc import Callable
+from dataclasses import asdict, replace
+from pathlib import Path
+from typing import Annotated
+
+import typer
+
+from metrics_book.brand.assets import ensure_inside, safe_remove
+from metrics_book.commands import DryRunOption, JsonOption, project_unusable
+from metrics_book.output import codes
+from metrics_book.output.dry_run import (
+    compare,
+    files_under,
+    preview,
+)
+from metrics_book.output.dry_run import (
+    contents as file_contents,
+)
+from metrics_book.output.refusal import RefusalError, refuse
+from metrics_book.output.result import Result, emit, filesystem, refusing
+from metrics_book.project import ProjectError, find_root
+from metrics_book.upgrade import UpgradeOutcome, apply_upgrade, plan_upgrade
+from metrics_book.upgrade.files import interruptions, write_changes
+
+CheckRunner = Callable[[Path], tuple[int, str]]
+
+
+def real_check(root: Path) -> tuple[int, str]:
+    lock = root / "transform/package-lock.yml"
+    existed = lock.exists()
+    try:
+        completed = subprocess.run(
+            [sys.executable, "-m", "metrics_book", "check", "--all", "--json"],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            check=False,
+            stdin=subprocess.DEVNULL,
+        )
+        return completed.returncode, completed.stdout
+    finally:
+        if not existed and lock.exists():
+            safe_remove(root, lock)
+
+
+def run_upgrade(
+    root: Path, version: str, *, dry_run: bool, check_runner: CheckRunner
+) -> Result:
+    plan = plan_upgrade(root, version)
+    root = find_root(root)
+    before = file_contents(root)
+    contents: dict[str, bytes] = {}
+
+    def apply(copy: Path) -> UpgradeOutcome:
+        def remap(text: str) -> str:
+            return text.replace(str(copy) + "/", "")
+
+        try:
+            outcome = apply_upgrade(copy, plan)
+            for path in copy.rglob("*"):
+                if path.is_symlink():
+                    relative = path.relative_to(copy)
+                    original = root / relative
+                    if not original.is_symlink() or os.readlink(
+                        original
+                    ) != os.readlink(path):
+                        ensure_inside(copy, path)
+            contents.update(
+                {
+                    name: path.read_bytes()
+                    for name, path in files_under(copy).items()
+                    if not path.is_symlink()
+                }
+            )
+            return outcome
+        except RefusalError as error:
+            raise RefusalError(
+                [
+                    replace(
+                        item,
+                        field=remap(item.field),
+                        value=remap(item.value)
+                        if isinstance(item.value, str)
+                        else item.value,
+                        rule=remap(item.rule),
+                        suggestion=remap(item.suggestion)
+                        if item.suggestion
+                        else item.suggestion,
+                    )
+                    for item in error.refusals
+                ],
+                remap(str(error)),
+                error.exit_code,
+                details=error.details,
+            ) from error
+        except OSError as error:
+            raise OSError(
+                error.errno, error.strerror, remap(str(error.filename))
+            ) from error
+
+    with interruptions():
+        outcome, changed, diff = preview(root, apply)
+    added = sorted(set(contents) - before.keys())
+    undo = ["git restore --worktree -- ."]
+    if added:
+        undo.append(shlex.join(["git", "clean", "-fx", "--", *added]))
+    details: dict[str, object] = {
+        "dry_run": dry_run,
+        "diff": diff,
+        "changelog": [asdict(entry) for entry in plan.changelog],
+        "migrations": list(plan.migrations),
+        "kept": list(outcome.kept),
+        "undo": undo,
+    }
+    try:
+        write_changes(root, changed, contents, dry_run=dry_run)
+    except (OSError, RefusalError) as failure:
+        actual = compare(before, file_contents(root))[0]
+        if isinstance(failure, OSError):
+            failure = filesystem(failure)
+        return Result(
+            changed=actual,
+            refusals=tuple(failure.refusals),
+            details={**details, **failure.details},
+        )
+    if dry_run:
+        return Result(changed=changed, details=details)
+    try:
+        with interruptions():
+            status, stdout = check_runner(root)
+    except RefusalError as failure:
+        return Result(
+            changed=compare(before, file_contents(root))[0],
+            refusals=tuple(failure.refusals),
+            details={**details, **failure.details},
+        )
+    except (OSError, UnicodeError) as failure:
+        actual = compare(before, file_contents(root))[0]
+        refused = refuse(
+            codes.UPGRADE_CHECK_FAILED,
+            "the check runner completes and returns JSON",
+            field="check",
+            value=type(failure).__name__,
+            suggestion="fix the check runner or run the undo commands",
+        )
+        return Result(changed=actual, refusals=tuple(refused.refusals), details=details)
+    actual = compare(before, file_contents(root))[0]
+    try:
+        check = json.loads(stdout)
+        if not isinstance(check, dict):
+            raise ValueError("check output must be a JSON object")
+    except ValueError:
+        error = refuse(
+            codes.UPGRADE_CHECK_FAILED,
+            "mb check returns a JSON object",
+            field="check.stdout",
+            value=f"{len(stdout)} characters of invalid output",
+            suggestion="fix the check runner, then run mb check --all --json",
+        )
+        return Result(changed=actual, refusals=tuple(error.refusals), details=details)
+    if status:
+        error = refuse(
+            codes.UPGRADE_CHECK_FAILED,
+            "mb check --all passes",
+            field="check.exit_code",
+            value=status,
+            suggestion="Fix what the check names and commit, or undo with: "
+            + " && ".join(undo),
+        )
+        return Result(
+            changed=actual,
+            refusals=tuple(error.refusals),
+            details={**details, "check": check},
+        )
+    return Result(changed=actual, details=details)
+
+
+@refusing(
+    "upgrade",
+    (
+        codes.PROJECT_UNUSABLE,
+        codes.SYMLINK,
+        codes.OUTSIDE_PROJECT,
+        codes.UPGRADE_VERSION_INVALID,
+        codes.UPGRADE_DIRTY_TREE,
+        codes.UPGRADE_MB_VERSION_MISMATCH,
+        codes.UPGRADE_DOWNGRADE,
+        codes.UPGRADE_FORMAT_AHEAD,
+        codes.UPGRADE_NO_MIGRATION,
+        codes.UPGRADE_CHANGELOG_MISSING,
+        codes.UPGRADE_MIGRATION_FAILED,
+        codes.UPGRADE_CHECK_FAILED,
+        codes.CONVENTIONS_INVALID,
+        codes.CONVENTIONS_UNKNOWN,
+        codes.CONVENTIONS_FIXED,
+        codes.CONVENTIONS_CONFLICT,
+        codes.CONVENTIONS_EXCEPTION_INVALID,
+    ),
+)
+def command(
+    version: Annotated[str, typer.Argument(help="The installed mb's core version.")],
+    dry_run: DryRunOption = False,
+    json_output: JsonOption = False,
+) -> None:
+    """Move this project to VERSION, refresh managed files and run mb check --all.
+
+    Start with a clean git tree and mb at VERSION. Edited agent configs are kept
+    and listed in kept. A failed check leaves the changes for you to fix and commit.
+    Missing monitoring textfile ignores are appended to .gitignore, preserving edits.
+    An edited .gitignore has its legacy unanchored target/, dbt_packages/ and logs/
+    lines anchored to transform/, shown in the --dry-run diff.
+    Never commits. A dry run shows the diff and changelog and runs no check.
+    Files are staged before installation. SIGINT and SIGTERM during installation
+    are deferred through cleanup. The upgrade stays installed and stops before
+    the check: run mb check --all --json, then review and commit or undo.
+    SIGKILL and power loss cannot be caught. Git shows what changed afterward.
+    To undo, run the commands in the top-level undo list. It restores tracked
+    files and removes only files this upgrade added.
+
+    Example: mb upgrade 0.1.0 --dry-run --json
+    """
+    try:
+        result = run_upgrade(
+            Path(os.environ.get("PROJECT_ROOT", Path.cwd())),
+            version,
+            dry_run=dry_run,
+            check_runner=real_check,
+        )
+    except ProjectError as error:
+        raise project_unusable(error) from error
+    entries = result.details["changelog"]
+    assert isinstance(entries, list)
+    text = "\n".join(str(entry["text"]) for entry in entries)
+    text += (
+        str(result.details["diff"])
+        if dry_run
+        else "\nReview and commit the upgrade changes."
+    )
+    if not result.ok and not json_output and entries:
+        typer.echo(text)
+    emit("upgrade", result, json_output=json_output, text=text)

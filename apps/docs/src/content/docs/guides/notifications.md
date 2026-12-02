@@ -1,0 +1,112 @@
+---
+title: Alerts and notifications
+description: Watch a metric, publish a shared alert, and choose when and where notifications arrive.
+---
+
+Use a personal alert to watch a metric for yourself. To alert a team or the metric's business owner, add a shared rule to the project repository. Both evaluate the last complete day, week or month after a successful data publish. Weeks follow the project's week start.
+
+## Watch a metric yourself
+
+Sign in and choose **Set up an alert** on a metric, Page or report. From a Page or report, choose which metric to watch. You can also start from **Settings > Alert rules**. Select **Personal alert**, choose a threshold or percentage change, and create the alert. It is active for your account as soon as you save it. Return to **Settings > Alert rules** to see or remove it.
+
+In a project with the ecommerce template, try the CLI with the qualified sales metric. The dry run shows the request locally. Remove `--dry-run` and run it with your own CLI sign-in to create the alert. The CLI uses `week`, `warning` and `prior_period` by default in this example.
+
+```bash
+mb alerts create ecommerce_sales.total_net_sales_excl_vat \
+  --label "Weekly net sales drop" --change=-10% --dry-run --json
+```
+
+Use `mb alerts list --json` to find an alert's ID and `mb alerts remove ALERT_ID --json` to stop it. Use **Inbox** or `mb inbox --unread --json` to read new alerts. An MCP client needs your optional `alerts:write` consent to create or remove one. [API and MCP reference](/docs/reference/api-and-mcp/)
+
+## Publish a shared rule
+
+Open **Settings > Alert rules**, choose **Shared rule** and set the metric, trigger, period, severity and recipients. Choose **Download YAML** and save it to `alerts/<rule_name>.yml` in your project. You can also write the file directly or draft it with the `draft_alert_rule` MCP tool.
+
+The ecommerce template ships `alerts/net_sales_down.yml`. It checks for a drop of at least 10% from the previous complete week and routes it to the person assigned as the sales metric's business owner.
+
+```yaml
+metric: total_net_sales_excl_vat
+when: { change: "-10%", against: prior_period }
+grain: week
+severity: warning
+notify: [owner]
+```
+
+Keep the template marker when working with the shipped file. For a new rule, use a lowercase name with underscores and a qualified `dataset.metric` key. Run `mb check` from the project root and deploy the reviewed Git change to activate it. For the example's recipient, assign an active person to `ecommerce_sales.total_net_sales_excl_vat`. [Metric ownership and catalog](/docs/guides/catalog/)
+
+| To change | Set |
+| --- | --- |
+| Trigger on a raw metric value | Use `when: { above: 1200 }` or `when: { below: 1200 }`. The threshold itself is excluded. |
+| Compare periods | Use a signed percentage with `against: prior_period` or `against: prior_year`. Use `+` for an increase, `-` for a drop or `±` for either direction. |
+| Alert outside an expected range | Use `when: { outside: expected }`. Set `expected.min` and `expected.max` for that qualified metric under `metrics` in `semantic/metric_values.yml`. Quote both decimals in the metric's raw units. The endpoints are included in the range. |
+| Check each group | Use dimensions from the same dataset, for example `by: [fct_orders_base__orders.channel]` for the net sales rule. Omit `by` to check the total. |
+| Change the period or severity | Use `grain: day`, `week` or `month` and `severity: info`, `warning` or `critical`. Both fields are required in YAML. |
+| Route to people | Add `owner`, `followers`, project role names or `person:<id>` to `notify`. Use `mb alerts recipients --json` to look up active people and roles. The web draft form offers the business owner, yourself and named people. |
+
+Each check runs with the recipient's dataset permissions. Reassigning the business owner changes who receives future owner-routed alerts. A withheld notice leaves out the metric value, change and group values.
+
+After deploying to a test instance, sign in as an administrator and preview the rule with the CLI. It evaluates the deployed definition for its recipients and writes audit rows only. Add `--as EMAIL` to see one recipient's preview. Check the reported failures as well as the triggered results.
+
+```bash
+mb alerts test net_sales_down --dry-run --json
+```
+
+To surface notices in a Page, add an `alerts` block and list the rule name under `rules`. The ecommerce Management overview uses this pattern for `net_sales_down` in **Needs attention**. Each signed-in reader sees their own available notices. [Build Pages and reports](/docs/guides/pages/)
+
+A shared rule can also declare `follow_up: { records: sales_follow_up, assign: owner }` once your project defines that record type. The type must attach to the metric and have a choice field named `status` with `open` and `done` options. Grant the core `alerts` principal write access to that type. An action with `target.explanation` can save a dated explanation and close the follow-up in one write.
+
+## Choose channels and delivery times
+
+**Settings > Notifications** controls your default channels and overrides for individual personal and shared rules. Inbox is the default. Email and Slack appear when the deployment enables them. Use your own browser or CLI sign-in to change your preferences.
+
+Defaults use UTC with quiet hours and daily digest off. Quiet hours defer email and Slack until the window ends. Daily digest groups external delivery at the chosen local hour, which defaults to 08:00. Inbox notices appear as they happen.
+
+Use the following preview after deploying the ecommerce rule. It reads your settings and shows the proposed change before saving. Remove `--dry-run` to apply it.
+
+```bash
+mb notifications settings --json
+mb notifications set --rule net_sales_down=inbox --quiet 22:00-07:00 \
+  --timezone Europe/Copenhagen --digest daily --digest-hour 8 --dry-run --json
+```
+
+Repeat `--channel` to set the default channels, or use `--channel none` to clear them. Use `--rule net_sales_down=none` to mute that rule or `--rule net_sales_down=default` to inherit defaults again. Set `--quiet off` or `--digest off` to reset those settings.
+
+## Enable email or Slack on a deployment
+
+Email and Slack are off in a new project. In `stack.yml`, enable the channels you intend to offer. Email uses Resend and requires a sender address authorized by that account. Slack sends a direct message after looking up the recipient's Metrics Book sign-in email. Install the Slack app in the workspace and use its bot OAuth token with `users:read`, `users:read.email` and `chat:write`. [Email lookup permissions](https://docs.slack.dev/reference/scopes/users.read.email/) [Message permissions](https://docs.slack.dev/reference/methods/chat.postMessage/)
+
+```yaml
+notifications:
+  email: true
+  email_from: alerts@example.com
+  slack: true
+```
+
+Add the declarations for the enabled channels to `secrets.yml`. A person supplies the values through the selected secrets provider. Use `mb secrets list --json` to confirm the jobs scope. [Choose and configure a secrets provider](/docs/deploy/#project-step-4)
+
+```yaml
+- name: NOTIFY__EMAIL__API_KEY
+  used_by: [jobs]
+  description: Resend API key for alert notifications
+  required: true
+  rotate_days: 90
+- name: NOTIFY__SLACK__TOKEN
+  used_by: [jobs]
+  description: Slack token for direct alert notifications
+  required: true
+  rotate_days: 90
+```
+
+Set `PUBLIC_BASE_URL` for jobs to the deployment's HTTPS origin so links in delivered messages resolve.
+
+For Compose with env or sops secrets, the operator previews role setup using the command below. Remove `--dry-run` to prepare the isolated sender login. Recreate Postgres with the generated override and your usual deployment configuration, then run the returned `activation_command` as the operator before restarting jobs. For a manually provisioned instance, the sender needs the `sync_grant_consumer` login via jobs' `SYNC_GRANT_DATABASE_URL`. [Delivery role setup](https://github.com/enum-studio/metrics-book/blob/main/docs/build/reverse_etl_roles.md#connection-actions-and-notifications)
+
+```bash
+mb secrets provision --host-env /etc/metrics-book/shop.env \
+  --compose-override /etc/metrics-book/shop.override.yml \
+  --enable-delivery --dry-run --json
+```
+
+On your test deployment, verify the channels appear under **Settings > Notifications**. Select one for a test account and use a known triggering rule to check actual delivery after publishing data. The alert dry run checks evaluation and permissions. Actual delivery verifies the provider and the recipient's address.
+
+Configure infrastructure alerts, such as disk and warehouse budget alerts, through the deployment's monitoring receiver. [Operating a deployment](/docs/guides/operating/#monitor-and-recover)

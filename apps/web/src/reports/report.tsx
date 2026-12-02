@@ -1,0 +1,215 @@
+import { type NumberBrand } from "@metrics-book/charts";
+import { queryOptions, useQuery } from "@tanstack/react-query";
+import { getRouteApi, Link } from "@tanstack/react-router";
+import { Fragment, useEffect, useRef, useState } from "react";
+import { ApiError } from "../api/client";
+import { words } from "../catalog/formula/formula";
+import { Breadcrumbs, TechnicalName } from "../shell/page";
+import { Sheet } from "../shell/shell";
+import { ErrorState, Loading } from "../shell/states";
+import { useRecordVisit } from "../home/record-visit";
+import { sentence } from "../shell/text";
+import { shownTheme, useShownTheme } from "../shell/theme";
+import { treeQuery } from "../api/catalog";
+import { MetricAlertAction } from "../settings/metric-alert-action";
+import {
+  loadReportDatasets,
+  definitionQuery,
+  reportQuery,
+  type Report,
+} from "./data";
+import { mountReport, type Datasets } from "./host";
+import "./reports.css";
+
+export function ReportFrame({
+  html,
+  brand,
+  datasets,
+  title,
+}: {
+  html: string;
+  brand: NumberBrand;
+  datasets: Datasets;
+  title: string;
+}) {
+  const frame = useRef<HTMLIFrameElement>(null);
+  const [loaded, setLoaded] = useState(false);
+  const [error, setError] = useState<Error>();
+  const theme = useShownTheme();
+  const mounted = useRef<ReturnType<typeof mountReport>>(undefined);
+  useEffect(() => {
+    if (!loaded) return;
+    const body = frame.current?.contentDocument?.body;
+    if (!body) {
+      setError(new Error("Report frame unavailable"));
+      return;
+    }
+    mounted.current = mountReport(
+      body,
+      html,
+      datasets,
+      shownTheme(),
+      title,
+      false,
+      brand,
+    );
+    return () => {
+      mounted.current?.unmount();
+      mounted.current = undefined;
+    };
+  }, [loaded, html, datasets, title, brand]);
+  useEffect(() => {
+    mounted.current?.setTheme(theme);
+  }, [theme, loaded]);
+  return (
+    <>
+      {error ? <ErrorState error={error} /> : null}
+      <iframe
+        ref={frame}
+        title="Report host"
+        src="/report-frame"
+        className="report-host"
+        onLoad={() => {
+          setLoaded(true);
+        }}
+      />
+    </>
+  );
+}
+
+export default function ReportPage() {
+  const { _splat: path = "" } = getRouteApi("/shell/reports/$").useParams();
+  const report = useQuery(reportQuery(path));
+  const definition = useQuery(definitionQuery(path));
+  useRecordVisit(
+    "report",
+    report.data?.path,
+    report.isSuccess && definition.isSuccess,
+  );
+  const datasets = useQuery(
+    queryOptions({
+      queryKey: ["reports", path, "datasets", report.data?.datasets],
+      enabled: report.data !== undefined,
+      queryFn: async () => {
+        if (!report.data) throw new Error("Report metadata missing");
+        return loadReportDatasets(report.data.datasets);
+      },
+    }),
+  );
+  const error = report.error ?? definition.error ?? datasets.error;
+  if (error instanceof ApiError && error.status === 404)
+    return (
+      <Sheet>
+        <h1 className="page-title">Report not found</h1>
+        <p className="page-note">
+          This report does not exist, or you do not have access to it.
+        </p>
+        <Link to="/" className="button mt-4">
+          Go to home
+        </Link>
+      </Sheet>
+    );
+  if (error)
+    return (
+      <Sheet>
+        <ErrorState error={error} />
+      </Sheet>
+    );
+  if (!report.data || !definition.data || !datasets.data)
+    return (
+      <Sheet>
+        <Loading what="the report" />
+      </Sheet>
+    );
+  const data = report.data;
+  return (
+    <main id="main" tabIndex={-1} className="flex flex-1 flex-col outline-none">
+      <div className="flex min-h-10 flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-1.5">
+        <Breadcrumbs
+          className=""
+          trail={[{ label: "Home", link: { to: "/" } }]}
+          current={data.label}
+        />
+        <MetricAlertAction key={path} names={data.metrics} context="report" />
+      </div>
+      <AboutReport report={data} />
+      <ReportFrame
+        brand={definition.data.brand}
+        key={path}
+        title={data.label}
+        html={definition.data.html}
+        datasets={datasets.data}
+      />
+    </main>
+  );
+}
+
+/** What the report is, who may open it, who owns it and what it reads, above the frame. */
+function AboutReport({ report }: { report: Report }) {
+  const tree = useQuery(treeQuery);
+  const label = (name: string) => {
+    const dot = name.lastIndexOf(".");
+    const metric = tree.data?.domains
+      .flatMap((domain) => domain.metrics)
+      .find(
+        (each) =>
+          each.dataset === name.slice(0, dot) &&
+          each.name === name.slice(dot + 1),
+      );
+    return metric?.label ?? sentence(words(name));
+  };
+  return (
+    <section
+      aria-label="About this report"
+      className="border-b border-border px-4 py-2"
+    >
+      <p className="text-ink-secondary">{report.description}</p>
+      <dl className="facts mt-2 flex-row flex-wrap gap-x-6 gap-y-2">
+        {report.audience.length > 0 && (
+          <div className="min-w-0">
+            <dt>Audience</dt>
+            <dd>
+              {report.audience.map((role, at) => (
+                <Fragment key={role}>
+                  {at > 0 && ", "}
+                  <span title={role}>{sentence(role)}</span>
+                </Fragment>
+              ))}
+            </dd>
+          </div>
+        )}
+        <div className="min-w-0">
+          <dt>Owner</dt>
+          <dd>{report.owner}</dd>
+        </div>
+        <div className="min-w-0">
+          <dt>Source file</dt>
+          <dd className="text-ink-secondary">
+            <TechnicalName value={`semantic/apps/${report.path}`} />
+          </dd>
+        </div>
+        <div className="min-w-0">
+          <dt>Metrics in this report ({report.metrics.length})</dt>
+          <dd className="flex flex-wrap gap-x-3">
+            {report.metrics.map((name) => {
+              const dot = name.lastIndexOf(".");
+              return (
+                <Link
+                  key={name}
+                  to="/catalog/metrics/$dataset/$metric"
+                  params={{
+                    dataset: name.slice(0, dot),
+                    metric: name.slice(dot + 1),
+                  }}
+                  className="link"
+                >
+                  {label(name)}
+                </Link>
+              );
+            })}
+          </dd>
+        </div>
+      </dl>
+    </section>
+  );
+}

@@ -1,0 +1,7 @@
+apps:
+  funnel.html:
+    name: Site funnel
+    audience: [viewer]
+    owner: data@example.com
+    template: ecommerce@1
+    order: 7

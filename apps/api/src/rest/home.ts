@@ -1,0 +1,88 @@
+import { Hono, type Context } from "hono";
+import { answer } from "../admin/routes.js";
+import type { Authenticate, Resource } from "../auth/authenticate.js";
+import {
+  homePreferences,
+  homePreferencesInput,
+  type Home,
+} from "../services/home.js";
+import {
+  recentRecorded,
+  recentTarget,
+  type Recents,
+} from "../services/recents.js";
+import {
+  describe,
+  emptyQuery,
+  jsonBody,
+  validate,
+  type RestEnv,
+} from "./validation.js";
+
+/**
+ * A person's own writes for their home: a visit for Recent and the kinds
+ * Needs attention holds. Both take the person's own browser or mb-cli
+ * sign-in only and are refused during an impersonation; the home itself is
+ * read through GET /me/home.
+ */
+export function homeRoutes(
+  authenticate: Authenticate,
+  resource: Resource,
+  recents: Recents,
+  home: Home,
+  crossSite: (c: Context) => Response | null,
+) {
+  const routes = new Hono<RestEnv>();
+  const noStore = { "cache-control": "no-store" };
+  const write = async (c: Context<RestEnv>, next: () => Promise<void>) => {
+    c.set("principal", await authenticate(c, resource));
+    return crossSite(c) ?? next();
+  };
+  routes.post(
+    "/me/recents",
+    write,
+    describe("record_visit", recentRecorded),
+    validate("query", emptyQuery),
+    jsonBody(
+      "Use a JSON object with kind and target.",
+      'Send {"kind":"metric","target":"sales.net_sales"}.',
+    ),
+    validate("json", recentTarget),
+    (c) =>
+      answer(c, async () =>
+        c.json(
+          await recents.record(
+            c.get("principal"),
+            c.get("requestId"),
+            c.req.valid("json"),
+          ),
+          200,
+          noStore,
+        ),
+      ),
+  );
+  routes.put(
+    "/me/home/preferences",
+    write,
+    describe("set_home_preferences", homePreferences),
+    validate("query", emptyQuery),
+    jsonBody(
+      "Use a JSON object with attention.",
+      'Send {"attention":["alerts","data_health"]}.',
+    ),
+    validate("json", homePreferencesInput),
+    (c) =>
+      answer(c, async () =>
+        c.json(
+          await home.setPreferences(
+            c.get("principal"),
+            c.get("requestId"),
+            c.req.valid("json"),
+          ),
+          200,
+          noStore,
+        ),
+      ),
+  );
+  return routes;
+}

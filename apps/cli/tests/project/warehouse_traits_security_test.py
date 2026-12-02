@@ -1,0 +1,64 @@
+import operator
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+
+from metrics_book.project import ProjectError
+from metrics_book.project import warehouse_traits as module
+
+VALID = (
+    "postgres: {gateway: false, fixed_environment_names: [], dbt_secret_names: [NAME]}"
+)
+
+
+@pytest.fixture
+def traits_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+    monkeypatch.setattr(module, "files", lambda _: tmp_path)
+    module.warehouse_traits.cache_clear()
+    try:
+        yield tmp_path / "warehouse_traits.yml"
+    finally:
+        module.warehouse_traits.cache_clear()
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "[]",
+        "null",
+        "plain text",
+        "{}",
+        "postgres: []",
+        VALID.replace("false", "1"),
+        VALID.replace("[NAME]", "NAME"),
+        VALID.replace("[NAME]", "[]"),
+        VALID.replace("[NAME]", "[1]"),
+        VALID.replace("[NAME]", "null"),
+        VALID.replace("fixed_environment_names: []", "fixed_environment_names: NAME"),
+        VALID.replace("fixed_environment_names: []", "fixed_environment_names: [1]"),
+        VALID.replace("fixed_environment_names: [], ", ""),
+        VALID.replace("gateway: false", "gateway: false, extra: []"),
+        VALID.replace("gateway: false", "gateway: false, gateway: true"),
+        VALID + "\n" + VALID,
+    ],
+)
+def test_invalid_trait_shapes_fail_closed(traits_file: Path, text: str) -> None:
+    traits_file.write_text(text)
+    with pytest.raises(ProjectError, match=r"warehouse_traits\.yml"):
+        module.warehouse_traits()
+
+
+@pytest.mark.parametrize("warehouse", ["postgres", "bigquery", "snowflake", "future"])
+def test_empty_fixed_names_are_allowed(traits_file: Path, warehouse: str) -> None:
+    traits_file.write_text(VALID.replace("postgres", warehouse))
+    assert module.warehouse_traits()[warehouse].fixed_environment_names == ()
+
+
+def test_traits_are_read_only() -> None:
+    traits = module.warehouse_traits()
+    name = next(iter(traits))
+    with pytest.raises(TypeError):
+        operator.setitem(traits, name, traits[name])
+    with pytest.raises(TypeError):
+        operator.delitem(traits, name)

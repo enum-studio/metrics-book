@@ -1,0 +1,140 @@
+---
+// The Build page's lead: the stack as four layers and five steps, from a
+// source to the team, inside the Lead section's grey panel (the Lead holds the
+// heading). The steps are tabs after the WAI-ARIA pattern (src/lib/tabs.ts)
+// that share one panel, the drawing: the step picked lights the layers it
+// reaches. The HTML shows step 5, the whole stack; while in view the steps
+// turn every 3.2 seconds until someone picks one, and never under
+// prefers-reduced-motion.
+import StackDrawing from "./StackDrawing.astro";
+
+const steps = [
+  { label: "Connect", text: "Your agent adds a source, and it loads on a schedule." },
+  { label: "Model", text: "Raw rows become tested tables. Nothing goes live when a load or an error-level test fails." },
+  { label: "Define and govern", text: "Each metric has one definition and an owner. Its domain decides who may see it." },
+  { label: "Ask and build", text: "Agents ask in plain words, and build pages and tools on the same metrics." },
+  { label: "Share and act", text: "Dashboards, goals and alerts reach the team. Tables can sync back to another tool once a pinned adapter is added." },
+];
+const first = steps.length;
+---
+
+<div class="split" data-tabs data-selected={String(first)}>
+  <div class="draw" role="tabpanel" id="how-panel" aria-label="The stack at the step picked">
+    <StackDrawing />
+  </div>
+  <div class="rail" role="tablist" aria-label="Five steps" aria-orientation="vertical" data-rotate="3200" style="--rotate: 3200ms">
+    {
+      steps.map((step, index) => {
+        const n = index + 1;
+        return (
+          <button
+            type="button"
+            class="step timer"
+            role="tab"
+            id={`how-tab-${String(n)}`}
+            aria-controls="how-panel"
+            aria-selected={n === first ? "true" : "false"}
+            tabindex={n === first ? 0 : -1}
+            data-key={String(n)}
+          >
+            <span class="name">
+              <i aria-hidden="true">{n}</i>
+              {step.label}
+            </span>
+            <span class="say">{step.text}</span>
+          </button>
+        );
+      })
+    }
+  </div>
+</div>
+
+<style>
+  .split {
+    display: grid;
+    grid-template-columns: minmax(0, 588fr) minmax(0, 481fr);
+    gap: clamp(2rem, 6vw, 5rem);
+    align-items: center;
+  }
+  .rail {
+    display: flex;
+    flex-direction: column;
+    border-top: 1px solid var(--line);
+  }
+  .step {
+    display: block;
+    width: 100%;
+    padding: 14px 0;
+    border: 0;
+    border-bottom: 1px solid var(--line);
+    background: none;
+    color: var(--ink-3);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  .step.timer.auto::after {
+    left: 38px;
+    right: 0;
+    bottom: -1px;
+  }
+  .name {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: var(--type-body);
+    font-weight: 500;
+    transition: color 0.25s ease;
+  }
+  .name i {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    border-radius: var(--radius-pill);
+    background: var(--raised);
+    font-size: var(--type-meta);
+    font-style: normal;
+    font-weight: 600;
+    transition:
+      background 0.25s ease,
+      color 0.25s ease;
+  }
+  .say {
+    display: none;
+    margin: var(--space-2) 0 var(--space-1) 38px;
+    font-size: var(--type-ui);
+    line-height: 20px;
+    text-wrap: pretty;
+  }
+  .step:hover .name,
+  .step[aria-selected="true"] .name {
+    color: var(--ink);
+  }
+  .step[aria-selected="true"] i {
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+  .step[aria-selected="true"] .say {
+    display: block;
+    animation: swap 0.35s ease-out;
+  }
+  @keyframes swap {
+    from {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+  }
+  @media (max-width: 959px) {
+    .split {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .draw {
+      justify-self: center;
+      width: 100%;
+      max-width: 34rem;
+    }
+  }
+</style>

@@ -1,0 +1,13 @@
+Dataset unknown_field {
+  label: 'Unknown field'
+  data_source_name: 'serve'
+  models: [fct_orders]
+  relationships: []
+
+  // Compiles, so the validators run: fct_orders has no refund column.
+  metric total_refunds {
+    label: 'Total refunds'
+    type: 'number'
+    definition: @aql sum(fct_orders.refund_amount_eur) ;;
+  }
+}

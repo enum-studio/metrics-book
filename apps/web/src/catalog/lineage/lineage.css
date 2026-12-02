@@ -1,0 +1,721 @@
+.lineage {
+  position: relative;
+  min-width: 0;
+  margin-top: var(--space-4);
+}
+.lineage > p {
+  overflow-wrap: anywhere;
+}
+.lineage-controls {
+  margin-bottom: var(--space-3);
+  color: var(--mb-ink-secondary);
+}
+details > .lineage-fields {
+  padding-top: var(--space-2);
+}
+.lineage-step-select {
+  min-inline-size: 4rem;
+}
+.lineage-level-select {
+  min-inline-size: 7.5rem;
+}
+.lineage-fields form {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+@media (width < 600px) {
+  .lineage-fields form {
+    display: grid;
+    justify-items: start;
+  }
+  .lineage-fields form label {
+    width: 100%;
+  }
+  .lineage-fields form .field {
+    width: 100%;
+  }
+}
+.lineage-fields > p {
+  flex-basis: 100%;
+  font-size: var(--type-meta);
+  color: var(--mb-ink-muted);
+}
+.lineage-usage {
+  margin-top: var(--space-2);
+}
+.lineage-usage a {
+  display: inline-block;
+  white-space: nowrap;
+}
+/* The canvas: React Flow fills a fixed-height pane; drag, the wheel and two
+   fingers pan it, and a pinch or Ctrl or Cmd with the wheel zooms. */
+.lineage-pane {
+  position: relative;
+  height: max(26rem, calc(100dvh - 19rem));
+  overflow: hidden;
+  border: 1px solid var(--mb-border);
+  border-radius: var(--radius-control);
+  touch-action: none;
+}
+.lineage-compact .lineage-pane {
+  height: 400px;
+}
+.lineage-card {
+  box-sizing: border-box;
+  width: 280px;
+  height: 148px;
+  padding: var(--space-3);
+  border: 1px solid var(--mb-border);
+  border-radius: var(--radius-control);
+  color: var(--mb-ink);
+  background: var(--mb-surface);
+  font-size: var(--type-ui);
+}
+.lineage-card a {
+  display: block;
+  overflow-wrap: anywhere;
+  font-size: var(--type-ui);
+  font-weight: 500;
+  line-height: 1.3;
+}
+.lineage-card a:hover {
+  text-decoration: underline;
+}
+.lineage-root {
+  outline: 2px solid var(--mb-accent);
+}
+.lineage-layer {
+  display: block;
+  margin-bottom: var(--space-1);
+  color: var(--mb-ink-muted);
+  font-size: var(--type-label);
+  text-transform: capitalize;
+}
+.lineage-caption {
+  margin-top: var(--space-1);
+  color: var(--mb-ink-secondary);
+  font-size: var(--type-meta);
+}
+/* A column node's policy tag chips: one line in the fixed card, wrapping
+   only as far as the card allows. */
+.lineage-tags {
+  margin-top: var(--space-1);
+  font-size: var(--type-meta);
+}
+.lineage-description {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  color: var(--mb-ink-secondary);
+  margin-top: var(--space-1);
+  font-size: var(--type-meta);
+}
+.lineage-canvas {
+  position: relative;
+  container-type: inline-size;
+  --xy-edge-stroke-selected: var(--mb-accent);
+  --xy-selection-background-color: var(--mb-accent-soft);
+  --xy-selection-border: 1px solid var(--mb-accent);
+  --xy-background-color: var(--mb-surface);
+  --xy-edge-stroke: var(--mb-chart-axis);
+  --xy-handle-background-color: var(--mb-ink-muted);
+  --xy-handle-border-color: var(--mb-surface);
+  --xy-controls-button-background-color: var(--mb-surface);
+  --xy-controls-button-background-color-hover: var(--mb-sunken);
+  --xy-controls-button-color: var(--mb-ink);
+  --xy-controls-button-border-color: var(--mb-border);
+  --xy-attribution-background-color: transparent;
+}
+.lineage .react-flow__attribution {
+  margin: var(--space-1) var(--space-2);
+}
+.lineage .react-flow__attribution a {
+  color: var(--mb-ink-secondary);
+}
+.lineage .lineage-rename .react-flow__edge-path {
+  stroke-dasharray: 5 4;
+}
+.lineage .lineage-transformation .react-flow__edge-path {
+  stroke-width: 3;
+}
+.lineage .lineage-pass_through .react-flow__edge-path {
+  stroke-width: 1;
+}
+.lineage .lineage-lit .lineage-card {
+  outline: 2px solid var(--mb-accent);
+}
+.lineage .lineage-lit .react-flow__edge-path {
+  stroke: var(--mb-accent);
+  stroke-width: 3;
+}
+.lineage-compact .lineage-card {
+  width: 200px;
+  height: 128px;
+  padding: var(--space-2);
+}
+/* A card with a row of policy tag chips is one row taller, so the chips sit
+   inside its border; TAG_ROW_HEIGHT in graph.ts gives the layout the same. */
+.lineage-card.lineage-tagged {
+  height: calc(148px + 24px);
+}
+.lineage-compact .lineage-card.lineage-tagged {
+  height: calc(128px + 24px);
+}
+.lineage-vertical .lineage-card {
+  width: 144px;
+  overflow: hidden;
+}
+.lineage-vertical .lineage-root[data-layer="metric"] {
+  width: 248px;
+}
+.lineage-vertical .lineage-description {
+  -webkit-line-clamp: 1;
+}
+.lineage-expand {
+  position: absolute;
+  top: var(--space-2);
+  left: var(--space-2);
+  background: var(--mb-surface);
+  border: 1px solid var(--mb-border);
+  border-radius: var(--radius-control);
+  padding: var(--space-1) var(--space-2);
+}
+.lineage-compact .lineage-more {
+  width: 160px;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.lineage-inspect {
+  display: grid;
+  gap: var(--space-2);
+  margin-block: var(--space-3);
+}
+.lineage-inspect section {
+  min-width: 0;
+}
+.lineage-inspect h3,
+.lineage-inspect h4 {
+  font-weight: 600;
+  margin-block: var(--space-4) var(--space-1);
+}
+/* Only the model's Documentation markdown: other lists, such as test
+   history strips and chips, keep the utilities they set. */
+.lineage-prose ul,
+.lineage-prose ol {
+  padding-inline-start: 1.4em;
+  list-style: revert;
+}
+.model-column-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: var(--type-ui);
+}
+.model-column-table th,
+.model-column-table td {
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--mb-border);
+  vertical-align: top;
+}
+.model-column-table thead {
+  color: var(--mb-ink-secondary);
+  background: var(--mb-sunken);
+}
+.model-column-table th[scope="row"] {
+  font-family: var(--font-mono);
+  font-weight: 500;
+}
+.lineage-source pre {
+  padding: var(--space-3);
+  margin-top: var(--space-2);
+  max-height: 22rem;
+  overflow: auto;
+  background: var(--mb-sunken);
+  border-radius: var(--radius-control);
+  font-size: var(--type-meta);
+}
+
+.page-sheet > div:has(> .lineage:not(.lineage-compact)) {
+  max-width: none;
+}
+
+.lineage-owner {
+  color: var(--mb-ink-secondary);
+  font-size: var(--type-meta);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lineage-source mark {
+  background: var(--mb-accent-soft);
+  color: var(--mb-accent);
+  font-weight: 600;
+}
+
+.metric-inputs {
+  margin-block: var(--space-3);
+}
+.metric-inputs ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-6);
+  margin-block-start: var(--space-1);
+}
+.metric-inputs li {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.lineage-inspect {
+  overflow-wrap: anywhere;
+}
+
+.lineage-freshness {
+  margin-top: var(--space-1);
+  color: var(--mb-ink-secondary);
+  font-size: var(--type-meta);
+  line-height: 1.35;
+}
+
+/* The facts under a model or raw table's name. */
+.resource-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  margin-top: var(--space-2);
+  color: var(--mb-ink-secondary);
+}
+.resource-facts > div {
+  margin: 0;
+}
+.resource-layer {
+  padding: 0 var(--space-2);
+  border: 1px solid var(--mb-border);
+  border-radius: var(--radius-control);
+}
+.resource-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.lineage-full-page {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-bottom: var(--space-2);
+}
+
+/* A raw table whose latest load failed: amber, like a stopped load. */
+.resource-behind {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  margin-top: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--mb-warning);
+  border-radius: var(--radius-card);
+  background: var(--mb-warning-soft);
+}
+.resource-behind > svg {
+  flex: none;
+  color: var(--mb-warning);
+}
+.resource-behind > p {
+  flex: 1 1 18rem;
+  margin: 0;
+}
+
+/* ---------- Behaviours: pick, trace, preview, menus, labels, dots ---------- */
+
+.lineage-card {
+  cursor: pointer;
+  transition:
+    opacity 180ms,
+    border-color 150ms,
+    box-shadow 150ms;
+}
+.lineage-card:hover {
+  border-color: var(--control-edge-hover);
+}
+.lineage .lineage-picked .lineage-card {
+  border-color: var(--mb-accent);
+  outline: 3px solid var(--mb-accent-soft);
+}
+.lineage .lineage-dim .lineage-card {
+  opacity: 0.4;
+}
+.lineage .react-flow__edge.lineage-dim .react-flow__edge-path {
+  stroke-opacity: 0.25;
+}
+.lineage-beads circle {
+  fill: var(--mb-ink-muted);
+}
+.lineage .lineage-lit .lineage-beads circle {
+  fill: var(--mb-accent);
+}
+
+/* A line's label: hidden until hover, focus, its popover or the traced path. */
+.lineage-edge-label {
+  position: absolute;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  height: 1.375rem;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--mb-border);
+  border-radius: var(--radius-pill);
+  background: var(--mb-surface);
+  color: var(--mb-ink-secondary);
+  font-size: var(--type-label);
+  font-weight: 500;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  cursor: pointer;
+  transition: opacity 120ms;
+}
+.lineage-edge-label[data-shown],
+.lineage-edge-label:focus-visible {
+  opacity: 1;
+  pointer-events: all;
+}
+.lineage-edge-label[data-dim]:not(:focus-visible) {
+  opacity: 0;
+  pointer-events: none;
+}
+.lineage-edge-label:hover {
+  opacity: 1;
+  pointer-events: all;
+}
+
+/* The bar above the canvas: the hint or the trace, the dots and the legend. */
+.lineage-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+  margin-bottom: var(--space-2);
+  min-height: 2rem;
+}
+.lineage-bar-start,
+.lineage-bar-end {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.lineage-hint {
+  color: var(--mb-ink-secondary);
+  font-size: var(--type-meta);
+}
+.lineage-hint-touch {
+  display: none;
+}
+/* A touch screen gets the touch words, whatever its width. */
+@media (hover: none), (pointer: coarse) {
+  .lineage-hint-pointer {
+    display: none;
+  }
+  .lineage-hint-touch {
+    display: inline;
+  }
+}
+.lineage-tracing {
+  color: var(--mb-ink-secondary);
+  overflow-wrap: anywhere;
+}
+.lineage-tracing strong {
+  color: var(--mb-ink);
+  font-weight: 600;
+}
+
+/* Zoom out, the scale, zoom in and Fit, bottom left in the canvas. */
+.lineage-zoom > div {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--mb-border);
+  border-radius: var(--radius-pill);
+  background: var(--mb-surface);
+  box-shadow: var(--shadow-sheet);
+}
+.lineage-zoom .icon-button {
+  width: 1.875rem;
+  height: 1.875rem;
+  border-radius: var(--radius-pill);
+}
+.lineage-zoom .icon-button:disabled {
+  cursor: default;
+  color: var(--mb-ink-muted);
+  background: none;
+}
+.lineage-zoom .lineage-fit {
+  height: 1.875rem;
+  border-radius: var(--radius-pill);
+}
+.lineage-zoom-pct {
+  min-width: 3.2em;
+  text-align: center;
+  color: var(--mb-ink-secondary);
+  font-size: var(--type-meta);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The preview docked in the canvas, a sheet from the bottom when the canvas
+   is narrow (the embed gets the sheet by its own width too). */
+.lineage-preview {
+  position: absolute;
+  top: var(--space-3);
+  right: var(--space-3);
+  bottom: var(--space-3);
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  width: min(22rem, calc(100% - 24px));
+  padding: var(--space-3) var(--space-4) 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--mb-border);
+  border-radius: var(--radius-card);
+  background: var(--mb-surface-raised);
+  color: var(--mb-ink);
+  box-shadow: var(--shadow);
+  cursor: auto;
+  animation: lineage-preview-in 160ms ease-out;
+}
+@keyframes lineage-preview-in {
+  from {
+    opacity: 0;
+    transform: translateX(8px);
+  }
+}
+@keyframes lineage-preview-up {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+@container (width < 640px) {
+  .lineage-preview {
+    top: auto;
+    left: var(--space-2);
+    right: var(--space-2);
+    bottom: var(--space-2);
+    width: auto;
+    max-height: 64%;
+    border-radius: var(--radius-sheet);
+    animation-name: lineage-preview-up;
+  }
+}
+.lineage-pv-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.lineage-pv-kind {
+  color: var(--mb-ink-muted);
+  font-size: var(--type-label);
+}
+.lineage-pv-title {
+  margin-top: 2px;
+  font-size: var(--type-body);
+  font-weight: 650;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.lineage-pv-title:focus {
+  outline: none;
+}
+.lineage-pv-doc {
+  color: var(--mb-ink-secondary);
+  font-size: var(--type-ui);
+  line-height: 1.5;
+}
+.lineage-pv-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(5.5rem, 1fr));
+  gap: var(--space-2);
+}
+.lineage-pv-facts dt {
+  color: var(--mb-ink-muted);
+  font-size: var(--type-label);
+}
+.lineage-pv-facts dd {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.lineage-pv-sec h3 {
+  display: flex;
+  gap: var(--space-1);
+  margin-bottom: var(--space-1);
+  color: var(--mb-ink-muted);
+  font-size: var(--type-label);
+  font-weight: 600;
+}
+.lineage-pv-count {
+  font-weight: 400;
+}
+.lineage-pv-note {
+  color: var(--mb-ink-muted);
+  font-size: var(--type-meta);
+}
+.lineage-pv-cols {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+}
+.lineage-pv-cols code {
+  padding: 1px 6px;
+  border-radius: var(--radius-control);
+  background: var(--mb-sunken);
+  color: var(--mb-ink-secondary);
+  font-size: var(--type-label);
+}
+.lineage-pv-list {
+  display: grid;
+  gap: var(--space-1);
+}
+.lineage-pv-node {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  column-gap: var(--space-2);
+  width: 100%;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--mb-border);
+  border-radius: var(--radius-control);
+  background: var(--mb-surface);
+  color: var(--mb-ink);
+  font-size: var(--type-meta);
+  text-align: start;
+  cursor: pointer;
+}
+.lineage-pv-node:hover {
+  border-color: var(--control-edge-hover);
+  background: var(--mb-sunken);
+}
+.lineage-pv-layer {
+  grid-column: 1;
+  color: var(--mb-ink-muted);
+  font-size: var(--type-label);
+}
+.lineage-pv-name {
+  grid-column: 1;
+  overflow-wrap: anywhere;
+}
+.lineage-pv-node > svg {
+  grid-column: 2;
+  grid-row: 1 / 3;
+  color: var(--mb-ink-muted);
+}
+.lineage-pv-actions {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: auto calc(-1 * var(--space-4)) 0;
+  padding: var(--space-3) var(--space-4);
+  border-top: 1px solid var(--mb-border);
+  background: var(--mb-surface-raised);
+}
+.lineage-pv-actions .lineage-full-page {
+  margin-bottom: 0;
+}
+
+/* A step's popover and the legend. */
+.lineage-step {
+  display: grid;
+  gap: var(--space-2);
+  padding: 0 var(--space-2) var(--space-2);
+  font-size: var(--type-ui);
+}
+.lineage-step > p:first-child {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  overflow-wrap: anywhere;
+}
+.lineage-step .button {
+  justify-self: start;
+}
+.lineage-legend {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-1) var(--space-2) var(--space-2);
+  color: var(--mb-ink-secondary);
+  font-size: var(--type-meta);
+  line-height: 1.45;
+}
+.lineage-legend > li {
+  display: grid;
+  grid-template-columns: 44px 1fr;
+  gap: var(--space-2);
+  align-items: start;
+}
+.lineage-legend strong {
+  color: var(--mb-ink);
+  font-weight: 600;
+}
+.lineage-legend svg {
+  margin-top: 3px;
+  overflow: visible;
+}
+.lineage-legend-card {
+  width: 36px;
+  height: 18px;
+  border: 1px solid var(--mb-border);
+  border-radius: var(--radius-control);
+  outline: 2px solid var(--mb-accent);
+}
+.lineage-legend-line,
+.lineage-legend-lit {
+  fill: none;
+  stroke: var(--mb-chart-axis);
+  stroke-width: 1.5;
+}
+.lineage-legend-lit {
+  stroke: var(--mb-accent);
+  stroke-width: 3;
+}
+.lineage-legend-dashed {
+  stroke-dasharray: 5 4;
+}
+.lineage-legend-bold {
+  stroke-width: 3;
+}
+.lineage-legend-bead {
+  fill: var(--mb-ink-muted);
+}
+.lineage-legend-label {
+  justify-self: start;
+  padding: 0 6px;
+  border: 1px solid var(--mb-border);
+  border-radius: var(--radius-pill);
+  font-size: var(--type-label);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lineage-card,
+  .lineage-edge-label {
+    transition: none;
+  }
+  .lineage-preview {
+    animation: none;
+  }
+}

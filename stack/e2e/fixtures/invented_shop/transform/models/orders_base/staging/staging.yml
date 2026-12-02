@@ -1,0 +1,179 @@
+version: 2
+models:
+  - name: stg_orders_base__invented_shop_orders
+    description: One invented order header, mapped into the orders contract.
+    config:
+      materialized: view
+      contract:
+        enforced: true
+      tags:
+        - no_logic
+    columns:
+      - name: order_id
+        data_type: varchar
+        description: Unique ID for the order.
+        data_tests:
+          - unique
+          - not_null
+      - name: order_dlt_id
+        data_type: varchar
+        description: The key dlt gives the row. The order's discount codes point at it.
+      - name: order_number
+        data_type: bigint
+        description: The number the customer sees.
+        meta:
+          unfilled: The invented source supplies only order headers and totals.
+      - name: customer_id
+        data_type: varchar
+        description: Unique ID for the customer who placed the order.
+        meta:
+          unfilled: The invented source supplies only order headers and totals.
+      - name: order_created_timestamp
+        data_type: timestamp
+        description: When the order was placed, in UTC.
+      - name: order_created_date
+        data_type: date
+        description: The UTC day the order was placed.
+      - name: order_updated_timestamp
+        data_type: timestamp
+        description: When the order was last changed in the source, in UTC.
+        meta:
+          unfilled: The invented source supplies only order headers and totals.
+      - name: sales_channel
+        data_type: varchar
+        description:
+          "Where the order was placed. Values: 'web', 'app', 'marketplace',
+          'store'."
+        meta:
+          unfilled: The invented source supplies only order headers and totals.
+      - name: is_online_shop_order
+        data_type: boolean
+        description:
+          True for web and app orders, the ones web analytics tracks. False
+          for marketplace and store orders.
+        meta:
+          unfilled: The invented source supplies only order headers and totals.
+      - name: location_id
+        data_type: varchar
+        description:
+          The store a store order was paid in. Null for every order not placed
+          in a store.
+        meta:
+          unfilled: The invented source supplies only order headers and totals.
+      - name: landing_utm_source
+        data_type: varchar
+        description:
+          The source of the visit the order came from, such as google or newsletter.
+          Null when the visit had none.
+        meta:
+          unfilled: The invented source supplies only order headers and totals.
+      - name: landing_utm_medium
+        data_type: varchar
+        description:
+          The medium of the visit the order came from, such as cpc or email.
+          Null for a direct visit and for orders without a visit.
+        meta:
+          unfilled: The invented source supplies only order headers and totals.
+      - name: landing_utm_campaign
+        data_type: varchar
+        description:
+          The campaign id from ad spend the visit came from. Null when the
+          visit came from no campaign.
+        meta:
+          unfilled: The invented source supplies only order headers and totals.
+      - name: currency_code
+        data_type: varchar
+        description: The currency of every amount on the order, in upper case.
+      - name: shipping_country_code
+        data_type: varchar
+        description: The country the order ships to, in upper case.
+        meta:
+          unfilled: The invented source supplies only order headers and totals.
+      - name: financial_status
+        data_type: varchar
+        description:
+          "Where the money stands. Values: 'paid', 'partially_refunded',
+          'refunded', 'voided' (cancelled before it was paid out)."
+        meta:
+          unfilled: The invented source supplies only order headers and totals.
+      - name: fulfillment_status
+        data_type: varchar
+        description:
+          "How much of the order has shipped. Values: 'fulfilled' (every
+          line), 'partial' (some lines), 'unfulfilled' (nothing, or cancelled)."
+        meta:
+          unfilled: The invented source supplies only order headers and totals.
+      - name: order_cancelled_timestamp
+        data_type: timestamp
+        description:
+          When the order was cancelled, in UTC. Null for an order that went
+          ahead.
+        meta:
+          unfilled: The invented source supplies only order headers and totals.
+      - name: is_cancelled_order
+        data_type: boolean
+        meta: { unfilled: "The invented source has no cancellation flag." }
+        description:
+          True if the order was cancelled before it shipped. False means it
+          went ahead, even if items came back later.
+      - name: cancellation_reason
+        data_type: varchar
+        description:
+          "Why it was cancelled. Values: 'customer', 'fraud', 'inventory',
+          'other'. Null unless cancelled."
+        meta:
+          unfilled: The invented source supplies only order headers and totals.
+      - name: is_test_order
+        data_type: boolean
+        meta: { unfilled: "The invented source has no test order flag." }
+        description: True for an order placed to test the shop. False for every real order.
+      - name: subtotal_incl_vat_eur
+        data_type: decimal(18, 4)
+        description:
+          The order lines after every discount, before shipping, incl VAT,
+          in EUR.
+        meta:
+          unfilled: The invented source supplies only order headers and totals.
+      - name: discounts_incl_vat_eur
+        data_type: decimal(18, 4)
+        description:
+          Discount codes and bundle deals on the order, incl VAT, in EUR. Sale
+          prices are not in it.
+        meta:
+          unfilled: The invented source supplies only order headers and totals.
+      - name: shipping_price_incl_vat_eur
+        data_type: decimal(18, 4)
+        description: What the customer paid for shipping, incl VAT, in EUR.
+        meta:
+          unfilled: The invented source supplies only order headers and totals.
+      - name: vat_eur
+        data_type: decimal(18, 4)
+        description: The VAT on the order, in EUR.
+        meta:
+          unfilled: The invented source supplies only order headers and totals.
+      - name: order_total_incl_vat_eur
+        data_type: decimal(18, 4)
+        description:
+          What the customer paid, the subtotal plus shipping, incl VAT, in
+          EUR.
+      - name: transaction_fee_excl_vat_eur
+        data_type: decimal(18, 4)
+        description:
+          The payment provider's fee for the order, excl VAT, in EUR. 0 for
+          store orders paid in cash.
+        meta:
+          unfilled: The invented source supplies only order headers and totals.
+      - name: channel
+        data_type: varchar
+        description:
+          "The marketing channel of the visit. Values: 'paid_search', 'paid_social',
+          'email', 'affiliate', 'organic_search', 'referral', 'direct', 'other',
+          and 'no_tracked_visit' for marketplace and store orders, which come from no
+          visit to the web shop."
+      - name: is_ad_order
+        data_type: boolean
+        description:
+          True when the visit came from a paid search or paid social ad. False
+          for every other order, store orders included.
+        meta:
+          unfilled: The invented source supplies only order headers and totals.

@@ -1,0 +1,99 @@
+// Every address the site links to, in one place. The docs paths are
+// the public docs build's, which scripts/build.mjs puts under /docs.
+export const GITHUB = "https://github.com/enum-studio/metrics-book";
+
+// The repository is private until Martin makes it public, the last step
+// before launch, so the site links to it nowhere yet. Making it public is
+// this one line; src/links.test.ts covers both states.
+export const REPOSITORY_PUBLIC = false;
+
+/** The repository's address when it is public; otherwise none. */
+export function repositoryLink(
+  isPublic: boolean = REPOSITORY_PUBLIC,
+): string | undefined {
+  return isPublic ? GITHUB : undefined;
+}
+
+export const LINKS = {
+  build: "/build/",
+  buildFormat: "/build/project-format/",
+  buildStandards: "/build/standards/",
+  buildTemplates: "/build/templates/",
+  buildChecks: "/build/checks/",
+  buildReview: "/build/review/",
+  read: "/read/",
+  dashboards: "/read/dashboards/",
+  goals: "/read/goals/",
+  catalog: "/read/catalog/",
+  guides: "/read/guides/",
+  ask: "/ask/",
+  askMcp: "/ask/mcp/",
+  askCli: "/ask/cli/",
+  askApi: "/ask/api/",
+  askApps: "/ask/apps/",
+  askSyncs: "/ask/syncs/",
+  govern: "/govern/",
+  governAccess: "/govern/access/",
+  governAudit: "/govern/audit/",
+  governMasking: "/govern/masking/",
+  governServer: "/govern/server/",
+  plan: "/plan/",
+  budgets: "/plan/budgets/",
+  notes: "/plan/notes/",
+  integrations: "/integrations/",
+  pricing: "/pricing/",
+  github: GITHUB,
+  demo: "https://demo.metricsbook.io/",
+  githubRepositoryApi:
+    "https://docs.github.com/en/rest/repos/repos#get-a-repository",
+  connectMcp: "/docs/guides/connecting-mcp/",
+  cliCommands: "/docs/reference/cli/commands/",
+  pagesGuide: "/docs/guides/pages/",
+  catalogGuide: "/docs/guides/catalog/",
+  apiAndMcp: "/docs/reference/api-and-mcp/",
+  syncs: "/docs/reference/cli/sync/",
+  buildDataApp: "/docs/guides/pages/#build-a-custom-html-report",
+  accessPolicies: "/docs/guides/access-policies/",
+  serviceAccounts: "/docs/guides/service-accounts/",
+  auditDocs: "/docs/concepts/security/#audit",
+  maskingDocs: "/docs/guides/templates/#the-samples-personal-column",
+  deployVm: "/docs/deploy/vm/",
+  enumStudio: "https://enumstudio.com",
+  enumStudioContact: "https://enumstudio.com/contact",
+  dbtSemanticLayerBenchmark:
+    "https://docs.getdbt.com/blog/semantic-layer-vs-text-to-sql-2026",
+  sigmaDataSurvey:
+    "https://www.sigmacomputing.com/resources/announcements/new-research-reveals-frustration-embarrassment-insecurity-dominate-the-data-conversation",
+  anthropicSelfServiceAnalytics:
+    "https://claude.com/resources/articles/how-anthropic-enables-self-service-data-analytics-with-claude",
+  motherduckAgentQueries:
+    "https://motherduck.com/blog/agents-dont-query-like-humans-do/",
+  bigQueryPricing: "https://cloud.google.com/bigquery/pricing",
+  snowflakeWarehouses:
+    "https://docs.snowflake.com/en/user-guide/warehouses-overview",
+  anfraDevelopment:
+    "https://github.com/holistics/anfra/blob/main/DEVELOPMENT.md",
+  dltLicence: "https://github.com/dlt-hub/dlt/blob/devel/LICENSE.txt",
+  duckdbLicence: "https://github.com/duckdb/duckdb/blob/main/LICENSE",
+  dbtLicence: "https://github.com/dbt-labs/dbt/blob/main/LICENSE",
+  anfraLicence: "https://github.com/holistics/anfra/blob/main/LICENSE",
+  cerbosLicence: "https://github.com/cerbos/cerbos/blob/main/LICENSE",
+  docs: "/docs/",
+  coreAndProjects: "/docs/concepts/core-and-projects/",
+  builtForAgents: "/docs/concepts/built-for-agents/",
+  standards: "/docs/reference/standards/",
+  conventions: "/docs/guides/conventions/",
+  templatesGuide: "/docs/guides/templates/",
+  upgrading: "/docs/guides/upgrading/",
+  cliOutput: "/docs/reference/cli/output/",
+  duckdbSkills: "https://github.com/duckdb/duckdb-skills",
+  dbtAgentSkills: "https://github.com/dbt-labs/dbt-agent-skills",
+  why: "/docs/why/",
+  cost: "/docs/cost/",
+  quickstart: "/docs/quickstart/",
+  deployWarehouses: "/docs/deploy/warehouses/",
+  changelog: "/docs/changelog/",
+  howItWorks: "/docs/concepts/how-it-works/",
+  securityModel: "/docs/concepts/security/",
+  openSource: "/docs/project/open-source/",
+} as const;

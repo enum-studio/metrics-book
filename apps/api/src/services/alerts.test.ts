@@ -1,0 +1,98 @@
+import type { QueryAnswer } from "./query.js";
+import { afterAll, beforeAll, expect, it } from "vitest";
+import { alertFixture, NOW, RULE } from "../../test/alerts-fixture.js";
+import { person } from "../../test/catalog-fixture.js";
+
+let fixture: Awaited<ReturnType<typeof alertFixture>>;
+beforeAll(async () => {
+  fixture = await alertFixture();
+}, 180_000);
+afterAll(async () => {
+  await fixture.close();
+});
+it("evaluates real grouped data through the same query service as the viewer", async () => {
+  const principal = person(["viewer"]);
+  const result = await fixture.service.evaluate(principal, [RULE.name], NOW);
+  expect(result[0]?.period).toEqual({ start: "2026-10-12", end: "2026-10-19" });
+  const direct = await fixture.queries.queryDataset(principal, {
+    dataset: RULE.metric.dataset,
+    aql: "explore { dimensions { group_0: fct_orders_base__orders.channel } measures { value: total_net_sales_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date >= @2026-10-12, dim_ecommerce_high_level__dates.calendar_date < @2026-10-19 } }",
+    page_size: 1000,
+  });
+  const previous = await fixture.queries.queryDataset(principal, {
+    dataset: RULE.metric.dataset,
+    aql: "explore { dimensions { group_0: fct_orders_base__orders.channel } measures { value: total_net_sales_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date >= @2026-10-05, dim_ecommerce_high_level__dates.calendar_date < @2026-10-12 } }",
+    page_size: 1000,
+  });
+  const currentByChannel = byChannel(direct);
+  const baseByChannel = byChannel(previous);
+  // The sample has affiliate sales only in the base week. Its absence is not a fall to zero.
+  expect(currentByChannel.has("affiliate")).toBe(false);
+  expect(baseByChannel.has("affiliate")).toBe(true);
+  const channels = [
+    ...new Set([...currentByChannel.keys(), ...baseByChannel.keys()]),
+  ].sort((left, right) => left.localeCompare(right));
+  expect(
+    result[0]?.groups.map((group) => [
+      group.by["fct_orders_base__orders.channel"],
+      group.value,
+      group.compared,
+    ]),
+  ).toEqual(
+    channels.map((channel) => [
+      channel,
+      currentByChannel.get(channel) ?? null,
+      baseByChannel.get(channel) ?? null,
+    ]),
+  );
+  expect(result[0]?.groups[0]).toMatchObject({
+    by: { "fct_orders_base__orders.channel": "affiliate" },
+    value: null,
+    compared: baseByChannel.get("affiliate"),
+    change: null,
+    triggered: false,
+  });
+  for (const group of result[0]?.groups ?? []) {
+    const comparable =
+      group.value !== null &&
+      group.compared !== null &&
+      Number(group.compared) !== 0;
+    expect(group.triggered).toBe(comparable);
+    if (!comparable) expect(group.change).toBeNull();
+  }
+});
+
+function byChannel(answer: QueryAnswer) {
+  return new Map(
+    answer.result.records.map(([channel, value]) => {
+      if (typeof channel !== "string")
+        throw new Error("The sample channel is not text");
+      return [channel, value];
+    }),
+  );
+}
+
+it("keeps an actual query's NaN value absent and never triggers", async () => {
+  const undefinedValue = fixture.withAuthorizer(
+    undefined,
+    [{ ...RULE, by: [], when: { above: 0 } }],
+    "0.0 / 0.0",
+  );
+  const result = await undefinedValue.service.evaluate(
+    person(["viewer"]),
+    [RULE.name],
+    NOW,
+  );
+  expect(undefinedValue.cells).toContain("NaN");
+  expect(result[0]?.groups).toEqual([
+    { by: {}, value: null, compared: null, change: null, triggered: false },
+  ]);
+});
+it("returns the declared condition and catalog number format for the block", async () => {
+  const result = await fixture.service.evaluate(
+    person(["viewer"]),
+    [RULE.name],
+    NOW,
+  );
+  expect(result[0]).toMatchObject({ when: RULE.when, format: "[$€]#,##0.00" });
+});

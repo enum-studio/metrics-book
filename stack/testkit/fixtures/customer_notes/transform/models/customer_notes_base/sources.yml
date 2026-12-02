@@ -1,0 +1,9 @@
+sources:
+  - name: records
+    schema: raw_records
+    tables:
+      - name: customer_note
+        description: Current published customer notes from Metrics Book records.
+        columns:
+          - { name: _record_id, data_type: string }
+          - { name: _entity_key, data_type: string }

@@ -1,0 +1,49 @@
+"""Palettes: every colour the product shows, by role, for light and dark mode
+(docs/design/palettes.md). resolve reads one, rules checks it, render writes it as CSS,
+and reports keeps each report's copy of it current.
+
+What an agent that sets a palette calls, with no second copy of any of it:
+
+- resolve.resolve_project(root): the project's palette name and colours;
+- rules.check(palette): the findings, each with a suggestion that passes;
+- suggest.nearest_passing(colour, minimum, against): the nearest colour at the same
+  hue that reaches a contrast;
+- colour.contrast and colour.oklch;
+- render.block and render.stylesheet.
+"""
+
+from collections.abc import Mapping
+from dataclasses import asdict, dataclass
+
+from metrics_book.output.refusal import Refusal
+
+MODES = ("light", "dark")
+# The order of the roles table in the spec, which is the order of the CSS properties.
+ROLES = (
+    *("page", "surface", "surface-raised", "sunken", "ink", "ink-secondary"),
+    *("ink-muted", "border", "input", "accent", "accent-ink", "accent-soft"),
+    *("nav-highlight", "badge", "badge-ink"),
+    *("chart-text", "chart-grid", "chart-axis", "current", "previous", "plan"),
+    *(f"cat-{n}" for n in range(1, 9)),
+    *(f"seq-{n}" for n in range(1, 8)),
+    *("better", "better-soft", "worse", "worse-soft", "warning", "warning-soft"),
+)
+
+# A mode's colours by role, lower case.
+Palette = Mapping[str, Mapping[str, str]]
+
+
+@dataclass(frozen=True)
+class Finding:
+    """One thing wrong with a palette or a report, as a sentence and a Refusal an
+    agent can act on. file and line say where, when it is known."""
+
+    what: str
+    refusal: Refusal
+    file: str = ""
+    line: int | None = None
+
+    def to_json(self) -> dict[str, object]:
+        return {"file": self.file, "line": self.line, "what": self.what} | asdict(
+            self.refusal
+        )

@@ -1,0 +1,875 @@
+import type { Pool, PoolClient, QueryResult, QueryResultRow } from "pg";
+import { z } from "zod";
+import {
+  AuthorizerUnavailable,
+  type AccessResource,
+  type Authorizer,
+} from "../access/authorize.js";
+import { withoutLabelTags } from "../access/labels.js";
+import {
+  recordTypeResource,
+  type PageCatalog,
+  type RecordOwnerInputs,
+} from "../access/page-catalog.js";
+import type { Principal } from "../access/principal.js";
+import { checkBudgetItems, checkBudgetValue } from "./budget-input.js";
+import { RECORD_CODES } from "./codes.js";
+import { ServiceError, unavailable } from "./query.js";
+import type { NarrowRowRule } from "./row-scope.js";
+
+/** The SQLSTATE record_refuse raises, with {code, field, value, rule} as DETAIL. */
+export const RECORD_REFUSAL_SQLSTATE = "MBR01";
+
+type RecordRefusalCode = (typeof RECORD_CODES)[number];
+
+const STATUS: Record<RecordRefusalCode, 400 | 403 | 404 | 409> = {
+  "records.field_unknown": 400,
+  "records.field_required": 400,
+  "records.field_type": 400,
+  "records.field_too_long": 400,
+  "records.field_out_of_range": 400,
+  "records.field_scale": 400,
+  "records.choice_unknown": 400,
+  "records.person_unknown": 400,
+  "records.type_retired": 409,
+  "records.type_unknown": 404,
+  "records.target_invalid": 400,
+  "records.record_unknown": 404,
+  "records.edit_own": 403,
+  "records.edit_none": 403,
+  "records.follow_up_action_required": 403,
+  "records.period_taken": 409,
+  "records.split_and_total": 409,
+  "records.split_conflict": 409,
+  "records.split_value_case": 409,
+  "records.period_overlaps": 409,
+  "records.period_closed": 409,
+};
+
+const SUGGESTION: Record<RecordRefusalCode, string> = {
+  "records.split_value_case": "Use the spelling of the existing split value.",
+  "records.split_and_total":
+    "Hide the existing total or split records before changing the budget level.",
+  "records.split_conflict":
+    "Use the existing split dimension, or hide its records before changing dimension.",
+  "records.field_unknown": "Send only the fields the record type declares.",
+  "records.field_required": "Send a value for every required field.",
+  "records.field_type": "Send the value as the field's declared type.",
+  "records.field_too_long": "Shorten the text to the field's maximum.",
+  "records.field_out_of_range": "Send a number within the field's limits.",
+  "records.field_scale":
+    "Send a number with no more decimals than the field declares.",
+  "records.choice_unknown": "Send one of the field's options.",
+  "records.person_unknown": "Send the id of a person who can sign in.",
+  "records.type_retired":
+    "Write to a record type the project declares; this one was removed.",
+  "records.type_unknown": "Write to a record type the project declares.",
+  "records.target_invalid":
+    "Attach the record the way its type declares: an entity key, or a metric and a date.",
+  "records.record_unknown": "List the type's records and use an id it returns.",
+  "records.edit_own": "Ask the record's author to change it.",
+  "records.edit_none": "Write a new record instead.",
+  "records.follow_up_action_required":
+    "Open the follow-up in Inbox and submit an explanation.",
+  "records.period_taken":
+    "Edit the record that holds this period, whose id is the value, instead of adding one.",
+  "records.period_overlaps":
+    "Use the grain of the record that holds the overlapping period, whose id is the value, or hide that record first.",
+  "records.period_closed":
+    "Change a closed period's number in a pull request that names the metric in expected_changes.",
+};
+
+const problem = z.strictObject({
+  code: z.enum(RECORD_CODES),
+  field: z.string().nullable(),
+  value: z.json(),
+  rule: z.string(),
+  suggestion: z.string().optional(),
+});
+
+export type RecordTarget =
+  | { entity_key: string }
+  | {
+      attach_metric: string;
+      attach_from: string;
+      attach_to?: string | null;
+      /** A period record's grain: attach_from and attach_to are its first and last day. */
+      attach_grain?: string | null;
+      narrow?: Record<string, string>;
+    };
+
+export type RecordFields = Record<string, z.core.util.JSONType>;
+
+/** A record as stored, with the fields of one of its versions. */
+export type StoredRecord = {
+  id: string;
+  type: string;
+  entity_key: string | null;
+  attach_metric: string | null;
+  attach_from: string | null;
+  attach_to: string | null;
+  attach_grain: string | null;
+  narrow: Record<string, string>;
+  created_by: string;
+  created_at: Date;
+  version: number;
+  fields: RecordFields;
+  hidden: boolean;
+  author: string;
+  at: Date;
+};
+
+export type RecordWrite = { id: string; version: number };
+
+export type BudgetItem = {
+  attach_metric: string;
+  attach_from: string;
+  attach_to: string;
+  attach_grain: string;
+  narrow?: Record<string, string>;
+  fields: { value: string };
+};
+export type BudgetChange = Omit<BudgetItem, "fields"> &
+  RecordWrite & {
+    old: string | null;
+    new: string;
+    change: "new" | "changed" | "unchanged";
+  };
+
+/** Indexes refer to the caller's zero-based items array, never a resource name. */
+export function batchRefusal(error: unknown, index: number): unknown {
+  if (!(error instanceof ServiceError) || error.status === 404) return error;
+  return new ServiceError(
+    error.status,
+    error.code,
+    `items[${String(index)}]: ${error.message}`,
+    error.retryAfter,
+    {
+      field: `items[${String(index)}]${error.field === null ? "" : `.${error.field}`}`,
+      value: error.value ?? undefined,
+      rule: error.rule ?? undefined,
+      suggestion: error.suggestion ?? undefined,
+    },
+  );
+}
+
+const RECORD_COLUMNS = `r.id, r.type, r.entity_key, r.attach_metric, to_char(r.attach_from,'YYYY-MM-DD') as attach_from,
+  to_char(r.attach_to,'YYYY-MM-DD') as attach_to, r.attach_grain, r.narrow, r.created_by, r.created_at,
+  v.version, case when r.type='budget' then v.fields||jsonb_build_object('value',v.fields->>'value') else v.fields end as fields, v.hidden, v.author, v.at`;
+
+// The current version of a record is its highest version.
+const CURRENT = `select ${RECORD_COLUMNS} from record r
+  cross join lateral (select * from record_version where record_id=r.id order by version desc limit 1) v`;
+
+export function editDistance(a: string, b: string): number {
+  let previous = Array.from({ length: b.length + 1 }, (_, index) => index);
+  for (let i = 1; i <= a.length; i++) {
+    const current = [i];
+    for (let j = 1; j <= b.length; j++)
+      current[j] = Math.min(
+        (previous[j] ?? 0) + 1,
+        (current[j - 1] ?? 0) + 1,
+        (previous[j - 1] ?? 0) + (a[i - 1] === b[j - 1] ? 0 : 1),
+      );
+    previous = current;
+  }
+  return previous[b.length] ?? 0;
+}
+
+/** What the store reads of the pages catalog: the record types and the actions that write them. */
+export type RecordCatalog = Pick<PageCatalog, "actions" | "record_types">;
+
+/**
+ * The Cerbos resource for writing a record of the type: its entity, its edit
+ * rule and the roles of every action that writes it. A type the catalog does
+ * not declare has no writers, so only admin passes, and Postgres refuses it.
+ */
+function writeRecordTypeResource(
+  catalog: RecordCatalog,
+  type: string,
+  explains?: string,
+  owner?: RecordOwnerInputs,
+): AccessResource {
+  const declared = catalog.record_types.find((each) => each.name === type);
+  const writers = new Set(
+    catalog.actions.flatMap((action) =>
+      "records" in action.target &&
+      (action.target.records === type ||
+        (explains !== undefined &&
+          action.target.records === explains &&
+          action.target.explanation === type))
+        ? action.roles
+        : [],
+    ),
+  );
+  return recordTypeResource(declared ?? { name: type }, [...writers], owner);
+}
+
+/**
+ * The Cerbos input a record write of the type on the metric is decided on:
+ * the type's write resource, carrying for a type whose owners come from a
+ * metric tag the owner inputs, which the write's audit row keeps. The record
+ * store decides every write on it, and the owners answer's can_set previews
+ * a budget write on it, so the preview and the write cannot disagree.
+ *
+ * The metric is the bare name a record holds. The runner keys a metric's node
+ * by its dataset, so the dataset comes from the type's declaration: a name it
+ * lists in no dataset or in two, or a type that attaches any metric, gives no
+ * tags, never another node's. A metric that is not found gives no tags too, so
+ * only admin passes, and Postgres refuses a target that does not fit. Label
+ * tags never reach Cerbos.
+ */
+export async function recordWriteInput(
+  reader: Pick<Pool, "query">,
+  catalog: RecordCatalog,
+  type: string,
+  metric: string,
+): Promise<{ resource: AccessResource; owner: RecordOwnerInputs | undefined }> {
+  const declared = catalog.record_types.find((each) => each.name === type);
+  if (declared?.owners_from === undefined)
+    return {
+      resource: writeRecordTypeResource(catalog, type),
+      owner: undefined,
+    };
+  const listed = declared.attach?.metrics;
+  const datasets =
+    listed === undefined || listed === "any"
+      ? []
+      : listed
+          .filter((each) => each.metric === metric)
+          .map((each) => each.dataset);
+  const dataset = datasets.length === 1 ? datasets[0] : undefined;
+  const { rows } =
+    dataset === undefined
+      ? { rows: [] }
+      : await reader.query<{ tags: unknown }>(
+          "select attrs->'tags' as tags from catalog_node where id=$1 and kind='metric'",
+          [`metric:${dataset}.${metric}`],
+        );
+  const tags = z.array(z.string()).safeParse(rows[0]?.tags);
+  const owner: RecordOwnerInputs = {
+    owners_from: declared.owners_from,
+    metric,
+    metric_tags: tags.success ? withoutLabelTags(tags.data).sort() : [],
+  };
+  return {
+    resource: writeRecordTypeResource(catalog, type, undefined, owner),
+    owner,
+  };
+}
+
+/**
+ * The roles an owner write's allow rested on, as the record_type rules that
+ * decide owner writes output them (budget_owner_write and admin_write). Only
+ * roles the principal holds count. Empty means the allow came from some other
+ * rule, such as a project's older writers rule, and writes no budget.
+ */
+export function matchedOwnerRoles(
+  roles: readonly string[],
+  outputs: readonly unknown[],
+): string[] {
+  const held = new Set(roles);
+  const matched = new Set(
+    outputs.flatMap((output) => {
+      const parsed = z
+        .object({ matched_roles: z.array(z.string()) })
+        .safeParse(output);
+      return parsed.success
+        ? parsed.data.matched_roles.filter((role) => held.has(role))
+        : [];
+    }),
+  );
+  return [...matched].sort();
+}
+
+/** The credential record_apply checks is live: a person's session, or a service account's key. */
+function credential(principal: Principal): [string | null, string | null] {
+  const { connection } = principal;
+  if (principal.kind === "person")
+    return [
+      "session",
+      connection?.kind === "session" ? connection.id : (principal.sid ?? null),
+    ];
+  return connection?.kind === "api_key" || connection?.kind === "key_pair"
+    ? [connection.kind, connection.id]
+    : [null, null];
+}
+
+/**
+ * Record reads and writes over record_apply. Cerbos decides each write on its
+ * record type (rule 5); Postgres checks every field (rule 3).
+ */
+export function recordProblem(error: unknown) {
+  const parsed = z
+    .object({ code: z.literal(RECORD_REFUSAL_SQLSTATE), detail: z.string() })
+    .safeParse(error);
+  if (!parsed.success) return null;
+  return problem.parse(JSON.parse(parsed.data.detail));
+}
+
+export function recordRefusal(
+  type: string,
+  detail: z.infer<typeof problem>,
+  nearest: string | null = null,
+): never {
+  throw new ServiceError(
+    STATUS[detail.code],
+    detail.code,
+    `${detail.field ?? type}: ${detail.rule}`,
+    undefined,
+    {
+      field: detail.field ?? undefined,
+      value:
+        detail.value === null
+          ? undefined
+          : typeof detail.value === "object"
+            ? JSON.stringify(detail.value)
+            : detail.value,
+      rule: detail.rule,
+      suggestion:
+        nearest === null
+          ? (detail.suggestion ?? SUGGESTION[detail.code])
+          : `Send "${nearest}", the nearest option.`,
+    },
+  );
+}
+
+export function createRecordStore(
+  pool: Pick<Pool, "query" | "connect">,
+  authorizer: Authorizer,
+  catalog: RecordCatalog,
+) {
+  async function nearestOption(
+    type: string,
+    field: string,
+    value: unknown,
+  ): Promise<string | null> {
+    const { rows } = await pool.query<{ options: string[] | null }>(
+      "select array(select jsonb_array_elements_text(f->'options')) as options from record_type, jsonb_array_elements(fields) f where name=$1 and f->>'name'=$2",
+      [type, field],
+    );
+    const options = rows[0]?.options ?? [];
+    const given = String(value);
+    return (
+      options
+        .map((option) => ({ option, distance: editDistance(given, option) }))
+        .sort((a, b) => a.distance - b.distance)[0]?.option ?? null
+    );
+  }
+
+  /**
+   * The metric a record of an owner-edited type is on: a stored record's own,
+   * else the target's. A type whose owners come from no tag reads nothing.
+   */
+  async function recordMetric(
+    type: string,
+    id: string | null,
+    target: RecordTarget | null,
+    reader: Pick<Pool, "query">,
+  ): Promise<string> {
+    const declared = catalog.record_types.find((each) => each.name === type);
+    const given =
+      target !== null && "attach_metric" in target ? target.attach_metric : "";
+    if (declared?.owners_from === undefined || id === null) return given;
+    const { rows } = await reader.query<{ attach_metric: string | null }>(
+      "select attach_metric from record where id=$1::uuid and type=$2",
+      [id, type],
+    );
+    return rows[0]?.attach_metric ?? "";
+  }
+
+  async function refusal(type: string, error: unknown): Promise<never> {
+    const detail = recordProblem(error);
+    if (detail === null) throw error;
+    const nearest =
+      detail.code === "records.choice_unknown" && detail.field !== null
+        ? await nearestOption(type, detail.field, detail.value)
+        : null;
+    return recordRefusal(type, detail, nearest);
+  }
+
+  /** A dry run asks Postgres for every check, then rolls the write back. */
+  async function send<Row extends QueryResultRow>(
+    dryRun: boolean,
+    text: string,
+    values: unknown[],
+  ): Promise<QueryResult<Row>> {
+    if (!dryRun) return pool.query<Row>(text, values);
+    const client = await pool.connect();
+    try {
+      await client.query("begin");
+      return await client.query<Row>(text, values);
+    } finally {
+      await client.query("rollback").then(
+        () => {
+          client.release();
+        },
+        (cause: unknown) => {
+          client.release(true);
+          throw cause;
+        },
+      );
+    }
+  }
+
+  async function apply<Written extends RecordWrite = RecordWrite>(
+    principal: Principal,
+    requestId: string,
+    operation: "create" | "edit" | "hide",
+    type: string,
+    id: string | null,
+    target: RecordTarget | null,
+    fields: RecordFields | null,
+    dryRun: boolean,
+    transaction?: { client: PoolClient; denied: (values: unknown[]) => void },
+  ): Promise<Written> {
+    if (principal.kind === "anonymous")
+      throw new ServiceError(403, "forbidden", "Sign in to write records.");
+    if (principal.impersonation)
+      throw new ServiceError(
+        403,
+        "access.impersonation_read_only",
+        "Impersonation is read only: end it to write records.",
+      );
+    if (type === "budget" && operation !== "hide") {
+      if (principal.kind !== "person")
+        throw new ServiceError(
+          403,
+          "access.person_required",
+          "Sign in as yourself to set budgets.",
+          undefined,
+          {
+            field: "principal",
+            value: principal.kind,
+            rule: "a person's own sign-in",
+            suggestion: "Use mb login with your own account.",
+          },
+        );
+      checkBudgetValue(fields?.value);
+    }
+    const reader = transaction?.client ?? pool;
+    const { resource, owner } = await recordWriteInput(
+      reader,
+      catalog,
+      type,
+      await recordMetric(type, id, target, reader),
+    );
+    let allowed: boolean;
+    let matched: string[] = [];
+    try {
+      if (owner === undefined)
+        [allowed = false] = await authorizer.authorize(principal, "write", [
+          resource,
+        ]);
+      else {
+        // Cerbos names the roles an owner write's allow rested on. An
+        // authorizer that cannot say gives no basis, so the write is refused.
+        const decision = (await authorizer.decide?.(
+          principal,
+          "write",
+          resource,
+        )) ?? { allowed: false, outputs: [] };
+        allowed = decision.allowed;
+        if (allowed)
+          matched = matchedOwnerRoles(principal.roles, decision.outputs);
+      }
+    } catch (error) {
+      if (error instanceof AuthorizerUnavailable) throw unavailable(error);
+      throw error;
+    }
+    // An allow with no owner or admin role came from a rule that writes no
+    // budget, such as an older project's writers rule: refuse it, audited.
+    const unexplained = owner !== undefined && allowed && matched.length === 0;
+    if (unexplained) allowed = false;
+    const decisionInputs =
+      owner === undefined
+        ? null
+        : {
+            ...owner,
+            matched_roles: matched,
+            ...(unexplained && { allowed_without_owner_role: true }),
+          };
+    let result: Written | null;
+    const values: unknown[] = [
+      principal.kind,
+      principal.id,
+      principal.roles,
+      principal.via,
+      principal.client_id,
+      ...credential(principal),
+      requestId,
+      allowed ? "allow" : "deny",
+      operation,
+      type,
+      id,
+      target === null ? null : JSON.stringify(target),
+      fields === null ? null : JSON.stringify(fields),
+      decisionInputs === null ? null : JSON.stringify(decisionInputs),
+    ];
+    if (!allowed && transaction !== undefined) transaction.denied(values);
+    try {
+      const text =
+        allowed && type === "budget" && operation !== "hide"
+          ? "select record_budget_set($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) as result"
+          : "select record_apply($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) as result";
+      const { rows } =
+        transaction === undefined
+          ? await send<{ result: Written | null }>(dryRun, text, values)
+          : await transaction.client.query<{ result: Written | null }>(
+              text,
+              values,
+            );
+      const [row] = rows;
+      if (!row) throw new Error("record_apply returned no row");
+      result = row.result;
+    } catch (error) {
+      return refusal(type, error);
+    }
+    if (result === null)
+      throw new ServiceError(
+        403,
+        "forbidden",
+        `Your roles do not write ${type} records.`,
+        undefined,
+        {
+          field: "type",
+          value: type,
+          rule: "a role of an action that writes the type, or admin",
+          suggestion: "Ask an admin for a role that writes these records.",
+        },
+      );
+    return result;
+  }
+
+  return {
+    /** Each item is decided independently, while all writes share one transaction. */
+    async setBudgetBatch(
+      principal: Principal,
+      requestId: string,
+      items: readonly BudgetItem[],
+      dryRun = false,
+    ): Promise<BudgetChange[]> {
+      if (principal.impersonation)
+        throw new ServiceError(
+          403,
+          "access.impersonation_read_only",
+          "End impersonation to set budgets.",
+          undefined,
+          {
+            field: "principal",
+            value: "impersonation",
+            rule: "a person's own sign-in",
+            suggestion: "End impersonation and use your own account.",
+          },
+        );
+      if (principal.kind !== "person")
+        throw new ServiceError(
+          403,
+          "access.person_required",
+          "Sign in as yourself to set budgets.",
+          undefined,
+          {
+            field: "principal",
+            value: principal.kind,
+            rule: "a person's own sign-in",
+            suggestion: "Use mb login with your own account.",
+          },
+        );
+      checkBudgetItems(items);
+      const client = await pool.connect();
+      let deniedValues: unknown[] | undefined;
+      let completed = false;
+      try {
+        await client.query("begin isolation level read committed");
+        // Canonical order prevents two overlapping batches taking locks in reverse.
+        const metrics = [
+          ...new Set(items.map((item) => item.attach_metric)),
+        ].sort();
+        for (const metric of metrics)
+          await client.query(
+            "select pg_advisory_xact_lock(hashtextextended(jsonb_build_array('record_period','budget',$1::text)::text,0))",
+            [metric],
+          );
+        const changes: BudgetChange[] = [];
+        for (const [index, item] of items.entries()) {
+          try {
+            const { fields, ...target } = item;
+            changes.push(
+              await apply<BudgetChange>(
+                principal,
+                requestId,
+                "create",
+                "budget",
+                null,
+                target,
+                fields,
+                false,
+                {
+                  client,
+                  denied: (values) => {
+                    deniedValues = values;
+                  },
+                },
+              ),
+            );
+          } catch (error) {
+            throw batchRefusal(error, index);
+          }
+        }
+        await client.query(dryRun ? "rollback" : "commit");
+        completed = true;
+        return changes;
+      } catch (error) {
+        await client.query("rollback");
+        completed = true;
+        // A deny must survive the rollback of the allowed items. It cannot write
+        // data: this is the original denied decision, never another authorization.
+        if (deniedValues !== undefined)
+          await client.query(
+            "select record_apply($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)",
+            deniedValues,
+          );
+        throw error;
+      } finally {
+        client.release(!completed);
+      }
+    },
+    async explainAlertFollowUp(
+      principal: Principal,
+      requestId: string,
+      followUpType: string,
+      id: string,
+      annotationType: string,
+      fields: RecordFields,
+      dryRun = false,
+    ): Promise<RecordWrite> {
+      if (principal.kind !== "person")
+        throw new ServiceError(
+          403,
+          "forbidden",
+          "A person must explain a follow-up.",
+        );
+      if (principal.impersonation)
+        throw new ServiceError(
+          403,
+          "access.impersonation_read_only",
+          "Impersonation is read only: end it to write records.",
+        );
+      try {
+        const [canClose, canAnnotate] = await authorizer.authorize(
+          principal,
+          "write",
+          [
+            writeRecordTypeResource(catalog, followUpType),
+            writeRecordTypeResource(catalog, annotationType, followUpType),
+          ],
+        );
+        if (!canClose || !canAnnotate)
+          throw new ServiceError(
+            403,
+            "forbidden",
+            "Your roles cannot explain this follow-up.",
+          );
+        const { rows } = await send<{ result: RecordWrite }>(
+          dryRun,
+          "select alert_follow_up_explain($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) as result",
+          [
+            principal.id,
+            principal.roles,
+            principal.via,
+            principal.client_id,
+            credential(principal)[1],
+            requestId,
+            followUpType,
+            id,
+            annotationType,
+            JSON.stringify(fields),
+          ],
+        );
+        const [row] = rows;
+        if (!row) throw new Error("Missing follow-up result");
+        return row.result;
+      } catch (error) {
+        if (error instanceof AuthorizerUnavailable) throw unavailable(error);
+        return refusal(annotationType, error);
+      }
+    },
+    async openAlertFollowUp(
+      check: string,
+      rule: string,
+      period: string,
+      group: object,
+      type: string,
+      metric: string,
+      owner: string | null,
+    ): Promise<string | null> {
+      const principal: Principal = {
+        kind: "service_account",
+        id: "alerts",
+        roles: ["alerts"],
+        attributes: {},
+        via: "alert_check",
+        client_id: check,
+      };
+      const [allowed = false] = await authorizer.authorize(principal, "write", [
+        writeRecordTypeResource(catalog, type),
+      ]);
+      try {
+        const { rows } = await pool.query<{ id: string | null }>(
+          "select alert_follow_up_apply($1,$2,$3,$4,$5,$6,$7,$8) as id",
+          [
+            check,
+            rule,
+            period,
+            JSON.stringify(group),
+            type,
+            metric,
+            owner,
+            allowed,
+          ],
+        );
+        const row = rows[0];
+        if (!row) throw new Error("Missing follow-up result");
+        if (!allowed)
+          throw new ServiceError(
+            403,
+            "forbidden",
+            "The record type policy must allow alerts to write follow-ups.",
+          );
+        return row.id;
+      } catch (error) {
+        return refusal(type, error);
+      }
+    },
+    /** Writes the audit row, the record and its first version in one transaction. */
+    createRecord: (
+      principal: Principal,
+      requestId: string,
+      type: string,
+      target: RecordTarget,
+      fields: RecordFields,
+      dryRun = false,
+    ) =>
+      apply(
+        principal,
+        requestId,
+        "create",
+        type,
+        null,
+        target,
+        fields,
+        dryRun,
+      ).then(({ id, version }) => ({ id, version })),
+
+    /** Writes the audit row and a new version with these fields. */
+    addVersion: (
+      principal: Principal,
+      requestId: string,
+      type: string,
+      id: string,
+      fields: RecordFields,
+      dryRun = false,
+    ) =>
+      apply(principal, requestId, "edit", type, id, null, fields, dryRun).then(
+        ({ id, version }) => ({ id, version }),
+      ),
+
+    /** Writes the audit row and a hidden copy of the current version. */
+    hideRecord: (
+      principal: Principal,
+      requestId: string,
+      type: string,
+      id: string,
+      dryRun = false,
+    ) => apply(principal, requestId, "hide", type, id, null, null, dryRun),
+
+    /** The current, shown version of each record of the type on these keys. */
+    async currentByKeys(
+      type: string,
+      keys: readonly string[],
+    ): Promise<StoredRecord[]> {
+      const { rows } = await pool.query<StoredRecord>(
+        `${CURRENT} where r.type=$1 and r.entity_key=any($2::text[]) and not v.hidden order by r.entity_key, r.created_at, r.id`,
+        [type, keys],
+      );
+      return rows;
+    },
+
+    /** The current, shown records attached to the metric, bounded in SQL for check-ins. */
+    async currentByAttachment(
+      type: string,
+      metric: string,
+      from: string,
+      to: string,
+      bounds: {
+        created_from?: string;
+        created_to?: string;
+        status?: "open";
+        limit?: number;
+        narrow?: Record<string, string>;
+        /** Each rule needs one of its narrow keys to hold an allowed value; a total holds none. */
+        rowRules?: readonly NarrowRowRule[];
+      } = {},
+    ): Promise<(StoredRecord & { matched_count: string })[]> {
+      const { rows } = await pool.query<
+        StoredRecord & { matched_count: string }
+      >(
+        `select ${RECORD_COLUMNS},count(*) over()::text as matched_count from record r
+         cross join lateral (select * from record_version where record_id=r.id order by version desc limit 1) v
+         where r.type=$1 and r.attach_metric=$2 and r.attach_from between $3::date and $4::date and not v.hidden
+         and ($5::timestamptz is null or r.created_at >= $5::timestamptz)
+         and ($6::timestamptz is null or r.created_at <= $6::timestamptz)
+         and ($7::text is null or v.fields->>'status'=$7)
+         and ($9::jsonb is null or $9::jsonb @> r.narrow)
+         and not exists (
+           select from jsonb_to_recordset($10::jsonb) as rule(keys jsonb, "values" jsonb)
+           where not exists (
+             select from jsonb_array_elements_text(rule.keys) as k(key)
+             where r.narrow ? k.key and rule."values" @> jsonb_build_array(r.narrow->k.key)
+           )
+         )
+         order by r.attach_from,r.created_at,r.id limit $8`,
+        [
+          type,
+          metric,
+          from,
+          to,
+          bounds.created_from ?? null,
+          bounds.created_to ?? null,
+          bounds.status ?? null,
+          bounds.limit ?? null,
+          bounds.narrow === undefined ? null : JSON.stringify(bounds.narrow),
+          JSON.stringify(bounds.rowRules ?? []),
+        ],
+      );
+      return rows;
+    },
+
+    /**
+     * The current version of each record of an entity type whose key is not in
+     * currentKeys, hidden ones included and marked. Never deletes: a record
+     * keeps its history after its entity leaves the semantic layer.
+     */
+    async orphans(
+      type: string,
+      currentKeys: readonly string[],
+    ): Promise<StoredRecord[]> {
+      const { rows } = await pool.query<StoredRecord>(
+        `${CURRENT} where r.type=$1 and r.entity_key is not null and not r.entity_key=any($2::text[]) order by r.entity_key, r.created_at, r.id`,
+        [type, currentKeys],
+      );
+      return rows;
+    },
+
+    /** Every version of one record, oldest first. Hidden versions included. */
+    async history(type: string, id: string): Promise<StoredRecord[]> {
+      const { rows } = await pool.query<StoredRecord>(
+        `select ${RECORD_COLUMNS} from record r join record_version v on v.record_id=r.id where r.type=$1 and r.id=$2 order by v.version`,
+        [type, id],
+      );
+      return rows;
+    },
+  };
+}
+
+export type RecordStore = ReturnType<typeof createRecordStore>;

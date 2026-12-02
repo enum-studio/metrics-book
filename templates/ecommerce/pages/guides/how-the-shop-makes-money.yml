@@ -1,0 +1,72 @@
+# template: ecommerce@1
+page: How the shop makes money
+subtitle: One sum, where each euro goes, what moves sales and how to read the numbers with care.
+kind: guide
+audience: everyone
+filters: []
+sections:
+  - title: The one sum
+    blocks:
+      - prose:
+          text: |
+            The shop's money comes down to one sum. Contribution profit is what is left of
+            sales after the costs that grow with each order, and after marketing. It is the
+            money available to pay for everything else, such as rent and salaries.
+
+            Every number in this book adds up to it, so start here.
+      - equation:
+          metric: total_expected_contribution_profit_excl_vat
+      - prose:
+          text: |
+            Two products tie the sum to net sales. Orders times the [[average_order_value_excl_vat]]
+            give the sales before refunds. The contribution margin rate times
+            [[total_net_sales_excl_vat]] gives the profit.
+
+            So profit grows when the shop sells more, when each order is worth more, or when
+            more of each sale is kept.
+  - title: Where a euro goes
+    blocks:
+      - prose:
+          text: |
+            Read the bridge from the top. It starts with net sales on order lines, adds shipping,
+            then takes off each cost in turn.
+            Each line shows its share of the start, so you see what is left of every euro.
+      - bridge:
+          metric: total_expected_contribution_profit_excl_vat
+  - title: What moves sales
+    blocks:
+      - prose:
+          text: |
+            Net sales are what customers paid, less discounts and refunds.
+            [[total_net_sales_before_refunds_excl_vat]] comes from two things
+            you can act on: how many orders arrive and how much each is worth.
+      - equation:
+          metric: total_net_sales_excl_vat
+      - drivers:
+          metric: total_net_sales_before_refunds_excl_vat
+  - title: The eight areas
+    blocks:
+      - prose:
+          text: |
+            The shop is split into eight areas. Each answers one question,
+            and each has its own page with the metrics that matter most.
+      - areas: {}
+  - title: Read it with care
+    blocks:
+      - prose:
+          text: |
+            Three cautions from the metrics' own definitions.
+
+            - **Recent weeks read high.** [[total_net_sales_excl_vat]] is not final until refunds arrive,
+              so wait before you judge the latest weeks.
+            - **Open returns move recent months.** [[total_expected_contribution_profit_excl_vat]] counts returns
+              that may still come. Read it by date alone: other rows take all marketing spend,
+              and product rows repeat order costs.
+            - **Orders are not all sales.** [[number_of_orders]] leaves out cancelled and test orders,
+              but an order of only gift cards still counts.
+  - title: Where to go next
+    blocks:
+      - prose:
+          text: |
+            Read "Reading a metric name" next. It takes three minutes and lets you read any metric key.
+            Then open the area page for your team from Overview, and the catalog when you need one definition.

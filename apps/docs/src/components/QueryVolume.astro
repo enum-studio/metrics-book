@@ -1,0 +1,30 @@
+---
+// One case at several query volumes: what each option costs a month as the questions grow.
+import { queryVolume } from "../lib/costs";
+
+const usd = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
+const first = queryVolume[0];
+const names = first ? first.options.map((o) => o.name) : [];
+---
+
+<table>
+  <thead>
+    <tr>
+      <th>Option</th>
+      {queryVolume.map((r) => <th>{r.case.queries_per_day.toLocaleString("en-US")} queries a day</th>)}
+    </tr>
+  </thead>
+  <tbody>
+    {
+      names.map((name) => (
+        <tr>
+          <td>{name}</td>
+          {queryVolume.map((r) => {
+            const o = r.options.find((x) => x.name === name);
+            return <td>{o ? `${usd(o.monthly_usd)} (${(o.monthly_usd / r.cheapest_vm_usd).toFixed(1)}x)` : ""}</td>;
+          })}
+        </tr>
+      ))
+    }
+  </tbody>
+</table>

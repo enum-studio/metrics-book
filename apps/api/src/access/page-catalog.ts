@@ -1,0 +1,462 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import type { AccessResource } from "./authorize.js";
+import { LABEL_NAME } from "./labels.js";
+import { z } from "zod";
+import { goalPlan } from "../services/goals-shapes.js";
+
+const name = z.string().min(1);
+/** A definition's labels: they organize and never decide access. */
+const labels = z.array(z.string().regex(LABEL_NAME)).max(20);
+const metric = z.strictObject({ metric: name, dataset: name });
+/** The grains a period record attaches to, as Postgres checks them. */
+export const RECORD_GRAINS = [
+  "day",
+  "week",
+  "month",
+  "quarter",
+  "year",
+] as const;
+export const navigationTeams = z
+  .array(z.string().regex(/^[a-z][a-z0-9_]*$/u))
+  .min(1)
+  .refine((teams) => new Set(teams).size === teams.length);
+const exportsSchema = z.array(z.enum(["present", "markdown", "pdf", "pptx"]));
+const filter = z
+  .strictObject({
+    name,
+    kind: z.enum(["period", "compare", "currency", "dimension"]),
+    dimension: name.optional(),
+    default: z.json().optional(),
+  })
+  .refine(
+    (entry) => entry.kind !== "dimension" || entry.dimension !== undefined,
+  );
+/** Minutes to read, computed by mb build (G2); never written by hand. */
+export const readingMinutes = z.number().nonnegative().max(600);
+const shell = z.strictObject({
+  groups: z
+    .array(
+      z.strictObject({
+        name,
+        teams: navigationTeams.optional(),
+        /** The Metrics Book: at most one group, whose pages are the guides. */
+        book: z.boolean().optional(),
+        pages: z.array(
+          z.union([
+            name,
+            z.strictObject({ app: z.literal("goals") }),
+            z.strictObject({ page: name, badge: metric.optional() }),
+          ]),
+        ),
+      }),
+    )
+    .refine(
+      (groups) => groups.filter((group) => group.book === true).length <= 1,
+      "At most one shell group is the Metrics Book",
+    ),
+  filters: z.array(filter),
+  exports: exportsSchema,
+  csv: z.boolean(),
+});
+const inputs = z
+  .object({
+    exports: exportsSchema.optional(),
+    code: z
+      .strictObject({
+        text: z.string(),
+        sha256: z.string().regex(/^[a-f0-9]{64}$/),
+      })
+      .optional(),
+    datasets: z.array(name).optional(),
+    metric: metric.optional(),
+    metrics: z.array(metric).optional(),
+    columns: z
+      .array(
+        z.union([
+          name,
+          metric.extend({ bar: z.boolean().optional() }),
+          z.strictObject({ dimension: name }),
+          z.strictObject({ record: name, show: z.enum(["latest", "count"]) }),
+        ]),
+      )
+      .optional(),
+  })
+  .catchall(z.json());
+const block = z
+  .record(name, inputs)
+  .refine((value) => Object.keys(value).length === 1)
+  .superRefine((value, context) => {
+    const table = value.table;
+    if (!table) return;
+    let dataset = typeof table.dataset === "string" ? table.dataset : undefined;
+    for (const [index, column] of (table.columns ?? []).entries()) {
+      if (typeof column === "string" || !("metric" in column)) continue;
+      dataset ??= column.dataset;
+      if (column.dataset !== dataset)
+        context.addIssue({
+          code: "custom",
+          path: ["table", "columns", index, "dataset"],
+          message:
+            "Table metric columns must use the table's single dataset; rebuild with metrics from one dataset or separate blocks.",
+        });
+    }
+  });
+/** A page path is plain segments: no control characters, backslash, empty, `.` or `..`. */
+export const validPagePath = (path: string) =>
+  !/[\\\p{Cc}]/u.test(path) &&
+  path.split("/").every((part) => part !== "" && part !== "." && part !== "..");
+const audience = z.union([z.literal("everyone"), z.array(name).min(1)]);
+const page = z
+  .strictObject({
+    path: name.refine(validPagePath),
+    title: name,
+    /** The parent page's path when this is a sub page. */
+    parent: name.refine(validPagePath).nullable(),
+    /** The sub pages' full paths, in tab order. */
+    subpages: z.array(name.refine(validPagePath)),
+    /** The page's tab label in its family. */
+    tab: name,
+    subtitle: z.string(),
+    kind: z.enum(["dashboard", "guide"]),
+    parameter: name.nullable(),
+    dimension: name.nullable(),
+    entity_datasets: z.array(name).optional(),
+    filters: z.array(name),
+    exports: exportsSchema,
+    csv: z.boolean(),
+    audience,
+    labels: labels.optional(),
+    reading_minutes: readingMinutes.optional(),
+    sections: z.array(
+      z.strictObject({ title: name.optional(), blocks: z.array(block) }),
+    ),
+  })
+  .refine((value) => (value.parameter === null) === (value.dimension === null));
+const field = z
+  .strictObject({
+    name,
+    type: z.enum(["text", "number", "date", "bool", "choice", "person"]),
+    required: z.boolean().optional(),
+    min: z.number().optional(),
+    max: z.number().optional(),
+    scale: z.number().int().min(0).max(9).optional(),
+    options: z.array(name).optional(),
+  })
+  .meta({ id: "PageField" });
+export const action = z.strictObject({
+  name,
+  label: name,
+  entity: name,
+  fields: z.array(field),
+  target: z.union([
+    z.strictObject({
+      records: name,
+      explanation: z.literal("annotation").optional(),
+    }),
+    z.strictObject({ connection: name, operation: name }),
+  ]),
+  roles: z.array(name).min(1),
+  confirm: z.boolean().optional(),
+  labels: labels.optional(),
+});
+export const recordType = z
+  .strictObject({
+    name,
+    entity: name.optional(),
+    key: name.optional(),
+    attach: z
+      .union([
+        z.strictObject({
+          metrics: z.union([z.literal("any"), z.array(metric)]),
+          date: z.enum(["point", "range"]),
+          narrow_by: z.array(name),
+        }),
+        z.strictObject({
+          metrics: z.union([z.literal("any"), z.array(metric)]),
+          date: z.literal("period"),
+          grains: z.array(z.enum(RECORD_GRAINS)).min(1).optional(),
+        }),
+      ])
+      .optional(),
+    split_by: z
+      .record(
+        name,
+        z
+          .array(z.string().regex(/^[a-z][a-z0-9_]*$/u))
+          .min(1)
+          .refine((keys) => new Set(keys).size === keys.length),
+      )
+      .optional(),
+    fields: z.array(field),
+    edit: z.enum(["own", "role", "none", "owner"]),
+    /** The metric tag keys whose values name the teams that write an owner-edited type. */
+    owners_from: z.array(name).min(1).optional(),
+    roles: z.array(name).optional(),
+    publish: z.boolean().optional(),
+    labels: labels.optional(),
+  })
+  .refine((value) =>
+    value.attach === undefined
+      ? value.entity !== undefined && value.key !== undefined
+      : value.entity === undefined && value.key === undefined,
+  )
+  .refine(
+    (value) => value.split_by === undefined || value.attach?.date === "period",
+  )
+  // An owner-edited type names where its owners come from, and only it does.
+  .refine(
+    (value) => (value.edit === "owner") === (value.owners_from !== undefined),
+  );
+const connection = z.strictObject({
+  name,
+  kind: z.literal("http"),
+  origin: z.url({ protocol: /^https$/ }),
+  secret_names: z
+    .array(z.string().regex(/^CONNECTION__[A-Z0-9_]+__(API_KEY|TOKEN)$/))
+    .min(1),
+  allow: z
+    .array(
+      z.strictObject({
+        operation: name,
+        method: z.enum(["POST", "PUT", "PATCH"]),
+        path: name,
+      }),
+    )
+    .min(1),
+});
+export const alertCondition = z.union([
+  z.strictObject({
+    change: z.string().regex(/^[+\-±][0-9]+(?:\.[0-9]+)?%$/),
+    against: z.enum(["prior_period", "prior_year"]),
+  }),
+  z.strictObject({ above: z.number() }),
+  z.strictObject({ below: z.number() }),
+  z.strictObject({ outside: z.literal("expected") }),
+]);
+const decimalBound = z
+  .string()
+  .max(128)
+  .regex(/^-?[0-9]+(?:\.[0-9]+)?$/u);
+export const expectedRange = z.strictObject({
+  min: decimalBound,
+  max: decimalBound,
+});
+export type ExpectedRange = z.infer<typeof expectedRange>;
+
+export const sharedAlertName = name.refine(
+  (value) => !/^(?:personal|team)_[0-9a-f]{32}$/u.test(value),
+  "Use a different name. This format is reserved for personal and team alerts.",
+);
+export const namedAlertRecipient = z
+  .string()
+  .regex(/^person:[A-Za-z0-9_-]{1,200}$/u);
+const alertRecipient = z.union([
+  z.string().regex(/^[a-z][a-z0-9_]*$/u),
+  namedAlertRecipient,
+]);
+const alertRule = z.strictObject({
+  name: sharedAlertName,
+  metric,
+  when: alertCondition,
+  expected: expectedRange.optional(),
+  by: z.array(name).optional(),
+  grain: z.enum(["day", "week", "month"]),
+  severity: z.enum(["info", "warning", "critical"]),
+  notify: z.array(alertRecipient).min(1),
+  follow_up: z
+    .strictObject({ records: name, assign: z.literal("owner") })
+    .optional(),
+  labels: labels.optional(),
+});
+export const catalogArea = z.object({
+  name,
+  label: name,
+  question: name,
+  line: z.string().optional(),
+  order: z.number().int().optional(),
+  metrics: z.array(metric).optional(),
+  reading_minutes: readingMinutes.optional(),
+});
+const catalog = z
+  .strictObject({
+    shell,
+    pages: z.array(page),
+    actions: z.array(action),
+    record_types: z.array(recordType),
+    connections: z.array(connection),
+    alert_rules: z.array(alertRule),
+    areas: z.array(catalogArea).optional(),
+    goals: z.array(goalPlan).optional(),
+  })
+  .refine(
+    (value) =>
+      [
+        value.pages.map((entry) => entry.path),
+        ...[
+          value.actions,
+          value.record_types,
+          value.connections,
+          value.alert_rules,
+          value.areas ?? [],
+        ].map((entries) => entries.map((entry) => entry.name)),
+      ].every((names) => new Set(names).size === names.length),
+    "A definition is listed twice",
+  )
+  .superRefine((value, context) => {
+    for (const message of familyProblems(value.pages, value.shell))
+      context.addIssue({ code: "custom", path: ["pages"], message });
+  });
+
+/**
+ * A family is one level deep: each listed sub page exists, names this page as
+ * its parent and has neither sub pages nor an entity parameter of its own, and
+ * each page with a parent is listed by it. An entity page has no sub pages,
+ * and no shell group lists a sub page: it shows under its parent.
+ */
+export function familyProblems(
+  pages: readonly Pick<
+    z.infer<typeof page>,
+    "path" | "parent" | "subpages" | "parameter"
+  >[],
+  navigation: Pick<z.infer<typeof shell>, "groups">,
+): string[] {
+  const byPath = new Map(pages.map((entry) => [entry.path, entry]));
+  const problems: string[] = [];
+  for (const group of navigation.groups)
+    for (const entry of group.pages) {
+      if (typeof entry !== "string" && "app" in entry) continue;
+      const path = typeof entry === "string" ? entry : entry.page;
+      if (byPath.get(path)?.parent != null)
+        problems.push(`shell group ${group.name} lists sub page ${path}`);
+    }
+  for (const entry of pages) {
+    if (new Set(entry.subpages).size !== entry.subpages.length)
+      problems.push(`${entry.path} lists a sub page twice`);
+    if (entry.parameter !== null && entry.subpages.length > 0)
+      problems.push(`${entry.path} is an entity page with sub pages`);
+    for (const path of entry.subpages) {
+      const sub = byPath.get(path);
+      if (sub === undefined)
+        problems.push(`${entry.path} lists ${path}, which is not a page`);
+      else if (sub.parent !== entry.path)
+        problems.push(`${path} does not name ${entry.path} as its parent`);
+    }
+    if (entry.parent === null) continue;
+    if (!byPath.get(entry.parent)?.subpages.includes(entry.path))
+      problems.push(`${entry.path} is not listed by its parent`);
+    if (entry.subpages.length > 0)
+      problems.push(`${entry.path} is a sub page with sub pages`);
+    if (entry.parameter !== null)
+      problems.push(`${entry.path} is a sub page with a parameter`);
+  }
+  return problems;
+}
+
+export type PageCatalog = z.infer<typeof catalog>;
+export type CatalogPage = z.infer<typeof page>;
+export type CatalogBlock = z.infer<typeof block>;
+export type CatalogAction = z.infer<typeof action>;
+export type CatalogRecordType = z.infer<typeof recordType>;
+export type CatalogAlertRule = z.infer<typeof alertRule>;
+
+/** mb build owns this snapshot. Invalid or missing definitions stop startup. */
+export function loadPageCatalog(projectRoot: string): PageCatalog {
+  const path = join(projectRoot, "catalog/pages.json");
+  try {
+    const document: unknown = JSON.parse(readFileSync(path, "utf8"));
+    return catalog.parse(document);
+  } catch (cause) {
+    throw new Error(
+      `${path} is missing or malformed: rebuild the api image with mb build`,
+      { cause },
+    );
+  }
+}
+
+/**
+ * Cerbos decides each page it is asked about, on its path, shell group and
+ * audience. A sub page is not in the shell, so it takes its parent's group.
+ */
+export function pageResourceOf(
+  catalog: Pick<PageCatalog, "shell">,
+): (page: Pick<CatalogPage, "path" | "parent" | "audience">) => AccessResource {
+  const groupOf = new Map<string, string>();
+  for (const group of catalog.shell.groups)
+    for (const entry of group.pages) {
+      if (typeof entry !== "string" && "app" in entry) continue;
+      const path = typeof entry === "string" ? entry : entry.page;
+      if (!groupOf.has(path)) groupOf.set(path, group.name);
+    }
+  return (page) => ({
+    kind: "page",
+    id: `page:${page.path}`,
+    attr: {
+      path: page.path,
+      group: groupOf.get(page.parent ?? page.path) ?? "",
+      audience: page.audience === "everyone" ? "everyone" : [...page.audience],
+    },
+  });
+}
+
+/**
+ * Every resource Cerbos must allow before a page is seen or exported: the
+ * page's own and, for a sub page, its parent's. Decide them all with the same
+ * action and require every one (`authorizeEach`).
+ */
+export function pageResourcesOf(
+  catalog: Pick<PageCatalog, "shell" | "pages">,
+): (page: CatalogPage) => [AccessResource, ...AccessResource[]] {
+  const resourceOf = pageResourceOf(catalog);
+  const byPath = new Map(catalog.pages.map((entry) => [entry.path, entry]));
+  return (page) => {
+    if (page.parent === null) return [resourceOf(page)];
+    const parent = byPath.get(page.parent);
+    // The loaded catalog refuses a sub page without its parent (familyProblems).
+    if (parent === undefined)
+      throw new Error(`${page.path} names a parent that is not a page`);
+    return [resourceOf(page), resourceOf(parent)];
+  };
+}
+
+export const actionResource = (action: CatalogAction): AccessResource => ({
+  kind: "action",
+  id: action.name,
+  attr: {
+    name: action.name,
+    roles: [...action.roles],
+    target_kind: "records" in action.target ? "records" : "connection",
+  },
+});
+
+export const recordTypeResource = (
+  type:
+    | (Pick<CatalogRecordType, "name"> &
+        Partial<Pick<CatalogRecordType, "entity" | "edit">>)
+    | undefined,
+  writers: readonly string[] = [],
+  owner?: RecordOwnerInputs,
+): AccessResource => ({
+  kind: "record_type",
+  id: type?.name ?? "(unknown)",
+  attr: {
+    entity: type?.entity ?? null,
+    edit: type?.edit ?? null,
+    writers: [...writers].sort(),
+    ...(owner && {
+      owners_from: [...owner.owners_from],
+      metric: owner.metric,
+      metric_tags: [...owner.metric_tags],
+    }),
+  },
+});
+
+/**
+ * What Cerbos decides a write to an owner-edited record type on: the tag keys
+ * the type names, the record's metric and that metric's catalog tags.
+ */
+export type RecordOwnerInputs = {
+  owners_from: readonly string[];
+  metric: string;
+  metric_tags: readonly string[];
+};

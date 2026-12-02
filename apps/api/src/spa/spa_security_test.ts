@@ -1,0 +1,475 @@
+import { grantAccess } from "../../test/database-grants.js";
+import { cerbosUrl } from "../../test/database.js";
+import { createAuthorizer } from "../access/authorize.js";
+import { signInAudit } from "../../test/sign-in-audit.js";
+import { randomUUID } from "node:crypto";
+import {
+  mkdirSync,
+  mkdtempSync,
+  renameSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { accessWith } from "../../test/access.js";
+import type { AssignmentRule } from "../access/project-access.js";
+import { roleUrl } from "../../test/database.js";
+import { logger } from "../../test/log-sink.js";
+import { createApp } from "../app.js";
+import { createAuth, sessionCookieName } from "../auth/auth.js";
+import { isScreenPath, loadSpa } from "./spa.js";
+
+const INDEX = `<!doctype html><script type="module" src="/assets/index-a1b2c3d4.js"></script>`;
+const SCRIPT = "console.log('the app');";
+
+/** A folder as vite build writes it: index.html and its hashed assets. */
+function built(extra: Record<string, string> = {}): string {
+  const folder = mkdtempSync(join(tmpdir(), "mb-spa-"));
+  mkdirSync(join(folder, "assets"));
+  const files: Record<string, string> = {
+    "index.html": INDEX,
+    "assets/index-a1b2c3d4.js": SCRIPT,
+    "assets/index-b2c3d4e5.css": "body { margin: 0; }",
+    "assets/inter-c3d4e5f6.woff2": "wOF2",
+    "assets/logo-d4e5_f6-7.svg": "<svg/>",
+    ...extra,
+  };
+  for (const [name, body] of Object.entries(files))
+    writeFileSync(join(folder, name), body);
+  return folder;
+}
+
+const EMAIL = `reader-${randomUUID()}@spa.example.com`;
+/** The rules, which a test changes as access/assignments.yml would be. */
+const assignments: AssignmentRule[] = [{ email: EMAIL, roles: ["viewer"] }];
+const access = { ...accessWith(), assignments };
+const pool = new pg.Pool({ connectionString: roleUrl("api_rw") });
+afterAll(() => pool.end());
+const auth = createAuth({
+  authorizer: createAuthorizer(cerbosUrl()),
+  audit: signInAudit,
+  pool,
+  deadlinePool: pool,
+  rateLimitPool: pool,
+  baseUrl: new URL("http://localhost:3000"),
+  secret: "a-test-secret-of-at-least-32-characters",
+  devSignIn: true,
+  trustedProxies: [],
+  logger,
+  access,
+  providers: {},
+});
+const deps = { pool, gitSha: "3b5aa24", logger, auth };
+const app = createApp({ ...deps, spa: loadSpa(built()) });
+
+/** A session for the person, through the dev sign-in: its cookie as a browser sends it. */
+async function signInAs(email: string): Promise<string> {
+  await grantAccess(assignments);
+  const response = await app.request("/api/auth/dev/sign-in", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ email }),
+  });
+  expect(response.status).toBe(200);
+  return response.headers
+    .getSetCookie()
+    .map((each) => each.split(";")[0])
+    .join("; ");
+}
+
+let cookie = "";
+beforeAll(async () => {
+  cookie = await signInAs(EMAIL);
+});
+
+const signedIn = (path: string) => app.request(path, { headers: { cookie } });
+
+/** A sample address for each route of the SPA's table (docs/specs/2026-10-30-phase-8-screens.md). */
+const SCREENS = [
+  "/",
+  "/catalog",
+  "/catalog/metrics/ecommerce_sales/total_net_sales_excl_vat",
+  "/catalog/metrics/ecommerce_sales/total_net_sales_excl_vat/values?period=12m",
+  "/catalog/datasets/ecommerce_sales",
+  "/catalog/lineage/stg_orders?up=2&level=columns",
+  "/catalog/terms",
+  "/catalog/terms/attribution",
+  "/search?q=net%20sales",
+  "/inbox",
+  "/goals",
+  "/saved",
+  "/saved?folder=0a1b2c3d-0000-4000-8000-000000000001",
+  "/questions",
+  "/questions?tab=asked",
+  "/questions/0a1b2c3d-0000-4000-8000-000000000002",
+  "/reports",
+  "/reports/executive/flash",
+  "/book",
+  "/book/areas/sales",
+  "/settings/connections",
+  "/admin/people",
+  "/admin/ops?range=7d",
+  "/admin/usage?range=90d",
+];
+
+describe("the SPA the api serves", () => {
+  it.each(SCREENS)(
+    "sends %s nothing but 401 without a session",
+    async (path) => {
+      expect((await app.request(path)).status).toBe(401);
+      const junk = await app.request(path, {
+        headers: { cookie: `${sessionCookieName(auth)}=junk` },
+      });
+      expect(junk.status).toBe(401);
+      expect(await junk.text()).not.toContain("<script");
+    },
+  );
+
+  it.each(SCREENS)(
+    "sends %s the app to a signed-in person, under the strict policy",
+    async (path) => {
+      const response = await signedIn(path);
+      expect(response.status).toBe(200);
+      expect(response.headers.get("content-type")).toBe(
+        "text/html; charset=utf-8",
+      );
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      const policy = response.headers.get("content-security-policy") ?? "";
+      expect(policy.split("; ")).toEqual(
+        expect.arrayContaining(["script-src 'self'", "frame-ancestors 'none'"]),
+      );
+      expect(response.headers.get("x-frame-options")).toBe("DENY");
+      expect(await response.text()).toBe(INDEX);
+    },
+  );
+
+  it("serves each built asset with its own type, to a signed-in person only", async () => {
+    const script = await signedIn("/assets/index-a1b2c3d4.js");
+    expect(script.status).toBe(200);
+    expect(script.headers.get("content-type")).toBe(
+      "text/javascript; charset=utf-8",
+    );
+    expect(script.headers.get("cache-control")).toBe(
+      "private, max-age=31536000, immutable",
+    );
+    expect(await script.text()).toBe(SCRIPT);
+    expect(
+      (await signedIn("/assets/inter-c3d4e5f6.woff2")).headers.get(
+        "content-type",
+      ),
+    ).toBe("font/woff2");
+    expect((await app.request("/assets/index-a1b2c3d4.js")).status).toBe(401);
+  });
+
+  it("serves no file the build did not write, however the name is spelt", async () => {
+    for (const path of [
+      "/assets/missing.js",
+      "/assets/..%2Findex.html",
+      "/assets/%2e%2e%2f..%2fpackage.json",
+      "/index.html",
+    ])
+      expect((await signedIn(path)).status, path).toBe(404);
+  });
+
+  it("leaves a path outside its screens to the api, so /api never answers with the app", async () => {
+    for (const path of [
+      "/api/v1/no-such-route",
+      "/administration",
+      "/catalogue",
+      "/searching",
+    ]) {
+      const response = await signedIn(path);
+      expect(response.status, path).toBe(404);
+      expect(response.headers.get("content-type"), path).not.toContain(
+        "text/html",
+      );
+      expect(await response.text(), path).not.toBe(INDEX);
+    }
+  });
+
+  it("answers 404 to a signed-in person while no build is loaded", async () => {
+    const bare = createApp(deps);
+    const response = await bare.request("/catalog", { headers: { cookie } });
+    expect(response.status).toBe(404);
+  });
+});
+
+const BROWSER = { accept: "text/html,application/xhtml+xml,*/*;q=0.8" };
+
+describe("a browser without a session", () => {
+  it.each(SCREENS)(
+    "is sent from %s to sign-in, carrying the path and query back",
+    async (path) => {
+      for (const method of ["GET", "HEAD"]) {
+        const response = await app.request(path, { method, headers: BROWSER });
+        expect(response.status, method).toBe(302);
+        expect(response.headers.get("location"), method).toBe(
+          `/sign-in?return=${encodeURIComponent(path)}`,
+        );
+        expect(await response.text(), method).not.toContain("<script");
+      }
+    },
+  );
+
+  it("gets 401 JSON for an asset, an api path, a form post and a request that is no page", async () => {
+    const requests: [string, string, string][] = [
+      ["/assets/index-a1b2c3d4.js", "GET", BROWSER.accept],
+      ["/api/v1/metrics", "GET", BROWSER.accept],
+      ["/catalog", "POST", BROWSER.accept],
+      ["/catalog", "GET", "application/json"],
+      ["/catalog", "GET", "*/*"],
+    ];
+    for (const [path, method, accept] of requests) {
+      const response = await app.request(path, {
+        method,
+        headers: { accept },
+      });
+      expect(response.status, [method, path, accept].join(" ")).toBe(401);
+      expect(response.headers.get("location")).toBeNull();
+    }
+  });
+});
+
+describe("a credential that is not a live session", () => {
+  const STALE_PATHS = ["/catalog", "/assets/index-a1b2c3d4.js"];
+
+  it("goes to sign-in from a screen, and is refused an asset, once its session is signed out", async () => {
+    const old = await signInAs(EMAIL);
+    expect(
+      (await app.request("/catalog", { headers: { cookie: old } })).status,
+    ).toBe(200);
+    const out = await app.request("/api/auth/sign-out", {
+      method: "POST",
+      headers: {
+        cookie: old,
+        origin: "http://localhost:3000",
+        "content-type": "application/json",
+      },
+      body: "{}",
+    });
+    expect(out.status).toBe(200);
+    const headers = { ...BROWSER, cookie: old };
+    const screen = await app.request("/catalog", { headers });
+    expect(screen.status).toBe(302);
+    expect(screen.headers.get("location")).toBe("/sign-in?return=%2Fcatalog");
+    expect(screen.headers.get("content-type")).toBeNull();
+    expect(await screen.text()).not.toContain("<script");
+    const asset = await app.request("/assets/index-a1b2c3d4.js", { headers });
+    expect(asset.status).toBe(401);
+    expect(await asset.text()).not.toContain("<script");
+  });
+
+  const DEAD = `${sessionCookieName(auth)}=junk`;
+  const origin = "http://localhost:3000";
+
+  it("goes to sign-in on our own origin, by HEAD as by GET", async () => {
+    for (const method of ["GET", "HEAD"]) {
+      const response = await app.request("http://evil.example/catalog?q=net", {
+        method,
+        headers: { ...BROWSER, cookie: DEAD },
+      });
+      expect(response.status, method).toBe(302);
+      const target = new URL(response.headers.get("location") ?? "", origin);
+      expect(target.origin, method).toBe(origin);
+      expect(target.pathname, method).toBe("/sign-in");
+      expect(target.searchParams.get("return"), method).toBe("/catalog?q=net");
+    }
+  });
+
+  it("gets no redirect unless it is a browser asking for a screen", async () => {
+    const requests: [string, string, Record<string, string>, number][] = [
+      ["/catalog", "GET", { accept: "application/json" }, 401],
+      ["/catalog", "GET", { ...BROWSER, authorization: "Bearer junk" }, 401],
+      // No route takes a POST here, so with a cookie it never reaches a screen.
+      ["/catalog", "POST", { ...BROWSER, origin }, 404],
+    ];
+    for (const [path, method, headers, status] of requests) {
+      const response = await app.request(path, {
+        method,
+        headers: { ...headers, cookie: DEAD },
+      });
+      expect(response.status, JSON.stringify(headers)).toBe(status);
+    }
+  });
+
+  // Without a cookie the gate answers, with a dead one the screen: one decision.
+  describe.each([
+    ["no cookie", {}],
+    ["a dead cookie", { cookie: DEAD }],
+  ])("with %s", (_name, cookie) => {
+    it.each([
+      "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7",
+      "TEXT/HTML",
+      "application/json , text/html;q=0.1",
+      "text/html;charset=utf-8",
+    ])("goes to sign-in, with no body type, on Accept: %s", async (accept) => {
+      for (const method of ["GET", "HEAD"]) {
+        const response = await app.request("/catalog", {
+          method,
+          headers: { accept, ...cookie },
+        });
+        expect(response.status, method).toBe(302);
+        expect(response.headers.get("location"), method).toBe(
+          "/sign-in?return=%2Fcatalog",
+        );
+        expect(response.headers.get("content-type"), method).toBeNull();
+      }
+    });
+
+    it.each([
+      "text/htmlx",
+      "xtext/html",
+      "text/html-foo",
+      "text/html;q=0",
+      "text/html; Q=0.000",
+      "*/*",
+      "text/*",
+    ])("gets 401 on Accept: %s", async (accept) => {
+      for (const method of ["GET", "HEAD"]) {
+        const response = await app.request("/catalog", {
+          method,
+          headers: { accept, ...cookie },
+        });
+        expect(response.status, method).toBe(401);
+        expect(response.headers.get("location"), method).toBeNull();
+      }
+    });
+  });
+
+  it("never reaches a screen by a method no screen takes", async () => {
+    const send = (method: string, origin?: string) =>
+      app.request("/catalog", {
+        method,
+        headers: { ...BROWSER, cookie: DEAD, ...(origin && { origin }) },
+      });
+    for (const method of ["POST", "PUT", "PATCH", "DELETE"]) {
+      expect((await send(method, origin)).status, method).toBe(404);
+      expect((await send(method)).status, method).toBe(403);
+      expect((await send(method, "https://evil.example")).status, method).toBe(
+        403,
+      );
+    }
+    expect((await send("OPTIONS", origin)).status).toBe(404);
+    expect((await send("OPTIONS")).status).toBe(404);
+  });
+
+  it("is refused as a bearer token or an API key with no cookie", async () => {
+    for (const authorization of [
+      "Bearer junk",
+      `Bearer mb_sk_${randomUUID().replaceAll("-", "")}`,
+    ])
+      for (const path of STALE_PATHS)
+        for (const method of ["GET", "HEAD"]) {
+          const response = await app.request(path, {
+            method,
+            headers: { ...BROWSER, authorization },
+          });
+          expect(response.status, `${method} ${path}`).toBe(401);
+        }
+  });
+
+  it("is refused with 403 once access/assignments.yml no longer names its person", async () => {
+    const rule = {
+      email: `gone-${randomUUID()}@spa.example.com`,
+      roles: ["viewer"],
+    };
+    assignments.push(rule);
+    await grantAccess(assignments);
+    const gone = await signInAs(rule.email);
+    expect(
+      (await app.request("/catalog", { headers: { cookie: gone } })).status,
+    ).toBe(200);
+    assignments.splice(assignments.indexOf(rule), 1);
+    await grantAccess(assignments);
+    for (const path of STALE_PATHS)
+      for (const method of ["GET", "HEAD"]) {
+        const response = await app.request(path, {
+          method,
+          headers: { ...BROWSER, cookie: gone },
+        });
+        expect(response.status, `${method} ${path}`).toBe(403);
+        expect(await response.text()).not.toContain("<script");
+      }
+  });
+});
+
+describe("a signed-in person", () => {
+  it("gets HEAD of a screen with the GET's headers", async () => {
+    const response = await app.request("/catalog/terms", {
+      method: "HEAD",
+      headers: { cookie },
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+  });
+
+  it("gets an SVG asset under the sandbox brand SVGs have", async () => {
+    const response = await signedIn("/assets/logo-d4e5_f6-7.svg");
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe("image/svg+xml");
+    expect(
+      response.headers.get("content-security-policy")?.split(", ").at(-1),
+    ).toBe("default-src 'none'; sandbox");
+  });
+});
+
+describe("isScreenPath", () => {
+  it("names exactly the paths the SPA's routes answer", async () => {
+    const others = [
+      "/api/v1/metrics",
+      "/administration",
+      "/catalogue",
+      "/searching",
+      "/search/more",
+      "/sign-in",
+      "/assets/index-a1b2c3d4.js",
+      "/brand/logo.svg",
+    ];
+    for (const path of [...SCREENS, ...others]) {
+      const { pathname } = new URL(path, "http://localhost:3000");
+      const served = (await (await signedIn(path)).text()) === INDEX;
+      expect(isScreenPath(pathname), path).toBe(served);
+    }
+  });
+});
+
+describe("loadSpa", () => {
+  it("refuses a build holding a file type it would have to guess", () => {
+    expect(() => loadSpa(built({ "assets/notes.txt": "?" }))).toThrow(
+      "assets/notes.txt",
+    );
+  });
+
+  it("refuses a link in place of a file", () => {
+    const folder = built();
+    symlinkSync("/etc/hosts", join(folder, "assets/hosts.js"));
+    expect(() => loadSpa(folder)).toThrow("assets/hosts.js");
+  });
+
+  it("refuses an asset name without vite's content hash", () => {
+    for (const name of ["app.js", "app-1234567.js", "index-a1b2c3d4.min.js"])
+      expect(() => loadSpa(built({ [`assets/${name}`]: "?" })), name).toThrow(
+        `assets/${name}`,
+      );
+  });
+
+  it("refuses a link in place of the build folder or its assets folder", () => {
+    const target = built();
+    const linked = join(mkdtempSync(join(tmpdir(), "mb-spa-")), "dist");
+    symlinkSync(target, linked);
+    expect(() => loadSpa(linked)).toThrow(linked);
+    const folder = built();
+    renameSync(join(folder, "assets"), join(folder, "real-assets"));
+    symlinkSync(join(folder, "real-assets"), join(folder, "assets"));
+    expect(() => loadSpa(folder)).toThrow(join(folder, "assets"));
+  });
+
+  it("refuses a folder without index.html, naming the build to run", () => {
+    expect(() => loadSpa(mkdtempSync(join(tmpdir(), "mb-spa-")))).toThrow(
+      "pnpm --filter @metrics-book/web build",
+    );
+  });
+});

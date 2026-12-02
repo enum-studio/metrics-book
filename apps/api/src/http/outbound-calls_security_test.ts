@@ -1,0 +1,605 @@
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { posix } from "node:path";
+import { fileURLToPath } from "node:url";
+import ts from "typescript";
+import { describe, expect, it } from "vitest";
+import { parse } from "yaml";
+
+// AGENTS.md rule 4: import permissions and syntax catch new outbound paths.
+// Per-file imports need review for dependency internals, exported pg.Client, or (u) => new HTTP(u).
+// Computed keys on any untracked value can reach Function, e.g. ({})[k][k] or Object[k].
+// better-auth/api stays package-wide across nine callers; its endpoints use auth/auth.ts providers.
+// Reflect.get/has/set/apply equal bracket access or a call and are checked as one.
+const RULE_ID = "no-fetch-outside-guarded-fetcher";
+type Exception = { rule: string; file: string; line: string };
+type Rule = { id?: string; paths?: { exclude?: string[] } };
+const root = fileURLToPath(new URL("../../../../", import.meta.url));
+// New allowlist entries need a security review. Exact specifiers keep client subpaths closed.
+const ALLOWED = new Set([
+  "@better-auth/core/context",
+  "@better-auth/core/utils/ip",
+  "@better-auth/drizzle-adapter",
+  "@cerbos/core",
+  "@hono/node-server",
+  "@hono/node-server/conninfo",
+  "@metrics-book/charts",
+  "@modelcontextprotocol/sdk/server/mcp.js",
+  "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js",
+  "@modelcontextprotocol/sdk/types.js",
+  "@resvg/resvg-js",
+  "better-auth/api",
+  "better-auth/cookies",
+  "better-auth/plugins/jwt",
+  "drizzle-orm",
+  "drizzle-orm/pg-core",
+  "hono",
+  "hono-openapi",
+  "hono/cookie",
+  "hono/html",
+  "hono/http-exception",
+  "hono/route",
+  "jose",
+  "node:async_hooks",
+  "node:crypto",
+  "node:fs",
+  "node:fs/promises",
+  "node:path",
+  "node:timers/promises",
+  "node:url",
+  "node:util",
+  "yaml",
+  "zod",
+]);
+// Per-file names confine transport-capable packages to their reviewed callers.
+const FILE_IMPORTS = new Set(
+  // prettier-ignore
+  [
+    ["../../../../stack/runner/src/metrics_book_runner/warehouses/resource_metadata.json", "services/warehouse-resource-metadata.ts", "default"],
+    ["@better-auth/cimd", "auth/consent.ts", "isCimdClientIdUrlCandidate"],
+    ["@better-auth/cimd", "auth/oauth.ts", "cimd"],
+    ["@better-auth/cimd", "auth/oauth.ts", "isCimdClientIdUrlCandidate"],
+    ["@better-auth/mcp", "auth/oauth.ts", "mcp"],
+    ["@better-auth/oauth-provider", "auth/oauth.ts", "oauthDeviceAuthorization"],
+    ["@better-auth/oauth-provider", "auth/service-accounts.ts", "extendOAuthProvider"],
+    ["@cerbos/http", "access/authorize.ts", "HTTP"],
+    ["ajv/dist/2020.js", "access/anonymous.ts", "Ajv2020"],
+    ["ajv/dist/2020.js", "access/project-access.ts", "Ajv2020"],
+    ["ajv/dist/2020.js", "ops/load-budgets.ts", "Ajv2020"],
+    ["better-auth", "auth/auth.ts", "betterAuth"],
+    ["better-auth/oauth2", "auth/routes.ts", "getOAuthCallbackPath"],
+    ["better-auth/plugins/generic-oauth", "auth/auth.ts", "genericOAuth"],
+    ["drizzle-orm/node-postgres", "access/transaction.ts", "drizzle"],
+    ["drizzle-orm/node-postgres", "db/migrate.ts", "drizzle"],
+    ["drizzle-orm/node-postgres/migrator", "db/migrate.ts", "migrate"],
+    ["echarts", "services/metric-values.ts", "*"],
+    ["@metrics-book/charts/page-filters", "services/page-exports.ts", "pageFilters"],
+    ["@metrics-book/charts/page-filters", "services/page-markdown.ts", "pageFilters"],
+    ["@metrics-book/charts/page-filters", "services/page-markdown.ts", "rangeFilter"],
+    ["@metrics-book/charts/page-filters", "services/page-markdown.ts", "trendGrain"],
+    // page-filters.ts imports nothing: pure date-range helpers, no transport.
+    ["@metrics-book/charts/page-filters", "services/book-values.ts", "rangeFilter"],
+    ["@metrics-book/charts/page-filters", "services/metric-explain.ts", "guideRanges"],
+    ["@metrics-book/charts/page-filters", "services/metric-explain.ts", "rangeFilter"],
+    ["@metrics-book/charts/page-filters", "services/page-markdown.ts", "guideRanges"],
+    ["ajv/dist/2020.js", "db/delivery-configuration.ts", "Ajv2020"],
+    ["ajv/dist/2020.js", "services/notification-settings.ts", "Ajv2020"],
+    ["drizzle-orm/node-postgres", "auth/page-export-render.ts", "drizzle"],
+    ["drizzle-orm/node-postgres", "services/page-exports.ts", "drizzle"],
+    ["node:perf_hooks", "ops/event-loop-delay.ts", "monitorEventLoopDelay"],
+    ["libpg-query", "semantic/masked-plan.ts", "parse"],
+    ["libpg-query", "semantic/masked-plan.ts", "scan"],
+    ["libpg-query", "semantic/row-plan.ts", "parse"],
+    ["libpg-query", "semantic/row-plan.ts", "scan"],
+    ["node:v8", "semantic/wasm-tiering.ts", "setFlagsFromString"],
+    ["node:events", "http/query-response.ts", "once"],
+    ["node:http", "http/query-response.ts", "ServerResponse"],
+    ["node:http", "http/report-preview-response.ts", "ServerResponse"],
+    ["node:http2", "http/query-response.ts", "Http2ServerResponse"],
+    ["node:http2", "http/report-preview-response.ts", "Http2ServerResponse"],
+    ["node:net", "access/project-access.ts", "BlockList"],
+    ["node:net", "access/project-access.ts", "isIP"],
+    ["node:net", "auth/authenticate.ts", "BlockList"],
+    ["node:net", "auth/authenticate.ts", "isIP"],
+    ["node:net", "auth/client-address.ts", "isIP"],
+    ["node:net", "config.ts", "isIPv4"],
+    ["pg-connection-string", "database-url.ts", "parse"],
+    ["pg", "auth/schema-config.ts", "default"],
+    ["pg", "db/migrate.ts", "default"],
+    ["pg", "db/sync-grants.ts", "default"],
+    ["pg", "services/bounded-pool.ts", "default"],
+    ["pg", "services/ops-jobs.ts", "default"],
+    ["pg", "services/query-evidence.ts", "default"],
+    ["pg", "sync/runtime.ts", "default"],
+  ].map((entry) => entry.join("|")),
+);
+const TEST_FILE = /(\.test|_security_test)\.[cm]?[tj]sx?$/;
+// Refused in any position, so an alias or a destructure cannot hide them.
+// eval and Function turn a string into code that can reach fetch.
+const NAMES =
+  /^(fetch|WebSocket|EventSource|createRemoteJWKSet|betterFetch|eval|Function|constructor|Reflect|getPrototypeOf|getOwnPropertyDescriptor|getOwnPropertyDescriptors|__proto__)$/;
+const ROOTS = /^(process|globalThis|global)$/;
+const PROCESS_MEMBERS = new Set(["env", "stdout", "exit", "exitCode", "once"]);
+
+/** False where an identifier only names a key, not a value. */
+function isReference(id: ts.Identifier): boolean {
+  const p = id.parent;
+  if (
+    ts.isPropertyAccessExpression(p) ||
+    ts.isPropertyAssignment(p) ||
+    ts.isPropertySignature(p) ||
+    ts.isMethodSignature(p)
+  )
+    return p.name !== id;
+  if (ts.isBindingElement(p) || ts.isImportSpecifier(p))
+    return p.propertyName !== id;
+  return !ts.isTypeQueryNode(p);
+}
+
+function importedNames(node: ts.ImportDeclaration) {
+  const c = node.importClause;
+  const b = c?.namedBindings;
+  const names = c?.name ? [{ imported: "default", local: c.name.text }] : [];
+  if (b && ts.isNamedImports(b)) {
+    for (const e of b.elements)
+      if (!e.isTypeOnly)
+        names.push({
+          imported: (e.propertyName ?? e.name).text,
+          local: e.name.text,
+        });
+  } else if (b) names.push({ imported: "*", local: b.name.text });
+  return names;
+}
+
+function allowedPosition(node: ts.Identifier): boolean {
+  for (let p = node.parent; !ts.isSourceFile(p); p = p.parent)
+    if (
+      ts.isImportDeclaration(p) ||
+      ts.isPartOfTypeNode(p) ||
+      ts.isTypeOnlyExportDeclaration(p)
+    )
+      return true;
+  let value: ts.Node = node;
+  while (
+    ts.isParenthesizedExpression(value.parent) ||
+    ts.isAsExpression(value.parent) ||
+    ts.isNonNullExpression(value.parent) ||
+    ts.isSatisfiesExpression(value.parent) ||
+    ts.isTypeAssertionExpression(value.parent) ||
+    ts.isExpressionWithTypeArguments(value.parent)
+  )
+    value = value.parent;
+  for (
+    let member: ts.Node = value.parent;
+    ts.isPropertyAccessExpression(member) ||
+    ts.isParenthesizedExpression(member) ||
+    ts.isAsExpression(member) ||
+    ts.isNonNullExpression(member) ||
+    ts.isSatisfiesExpression(member) ||
+    ts.isTypeAssertionExpression(member) ||
+    ts.isExpressionWithTypeArguments(member);
+    member = member.parent
+  )
+    if (
+      ts.isPropertyAccessExpression(member) &&
+      /^(bind|call|apply|prototype)$/.test(member.name.text)
+    )
+      return false;
+  const p = value.parent;
+  return (
+    (ts.isCallOrNewExpression(p) && p.expression === value) ||
+    (ts.isVariableDeclaration(p) && p.name === value) ||
+    (ts.isTaggedTemplateExpression(p) && p.tag === value) ||
+    (ts.isPropertyAccessExpression(p) && p.expression === value) ||
+    (ts.isBinaryExpression(p) &&
+      ((p.operatorToken.kind === ts.SyntaxKind.InstanceOfKeyword &&
+        p.right === value) ||
+        /^(===|!==)$/.test(p.operatorToken.getText())))
+  );
+}
+
+function findNetworkCalls(src: string, name = "apps/api/src/scratch.ts") {
+  const file = ts.createSourceFile(name, src, ts.ScriptTarget.Latest, true);
+  const importer = name.replace(/^apps\/api\/src\//, "");
+  const found: { line: number; construct: string }[] = [];
+  const packageBindings = new Set<string>();
+  const scopedBindings = new Set<string>();
+  const collect = (node: ts.Node): void => {
+    if (
+      ts.isImportDeclaration(node) &&
+      ts.isStringLiteral(node.moduleSpecifier) &&
+      !/^\.\.?\//.test(node.moduleSpecifier.text) &&
+      node.importClause?.phaseModifier !== ts.SyntaxKind.TypeKeyword
+    )
+      for (const n of importedNames(node)) {
+        packageBindings.add(n.local);
+        if (
+          n.imported === "*" ||
+          n.imported === "default" ||
+          !ALLOWED.has(node.moduleSpecifier.text)
+        )
+          scopedBindings.add(n.local);
+      }
+    if (
+      ts.isVariableDeclaration(node) &&
+      ts.isIdentifier(node.name) &&
+      node.initializer
+    ) {
+      const init = ts.isAwaitExpression(node.initializer)
+        ? node.initializer.expression
+        : node.initializer;
+      if (
+        ts.isCallExpression(init) &&
+        init.expression.kind === ts.SyntaxKind.ImportKeyword &&
+        init.arguments[0] &&
+        ts.isStringLiteral(init.arguments[0]) &&
+        !/^\.\.?\//.test(init.arguments[0].text)
+      ) {
+        packageBindings.add(node.name.text);
+        scopedBindings.add(node.name.text);
+      }
+    }
+    ts.forEachChild(node, collect);
+  };
+  collect(file);
+  const sensitive = (node: ts.Node): boolean =>
+    (ts.isIdentifier(node) &&
+      (packageBindings.has(node.text) || ROOTS.test(node.text))) ||
+    Boolean(ts.forEachChild(node, sensitive));
+  const sensitiveTarget = (expression: ts.Expression): boolean => {
+    while (
+      ts.isParenthesizedExpression(expression) ||
+      ts.isAsExpression(expression) ||
+      ts.isNonNullExpression(expression) ||
+      ts.isSatisfiesExpression(expression)
+    )
+      expression = expression.expression;
+    return (
+      sensitive(expression) ||
+      ts.isFunctionExpression(expression) ||
+      ts.isArrowFunction(expression) ||
+      ts.isClassExpression(expression)
+    );
+  };
+  const add = (node: ts.Node, construct: string): void => {
+    const line = file.getLineAndCharacterOfPosition(node.getStart(file)).line;
+    found.push({ line: line + 1, construct });
+  };
+  const isInternal = (spec: string): boolean => {
+    const resolved = posix.normalize(posix.join(posix.dirname(name), spec));
+    return (
+      /^\.\.?\/[\w./@-]+$/.test(spec) &&
+      /^(apps\/api|packages\/charts)\/src\//.test(resolved) &&
+      !resolved.split("/").includes("node_modules") &&
+      !TEST_FILE.test(resolved)
+    );
+  };
+  const allowed = (spec: string, imported: string): boolean =>
+    isInternal(spec) ||
+    (ALLOWED.has(spec) && imported !== "*" && imported !== "default") ||
+    FILE_IMPORTS.has(`${spec}|${importer}|${imported}`);
+  if (/\.(cts|cjs)$/.test(name)) add(file, "CommonJS file");
+  const visit = (node: ts.Node): void => {
+    if (ts.isImportEqualsDeclaration(node)) {
+      add(node, "import equals");
+    } else if (ts.isImportDeclaration(node)) {
+      const spec = node.moduleSpecifier;
+      if (!ts.isStringLiteral(spec)) add(node, "nonliteral import");
+      else if (node.importClause?.phaseModifier !== ts.SyntaxKind.TypeKeyword) {
+        const names = importedNames(node);
+        const bad = (
+          names.length ? names : [{ imported: "", local: "" }]
+        ).filter(({ imported }) => !allowed(spec.text, imported));
+        if (bad.length)
+          add(
+            node,
+            `import ${spec.text} (${bad.map((n) => (!n.imported || n.imported === "default" ? "*" : n.imported)).join(" ")})`,
+          );
+      }
+    } else if (ts.isExportDeclaration(node) && node.moduleSpecifier) {
+      if (!ts.isStringLiteral(node.moduleSpecifier))
+        add(node, "nonliteral re-export");
+      else if (!isInternal(node.moduleSpecifier.text))
+        add(node, `re-export ${node.moduleSpecifier.text}`);
+    } else if (
+      ts.isMetaProperty(node) &&
+      node.keywordToken === ts.SyntaxKind.ImportKeyword &&
+      node.name.text !== "meta"
+    ) {
+      add(node, "import meta property");
+    } else if (ts.isCallExpression(node)) {
+      if (node.expression.kind === ts.SyntaxKind.ImportKeyword) {
+        const spec = node.arguments[0];
+        if (!spec || !ts.isStringLiteral(spec)) add(node, "dynamic import");
+        else {
+          if (!allowed(spec.text, "*")) add(node, `import ${spec.text} (*)`);
+          if (!isInternal(spec.text)) {
+            // Only the shipped lazy form gets a package namespace we can track.
+            const awaited = node.parent;
+            const declaration = ts.isAwaitExpression(awaited)
+              ? awaited.parent
+              : undefined;
+            const list = declaration?.parent;
+            const statement = list?.parent;
+            if (
+              !declaration ||
+              !ts.isVariableDeclaration(declaration) ||
+              declaration.initializer !== awaited ||
+              !ts.isIdentifier(declaration.name) ||
+              !list ||
+              !ts.isVariableDeclarationList(list) ||
+              !(list.flags & ts.NodeFlags.Const) ||
+              !statement ||
+              !ts.isVariableStatement(statement) ||
+              statement.modifiers?.some(
+                (m) => m.kind === ts.SyntaxKind.ExportKeyword,
+              )
+            )
+              add(node, "dynamic import binding");
+          }
+        }
+      }
+    } else if (ts.isIdentifier(node) || ts.isStringLiteralLike(node)) {
+      const t = node.text;
+      const p = node.parent;
+      const identifier = ts.isIdentifier(node);
+      const ref = !identifier || isReference(node);
+      const call = p.parent;
+      const safeReflect =
+        identifier &&
+        t === "Reflect" &&
+        ts.isPropertyAccessExpression(p) &&
+        p.expression === node &&
+        !p.questionDotToken &&
+        /^(get|has|set|apply)$/.test(p.name.text) &&
+        ts.isCallExpression(call) &&
+        call.expression === p &&
+        !call.questionDotToken &&
+        call.arguments[0] !== undefined &&
+        !sensitiveTarget(call.arguments[0]);
+      if (identifier && ref && scopedBindings.has(t) && !allowedPosition(node))
+        add(node, "package binding escapes");
+      if (
+        (identifier && t === "require") ||
+        (NAMES.test(t) && (t !== "fetch" || ref) && !safeReflect)
+      )
+        add(node, t);
+      else if (
+        identifier &&
+        ref &&
+        ROOTS.test(t) &&
+        !ts.isPropertyAccessExpression(p) &&
+        !(ts.isVariableDeclaration(p) && p.name === node)
+      )
+        add(node, `${t} as a value`);
+    }
+    if (
+      ts.isPropertyAccessExpression(node) ||
+      ts.isElementAccessExpression(node)
+    ) {
+      const owner = node.expression.getText(file);
+      const key = ts.isPropertyAccessExpression(node)
+        ? node.name
+        : node.argumentExpression;
+      const text =
+        ts.isIdentifier(key) || ts.isStringLiteralLike(key) ? key.text : "";
+      if (/^(globalThis|global|window|self)$/.test(owner) && text === "fetch")
+        add(node, `${owner}.fetch`);
+      if (
+        ts.isElementAccessExpression(node) &&
+        sensitiveTarget(node.expression)
+      )
+        add(node, "computed member access");
+      if (ROOTS.test(owner) && ROOTS.test(text))
+        add(node, "global root member");
+      if (
+        /^(process|globalThis\.process|global\.process)$/.test(owner) &&
+        !PROCESS_MEMBERS.has(text)
+      )
+        add(node, `process member ${text}`);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+  return found;
+}
+
+function trackedFiles(index: string): string[] {
+  return index
+    .split("\0")
+    .filter(Boolean)
+    .map((entry) => {
+      const match = /^(100644|100755) [a-f0-9]+ 0\t(.+)$/.exec(entry);
+      if (!match?.[2]) throw new Error(`Unresolved tracked source: ${entry}`);
+      return match[2];
+    });
+}
+
+const findingMessage = (h: { path: string; line: number; construct: string }) =>
+  `${h.path}:${String(h.line)} uses ${h.construct}: send HTTP through apps/api/src/http/guarded-fetch.ts, or, if it makes no network call, add it to ALLOWED or FILE_IMPORTS in this test with a security review.`;
+
+describe("outbound calls in the api source", () => {
+  it.each(["120000", "160000"])("refuses tracked mode %s", (mode) => {
+    expect(() =>
+      trackedFiles(`${mode} abc123 0\tapps/api/src/helper.ts\0`),
+    ).toThrow("Unresolved tracked source");
+  });
+  it.each(["100644", "100755"])("walks tracked mode %s", (mode) => {
+    expect(trackedFiles(`${mode} abc123 0\tapps/api/src/helper.ts\0`)).toEqual([
+      "apps/api/src/helper.ts",
+    ]);
+  });
+  it("explains how to review a harmless import", () => {
+    expect(
+      findingMessage({ path: "file.ts", line: 2, construct: "import x (*)" }),
+    ).toBe(
+      "file.ts:2 uses import x (*): send HTTP through apps/api/src/http/guarded-fetch.ts, or, if it makes no network call, add it to ALLOWED or FILE_IMPORTS in this test with a security review.",
+    );
+  });
+  // prettier-ignore
+  const cases: [string, RegExp | null, (string | [string, string])[]][] = [
+    ["refuses deep namespace element key", /^computed member access$/, [[`import * as pg from "echarts"; pg.a["bind"](null);`, "apps/api/src/services/metric-values.ts"]]],
+    ["refuses deep default element key", /^computed member access$/, [[`import pg from "pg"; pg.a["bind"](null);`, "apps/api/src/db/migrate.ts"]]],
+    ["refuses deep namespace element owner", /^computed member access$/, [[`import * as pg from "echarts"; pg.a["b"].bind(null);`, "apps/api/src/services/metric-values.ts"]]],
+    ["refuses deep default element owner", /^computed member access$/, [[`import pg from "pg"; pg.a["b"].bind(null);`, "apps/api/src/db/migrate.ts"]]],
+    ["refuses deep type assertion escape", /^package binding escapes$/, [[`import pg from "pg"; (<T>pg.a).bind(null);`, "apps/api/src/db/migrate.ts"]]],
+    ["refuses deep type arguments escape", /^package binding escapes$/, [[`import pg from "pg"; pg.a.b<T>.bind(null);`, "apps/api/src/db/migrate.ts"]]],
+    ["refuses deep namespace escape", /^package binding escapes$/, [[`import * as echarts from "echarts"; echarts.a.b.bind(null);`, "apps/api/src/services/metric-values.ts"]]],
+    ["refuses deep default escape", /^package binding escapes$/, [[`import pg from "pg"; ((pg.a.b as Handler)!).bind(null);`, "apps/api/src/db/migrate.ts"]]],
+    ["refuses deep namespace prototype", /^package binding escapes$/, [[`import * as echarts from "echarts"; echarts.a.b.prototype;`, "apps/api/src/services/metric-values.ts"]]],
+    ["refuses deep default prototype", /^package binding escapes$/, [[`import pg from "pg"; pg.a.b.prototype;`, "apps/api/src/db/migrate.ts"]]],
+    ["allows deep namespace member", null, [[`import * as echarts from "echarts"; echarts.a.b();`, "apps/api/src/services/metric-values.ts"]]],
+    ["allows deep default member", null, [[`import pg from "pg"; pg.a.b();`, "apps/api/src/db/migrate.ts"]]],
+    ["refuses binding bind", /^package binding escapes$/, [[`import { HTTP } from "@cerbos/http"; export const C = HTTP.bind(null);`, "apps/api/src/access/authorize.ts"]]],
+    ["refuses binding call", /^package binding escapes$/, [[`import { HTTP } from "@cerbos/http"; HTTP.call(null, url);`, "apps/api/src/access/authorize.ts"]]],
+    ["refuses binding apply", /^package binding escapes$/, [[`import { HTTP } from "@cerbos/http"; HTTP.apply(null, [url]);`, "apps/api/src/access/authorize.ts"]]],
+    ["refuses binding prototype", /^package binding escapes$/, [[`import { HTTP } from "@cerbos/http"; export const C = HTTP.prototype;`, "apps/api/src/access/authorize.ts"]]],
+    ["refuses wrapped binding bind", /^package binding escapes$/, [[`import { HTTP } from "@cerbos/http"; (((HTTP as Handler) satisfies Handler)!).bind(null);`, "apps/api/src/access/authorize.ts"]]],
+    ["refuses global fetch", /^global\.fetch$/, [`global.fetch(u);`]],
+    ["refuses window fetch", /^window\.fetch$/, [`window.fetch(u);`]],
+    ["allows ordinary computed member", null, [`value[key];`]],
+    ["refuses import.defer", /^import meta property$/, [`import.defer("./helper.js");`]],
+    ["refuses import.source", /^import meta property$/, [`import.source("./helper.js");`]],
+    ["refuses unknown import property", /^import meta property$/, [`import.other("./helper.js");`]],
+    ["refuses EventSource", /^EventSource$/, [`new EventSource(url);`]],
+    ["refuses global EventSource", /^EventSource$/, [`new globalThis.EventSource(url);`]],
+    ["allows import.meta", null, [`import.meta.url; import.meta.resolve("@expo-google-fonts/inter/400Regular/Inter_400Regular.ttf");`]],
+    ["^import ", /^import /, [
+      `import type { Agent } from "node:http";\nimport { type Agent, isIP, createServer, BlockList } from "node:net";\nimport { ServerResponse, type IncomingMessage } from "node:http";`, [`import { createRequire } from "node:module";\ncreateRequire(import.meta.url).resolve("x");`, "apps/api/src/services/metric-values.ts"], `import * as http from "node:http"; http.request(url);`, `import { request } from "undici";`, `const m = await import("axios");`, `import { spawn } from "node:child_process";`,
+      `import { createSocket } from "node:dgram";`, `import { ClientRequest } from "node:http";`, `import { IncomingMessage } from "node:http";`, `import tls from "tls";`, `import { createRequire } from "node:module";\ncreateRequire(u);`, `import { createRequire as cr } from "module";`,
+      `import { proxy } from "hono/proxy"; proxy(url);`, `import { hc } from "hono/client"; hc(url);`, `import { HTTP } from "@cerbos/http"; new HTTP(url);`, `import pg from "pg"; new pg.Client({ host }).connect();`, `import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js"; new StreamableHTTPClientTransport(url);`, `import { createAuthClient } from "better-auth/client"; createAuthClient().$fetch(url);`,
+      `import { resolveTxt } from "node:dns/promises"; resolveTxt(host);`, `import { resolveTxt } from "node:dns"; resolveTxt(host, callback);`, `import { leak } from "./helper.test.js"; leak();`, `import { runInThisContext } from "node:vm"; runInThisContext("fe"+"tch");`, `import type { HTTP } from "@cerbos/http"; import { type Client } from "pg";`, `import {} from "./helper.test.js";`,
+      `import {} from "unknown-client";`, `import { Agent } from "../../node_modules/undici/index.js";`, `import { HTTP } from "../../node_modules/@cerbos/http/lib/index.js";`, `import * as h from "../../test/access.js";`, `import { z } from "./node_modules/zod/index.js";`, [`import { clientCredentialsToken } from "better-auth/oauth2";`, "apps/api/src/auth/routes.ts"],
+      [`import { refreshAccessToken } from "better-auth/oauth2";`, "apps/api/src/auth/routes.ts"], [`import { validateAuthorizationCode } from "better-auth/oauth2";`, "apps/api/src/auth/routes.ts"], [`import { getJwks } from "better-auth/oauth2";`, "apps/api/src/auth/routes.ts"], [`import { createCimdClientDiscovery } from "@better-auth/cimd";`, "apps/api/src/auth/consent.ts"], [`import { oauthDeviceAuthorization } from "@better-auth/oauth-provider";`, "apps/api/src/auth/auth.ts"], [`import { _ } from "ajv/dist/2020.js";`, "apps/api/src/access/anonymous.ts"],
+      [`import Ajv from "ajv/dist/2020.js";`, "apps/api/src/access/anonymous.ts"], [`import * as pg from "pg";`, "apps/api/src/sync/runtime.ts"], [`import * as cerbos from "@cerbos/http";`, "apps/api/src/access/authorize.ts"], [`import pg, { Client } from "pg";`, "apps/api/src/sync/runtime.ts"], `import { type Client } from "unknown";`, `import { register as createRequire } from "node:module";`,
+      `import { isIP } from "node:net";`, [`import { createRequire as load } from "node:module"; load(import.meta.url)("node:https");`, "apps/api/src/services/metric-values.ts"], `import "./helper.test.js?x";`, `import "./helper.test.js#x";`, `import "./%2e%2e/%2e%2e/test/access.js";`, String.raw`import "./..\\..\\test/access.js";`,
+      `await import("zod");`, `await import("echarts");`, `import * as jose from "jose"; const j = jose;`, `import * as jose from "jose"; Reflect.get(jose, key);`, `import * as jose from "jose"; const copy = { ...jose };`, `import * as jose from "jose"; Object.values(jose);`,
+      `import jose from "jose";`, `await import("jose");`,
+    ]],
+    ["allowed syntax", null, [`serve({ fetch: app.fetch }); const { fetch: send } = o;\ntype Send = typeof fetch; globalThis.structuredClone(v);`, [`import { HTTP } from "@cerbos/http";`, "apps/api/src/access/authorize.ts"], [`import pg from "pg";`, "apps/api/src/sync/runtime.ts"], `import { z } from "zod"; import "./helper.js";`, [`import "./helper.js";`, "packages/charts/src/index.ts"], [`import { Ajv2020 as Validator, type ValidateFunction } from "ajv/dist/2020.js";`, "apps/api/src/access/anonymous.ts"], `import type { HTTP } from "@cerbos/http"; import type { Client } from "pg";`, [`import { BlockList, isIP } from "node:net";`, "apps/api/src/auth/authenticate.ts"], [`import { ServerResponse } from "node:http";`, "apps/api/src/http/query-response.ts"], `process.env; process.stdout.write("x"); process.exit(1); process.exitCode = 1; process.once("exit", cb);`, `globalThis.structuredClone(value); const record = { fetch: handler };`, [`const echarts = await import("echarts");`, "apps/api/src/services/metric-values.ts"], `export * from "./helper.js";`, `import "zod"; import { type X } from "zod";`, `import { decodeJwt } from "jose"; decodeJwt(token);`, [`import * as echarts from "echarts"; echarts.init();`, "apps/api/src/services/metric-values.ts"], `class Value { constructor(readonly value: number) {} }`, `Reflect.get(value, key); Reflect.has(value, key); Reflect.set(value, key, v); Reflect.apply(fn, receiver, args);`]],
+    ["^globalThis\\.fetch$", /^globalThis\.fetch$/, [`globalThis?.fetch(url);`]],
+    ["^WebSocket$", /^WebSocket$/, [`new globalThis.WebSocket(url);`, `new WebSocket(url);`, `const W = WebSocket; new W(u);`]],
+    ["^fetch$", /^fetch$/, [`await fetch("https://example.com");`, `export function run(fetch: Send) { return fetch(u); }`, `const { fetch } = deps;`]],
+    ["^self\\.fetch$", /^self\.fetch$/, [`self["fetch"](url);`]],
+    ["^globalThis as a value$", /^globalThis as a value$/, [`const { fetch: send } = globalThis;`]],
+    ["^createRemoteJWKSet$", /^createRemoteJWKSet$/, [`jose.createRemoteJWKSet(url);`, `import { createRemoteJWKSet as remote } from "jose";`, `import * as jose from "jose"; jose["createRemoteJWKSet"](url);`, `import { "createRemoteJWKSet" as remote } from "jose"; remote(url);`, `import * as jose from "jose"; const { "createRemoteJWKSet": remote } = jose; remote(url);`]],
+    ["^process member ", /^process member /, [`process.getBuiltinModule("node:http");`, `globalThis.process.getBuiltinModule("node:http");`, `process.execve(file, args);`, `process.dlopen(module, path);`, `process.binding("spawn_sync");`, `process._linkedBinding("x");`]],
+    ["^require$", /^require$/, [`const w = require("worker_threads");`, `const load = require;`]],
+    ["^import equals$", /^import equals$/, [`import cp = require("node:child_process");`, `import z = require("zod");`]],
+    ["^process as a value$", /^process as a value$/, [`const { getBuiltinModule } = process;`]],
+    ["^betterFetch$", /^betterFetch$/, [`import { betterFetch as bf } from "@better-fetch/fetch";`]],
+    ["^eval$", /^eval$/, [`globalThis.eval("fetch(u)");`]],
+    ["^Function$", /^Function$/, [`new Function("return fetch")();`]],
+    ["^re-export ", /^re-export /, [`export { connect } from "node:tls";`, `export { leak } from "./helper_security_test.js";`, `export { type HTTP } from "@cerbos/http";`, [`export { HTTP } from "@cerbos/http";`, "apps/api/src/access/authorize.ts"], [`export * from "echarts";`, "apps/api/src/services/metric-values.ts"], `export { z } from "zod";`, `export * from "../../test/access.js";`]],
+    ["^constructor$", /^constructor$/, [`(async () => {}).constructor("return fetch")();`, `(function () {}).constructor("return fetch")();`, `Object.constructor("return fe" + "tch")();`, `Object.getPrototypeOf(async () => {}).constructor;`, `Object["constructor"]("return fetch")();`, `const { constructor: make } = Object;`, `const key = "constructor";`, `const constructor = source;`]],
+    ["^computed member access$", /^computed member access$/, [`process["getBuiltin"+"Module"]("node:https");`, `import * as jose from "jose"; jose[key](url);`, `import { decodeJwt as decode } from "jose"; decode[key];`, `import { Hono } from "hono"; Hono.prototype[key];`, `jose[key]; import * as jose from "jose";`, `globalThis[key];`, `global[key];`, `(async () => {})[key];`, `(function () {})[key];`, `(class {})[key];`]],
+    ["^global root member$", /^global root member$/, [`const p = globalThis.process; p.getBuiltinModule("node:https");`, `const g = globalThis.globalThis; g["fe"+"tch"](url);`, `const p = global.process; p.execve(file, args);`]],
+    ["^dynamic import$", /^dynamic import$/, [`await import(target);`]],
+    ["^CommonJS file$", /^CommonJS file$/, [[`const value = 1;`, "apps/api/src/scratch.cts"], [`const value = 1;`, "packages/charts/src/scratch.cjs"], [`const load = require; load("node:https");`, "apps/api/src/scratch.cts"]]],
+    ["^package binding escapes$", /^package binding escapes$/, [[`import { HTTP } from "@cerbos/http"; export { HTTP };`, "apps/api/src/access/authorize.ts"], [`import { HTTP as Client } from "@cerbos/http"; export { Client as HTTP };`, "apps/api/src/access/authorize.ts"], [`import { HTTP } from "@cerbos/http"; export default HTTP;`, "apps/api/src/access/authorize.ts"], `import * as jose from "jose"; const j = jose;`, [`import { HTTP } from "@cerbos/http"; let Client; Client = HTTP;`, "apps/api/src/access/authorize.ts"], [`const echarts = await import("echarts"); const e = echarts;`, "apps/api/src/services/metric-values.ts"]]],
+    ["^Reflect$", /^Reflect$/, [`Reflect.get(process, key);`, `Reflect.get(() => 0, key);`, `Reflect.get((function () {}) as Handler, key);`, `Reflect.get(((class {}) satisfies Value)!, key);`, `Reflect.apply(globalThis.fetch, undefined, args);`, `Reflect.apply(globalThis.structuredClone, undefined, args);`, `Reflect.construct(Target, args);`, `Reflect.getPrototypeOf(value);`, `const R = Reflect;`, `f(Reflect);`, `Reflect[key];`, `const get = Reflect.get;`]],
+    ["^(getPrototypeOf|getOwnPropertyDescriptors?|__proto__)$", /^(getPrototypeOf|getOwnPropertyDescriptors?|__proto__)$/, [`Object.getPrototypeOf(value);`, `Object.getOwnPropertyDescriptor(value, key);`, `Object.getOwnPropertyDescriptors(value);`, `const key = "__proto__";`]],
+    ["^dynamic import binding$", /^dynamic import binding$/, [[`const echarts = (await import("echarts")); export { echarts };`, "apps/api/src/services/metric-values.ts"], [`const echarts = await (import("echarts")); export { echarts };`, "apps/api/src/services/metric-values.ts"], [`const { init } = await import("echarts"); export { init };`, "apps/api/src/services/metric-values.ts"], [`let charts; charts = await import("echarts"); export { charts };`, "apps/api/src/services/metric-values.ts"], [`export const echarts = await import("echarts");`, "apps/api/src/services/metric-values.ts"], [`export default await import("echarts");`, "apps/api/src/services/metric-values.ts"], [`import("echarts");`, "apps/api/src/services/metric-values.ts"]]],
+
+    ["refuses binding in argument", /^package binding escapes$/, [["import { HTTP } from \"@cerbos/http\"; register(HTTP);", "apps/api/src/access/authorize.ts"], ["import { HTTP } from \"@cerbos/http\"; register(((HTTP as Handler) satisfies Handler)!);", "apps/api/src/access/authorize.ts"], ["import { HTTP } from \"@cerbos/http\"; (0, HTTP);", "apps/api/src/access/authorize.ts"]]],
+    ["refuses binding in return", /^package binding escapes$/, [["import { HTTP } from \"@cerbos/http\"; export function client() { return HTTP; }", "apps/api/src/access/authorize.ts"], ["import { HTTP } from \"@cerbos/http\"; export const client = () => HTTP;", "apps/api/src/access/authorize.ts"], ["import * as echarts from \"echarts\"; export function client() { return echarts; }", "apps/api/src/services/metric-values.ts"], ["const echarts = await import(\"echarts\"); export function client() { return echarts; }", "apps/api/src/services/metric-values.ts"]]],
+    ["refuses binding in object or array", /^package binding escapes$/, [["import { HTTP } from \"@cerbos/http\"; export const client = { HTTP };", "apps/api/src/access/authorize.ts"], ["import { HTTP } from \"@cerbos/http\"; export const client = { http: HTTP };", "apps/api/src/access/authorize.ts"], ["import { HTTP } from \"@cerbos/http\"; export const client = [HTTP];", "apps/api/src/access/authorize.ts"]]],
+    ["refuses binding in spread", /^package binding escapes$/, [["import { HTTP } from \"@cerbos/http\"; export const client = { ...HTTP };", "apps/api/src/access/authorize.ts"], ["import { HTTP } from \"@cerbos/http\"; register(...HTTP);", "apps/api/src/access/authorize.ts"], ["import pg from \"pg\"; export const client = { ...pg };", "apps/api/src/db/migrate.ts"], ["import pg from \"pg\"; await pg;", "apps/api/src/db/migrate.ts"], ["import pg from \"pg\"; const { [key]: Client } = pg;", "apps/api/src/db/migrate.ts"]]],
+    ["refuses binding in conditional", /^package binding escapes$/, [["import { HTTP } from \"@cerbos/http\"; export const C = HTTP ?? null;", "apps/api/src/access/authorize.ts"], ["import { HTTP } from \"@cerbos/http\"; export const C = ok ? HTTP : null;", "apps/api/src/access/authorize.ts"]]],
+    ["refuses binding in default parameter", /^package binding escapes$/, [["import { HTTP } from \"@cerbos/http\"; export function client(C = HTTP) {}", "apps/api/src/access/authorize.ts"]]],
+    ["refuses binding in class field", /^package binding escapes$/, [["import { HTTP } from \"@cerbos/http\"; export class C { static client = HTTP; }", "apps/api/src/access/authorize.ts"]]],
+    ["refuses binding in computed destructure", /^package binding escapes$/, [["import { HTTP } from \"@cerbos/http\"; const { [key]: Client } = HTTP;", "apps/api/src/access/authorize.ts"]]],
+    ["refuses binding in await", /^package binding escapes$/, [["import { HTTP } from \"@cerbos/http\"; await HTTP;", "apps/api/src/access/authorize.ts"]]],
+    ["refuses binding in Reflect receiver", /^package binding escapes$/, [["import { HTTP } from \"@cerbos/http\"; Reflect.set(HTTP, key, value);", "apps/api/src/access/authorize.ts"], ["import { HTTP } from \"@cerbos/http\"; Reflect.get(HTTP, key);", "apps/api/src/access/authorize.ts"]]],
+    ["allows binding in call", null, [["import { HTTP } from \"@cerbos/http\"; HTTP(); (((HTTP as Handler) satisfies Handler)!)();", "apps/api/src/access/authorize.ts"]]],
+    ["allows binding in new", null, [["import { HTTP } from \"@cerbos/http\"; new HTTP(url);", "apps/api/src/access/authorize.ts"]]],
+    ["allows binding in tag", null, [["import { HTTP } from \"@cerbos/http\"; HTTP`text`;", "apps/api/src/access/authorize.ts"]]],
+    ["allows binding in static owner", null, [["import { HTTP } from \"@cerbos/http\"; HTTP.name;", "apps/api/src/access/authorize.ts"]]],
+    ["allows binding in instanceof", null, [["import { HTTP } from \"@cerbos/http\"; value instanceof HTTP;", "apps/api/src/access/authorize.ts"]]],
+    ["allows binding in identity", null, [["import { HTTP } from \"@cerbos/http\"; HTTP === value; value === HTTP; HTTP !== value; value !== HTTP;", "apps/api/src/access/authorize.ts"]]],
+    ["allows binding in type", null, [["import { HTTP } from \"@cerbos/http\"; type C = HTTP; type Factory = typeof HTTP; type Option = typeof HTTP.Options; interface I extends HTTP {} class C implements HTTP {} export type { HTTP }; export { type HTTP };", "apps/api/src/access/authorize.ts"]]],
+    ["allows binding in import", null, [["import { HTTP } from \"@cerbos/http\"; ", "apps/api/src/access/authorize.ts"]]],
+    ["general named binding", null, ['import { decodeJwt } from "jose"; register(decodeJwt); export { decodeJwt }; const alias = decodeJwt;']],
+  ];
+  it.each(cases)("%s", (_rule, expected, samples) => {
+    for (const sample of samples) {
+      const [source, name] =
+        typeof sample === "string" ? [sample, undefined] : sample;
+      const constructs = findNetworkCalls(source, name).map((f) => f.construct);
+      expect(constructs, source).toEqual(
+        expected
+          ? expect.arrayContaining([expect.stringMatching(expected)])
+          : [],
+      );
+    }
+  });
+
+  it("confines the connection-string parser to the database URL reader", () => {
+    const source =
+      'import { parse } from "pg-connection-string"; parse(value);';
+    expect(findNetworkCalls(source, "apps/api/src/database-url.ts")).toEqual(
+      [],
+    );
+    expect(findNetworkCalls(source, "apps/api/src/config.ts")).not.toEqual([]);
+    expect(
+      findNetworkCalls(
+        'import { toClientConfig } from "pg-connection-string";',
+        "apps/api/src/database-url.ts",
+      ),
+    ).not.toEqual([]);
+  });
+
+  it("finds no network call outside the approved set", () => {
+    const read = (path: string) => readFileSync(`${root}${path}`, "utf8");
+    const ruleFile = `.semgrep/rules/${RULE_ID.replaceAll("-", "_")}.yml`;
+    const rules = (parse(read(ruleFile)) as { rules?: Rule[] }).rules;
+    const excluded = rules?.[0]?.paths?.exclude;
+    if (rules?.length !== 1 || rules[0]?.id !== RULE_ID || !excluded)
+      throw new Error(`${ruleFile} changed shape: one rule with paths.exclude`);
+    const approved = [
+      "/apps/api/src/http/guarded-fetch.ts",
+      "/apps/api/src/auth/oidc-discovery.ts",
+    ];
+    expect(excluded).toEqual([
+      ...approved,
+      ...`/apps/web/src/shell/brand.ts apps/api/**/*.test.ts apps/api/**/*_security_test.ts
+        apps/api/test/** /packages/charts/src/**/*.test.ts apps/web/**/*.test.ts
+        apps/web/**/*.test.tsx **/node_modules/**`.split(/\s+/),
+    ]);
+    const files = trackedFiles(
+      execFileSync(
+        "git",
+        ["ls-files", "-s", "-z", "apps/api/src", "packages/charts/src"],
+        {
+          cwd: root,
+          encoding: "utf8",
+        },
+      ),
+    ).filter(
+      (f) =>
+        /\.[cm]?[tj]sx?$/.test(f) &&
+        !TEST_FILE.test(f) &&
+        !approved.includes(`/${f}`),
+    );
+    expect(files.length).toBeGreaterThan(50);
+    const hits = files.flatMap((path) => {
+      const text = read(path);
+      const lines = text.split("\n");
+      return findNetworkCalls(text, path).map((f) => ({
+        ...f,
+        path,
+        key: `${path}|${(lines[f.line - 1] ?? "").replace(/\r$/, "")}`,
+      }));
+    });
+    const keys = (parse(read(".semgrep-exceptions.yml")) as Exception[])
+      .filter((e) => e.rule === RULE_ID)
+      .map((e) => `${e.file}|${e.line}`);
+    expect([
+      ...hits.filter((h) => !keys.includes(h.key)).map(findingMessage),
+      ...keys
+        .filter((k) => /^(apps\/api|packages\/charts)\/src\//.test(k))
+        .filter((k) => hits.filter((h) => h.key === k).length !== 1)
+        .map((k) => `exception is stale or ambiguous: ${k}`),
+    ]).toEqual([]);
+  });
+});

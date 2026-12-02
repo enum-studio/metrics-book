@@ -1,0 +1,68 @@
+---
+// A sample of real output on the Ask pages: a file card (a file, a request or
+// an answer) or a terminal (commands and what they print). `html` is the
+// sample with <b>, <span class="p"> and <span class="k"> marks, laid out by
+// hangingLines so a long line wraps under its own text in both. What a
+// terminal's default slot holds goes under it, with its exit code as a tag.
+import { hangingLines } from "../../lib/code";
+
+interface Props {
+  /** The file's or answer's name; for a terminal, its label for readers. */
+  name: string;
+  html: string;
+  terminal?: boolean;
+  exit?: string;
+}
+const { name, html, terminal = false, exit } = Astro.props;
+// A command's flags, such as --dry-run, stay whole: a line may break before a
+// flag, never at its hyphens.
+const flags = (sample: string) =>
+  sample.replace(/(^|[\s(])(--?[a-z][a-z0-9-]*)/gm, '$1<span class="flag">$2</span>');
+---
+
+{
+  terminal ? (
+    <div class="term">
+      <pre tabindex="0" aria-label={name} set:html={hangingLines(flags(html))} />
+      {Astro.slots.has("default") && (
+        <p>
+          {exit && <span class="tag">{exit}</span>}
+          <slot />
+        </p>
+      )}
+    </div>
+  ) : (
+    <div class="card file">
+      <p class="file-name">{name}</p>
+      <pre tabindex="0" aria-label={name} set:html={hangingLines(html)} />
+      {Astro.slots.has("default") && (
+        <p class="foot">
+          <slot />
+        </p>
+      )}
+    </div>
+  )
+}
+
+<style>
+  .term pre {
+    padding-bottom: 14px;
+  }
+  /* As .file pre .ln in site.css: a wrapped line hangs under its own text. */
+  .term pre :global(.ln) {
+    display: block;
+    padding-left: calc((var(--in) + 2) * 1ch);
+    text-indent: -2ch;
+    white-space: pre-wrap;
+  }
+  .term pre :global(.flag) {
+    white-space: nowrap;
+  }
+  .foot {
+    margin: 0;
+    padding: var(--space-3) var(--space-4) 14px;
+    border-top: 1px solid var(--line);
+    font-size: var(--type-meta);
+    line-height: 1.5;
+  }
+</style>

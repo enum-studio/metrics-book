@@ -1,0 +1,472 @@
+import { Select } from "../../../shell/page";
+import { useQueries, useQuery } from "@tanstack/react-query";
+import { Link, useLocation, useNavigate } from "@tanstack/react-router";
+import { useState } from "react";
+import { formatValue } from "@metrics-book/charts";
+import { brandQuery } from "../../../shell/brand";
+import { DataRow, DataTable, type Column } from "../../../shell/data-table";
+import { Loading } from "../../../shell/states";
+import { sentence, readable } from "../../../shell/text";
+import { accountQueryReference } from "../../../api/account-reference";
+import { pagesSearch } from "../../../url-state";
+import { BlockEmpty, BlockFailure } from "../state";
+import { inputsOf, type BlockProps } from "../types";
+import { ActionDrawer } from "../records/action-drawer";
+import {
+  type Action,
+  recordsQuery,
+  recordText,
+  usePageDefinition,
+} from "../records/data";
+import {
+  ANONYMOUS_TABLE_ROWS,
+  columnsOf,
+  tableQuery,
+  type TableRow,
+} from "./data";
+import {
+  usePageMetricDescriptors,
+  usePageViewer,
+  type SignedInPageViewer,
+} from "../../viewer";
+
+const text = (value: unknown) =>
+  value === null || value === undefined ? "" : recordText({ value });
+const label = (name: string) => sentence(name.split(/[.:]/).at(-1) ?? name);
+export default function Table(props: BlockProps) {
+  const { inputs, filters, parameter } = props;
+  const page = usePageDefinition();
+  const viewer = usePageViewer(true);
+  const descriptors = usePageMetricDescriptors(viewer);
+  const privateViewer =
+    viewer == null || viewer === "anonymous" ? null : viewer;
+  const person = useQuery({ ...accountQueryReference, enabled: false });
+  const brand = useQuery(brandQuery);
+  const declared = columnsOf(inputs).filter(
+    (column) => privateViewer !== null || column.kind !== "record",
+  );
+  const recordKey =
+    privateViewer === null
+      ? undefined
+      : page?.record_types?.find((type) => type.entity === inputs.rows)?.key;
+  const query = tableQuery(
+    inputs,
+    filters,
+    parameter,
+    recordKey,
+    viewer ?? undefined,
+    descriptors,
+  );
+  const answer = useQuery(
+    viewer == null ? { ...query, enabled: false } : query,
+  );
+  const search = useLocation({ select: (location) => location.search });
+  const navigate = useNavigate({ from: "/pages/$" });
+  const prefix = `table.${String(inputs.rows)}.`;
+  const state = inputsOf(search);
+  const term = text(state[`${prefix}search`]);
+  const segment = text(state[`${prefix}segment`]);
+  const requested = text(state[`${prefix}sort`]);
+  const requestedSort =
+    privateViewer === null && requested.startsWith("record:") ? "" : requested;
+  const sort =
+    requestedSort ||
+    declared.find((column) => column.kind === "metric")?.name ||
+    text(inputs.rows);
+  const descending =
+    state[`${prefix}direction`] === undefined
+      ? requestedSort === ""
+      : state[`${prefix}direction`] === "desc";
+  const pageNumber = Math.max(0, Number(state[`${prefix}page`] ?? 0));
+  const set = (values: Readonly<Record<string, string | undefined>>) => {
+    void navigate({
+      search: (previous) =>
+        pagesSearch({
+          ...previous,
+          ...Object.fromEntries(
+            Object.entries(values).map(([key, value]) => [
+              `${prefix}${key}`,
+              value,
+            ]),
+          ),
+        }),
+    });
+  };
+  const [action, setAction] = useState<{
+    definition: Action;
+    key: string;
+    viewer: SignedInPageViewer;
+  } | null>(null);
+  const segments = inputsOf(inputs.segments);
+  const mine = (row: TableRow) => {
+    const value = text(row[text(segments.mine)]);
+    return (
+      value !== "" &&
+      (value === person.data?.name || value === person.data?.email)
+    );
+  };
+  const choices = [
+    { value: "", title: "All", matches: () => true },
+    ...Object.entries(segments).flatMap(([dimension, values]) =>
+      Array.isArray(values)
+        ? values.map((value: unknown) => ({
+            value: `${dimension}:${text(value)}`,
+            title: sentence(text(value)),
+            matches: (row: TableRow) =>
+              text(row[dimension]) !== "" &&
+              text(row[dimension]) === text(value),
+          }))
+        : [],
+    ),
+    ...(privateViewer !== null && typeof segments.mine === "string"
+      ? [{ value: "mine", title: "Mine", matches: mine }]
+      : []),
+  ];
+  const rows = answer.data?.rows ?? [];
+  const searched = rows.filter((row) =>
+    declared.some(
+      (column) =>
+        column.kind === "dimension" &&
+        text(row[column.name]).toLowerCase().includes(term.toLowerCase()),
+    ),
+  );
+  const selected = searched.filter(
+    (row) =>
+      choices.find((choice) => choice.value === segment)?.matches(row) ?? true,
+  );
+  const compare = (left: unknown, right: unknown) => {
+    const a = text(left),
+      b = text(right);
+    return a !== "" &&
+      b !== "" &&
+      Number.isFinite(Number(a)) &&
+      Number.isFinite(Number(b))
+      ? Number(a) - Number(b)
+      : a.localeCompare(b);
+  };
+  const ordered = (list: TableRow[], value: (row: TableRow) => unknown) =>
+    [...list].sort(
+      (left, right) =>
+        (descending ? -1 : 1) * compare(value(left), value(right)) ||
+        compare(left[key], right[key]),
+    );
+  const key = answer.data?.key ?? text(inputs.rows);
+  const sorted = ordered(selected, (row) => row[sort]);
+  const size = typeof inputs.page_size === "number" ? inputs.page_size : 50;
+  const last = Math.max(0, Math.ceil(sorted.length / size) - 1);
+  const current = Math.min(pageNumber, last);
+  const pageRows = sorted.slice(current * size, (current + 1) * size);
+  const keys = (sort.startsWith("record:") ? selected : pageRows).map((row) =>
+    text(row[key]),
+  );
+  const recordColumns = declared.filter((column) => column.kind === "record");
+  const reads = [
+    ...new Set(recordColumns.map((column) => text(column.type))),
+  ].flatMap((type) =>
+    Array.from({ length: Math.ceil(keys.length / 200) }, (_, index) => ({
+      type,
+      keys: keys.slice(index * 200, (index + 1) * 200),
+    })),
+  );
+  const records = useQueries({
+    queries:
+      privateViewer === null
+        ? []
+        : reads.map((read) =>
+            recordsQuery(read.type, read.keys, privateViewer),
+          ),
+  });
+  const recordValues = new Map<string, unknown>();
+  for (const column of recordColumns) {
+    const list = records.flatMap((answer, index) =>
+      reads[index]?.type === column.type ? (answer.data?.records ?? []) : [],
+    );
+    for (const rowKey of keys) {
+      const joined = list
+        .filter((record) => record.key === rowKey)
+        .sort((left, right) => right.updated_at.localeCompare(left.updated_at));
+      recordValues.set(
+        `${column.name}:${rowKey}`,
+        column.show === "count"
+          ? joined.length
+          : joined[0]
+            ? recordText(joined[0].fields)
+            : "",
+      );
+    }
+  }
+  const shown = sort.startsWith("record:")
+    ? ordered(selected, (row) =>
+        recordValues.get(`${sort}:${text(row[key])}`),
+      ).slice(current * size, (current + 1) * size)
+    : pageRows;
+  const actions =
+    privateViewer === null
+      ? []
+      : (page?.actions?.filter(
+          (entry) =>
+            Array.isArray(inputs.actions) &&
+            inputs.actions.includes(entry.name),
+        ) ?? []);
+  const error =
+    answer.error ??
+    brand.error ??
+    records.find((record) => record.error)?.error ??
+    (viewer === null ? person.error : null);
+  if (error) return <BlockFailure error={error} />;
+  if (!answer.data || !brand.data) return <Loading what="the table" />;
+  if (!rows.length)
+    return <BlockEmpty filtered>No rows in this period.</BlockEmpty>;
+  const csv =
+    typeof inputs.csv === "boolean" ? inputs.csv : (page?.csv ?? true);
+  const cell = (row: TableRow, column: (typeof declared)[number]) => {
+    const value =
+      column.kind === "record"
+        ? recordValues.get(`${column.name}:${text(row[key])}`)
+        : row[column.name];
+    const formatted =
+      column.kind === "metric"
+        ? formatValue(
+            typeof value === "string" || typeof value === "number"
+              ? value
+              : null,
+            answer.data.formats[column.name] ?? null,
+            brand.data,
+          )
+        : text(value);
+    if (column.bar) {
+      const maximum = Math.max(
+        0,
+        ...rows
+          .map((each) => Number(each[column.name]))
+          .filter(Number.isFinite),
+      );
+      const percent = Math.max(
+        0,
+        maximum === 0
+          ? 0
+          : Math.min(100, ((Number(value) || 0) / maximum) * 100),
+      );
+      return (
+        <div className="flex min-w-0 items-center justify-end gap-2 tabular-nums">
+          {/* The bar gives way first, so a narrow card never pushes the
+              amount over its heading. */}
+          <svg
+            data-bar
+            role="img"
+            aria-label={`${label(column.name)}: ${formatted}`}
+            className="h-2 w-20 min-w-6 shrink"
+          >
+            <rect width="100%" height="100%" className="fill-(--mb-border)" />
+            <rect
+              width={`${String(percent)}%`}
+              height="100%"
+              className="fill-(--mb-accent)"
+            />
+          </svg>
+          <span className="shrink-0 whitespace-nowrap">{formatted}</span>
+        </div>
+      );
+    }
+    if (Object.hasOwn(segments, column.name))
+      return text(value) === "" ? (
+        ""
+      ) : (
+        <span className="badge">{readable(text(value))}</span>
+      );
+    return column.kind === "metric" ? (
+      <span className="block text-right tabular-nums">{formatted}</span>
+    ) : (
+      formatted
+    );
+  };
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-3">
+        <fieldset className="segmented flex-wrap" aria-label="Segments">
+          {choices.map((entry) => (
+            <button
+              key={entry.value}
+              aria-current={segment === entry.value ? "page" : undefined}
+              onClick={() => {
+                set({ segment: entry.value, page: undefined });
+              }}
+            >
+              {entry.title} ({searched.filter(entry.matches).length})
+            </button>
+          ))}
+        </fieldset>
+        {inputs.search === true && (
+          <input
+            className="field min-w-0"
+            type="search"
+            aria-label="Search rows"
+            placeholder="Search rows"
+            value={term}
+            onChange={(event) => {
+              set({ search: event.target.value, page: undefined });
+            }}
+          />
+        )}
+        {csv && (
+          <a className="button" href={answer.data.csv} download>
+            Download CSV
+          </a>
+        )}
+      </div>
+      {answer.data.capped && (
+        <p className="text-meta text-ink-secondary" data-table-capped>
+          The public demo shows {ANONYMOUS_TABLE_ROWS.toLocaleString()} of these
+          rows, and counts and search cover only those. Narrow the period or a
+          filter to see the rest.
+        </p>
+      )}
+      <label className="flex min-w-0 items-center gap-2 whitespace-nowrap lg:hidden">
+        Sort by
+        <Select
+          className="min-w-0 flex-1"
+          aria-label="Sort rows"
+          value={sort}
+          onChange={(event) => {
+            set({ sort: event.target.value, page: undefined });
+          }}
+        >
+          <option value="">Default order</option>
+          {declared.map((column) => (
+            <option key={column.name} value={column.name}>
+              {label(column.name)}
+            </option>
+          ))}
+        </Select>
+        <button
+          className="button"
+          onClick={() => {
+            set({ direction: descending ? "asc" : "desc" });
+          }}
+        >
+          {descending ? "Descending" : "Ascending"}
+        </button>
+      </label>
+      <DataTable
+        label="Rows"
+        head={[
+          ...declared.map((column): Column => ({
+            label: label(column.name),
+            className:
+              column.kind === "metric" || column.show === "count"
+                ? "text-right tabular-nums"
+                : undefined,
+            sort:
+              sort === column.name
+                ? descending
+                  ? "descending"
+                  : "ascending"
+                : undefined,
+            heading: (
+              <button
+                onClick={() => {
+                  set({
+                    sort: column.name,
+                    direction:
+                      sort === column.name && !descending ? "desc" : "asc",
+                    page: undefined,
+                  });
+                }}
+              >
+                {label(column.name)}
+              </button>
+            ),
+          })),
+          ...(actions.length ? ["Actions"] : []),
+        ]}
+      >
+        {shown.map((row) => (
+          <DataRow
+            key={text(row[key])}
+            cells={declared.map((column, index) =>
+              index === 0 && typeof inputs.link === "string" ? (
+                <Link
+                  className="link"
+                  to="/pages/$"
+                  params={{
+                    _splat: inputs.link.replace(
+                      /\[[^\]]+\]/,
+                      encodeURIComponent(text(row[key])),
+                    ),
+                  }}
+                  search={(previous) => pagesSearch(previous)}
+                >
+                  {cell(row, column)}
+                </Link>
+              ) : (
+                cell(row, column)
+              ),
+            )}
+            actions={
+              actions.length ? (
+                <div className="flex flex-wrap gap-2">
+                  {actions.map((entry) => (
+                    <button
+                      className="button"
+                      key={entry.name}
+                      onClick={() => {
+                        if (privateViewer !== null)
+                          setAction({
+                            definition: entry,
+                            key: text(row[key]),
+                            viewer: privateViewer,
+                          });
+                      }}
+                    >
+                      {entry.label}
+                    </button>
+                  ))}
+                </div>
+              ) : undefined
+            }
+          />
+        ))}
+      </DataTable>
+      {records.some((record) => record.isLoading) && (
+        <Loading what="row records" />
+      )}
+      {/* One page needs no pager, only its count. */}
+      {last === 0 ? (
+        <p className="text-meta text-ink-muted tabular-nums">
+          {selected.length === 1 ? "1 row" : `${String(selected.length)} rows`}
+        </p>
+      ) : (
+        <div className="flex flex-wrap items-center gap-2">
+          {[
+            { label: "Previous", page: current - 1 },
+            { label: "Next", page: current + 1 },
+          ].map((step) => (
+            <button
+              className="button"
+              key={step.label}
+              disabled={step.page < 0 || step.page > last}
+              onClick={() => {
+                set({ page: String(step.page) });
+              }}
+            >
+              {step.label}
+            </button>
+          ))}
+          <span className="ml-1 text-meta text-ink-muted tabular-nums">
+            Page {current + 1} of {last + 1} · {selected.length} rows
+          </span>
+        </div>
+      )}
+      {action !== null && action.viewer === privateViewer && (
+        <ActionDrawer
+          viewer={action.viewer}
+          action={action.definition}
+          entityKey={action.key}
+          close={() => {
+            setAction(null);
+          }}
+        />
+      )}
+    </div>
+  );
+}

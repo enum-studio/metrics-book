@@ -1,0 +1,34 @@
+# One principal for each default role, two whose role only looks like a domain
+# viewer's, and one whose role no policy names.
+principals:
+  viewer:
+    id: viewer
+    roles: [viewer]
+  finance_viewer:
+    id: finance_viewer
+    roles: [finance_viewer]
+  fin_viewer:
+    id: fin_viewer
+    roles: [fin_viewer]
+  blank_viewer:
+    id: blank_viewer
+    roles: [_viewer]
+  ops_reader:
+    id: ops_reader
+    roles: [ops_reader]
+    attr: { principal_kind: person }
+  admin:
+    id: admin
+    roles: [admin]
+    attr: { principal_kind: person }
+  stranger:
+    id: stranger
+    roles: [member]
+  ops_service:
+    id: ops_service
+    roles: [ops_reader]
+    attr: { principal_kind: service_account }
+  admin_service:
+    id: admin_service
+    roles: [admin]
+    attr: { principal_kind: service_account }

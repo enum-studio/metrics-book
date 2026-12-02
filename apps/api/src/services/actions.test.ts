@@ -1,0 +1,468 @@
+import { datasetAttributes } from "../../test/project-catalog.js";
+import pg from "pg";
+import { randomUUID } from "node:crypto";
+import { afterAll, beforeAll, expect, it, onTestFinished, vi } from "vitest";
+import { logger } from "../../test/log-sink.js";
+import { cerbosUrl, roleUrl } from "../../test/database.js";
+import {
+  addRecordWriter,
+  publishRecordRowPolicy,
+  RECORD_TYPES,
+} from "../../test/records.js";
+import { createAuthorizer } from "../access/authorize.js";
+import type { Principal } from "../access/principal.js";
+import type { CatalogAction } from "../access/page-catalog.js";
+import { createAuditLog } from "../audit/audit-log.js";
+import { deployRecordTypes } from "../db/migrate.js";
+import { createRecordService, recordDatasets } from "./records.js";
+import type { DatasetCatalog } from "./query.js";
+import { createRecordStore } from "./record-store.js";
+import { createActionService } from "./actions.js";
+import { ServiceError } from "./query.js";
+
+const owner = new pg.Pool({ connectionString: roleUrl("migrator") });
+const api = new pg.Pool({ connectionString: roleUrl("api_rw") });
+const auditPool = new pg.Pool({ connectionString: roleUrl("audit_writer") });
+const authorizer = createAuthorizer(cerbosUrl());
+const fields = RECORD_TYPES[0]?.fields;
+if (fields === undefined) throw new Error("partner_note fixture missing");
+const actions: CatalogAction[] = [
+  "partner_note",
+  "partner_receipt",
+  "annotation",
+  "missing",
+].map((type) => ({
+  name: type,
+  label: type,
+  entity: "partners.partner",
+  roles: ["admin"],
+  target: { records: type },
+  fields: [
+    ...fields.map((f) => ({ ...f, required: false })),
+    { name: "colour", type: "text" },
+  ],
+}));
+const store = createRecordStore(api, authorizer, {
+  actions,
+  record_types: RECORD_TYPES,
+});
+const service = createActionService({
+  logger,
+  actions,
+  recordTypes: RECORD_TYPES,
+  pool: api,
+  authorizer,
+  records: store,
+  audit: createAuditLog(auditPool, api),
+  catalog: {
+    names: () => ["partners", "sales", "orders"],
+    attributes: (name) =>
+      Promise.resolve(
+        ["partners", "sales", "orders"].includes(name)
+          ? datasetAttributes(["domain:sales"])
+          : null,
+      ),
+  },
+});
+let principal: Principal;
+const run = (name: string, fields: Record<string, unknown>) =>
+  service.run(
+    principal,
+    randomUUID(),
+    name,
+    { entity_key: randomUUID(), fields },
+    false,
+  );
+beforeAll(async () => {
+  await deployRecordTypes(roleUrl("migrator"), RECORD_TYPES);
+  const writer = await addRecordWriter(owner);
+  principal = {
+    kind: "person",
+    id: writer.id,
+    roles: ["admin"],
+    attributes: {},
+    via: "browser",
+    client_id: null,
+    connection: { kind: "session", id: writer.session },
+  };
+  await owner.query(
+    "insert into catalog_node(id,kind,layer,name,datasets) values ('dimension:partners.partner','dimension','semantic','partner',ARRAY['partners','sales']) on conflict(id) do update set name=excluded.name,datasets=excluded.datasets",
+  );
+});
+afterAll(async () => {
+  await Promise.all([owner.end(), api.end(), auditPool.end()]);
+});
+
+it.each([
+  [{ text: "x", colour: "red" }, "records.field_unknown", "colour"],
+  [{}, "records.field_required", "text"],
+  [{ text: 3 }, "records.field_type", "text"],
+  [{ text: "x".repeat(21) }, "records.field_too_long", "text"],
+  [{ text: "x", score: 11 }, "records.field_out_of_range", "score"],
+  [{ text: "x", kind: "vist" }, "records.choice_unknown", "kind"],
+  [{ text: "x", owner: "nobody" }, "records.person_unknown", "owner"],
+])("preserves the database's %s refusal", async (fields, code, field) => {
+  const caught: unknown = await run("partner_note", fields).catch(
+    (error: unknown) => error,
+  );
+  expect(caught).toMatchObject({ code, field });
+  if (!(caught instanceof ServiceError))
+    throw new Error("expected database refusal", { cause: caught });
+  expect(caught.rule).toBeTypeOf("string");
+  expect(caught.suggestion).toBeTypeOf("string");
+});
+it("preserves type, target, hidden-record and edit-none refusals", async () => {
+  await expect(run("missing", { text: "x" })).rejects.toMatchObject({
+    code: "records.type_unknown",
+    field: null,
+  });
+  await expect(run("annotation", { text: "x" })).rejects.toMatchObject({
+    code: "action_not_found",
+    field: "action",
+  });
+  await expect(
+    service.run(
+      principal,
+      randomUUID(),
+      "partner_note",
+      { record_id: randomUUID(), fields: { text: "x" } },
+      false,
+    ),
+  ).rejects.toMatchObject({ code: "records.record_unknown", field: "id" });
+  const created = await run("partner_receipt", { text: "x" });
+  if (created.record === null) throw new Error("create returned no record");
+  await expect(
+    service.run(
+      principal,
+      randomUUID(),
+      "partner_receipt",
+      { record_id: created.record.id, hide: true },
+      false,
+    ),
+  ).rejects.toMatchObject({ code: "records.edit_none", field: "id" });
+});
+it("preserves the retired type refusal and never writes through it", async () => {
+  await owner.query(
+    "update record_type set retired_at=now() where name='partner_note'",
+  );
+  try {
+    await expect(run("partner_note", { text: "x" })).rejects.toBeInstanceOf(
+      ServiceError,
+    );
+    await expect(run("partner_note", { text: "x" })).rejects.toMatchObject({
+      code: "records.type_retired",
+      field: null,
+    });
+  } finally {
+    await deployRecordTypes(roleUrl("migrator"), RECORD_TYPES);
+  }
+});
+
+it("refuses reads and writes when only a second dataset of the entity is queryable", async () => {
+  const writer = await addRecordWriter(owner);
+  const member: Principal = {
+    ...principal,
+    id: writer.id,
+    roles: ["account_manager", "viewer"],
+    connection: { kind: "session", id: writer.session },
+  };
+  const catalog: DatasetCatalog = {
+    names: () => ["partners", "sales"],
+    attributes: (name) =>
+      Promise.resolve(
+        datasetAttributes(
+          name === "partners" ? ["domain:finance"] : ["domain:sales"],
+        ),
+      ),
+  };
+  const action: CatalogAction = {
+    name: "note",
+    label: "Note",
+    entity: "partners.partner",
+    roles: ["account_manager"],
+    target: { records: "partner_note" },
+    fields,
+  };
+  const read = createRecordService({
+    store,
+    pool: api,
+    authorizer,
+    catalog,
+    recordTypes: RECORD_TYPES,
+    audit: createAuditLog(auditPool, api),
+  });
+  const write = createActionService({
+    logger,
+    actions: [action],
+    recordTypes: RECORD_TYPES,
+    pool: api,
+    authorizer,
+    catalog,
+    records: createRecordStore(api, authorizer, {
+      actions: [action],
+      record_types: RECORD_TYPES,
+    }),
+    audit: createAuditLog(auditPool, api),
+  });
+  const key = randomUUID();
+  expect(
+    await authorizer.authorize(member, "query", [
+      {
+        kind: "dataset",
+        id: "sales",
+        attr: datasetAttributes(["domain:sales"]),
+      },
+    ]),
+  ).toEqual([true]);
+  await expect(
+    read.listByKeys(member, "partner_note", [key]),
+  ).rejects.toMatchObject({ code: "record_type_not_found" });
+  await expect(
+    write.run(
+      member,
+      randomUUID(),
+      "note",
+      { entity_key: key, fields: { text: "called" } },
+      false,
+    ),
+  ).rejects.toMatchObject({ code: "action_not_found" });
+  expect(await store.currentByKeys("partner_note", [key])).toEqual([]);
+});
+
+it("requires the metric dataset for both attachment reads and action writes", async () => {
+  await owner.query(
+    "insert into catalog_node(id,kind,layer,name,dataset,datasets) values ('metric:orders.net_sales','metric','semantic','net_sales','orders',ARRAY['orders','sales']) on conflict(id) do update set dataset=excluded.dataset,datasets=excluded.datasets",
+  );
+  const writer = await addRecordWriter(owner);
+  const member: Principal = {
+    ...principal,
+    id: writer.id,
+    roles: ["account_manager", "viewer"],
+    connection: { kind: "session", id: writer.session },
+  };
+  const action: CatalogAction = {
+    name: "annotate",
+    label: "Annotate",
+    entity: "partners.partner",
+    fields: [{ name: "text", type: "text" }],
+    roles: ["account_manager"],
+    target: { records: "annotation" },
+  };
+  const attachedStore = createRecordStore(api, authorizer, {
+    actions: [action],
+    record_types: RECORD_TYPES,
+  });
+  const note = await attachedStore.createRecord(
+    principal,
+    randomUUID(),
+    "annotation",
+    {
+      attach_metric: "net_sales",
+      attach_from: "2026-01-01",
+      attach_to: "2026-01-02",
+    },
+    { text: "original" },
+  );
+  const catalog: DatasetCatalog = {
+    names: () => ["partners", "orders", "sales"],
+    attributes: (name) =>
+      Promise.resolve(
+        datasetAttributes(
+          name === "sales" ? ["domain:finance"] : ["domain:sales"],
+        ),
+      ),
+  };
+  const audit = createAuditLog(auditPool, api);
+  const read = createRecordService({
+    store: attachedStore,
+    pool: api,
+    authorizer,
+    catalog,
+    recordTypes: RECORD_TYPES,
+    audit,
+  });
+  const write = createActionService({
+    logger,
+    actions: [action],
+    recordTypes: RECORD_TYPES,
+    pool: api,
+    authorizer,
+    catalog,
+    records: attachedStore,
+    audit,
+  });
+  const declared = RECORD_TYPES.find((type) => type.name === "annotation");
+  expect(await recordDatasets(api, declared, { record_id: note.id })).toEqual([
+    "orders",
+    "sales",
+  ]);
+  await expect(
+    read.listByAttachment(member, "annotation", {
+      metric: "net_sales",
+      from: "2026-01-01",
+      to: "2026-01-03",
+      narrow: {},
+    }),
+  ).rejects.toMatchObject({ code: "record_type_not_found" });
+  await expect(
+    write.run(
+      member,
+      randomUUID(),
+      "annotate",
+      { record_id: note.id, fields: { text: "changed" } },
+      false,
+    ),
+  ).rejects.toMatchObject({ code: "action_not_found" });
+  expect(await attachedStore.history("annotation", note.id)).toHaveLength(1);
+  const open: DatasetCatalog = {
+    ...catalog,
+    attributes: () => Promise.resolve(datasetAttributes(["domain:sales"])),
+  };
+  const permitted = createActionService({
+    logger,
+    actions: [action],
+    recordTypes: RECORD_TYPES,
+    pool: api,
+    authorizer,
+    catalog: open,
+    records: attachedStore,
+    audit,
+  });
+  const target = {
+    attach_metric: "net_sales",
+    attach_from: "2026-01-01",
+    attach_to: "2026-01-03",
+    narrow: { "orders.country": "DK" },
+    fields: { text: "campaign" },
+  };
+  await expect(
+    write.run(member, randomUUID(), "annotate", target, false),
+  ).rejects.toMatchObject({ code: "action_not_found" });
+  const created = await permitted.run(
+    member,
+    randomUUID(),
+    "annotate",
+    target,
+    false,
+  );
+  expect(created.status).toBe("done");
+  if (!created.record) throw new Error("Expected a new annotation");
+  expect(
+    await attachedStore.history("annotation", created.record.id),
+  ).toMatchObject([
+    {
+      attach_metric: "net_sales",
+      attach_from: "2026-01-01",
+      attach_to: "2026-01-03",
+      narrow: { "orders.country": "DK" },
+      fields: { text: "campaign" },
+    },
+  ]);
+  const scopedMember = { ...member, attributes: { countries: ["DK"] } };
+  const scoped = createActionService({
+    logger,
+    actions: [action],
+    recordTypes: RECORD_TYPES,
+    pool: api,
+    authorizer,
+    records: attachedStore,
+    audit,
+    catalog: {
+      ...open,
+      semanticSourceDigest: "a".repeat(64),
+      rowRules: (dataset) =>
+        dataset === "sales"
+          ? [{ field: "orders.country", attribute: "countries" }]
+          : [],
+    },
+  });
+  await expect(
+    scoped.run(scopedMember, randomUUID(), "annotate", target, false),
+  ).rejects.toMatchObject({ code: "action_not_found" });
+  const restore = await publishRecordRowPolicy(owner, "sales", "a".repeat(64));
+  onTestFinished(restore);
+  await expect(
+    permitted.run(member, randomUUID(), "annotate", target, false),
+  ).rejects.toMatchObject({ code: "action_not_found" });
+  for (const denied of [
+    { ...target, narrow: {} },
+    { ...target, narrow: { "orders.country": "SE" } },
+    { record_id: note.id, fields: { text: "edit outside scope" } },
+    { record_id: note.id, hide: true },
+  ]) {
+    await expect(
+      scoped.run(scopedMember, randomUUID(), "annotate", denied, false),
+    ).rejects.toMatchObject({ code: "action_not_found" });
+  }
+  expect(
+    await scoped.run(scopedMember, randomUUID(), "annotate", target, true),
+  ).toEqual({ status: "dry_run", record: null });
+  await restore();
+  expect(
+    await permitted.run(
+      member,
+      randomUUID(),
+      "annotate",
+      { record_id: note.id, fields: { text: "changed" } },
+      false,
+    ),
+  ).toMatchObject({ status: "done", record: { id: note.id, version: 2 } });
+});
+
+it("rechecks the stored entity key before editing a record under a row rule", async () => {
+  const key = randomUUID();
+  const note = await service.run(
+    principal,
+    randomUUID(),
+    "partner_note",
+    {
+      entity_key: key,
+      fields: { text: "initial" },
+    },
+    false,
+  );
+  if (!note.record) throw new Error("Expected a partner note");
+  onTestFinished(
+    await publishRecordRowPolicy(owner, "partners", "a".repeat(64)),
+  );
+  onTestFinished(await publishRecordRowPolicy(owner, "sales", "a".repeat(64)));
+  const queryDataset = vi.fn(() =>
+    Promise.reject(new Error("Warehouse unavailable")),
+  );
+  const scoped = createActionService({
+    logger,
+    actions,
+    recordTypes: RECORD_TYPES,
+    pool: api,
+    authorizer,
+    records: store,
+    audit: createAuditLog(auditPool, api),
+    catalog: {
+      names: () => ["partners", "sales"],
+      attributes: () => Promise.resolve(datasetAttributes(["domain:sales"])),
+      semanticSourceDigest: "a".repeat(64),
+      rowRules: () => [{ field: "partners.country", attribute: "countries" }],
+    },
+    queries: {
+      queryDataset,
+    },
+  });
+  await expect(
+    scoped.run(
+      { ...principal, attributes: { countries: ["DK"] } },
+      randomUUID(),
+      "partner_note",
+      {
+        record_id: note.record.id,
+        fields: { text: "overwritten" },
+      },
+      false,
+    ),
+  ).rejects.toMatchObject({ code: "action_not_found" });
+  expect(queryDataset).toHaveBeenCalledOnce();
+  expect(
+    (await store.history("partner_note", note.record.id)).map(
+      (v) => v.fields.text,
+    ),
+  ).toEqual(["initial"]);
+});

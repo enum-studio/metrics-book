@@ -1,0 +1,157 @@
+anchors:
+  - &layer
+    materialized: view
+    tags: ["template:ecommerce"]
+    meta:
+      labels: [sales]
+      metrics_book: { profile_every_hours: 24, profile_on_publish: true }
+
+models:
+  - name: stg_planning_base__records_budget
+    description:
+      One row per published budget record. Periods and split members use
+      the published record contract. Before the first load this source has no rows.
+      Records take precedence over other sources for their whole metric and day in daily
+      targets.
+    config:
+      <<: *layer
+      contract:
+        enforced: true
+    columns:
+      - name: target_sk
+        data_type: string
+        description: Published record ID, unique for one metric, period and optional split member.
+        tags:
+          - template:ecommerce
+        data_tests:
+          - unique
+          - not_null
+      - name: metric_name
+        data_type: string
+        description:
+          The metric planned, by the name it has in the semantic layer, such
+          as 'total_net_sales_excl_vat'.
+      - name: series
+        data_type: string
+        description: "Which plan the value belongs to. Values: 'budget'."
+      - name: month_start_date
+        data_type: date
+        description: The first day of a legacy monthly target; null for a period target.
+        meta:
+          optional: true
+      - name: target_value
+        data_type: decimal(18, 4)
+        tags: ["template:ecommerce"]
+        data_tests:
+          - not_null:
+              name: records_budget_value_fits_decimal
+        description:
+          The planned value for the month. EUR excl VAT for an amount, a count
+          for number_of_orders and number_of_new_customers.
+      - name: period_start_date
+        data_type: date
+        description: First day of the period, inclusive; null uses month_start_date.
+        meta:
+          optional: true
+      - name: period_end_date
+        data_type: date
+        description: Last day of the period, inclusive; null uses the legacy month end.
+        meta:
+          optional: true
+      - name: dimension_name
+        data_type: string
+        description: The metric_values breakdown key; null means a total.
+        meta:
+          optional: true
+      - name: dimension_value
+        data_type: string
+        description: The dimension member budgeted; null means a total.
+        meta:
+          optional: true
+      - name: record_id
+        data_type: string
+        description: Published record ID; null means a source without record precedence.
+        meta:
+          optional: true
+unit_tests:
+  - name: records_keep_period_split_decimal
+    model: stg_planning_base__records_budget
+    config:
+      tags:
+        - template:ecommerce
+    given:
+      - input: source('records', 'budget')
+        format: sql
+        rows:
+          select cast('budget_dk' as varchar) as _record_id, cast('total_net_sales_excl_vat'
+          as varchar) as _attach_metric, cast('2028-01-01' as date) as _period_start,
+          cast('2028-03-31' as date) as _period_end, cast('country' as varchar) as _split_dimension,
+          cast('DK' as varchar) as _split_value, cast(12345.6700 as decimal(38, 9)) as
+          value
+    expect:
+      rows:
+        - target_sk: budget_dk
+          record_id: budget_dk
+          metric_name: total_net_sales_excl_vat
+          series: budget
+          period_start_date: "2028-01-01"
+          period_end_date: "2028-03-31"
+          dimension_name: country
+          dimension_value: DK
+          target_value: "12345.6700"
+  - name: empty_records_keep_empty_contract
+    model: stg_planning_base__records_budget
+    config:
+      tags:
+        - template:ecommerce
+    given:
+      - input: source('records', 'budget')
+        format: sql
+        rows:
+          select cast('budget_dk' as varchar) as _record_id, cast('total_net_sales_excl_vat'
+          as varchar) as _attach_metric, cast('2028-01-01' as date) as _period_start,
+          cast('2028-03-31' as date) as _period_end, cast('country' as varchar) as _split_dimension,
+          cast('DK' as varchar) as _split_value, cast(12345.6700 as decimal(38, 9)) as
+          value where 1 = 0
+    expect:
+      rows: []
+
+  - name: records_refuse_decimal_overflow
+    model: stg_planning_base__records_budget
+    config: { tags: ["template:ecommerce"] }
+    given:
+      - input: source('records', 'budget')
+        format: sql
+        rows: |
+          select cast(record_id as varchar) as _record_id,
+              cast(null as varchar) as _attach_metric,
+              cast(null as date) as _period_start,
+              cast(null as date) as _period_end,
+              cast(null as varchar) as _split_dimension,
+              cast(null as varchar) as _split_value,
+              cast(amount as decimal(38, 9)) as value
+          from (values
+              ('positive_limit', '99999999999999.9999'),
+              ('negative_limit', '-99999999999999.9999'),
+              ('positive_overflow', '99999999999999.99999'),
+              ('negative_overflow', '-99999999999999.99999')
+          ) as records(record_id, amount)
+    expect:
+      format: sql
+      rows: |
+        select cast(record_id as varchar) as target_sk,
+            cast(null as varchar) as metric_name,
+            cast('budget' as varchar) as series,
+            cast(null as date) as month_start_date,
+            cast(null as date) as period_start_date,
+            cast(null as date) as period_end_date,
+            cast(null as varchar) as dimension_name,
+            cast(null as varchar) as dimension_value,
+            cast(record_id as varchar) as record_id,
+            cast(amount as decimal(18, 4)) as target_value
+        from (values
+            ('positive_limit', '99999999999999.9999'),
+            ('negative_limit', '-99999999999999.9999'),
+            ('positive_overflow', null),
+            ('negative_overflow', null)
+        ) as records(record_id, amount)

@@ -1,0 +1,1030 @@
+{
+  "description": "Shared masking vectors: maskCell in apps/api/src/services/masking.ts and the sync sender (stack/runner/src/metrics_book_runner/sync_masking.py) give each expected value from the same cell and HMAC key. The secret is a fixed test value, never a deployment's. A timestamp without an offset is read as UTC on both sides.",
+  "secret": "sync-masking-test-key-not-a-secret-0123456789",
+  "label": "metrics-book sync masking",
+  "key_hex": "cec4c23f878363e99446eef1fcab0ee857abb3bf68b805a0b64f3bdcfafa1a45",
+  "vectors": [
+    {
+      "mask": "sha256",
+      "round_step": null,
+      "type": "text",
+      "cell": "alice@example.com",
+      "expected": "h_1b0d9d366c39890e"
+    },
+    {
+      "mask": "sha256",
+      "round_step": null,
+      "type": "text",
+      "cell": "",
+      "expected": "h_70d3e3723ee0e624"
+    },
+    {
+      "mask": "sha256",
+      "round_step": null,
+      "type": "text",
+      "cell": "1",
+      "expected": "h_76758d1069484017"
+    },
+    {
+      "mask": "sha256",
+      "round_step": null,
+      "type": "text",
+      "cell": "abcd",
+      "expected": "h_6ede59c96876dbb0"
+    },
+    {
+      "mask": "sha256",
+      "round_step": null,
+      "type": "text",
+      "cell": "héllo wörld",
+      "expected": "h_904d3e0c6bd26d27"
+    },
+    {
+      "mask": "sha256",
+      "round_step": null,
+      "type": "text",
+      "cell": "zx👍🏽👨‍👩‍👧é",
+      "expected": "h_f24563252d1522dc"
+    },
+    {
+      "mask": "sha256",
+      "round_step": null,
+      "type": "number",
+      "cell": "52340",
+      "expected": "h_91b13c86aa1a842f"
+    },
+    {
+      "mask": "sha256",
+      "round_step": null,
+      "type": "number",
+      "cell": "-52340",
+      "expected": "h_23447d770a85795b"
+    },
+    {
+      "mask": "sha256",
+      "round_step": null,
+      "type": "number",
+      "cell": "52340.50",
+      "expected": "h_132ff5374bb65b58"
+    },
+    {
+      "mask": "sha256",
+      "round_step": null,
+      "type": "number",
+      "cell": "0",
+      "expected": "h_de78afa68f45678a"
+    },
+    {
+      "mask": "sha256",
+      "round_step": null,
+      "type": "number",
+      "cell": "-1.5",
+      "expected": "h_38a8ceafc0167c0b"
+    },
+    {
+      "mask": "sha256",
+      "round_step": null,
+      "type": "number",
+      "cell": "1",
+      "expected": "h_76758d1069484017"
+    },
+    {
+      "mask": "sha256",
+      "round_step": null,
+      "type": "date",
+      "cell": "2024-01-15",
+      "expected": "h_2af366144e24889f"
+    },
+    {
+      "mask": "sha256",
+      "round_step": null,
+      "type": "datetime",
+      "cell": "2024-01-15T10:00:00+00:00",
+      "expected": "h_5bcb7b6197b12e6e"
+    },
+    {
+      "mask": "sha256",
+      "round_step": null,
+      "type": "datetime",
+      "cell": "2024-12-31T23:30:00.123400-02:00",
+      "expected": "h_b193afd9907bc419"
+    },
+    {
+      "mask": "sha256",
+      "round_step": null,
+      "type": "boolean",
+      "cell": true,
+      "expected": "h_dbfff69a82f4c573"
+    },
+    {
+      "mask": "sha256",
+      "round_step": null,
+      "type": "boolean",
+      "cell": false,
+      "expected": "h_141c6661ff09c43d"
+    },
+    {
+      "mask": "sha256",
+      "round_step": null,
+      "type": "text",
+      "cell": null,
+      "expected": null
+    },
+    {
+      "mask": "sha256_number",
+      "round_step": null,
+      "type": "text",
+      "cell": "alice@example.com",
+      "expected": "387070790799532"
+    },
+    {
+      "mask": "sha256_number",
+      "round_step": null,
+      "type": "text",
+      "cell": "",
+      "expected": "91832154588647"
+    },
+    {
+      "mask": "sha256_number",
+      "round_step": null,
+      "type": "text",
+      "cell": "1",
+      "expected": "883770375987567"
+    },
+    {
+      "mask": "sha256_number",
+      "round_step": null,
+      "type": "text",
+      "cell": "abcd",
+      "expected": "921510577765093"
+    },
+    {
+      "mask": "sha256_number",
+      "round_step": null,
+      "type": "text",
+      "cell": "héllo wörld",
+      "expected": "35337737835974"
+    },
+    {
+      "mask": "sha256_number",
+      "round_step": null,
+      "type": "text",
+      "cell": "zx👍🏽👨‍👩‍👧é",
+      "expected": "468541892912910"
+    },
+    {
+      "mask": "sha256_number",
+      "round_step": null,
+      "type": "number",
+      "cell": "52340",
+      "expected": "238755454496050"
+    },
+    {
+      "mask": "sha256_number",
+      "round_step": null,
+      "type": "number",
+      "cell": "-52340",
+      "expected": "294039974904649"
+    },
+    {
+      "mask": "sha256_number",
+      "round_step": null,
+      "type": "number",
+      "cell": "52340.50",
+      "expected": "593228468281535"
+    },
+    {
+      "mask": "sha256_number",
+      "round_step": null,
+      "type": "number",
+      "cell": "0",
+      "expected": "756003528418857"
+    },
+    {
+      "mask": "sha256_number",
+      "round_step": null,
+      "type": "number",
+      "cell": "-1.5",
+      "expected": "740316448656382"
+    },
+    {
+      "mask": "sha256_number",
+      "round_step": null,
+      "type": "number",
+      "cell": "1",
+      "expected": "883770375987567"
+    },
+    {
+      "mask": "sha256_number",
+      "round_step": null,
+      "type": "date",
+      "cell": "2024-01-15",
+      "expected": "929606330062006"
+    },
+    {
+      "mask": "sha256_number",
+      "round_step": null,
+      "type": "datetime",
+      "cell": "2024-01-15T10:00:00+00:00",
+      "expected": "516136810727493"
+    },
+    {
+      "mask": "sha256_number",
+      "round_step": null,
+      "type": "datetime",
+      "cell": "2024-12-31T23:30:00.123400-02:00",
+      "expected": "764315256518165"
+    },
+    {
+      "mask": "sha256_number",
+      "round_step": null,
+      "type": "boolean",
+      "cell": true,
+      "expected": "660356849927008"
+    },
+    {
+      "mask": "sha256_number",
+      "round_step": null,
+      "type": "boolean",
+      "cell": false,
+      "expected": "145751183149543"
+    },
+    {
+      "mask": "sha256_number",
+      "round_step": null,
+      "type": "text",
+      "cell": null,
+      "expected": null
+    },
+    {
+      "mask": "round",
+      "round_step": 1000,
+      "type": "text",
+      "cell": "alice@example.com",
+      "expected": null
+    },
+    {
+      "mask": "round",
+      "round_step": 1000,
+      "type": "text",
+      "cell": "",
+      "expected": null
+    },
+    {
+      "mask": "round",
+      "round_step": 1000,
+      "type": "text",
+      "cell": "1",
+      "expected": null
+    },
+    {
+      "mask": "round",
+      "round_step": 1000,
+      "type": "text",
+      "cell": "abcd",
+      "expected": null
+    },
+    {
+      "mask": "round",
+      "round_step": 1000,
+      "type": "text",
+      "cell": "héllo wörld",
+      "expected": null
+    },
+    {
+      "mask": "round",
+      "round_step": 1000,
+      "type": "text",
+      "cell": "zx👍🏽👨‍👩‍👧é",
+      "expected": null
+    },
+    {
+      "mask": "round",
+      "round_step": 1000,
+      "type": "number",
+      "cell": "52340",
+      "expected": "52000"
+    },
+    {
+      "mask": "round",
+      "round_step": 1000,
+      "type": "number",
+      "cell": "-52340",
+      "expected": "-53000"
+    },
+    {
+      "mask": "round",
+      "round_step": 1000,
+      "type": "number",
+      "cell": "52340.50",
+      "expected": "52000.00"
+    },
+    {
+      "mask": "round",
+      "round_step": 1000,
+      "type": "number",
+      "cell": "0",
+      "expected": "0"
+    },
+    {
+      "mask": "round",
+      "round_step": 1000,
+      "type": "number",
+      "cell": "-1.5",
+      "expected": "-1000.0"
+    },
+    {
+      "mask": "round",
+      "round_step": 1000,
+      "type": "number",
+      "cell": "1",
+      "expected": "0"
+    },
+    {
+      "mask": "round",
+      "round_step": 1000,
+      "type": "date",
+      "cell": "2024-01-15",
+      "expected": null
+    },
+    {
+      "mask": "round",
+      "round_step": 1000,
+      "type": "datetime",
+      "cell": "2024-01-15T10:00:00+00:00",
+      "expected": null
+    },
+    {
+      "mask": "round",
+      "round_step": 1000,
+      "type": "datetime",
+      "cell": "2024-12-31T23:30:00.123400-02:00",
+      "expected": null
+    },
+    {
+      "mask": "round",
+      "round_step": 1000,
+      "type": "boolean",
+      "cell": true,
+      "expected": null
+    },
+    {
+      "mask": "round",
+      "round_step": 1000,
+      "type": "boolean",
+      "cell": false,
+      "expected": null
+    },
+    {
+      "mask": "round",
+      "round_step": 1000,
+      "type": "text",
+      "cell": null,
+      "expected": null
+    },
+    {
+      "mask": "round",
+      "round_step": 7,
+      "type": "text",
+      "cell": "alice@example.com",
+      "expected": null
+    },
+    {
+      "mask": "round",
+      "round_step": 7,
+      "type": "text",
+      "cell": "",
+      "expected": null
+    },
+    {
+      "mask": "round",
+      "round_step": 7,
+      "type": "text",
+      "cell": "1",
+      "expected": null
+    },
+    {
+      "mask": "round",
+      "round_step": 7,
+      "type": "text",
+      "cell": "abcd",
+      "expected": null
+    },
+    {
+      "mask": "round",
+      "round_step": 7,
+      "type": "text",
+      "cell": "héllo wörld",
+      "expected": null
+    },
+    {
+      "mask": "round",
+      "round_step": 7,
+      "type": "text",
+      "cell": "zx👍🏽👨‍👩‍👧é",
+      "expected": null
+    },
+    {
+      "mask": "round",
+      "round_step": 7,
+      "type": "number",
+      "cell": "52340",
+      "expected": "52339"
+    },
+    {
+      "mask": "round",
+      "round_step": 7,
+      "type": "number",
+      "cell": "-52340",
+      "expected": "-52346"
+    },
+    {
+      "mask": "round",
+      "round_step": 7,
+      "type": "number",
+      "cell": "52340.50",
+      "expected": "52339.00"
+    },
+    {
+      "mask": "round",
+      "round_step": 7,
+      "type": "number",
+      "cell": "0",
+      "expected": "0"
+    },
+    {
+      "mask": "round",
+      "round_step": 7,
+      "type": "number",
+      "cell": "-1.5",
+      "expected": "-7.0"
+    },
+    {
+      "mask": "round",
+      "round_step": 7,
+      "type": "number",
+      "cell": "1",
+      "expected": "0"
+    },
+    {
+      "mask": "round",
+      "round_step": 7,
+      "type": "date",
+      "cell": "2024-01-15",
+      "expected": null
+    },
+    {
+      "mask": "round",
+      "round_step": 7,
+      "type": "datetime",
+      "cell": "2024-01-15T10:00:00+00:00",
+      "expected": null
+    },
+    {
+      "mask": "round",
+      "round_step": 7,
+      "type": "datetime",
+      "cell": "2024-12-31T23:30:00.123400-02:00",
+      "expected": null
+    },
+    {
+      "mask": "round",
+      "round_step": 7,
+      "type": "boolean",
+      "cell": true,
+      "expected": null
+    },
+    {
+      "mask": "round",
+      "round_step": 7,
+      "type": "boolean",
+      "cell": false,
+      "expected": null
+    },
+    {
+      "mask": "round",
+      "round_step": 7,
+      "type": "text",
+      "cell": null,
+      "expected": null
+    },
+    {
+      "mask": "null",
+      "round_step": null,
+      "type": "text",
+      "cell": "alice@example.com",
+      "expected": null
+    },
+    {
+      "mask": "null",
+      "round_step": null,
+      "type": "text",
+      "cell": "",
+      "expected": null
+    },
+    {
+      "mask": "null",
+      "round_step": null,
+      "type": "text",
+      "cell": "1",
+      "expected": null
+    },
+    {
+      "mask": "null",
+      "round_step": null,
+      "type": "text",
+      "cell": "abcd",
+      "expected": null
+    },
+    {
+      "mask": "null",
+      "round_step": null,
+      "type": "text",
+      "cell": "héllo wörld",
+      "expected": null
+    },
+    {
+      "mask": "null",
+      "round_step": null,
+      "type": "text",
+      "cell": "zx👍🏽👨‍👩‍👧é",
+      "expected": null
+    },
+    {
+      "mask": "null",
+      "round_step": null,
+      "type": "number",
+      "cell": "52340",
+      "expected": null
+    },
+    {
+      "mask": "null",
+      "round_step": null,
+      "type": "number",
+      "cell": "-52340",
+      "expected": null
+    },
+    {
+      "mask": "null",
+      "round_step": null,
+      "type": "number",
+      "cell": "52340.50",
+      "expected": null
+    },
+    {
+      "mask": "null",
+      "round_step": null,
+      "type": "number",
+      "cell": "0",
+      "expected": null
+    },
+    {
+      "mask": "null",
+      "round_step": null,
+      "type": "number",
+      "cell": "-1.5",
+      "expected": null
+    },
+    {
+      "mask": "null",
+      "round_step": null,
+      "type": "number",
+      "cell": "1",
+      "expected": null
+    },
+    {
+      "mask": "null",
+      "round_step": null,
+      "type": "date",
+      "cell": "2024-01-15",
+      "expected": null
+    },
+    {
+      "mask": "null",
+      "round_step": null,
+      "type": "datetime",
+      "cell": "2024-01-15T10:00:00+00:00",
+      "expected": null
+    },
+    {
+      "mask": "null",
+      "round_step": null,
+      "type": "datetime",
+      "cell": "2024-12-31T23:30:00.123400-02:00",
+      "expected": null
+    },
+    {
+      "mask": "null",
+      "round_step": null,
+      "type": "boolean",
+      "cell": true,
+      "expected": null
+    },
+    {
+      "mask": "null",
+      "round_step": null,
+      "type": "boolean",
+      "cell": false,
+      "expected": null
+    },
+    {
+      "mask": "null",
+      "round_step": null,
+      "type": "text",
+      "cell": null,
+      "expected": null
+    },
+    {
+      "mask": "constant",
+      "round_step": null,
+      "type": "text",
+      "cell": "alice@example.com",
+      "expected": "(masked)"
+    },
+    {
+      "mask": "constant",
+      "round_step": null,
+      "type": "text",
+      "cell": "",
+      "expected": "(masked)"
+    },
+    {
+      "mask": "constant",
+      "round_step": null,
+      "type": "text",
+      "cell": "1",
+      "expected": "(masked)"
+    },
+    {
+      "mask": "constant",
+      "round_step": null,
+      "type": "text",
+      "cell": "abcd",
+      "expected": "(masked)"
+    },
+    {
+      "mask": "constant",
+      "round_step": null,
+      "type": "text",
+      "cell": "héllo wörld",
+      "expected": "(masked)"
+    },
+    {
+      "mask": "constant",
+      "round_step": null,
+      "type": "text",
+      "cell": "zx👍🏽👨‍👩‍👧é",
+      "expected": "(masked)"
+    },
+    {
+      "mask": "constant",
+      "round_step": null,
+      "type": "number",
+      "cell": "52340",
+      "expected": "(masked)"
+    },
+    {
+      "mask": "constant",
+      "round_step": null,
+      "type": "number",
+      "cell": "-52340",
+      "expected": "(masked)"
+    },
+    {
+      "mask": "constant",
+      "round_step": null,
+      "type": "number",
+      "cell": "52340.50",
+      "expected": "(masked)"
+    },
+    {
+      "mask": "constant",
+      "round_step": null,
+      "type": "number",
+      "cell": "0",
+      "expected": "(masked)"
+    },
+    {
+      "mask": "constant",
+      "round_step": null,
+      "type": "number",
+      "cell": "-1.5",
+      "expected": "(masked)"
+    },
+    {
+      "mask": "constant",
+      "round_step": null,
+      "type": "number",
+      "cell": "1",
+      "expected": "(masked)"
+    },
+    {
+      "mask": "constant",
+      "round_step": null,
+      "type": "date",
+      "cell": "2024-01-15",
+      "expected": "(masked)"
+    },
+    {
+      "mask": "constant",
+      "round_step": null,
+      "type": "datetime",
+      "cell": "2024-01-15T10:00:00+00:00",
+      "expected": "(masked)"
+    },
+    {
+      "mask": "constant",
+      "round_step": null,
+      "type": "datetime",
+      "cell": "2024-12-31T23:30:00.123400-02:00",
+      "expected": "(masked)"
+    },
+    {
+      "mask": "constant",
+      "round_step": null,
+      "type": "boolean",
+      "cell": true,
+      "expected": "(masked)"
+    },
+    {
+      "mask": "constant",
+      "round_step": null,
+      "type": "boolean",
+      "cell": false,
+      "expected": "(masked)"
+    },
+    {
+      "mask": "constant",
+      "round_step": null,
+      "type": "text",
+      "cell": null,
+      "expected": null
+    },
+    {
+      "mask": "last4",
+      "round_step": null,
+      "type": "text",
+      "cell": "alice@example.com",
+      "expected": "….com"
+    },
+    {
+      "mask": "last4",
+      "round_step": null,
+      "type": "text",
+      "cell": "",
+      "expected": "…"
+    },
+    {
+      "mask": "last4",
+      "round_step": null,
+      "type": "text",
+      "cell": "1",
+      "expected": "…"
+    },
+    {
+      "mask": "last4",
+      "round_step": null,
+      "type": "text",
+      "cell": "abcd",
+      "expected": "…"
+    },
+    {
+      "mask": "last4",
+      "round_step": null,
+      "type": "text",
+      "cell": "héllo wörld",
+      "expected": "…örld"
+    },
+    {
+      "mask": "last4",
+      "round_step": null,
+      "type": "text",
+      "cell": "zx👍🏽👨‍👩‍👧é",
+      "expected": "…x👍🏽👨‍👩‍👧é"
+    },
+    {
+      "mask": "last4",
+      "round_step": null,
+      "type": "number",
+      "cell": "52340",
+      "expected": "…2340"
+    },
+    {
+      "mask": "last4",
+      "round_step": null,
+      "type": "number",
+      "cell": "-52340",
+      "expected": "…2340"
+    },
+    {
+      "mask": "last4",
+      "round_step": null,
+      "type": "number",
+      "cell": "52340.50",
+      "expected": "…0.50"
+    },
+    {
+      "mask": "last4",
+      "round_step": null,
+      "type": "number",
+      "cell": "0",
+      "expected": "…"
+    },
+    {
+      "mask": "last4",
+      "round_step": null,
+      "type": "number",
+      "cell": "-1.5",
+      "expected": "…"
+    },
+    {
+      "mask": "last4",
+      "round_step": null,
+      "type": "number",
+      "cell": "1",
+      "expected": "…"
+    },
+    {
+      "mask": "last4",
+      "round_step": null,
+      "type": "date",
+      "cell": "2024-01-15",
+      "expected": "…1-15"
+    },
+    {
+      "mask": "last4",
+      "round_step": null,
+      "type": "datetime",
+      "cell": "2024-01-15T10:00:00+00:00",
+      "expected": "…0:00"
+    },
+    {
+      "mask": "last4",
+      "round_step": null,
+      "type": "datetime",
+      "cell": "2024-12-31T23:30:00.123400-02:00",
+      "expected": "…2:00"
+    },
+    {
+      "mask": "last4",
+      "round_step": null,
+      "type": "boolean",
+      "cell": true,
+      "expected": "…"
+    },
+    {
+      "mask": "last4",
+      "round_step": null,
+      "type": "boolean",
+      "cell": false,
+      "expected": "…alse"
+    },
+    {
+      "mask": "last4",
+      "round_step": null,
+      "type": "text",
+      "cell": null,
+      "expected": null
+    },
+    {
+      "mask": "year",
+      "round_step": null,
+      "type": "text",
+      "cell": "alice@example.com",
+      "expected": null
+    },
+    {
+      "mask": "year",
+      "round_step": null,
+      "type": "text",
+      "cell": "",
+      "expected": null
+    },
+    {
+      "mask": "year",
+      "round_step": null,
+      "type": "text",
+      "cell": "1",
+      "expected": null
+    },
+    {
+      "mask": "year",
+      "round_step": null,
+      "type": "text",
+      "cell": "abcd",
+      "expected": null
+    },
+    {
+      "mask": "year",
+      "round_step": null,
+      "type": "text",
+      "cell": "héllo wörld",
+      "expected": null
+    },
+    {
+      "mask": "year",
+      "round_step": null,
+      "type": "text",
+      "cell": "zx👍🏽👨‍👩‍👧é",
+      "expected": null
+    },
+    {
+      "mask": "year",
+      "round_step": null,
+      "type": "number",
+      "cell": "52340",
+      "expected": null
+    },
+    {
+      "mask": "year",
+      "round_step": null,
+      "type": "number",
+      "cell": "-52340",
+      "expected": null
+    },
+    {
+      "mask": "year",
+      "round_step": null,
+      "type": "number",
+      "cell": "52340.50",
+      "expected": null
+    },
+    {
+      "mask": "year",
+      "round_step": null,
+      "type": "number",
+      "cell": "0",
+      "expected": null
+    },
+    {
+      "mask": "year",
+      "round_step": null,
+      "type": "number",
+      "cell": "-1.5",
+      "expected": null
+    },
+    {
+      "mask": "year",
+      "round_step": null,
+      "type": "number",
+      "cell": "1",
+      "expected": null
+    },
+    {
+      "mask": "year",
+      "round_step": null,
+      "type": "date",
+      "cell": "2024-01-15",
+      "expected": "2024"
+    },
+    {
+      "mask": "year",
+      "round_step": null,
+      "type": "datetime",
+      "cell": "2024-01-15T10:00:00+00:00",
+      "expected": "2024"
+    },
+    {
+      "mask": "year",
+      "round_step": null,
+      "type": "datetime",
+      "cell": "2024-12-31T23:30:00.123400-02:00",
+      "expected": "2025"
+    },
+    {
+      "mask": "year",
+      "round_step": null,
+      "type": "boolean",
+      "cell": true,
+      "expected": null
+    },
+    {
+      "mask": "year",
+      "round_step": null,
+      "type": "boolean",
+      "cell": false,
+      "expected": null
+    },
+    {
+      "mask": "year",
+      "round_step": null,
+      "type": "text",
+      "cell": null,
+      "expected": null
+    },
+    {
+      "mask": "sha256",
+      "round_step": null,
+      "type": "datetime",
+      "cell": "2024-01-15T10:00:00",
+      "expected": "h_5bcb7b6197b12e6e"
+    },
+    {
+      "mask": "year",
+      "round_step": null,
+      "type": "datetime",
+      "cell": "2025-01-01T00:30:00",
+      "expected": "2025"
+    }
+  ]
+}

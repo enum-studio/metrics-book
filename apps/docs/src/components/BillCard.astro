@@ -1,0 +1,164 @@
+---
+// The front page's bill card, moved here on 1 December 2026. A month's bill at 3,000 questions a day on 1 TB. When it comes into view
+// it runs the month: the questions count up, a cloud warehouse's bill grows
+// with them, and the server's price stays put. Every figure comes from the
+// cost data, as the cost page's do.
+import { readOnText } from "../lib/costs";
+import { priceFor } from "../lib/bill-case";
+
+const priced = priceFor({ dataTb: 1, perDay: 3_000, stuck: false });
+if (!("month" in priced)) throw new Error("no Hetzner server holds the bill card's month");
+const month = priced.month;
+const bill = {
+  perDay: 3_000,
+  days: 30,
+  low: month.lowUsd,
+  high: month.highUsd,
+};
+const usd = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
+---
+
+<div class="bill not-content" data-bill={JSON.stringify(bill)}>
+  <div class="bill-head">
+    <span>acme_metrics · this month</span><span data-day>day {bill.days}</span>
+  </div>
+  <dl>
+    <div>
+      <dt>Questions your agents asked</dt>
+      <dd data-questions>{(bill.perDay * bill.days).toLocaleString("en-US")}</dd>
+    </div>
+    <div class="meter" aria-hidden="true"><span data-meter></span></div>
+    <div class="us">
+      <dt>Your server</dt>
+      <dd>{usd(month.serverUsd)}</dd>
+    </div>
+    <div>
+      <dt>A cloud warehouse</dt>
+      <dd data-cloud>{usd(bill.low)} to {usd(bill.high)}</dd>
+    </div>
+  </dl>
+  <p>
+    1 TB of data, {bill.perDay.toLocaleString("en-US")} questions a day. List prices read {readOnText}.<slot />
+  </p>
+</div>
+
+<script>
+  const usd = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
+
+  function runMonth(el: HTMLElement) {
+    const bill = JSON.parse(el.dataset.bill ?? "{}") as {
+      perDay: number;
+      days: number;
+      low: number;
+      high: number;
+    };
+    const day = el.querySelector("[data-day]");
+    const questions = el.querySelector("[data-questions]");
+    const cloud = el.querySelector("[data-cloud]");
+    const meter = el.querySelector<HTMLElement>("[data-meter]");
+    if (!day || !questions || !cloud || !meter) return;
+    const show = (n: number) => {
+      day.textContent = `day ${String(n)}`;
+      questions.textContent = (bill.perDay * n).toLocaleString("en-US");
+      cloud.textContent = `${usd((bill.low * n) / bill.days)} to ${usd((bill.high * n) / bill.days)}`;
+      meter.style.transform = `scaleX(${String(n / bill.days)})`;
+    };
+    const length = 5600;
+    let start = 0;
+    const tick = (now: number) => {
+      start ||= now;
+      const t = Math.min(1, (now - start) / length);
+      show(Math.max(1, Math.round(t * bill.days)));
+      if (t < 1) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }
+
+  if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    for (const el of document.querySelectorAll<HTMLElement>("[data-bill]")) {
+      const watch = new IntersectionObserver(
+        (entries) => {
+          if (!entries.some((e) => e.isIntersecting)) return;
+          watch.disconnect();
+          setTimeout(() => {
+            runMonth(el);
+          }, 600);
+        },
+        { threshold: 0.6 },
+      );
+      watch.observe(el);
+    }
+  }
+</script>
+
+<style>
+  .bill {
+    max-width: 24rem;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sheet);
+    box-shadow:
+      0 1px 2px rgb(0 0 0 / 0.04),
+      0 10px 28px -14px rgb(0 0 0 / 0.2);
+    font-size: var(--type-ui);
+  }
+  .bill-head {
+    display: flex;
+    justify-content: space-between;
+    padding: var(--space-2) var(--space-4);
+    border-bottom: 1px solid var(--line);
+    font: 500 var(--type-meta) / 1.6 var(--font-mono);
+    color: var(--ink-3);
+  }
+  [data-day] {
+    font-variant-numeric: tabular-nums;
+  }
+  dl {
+    margin: 0;
+    padding: var(--space-3) var(--space-4) var(--space-2);
+  }
+  dl div {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: var(--space-4);
+    padding-block: var(--space-1);
+  }
+  dt {
+    color: var(--ink-2);
+  }
+  dd {
+    margin: 0;
+    font: 500 var(--type-ui) var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    color: var(--ink);
+    white-space: nowrap;
+  }
+  .us dt,
+  .us dd {
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .meter {
+    display: block;
+    height: 3px;
+    margin-bottom: var(--space-2);
+    padding: 0;
+    background: var(--line);
+    border-radius: 2px;
+    overflow: hidden;
+  }
+  .meter span {
+    display: block;
+    height: 100%;
+    background: var(--ink-3);
+    transform-origin: left;
+  }
+  p {
+    margin: 0;
+    padding: var(--space-2) var(--space-4);
+    border-top: 1px solid var(--line);
+    color: var(--ink-3);
+    font-size: var(--type-meta);
+  }
+</style>

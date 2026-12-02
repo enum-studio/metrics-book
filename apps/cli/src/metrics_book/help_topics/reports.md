@@ -1,0 +1,102 @@
+# Building reports and Data Apps
+
+A report is one HTML file that asks the semantic layer for numbers and draws
+them. Build it over the project's governed datasets, add
+interactions from anfra's gallery, and let `mb fmt` and `mb check` hold it to
+the project's rules.
+
+## Where reports live
+
+- Each report is one `.html` file under `semantic/apps/`.
+- Each folder there has a `_meta.yaml` that lists its reports under `apps:`.
+  Every `.html` file must be listed in the nearest `_meta.yaml` above it.
+- An entry gives the report a `name` and an `order`, plus three keys of ours:
+  `audience`, the roles that may open it (the Cerbos action is `view`);
+  `owner`, an email address; and `template`, set on a report copied from a
+  template, which marks it as that template's: the template and its major
+  version, like `ecommerce@1`.
+- `icon` is a lowercase Lucide name, like `chart-line`; `tags` is a list of
+  strings. Folders may add a `description`. Only reports may add `endorsed`,
+  a boolean.
+- Each report's `<head>` contains a non-empty
+  `<meta name="description" content="Sales by channel.">`. A missing or blank
+  description is refused as `report.no_description`.
+- An optional `<meta property="og:image" content="https://example.com/report.png">`
+  supplies a custom report image. Its URL must be absolute HTTPS; other URLs
+  are refused as `report.invalid_og_image`.
+- Reports change in git. No MCP tool, API route or screen writes or deletes one.
+
+## A report is an anfra Data App
+
+anfra by Holistics ([anfra](https://anfra.ai), [Holistics](https://www.holistics.io))
+makes the Data Apps and their SDK. A report is a Data App: it declares
+queries and filters with the SDK, and the SDK sends them to the API, which
+decides each one before it reaches anfra.
+
+- A query is written in AQL against a dataset and its metrics, such as
+  `explore { measures { ... } }`. It never contains SQL, and a report never
+  names a table.
+- Write each query's name, dataset and AQL, and each filter's field, as plain
+  literals. `mb check` reads them out of the file and runs every one through
+  anfra, so a value built at run time cannot be checked.
+- A period comparison is not a metric. Ask for the same metric again through
+  `relative_period`, shifted back a year or a month.
+- Opening a report never grants data. Every query passes the same dataset
+  check as any other query, so a viewer sees only what their roles may query.
+
+## The build-data-app skill
+
+`mb skills sync` installs anfra's `build-data-app` skill, pinned in
+`skills.lock.yml`, into the project's agent skill folders. Use it to write or
+change a report: it knows the SDK. This topic adds what is ours: where the
+file goes, the palette, the checks and the interactions below.
+
+## Palette and checks
+
+- Do not write colours in a report. `mb fmt` writes one block of `--mb-`
+  custom properties from the project's palette into every report. Change the
+  palette (`mb brand palette <name>`), never the block.
+- Everywhere else a report reaches a colour as `var(--mb-...)`, or reads the
+  property in script for its charts.
+- `mb check` refuses a report whose palette block is missing, doubled or
+  stale, one that holds another colour literal, an unlisted report, and any
+  query or filter that anfra cannot compile. Run `mb fmt`, then `mb check`.
+
+## Interactions
+
+An interaction is what a reader can do to a report: pick dates, filter, sort,
+drill into a row, compare, save a view. anfra publishes a gallery of them:
+[anfra's interaction gallery](https://anfra.ai/interaction-patterns/interaction-gallery.html).
+
+It is a gallery of patterns, grouped by the kind of state each one keeps: dates
+and time, selections, filters, tables and calculations, drilling, scenarios,
+controls, saving and sharing, and annotation. Each pattern is marked with how
+far it works today, and has a "Copy magic" button that copies a prompt which
+adds the pattern to your own Data App.
+
+To add one:
+
+1. Open the gallery and pick the pattern that fits what the reader needs.
+2. Take its "Copy magic" prompt. The gallery publishes no licence, so use the
+   prompt in your conversation and commit the result, not the prompt.
+3. Apply it to the report with the `build-data-app` skill, over this
+   project's datasets and the rules above.
+4. Run `mb fmt`, then `mb check`.
+
+The gallery is the work of anfra by Holistics. This topic links to it and
+describes it in our own words; it copies none of its text or prompts.
+
+## Patterns exercised by the report fixtures
+
+The core keeps eight report fixtures under `stack/testkit/fixtures/reports/ecommerce`
+to test the report contract. They are not installed in projects. The e-commerce
+template uses built-in pages; these patterns apply to a project's own reports.
+
+- Every report has a date filter: two date inputs with presets for the last
+  12 months, the year to date and last month, and one date control mapped to
+  each query's date field.
+- Every report compares with the year before: each metric is asked for again
+  through `relative_period(..., interval(-1 year))`, and the report shows the
+  change.
+- Acquisition and Retention also filter on the month of a customer's first
+  order, a second control mapped to the cohort queries only.

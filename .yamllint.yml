@@ -1,0 +1,29 @@
+extends: default
+
+# Prettier formats YAML, so yamllint only keeps what prettier does not decide
+# and relaxes the rules prettier's output would trip.
+ignore: |
+  node_modules/
+  .venv/
+  .claude/worktrees/
+  dbt_packages/
+  target/
+  .metrics_book/state/
+  pnpm-lock.yaml
+  templates.lock.yml
+
+rules:
+  document-start: disable
+  line-length: disable
+  comments:
+    min-spaces-from-content: 1
+  comments-indentation: disable
+  braces:
+    min-spaces-inside: 0
+    max-spaces-inside: 1
+  # Prettier decides indentation, and breaks a long flow mapping (a dbt unit
+  # test's row) over lines in a way this rule would refuse.
+  indentation: disable
+  truthy:
+    # GitHub workflows use `on:` as a key.
+    check-keys: false

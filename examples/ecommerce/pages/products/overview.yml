@@ -1,0 +1,19 @@
+# template: ecommerce@1
+page: Products
+filters:
+  - period
+  - compare
+sections:
+  - title: Products
+    blocks:
+      - table:
+          rows: dim_products_base__products.product
+          columns:
+            - dimension: product_title
+            - total_net_sales_excl_vat
+            - record: product_note
+              show: latest
+          search: true
+          link: products/[product]
+          actions:
+            - add_product_note

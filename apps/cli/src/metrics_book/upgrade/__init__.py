@@ -1,0 +1,351 @@
+import re
+import subprocess
+from dataclasses import dataclass
+from pathlib import Path
+
+import yaml
+
+from metrics_book import __version__
+from metrics_book.assets import ASSETS
+from metrics_book.assets.public_documents import CHANGELOG, public_document
+from metrics_book.brand.assets import ensure_inside
+from metrics_book.commands import project_unusable
+from metrics_book.conventions.load import load_conventions
+from metrics_book.conventions.render import render
+from metrics_book.init import COPIED, managed_files, write_file
+from metrics_book.init.agent_configs import agent_config_files
+from metrics_book.init.agents import ManagedBlockError, with_managed_block
+from metrics_book.init.managed_lock import (
+    HEADER,
+    LOCK_PATH,
+    locked_targets,
+    read_lock,
+    write_lock,
+)
+from metrics_book.output import codes
+from metrics_book.output.refusal import refuse
+from metrics_book.perf.format import format_rules, rules_path
+from metrics_book.project import FORMAT, ProjectError, find_root, parse_yaml
+from metrics_book.templates.lock import sha256
+from metrics_book.upgrade.changelog import (
+    ChangelogEntry,
+    entries_between,
+    version_tuple,
+)
+from metrics_book.upgrade.migrations import MIGRATIONS, Migration
+
+
+@dataclass(frozen=True)
+class UpgradePlan:
+    current_core: str
+    target_core: str
+    current_format: int
+    target_format: int
+    migrations: tuple[int, ...]
+    changelog: tuple[ChangelogEntry, ...]
+    tracked_managed: tuple[str, ...]
+    git_directory: Path | None = None
+
+
+@dataclass(frozen=True)
+class UpgradeOutcome:
+    kept: tuple[str, ...]
+
+
+def plan_upgrade(
+    root: Path,
+    target: str,
+    *,
+    installed: str = __version__,
+    migrations: tuple[Migration, ...] = MIGRATIONS,
+    current_format: int = FORMAT,
+    changelog_text: str | None = None,
+) -> UpgradePlan:
+    if not re.fullmatch(r"\d+\.\d+\.\d+", target):
+        raise refuse(
+            codes.UPGRADE_VERSION_INVALID,
+            "a version with three integers",
+            field="version",
+            value=target,
+            suggestion="mb upgrade 0.1.1",
+            exit_code=2,
+        )
+    try:
+        root = find_root(root)
+        ensure_inside(root, root / "stack.yml")
+        document = parse_yaml("stack.yml", (root / "stack.yml").read_text(newline=""))
+        if (
+            not isinstance(document, dict)
+            or not isinstance(document.get("core"), str)
+            or not re.fullmatch(r"\d+\.\d+\.\d+", document["core"])
+            or type(document.get("format")) is not int
+            or not isinstance(document.get("name"), str)
+        ):
+            raise ProjectError(
+                "stack.yml needs name as text, core as a version "
+                "and format as an integer"
+            )
+    except (ProjectError, UnicodeError) as error:
+        raise project_unusable(error) from error
+    repository = Path(_git(root, "rev-parse", "--show-toplevel").strip()).resolve()
+    if repository != root:
+        raise project_unusable(
+            ProjectError("the project needs its own git repository"),
+            field="git",
+            suggestion=(
+                "move the project outside the enclosing repository, "
+                "then run git init and commit its files"
+            ),
+        )
+    core, found = document["core"], document["format"]
+    status = "\n".join(
+        line
+        for line in _git(root, "status", "--porcelain").splitlines()
+        if line != "?? transform/package-lock.yml"
+    )
+    if status:
+        raise refuse(
+            codes.UPGRADE_DIRTY_TREE,
+            "a clean git working tree",
+            field="git.status",
+            value=status,
+            suggestion="commit or stash first",
+        )
+    if version_tuple(target) < version_tuple(core):
+        raise refuse(
+            codes.UPGRADE_DOWNGRADE,
+            "target is at least the current core",
+            field="version",
+            value=target,
+            suggestion="revert the upgrade's pull request",
+        )
+    if target != installed:
+        raise refuse(
+            codes.UPGRADE_MB_VERSION_MISMATCH,
+            "installed mb equals the target",
+            field="mb.version",
+            value=installed,
+            suggestion=f"uv tool install metrics-book=={target} --force",
+        )
+    if found > current_format:
+        raise refuse(
+            codes.UPGRADE_FORMAT_AHEAD,
+            f"format at most {current_format}",
+            field="format",
+            value=found,
+            suggestion=f"install mb {core}, the core version this project pins",
+        )
+    steps = tuple(range(found, current_format))
+    available = {migration.from_format for migration in migrations}
+    for number in steps:
+        if number not in available:
+            raise refuse(
+                codes.UPGRADE_NO_MIGRATION,
+                "a complete migration chain",
+                field="from_format",
+                value=number,
+                suggestion=(
+                    f"install the release with migration from_format {number} "
+                    f"to {number + 1}"
+                ),
+            )
+    text = (
+        public_document(CHANGELOG).read_text()
+        if changelog_text is None
+        else changelog_text
+    )
+    entries = entries_between(text, core, target)
+    if target != core and not any(entry.version == target for entry in entries):
+        raise refuse(
+            codes.UPGRADE_CHANGELOG_MISSING,
+            "a changelog entry for the target",
+            field="version",
+            value=target,
+            suggestion="this mb build has no changelog for the version; replace it",
+        )
+    tracked = _git(
+        root, "ls-files", "-z", ".metrics_book/standards", ".metrics_book/stack"
+    )
+    return UpgradePlan(
+        core,
+        target,
+        found,
+        current_format,
+        steps,
+        entries,
+        tuple(filter(None, tracked.split("\0"))),
+        Path(_git(root, "rev-parse", "--absolute-git-dir").strip()),
+    )
+
+
+def _git(root: Path, *arguments: str, accepted: tuple[int, ...] = (0,)) -> str:
+    completed = subprocess.run(
+        ["git", *arguments],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=False,
+        stdin=subprocess.DEVNULL,
+    )
+    if completed.returncode not in accepted:
+        raise project_unusable(
+            ProjectError(f"git {arguments[0]}: {completed.stderr.strip()}"),
+            field="git",
+            suggestion="run git init in the project and commit its files",
+        )
+    return completed.stdout
+
+
+# What mb init wrote before dbt's output folders were anchored: these matched a
+# model folder of the same name too, which hid its files from mb check.
+LEGACY_DBT_IGNORES = {
+    b"target/": b"/transform/target/",
+    b"dbt_packages/": b"/transform/dbt_packages/",
+    b"logs/": b"/transform/logs/",
+}
+
+
+def anchor_dbt_ignores(ignore: Path) -> None:
+    """Anchors an edited .gitignore's unanchored dbt lines; other lines stay.
+
+    Git ends a line at a newline only, so the file is split on b"\n" as bytes.
+    """
+    data = ignore.read_bytes()
+    anchored = []
+    for line in data.split(b"\n"):
+        text = line.rstrip(b"\r")
+        anchored.append(LEGACY_DBT_IGNORES.get(text, text) + line[len(text) :])
+    result = b"\n".join(anchored)
+    if result != data:
+        ignore.write_bytes(result)
+
+
+def apply_upgrade(
+    root: Path, plan: UpgradePlan, *, migrations: tuple[Migration, ...] = MIGRATIONS
+) -> UpgradeOutcome:
+    conventions = load_conventions(root)
+    generated_conventions = root / ".metrics_book/conventions.md"
+    if conventions is not None:
+        ensure_inside(root, generated_conventions)
+    for relative in (
+        "stack.yml",
+        "AGENTS.md",
+        LOCK_PATH,
+        ".github/CODEOWNERS",
+        *locked_targets(),
+    ):
+        ensure_inside(root, root / relative)
+    chain = {migration.from_format: migration for migration in migrations}
+    for number in plan.migrations:
+        try:
+            chain[number].apply(root)
+        except Exception as error:
+            raise refuse(
+                codes.UPGRADE_MIGRATION_FAILED,
+                str(error),
+                field="from_format",
+                value=number,
+                suggestion="fix the migration before upgrading",
+            ) from error
+    stack = root / "stack.yml"
+    text = stack.read_text(newline="")
+    replacements = {"core": plan.target_core}
+    if plan.current_format != plan.target_format:
+        replacements["format"] = str(plan.target_format)
+    for key, value in replacements.items():
+        text, count = re.subn(
+            rf"^((?:{key}|\"{key}\"|'{key}'):[ \t]*)"
+            r"(?:\"[0-9.]+\"|'[0-9.]+'|[0-9.]+)(?=[ \t]*(?:#|\r?$))",
+            rf"\g<1>{value}",
+            text,
+            count=1,
+            flags=re.MULTILINE,
+        )
+        if count != 1:
+            raise project_unusable(
+                ProjectError(f"stack.yml: cannot rewrite the {key} line"),
+                field=f"stack.yml.{key}",
+                suggestion=f"write {key} as a top-level YAML line and retry",
+            )
+    stack.write_text(text, newline="")
+    name = parse_yaml("stack.yml", text)["name"]
+    managed = managed_files(name)
+    for relative, content in managed.items():
+        ensure_inside(root, root / relative)
+        write_file(root / relative, content)
+    for relative in set(plan.tracked_managed) - managed.keys():
+        ensure_inside(root, root / relative)
+        (root / relative).unlink(missing_ok=True)
+    agents = root / "AGENTS.md"
+    try:
+        agents.write_text(with_managed_block(agents.read_text(newline="")), newline="")
+    except (ManagedBlockError, UnicodeError) as error:
+        raise project_unusable(
+            error,
+            field="AGENTS.md",
+            suggestion="restore one ordered BEGIN/END block in UTF-8 AGENTS.md",
+        ) from error
+    ensure_inside(root, rules_path(root))
+    format_rules(root, write=True)
+    try:
+        lock = read_lock(root)
+    except ProjectError as error:
+        raise project_unusable(
+            error,
+            field=LOCK_PATH,
+            suggestion=f"restore {LOCK_PATH} from git, or remove it to keep configs",
+        ) from error
+    generated = agent_config_files(name, plan.target_core)
+    generated.update(
+        {
+            target: (ASSETS / "project" / COPIED[target]).read_text()
+            for target in locked_targets()
+            if target in COPIED
+        }
+    )
+    kept = []
+    for target in locked_targets():
+        path = root / target
+        if lock is not None and (
+            not path.exists()
+            or lock.files.get(target) == f"sha256:{sha256(path.read_bytes())}"
+        ):
+            write_file(path, generated[target])
+        else:
+            kept.append(target)
+    ignore = root / ".gitignore"
+    if ".gitignore" in kept and ignore.is_file():
+        anchor_dbt_ignores(ignore)
+    monitoring = ".metrics_book/stack/monitoring/textfiles/"
+    # The preview omits .git, so reuse the repository with the staged worktree.
+    if not _git(
+        root,
+        f"--git-dir={plan.git_directory or root / '.git'}",
+        f"--work-tree={root}",
+        "check-ignore",
+        "--no-index",
+        "--",
+        monitoring,
+        accepted=(0, 1),
+    ):
+        contents = ignore.read_bytes() if ignore.exists() else b""
+        separator = b"" if not contents or contents.endswith(b"\n") else b"\n"
+        ignore.write_bytes(contents + separator + monitoring.encode() + b"\n")
+    if conventions is not None:
+        write_file(generated_conventions, render(conventions))
+    owners = root / ".github/CODEOWNERS"
+    if not owners.exists():
+        write_file(
+            owners,
+            (ASSETS / "project/codeowners")
+            .read_text()
+            .replace("{{owner}}", "@your-github-handle"),
+        )
+    write_lock(root, plan.target_core)
+    # Kept files must remain recognisable as edits on the next upgrade.
+    path = root / LOCK_PATH
+    document = parse_yaml(LOCK_PATH, path.read_text())
+    for target in kept:
+        document["files"][target] = f"sha256:{sha256(generated[target].encode())}"
+    path.write_text(HEADER + yaml.safe_dump(document, sort_keys=False))
+    return UpgradeOutcome(tuple(kept))

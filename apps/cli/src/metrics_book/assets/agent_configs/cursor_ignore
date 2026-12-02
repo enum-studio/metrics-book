@@ -1,0 +1,4 @@
+.env*
+*.key
+**/.metrics_book/state/dev/*.env
+**/.metrics_book/state/dev/monitoring/**

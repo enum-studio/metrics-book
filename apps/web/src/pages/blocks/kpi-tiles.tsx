@@ -1,0 +1,419 @@
+import { formatValue, type NumberBrand } from "@metrics-book/charts";
+import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { useContext, useId, useLayoutEffect, useMemo, useRef } from "react";
+import {
+  hoveredIndex,
+  useHoveredPoint,
+  type SeriesScope,
+} from "../../charts/hover-sync";
+import { verdict } from "../../charts/change";
+import { LineView } from "../../charts/line";
+import { arriveMorph, morphKey, startMorph } from "../../charts/morph";
+import { calendarDate } from "../../shell/dates";
+import { brandQuery } from "../../shell/brand";
+import { Loading } from "../../shell/states";
+import type { MetricRef } from "../data";
+import type { PageFilters } from "../filters";
+import { PreviewIdentity } from "../preview-context";
+import {
+  usePageMetricDescriptors,
+  usePageMetricRead,
+  type PageMetricRead,
+  usePageViewer,
+  usePageViewerFailure,
+  type PageViewer,
+} from "../viewer";
+import {
+  tileGroupQuery,
+  tileQuery,
+  type Point,
+  type TileSummary,
+} from "./data";
+import { BlockEmpty, BlockFailure, FilteredNoData } from "./state";
+import "./tiles.css";
+import { metricRefs, type BlockProps } from "./types";
+
+export const tileData = (
+  metric: MetricRef,
+  props: BlockProps,
+  descriptor?: PageMetricRead,
+) =>
+  tileQuery(
+    metric,
+    props.filters,
+    props.parameter,
+    props.inputs.sparkline === true,
+    descriptor,
+  );
+
+/**
+ * What a tile's change means, in one sentence: the change on the comparison
+ * period's value and, when the tile has both periods' weekly points, the
+ * week the two differed most.
+ */
+export function changeHint({
+  value,
+  comparison,
+  compare,
+  format,
+  brand,
+  spark = [],
+  previousSpark = [],
+}: {
+  value: number;
+  comparison: number;
+  compare: PageFilters["compare"];
+  format: string | null;
+  brand: NumberBrand;
+  spark?: readonly Point[];
+  previousSpark?: readonly Point[];
+}) {
+  const when =
+    compare === "prior_year"
+      ? "in the same period last year"
+      : "in the previous period";
+  const delta = value - comparison;
+  const before = formatValue(comparison, format, brand);
+  const lead =
+    delta === 0
+      ? `Level with ${before} ${when}.`
+      : `${delta > 0 ? "Up" : "Down"} ${formatValue(Math.abs(delta), format, brand)} on ${before} ${when}.`;
+  let gap: { date: string; difference: number } | null = null;
+  for (const [index, point] of spark.entries()) {
+    const earlier = previousSpark[index]?.value;
+    if (point.value === null || earlier === null || earlier === undefined)
+      continue;
+    const difference = point.value - earlier;
+    if (gap === null || Math.abs(difference) > Math.abs(gap.difference))
+      gap = { date: point.date, difference };
+  }
+  if (gap === null || gap.difference === 0) return lead;
+  return `${lead} The biggest gap was the week of ${calendarDate(gap.date, "week")}, ${gap.difference > 0 ? "+" : "-"}${formatValue(Math.abs(gap.difference), format, brand)}.`;
+}
+
+/** Below this a value fits a narrow tile in full. */
+const COMPACT_FROM = 10_000;
+
+/** A value short enough for a narrow tile, or null when the full one already fits. */
+export function compactValue(
+  value: number,
+  format: string | null,
+  brand: NumberBrand,
+) {
+  if (Math.abs(value) < COMPACT_FROM) return null;
+  const full = formatValue(value, format, brand);
+  const compact = formatValue(value, format, {
+    ...brand,
+    notation: "compact",
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 1,
+  });
+  return compact.length < full.length ? compact : null;
+}
+
+const VERDICT_CLASS = {
+  better: "text-better",
+  worse: "text-worse",
+  flat: "text-ink-secondary",
+  none: "text-ink-secondary",
+} as const;
+
+function Tile({
+  metric,
+  props,
+  brand,
+  viewer,
+}: {
+  metric: MetricRef;
+  props: BlockProps;
+  brand: NumberBrand;
+  viewer: PageViewer | null | undefined;
+}) {
+  const descriptor = usePageMetricRead(viewer, metric);
+  const query = tileData(metric, props, descriptor ?? undefined);
+  const { data, error } = useQuery(
+    descriptor === null ? { ...query, enabled: false } : query,
+  );
+  return (
+    <TileView
+      metric={metric}
+      filters={props.filters}
+      data={descriptor === null ? undefined : data}
+      error={descriptor === null ? null : error}
+      brand={brand}
+    />
+  );
+}
+
+function TileView({
+  metric,
+  filters,
+  data,
+  error,
+  brand,
+}: {
+  metric: MetricRef;
+  filters: PageFilters;
+  data?: TileSummary;
+  error: unknown;
+  brand: NumberBrand;
+}) {
+  const key = morphKey(metric.dataset, metric.metric);
+  const link = useRef<HTMLAnchorElement>(null);
+  const hintId = useId();
+  const hover = useHoveredPoint();
+  const { start, end } = filters.range;
+  // A tile's sparkline is weekly over the page's range.
+  const scope = useMemo<SeriesScope>(
+    () => ({ grain: "week", range: { start, end } }),
+    [start, end],
+  );
+  const loaded = data !== undefined && error === null;
+  // Back from its metric page: the header's name moves into this tile.
+  useLayoutEffect(() => {
+    if (loaded) arriveMorph(key, link.current);
+  }, [key, loaded]);
+  if (error !== null)
+    return (
+      <div data-kpi-tile>
+        <BlockFailure error={error} />
+      </div>
+    );
+  if (data === undefined)
+    return (
+      <div data-kpi-tile>
+        <Loading what="the metric" />
+      </div>
+    );
+  const { label, format, direction, spark } = data;
+  const previousSpark = data.previousSpark ?? [];
+  // Hovering the trend shows this tile at the same point, when its weekly
+  // series covers the same range; another grain or range leaves it as it is.
+  const at = hoveredIndex(
+    hover,
+    scope,
+    spark.map((point) => point.date),
+  );
+  const atPoint = at === null ? undefined : spark[at];
+  const value = atPoint === undefined ? data.value : atPoint.value;
+  const comparison =
+    at === null
+      ? data.comparison
+      : previousSpark.length === 0
+        ? null
+        : (previousSpark[at]?.value ?? null);
+  const delta =
+    value !== null && comparison !== null ? value - comparison : null;
+  const percent =
+    delta !== null && comparison !== null && comparison !== 0
+      ? delta / Math.abs(comparison)
+      : null;
+  const result = delta === null ? null : verdict(delta, direction);
+  const full = value === null ? "No value" : formatValue(value, format, brand);
+  const compact = value === null ? null : compactValue(value, format, brand);
+  const hint =
+    data.value !== null && data.comparison !== null
+      ? changeHint({
+          value: data.value,
+          comparison: data.comparison,
+          compare: filters.compare,
+          format,
+          brand,
+          spark,
+          previousSpark,
+        })
+      : null;
+  return (
+    <div
+      data-kpi-tile
+      data-hero={data.hero === true ? "" : undefined}
+      data-at={atPoint === undefined ? undefined : ""}
+      className="relative flex min-w-0 flex-col gap-1"
+    >
+      <Link
+        ref={link}
+        to="/catalog/metrics/$dataset/$metric"
+        params={{ dataset: metric.dataset, metric: metric.metric }}
+        data-kpi-link
+        aria-describedby={hint === null ? undefined : hintId}
+        className="kpi-link flex min-w-0 flex-col gap-1 self-stretch"
+        onClick={(event) => {
+          if (
+            event.defaultPrevented ||
+            event.button !== 0 ||
+            event.metaKey ||
+            event.ctrlKey ||
+            event.shiftKey ||
+            event.altKey
+          )
+            return;
+          startMorph(key, event.currentTarget);
+        }}
+      >
+        <p
+          data-kpi-label
+          data-morph="name"
+          className="text-meta text-ink-secondary"
+        >
+          {label}
+        </p>
+        <p
+          data-kpi-value
+          data-kpi-missing={value === null ? "" : undefined}
+          title={compact === null ? undefined : full}
+          className="text-title look-numbers tabular-nums"
+        >
+          {compact === null ? (
+            full
+          ) : (
+            <>
+              <span data-value-full>{full}</span>
+              <span data-value-compact aria-hidden="true">
+                {compact}
+              </span>
+            </>
+          )}
+        </p>
+        {delta !== null && (
+          <p
+            data-kpi-change
+            data-verdict={result ?? "none"}
+            className={`text-meta tabular-nums ${VERDICT_CLASS[result ?? "none"]}`}
+          >
+            {delta > 0 ? "↑ " : delta < 0 ? "↓ " : ""}
+            {formatValue(Math.abs(delta), format, brand)}
+            {percent !== null &&
+              ` (${formatValue(Math.abs(percent), "0.0%", brand)})`}
+            {result !== null && result !== "flat" && (
+              <span data-kpi-verdict>{` ${result}`}</span>
+            )}
+          </p>
+        )}
+        {delta !== null && hint !== null && (
+          <span id={hintId} role="tooltip" aria-hidden="true" data-kpi-hint>
+            {hint}
+          </span>
+        )}
+        {atPoint !== undefined && (
+          <span data-kpi-at className="text-meta text-ink-secondary">
+            {`Week of ${calendarDate(atPoint.date, "week")}`}
+          </span>
+        )}
+      </Link>
+      {value === null && <FilteredNoData />}
+      {spark.length > 1 && (
+        <Sparkline spark={spark} label={label} format={format} brand={brand} />
+      )}
+    </div>
+  );
+}
+
+/** The tile's weekly line, drawn again only when its points change, not on every hover. */
+function Sparkline({
+  spark,
+  label,
+  format,
+  brand,
+}: {
+  spark: readonly Point[];
+  label: string;
+  format: string | null;
+  brand: NumberBrand;
+}) {
+  const categories = useMemo(() => spark.map((point) => point.date), [spark]);
+  const lines = useMemo(
+    () => [{ name: label, values: spark.map((point) => point.value) }],
+    [label, spark],
+  );
+  return (
+    <LineView
+      sparkline
+      categories={categories}
+      lines={lines}
+      format={format}
+      brand={brand}
+      label={`${label} over the period`}
+    />
+  );
+}
+
+function GroupedTiles({
+  metrics,
+  props,
+  brand,
+  viewer,
+}: {
+  metrics: MetricRef[];
+  props: BlockProps;
+  brand: NumberBrand;
+  viewer: PageViewer | null | undefined;
+}) {
+  const descriptors = usePageMetricDescriptors(viewer);
+  const tiles = useQuery({
+    ...tileGroupQuery(
+      metrics,
+      props.filters,
+      props.parameter,
+      props.inputs.sparkline === true,
+      viewer ?? "anonymous",
+      descriptors === undefined
+        ? undefined
+        : metrics.map(
+            ({ dataset, metric }) =>
+              descriptors[`${dataset}.${metric}`] ?? null,
+          ),
+    ),
+    enabled: viewer != null,
+  });
+  if (viewer == null) return <Loading what="the tiles" />;
+  return metrics.map((metric, index) => (
+    <TileView
+      key={`${metric.dataset}.${metric.metric}`}
+      metric={metric}
+      filters={props.filters}
+      data={tiles.data?.[index]?.data}
+      error={tiles.data?.[index]?.error ?? tiles.error}
+      brand={brand}
+    />
+  ));
+}
+
+/** The metrics' values over the period, against the comparison, in the look's layout. */
+export default function KpiTiles(props: BlockProps) {
+  const { data: brand, error: brandError } = useQuery(brandQuery);
+  const previewIdentity = useContext(PreviewIdentity);
+  const viewer = usePageViewer(true);
+  const viewerFailure = usePageViewerFailure();
+  const metrics = metricRefs(props.inputs.metrics);
+  if (metrics.length === 0)
+    return <BlockEmpty>This block names no metric.</BlockEmpty>;
+  if (brandError !== null) return <BlockFailure error={brandError} />;
+  if (viewer === null && viewerFailure !== null)
+    return <BlockFailure error={viewerFailure} />;
+  if (brand === undefined) return <Loading what="the tiles" />;
+  return (
+    <div className="kpi-tiles grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[repeat(auto-fit,minmax(14rem,1fr))]">
+      {previewIdentity === undefined &&
+      props.inputs.query_together === true &&
+      metrics.length > 1 ? (
+        <GroupedTiles
+          metrics={metrics}
+          props={props}
+          brand={brand}
+          viewer={viewer}
+        />
+      ) : (
+        metrics.map((metric) => (
+          <Tile
+            key={`${metric.dataset}.${metric.metric}`}
+            metric={metric}
+            props={props}
+            brand={brand}
+            viewer={viewer}
+          />
+        ))
+      )}
+    </div>
+  );
+}

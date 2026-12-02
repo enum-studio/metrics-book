@@ -1,0 +1,13 @@
+# template: ecommerce@1
+attach:
+  metrics: any
+  date: range
+  narrow_by:
+    [
+      fct_orders_base__orders.channel,
+      fct_orders_base__orders.shipping_country_code,
+    ]
+fields:
+  - { name: text, type: text, min: 1, max: 280, required: true }
+edit: role
+roles: [admin, sales_viewer]

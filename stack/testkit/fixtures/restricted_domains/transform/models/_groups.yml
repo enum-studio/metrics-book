@@ -1,0 +1,9 @@
+# Written by mb domains sync from access/domains.yml. Edit that file,
+# then run mb domains sync; mb check refuses a copy that differs.
+groups:
+  - name: people
+    owner:
+      email: "hr@example.com"
+  - name: sales
+    owner:
+      email: "sales@example.com"

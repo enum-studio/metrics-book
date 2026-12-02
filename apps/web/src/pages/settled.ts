@@ -1,0 +1,65 @@
+import type { QueryClient } from "@tanstack/react-query";
+
+export function pageSettled(
+  client: QueryClient,
+): "pending" | "passed" | "failed" {
+  const frames = [...document.querySelectorAll("[data-custom-settled]")].map(
+    (frame) => frame.getAttribute("data-custom-settled"),
+  );
+  if (frames.includes("failed")) return "failed";
+  if (frames.some((state) => state !== "passed")) return "pending";
+  const queries = client
+    .getQueryCache()
+    .getAll()
+    .filter(
+      (query) => query.state.fetchStatus !== "idle" || !query.isDisabled(),
+    );
+  if (queries.some((query) => query.state.status === "error")) return "failed";
+  if (
+    !queries.some(
+      (query) => query.queryKey[0] === "pages" && query.queryKey[1] === "page",
+    ) ||
+    queries.some(
+      (query) =>
+        query.state.fetchStatus !== "idle" || query.state.status === "pending",
+    )
+  )
+    return "pending";
+  return "passed";
+}
+
+/** Two paints let child blocks subscribe and charts draw before the marker appears. */
+export function watchPageSettled(client: QueryClient): () => void {
+  let generation = 0;
+  let stopped = false;
+  const update = () => {
+    const current = ++generation;
+    document.body.removeAttribute("data-page-settled");
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        if (stopped || current !== generation) return;
+        if (document.fonts.status !== "loaded") {
+          void document.fonts.ready.then(update);
+          return;
+        }
+        const state = pageSettled(client);
+        if (state !== "pending")
+          document.body.setAttribute("data-page-settled", state);
+      }),
+    );
+  };
+  const unsubscribe = client.getQueryCache().subscribe(update);
+  const observer = new MutationObserver(update);
+  observer.observe(document.body, {
+    subtree: true,
+    childList: true,
+    attributes: true,
+    attributeFilter: ["data-custom-settled"],
+  });
+  update();
+  return () => {
+    stopped = true;
+    unsubscribe();
+    observer.disconnect();
+  };
+}

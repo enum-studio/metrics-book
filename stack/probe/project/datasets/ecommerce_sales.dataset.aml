@@ -1,0 +1,21 @@
+Dataset ecommerce_sales {
+  label: 'Sales'
+  data_source_name: 'serve'
+  models: [fct_orders, dim_customers]
+  relationships: [
+    relationship(fct_orders.customer_id > dim_customers.customer_id, true),
+  ]
+
+  metric total_net_sales_excl_vat {
+    label: 'Total net sales excl VAT'
+    type: 'number'
+    description: 'Sales after discounts, excl VAT and shipping; no cancelled or test orders.'
+    definition: @aql sum(fct_orders.net_sales_excl_vat_eur) | where(fct_orders.is_cancelled_order == false and fct_orders.is_test_order == false) ;;
+  }
+  metric number_of_orders {
+    label: 'Number of orders'
+    type: 'number'
+    description: 'Orders placed, not cancelled and not tests.'
+    definition: @aql count(fct_orders.order_id) | where(fct_orders.is_cancelled_order == false and fct_orders.is_test_order == false) ;;
+  }
+}

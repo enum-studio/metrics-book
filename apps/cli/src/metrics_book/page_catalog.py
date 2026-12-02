@@ -1,0 +1,333 @@
+"""The deployed shell and page definitions, with resolved semantic metrics."""
+
+import hashlib
+import json
+from pathlib import Path
+from typing import Any
+
+from metrics_book import reading_time
+from metrics_book.output import codes
+from metrics_book.output.refusal import Refusal, RefusalError
+from metrics_book.project import ProjectError, parse_yaml
+from metrics_book.project.goals import GoalNode, load_goal_plans
+from metrics_book.project.inputs import require_project_files
+from metrics_book.project.metric_values import expected_range, read_metric_values
+from metrics_book.project.pages import load_pages, load_shell
+from metrics_book.project.writes import load_writes
+from metrics_book.semantic_rules.aml import read_repo
+from metrics_book.semantic_rules.pages import check_pages, read_block_script
+from metrics_book.semantic_rules.rules import metric_links
+
+EXPORTS = ["present", "markdown", "pdf", "pptx"]
+
+
+def page_catalog_json(project_root: Path) -> str:
+    """Build an ASCII-safe snapshot using the project format's validated readers."""
+    require_project_files(project_root)
+    semantic = project_root / "semantic"
+    blocks = read_repo(semantic) if semantic.is_dir() else ()
+    problems = [
+        p
+        for p in check_pages(semantic, blocks)
+        if p.code.startswith("blocks.")
+        or p.code
+        in (
+            codes.PAGES_TABLE_DATASET,
+            codes.PAGES_BOOK_GROUP_REPEATED,
+            codes.PAGES_BRIDGE_NEEDS_SUM,
+            codes.PAGES_DRIVERS_NEEDS_PRODUCT,
+        )
+    ]
+    if problems:
+        raise RefusalError(
+            [
+                Refusal(
+                    p.code,
+                    p.field,
+                    p.value if isinstance(p.value, (str, int, float)) else None,
+                    p.rule,
+                    p.suggestion,
+                )
+                for p in problems
+            ]
+        )
+    metrics: dict[str, list[str]] = {}
+    dimensions: dict[str, list[str]] = {}
+    for block in blocks:
+        for field in block.fields:
+            if block.kind == "dataset" and field.kind == "metric":
+                metrics.setdefault(field.name, []).append(block.name)
+            if field.kind == "dimension":
+                dimensions.setdefault(field.name, []).append(
+                    f"{block.name}.{field.name}"
+                )
+
+    def metric(name: str) -> dict[str, str]:
+        if "." in name:
+            dataset, name = name.split(".", 1)
+            if dataset in metrics.get(name, []):
+                return {"metric": name, "dataset": dataset}
+            raise ProjectError(
+                f"{dataset}.{name}: the metric must exist in the dataset"
+            )
+        datasets = metrics.get(name, [])
+        if len(datasets) != 1:
+            raise ProjectError(f"{name}: a metric must name exactly one dataset")
+        return {"metric": name, "dataset": datasets[0]}
+
+    def resolve(value: Any) -> Any:
+        if isinstance(value, list):
+            return [resolve(item) for item in value]
+        if not isinstance(value, dict):
+            return value
+        resolved: dict[str, Any] = {}
+        for key, item in value.items():
+            if key in ("metric", "badge") and isinstance(item, str):
+                resolved[key] = metric(item)
+            elif key == "metrics" and isinstance(item, list):
+                resolved[key] = [metric(name) for name in item]
+            elif key == "split_by":
+                resolved[key] = {
+                    metric(name)["metric"]: dimensions
+                    for name, dimensions in item.items()
+                }
+            elif key == "columns":
+                resolved[key] = [
+                    metric(column)
+                    if isinstance(column, str) and column in metrics
+                    else {
+                        **metric(column["metric"]),
+                        **{k: v for k, v in column.items() if k != "metric"},
+                    }
+                    if isinstance(column, dict) and "metric" in column
+                    else column
+                    for column in item
+                ]
+            else:
+                resolved[key] = resolve(item)
+        if "text" in value and (links := sorted(metric_links(value["text"]))):
+            resolved["metrics"] = [metric(name) for name in links]
+        return resolved
+
+    shell = {
+        "groups": [],
+        "filters": [],
+        "exports": EXPORTS,
+        "csv": True,
+        **load_shell(project_root),
+    }
+    for entry in shell["filters"]:
+        if "dimension" in entry:
+            entry["kind"] = "dimension"
+    pages = []
+    for page in load_pages(project_root):
+        document = page.document
+        dimension = None
+        if page.parameter:
+            matches = dimensions.get(page.parameter, [])
+            if len(matches) != 1:
+                raise ProjectError(
+                    f"{page.path}: the entity parameter must name exactly one dimension"
+                )
+            dimension = matches[0]
+        sections = resolve(document["sections"])
+        csv = document.get("csv", shell["csv"])
+        exports = document.get("exports", shell["exports"])
+        for section in sections:
+            for block in section["blocks"]:
+                inputs = next(iter(block.values()))
+                inputs.setdefault("exports", exports)
+                script = inputs.get("draw", inputs.get("script"))
+                if script is not None:
+                    text = read_block_script(project_root / "blocks" / f"{script}.js")
+                    inputs["code"] = {
+                        "text": text,
+                        "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
+                    }
+                if "table" in block:
+                    table = block["table"]
+                    table.setdefault("csv", csv)
+                    rows = table["rows"]
+                    matches = [rows] if "." in rows else dimensions.get(rows, [])
+                    owners = {name.split(".")[0] for name in matches}
+                    candidates = {
+                        b.name
+                        for b in blocks
+                        if b.kind == "dataset"
+                        and (owners.intersection(b.models) or b.name in owners)
+                    }
+                    column_datasets = {
+                        column["dataset"]
+                        for column in table.get("columns", [])
+                        if isinstance(column, dict) and "metric" in column
+                    }
+                    if column_datasets:
+                        candidates &= column_datasets
+                    if len(candidates) == 1:
+                        table["dataset"] = next(iter(candidates))
+                if "statement" in block and "label" in inputs:
+                    owner = inputs["label"].split(".")[0]
+                    candidates = {
+                        b.name
+                        for b in blocks
+                        if b.kind == "dataset"
+                        and (owner in b.models or b.name == owner)
+                    }
+                    chosen = inputs.get("dataset")
+                    if chosen is not None and chosen in candidates:
+                        candidates = {chosen}
+                    if len(candidates) != 1 or (
+                        chosen is not None and chosen not in candidates
+                    ):
+                        raise ProjectError(
+                            f"{page.path}: the statement label must belong to "
+                            "exactly one dataset; set statement.dataset to "
+                            + ", ".join(sorted(candidates))
+                        )
+                    inputs["dataset"] = next(iter(candidates))
+        pages.append(
+            {
+                "path": page.path,
+                "title": page.title,
+                "parent": page.parent,
+                "subpages": list(page.subpages),
+                "tab": document.get("tab", "Overview" if page.subpages else page.title),
+                "subtitle": document.get("subtitle", ""),
+                "kind": page.kind,
+                "parameter": page.parameter,
+                "dimension": dimension,
+                **(
+                    {
+                        "entity_datasets": sorted(
+                            b.name
+                            for b in blocks
+                            if b.kind == "dataset"
+                            and (
+                                b.name == dimension.split(".", 1)[0]
+                                or dimension.split(".", 1)[0] in b.models
+                            )
+                        )
+                    }
+                    if dimension is not None
+                    else {}
+                ),
+                "filters": document.get(
+                    "filters", [f["name"] for f in shell["filters"]]
+                ),
+                "exports": exports,
+                "csv": csv,
+                "audience": document.get("audience", "everyone"),
+                "labels": document.get("labels", []),
+                "sections": sections,
+                **(
+                    {
+                        "reading_minutes": reading_time.guide_minutes(
+                            document,
+                            lambda area: reading_time.metrics_in_area(blocks, area),
+                        )
+                    }
+                    if page.kind == "guide"
+                    else {}
+                ),
+            }
+        )
+    catalog = {
+        "shell": resolve(shell),
+        "pages": pages,
+        "actions": [],
+        "record_types": [],
+        "connections": [],
+        "alert_rules": [],
+    }
+    keys = {
+        "actions": "actions",
+        "records": "record_types",
+        "connections": "connections",
+        "alerts": "alert_rules",
+    }
+    values = read_metric_values(semantic)
+    for definition in load_writes(project_root):
+        compiled = {"name": definition.name, **resolve(definition.document)}
+        if (
+            definition.folder == "alerts"
+            and compiled["when"].get("outside") == "expected"
+        ):
+            ref = compiled["metric"]
+            key = f"{ref['dataset']}.{ref['metric']}"
+            bounds = expected_range(values, key)
+            if bounds is None:
+                raise RefusalError(
+                    [
+                        Refusal(
+                            codes.ALERTS_EXPECTED_RANGE_UNDECLARED,
+                            "when.outside",
+                            "expected",
+                            f"Set a valid metrics.{key}.expected range in "
+                            "semantic/metric_values.yml",
+                            "use above or below with a threshold",
+                        )
+                    ]
+                )
+            compiled["expected"] = bounds
+        catalog[keys[definition.folder]].append(compiled)
+    if (semantic / "areas").is_dir():
+        areas = []
+        for path in sorted((semantic / "areas").rglob("*.yml")):
+            document = parse_yaml(
+                path.relative_to(project_root).as_posix(), path.read_text()
+            )
+            if not isinstance(document, dict):
+                raise ProjectError(f"{path}: an area must be a mapping")
+            areas.append(
+                {
+                    "name": path.stem,
+                    **resolve(document),
+                    "reading_minutes": reading_time.area_minutes(
+                        reading_time.area_cards(blocks, path.stem)
+                    ),
+                }
+            )
+        catalog["areas"] = areas
+
+    def goal_node(node: GoalNode) -> dict[str, Any]:
+        ref = metric(node.metric)
+        return {
+            "metric": f"{ref['dataset']}.{ref['metric']}",
+            "direction": node.direction,
+            "target": {
+                "kind": node.target.kind,
+                "value": None
+                if node.target.value is None
+                else format(node.target.value, "f"),
+            },
+            "children": [goal_node(child) for child in node.children],
+        }
+
+    goals = []
+    for plan in load_goal_plans(project_root):
+        tree = goal_node(plan.tree)
+        goals.append(
+            {
+                "year": plan.year,
+                "team": plan.team,
+                "title": plan.title,
+                "objective": plan.objective,
+                "root": tree["metric"],
+                "file": f"goals/{plan.year}.yml"
+                if plan.team is None
+                else f"goals/{plan.year}/{plan.team}.yml",
+                "tree": tree,
+                "guardrails": [goal_node(node) for node in plan.guardrails],
+                "status": {
+                    "at_risk": format(plan.status.at_risk, "f"),
+                    "off_track": format(plan.status.off_track, "f"),
+                    "band": {
+                        "on_track": format(plan.status.band_on_track, "f"),
+                        "at_risk": format(plan.status.band_at_risk, "f"),
+                    },
+                },
+            }
+        )
+    if goals:
+        catalog["goals"] = goals
+    return json.dumps(catalog, ensure_ascii=True, separators=(",", ":"))

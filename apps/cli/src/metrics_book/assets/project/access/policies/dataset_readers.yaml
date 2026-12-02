@@ -1,0 +1,37 @@
+# Who may read a dataset: describe it and query it. The api sends the
+# attributes mb build baked into the image from access/domains.yml: `domain`,
+# the dataset's one domain; `restricted`, that domain's flag; and `declared`,
+# true when access/domains.yml declares the domain. `tags` is still sent, every
+# label: tag left out, for a project's own rules; no rule here reads it.
+# Cerbos runs with strict evaluation, so each attribute is checked for presence
+# and type first: a dataset without a declared domain is read by no one here,
+# and admin reads it through its own rule. To widen who opens a domain, add a
+# rule to domain.yaml.
+apiVersion: api.cerbos.dev/v1
+derivedRoles:
+  name: dataset_readers
+  definitions:
+    # viewer reads every dataset in a declared domain that is not restricted.
+    - name: open_reader
+      parentRoles: [viewer]
+      condition:
+        match:
+          all:
+            of:
+              - expr: has(R.attr.declared) && has(R.attr.restricted)
+              - expr: has(R.attr.domain)
+              - expr: type(R.attr.declared) == bool && R.attr.declared == true
+              - expr: type(R.attr.restricted) == bool && R.attr.restricted == false
+              - expr: type(R.attr.domain) == string && size(R.attr.domain) > 0
+    # <domain>_viewer reads every dataset in its declared domain, restricted or
+    # not.
+    - name: domain_reader
+      parentRoles: ["*"]
+      condition:
+        match:
+          all:
+            of:
+              - expr: has(R.attr.declared) && has(R.attr.domain)
+              - expr: type(R.attr.declared) == bool && R.attr.declared == true
+              - expr: type(R.attr.domain) == string && size(R.attr.domain) > 0
+              - expr: R.attr.domain + "_viewer" in P.roles

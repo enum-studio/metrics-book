@@ -1,0 +1,13 @@
+apps:
+  flash.html:
+    name: Executive flash
+    audience: [viewer]
+    owner: data@example.com
+    template: ecommerce@1
+    order: 1
+  profit.html:
+    name: Profit
+    audience: [viewer]
+    owner: data@example.com
+    template: ecommerce@1
+    order: 2

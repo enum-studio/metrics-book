@@ -1,0 +1,651 @@
+@tag('label:marketing')
+@tag('domain:marketing')
+@tag('template:ecommerce@1')
+Dataset ecommerce_marketing {
+  label: 'Marketing'
+  description: '''What marketing costs and what it brings: spend by platform and campaign, the net sales and new customers it is set against, the return on paid ads as the shop counts it and as the platforms claim it, and how fast a month's new customers pay back what they cost. Spend and campaign results share each ad spend row, so both split by any campaign column. Spend, orders and plans share dates and the conformed channel dimension. Use that channel for their breakdowns. Platform and campaign remain specific to spend and campaign results; they do not allocate orders or budgets. Cohort metrics follow the month of the first order and read the acquisition cohorts: one cohort against the spend of its own month. Also the marketing budget and how far spend is from it.'''
+  data_source_name: 'serve'
+
+  models: [
+    dim_ecommerce_high_level__channels,
+    fct_planning_base__daily_targets,
+    dim_ecommerce_high_level__dates,
+    fct_marketing_base__ad_spend,
+    fct_ecommerce_high_level__daily_campaign_results,
+    fct_orders_base__orders,
+    fct_orders_base__order_lines,
+    fct_ecommerce_high_level__acquisition_cohorts,
+  ]
+  relationships: [
+    relationship(fct_orders_base__orders.channel > dim_ecommerce_high_level__channels.channel, true, 'one_way'),
+    relationship(fct_planning_base__daily_targets.channel > dim_ecommerce_high_level__channels.channel, true, 'one_way'),
+    relationship(fct_marketing_base__ad_spend.channel > dim_ecommerce_high_level__channels.channel, true, 'one_way'),
+    // One way: a filter on one fact must not cut the days of another.
+    relationship(fct_marketing_base__ad_spend.ad_spend_date > dim_ecommerce_high_level__dates.calendar_date, true, 'one_way'),
+    // One campaign result per ad spend row: campaign results reach the dates through ad spend.
+    relationship(fct_ecommerce_high_level__daily_campaign_results.ad_spend_sk - fct_marketing_base__ad_spend.ad_spend_sk, true),
+    relationship(fct_orders_base__orders.order_created_date > dim_ecommerce_high_level__dates.calendar_date, true, 'one_way'),
+    relationship(fct_orders_base__order_lines.order_id > fct_orders_base__orders.order_id, true),
+    // A cohort is a month, so a day reaches the cohort of its month. The days are the
+    // many side: a cohort's figures are never counted once for each day of its month.
+    relationship(dim_ecommerce_high_level__dates.calendar_month_start_date > fct_ecommerce_high_level__acquisition_cohorts.cohort_month_start_date, true),
+    relationship(fct_planning_base__daily_targets.target_date > dim_ecommerce_high_level__dates.calendar_date, true, 'one_way'),
+  ]
+
+  @tag('template:ecommerce@1')
+  dimension calendar_month_start_date {
+    model: dim_ecommerce_high_level__dates
+    label: 'Calendar month start date'
+    type: 'date'
+    hidden: true
+    description: '''The first day of the date's month.'''
+    definition: @aql dim_ecommerce_high_level__dates.calendar_date | month() ;;
+  }
+
+  @tag('label:marketing')
+  @tag('domain:marketing.spend_and_clicks')
+  @tag('unit:money')
+  @tag('tier:driver')
+  @tag('direction:in_band')
+  @tag('rollup:sum')
+  @tag('template:ecommerce@1')
+  @tag('importance:critical')
+  @tag('owner:marketing')
+  @tag('budget:marketing')
+  metric total_marketing_spend_excl_vat {
+    label: 'Total marketing spend excl VAT'
+    type: 'number'
+    format: '[$€]#,##0.00'
+    description: '''
+      **Definition:** What the shop paid for ad platforms, the newsletter tool and affiliate commission.
+
+      **When to use:** To see marketing costs by day, platform or campaign.
+      - For sales per euro spent, use [[marketing_efficiency_ratio]].
+      - For cost per new customer, use [[customer_acquisition_cost_excl_vat]].
+      - For paid ads alone, use Total paid ads spend, the measure behind [[return_on_ad_spend]].
+      - **Judge the return** More spend is neither better nor worse on its own.
+
+      **Formula:** Sum marketing spend across all platforms.
+      - One campaign, platform and day per row.
+      - Email and affiliate count alongside paid ads.
+      - VAT excluded.
+
+      **Why it matters:** Marketing spend is deducted from contribution before marketing to reach expected contribution profit.
+      **Also called:** ad spend, marketing costs
+      **Not the same as:** [[plan_total_marketing_spend_excl_vat]] is the budget, while this is recorded spend.
+      **Caveats:** More spend needs to be judged against the sales and contribution it brings.
+      **Decisions:** Marketing uses platform and campaign spend to decide where to change its allocation.
+      **When it moves:** Marketing checks platform and campaign spend first, then reads [[marketing_efficiency_ratio]] to judge the return.
+      **Moves with:** [[marketing_efficiency_ratio]]: opposite way, more spend lowers sales per euro if sales stay fixed.
+      **Read it by:** dim_ecommerce_high_level__dates.calendar_date, fct_marketing_base__ad_spend.platform, fct_marketing_base__ad_spend.campaign_name
+    '''
+    definition: @aql fct_marketing_base__ad_spend.total_marketing_spend_excl_vat ;;
+  }
+
+  @tag('label:marketing')
+  @tag('domain:marketing.efficiency')
+  @tag('unit:ratio')
+  @tag('tier:driver')
+  @tag('direction:higher_is_better')
+  @tag('rollup:ratio')
+  @tag('template:ecommerce@1')
+  @tag('importance:critical')
+  @tag('owner:marketing')
+  metric marketing_efficiency_ratio {
+    label: 'Marketing efficiency ratio'
+    type: 'number'
+    format: '0.00'
+    description: '''
+      **Definition:** The whole shop's net sales for each euro of marketing.
+
+      **When to use:** To judge all marketing without platform attribution.
+      - For campaigns, use [[return_on_ad_spend]].
+      - For first orders, use [[acquisition_marketing_efficiency_ratio]].
+      - For Triple Whale's MER, COS and ACoS, use the inverse, spend over revenue.
+
+      **Formula:** Sum all item sales after discounts less refunds divided by [[total_marketing_spend_excl_vat]] on the same days.
+      - Sales use sold order lines on the order's day, excluding gift cards, cancelled and test orders.
+      - Spend includes all platforms.
+      - Shipping and VAT excluded.
+      - Split by date only.
+      - Campaign rows repeat sales.
+      - Order rows repeat spend.
+
+      **Why it matters:** The whole-shop view checks platform claims against the sales available to fund marketing.
+      **Also called:** MER, blended ROAS
+      **Not the same as:** [[return_on_ad_spend]] uses paid campaign sales and spend, while this includes all sales and marketing.
+      **Caveats:** It includes sales from repeat customers and unpaid channels, so it does not establish which ads caused sales.
+      **Decisions:** Marketing uses the daily trend to review total spend before comparing individual campaigns.
+      **When it moves:** Marketing checks total spend and net sales on the same dates first, then checks [[acquisition_marketing_efficiency_ratio]] for first-order sales.
+      **Moves with:** [[acquisition_marketing_efficiency_ratio]]: either way, first-order sales and repeat sales can change at different rates.
+      **Read it by:** dim_ecommerce_high_level__dates.calendar_date
+    '''
+    definition: @aql safe_divide(fct_orders_base__order_lines.total_net_sales_excl_vat, total_marketing_spend_excl_vat) ;;
+  }
+
+  @tag('label:marketing')
+  @tag('domain:marketing.efficiency')
+  @tag('unit:ratio')
+  @tag('tier:driver')
+  @tag('direction:higher_is_better')
+  @tag('rollup:ratio')
+  @tag('template:ecommerce@1')
+  @tag('importance:high')
+  @tag('owner:marketing')
+  metric acquisition_marketing_efficiency_ratio {
+    label: 'Acquisition marketing efficiency ratio'
+    type: 'number'
+    format: '0.00'
+    description: '''
+      **Definition:** Net sales of first orders for each euro of marketing.
+
+      **When to use:** To see marketing against new customers' sales apart from repeat sales.
+      - For all sales, use [[marketing_efficiency_ratio]].
+      - For cost per customer, use [[customer_acquisition_cost_excl_vat]].
+      - **Unknown buyers** make it read low.
+
+      **Formula:** Net sales after refunds on identified customers' first orders divided by [[total_marketing_spend_excl_vat]] on the same days.
+      - Sales use sold lines on the order's day, excluding unidentified buyers, gift cards, cancelled and test orders.
+      - Shipping and VAT excluded.
+      - Split by date only.
+      - Campaign rows repeat first-order sales.
+      - Order rows repeat spend.
+
+      **Why it matters:** It separates first-order sales from the repeat sales that can support the blended marketing return.
+      **Also called:** aMER, new customer MER
+      **Not the same as:** [[marketing_efficiency_ratio]] includes repeat-order sales, while this uses identified customers' first orders.
+      **Caveats:** A change in customer identification can change first-order sales without changing total shop sales.
+      **Decisions:** Marketing uses first-order sales per euro to review acquisition spend.
+      **When it moves:** Marketing checks identified first orders and their net sales first, then compares spend over the same dates.
+      **Moves with:** [[customer_acquisition_cost_excl_vat]]: opposite way, more new customers per euro improves acquisition efficiency when first-order value holds.
+      **Read it by:** dim_ecommerce_high_level__dates.calendar_date
+    '''
+    definition: @aql safe_divide(fct_orders_base__order_lines.total_net_sales_excl_vat | where(fct_orders_base__orders.is_first_order == true), total_marketing_spend_excl_vat) ;;
+  }
+
+  @tag('label:marketing')
+  @tag('domain:marketing.acquisition')
+  @tag('unit:money')
+  @tag('tier:driver')
+  @tag('direction:lower_is_better')
+  @tag('rollup:ratio')
+  @tag('template:ecommerce@1')
+  @tag('importance:critical')
+  @tag('owner:marketing')
+  metric customer_acquisition_cost_excl_vat {
+    label: 'Customer acquisition cost excl VAT'
+    type: 'number'
+    format: '[$€]#,##0.00'
+    description: '''
+      **Definition:** What one new customer costs in marketing.
+
+      **When to use:** To track acquisition cost.
+      - For value, use [[customer_lifetime_value_to_acquisition_cost_ratio]].
+      - For spend, use [[total_marketing_spend_excl_vat]].
+      - Triple Whale also divides by new customers.
+      - **Unknown buyers** raise CAC.
+
+      **Formula:** [[total_marketing_spend_excl_vat]] divided by identified customers' first orders that went ahead on the same days, whether marketing brought them or not.
+      - One order per row.
+      - Cancelled and test orders left out.
+      - All platforms count in spend.
+      - A period with no new customers has no value.
+      - VAT excluded.
+      - Use Dates only; campaign rows repeat customers, order rows repeat spend.
+
+      **Why it matters:** It connects marketing spend to the number of identified customers won.
+      **Not for:** Attributing acquisitions to a campaign. It combines all marketing spend with identified first orders, whether marketing brought those customers or not.
+      **Also called:** CAC, nCAC, cost per acquisition, cost per new customer
+      **Not the same as:** [[average_cost_per_click_excl_vat]] prices a click, while this prices an identified new customer.
+      **Caveats:** All marketing spend counts, including spend serving repeat buyers; this is not an attributed campaign acquisition cost.
+      **Decisions:** Marketing compares acquisition cost with customer gross profit before changing total acquisition spend.
+      **When it moves:** Marketing checks spend and [[number_of_new_customers]] first, then checks [[share_of_orders_with_identified_customer]] for a coverage change.
+      **Moves with:** [[number_of_new_customers]]: opposite way, more identified first orders lower cost per customer if spend stays fixed.
+      **Read it by:** dim_ecommerce_high_level__dates.calendar_date
+    '''
+    definition: @aql safe_divide(total_marketing_spend_excl_vat, fct_orders_base__orders.number_of_new_customers) ;;
+  }
+
+  @tag('label:marketing')
+  @tag('domain:marketing.acquisition')
+  @tag('unit:ratio')
+  @tag('tier:guardrail')
+  @tag('direction:higher_is_better')
+  @tag('rollup:ratio')
+  @tag('template:ecommerce@1')
+  @tag('importance:high')
+  @tag('owner:marketing')
+  metric customer_lifetime_value_to_acquisition_cost_ratio {
+    label: 'Customer lifetime value to acquisition cost ratio'
+    type: 'number'
+    format: '0.00'
+    description: '''
+      **Definition:** How many times a new customer earns back their acquisition cost in first-year gross profit.
+
+      **When to use:** To judge payback; 3 is a common target.
+      - For cost, use [[customer_acquisition_cost_excl_vat]].
+      - For timing, use [[acquisition_cost_payback_period_in_months]].
+      - For daily sales, use [[return_on_ad_spend]].
+      - For mismatched periods, use [[average_365_day_gross_profit_per_new_customer_excl_vat]] over that cost.
+      - **No value** The latest year is blank because no cohort has finished 365 days.
+      - **Missing costs** raise profit; open returns can lower it.
+
+      **Formula:** Sum cohorts' day 0-365 gross profit divided by their acquisition-month spend.
+      - One first-order month per row.
+      - Only cohorts whose last customer finished 365 days count.
+      - Months without new buyers excluded.
+      - Gross profit excludes shipping and VAT.
+      - Split only by first-order month; other fields repeat totals.
+
+      **Why it matters:** It tests whether finished cohorts' first-year gross profit covers their acquisition-month spend.
+      **Also called:** LTV to CAC, LTV:CAC, CLV to CAC
+      **Not the same as:** [[acquisition_cost_payback_period_in_months]] measures time to recover spend, while this measures a first-year multiple.
+      **Caveats:** A daily acquisition cost and a different cohort's value do not describe this ratio. Gross profit leaves out marketing, shipping and order costs.
+      **Decisions:** Marketing uses finished cohort months to review the cost of winning customers against their first-year gross profit.
+      **When it moves:** Marketing checks which cohorts have finished 365 days first, then checks their gross profit and acquisition-month spend.
+      **Moves with:** [[acquisition_cost_payback_period_in_months]]: either way, a stronger first-year return need not arrive sooner.
+      **Read it by:** fct_ecommerce_high_level__acquisition_cohorts.cohort_month_start_date
+    '''
+    definition: @aql
+      safe_divide(
+        fct_ecommerce_high_level__acquisition_cohorts.total_finished_365_day_cohort_gross_profit_excl_vat,
+        fct_ecommerce_high_level__acquisition_cohorts.total_finished_365_day_cohort_marketing_spend_excl_vat
+      )
+    ;;
+  }
+
+  @tag('label:marketing')
+  @tag('domain:marketing.acquisition')
+  @tag('unit:duration')
+  @tag('tier:guardrail')
+  @tag('direction:lower_is_better')
+  @tag('rollup:average')
+  @tag('template:ecommerce@1')
+  @tag('importance:high')
+  @tag('owner:marketing')
+  metric acquisition_cost_payback_period_in_months {
+    label: 'Acquisition cost payback period in months'
+    type: 'number'
+    format: '0.0'
+    description: '''
+      **Definition:** Months until a cohort's gross profit per customer covers its acquisition cost, averaged by cohort size.
+
+      **When to use:** To see how soon acquisition spend pays back.
+      - For a year's multiple, use [[customer_lifetime_value_to_acquisition_cost_ratio]].
+      - For cost, use [[customer_acquisition_cost_excl_vat]].
+      - **Recent cohorts** read short while slow ones have yet to pay back.
+      - **Watch out** Gross profit excludes shipping and order costs.
+
+      **Formula:** Sum first payback month times cohort size divided by customers in paid-back cohorts.
+      - Payback is cumulative gross profit per customer reaching acquisition-month spend per new buyer.
+      - One first-order month per row; month 0 is the first.
+      - Unpaid cohorts and months without new buyers excluded.
+      - Other fields repeat totals.
+
+      **Why it matters:** Long payback ties up cash and limits how quickly acquisition can grow.
+      **Also called:** CAC payback, payback period, months to recover CAC
+      **Not the same as:** [[customer_acquisition_cost_excl_vat]] measures euros per new buyer, while this measures months to recover that cost.
+      **Caveats:** Cohorts without payback are excluded, so a shorter result can hide cohorts that have not recovered their spend.
+      **Decisions:** Marketing uses cohort payback to review how quickly acquisition spending earns gross profit back.
+      **When it moves:** Marketing checks the included cohort months first, then checks acquisition spend and the cumulative gross profit path.
+      **Read it by:** fct_ecommerce_high_level__acquisition_cohorts.cohort_month_start_date
+    '''
+    definition: @aql
+      safe_divide(
+        fct_ecommerce_high_level__acquisition_cohorts.total_cohort_customers_payback_weighted_months,
+        fct_ecommerce_high_level__acquisition_cohorts.number_of_cohort_customers_with_payback
+      )
+    ;;
+  }
+
+  @tag('label:marketing')
+  @tag('domain:marketing.efficiency')
+  @tag('unit:ratio')
+  @tag('tier:diagnostic')
+  @tag('direction:higher_is_better')
+  @tag('rollup:ratio')
+  @tag('template:ecommerce@1')
+  @tag('importance:high')
+  @tag('owner:marketing')
+  metric return_on_ad_spend {
+    label: 'Return on ad spend'
+    type: 'number'
+    format: '0.00'
+    description: '''
+      **Definition:** Net sales each euro of paid ads brought.
+
+      **When to use:** To compare platforms and campaigns by sales.
+      - For earnings, use [[profit_on_ad_spend]].
+      - For platforms' claims, use [[platform_return_on_ad_spend]].
+      - For all sales and marketing, use [[marketing_efficiency_ratio]].
+      - **Last click** gives the order to the last campaign, ignoring earlier ads.
+
+      **Formula:** Sum last-click campaign item sales after discounts and refunds divided by paid ad spend.
+      - One Google Ads, Meta Ads or TikTok Ads campaign and day per row.
+      - Orders fall on the day placed and need a matching spend row.
+      - Gift cards, cancelled and test orders, shipping and VAT excluded from sales.
+
+      **Why it matters:** It compares paid campaigns on the shop's own last-click sales rather than platform claims.
+      **Also called:** ROAS, last-click ROAS
+      **Not the same as:** [[profit_on_ad_spend]] deducts goods and order costs and expected returns, while this uses sales after refunds.
+      **Caveats:** Orders without a matching campaign spend row are absent. Last click does not measure the effect of earlier ads.
+      **Decisions:** Marketing compares platform and campaign sales returns before reviewing their contribution returns.
+      **When it moves:** Marketing checks campaign spend and attributed net sales first, then compares [[platform_return_on_ad_spend]] for a change in platform claims.
+      **Moves with:** [[profit_on_ad_spend]]: either way, higher sales per euro can be offset by goods costs, order costs or expected returns.
+      [[platform_return_on_ad_spend]]: either way, platform attribution can change independently of tracked last-click sales.
+      **Read it by:** dim_ecommerce_high_level__dates.calendar_date, fct_marketing_base__ad_spend.platform, fct_marketing_base__ad_spend.campaign_name
+    '''
+    definition: @aql safe_divide(fct_ecommerce_high_level__daily_campaign_results.total_attributed_net_sales_excl_vat, fct_ecommerce_high_level__daily_campaign_results.total_paid_ads_spend_excl_vat) ;;
+  }
+
+  @tag('label:marketing')
+  @tag('domain:marketing.efficiency')
+  @tag('unit:ratio')
+  @tag('tier:diagnostic')
+  @tag('direction:higher_is_better')
+  @tag('rollup:ratio')
+  @tag('template:ecommerce@1')
+  @tag('importance:critical')
+  @tag('owner:marketing')
+  metric profit_on_ad_spend {
+    label: 'Profit on ad spend'
+    type: 'number'
+    format: '0.00'
+    description: '''
+      **Definition:** Contribution before marketing each euro of paid ads brought.
+
+      **When to use:** To see if ads earn more than they cost: above 1 they do.
+      - For sales before goods and order costs, use [[return_on_ad_spend]].
+      - **Last click** ignores earlier ads.
+      - **Missing costs** raise it.
+      - **Watch out** Returns still to come within open return windows are estimates.
+
+      **Formula:** Attributed sales after refunds less expected returns, expected cost of goods kept and order costs, divided by paid ad spend.
+      - One Google Ads, Meta Ads or TikTok Ads campaign and day per row.
+      - Orders use last click and the day placed, with matching spend.
+      - Gift cards, cancelled and test orders excluded from sales.
+      - VAT excluded.
+      - Unlike [[total_expected_contribution_before_marketing_excl_vat]], this leaves out shipping revenue and return costs.
+      - Missing unit costs add no goods cost, so the profit reads high.
+
+      **Why it matters:** A campaign can generate revenue while losing money after product and selling costs.
+      **Also called:** POAS
+      **Not the same as:** [[total_expected_contribution_before_marketing_excl_vat]] includes shipping revenue and return costs, while this campaign calculation leaves them out.
+      **Caveats:** Missing unit costs overstate contribution. Open return windows still depend on expected returns.
+      **Decisions:** Marketing uses campaign contribution per euro to review paid spend allocations.
+      **When it moves:** Marketing checks attributed sales first, then goods costs, order costs and expected returns before changing campaign spend.
+      **Read it by:** dim_ecommerce_high_level__dates.calendar_date, fct_marketing_base__ad_spend.platform, fct_marketing_base__ad_spend.campaign_name
+    '''
+    definition: @aql safe_divide(fct_ecommerce_high_level__daily_campaign_results.total_attributed_contribution_before_marketing_excl_vat, fct_ecommerce_high_level__daily_campaign_results.total_paid_ads_spend_excl_vat) ;;
+  }
+
+  @tag('label:marketing')
+  @tag('domain:marketing.efficiency')
+  @tag('unit:ratio')
+  @tag('tier:diagnostic')
+  @tag('direction:higher_is_better')
+  @tag('rollup:ratio')
+  @tag('template:ecommerce@1')
+  @tag('importance:medium')
+  @tag('owner:marketing')
+  metric platform_return_on_ad_spend {
+    label: 'Platform return on ad spend'
+    type: 'number'
+    format: '0.00'
+    description: '''
+      **Definition:** Revenue ad platforms claim for each euro of spend.
+
+      **When to use:** To see platform dashboards beside the shop's count.
+      - For last-click sales, use [[return_on_ad_spend]].
+      - For no attribution, use [[marketing_efficiency_ratio]].
+      - **Watch out** Platforms use their own windows and together can claim more than the shop sold.
+      - **Watch out** Treat this as a claim, never as sales.
+
+      **Formula:** Sum platform-reported conversion value divided by paid ad spend.
+      - One Google Ads, Meta Ads or TikTok Ads campaign and day per row.
+      - Email and affiliate left out.
+      - Conversion value and spend exclude VAT.
+
+      **Why it matters:** It makes the difference between platform-reported return and the shop's return visible.
+      **Also called:** platform ROAS, reported ROAS, in-platform ROAS
+      **Not the same as:** [[return_on_ad_spend]] uses tracked last-click sales after refunds, while this uses platform-reported conversion value.
+      **Caveats:** Platforms can claim the same purchase, so claimed conversion values must not be added to shop sales.
+      **Decisions:** Marketing uses platform return beside shop return to decide which attribution differences need investigation.
+      **When it moves:** Marketing checks platform and campaign conversion value first, then checks [[platform_over_attribution_ratio]] against tracked orders.
+      **Moves with:** [[platform_over_attribution_ratio]]: either way, claimed purchase counts and claimed revenue can change differently.
+      **Read it by:** dim_ecommerce_high_level__dates.calendar_date, fct_marketing_base__ad_spend.platform, fct_marketing_base__ad_spend.campaign_name
+    '''
+    definition: @aql safe_divide(fct_ecommerce_high_level__daily_campaign_results.total_paid_ads_platform_conversion_value_excl_vat, fct_ecommerce_high_level__daily_campaign_results.total_paid_ads_spend_excl_vat) ;;
+  }
+
+  @tag('label:marketing')
+  @tag('domain:marketing.efficiency')
+  @tag('unit:ratio')
+  @tag('tier:guardrail')
+  @tag('direction:lower_is_better')
+  @tag('rollup:ratio')
+  @tag('template:ecommerce@1')
+  @tag('importance:medium')
+  @tag('owner:marketing')
+  metric platform_over_attribution_ratio {
+    label: 'Platform over attribution ratio'
+    type: 'number'
+    format: '0.00'
+    description: '''
+      **Definition:** Purchases platforms claim per order that landed from their campaigns.
+
+      **When to use:** To judge platform claims: 1 matches tracked orders and 1.5 is half as much again.
+      - For claimed revenue per spend, use [[platform_return_on_ad_spend]].
+      - For tracked sales per spend, use [[return_on_ad_spend]].
+      - **Watch out** Tracking changes can move it.
+      - **Watch out** View-through and cross-device gaps can be real.
+      - **Watch out** Read the trend more than the level.
+
+      **Formula:** Sum platform conversions divided by last-click attributed orders that went ahead.
+      - One Google Ads, Meta Ads or TikTok Ads campaign and day per row.
+      - Orders use the day placed and need a matching spend row.
+      - Email, affiliate, cancelled and test orders left out.
+
+      **Why it matters:** It exposes how far platform purchase counts differ from tracked campaign orders.
+      **Also called:** over-attribution, platform claim ratio, attribution inflation
+      **Not the same as:** [[platform_return_on_ad_spend]] compares claimed revenue with spend, while this compares claimed purchases with tracked orders.
+      **Caveats:** A higher result can reflect fewer tracked orders rather than more platform claims.
+      **Decisions:** Marketing uses platform and campaign differences to decide where to inspect tracking and attribution.
+      **When it moves:** Marketing checks platform conversions and last-click order counts separately before interpreting the ratio.
+      **Read it by:** dim_ecommerce_high_level__dates.calendar_date, fct_marketing_base__ad_spend.platform, fct_marketing_base__ad_spend.campaign_name
+    '''
+    definition: @aql safe_divide(fct_ecommerce_high_level__daily_campaign_results.total_platform_conversions, fct_ecommerce_high_level__daily_campaign_results.number_of_paid_ads_attributed_orders) ;;
+  }
+
+  @tag('label:marketing')
+  @tag('domain:marketing.spend_and_clicks')
+  @tag('unit:money')
+  @tag('tier:diagnostic')
+  @tag('direction:lower_is_better')
+  @tag('rollup:ratio')
+  @tag('template:ecommerce@1')
+  @tag('importance:medium')
+  @tag('owner:marketing')
+  metric average_cost_per_click_excl_vat {
+    label: 'Average cost per click excl VAT'
+    type: 'number'
+    format: '[$€]#,##0.00'
+    description: '''
+      **Definition:** What one paid ad click costs.
+
+      **When to use:** To see click costs by platform or campaign.
+      - For sales per spend, use [[return_on_ad_spend]].
+      - For views, use [[cost_per_thousand_impressions_excl_vat]].
+      - For customers, use [[customer_acquisition_cost_excl_vat]].
+
+      **Formula:** Sum paid ad spend divided by summed paid ad clicks.
+      - One Google Ads, Meta Ads or TikTok Ads campaign and day per row.
+      - Email and affiliate left out.
+      - Spend excludes VAT.
+
+      **Why it matters:** It separates the cost of attracting a click from the value earned after that click.
+      **Also called:** CPC, cost per click
+      **Not the same as:** [[cost_per_thousand_impressions_excl_vat]] prices ad views, while this prices clicks.
+      **Caveats:** Cheaper clicks do not establish that campaigns bring more purchases or contribution.
+      **Decisions:** Marketing compares click costs by platform and campaign when reviewing paid traffic.
+      **When it moves:** Marketing checks paid spend and clicks first, then reads [[click_through_rate]] to distinguish view cost from click response.
+      **Moves with:** [[click_through_rate]]: opposite way, more clicks per impression lower click cost if spend per impression holds.
+      **Read it by:** dim_ecommerce_high_level__dates.calendar_date, fct_marketing_base__ad_spend.platform, fct_marketing_base__ad_spend.campaign_name
+    '''
+    definition: @aql safe_divide(fct_ecommerce_high_level__daily_campaign_results.total_paid_ads_spend_excl_vat, fct_ecommerce_high_level__daily_campaign_results.number_of_paid_ads_clicks) ;;
+  }
+
+  @tag('label:marketing')
+  @tag('domain:marketing.spend_and_clicks')
+  @tag('unit:rate')
+  @tag('tier:diagnostic')
+  @tag('direction:higher_is_better')
+  @tag('rollup:ratio')
+  @tag('template:ecommerce@1')
+  @tag('importance:medium')
+  @tag('owner:marketing')
+  metric click_through_rate {
+    label: 'Click through rate'
+    type: 'number'
+    format: '0.00%'
+    description: '''
+      **Definition:** The share of paid ad views that led to a click.
+
+      **When to use:** To see if ads draw attention by platform or campaign.
+      - For click cost, use [[average_cost_per_click_excl_vat]].
+      - For visits ending in a purchase, use [[conversion_rate]].
+
+      **Formula:** Sum paid ad clicks divided by summed paid ad impressions.
+      - One Google Ads, Meta Ads or TikTok Ads campaign and day per row.
+      - Email and affiliate left out because they have clicks but no impressions.
+
+      **Why it matters:** Weak click response points to the ad or audience before checkout changes are considered.
+      **Also called:** CTR
+      **Not the same as:** [[conversion_rate]] measures sessions with a purchase, while this measures clicks per ad impression.
+      **Caveats:** Ad clicks and site sessions are different counts; this rate does not measure purchases.
+      **Decisions:** Marketing compares platform and campaign click response when reviewing ads.
+      **When it moves:** Marketing checks clicks and impressions by campaign first, then reads [[return_on_ad_spend]] to see whether sales return also changed.
+      **Read it by:** dim_ecommerce_high_level__dates.calendar_date, fct_marketing_base__ad_spend.platform, fct_marketing_base__ad_spend.campaign_name
+    '''
+    definition: @aql safe_divide(fct_ecommerce_high_level__daily_campaign_results.number_of_paid_ads_clicks, fct_ecommerce_high_level__daily_campaign_results.number_of_paid_ads_impressions) ;;
+  }
+
+  @tag('label:marketing')
+  @tag('domain:marketing.spend_and_clicks')
+  @tag('unit:money')
+  @tag('tier:diagnostic')
+  @tag('direction:lower_is_better')
+  @tag('rollup:ratio')
+  @tag('template:ecommerce@1')
+  @tag('importance:medium')
+  @tag('owner:marketing')
+  metric cost_per_thousand_impressions_excl_vat {
+    label: 'Cost per thousand impressions excl VAT'
+    type: 'number'
+    format: '[$€]#,##0.00'
+    description: '''
+      **Definition:** What a thousand paid ad views cost.
+
+      **When to use:** To see if reach costs more by platform or campaign.
+      - For click cost, use [[average_cost_per_click_excl_vat]].
+
+      **Formula:** Sum paid ad spend times 1,000 divided by summed paid ad impressions.
+      - One Google Ads, Meta Ads or TikTok Ads campaign and day per row.
+      - Email and affiliate left out because they have no impressions.
+      - Spend excludes VAT.
+
+      **Why it matters:** Higher auction costs can erode campaign returns even when customer response stays steady.
+      **Also called:** CPM, cost per mille
+      **Not the same as:** [[average_cost_per_click_excl_vat]] includes click response in its denominator, while this uses impressions.
+      **Caveats:** A cheaper thousand impressions can still produce fewer clicks or purchases.
+      **Decisions:** Marketing uses platform and campaign view costs to review where reach became more expensive.
+      **When it moves:** Marketing checks spend and impressions first, then compares [[click_through_rate]] for changes in response.
+      **Moves with:** [[average_cost_per_click_excl_vat]]: same way, higher cost per impression raises click cost if click-through holds.
+      **Read it by:** dim_ecommerce_high_level__dates.calendar_date, fct_marketing_base__ad_spend.platform, fct_marketing_base__ad_spend.campaign_name
+    '''
+    definition: @aql safe_divide(fct_ecommerce_high_level__daily_campaign_results.total_paid_ads_spend_excl_vat * 1000, fct_ecommerce_high_level__daily_campaign_results.number_of_paid_ads_impressions) ;;
+  }
+
+  @tag('label:marketing')
+  @tag('domain:marketing.plan')
+  @tag('unit:money')
+  @tag('tier:diagnostic')
+  @tag('direction:in_band')
+  @tag('rollup:sum')
+  @tag('template:ecommerce@1')
+  @tag('importance:medium')
+  @tag('owner:marketing')
+  metric plan_total_marketing_spend_excl_vat {
+    label: 'Plan total marketing spend excl VAT'
+    type: 'number'
+    format: '[$€]#,##0.00'
+    description: '''
+      **Definition:** What the shop's period budget plans for marketing spend.
+
+      **When to use:** To see the target.
+      - For distance from it, use [[plan_variance_of_total_marketing_spend_excl_vat]].
+      - For actuals, use [[total_marketing_spend_excl_vat]].
+      - **Even daily phasing** misses seasons and weekdays.
+
+      **Formula:** Sum this metric's daily targets within Dates.
+      - One metric, series, split member and day per row.
+      - Period target divided by days, truncated to four decimals; last day takes the remainder.
+      - Partial periods sum selected days.
+      - No dates selects the data's full span.
+      - Unplanned days are blank.
+      - EUR, VAT excluded.
+      - Budget records may split by channel. Totals and budgets split at another level appear in the null member, labelled No budget at this level.
+
+      **Why it matters:** It supplies the spending baseline used to judge the selected period's budget variance.
+      **Also called:** marketing budget, spend plan, ad budget
+      **Not the same as:** [[total_marketing_spend_excl_vat]] is actual spend, while this is the phased budget.
+      **Caveats:** Daily shares spread the period budget evenly; a partial month is not a campaign spending schedule. The page channel filter is on fct_orders_base__orders.channel, so it does not cut this plan; read the plan by dim_ecommerce_high_level__channels.channel instead.
+      **Decisions:** Marketing uses the dated plan to compare intended spending with recorded spending.
+      **When it moves:** Marketing checks the selected dates and budget series first, then checks whether the period target changed.
+      **Read it by:** dim_ecommerce_high_level__dates.calendar_date, channel
+    '''
+    definition: @aql fct_planning_base__daily_targets.total_target_value | where(fct_planning_base__daily_targets.metric_name == 'total_marketing_spend_excl_vat') ;;
+  }
+
+  @tag('label:marketing')
+  @tag('domain:marketing.plan')
+  @tag('unit:rate')
+  @tag('tier:diagnostic')
+  @tag('direction:in_band')
+  @tag('rollup:ratio')
+  @tag('template:ecommerce@1')
+  @tag('importance:medium')
+  @tag('owner:marketing')
+  metric plan_variance_of_total_marketing_spend_excl_vat {
+    label: 'Plan variance of total marketing spend excl VAT'
+    type: 'number'
+    format: '0.0%'
+    description: '''
+      **Definition:** How far marketing spend is from plan as a share of its size, with a positive value meaning over budget.
+
+      **When to use:** To track plan.
+      - For actuals, use [[total_marketing_spend_excl_vat]].
+      - For targets, use [[plan_total_marketing_spend_excl_vat]].
+      - For year-on-year change, use a shifted-period report.
+      - **Pre-plan days** read high.
+      - **Spend is neutral** Judge an over-budget result against what it bought.
+
+      **Formula:** [[total_marketing_spend_excl_vat]] less [[plan_total_marketing_spend_excl_vat]], divided by the plan.
+      - Actual covers all selected days; plan only planned days within Dates.
+      - Actual days meet daily target shares.
+      - Zero plan gives blank.
+      - EUR, VAT excluded.
+      - Other-table fields repeat plan and give wrong rates.
+
+      **Why it matters:** Spend outside plan needs a decision about funding and expected sales, not just an explanation of volume.
+      **Also called:** plan variance
+      **Not the same as:** [[plan_total_marketing_spend_excl_vat]] is an amount, while this is the relative gap between actual and plan.
+      **Caveats:** A positive variance means overspend, not a better marketing result. Days without a plan distort the comparison.
+      **Decisions:** Marketing reviews budget departures alongside sales and contribution before changing spend.
+      **When it moves:** Marketing checks planned date coverage first, then compares actual spend with the target on those dates.
+      **Moves with:** [[total_marketing_spend_excl_vat]]: same way, more actual spend raises variance when the plan holds.
+      **Read it by:** dim_ecommerce_high_level__dates.calendar_date, channel
+    '''
+    definition: @aql safe_divide(total_marketing_spend_excl_vat - plan_total_marketing_spend_excl_vat, plan_total_marketing_spend_excl_vat) ;;
+  }
+}

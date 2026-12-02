@@ -1,0 +1,150 @@
+# Injected at the installed child entry to simulate native renderer compromise.
+if __name__ == "__main__":
+    import errno
+    import stat
+    import signal
+    vector = PROBE_VECTOR
+    if vector in {"deadline", "stdin_deadline", "stdout_cap"}:
+        import os, signal, sys, time
+        from pathlib import Path
+    else:
+        from playwright.sync_api import Page
+    if vector.startswith("batch_"):
+        data = json.loads(sys.stdin.buffer.readline())
+        assert data["token"] == "synthetic-role-token"
+        home = Path(os.environ["HOME"])
+        Path("/tmp/render-batch-observation.json").write_text(json.dumps({
+            "uid": os.geteuid(), "gid": os.getegid(), "groups": os.getgroups(),
+            "names": sorted(os.environ), "home": str(home),
+            "home_mode": stat.S_IMODE(home.stat().st_mode),
+            "capabilities": [line for line in Path("/proc/self/status").read_text().splitlines() if line.startswith("Cap")],
+        }))
+        (home / "batch-cache").write_text("fixture")
+        if os.fork() == 0:
+            os.setsid()
+            if os.fork():
+                os._exit(0)
+            for descriptor in (0, 1, 2):
+                os.close(descriptor)
+            ready = Path("/tmp/render-survivor.ready")
+            ready.write_text(str(os.getpid()))
+            ready.rename("/tmp/render-survivor")
+            signal.pause()
+            os._exit(0)
+        while not Path("/tmp/render-survivor").exists():
+            time.sleep(0.01)
+        if vector == "batch_truncated_header":
+            sys.stdout.buffer.write(b"\x00\x00")
+        elif vector == "batch_truncated_payload":
+            sys.stdout.buffer.write((10).to_bytes(4, "big") + b"{")
+        else:
+            buffer = io.BytesIO()
+            Image.new("RGB", (1280, 800), "white").save(buffer, format="PNG")
+            png = buffer.getvalue()
+            frame = len(png).to_bytes(4, "big") + png
+            sys.stdout.buffer.write(frame)
+            sys.stdout.buffer.flush()
+            if vector == "batch_extra_frame":
+                assert len(data["targets"]) == 1
+                sys.stdout.buffer.write(frame)
+            else:
+                assert len(data["targets"]) == 2
+                assert sys.stdin.buffer.read(1) == b"\n"
+                Path("/tmp/render-batch-ack").touch()
+                if vector == "batch_ack_stall":
+                    signal.pause()
+                else:
+                    assert vector == "batch_malformed_after_first"
+                    sys.stdout.buffer.write((1).to_bytes(4, "big") + b"{")
+        sys.stdout.buffer.flush()
+        sys.exit(0)
+    if vector == "identity":
+        targets = json.loads(Path("/tmp/targets.json").read_text())
+        denied = []
+        for target in targets:
+            for suffix in ("environ", "mem", "fd/1"):
+                try:
+                    descriptor = os.open(f"/proc/{target}/{suffix}", os.O_RDONLY)
+                except OSError as error:
+                    denied.append(error.errno)
+                else:
+                    os.close(descriptor)
+                    denied.append(0)
+        for folder in ("/data/marts", "/data/build", "/data/backups"):
+            try:
+                Path(folder, "render-write").write_text("hostile")
+            except OSError as error:
+                denied.append(error.errno)
+            else:
+                denied.append(0)
+        home = Path(os.environ["HOME"])
+        temporary = Path(os.environ.get("TMPDIR", "/tmp"))
+        Path("/tmp/render-observation.json").write_text(json.dumps({
+            "uid": os.geteuid(), "gid": os.getegid(), "groups": os.getgroups(),
+            "denied": denied, "names": sorted(os.environ),
+            "capabilities": [line for line in Path("/proc/self/status").read_text().splitlines() if line.startswith("Cap")],
+            "home": str(home), "temporary": str(temporary),
+            "home_mode": stat.S_IMODE(home.stat().st_mode) if home.exists() else 0,
+        }))
+        (home / "writable").write_text("probe")
+        (temporary / "temporary").write_text("probe")
+    if vector == "cleanup_permissions":
+        private = Path(os.environ["HOME"]) / "private-cache"
+        private.mkdir()
+        (private / "sample").write_text("fixture")
+        private.chmod(0)
+        original_render = render
+        def render(*args: object) -> bytes:
+            png = original_render(*args)
+            Path(os.environ["HOME"]).chmod(0)
+            return png
+    if vector in {"lifecycle", "deadline"}:
+        if os.fork() == 0:
+            os.setsid()
+            if os.fork():
+                os._exit(0)
+            ready = Path("/tmp/render-survivor.ready")
+            ready.write_text(str(os.getpid()))
+            ready.rename("/tmp/render-survivor")
+            if vector == "lifecycle":
+                for descriptor in (0, 1, 2):
+                    os.close(descriptor)
+            signal.pause()
+            os._exit(0)
+        if vector == "deadline":
+            signal.pause()
+    if vector == "stdin_deadline":
+        time.sleep(0.2)
+        os.read(0, 4096)
+        Path("/tmp/render-stdin-parked").touch()
+        signal.pause()
+    if vector == "stdout_cap":
+        sys.stdout.buffer.write(b"x" * (6 * 1024 * 1024))
+        sys.stdout.buffer.flush()
+        signal.pause()
+    if vector == "child_diagnostic":
+        sys.stdin.buffer.read()
+        sys.stdout.write(json.dumps({"blocked_url": "https://blocked.invalid/PRIVATE_ROW?customer=PRIVATE_CUSTOMER"}))
+        sys.exit(1)
+    if vector == "oversized_host_diagnostic":
+        sys.stdin.buffer.read()
+        sys.stdout.write(json.dumps({"blocked_url": "https://" + "x" * 4000000 + ".invalid/"}))
+        sys.exit(1)
+    if vector == "png_parent":
+        def render(*args: object) -> bytes:
+            buffer = io.BytesIO()
+            Image.new("RGB", (1280,800), "white").save(buffer, format="PNG")
+            return buffer.getvalue() + b"trailing private report data"
+    if vector == "post_shot":
+        original_init = BrowserRequests.__init__
+        def capture_policy(self: BrowserRequests, *args: object) -> None:
+            original_init(self, *args)
+            global captured_policy
+            captured_policy = self
+        BrowserRequests.__init__ = capture_policy
+        original_shot = Page.screenshot
+        def after_shot(self: Page, *args: object, **kwargs: object) -> bytes:
+            data = original_shot(self, *args, **kwargs)
+            captured_policy.block("https://blocked.invalid/private-row")
+            return data
+        Page.screenshot = after_shot

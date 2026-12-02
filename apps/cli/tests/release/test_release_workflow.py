@@ -1,0 +1,247 @@
+"""The release workflow's own rules: what each job may do and what it may not."""
+
+import re
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+import yaml
+
+WORKFLOW = Path(__file__).resolve().parents[4] / ".github/workflows/release.yml"
+TEXT = WORKFLOW.read_text() if WORKFLOW.is_file() else ""
+DOCUMENT = yaml.safe_load(TEXT) or {}
+JOBS = DOCUMENT.get("jobs", {})
+PUSH_ONLY = "github.event_name == 'push'"
+PERMISSIONS = {
+    "check": {"contents": "read"},
+    "images": {"contents": "read", "packages": "write"},
+    "manifests": {"packages": "write", "id-token": "write"},
+    "wheel": {"contents": "read"},
+    "docs": {"contents": "read"},
+    "pypi": {"id-token": "write"},
+    "github-release": {"contents": "write"},
+}
+# A step that changes something outside the runner: a registry, PyPI or GitHub.
+PUBLISHING = (
+    "docker/login-action",
+    "pypa/gh-action-pypi-publish",
+    "imagetools create",
+    "docker push",
+    "cosign sign",
+    "gh release",
+)
+# The only steps of the images job that may run on a manual run: they write nothing.
+IMAGES_UNGATED = (
+    "actions/checkout@",
+    "docker/setup-buildx-action@",
+    "docker/build-push-action@",
+    "astral-sh/setup-uv@",
+)
+
+
+DOCKER_STORE = (
+    "if [ ! -f /etc/docker/daemon.json ]; then\n"
+    "  echo '{}' | sudo tee /etc/docker/daemon.json > /dev/null\n"
+    "fi\n"
+    "sudo jq '.features[\"containerd-snapshotter\"] = true' "
+    '/etc/docker/daemon.json > "$RUNNER_TEMP/daemon.json"\n'
+    'sudo cp "$RUNNER_TEMP/daemon.json" /etc/docker/daemon.json\n'
+    "sudo systemctl restart docker\n"
+    "docker info -f '{{json .DriverStatus}}' | grep -q io.containerd.snapshotter.v1\n"
+)
+
+
+def steps() -> Iterator[tuple[str, dict]]:
+    for name, job in JOBS.items():
+        for step in job.get("steps", []):
+            yield name, step
+
+
+def test_top_level_permissions_are_empty():
+    assert DOCUMENT.get("permissions") == {}
+
+
+def test_the_jobs_are_exactly_the_release_jobs():
+    assert set(JOBS) == set(PERMISSIONS)
+
+
+@pytest.mark.parametrize("job", PERMISSIONS)
+def test_each_job_names_exactly_its_permissions(job):
+    assert JOBS.get(job, {}).get("permissions") == PERMISSIONS[job]
+
+
+def test_every_action_is_pinned_by_full_sha_with_a_version_comment():
+    uses = [step["uses"] for _, step in steps() if "uses" in step]
+    assert uses
+    assert [use for use in uses if not re.search(r"@[0-9a-f]{40}$", use)] == []
+    # The comment is how a reader and Dependabot know what the SHA is.
+    pinned = re.findall(r"uses: \S+@[0-9a-f]{40} # v\d+\.\d+\.\d+", TEXT)
+    assert len(pinned) == len(uses)
+
+
+def test_checkout_never_persists_credentials():
+    checkouts = [
+        step
+        for _, step in steps()
+        if step.get("uses", "").startswith("actions/checkout@")
+    ]
+    assert checkouts
+    unsafe = [c for c in checkouts if c["with"].get("persist-credentials") is not False]
+    assert unsafe == []
+
+
+def test_pypi_publishes_by_trusted_publishing_after_the_rest():
+    job = JOBS.get("pypi", {})
+    assert job.get("environment") == "pypi"
+    assert {"manifests", "wheel", "docs"} <= set(job.get("needs", []))
+    publish = [
+        step
+        for step in job.get("steps", [])
+        if "gh-action-pypi-publish" in step.get("uses", "")
+    ]
+    assert len(publish) == 1
+    assert "password" not in publish[0].get("with", {})
+
+
+def test_the_only_secret_is_the_github_token():
+    assert TEXT
+    assert re.findall(r"\bsecrets\b", TEXT) == []
+    assert "github.token" in TEXT
+
+
+def test_the_manual_ref_never_reaches_a_shell():
+    runs = [step["run"] for _, step in steps() if "run" in step]
+    assert runs
+    assert [run for run in runs if "inputs.ref" in run] == []
+    assert "inputs.ref" in TEXT
+
+
+@pytest.mark.parametrize("job", ["manifests", "pypi", "github-release"])
+def test_a_job_that_publishes_is_skipped_on_a_manual_run(job):
+    assert JOBS.get(job, {}).get("if") == PUSH_ONLY
+
+
+def test_every_publishing_step_runs_on_a_tag_push_only():
+    published = [
+        step
+        for _, step in steps()
+        if any(
+            marker in step.get("uses", "") + step.get("run", "")
+            for marker in PUBLISHING
+        )
+    ]
+    assert len(published) >= 5
+    assert [s for s in published if s.get("if") != PUSH_ONLY] == []
+
+
+def test_a_new_step_in_the_images_job_must_be_gated_or_known() -> None:
+    loose = [
+        step
+        for step in JOBS.get("images", {}).get("steps", [])
+        if step.get("if") != PUSH_ONLY
+        and not step.get("uses", "").startswith(IMAGES_UNGATED)
+        and step.get("run") != DOCKER_STORE
+        and step.get("run")
+        != "uv run --frozen --package metrics-book python "
+        '-m metrics_book.checks.image_scan --require-images "$REGISTRY/$IMAGE_NAME"'
+    ]
+    assert loose == []
+
+
+def test_the_image_build_loads_without_pushing() -> None:
+    builds = [
+        step for _, step in steps() if "build-push-action" in step.get("uses", "")
+    ]
+    assert len(builds) == 1
+    assert builds[0]["with"]["load"] is True
+    assert "outputs" not in builds[0]["with"]
+    assert "push" not in builds[0]["with"]
+    assert builds[0]["with"]["tags"] == "${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}"
+
+
+def test_release_authenticates_after_scanning_and_records_the_pushed_digest() -> None:
+    images = JOBS["images"]["steps"]
+    build = next(s for s in images if s.get("id") == "build")
+    scan = next(
+        s for s in images if "metrics_book.checks.image_scan" in s.get("run", "")
+    )
+    login = next(s for s in images if "docker/login-action" in s.get("uses", ""))
+    push = next(s for s in images if "docker push" in s.get("run", ""))
+    digest = next(s for s in images if "DIGEST" in s.get("env", {}))
+    assert build["with"]["load"] is True
+    assert build["with"]["sbom"] is True and build["with"]["provenance"] == "mode=max"
+    assert "continue-on-error" not in scan and "if" not in scan
+    assert (
+        images.index(build)
+        < images.index(scan)
+        < images.index(login)
+        < images.index(push)
+        < images.index(digest)
+    )
+    assert images.index(push) == images.index(login) + 1
+    assert not any("uv run" in s.get("run", "") for s in images[images.index(login) :])
+    assert digest["env"]["DIGEST"] == "${{ steps.push.outputs.digest }}"
+    assert (
+        push["id"] == "push"
+        and 'pushed="$(docker push "$REGISTRY/$IMAGE_NAME")"' in push["run"]
+    )
+    assert '"$pushed"' in push["run"] and "digest=$digest" in push["run"]
+    assert push["env"]["BUILD_DIGEST"] == "${{ steps.build.outputs.digest }}"
+    assert 'test "$digest" = "$BUILD_DIGEST"' in push["run"]
+
+
+MAX_TIMEOUT_MINUTES = 90
+
+
+@pytest.mark.parametrize("job", JOBS)
+def test_every_job_has_a_bounded_timeout(job):
+    timeout = JOBS[job].get("timeout-minutes")
+    assert isinstance(timeout, int) and not isinstance(timeout, bool)
+    assert 1 <= timeout <= MAX_TIMEOUT_MINUTES
+
+
+def test_one_release_runs_at_a_time_per_ref_and_is_never_cancelled():
+    concurrency = DOCUMENT.get("concurrency")
+    assert concurrency is not None
+    assert concurrency["cancel-in-progress"] is False
+    assert "github.workflow" in concurrency["group"]
+    assert "github.ref" in concurrency["group"]
+
+
+def test_release_uses_preinstalled_docker_and_the_shared_registry() -> None:
+    assert "setup-docker-action" not in TEXT
+    assert all(
+        "${{ env." not in str(value)
+        for job in JOBS.values()
+        for value in job.get("env", {}).values()
+    )
+    assert JOBS["images"]["env"]["IMAGE_NAME"].startswith("metrics-book-")
+    setup = next(
+        step
+        for _, step in steps()
+        if step.get("name") == "Enable the preinstalled Docker containerd store"
+    )
+    assert setup["run"] == DOCKER_STORE
+
+
+def test_local_release_proof_loads_and_scans_before_pushing() -> None:
+    script = (WORKFLOW.parents[2] / "apps/cli/scripts/release_dry_run.py").read_text()
+    build = script[
+        script.index("def build_image(") : script.index("def check_attestations(")
+    ]
+    assert (
+        build.index('"--load"')
+        < build.index('"metrics_book.checks.image_scan"')
+        < build.index('"push", tag')
+    )
+    assert "pushed_digest == digest" in build
+    assert "push-by-digest=true" not in build
+
+
+@pytest.mark.parametrize(
+    "declaration",
+    ['REGISTRY_NAME = "mb_p10_05_registry"', 'BUILDER = "mb_p10_05_builder"'],
+)
+def test_dry_run_keeps_shared_resource_names(declaration: str) -> None:
+    script = (WORKFLOW.parents[2] / "apps/cli/scripts/release_dry_run.py").read_text()
+    assert declaration in script

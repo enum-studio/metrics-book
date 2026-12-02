@@ -1,0 +1,79 @@
+import { nodeId } from "../catalog/lineage/queries";
+
+/**
+ * The menu's sections, in the menu's order. The top bar names the one a page
+ * belongs to on narrow screens, and the left column marks it as current.
+ */
+export const RESOURCE_SECTIONS = [
+  { to: "/catalog", label: "Catalog" },
+  { to: "/catalog/datasets", label: "Datasets" },
+  { to: "/catalog/models", label: "dbt models" },
+  { to: "/catalog/data-sources", label: "Data sources" },
+  { to: "/catalog/reverse-etl", label: "Reverse ETL" },
+  { to: "/catalog/reports", label: "Reports" },
+  { to: "/catalog/terms", label: "Terms" },
+] as const;
+
+export type ResourceSection = (typeof RESOURCE_SECTIONS)[number];
+
+const OTHER_SECTIONS = {
+  home: { to: "/", label: "Home" },
+  book: { to: "/book", label: "Metrics Book" },
+  goals: { to: "/goals", label: "Goals" },
+  saved: { to: "/saved", label: "Saved" },
+  questions: { to: "/questions", label: "Questions" },
+  search: { to: "/search", label: "Search" },
+  alerts: { to: "/inbox", label: "Alerts" },
+  settings: { to: "/settings", label: "Settings" },
+} as const;
+
+export type Section =
+  ResourceSection | (typeof OTHER_SECTIONS)[keyof typeof OTHER_SECTIONS];
+
+/** A lineage node from a source pipeline, which Data sources lists. */
+export function sourceLineageNode(node: string | undefined) {
+  return node !== undefined &&
+    /^(?:source|resource|raw_table|raw_column):/u.test(node)
+    ? node
+    : undefined;
+}
+
+function find(to: ResourceSection["to"]) {
+  return RESOURCE_SECTIONS.find((section) => section.to === to);
+}
+
+/** The resource list a page belongs to, as its own breadcrumb names it. */
+export function resourceSection(
+  path: string,
+  node?: string,
+): ResourceSection | undefined {
+  if (sourceLineageNode(node) !== undefined)
+    return find("/catalog/data-sources");
+  if (node !== undefined && nodeId(node).startsWith("dbt_model:"))
+    return find("/catalog/models");
+  if (path === "/reports" || path.startsWith("/reports/"))
+    return find("/catalog/reports");
+  return RESOURCE_SECTIONS.findLast(
+    ({ to }) => path === to || path.startsWith(to + "/"),
+  );
+}
+
+/**
+ * The section the top bar names for a path, or none for a project page. On a
+ * narrow screen the bar says "Metrics Book / Goals" and the page's own large
+ * heading steps aside, so the content starts higher.
+ */
+export function sectionOf(path: string, node?: string): Section | undefined {
+  const trimmed = path.replace(/(.)\/$/u, "$1");
+  if (trimmed === "/") return OTHER_SECTIONS.home;
+  if (/^\/(settings|admin)(\/|$)/u.test(trimmed))
+    return OTHER_SECTIONS.settings;
+  if (trimmed === "/search") return OTHER_SECTIONS.search;
+  if (trimmed === "/inbox") return OTHER_SECTIONS.alerts;
+  for (const own of ["goals", "saved", "questions", "book"] as const) {
+    const section = OTHER_SECTIONS[own];
+    if (trimmed === section.to || trimmed.startsWith(section.to + "/"))
+      return section;
+  }
+  return resourceSection(trimmed, node);
+}

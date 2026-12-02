@@ -1,0 +1,106 @@
+"""Set shared store controls before any project process exists."""
+
+import errno
+import os
+import stat
+import struct
+from pathlib import Path
+
+PATH_FLAGS = getattr(os, "O_PATH", os.O_RDONLY) | os.O_DIRECTORY | os.O_NOFOLLOW
+SHARED_STORE_MODE = 0o2770
+# Sticky: a step keeps creating here but cannot rename a supervisor's run folder.
+MARTS_ROOT_MODE = 0o3770
+
+
+def root_acl_bytes(permissions: int) -> bytes:
+    undefined = 0xFFFFFFFF
+    return struct.pack("<I", 2) + b"".join(
+        struct.pack("<HHI", *entry)
+        for entry in (
+            (1, 7, undefined),
+            (2, permissions, 1003),
+            (4, 7, undefined),
+            (16, 7, undefined),
+            (32, 0, undefined),
+        )
+    )
+
+
+def root_acl(descriptor: int, permissions: int, *, default: bool = False) -> None:
+    attribute = "system.posix_acl_default" if default else "system.posix_acl_access"
+    expected = root_acl_bytes(permissions)
+    path = f"/proc/self/fd/{descriptor}"
+    getter, setter = getattr(os, "getxattr", None), getattr(os, "setxattr", None)
+    lister, remover = getattr(os, "listxattr", None), getattr(os, "removexattr", None)
+    if not all(callable(f) for f in (getter, setter, lister, remover)):
+        raise OSError(errno.ENOTSUP, "Store access lists are unavailable")
+    assert (
+        callable(getter) and callable(setter) and callable(lister) and callable(remover)
+    )
+    try:
+        if getter(path, attribute) == expected:
+            return
+    except OSError as error:
+        if error.errno != errno.ENODATA:
+            raise
+    try:
+        setter(path, attribute, expected)
+    except OSError as error:
+        if error.errno not in (errno.ENOSPC, errno.E2BIG):
+            raise
+        # An old owner may have exhausted root metadata space before upgrade.
+        for name in lister(path):
+            if name.startswith("user."):
+                remover(path, name)
+        setter(path, attribute, expected)
+
+
+def main() -> None:
+    marts = os.environ.get("MARTS_URI")
+    for uri in os.environ["RUNNER_SHARED_STORE_URIS"].split():
+        descriptor = (
+            os.dup(int(os.environ["RUNNER_MARTS_FD"]))
+            if uri == marts and "RUNNER_MARTS_FD" in os.environ
+            else os.open(Path.from_uri(uri), PATH_FLAGS)
+        )
+        try:
+            info = os.fstat(descriptor)
+            if (info.st_uid, info.st_gid) != (os.geteuid(), os.getegid()):
+                raise PermissionError(
+                    "Shared stores must belong to their configured owner"
+                )
+            path = f"/proc/self/fd/{descriptor}"
+            preserve = canonical = False
+            if uri == marts:
+                if os.environ.get("RUNNER_MARTS_TRUSTED") != "1":
+                    os.chmod(path, 0o700)  # Close the store before reading its ACL.
+                getter = getattr(os, "getxattr", None)
+                if not callable(getter):
+                    raise OSError(errno.ENOTSUP, "Store access lists are unavailable")
+                try:
+                    access = getter(path, "system.posix_acl_access")
+                    canonical = (
+                        os.environ.get("RUNNER_MARTS_TRUSTED") == "1"
+                        and access in (root_acl_bytes(0), root_acl_bytes(5))
+                        and getter(path, "system.posix_acl_default")
+                        == root_acl_bytes(0)
+                    )
+                    preserve = canonical and access == root_acl_bytes(5)
+                except OSError as error:
+                    if error.errno != errno.ENODATA:
+                        raise
+                if not canonical:
+                    # Owner write permits xattr cleanup with the mask closed.
+                    os.chmod(path, 0o700)
+                # Closing access first also frees space occupied by legacy ACL entries.
+                root_acl(descriptor, 5 if preserve else 0)
+                root_acl(descriptor, 0, default=True)
+            mode = MARTS_ROOT_MODE if uri == marts else SHARED_STORE_MODE
+            if stat.S_IMODE(os.fstat(descriptor).st_mode) != mode:
+                os.chmod(path, mode)
+        finally:
+            os.close(descriptor)
+
+
+if __name__ == "__main__":
+    main()

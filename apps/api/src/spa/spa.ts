@@ -1,0 +1,238 @@
+import { getCookie } from "hono/cookie";
+import { anonymousMayReach } from "../access/anonymous.js";
+import type { Pool } from "pg";
+import type { Logger } from "../log.js";
+import { lstatSync, readdirSync, readFileSync } from "node:fs";
+import { extname, join } from "node:path";
+import { type Context, Hono } from "hono";
+import { sessionCookieName, type Auth } from "../auth/auth.js";
+import { sessionPerson } from "../auth/authenticate.js";
+import { asksForPage, signInRedirect } from "../http/gate.js";
+import {
+  inEndedStaticLookup,
+  inStaticSessionLookup,
+} from "../auth/impersonation-session.js";
+
+/**
+ * The SPA's screens: the top-level paths of the route table in
+ * docs/specs/2026-10-30-phase-8-screens.md, each answered with index.html.
+ * Named one by one, so /api, /brand and every other path stay the api's own.
+ * Hono's `/catalog/*` matches `/catalog` too. /sign-in, /consent and /device
+ * are the api's pages (app.ts) for now.
+ */
+export const SPA_PATHS: readonly string[] = [
+  "/",
+  "/catalog/*",
+  "/search",
+  "/inbox",
+  "/goals",
+  "/saved",
+  "/questions/*",
+  "/reports/*",
+  "/pages/*",
+  "/book/*",
+  "/settings/*",
+  "/admin/*",
+];
+
+/**
+ * Whether SPA_PATHS answers the path, matched as Hono matches them: `/x/*`
+ * takes `/x` and everything under `/x/`. The gate sends a signed-out browser
+ * to sign-in from these paths only, and a sign-in returns only to them.
+ */
+export function isScreenPath(path: string): boolean {
+  return SPA_PATHS.some((route) =>
+    route.endsWith("/*")
+      ? path === route.slice(0, -2) || path.startsWith(route.slice(0, -1))
+      : path === route,
+  );
+}
+
+/** Where vite puts the hashed files index.html loads. */
+const ASSETS = "assets";
+
+/** Vite's content hash before the extension, so a name never stands for other bytes. */
+const HASHED = /-[A-Za-z0-9_-]{8,}\.[a-z0-9]+$/;
+
+/** The only file types the build writes, each with the type it is sent as. Anything else stops the start. */
+const ASSET_TYPES: Readonly<Record<string, string>> = {
+  ".js": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".woff2": "font/woff2",
+  ".woff": "font/woff",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+};
+
+/** An SVG can carry script: opened on its own it loads nothing and runs sandboxed, as a brand SVG does. */
+const SVG_POLICY = "default-src 'none'; sandbox";
+
+type SpaFile = { body: Uint8Array<ArrayBuffer>; type: string };
+
+/** The built SPA, read once at start; index is null when no build was loaded. */
+export type Spa = {
+  index: Uint8Array<ArrayBuffer> | null;
+  assets: ReadonlyMap<string, SpaFile>;
+};
+
+/** No build: every screen path answers 404 once the principal is checked. Tests start from it. */
+export const NO_SPA: Spa = { index: null, assets: new Map() };
+
+/**
+ * Reads what `pnpm --filter @metrics-book/web build` wrote: index.html and the
+ * files in assets/. A request is matched against these names and never joined
+ * onto the folder. A link (the folders included), a type not in ASSET_TYPES
+ * or a name without a content hash stops the start rather than being served.
+ */
+export function loadSpa(folder: string): Spa {
+  const expect = (path: string, kind: "file" | "folder") => {
+    const found = lstatSync(path, { throwIfNoEntry: false });
+    if (found === undefined)
+      throw new Error(
+        `${path} is missing: run pnpm --filter @metrics-book/web build`,
+      );
+    if (kind === "file" ? !found.isFile() : !found.isDirectory())
+      throw new Error(`${path} is not a plain ${kind}`);
+  };
+  const read = (name: string): Uint8Array<ArrayBuffer> => {
+    expect(join(folder, name), "file");
+    return new Uint8Array(readFileSync(join(folder, name)));
+  };
+  expect(folder, "folder");
+  const index = read("index.html");
+  expect(join(folder, ASSETS), "folder");
+  const assets = new Map<string, SpaFile>();
+  for (const name of readdirSync(join(folder, ASSETS))) {
+    const type = ASSET_TYPES[extname(name)];
+    if (type === undefined)
+      throw new Error(
+        `${join(folder, ASSETS, name)} is a type the SPA does not serve`,
+      );
+    if (!HASHED.test(name))
+      throw new Error(
+        `${join(folder, ASSETS, name)} has no content hash in its name`,
+      );
+    assets.set(name, { body: read(join(ASSETS, name)), type });
+  }
+  return { index, assets };
+}
+
+const THEME_HTML = new Map([
+  ["light", '<html data-theme="light"'],
+  ["dark", '<html data-theme="dark" class="dark"'],
+]);
+
+export function indexWithTheme(
+  index: Uint8Array<ArrayBuffer>,
+  theme: unknown,
+): Uint8Array<ArrayBuffer> {
+  const fixed = typeof theme === "string" ? THEME_HTML.get(theme) : undefined;
+  return fixed === undefined
+    ? index
+    : new TextEncoder().encode(
+        new TextDecoder().decode(index).replace(/<html(?=[\s>])/i, fixed),
+      );
+}
+
+export async function personIndex(
+  index: Uint8Array<ArrayBuffer>,
+  id: string,
+  pool: Pool,
+  logger: Logger,
+): Promise<Uint8Array<ArrayBuffer>> {
+  let theme: unknown;
+  try {
+    const { rows } = await pool.query<{ theme: unknown }>(
+      'select theme from "user" where id = $1',
+      [id],
+    );
+    theme = rows[0]?.theme;
+  } catch {
+    logger.warn(
+      "A stored theme could not be read; the page will follow the system theme",
+    );
+    return index;
+  }
+  return indexWithTheme(index, theme);
+}
+
+/**
+ * Screens and assets check their own session, or the explicitly allowed
+ * anonymous door. A dead screen session still redirects to sign-in, so a bad
+ * credential is never rescued by the public demo. Security headers come from
+ * securityHeaders for every response, refusals included.
+ */
+export function spaRoutes(spa: Spa, auth: Auth, logger: Logger): Hono {
+  const routes = new Hono();
+  // Each route checks the session itself: a middleware here would be mounted
+  // on every path of the app, not on these alone.
+  const refusal = async (c: Context, deadGoesToSignIn = false) => {
+    if (inEndedStaticLookup()) return { ended: true };
+    if (
+      auth.anonymous !== null &&
+      anonymousMayReach(c.req.method, c.req.path) &&
+      c.req.header("authorization") === undefined &&
+      getCookie(c, sessionCookieName(auth)) === undefined
+    )
+      return { anonymous: true };
+    const person = await sessionPerson(auth, c.req.raw.headers);
+    if (
+      (person === null || person === "removed") &&
+      inStaticSessionLookup() &&
+      c.req.header("authorization") === undefined
+    ) {
+      const context = await auth.api.impersonationEntry({
+        headers: c.req.raw.headers,
+      });
+      if (context !== null && "ended" in context) return { ended: true };
+    }
+    if (person === null && deadGoesToSignIn)
+      return { response: signInRedirect(c) };
+    if (person === null)
+      return { response: c.json({ error: "unauthorized" }, 401) };
+    if (person === "removed")
+      return { response: c.json({ error: "forbidden" }, 403) };
+    return { person };
+  };
+  for (const path of SPA_PATHS)
+    routes.get(path, async (c) => {
+      const refused = await refusal(c, asksForPage(c));
+      if ("response" in refused) return refused.response;
+      if (spa.index === null) return c.json({ error: "not_found" }, 404);
+      return c.body(
+        "anonymous" in refused || "ended" in refused
+          ? spa.index
+          : await personIndex(
+              spa.index,
+              refused.person.id,
+              auth.deadlinePool,
+              logger,
+            ),
+        200,
+        {
+          "Content-Type": "text/html; charset=utf-8",
+          // Never kept, so Back after a sign-out on a shared computer cannot
+          // show the last person's page. It names the build's hashed assets too.
+          "Cache-Control":
+            "anonymous" in refused ? "public, max-age=60" : "no-store",
+        },
+      );
+    });
+  routes.get(`/${ASSETS}/:name`, async (c) => {
+    const refused = await refusal(c);
+    if ("response" in refused) return refused.response;
+    const file = spa.assets.get(c.req.param("name"));
+    if (file === undefined) return c.json({ error: "not_found" }, 404);
+    return c.body(file.body, 200, {
+      "Content-Type": file.type,
+      "Cache-Control":
+        "anonymous" in refused
+          ? "public, max-age=31536000, immutable"
+          : "private, max-age=31536000, immutable",
+      ...(extname(c.req.param("name")) === ".svg" && {
+        "Content-Security-Policy": SVG_POLICY,
+      }),
+    });
+  });
+  return routes;
+}

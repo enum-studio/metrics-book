@@ -1,0 +1,63 @@
+{
+  "\"build\".\"raw_sample_ecommerce\".\"refunds\"": {
+    "shipping_refund_amount": "DECIMAL(18,4)",
+    "created_at": "TIMESTAMP WITH TIME ZONE",
+    "refund_id": "VARCHAR",
+    "order_id": "VARCHAR",
+    "reason": "VARCHAR",
+    "_dlt_load_id": "VARCHAR",
+    "_dlt_id": "VARCHAR"
+  },
+  "\"build\".\"tpl_ecommerce_intermediate\".\"int_orders_base__calculate_refund_line_amounts\"": {
+    "refund_line_id": "VARCHAR",
+    "refund_id": "VARCHAR",
+    "order_id": "VARCHAR",
+    "order_line_id": "VARCHAR",
+    "refund_created_timestamp": "TIMESTAMP",
+    "refund_created_date": "DATE",
+    "refund_reason": "VARCHAR",
+    "refunded_quantity": "BIGINT",
+    "refund_excl_vat_eur": "DECIMAL(18,4)"
+  },
+  "\"build\".\"tpl_ecommerce_marts\".\"fct_orders_base__order_lines\"": {
+    "order_line_id": "VARCHAR",
+    "order_created_date": "DATE",
+    "is_cancelled_order": "BOOLEAN",
+    "is_sold_item": "BOOLEAN"
+  },
+  "\"build\".\"tpl_ecommerce_marts\".\"fct_orders_base__refund_lines\"": {
+    "refund_line_id": "VARCHAR",
+    "refund_id": "VARCHAR",
+    "order_id": "VARCHAR",
+    "order_line_id": "VARCHAR",
+    "refund_created_timestamp": "TIMESTAMP",
+    "refund_created_date": "DATE",
+    "refund_reason": "VARCHAR",
+    "refunded_quantity": "BIGINT",
+    "refund_excl_vat_eur": "DECIMAL(18,4)",
+    "order_created_date": "DATE",
+    "is_cancelled_order": "BOOLEAN",
+    "is_sold_item": "BOOLEAN"
+  },
+  "\"build\".\"tpl_ecommerce_staging\".\"stg_orders_base__sample_ecommerce_orders\"": {
+    "order_id": "VARCHAR",
+    "is_test_order": "BOOLEAN"
+  },
+  "\"build\".\"tpl_ecommerce_staging\".\"stg_orders_base__sample_ecommerce_refund_lines\"": {
+    "refund_line_id": "VARCHAR",
+    "refund_dlt_id": "VARCHAR",
+    "order_line_id": "VARCHAR",
+    "refunded_quantity": "BIGINT",
+    "refund_incl_vat_eur": "DECIMAL(18,4)",
+    "refund_vat_eur": "DECIMAL(18,4)"
+  },
+  "\"build\".\"tpl_ecommerce_staging\".\"stg_orders_base__sample_ecommerce_refunds\"": {
+    "refund_id": "VARCHAR",
+    "refund_dlt_id": "VARCHAR",
+    "order_id": "VARCHAR",
+    "refund_created_timestamp": "TIMESTAMP",
+    "refund_created_date": "DATE",
+    "refund_reason": "VARCHAR",
+    "shipping_refund_incl_vat_eur": "DECIMAL(18,4)"
+  }
+}

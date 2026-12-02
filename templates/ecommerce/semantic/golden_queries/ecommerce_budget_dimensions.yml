@@ -1,0 +1,28 @@
+- question: Where does a total net sales budget belong when read by country?
+  dataset: ecommerce_sales
+  aql: >-
+    explore { dimensions { dim_ecommerce_high_level__countries.shipping_country_code }
+    measures { plan_total_net_sales_excl_vat }
+    filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }
+  expected: [[null, "31657.6200"]]
+- question: Where does a total orders budget belong when read by channel?
+  dataset: ecommerce_sales
+  aql: >-
+    explore { dimensions { dim_ecommerce_high_level__channels.channel }
+    measures { plan_number_of_orders }
+    filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }
+  expected: [[null, "241.0000"]]
+- question: Where does a total marketing budget belong when read by channel?
+  dataset: ecommerce_marketing
+  aql: >-
+    explore { dimensions { dim_ecommerce_high_level__channels.channel }
+    measures { plan_total_marketing_spend_excl_vat }
+    filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }
+  expected: [[null, "6279.0400"]]
+- question: What is the full 2026 sales budget before the last actual day reaches year end?
+  dataset: ecommerce_sales
+  aql: >-
+    explore { measures { plan_total_net_sales_excl_vat }
+    filters { dim_ecommerce_high_level__dates.calendar_date >= @2026-01-01 and
+    dim_ecommerce_high_level__dates.calendar_date <= @2026-12-31 } }
+  expected: [["419571.7100"]]

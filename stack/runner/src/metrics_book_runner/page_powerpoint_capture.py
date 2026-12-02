@@ -1,0 +1,169 @@
+"""Read authorized page blocks inside the existing confined browser renderer."""
+
+from dataclasses import dataclass
+from typing import Any
+
+from playwright.sync_api import Page
+
+MAX_POWERPOINT_BYTES = 50 * 1024 * 1024
+SECTION_SELECTOR = "main > .block-stack > section"
+
+# Only read the existing DOM. In particular, never follow a CSV link or issue
+# another query: all data belongs to the renderer's already authorized reads.
+CAPTURE_PAGE = """() => {
+  const root = getComputedStyle(document.documentElement);
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 1;
+  const context = canvas.getContext('2d');
+  const color = (role) => {
+    context.clearRect(0, 0, 1, 1);
+    context.fillStyle = root.getPropertyValue('--mb-' + role).trim();
+    context.fillRect(0, 0, 1, 1);
+    return Array.from(context.getImageData(0, 0, 1, 1).data).slice(0, 3)
+      .map(value => value.toString(16).padStart(2, '0')).join('');
+  };
+  const family = (role) => root.getPropertyValue('--font-' + role).trim()
+    .split(',')[0].trim().replace(/^["']|["']$/g, '');
+  const visible = element => element.checkVisibility({
+    opacityProperty: true, visibilityProperty: true,
+  });
+  const text = element => element?.textContent?.trim() ?? '';
+  const box = element => {
+    const rect = element.getBoundingClientRect();
+    return [rect.x, rect.y, rect.width, rect.height];
+  };
+  const cells = block => {
+    const action = block.querySelector('table tbody .data-actions')?.cellIndex;
+    return Array.from(block.querySelectorAll('table tr'))
+      .map(row => Array.from(row.querySelectorAll(':scope > th, :scope > td'))
+        .filter((cell, index) => index !== action).map(text));
+  };
+  const tiles = block => {
+    const found = Array.from(block.querySelectorAll('[data-kpi-tile]'));
+    if (found.some(tile => !tile.querySelector('[data-kpi-value]'))) return [];
+    return found.map(tile => ({
+      label: text(tile.querySelector('p:first-child')),
+      value: text(tile.querySelector('[data-kpi-value]')),
+      change: text(tile.querySelector('[data-kpi-change]')),
+    }));
+  };
+  return {
+    title: text(document.querySelector('main > header h1')),
+    parameter: text(document.querySelector('[data-parameter-title]')),
+    filter_summary: text(document.querySelector('[data-export-filters]')),
+    scale: window.devicePixelRatio,
+    text_font: family('text'), display_font: family('display'),
+    ink: color('ink'), surface: color('surface'), accent: color('accent'),
+    sections: Array.from(document.querySelectorAll('main > .block-stack > section'))
+      .map((section, index) => ({
+        index, visible: visible(section),
+        title: text(section.querySelector(':scope > h2')),
+        blocks: Array.from(section.querySelectorAll(':scope > div > [data-block]'))
+          .map((block, index) => ({
+            index, visible: visible(block),
+            kind: block.getAttribute('data-block'), box: box(block),
+            cells: cells(block), tiles: tiles(block),
+            more_rows: Array.from(block.querySelectorAll('button'))
+              .some(button => text(button) === 'Next' && !button.disabled),
+            csv: block.querySelector('a[download]')?.getAttribute('href') ?? '',
+          })).filter(block => block.visible),
+      })).filter(section => section.visible),
+  };
+}"""
+
+
+@dataclass(frozen=True)
+class Look:
+    text_font: str
+    display_font: str
+    ink: str
+    surface: str
+    accent: str
+
+
+@dataclass(frozen=True)
+class Tile:
+    label: str
+    value: str
+    change: str
+
+
+@dataclass(frozen=True)
+class Block:
+    kind: str
+    box: tuple[float, float, float, float]
+    cells: tuple[tuple[str, ...], ...] = ()
+    tiles: tuple[Tile, ...] = ()
+    png: bytes = b""
+    more_rows: bool = False
+    csv: str = ""
+
+
+@dataclass(frozen=True)
+class Section:
+    title: str
+    blocks: tuple[Block, ...]
+
+
+@dataclass(frozen=True)
+class RenderedPage:
+    title: str
+    look: Look
+    sections: tuple[Section, ...]
+    parameter: str = ""
+    filter_summary: str = ""
+
+
+def capture_page(page: Page) -> RenderedPage:
+    """Read only visible settled blocks, taking PNGs at device scale 2."""
+    page.evaluate("document.fonts.ready")
+    document: dict[str, Any] = page.evaluate(CAPTURE_PAGE)
+    if document["scale"] != 2:
+        raise ValueError("powerpoint_requires_2x")
+    sections: list[Section] = []
+    image_bytes = 0
+    for section in document["sections"]:
+        blocks: list[Block] = []
+        elements = (
+            page.locator(SECTION_SELECTOR)
+            .nth(section["index"])
+            .locator(":scope > div > [data-block]")
+        )
+        for block in section["blocks"]:
+            native = (block["kind"] == "table" and block["cells"]) or (
+                block["kind"] == "kpi_tiles" and block["tiles"]
+            )
+            png = (
+                b""
+                if native
+                else elements.nth(block["index"]).screenshot(
+                    type="png", animations="disabled", scale="device"
+                )
+            )
+            image_bytes += len(png)
+            if image_bytes > MAX_POWERPOINT_BYTES:
+                raise ValueError("too_large")
+            blocks.append(
+                Block(
+                    kind=block["kind"],
+                    box=tuple(block["box"]),
+                    cells=tuple(tuple(row) for row in block["cells"]),
+                    tiles=tuple(Tile(**tile) for tile in block["tiles"]),
+                    png=png,
+                    more_rows=block["more_rows"],
+                    csv=block["csv"],
+                )
+            )
+        sections.append(Section(section["title"], tuple(blocks)))
+    return RenderedPage(
+        document["title"],
+        Look(
+            *(
+                document[key]
+                for key in ("text_font", "display_font", "ink", "surface", "accent")
+            )
+        ),
+        tuple(sections),
+        document["parameter"],
+        document["filter_summary"],
+    )

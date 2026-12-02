@@ -1,0 +1,38 @@
+import { Link } from "@tanstack/react-router";
+import type { PageFamily } from "./data";
+
+/**
+ * The pages of one family as tabs under the header: the parent's own content
+ * first, then its sub pages. On a phone the row scrolls sideways on its own,
+ * with no scrollbar, and the page itself never does. The bottom rule is a
+ * one-pixel background line in the border role, painted under the tabs, so
+ * the open tab's line covers it and is not clipped by the scrolling box.
+ */
+export function PageTabs({
+  family,
+  open,
+}: {
+  family: PageFamily;
+  open: string;
+}) {
+  return (
+    <nav
+      aria-label={`Pages in ${family.title}`}
+      className="tabs mb-3 max-w-full flex-nowrap gap-x-1 overflow-x-auto overscroll-x-contain border-b-0 bg-[linear-gradient(var(--mb-border),var(--mb-border))] bg-[length:100%_1px] bg-bottom bg-no-repeat [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+    >
+      {family.tabs.map((tab) => (
+        <Link
+          key={tab.path}
+          to="/pages/$"
+          params={{ _splat: tab.path }}
+          className="tab mb-0 shrink-0 px-3 py-2.5 whitespace-nowrap no-underline"
+          aria-current={tab.path === open ? "page" : undefined}
+          activeOptions={{ exact: true }}
+          activeProps={{}}
+        >
+          {tab.tab}
+        </Link>
+      ))}
+    </nav>
+  );
+}

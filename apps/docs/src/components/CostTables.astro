@@ -1,0 +1,52 @@
+---
+// One table per case. All figures come from src/lib/costs.ts; CostPrices.astro lists every price with its source.
+import { results, snowflakeHours, tibScannedPerDay } from "../lib/costs";
+
+const usd = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
+const hours = (n: number) => `${String(n)} ${n === 1 ? "hour" : "hours"}`;
+---
+
+{
+  results.map((r) => (
+    <>
+      <h3>{r.case.name}</h3>
+      <p>
+        {r.case.data_tb >= 1 ? `${String(r.case.data_tb)} TB` : `${String(r.case.data_tb * 1000)} GB`} of
+        data. dbt runs {hours(r.case.dbt_hours_per_day)} a day. Agents, reports and people ask{" "}
+        {r.case.queries_per_day.toLocaleString("en-US")} queries a day, each scanning{" "}
+        {String(r.case.gib_scanned_per_query)} GiB on BigQuery and keeping a warehouse busy for{" "}
+        {String(r.case.seconds_per_query)} seconds: {tibScannedPerDay(r.case).toFixed(1)} TiB scanned a day, dbt
+        included, and {r.case.snowflake_size.startsWith("X") ? "an" : "a"} {r.case.snowflake_size} Snowflake warehouse awake {snowflakeHours(r.case).awake.toFixed(1)} hours a
+        day. The server needs {String(r.need.cores)} cores, {r.need.ram_gb.toFixed(0)} GB of memory and{" "}
+        {r.need.disk_gb.toFixed(0)} GB of disk.
+      </p>
+      <table>
+        <thead>
+          <tr>
+            <th>Option</th>
+            <th>What you pay for</th>
+            <th>Per month</th>
+            <th>Times the cheapest server</th>
+          </tr>
+        </thead>
+        <tbody>
+          {r.options.map((o) => (
+            <tr>
+              <td>{o.name}</td>
+              <td>
+                {o.lines.map((l, i) => (
+                  <>
+                    {i > 0 && "; "}
+                    <a href={l.source_url}>{l.what}</a>: {usd(l.usd)}
+                  </>
+                ))}
+              </td>
+              <td>{usd(o.monthly_usd)}</td>
+              <td>{(o.monthly_usd / r.cheapest_vm_usd).toFixed(1)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </>
+  ))
+}

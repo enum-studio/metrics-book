@@ -1,0 +1,138 @@
+import { act, type ReactElement } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, expect, it } from "vitest";
+import { ApiError } from "../api/client";
+import { EmptyState, ErrorState, Loading, RefusalState } from "./states";
+import { Refused } from "../admin/ui";
+
+Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+afterEach(() => {
+  document.body.replaceChildren();
+});
+
+function show(element: ReactElement) {
+  act(() => {
+    createRoot(document.body.appendChild(document.createElement("div"))).render(
+      element,
+    );
+  });
+  return document.body;
+}
+
+it("names what is empty and the one thing to do", () => {
+  const body = show(
+    <EmptyState title="No pages">Add one to shell.yml.</EmptyState>,
+  );
+  expect(body.querySelector("[data-empty-state]")?.textContent).toContain(
+    "Add one to shell.yml.",
+  );
+});
+
+it("says what is loading", () => {
+  const body = show(<Loading what="the rail" />);
+  expect(body.querySelector("[data-loading]")?.textContent).toBe(
+    "Loading the rail",
+  );
+});
+
+it("says what went wrong as an alert", () => {
+  const body = show(
+    <ErrorState error={new ApiError(500, "unknown", "The shell failed.")} />,
+  );
+  expect(body.querySelector("[role=alert]")?.textContent).toContain(
+    "The shell failed.",
+  );
+});
+
+it("gives a refusal's rule and the suggestion that would pass", () => {
+  const body = show(
+    <RefusalState
+      error={
+        new ApiError(
+          403,
+          "forbidden",
+          "You cannot read this metric.",
+          undefined,
+          undefined,
+          {
+            field: "metric",
+            value: "orders",
+            rule: "Badges follow the metric's access.",
+            suggestion: "Ask an admin for the sales role.",
+          },
+        )
+      }
+    />,
+  );
+  const refusal = body.querySelector("[data-refusal]");
+  expect(refusal?.getAttribute("role")).toBe("alert");
+  expect(refusal?.textContent).toContain("Badges follow the metric's access.");
+  expect(refusal?.textContent).toContain("Ask an admin for the sales role.");
+});
+
+it("shows the demo retry window and retries the current search in place", () => {
+  let retries = 0;
+  const body = show(
+    <ErrorState
+      error={new ApiError(429, "demo_rate_limited", "Busy", undefined, 12)}
+      retry={() => {
+        retries++;
+      }}
+    />,
+  );
+  expect(body.querySelector("h2")?.textContent).toBe("Demo temporarily busy");
+  expect(body.querySelector("[role=alert]")?.textContent).toContain(
+    "Try again in 12 seconds.",
+  );
+  body.querySelector("button")?.click();
+  expect(retries).toBe(1);
+});
+
+it("tells a demo visitor how long to wait instead of a code or a sign-in", () => {
+  const body = show(
+    <Refused
+      error={
+        new ApiError(
+          429,
+          "demo_busy",
+          "The public demo is busy. Retry shortly.",
+          undefined,
+          2,
+          {
+            field: "anonymous_requests",
+            value: 21,
+            rule: "At most 20 requests wait.",
+            suggestion:
+              "Wait 2 seconds; a signed-in caller from a clean address is outside demo limits.",
+          },
+        )
+      }
+    />,
+  );
+  const alert = body.querySelector("[role=alert]");
+  expect(alert?.textContent).toBe(
+    "The demo is temporarily busy.Try again in 2 seconds.",
+  );
+  expect(alert?.querySelector("code")).toBeNull();
+});
+
+it("treats the demo's disk guard as a wait, not a fault", () => {
+  const body = show(
+    <ErrorState
+      error={
+        new ApiError(
+          503,
+          "demo_disk_low",
+          "The public demo is busy. Retry shortly.",
+          undefined,
+          2,
+        )
+      }
+    />,
+  );
+  expect(body.querySelector("h2")?.textContent).toBe("Demo temporarily busy");
+  expect(body.querySelector("[role=alert]")?.textContent).toContain(
+    "Try again in 2 seconds.",
+  );
+  expect(body.querySelector("code")).toBeNull();
+});

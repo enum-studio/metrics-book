@@ -1,0 +1,55 @@
+# The layer's config, merged into each model below (docs/standards/sql.md, Layers).
+anchors:
+  - &layer
+    meta:
+      &layer_meta {
+        metrics_book: { profile_every_hours: 24, profile_on_publish: true },
+      }
+    materialized: view
+    tags: ["template:ecommerce"]
+
+models:
+  - name: stg_stores_base__store_visits
+    description: |
+      ### Description
+      One row per day and store, containing the number of visits recorded at the store
+      entrance.
+
+      ### Transformation purpose
+      - **Pipeline layer**: Staging contract
+      - **Transformation objectives**: Give the downstream models a shared set of fields and types
+      - **Pipeline position**: Takes rows from registered source fillers. Read by `fct_stores_base__daily_store_visits` for store traffic.
+
+      ### Key business logic
+      - **Main transformations**: Keep the declared fields from every registered filler and append their rows
+      - **Business rules implemented**: No filtering or deduplication here
+      - **Edge cases**: With no registered filler, the contract has no rows. A missing row is not an observed zero. For conversion, compare with order counts at the same store and day grain.
+
+      ### Context
+      - **Key stakeholders**: Analysts and engineers mapping new source data or tracing a record into the marts
+    config:
+      <<: *layer
+      contract: { enforced: true }
+      meta:
+        {
+          staging_contract: true,
+          metrics_book: { profile_every_hours: 24, profile_on_publish: true },
+          labels: [site],
+        }
+    columns:
+      - name: daily_store_visits_sk
+        data_type: string
+        description: Unique key for one day of visits to one store.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - unique
+          - not_null
+      - name: store_visit_date
+        data_type: date
+        description: The UTC day of the visits.
+      - name: location_id
+        data_type: string
+        description: Unique ID for the store, the same one its orders carry as their location.
+      - name: store_visits
+        data_type: bigint
+        description: How many people came into the store, counted at the door.

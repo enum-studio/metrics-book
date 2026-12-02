@@ -1,0 +1,812 @@
+import contextlib
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+
+def test_preview_failure_does_not_fail_a_published_chain(
+    job_project, warehouse, monkeypatch
+) -> None:
+    import shutil
+
+    from metrics_book_runner.cli import execute
+
+    source = Path(__file__).parent / "fixtures/pipelines/fixture_orders"
+    shutil.copytree(source, job_project.root / "pipelines/fixture_orders")
+    apps = job_project.root / "semantic/apps"
+    apps.mkdir(parents=True)
+    (apps / "sample.html").write_text(
+        '<html><head><meta name="description" content="Sample report">'
+        "</head><body>Sample</body></html>"
+    )
+    (apps / "_meta.yaml").write_text(
+        "apps:\n  sample.html:\n    audience: [viewer]\n    owner: data@example.com\n"
+    )
+    monkeypatch.delenv("REPORT_PREVIEW_API_URL", raising=False)
+    outcome = execute(job_project, "chain", trigger="manual", arguments={})
+    assert outcome.status == "passed", outcome.error
+    import os
+
+    import psycopg
+
+    with psycopg.connect(os.environ["DATABASE_URL"]) as connection:
+        assert connection.execute(
+            "select status from run_step where run_id=%s and kind='preview'",
+            (outcome.run_id,),
+        ).fetchall() == [("failed",)]
+        assert connection.execute(
+            "select status from run_step where run_id=%s and kind='publish'",
+            (outcome.run_id,),
+        ).fetchall() == [("passed",)]
+
+
+@pytest.mark.parametrize(
+    ("brand", "shot"),
+    [
+        ({"modes": ["dark"]}, ["dark"]),
+        ({"modes": ["light"]}, ["light"]),
+        ({}, ["light", "dark"]),
+    ],
+)
+def test_the_shooting_loop_renders_only_the_offered_modes(
+    brand: dict[str, object], shot: list[str], monkeypatch, tmp_path: Path
+) -> None:
+    from metrics_book_runner.jobs import report_previews
+
+    rendered: list[str] = []
+    steps: list[str] = []
+
+    class Connection:
+        def execute(self, *arguments: object) -> "Connection":
+            return self
+
+        def fetchone(self) -> tuple[str]:
+            return ("a" * 40,)
+
+        @contextlib.contextmanager
+        def transaction(self):
+            yield
+
+    context = SimpleNamespace(
+        project=SimpleNamespace(
+            root=tmp_path,
+            stack=SimpleNamespace(report_previews=True, brand=brand),
+        ),
+        connection=Connection(),
+        run_id=1,
+        git_sha="a" * 40,
+        record_step=lambda name, kind, **detail: steps.append(
+            f"{name}:{detail['status']}"
+        ),
+    )
+    monkeypatch.setenv("REPORT_PREVIEW_API_URL", "http://api.example")
+    monkeypatch.setenv("PUBLIC_BASE_URL", "http://public.example")
+    monkeypatch.setenv("REPORT_PREVIEW_ASSETS_URI", f"file://{tmp_path}")
+    monkeypatch.setenv("REPORT_PREVIEW_PRIVATE_JWK", "{}")
+    monkeypatch.setattr(
+        report_previews,
+        "report_catalog",
+        lambda root: [{"path": "sample.html", "audience": ["viewer"], "datasets": []}],
+    )
+    monkeypatch.setattr(report_previews, "parse_private_jwk", lambda jwk: object())
+    monkeypatch.setattr(report_previews, "confirm_api_sha", lambda *a, **k: None)
+    monkeypatch.setattr(report_previews, "token_for", lambda *a: "token")
+    monkeypatch.setattr(
+        report_previews,
+        "render_batch_child",
+        lambda api, token, targets, *a, **k: (
+            rendered.append(target["theme"]) or b"png" for target in targets
+        ),
+    )
+    monkeypatch.setattr(report_previews, "report", lambda *a: None)
+
+    report_previews.run(context)
+
+    assert rendered == shot
+    assert steps == ["report_preview:passed"] * len(shot)
+
+
+def test_page_preview_allowlist_is_exact(tmp_path: Path) -> None:
+    from metrics_book_runner.jobs.report_previews import BrowserRequests
+
+    (tmp_path / "lock.json").write_text("[]")
+    policy = BrowserRequests("http://api", "test-token", tmp_path, kind="page")
+    for path in (
+        "/page-preview",
+        "/report-preview-frame",
+        "/page-preview/assets/page-12345678.js",
+        "/page-preview/assets/page-12345678.css",
+        "/brand/brand.json",
+        "/brand/look.css",
+        "/brand/palette.css",
+        "/brand/fonts/body-regular.woff2",
+        "/brand/fonts/body-700.woff",
+        "/brand/fonts/body-regular.ttf",
+        "/brand/fonts/body-bold-italic.otf",
+        "/page-preview/assets/body-12345678.woff2",
+        "/api/v1/catalog/tree",
+        "/api/v1/datasets/orders",
+        "/api/v1/query-results/12345678-1234-1234-1234-123456789abc",
+        "/api/v1/pages/sales/overview",
+        "/api/v1/metrics/orders.net_sales",
+        # The equation and metric card blocks read a project metric by its id.
+        "/api/v1/metrics/metric:orders.net_sales",
+        "/api/v1/records/annotation",
+        "/api/v1/alerts",
+    ):
+        assert policy.allowed("GET", path), path
+        assert not policy.allowed("POST", path), path
+    report = BrowserRequests("http://api", "test-token", tmp_path)
+    assert not report.allowed("GET", "/api/v1/alerts")
+    assert not policy.allowed("GET", "/api/v1/alerts/net_sales_down")
+    for path in (
+        "/report-preview",
+        "/report-preview/assets/report-12345678.js",
+        "/api/v1/reports/sales.html",
+        "/api/v1/reports/sales.html/definition",
+    ):
+        assert report.allowed("GET", path), path
+        assert not policy.allowed("GET", path), path
+    assert not report.allowed("GET", "/page-preview")
+    assert not report.allowed("GET", "/api/v1/catalog/tree")
+    for path in (
+        "/api/v1/shell",
+        "/api/v1/me",
+        "/api/v1/me/preferences",
+        "/api/v1/admin/people",
+        "/page-preview/assets/../secret.js",
+        "/api/v1/pages/a/../b",
+        "/api/v1/pages/overview/preview",
+        "/api/v1/pages/.",
+        "/api/v1/pages/a//b",
+        "/api/v1/metrics/a/values",
+        "/api/v1/metrics/metric:orders.net_sales/values",
+        "/api/v1/metrics/metric:orders.net_sales/owners",
+        "/api/v1/metrics/metric:metric:orders.net_sales",
+        "/api/v1/metrics/template:ecommerce/metric:orders.net_sales",
+        "/api/v1/records/annotation/history",
+        "/page-preview/extra",
+    ):
+        assert not policy.allowed("GET", path), path
+
+
+@pytest.mark.parametrize(
+    ("named", "aborted"),
+    [(["orders"], False), (["orders", "margins"], True)],
+)
+def test_page_preview_aborts_an_alerts_answer_naming_an_undeclared_dataset(
+    tmp_path: Path, named: list[str], aborted: bool
+) -> None:
+    from metrics_book_runner.jobs.report_previews import BrowserRequests
+
+    (tmp_path / "lock.json").write_text("[]")
+    policy = BrowserRequests(
+        "http://api", "test-token", tmp_path, ("orders",), kind="page"
+    )
+    calls: list[str] = []
+    answer = {"alerts": [{"metric": {"metric": "n", "dataset": d}} for d in named]}
+    response = SimpleNamespace(
+        status=200,
+        headers={},
+        json=lambda: answer,
+        dispose=lambda: calls.append("dispose"),
+    )
+    route = SimpleNamespace(
+        request=SimpleNamespace(
+            url="http://api/api/v1/alerts?rules=a,b",
+            method="GET",
+            headers={},
+            post_data=None,
+        ),
+        fetch=lambda **_: response,
+        abort=lambda: calls.append("abort"),
+        fulfill=lambda **_: calls.append("fulfill"),
+    )
+    policy.handle(route)
+    if aborted:
+        assert calls == ["dispose", "abort"]
+        assert policy.last_failure == "preview_dataset_undeclared"
+    else:
+        assert calls == ["fulfill", "dispose"]
+        assert policy.last_failure is None
+
+
+def test_page_targets_keep_all_pages_and_only_the_accounts_roles() -> None:
+    from metrics_book_runner.jobs.report_previews import entity_path, page_targets
+
+    pages = {
+        "pages": [
+            {
+                "path": "overview",
+                "parameter": None,
+                "audience": "everyone",
+                "sections": [
+                    {
+                        "blocks": [
+                            {
+                                "notice": {
+                                    "metric": {"metric": "sales", "dataset": "orders"}
+                                }
+                            },
+                            {"alerts": {"rules": ["refunds_up", "unknown_rule"]}},
+                            {"custom": {"script": "drawing", "datasets": ["sales"]}},
+                        ]
+                    }
+                ],
+            },
+            {
+                "path": "customers/[customer]",
+                "parameter": "customer",
+                "dimension": "customers.customer",
+                "audience": ["viewer", "finance_viewer"],
+                "sections": [],
+            },
+            {
+                "path": "private",
+                "parameter": None,
+                "audience": ["admin"],
+                "sections": [],
+            },
+        ],
+        "alert_rules": [
+            {"name": "refunds_up", "metric": {"metric": "count", "dataset": "refunds"}},
+            {"name": "elsewhere", "metric": {"metric": "count", "dataset": "margins"}},
+        ],
+    }
+    targets = page_targets(pages, ["viewer"])
+    assert [(p["path"], p["audience"]) for p in targets] == [
+        ("overview", ["viewer"]),
+        ("customers/[customer]", ["viewer"]),
+        ("private", []),
+    ]
+    # A rule the page names adds its dataset; a rule it does not name adds nothing.
+    assert targets[0]["datasets"] == ["orders", "refunds", "sales"]
+    assert targets[0]["alert_rules"] == ["refunds_up"]
+    assert entity_path(targets[0], {"result": {"records": []}}) == "overview"
+    assert (
+        entity_path(targets[1], {"result": {"records": [["A-1"], ["Z-9"]]}})
+        == "customers/A-1"
+    )
+    assert entity_path(targets[1], {"result": {"records": []}}) is None
+    assert (
+        entity_path(targets[1], {"result": {"records": [["A customer"]]}})
+        == "customers/A customer"
+    )
+
+
+def test_sub_page_targets_render_only_roles_its_parent_admits_too() -> None:
+    from metrics_book_runner.jobs.report_previews import page_targets
+
+    def page(path: str, audience: object, parent: str | None = None) -> object:
+        return {
+            "path": path,
+            "parent": parent,
+            "parameter": None,
+            "audience": audience,
+            "sections": [],
+        }
+
+    catalog = {
+        "pages": [
+            page("profit", ["finance_viewer"]),
+            page("profit/by-market", ["viewer", "finance_viewer"], "profit"),
+            page("profit/bridge", "everyone", "profit"),
+            page("open", "everyone"),
+            page("open/detail", ["viewer"], "open"),
+        ]
+    }
+    targets = page_targets(catalog, ["viewer", "finance_viewer"])
+    assert {p["path"]: p["audience"] for p in targets} == {
+        "profit": ["finance_viewer"],
+        "profit/by-market": ["finance_viewer"],
+        "profit/bridge": ["finance_viewer"],
+        "open": ["viewer", "finance_viewer"],
+        "open/detail": ["viewer"],
+    }
+
+
+def test_expired_page_entity_budget_refuses_before_opening_the_api() -> None:
+    from metrics_book_runner.jobs.report_previews import page_entity
+
+    with pytest.raises(ValueError, match="preview_budget_exhausted"):
+        page_entity(
+            "http://api.invalid",
+            "test-token",
+            {"parameter": "customer", "dimension": "customers.customer"},
+            deadline=0,
+        )
+
+
+@pytest.mark.parametrize(
+    "value", ["a/b", "a\\b", ".", "..", "a\x00b", "a\nb", "a\x7fb", "a\x85b"]
+)
+def test_entity_preview_refuses_values_that_are_not_one_path_segment(
+    value: str,
+) -> None:
+    from metrics_book_runner.jobs.report_previews import entity_path
+
+    with pytest.raises(ValueError, match="preview_entity_invalid"):
+        entity_path(
+            {"path": "customers/[customer]", "parameter": "customer"},
+            {"result": {"records": [[value]]}},
+        )
+
+
+@pytest.mark.parametrize("uses_blocks", [True, False])
+def test_page_entity_uses_declared_dataset_and_requests_first_value_ascending(
+    uses_blocks: bool,
+) -> None:
+    import json
+    import threading
+    import time
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    from metrics_book_runner.jobs.report_previews import page_entity
+
+    reads: list[str] = []
+    queries: list[dict[str, object]] = []
+
+    class Answer(BaseHTTPRequestHandler):
+        def log_message(self, format: str, *args: object) -> None:
+            pass
+
+        def do_GET(self) -> None:
+            reads.append(self.path)
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(
+                json.dumps(
+                    {
+                        "dimensions": [{"name": "customers.customer"}]
+                        if self.path.endswith("/orders")
+                        else [],
+                        "models": [],
+                    }
+                ).encode()
+            )
+
+        def do_POST(self) -> None:
+            queries.append(
+                json.loads(self.rfile.read(int(self.headers["content-length"])))
+            )
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b'{"result":{"records":[["A customer"]]}}')
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Answer)
+    thread = threading.Thread(target=server.serve_forever)
+    thread.start()
+    try:
+        path = page_entity(
+            f"http://127.0.0.1:{server.server_port}",
+            "test-token",
+            {
+                "path": "customers/[customer]",
+                "parameter": "customer",
+                "dimension": "customers.customer",
+                "datasets": ["other", "orders"] if uses_blocks else [],
+                **({} if uses_blocks else {"entity_datasets": ["other", "orders"]}),
+            },
+            deadline=time.monotonic() + 30,
+        )
+        assert path == "customers/A customer"
+        assert reads == ["/api/v1/datasets/other", "/api/v1/datasets/orders"]
+        assert queries == [
+            {
+                "dataset": "orders",
+                "aql": (
+                    "explore { dimensions { value: customers.customer } "
+                    "sorts { value asc } }"
+                ),
+                "limit": 1,
+                "page_size": 1,
+            }
+        ]
+    finally:
+        server.shutdown()
+        thread.join()
+        server.server_close()
+
+
+def test_template_funnel_renders_through_the_preview_renderer(
+    preview_stack, image_render_child, tmp_path: Path
+) -> None:
+    from metrics_book_runner.jobs.report_previews import decoded_png, token_for
+
+    origin = str(preview_stack["origin"])
+    root = Path(__file__).resolve().parents[4]
+    png = image_render_child(
+        origin,
+        token_for(origin, origin, preview_stack["key"], "viewer"),
+        "fixtures/ecommerce/site/funnel.html",
+        "light",
+        root / ".metrics_book/state/preview-assets",
+        datasets=("ecommerce_site",),
+    )
+    decoded_png(png)
+    (tmp_path / "funnel.png").write_bytes(png)
+
+
+def test_custom_page_preview_admits_only_the_existing_constant_frame(
+    tmp_path: Path,
+) -> None:
+    from metrics_book_runner.jobs.report_previews import BrowserRequests
+
+    (tmp_path / "lock.json").write_text("[]")
+    policy = BrowserRequests("http://api", "test-token", tmp_path, kind="page")
+    assert policy.allowed("GET", "/report-preview-frame")
+    for path in ("/report-frame", "/report-preview", "/api/v1/actions/add_note"):
+        assert not policy.allowed("GET", path)
+        assert not policy.allowed("POST", path)
+
+
+@pytest.mark.parametrize(
+    "payload", [b"", b"null", b"[]", b'{"code":[]}', b'{"code":"unknown"}']
+)
+def test_batch_frame_refuses_invalid_child_results(
+    payload: bytes, tmp_path: Path
+) -> None:
+    from metrics_book_runner.jobs.report_previews import frame_result
+
+    with pytest.raises(ValueError, match="preview_render_failed"):
+        frame_result(payload, "synthetic-token", "http://api", tmp_path)
+
+
+def test_batch_frames_decode_each_png_and_redact_blocked_tokens(tmp_path: Path) -> None:
+    import io
+    import json
+
+    from PIL import Image
+
+    from metrics_book_runner.jobs.report_previews import (
+        BlockedRequestError,
+        frame_result,
+    )
+
+    (tmp_path / "lock.json").write_text("[]")
+    output = io.BytesIO()
+    Image.new("RGB", (1280, 800), "white").save(output, format="PNG")
+    png = output.getvalue()
+    assert frame_result(png, "synthetic-token", "http://api", tmp_path) == png
+    with pytest.raises(ValueError, match="preview_png_trailing_bytes"):
+        frame_result(png + b"trailing", "synthetic-token", "http://api", tmp_path)
+    refused = frame_result(
+        json.dumps({"blocked_url": "https://blocked.invalid/synthetic-token"}).encode(),
+        "synthetic-token",
+        "http://api",
+        tmp_path,
+    )
+    assert isinstance(refused, BlockedRequestError)
+    assert refused.url == "https://blocked.invalid/[redacted]"
+    assert "synthetic-token" not in str(refused)
+
+
+@pytest.mark.parametrize("output_format", ["pdf", "pptx"])
+def test_single_export_result_preserves_binary_format_validation(
+    tmp_path: Path, output_format: str
+) -> None:
+    import io
+    import zipfile
+
+    from metrics_book_runner.jobs.report_previews import frame_result
+
+    if output_format == "pdf":
+        output = b"%PDF-1.7\n%%EOF\n"
+        invalid = b"%PDF-1.7\ntruncated"
+    else:
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as archive:
+            archive.writestr("[Content_Types].xml", "types")
+            archive.writestr("ppt/presentation.xml", "presentation")
+        output = buffer.getvalue()
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as archive:
+            archive.writestr("[Content_Types].xml", "types")
+        invalid = buffer.getvalue()
+    assert (
+        frame_result(output, "synthetic-token", "http://api", tmp_path, output_format)
+        == output
+    )
+    with pytest.raises(ValueError, match="preview_render_failed"):
+        frame_result(invalid, "synthetic-token", "http://api", tmp_path, output_format)
+    with pytest.raises(ValueError, match="preview_render_failed"):
+        frame_result(output, "synthetic-token", "http://api", tmp_path)
+
+
+def test_offscreen_drawings_restore_scroll_after_paint_and_timeout() -> None:
+    from playwright.sync_api import TimeoutError as BrowserTimeout
+    from playwright.sync_api import sync_playwright
+
+    from metrics_book_runner.jobs.report_previews import expose_page_drawings
+
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        try:
+            for complete in (True, False):
+                page = browser.new_page(viewport={"width": 640, "height": 480})
+                page.set_content(
+                    '<body style="height:3000px"><div id="drawings" '
+                    'style="margin-top:800px;height:250px;overflow:auto"></div></body>'
+                )
+                page.evaluate(
+                    """complete => {
+                      window.painted = [];
+                      const host = document.querySelector("#drawings");
+                      const frames = [];
+                      addEventListener("message", event => {
+                        const id = frames.findIndex(
+                          f => f.contentWindow === event.source
+                        );
+                        if (id < 0 || event.data !== "painted") return;
+                        window.painted.push(id);
+                        if (id === 0 || complete)
+                          frames[id].dataset.customSettled = "passed";
+                        if (frames.every(f => f.dataset.customSettled === "passed"))
+                          document.body.dataset.pageSettled = "passed";
+                      });
+                      for (let i=0; i<2; i++) {
+                        const frame = document.createElement("iframe");
+                        frame.style.cssText =
+                          "display:block;margin-top:650px;height:100px";
+                        frame.dataset.customSettled = "pending";
+                        frame.sandbox = "allow-scripts";
+                        frame.srcdoc = "<script>onload=()=>{" +
+                          "const raf = requestAnimationFrame; " +
+                          "raf(()=>raf(()=>parent.postMessage('painted','*')))" +
+                          "}</script>";
+                        frames.push(frame);
+                        host.append(frame);
+                      }
+                      window.scrollTo(0, 27);
+                      host.scrollTop = 38;
+                    }""",
+                    complete,
+                )
+                scroll = "() => [scrollY, document.querySelector('body>div').scrollTop]"
+                assert page.evaluate(scroll) == [27, 38]
+                with (
+                    contextlib.nullcontext()
+                    if complete
+                    else pytest.raises(BrowserTimeout),
+                    expose_page_drawings(page),
+                ):
+                    page.locator('body[data-page-settled="passed"]').wait_for(
+                        timeout=3000
+                    )
+                assert page.evaluate("window.painted") == [0, 1]
+                assert page.evaluate(scroll) == [27, 38]
+                page.close()
+        finally:
+            browser.close()
+
+
+def test_batch_child_reuses_browser_and_isolates_contexts(tmp_path: Path) -> None:
+    import sys
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from urllib.parse import parse_qs, urlsplit
+
+    from playwright.sync_api import Browser, BrowserContext, BrowserType
+
+    from metrics_book_runner.jobs.report_previews import frame_result, render_targets
+
+    (tmp_path / "lock.json").write_text("[]")
+    observations: list[str] = []
+    lifecycle: list[str] = []
+    watched = {
+        BrowserType.launch.__code__: "launch",
+        Browser.new_context.__code__: "context",
+        BrowserContext.close.__code__: "close",
+    }
+
+    def observe(frame, event, argument):
+        if event == "call" and frame.f_code in watched:
+            lifecycle.append(watched[frame.f_code])
+
+    class Host(BaseHTTPRequestHandler):
+        def log_message(self, format: str, *args: object) -> None:
+            pass
+
+        def do_GET(self) -> None:
+            path = parse_qs(urlsplit(self.path).query)["path"][0]
+            observations.append(path)
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(
+                (
+                    '<body><script>const clean=!localStorage.getItem("previous") '
+                    '&& !sessionStorage.getItem("previous") && !document.cookie;'
+                    'localStorage.setItem("previous","yes");'
+                    'sessionStorage.setItem("previous","yes");document.cookie="previous=yes";'
+                    'document.body.dataset.pageSettled=clean?"passed":"failed";'
+                    + ('throw new Error("page failure");' if path == "failed" else "")
+                    + "</script></body>"
+                ).encode()
+            )
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Host)
+    thread = threading.Thread(target=server.serve_forever)
+    thread.start()
+    previous_profile = sys.getprofile()
+    try:
+        sys.setprofile(observe)
+        with contextlib.closing(
+            render_targets(
+                f"http://127.0.0.1:{server.server_port}",
+                "synthetic-token",
+                [
+                    {"path": path, "theme": "light", "datasets": [], "kind": "page"}
+                    for path in ("first", "failed", "last", "again")
+                ],
+                tmp_path,
+            )
+        ) as results:
+            answers = [
+                frame_result(
+                    result,
+                    "synthetic-token",
+                    f"http://127.0.0.1:{server.server_port}",
+                    tmp_path,
+                )
+                for result in results
+            ]
+        assert len(answers) == 4
+        assert isinstance(answers[0], bytes)
+        assert str(answers[1]) == "preview_script_failed"
+        assert all(isinstance(answer, bytes) for answer in answers[2:])
+        assert observations == ["first", "failed", "last", "again"]
+        assert lifecycle == ["launch"] + ["context", "close"] * 4
+    finally:
+        sys.setprofile(previous_profile)
+        server.shutdown()
+        thread.join()
+        server.server_close()
+
+
+def test_role_batch_keeps_rendering_after_a_failed_target(
+    preview_stack, image_render_child
+) -> None:
+    from metrics_book_runner.jobs.report_previews import render_batch_child, token_for
+
+    origin = str(preview_stack["origin"])
+    token = token_for(origin, origin, preview_stack["key"], "viewer")
+    allowed = ["ecommerce_customers", "ecommerce_profit", "ecommerce_sales"]
+    targets = [
+        {
+            "path": "management/overview",
+            "theme": theme,
+            "kind": "page",
+            "datasets": datasets,
+            "alert_rules": ["net_sales_down"],
+        }
+        for theme, datasets in (
+            ("light", allowed),
+            ("dark", []),
+            ("dark", allowed),
+            ("light", allowed),
+        )
+    ]
+    with contextlib.closing(
+        render_batch_child(
+            origin,
+            token,
+            targets,
+            Path("/opt/preview-assets"),
+            timeout_seconds=180,
+        )
+    ) as results:
+        answers = list(results)
+    assert len(answers) == 4
+    assert isinstance(answers[0], bytes)
+    assert str(answers[1]) == "preview_dataset_undeclared"
+    assert all(isinstance(answer, bytes) for answer in answers[2:])
+
+
+@pytest.mark.parametrize("size", [0, 5 * 1024 * 1024 + 1025, 2**32 - 1])
+def test_batch_frame_rejects_lengths_before_reading_payload(size: int) -> None:
+    from metrics_book_runner.jobs.report_previews import frame_length
+
+    with pytest.raises(
+        ValueError, match=r"preview_render_failed|preview_output_too_large"
+    ):
+        frame_length(size.to_bytes(4, "big"))
+
+
+def test_batch_frame_limit_applies_to_each_result() -> None:
+    from metrics_book_runner.jobs.report_previews import OUTPUT_MAX_BYTES, frame_length
+
+    for size in (1, OUTPUT_MAX_BYTES, OUTPUT_MAX_BYTES):
+        assert frame_length(size.to_bytes(4, "big")) == size
+
+
+def test_empty_role_batch_starts_no_renderer(tmp_path: Path) -> None:
+    from metrics_book_runner.jobs.report_previews import render_batch_child
+
+    assert (
+        list(
+            render_batch_child(
+                "http://api.invalid", "synthetic-token", [], tmp_path, timeout_seconds=0
+            )
+        )
+        == []
+    )
+
+
+@pytest.mark.parametrize(
+    "attack", ["entry_count", "directory_bytes", "false_count", "zip64"]
+)
+def test_powerpoint_refuses_unbounded_zip_index(attack: str) -> None:
+    import io
+    import struct
+    import zipfile
+
+    from metrics_book_runner.jobs.report_previews import checked_output
+
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("[Content_Types].xml", "types")
+        archive.writestr("ppt/presentation.xml", "presentation")
+        if attack in {"entry_count", "false_count"}:
+            for index in range(4096):
+                archive.writestr(f"part{index}", b"")
+        elif attack == "directory_bytes":
+            for index in range(17):
+                archive.writestr(f"{index}" + "x" * 65530, b"")
+    data = bytearray(buffer.getvalue())
+    if attack == "false_count":
+        struct.pack_into("<HH", data, len(data) - 14, 2, 2)
+    elif attack == "zip64":
+        struct.pack_into("<HH", data, len(data) - 14, 65535, 65535)
+    with pytest.raises(
+        ValueError, match=r"preview_output_too_large|preview_render_failed"
+    ):
+        checked_output(bytes(data), "pptx")
+
+
+def test_powerpoint_refuses_zip64_end_record_with_ordinary_classic_counts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import io
+    import struct
+    import zipfile
+
+    from metrics_book_runner.jobs.report_previews import checked_output
+
+    buffer = io.BytesIO()
+    monkeypatch.setattr(zipfile, "ZIP_FILECOUNT_LIMIT", 1)
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("[Content_Types].xml", "types")
+        archive.writestr("ppt/presentation.xml", "presentation")
+    data = bytearray(buffer.getvalue())
+    assert data[-42:-38] == b"PK\x06\x07"
+    struct.pack_into("<HH", data, len(data) - 14, 2, 2)
+    with pytest.raises(ValueError, match="preview_render_failed"):
+        checked_output(bytes(data), "pptx")
+
+
+@pytest.mark.parametrize("metadata", ["unicode_name", "malformed"])
+def test_powerpoint_refuses_unreviewed_member_metadata(metadata: str) -> None:
+    import io
+    import struct
+    import zipfile
+    import zlib
+
+    from metrics_book_runner.jobs.report_previews import checked_output
+
+    member = zipfile.ZipInfo("ppt/presentation.xml")
+    replacement = b"renamed.xml"
+    payload = (
+        b"\x01" + struct.pack("<I", zlib.crc32(member.filename.encode())) + replacement
+    )
+    member.extra = (
+        struct.pack("<HH", 0x7075, len(payload)) + payload
+        if metadata == "unicode_name"
+        else b"\x75\x70\xff\xff"
+    )
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("[Content_Types].xml", "types")
+        archive.writestr(member, "presentation")
+    with pytest.raises(ValueError, match="preview_render_failed"):
+        checked_output(buffer.getvalue(), "pptx")

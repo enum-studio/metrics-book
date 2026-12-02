@@ -1,0 +1,353 @@
+import type { Queryable } from "./freshness.js";
+import type { CatalogVisibility } from "./visibility.js";
+
+export function firstSentence(text: string | null): string {
+  if (text === null) return "";
+  const summary = text.replace(/^\s*#{1,6}[ \t]+[^\n]*(?:\n|$)/u, "").trim();
+  const point = summary.search(/[.!?](?:\s|$)/u);
+  return summary.slice(0, point < 0 ? 240 : Math.min(point + 1, 240));
+}
+
+export const VISIBLE_METRICS = `select id, name from catalog_node
+  where ((datasets && $1::text[] or (kind = 'term' and datasets = '{}') or id like 'template:%') and (kind not in ('metric', 'dataset', 'relationship') or dataset = any($1::text[]) or id like 'template:%'))
+  and not (kind = 'report' and id <> all($2::text[])) and kind = 'metric'`;
+export const VISIBLE_FIELDS = `select id, name from catalog_node
+  where ((datasets && $1::text[] or (kind = 'term' and datasets = '{}') or id like 'template:%') and (kind not in ('metric', 'dataset', 'relationship') or dataset = any($1::text[]) or id like 'template:%'))
+  and not (kind = 'report' and id <> all($2::text[])) and kind in ('dimension', 'dbt_column', 'raw_column')`;
+export const VISIBLE_MODELS = `select id from catalog_node
+  where ((datasets && $1::text[] or (kind = 'term' and datasets = '{}') or id like 'template:%') and (kind not in ('metric', 'dataset', 'relationship') or dataset = any($1::text[]) or id like 'template:%'))
+  and not (kind = 'report' and id <> all($2::text[])) and kind in ('model', 'dbt_model', 'raw_table')`;
+
+// AQL strings and comments are whole tokens, so apostrophes in comments cannot
+// start a string. Prose has neither strings nor escapes. Keys stay lookup data.
+const TOKENS =
+  /\{\{|\}\}|\[\[[^\[\]\n]*\]\]|(?<![\w])(?:template:[\w@.-]+\/)?(?:\/?(?:metric|dataset|model|dimension|dbt_model|dbt_column|raw_table|raw_column):)?[a-z_]\w*(?:\.[a-z_]\w*)*/gi;
+const AQL_TOKENS =
+  /'(?:\\[\s\S]|[^'\\])*'?|"(?:\\[\s\S]|[^"\\])*"?|\/\/[^\n]*|\{\{|\}\}|\[\[[^\[\]\n]*\]\]|(?<![\w])(?:template:[\w@.-]+\/)?(?:\/?(?:metric|dataset|model|dimension|dbt_model|dbt_column|raw_table|raw_column):)?[a-z_]\w*(?:\.[a-z_]\w*)*/gi;
+const AQL_WORDS = new Set([
+  "true",
+  "false",
+  "null",
+  "is",
+  "not",
+  "and",
+  "or",
+  "in",
+]);
+// Unknown qualifiers depend only on text shape, never hidden metric state,
+// so deleting a hidden metric cannot change the answer.
+const PROSE_ENDINGS = new Set(
+  "yml yaml json csv tsv md sql aml aql py ts js html txt parquet com org net io ai dev co eu uk dk de".split(
+    " ",
+  ),
+);
+const scopeOf = (id: string) =>
+  id.startsWith("template:") ? id.slice(0, id.indexOf("/")) : "project";
+const localName = (id: string) =>
+  id.replace(/^template:[\w@.-]+\//i, "").replace(/^\/?[a-z_]+:/i, "");
+const modelOf = (name: string) => name.slice(0, name.lastIndexOf("."));
+type Scope = {
+  keys: Set<string>;
+  hidden: Set<string>;
+  datasets: Set<string>;
+  models: Set<string>;
+  fields: Set<string>;
+  knownFields: Set<string>;
+};
+
+export async function metricText(db: Queryable, allowed: CatalogVisibility) {
+  const { rows: metrics } = await db.query<{ id: string; name: string }>(
+    VISIBLE_METRICS,
+    [...allowed],
+  );
+  const { rows: fields } = await db.query<{ id: string; name: string }>(
+    VISIBLE_FIELDS,
+    [...allowed],
+  );
+  const { rows: models } = await db.query<{ id: string }>(VISIBLE_MODELS, [
+    ...allowed,
+  ]);
+  // Unreadable names are lookup data only; none are returned to the caller.
+  const { rows: all } = await db.query<{
+    id: string;
+    name: string;
+    kind: string;
+  }>(
+    "select id, name, kind from catalog_node where kind in ('metric', 'dataset', 'model', 'dbt_model', 'raw_table', 'source', 'resource', 'dimension', 'dbt_column', 'raw_column')",
+  );
+  const { rows: edges } = await db.query<{
+    child_id: string;
+    parent_id: string;
+  }>(
+    "select child_id, parent_id from catalog_edge where edge_type in ('uses', 'contains')",
+  );
+  const scopes = new Map<string, Scope>();
+  const context = (scope: string) => {
+    let value = scopes.get(scope);
+    if (!value) {
+      value = {
+        keys: new Set(),
+        hidden: new Set(),
+        datasets: new Set(),
+        models: new Set(),
+        fields: new Set(),
+        knownFields: new Set(),
+      };
+      scopes.set(scope, value);
+    }
+    return value;
+  };
+  const visibleIds = new Set<string>();
+  for (const metric of metrics) {
+    visibleIds.add(metric.id.toLowerCase());
+    context(scopeOf(metric.id)).keys.add(metric.name.toLowerCase());
+  }
+  for (const model of models)
+    context(scopeOf(model.id)).models.add(localName(model.id).toLowerCase());
+  const ownKeys = new Map<string, string>();
+  const modelFields = new Map<string, Set<string>>();
+  for (const field of fields) {
+    const scope = scopeOf(field.id),
+      name = localName(field.id).toLowerCase();
+    context(scope).fields.add(name);
+    ownKeys.set(field.id, field.name.toLowerCase());
+    const owner = `${scope}/${modelOf(name)}`;
+    const names = modelFields.get(owner) ?? new Set<string>();
+    names.add(field.name.toLowerCase());
+    modelFields.set(owner, names);
+  }
+  const knownQualifiers = new Set<string>();
+  for (const node of all) {
+    // Classify across scopes and visibility so unknown prose cannot expose a
+    // hidden model, including a model with no catalogued fields.
+    if (
+      [
+        "dataset",
+        "model",
+        "dbt_model",
+        "raw_table",
+        "source",
+        "resource",
+      ].includes(node.kind)
+    ) {
+      // The tokeniser sees the suffix of a hyphenated dataset name.
+      for (const part of localName(node.id).toLowerCase().split("."))
+        knownQualifiers.add(part.slice(part.lastIndexOf("-") + 1));
+    }
+    const scope = context(scopeOf(node.id));
+    if (node.kind === "metric" && !scope.keys.has(node.name.toLowerCase()))
+      scope.hidden.add(node.name.toLowerCase());
+    else if (node.kind === "dataset")
+      scope.datasets.add(localName(node.id).toLowerCase());
+    else if (["dimension", "dbt_column", "raw_column"].includes(node.kind))
+      scope.knownFields.add(localName(node.id).toLowerCase());
+  }
+  // Keep model membership once per edge instead of copying thousands of fields.
+  const ownModels = new Map<string, Set<string>>();
+  const addOwner = (id: string, owner: string) => {
+    if (!modelFields.has(owner)) return;
+    const owners = ownModels.get(id) ?? new Set<string>();
+    owners.add(owner);
+    ownModels.set(id, owners);
+  };
+  for (const edge of edges) {
+    const scope = scopeOf(edge.child_id),
+      parent = localName(edge.parent_id).toLowerCase();
+    const owner =
+      edge.parent_id.includes("column:") ||
+      edge.parent_id.includes("dimension:")
+        ? modelOf(parent)
+        : parent;
+    addOwner(edge.child_id, `${scope}/${owner}`);
+  }
+  for (const model of models)
+    addOwner(
+      model.id,
+      `${scopeOf(model.id)}/${localName(model.id).toLowerCase()}`,
+    );
+  for (const field of fields)
+    addOwner(
+      field.id,
+      `${scopeOf(field.id)}/${modelOf(localName(field.id).toLowerCase())}`,
+    );
+  const ownsField = (id: string, name: string) => {
+    for (const owner of ownModels.get(id) ?? [])
+      if (modelFields.get(owner)?.has(name)) return true;
+    return false;
+  };
+
+  const redact = (
+    text: string | null,
+    id: string,
+    mode: "prose" | "aql" = "prose",
+  ): string | null => {
+    const scope = scopeOf(id),
+      current = context(scope);
+    let interpolation = false;
+    const visibleReference = (reference: string) => {
+      const canonical = reference
+        .replace(/^\/metric:/, "metric:")
+        .replace("/dataset:", "/metric:");
+      return visibleIds.has(
+        canonical.startsWith("template:") || canonical.startsWith("metric:")
+          ? canonical
+          : `${scope === "project" ? "" : `${scope}/`}metric:${canonical}`,
+      );
+    };
+    return (
+      text?.replace(
+        mode === "aql" ? AQL_TOKENS : TOKENS,
+        (reference: string, offset: number, input: string) => {
+          if (reference === "{{" || reference === "}}") {
+            interpolation = reference === "{{";
+            return reference;
+          }
+          if (reference.startsWith("'") || reference.startsWith('"'))
+            return reference;
+          if (reference.startsWith("//")) return redact(reference, id) ?? "";
+          const token = reference.toLowerCase();
+          if (token.startsWith("[[")) {
+            const key = token.slice(2, -2);
+            return current.keys.has(key) || visibleReference(key)
+              ? reference
+              : "another metric";
+          }
+          const explicitMetric =
+            token.startsWith("metric:") ||
+            token.startsWith("/metric:") ||
+            token.includes("/metric:");
+          if (explicitMetric)
+            return visibleReference(token) ? reference : "another metric";
+          const namespace = token.startsWith("template:")
+            ? scopeOf(token)
+            : scope;
+          const name = localName(token),
+            target = context(namespace);
+          if (name.includes(".")) {
+            const parts = name.split(".");
+            if (
+              interpolation &&
+              input[offset - 1] === "#" &&
+              token === name &&
+              parts.length === 2 &&
+              parts[0] === "source"
+            )
+              return reference;
+            if (
+              token === name &&
+              !parts.some((part) => knownQualifiers.has(part)) &&
+              mode === "prose" &&
+              !interpolation &&
+              (input[offset - 1] === "@" ||
+                parts.every((part) => part.length === 1) ||
+                PROSE_ENDINGS.has(parts.at(-1) ?? ""))
+            )
+              return reference;
+            if (visibleReference(token)) return reference;
+            const model = modelOf(name);
+            return !target.datasets.has(model) &&
+              target.models.has(model) &&
+              (!target.knownFields.has(name) || target.fields.has(name))
+              ? reference
+              : "another metric";
+          }
+          if (
+            mode === "aql" &&
+            (AQL_WORDS.has(token) ||
+              /^\s*[(:]/u.test(input.slice(offset + reference.length)) ||
+              current.models.has(token) ||
+              ownsField(id, token))
+          )
+            return reference;
+          const prefixed =
+            token !== name &&
+            (target.hidden.has(name) || current.hidden.has(name)) &&
+            !target.models.has(name) &&
+            !target.datasets.has(name);
+          return (current.hidden.has(token) || prefixed) &&
+            ownKeys.get(id) !== token
+            ? "another metric"
+            : reference;
+        },
+      ) ?? null
+    );
+  };
+  return redact;
+}
+
+/** A description's `**Label:**` sections, split as the build splits them. */
+const SECTION_LABEL = /^\*\*([^*\n]+):\*\*/mu;
+const isFormula = (label: string) => label.trim().toLowerCase() === "formula";
+
+/**
+ * A metric's formula and AQL for one reader, withheld together when either
+ * names a metric, field or model the reader may not see. Replacing only the
+ * hidden name would still show the arrangement, such as a parent minus its
+ * siblings minus another metric, that the tree collapse withholds, and a
+ * reader of the parent and siblings could subtract the hidden value.
+ *
+ * The built documentation repeats the formula as its Formula section, so that
+ * section decides with them and is left out whenever they are withheld. Every
+ * other section is prose and keeps the per-name redaction.
+ */
+export function definitionTexts(
+  redact: Awaited<ReturnType<typeof metricText>>,
+  id: string,
+  formula: string | null,
+  aql: string | null,
+  documentation: Readonly<Record<string, string>> = {},
+): {
+  formula: string | null;
+  aql: string | null;
+  definition_hidden?: true;
+  documentation: Record<string, string>;
+} {
+  // redact only ever replaces what this reader may not see.
+  const hidden =
+    redact(formula, id) !== formula ||
+    redact(aql, id, "aql") !== aql ||
+    Object.entries(documentation).some(
+      ([label, text]) => isFormula(label) && redact(text, id) !== text,
+    );
+  const sections = Object.fromEntries(
+    Object.entries(documentation)
+      .filter(([label]) => !(hidden && isFormula(label)))
+      .map(([label, text]) => [label, redact(text, id) ?? ""]),
+  );
+  return hidden
+    ? {
+        formula: null,
+        aql: null,
+        definition_hidden: true,
+        documentation: sections,
+      }
+    : { formula, aql, documentation: sections };
+}
+
+/**
+ * A metric's whole description as anfra serves it, and its AQL, for one
+ * reader. The description holds the Formula section too, so that section is
+ * left out whenever definitionTexts withholds the definition.
+ */
+export function describedMetricTexts(
+  redact: Awaited<ReturnType<typeof metricText>>,
+  id: string,
+  description: string | null,
+  aql: string | null,
+): { description: string | null; aql: string | null } {
+  // [label, body] pairs follow the text before the first label.
+  const parts = (description ?? "").split(SECTION_LABEL);
+  const formulas = [];
+  for (let i = 1; i < parts.length; i += 2)
+    if (isFormula(parts[i] ?? "")) formulas.push(parts[i + 1] ?? "");
+  // A token never spans a line, so the joined sections change only where one does.
+  const shown = definitionTexts(redact, id, formulas.join("\n"), aql);
+  let kept = parts[0] ?? "";
+  for (let i = 1; i < parts.length; i += 2)
+    if (!(shown.definition_hidden && isFormula(parts[i] ?? "")))
+      kept += `**${parts[i] ?? ""}:**${parts[i + 1] ?? ""}`;
+  return {
+    description: description === null ? null : redact(kept, id),
+    aql: shown.aql,
+  };
+}

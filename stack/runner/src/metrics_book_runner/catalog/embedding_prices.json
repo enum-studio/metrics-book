@@ -1,0 +1,16 @@
+{
+  "openai": {
+    "text-embedding-3-large": {
+      "micro_usd_per_million_tokens": 130000,
+      "as_of": "2026-10-27",
+      "source": "https://platform.openai.com/docs/models/text-embedding-3-large"
+    }
+  },
+  "gemini": {
+    "gemini-embedding-2": {
+      "micro_usd_per_million_tokens": 200000,
+      "as_of": "2026-10-27",
+      "source": "https://ai.google.dev/gemini-api/docs/pricing"
+    }
+  }
+}

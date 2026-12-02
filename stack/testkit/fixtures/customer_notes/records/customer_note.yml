@@ -1,0 +1,7 @@
+# The project owns this example; removing its entity requires updating it too.
+entity: dim_customers_base__customers.customer_id
+key: dim_customers_base__customers.customer_id
+fields:
+  - { name: note, type: text, max: 2000 }
+edit: own
+publish: true

@@ -1,0 +1,142 @@
+# What the e-commerce template holds and where each part lands in a project.
+# `mb templates install` copies a part's source folder to its destination and
+# records every file in the project's templates.lock.yml. A part with a phase
+# and no source has no files yet; its folder and destination are set when the
+# files arrive (docs/specs/2026-10-25-open-data-stack.md, Templates).
+id: ecommerce
+version: 1
+sample: true
+description: >
+  The core holds staging contracts and e-commerce marts, with AML models,
+  datasets, metrics, pages and terms. The sample fills the contracts with
+  two years of invented orders, returns, marketing, stock and service data.
+  The dbt files build in the project's staging, intermediate and marts schemas.
+# Hub packages the dbt models call. Install adds each to the project's
+# transform/packages.yml unless it is listed, and records what it added.
+hub_packages:
+  - package: dbt-labs/dbt_utils
+    version: 1.4.1
+parts:
+  - name: sample_data
+    source: sample_data/sample_ecommerce
+    destination: pipelines/sample_ecommerce
+    sample: true
+  - name: sample_models
+    source: transform/sample_models
+    destination: transform/models/templates/ecommerce
+    sample: true
+  # The dbt files land in the project's own dbt project, as the AML does: models
+  # and sources under models/, singular tests under tests/, macros only this
+  # template needs under macros/. The layer rules and the stack's macros are the
+  # project's, written by mb init.
+  - name: dbt_models
+    source: transform/models
+    destination: transform/models/templates/ecommerce
+  - name: dbt_tests
+    source: transform/tests
+    destination: transform/tests/templates/ecommerce
+  - name: dbt_macros
+    source: transform/macros
+    destination: transform/macros/templates/ecommerce
+  - name: adapter_id
+    source: transform/project_macros/adapter_id.sql
+    destination: transform/macros
+  # anfra's repo is semantic/; a project's own AML sits beside the template's
+  # (docs/decisions/semantic.md).
+  - name: semantic_models
+    source: semantic/models
+    destination: semantic/models/templates/ecommerce
+  - name: semantic_datasets
+    source: semantic/datasets
+    destination: semantic/datasets/templates/ecommerce
+  # The tree is one file, which agents in a project read to find their way.
+  - name: metric_tree
+    source: semantic/metric_tree.yml
+    destination: semantic/metric_tree/templates/ecommerce
+  - name: metric_values
+    source: semantic/metric_values.yml
+    destination: semantic
+  - name: terms
+    source: terms
+    destination: terms/templates/ecommerce
+  # One reading card per area, at the path the project reads; the first part of
+  # a metric's domain: tag names the area.
+  - name: areas
+    source: semantic/areas
+    destination: semantic/areas
+  - name: pages
+    source: pages
+    destination: pages
+  - name: blocks
+    source: blocks
+    destination: blocks
+  - name: alerts
+    source: alerts
+    destination: alerts
+  # Each label the template declares carries template: ecommerce@1; the block is
+  # the template's, so removing the template removes it and nothing else.
+  - name: labels
+    kind: labels
+    source: labels.yml
+    destination: labels.yml
+  # The nine dataset domains, none restricted: nothing in the template needs a dbt
+  # group or a source domain. The block is the template's, so removing the
+  # template removes it and rewrites the project's _groups.yml.
+  - name: domains
+    kind: domains
+    source: access/domains.yml
+    destination: access/domains.yml
+  - name: shell
+    kind: shell
+    source: shell.yml
+    destination: shell.yml
+  # The template's pii tag, a labelled block inside the project's own
+  # access/policy_tags.yml. Install merges the block in; removing the template
+  # removes the block and keeps the project's own tags.
+  - name: policy_tags
+    kind: policy_tags
+    source: access/policy_tags.yml
+    destination: access/policy_tags.yml
+  # The template's rows of the project's dbt_project_evaluator exceptions seed,
+  # each labelled ecommerce@1 in its template column. Install appends them;
+  # removing the template removes them and keeps the project's own rows.
+  - name: evaluator_exceptions
+    kind: evaluator_exceptions
+    source: transform/evaluator_exceptions.csv
+    destination: transform/seeds/dbt_project_evaluator_exceptions.csv
+  - name: preview_account
+    kind: service_accounts
+    source: access/service_accounts.yml
+    destination: access/service_accounts.yml
+  - name: actions
+    source: actions
+    destination: actions
+  - name: records
+    source: records
+    destination: records
+  - name: goals
+    source: goals
+    destination: goals
+  - name: access
+    phase: 4
+fills:
+  stg_planning_base__budget: stg_planning_base__records_budget
+sample_fills:
+  stg_conversion_rates_base__rates: stg_conversion_rates_base__sample_ecommerce_rates
+  stg_customers_base__customers: stg_customers_base__sample_ecommerce_customers
+  stg_inventory_base__inventory_snapshots: stg_inventory_base__sample_ecommerce_inventory_snapshots
+  stg_inventory_base__stock_receipts: stg_inventory_base__sample_ecommerce_stock_receipts
+  stg_marketing_base__ad_spend: stg_marketing_base__sample_ecommerce_ad_spend
+  stg_planning_base__budget: stg_planning_base__sample_ecommerce_budget
+  stg_products_base__products: stg_products_base__sample_ecommerce_products
+  stg_products_base__variants: stg_products_base__sample_ecommerce_variants
+  stg_service_base__complaints: stg_service_base__sample_ecommerce_complaints
+  stg_stores_base__store_visits: stg_stores_base__sample_ecommerce_store_visits
+  stg_web_analytics_base__web_sessions: stg_web_analytics_base__sample_ecommerce_web_sessions
+  stg_orders_base__orders: stg_orders_base__sample_ecommerce_orders
+  stg_orders_base__order_discount_codes: stg_orders_base__sample_ecommerce_orders_discount_codes
+  stg_orders_base__order_lines: stg_orders_base__sample_ecommerce_order_lines
+  stg_orders_base__refunds: stg_orders_base__sample_ecommerce_refunds
+  stg_orders_base__refund_lines: stg_orders_base__sample_ecommerce_refunds_refund_lines
+  stg_orders_base__returns: stg_orders_base__sample_ecommerce_returns
+  stg_orders_base__fulfillments: stg_orders_base__sample_ecommerce_fulfillments

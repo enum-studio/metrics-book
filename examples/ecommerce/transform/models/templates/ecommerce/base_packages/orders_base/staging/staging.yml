@@ -1,0 +1,473 @@
+# The layer's config, merged into each model below (docs/standards/sql.md, Layers).
+anchors:
+  - &layer
+    meta:
+      &layer_meta {
+        metrics_book: { profile_every_hours: 24, profile_on_publish: true },
+      }
+    materialized: view
+    tags: ["template:ecommerce"]
+
+models:
+  - name: stg_orders_base__orders
+    description: |
+      ### Description
+      One row per order, with customer, sales channel, status and order-level amounts.
+      This contract is the starting point for orders from every connected sales source.
+
+      ### Transformation purpose
+      - **Pipeline layer**: Staging contract
+      - **Transformation objectives**: Give the downstream models a shared set of fields and types
+      - **Pipeline position**: Takes rows from registered source fillers. Read by `fct_orders_base__orders` and the steps for line amounts, first orders, refunds and delivery.
+
+      ### Key business logic
+      - **Main transformations**: Keep the declared fields from every registered filler and append their rows
+      - **Business rules implemented**: No filtering or deduplication here
+      - **Edge cases**: With no registered filler, the contract has no rows. Test and cancelled orders arrive here. Downstream models decide when to drop test orders and when to count cancelled orders.
+
+      ### Context
+      - **Key stakeholders**: Analysts and engineers mapping new source data or tracing a record into the marts
+    config:
+      <<: *layer
+      contract: { enforced: true }
+      meta:
+        {
+          staging_contract: true,
+          metrics_book: { profile_every_hours: 24, profile_on_publish: true },
+          labels: [sales, shopify],
+        }
+    columns:
+      - name: order_id
+        data_type: string
+        description: Unique ID for the order.
+        tags: ["template:ecommerce"]
+        data_tests: [unique, not_null]
+      - name: order_dlt_id
+        data_type: string
+        description: The key dlt gives the row. The order's discount codes point at it.
+      - name: order_number
+        data_type: bigint
+        description: The number the customer sees.
+      - name: customer_id
+        data_type: string
+        description: Unique ID for the customer who placed the order.
+      - name: order_created_timestamp
+        data_type: timestamp
+        description: When the order was placed, in UTC.
+      - name: order_created_date
+        data_type: date
+        description: The UTC day the order was placed.
+      - name: order_updated_timestamp
+        data_type: timestamp
+        description: When the order was last changed in the source, in UTC.
+      - name: sales_channel
+        data_type: string
+        description: "Where the order was placed. Values: 'web', 'app', 'marketplace', 'store'."
+      - name: is_online_shop_order
+        data_type: boolean
+        description: True for web and app orders, the ones web analytics tracks. False for marketplace and store orders.
+      - name: location_id
+        data_type: string
+        description: The store a store order was paid in. Null for every order not placed in a store.
+      - name: landing_utm_source
+        data_type: string
+        description: The source of the visit the order came from, such as google or newsletter. Null when the visit had none.
+      - name: landing_utm_medium
+        data_type: string
+        description: The medium of the visit the order came from, such as cpc or email. Null for a direct visit and for orders without a visit.
+      - name: landing_utm_campaign
+        data_type: string
+        description: The campaign id from ad spend the visit came from. Null when the visit came from no campaign.
+      - name: currency_code
+        data_type: string
+        description: The currency of every amount on the order, in upper case.
+      - name: shipping_country_code
+        data_type: string
+        description: The country the order ships to, in upper case.
+      - name: financial_status
+        data_type: string
+        description: "Where the money stands. Values: 'paid', 'partially_refunded', 'refunded', 'voided' (cancelled before it was paid out)."
+      - name: fulfillment_status
+        data_type: string
+        description: "How much of the order has shipped. Values: 'fulfilled' (every line), 'partial' (some lines), 'unfulfilled' (nothing, or cancelled)."
+      - name: order_cancelled_timestamp
+        data_type: timestamp
+        description: When the order was cancelled, in UTC. Null for an order that went ahead.
+      - name: is_cancelled_order
+        data_type: boolean
+        tags: ["template:ecommerce"]
+        data_tests: [not_null]
+        description: True if the order was cancelled before it shipped. False means it went ahead, even if items came back later.
+      - name: cancellation_reason
+        data_type: string
+        description: "Why it was cancelled. Values: 'customer', 'fraud', 'inventory', 'other'. Null unless cancelled."
+      - name: is_test_order
+        data_type: boolean
+        tags: ["template:ecommerce"]
+        data_tests: [not_null]
+        description: True for an order placed to test the shop. False for every real order.
+      - name: subtotal_incl_vat_eur
+        data_type: decimal(18, 4)
+        description: The order lines after every discount, before shipping, incl VAT, in EUR.
+      - name: discounts_incl_vat_eur
+        data_type: decimal(18, 4)
+        description: Discount codes and bundle deals on the order, incl VAT, in EUR. Sale prices are not in it.
+      - name: shipping_price_incl_vat_eur
+        data_type: decimal(18, 4)
+        description: What the customer paid for shipping, incl VAT, in EUR.
+      - name: vat_eur
+        data_type: decimal(18, 4)
+        description: The VAT on the order, in EUR.
+      - name: order_total_incl_vat_eur
+        data_type: decimal(18, 4)
+        description: What the customer paid, the subtotal plus shipping, incl VAT, in EUR.
+      - name: transaction_fee_excl_vat_eur
+        data_type: decimal(18, 4)
+        description: The payment provider's fee for the order, excl VAT, in EUR. 0 for store orders paid in cash.
+      - name: channel
+        data_type: string
+        description: "The marketing channel of the visit. Values: 'paid_search', 'paid_social', 'email', 'affiliate', 'organic_search', 'referral', 'direct', 'other', and 'no_tracked_visit' for marketplace and store orders, which come from no visit to the web shop."
+      - name: is_ad_order
+        data_type: boolean
+        description: True when the visit came from a paid search or paid social ad. False for every other order, store orders included.
+
+  - name: stg_orders_base__order_discount_codes
+    description: |
+      ### Description
+      One row per discount code applied to an order, with the code, its type and the
+      amount including VAT.
+
+      ### Transformation purpose
+      - **Pipeline layer**: Staging contract
+      - **Transformation objectives**: Give the downstream models a shared set of fields and types
+      - **Pipeline position**: Takes rows from registered source fillers. Read by `fct_orders_base__orders` to flag orders using a code.
+
+      ### Key business logic
+      - **Main transformations**: Keep the declared fields from every registered filler and append their rows
+      - **Business rules implemented**: No filtering or deduplication here
+      - **Edge cases**: With no registered filler, the contract has no rows. An order can have several codes. Use `order_dlt_id` to link to the staged order and reduce to one row per order before counting orders.
+
+      ### Context
+      - **Key stakeholders**: Analysts and engineers mapping new source data or tracing a record into the marts
+    config:
+      <<: *layer
+      contract: { enforced: true }
+      meta:
+        {
+          staging_contract: true,
+          metrics_book: { profile_every_hours: 24, profile_on_publish: true },
+          labels: [sales, shopify],
+        }
+    columns:
+      - name: order_discount_code_id
+        data_type: string
+        description: Unique ID for one code used on one order.
+        tags: ["template:ecommerce"]
+        data_tests: [unique, not_null]
+      - name: order_dlt_id
+        data_type: string
+        description: The order_dlt_id of the order the code was used on.
+      - name: discount_code
+        data_type: string
+        description: The code the customer entered.
+      - name: discount_code_type
+        data_type: string
+        description: "How the code discounts. Values: 'percentage', 'fixed_amount', 'free_shipping'."
+      - name: discount_code_amount_incl_vat_eur
+        data_type: decimal(18, 4)
+        description: What the code took off, incl VAT, in EUR. For a free shipping code, the shipping it waived.
+
+  - name: stg_orders_base__order_lines
+    description: |
+      ### Description
+      One row per item line on an order, with the quantity, VAT-inclusive prices,
+      discount and line VAT rate.
+
+      ### Transformation purpose
+      - **Pipeline layer**: Staging contract
+      - **Transformation objectives**: Give the downstream models a shared set of fields and types
+      - **Pipeline position**: Takes rows from registered source fillers. Read by `int_orders_base__calculate_order_line_amounts` and `fct_orders_base__orders`.
+
+      ### Key business logic
+      - **Main transformations**: Keep the declared fields from every registered filler and append their rows
+      - **Business rules implemented**: No filtering or deduplication here
+      - **Edge cases**: With no registered filler, the contract has no rows. A line can contain several units. Use the order line mart for amounts excluding VAT and the order mart for the number of orders.
+
+      ### Context
+      - **Key stakeholders**: Analysts and engineers mapping new source data or tracing a record into the marts
+    config:
+      <<: *layer
+      contract: { enforced: true }
+      meta:
+        {
+          staging_contract: true,
+          metrics_book: { profile_every_hours: 24, profile_on_publish: true },
+          labels: [sales, shopify],
+        }
+    columns:
+      - name: order_line_id
+        data_type: string
+        description: Unique ID for one order line.
+        tags: ["template:ecommerce"]
+        data_tests: [unique, not_null]
+      - name: order_id
+        data_type: string
+        description: Unique ID for the order the line is on.
+      - name: product_id
+        data_type: string
+        description: Unique ID for the product ordered.
+      - name: variant_id
+        data_type: string
+        description: Unique ID for the variant ordered.
+      - name: quantity
+        data_type: bigint
+        description: Units on the line.
+      - name: list_unit_price_incl_vat_eur
+        data_type: decimal(18, 4)
+        description: The list price of one unit when it was ordered, before any reduction, incl VAT, in EUR.
+      - name: unit_price_incl_vat_eur
+        data_type: decimal(18, 4)
+        description: The price of one unit after a sale price, incl VAT, in EUR. The same as the list price when the unit was not on sale.
+      - name: discount_incl_vat_eur
+        data_type: decimal(18, 4)
+        description: The line's share of discount codes and bundle deals, incl VAT, in EUR.
+      - name: vat_rate
+        data_type: double precision
+        description: The VAT rate of the line, such as 0.25.
+      - name: is_gift_card
+        data_type: boolean
+        tags: ["template:ecommerce"]
+        data_tests: [not_null]
+        description: True when the line is a gift card. False for every other line.
+
+  - name: stg_orders_base__refunds
+    description: |
+      ### Description
+      One row per refund transaction, with its order, refund date, reason and the
+      shipping amount paid back.
+
+      ### Transformation purpose
+      - **Pipeline layer**: Staging contract
+      - **Transformation objectives**: Give the downstream models a shared set of fields and types
+      - **Pipeline position**: Takes rows from registered source fillers. Read by `int_orders_base__calculate_refund_line_amounts` and the order mart.
+
+      ### Key business logic
+      - **Main transformations**: Keep the declared fields from every registered filler and append their rows
+      - **Business rules implemented**: No filtering or deduplication here
+      - **Edge cases**: With no registered filler, the contract has no rows. One order can have several refunds. Shipping is recorded here and refunded item amounts are recorded separately in the refund line contract.
+
+      ### Context
+      - **Key stakeholders**: Analysts and engineers mapping new source data or tracing a record into the marts
+    config:
+      <<: *layer
+      contract: { enforced: true }
+      meta:
+        {
+          staging_contract: true,
+          metrics_book: { profile_every_hours: 24, profile_on_publish: true },
+          labels: [returns, shopify],
+        }
+    columns:
+      - name: refund_id
+        data_type: string
+        description: Unique ID for the refund.
+        tags: ["template:ecommerce"]
+        data_tests: [unique, not_null]
+      - name: refund_dlt_id
+        data_type: string
+        description: The key dlt gives the row. The refund's lines point at it.
+      - name: order_id
+        data_type: string
+        description: Unique ID for the order the refund belongs to.
+      - name: refund_created_timestamp
+        data_type: timestamp
+        description: When the refund was paid, in UTC.
+      - name: refund_created_date
+        data_type: date
+        description: The UTC day the refund was paid.
+      - name: refund_reason
+        data_type: string
+        description: "Why the customer was paid back. Values: 'return', 'cancellation' (a line that could not be sent), 'goodwill'."
+      - name: shipping_refund_incl_vat_eur
+        data_type: decimal(18, 4)
+        description: Shipping paid back, incl VAT, in EUR. 0 when none.
+
+  - name: stg_orders_base__refund_lines
+    description: |
+      ### Description
+      One row per item line paid back within a refund, with the original order line,
+      refunded quantity, amount and VAT.
+
+      ### Transformation purpose
+      - **Pipeline layer**: Staging contract
+      - **Transformation objectives**: Give the downstream models a shared set of fields and types
+      - **Pipeline position**: Takes rows from registered source fillers. Read by `int_orders_base__calculate_refund_line_amounts` for refund amounts excluding VAT.
+
+      ### Key business logic
+      - **Main transformations**: Keep the declared fields from every registered filler and append their rows
+      - **Business rules implemented**: No filtering or deduplication here
+      - **Edge cases**: With no registered filler, the contract has no rows. Link the refund header using `refund_dlt_id`. An order line can be refunded more than once, so do not treat the original line ID as unique here.
+
+      ### Context
+      - **Key stakeholders**: Analysts and engineers mapping new source data or tracing a record into the marts
+    config:
+      <<: *layer
+      contract: { enforced: true }
+      meta:
+        {
+          staging_contract: true,
+          metrics_book: { profile_every_hours: 24, profile_on_publish: true },
+          labels: [returns, shopify],
+        }
+    columns:
+      - name: refund_line_id
+        data_type: string
+        description: Unique ID for one order line paid back in one refund.
+        tags: ["template:ecommerce"]
+        data_tests: [unique, not_null]
+      - name: refund_dlt_id
+        data_type: string
+        description: The refund_dlt_id of the refund the line is paid in.
+      - name: order_line_id
+        data_type: string
+        description: Unique ID for the order line paid back.
+      - name: refunded_quantity
+        data_type: bigint
+        description: Units paid back.
+      - name: refund_incl_vat_eur
+        data_type: decimal(18, 4)
+        description: What the customer paid for those units, incl VAT, in EUR.
+      - name: refund_vat_eur
+        data_type: decimal(18, 4)
+        description: The VAT in the refunded amount, in EUR.
+
+  - name: stg_orders_base__returns
+    description: |
+      ### Description
+      One row per requested item return, with its original order line, the quantity,
+      status, resolution and handling costs.
+
+      ### Transformation purpose
+      - **Pipeline layer**: Staging contract
+      - **Transformation objectives**: Give the downstream models a shared set of fields and types
+      - **Pipeline position**: Takes rows from registered source fillers. Read by `fct_orders_base__returns` and the step that totals refunds and returns by order line.
+
+      ### Key business logic
+      - **Main transformations**: Keep the declared fields from every registered filler and append their rows
+      - **Business rules implemented**: No filtering or deduplication here
+      - **Edge cases**: With no registered filler, the contract has no rows. The request date and receipt date answer different questions. Pending and rejected returns are present, and a physical return is distinct from a refund.
+
+      ### Context
+      - **Key stakeholders**: Analysts and engineers mapping new source data or tracing a record into the marts
+    config:
+      <<: *layer
+      contract: { enforced: true }
+      meta:
+        {
+          staging_contract: true,
+          metrics_book: { profile_every_hours: 24, profile_on_publish: true },
+          labels: [returns, shopify],
+        }
+    columns:
+      - name: return_id
+        data_type: string
+        description: Unique ID for the return.
+        tags: ["template:ecommerce"]
+        data_tests: [unique, not_null]
+      - name: order_id
+        data_type: string
+        description: Unique ID for the order the return came from.
+      - name: order_line_id
+        data_type: string
+        description: Unique ID for the order line sent back.
+      - name: return_requested_timestamp
+        data_type: timestamp
+        description: When the customer asked to return, in UTC.
+      - name: return_requested_date
+        data_type: date
+        description: The UTC day the customer asked to return.
+      - name: return_received_timestamp
+        data_type: timestamp
+        description: When the return arrived at the warehouse, in UTC. Null until it is received.
+      - name: returned_quantity
+        data_type: bigint
+        description: Units sent back.
+      - name: return_reason
+        data_type: string
+        description: "Why it was sent back. Values: 'size_too_small', 'size_too_large', 'not_as_described', 'damaged', 'changed_mind', 'other'."
+      - name: return_status
+        data_type: string
+        description: "How far it has got. Values: 'requested', 'in_transit', 'received', 'rejected'."
+      - name: return_resolution
+        data_type: string
+        description: "What the customer chose. Values: 'refund' (money back), 'exchange' (another item), 'store_credit' (credit to spend later). Only a received return resolved as a refund is paid back."
+      - name: return_shipping_cost_excl_vat_eur
+        data_type: decimal(18, 4)
+        description: The return parcel's prepaid label, split over its lines, excl VAT, in EUR. 0 for store returns and rejected ones.
+      - name: return_handling_cost_excl_vat_eur
+        data_type: decimal(18, 4)
+        description: Inspecting and restocking the returned units, excl VAT, in EUR. 0 until received and for a rejected return.
+
+  - name: stg_orders_base__fulfillments
+    description: |
+      ### Description
+      One row per parcel, with the order it belongs to, the delivery promise, the actual
+      delivery time and its costs.
+
+      ### Transformation purpose
+      - **Pipeline layer**: Staging contract
+      - **Transformation objectives**: Give the downstream models a shared set of fields and types
+      - **Pipeline position**: Takes rows from registered source fillers. Read by `int_orders_base__calculate_order_deliveries` for order-level timing and costs.
+
+      ### Key business logic
+      - **Main transformations**: Keep the declared fields from every registered filler and append their rows
+      - **Business rules implemented**: No filtering or deduplication here
+      - **Edge cases**: With no registered filler, the contract has no rows. One order can have several parcels. Use the delivery transformation for performance per order, where all of its parcels must arrive.
+
+      ### Context
+      - **Key stakeholders**: Analysts and engineers mapping new source data or tracing a record into the marts
+    config:
+      <<: *layer
+      contract: { enforced: true }
+      meta:
+        {
+          staging_contract: true,
+          metrics_book: { profile_every_hours: 24, profile_on_publish: true },
+          labels: [operations, shopify],
+        }
+    columns:
+      - name: fulfillment_id
+        data_type: string
+        description: Unique ID for the parcel.
+        tags: ["template:ecommerce"]
+        data_tests: [unique, not_null]
+      - name: order_id
+        data_type: string
+        description: Unique ID for the order the parcel belongs to.
+      - name: fulfillment_created_timestamp
+        data_type: timestamp
+        description: When the carrier took the parcel, in UTC.
+      - name: fulfillment_created_date
+        data_type: date
+        description: The UTC day the carrier took the parcel.
+      - name: carrier
+        data_type: string
+        description: Who carries the parcel.
+      - name: delivery_status
+        data_type: string
+        description: "Where the parcel is. Values: 'in_transit', 'delivered', 'failed'."
+      - name: fulfillment_promised_delivery_date
+        data_type: date
+        description: The day the customer was promised the parcel.
+      - name: fulfillment_delivered_timestamp
+        data_type: timestamp
+        description: When the carrier delivered the parcel, in UTC. Null until it is delivered.
+      - name: fulfillment_delivered_date
+        data_type: date
+        description: The UTC day the carrier delivered the parcel. Null until it is delivered.
+      - name: shipping_cost_excl_vat_eur
+        data_type: decimal(18, 4)
+        description: What the carrier charges the retailer for the parcel, excl VAT, in EUR.
+      - name: packaging_cost_excl_vat_eur
+        data_type: decimal(18, 4)
+        description: What the packaging of the parcel costs, excl VAT, in EUR.

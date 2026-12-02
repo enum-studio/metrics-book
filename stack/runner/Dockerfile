@@ -1,0 +1,233 @@
+# syntax=docker/dockerfile:1.20.0@sha256:26147acbda4f14c5add9946e2fd2ed543fc402884fd75146bd342a7f6271dc1d
+#
+# The jobs image, metrics-book-jobs, which serve_init runs too. The build
+# context is the repository root:
+#
+#   docker build -f stack/runner/Dockerfile --build-arg GIT_SHA=$(git rev-parse HEAD) \
+#     -t metrics-book-jobs .
+#
+# Dockerfile.dockerignore beside this file keeps the context to the uv
+# workspace, the two Python packages, the template library the CLI's wheel
+# carries and the secrets entrypoint. `mb build`
+# layers a project's files onto this image at /project.
+
+FROM ghcr.io/astral-sh/uv:0.12.8@sha256:d1cbaeadc234fe19c0d93daabcf5e98738cd93c6d1dd4918ef6aa30735feb23a AS uv
+
+# PostgreSQL client base digest checked 2026-11-20.
+FROM pgvector/pgvector:pg18@sha256:38681dc6eaf55308e2a4c6de392d131652dcfac70e1263e35cd9b5ea3fe39782 AS postgres_tools
+# Copy each client's library closure from the same pinned PostgreSQL image.
+SHELL ["/bin/bash", "-e", "-o", "pipefail", "-c"]
+RUN mkdir -p /out/usr/local/bin \
+  && cp /usr/lib/postgresql/18/bin/pg_dump /usr/lib/postgresql/18/bin/pg_restore \
+    /usr/lib/postgresql/18/bin/psql /out/usr/local/bin/ \
+  && for binary in /out/usr/local/bin/*; do \
+    ldd "$binary" | awk '{if ($1 ~ /^\//) print $1; else if ($3 ~ /^\//) print $3}' | \
+    while read -r library; do \
+      target="$library"; case "$target" in /lib/*|/lib64/*) target="/usr$target";; esac; \
+      mkdir -p "/out$(dirname "$target")"; cp -L "$library" "/out$target"; \
+    done; \
+  done
+
+# Release binaries embed vulnerable Go libraries; keep the source graph locked.
+# Pure Go cross-compiles on the build platform, so no target is built under emulation.
+FROM --platform=$BUILDPLATFORM golang:1.27.3-bookworm@sha256:dc0963f32053e4bc451d24d87e3892d42d01021b61f093e98eb95c0352bb84b0 AS secret_tools
+ARG TARGETOS TARGETARCH
+ENV CGO_ENABLED=0 GOTOOLCHAIN=local GOOS=$TARGETOS GOARCH=$TARGETARCH
+WORKDIR /src
+COPY stack/runner/tools/go.mod stack/runner/tools/go.sum ./
+RUN sha256sum go.mod go.sum > /tmp/modules.sha256 \
+  && go mod download && go mod verify \
+  && sha256sum --check /tmp/modules.sha256
+RUN go build -mod=readonly -trimpath -ldflags="-s -w -buildid= -X github.com/getsops/sops/v3/version.Version=3.13.3" \
+    -o /out/sops github.com/getsops/sops/v3/cmd/sops \
+  && go build -mod=readonly -trimpath -ldflags="-s -w -buildid= -X main.Version=v1.3.2" \
+    -o /out/ filippo.io/age/cmd/age filippo.io/age/cmd/age-keygen \
+  && sha256sum --check /tmp/modules.sha256
+
+FROM scratch AS tools_amd64
+ADD --checksum=sha256:cc232108374e8e2b537045f2d5eaa1229f619db314c3ba6a14d38b35dc0aa123 \
+  --chmod=755 https://github.com/aptible/supercronic/releases/download/v0.2.51/supercronic-linux-amd64 /supercronic
+FROM scratch AS tools_arm64
+ADD --checksum=sha256:4ae22576a78223d8ccdf5f3b3660a5cbb5288416bf0ca96afc4a36d195932b94 \
+  --chmod=755 https://github.com/aptible/supercronic/releases/download/v0.2.51/supercronic-linux-arm64 /supercronic
+# The stage is named by the target architecture, so no tag can be read here.
+# hadolint ignore=DL3006
+FROM tools_${TARGETARCH} AS tools
+
+# Debian trixie base digests checked 2026-11-20.
+# The third-party dependencies alone. This venv changes only with the lock, so
+# its layers stay cached across commits; the chromium stage and the runtime
+# take it from here, not from the build stage.
+FROM python:3.13-slim@sha256:e48f59cdba69a3cbd9ed2cf0f348d90d45a8d350d98134cf1070bc106ee9ed90 AS deps
+COPY --from=uv /uv /usr/local/bin/uv
+# Compiled and copied in, so the runtime needs neither uv nor a writable cache;
+# the interpreter is the base image's, the same one the runtime has.
+ENV UV_COMPILE_BYTECODE=1 \
+  UV_LINK_MODE=copy \
+  UV_PYTHON_DOWNLOADS=never \
+  UV_PROJECT_ENVIRONMENT=/app/.venv
+WORKDIR /repo
+ARG WAREHOUSE_EXTRA=""
+COPY pyproject.toml uv.lock ./
+COPY apps/cli/pyproject.toml apps/cli/README.md apps/cli/hatch_build.py apps/cli/
+COPY stack/runner/pyproject.toml stack/runner/README.md stack/runner/
+# Third-party dependencies first, so a change to the code reuses this layer.
+RUN --mount=type=cache,id=uv-cache,target=/root/.cache/uv \
+  set --; if [ -n "$WAREHOUSE_EXTRA" ]; then set -- --extra "$WAREHOUSE_EXTRA"; fi; \
+  uv sync --frozen --no-dev --package metrics-book-runner --no-install-workspace "$@"
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends binutils=2.44-3 \
+  && strip --strip-unneeded /app/.venv/lib/python3.13/site-packages/playwright/driver/node \
+  && rm -rf /var/lib/apt/lists/*
+
+# The workspace packages, installed into a copy of the dependencies' venv. Only
+# what they changed leaves this stage, in /delta.
+FROM deps AS build
+COPY apps/cli/src apps/cli/src
+# The CLI's build hook adds the public documents and template library to its wheel.
+COPY apps/api/openapi.json apps/api/
+COPY apps/docs/src/content/docs/changelog.md apps/docs/src/content/docs/
+COPY templates templates
+COPY stack/runner/src stack/runner/src
+# Local source and public documents can change while the shared uv cache is warm.
+RUN --mount=type=cache,id=uv-cache,target=/root/.cache/uv \
+  set --; if [ -n "$WAREHOUSE_EXTRA" ]; then set -- --extra "$WAREHOUSE_EXTRA"; fi; \
+  uv sync --frozen --no-dev --package metrics-book-runner --no-editable \
+    --reinstall-package metrics-book --reinstall-package metrics-book-runner "$@"
+COPY stack/runner/venv_delta.py /opt/venv_delta.py
+RUN --mount=from=deps,source=/app/.venv,target=/opt/deps-venv \
+  python /opt/venv_delta.py /opt/deps-venv /app/.venv /delta
+
+FROM scratch AS chromium_archive_arm64
+ADD --checksum=sha256:81ab9d4d3c301dc5fdfb6c541b9e6632b16fc819a6a854460f40a76fe2b2c476 https://cdn.playwright.dev/builds/cft/156.0.8078.4/linux-arm64/chrome-headless-shell-linux-arm64.zip /chromium.zip
+FROM scratch AS chromium_archive_amd64
+ADD --checksum=sha256:c3e50596aef52c58f8fda3c6b3411c33d34c88b177b3ed1c2243359fd3b8ba20 https://cdn.playwright.dev/builds/cft/156.0.8078.4/linux64/chrome-headless-shell-linux64.zip /chromium.zip
+# The stage is named by the target architecture, so no tag can be read here.
+# hadolint ignore=DL3006
+FROM chromium_archive_${TARGETARCH} AS chromium_archive
+
+FROM python:3.13-slim@sha256:e48f59cdba69a3cbd9ed2cf0f348d90d45a8d350d98134cf1070bc106ee9ed90 AS chromium
+COPY --from=deps /app/.venv /app/.venv
+ENV PLAYWRIGHT_BROWSERS_PATH=/opt/chromium
+# Direct headless-shell links, plus fontconfig and fallback faces. Gallium and
+# its LLVM closure are build-only dependencies of Debian's GBM package. Only
+# the amd64 shell links the ATK bridge; arm64 installs it and never copies it.
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends \
+    fonts-wqy-zenhei=0.9.45-8 \
+    fonts-liberation=1:2.1.5-3 \
+    libasound2t64=1.2.14-1+deb13u1 \
+    libatk-bridge2.0-0t64=2.56.2-1+deb13u2 \
+    libatk1.0-0t64=2.56.2-1+deb13u2 \
+    libatomic1=14.2.0-19 \
+    libatspi2.0-0t64=2.56.2-1+deb13u2 \
+    libdbus-1-3=1.16.2-2 \
+    libdrm2=2.4.124-2 \
+    libexpat1=2.9.0-1~deb13u1 \
+    libfontconfig1=2.15.0-2.3 \
+    libgbm1=25.0.7-2+deb13u1 \
+    libglib2.0-0t64=2.84.4-3~deb13u5 \
+    libnspr4=2:4.36-1 \
+    libnss3=2:3.110-1+deb13u5 \
+    libudev1=257.13-1~deb13u1 \
+    libx11-6=2:1.8.12-1 \
+    libxcb1=1.17.0-2+b1 \
+    libxcomposite1=1:0.4.6-1 \
+    libxdamage1=1:1.1.6-1+b2 \
+    libxext6=2:1.3.4-1+b3 \
+    libxfixes3=1:6.0.0-2+b4 \
+    libxkbcommon0=1.7.0-2 \
+    libxrandr2=2:1.5.4-1+b3
+COPY --from=chromium_archive /chromium.zip /tmp/chromium.zip
+RUN /app/.venv/bin/python -c "import zipfile; zipfile.ZipFile('/tmp/chromium.zip').extractall('/opt/chromium/chromium_headless_shell-1248')" \
+  && chmod +x /opt/chromium/chromium_headless_shell-1248/*/chrome-headless-shell \
+  && touch /opt/chromium/chromium_headless_shell-1248/INSTALLATION_COMPLETE \
+  && rm /tmp/chromium.zip
+COPY stack/runner/prepare_chromium.py /opt/prepare_chromium.py
+RUN /app/.venv/bin/python /opt/prepare_chromium.py
+
+FROM python:3.13-slim@sha256:e48f59cdba69a3cbd9ed2cf0f348d90d45a8d350d98134cf1070bc106ee9ed90
+# Project builds mount pip only for wheel installation; its vendors stay out of runtime.
+RUN rm -rf /usr/local/bin/pip /usr/local/bin/pip3 /usr/local/bin/pip3.13 \
+  /usr/local/lib/python3.13/site-packages/pip \
+  /usr/local/lib/python3.13/site-packages/pip-*.dist-info \
+  /usr/local/lib/python3.13/ensurepip/_bundled/pip-*.whl
+# Signed immutable sources provide patched compression libraries.
+RUN rm -f /etc/apt/sources.list /etc/apt/sources.list.d/* \
+  && printf 'Types: deb\nURIs: https://snapshot.debian.org/archive/debian/20261119T000000Z/\nSuites: trixie\nComponents: main\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\n\nTypes: deb\nURIs: https://snapshot.debian.org/archive/debian-security/20261127T000000Z/\nSuites: trixie-security\nComponents: main\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\nCheck-Valid-Until: no\n' > /etc/apt/sources.list.d/debian.sources \
+  && apt-get update \
+  && apt-get install -y --no-install-recommends \
+    libzstd1=1.5.7+dfsg-1+deb13u1 \
+    zlib1g=1:1.3.dfsg+really1.3.1-1+deb13u1 \
+  && rm -rf /var/lib/apt/lists/*
+
+ARG GIT_SHA
+ENV GIT_SHA=$GIT_SHA \
+  PROJECT_ROOT=/project \
+  HOME=/nonexistent \
+  MARTS_URI=file:///data/marts \
+  PATH=/app/.venv/bin:$PATH \
+  PYTHONDONTWRITEBYTECODE=1 \
+  PYTHONUNBUFFERED=1 \
+  LOG_LEVEL=info \
+  RUNNER_SHARED_STORE_URIS="file:///data/build file:///data/marts"
+# Project steps use uid 1000, which owns build and writes marts through group 1000; the Parquet in them
+# stays behind the stores' group boundary. The worker and serve_init use uid
+# 1001. Only uid 1001 can change anfra's data source. anfra reads the public,
+# password-free manifest through a read-only mount. With /var/tmp and
+# /run/lock closed, the root is read-only to these users apart from the volumes
+# and /tmp.
+RUN groupadd --gid 1000 jobs \
+  && useradd --uid 1000 --gid 1000 --no-create-home --home-dir /nonexistent \
+    --shell /usr/sbin/nologin jobs \
+  && useradd --uid 1001 --gid 1000 --no-create-home --home-dir /nonexistent \
+    --shell /usr/sbin/nologin worker \
+  && groupadd --gid 1002 report_preview \
+  && useradd --uid 1002 --gid 1002 --no-create-home --home-dir /nonexistent \
+    --shell /usr/sbin/nologin report_preview \
+  && groupadd --gid 1003 sync_worker \
+  && useradd --uid 1003 --gid 1003 --no-create-home --home-dir /nonexistent \
+    --shell /usr/sbin/nologin sync_worker \
+  && mkdir -p /data/build /data/marts /data/anfra_config /data/backups /project \
+  && chown 1000:1000 /data/build && chown 1001:1000 /data/marts \
+  && chmod 2770 /data/build && chmod 3770 /data/marts \
+  && chown 1001:1000 /data/anfra_config && chmod 0750 /data/anfra_config \
+  && chown 1001:1000 /data/backups && chmod 0700 /data/backups \
+  && chmod o-w /var/tmp /run/lock
+COPY --from=postgres_tools /out/ /opt/postgres-tools/
+# Keep the newer Python base libraries. Fill only the missing dependencies.
+RUN cp -a --update=none /opt/postgres-tools/usr/. /usr/ \
+  && rm -rf /opt/postgres-tools
+COPY --from=secret_tools /out/ /usr/local/bin/
+COPY --from=tools /supercronic /usr/local/bin/
+COPY --from=deps /app/.venv /app/.venv
+COPY --chmod=755 stack/secrets/anfra_render.sh /usr/local/bin/anfra_render.sh
+RUN --mount=from=chromium,source=/out,target=/opt/chromium-runtime,ro \
+  cp -a --update=none /opt/chromium-runtime/. / && ldconfig
+COPY --from=chromium /opt/chromium /opt/chromium
+ENV PLAYWRIGHT_BROWSERS_PATH=/opt/chromium
+COPY stack/runner/preview_assets.lock.json /opt/preview-assets/lock.json
+COPY stack/runner/fetch_preview_assets.py /opt/fetch_preview_assets.py
+RUN /app/.venv/bin/python /opt/fetch_preview_assets.py /opt/preview-assets/lock.json /opt/preview-assets \
+  && chmod -R a+rX /opt/chromium /opt/preview-assets \
+  && rm /opt/fetch_preview_assets.py
+# The workspace packages last, so a code change adds only this small layer.
+COPY --from=build /delta/ /
+
+COPY --chmod=755 stack/secrets/with_secrets.sh /usr/local/bin/with_secrets.sh
+# The worker's ambient capabilities must not be altered by set-ID executables.
+RUN find / -xdev -perm /6000 ! -path /data/build ! -path /data/marts \
+  -exec chmod a-s {} +
+# Steps need a readable interpreter so exec restores their own /proc access.
+RUN cp "$(readlink -f /app/.venv/bin/python3)" /usr/local/bin/python-step \
+  && chmod 0755 /usr/local/bin/python-step \
+  && ln -s /usr/local/bin/python-step /app/.venv/bin/python-step
+# Unreadable Python keeps inherited credential pipes private from exec onward.
+RUN chmod 0711 "$(readlink -f /app/.venv/bin/python3)"
+RUN chmod 0711 "$(readlink -f /usr/bin/setpriv)"
+WORKDIR /project
+USER 1000:1000
+# Isolated Python runs before Bash can evaluate a project BASH_ENV as root.
+ENTRYPOINT ["/app/.venv/bin/python3", "-I", "-m", "metrics_book_runner.identity", \
+  "/usr/local/bin/with_secrets.sh", "jobs", "--"]
+CMD ["mbr", "worker", "--with-scheduler"]

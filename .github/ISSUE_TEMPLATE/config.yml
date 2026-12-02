@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Questions
+    url: https://github.com/enum-studio/metrics-book/discussions
+    about: Ask how to use Metrics Book in Discussions.
+  - name: Private security report
+    url: https://github.com/enum-studio/metrics-book/security/advisories/new
+    about: Follow SECURITY.md to report a vulnerability privately.

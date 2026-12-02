@@ -1,0 +1,30 @@
+name: Proposal
+description: Agree on a change before a person or agent builds it.
+body:
+  - type: markdown
+    attributes:
+      value: Use sample data. Include no secret values or private data. Questions go to Discussions.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Who needs this change and what problem they face
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior, scope and compatibility with existing projects
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered, including keeping the current behavior
+    validations:
+      required: true
+  - type: textarea
+    id: validation
+    attributes:
+      label: How we will tell the change works, with examples and checks
+    validations:
+      required: true

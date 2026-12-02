@@ -1,0 +1,5546 @@
+---
+title: Commands
+description: Every mb command and subcommand, generated from its help.
+tableOfContents:
+  maxHeadingLevel: 4
+---
+
+`mb` is the command line for a Metrics Book project. It works locally on a
+checkout and reaches deployed data through the API. The CLI is not on PyPI yet.
+Every command takes `--json` to print one JSON document. See the
+[output format](/docs/reference/cli/output/) and
+[refusal codes](/docs/reference/cli/refusal-codes/).
+
+`mb secrets run` returns its child's exit code; with `--json`, that code is in
+`exit_code`. The child's output has secret values redacted.
+
+Remote leaves take `--url`, then use `MB_URL`, then the saved active origin.
+Environment credentials require `MB_URL` and cannot go to another explicit
+origin. Credential precedence is `MB_API_KEY`, then `MB_CLIENT_ID` with
+`MB_PRIVATE_KEY_FILE`, then that origin's device login. An invalid higher source
+refuses without fallback. Login, logout, key creation and revocation accept
+`--dry-run`; they make no request or write and report `authorization_checked: false`.
+Credential management requires a person-admin. Definitions, policies, service-account declarations
+and pipelines change in git. People's assignments are database state.
+
+Device credentials live outside projects at `~/.config/mb/credentials.json`, mode
+0600 under 0700. A selected private JWK must be an absolute caller-owned 0400/0600
+file. Agents never inspect real keys or tokens. Only a person pipes `mb auth token`
+to a trusted stdin consumer. Logout deletes local state; it does not revoke the
+server grant. A lost reply or failed persistence can leave a live credential.
+Inspect connections and revoke it before trying another creation.
+
+In a project, `mb dev up` uses the core version `stack.yml` pins. In the core
+checkout, it builds and runs `examples/ecommerce`. The compose project name and
+API port depend on the project's path, so checkouts can run side by side.
+`MB_DEV_PORT` overrides that port for a tool that needs a fixed address.
+
+`mb verify-baseline` captures authorized metrics before a deployment change.
+`mb verify` checks the deployed commit and compares those metrics with the saved
+baseline and reviewed `expected_changes`. Both require a person-provided
+`agent_readonly` account and use GET requests only. See their generated help below.
+
+## Query results and warnings
+
+`mb query` returns the first page, `result_id`, `total_rows` and
+`next_cursor`. The row limit defaults to 1,000 and caps at 50,000; pages
+default to 100 and cap at 1,000. Page reads and CSV downloads use the stored
+result, never rerun anfra, and check ownership and dataset access each time.
+Keep the cursor's sort when continuing. Results expire after 24 hours and
+may be evicted earlier to meet storage caps.
+
+Read `warnings` before using the answer. They leave the numbers unchanged and
+reach REST, MCP and CLI through the same query service. Each names the `field` and
+`metric` and carries a `suggestion`:
+
+- `filter_not_applied`: the filter field does not reach the metric.
+- `filter_applied_through_relationship`: the field reaches only across a fan-out,
+  named in `relationship`, so it keeps whole key values rather than matching rows.
+- `breakdown_not_applied`: the field does not split the metric. Repeated rows can
+  exceed the true total when added.
+
+`repeated_total` still flags a constant measure under a varying dimension.
+`warnings_incomplete` means some decisions are still compiling or queued: repeat
+the query to receive them. Silence does not prove every part of a composite was filtered.
+`warnings_not_checked` means repeating will not help. Only dataset metrics requested
+by name are checked. Ad hoc expressions and model measures are not, queries using
+`with_relationships`, explore-level `relationships`, `of_all`, `of_all_except`, `select` or `where` are not at all, and a breakdown
+with two or more fields is not checked. A filter clause is checked only when it
+names one distinct field: use separate comma clauses or same-field `and`.
+Multi-field `and` and `or`, structured aggregate filters and multiple explores
+are not checked. Failed compile attempts retry at least one second apart. An
+empty catalog read is not checked. Missing dependency definitions,
+`dimensionalize` and relationships overridden inside a metric also leave those
+path or breakdown checks undecided. Queries over 64 KiB are not checked either.
+
+Read the first page to understand an answer. When you need every row, use
+`mb query --csv result.csv` with the dataset and AQL options, or download an
+existing result with `mb query-results csv ID --output result.csv`.
+The CLI uses its credential and omits `csv_url` from output. MCP agents get
+an absolute `csv_url`: download it into the workspace and work from the file.
+REST returns a path relative to the deployment origin. Each link grants its
+holder the whole result for 15 minutes while the owner's access holds;
+keep it out of transcripts, logs and other tools. MCP pages also cap at
+2 MiB serialized; `get_query_page` reads another stored page.
+
+CSV downloads refuse existing paths and publish a 0600 file only after the
+stream completes. A failed `mb query --csv` returns the stored `result_id`
+for a download retry. The CLI caps downloads at 512 MiB with a 60 s budget.
+Do not commit warehouse CSV files. CSV quotes follow RFC 4180; decimal strings
+stay unrounded, null is empty, and formula-like text gets a leading apostrophe.
+
+```bash
+mb login --url https://metrics.example.com --web --json
+export MB_URL=https://metrics.example.com
+mb auth status --json
+mb search 'net sales' --json
+mb metric ecommerce_sales.total_net_sales_excl_vat --json
+mb query --dataset ecommerce_sales --file sales.aql --limit 1000 --json
+mb query --dataset ecommerce_sales --file sales.aql --csv result.csv --json
+mb query-results show RESULT_ID --page-size 100 --json
+mb query-results csv RESULT_ID --output result.csv --json
+mb reports definition sales/daily.html --json
+mb connections revoke CONNECTION_ID --url https://metrics.example.com --dry-run --json
+mb auth logout --json
+```
+
+## Rollback with an explicit expectation
+
+A person runs `mb ops rollback --json` to read the confirmed serving run. It
+refuses with `ops.expected_run_required`, queues nothing and spends no approval.
+A person decides which run to undo, then uses
+`mb ops rollback --expect <run_id> --json`. With `--expect`, the CLI skips the
+read and sends `expected_run_id`. A preview sends nothing; without an expectation
+it refuses without reading. Null and nil UUIDs are refused.
+
+Do not automatically retry a rollback or replace its expectation. Do not resubmit
+an uncertain POST, even after inspection returns 404. Follow its inspection and
+audit guidance. A person must inspect the outcome before deciding on any new
+request, including recovery of a completed `rollback_switch_uncertain` failure.
+Under the build lock, the worker compares with the warehouse and never reads the
+stamp. A saved intent only tells it whether a switch between distinct runs
+landed. If it landed without a record, the baseline is the intent's original run
+and confirmation records the saved target without another switch. Otherwise the
+baseline is the served run: the worker chooses a fresh previous run and saves a
+new intent, including after a pre-switch failure. It also checks the current run
+returned by target selection against the expectation. A mismatch fails
+`rollback_run_changed` and switches nothing. Inspect the refusal and pass its
+`value` with `--expect` after deciding again; a new approval may be needed.
+A forged or stale stamp cannot move what is served. The stamp only supplies the
+API display and no-flag discovery value, so that first expectation may be refused.
+Missing recorded steps do not block rollback of physically published runs.
+A malformed intent refuses with `rollback_intent` as a deliberate alarm; a
+recorded live publish clears it.
+
+Accepted residual: a forged passed live `rollback` row closes a landed intent.
+A later request naming the served run with `--expect` can then undo that run.
+The caller still explicitly names the run that moves.
+
+Named residual: ABA with an unexecuted request. A delayed POST can become valid
+if a publish and rollback restore its expected run UUID within the write token's
+one-hour life. An earlier retained run and a valid ops:write bearer are also
+needed. A run UUID is not a generation counter.
+
+`GET /api/v1/ops/rollback/current` (`ops_rollback_current`) returns
+`{"run_id": "<uuid>"}` or null before the first confirmed publish. It requires an
+API credential and ops/read, and audits its decision. It can be rate limited.
+`POST /api/v1/ops/jobs/rollback` requires `{"expected_run_id": "<uuid>"}` and
+person-only ops/rollback with ops:write for bearer callers. Acceptance is not
+completion. Inspect the job with `mb ops request <id> --watch --json`.
+
+Trusted operators can queue the same request with
+`mbr request rollback --expect <run_id>`. Direct execution remains available as
+`mbr run rollback --args '{"expected_run_id":"<run_id>"}'`. Both run inside the trusted
+runner environment and use the same worker precondition. An absent expectation
+cannot switch data.
+
+## Team curation
+
+`mb curation home`, `teams list` and `teams view ROLE` read with metrics:read.
+Lists accept `--limit` and `--cursor`; `--manage` reads redacted editable slots.
+Agents do not run curation-changing commands unless a person tells them to.
+Use `mb login --scopes access:write --url <origin>` for the separate write grant.
+`teams edit ROLE --from FILE --expect-revision N` replaces the heading and items.
+FILE is a one-shot JSON object with optional `heading` and required `items`:
+each item is `{ "kind": "metric", "target_name": "sales.total_sales" }`,
+an `area` or `report` reference, a Page link such as
+`{ "kind": "page", "target_name": "management/overview" }`, or
+`{ "id": "<existing slot UUID>" }` to retain a slot. Use a Page path without parameters.
+`teams clear ROLE --expect-revision N` clears safely and reports affected counts.
+Both writes have offline redacted `--dry-run`; every leaf has `--json`.
+Database constraints return `curation.invalid_home`; stale edits return
+`access.stale_revision`. After a lost reply, inspect `teams view ROLE --manage`
+and `mb ops audit`. Writes never retry automatically. Payload files stay inert.
+
+## People's access
+
+`mb access` uses the signed-in person's permissions. Agents do not run
+access-changing commands unless a person tells them to. Impersonation is browser only.
+Run `mb login --scopes access:write --url <origin>` for a separate write grant.
+It expires within one hour without refresh. Read and ops grants stay separate.
+Writes support `--dry-run`: a redacted local proposal with
+`authorization_checked: false`, without a request or login refresh.
+
+- `mb access people list`, `view ID`, `suspend ID --reason TEXT`, `unsuspend ID`.
+- `mb access assignments list`, `view ID`, `create --email ADDRESS|--domain DOMAIN|--idp-group GROUP --provider ID --role ROLE`, `edit ID --revision REVISION --role ROLE`, `revoke ID --revision REVISION`.
+- `mb access invitations list`, `view ID`, `create --email ADDRESS --provider ID --role ROLE`, `revoke ID --revision REVISION`.
+- `mb access test --email ADDRESS` reports conditional matches without a change.
+
+Repeat `--role`; use `--attributes FILE` for JSON string-array attributes.
+Lists accept `--limit` and `--cursor`. Every leaf accepts `--json`.
+Writes never retry automatically. After a lost reply, inspect the target and audit.
+Revoke, suspend and unsuspend report zero affected rows on a safe repeat.
+Invitations return manual-delivery status and a sign-in URL; no email is sent.
+
+The VM operator runs `mb access bootstrap --email ADDRESS --provider ID` from
+the project through the local migrator launch environment. `mb access recover-admin
+--email ADDRESS --provider ID --reason TEXT` adds a pending admin claim to
+initialized state. Both have `--dry-run` and `--json`, take no URL or password,
+and issue no session. Provider ownership proof remains required. Recovery preserves anchors.
+
+`mb agents eval` lets Docker choose subnets by default. If its address pool is exhausted, set `MB_EVAL_SUBNET_POOL` to an unused private IPv4 CIDR. Evals then allocate /28 subnets from that pool.
+
+<!-- cli-reference:generated -->
+
+<!-- Generated from mb --help --json. Edit command help, then run:
+uv run python apps/cli/scripts/sync_cli_reference.py
+The introduction above the marker is kept. -->
+
+Exit codes: 0 done, 1 refused or a check failed, 2 used wrongly.
+
+## access
+
+### access assignments
+
+#### `mb access assignments create`
+
+Create exactly one address, domain or group assignment. Duplicate creates refuse.
+
+**Usage**
+
+```text
+mb access assignments create [OPTIONS]
+```
+
+**Options**
+
+- `--provider VALUE`: Provider that proves the identity. Required.
+- `--role VALUE`: Replacement role; repeat for each role. Required.
+- `--email VALUE`: Address matcher.
+- `--domain VALUE`: Domain matcher.
+- `--idp-group VALUE`: Provider group matcher.
+- `--attributes VALUE`: JSON file of string-array attributes; default is an empty object.
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb access assignments create --domain x.io --provider oidc --role viewer
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `access.owner_cannot_query`, `access.person_required`, `access.admin_required`, `access.scope_required`, `access.stale_revision`, `access.assignment_exists`, `access.last_admin`, `access.self_suspend`, `access.invitation_expired`, `access.target_unavailable`, `access.impersonation_read_only`, `access.recovery_local_only`, `usage`.
+
+#### `mb access assignments edit`
+
+Replace roles and attributes at an explicit revision. Never retries writes.
+
+**Usage**
+
+```text
+mb access assignments edit [OPTIONS] IDENTIFIER
+```
+
+**Options**
+
+- `--revision VALUE`: Current displayed revision; stale revisions refuse. Required.
+- `--role VALUE`: Replacement role; repeat for each role. Required.
+- `--attributes VALUE`: JSON file of string-array attributes; default is an empty object.
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb access assignments edit ID --revision 1 --role viewer --dry-run
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `access.owner_cannot_query`, `access.person_required`, `access.admin_required`, `access.scope_required`, `access.stale_revision`, `access.assignment_exists`, `access.last_admin`, `access.self_suspend`, `access.invitation_expired`, `access.target_unavailable`, `access.impersonation_read_only`, `access.recovery_local_only`, `usage`.
+
+#### `mb access assignments list`
+
+List assignments, including stable IDs and revisions.
+
+**Usage**
+
+```text
+mb access assignments list [OPTIONS]
+```
+
+**Options**
+
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--limit VALUE`: Page size, from 1 to 200. Default: `50`.
+- `--cursor VALUE`: Cursor from the previous page.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb access assignments list --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `access.owner_cannot_query`, `access.person_required`, `access.admin_required`, `access.scope_required`, `access.stale_revision`, `access.assignment_exists`, `access.last_admin`, `access.self_suspend`, `access.invitation_expired`, `access.target_unavailable`, `access.impersonation_read_only`, `access.recovery_local_only`, `usage`.
+
+#### `mb access assignments revoke`
+
+Revoke an assignment at its displayed revision. Repeats are safe.
+
+**Usage**
+
+```text
+mb access assignments revoke [OPTIONS] IDENTIFIER
+```
+
+**Options**
+
+- `--revision VALUE`: Current displayed revision; stale revisions refuse. Required.
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb access assignments revoke ID --revision 1 --dry-run --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `access.owner_cannot_query`, `access.person_required`, `access.admin_required`, `access.scope_required`, `access.stale_revision`, `access.assignment_exists`, `access.last_admin`, `access.self_suspend`, `access.invitation_expired`, `access.target_unavailable`, `access.impersonation_read_only`, `access.recovery_local_only`, `usage`.
+
+#### `mb access assignments view`
+
+Find an assignment by stable ID in the authorized pages.
+
+**Usage**
+
+```text
+mb access assignments view [OPTIONS] IDENTIFIER
+```
+
+**Options**
+
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb access assignments view f6cce546-f39c-444e-9d01-65ab4af16c7a --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `access.owner_cannot_query`, `access.person_required`, `access.admin_required`, `access.scope_required`, `access.stale_revision`, `access.assignment_exists`, `access.last_admin`, `access.self_suspend`, `access.invitation_expired`, `access.target_unavailable`, `access.impersonation_read_only`, `access.recovery_local_only`, `usage`.
+
+### `mb access bootstrap`
+
+Stage the first admin locally. No session is issued.
+
+**Usage**
+
+```text
+mb access bootstrap [OPTIONS]
+```
+
+**Options**
+
+- `--email VALUE`: First admin address. Required.
+- `--provider VALUE`: Provider that proves ownership. Required.
+- `--if-needed`: Keep an existing live dev claim; requires both dev locks. Default: `false`.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb access bootstrap --email a@x.test --provider oidc --dry-run --json
+```
+
+**Refusal codes**
+
+`access.owner_cannot_query`, `access.person_required`, `access.admin_required`, `access.scope_required`, `access.stale_revision`, `access.assignment_exists`, `access.last_admin`, `access.self_suspend`, `access.invitation_expired`, `access.target_unavailable`, `access.impersonation_read_only`, `access.recovery_local_only`, `usage`.
+
+### access invitations
+
+#### `mb access invitations create`
+
+Create an address grant with manual delivery. No email is sent.
+
+**Usage**
+
+```text
+mb access invitations create [OPTIONS]
+```
+
+**Options**
+
+- `--email VALUE`: Address that must prove provider ownership. Required.
+- `--provider VALUE`: Sign-in provider. Required.
+- `--role VALUE`: Replacement role; repeat for each role. Required.
+- `--attributes VALUE`: JSON file of string-array attributes; default is an empty object.
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb access invitations create --email a@x.test --provider oidc --role viewer
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `access.owner_cannot_query`, `access.person_required`, `access.admin_required`, `access.scope_required`, `access.stale_revision`, `access.assignment_exists`, `access.last_admin`, `access.self_suspend`, `access.invitation_expired`, `access.target_unavailable`, `access.impersonation_read_only`, `access.recovery_local_only`, `usage`.
+
+#### `mb access invitations list`
+
+List pending address invitations, including expiry.
+
+**Usage**
+
+```text
+mb access invitations list [OPTIONS]
+```
+
+**Options**
+
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--limit VALUE`: Page size, from 1 to 200. Default: `50`.
+- `--cursor VALUE`: Cursor from the previous page.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb access invitations list --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `access.owner_cannot_query`, `access.person_required`, `access.admin_required`, `access.scope_required`, `access.stale_revision`, `access.assignment_exists`, `access.last_admin`, `access.self_suspend`, `access.invitation_expired`, `access.target_unavailable`, `access.impersonation_read_only`, `access.recovery_local_only`, `usage`.
+
+#### `mb access invitations revoke`
+
+Revoke an invitation at its displayed revision. Repeats are safe.
+
+**Usage**
+
+```text
+mb access invitations revoke [OPTIONS] IDENTIFIER
+```
+
+**Options**
+
+- `--revision VALUE`: Current displayed revision; stale revisions refuse. Required.
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb access invitations revoke ID --revision 1 --dry-run --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `access.owner_cannot_query`, `access.person_required`, `access.admin_required`, `access.scope_required`, `access.stale_revision`, `access.assignment_exists`, `access.last_admin`, `access.self_suspend`, `access.invitation_expired`, `access.target_unavailable`, `access.impersonation_read_only`, `access.recovery_local_only`, `usage`.
+
+#### `mb access invitations view`
+
+Find a pending invitation by stable ID in the authorized pages.
+
+**Usage**
+
+```text
+mb access invitations view [OPTIONS] IDENTIFIER
+```
+
+**Options**
+
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb access invitations view f6cce546-f39c-444e-9d01-65ab4af16c7a --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `access.owner_cannot_query`, `access.person_required`, `access.admin_required`, `access.scope_required`, `access.stale_revision`, `access.assignment_exists`, `access.last_admin`, `access.self_suspend`, `access.invitation_expired`, `access.target_unavailable`, `access.impersonation_read_only`, `access.recovery_local_only`, `usage`.
+
+### access people
+
+#### `mb access people list`
+
+List people visible to the signed-in administrator.
+
+**Usage**
+
+```text
+mb access people list [OPTIONS]
+```
+
+**Options**
+
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--limit VALUE`: Page size, from 1 to 200. Default: `50`.
+- `--cursor VALUE`: Cursor from the previous page.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb access people list --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `access.owner_cannot_query`, `access.person_required`, `access.admin_required`, `access.scope_required`, `access.stale_revision`, `access.assignment_exists`, `access.last_admin`, `access.self_suspend`, `access.invitation_expired`, `access.target_unavailable`, `access.impersonation_read_only`, `access.recovery_local_only`, `usage`.
+
+#### `mb access people suspend`
+
+Suspend sign-in and revoke the person's connections. Repeats are safe.
+
+**Usage**
+
+```text
+mb access people suspend [OPTIONS] IDENTIFIER
+```
+
+**Options**
+
+- `--reason VALUE`: Audit reason for suspension. Required.
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb access people suspend person_id --reason "Operator request" --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `access.owner_cannot_query`, `access.person_required`, `access.admin_required`, `access.scope_required`, `access.stale_revision`, `access.assignment_exists`, `access.last_admin`, `access.self_suspend`, `access.invitation_expired`, `access.target_unavailable`, `access.impersonation_read_only`, `access.recovery_local_only`, `usage`.
+
+#### `mb access people unsuspend`
+
+Restore sign-in eligibility. Repeats are safe.
+
+**Usage**
+
+```text
+mb access people unsuspend [OPTIONS] IDENTIFIER
+```
+
+**Options**
+
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb access people unsuspend person_id --dry-run --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `access.owner_cannot_query`, `access.person_required`, `access.admin_required`, `access.scope_required`, `access.stale_revision`, `access.assignment_exists`, `access.last_admin`, `access.self_suspend`, `access.invitation_expired`, `access.target_unavailable`, `access.impersonation_read_only`, `access.recovery_local_only`, `usage`.
+
+#### `mb access people view`
+
+Find a person by ID in the authorized people pages.
+
+**Usage**
+
+```text
+mb access people view [OPTIONS] IDENTIFIER
+```
+
+**Options**
+
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb access people view person_id --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `access.owner_cannot_query`, `access.person_required`, `access.admin_required`, `access.scope_required`, `access.stale_revision`, `access.assignment_exists`, `access.last_admin`, `access.self_suspend`, `access.invitation_expired`, `access.target_unavailable`, `access.impersonation_read_only`, `access.recovery_local_only`, `usage`.
+
+### access policies
+
+#### `mb access policies sync`
+
+Copy the core's access policies and their tests over the project's.
+
+**Usage**
+
+```text
+mb access policies sync [OPTIONS]
+```
+
+**Options**
+
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+- `--overwrite VALUE`: A shipped file the project changed to replace, as access/policies/<name>; repeat for each.
+
+**Example**
+
+```bash
+mb access policies sync --dry-run --json
+```
+
+**Refusal codes**
+
+`project.unusable`, `filesystem.error`, `brand.symlink`, `access.policies_overwrite`, `usage`.
+
+### `mb access recover-admin`
+
+Add a local pending admin claim while preserving initialized state and anchors.
+
+**Usage**
+
+```text
+mb access recover-admin [OPTIONS]
+```
+
+**Options**
+
+- `--email VALUE`: Recovery admin address. Required.
+- `--provider VALUE`: Provider that proves ownership. Required.
+- `--reason VALUE`: Operator's audited recovery reason. Required.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb access recover-admin --email a@x.test --provider oidc --reason recovery
+```
+
+**Refusal codes**
+
+`access.owner_cannot_query`, `access.person_required`, `access.admin_required`, `access.scope_required`, `access.stale_revision`, `access.assignment_exists`, `access.last_admin`, `access.self_suspend`, `access.invitation_expired`, `access.target_unavailable`, `access.impersonation_read_only`, `access.recovery_local_only`, `usage`.
+
+### `mb access test`
+
+Read the conditional address match report; never grants access.
+
+**Usage**
+
+```text
+mb access test [OPTIONS]
+```
+
+**Options**
+
+- `--email VALUE`: Address to preview conditionally. Required.
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb access test --email person@example.com --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `access.owner_cannot_query`, `access.person_required`, `access.admin_required`, `access.scope_required`, `access.stale_revision`, `access.assignment_exists`, `access.last_admin`, `access.self_suspend`, `access.invitation_expired`, `access.target_unavailable`, `access.impersonation_read_only`, `access.recovery_local_only`, `usage`.
+
+### `mb access title`
+
+Set a person's title as an admin with access:write.
+
+**Usage**
+
+```text
+mb access title [OPTIONS] EMAIL TITLE
+```
+
+**Options**
+
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb access title person@example.com "Finance lead" --dry-run --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `access.owner_cannot_query`, `access.person_required`, `access.admin_required`, `access.scope_required`, `access.stale_revision`, `access.assignment_exists`, `access.last_admin`, `access.self_suspend`, `access.invitation_expired`, `access.target_unavailable`, `access.impersonation_read_only`, `access.recovery_local_only`, `usage`.
+
+## actions
+
+### `mb actions list`
+
+List actions from the local project's files.
+
+**Usage**
+
+```text
+mb actions list [OPTIONS]
+```
+
+**Options**
+
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb actions list --json
+```
+
+**Refusal codes**
+
+`project.unusable`, `filesystem.error`, `usage`.
+
+### `mb actions run`
+
+Run an action with your own sign-in and the roles it declares.
+
+**Usage**
+
+```text
+mb actions run [OPTIONS] NAME
+```
+
+**Options**
+
+- `--entity-key VALUE`: Entity key for a new record.
+- `--metric VALUE`: Metric for a new annotation.
+- `--from VALUE`: First date (YYYY-MM-DD).
+- `--to VALUE`: Last date of a range.
+- `--narrow VALUE`: dimension=value; repeat as needed.
+- `--field VALUE`: name=value as text; repeat for each field.
+- `--json-field VALUE`: name=<json> for numbers, booleans and other JSON values; repeat.
+- `--record-id VALUE`: Existing record to version or hide.
+- `--hide`: Hide the existing record. Default: `false`.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb actions run add_note --entity-key P1 --field text=Called --json
+```
+
+**Refusal codes**
+
+`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `actions.batch_duplicate`, `actions.batch_size`, `action_not_found`, `actions.field_unknown`, `actions.field_required`, `actions.connection_not_yet`, `records.field_unknown`, `records.field_required`, `records.field_type`, `records.field_too_long`, `records.field_out_of_range`, `records.field_scale`, `records.choice_unknown`, `records.person_unknown`, `records.type_retired`, `records.type_unknown`, `records.target_invalid`, `records.record_unknown`, `records.edit_own`, `records.edit_none`, `records.follow_up_action_required`, `records.period_taken`, `records.split_and_total`, `records.split_conflict`, `records.split_value_case`, `records.period_overlaps`, `records.period_closed`, `usage`.
+
+### `mb actions status`
+
+Read a connection action's status as its requester or an admin.
+
+**Usage**
+
+```text
+mb actions status [OPTIONS] SEND_ID
+```
+
+**Options**
+
+- `--wait`: Poll with backoff for up to 60 seconds. Default: `false`.
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb actions status <send_id> --wait --json
+```
+
+**Refusal codes**
+
+`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `actions.batch_duplicate`, `actions.batch_size`, `action_not_found`, `actions.field_unknown`, `actions.field_required`, `actions.connection_not_yet`, `records.field_unknown`, `records.field_required`, `records.field_type`, `records.field_too_long`, `records.field_out_of_range`, `records.field_scale`, `records.choice_unknown`, `records.person_unknown`, `records.type_retired`, `records.type_unknown`, `records.target_invalid`, `records.record_unknown`, `records.edit_own`, `records.edit_none`, `records.follow_up_action_required`, `records.period_taken`, `records.split_and_total`, `records.split_conflict`, `records.split_value_case`, `records.period_overlaps`, `records.period_closed`, `usage`.
+
+## agents
+
+### `mb agents eval`
+
+Grade fresh worktrees and save pass rate, tokens, cost, turns and duration.
+
+**Usage**
+
+```text
+mb agents eval [OPTIONS]
+```
+
+**Options**
+
+- `--task VALUE`: Folder name in stack/agent_evals/tasks/. Required.
+- `--runs VALUE`: Repetitions per arm. Default: `3`.
+- `--agent VALUE`: Headless coding agent. Default: `"claude"`.
+- `--skills VALUE`: Place skills on, off, or compare both. Default: `"both"`.
+- `--yes-spend`: Consent to the estimated model calls. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+MB_EVAL_TOKEN_CAP=5000000 mb agents eval --task discount_share --json
+```
+
+**Refusal codes**
+
+`usage.conflict`, `check.run`, `check.eval_token_cap`, `secrets.not_set`, `transaction.busy`, `transaction.rollback_failed`, `usage`, `filesystem.error`, `usage.conflict`, `usage.root_option`, `project.unusable`, `project.input_type`, `project.definition_file`, `project.assignments_retired`, `repository.not_found`, `usage`.
+
+## alerts
+
+### `mb alerts create`
+
+Activate an alert for yourself. --dry-run previews the request locally.
+
+**Usage**
+
+```text
+mb alerts create [OPTIONS] METRIC
+```
+
+**Options**
+
+- `--label VALUE`: Name shown in your notifications. Required.
+- `--above VALUE`: Trigger above this value.
+- `--below VALUE`: Trigger below this value.
+- `--change VALUE`: Signed percentage, such as -10%.
+- `--against VALUE`: Compare with prior_period or prior_year.
+- `--grain VALUE`: Use day, week or month. Default: `"week"`.
+- `--severity VALUE`: Use info, warning or critical. Default: `"warning"`.
+- `--channel VALUE`: Repeat inbox, email or slack, or use none. Omit to inherit defaults.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb alerts create shop.sales --label "Sales drop" --change=-10% --json
+```
+
+**Refusal codes**
+
+`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `usage`.
+
+### `mb alerts history`
+
+Read who changed a team alert and its before and after conditions.
+
+**Usage**
+
+```text
+mb alerts history [OPTIONS] ALERT_ID
+```
+
+**Options**
+
+- `--team VALUE`: Team role. Required.
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb alerts history ALERT_ID --team finance --json
+```
+
+**Refusal codes**
+
+`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `alerts.not_team_editor`, `alerts.stale_revision`, `alerts.team_limit`, `alerts.no_change`, `alert_editors.not_member`, `alert_editors.unknown_team`, `usage`.
+
+### `mb alerts list`
+
+List personal, team and project rules with edit and mute status.
+
+**Usage**
+
+```text
+mb alerts list [OPTIONS]
+```
+
+**Options**
+
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb alerts list --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `alerts.not_team_editor`, `alerts.stale_revision`, `alerts.team_limit`, `alerts.no_change`, `alert_editors.not_member`, `alert_editors.unknown_team`, `usage`.
+
+### `mb alerts mute`
+
+Mute a team alert for yourself only. Example: mb alerts mute ALERT_ID --json
+
+**Usage**
+
+```text
+mb alerts mute [OPTIONS] ALERT_ID
+```
+
+**Options**
+
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb alerts mute ALERT_ID --json
+```
+
+**Refusal codes**
+
+`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `alerts.not_team_editor`, `alerts.stale_revision`, `alerts.team_limit`, `alerts.no_change`, `alert_editors.not_member`, `alert_editors.unknown_team`, `usage`.
+
+### `mb alerts recipients`
+
+List active people for shared alerts. Example: mb alerts recipients --json
+
+**Usage**
+
+```text
+mb alerts recipients [OPTIONS]
+```
+
+**Options**
+
+- `--cursor VALUE`: Continue from next_cursor.
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb alerts recipients --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `usage`.
+
+### `mb alerts remove`
+
+Remove a personal alert or a team's alert for everyone.
+
+**Usage**
+
+```text
+mb alerts remove [OPTIONS] ALERT_ID
+```
+
+**Options**
+
+- `--team VALUE`: Team role; omit for personal.
+- `--expect-revision VALUE`: Current team alert revision.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb alerts remove ALERT_ID --json
+```
+
+**Refusal codes**
+
+`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `alerts.not_team_editor`, `alerts.stale_revision`, `alerts.team_limit`, `alerts.no_change`, `alert_editors.not_member`, `alert_editors.unknown_team`, `usage`.
+
+### `mb alerts set`
+
+Create or change a team alert as an appointed editor. Dry-run is local.
+
+**Usage**
+
+```text
+mb alerts set [OPTIONS] [METRIC]
+```
+
+**Options**
+
+- `--team VALUE`: Team role; required.
+- `--id VALUE`: Existing team alert ID.
+- `--expect-revision VALUE`: Current alert revision for a change.
+- `--label VALUE`: Notification label; required on create.
+- `--above VALUE`: Trigger above this value.
+- `--below VALUE`: Trigger below this value.
+- `--change VALUE`: Signed percentage, such as -10%.
+- `--against VALUE`: prior_period or prior_year.
+- `--grain VALUE`: day, week or month; week on create.
+- `--severity VALUE`: info, warning or critical; warning on create.
+- `--outside-expected`: Trigger outside the metric's expected range. Default: `false`.
+- `--pause`: Pause an existing alert for everyone. Default: `false`.
+- `--resume`: Resume an existing alert for everyone. Default: `false`.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb alerts set shop.sales --team finance --label Sales --below 38 --json
+```
+
+**Refusal codes**
+
+`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `alerts.not_team_editor`, `alerts.stale_revision`, `alerts.team_limit`, `alerts.no_change`, `alert_editors.not_member`, `alert_editors.unknown_team`, `usage`.
+
+### `mb alerts test`
+
+Evaluate now through the API as each recipient. Requires admin permission.
+
+**Usage**
+
+```text
+mb alerts test [OPTIONS] RULE
+```
+
+**Options**
+
+- `--as VALUE`: Show the preview for this recipient's email.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb alerts test net_sales_down --dry-run --json
+```
+
+**Refusal codes**
+
+`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `usage`.
+
+### `mb alerts unmute`
+
+Unmute a team alert for yourself. Example: mb alerts unmute ALERT_ID --json
+
+**Usage**
+
+```text
+mb alerts unmute [OPTIONS] ALERT_ID
+```
+
+**Options**
+
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb alerts unmute ALERT_ID --json
+```
+
+**Refusal codes**
+
+`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `alerts.not_team_editor`, `alerts.stale_revision`, `alerts.team_limit`, `alerts.no_change`, `alert_editors.not_member`, `alert_editors.unknown_team`, `usage`.
+
+## auth
+
+### `mb auth login`
+
+Sign in with the same device flow as mb login.
+
+**Usage**
+
+```text
+mb auth login [OPTIONS]
+```
+
+**Options**
+
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--web`: Open the verified approval page in the system browser. Default: `false`.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb auth login --url https://metrics.example.com --web --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `auth.interrupted`, `usage`.
+
+### `mb auth logout`
+
+Remove this deployment's local device login; keep environment credentials.
+
+**Usage**
+
+```text
+mb auth logout [OPTIONS]
+```
+
+**Options**
+
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb auth logout --url https://metrics.example.com --dry-run --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `usage`.
+
+### `mb auth status`
+
+Verify the selected credential online using the report list.
+
+**Usage**
+
+```text
+mb auth status [OPTIONS]
+```
+
+**Options**
+
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb auth status --url https://metrics.example.com --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `usage`.
+
+### `mb auth token`
+
+Reveal the selected bearer credential for deliberate piping into another tool.
+
+**Usage**
+
+```text
+mb auth token [OPTIONS]
+```
+
+**Options**
+
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb auth token --url https://metrics.example.com --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `usage`.
+
+## blocks
+
+### `mb blocks list`
+
+List every built-in block with its inputs schema and example.
+
+**Usage**
+
+```text
+mb blocks list [OPTIONS]
+```
+
+**Options**
+
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb blocks list --json
+```
+
+**Refusal codes**
+
+`filesystem.error`, `usage`.
+
+## book
+
+### `mb book coverage`
+
+List the metrics no guide of the book names, by area, most important first.
+
+**Usage**
+
+```text
+mb book coverage [OPTIONS]
+```
+
+**Options**
+
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb book coverage --json
+```
+
+**Refusal codes**
+
+`project.unusable`, `repository.not_found`, `usage`.
+
+## brand
+
+### `mb brand accent`
+
+Set the accent: writes palettes/<project>.yml and names it in stack.yml.
+
+**Usage**
+
+```text
+mb brand accent [OPTIONS] COLOUR
+```
+
+**Options**
+
+- `--dark VALUE`: The accent for dark mode; derived when left out.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb brand accent "#0b6e4f" --json
+```
+
+**Refusal codes**
+
+`accent_format`, `alert_editors.not_member`, `alert_editors.unknown_team`, `areas.metric_domain`, `areas.unknown_domain`, `areas.unknown_metric`, `asset_conflict`, `bad_document`, `brand.component`, `brand.contrast`, `brand.default_mode`, `brand.default_mode_one_mode`, `brand.density`, `brand.font_family`, `brand.font_files`, `brand.font_name`, `brand.font_no_regular`, `brand.font_not_font`, `brand.font_too_large`, `brand.font_too_many`, `brand.font_twice`, `brand.labels`, `brand.logo.text`, `brand.look_key`, `brand.modes`, `brand.outside_project`, `brand.radius`, `brand.reset_part`, `brand.shadow`, `brand.source_not_regular`, `brand.svg.not_clean`, `brand.svg.processing_instruction`, `brand.symlink`, `brand.tracking`, `budgets.metric_unlisted`, `budgets.no_owner_tag`, `budgets.no_plan_metric`, `budgets.not_additive`, `budgets.owner_tag_unlisted`, `budgets.policies_outdated`, `budgets.several_owner_tags`, `budgets.split_binding_conflict`, `budgets.split_not_a_dimension`, `budgets.split_not_in_plan`, `budgets.split_unlisted`, `currency_unknown`, `domains.changed`, `domains.dataset_missing`, `domains.groups_stale`, `domains.invalid`, `domains.literal_restricted_read`, `domains.manifest_unavailable`, `domains.metric_mismatch`, `domains.misplaced`, `domains.policies_outdated`, `domains.restricted_exposed`, `domains.undeclared`, `domains.unknown`, `domains.unresolved_model`, `domains.unresolved_relation`, `font_unknown`, `image_build_holds_credential`, `image_format`, `image_missing`, `labels.edit_unsafe`, `labels.invalid`, `labels.misplaced`, `labels.undeclared`, `labels.unknown`, `labels.unknown_resource`, `lane.arguments_invalid`, `local_uri_invalid`, `locale_invalid`, `mark_not_square`, `marts.build_failed`, `marts.date_unordered`, `marts.differ`, `marts.not_found`, `marts.out_not_empty`, `marts.path_glob`, `marts.unknown_column`, `marts.unreadable`, `name_control_character`, `name_length`, `notifications.secret_missing`, `palette.categorical.chroma`, `palette.categorical.lightness`, `palette.categorical.separation.deutan`, `palette.categorical.separation.normal`, `palette.categorical.separation.protan`, `palette.contrast.change`, `palette.contrast.mark`, `palette.contrast.text`, `palette.cycle`, `palette.invalid`, `palette.report.colour`, `palette.report.duplicate`, `palette.report.missing`, `palette.report.stale`, `palette.role.missing`, `palette.sequential.order`, `palette.unknown`, `pipelines.reserved_name`, `png_invalid`, `png_too_large`, `png_too_small`, `png_unsupported`, `quality.documentation_missing`, `quality.freshness_missing`, `quality.manifest_unavailable`, `quality.ownership_missing`, `quality.response_invalid`, `quality.tests_missing`, `semantic.importance_required`, `semantic.moves_with_form`, `semantic.moves_with_repeated`, `semantic.moves_with_twice`, `semantic.read_it_by_unknown`, `semantic.section_aliases`, `semantic.section_comparison`, `semantic.section_form`, `semantic.section_generated`, `semantic.section_link_unknown`, `semantic.section_missing`, `semantic.tag_count`, `semantic.tag_value`, `serving_directory_unsafe`, `serving_manifest_unsupported`, `serving_retirement_unreadable`, `sign_in_line_control_character`, `sign_in_line_length`, `social_size`, `stack_invalid`, `support_invalid`, `svg_attribute`, `svg_doctype`, `svg_element`, `svg_event_handler`, `svg_external_reference`, `svg_not_utf8`, `svg_not_xml`, `svg_reference_cycle`, `svg_root`, `svg_size_unknown`, `svg_style_url`, `svg_too_large`, `svg_use_limit`, `svg_value`, `sync_warehouse_unsupported`, `unknown_field`, `week_starts_unknown`, `project.unusable`, `usage`.
+
+### `mb brand apply`
+
+Set the whole brand from one document, all of it or none of it.
+
+**Usage**
+
+```text
+mb brand apply [OPTIONS] DOCUMENT
+```
+
+**Options**
+
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb brand apply brand.yml --dry-run --json
+```
+
+**Refusal codes**
+
+`accent_format`, `alert_editors.not_member`, `alert_editors.unknown_team`, `areas.metric_domain`, `areas.unknown_domain`, `areas.unknown_metric`, `asset_conflict`, `bad_document`, `brand.component`, `brand.contrast`, `brand.default_mode`, `brand.default_mode_one_mode`, `brand.density`, `brand.font_family`, `brand.font_files`, `brand.font_name`, `brand.font_no_regular`, `brand.font_not_font`, `brand.font_too_large`, `brand.font_too_many`, `brand.font_twice`, `brand.labels`, `brand.logo.text`, `brand.look_key`, `brand.modes`, `brand.outside_project`, `brand.radius`, `brand.reset_part`, `brand.shadow`, `brand.source_not_regular`, `brand.svg.not_clean`, `brand.svg.processing_instruction`, `brand.symlink`, `brand.tracking`, `budgets.metric_unlisted`, `budgets.no_owner_tag`, `budgets.no_plan_metric`, `budgets.not_additive`, `budgets.owner_tag_unlisted`, `budgets.policies_outdated`, `budgets.several_owner_tags`, `budgets.split_binding_conflict`, `budgets.split_not_a_dimension`, `budgets.split_not_in_plan`, `budgets.split_unlisted`, `currency_unknown`, `domains.changed`, `domains.dataset_missing`, `domains.groups_stale`, `domains.invalid`, `domains.literal_restricted_read`, `domains.manifest_unavailable`, `domains.metric_mismatch`, `domains.misplaced`, `domains.policies_outdated`, `domains.restricted_exposed`, `domains.undeclared`, `domains.unknown`, `domains.unresolved_model`, `domains.unresolved_relation`, `font_unknown`, `image_build_holds_credential`, `image_format`, `image_missing`, `labels.edit_unsafe`, `labels.invalid`, `labels.misplaced`, `labels.undeclared`, `labels.unknown`, `labels.unknown_resource`, `lane.arguments_invalid`, `local_uri_invalid`, `locale_invalid`, `mark_not_square`, `marts.build_failed`, `marts.date_unordered`, `marts.differ`, `marts.not_found`, `marts.out_not_empty`, `marts.path_glob`, `marts.unknown_column`, `marts.unreadable`, `name_control_character`, `name_length`, `notifications.secret_missing`, `palette.categorical.chroma`, `palette.categorical.lightness`, `palette.categorical.separation.deutan`, `palette.categorical.separation.normal`, `palette.categorical.separation.protan`, `palette.contrast.change`, `palette.contrast.mark`, `palette.contrast.text`, `palette.cycle`, `palette.invalid`, `palette.report.colour`, `palette.report.duplicate`, `palette.report.missing`, `palette.report.stale`, `palette.role.missing`, `palette.sequential.order`, `palette.unknown`, `pipelines.reserved_name`, `png_invalid`, `png_too_large`, `png_too_small`, `png_unsupported`, `quality.documentation_missing`, `quality.freshness_missing`, `quality.manifest_unavailable`, `quality.ownership_missing`, `quality.response_invalid`, `quality.tests_missing`, `semantic.importance_required`, `semantic.moves_with_form`, `semantic.moves_with_repeated`, `semantic.moves_with_twice`, `semantic.read_it_by_unknown`, `semantic.section_aliases`, `semantic.section_comparison`, `semantic.section_form`, `semantic.section_generated`, `semantic.section_link_unknown`, `semantic.section_missing`, `semantic.tag_count`, `semantic.tag_value`, `serving_directory_unsafe`, `serving_manifest_unsupported`, `serving_retirement_unreadable`, `sign_in_line_control_character`, `sign_in_line_length`, `social_size`, `stack_invalid`, `support_invalid`, `svg_attribute`, `svg_doctype`, `svg_element`, `svg_event_handler`, `svg_external_reference`, `svg_not_utf8`, `svg_not_xml`, `svg_reference_cycle`, `svg_root`, `svg_size_unknown`, `svg_style_url`, `svg_too_large`, `svg_use_limit`, `svg_value`, `sync_warehouse_unsupported`, `unknown_field`, `week_starts_unknown`, `project.unusable`, `usage`.
+
+### `mb brand check`
+
+Run only the brand and palette checks, each with the number it measured.
+
+**Usage**
+
+```text
+mb brand check [OPTIONS]
+```
+
+**Options**
+
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb brand check --json
+```
+
+**Refusal codes**
+
+`accent_format`, `alert_editors.not_member`, `alert_editors.unknown_team`, `areas.metric_domain`, `areas.unknown_domain`, `areas.unknown_metric`, `asset_conflict`, `bad_document`, `brand.component`, `brand.contrast`, `brand.default_mode`, `brand.default_mode_one_mode`, `brand.density`, `brand.font_family`, `brand.font_files`, `brand.font_name`, `brand.font_no_regular`, `brand.font_not_font`, `brand.font_too_large`, `brand.font_too_many`, `brand.font_twice`, `brand.labels`, `brand.logo.text`, `brand.look_key`, `brand.modes`, `brand.outside_project`, `brand.radius`, `brand.reset_part`, `brand.shadow`, `brand.source_not_regular`, `brand.svg.not_clean`, `brand.svg.processing_instruction`, `brand.symlink`, `brand.tracking`, `budgets.metric_unlisted`, `budgets.no_owner_tag`, `budgets.no_plan_metric`, `budgets.not_additive`, `budgets.owner_tag_unlisted`, `budgets.policies_outdated`, `budgets.several_owner_tags`, `budgets.split_binding_conflict`, `budgets.split_not_a_dimension`, `budgets.split_not_in_plan`, `budgets.split_unlisted`, `currency_unknown`, `domains.changed`, `domains.dataset_missing`, `domains.groups_stale`, `domains.invalid`, `domains.literal_restricted_read`, `domains.manifest_unavailable`, `domains.metric_mismatch`, `domains.misplaced`, `domains.policies_outdated`, `domains.restricted_exposed`, `domains.undeclared`, `domains.unknown`, `domains.unresolved_model`, `domains.unresolved_relation`, `font_unknown`, `image_build_holds_credential`, `image_format`, `image_missing`, `labels.edit_unsafe`, `labels.invalid`, `labels.misplaced`, `labels.undeclared`, `labels.unknown`, `labels.unknown_resource`, `lane.arguments_invalid`, `local_uri_invalid`, `locale_invalid`, `mark_not_square`, `marts.build_failed`, `marts.date_unordered`, `marts.differ`, `marts.not_found`, `marts.out_not_empty`, `marts.path_glob`, `marts.unknown_column`, `marts.unreadable`, `name_control_character`, `name_length`, `notifications.secret_missing`, `palette.categorical.chroma`, `palette.categorical.lightness`, `palette.categorical.separation.deutan`, `palette.categorical.separation.normal`, `palette.categorical.separation.protan`, `palette.contrast.change`, `palette.contrast.mark`, `palette.contrast.text`, `palette.cycle`, `palette.invalid`, `palette.report.colour`, `palette.report.duplicate`, `palette.report.missing`, `palette.report.stale`, `palette.role.missing`, `palette.sequential.order`, `palette.unknown`, `pipelines.reserved_name`, `png_invalid`, `png_too_large`, `png_too_small`, `png_unsupported`, `quality.documentation_missing`, `quality.freshness_missing`, `quality.manifest_unavailable`, `quality.ownership_missing`, `quality.response_invalid`, `quality.tests_missing`, `semantic.importance_required`, `semantic.moves_with_form`, `semantic.moves_with_repeated`, `semantic.moves_with_twice`, `semantic.read_it_by_unknown`, `semantic.section_aliases`, `semantic.section_comparison`, `semantic.section_form`, `semantic.section_generated`, `semantic.section_link_unknown`, `semantic.section_missing`, `semantic.tag_count`, `semantic.tag_value`, `serving_directory_unsafe`, `serving_manifest_unsupported`, `serving_retirement_unreadable`, `sign_in_line_control_character`, `sign_in_line_length`, `social_size`, `stack_invalid`, `support_invalid`, `svg_attribute`, `svg_doctype`, `svg_element`, `svg_event_handler`, `svg_external_reference`, `svg_not_utf8`, `svg_not_xml`, `svg_reference_cycle`, `svg_root`, `svg_size_unknown`, `svg_style_url`, `svg_too_large`, `svg_use_limit`, `svg_value`, `sync_warehouse_unsupported`, `unknown_field`, `week_starts_unknown`, `project.unusable`, `usage`.
+
+### `mb brand font`
+
+Set the typeface; without a name, list the choices.
+
+**Usage**
+
+```text
+mb brand font [OPTIONS] [VALUE]
+```
+
+**Options**
+
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb brand font ibm-plex-sans --json
+```
+
+**Refusal codes**
+
+`accent_format`, `alert_editors.not_member`, `alert_editors.unknown_team`, `areas.metric_domain`, `areas.unknown_domain`, `areas.unknown_metric`, `asset_conflict`, `bad_document`, `brand.component`, `brand.contrast`, `brand.default_mode`, `brand.default_mode_one_mode`, `brand.density`, `brand.font_family`, `brand.font_files`, `brand.font_name`, `brand.font_no_regular`, `brand.font_not_font`, `brand.font_too_large`, `brand.font_too_many`, `brand.font_twice`, `brand.labels`, `brand.logo.text`, `brand.look_key`, `brand.modes`, `brand.outside_project`, `brand.radius`, `brand.reset_part`, `brand.shadow`, `brand.source_not_regular`, `brand.svg.not_clean`, `brand.svg.processing_instruction`, `brand.symlink`, `brand.tracking`, `budgets.metric_unlisted`, `budgets.no_owner_tag`, `budgets.no_plan_metric`, `budgets.not_additive`, `budgets.owner_tag_unlisted`, `budgets.policies_outdated`, `budgets.several_owner_tags`, `budgets.split_binding_conflict`, `budgets.split_not_a_dimension`, `budgets.split_not_in_plan`, `budgets.split_unlisted`, `currency_unknown`, `domains.changed`, `domains.dataset_missing`, `domains.groups_stale`, `domains.invalid`, `domains.literal_restricted_read`, `domains.manifest_unavailable`, `domains.metric_mismatch`, `domains.misplaced`, `domains.policies_outdated`, `domains.restricted_exposed`, `domains.undeclared`, `domains.unknown`, `domains.unresolved_model`, `domains.unresolved_relation`, `font_unknown`, `image_build_holds_credential`, `image_format`, `image_missing`, `labels.edit_unsafe`, `labels.invalid`, `labels.misplaced`, `labels.undeclared`, `labels.unknown`, `labels.unknown_resource`, `lane.arguments_invalid`, `local_uri_invalid`, `locale_invalid`, `mark_not_square`, `marts.build_failed`, `marts.date_unordered`, `marts.differ`, `marts.not_found`, `marts.out_not_empty`, `marts.path_glob`, `marts.unknown_column`, `marts.unreadable`, `name_control_character`, `name_length`, `notifications.secret_missing`, `palette.categorical.chroma`, `palette.categorical.lightness`, `palette.categorical.separation.deutan`, `palette.categorical.separation.normal`, `palette.categorical.separation.protan`, `palette.contrast.change`, `palette.contrast.mark`, `palette.contrast.text`, `palette.cycle`, `palette.invalid`, `palette.report.colour`, `palette.report.duplicate`, `palette.report.missing`, `palette.report.stale`, `palette.role.missing`, `palette.sequential.order`, `palette.unknown`, `pipelines.reserved_name`, `png_invalid`, `png_too_large`, `png_too_small`, `png_unsupported`, `quality.documentation_missing`, `quality.freshness_missing`, `quality.manifest_unavailable`, `quality.ownership_missing`, `quality.response_invalid`, `quality.tests_missing`, `semantic.importance_required`, `semantic.moves_with_form`, `semantic.moves_with_repeated`, `semantic.moves_with_twice`, `semantic.read_it_by_unknown`, `semantic.section_aliases`, `semantic.section_comparison`, `semantic.section_form`, `semantic.section_generated`, `semantic.section_link_unknown`, `semantic.section_missing`, `semantic.tag_count`, `semantic.tag_value`, `serving_directory_unsafe`, `serving_manifest_unsupported`, `serving_retirement_unreadable`, `sign_in_line_control_character`, `sign_in_line_length`, `social_size`, `stack_invalid`, `support_invalid`, `svg_attribute`, `svg_doctype`, `svg_element`, `svg_event_handler`, `svg_external_reference`, `svg_not_utf8`, `svg_not_xml`, `svg_reference_cycle`, `svg_root`, `svg_size_unknown`, `svg_style_url`, `svg_too_large`, `svg_use_limit`, `svg_value`, `sync_warehouse_unsupported`, `unknown_field`, `week_starts_unknown`, `project.unusable`, `usage`.
+
+### `mb brand locale`
+
+Set how numbers read.
+
+**Usage**
+
+```text
+mb brand locale [OPTIONS] VALUE
+```
+
+**Options**
+
+- `--currency VALUE`: The default for money without a defined currency, like DKK. No conversion.
+- `--week-starts VALUE`: The first day of the week.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb brand locale da-DK --currency DKK --json
+```
+
+**Refusal codes**
+
+`accent_format`, `alert_editors.not_member`, `alert_editors.unknown_team`, `areas.metric_domain`, `areas.unknown_domain`, `areas.unknown_metric`, `asset_conflict`, `bad_document`, `brand.component`, `brand.contrast`, `brand.default_mode`, `brand.default_mode_one_mode`, `brand.density`, `brand.font_family`, `brand.font_files`, `brand.font_name`, `brand.font_no_regular`, `brand.font_not_font`, `brand.font_too_large`, `brand.font_too_many`, `brand.font_twice`, `brand.labels`, `brand.logo.text`, `brand.look_key`, `brand.modes`, `brand.outside_project`, `brand.radius`, `brand.reset_part`, `brand.shadow`, `brand.source_not_regular`, `brand.svg.not_clean`, `brand.svg.processing_instruction`, `brand.symlink`, `brand.tracking`, `budgets.metric_unlisted`, `budgets.no_owner_tag`, `budgets.no_plan_metric`, `budgets.not_additive`, `budgets.owner_tag_unlisted`, `budgets.policies_outdated`, `budgets.several_owner_tags`, `budgets.split_binding_conflict`, `budgets.split_not_a_dimension`, `budgets.split_not_in_plan`, `budgets.split_unlisted`, `currency_unknown`, `domains.changed`, `domains.dataset_missing`, `domains.groups_stale`, `domains.invalid`, `domains.literal_restricted_read`, `domains.manifest_unavailable`, `domains.metric_mismatch`, `domains.misplaced`, `domains.policies_outdated`, `domains.restricted_exposed`, `domains.undeclared`, `domains.unknown`, `domains.unresolved_model`, `domains.unresolved_relation`, `font_unknown`, `image_build_holds_credential`, `image_format`, `image_missing`, `labels.edit_unsafe`, `labels.invalid`, `labels.misplaced`, `labels.undeclared`, `labels.unknown`, `labels.unknown_resource`, `lane.arguments_invalid`, `local_uri_invalid`, `locale_invalid`, `mark_not_square`, `marts.build_failed`, `marts.date_unordered`, `marts.differ`, `marts.not_found`, `marts.out_not_empty`, `marts.path_glob`, `marts.unknown_column`, `marts.unreadable`, `name_control_character`, `name_length`, `notifications.secret_missing`, `palette.categorical.chroma`, `palette.categorical.lightness`, `palette.categorical.separation.deutan`, `palette.categorical.separation.normal`, `palette.categorical.separation.protan`, `palette.contrast.change`, `palette.contrast.mark`, `palette.contrast.text`, `palette.cycle`, `palette.invalid`, `palette.report.colour`, `palette.report.duplicate`, `palette.report.missing`, `palette.report.stale`, `palette.role.missing`, `palette.sequential.order`, `palette.unknown`, `pipelines.reserved_name`, `png_invalid`, `png_too_large`, `png_too_small`, `png_unsupported`, `quality.documentation_missing`, `quality.freshness_missing`, `quality.manifest_unavailable`, `quality.ownership_missing`, `quality.response_invalid`, `quality.tests_missing`, `semantic.importance_required`, `semantic.moves_with_form`, `semantic.moves_with_repeated`, `semantic.moves_with_twice`, `semantic.read_it_by_unknown`, `semantic.section_aliases`, `semantic.section_comparison`, `semantic.section_form`, `semantic.section_generated`, `semantic.section_link_unknown`, `semantic.section_missing`, `semantic.tag_count`, `semantic.tag_value`, `serving_directory_unsafe`, `serving_manifest_unsupported`, `serving_retirement_unreadable`, `sign_in_line_control_character`, `sign_in_line_length`, `social_size`, `stack_invalid`, `support_invalid`, `svg_attribute`, `svg_doctype`, `svg_element`, `svg_event_handler`, `svg_external_reference`, `svg_not_utf8`, `svg_not_xml`, `svg_reference_cycle`, `svg_root`, `svg_size_unknown`, `svg_style_url`, `svg_too_large`, `svg_use_limit`, `svg_value`, `sync_warehouse_unsupported`, `unknown_field`, `week_starts_unknown`, `project.unusable`, `usage`.
+
+### `mb brand logo`
+
+Check and copy the full logo into brand/.
+
+**Usage**
+
+```text
+mb brand logo [OPTIONS] FILE
+```
+
+**Options**
+
+- `--dark VALUE`: The variant for dark mode.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb brand logo assets/logo.svg --dark assets/logo-dark.svg --dry-run --json
+```
+
+**Refusal codes**
+
+`accent_format`, `alert_editors.not_member`, `alert_editors.unknown_team`, `areas.metric_domain`, `areas.unknown_domain`, `areas.unknown_metric`, `asset_conflict`, `bad_document`, `brand.component`, `brand.contrast`, `brand.default_mode`, `brand.default_mode_one_mode`, `brand.density`, `brand.font_family`, `brand.font_files`, `brand.font_name`, `brand.font_no_regular`, `brand.font_not_font`, `brand.font_too_large`, `brand.font_too_many`, `brand.font_twice`, `brand.labels`, `brand.logo.text`, `brand.look_key`, `brand.modes`, `brand.outside_project`, `brand.radius`, `brand.reset_part`, `brand.shadow`, `brand.source_not_regular`, `brand.svg.not_clean`, `brand.svg.processing_instruction`, `brand.symlink`, `brand.tracking`, `budgets.metric_unlisted`, `budgets.no_owner_tag`, `budgets.no_plan_metric`, `budgets.not_additive`, `budgets.owner_tag_unlisted`, `budgets.policies_outdated`, `budgets.several_owner_tags`, `budgets.split_binding_conflict`, `budgets.split_not_a_dimension`, `budgets.split_not_in_plan`, `budgets.split_unlisted`, `currency_unknown`, `domains.changed`, `domains.dataset_missing`, `domains.groups_stale`, `domains.invalid`, `domains.literal_restricted_read`, `domains.manifest_unavailable`, `domains.metric_mismatch`, `domains.misplaced`, `domains.policies_outdated`, `domains.restricted_exposed`, `domains.undeclared`, `domains.unknown`, `domains.unresolved_model`, `domains.unresolved_relation`, `font_unknown`, `image_build_holds_credential`, `image_format`, `image_missing`, `labels.edit_unsafe`, `labels.invalid`, `labels.misplaced`, `labels.undeclared`, `labels.unknown`, `labels.unknown_resource`, `lane.arguments_invalid`, `local_uri_invalid`, `locale_invalid`, `mark_not_square`, `marts.build_failed`, `marts.date_unordered`, `marts.differ`, `marts.not_found`, `marts.out_not_empty`, `marts.path_glob`, `marts.unknown_column`, `marts.unreadable`, `name_control_character`, `name_length`, `notifications.secret_missing`, `palette.categorical.chroma`, `palette.categorical.lightness`, `palette.categorical.separation.deutan`, `palette.categorical.separation.normal`, `palette.categorical.separation.protan`, `palette.contrast.change`, `palette.contrast.mark`, `palette.contrast.text`, `palette.cycle`, `palette.invalid`, `palette.report.colour`, `palette.report.duplicate`, `palette.report.missing`, `palette.report.stale`, `palette.role.missing`, `palette.sequential.order`, `palette.unknown`, `pipelines.reserved_name`, `png_invalid`, `png_too_large`, `png_too_small`, `png_unsupported`, `quality.documentation_missing`, `quality.freshness_missing`, `quality.manifest_unavailable`, `quality.ownership_missing`, `quality.response_invalid`, `quality.tests_missing`, `semantic.importance_required`, `semantic.moves_with_form`, `semantic.moves_with_repeated`, `semantic.moves_with_twice`, `semantic.read_it_by_unknown`, `semantic.section_aliases`, `semantic.section_comparison`, `semantic.section_form`, `semantic.section_generated`, `semantic.section_link_unknown`, `semantic.section_missing`, `semantic.tag_count`, `semantic.tag_value`, `serving_directory_unsafe`, `serving_manifest_unsupported`, `serving_retirement_unreadable`, `sign_in_line_control_character`, `sign_in_line_length`, `social_size`, `stack_invalid`, `support_invalid`, `svg_attribute`, `svg_doctype`, `svg_element`, `svg_event_handler`, `svg_external_reference`, `svg_not_utf8`, `svg_not_xml`, `svg_reference_cycle`, `svg_root`, `svg_size_unknown`, `svg_style_url`, `svg_too_large`, `svg_use_limit`, `svg_value`, `sync_warehouse_unsupported`, `unknown_field`, `week_starts_unknown`, `project.unusable`, `usage`.
+
+### `mb brand mark`
+
+Check and copy the square mark into brand/. Every icon is made from it.
+
+**Usage**
+
+```text
+mb brand mark [OPTIONS] FILE
+```
+
+**Options**
+
+- `--dark VALUE`: The variant for dark mode.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb brand mark assets/mark.svg --json
+```
+
+**Refusal codes**
+
+`accent_format`, `alert_editors.not_member`, `alert_editors.unknown_team`, `areas.metric_domain`, `areas.unknown_domain`, `areas.unknown_metric`, `asset_conflict`, `bad_document`, `brand.component`, `brand.contrast`, `brand.default_mode`, `brand.default_mode_one_mode`, `brand.density`, `brand.font_family`, `brand.font_files`, `brand.font_name`, `brand.font_no_regular`, `brand.font_not_font`, `brand.font_too_large`, `brand.font_too_many`, `brand.font_twice`, `brand.labels`, `brand.logo.text`, `brand.look_key`, `brand.modes`, `brand.outside_project`, `brand.radius`, `brand.reset_part`, `brand.shadow`, `brand.source_not_regular`, `brand.svg.not_clean`, `brand.svg.processing_instruction`, `brand.symlink`, `brand.tracking`, `budgets.metric_unlisted`, `budgets.no_owner_tag`, `budgets.no_plan_metric`, `budgets.not_additive`, `budgets.owner_tag_unlisted`, `budgets.policies_outdated`, `budgets.several_owner_tags`, `budgets.split_binding_conflict`, `budgets.split_not_a_dimension`, `budgets.split_not_in_plan`, `budgets.split_unlisted`, `currency_unknown`, `domains.changed`, `domains.dataset_missing`, `domains.groups_stale`, `domains.invalid`, `domains.literal_restricted_read`, `domains.manifest_unavailable`, `domains.metric_mismatch`, `domains.misplaced`, `domains.policies_outdated`, `domains.restricted_exposed`, `domains.undeclared`, `domains.unknown`, `domains.unresolved_model`, `domains.unresolved_relation`, `font_unknown`, `image_build_holds_credential`, `image_format`, `image_missing`, `labels.edit_unsafe`, `labels.invalid`, `labels.misplaced`, `labels.undeclared`, `labels.unknown`, `labels.unknown_resource`, `lane.arguments_invalid`, `local_uri_invalid`, `locale_invalid`, `mark_not_square`, `marts.build_failed`, `marts.date_unordered`, `marts.differ`, `marts.not_found`, `marts.out_not_empty`, `marts.path_glob`, `marts.unknown_column`, `marts.unreadable`, `name_control_character`, `name_length`, `notifications.secret_missing`, `palette.categorical.chroma`, `palette.categorical.lightness`, `palette.categorical.separation.deutan`, `palette.categorical.separation.normal`, `palette.categorical.separation.protan`, `palette.contrast.change`, `palette.contrast.mark`, `palette.contrast.text`, `palette.cycle`, `palette.invalid`, `palette.report.colour`, `palette.report.duplicate`, `palette.report.missing`, `palette.report.stale`, `palette.role.missing`, `palette.sequential.order`, `palette.unknown`, `pipelines.reserved_name`, `png_invalid`, `png_too_large`, `png_too_small`, `png_unsupported`, `quality.documentation_missing`, `quality.freshness_missing`, `quality.manifest_unavailable`, `quality.ownership_missing`, `quality.response_invalid`, `quality.tests_missing`, `semantic.importance_required`, `semantic.moves_with_form`, `semantic.moves_with_repeated`, `semantic.moves_with_twice`, `semantic.read_it_by_unknown`, `semantic.section_aliases`, `semantic.section_comparison`, `semantic.section_form`, `semantic.section_generated`, `semantic.section_link_unknown`, `semantic.section_missing`, `semantic.tag_count`, `semantic.tag_value`, `serving_directory_unsafe`, `serving_manifest_unsupported`, `serving_retirement_unreadable`, `sign_in_line_control_character`, `sign_in_line_length`, `social_size`, `stack_invalid`, `support_invalid`, `svg_attribute`, `svg_doctype`, `svg_element`, `svg_event_handler`, `svg_external_reference`, `svg_not_utf8`, `svg_not_xml`, `svg_reference_cycle`, `svg_root`, `svg_size_unknown`, `svg_style_url`, `svg_too_large`, `svg_use_limit`, `svg_value`, `sync_warehouse_unsupported`, `unknown_field`, `week_starts_unknown`, `project.unusable`, `usage`.
+
+### `mb brand name`
+
+Set the product name.
+
+**Usage**
+
+```text
+mb brand name [OPTIONS] VALUE
+```
+
+**Options**
+
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb brand name "Acme Metrics" --json
+```
+
+**Refusal codes**
+
+`accent_format`, `alert_editors.not_member`, `alert_editors.unknown_team`, `areas.metric_domain`, `areas.unknown_domain`, `areas.unknown_metric`, `asset_conflict`, `bad_document`, `brand.component`, `brand.contrast`, `brand.default_mode`, `brand.default_mode_one_mode`, `brand.density`, `brand.font_family`, `brand.font_files`, `brand.font_name`, `brand.font_no_regular`, `brand.font_not_font`, `brand.font_too_large`, `brand.font_too_many`, `brand.font_twice`, `brand.labels`, `brand.logo.text`, `brand.look_key`, `brand.modes`, `brand.outside_project`, `brand.radius`, `brand.reset_part`, `brand.shadow`, `brand.source_not_regular`, `brand.svg.not_clean`, `brand.svg.processing_instruction`, `brand.symlink`, `brand.tracking`, `budgets.metric_unlisted`, `budgets.no_owner_tag`, `budgets.no_plan_metric`, `budgets.not_additive`, `budgets.owner_tag_unlisted`, `budgets.policies_outdated`, `budgets.several_owner_tags`, `budgets.split_binding_conflict`, `budgets.split_not_a_dimension`, `budgets.split_not_in_plan`, `budgets.split_unlisted`, `currency_unknown`, `domains.changed`, `domains.dataset_missing`, `domains.groups_stale`, `domains.invalid`, `domains.literal_restricted_read`, `domains.manifest_unavailable`, `domains.metric_mismatch`, `domains.misplaced`, `domains.policies_outdated`, `domains.restricted_exposed`, `domains.undeclared`, `domains.unknown`, `domains.unresolved_model`, `domains.unresolved_relation`, `font_unknown`, `image_build_holds_credential`, `image_format`, `image_missing`, `labels.edit_unsafe`, `labels.invalid`, `labels.misplaced`, `labels.undeclared`, `labels.unknown`, `labels.unknown_resource`, `lane.arguments_invalid`, `local_uri_invalid`, `locale_invalid`, `mark_not_square`, `marts.build_failed`, `marts.date_unordered`, `marts.differ`, `marts.not_found`, `marts.out_not_empty`, `marts.path_glob`, `marts.unknown_column`, `marts.unreadable`, `name_control_character`, `name_length`, `notifications.secret_missing`, `palette.categorical.chroma`, `palette.categorical.lightness`, `palette.categorical.separation.deutan`, `palette.categorical.separation.normal`, `palette.categorical.separation.protan`, `palette.contrast.change`, `palette.contrast.mark`, `palette.contrast.text`, `palette.cycle`, `palette.invalid`, `palette.report.colour`, `palette.report.duplicate`, `palette.report.missing`, `palette.report.stale`, `palette.role.missing`, `palette.sequential.order`, `palette.unknown`, `pipelines.reserved_name`, `png_invalid`, `png_too_large`, `png_too_small`, `png_unsupported`, `quality.documentation_missing`, `quality.freshness_missing`, `quality.manifest_unavailable`, `quality.ownership_missing`, `quality.response_invalid`, `quality.tests_missing`, `semantic.importance_required`, `semantic.moves_with_form`, `semantic.moves_with_repeated`, `semantic.moves_with_twice`, `semantic.read_it_by_unknown`, `semantic.section_aliases`, `semantic.section_comparison`, `semantic.section_form`, `semantic.section_generated`, `semantic.section_link_unknown`, `semantic.section_missing`, `semantic.tag_count`, `semantic.tag_value`, `serving_directory_unsafe`, `serving_manifest_unsupported`, `serving_retirement_unreadable`, `sign_in_line_control_character`, `sign_in_line_length`, `social_size`, `stack_invalid`, `support_invalid`, `svg_attribute`, `svg_doctype`, `svg_element`, `svg_event_handler`, `svg_external_reference`, `svg_not_utf8`, `svg_not_xml`, `svg_reference_cycle`, `svg_root`, `svg_size_unknown`, `svg_style_url`, `svg_too_large`, `svg_use_limit`, `svg_value`, `sync_warehouse_unsupported`, `unknown_field`, `week_starts_unknown`, `project.unusable`, `usage`.
+
+### `mb brand palette`
+
+Name the palette the product uses.
+
+**Usage**
+
+```text
+mb brand palette [OPTIONS] NAME
+```
+
+**Options**
+
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb brand palette harbor --json
+```
+
+**Refusal codes**
+
+`accent_format`, `alert_editors.not_member`, `alert_editors.unknown_team`, `areas.metric_domain`, `areas.unknown_domain`, `areas.unknown_metric`, `asset_conflict`, `bad_document`, `brand.component`, `brand.contrast`, `brand.default_mode`, `brand.default_mode_one_mode`, `brand.density`, `brand.font_family`, `brand.font_files`, `brand.font_name`, `brand.font_no_regular`, `brand.font_not_font`, `brand.font_too_large`, `brand.font_too_many`, `brand.font_twice`, `brand.labels`, `brand.logo.text`, `brand.look_key`, `brand.modes`, `brand.outside_project`, `brand.radius`, `brand.reset_part`, `brand.shadow`, `brand.source_not_regular`, `brand.svg.not_clean`, `brand.svg.processing_instruction`, `brand.symlink`, `brand.tracking`, `budgets.metric_unlisted`, `budgets.no_owner_tag`, `budgets.no_plan_metric`, `budgets.not_additive`, `budgets.owner_tag_unlisted`, `budgets.policies_outdated`, `budgets.several_owner_tags`, `budgets.split_binding_conflict`, `budgets.split_not_a_dimension`, `budgets.split_not_in_plan`, `budgets.split_unlisted`, `currency_unknown`, `domains.changed`, `domains.dataset_missing`, `domains.groups_stale`, `domains.invalid`, `domains.literal_restricted_read`, `domains.manifest_unavailable`, `domains.metric_mismatch`, `domains.misplaced`, `domains.policies_outdated`, `domains.restricted_exposed`, `domains.undeclared`, `domains.unknown`, `domains.unresolved_model`, `domains.unresolved_relation`, `font_unknown`, `image_build_holds_credential`, `image_format`, `image_missing`, `labels.edit_unsafe`, `labels.invalid`, `labels.misplaced`, `labels.undeclared`, `labels.unknown`, `labels.unknown_resource`, `lane.arguments_invalid`, `local_uri_invalid`, `locale_invalid`, `mark_not_square`, `marts.build_failed`, `marts.date_unordered`, `marts.differ`, `marts.not_found`, `marts.out_not_empty`, `marts.path_glob`, `marts.unknown_column`, `marts.unreadable`, `name_control_character`, `name_length`, `notifications.secret_missing`, `palette.categorical.chroma`, `palette.categorical.lightness`, `palette.categorical.separation.deutan`, `palette.categorical.separation.normal`, `palette.categorical.separation.protan`, `palette.contrast.change`, `palette.contrast.mark`, `palette.contrast.text`, `palette.cycle`, `palette.invalid`, `palette.report.colour`, `palette.report.duplicate`, `palette.report.missing`, `palette.report.stale`, `palette.role.missing`, `palette.sequential.order`, `palette.unknown`, `pipelines.reserved_name`, `png_invalid`, `png_too_large`, `png_too_small`, `png_unsupported`, `quality.documentation_missing`, `quality.freshness_missing`, `quality.manifest_unavailable`, `quality.ownership_missing`, `quality.response_invalid`, `quality.tests_missing`, `semantic.importance_required`, `semantic.moves_with_form`, `semantic.moves_with_repeated`, `semantic.moves_with_twice`, `semantic.read_it_by_unknown`, `semantic.section_aliases`, `semantic.section_comparison`, `semantic.section_form`, `semantic.section_generated`, `semantic.section_link_unknown`, `semantic.section_missing`, `semantic.tag_count`, `semantic.tag_value`, `serving_directory_unsafe`, `serving_manifest_unsupported`, `serving_retirement_unreadable`, `sign_in_line_control_character`, `sign_in_line_length`, `social_size`, `stack_invalid`, `support_invalid`, `svg_attribute`, `svg_doctype`, `svg_element`, `svg_event_handler`, `svg_external_reference`, `svg_not_utf8`, `svg_not_xml`, `svg_reference_cycle`, `svg_root`, `svg_size_unknown`, `svg_style_url`, `svg_too_large`, `svg_use_limit`, `svg_value`, `sync_warehouse_unsupported`, `unknown_field`, `week_starts_unknown`, `project.unusable`, `usage`.
+
+### `mb brand preview`
+
+Write a page of every icon, the logo and mark, a report header and the sign-in card, and open it. With --png, write screenshots an agent can read.
+
+**Usage**
+
+```text
+mb brand preview [OPTIONS]
+```
+
+**Options**
+
+- `--png VALUE`: Write light and dark screenshots here instead of opening the page.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb brand preview --png .metrics_book/state/brand --json
+```
+
+**Refusal codes**
+
+`accent_format`, `alert_editors.not_member`, `alert_editors.unknown_team`, `areas.metric_domain`, `areas.unknown_domain`, `areas.unknown_metric`, `asset_conflict`, `bad_document`, `brand.component`, `brand.contrast`, `brand.default_mode`, `brand.default_mode_one_mode`, `brand.density`, `brand.font_family`, `brand.font_files`, `brand.font_name`, `brand.font_no_regular`, `brand.font_not_font`, `brand.font_too_large`, `brand.font_too_many`, `brand.font_twice`, `brand.labels`, `brand.logo.text`, `brand.look_key`, `brand.modes`, `brand.outside_project`, `brand.radius`, `brand.reset_part`, `brand.shadow`, `brand.source_not_regular`, `brand.svg.not_clean`, `brand.svg.processing_instruction`, `brand.symlink`, `brand.tracking`, `budgets.metric_unlisted`, `budgets.no_owner_tag`, `budgets.no_plan_metric`, `budgets.not_additive`, `budgets.owner_tag_unlisted`, `budgets.policies_outdated`, `budgets.several_owner_tags`, `budgets.split_binding_conflict`, `budgets.split_not_a_dimension`, `budgets.split_not_in_plan`, `budgets.split_unlisted`, `currency_unknown`, `domains.changed`, `domains.dataset_missing`, `domains.groups_stale`, `domains.invalid`, `domains.literal_restricted_read`, `domains.manifest_unavailable`, `domains.metric_mismatch`, `domains.misplaced`, `domains.policies_outdated`, `domains.restricted_exposed`, `domains.undeclared`, `domains.unknown`, `domains.unresolved_model`, `domains.unresolved_relation`, `font_unknown`, `image_build_holds_credential`, `image_format`, `image_missing`, `labels.edit_unsafe`, `labels.invalid`, `labels.misplaced`, `labels.undeclared`, `labels.unknown`, `labels.unknown_resource`, `lane.arguments_invalid`, `local_uri_invalid`, `locale_invalid`, `mark_not_square`, `marts.build_failed`, `marts.date_unordered`, `marts.differ`, `marts.not_found`, `marts.out_not_empty`, `marts.path_glob`, `marts.unknown_column`, `marts.unreadable`, `name_control_character`, `name_length`, `notifications.secret_missing`, `palette.categorical.chroma`, `palette.categorical.lightness`, `palette.categorical.separation.deutan`, `palette.categorical.separation.normal`, `palette.categorical.separation.protan`, `palette.contrast.change`, `palette.contrast.mark`, `palette.contrast.text`, `palette.cycle`, `palette.invalid`, `palette.report.colour`, `palette.report.duplicate`, `palette.report.missing`, `palette.report.stale`, `palette.role.missing`, `palette.sequential.order`, `palette.unknown`, `pipelines.reserved_name`, `png_invalid`, `png_too_large`, `png_too_small`, `png_unsupported`, `quality.documentation_missing`, `quality.freshness_missing`, `quality.manifest_unavailable`, `quality.ownership_missing`, `quality.response_invalid`, `quality.tests_missing`, `semantic.importance_required`, `semantic.moves_with_form`, `semantic.moves_with_repeated`, `semantic.moves_with_twice`, `semantic.read_it_by_unknown`, `semantic.section_aliases`, `semantic.section_comparison`, `semantic.section_form`, `semantic.section_generated`, `semantic.section_link_unknown`, `semantic.section_missing`, `semantic.tag_count`, `semantic.tag_value`, `serving_directory_unsafe`, `serving_manifest_unsupported`, `serving_retirement_unreadable`, `sign_in_line_control_character`, `sign_in_line_length`, `social_size`, `stack_invalid`, `support_invalid`, `svg_attribute`, `svg_doctype`, `svg_element`, `svg_event_handler`, `svg_external_reference`, `svg_not_utf8`, `svg_not_xml`, `svg_reference_cycle`, `svg_root`, `svg_size_unknown`, `svg_style_url`, `svg_too_large`, `svg_use_limit`, `svg_value`, `sync_warehouse_unsupported`, `unknown_field`, `week_starts_unknown`, `project.unusable`, `usage`.
+
+### `mb brand reset`
+
+Return a part of the brand, or all of it, to the default.
+
+**Usage**
+
+```text
+mb brand reset [OPTIONS] [PART]
+```
+
+**Options**
+
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb brand reset accent --dry-run --json
+```
+
+**Refusal codes**
+
+`accent_format`, `alert_editors.not_member`, `alert_editors.unknown_team`, `areas.metric_domain`, `areas.unknown_domain`, `areas.unknown_metric`, `asset_conflict`, `bad_document`, `brand.component`, `brand.contrast`, `brand.default_mode`, `brand.default_mode_one_mode`, `brand.density`, `brand.font_family`, `brand.font_files`, `brand.font_name`, `brand.font_no_regular`, `brand.font_not_font`, `brand.font_too_large`, `brand.font_too_many`, `brand.font_twice`, `brand.labels`, `brand.logo.text`, `brand.look_key`, `brand.modes`, `brand.outside_project`, `brand.radius`, `brand.reset_part`, `brand.shadow`, `brand.source_not_regular`, `brand.svg.not_clean`, `brand.svg.processing_instruction`, `brand.symlink`, `brand.tracking`, `budgets.metric_unlisted`, `budgets.no_owner_tag`, `budgets.no_plan_metric`, `budgets.not_additive`, `budgets.owner_tag_unlisted`, `budgets.policies_outdated`, `budgets.several_owner_tags`, `budgets.split_binding_conflict`, `budgets.split_not_a_dimension`, `budgets.split_not_in_plan`, `budgets.split_unlisted`, `currency_unknown`, `domains.changed`, `domains.dataset_missing`, `domains.groups_stale`, `domains.invalid`, `domains.literal_restricted_read`, `domains.manifest_unavailable`, `domains.metric_mismatch`, `domains.misplaced`, `domains.policies_outdated`, `domains.restricted_exposed`, `domains.undeclared`, `domains.unknown`, `domains.unresolved_model`, `domains.unresolved_relation`, `font_unknown`, `image_build_holds_credential`, `image_format`, `image_missing`, `labels.edit_unsafe`, `labels.invalid`, `labels.misplaced`, `labels.undeclared`, `labels.unknown`, `labels.unknown_resource`, `lane.arguments_invalid`, `local_uri_invalid`, `locale_invalid`, `mark_not_square`, `marts.build_failed`, `marts.date_unordered`, `marts.differ`, `marts.not_found`, `marts.out_not_empty`, `marts.path_glob`, `marts.unknown_column`, `marts.unreadable`, `name_control_character`, `name_length`, `notifications.secret_missing`, `palette.categorical.chroma`, `palette.categorical.lightness`, `palette.categorical.separation.deutan`, `palette.categorical.separation.normal`, `palette.categorical.separation.protan`, `palette.contrast.change`, `palette.contrast.mark`, `palette.contrast.text`, `palette.cycle`, `palette.invalid`, `palette.report.colour`, `palette.report.duplicate`, `palette.report.missing`, `palette.report.stale`, `palette.role.missing`, `palette.sequential.order`, `palette.unknown`, `pipelines.reserved_name`, `png_invalid`, `png_too_large`, `png_too_small`, `png_unsupported`, `quality.documentation_missing`, `quality.freshness_missing`, `quality.manifest_unavailable`, `quality.ownership_missing`, `quality.response_invalid`, `quality.tests_missing`, `semantic.importance_required`, `semantic.moves_with_form`, `semantic.moves_with_repeated`, `semantic.moves_with_twice`, `semantic.read_it_by_unknown`, `semantic.section_aliases`, `semantic.section_comparison`, `semantic.section_form`, `semantic.section_generated`, `semantic.section_link_unknown`, `semantic.section_missing`, `semantic.tag_count`, `semantic.tag_value`, `serving_directory_unsafe`, `serving_manifest_unsupported`, `serving_retirement_unreadable`, `sign_in_line_control_character`, `sign_in_line_length`, `social_size`, `stack_invalid`, `support_invalid`, `svg_attribute`, `svg_doctype`, `svg_element`, `svg_event_handler`, `svg_external_reference`, `svg_not_utf8`, `svg_not_xml`, `svg_reference_cycle`, `svg_root`, `svg_size_unknown`, `svg_style_url`, `svg_too_large`, `svg_use_limit`, `svg_value`, `sync_warehouse_unsupported`, `unknown_field`, `week_starts_unknown`, `project.unusable`, `usage`.
+
+### `mb brand show`
+
+The brand as resolved, with where each value comes from.
+
+**Usage**
+
+```text
+mb brand show [OPTIONS]
+```
+
+**Options**
+
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb brand show --json
+```
+
+**Refusal codes**
+
+`accent_format`, `alert_editors.not_member`, `alert_editors.unknown_team`, `areas.metric_domain`, `areas.unknown_domain`, `areas.unknown_metric`, `asset_conflict`, `bad_document`, `brand.component`, `brand.contrast`, `brand.default_mode`, `brand.default_mode_one_mode`, `brand.density`, `brand.font_family`, `brand.font_files`, `brand.font_name`, `brand.font_no_regular`, `brand.font_not_font`, `brand.font_too_large`, `brand.font_too_many`, `brand.font_twice`, `brand.labels`, `brand.logo.text`, `brand.look_key`, `brand.modes`, `brand.outside_project`, `brand.radius`, `brand.reset_part`, `brand.shadow`, `brand.source_not_regular`, `brand.svg.not_clean`, `brand.svg.processing_instruction`, `brand.symlink`, `brand.tracking`, `budgets.metric_unlisted`, `budgets.no_owner_tag`, `budgets.no_plan_metric`, `budgets.not_additive`, `budgets.owner_tag_unlisted`, `budgets.policies_outdated`, `budgets.several_owner_tags`, `budgets.split_binding_conflict`, `budgets.split_not_a_dimension`, `budgets.split_not_in_plan`, `budgets.split_unlisted`, `currency_unknown`, `domains.changed`, `domains.dataset_missing`, `domains.groups_stale`, `domains.invalid`, `domains.literal_restricted_read`, `domains.manifest_unavailable`, `domains.metric_mismatch`, `domains.misplaced`, `domains.policies_outdated`, `domains.restricted_exposed`, `domains.undeclared`, `domains.unknown`, `domains.unresolved_model`, `domains.unresolved_relation`, `font_unknown`, `image_build_holds_credential`, `image_format`, `image_missing`, `labels.edit_unsafe`, `labels.invalid`, `labels.misplaced`, `labels.undeclared`, `labels.unknown`, `labels.unknown_resource`, `lane.arguments_invalid`, `local_uri_invalid`, `locale_invalid`, `mark_not_square`, `marts.build_failed`, `marts.date_unordered`, `marts.differ`, `marts.not_found`, `marts.out_not_empty`, `marts.path_glob`, `marts.unknown_column`, `marts.unreadable`, `name_control_character`, `name_length`, `notifications.secret_missing`, `palette.categorical.chroma`, `palette.categorical.lightness`, `palette.categorical.separation.deutan`, `palette.categorical.separation.normal`, `palette.categorical.separation.protan`, `palette.contrast.change`, `palette.contrast.mark`, `palette.contrast.text`, `palette.cycle`, `palette.invalid`, `palette.report.colour`, `palette.report.duplicate`, `palette.report.missing`, `palette.report.stale`, `palette.role.missing`, `palette.sequential.order`, `palette.unknown`, `pipelines.reserved_name`, `png_invalid`, `png_too_large`, `png_too_small`, `png_unsupported`, `quality.documentation_missing`, `quality.freshness_missing`, `quality.manifest_unavailable`, `quality.ownership_missing`, `quality.response_invalid`, `quality.tests_missing`, `semantic.importance_required`, `semantic.moves_with_form`, `semantic.moves_with_repeated`, `semantic.moves_with_twice`, `semantic.read_it_by_unknown`, `semantic.section_aliases`, `semantic.section_comparison`, `semantic.section_form`, `semantic.section_generated`, `semantic.section_link_unknown`, `semantic.section_missing`, `semantic.tag_count`, `semantic.tag_value`, `serving_directory_unsafe`, `serving_manifest_unsupported`, `serving_retirement_unreadable`, `sign_in_line_control_character`, `sign_in_line_length`, `social_size`, `stack_invalid`, `support_invalid`, `svg_attribute`, `svg_doctype`, `svg_element`, `svg_event_handler`, `svg_external_reference`, `svg_not_utf8`, `svg_not_xml`, `svg_reference_cycle`, `svg_root`, `svg_size_unknown`, `svg_style_url`, `svg_too_large`, `svg_use_limit`, `svg_value`, `sync_warehouse_unsupported`, `unknown_field`, `week_starts_unknown`, `project.unusable`, `usage`.
+
+## budgets
+
+### `mb budgets list`
+
+List live budgets, their grain, period, split dimension and exact value.
+
+**Usage**
+
+```text
+mb budgets list [OPTIONS] METRIC
+```
+
+**Options**
+
+- `--year VALUE`: Limit to this calendar year.
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb budgets list total_net_sales_excl_vat --year 2027 --json
+```
+
+**Refusal codes**
+
+`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `access.owner_cannot_query`, `access.person_required`, `access.admin_required`, `access.scope_required`, `access.stale_revision`, `access.assignment_exists`, `access.last_admin`, `access.self_suspend`, `access.invitation_expired`, `access.target_unavailable`, `access.impersonation_read_only`, `access.recovery_local_only`, `project.unusable`, `budgets.metric_unlisted`, `actions.batch_duplicate`, `actions.batch_size`, `action_not_found`, `actions.field_unknown`, `actions.field_required`, `actions.connection_not_yet`, `records.field_unknown`, `records.field_required`, `records.field_type`, `records.field_too_long`, `records.field_out_of_range`, `records.field_scale`, `records.choice_unknown`, `records.person_unknown`, `records.type_retired`, `records.type_unknown`, `records.target_invalid`, `records.record_unknown`, `records.edit_own`, `records.edit_none`, `records.follow_up_action_required`, `records.period_taken`, `records.split_and_total`, `records.split_conflict`, `records.split_value_case`, `records.period_overlaps`, `records.period_closed`, `usage`.
+
+### `mb budgets owners`
+
+List who may set a metric's budget, and through which role.
+
+**Usage**
+
+```text
+mb budgets owners [OPTIONS] METRIC
+```
+
+**Options**
+
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb budgets owners total_net_sales_excl_vat --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `access.owner_cannot_query`, `access.person_required`, `access.admin_required`, `access.scope_required`, `access.stale_revision`, `access.assignment_exists`, `access.last_admin`, `access.self_suspend`, `access.invitation_expired`, `access.target_unavailable`, `access.impersonation_read_only`, `access.recovery_local_only`, `project.unusable`, `budgets.metric_unlisted`, `usage`.
+
+### `mb budgets set`
+
+Set period budgets with your own sign-in, all or none (at most 400 records).
+
+**Usage**
+
+```text
+mb budgets set [OPTIONS] METRIC
+```
+
+**Options**
+
+- `--grain VALUE`: month, quarter or year; inferred for CSV periods.
+- `--from VALUE`: First period: YYYY-MM, YYYY-Q1 or YYYY.
+- `--values VALUE`: Comma-separated exact decimals for consecutive periods.
+- `--file VALUE`: Budget CSV, total or split; see examples below.
+- `--by VALUE`: Split dimension, used with --file.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb budgets set number_of_orders --grain month --from 2027-01 --values 12,11
+```
+
+**Refusal codes**
+
+`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `access.owner_cannot_query`, `access.person_required`, `access.admin_required`, `access.scope_required`, `access.stale_revision`, `access.assignment_exists`, `access.last_admin`, `access.self_suspend`, `access.invitation_expired`, `access.target_unavailable`, `access.impersonation_read_only`, `access.recovery_local_only`, `project.unusable`, `budgets.metric_unlisted`, `actions.batch_duplicate`, `actions.batch_size`, `action_not_found`, `actions.field_unknown`, `actions.field_required`, `actions.connection_not_yet`, `records.field_unknown`, `records.field_required`, `records.field_type`, `records.field_too_long`, `records.field_out_of_range`, `records.field_scale`, `records.choice_unknown`, `records.person_unknown`, `records.type_retired`, `records.type_unknown`, `records.target_invalid`, `records.record_unknown`, `records.edit_own`, `records.edit_none`, `records.follow_up_action_required`, `records.period_taken`, `records.split_and_total`, `records.split_conflict`, `records.split_value_case`, `records.period_overlaps`, `records.period_closed`, `usage`.
+
+## `mb build`
+
+Build the project's four images, api, jobs, anfra and cerbos, with Docker.
+
+**Usage**
+
+```text
+mb build [OPTIONS]
+```
+
+**Options**
+
+- `--core VALUE`: A checkout of the Metrics Book core to build the core's images from, instead of the release this project's stack.yml pins.
+- `--target VALUE`: Deployment target. Default: `"compose"`.
+- `--platform VALUE`: Docker build platform.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb build --json
+```
+
+**Refusal codes**
+
+`dev.refused`, `project.unusable`, `build.core_version_mismatch`, `build.core_image_unavailable`, `warehouse_drops.invalid`, `accent_format`, `alert_editors.not_member`, `alert_editors.unknown_team`, `areas.metric_domain`, `areas.unknown_domain`, `areas.unknown_metric`, `asset_conflict`, `bad_document`, `brand.component`, `brand.contrast`, `brand.default_mode`, `brand.default_mode_one_mode`, `brand.density`, `brand.font_family`, `brand.font_files`, `brand.font_name`, `brand.font_no_regular`, `brand.font_not_font`, `brand.font_too_large`, `brand.font_too_many`, `brand.font_twice`, `brand.labels`, `brand.logo.text`, `brand.look_key`, `brand.modes`, `brand.outside_project`, `brand.radius`, `brand.reset_part`, `brand.shadow`, `brand.source_not_regular`, `brand.svg.not_clean`, `brand.svg.processing_instruction`, `brand.symlink`, `brand.tracking`, `budgets.metric_unlisted`, `budgets.no_owner_tag`, `budgets.no_plan_metric`, `budgets.not_additive`, `budgets.owner_tag_unlisted`, `budgets.policies_outdated`, `budgets.several_owner_tags`, `budgets.split_binding_conflict`, `budgets.split_not_a_dimension`, `budgets.split_not_in_plan`, `budgets.split_unlisted`, `currency_unknown`, `domains.changed`, `domains.dataset_missing`, `domains.groups_stale`, `domains.invalid`, `domains.literal_restricted_read`, `domains.manifest_unavailable`, `domains.metric_mismatch`, `domains.misplaced`, `domains.policies_outdated`, `domains.restricted_exposed`, `domains.undeclared`, `domains.unknown`, `domains.unresolved_model`, `domains.unresolved_relation`, `font_unknown`, `image_build_holds_credential`, `image_format`, `image_missing`, `labels.edit_unsafe`, `labels.invalid`, `labels.misplaced`, `labels.undeclared`, `labels.unknown`, `labels.unknown_resource`, `lane.arguments_invalid`, `local_uri_invalid`, `locale_invalid`, `mark_not_square`, `marts.build_failed`, `marts.date_unordered`, `marts.differ`, `marts.not_found`, `marts.out_not_empty`, `marts.path_glob`, `marts.unknown_column`, `marts.unreadable`, `name_control_character`, `name_length`, `notifications.secret_missing`, `palette.categorical.chroma`, `palette.categorical.lightness`, `palette.categorical.separation.deutan`, `palette.categorical.separation.normal`, `palette.categorical.separation.protan`, `palette.contrast.change`, `palette.contrast.mark`, `palette.contrast.text`, `palette.cycle`, `palette.invalid`, `palette.report.colour`, `palette.report.duplicate`, `palette.report.missing`, `palette.report.stale`, `palette.role.missing`, `palette.sequential.order`, `palette.unknown`, `pipelines.reserved_name`, `png_invalid`, `png_too_large`, `png_too_small`, `png_unsupported`, `quality.documentation_missing`, `quality.freshness_missing`, `quality.manifest_unavailable`, `quality.ownership_missing`, `quality.response_invalid`, `quality.tests_missing`, `semantic.importance_required`, `semantic.moves_with_form`, `semantic.moves_with_repeated`, `semantic.moves_with_twice`, `semantic.read_it_by_unknown`, `semantic.section_aliases`, `semantic.section_comparison`, `semantic.section_form`, `semantic.section_generated`, `semantic.section_link_unknown`, `semantic.section_missing`, `semantic.tag_count`, `semantic.tag_value`, `serving_directory_unsafe`, `serving_manifest_unsupported`, `serving_retirement_unreadable`, `sign_in_line_control_character`, `sign_in_line_length`, `social_size`, `stack_invalid`, `support_invalid`, `svg_attribute`, `svg_doctype`, `svg_element`, `svg_event_handler`, `svg_external_reference`, `svg_not_utf8`, `svg_not_xml`, `svg_reference_cycle`, `svg_root`, `svg_size_unknown`, `svg_style_url`, `svg_too_large`, `svg_use_limit`, `svg_value`, `sync_warehouse_unsupported`, `unknown_field`, `week_starts_unknown`, `anonymous_role_not_viewer`, `anonymous_needs_sample_data`, `anonymous_paid_key`, `anonymous_not_sample_project`, `anonymous_schema`, `secrets.check`, `secrets.refused`, `codeowners.encoding`, `codeowners.syntax`, `codeowners.owner`, `codeowners.pattern`, `codeowners.size`, `sync.adapter_unregistered`, `build.target_requires_postgres`, `build.target_requires_env`, `sync.unavailable`, `sync.definition_changed`, `sync.snapshot_unavailable`, `sync.pending_load`, `sync.destination_address`, `sync.non_idempotent`, `sync.limit_exceeded`, `sync.delivery_ambiguous`, `sync.preview_local_only`, `sync.contract`, `sync.deadline`, `sync.state_lost`, `sync.state_insecure`, `sync.storage_exceeded`, `sync.busy`, `sync.lock_lost`, `sync.invalid`, `sync.quota_exceeded`, `sync.result_failed`, `sync.transaction`, `sync.uncertain`, `sync.masking_key_missing`, `sync.unmask_refused`, `sync.field_denied`, `policy_tags.lineage_untagged`, `sync.key_masked`, `sync.review_required`, `sync.review_unverified`, `sync.package_lock_untracked`, `sync.package_contents_unpinned`, `usage`.
+
+## `mb check`
+
+Run the format checks, linters, types and tests a change calls for.
+
+**Usage**
+
+```text
+mb check [OPTIONS]
+```
+
+**Options**
+
+- `--only VALUE`: Run named checks and dependencies; repeat: --only ruff_check.
+- `--staged`: Check the staged files instead of the branch's changes. Default: `false`.
+- `--all`: Check every file and scan local builds. Fixable HIGH/CRITICAL fail; unfixed HIGH warn, unfixed CRITICAL need a reviewed core exception. Missing builds warn. Default: `false`.
+- `--area`: Run every test of each changed area instead of the light set. A project always does. Default: `false`.
+- `--no-docker`: Leave Docker tests out of the core light set. Default: `false`.
+- `--dry-run`: Print the checks and tests it would run; run nothing. Default: `false`.
+- `--e2e`: Also run the end-to-end test: mb dev up on examples/ecommerce, on duckdb and on postgres. Needs Docker and the core's checkout. Default: `false`.
+- `--protected-base VALUE`: Protected sync review base; defaults to origin's default branch.
+- `--jobs VALUE`: Budget of slots; defaults to one per usable CPU (affinity and cgroup limits, capped by the Docker engine's CPUs), fewer when memory cannot hold them. A heavier check runs alone; --jobs 1 runs serially.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb check --jobs 4 --json
+```
+
+**Refusal codes**
+
+`check.run`, `check.unknown_name`, `conventions.invalid`, `conventions.unknown`, `conventions.fixed`, `conventions.conflict`, `conventions.exception_invalid`, `conventions.exception_unused`, `conventions.required_section_off`, `check.duration_ledger_invalid`, `check.node_modules_missing`, `check.deadline`, `check.test_image`, `check.e2e_unavailable`, `secrets.refused`, `secrets.check`, `codeowners.encoding`, `codeowners.syntax`, `codeowners.owner`, `codeowners.pattern`, `codeowners.size`, `anonymous_role_not_viewer`, `anonymous_needs_sample_data`, `anonymous_paid_key`, `anonymous_not_sample_project`, `anonymous_schema`, `warehouse_drops.invalid`, `check_required`, `sync.review_required`, `sync.review_unverified`, `sync.package_lock_untracked`, `sync.package_contents_unpinned`, `sync.destination_address`, `sync.non_idempotent`, `sync.adapter_unregistered`, `transaction.busy`, `transaction.rollback_failed`, `usage`, `filesystem.error`, `usage.conflict`, `usage.root_option`, `project.unusable`, `project.input_type`, `project.definition_file`, `project.assignments_retired`, `repository.not_found`, `usage`.
+
+## connections
+
+### `mb connections list`
+
+List metadata; returned revoke descriptions are never executed.
+
+**Usage**
+
+```text
+mb connections list [OPTIONS]
+```
+
+**Options**
+
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb connections list --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `transaction.busy`, `transaction.rollback_failed`, `usage`, `filesystem.error`, `usage.conflict`, `usage.root_option`, `project.unusable`, `project.input_type`, `project.definition_file`, `project.assignments_retired`, `repository.not_found`, `access.scope_required`, `usage`.
+
+### `mb connections revoke`
+
+Revoke an explicit CLI or OAuth connection id without prompting.
+
+**Usage**
+
+```text
+mb connections revoke [OPTIONS] ID
+```
+
+**Options**
+
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb connections revoke cli_<digest> --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `transaction.busy`, `transaction.rollback_failed`, `usage`, `filesystem.error`, `usage.conflict`, `usage.root_option`, `project.unusable`, `project.input_type`, `project.definition_file`, `project.assignments_retired`, `repository.not_found`, `access.scope_required`, `usage`.
+
+## conventions
+
+### `mb conventions apply`
+
+Validate conventions.yml, generate agent guidance and check changed rules.
+
+**Usage**
+
+```text
+mb conventions apply [OPTIONS]
+```
+
+**Options**
+
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+- `--baseline`: Record exceptions for current failures of changed rules. Default: `false`.
+- `--reason VALUE`: Plain-text reason required with --baseline.
+
+**Example**
+
+```bash
+mb conventions apply --dry-run --json
+```
+
+**Refusal codes**
+
+`conventions.invalid`, `conventions.unknown`, `conventions.fixed`, `conventions.conflict`, `conventions.exception_invalid`, `conventions.required_section_off`, `check.run`, `check_required`, `repository.not_found`, `project.unusable`, `brand.symlink`, `brand.outside_project`, `transaction.rollback_failed`, `usage`.
+
+### `mb conventions reset`
+
+Remove a rule's setting, off entry and exceptions, then regenerate guidance.
+
+**Usage**
+
+```text
+mb conventions reset [OPTIONS] [RULE]
+```
+
+**Options**
+
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb conventions reset models.prefixes --dry-run --json
+```
+
+**Refusal codes**
+
+`conventions.invalid`, `conventions.unknown`, `conventions.fixed`, `conventions.conflict`, `conventions.exception_invalid`, `conventions.required_section_off`, `check.run`, `check_required`, `repository.not_found`, `project.unusable`, `brand.symlink`, `brand.outside_project`, `transaction.rollback_failed`, `usage`.
+
+### `mb conventions show`
+
+List rules, their sources, allowed values, off states and exception counts.
+
+**Usage**
+
+```text
+mb conventions show [OPTIONS]
+```
+
+**Options**
+
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb conventions show --json
+```
+
+**Refusal codes**
+
+`conventions.invalid`, `conventions.unknown`, `conventions.fixed`, `conventions.conflict`, `conventions.exception_invalid`, `conventions.required_section_off`, `check.run`, `check_required`, `repository.not_found`, `project.unusable`, `brand.symlink`, `brand.outside_project`, `transaction.rollback_failed`, `usage`.
+
+## curation
+
+### curation alert-editors
+
+#### `mb curation alert-editors list`
+
+List every team, its editors, counts and revision.
+
+**Usage**
+
+```text
+mb curation alert-editors list [OPTIONS]
+```
+
+**Options**
+
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb curation alert-editors list --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `curation.target_unavailable`, `curation.invalid_home`, `curation.item_replaced`, `access.person_required`, `access.admin_required`, `access.scope_required`, `access.stale_revision`, `access.target_unavailable`, `usage`.
+
+#### `mb curation alert-editors set`
+
+Replace alert editors atomically as an admin with access:write.
+
+**Usage**
+
+```text
+mb curation alert-editors set [OPTIONS] ROLE
+```
+
+**Options**
+
+- `--expect-revision VALUE`: Displayed revision; 0 means absent. Stale edits refuse. Required.
+- `--people VALUE`: Editor email or ID; repeat for each person. Replaces the whole set.
+- `--clear`: Remove every editor; cannot be combined with --people. Default: `false`.
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb curation alert-editors set finance --clear --expect-revision 0 --json
+```
+
+**Refusal codes**
+
+`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `curation.target_unavailable`, `curation.invalid_home`, `curation.item_replaced`, `access.person_required`, `access.admin_required`, `access.scope_required`, `access.stale_revision`, `access.target_unavailable`, `alert_editors.not_member`, `alert_editors.unknown_team`, `usage`.
+
+### `mb curation home`
+
+Read your resolved home and catalog fallback with metrics:read.
+
+**Usage**
+
+```text
+mb curation home [OPTIONS]
+```
+
+**Options**
+
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb curation home --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `curation.target_unavailable`, `curation.invalid_home`, `curation.item_replaced`, `access.person_required`, `access.admin_required`, `access.scope_required`, `access.stale_revision`, `access.target_unavailable`, `usage`.
+
+### curation teams
+
+#### `mb curation teams clear`
+
+Clear directly with access:write. Repeated clears report no change.
+
+**Usage**
+
+```text
+mb curation teams clear [OPTIONS] ROLE
+```
+
+**Options**
+
+- `--expect-revision VALUE`: Displayed revision; 0 means absent. Stale edits refuse. Required.
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb curation teams clear sales_viewer --expect-revision 1 --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `curation.target_unavailable`, `curation.invalid_home`, `curation.item_replaced`, `access.person_required`, `access.admin_required`, `access.scope_required`, `access.stale_revision`, `access.target_unavailable`, `usage`.
+
+#### `mb curation teams edit`
+
+Replace heading and items directly with access:write. Never retries.
+
+**Usage**
+
+```text
+mb curation teams edit [OPTIONS] ROLE
+```
+
+**Options**
+
+- `--from VALUE`: One-shot JSON: optional heading, items of {kind,target_name} (area, metric, report or page) or retained {id}. For a page, use a path without parameters, such as management/overview. Never a project file. Required.
+- `--expect-revision VALUE`: Displayed revision; 0 means absent. Stale edits refuse. Required.
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb curation teams edit viewer --from home.json --expect-revision 1 --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `curation.target_unavailable`, `curation.invalid_home`, `curation.item_replaced`, `access.person_required`, `access.admin_required`, `access.scope_required`, `access.stale_revision`, `access.target_unavailable`, `usage`.
+
+#### `mb curation teams list`
+
+List your visible teams; management requires read_access.
+
+**Usage**
+
+```text
+mb curation teams list [OPTIONS]
+```
+
+**Options**
+
+- `--manage`: Read editable slots. Default: `false`.
+- `--limit VALUE`: Page size, from 1 to 200. Default: `50`.
+- `--cursor VALUE`: Cursor from the previous page.
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb curation teams list --manage --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `curation.target_unavailable`, `curation.invalid_home`, `curation.item_replaced`, `access.person_required`, `access.admin_required`, `access.scope_required`, `access.stale_revision`, `access.target_unavailable`, `usage`.
+
+#### `mb curation teams view`
+
+Read a team; --manage includes unavailable slots without their targets.
+
+**Usage**
+
+```text
+mb curation teams view [OPTIONS] ROLE
+```
+
+**Options**
+
+- `--manage`: Read editable slots. Default: `false`.
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb curation teams view sales_viewer --manage --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `curation.target_unavailable`, `curation.invalid_home`, `curation.item_replaced`, `access.person_required`, `access.admin_required`, `access.scope_required`, `access.stale_revision`, `access.target_unavailable`, `usage`.
+
+## `mb dataset`
+
+Read one authorized dataset from the deployment.
+
+**Usage**
+
+```text
+mb dataset [OPTIONS] NAME
+```
+
+**Options**
+
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb dataset sales --url https://metrics.example.com --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `usage`.
+
+## dev
+
+### `mb dev down`
+
+Stop the stack and remove its containers. The database and the data stay.
+
+**Usage**
+
+```text
+mb dev down [OPTIONS]
+```
+
+**Options**
+
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb dev down --json
+```
+
+**Refusal codes**
+
+`dev.refused`, `project.unusable`, `build.core_version_mismatch`, `build.core_image_unavailable`, `warehouse_drops.invalid`, `usage`.
+
+### `mb dev logs`
+
+Show the last lines a service wrote.
+
+**Usage**
+
+```text
+mb dev logs [OPTIONS] SERVICE
+```
+
+**Options**
+
+- `--tail VALUE`: How many of the last lines to show. Default: `200`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb dev logs api --tail 50 --json
+```
+
+**Refusal codes**
+
+`dev.refused`, `project.unusable`, `build.core_version_mismatch`, `build.core_image_unavailable`, `warehouse_drops.invalid`, `usage`.
+
+### `mb dev reset`
+
+Stop the stack and throw its data away: the database, the marts, the build.
+
+**Usage**
+
+```text
+mb dev reset [OPTIONS]
+```
+
+**Options**
+
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb dev reset --json
+```
+
+**Refusal codes**
+
+`dev.refused`, `project.unusable`, `build.core_version_mismatch`, `build.core_image_unavailable`, `warehouse_drops.invalid`, `usage`.
+
+### `mb dev run`
+
+Request one job on this checkout's local dev stack.
+
+**Usage**
+
+```text
+mb dev run [OPTIONS] PIPELINE
+```
+
+**Options**
+
+- `--wait`: Wait for the run and exit by its outcome. Default: `false`.
+- `--dry-run`: Show the job without requesting it. Default: `false`.
+- `--timeout VALUE`: Seconds to wait with --wait; the run continues after timeout. Default: `600`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb dev run chain --wait --json
+```
+
+**Refusal codes**
+
+`dev.refused`, `project.unusable`, `build.core_version_mismatch`, `build.core_image_unavailable`, `warehouse_drops.invalid`, `dev.stack_stopped`, `dev.chain_running`, `dev.pipeline_unknown`, `dev.remote_target`, `dev.request_id_invalid`, `dev.run_failed`, `dev.run_pending`, `dev.run_status_invalid`, `accent_format`, `alert_editors.not_member`, `alert_editors.unknown_team`, `areas.metric_domain`, `areas.unknown_domain`, `areas.unknown_metric`, `asset_conflict`, `bad_document`, `brand.component`, `brand.contrast`, `brand.default_mode`, `brand.default_mode_one_mode`, `brand.density`, `brand.font_family`, `brand.font_files`, `brand.font_name`, `brand.font_no_regular`, `brand.font_not_font`, `brand.font_too_large`, `brand.font_too_many`, `brand.font_twice`, `brand.labels`, `brand.logo.text`, `brand.look_key`, `brand.modes`, `brand.outside_project`, `brand.radius`, `brand.reset_part`, `brand.shadow`, `brand.source_not_regular`, `brand.svg.not_clean`, `brand.svg.processing_instruction`, `brand.symlink`, `brand.tracking`, `budgets.metric_unlisted`, `budgets.no_owner_tag`, `budgets.no_plan_metric`, `budgets.not_additive`, `budgets.owner_tag_unlisted`, `budgets.policies_outdated`, `budgets.several_owner_tags`, `budgets.split_binding_conflict`, `budgets.split_not_a_dimension`, `budgets.split_not_in_plan`, `budgets.split_unlisted`, `currency_unknown`, `domains.changed`, `domains.dataset_missing`, `domains.groups_stale`, `domains.invalid`, `domains.literal_restricted_read`, `domains.manifest_unavailable`, `domains.metric_mismatch`, `domains.misplaced`, `domains.policies_outdated`, `domains.restricted_exposed`, `domains.undeclared`, `domains.unknown`, `domains.unresolved_model`, `domains.unresolved_relation`, `font_unknown`, `image_build_holds_credential`, `image_format`, `image_missing`, `labels.edit_unsafe`, `labels.invalid`, `labels.misplaced`, `labels.undeclared`, `labels.unknown`, `labels.unknown_resource`, `lane.arguments_invalid`, `local_uri_invalid`, `locale_invalid`, `mark_not_square`, `marts.build_failed`, `marts.date_unordered`, `marts.differ`, `marts.not_found`, `marts.out_not_empty`, `marts.path_glob`, `marts.unknown_column`, `marts.unreadable`, `name_control_character`, `name_length`, `notifications.secret_missing`, `palette.categorical.chroma`, `palette.categorical.lightness`, `palette.categorical.separation.deutan`, `palette.categorical.separation.normal`, `palette.categorical.separation.protan`, `palette.contrast.change`, `palette.contrast.mark`, `palette.contrast.text`, `palette.cycle`, `palette.invalid`, `palette.report.colour`, `palette.report.duplicate`, `palette.report.missing`, `palette.report.stale`, `palette.role.missing`, `palette.sequential.order`, `palette.unknown`, `pipelines.reserved_name`, `png_invalid`, `png_too_large`, `png_too_small`, `png_unsupported`, `quality.documentation_missing`, `quality.freshness_missing`, `quality.manifest_unavailable`, `quality.ownership_missing`, `quality.response_invalid`, `quality.tests_missing`, `semantic.importance_required`, `semantic.moves_with_form`, `semantic.moves_with_repeated`, `semantic.moves_with_twice`, `semantic.read_it_by_unknown`, `semantic.section_aliases`, `semantic.section_comparison`, `semantic.section_form`, `semantic.section_generated`, `semantic.section_link_unknown`, `semantic.section_missing`, `semantic.tag_count`, `semantic.tag_value`, `serving_directory_unsafe`, `serving_manifest_unsupported`, `serving_retirement_unreadable`, `sign_in_line_control_character`, `sign_in_line_length`, `social_size`, `stack_invalid`, `support_invalid`, `svg_attribute`, `svg_doctype`, `svg_element`, `svg_event_handler`, `svg_external_reference`, `svg_not_utf8`, `svg_not_xml`, `svg_reference_cycle`, `svg_root`, `svg_size_unknown`, `svg_style_url`, `svg_too_large`, `svg_use_limit`, `svg_value`, `sync_warehouse_unsupported`, `unknown_field`, `week_starts_unknown`, `usage`.
+
+### `mb dev up`
+
+Build the images and start the stack, with the dev sign-in on and sample data.
+
+**Usage**
+
+```text
+mb dev up [OPTIONS]
+```
+
+**Options**
+
+- `--core VALUE`: A checkout of the Metrics Book core to build the core's images from, instead of the release this project's stack.yml pins.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+- `--with-monitoring`: Bootstrap local monitoring credentials and start the restarts_only profile. Create the local textfiles folder and empty .gitkeep when absent; JSON lists created paths in changed. Default: `false`.
+
+**Example**
+
+```bash
+mb dev up --json
+```
+
+**Refusal codes**
+
+`dev.refused`, `project.unusable`, `build.core_version_mismatch`, `build.core_image_unavailable`, `warehouse_drops.invalid`, `dev.remote_target`, `project.assignments_retired`, `accent_format`, `alert_editors.not_member`, `alert_editors.unknown_team`, `areas.metric_domain`, `areas.unknown_domain`, `areas.unknown_metric`, `asset_conflict`, `bad_document`, `brand.component`, `brand.contrast`, `brand.default_mode`, `brand.default_mode_one_mode`, `brand.density`, `brand.font_family`, `brand.font_files`, `brand.font_name`, `brand.font_no_regular`, `brand.font_not_font`, `brand.font_too_large`, `brand.font_too_many`, `brand.font_twice`, `brand.labels`, `brand.logo.text`, `brand.look_key`, `brand.modes`, `brand.outside_project`, `brand.radius`, `brand.reset_part`, `brand.shadow`, `brand.source_not_regular`, `brand.svg.not_clean`, `brand.svg.processing_instruction`, `brand.symlink`, `brand.tracking`, `budgets.metric_unlisted`, `budgets.no_owner_tag`, `budgets.no_plan_metric`, `budgets.not_additive`, `budgets.owner_tag_unlisted`, `budgets.policies_outdated`, `budgets.several_owner_tags`, `budgets.split_binding_conflict`, `budgets.split_not_a_dimension`, `budgets.split_not_in_plan`, `budgets.split_unlisted`, `currency_unknown`, `domains.changed`, `domains.dataset_missing`, `domains.groups_stale`, `domains.invalid`, `domains.literal_restricted_read`, `domains.manifest_unavailable`, `domains.metric_mismatch`, `domains.misplaced`, `domains.policies_outdated`, `domains.restricted_exposed`, `domains.undeclared`, `domains.unknown`, `domains.unresolved_model`, `domains.unresolved_relation`, `font_unknown`, `image_build_holds_credential`, `image_format`, `image_missing`, `labels.edit_unsafe`, `labels.invalid`, `labels.misplaced`, `labels.undeclared`, `labels.unknown`, `labels.unknown_resource`, `lane.arguments_invalid`, `local_uri_invalid`, `locale_invalid`, `mark_not_square`, `marts.build_failed`, `marts.date_unordered`, `marts.differ`, `marts.not_found`, `marts.out_not_empty`, `marts.path_glob`, `marts.unknown_column`, `marts.unreadable`, `name_control_character`, `name_length`, `notifications.secret_missing`, `palette.categorical.chroma`, `palette.categorical.lightness`, `palette.categorical.separation.deutan`, `palette.categorical.separation.normal`, `palette.categorical.separation.protan`, `palette.contrast.change`, `palette.contrast.mark`, `palette.contrast.text`, `palette.cycle`, `palette.invalid`, `palette.report.colour`, `palette.report.duplicate`, `palette.report.missing`, `palette.report.stale`, `palette.role.missing`, `palette.sequential.order`, `palette.unknown`, `pipelines.reserved_name`, `png_invalid`, `png_too_large`, `png_too_small`, `png_unsupported`, `quality.documentation_missing`, `quality.freshness_missing`, `quality.manifest_unavailable`, `quality.ownership_missing`, `quality.response_invalid`, `quality.tests_missing`, `semantic.importance_required`, `semantic.moves_with_form`, `semantic.moves_with_repeated`, `semantic.moves_with_twice`, `semantic.read_it_by_unknown`, `semantic.section_aliases`, `semantic.section_comparison`, `semantic.section_form`, `semantic.section_generated`, `semantic.section_link_unknown`, `semantic.section_missing`, `semantic.tag_count`, `semantic.tag_value`, `serving_directory_unsafe`, `serving_manifest_unsupported`, `serving_retirement_unreadable`, `sign_in_line_control_character`, `sign_in_line_length`, `social_size`, `stack_invalid`, `support_invalid`, `svg_attribute`, `svg_doctype`, `svg_element`, `svg_event_handler`, `svg_external_reference`, `svg_not_utf8`, `svg_not_xml`, `svg_reference_cycle`, `svg_root`, `svg_size_unknown`, `svg_style_url`, `svg_too_large`, `svg_use_limit`, `svg_value`, `sync_warehouse_unsupported`, `unknown_field`, `week_starts_unknown`, `secrets.check`, `secrets.refused`, `codeowners.encoding`, `codeowners.syntax`, `codeowners.owner`, `codeowners.pattern`, `codeowners.size`, `sync.adapter_unregistered`, `usage`.
+
+## domains
+
+### `mb domains show`
+
+List what is in a domain, what it restricts downstream and who opens it.
+
+**Usage**
+
+```text
+mb domains show [OPTIONS] NAME
+```
+
+**Options**
+
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb domains show people --json
+```
+
+**Refusal codes**
+
+`domains.unknown`, `domains.invalid`, `repository.not_found`, `project.unusable`, `brand.symlink`, `brand.outside_project`, `usage`.
+
+### `mb domains sync`
+
+Write the dbt groups that access/domains.yml declares.
+
+**Usage**
+
+```text
+mb domains sync [OPTIONS]
+```
+
+**Options**
+
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb domains sync --dry-run --json
+```
+
+**Refusal codes**
+
+`domains.unknown`, `domains.invalid`, `repository.not_found`, `project.unusable`, `brand.symlink`, `brand.outside_project`, `usage`.
+
+## `mb fmt`
+
+Format Python with ruff, dbt SQL with sqlfmt, shell with shfmt, and the rest with prettier. Move metric aliases from Definition into Also called.
+
+**Usage**
+
+```text
+mb fmt [OPTIONS] [PATHS...]
+```
+
+**Options**
+
+- `--check`: Write nothing; fail if any file needs formatting. Default: `false`.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb fmt --dry-run --json
+```
+
+**Refusal codes**
+
+`fmt.run`, `fmt.path_outside`, `template.refused`, `usage.conflict`, `repository.not_found`, `usage`.
+
+## `mb follow`
+
+Follow a visible metric with your own sign-in.
+
+**Usage**
+
+```text
+mb follow [OPTIONS] METRIC
+```
+
+**Options**
+
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb follow ecommerce_sales.total_net_sales_excl_vat --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `access.owner_cannot_query`, `access.person_required`, `access.admin_required`, `access.scope_required`, `access.stale_revision`, `access.assignment_exists`, `access.last_admin`, `access.self_suspend`, `access.invitation_expired`, `access.target_unavailable`, `access.impersonation_read_only`, `access.recovery_local_only`, `usage`.
+
+## `mb follows`
+
+List the metrics you follow that you may still query.
+
+**Usage**
+
+```text
+mb follows [OPTIONS]
+```
+
+**Options**
+
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb follows --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `access.owner_cannot_query`, `access.person_required`, `access.admin_required`, `access.scope_required`, `access.stale_revision`, `access.assignment_exists`, `access.last_admin`, `access.self_suspend`, `access.invitation_expired`, `access.target_unavailable`, `access.impersonation_read_only`, `access.recovery_local_only`, `usage`.
+
+## goals
+
+### `mb goals show`
+
+Read goals through the same governed queries as the Goals page.
+
+**Usage**
+
+```text
+mb goals show [OPTIONS]
+```
+
+**Options**
+
+- `--year VALUE`: Plan year; default period year or current UTC year.
+- `--plan VALUE`: company or a team; default your team's plan.
+- `--period VALUE`: YYYY, YYYY-Qn or YYYY-MM; default current quarter.
+- `--split VALUE`: Open metric=dimension; repeat for several splits.
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb goals show --period 2026-Q4 --split revenue=country --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `usage`, `usage`.
+
+## `mb help`
+
+Print a help topic, or list the topics.
+
+**Usage**
+
+```text
+mb help [OPTIONS] [TOPIC]
+```
+
+**Options**
+
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb help reports --json
+```
+
+**Refusal codes**
+
+`usage.unknown_help_topic`, `usage`.
+
+## host-metrics
+
+### `mb host-metrics install`
+
+Install wheel code and hardened systemd units on a Linux host.
+
+**Usage**
+
+```text
+mb host-metrics install [OPTIONS]
+```
+
+**Options**
+
+- `--project-name VALUE`: Compose project name. Required.
+- `--textfiles VALUE`: Must be /var/lib/metrics-book/textfiles/<project-name>. Required.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb host-metrics install --project-name acme
+```
+
+**Refusal codes**
+
+`host_metrics.project_invalid`, `host_metrics.path_invalid`, `host_metrics.not_linux`, `host_metrics.not_root`, `host_metrics.systemd_failed`, `usage`.
+
+### `mb host-metrics remove`
+
+Disable the timer and remove this project's systemd units as root.
+
+**Usage**
+
+```text
+mb host-metrics remove [OPTIONS]
+```
+
+**Options**
+
+- `--project-name VALUE`: Compose project name. Required.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb host-metrics remove --project-name acme --dry-run --json
+```
+
+**Refusal codes**
+
+`host_metrics.project_invalid`, `host_metrics.path_invalid`, `host_metrics.not_linux`, `host_metrics.not_root`, `host_metrics.systemd_failed`, `usage`.
+
+## inbox
+
+### `mb inbox read`
+
+Mark one of your notifications read with your own sign-in.
+
+**Usage**
+
+```text
+mb inbox read [OPTIONS] ID
+```
+
+**Options**
+
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb inbox read 00000000-0000-4000-8000-000000000001 --json
+```
+
+**Refusal codes**
+
+`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `usage`.
+
+### `mb inbox read-all`
+
+Mark all your unread notifications read in one audited request.
+
+**Usage**
+
+```text
+mb inbox read-all [OPTIONS]
+```
+
+**Options**
+
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb inbox read-all --json
+```
+
+**Refusal codes**
+
+`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `usage`.
+
+## `mb init`
+
+Make a new project: its folders, stack.yml, compose.yml and AGENTS.md.
+
+**Usage**
+
+```text
+mb init [OPTIONS] PATH
+```
+
+**Options**
+
+- `--name VALUE`: The project's name, which names its images and its secrets keys: snake_case, up to 40 characters. Defaults to the folder's name in snake_case.
+- `--code-owner VALUE`: The GitHub @handle or @org/team for CODEOWNERS. Default: `"@your-github-handle"`.
+- `--admin-email VALUE`: First admin address; saved only in ignored local state.
+- `--admin-provider VALUE`: Sign-in provider for the first admin address.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb init acme_metrics --name acme --json
+```
+
+**Refusal codes**
+
+`init.refused`, `init.name_invalid`, `init.code_owner_invalid`, `usage`.
+
+## labels
+
+### `mb labels apply`
+
+Put a declared label on resources, editing each resource's own file.
+
+**Usage**
+
+```text
+mb labels apply [OPTIONS] LABEL RESOURCES...
+```
+
+**Options**
+
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb labels apply shopify dbt_model:orders metric:sales.gross_sales --dry-run
+```
+
+**Refusal codes**
+
+`labels.unknown`, `labels.unknown_resource`, `labels.edit_unsafe`, `labels.invalid`, `repository.not_found`, `project.unusable`, `brand.symlink`, `brand.outside_project`, `transaction.rollback_failed`, `usage`.
+
+### `mb labels remove`
+
+Take a label off resources, editing each resource's own file.
+
+**Usage**
+
+```text
+mb labels remove [OPTIONS] LABEL RESOURCES...
+```
+
+**Options**
+
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb labels remove shopify dbt_model:orders --dry-run
+```
+
+**Refusal codes**
+
+`labels.unknown`, `labels.unknown_resource`, `labels.edit_unsafe`, `labels.invalid`, `repository.not_found`, `project.unusable`, `brand.symlink`, `brand.outside_project`, `transaction.rollback_failed`, `usage`.
+
+### `mb labels show`
+
+List the resources that carry a label, with the file of each.
+
+**Usage**
+
+```text
+mb labels show [OPTIONS] LABEL
+```
+
+**Options**
+
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb labels show shopify --json
+```
+
+**Refusal codes**
+
+`labels.unknown`, `labels.unknown_resource`, `labels.edit_unsafe`, `labels.invalid`, `repository.not_found`, `project.unusable`, `brand.symlink`, `brand.outside_project`, `transaction.rollback_failed`, `usage`.
+
+## `mb lineage`
+
+Trace the authorized graph, with grouped paths and typed edges.
+
+**Usage**
+
+```text
+mb lineage [OPTIONS] NODE
+```
+
+**Options**
+
+- `--direction VALUE`: Follow dependencies, dependants, or both. Default: `"up"`.
+- `--level VALUE`: Trace tables or individual columns. Default: `"column"`.
+- `--depth VALUE`: Hops to trace, from 1 to 10. Default: `3`.
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb lineage metric:sales.net --direction up --level column --depth 3 --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `transaction.busy`, `transaction.rollback_failed`, `usage`, `filesystem.error`, `usage.conflict`, `usage.root_option`, `project.unusable`, `project.input_type`, `project.definition_file`, `project.assignments_retired`, `repository.not_found`, `usage`.
+
+## `mb login`
+
+Sign in with a device code, without a prompt.
+
+**Usage**
+
+```text
+mb login [OPTIONS]
+```
+
+**Options**
+
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--web`: Open the verified approval page in the system browser. Default: `false`.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+- `--scopes VALUE`, `--scope VALUE`: Request ops:write or access:write separately, with fresh device approval.
+
+**Example**
+
+```bash
+mb login --url https://metrics.example.com --web --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `auth.interrupted`, `usage`.
+
+## `mb logout`
+
+Remove this origin's read login and separate ops write grant.
+
+**Usage**
+
+```text
+mb logout [OPTIONS]
+```
+
+**Options**
+
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb logout --url https://metrics.example.com --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `usage`.
+
+## marts
+
+### `mb marts build`
+
+Build every model on a throwaway DuckDB with the sample data, as mb check --all does, and keep the marts the build wrote as Parquet in --out.
+
+**Usage**
+
+```text
+mb marts build [OPTIONS]
+```
+
+**Options**
+
+- `--out VALUE`: An empty or new folder for the marts and the build's manifest. Required.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb marts build --out /tmp/marts-before --json
+```
+
+**Refusal codes**
+
+`marts.out_not_empty`, `marts.build_failed`, `marts.path_glob`, `marts.unreadable`, `transaction.busy`, `transaction.rollback_failed`, `usage`, `filesystem.error`, `usage.conflict`, `usage.root_option`, `project.unusable`, `project.input_type`, `project.definition_file`, `project.assignments_retired`, `repository.not_found`, `usage`.
+
+### `mb marts compare`
+
+Compare two builds' marts as sets of rows, whatever their order, and name each mart and column that differs, with counts and never a value.
+
+**Usage**
+
+```text
+mb marts compare [OPTIONS] A B
+```
+
+**Options**
+
+- `--regenerated VALUE`: A column made at load, new in every build, such as dlt's _dlt_id; repeat it for several.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb marts compare /tmp/before /tmp/after --regenerated refund_line_id
+```
+
+**Refusal codes**
+
+`marts.not_found`, `marts.differ`, `marts.unreadable`, `marts.path_glob`, `marts.unknown_column`, `transaction.busy`, `transaction.rollback_failed`, `usage`, `filesystem.error`, `usage.conflict`, `usage.root_option`, `project.unusable`, `project.input_type`, `project.definition_file`, `project.assignments_retired`, `repository.not_found`, `usage`.
+
+### `mb marts layout`
+
+Read each built mart's rows, row groups, bytes and which date column its row groups are in order of, and refuse a fact mart over one row group with none.
+
+**Usage**
+
+```text
+mb marts layout [OPTIONS] FOLDER
+```
+
+**Options**
+
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb marts layout /tmp/marts-after --json
+```
+
+**Refusal codes**
+
+`marts.not_found`, `marts.date_unordered`, `marts.unreadable`, `marts.path_glob`, `transaction.busy`, `transaction.rollback_failed`, `usage`, `filesystem.error`, `usage.conflict`, `usage.root_option`, `project.unusable`, `project.input_type`, `project.definition_file`, `project.assignments_retired`, `repository.not_found`, `usage`.
+
+## `mb metric`
+
+Read one authorized metric from the deployment.
+
+**Usage**
+
+```text
+mb metric [OPTIONS] NAME
+```
+
+**Options**
+
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+- `--install-completion`: Install completion for the current shell.
+- `--show-completion`: Show completion for the current shell, to copy it or customize the installation.
+
+**Example**
+
+```bash
+mb metric sales.revenue --url https://metrics.example.com --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `usage`.
+
+## metric
+
+### `mb metric list`
+
+List authorized metrics from the deployment's catalog tree.
+
+**Usage**
+
+```text
+mb metric list [OPTIONS]
+```
+
+**Options**
+
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb metric list --url https://demo.metricsbook.io --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `usage`.
+
+### `mb metric mine`
+
+Read the metrics you own or follow, with alerts and recent notes.
+
+**Usage**
+
+```text
+mb metric mine [OPTIONS]
+```
+
+**Options**
+
+- `--limit VALUE`: Metrics per page, from 1 to 25.
+- `--cursor VALUE`: The previous answer's next_cursor.
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb metric mine --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `usage`.
+
+### `mb metric values`
+
+Read a metric's headline, series and breakdown through governed queries.
+
+**Usage**
+
+```text
+mb metric values [OPTIONS] NAME
+```
+
+**Options**
+
+- `--period VALUE`: A period the metric offers, e.g. 28d or 12m.
+- `--grain VALUE`: auto, day, week or month.
+- `--breakdown VALUE`: A breakdown the metric offers, or none.
+- `--member VALUE`: One member of the breakdown for the headline and series.
+- `--compare VALUE`: last_year, previous_period or none.
+- `--png VALUE`: Write the chart here as a PNG, replacing any file there.
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb metric values sales.revenue --period 28d --breakdown channel --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `transaction.busy`, `transaction.rollback_failed`, `usage`, `filesystem.error`, `usage.conflict`, `usage.root_option`, `project.unusable`, `project.input_type`, `project.definition_file`, `project.assignments_retired`, `repository.not_found`, `usage`.
+
+## model
+
+### `mb model preview`
+
+Read a cached sample of up to 50 rows and its capture time.
+
+**Usage**
+
+```text
+mb model preview [OPTIONS] NAME
+```
+
+**Options**
+
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb model preview stg_customers_base__customers --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `usage`.
+
+### `mb model profile`
+
+Read the most recent successful column measurements, or request another run.
+
+**Usage**
+
+```text
+mb model profile [OPTIONS] NAME
+```
+
+**Options**
+
+- `--request`: Queue a fresh profile run. Default: `false`.
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb model profile stg_customers_base__customers --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `usage`.
+
+### `mb model sql`
+
+Read the published dbt source or compiled SQL for a model.
+
+**Usage**
+
+```text
+mb model sql [OPTIONS] NAME
+```
+
+**Options**
+
+- `--compiled`: Show the compiled SQL. Default: `false`.
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb model sql stg_customers_base__customers --compiled --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `usage`.
+
+### `mb model tests`
+
+Read a model's dbt test results from the latest and the served build.
+
+**Usage**
+
+```text
+mb model tests [OPTIONS] NAME
+```
+
+**Options**
+
+- `--history VALUE`: Past results to list per test. Default: `10`.
+- `--failing`: Keep tests that fail or error in the latest build. Default: `false`.
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb model tests fct_orders --failing --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `usage`.
+
+## notifications
+
+### `mb notifications set`
+
+Change your own settings. Unspecified fields keep their current values.
+
+**Usage**
+
+```text
+mb notifications set [OPTIONS]
+```
+
+**Options**
+
+- `--channel VALUE`: Replace channels; repeat inbox, email or slack. Use none to clear.
+- `--rule VALUE`: Repeat RULE=inbox,email, RULE=none or RULE=default. RULE is an alert name or question:asked, question:answered or question:verified.
+- `--quiet VALUE`: Quiet hours as 22:00-07:00, or off.
+- `--timezone VALUE`: IANA time zone, such as Europe/Copenhagen.
+- `--digest VALUE`: off or daily.
+- `--digest-hour VALUE`: Daily digest hour in your time zone, 0 to 23.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb notifications set --rule sales_drop=email,slack --quiet 22:00-07:00
+```
+
+**Refusal codes**
+
+`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `usage`.
+
+### `mb notifications settings`
+
+Read your alert rules, channel overrides and delivery schedule.
+
+**Usage**
+
+```text
+mb notifications settings [OPTIONS]
+```
+
+**Options**
+
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb notifications settings --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `usage`.
+
+## ops
+
+### `mb ops audit`
+
+Read one audit page as an admin person; service accounts are refused.
+
+**Usage**
+
+```text
+mb ops audit [OPTIONS]
+```
+
+**Options**
+
+- `--principal VALUE`: Exact principal id.
+- `--decision VALUE`: Decision: allow or deny.
+- `--dataset VALUE`: Exact dataset name.
+- `--status VALUE`: Exact audit status.
+- `--from VALUE`: Inclusive ISO time with timezone.
+- `--to VALUE`: Exclusive ISO time with timezone.
+- `--cursor VALUE`: Unchanged next_cursor from the previous page.
+- `--limit VALUE`: Events per page, 1 to 200. Default: `50`.
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb ops audit --decision deny --limit 50 --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `transaction.busy`, `transaction.rollback_failed`, `usage`, `filesystem.error`, `usage.conflict`, `usage.root_option`, `project.unusable`, `project.input_type`, `project.definition_file`, `project.assignments_retired`, `repository.not_found`, `usage`.
+
+### `mb ops bench`
+
+Benchmark sample only, with paid embeddings disabled and a 900s wall cap.
+
+**Usage**
+
+```text
+mb ops bench [OPTIONS]
+```
+
+**Options**
+
+- `--scale VALUE`: Required finite scale >0 and <=10. Required.
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--wait VALUE`: Seconds to wait, 0 to 300. An in-flight client timeout can extend this. Default: `60`.
+
+**Example**
+
+```bash
+mb ops bench --scale 0.1 --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `transaction.busy`, `transaction.rollback_failed`, `usage`, `filesystem.error`, `usage.conflict`, `usage.root_option`, `project.unusable`, `project.input_type`, `project.definition_file`, `project.assignments_retired`, `repository.not_found`, `export_unsealed_generation`, `policy_tags.rollback_unrecorded`, `ops.pending`, `ops.request_failed`, `ops.check_failed`, `ops.write_uncertain`, `ops.expected_run_required`, `access.person_required`, `usage`.
+
+### `mb ops check`
+
+Read budget observations; quiet query windows remain no_evidence.
+
+**Usage**
+
+```text
+mb ops check [OPTIONS]
+```
+
+**Options**
+
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb ops check --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `transaction.busy`, `transaction.rollback_failed`, `usage`, `filesystem.error`, `usage.conflict`, `usage.root_option`, `project.unusable`, `project.input_type`, `project.definition_file`, `project.assignments_retired`, `repository.not_found`, `ops.check_failed`, `usage`.
+
+### `mb ops diff`
+
+Read changes from the previous successful deployment.
+
+**Usage**
+
+```text
+mb ops diff [OPTIONS] SHA
+```
+
+**Options**
+
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb ops diff aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `transaction.busy`, `transaction.rollback_failed`, `usage`, `filesystem.error`, `usage.conflict`, `usage.root_option`, `project.unusable`, `project.input_type`, `project.definition_file`, `project.assignments_retired`, `repository.not_found`, `usage`.
+
+### `mb ops disk`
+
+Measure disk and check the full report. Service accounts cannot queue jobs.
+
+**Usage**
+
+```text
+mb ops disk [OPTIONS]
+```
+
+**Options**
+
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--wait VALUE`: Seconds to wait, 0 to 300. An in-flight client timeout can extend this. Default: `60`.
+
+**Example**
+
+```bash
+mb ops disk --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `transaction.busy`, `transaction.rollback_failed`, `usage`, `filesystem.error`, `usage.conflict`, `usage.root_option`, `project.unusable`, `project.input_type`, `project.definition_file`, `project.assignments_retired`, `repository.not_found`, `export_unsealed_generation`, `policy_tags.rollback_unrecorded`, `ops.pending`, `ops.request_failed`, `ops.check_failed`, `ops.write_uncertain`, `ops.expected_run_required`, `access.person_required`, `usage`.
+
+### `mb ops doctor`
+
+Read health observations; a failed server check exits 1.
+
+**Usage**
+
+```text
+mb ops doctor [OPTIONS]
+```
+
+**Options**
+
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+- `--strict`: Exit 1 when the status page is absent or the api lacks its row (monitoring.external_check_url in stack.yml). Default: `false`.
+
+**Example**
+
+```bash
+mb ops doctor --strict --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `transaction.busy`, `transaction.rollback_failed`, `usage`, `filesystem.error`, `usage.conflict`, `usage.root_option`, `project.unusable`, `project.input_type`, `project.definition_file`, `project.assignments_retired`, `repository.not_found`, `ops.check_failed`, `ops.external_check_missing`, `usage`.
+
+### `mb ops explain`
+
+Explain model:<unique_id> or query:<audit UUID>; never caller SQL or files.
+
+**Usage**
+
+```text
+mb ops explain [OPTIONS] TARGET
+```
+
+**Options**
+
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--wait VALUE`: Seconds to wait, 0 to 300. An in-flight client timeout can extend this. Default: `60`.
+
+**Example**
+
+```bash
+mb ops explain model:model.project.orders --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `transaction.busy`, `transaction.rollback_failed`, `usage`, `filesystem.error`, `usage.conflict`, `usage.root_option`, `project.unusable`, `project.input_type`, `project.definition_file`, `project.assignments_retired`, `repository.not_found`, `export_unsealed_generation`, `policy_tags.rollback_unrecorded`, `ops.pending`, `ops.request_failed`, `ops.check_failed`, `ops.write_uncertain`, `ops.expected_run_required`, `access.person_required`, `usage`.
+
+### `mb ops queries`
+
+Read query latency, sample counts and permission-filtered evidence.
+
+**Usage**
+
+```text
+mb ops queries [OPTIONS]
+```
+
+**Options**
+
+- `--since VALUE`: Window: 1h through 720h. Default: `"24h"`.
+- `--slow`: Include authorized slow-query SQL evidence. Default: `false`.
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb ops queries --since 24h --slow --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `transaction.busy`, `transaction.rollback_failed`, `usage`, `filesystem.error`, `usage.conflict`, `usage.root_option`, `project.unusable`, `project.input_type`, `project.definition_file`, `project.assignments_retired`, `repository.not_found`, `usage`.
+
+### `mb ops request`
+
+Inspect one actual request outcome; defaults to one GET.
+
+**Usage**
+
+```text
+mb ops request [OPTIONS] ID
+```
+
+**Options**
+
+- `--watch`: Poll until terminal or the wait deadline. Default: `false`.
+- `--wait VALUE`: Seconds to wait, 0 to 300. An in-flight client timeout can extend this. Default: `60`.
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb ops request 12345678-1234-1234-1234-123456789abc --watch --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `transaction.busy`, `transaction.rollback_failed`, `usage`, `filesystem.error`, `usage.conflict`, `usage.root_option`, `project.unusable`, `project.input_type`, `project.definition_file`, `project.assignments_retired`, `repository.not_found`, `export_unsealed_generation`, `policy_tags.rollback_unrecorded`, `ops.pending`, `ops.request_failed`, `ops.check_failed`, `ops.write_uncertain`, `ops.expected_run_required`, `access.person_required`, `usage`.
+
+### `mb ops restore-test`
+
+Test an isolated restore. Manual requests require a person with ops/rollback and ops:write; the runner's monthly schedule runs independently.
+
+**Usage**
+
+```text
+mb ops restore-test [OPTIONS] [BACKUP_ID]
+```
+
+**Options**
+
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--wait VALUE`: Seconds to wait, 0 to 300. An in-flight client timeout can extend this. Default: `60`.
+
+**Example**
+
+```bash
+mb ops restore-test latest --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `transaction.busy`, `transaction.rollback_failed`, `usage`, `filesystem.error`, `usage.conflict`, `usage.root_option`, `project.unusable`, `project.input_type`, `project.definition_file`, `project.assignments_retired`, `repository.not_found`, `export_unsealed_generation`, `policy_tags.rollback_unrecorded`, `ops.pending`, `ops.request_failed`, `ops.check_failed`, `ops.write_uncertain`, `ops.expected_run_required`, `access.person_required`, `usage`.
+
+### `mb ops rollback`
+
+Serve the previous run only for an explicit --expect <run_id> decision.
+
+**Usage**
+
+```text
+mb ops rollback [OPTIONS]
+```
+
+**Options**
+
+- `--expect VALUE`: The served run to undo. Required to queue; omit to read the confirmed stamp without spending approval.
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--wait VALUE`: Seconds to wait, 0 to 300. An in-flight client timeout can extend this. Default: `60`.
+
+**Example**
+
+```bash
+mb ops rollback --expect 12345678-1234-4234-8234-123456789abc --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `transaction.busy`, `transaction.rollback_failed`, `usage`, `filesystem.error`, `usage.conflict`, `usage.root_option`, `project.unusable`, `project.input_type`, `project.definition_file`, `project.assignments_retired`, `repository.not_found`, `export_unsealed_generation`, `policy_tags.rollback_unrecorded`, `ops.pending`, `ops.request_failed`, `ops.check_failed`, `ops.write_uncertain`, `ops.expected_run_required`, `access.person_required`, `usage`.
+
+### `mb ops run`
+
+Read resources and models with their baselines and repository paths.
+
+**Usage**
+
+```text
+mb ops run [OPTIONS] ID
+```
+
+**Options**
+
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb ops run 12345678-1234-1234-1234-123456789abc --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `transaction.busy`, `transaction.rollback_failed`, `usage`, `filesystem.error`, `usage.conflict`, `usage.root_option`, `project.unusable`, `project.input_type`, `project.definition_file`, `project.assignments_retired`, `repository.not_found`, `usage`.
+
+### `mb ops top`
+
+Read work measurements in the server's selected ranking.
+
+**Usage**
+
+```text
+mb ops top [OPTIONS]
+```
+
+**Options**
+
+- `--since VALUE`: Window: 1h through 720h. Default: `"24h"`.
+- `--sort VALUE`: Rank by wall time, CPU or memory. Default: `"wall"`.
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb ops top --since 24h --sort wall --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `transaction.busy`, `transaction.rollback_failed`, `usage`, `filesystem.error`, `usage.conflict`, `usage.root_option`, `project.unusable`, `project.input_type`, `project.definition_file`, `project.assignments_retired`, `repository.not_found`, `usage`.
+
+### `mb ops usage`
+
+Read CPU, memory, disk projections and query usage series.
+
+**Usage**
+
+```text
+mb ops usage [OPTIONS]
+```
+
+**Options**
+
+- `--since VALUE`: Usage window: 24h, 7d or 31d. Default: `"24h"`.
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb ops usage --since 7d --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `transaction.busy`, `transaction.rollback_failed`, `usage`, `filesystem.error`, `usage.conflict`, `usage.root_option`, `project.unusable`, `project.input_type`, `project.definition_file`, `project.assignments_retired`, `repository.not_found`, `usage`.
+
+## owners
+
+### `mb owners list`
+
+List visible metric owners, or inspect one metric.
+
+**Usage**
+
+```text
+mb owners list [OPTIONS] [METRIC]
+```
+
+**Options**
+
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--limit VALUE`: Maximum metrics per page, from 1 to 200. Default: `50`.
+- `--cursor VALUE`: The previous next_cursor.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb owners list --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `access.owner_cannot_query`, `access.person_required`, `access.admin_required`, `access.scope_required`, `access.stale_revision`, `access.assignment_exists`, `access.last_admin`, `access.self_suspend`, `access.invitation_expired`, `access.target_unavailable`, `access.impersonation_read_only`, `access.recovery_local_only`, `usage`.
+
+### `mb owners set`
+
+Assign an owner with access:write.
+
+**Usage**
+
+```text
+mb owners set [OPTIONS] METRIC EMAIL
+```
+
+**Options**
+
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb owners set ecommerce_sales.net_sales person@example.com --dry-run --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `access.owner_cannot_query`, `access.person_required`, `access.admin_required`, `access.scope_required`, `access.stale_revision`, `access.assignment_exists`, `access.last_admin`, `access.self_suspend`, `access.invitation_expired`, `access.target_unavailable`, `access.impersonation_read_only`, `access.recovery_local_only`, `usage`.
+
+### `mb owners unset`
+
+Remove an owner with access:write.
+
+**Usage**
+
+```text
+mb owners unset [OPTIONS] METRIC
+```
+
+**Options**
+
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb owners unset ecommerce_sales.total_net_sales_excl_vat --dry-run --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `access.owner_cannot_query`, `access.person_required`, `access.admin_required`, `access.scope_required`, `access.stale_revision`, `access.assignment_exists`, `access.last_admin`, `access.self_suspend`, `access.invitation_expired`, `access.target_unavailable`, `access.impersonation_read_only`, `access.recovery_local_only`, `usage`.
+
+## packages
+
+### `mb packages lock`
+
+Write core Git pins for known packages and retain reviewed unknown pins.
+
+**Usage**
+
+```text
+mb packages lock [OPTIONS]
+```
+
+**Options**
+
+- `--project VALUE`: A folder in the project. Default: the working directory.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb packages lock --dry-run --json
+```
+
+**Refusal codes**
+
+`sync.package_contents_unpinned`, `sync.package_lock_untracked`, `project.unusable`, `transaction.busy`, `transaction.rollback_failed`, `usage`, `filesystem.error`, `usage.conflict`, `usage.root_option`, `project.unusable`, `project.input_type`, `project.definition_file`, `project.assignments_retired`, `repository.not_found`, `usage`.
+
+## page
+
+### `mb page add`
+
+Add a page with one empty section, or preview the change as a diff.
+
+**Usage**
+
+```text
+mb page add [OPTIONS] PATH
+```
+
+**Options**
+
+- `--title VALUE`: The page title. Required.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb page add partners/overview --title "Partners overview" --dry-run --json
+```
+
+**Refusal codes**
+
+`project.unusable`, `pages.exists`, `pages.subpage_entity`, `pages.subpage_nested`, `pages.subpage_unlisted`, `transaction.busy`, `transaction.rollback_failed`, `filesystem.error`, `brand.symlink`, `brand.outside_project`, `usage`.
+
+### `mb page export`
+
+Export a deployed page with the data this credential may read.
+
+**Usage**
+
+```text
+mb page export [OPTIONS] PATH
+```
+
+**Options**
+
+- `--markdown`: Export Markdown. Default: `false`.
+- `--pdf`: Export PDF. Default: `false`.
+- `--pptx`: Export PowerPoint. Default: `false`.
+- `--filter VALUE`: Apply name=value; repeat for several values.
+- `--parameter VALUE`: Entity parameter value.
+- `--theme VALUE`: Export theme. Default: `"light"`.
+- `--out VALUE`: New output file path.
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb page export sales/overview --markdown --filter country=DK --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `transaction.busy`, `transaction.rollback_failed`, `usage`, `filesystem.error`, `usage.conflict`, `usage.root_option`, `project.unusable`, `project.input_type`, `project.definition_file`, `project.assignments_retired`, `repository.not_found`, `pages.export_not_yet`, `pages.export_off`, `usage`.
+
+### `mb page list`
+
+List page paths, titles, kinds, entity parameters and resolved export formats.
+
+**Usage**
+
+```text
+mb page list [OPTIONS]
+```
+
+**Options**
+
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb page list --json
+```
+
+**Refusal codes**
+
+`project.unusable`, `filesystem.error`, `usage`.
+
+### `mb page preview`
+
+Download a deployed page's stored PNG, with its render time and deployed SHA.
+
+**Usage**
+
+```text
+mb page preview [OPTIONS] PATH
+```
+
+**Options**
+
+- `--png`: Download the stored page PNG. Default: `false`.
+- `--theme VALUE`: Preview theme. Default: `"light"`.
+- `--out VALUE`: New PNG output path.
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb page preview sales/overview --png --theme dark --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `transaction.busy`, `transaction.rollback_failed`, `usage`, `filesystem.error`, `usage.conflict`, `usage.root_option`, `project.unusable`, `project.input_type`, `project.definition_file`, `project.assignments_retired`, `repository.not_found`, `usage`.
+
+## `mb python-packages-lock`
+
+Compile pipelines/requirements.in into a hash-locked requirements.lock.
+
+**Usage**
+
+```text
+mb python-packages-lock [OPTIONS]
+```
+
+**Options**
+
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb python-packages-lock --json
+```
+
+**Refusal codes**
+
+`python_packages.input_missing`, `python_packages.uv_missing`, `python_packages.compile_failed`, `python_packages.architecture_differs`, `python_packages.invalid_requirement`, `python_packages.hash_required`, `python_packages.core_version`, `python_packages.unreadable`, `python_packages.local_version`, `usage`.
+
+## `mb quality`
+
+Show where the quality score is lost, ranked by what each fix adds.
+
+**Usage**
+
+```text
+mb quality [OPTIONS]
+```
+
+**Options**
+
+- `--local`: Score documentation and in-git checks from the working tree, with no sign-in. Default: `false`.
+- `--fixable`: Keep only gaps fixed through a pull request. Default: `false`.
+- `--type VALUE`: Only metric, model, dataset or source resources.
+- `--area VALUE`: Only metrics in this area.
+- `--manifest VALUE`: With --local, read this dbt manifest.json instead of running dbt parse.
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb quality --fixable --type metric --json
+```
+
+**Refusal codes**
+
+`project.unusable`, `repository.not_found`, `quality.manifest_unavailable`, `quality.response_invalid`, `usage`, `conventions.invalid`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `usage`.
+
+## `mb query`
+
+Run one governed AQL query through the API, with authorization and audit.
+
+**Usage**
+
+```text
+mb query [OPTIONS]
+```
+
+**Options**
+
+- `--dataset VALUE`: Dataset to query. Required.
+- `--aql VALUE`: Explicit inline AQL text.
+- `--file VALUE`: UTF-8 regular AQL file; no stdin.
+- `--limit VALUE`: Rows: 1..50,000; API default 1,000.
+- `--page-size VALUE`: Rows per page: 1..1,000; default 100.
+- `--sort VALUE`: Result columns, e.g. amount:desc,date:asc.
+- `--csv VALUE`: Download the whole stored CSV to a new file.
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb query --dataset ecommerce_sales --file sales.aql --limit 2 --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `transaction.busy`, `transaction.rollback_failed`, `usage`, `filesystem.error`, `usage.conflict`, `usage.root_option`, `project.unusable`, `project.input_type`, `project.definition_file`, `project.assignments_retired`, `repository.not_found`, `usage`.
+
+## query-results
+
+### `mb query-results csv`
+
+Stream the entire stored CSV with this credential to a private local file.
+
+**Usage**
+
+```text
+mb query-results csv [OPTIONS] ID
+```
+
+**Options**
+
+- `--output VALUE`: New CSV file; existing paths are refused. Required.
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb query-results csv <id> --output result.csv --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `transaction.busy`, `transaction.rollback_failed`, `usage`, `filesystem.error`, `usage.conflict`, `usage.root_option`, `project.unusable`, `project.input_type`, `project.definition_file`, `project.assignments_retired`, `repository.not_found`, `usage`.
+
+### `mb query-results show`
+
+Read one stored page, with a fresh authorization decision and audit.
+
+**Usage**
+
+```text
+mb query-results show [OPTIONS] ID
+```
+
+**Options**
+
+- `--cursor VALUE`: Opaque next cursor from a page.
+- `--page-size VALUE`: Rows per page: 1..1,000; default 100.
+- `--sort VALUE`: Result columns, e.g. amount:desc,date:asc; keep the cursor's sort.
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb query-results show <id> --page-size 10 --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `transaction.busy`, `transaction.rollback_failed`, `usage`, `filesystem.error`, `usage.conflict`, `usage.root_option`, `project.unusable`, `project.input_type`, `project.definition_file`, `project.assignments_retired`, `repository.not_found`, `usage`.
+
+## questions
+
+### `mb questions answer`
+
+Post an answer to a question you may see.
+
+**Usage**
+
+```text
+mb questions answer [OPTIONS] ID
+```
+
+**Options**
+
+- `--body VALUE`: The text, as one argument.
+- `--body-file VALUE`: Read the text from a file; - is standard input.
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb questions answer 6a1d3c52-0000-4000-8000-000000000001 --body Yes --json
+```
+
+**Refusal codes**
+
+`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `question_not_found`, `questions.person_required`, `questions.forbidden`, `questions.rate_limited`, `questions.not_verified`, `questions.docs_state`, `questions.already_verified`, `questions.self_verify`, `access.impersonation_read_only`, `usage`.
+
+### `mb questions answers`
+
+Read the verified answers on a resource, before asking again.
+
+**Usage**
+
+```text
+mb questions answers [OPTIONS] TARGET
+```
+
+**Options**
+
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb questions answers metric:sales.net_sales --json
+```
+
+**Refusal codes**
+
+`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `question_not_found`, `questions.person_required`, `questions.forbidden`, `questions.rate_limited`, `questions.not_verified`, `questions.docs_state`, `questions.already_verified`, `questions.self_verify`, `access.impersonation_read_only`, `usage`.
+
+### `mb questions ask`
+
+Ask the owner of a metric, dataset, page or report.
+
+**Usage**
+
+```text
+mb questions ask [OPTIONS] TARGET
+```
+
+**Options**
+
+- `--title VALUE`: The question, one line. Required.
+- `--body VALUE`: The text, as one argument.
+- `--body-file VALUE`: Read the text from a file; - is standard input.
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb questions ask metric:sales.net_sales --title "Net of returns?" --json
+```
+
+**Refusal codes**
+
+`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `question_not_found`, `questions.person_required`, `questions.forbidden`, `questions.rate_limited`, `questions.not_verified`, `questions.docs_state`, `questions.already_verified`, `questions.self_verify`, `access.impersonation_read_only`, `usage`.
+
+### `mb questions docs`
+
+Request, or close by hand, the docs gap of a verified answer.
+
+**Usage**
+
+```text
+mb questions docs [OPTIONS] ID
+```
+
+**Options**
+
+- `--request`: Say a verified answer belongs in the docs: adds a quality gap. Default: `false`.
+- `--done`: Mark the docs gap done by hand. Default: `false`.
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb questions docs 6a1d3c52-0000-4000-8000-000000000001 --request --json
+```
+
+**Refusal codes**
+
+`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `question_not_found`, `questions.person_required`, `questions.forbidden`, `questions.rate_limited`, `questions.not_verified`, `questions.docs_state`, `questions.already_verified`, `questions.self_verify`, `access.impersonation_read_only`, `usage`.
+
+### `mb questions show`
+
+Read one question with its routing, answers and what you may do.
+
+**Usage**
+
+```text
+mb questions show [OPTIONS] ID
+```
+
+**Options**
+
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb questions show 6a1d3c52-0000-4000-8000-000000000001 --json
+```
+
+**Refusal codes**
+
+`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `question_not_found`, `questions.person_required`, `questions.forbidden`, `questions.rate_limited`, `questions.not_verified`, `questions.docs_state`, `questions.already_verified`, `questions.self_verify`, `access.impersonation_read_only`, `usage`.
+
+### `mb questions unverify`
+
+Take the verified mark off an answer.
+
+**Usage**
+
+```text
+mb questions unverify [OPTIONS] ID
+```
+
+**Options**
+
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb questions unverify 7b2e4d63-0000-4000-8000-000000000002 --json
+```
+
+**Refusal codes**
+
+`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `question_not_found`, `questions.person_required`, `questions.forbidden`, `questions.rate_limited`, `questions.not_verified`, `questions.docs_state`, `questions.already_verified`, `questions.self_verify`, `access.impersonation_read_only`, `usage`.
+
+### `mb questions verify`
+
+Mark an answer as the answer: the assignee, the asker or an admin may.
+
+**Usage**
+
+```text
+mb questions verify [OPTIONS] ID
+```
+
+**Options**
+
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb questions verify 7b2e4d63-0000-4000-8000-000000000002 --json
+```
+
+**Refusal codes**
+
+`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `question_not_found`, `questions.person_required`, `questions.forbidden`, `questions.rate_limited`, `questions.not_verified`, `questions.docs_state`, `questions.already_verified`, `questions.self_verify`, `access.impersonation_read_only`, `usage`.
+
+## records
+
+### `mb records history`
+
+List every version of one record, oldest first, hidden versions marked.
+
+**Usage**
+
+```text
+mb records history [OPTIONS] TYPE ID
+```
+
+**Options**
+
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb records history partner_note 6f1c2d3e-0000-4000-8000-000000000000 --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `transaction.busy`, `transaction.rollback_failed`, `usage`, `filesystem.error`, `usage.conflict`, `usage.root_option`, `project.unusable`, `project.input_type`, `project.definition_file`, `project.assignments_retired`, `repository.not_found`, `usage`.
+
+### `mb records list`
+
+List the current records of an entity type on these keys, newest first.
+
+**Usage**
+
+```text
+mb records list [OPTIONS] TYPE
+```
+
+**Options**
+
+- `--key VALUE`: An entity key to read; repeat for up to 200 keys. Required.
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb records list partner_note --key P-1042 --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `transaction.busy`, `transaction.rollback_failed`, `usage`, `filesystem.error`, `usage.conflict`, `usage.root_option`, `project.unusable`, `project.input_type`, `project.definition_file`, `project.assignments_retired`, `repository.not_found`, `usage`.
+
+### `mb records orphans`
+
+Read the last passed chain's orphan counts and first 100 keys per type.
+
+**Usage**
+
+```text
+mb records orphans [OPTIONS]
+```
+
+**Options**
+
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb records orphans --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `transaction.busy`, `transaction.rollback_failed`, `usage`, `filesystem.error`, `usage.conflict`, `usage.root_option`, `project.unusable`, `project.input_type`, `project.definition_file`, `project.assignments_retired`, `repository.not_found`, `usage`.
+
+## reports
+
+### `mb reports definition`
+
+Read a report's HTML as inert, escaped terminal text.
+
+**Usage**
+
+```text
+mb reports definition [OPTIONS] PATH
+```
+
+**Options**
+
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb reports definition sales/daily.html --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `transaction.busy`, `transaction.rollback_failed`, `usage`, `filesystem.error`, `usage.conflict`, `usage.root_option`, `project.unusable`, `project.input_type`, `project.definition_file`, `project.assignments_retired`, `repository.not_found`, `usage`.
+
+### `mb reports list`
+
+List reports this credential may view, with their answers and references.
+
+**Usage**
+
+```text
+mb reports list [OPTIONS]
+```
+
+**Options**
+
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb reports list --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `transaction.busy`, `transaction.rollback_failed`, `usage`, `filesystem.error`, `usage.conflict`, `usage.root_option`, `project.unusable`, `project.input_type`, `project.definition_file`, `project.assignments_retired`, `repository.not_found`, `usage`.
+
+### `mb reports preview`
+
+Download the stored preview for a role this credential holds.
+
+**Usage**
+
+```text
+mb reports preview [OPTIONS] PATH
+```
+
+**Options**
+
+- `--theme VALUE`: Preview theme. Default: `"light"`.
+- `--out VALUE`: New PNG output path; default <report>-<theme>.png.
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb reports preview sales/daily.html --theme dark --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `transaction.busy`, `transaction.rollback_failed`, `usage`, `filesystem.error`, `usage.conflict`, `usage.root_option`, `project.unusable`, `project.input_type`, `project.definition_file`, `project.assignments_retired`, `repository.not_found`, `usage`.
+
+### `mb reports show`
+
+Read a report's description, visible references and UI link as text.
+
+**Usage**
+
+```text
+mb reports show [OPTIONS] PATH
+```
+
+**Options**
+
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb reports show sales/daily.html --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `transaction.busy`, `transaction.rollback_failed`, `usage`, `filesystem.error`, `usage.conflict`, `usage.root_option`, `project.unusable`, `project.input_type`, `project.definition_file`, `project.assignments_retired`, `repository.not_found`, `usage`.
+
+## sa
+
+### sa api-key
+
+#### `mb sa api-key create`
+
+Save the one-time API key to --output; print only metadata.
+
+**Usage**
+
+```text
+mb sa api-key create [OPTIONS] NAME
+```
+
+**Options**
+
+- `--output VALUE`: Required absolute new private file outside git and projects. Required.
+- `--expires-in-days VALUE`: Lifetime in whole days; omitted uses the server maximum.
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb sa api-key create reporting --output ~/.config/mb/token --json
+```
+
+**Refusal codes**
+
+`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `access.scope_required`, `usage`.
+
+#### `mb sa api-key revoke`
+
+Revoke by id at the next request; retain any local output file.
+
+**Usage**
+
+```text
+mb sa api-key revoke [OPTIONS] NAME
+```
+
+**Options**
+
+- `--id VALUE`: Required API-key UUID id, never the raw key. Required.
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb sa api-key revoke reporting --id <uuid> --json
+```
+
+**Refusal codes**
+
+`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `access.scope_required`, `usage`.
+
+### `mb sa keygen`
+
+Save a local Ed25519 private key and upload only its public JWK.
+
+**Usage**
+
+```text
+mb sa keygen [OPTIONS] NAME
+```
+
+**Options**
+
+- `--private-key-file VALUE`: New external private JWK output path; never overwritten.
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb sa keygen reporting --url https://metrics.example.com --json
+```
+
+**Refusal codes**
+
+`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `access.scope_required`, `usage`.
+
+### `mb sa revoke`
+
+Revoke a key at the next resource request; keep the local private file.
+
+**Usage**
+
+```text
+mb sa revoke [OPTIONS] NAME
+```
+
+**Options**
+
+- `--kid VALUE`: Required public JWK kid, not an API-key id. Required.
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb sa revoke reporting --kid <thumbprint> --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `access.scope_required`, `usage`.
+
+## saved
+
+### `mb saved add`
+
+Save a resource, optionally in a folder. A saved item sits in one folder.
+
+**Usage**
+
+```text
+mb saved add [OPTIONS] KIND TARGET
+```
+
+**Options**
+
+- `--folder VALUE`: Your folder, by id or path such as "Q4 review/Board pack". Leave it out, or give /, for the top level.
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb saved add metric sales.net_sales --folder "Q4 review/Board pack" --json
+```
+
+**Refusal codes**
+
+`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `saved.target_unavailable`, `saved.folder_unavailable`, `saved.folder_limit`, `saved.item_limit`, `saved.depth`, `saved.cycle`, `saved.name_taken`, `saved.restore_conflict`, `saved.person_required`, `pins.limit`, `pins.revision_conflict`, `pins.order_invalid`, `access.impersonation_read_only`, `usage`.
+
+### saved folder
+
+#### `mb saved folder create`
+
+Make a folder, at the top level or inside --parent. Folders nest three deep.
+
+**Usage**
+
+```text
+mb saved folder create [OPTIONS] NAME
+```
+
+**Options**
+
+- `--parent VALUE`: The parent folder, by id or path.
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb saved folder create "Board pack" --parent "Q4 review" --json
+```
+
+**Refusal codes**
+
+`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `saved.target_unavailable`, `saved.folder_unavailable`, `saved.folder_limit`, `saved.item_limit`, `saved.depth`, `saved.cycle`, `saved.name_taken`, `saved.restore_conflict`, `saved.person_required`, `pins.limit`, `pins.revision_conflict`, `pins.order_invalid`, `access.impersonation_read_only`, `usage`.
+
+#### `mb saved folder delete`
+
+Delete a folder; its items and sub-folders move to its parent.
+
+**Usage**
+
+```text
+mb saved folder delete [OPTIONS] FOLDER_SPEC
+```
+
+**Options**
+
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb saved folder delete "Q4 review" --dry-run --json
+```
+
+**Refusal codes**
+
+`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `saved.target_unavailable`, `saved.folder_unavailable`, `saved.folder_limit`, `saved.item_limit`, `saved.depth`, `saved.cycle`, `saved.name_taken`, `saved.restore_conflict`, `saved.person_required`, `pins.limit`, `pins.revision_conflict`, `pins.order_invalid`, `access.impersonation_read_only`, `usage`.
+
+#### `mb saved folder move`
+
+Move a folder under another, or to the top level with --parent /.
+
+**Usage**
+
+```text
+mb saved folder move [OPTIONS] FOLDER_SPEC
+```
+
+**Options**
+
+- `--parent VALUE`: The new parent, by id or path; / is the top. Required.
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb saved folder move "Board pack" --parent "Q4 review" --json
+```
+
+**Refusal codes**
+
+`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `saved.target_unavailable`, `saved.folder_unavailable`, `saved.folder_limit`, `saved.item_limit`, `saved.depth`, `saved.cycle`, `saved.name_taken`, `saved.restore_conflict`, `saved.person_required`, `pins.limit`, `pins.revision_conflict`, `pins.order_invalid`, `access.impersonation_read_only`, `usage`.
+
+#### `mb saved folder rename`
+
+Rename a folder. Names are unique inside their parent.
+
+**Usage**
+
+```text
+mb saved folder rename [OPTIONS] FOLDER_SPEC NAME
+```
+
+**Options**
+
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb saved folder rename "Q4 review" "Q4 board review" --json
+```
+
+**Refusal codes**
+
+`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `saved.target_unavailable`, `saved.folder_unavailable`, `saved.folder_limit`, `saved.item_limit`, `saved.depth`, `saved.cycle`, `saved.name_taken`, `saved.restore_conflict`, `saved.person_required`, `pins.limit`, `pins.revision_conflict`, `pins.order_invalid`, `access.impersonation_read_only`, `usage`.
+
+#### `mb saved folder restore`
+
+Put a deleted folder back, with its items and sub-folders, from its undo.
+
+**Usage**
+
+```text
+mb saved folder restore [OPTIONS] [UNDO]
+```
+
+**Options**
+
+- `--undo-file VALUE`: Read the undo JSON from a file; - is standard input.
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb saved folder restore --undo-file undo.json --json
+```
+
+**Refusal codes**
+
+`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `saved.target_unavailable`, `saved.folder_unavailable`, `saved.folder_limit`, `saved.item_limit`, `saved.depth`, `saved.cycle`, `saved.name_taken`, `saved.restore_conflict`, `saved.person_required`, `pins.limit`, `pins.revision_conflict`, `pins.order_invalid`, `access.impersonation_read_only`, `usage`.
+
+### `mb saved move`
+
+Move a saved resource to another folder, or to the top level with /.
+
+**Usage**
+
+```text
+mb saved move [OPTIONS] KIND TARGET
+```
+
+**Options**
+
+- `--folder VALUE`: The folder to move it to, by id or path; / is the top. Required.
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb saved move metric sales.net_sales --folder "Q4 review" --json
+```
+
+**Refusal codes**
+
+`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `saved.target_unavailable`, `saved.folder_unavailable`, `saved.folder_limit`, `saved.item_limit`, `saved.depth`, `saved.cycle`, `saved.name_taken`, `saved.restore_conflict`, `saved.person_required`, `pins.limit`, `pins.revision_conflict`, `pins.order_invalid`, `access.impersonation_read_only`, `usage`.
+
+### `mb saved pin`
+
+Pin a resource to your home. Pinning and filing in a folder are independent.
+
+**Usage**
+
+```text
+mb saved pin [OPTIONS] KIND TARGET
+```
+
+**Options**
+
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb saved pin metric sales.net_sales --json
+```
+
+**Refusal codes**
+
+`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `saved.target_unavailable`, `saved.folder_unavailable`, `saved.folder_limit`, `saved.item_limit`, `saved.depth`, `saved.cycle`, `saved.name_taken`, `saved.restore_conflict`, `saved.person_required`, `pins.limit`, `pins.revision_conflict`, `pins.order_invalid`, `access.impersonation_read_only`, `usage`.
+
+### `mb saved remove`
+
+Remove a resource from your saved items. It stays pinned if it was.
+
+**Usage**
+
+```text
+mb saved remove [OPTIONS] KIND TARGET
+```
+
+**Options**
+
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb saved remove metric sales.net_sales --json
+```
+
+**Refusal codes**
+
+`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `saved.target_unavailable`, `saved.folder_unavailable`, `saved.folder_limit`, `saved.item_limit`, `saved.depth`, `saved.cycle`, `saved.name_taken`, `saved.restore_conflict`, `saved.person_required`, `pins.limit`, `pins.revision_conflict`, `pins.order_invalid`, `access.impersonation_read_only`, `usage`.
+
+### `mb saved unpin`
+
+Unpin a resource from your home. A saved copy stays in its folder.
+
+**Usage**
+
+```text
+mb saved unpin [OPTIONS] KIND TARGET
+```
+
+**Options**
+
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb saved unpin metric sales.net_sales --json
+```
+
+**Refusal codes**
+
+`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `saved.target_unavailable`, `saved.folder_unavailable`, `saved.folder_limit`, `saved.item_limit`, `saved.depth`, `saved.cycle`, `saved.name_taken`, `saved.restore_conflict`, `saved.person_required`, `pins.limit`, `pins.revision_conflict`, `pins.order_invalid`, `access.impersonation_read_only`, `usage`.
+
+## `mb search`
+
+Search the authorized catalog with explicit filters and a small preview.
+
+**Usage**
+
+```text
+mb search [OPTIONS] QUERY
+```
+
+**Options**
+
+- `--kinds VALUE`: Comma-separated kinds: metric, dimension, dataset, term, report, model, column, source
+- `--include-templates`: Include library templates even when project items match.
+- `--limit VALUE`: Maximum results; no automatic pagination. Default: `10`.
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb search "net sales" --kinds metric,dataset --url https://mb.test --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `usage`.
+
+## secrets
+
+### `mb secrets check`
+
+Fail unless every required name is set for every container that uses it.
+
+**Usage**
+
+```text
+mb secrets check [OPTIONS]
+```
+
+**Options**
+
+- `--runtime`: Inspect mount metadata for all five Infisical native monitors, without a provider call. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb secrets check --json
+```
+
+**Refusal codes**
+
+`secrets.refused`, `project.unusable`, `sync.adapter_unregistered`, `secrets.check`, `usage`.
+
+### `mb secrets copy`
+
+Put a secret's value on the clipboard for the person to paste elsewhere.
+
+**Usage**
+
+```text
+mb secrets copy [OPTIONS] NAME
+```
+
+**Options**
+
+- `--container VALUE`: Copy this container's value.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb secrets copy SOURCES__SHOPIFY__ACCESS_TOKEN --json
+```
+
+**Refusal codes**
+
+`secrets.refused`, `project.unusable`, `sync.adapter_unregistered`, `secrets.unknown_name`, `secrets.container`, `secrets.not_set`, `secrets.core_name`, `usage`.
+
+### `mb secrets generate`
+
+Make a random value for a name marked `generate` and write it.
+
+**Usage**
+
+```text
+mb secrets generate [OPTIONS] [NAME]
+```
+
+**Options**
+
+- `--missing`: Every generate name that is not set. Default: `false`.
+- `--rotate`: Replace a value that is already set. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb secrets generate --missing --json
+```
+
+**Refusal codes**
+
+`secrets.refused`, `project.unusable`, `sync.adapter_unregistered`, `secrets.unknown_name`, `secrets.container`, `usage.conflict`, `secrets.not_generated`, `secrets.already_set`, `secrets.shared_split`, `usage`.
+
+### `mb secrets init`
+
+Make the age keys, sops rules and container files the sops provider needs.
+
+**Usage**
+
+```text
+mb secrets init [OPTIONS]
+```
+
+**Options**
+
+- `--keys-dir VALUE`: Where to write the keys. Default: ~/.config/metrics-book/age/<name in stack.yml>.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb secrets init --json
+```
+
+**Refusal codes**
+
+`secrets.refused`, `project.unusable`, `sync.adapter_unregistered`, `usage.conflict`, `usage`.
+
+### `mb secrets list`
+
+Show every name stack.yml needs, the core's and secrets.yml's, per container.
+
+**Usage**
+
+```text
+mb secrets list [OPTIONS]
+```
+
+**Options**
+
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb secrets list --json
+```
+
+**Refusal codes**
+
+`secrets.refused`, `project.unusable`, `sync.adapter_unregistered`, `usage`.
+
+### `mb secrets provision`
+
+Provision database logins and the env provider's backup identity.
+
+**Usage**
+
+```text
+mb secrets provision [OPTIONS]
+```
+
+**Options**
+
+- `--host-env VALUE`: The file outside the project that holds each Postgres role password as NAME=value, mode 0600. Compose reads it at first start. Required.
+- `--compose-override VALUE`: Required for env or --enable-delivery: the file outside the project that maps host names to service environments. Names only.
+- `--postgres-host VALUE`: The live Postgres server's host name. Default: `"postgres"`.
+- `--enable-delivery`: Prepare the reviewed project's isolated delivery roles and URLs. Requires --compose-override; a person activates the roles separately. Default: `false`.
+- `--dry-run`: List the names, paths and mode; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb secrets provision --host-env /etc/metrics-book/shop.env --dry-run --json
+```
+
+**Refusal codes**
+
+`secrets.refused`, `project.unusable`, `sync.adapter_unregistered`, `usage`, `usage.conflict`, `filesystem.error`, `secrets.format_mismatch`, `secrets.provision_unsupported`, `secrets.database_allowed_hosts`, `secrets.provision_path_inside`, `secrets.provision_path_in_git`, `secrets.backup_pair_incomplete`, `secrets.backup_keygen_required`, `secrets.backup_pair_mismatch`, `secrets.shared_split`, `usage`.
+
+### `mb secrets remove`
+
+Remove one stored sops name atomically. Never prints or previews values.
+
+**Usage**
+
+```text
+mb secrets remove [OPTIONS] NAME
+```
+
+**Options**
+
+- `--container VALUE`: The one container to change. Required.
+- `--dry-run`: Preview names only, without a key. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb secrets remove OPENAI_API_KEY --container jobs --dry-run --json
+```
+
+**Refusal codes**
+
+`secrets.refused`, `project.unusable`, `sync.adapter_unregistered`, `secrets.unknown_name`, `secrets.container`, `usage`.
+
+### `mb secrets run`
+
+Run one command with the named secrets in its environment and no others.
+
+**Usage**
+
+```text
+mb secrets run [OPTIONS] COMMAND...
+```
+
+**Options**
+
+- `--only VALUE`: The names from secrets.yml to give it, comma separated. Required.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb secrets run --only SOURCES__SHOPIFY__ACCESS_TOKEN -- curl -s https://shop.example/admin
+```
+
+**Refusal codes**
+
+`secrets.refused`, `project.unusable`, `sync.adapter_unregistered`, `secrets.unknown_name`, `secrets.container`, `secrets.core_name`, `secrets.run_failed`, `usage`.
+
+### `mb secrets set`
+
+Take a secret's value from a person and write it through the provider.
+
+**Usage**
+
+```text
+mb secrets set [OPTIONS] NAME
+```
+
+**Options**
+
+- `--container VALUE`: Set it for this container only. Default: every one that uses it.
+- `--from-clipboard`: Take the value from the clipboard and clear it. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+op read op://vault/token | mb secrets set SOURCES__SHOPIFY__ACCESS_TOKEN
+```
+
+**Refusal codes**
+
+`secrets.refused`, `project.unusable`, `sync.adapter_unregistered`, `secrets.unknown_name`, `secrets.container`, `secrets.value_on_command_line`, `secrets.held_by_host`, `secrets.empty_value`, `secrets.format_mismatch`, `secrets.value_too_large`, `secrets.no_clipboard`, `usage`.
+
+### `mb secrets show`
+
+Show a secret: its description, containers, hint, set date and rotation due date.
+
+**Usage**
+
+```text
+mb secrets show [OPTIONS] NAME
+```
+
+**Options**
+
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb secrets show SOURCES__SHOPIFY__ACCESS_TOKEN --json
+```
+
+**Refusal codes**
+
+`secrets.refused`, `project.unusable`, `sync.adapter_unregistered`, `secrets.unknown_name`, `secrets.container`, `usage`.
+
+### `mb secrets start`
+
+Start one container after checking its provider folder names.
+
+**Usage**
+
+```text
+mb secrets start [OPTIONS]
+```
+
+**Options**
+
+- `--container VALUE`: Internal service, native monitor or restore. Required.
+- `--dry-run`: Preview without provider or Docker calls. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb secrets start --container serve_init --dry-run --json
+```
+
+**Refusal codes**
+
+`secrets.refused`, `project.unusable`, `sync.adapter_unregistered`, `usage`.
+
+## skills
+
+### `mb skills sync`
+
+Install bundled core skills and the skills skills.lock.yml pins.
+
+**Usage**
+
+```text
+mb skills sync [OPTIONS] [SOURCE]
+```
+
+**Options**
+
+- `--update`: Show what the newest commits change; install nothing. Default: `false`.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--yes`: With --update: write the newest commits to the lock. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb skills sync --update --json
+```
+
+**Refusal codes**
+
+`skills.refused`, `skills.unknown_source`, `skills.ambiguous_source`, `transaction.busy`, `transaction.rollback_failed`, `usage`, `filesystem.error`, `usage.conflict`, `usage.root_option`, `project.unusable`, `project.input_type`, `project.definition_file`, `project.assignments_retired`, `repository.not_found`, `usage`.
+
+## source
+
+### `mb source list`
+
+List visible dlt sources, resources, raw tables and load history.
+
+**Usage**
+
+```text
+mb source list [OPTIONS]
+```
+
+**Options**
+
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb source list --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `usage`.
+
+### `mb source preview`
+
+Read up to 50 cached rows from an approved raw table.
+
+**Usage**
+
+```text
+mb source preview [OPTIONS] NAME
+```
+
+**Options**
+
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb source preview raw_sample_ecommerce.orders --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `usage`.
+
+### `mb source profile`
+
+Read saved column statistics for a published synthetic demo source.
+
+**Usage**
+
+```text
+mb source profile [OPTIONS] NAME
+```
+
+**Options**
+
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb source profile raw_sample_ecommerce.order_lines --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `usage`.
+
+## sync
+
+### `mb sync catalog`
+
+Read visible Reverse ETL definitions, field mappings and delivery history.
+
+**Usage**
+
+```text
+mb sync catalog [OPTIONS]
+```
+
+**Options**
+
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb sync catalog --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `transaction.busy`, `transaction.rollback_failed`, `usage`, `filesystem.error`, `usage.conflict`, `usage.root_option`, `project.unusable`, `project.input_type`, `project.definition_file`, `project.assignments_retired`, `repository.not_found`, `sync_warehouse_unsupported`, `sync.unavailable`, `sync.definition_changed`, `sync.snapshot_unavailable`, `sync.pending_load`, `sync.destination_address`, `sync.non_idempotent`, `sync.limit_exceeded`, `sync.delivery_ambiguous`, `sync.preview_local_only`, `sync.contract`, `sync.deadline`, `sync.state_lost`, `sync.state_insecure`, `sync.storage_exceeded`, `sync.busy`, `sync.lock_lost`, `sync.invalid`, `sync.quota_exceeded`, `sync.result_failed`, `sync.transaction`, `sync.uncertain`, `sync.masking_key_missing`, `sync.unmask_refused`, `sync.field_denied`, `policy_tags.lineage_untagged`, `sync.key_masked`, `usage`.
+
+### `mb sync discard`
+
+Request an audited discard of the expected retained pending payload.
+
+**Usage**
+
+```text
+mb sync discard [OPTIONS] NAME
+```
+
+**Options**
+
+- `--expect VALUE`: Exact failed invocation to discard; cannot undo remote effects. Required.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb sync discard crm_customers --expect FAILED_RUN_ID --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `transaction.busy`, `transaction.rollback_failed`, `usage`, `filesystem.error`, `usage.conflict`, `usage.root_option`, `project.unusable`, `project.input_type`, `project.definition_file`, `project.assignments_retired`, `repository.not_found`, `sync_warehouse_unsupported`, `sync.unavailable`, `sync.definition_changed`, `sync.snapshot_unavailable`, `sync.pending_load`, `sync.destination_address`, `sync.non_idempotent`, `sync.limit_exceeded`, `sync.delivery_ambiguous`, `sync.preview_local_only`, `sync.contract`, `sync.deadline`, `sync.state_lost`, `sync.state_insecure`, `sync.storage_exceeded`, `sync.busy`, `sync.lock_lost`, `sync.invalid`, `sync.quota_exceeded`, `sync.result_failed`, `sync.transaction`, `sync.uncertain`, `sync.masking_key_missing`, `sync.unmask_refused`, `sync.field_denied`, `policy_tags.lineage_untagged`, `sync.key_masked`, `usage`.
+
+### `mb sync list`
+
+List syncs visible to this credential without changing definitions.
+
+**Usage**
+
+```text
+mb sync list [OPTIONS]
+```
+
+**Options**
+
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb sync list --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `transaction.busy`, `transaction.rollback_failed`, `usage`, `filesystem.error`, `usage.conflict`, `usage.root_option`, `project.unusable`, `project.input_type`, `project.definition_file`, `project.assignments_retired`, `repository.not_found`, `sync_warehouse_unsupported`, `sync.unavailable`, `sync.definition_changed`, `sync.snapshot_unavailable`, `sync.pending_load`, `sync.destination_address`, `sync.non_idempotent`, `sync.limit_exceeded`, `sync.delivery_ambiguous`, `sync.preview_local_only`, `sync.contract`, `sync.deadline`, `sync.state_lost`, `sync.state_insecure`, `sync.storage_exceeded`, `sync.busy`, `sync.lock_lost`, `sync.invalid`, `sync.quota_exceeded`, `sync.result_failed`, `sync.transaction`, `sync.uncertain`, `sync.masking_key_missing`, `sync.unmask_refused`, `sync.field_denied`, `policy_tags.lineage_untagged`, `sync.key_masked`, `usage`.
+
+### `mb sync run`
+
+Queue one pinned upsert, or a counts-only preview with --dry-run.
+
+**Usage**
+
+```text
+mb sync run [OPTIONS] NAME
+```
+
+**Options**
+
+- `--source-run-id VALUE`: Exact retained published source; defaults to the served generation.
+- `--resume VALUE`: Failed invocation to resume with its exact source and package.
+- `--preview-rows VALUE`: Remote previews require zero; local rows need a trusted runner. Default: `0`.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb sync run crm_customers --dry-run --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `transaction.busy`, `transaction.rollback_failed`, `usage`, `filesystem.error`, `usage.conflict`, `usage.root_option`, `project.unusable`, `project.input_type`, `project.definition_file`, `project.assignments_retired`, `repository.not_found`, `sync_warehouse_unsupported`, `sync.unavailable`, `sync.definition_changed`, `sync.snapshot_unavailable`, `sync.pending_load`, `sync.destination_address`, `sync.non_idempotent`, `sync.limit_exceeded`, `sync.delivery_ambiguous`, `sync.preview_local_only`, `sync.contract`, `sync.deadline`, `sync.state_lost`, `sync.state_insecure`, `sync.storage_exceeded`, `sync.busy`, `sync.lock_lost`, `sync.invalid`, `sync.quota_exceeded`, `sync.result_failed`, `sync.transaction`, `sync.uncertain`, `sync.masking_key_missing`, `sync.unmask_refused`, `sync.field_denied`, `policy_tags.lineage_untagged`, `sync.key_masked`, `usage`.
+
+### `mb sync status`
+
+Read the latest request and safe counters; unknown observations are null.
+
+**Usage**
+
+```text
+mb sync status [OPTIONS] NAME
+```
+
+**Options**
+
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb sync status crm_customers --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `transaction.busy`, `transaction.rollback_failed`, `usage`, `filesystem.error`, `usage.conflict`, `usage.root_option`, `project.unusable`, `project.input_type`, `project.definition_file`, `project.assignments_retired`, `repository.not_found`, `sync_warehouse_unsupported`, `sync.unavailable`, `sync.definition_changed`, `sync.snapshot_unavailable`, `sync.pending_load`, `sync.destination_address`, `sync.non_idempotent`, `sync.limit_exceeded`, `sync.delivery_ambiguous`, `sync.preview_local_only`, `sync.contract`, `sync.deadline`, `sync.state_lost`, `sync.state_insecure`, `sync.storage_exceeded`, `sync.busy`, `sync.lock_lost`, `sync.invalid`, `sync.quota_exceeded`, `sync.result_failed`, `sync.transaction`, `sync.uncertain`, `sync.masking_key_missing`, `sync.unmask_refused`, `sync.field_denied`, `policy_tags.lineage_untagged`, `sync.key_masked`, `usage`.
+
+## tags
+
+### `mb tags apply`
+
+Add a tag to a column's meta.policy_tags in the YAML file that declares it.
+
+**Usage**
+
+```text
+mb tags apply [OPTIONS] TAG COLUMN
+```
+
+**Options**
+
+- `--downstream`: Also tag every column derived from this one, through column lineage, except one that declassifies the tag. Default: `false`.
+- `--upstream`: Also tag every column this one passes through unchanged or renamed, never one it is computed from. Default: `false`.
+- `--project VALUE`: A folder in the project. Default: the working directory.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb tags apply pii shop.customers.email --downstream --dry-run --json
+```
+
+**Refusal codes**
+
+`policy_tags.undeclared`, `project.unusable`, `policy_tags.column_unknown`, `policy_tags.edit_refused`, `policy_tags.mask_type`, `transaction.busy`, `transaction.rollback_failed`, `usage`, `filesystem.error`, `usage.conflict`, `usage.root_option`, `project.unusable`, `project.input_type`, `project.definition_file`, `project.assignments_retired`, `repository.not_found`, `usage`.
+
+### `mb tags candidates`
+
+List columns not tagged with the tag whose name or description matches one of its examples.
+
+**Usage**
+
+```text
+mb tags candidates [OPTIONS] TAG
+```
+
+**Options**
+
+- `--project VALUE`: A folder in the project. Default: the working directory.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb tags candidates pii --json
+```
+
+**Refusal codes**
+
+`policy_tags.undeclared`, `project.unusable`, `policy_tags.column_unknown`, `policy_tags.edit_refused`, `policy_tags.mask_type`, `transaction.busy`, `transaction.rollback_failed`, `usage`, `filesystem.error`, `usage.conflict`, `usage.root_option`, `project.unusable`, `project.input_type`, `project.definition_file`, `project.assignments_retired`, `repository.not_found`, `usage`.
+
+### `mb tags list`
+
+List, show and apply the project's column policy tags; bare mb tags runs mb tags list. mb tags list prints every policy tag with its description, applies_when, examples and policy, the columns and fields tagged in files, every declassification, and every lineage refusal mb check gives. Read mb tags show <tag> before tagging a column.
+
+**Usage**
+
+```text
+mb tags list [OPTIONS]
+```
+
+**Options**
+
+- `--project VALUE`: A folder in the project. Default: the working directory.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb tags list --json
+```
+
+**Refusal codes**
+
+`policy_tags.undeclared`, `project.unusable`, `policy_tags.column_unknown`, `policy_tags.edit_refused`, `policy_tags.mask_type`, `transaction.busy`, `transaction.rollback_failed`, `usage`, `filesystem.error`, `usage.conflict`, `usage.root_option`, `project.unusable`, `project.input_type`, `project.definition_file`, `project.assignments_retired`, `repository.not_found`, `usage`.
+
+### `mb tags show`
+
+Show one tag in full: what it means, when to apply it, examples and counter-examples, its mask and aggregates, where it is applied, and each lineage refusal mb check gives for it.
+
+**Usage**
+
+```text
+mb tags show [OPTIONS] TAG
+```
+
+**Options**
+
+- `--project VALUE`: A folder in the project. Default: the working directory.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb tags show pii --json
+```
+
+**Refusal codes**
+
+`policy_tags.undeclared`, `project.unusable`, `policy_tags.column_unknown`, `policy_tags.edit_refused`, `policy_tags.mask_type`, `transaction.busy`, `transaction.rollback_failed`, `usage`, `filesystem.error`, `usage.conflict`, `usage.root_option`, `project.unusable`, `project.input_type`, `project.definition_file`, `project.assignments_retired`, `repository.not_found`, `usage`.
+
+## templates
+
+### `mb templates copy`
+
+Copy single items of a template, and print what they are built on.
+
+**Usage**
+
+```text
+mb templates copy [OPTIONS] TEMPLATE_ID ITEMS...
+```
+
+**Options**
+
+- `--project VALUE`: A folder in the project. Default: the working directory.
+- `--into VALUE`: Insert the metrics into this dataset file, a path in the project, instead of only printing them.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb templates copy ecommerce net_sales --dry-run --json
+```
+
+**Refusal codes**
+
+`sync.package_contents_unpinned`, `template.refused`, `template.unknown`, `template.differs`, `template.sample_not_installed`, `template.fills_unreadable`, `template.package_seed_enabled`, `usage.conflict`, `project.unusable`, `warehouse_drops.invalid`, `conventions.invalid`, `conventions.unknown`, `conventions.fixed`, `conventions.conflict`, `conventions.exception_invalid`, `usage`.
+
+### `mb templates guide`
+
+Print how a template defines things, for an agent writing similar ones.
+
+**Usage**
+
+```text
+mb templates guide [OPTIONS] TEMPLATE_ID
+```
+
+**Options**
+
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb templates guide ecommerce
+```
+
+**Refusal codes**
+
+`sync.package_contents_unpinned`, `template.refused`, `template.unknown`, `template.differs`, `template.sample_not_installed`, `template.fills_unreadable`, `template.package_seed_enabled`, `usage.conflict`, `project.unusable`, `warehouse_drops.invalid`, `usage`.
+
+### `mb templates install`
+
+Copy a template into the project, with its sample data.
+
+**Usage**
+
+```text
+mb templates install [OPTIONS] TEMPLATE_ID
+```
+
+**Options**
+
+- `--project VALUE`: A folder in the project. Default: the working directory.
+- `--check`: Change nothing; exit 1 if an installed file differs from the template or from templates.lock.yml. Default: `false`.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb templates install ecommerce --dry-run --json
+```
+
+**Refusal codes**
+
+`sync.package_contents_unpinned`, `template.refused`, `template.unknown`, `template.differs`, `template.sample_not_installed`, `template.fills_unreadable`, `template.package_seed_enabled`, `usage.conflict`, `project.unusable`, `warehouse_drops.invalid`, `usage`.
+
+### `mb templates list`
+
+List the templates this mb carries.
+
+**Usage**
+
+```text
+mb templates list [OPTIONS]
+```
+
+**Options**
+
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb templates list --json
+```
+
+**Refusal codes**
+
+`sync.package_contents_unpinned`, `template.refused`, `template.unknown`, `template.differs`, `template.sample_not_installed`, `template.fills_unreadable`, `template.package_seed_enabled`, `usage.conflict`, `project.unusable`, `warehouse_drops.invalid`, `usage`.
+
+### `mb templates remove`
+
+Delete the files the lock lists for a template, and the packages.yml entries install added.
+
+**Usage**
+
+```text
+mb templates remove [OPTIONS] TEMPLATE_ID
+```
+
+**Options**
+
+- `--project VALUE`: A folder in the project. Default: the working directory.
+- `--sample-only`: Remove only the sample; keep the core models and metrics. Default: `false`.
+- `--force`: Delete files changed since install too, not refuse. Default: `false`.
+- `--keep-data`: Write no new warehouse drop entry. Withdraw a matching interrupted entry; data already dropped stays dropped. Report other entries still scheduled to drop data. Default: `false`.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb templates remove ecommerce --sample-only --dry-run --json
+```
+
+**Refusal codes**
+
+`sync.package_contents_unpinned`, `template.refused`, `template.unknown`, `template.differs`, `template.sample_not_installed`, `template.fills_unreadable`, `template.package_seed_enabled`, `usage.conflict`, `project.unusable`, `warehouse_drops.invalid`, `usage`.
+
+### `mb templates show`
+
+Show what a template holds, and where each part lands in a project.
+
+**Usage**
+
+```text
+mb templates show [OPTIONS] TEMPLATE_ID
+```
+
+**Options**
+
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb templates show ecommerce --json
+```
+
+**Refusal codes**
+
+`sync.package_contents_unpinned`, `template.refused`, `template.unknown`, `template.differs`, `template.sample_not_installed`, `template.fills_unreadable`, `template.package_seed_enabled`, `usage.conflict`, `project.unusable`, `warehouse_drops.invalid`, `usage`.
+
+## `mb term`
+
+Read one authorized term from the deployment.
+
+**Usage**
+
+```text
+mb term [OPTIONS] NAME
+```
+
+**Options**
+
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb term Cohort --url https://metrics.example.com --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `usage`.
+
+## `mb unfollow`
+
+Stop following a visible metric with your own sign-in.
+
+**Usage**
+
+```text
+mb unfollow [OPTIONS] METRIC
+```
+
+**Options**
+
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb unfollow ecommerce_sales.total_net_sales_excl_vat --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `access.owner_cannot_query`, `access.person_required`, `access.admin_required`, `access.scope_required`, `access.stale_revision`, `access.assignment_exists`, `access.last_admin`, `access.self_suspend`, `access.invitation_expired`, `access.target_unavailable`, `access.impersonation_read_only`, `access.recovery_local_only`, `usage`.
+
+## `mb upgrade`
+
+Move this project to VERSION, refresh managed files and run mb check --all.
+
+**Usage**
+
+```text
+mb upgrade [OPTIONS] VERSION
+```
+
+**Options**
+
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb upgrade 0.1.0 --dry-run --json
+```
+
+**Refusal codes**
+
+`project.unusable`, `brand.symlink`, `brand.outside_project`, `upgrade.version_invalid`, `upgrade.dirty_tree`, `upgrade.mb_version_mismatch`, `upgrade.downgrade`, `upgrade.format_ahead`, `upgrade.no_migration`, `upgrade.changelog_missing`, `upgrade.migration_failed`, `upgrade.check_failed`, `conventions.invalid`, `conventions.unknown`, `conventions.fixed`, `conventions.conflict`, `conventions.exception_invalid`, `usage`.
+
+## `mb usage`
+
+Read who uses what, as counts only: never a person's name.
+
+**Usage**
+
+```text
+mb usage [OPTIONS] [KIND] [KEY]
+```
+
+**Options**
+
+- `--range VALUE`: The report's window: 7d, 30d or 90d.
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb usage metric sales.net_sales --json
+```
+
+**Refusal codes**
+
+`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `usage`.
+
+## `mb verify`
+
+Check a deployment with MB_API_KEY using GET requests only.
+
+**Usage**
+
+```text
+mb verify [OPTIONS]
+```
+
+**Options**
+
+- `--sha VALUE`: Merged git SHA to verify. Required.
+- `--baseline VALUE`: Private baseline captured before merge.
+- `--pr-body VALUE`: Pull request body with expected_changes.
+- `--first-deploy`: Prove this deployment has no previous evidence. Default: `false`.
+- `--without-host-inventory`: Allow unmeasured host inventory; keep measured failures. Default: `false`.
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb verify --sha SHA --baseline baseline.json --pr-body pr.md --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `usage`, `verify.sha_mismatch`, `verify.doctor`, `verify.host_crash_dumps`, `verify.budget`, `verify.metric_unanswered`, `verify.number_moved`, `verify.baseline_unreadable`, `verify.not_first_deploy`, `verify.pr_body_unreadable`, `sync.review_unverified`, `project.unusable`, `usage`.
+
+## `mb verify-baseline`
+
+Capture every authorized metric's closed months before merging.
+
+**Usage**
+
+```text
+mb verify-baseline [OPTIONS]
+```
+
+**Options**
+
+- `--out VALUE`: New private baseline file, never overwritten. Default: `".metrics_book/state/verify_baseline.json"`.
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb verify-baseline --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `verify.baseline_unreadable`, `usage`.
+
+## warehouse
+
+### `mb warehouse reset-resources`
+
+Restore project defaults using an administrator's access:write grant.
+
+**Usage**
+
+```text
+mb warehouse reset-resources [OPTIONS]
+```
+
+**Options**
+
+- `--expect-revision VALUE`: Revision from warehouse resources. Required.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb warehouse reset-resources --expect-revision 1 --dry-run --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `access.owner_cannot_query`, `access.person_required`, `access.admin_required`, `access.scope_required`, `access.stale_revision`, `access.assignment_exists`, `access.last_admin`, `access.self_suspend`, `access.invitation_expired`, `access.target_unavailable`, `access.impersonation_read_only`, `access.recovery_local_only`, `usage`.
+
+### `mb warehouse resources`
+
+Read active warehouse limits and today's reserved usage as an administrator.
+
+**Usage**
+
+```text
+mb warehouse resources [OPTIONS]
+```
+
+**Options**
+
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb warehouse resources --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `access.owner_cannot_query`, `access.person_required`, `access.admin_required`, `access.scope_required`, `access.stale_revision`, `access.assignment_exists`, `access.last_admin`, `access.self_suspend`, `access.invitation_expired`, `access.target_unavailable`, `access.impersonation_read_only`, `access.recovery_local_only`, `usage`.
+
+### `mb warehouse set-resources`
+
+Apply a warehouse policy using an administrator's access:write grant.
+
+**Usage**
+
+```text
+mb warehouse set-resources [OPTIONS]
+```
+
+**Options**
+
+- `--from VALUE`: JSON containing the edited policy object. Required.
+- `--expect-revision VALUE`: Revision from warehouse resources. Required.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb warehouse set-resources --from policy.json --expect-revision 0 --dry-run
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `access.owner_cannot_query`, `access.person_required`, `access.admin_required`, `access.scope_required`, `access.stale_revision`, `access.assignment_exists`, `access.last_admin`, `access.self_suspend`, `access.invitation_expired`, `access.target_unavailable`, `access.impersonation_read_only`, `access.recovery_local_only`, `usage`.

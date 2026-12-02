@@ -1,0 +1,33 @@
+---
+title: Metrics Book documentation
+description: "Set up Metrics Book, hand it to your agent and read the numbers it keeps. Every page here is also Markdown, for agents."
+tableOfContents: false
+---
+
+import DocsHome from "../../components/DocsHome.astro";
+
+<DocsHome />
+
+## Open-source tools, one server
+
+dlt loads your data, dbt transforms it, DuckDB stores it, and anfra holds the governed metrics. One API with an MCP connector sits in front, so a person using Claude, or any MCP client, gets the numbers the team agreed on.
+
+:::caution[Not released yet]
+Version 0.1 is being built in phases. The package is not on PyPI and the images are not published. [The changelog](/docs/changelog/) lists what is built today.
+:::
+
+## Every definition is a file in git
+
+Pipelines, dbt models, metrics, terms, reports, access policy and budgets are files in your project. An agent changes them through pull requests, and a person reviews and merges them. People ask through Claude, and every query is checked against the access policy and written to an audit log.
+
+## Built for teams that run on agreed numbers
+
+- **Keep governed metrics in git.** One definition per metric, with a description an agent can read, instead of the same number defined again in each dashboard.
+- **Direct an agent without knowing dbt.** The agent asks in business words ("Are cancelled orders an order?") and takes the technical decisions to the repository's standards.
+- **Connect Claude to your data safely.** Access is decided per dataset, metric and report, and every query is audited.
+
+One deployment serves one organisation. Its project repository holds the [workspace brand](/docs/guides/appearance/), [Pages and navigation](/docs/guides/pages/) and [catalog definitions](/docs/guides/catalog/). Readers can [follow metrics and choose how alerts reach them](/docs/guides/notifications/).
+
+## Read these docs as Markdown
+
+[`llms.txt`](/docs/llms.txt) lists every page in the sidebar's order, and [`llms-full.txt`](/docs/llms-full.txt) holds them all in one file. Each page has a Markdown copy at its address with `.md` on the end.

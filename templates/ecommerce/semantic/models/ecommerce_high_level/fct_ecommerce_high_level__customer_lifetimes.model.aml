@@ -1,0 +1,176 @@
+@tag('label:customers')
+@tag('template:ecommerce@1')
+Model fct_ecommerce_high_level__customer_lifetimes {
+  type: 'table'
+  label: 'Customer lifetimes'
+  description: '''One row per identified customer, with their first and second order, their net sales, gross profit and orders within 90 and 365 days of the first order, whether each window has finished, and their lifecycle stage and RFM segment on the last order day of the data. The mart also carries each RFM score.'''
+  data_source_name: 'serve'
+  table_name: 'marts.fct_ecommerce_high_level__customer_lifetimes'
+
+  dimension customer_id {
+    hidden: true
+    label: 'Customer ID'
+    type: 'text'
+    primary_key: true
+    description: '''Unique ID for the customer. Join to dim_customers_base__customers.'''
+    definition: @sql {{ #SOURCE.customer_id }};;
+  }
+  dimension customer_first_order_date {
+    hidden: true
+    label: 'Customer first order date'
+    type: 'date'
+    description: '''The UTC day of the customer's first order that went ahead; its month is the customer's cohort.'''
+    definition: @sql {{ #SOURCE.customer_first_order_date }};;
+  }
+  dimension days_to_second_order {
+    label: 'Days to second order'
+    type: 'number'
+    description: '''Days from the first order that went ahead to the second, 0 when both fell on one day. Null for a customer with one order.'''
+    definition: @sql {{ #SOURCE.days_to_second_order }};;
+  }
+  dimension acquisition_channel {
+    label: 'Acquisition channel'
+    type: 'text'
+    description: '''The marketing channel of the visit the first order came from: one of the values of channel, defined as a term on fct_orders_base__orders.'''
+    definition: @sql {{ #SOURCE.acquisition_channel }};;
+  }
+  dimension first_order_main_product_category {
+    label: 'First order main product category'
+    type: 'text'
+    description: '''The product category with the most net sales after refunds in the first order, the first by name on a tie. Null when the first order had no sold item.'''
+    definition: @sql {{ #SOURCE.first_order_main_product_category }};;
+  }
+  dimension number_of_orders_within_90_days {
+    label: 'Number of orders within 90 days'
+    type: 'number'
+    description: '''Orders that went ahead in the 90 days from the first order, day 90 included and the first order counted.'''
+    definition: @sql {{ #SOURCE.number_of_orders_within_90_days }};;
+  }
+  dimension number_of_orders_within_365_days {
+    label: 'Number of orders within 365 days'
+    type: 'number'
+    description: '''Orders that went ahead in the 365 days from the first order, day 365 included and the first order counted.'''
+    definition: @sql {{ #SOURCE.number_of_orders_within_365_days }};;
+  }
+  dimension net_sales_within_90_days_excl_vat_eur {
+    label: 'Net sales within 90 days excl VAT EUR'
+    type: 'number'
+    description: '''Net sales after refunds of the orders within 90 days of the first order, sold items only, excl VAT, in EUR.'''
+    definition: @sql {{ #SOURCE.net_sales_within_90_days_excl_vat_eur }};;
+  }
+  dimension net_sales_within_365_days_excl_vat_eur {
+    label: 'Net sales within 365 days excl VAT EUR'
+    type: 'number'
+    description: '''Net sales after refunds of the orders within 365 days of the first order, sold items only, excl VAT, in EUR.'''
+    definition: @sql {{ #SOURCE.net_sales_within_365_days_excl_vat_eur }};;
+  }
+  dimension gross_profit_within_365_days_excl_vat_eur {
+    label: 'Gross profit within 365 days excl VAT EUR'
+    type: 'number'
+    description: '''Net sales after refunds less the cost of goods sold of the orders within 365 days of the first order, excl VAT, in EUR.'''
+    definition: @sql {{ #SOURCE.gross_profit_within_365_days_excl_vat_eur }};;
+  }
+  dimension has_finished_90_days {
+    label: 'Has finished 90 days'
+    type: 'truefalse'
+    description: '''True when the last order day of the data is at least 90 days after the first order, so no more orders fall in the 90 days. Their net sales and gross profit can still fall while an order's return window is open, as refunds come up to 60 days after it. False while orders can still come. The 90-day totals and repeat counts take only customers where it is true, and divide by their number.'''
+    definition: @sql {{ #SOURCE.has_finished_90_days }};;
+  }
+  dimension has_finished_365_days {
+    label: 'Has finished 365 days'
+    type: 'truefalse'
+    description: '''True when the last order day of the data is at least 365 days after the first order, so no more orders fall in the 365 days. Their net sales and gross profit can still fall while an order's return window is open, as refunds come up to 60 days after it. False while orders can still come. The 365-day totals and repeat counts take only customers where it is true, and divide by their number.'''
+    definition: @sql {{ #SOURCE.has_finished_365_days }};;
+  }
+  @tag('term')
+  @tag('template:ecommerce@1')
+  dimension lifecycle_stage {
+    label: 'Lifecycle stage'
+    type: 'text'
+    description: '''
+      Where the customer stands on the last order day of the data: the first stage that holds, within N days including day N.
+
+      **Aliases:** Customer lifecycle, Customer status
+      **Not the same as:** Active customer, an order in the 365 days to a month's end, counted per month. RFM segment, which also weighs how often the customer orders.
+      **Values:** new (first order within 90 days), active (last order within 180 days), at_risk (last order 181 to 365 days ago), lapsed (over 365).
+    '''
+    definition: @sql {{ #SOURCE.lifecycle_stage }};;
+  }
+  @tag('term')
+  @tag('template:ecommerce@1')
+  dimension rfm_segment {
+    label: 'RFM segment'
+    type: 'text'
+    description: '''
+      The customer's segment by recency (R) and frequency (F) on the last order day of the data. Recency, days since the last order, scores 1 to 3 by tertile of identified customers, ties sharing a score (ceil(3 * cume_dist)), 3 the most recent; frequency is F1 for one lifetime order that went ahead, F2 two, F3 three or more. The value score, by tertile of lifetime net sales after refunds, is in the mart; no segment uses it.
+
+      **Aliases:** RFM, Customer segment, RFM analysis
+      **Not the same as:** Lifecycle stage, which goes by days alone.
+      **Values:** champions (R3 F3), loyal (R2 F3), potential_loyal (R3 F2), recent (R3 F1), needs_attention (R2 F1 or F2), at_risk (R1 F2 or F3), inactive (R1 F1).
+    '''
+    definition: @sql {{ #SOURCE.rfm_segment }};;
+  }
+  measure number_of_customers {
+    hidden: true
+    label: 'Number of customers'
+    type: 'number'
+    description: 'Counts the identified customers with an order that went ahead.'
+    definition: @aql count(fct_ecommerce_high_level__customer_lifetimes.customer_id) ;;
+  }
+  measure number_of_customers_finished_90_days {
+    hidden: true
+    label: 'Number of customers finished 90 days'
+    type: 'number'
+    description: 'Counts the customers whose 90 days from the first order have finished: the denominator of every 90-day measure here.'
+    definition: @aql count(fct_ecommerce_high_level__customer_lifetimes.customer_id) | where(fct_ecommerce_high_level__customer_lifetimes.has_finished_90_days == true) ;;
+  }
+  measure number_of_customers_finished_365_days {
+    hidden: true
+    label: 'Number of customers finished 365 days'
+    type: 'number'
+    description: 'Counts the customers whose 365 days from the first order have finished: the denominator of every 365-day measure here.'
+    definition: @aql count(fct_ecommerce_high_level__customer_lifetimes.customer_id) | where(fct_ecommerce_high_level__customer_lifetimes.has_finished_365_days == true) ;;
+  }
+  measure number_of_repeat_customers_within_90_days {
+    hidden: true
+    label: 'Number of repeat customers within 90 days'
+    type: 'number'
+    description: 'Counts the customers with a second order within 90 days of the first, only those whose 90 days have finished; divide by the customers finished 90 days.'
+    definition: @aql count(fct_ecommerce_high_level__customer_lifetimes.customer_id) | where(fct_ecommerce_high_level__customer_lifetimes.number_of_orders_within_90_days >= 2) | where(fct_ecommerce_high_level__customer_lifetimes.has_finished_90_days == true) ;;
+  }
+  measure number_of_repeat_customers_within_365_days {
+    hidden: true
+    label: 'Number of repeat customers within 365 days'
+    type: 'number'
+    description: 'Counts the customers with a second order within 365 days of the first, only those whose 365 days have finished; divide by the customers finished 365 days.'
+    definition: @aql count(fct_ecommerce_high_level__customer_lifetimes.customer_id) | where(fct_ecommerce_high_level__customer_lifetimes.number_of_orders_within_365_days >= 2) | where(fct_ecommerce_high_level__customer_lifetimes.has_finished_365_days == true) ;;
+  }
+  measure total_90_day_net_sales_excl_vat {
+    hidden: true
+    label: 'Total 90 day net sales excl VAT'
+    type: 'number'
+    description: 'Adds up the net sales after refunds excl VAT in EUR within 90 days of the first order, of customers whose 90 days have finished; divide by the customers finished 90 days.'
+    definition: @aql sum(fct_ecommerce_high_level__customer_lifetimes.net_sales_within_90_days_excl_vat_eur) | where(fct_ecommerce_high_level__customer_lifetimes.has_finished_90_days == true) ;;
+  }
+  measure total_365_day_net_sales_excl_vat {
+    hidden: true
+    label: 'Total 365 day net sales excl VAT'
+    type: 'number'
+    description: 'Adds up the net sales after refunds excl VAT in EUR within 365 days of the first order, of customers whose 365 days have finished; divide by the customers finished 365 days.'
+    definition: @aql sum(fct_ecommerce_high_level__customer_lifetimes.net_sales_within_365_days_excl_vat_eur) | where(fct_ecommerce_high_level__customer_lifetimes.has_finished_365_days == true) ;;
+  }
+  measure total_365_day_gross_profit_excl_vat {
+    hidden: true
+    label: 'Total 365 day gross profit excl VAT'
+    type: 'number'
+    description: 'Adds up the gross profit excl VAT in EUR within 365 days of the first order, of customers whose 365 days have finished; divide by the customers finished 365 days.'
+    definition: @aql sum(fct_ecommerce_high_level__customer_lifetimes.gross_profit_within_365_days_excl_vat_eur) | where(fct_ecommerce_high_level__customer_lifetimes.has_finished_365_days == true) ;;
+  }
+  measure median_days_to_second_order {
+    hidden: true
+    label: 'Median days to second order'
+    type: 'number'
+    description: 'The median days from the first order to the second, of customers with a second order.'
+    definition: @aql median(fct_ecommerce_high_level__customer_lifetimes.days_to_second_order) ;;
+  }
+}

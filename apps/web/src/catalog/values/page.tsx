@@ -1,0 +1,378 @@
+import { brandQuery } from "../../shell/brand";
+import {
+  type NumberBrand,
+  formatValue,
+  memberLabel,
+} from "@metrics-book/charts";
+import {
+  useQuery,
+  useQueryClient,
+  useSuspenseQuery,
+} from "@tanstack/react-query";
+import { getRouteApi } from "@tanstack/react-router";
+import { Download, X } from "lucide-react";
+import { ApiError } from "../../api/client";
+import { CopyValue, Select } from "../../shell/page";
+import { EmptyState, ErrorState, Loading } from "../../shell/states";
+import { sentence } from "../../shell/text";
+import { treeQuery } from "../../api/catalog";
+import type { ValuesState } from "../../url-state";
+import { MetricHeader } from "../metric/header";
+import { metricQuery } from "../metric/queries";
+import { Breakdown, comparisonLabel, percent, periodLabel } from "./breakdown";
+import {
+  GRAINS,
+  queryCommand,
+  resolveView,
+  valuesQuery,
+  type Metric,
+  type Values,
+} from "./queries";
+import { ValuesChart } from "./chart";
+import "./values.css";
+
+const route = getRouteApi(
+  "/shell/tree/catalog/metrics/$dataset/$metric/values",
+);
+export function Headline({
+  headline,
+  brand,
+  format,
+  compare = "last_year",
+}: {
+  headline: Values["headline"];
+  brand: NumberBrand;
+  format: string | null;
+  compare?: Values["compare"];
+}) {
+  const { change, verdict } = headline;
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+      <strong
+        data-headline-value
+        className="look-numbers text-[2rem] leading-none font-semibold tracking-tight tabular-nums sm:text-[2.5rem]"
+      >
+        {formatValue(headline.value, format, brand)}
+      </strong>
+      {compare !== "none" && (
+        <span
+          className={`inline-flex items-center rounded-full px-2 text-meta leading-6 font-medium tabular-nums ${
+            verdict === "worse"
+              ? "bg-worse-soft text-worse"
+              : verdict === "better"
+                ? "bg-better-soft text-better"
+                : "bg-sunken text-ink"
+          }`}
+        >
+          {change !== null && verdict !== "flat"
+            ? `${change > 0 ? "↑" : "↓"} `
+            : ""}
+          {verdict === "flat" && change !== null
+            ? formatValue(change, "0.0%", brand)
+            : headline.value === null && headline.comparison !== null
+              ? "No current value"
+              : change === null
+                ? "No comparison value"
+                : percent(change, brand)}
+          {verdict ? ` ${verdict}` : ""}
+        </span>
+      )}
+      {compare !== "none" &&
+        headline.value === null &&
+        headline.comparison !== null && (
+          <span>{`${comparisonLabel(compare)}: ${formatValue(headline.comparison, format, brand)}`}</span>
+        )}
+    </div>
+  );
+}
+export function ValuesFailure({
+  error,
+  dataset,
+}: {
+  error: unknown;
+  dataset: string;
+}) {
+  if (error instanceof ApiError && error.kind === "values_unavailable")
+    return (
+      <EmptyState title="No values available yet">
+        <p>{error.message}</p>
+        <p>
+          Add <code>datasets.{dataset}.date</code> to{" "}
+          <code>semantic/metric_values.yml</code>, naming the dataset's date
+          field.
+        </p>
+      </EmptyState>
+    );
+  if (error instanceof ApiError && [403, 404].includes(error.status))
+    return <EmptyState title="Metric not found">{error.message}</EmptyState>;
+  return <ErrorState error={error} />;
+}
+export function MetricFailure({ error }: { error: unknown }) {
+  if (error instanceof ApiError && [403, 404].includes(error.status))
+    return (
+      <>
+        <h1 className="page-title">Metric not found</h1>
+        <p className="page-note">{error.message}</p>
+        <a href="/catalog" className="button mt-4">
+          Go to the catalog
+        </a>
+      </>
+    );
+  return <ErrorState error={error} />;
+}
+function View({ metric }: { metric: Metric }) {
+  const { data: brand } = useSuspenseQuery(brandQuery);
+  const client = useQueryClient();
+  const search = route.useSearch();
+  const navigate = route.useNavigate();
+  const params = route.useParams();
+  const dataset = metric.dataset ?? params.dataset;
+  const name = `${dataset}.${metric.name}`;
+  const block = metric.values;
+  const view = block ? resolveView(block, search) : undefined;
+  const all = useQuery(valuesQuery(name, view ?? {}));
+  const member = all.data?.breakdown?.rows.find(
+    (row) => row.member === search.member,
+  )?.member;
+  const selected = useQuery({
+    ...valuesQuery(name, { ...view, member }),
+    enabled: member !== undefined,
+  });
+  const change = (patch: Partial<ValuesState>) => {
+    void navigate({ search: { ...search, ...patch }, resetScroll: false });
+  };
+  const answer = member === undefined ? all : selected;
+  const controls =
+    block && view ? (
+      <div className="inline-fields">
+        <label>
+          Date range
+          <Select
+            aria-label="Date range"
+            value={view.period}
+            onChange={(event) => {
+              change({ period: event.target.value });
+            }}
+          >
+            {block.periods.map((period) => (
+              <option key={period} value={period}>
+                {periodLabel(period)}
+              </option>
+            ))}
+          </Select>
+        </label>
+        <label>
+          Group by
+          <Select
+            aria-label="Group by"
+            value={view.grain}
+            onChange={(event) => {
+              change({ grain: event.target.value });
+            }}
+          >
+            {GRAINS.map((grain) => (
+              <option key={grain} value={grain}>
+                {sentence(grain)}
+              </option>
+            ))}
+          </Select>
+        </label>
+        <label>
+          Break down by
+          <Select
+            aria-label="Break down by"
+            value={view.breakdown}
+            onChange={(event) => {
+              change({ breakdown: event.target.value, member: undefined });
+            }}
+          >
+            {["none", ...Object.keys(block.breakdowns)].map((key) => (
+              <option key={key} value={key}>
+                {sentence(key)}
+              </option>
+            ))}
+          </Select>
+        </label>
+        {view.breakdown !== "none" && (
+          <label>
+            <input
+              type="checkbox"
+              checked={search.lines === true}
+              onChange={(event) => {
+                change({ lines: event.target.checked });
+              }}
+            />
+            One line per {view.breakdown.replaceAll("_", " ")}
+          </label>
+        )}
+        <label>
+          <input
+            type="checkbox"
+            checked={view.compare !== "none"}
+            onChange={(event) => {
+              change({ compare: event.target.checked });
+            }}
+          />
+          Compare to{" "}
+          {comparisonLabel(
+            view.compare === "none" ? block.compare : view.compare,
+          ).toLowerCase()}
+        </label>
+      </div>
+    ) : null;
+  const error = all.error ?? answer.error;
+  const limited = error instanceof ApiError && error.status === 429;
+  const data =
+    answer.data ??
+    (limited
+      ? client
+          .getQueriesData<Values>({ queryKey: ["catalog", "values", name] })
+          .sort(
+            ([a], [b]) =>
+              (client.getQueryState(a)?.dataUpdatedAt ?? 0) -
+              (client.getQueryState(b)?.dataUpdatedAt ?? 0),
+          )
+          .at(-1)?.[1]
+      : undefined);
+  if (error && (!limited || data === undefined))
+    return (
+      <div className="values mt-4 space-y-5">
+        {controls}
+        <ValuesFailure dataset={dataset} error={all.error ?? answer.error} />
+      </div>
+    );
+  if (data === undefined)
+    return (
+      <div className="values mt-4 space-y-5">
+        {controls}
+        <Loading what="metric values" />
+      </div>
+    );
+  const table = all.data ?? data;
+  const command = queryCommand(dataset, data.aql);
+  const hasValues = data.series.some((series) =>
+    series.points.some((point) => point.value !== null),
+  );
+  const through = data.through !== null && (
+    <p className="text-meta text-ink-muted">
+      Through{" "}
+      {new Intl.DateTimeFormat("en-GB", {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+        timeZone: "UTC",
+      }).format(new Date(data.through))}
+    </p>
+  );
+  return (
+    <div className="values mt-4 space-y-5">
+      {controls}
+      {limited && (
+        <p role="status" className="text-ui text-ink-muted">
+          Too many requests. You are seeing the last result.{" "}
+          {error.retryAfter === undefined
+            ? "Try again shortly."
+            : `Try again in ${String(error.retryAfter)} s.`}
+        </p>
+      )}
+      {member !== undefined && (
+        <button
+          type="button"
+          className="button"
+          aria-label={`Clear ${memberLabel(member)}`}
+          onClick={() => {
+            change({ member: undefined });
+          }}
+        >
+          {memberLabel(member)}
+          <X size={14} strokeWidth={1.5} aria-hidden="true" />
+        </button>
+      )}
+
+      {hasValues ? (
+        <>
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <div className="flex flex-col gap-2">
+              <Headline
+                brand={brand}
+                headline={data.headline}
+                format={metric.format}
+                compare={data.compare}
+              />
+              {through}
+            </div>
+            <a className="button" href={data.csv_url} download="values.csv">
+              <Download size={15} strokeWidth={1.75} aria-hidden="true" />
+              Download CSV
+            </a>
+          </div>
+          <ValuesChart
+            brand={brand}
+            answer={data}
+            lines={
+              search.lines === true &&
+              view?.breakdown !== "none" &&
+              data.breakdown !== null &&
+              member === undefined
+            }
+          />
+        </>
+      ) : (
+        <>
+          {through}
+          <EmptyState title="No values in this date range">
+            Choose another date range.
+          </EmptyState>
+        </>
+      )}
+      {table.breakdown && (
+        <Breakdown
+          brand={brand}
+          breakdown={table.breakdown}
+          headline={table.headline}
+          compare={data.compare}
+          format={metric.format}
+          share={metric.tags.includes("rollup:sum")}
+          member={member}
+          select={(member) => {
+            change({ member });
+          }}
+        />
+      )}
+      {/* A member the query cannot hold safely: no command to paste. */}
+      {data.aql_exact && (
+        <details>
+          <summary className="mb-2 text-ink-secondary">Show the query</summary>
+          <CopyValue
+            label="Query"
+            name="Copy query"
+            value={command}
+            showLabel={false}
+          />
+        </details>
+      )}
+    </div>
+  );
+}
+export default function MetricValues() {
+  const { dataset, metric } = route.useParams();
+  const search = route.useSearch();
+  const result = useQuery(metricQuery(dataset, metric));
+  const catalog = useQuery(treeQuery);
+  if (result.isPending) return <Loading what="the metric" />;
+  if (result.isError) return <MetricFailure error={result.error} />;
+  return (
+    <div>
+      <MetricHeader
+        metric={result.data}
+        dataset={dataset}
+        datasetLabel={
+          catalog.data?.datasets.find((entry) => entry.name === dataset)?.label
+        }
+        active="values"
+        search={search}
+      />
+      <View metric={result.data} />
+    </div>
+  );
+}

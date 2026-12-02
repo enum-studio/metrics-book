@@ -1,0 +1,3592 @@
+import type { Connection } from "../access/principal.js";
+import { sql, type SQL } from "drizzle-orm";
+import {
+  type AnyPgColumn,
+  bigint,
+  bigserial,
+  boolean,
+  check,
+  customType,
+  date,
+  foreignKey,
+  unique,
+  index,
+  integer,
+  jsonb,
+  numeric,
+  pgTable,
+  pgView,
+  primaryKey,
+  smallint,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+  vector,
+} from "drizzle-orm/pg-core";
+import {
+  maximumResourceUnits,
+  resourceLimits,
+  resourceWarehouses,
+  warehouseIsMetered,
+  warehouseResourceMetadata,
+} from "../services/warehouse-resource-metadata.js";
+import { oauthClient, user } from "./auth-schema.js";
+
+/*
+ * The run records and the job queue. The api owns these migrations; the
+ * runner reads and writes the tables through jobs_rw, the api reads them and
+ * asks for a job through api_rw. Each migration that adds a table grants
+ * those roles their rights on it (drizzle/0000_app_tables.sql ends with them).
+ *
+ * The check constraints are the authority on what a value may be: a writer
+ * that sends anything else is refused by the database, not by a second
+ * validator here.
+ *
+ * Better Auth's tables are in auth-schema.ts, which its CLI writes
+ * (src/auth/schema-config.ts says how). Exported from here, so drizzle-kit
+ * finds them through drizzle.config.ts and writes their migrations with these.
+ */
+
+export * from "./auth-schema.js";
+
+export const teamHome = pgTable(
+  "team_home",
+  {
+    role: text("role").primaryKey(),
+    heading: text("heading"),
+    revision: bigint("revision", { mode: "number" }).notNull().default(1),
+    updatedBy: text("updated_by").notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .default(sql`clock_timestamp()`),
+  },
+  (table) => [
+    check("team_home_role_check", sql`${table.role} ~ '^[a-z][a-z0-9_]*$'`),
+    check(
+      "team_home_heading_check",
+      sql`${table.heading} is null or public.curation_valid_heading(${table.heading})`,
+    ),
+    check("team_home_positive_revision_check", sql`${table.revision} > 0`),
+  ],
+);
+export const teamHomeItem = pgTable(
+  "team_home_item",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    homeRole: text("home_role")
+      .notNull()
+      .references(() => teamHome.role, { onDelete: "cascade" }),
+    position: integer("position").notNull(),
+    kind: text("kind").notNull(),
+    targetName: text("target_name").notNull(),
+  },
+  (table) => [
+    check("team_home_item_position_check", sql`${table.position} >= 0`),
+    check(
+      "team_home_item_kind_check",
+      sql`${table.kind} in ('area','metric','report','page')`,
+    ),
+    check(
+      "team_home_item_target_check",
+      sql`length(${table.targetName}) >= 1 and length(${table.targetName}) <= 1024 and case ${table.kind}
+    when 'area' then ${table.targetName} ~ '^[a-z][a-z0-9_]*([.][a-z][a-z0-9_]*)*$'
+    when 'metric' then length(${table.targetName}) <= 200 and ${table.targetName} ~ '^[A-Za-z0-9_.-]{1,128}[.][A-Za-z0-9_.-]{1,128}$'
+    when 'page' then ${table.targetName} !~ '[\\\\\\x01-\\x1f\\x7f-\\u009f]' and ${table.targetName} !~ '(^|/)([.]{1,2})?(/|$)'
+    when 'report' then ${table.targetName} like '%.html' and strpos(${table.targetName}, '..') = 0 and ${table.targetName} !~ '[\\\\\\x01-\\x1f\\x7f-\\u009f]' and ${table.targetName} !~ '(^|/)[.]?(/|$)'
+    else false end`,
+    ),
+    unique("team_home_item_position_key").on(table.homeRole, table.position),
+    unique("team_home_item_target_key").on(
+      table.homeRole,
+      table.kind,
+      table.targetName,
+    ),
+  ],
+);
+
+export const accessState = pgTable(
+  "access_state",
+  {
+    id: boolean("id").primaryKey().default(true),
+    revision: bigint("revision", { mode: "number" }).notNull().default(0),
+    initialized: boolean("initialized").notNull().default(false),
+  },
+  (table) => [
+    check(
+      "access_state_singleton_check",
+      sql`${table.id} and ${table.revision} >= 0`,
+    ),
+  ],
+);
+
+export const accessAssignment = pgTable(
+  "access_assignment",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    email: text("email"),
+    domain: text("domain"),
+    idpGroup: text("idp_group"),
+    provider: text("provider").notNull(),
+    roles: text("roles").array().notNull(),
+    attributes: jsonb("attributes").notNull().default({}),
+    state: text("state").notNull().default("active"),
+    revision: bigint("revision", { mode: "number" }).notNull().default(1),
+    claimKind: text("claim_kind").notNull().default("ordinary"),
+    createdBy: text("created_by").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }),
+    acceptedAt: timestamp("accepted_at", { withTimezone: true }),
+    acceptedUserId: text("accepted_user_id").references(() => user.id),
+    acceptedAssignmentId: uuid("accepted_assignment_id"),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    template: text("template"),
+  },
+  (table) => [
+    check(
+      "access_assignment_roles_check",
+      sql`public.access_valid_roles(${table.roles})`,
+    ),
+    check(
+      "access_assignment_attributes_check",
+      sql`public.access_valid_attributes(${table.attributes})`,
+    ),
+    check(
+      "access_assignment_matcher_check",
+      sql`public.access_valid_matcher(${table.email}, ${table.domain}, ${table.idpGroup}) and ${table.provider} <> '' and not public.access_has_space(${table.provider})`,
+    ),
+    check(
+      "access_assignment_state_check",
+      sql`${table.state} in ('pending','active','revoked') and (${table.state} <> 'pending' or (${table.email} is not null and ${table.expiresAt} is not null and ${table.acceptedAt} is null and ${table.acceptedUserId} is null)) and (${table.expiresAt} is null or (isfinite(${table.expiresAt}) and ${table.expiresAt} > ${table.createdAt} and ${table.expiresAt} <= ${table.createdAt} + interval '7 days')) and (${table.state} = 'revoked') = (${table.revokedAt} is not null)`,
+    ),
+    check(
+      "access_assignment_claim_check",
+      sql`${table.claimKind} in ('ordinary','local','recovery') and (${table.claimKind} = 'ordinary' or ${table.email} is not null) and (${table.claimKind} <> 'recovery' or ${table.state} in ('pending','revoked')) and (${table.acceptedAssignmentId} is null or (${table.acceptedAt} is not null and ${table.acceptedUserId} is not null)) and ${table.revision} >= 1 and ${table.createdBy} <> '' and isfinite(${table.createdAt})`,
+    ),
+    foreignKey({
+      name: "access_assignment_accepted_assignment_id_fk",
+      columns: [table.acceptedAssignmentId],
+      foreignColumns: [table.id],
+    }),
+    uniqueIndex("access_assignment_live_matcher_key")
+      .on(
+        table.provider,
+        sql`coalesce(public.access_fold(${table.email}), ${table.domain}, ${table.idpGroup})`,
+        sql`(case when ${table.email} is not null then 'email' when ${table.domain} is not null then 'domain' else 'group' end)`,
+      )
+      .where(
+        sql`${table.state} <> 'revoked' and ${table.claimKind} <> 'recovery'`,
+      ),
+    uniqueIndex("access_assignment_pending_recovery_key")
+      .on(table.provider, sql`public.access_fold(${table.email})`)
+      .where(
+        sql`${table.state} = 'pending' and ${table.claimKind} = 'recovery'`,
+      ),
+  ],
+);
+
+export const accessImpersonation = pgTable(
+  "access_impersonation",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    actorPersonId: text("actor_person_id")
+      .notNull()
+      .references(() => user.id),
+    targetPersonId: text("target_person_id")
+      .notNull()
+      .references(() => user.id),
+    actorSessionId: text("actor_session_id").notNull(),
+    targetSessionId: text("target_session_id").notNull().unique(),
+    startedAt: timestamp("started_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    endedAt: timestamp("ended_at", { withTimezone: true }),
+    endReason: text("end_reason"),
+  },
+  (table) => [
+    check(
+      "access_impersonation_context_check",
+      sql`${table.actorPersonId} <> ${table.targetPersonId} and ${table.actorSessionId} <> ${table.targetSessionId} and isfinite(${table.startedAt}) and isfinite(${table.expiresAt}) and ${table.expiresAt} > ${table.startedAt} and ${table.expiresAt} <= ${table.startedAt} + interval '900 seconds' and ((${table.endedAt} is null and ${table.endReason} is null) or (${table.endedAt} is not null and ${table.endReason} is not null and ${table.endedAt} >= ${table.startedAt} and ${table.endReason} in ('return','sign_out','timeout','access_revocation')))`,
+    ),
+  ],
+);
+
+export const run = pgTable(
+  "run",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    job: text("job").notNull(),
+    trigger: text("trigger").notNull(),
+    gitSha: text("git_sha").notNull(),
+    scale: numeric("scale"),
+    startedAt: timestamp("started_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    status: text("status").notNull(),
+    error: text("error"),
+  },
+  (table) => [
+    check(
+      "run_trigger_check",
+      sql`${table.trigger} in ('schedule', 'manual', 'deploy', 'bench')`,
+    ),
+    check(
+      "run_scale_check",
+      sql`${table.status} = 'skipped' or (${table.scale} > 0 and ${table.scale} <= 10)`,
+    ),
+    check(
+      "run_bench_check",
+      sql`${table.status} = 'skipped' or ((${table.job} = 'bench') = (${table.trigger} = 'bench') and (${table.trigger} = 'bench') = (${table.scale} is not null))`,
+    ),
+    check(
+      "run_status_check",
+      sql`${table.status} in ('running', 'passed', 'failed', 'skipped')`,
+    ),
+  ],
+);
+
+export const runStep = pgTable(
+  "run_step",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    runId: uuid("run_id")
+      .notNull()
+      .references(() => run.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    kind: text("kind").notNull(),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
+    wallMs: integer("wall_ms").notNull(),
+    cpuMs: integer("cpu_ms"),
+    peakRssBytes: bigint("peak_rss_bytes", { mode: "number" }),
+    rows: bigint("rows", { mode: "number" }),
+    bytes: bigint("bytes", { mode: "number" }),
+    status: text("status").notNull(),
+    detail: jsonb("detail").notNull().default({}),
+    logTail: text("log_tail"),
+  },
+  (table) => [
+    // The latest-build lookup of services/model-tests.ts (LATEST_BUILD): a
+    // dbt_model step by its dbt unique_id, then that run's dbt_build step.
+    index("run_step_kind_name_run_idx").on(table.kind, table.name, table.runId),
+    // The served run and the newest switch time of lineage-flags.ts
+    // (SERVED_RUN, RUNS_IN_FORCE), read on every data request: the newest
+    // passed publish or rollback step.
+    index("run_step_served_idx")
+      .on(table.startedAt.desc(), table.id.desc())
+      .where(
+        sql`${table.status} = 'passed' and ${table.kind} in ('publish', 'rollback')`,
+      ),
+    check(
+      "run_step_kind_check",
+      sql`${table.kind} in ('dlt_pipeline', 'dlt_resource', 'dbt_build', 'dbt_model', 'publish', 'rollback', 'prepare_serving', 'lineage', 'embed', 'expire_results', 'ops', 'prune', 'backup', 'restore', 'preview', 'sync_extract', 'sync_send')`,
+    ),
+    check(
+      "run_step_status_check",
+      sql`${table.status} in ('passed', 'failed', 'skipped')`,
+    ),
+  ],
+);
+
+export const jobRequest = pgTable(
+  "job_request",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    job: text("job").notNull(),
+    args: jsonb("args").notNull().default({}),
+    // Why the run happens, apart from who asked: the run it starts takes it.
+    trigger: text("trigger").notNull().default("manual"),
+    requestedBy: text("requested_by").notNull(),
+    requestedAt: timestamp("requested_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    takenAt: timestamp("taken_at", { withTimezone: true }),
+    runId: uuid("run_id").references(() => run.id),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    legacyClosed: boolean("legacy_closed").notNull().default(false),
+  },
+  (table) => [
+    uniqueIndex("job_request_sync_dispatch_uidx")
+      .on(
+        sql`(${table.args}->>'sync_name')`,
+        sql`(${table.args}->>'definition_digest')`,
+        sql`(${table.args}->>'source_run_id')`,
+      )
+      .where(sql`${table.job}='sync' and ${table.trigger}='schedule'`),
+    check(
+      "job_request_sync_args_check",
+      sql`${table.job}!='sync' or public.sync_job_args_valid(${table.args},${table.trigger})`,
+    ),
+    uniqueIndex("job_request_pending_chain_uidx")
+      .on(table.job)
+      .where(sql`${table.job} = 'chain' and ${table.completedAt} is null`),
+    uniqueIndex("job_request_pending_rollback_uidx")
+      .on(table.job)
+      .where(sql`${table.job} = 'rollback' and ${table.completedAt} is null`),
+    uniqueIndex("job_request_pending_model_profile_uidx")
+      .on(table.job)
+      .where(
+        sql`${table.job}='model_profiles' and ${table.completedAt} is null`,
+      ),
+    check(
+      "job_request_model_profile_args_check",
+      sql`${table.job}<>'model_profiles' or coalesce(${table.trigger} in ('manual','schedule') and jsonb_typeof(${table.args})='object' and ${table.args} ?& array['model_name','publication_run_id','sync_id'] and ${table.args}-array['model_name','publication_run_id','sync_id']='{}'::jsonb and ${table.args}->>'model_name' ~ '^(?:[a-z_][a-z0-9_]{0,127}|raw_sample_ecommerce[.][a-z_][a-z0-9_]{0,127})$' and ${table.args}->>'publication_run_id' ~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' and ${table.args}->>'sync_id' ~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$',false)`,
+    ),
+    uniqueIndex("job_request_pending_maintenance_uidx")
+      .on(table.job)
+      .where(
+        sql`${table.job} in ('bench','restore_test') and ${table.completedAt} is null`,
+      ),
+    check(
+      "job_request_taken_run_check",
+      sql`${table.takenAt} is null or ${table.runId} is not null`,
+    ),
+    // Query SQL remains only in the expiring execution trace.
+    check(
+      "job_request_ops_args_check",
+      sql`(${table.legacyClosed} and ${table.completedAt} is not null) or public.ops_job_args_valid(${table.job},${table.args},${table.trigger})`,
+    ),
+    check(
+      "job_request_trigger_check",
+      sql`${table.trigger} in ('schedule', 'manual', 'deploy', 'bench')`,
+    ),
+  ],
+);
+
+/*
+ * Every decision and every query. Inserted by audit_writer, which may do
+ * nothing else; api_rw only reads it, for the admin's audit view. The
+ * checks hold the vocabulary the service writes (src/audit/audit-log.ts).
+ */
+export const auditEvent = pgTable(
+  "audit_event",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+    principalKind: text("principal_kind").notNull(),
+    principalId: text("principal_id").notNull(),
+    roles: text("roles")
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    via: text("via").notNull(),
+    clientId: text("client_id"),
+    // The session that approved a token, kept as text and not a foreign key:
+    // the log outlives the session.
+    sessionId: text("session_id"),
+    actorPersonId: text("actor_person_id"),
+    previewActorId: text("preview_actor_id").references(() => user.id),
+    actorSessionId: text("actor_session_id"),
+    impersonationId: uuid("impersonation_id"),
+    syncGrantId: uuid("sync_grant_id").references(
+      (): AnyPgColumn => syncGrant.id,
+    ),
+    before: jsonb("before"),
+    after: jsonb("after"),
+    // One id for the rows of a request: the decision, written before anfra is
+    // called, and the result, written after.
+    requestId: uuid("request_id").notNull(),
+    action: text("action").notNull(),
+    resourceKind: text("resource_kind").notNull(),
+    resourceId: text("resource_id").notNull(),
+    decision: text("decision").notNull(),
+    reason: text("reason"),
+    dataset: text("dataset"),
+    metrics: text("metrics").array(),
+    aqlHash: text("aql_hash"),
+    sqlHash: text("sql_hash"),
+    rows: integer("rows"),
+    bytes: bigint("bytes", { mode: "number" }),
+    durationMs: integer("duration_ms"),
+    status: text("status"),
+    error: text("error"),
+  },
+  (table) => [
+    check(
+      "audit_event_principal_kind_check",
+      sql`${table.principalKind} in ('person', 'service_account', 'anonymous', 'system')`,
+    ),
+    check(
+      "audit_event_via_check",
+      sql`${table.via} in ('browser', 'mcp', 'api', 'cli', 'download_link', 'web', 'alert_check', 'alert_test')`,
+    ),
+    check(
+      "audit_event_preview_actor_check",
+      sql`(${table.via} = 'alert_test') = (${table.previewActorId} is not null)`,
+    ),
+    uniqueIndex("audit_event_sync_result_uidx")
+      .on(table.syncGrantId)
+      .where(sql`${table.syncGrantId} is not null`),
+    check(
+      "audit_event_sync_result_check",
+      sql`(${table.action}='sync_result')=(${table.syncGrantId} is not null)`,
+    ),
+    index("audit_event_request_id_idx").on(table.requestId),
+    index("audit_event_security_totals_idx").on(
+      table.requestId,
+      table.decision,
+      table.action,
+    )
+      .where(sql`not (${table.resourceKind}='ops' and ${table.resourceId}='metrics' and ${table.action}='read')
+      and ((${table.decision}='deny' and (${table.status}='forbidden' or ${table.reason}='policy')) or
+        (${table.decision}='allow' and ${table.status}='ok' and ${table.resourceKind}='admin' and ${table.action} in
+          ('add_service_account_key','create_service_account_api_key','revoke_service_account_key','revoke_service_account_api_key','revoke_connection')))`),
+    index("audit_event_action_status_dataset_at_idx").on(
+      table.action,
+      table.status,
+      table.dataset,
+      table.at,
+    ),
+    // The admin audit read pages newest first by (at, id).
+    index("audit_event_at_id_idx").on(table.at, table.id),
+    check(
+      "audit_event_decision_check",
+      sql`${table.decision} in ('allow', 'deny')`,
+    ),
+  ],
+);
+
+/**
+ * Queries a principal has asked in one window of the per-principal rate
+ * limit, counted here so every api instance counts the same ones.
+ */
+export const queryRate = pgTable(
+  "query_rate",
+  {
+    bucket: text("bucket").notNull().default("query"),
+    principalKind: text("principal_kind").notNull(),
+    principalId: text("principal_id").notNull(),
+    windowStart: timestamp("window_start", { withTimezone: true }).notNull(),
+    count: integer("count").notNull(),
+  },
+  (table) => [
+    primaryKey({
+      columns: [
+        table.bucket,
+        table.principalKind,
+        table.principalId,
+        table.windowStart,
+      ],
+    }),
+    check(
+      "query_rate_bucket_check",
+      sql`${table.bucket} in ('query','ops_request','question','question_answer','question_verify','recent_visit')`,
+    ),
+    check("query_rate_count_check", sql`${table.count} >= 1`),
+    // The sweep deletes windows a day old; without this it reads the whole table.
+    index("query_rate_window_start_idx").on(table.windowStart),
+  ],
+);
+
+/*
+ * The public keys a service account signs its assertions with
+ * (src/services/service-account-keys.ts). Only public keys: the check refuses a
+ * JWK with any private member. At most two are live per account, for rotation:
+ * a live key holds slot 1 or 2, and the partial unique index lets each slot be
+ * held once, so a third insert is refused by the database. A revoked key keeps
+ * its row, and so its kid, which is never reused.
+ */
+export const serviceAccountKey = pgTable(
+  "service_account_key",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    clientId: text("client_id")
+      .notNull()
+      .references(() => oauthClient.clientId, { onDelete: "cascade" }),
+    kid: text("kid").notNull(),
+    slot: smallint("slot").notNull(),
+    publicJwk: jsonb("public_jwk").notNull(),
+    createdBy: text("created_by").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  },
+  (table) => [
+    uniqueIndex("service_account_key_kid_uidx").on(table.clientId, table.kid),
+    uniqueIndex("service_account_key_live_slot_uidx")
+      .on(table.clientId, table.slot)
+      .where(sql`${table.revokedAt} is null`),
+    check("service_account_key_slot_check", sql`${table.slot} in (1, 2)`),
+    check(
+      "service_account_key_kid_check",
+      sql`${table.kid} ~ '^[A-Za-z0-9_-]{1,128}$' and ${table.publicJwk}->>'kid' = ${table.kid}`,
+    ),
+    check(
+      "service_account_key_public_check",
+      sql`jsonb_typeof(${table.publicJwk}) = 'object'
+        and not (${table.publicJwk} ?| array['d', 'p', 'q', 'dp', 'dq', 'qi', 'oth', 'k'])
+        and ((${table.publicJwk}->>'kty' = 'EC' and ${table.publicJwk}->>'crv' = 'P-256'
+              and ${table.publicJwk} ?& array['x', 'y'])
+          or (${table.publicJwk}->>'kty' = 'OKP' and ${table.publicJwk}->>'crv' = 'Ed25519'
+              and ${table.publicJwk} ? 'x'))`,
+    ),
+  ],
+);
+
+/*
+ * The accounts that may hold API keys, kept in step with
+ * access/service_accounts.yml by the sync at start
+ * (src/auth/service-accounts.ts). A key is only added while its account is
+ * allowed, and only counts if it was made after the account last became
+ * allowed, so a name declared again never brings an old key back.
+ */
+export const serviceAccount = pgTable(
+  "service_account",
+  {
+    name: text("name").primaryKey(),
+    apiKeysAllowed: boolean("api_keys_allowed").notNull(),
+    enabledAt: timestamp("enabled_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    check(
+      "service_account_name_check",
+      sql`${table.name} ~ '^[a-z][a-z0-9_]*$'`,
+    ),
+    check("service_account_alerts_reserved", sql`${table.name} <> 'alerts'`),
+  ],
+);
+
+/*
+ * The API keys of service accounts (src/services/service-account-keys.ts).
+ * Only the SHA-256 digest of a key is kept, as 64 hex digits; the key itself
+ * is shown once, when made. A key lives 90 days at most, by a check constraint
+ * the handler cannot bypass. At most two are live per account, for rotation:
+ * a live key holds slot 1 or 2, and the partial unique index lets each slot be
+ * held once. A revoked key keeps its row and stays revoked.
+ */
+export const serviceAccountApiKey = pgTable(
+  "service_account_api_key",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    account: text("account")
+      .notNull()
+      .references(() => serviceAccount.name),
+    slot: smallint("slot").notNull(),
+    keyDigest: text("key_digest").notNull().unique(),
+    createdBy: text("created_by").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  },
+  (table) => [
+    index("service_account_api_key_account_idx").on(table.account),
+    uniqueIndex("service_account_api_key_live_slot_uidx")
+      .on(table.account, table.slot)
+      .where(sql`${table.revokedAt} is null`),
+    check("service_account_api_key_slot_check", sql`${table.slot} in (1, 2)`),
+    check(
+      "service_account_api_key_digest_check",
+      sql`${table.keyDigest} ~ '^[0-9a-f]{64}$'`,
+    ),
+    check(
+      "service_account_api_key_expiry_check",
+      sql`${table.expiresAt} > ${table.createdAt} and ${table.expiresAt} <= ${table.createdAt} + interval '90 days'`,
+    ),
+  ],
+);
+
+/*
+ * One row per revoked connection: from revoked_at on, no token the person's
+ * client holds for that session (all sessions when session_id is null) that
+ * was issued at or before that moment is good, however long its JWT still
+ * has to live. authenticate and the refresh grant read it (connectionEnded).
+ * revoked_at is the database's clock, set at the insert and never the
+ * caller's; a row is never changed or deleted by the api.
+ */
+export const oauthRevocation = pgTable(
+  "oauth_revocation",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    clientId: text("client_id")
+      .notNull()
+      .references(() => oauthClient.clientId, { onDelete: "cascade" }),
+    sessionId: text("session_id"),
+    revokedAt: timestamp("revoked_at", { withTimezone: true })
+      .notNull()
+      .default(sql`clock_timestamp()`),
+  },
+  (table) => [
+    index("oauth_revocation_lookup_idx").on(
+      table.userId,
+      table.clientId,
+      table.revokedAt,
+    ),
+  ],
+);
+
+/*
+ * The catalog: one graph of the sources, dbt models, semantic layer and
+ * reports, and the search over it. The `catalog` job writes it through
+ * jobs_rw and the api reads it through api_rw (drizzle/0014_catalog.sql has
+ * the grants, by column where a clock is involved: synced_at and
+ * embedding_usage.at are the database's, never the writer's).
+ *
+ * The extension is created by the postgres init script, as the superuser:
+ * pgvector is not a trusted extension, so the migrator cannot.
+ */
+const tsvector = customType<{ data: string }>({
+  dataType: () => "tsvector",
+});
+
+export const catalogNode = pgTable(
+  "catalog_node",
+  {
+    // 'metric:ecommerce_sales.total_net_sales_excl_vat'
+    id: text("id").primaryKey(),
+    kind: text("kind").notNull(),
+    layer: text("layer").notNull(),
+    name: text("name").notNull(),
+    label: text("label"),
+    description: text("description"),
+    attrs: jsonb("attrs").notNull().default({}),
+    // The dataset that owns the node, when exactly one does.
+    dataset: text("dataset"),
+    // Every dataset downstream of the node, which decides who sees it.
+    datasets: text("datasets")
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    template: text("template"),
+    searchText: text("search_text"),
+    searchTsv: tsvector("search_tsv").generatedAlwaysAs(
+      sql`to_tsvector('simple', coalesce(search_text, ''))`,
+    ),
+    embedding: vector("embedding", { dimensions: 1536 }),
+    embeddingModel: text("embedding_model"),
+    embeddingHash: text("embedding_hash"),
+    syncedAt: timestamp("synced_at", { withTimezone: true })
+      .notNull()
+      .default(sql`clock_timestamp()`),
+  },
+  (table) => [
+    uniqueIndex("catalog_node_metric_name_uidx")
+      .on(table.name)
+      .where(
+        sql`${table.kind} = 'metric' and ${table.id} not like 'template:%'`,
+      ),
+    index("catalog_node_kind_idx").on(table.kind),
+    index("catalog_node_dataset_idx").on(table.dataset),
+    index("catalog_node_datasets_idx").using("gin", table.datasets),
+    index("catalog_node_search_tsv_idx").using("gin", table.searchTsv),
+    check(
+      "catalog_node_kind_check",
+      sql`${table.kind} in ('source', 'resource', 'raw_table', 'raw_column', 'dbt_model', 'dbt_column', 'model', 'dimension', 'metric', 'dataset', 'relationship', 'term', 'report', 'policy_tag')`,
+    ),
+    // A policy tag (docs/specs/2026-11-28-column-policy-tags-and-masking.md)
+    // is what masking reads, so a tag the masking code cannot apply must not
+    // be storable: its name, its mask by name (round with a whole round_step
+    // above 0, and no step for any other mask), how aggregates over it behave
+    // (always deny for the deny mask), and its fields. No dataset owns or sees
+    // it. coalesce makes a missing key refuse rather than read as null.
+    check(
+      "catalog_node_policy_tag_check",
+      sql`${table.kind} <> 'policy_tag' or coalesce((${table.name} ~ '^[a-z][a-z0-9_]{0,62}$' and ${table.attrs}->>'name' = ${table.name} and ${table.dataset} is null and cardinality(${table.datasets}) = 0 and jsonb_typeof(${table.attrs}->'mask') = 'string' and ${table.attrs}->>'mask' in ('sha256', 'sha256_number', 'round', 'null', 'constant', 'deny', 'last4', 'year') and case when ${table.attrs}->>'mask' = 'round' then case when jsonb_typeof(${table.attrs}->'round_step') = 'number' then (${table.attrs}->>'round_step')::numeric > 0 and (${table.attrs}->>'round_step')::numeric = trunc((${table.attrs}->>'round_step')::numeric) else false end else not (${table.attrs} ? 'round_step') end and ${table.attrs}->>'aggregates' in ('allowed', 'count_only', 'deny') and (${table.attrs}->>'mask' <> 'deny' or ${table.attrs}->>'aggregates' = 'deny') and jsonb_typeof(${table.attrs}->'description') = 'string' and jsonb_typeof(${table.attrs}->'applies_when') = 'string' and jsonb_typeof(${table.attrs}->'examples') = 'array'), false)`,
+    ),
+    // A node's policy_tags, policy_tags_unfit and policy_tags_own are tag
+    // names, declared or not, and so is every array a model's
+    // measure_policy_tags, measure_policy_tags_unfit and
+    // measure_policy_tags_own hold and every key of declassified:
+    // catalog_policy_tag_names, _maps and _keys (0081) check each element,
+    // since a check holds no subquery. Phase 3 denies a name no policy_tag
+    // node declares.
+    check(
+      "catalog_node_policy_tags_check",
+      sql`coalesce((not (${table.attrs} ? 'policy_tags') or catalog_policy_tag_names(${table.attrs}->'policy_tags')) and (not (${table.attrs} ? 'policy_tags_unfit') or catalog_policy_tag_names(${table.attrs}->'policy_tags_unfit')) and (not (${table.attrs} ? 'measure_policy_tags') or catalog_policy_tag_maps(${table.attrs}->'measure_policy_tags')) and (not (${table.attrs} ? 'measure_policy_tags_unfit') or catalog_policy_tag_maps(${table.attrs}->'measure_policy_tags_unfit')) and (not (${table.attrs} ? 'measure_policy_tags_own') or catalog_policy_tag_maps(${table.attrs}->'measure_policy_tags_own')) and (not (${table.attrs} ? 'policy_tags_own') or catalog_policy_tag_names(${table.attrs}->'policy_tags_own')) and (not (${table.attrs} ? 'declassified') or catalog_policy_tag_keys(${table.attrs}->'declassified')), false)`,
+    ),
+    // The id says what the node is, so a row cannot be one kind under another's
+    // id: 'metric:ecommerce_sales.total_net_sales', or the same behind the
+    // 'template:<template>@<version>/' of a template library item. Compared as
+    // text, not as a pattern built from kind: a kind that is not a valid regex
+    // would raise before the kind check could refuse it.
+    check(
+      "catalog_node_id_kind_check",
+      sql`starts_with(${table.id}, ${table.kind} || ':') or (starts_with(${table.id}, 'template:') and strpos(${table.id}, '/') > 10 and starts_with(substr(${table.id}, strpos(${table.id}, '/') + 1), ${table.kind} || ':'))`,
+    ),
+    // Visibility is decided by overlap with these (docs/decisions/catalog.md),
+    // so an element that is null or empty, or a nesting, must not be storable.
+    // The case keeps array_position from meeting an array it cannot search.
+    check(
+      "catalog_node_datasets_check",
+      sql`case when coalesce(array_ndims(${table.datasets}), 1) <> 1 then false else array_position(${table.datasets}, null::text) is null and array_position(${table.datasets}, ''::text) is null end`,
+    ),
+    // In the graph a node's own dataset is always among the datasets downstream
+    // of it (the catalog job's downstream_datasets), so the dataset that owns a
+    // node can always see it.
+    check(
+      "catalog_node_dataset_in_datasets_check",
+      sql`${table.dataset} is null or ${table.dataset} = any(${table.datasets})`,
+    ),
+    // A relationship is visible only to callers of the dataset that declares
+    // it, so one with no dataset would be seen by none, or by all after a
+    // later change to that rule.
+    check(
+      "catalog_node_relationship_dataset_check",
+      sql`${table.kind} <> 'relationship' or ${table.dataset} is not null`,
+    ),
+    check(
+      "catalog_node_layer_check",
+      sql`${table.layer} in ('source', 'raw', 'staging', 'intermediate', 'mart', 'semantic', 'report')`,
+    ),
+    // A vector without the model and text it came from cannot be compared with
+    // a query vector, so the three are all there or all absent.
+    check(
+      "catalog_node_embedding_all_or_none_check",
+      sql`(${table.embeddingModel} is null) = (${table.embeddingHash} is null) and (${table.embeddingHash} is null) = (${table.embedding} is null)`,
+    ),
+    check(
+      "catalog_node_embedding_hash_check",
+      sql`${table.embeddingHash} ~ '^[0-9a-f]{64}$'`,
+    ),
+  ],
+);
+
+export const catalogEdge = pgTable(
+  "catalog_edge",
+  {
+    childId: text("child_id")
+      .notNull()
+      .references(() => catalogNode.id, { onDelete: "cascade" }),
+    parentId: text("parent_id")
+      .notNull()
+      .references(() => catalogNode.id, { onDelete: "cascade" }),
+    level: text("level").notNull(),
+    edgeType: text("edge_type").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.childId, table.parentId, table.edgeType] }),
+    // The key serves a walk up from a child. A walk down, and the cascade when
+    // a parent is deleted, find edges by parent.
+    index("catalog_edge_parent_id_idx").on(table.parentId),
+    check(
+      "catalog_edge_level_check",
+      sql`${table.level} in ('table', 'column')`,
+    ),
+    check(
+      "catalog_edge_edge_type_check",
+      sql`${table.edgeType} in ('contains', 'loads', 'child_table', 'depends_on', 'pass_through', 'rename', 'transformation', 'reads', 'uses', 'related', 'joins', 'built_from', 'mentions')`,
+    ),
+    check(
+      "catalog_edge_not_self_check",
+      sql`${table.childId} <> ${table.parentId}`,
+    ),
+  ],
+);
+
+export const catalogModelSql = pgTable(
+  "catalog_model_sql",
+  {
+    modelId: text("model_id")
+      .primaryKey()
+      .references(() => catalogNode.id, { onDelete: "cascade" }),
+    gitSha: text("git_sha").notNull(),
+    requiredDatasets: text("required_datasets").array().notNull(),
+    publicDemo: boolean("public_demo").notNull(),
+    compiledReviewed: boolean("compiled_reviewed").notNull(),
+    rawCode: text("raw_code"),
+    compiledCode: text("compiled_code"),
+  },
+  (table) => [
+    check(
+      "catalog_model_sql_sha_check",
+      sql`${table.gitSha} ~ '^([a-f0-9]{40}|[a-f0-9]{64})$'`,
+    ),
+    check(
+      "catalog_model_sql_scope_check",
+      sql`cardinality(${table.requiredDatasets}) > 0 and array_position(${table.requiredDatasets}, null) is null`,
+    ),
+    check(
+      "catalog_model_sql_content_check",
+      sql`(${table.rawCode} is not null or ${table.compiledCode} is not null) and (${table.rawCode} is null or (octet_length(${table.rawCode})>=1 and octet_length(${table.rawCode})<=65536)) and (${table.compiledCode} is null or ((${table.publicDemo} or ${table.compiledReviewed}) and (octet_length(${table.compiledCode})>=1 and octet_length(${table.compiledCode})<=65536)))`,
+    ),
+  ],
+);
+
+export const catalogSync = pgTable(
+  "catalog_sync",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    runId: uuid("run_id").references(() => run.id),
+    gitSha: text("git_sha").notNull(),
+    startedAt: timestamp("started_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    status: text("status").notNull(),
+    counts: jsonb("counts").notNull().default({}),
+    // Over the dlt schemas, manifest, catalog and AML: unchanged means skip.
+    inputHash: text("input_hash"),
+  },
+  (table) => [
+    check(
+      "catalog_sync_status_check",
+      sql`${table.status} in ('running', 'passed', 'failed', 'skipped')`,
+    ),
+  ],
+);
+
+/*
+ * The dbt tests attached to exactly one model, replaced with the catalog graph
+ * in the sync's transaction (docs/specs/2026-11-27-dbt-tests-in-the-catalog.md).
+ * No key to catalog_node: the sync deletes and inserts both together.
+ */
+export const catalogDbtTest = pgTable(
+  "catalog_dbt_test",
+  {
+    // dbt's unique_id: 'test.<project>.<name>.<hash>'.
+    id: text("id").primaryKey(),
+    // The model's catalog node: 'dbt_model:fct_orders'.
+    modelId: text("model_id").notNull(),
+    // Null for a model-level test.
+    columnName: text("column_name"),
+    testName: text("test_name").notNull(),
+    // 'dbt_utils'; null for dbt's own generic tests and for singular tests.
+    namespace: text("namespace"),
+    kind: text("kind").notNull(),
+    severity: text("severity").notNull(),
+    // The test's kwargs without model and column_name. accepted_values holds
+    // data values, so the API decides who sees them.
+    arguments: jsonb("arguments").notNull().default({}),
+    // Every dataset behind every node the test reads (its manifest
+    // depends_on, a relationships target included), as the same sync computed
+    // it (model_authority.py scopes_of_tests). The api shows the test's
+    // failure count, message, arguments and dbt id only to a reader who may
+    // describe and query all of them. Null when a dependency could not be
+    // named: the test answers at status.
+    datasets: text("datasets").array(),
+    // The column the test's macro reads, as the catalog spells it, which the
+    // runner proved visible before trusting the test (model_authority.py
+    // trusted_test). A test whose top-level column_name is null names it
+    // only here.
+    effectiveColumn: text("effective_column"),
+    // The version of the trust rule that wrote datasets (TEST_SCOPE_RULE on
+    // both sides). The api shows details only for its own version, so a
+    // scope written under an older rule answers at status. Rule 1 is every
+    // scope written before scopes carried a rule.
+    scopeRule: integer("scope_rule"),
+    // A relationships test's target as the manifest resolved it: the one
+    // project model its `to` ref() reached through depends_on, by catalog
+    // name, and the catalog column of it that `field` names (dbt.py
+    // _relationship_target). Null for any other test, and for a `to` that is
+    // a literal, a source or another package's model.
+    targetModel: text("target_model"),
+    targetColumn: text("target_column"),
+  },
+  (table) => [
+    index("catalog_dbt_test_model_id_idx").on(table.modelId),
+    check(
+      "catalog_dbt_test_target_check",
+      sql`(${table.targetModel} is null) = (${table.targetColumn} is null) and (${table.targetModel} is null or ${table.testName} = 'relationships')`,
+    ),
+    check(
+      "catalog_dbt_test_scope_rule_check",
+      sql`(${table.datasets} is null) = (${table.scopeRule} is null) and (${table.effectiveColumn} is null or ${table.datasets} is not null) and (${table.scopeRule} is null or ${table.scopeRule} >= 1)`,
+    ),
+    check(
+      "catalog_dbt_test_datasets_check",
+      sql`${table.datasets} is null or (cardinality(${table.datasets})>=1 and cardinality(${table.datasets})<=128 and array_position(${table.datasets},null) is null and octet_length(${table.datasets}::text)<=8192)`,
+    ),
+    check(
+      "catalog_dbt_test_kind_check",
+      sql`${table.kind} in ('generic', 'singular')`,
+    ),
+    check(
+      "catalog_dbt_test_severity_check",
+      sql`${table.severity} in ('error', 'warn')`,
+    ),
+  ],
+);
+
+/*
+ * The labels the project's labels.yml declares, replaced with the catalog graph
+ * in the sync's transaction (docs/decisions/labels.md). Labels organize and
+ * never decide access: no policy reads this table. A table of its own rather
+ * than catalog nodes of a label kind, so a label never joins the lineage,
+ * search or visibility rules that catalog nodes follow, and these checks are
+ * the one validator of what a label is.
+ */
+export const catalogLabel = pgTable(
+  "catalog_label",
+  {
+    name: text("name").primaryKey(),
+    description: text("description").notNull(),
+    appliesWhen: text("applies_when").notNull(),
+    color: text("color"),
+    // Set on a label copied from a template: 'ecommerce@1'.
+    template: text("template"),
+  },
+  (table) => [
+    check(
+      "catalog_label_name_check",
+      sql`${table.name} ~ '^[a-z][a-z0-9_]{0,62}$'`,
+    ),
+    check(
+      "catalog_label_description_check",
+      sql`char_length(${table.description}) between 1 and 500`,
+    ),
+    check(
+      "catalog_label_applies_when_check",
+      sql`char_length(${table.appliesWhen}) between 1 and 500`,
+    ),
+    check(
+      "catalog_label_color_check",
+      sql`${table.color} in ('gray', 'blue', 'green', 'amber', 'red', 'violet', 'teal', 'pink')`,
+    ),
+    check(
+      "catalog_label_template_check",
+      sql`${table.template} ~ '^[a-z][a-z0-9_]*@[1-9][0-9]*$'`,
+    ),
+  ],
+);
+
+/*
+ * One result per dbt test per build, written by the transform job from
+ * run_results.json and kept 90 days, except each test's newest result. No key
+ * to catalog_dbt_test: definitions are replaced on every sync, history outlives
+ * them, and model_id is copied so a renamed test keeps its model.
+ */
+export const dbtTestResult = pgTable(
+  "dbt_test_result",
+  {
+    runId: uuid("run_id")
+      .notNull()
+      .references(() => run.id, { onDelete: "cascade" }),
+    testId: text("test_id").notNull(),
+    modelId: text("model_id").notNull(),
+    status: text("status").notNull(),
+    failures: integer("failures"),
+    // dbt's fixed message for a fail or warn, otherwise null (the runner's
+    // transform.stored_message).
+    message: text("message"),
+    executionMs: integer("execution_ms").notNull(),
+    recordedAt: timestamp("recorded_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    primaryKey({
+      name: "dbt_test_result_pkey",
+      columns: [table.runId, table.testId],
+    }),
+    index("dbt_test_result_test_id_recorded_at_idx").on(
+      table.testId,
+      table.recordedAt.desc(),
+    ),
+    index("dbt_test_result_model_id_recorded_at_idx").on(
+      table.modelId,
+      table.recordedAt.desc(),
+    ),
+    check(
+      "dbt_test_result_status_check",
+      sql`${table.status} in ('pass', 'warn', 'fail', 'error', 'skipped')`,
+    ),
+    check("dbt_test_result_failures_check", sql`${table.failures} >= 0`),
+    check(
+      "dbt_test_result_message_check",
+      sql`char_length(${table.message}) <= 500`,
+    ),
+    check("dbt_test_result_execution_ms_check", sql`${table.executionMs} >= 0`),
+  ],
+);
+
+/*
+ * The policy tag lineage step of one run (docs/specs/2026-11-28-column-policy-tags-and-masking.md,
+ * decision 1). The runner writes it between transform and publish, so a
+ * generation is never served before its flags exist. One row says the step
+ * ran for the run; `policy_tag_lineage_flag` holds what it refused. The API
+ * and the sync read the flags of the run they serve, never catalog_node.
+ */
+export const policyTagLineage = pgTable(
+  "policy_tag_lineage",
+  {
+    runId: uuid("run_id")
+      .primaryKey()
+      .references(() => run.id, { onDelete: "cascade" }),
+    // Whether any column of the project declares a policy tag. Without one
+    // the lineage check flags nothing.
+    declaresTags: boolean("declares_tags").notNull(),
+    flagged: integer("flagged").notNull(),
+    recordedAt: timestamp("recorded_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    check(
+      "policy_tag_lineage_flagged_check",
+      sql`${table.flagged} >= 0 and (${table.declaresTags} or ${table.flagged} = 0)`,
+    ),
+  ],
+);
+
+/*
+ * Each raw or dbt column the lineage step of a run refuses, by catalog node
+ * id: the tags it must carry and does not declare, and for each the refusal
+ * code, the upstream column (`origin`) and the suggestion. Every data exit
+ * denies such a column to every caller.
+ */
+export const policyTagLineageFlag = pgTable(
+  "policy_tag_lineage_flag",
+  {
+    runId: uuid("run_id")
+      .notNull()
+      .references(() => policyTagLineage.runId, { onDelete: "cascade" }),
+    nodeId: text("node_id").notNull(),
+    tags: jsonb("tags").notNull(),
+    detail: jsonb("detail").notNull(),
+  },
+  (table) => [
+    primaryKey({
+      name: "policy_tag_lineage_flag_pkey",
+      columns: [table.runId, table.nodeId],
+    }),
+    check(
+      "policy_tag_lineage_flag_node_id_check",
+      sql`${table.nodeId} ~ '^(dbt_column|raw_column):.' and char_length(${table.nodeId}) <= 1024`,
+    ),
+    check(
+      "policy_tag_lineage_flag_tags_check",
+      sql`jsonb_typeof(${table.tags}) = 'array' and jsonb_array_length(${table.tags}) between 1 and 256 and not jsonb_path_exists(${table.tags}, '$[*]?(@.type() != "string")'::jsonpath)`,
+    ),
+    check(
+      "policy_tag_lineage_flag_detail_check",
+      sql`jsonb_typeof(${table.detail}) = 'object' and not jsonb_path_exists(${table.detail}, '$.*?(((@.type() != "object" || @."code".type() != "string") || @."origin".type() != "string") || @."suggestion".type() != "string")'::jsonpath)`,
+    ),
+  ],
+);
+
+/*
+ * Each raw or dbt column of a run's build, by catalog node id, with the
+ * policy tags it declares and those whose mask its type cannot take, as the
+ * lineage step resolved them before publish. A run whose record declares
+ * tags has a row for every column; the API and the sync read tags from the
+ * run they serve and refuse a column with no row, so a column is never
+ * served clear before the catalog sync shows it.
+ */
+export const policyTagLineageColumn = pgTable(
+  "policy_tag_lineage_column",
+  {
+    runId: uuid("run_id")
+      .notNull()
+      .references(() => policyTagLineage.runId, { onDelete: "cascade" }),
+    nodeId: text("node_id").notNull(),
+    tags: jsonb("tags").notNull(),
+    unfit: jsonb("unfit").notNull(),
+  },
+  (table) => [
+    primaryKey({
+      name: "policy_tag_lineage_column_pkey",
+      columns: [table.runId, table.nodeId],
+    }),
+    check(
+      "policy_tag_lineage_column_node_id_check",
+      sql`${table.nodeId} ~ '^(dbt_column|raw_column):.' and char_length(${table.nodeId}) <= 1024`,
+    ),
+    check(
+      "policy_tag_lineage_column_tags_check",
+      sql`jsonb_typeof(${table.tags}) = 'array' and jsonb_array_length(${table.tags}) <= 256 and not jsonb_path_exists(${table.tags}, '$[*]?(@.type() != "string")'::jsonpath)`,
+    ),
+    check(
+      "policy_tag_lineage_column_unfit_check",
+      sql`jsonb_typeof(${table.unfit}) = 'array' and ${table.unfit} <@ ${table.tags}`,
+    ),
+  ],
+);
+
+/*
+ * A publish or rollback the runner is about to make: the run whose marts the
+ * warehouse will serve, written before the switch. Until a passed publish or
+ * rollback step starts at or after `requested_at`, the switch may have
+ * landed while the ledger still names the previous run, so every data exit
+ * masks and denies by the union of the served run's and each pending run's
+ * recorded tags and flags. A switch whose record fails stays pending, which
+ * fails closed, until a later publish or rollback resolves it.
+ */
+export const publishIntent = pgTable(
+  "publish_intent",
+  {
+    runId: uuid("run_id")
+      .notNull()
+      .references(() => run.id, { onDelete: "cascade" }),
+    requestedAt: timestamp("requested_at", { withTimezone: true }).notNull(),
+    // The run that wrote the intent (publish_intent_record). Only that run's
+    // publish_intent_abandon clears it; an intent with none stays until a
+    // later passed publish or rollback resolves it.
+    requestedBy: uuid("requested_by"),
+  },
+  (table) => [
+    primaryKey({
+      name: "publish_intent_pkey",
+      columns: [table.runId, table.requestedAt],
+    }),
+    // RUNS_IN_FORCE reads only the intents requested after the newest passed
+    // publish or rollback step, however many accumulate.
+    index("publish_intent_requested_at_idx").on(table.requestedAt),
+  ],
+);
+
+/*
+ * Every dataset behind one tested model, ancestors included
+ * (model_authority.py model_dataset_scope), as the catalog sync `sync_id`
+ * computed it with the tests. The api shows a test's failure count, message
+ * and arguments only to a reader who may describe and query all of them. A
+ * model whose scope cannot be computed, such as one with a hidden ancestor,
+ * has no row. Replaced with the catalog; jobs_rw inserts and deletes, api_rw
+ * reads.
+ */
+export const catalogModelTestScope = pgTable(
+  "catalog_model_test_scope",
+  {
+    modelId: text("model_id")
+      .primaryKey()
+      .references(() => catalogNode.id, { onDelete: "cascade" }),
+    syncId: uuid("sync_id")
+      .notNull()
+      .references(() => catalogSync.id, { onDelete: "cascade" }),
+    datasets: text("datasets").array().notNull(),
+  },
+  (table) => [
+    check(
+      "catalog_model_test_scope_model_check",
+      sql`starts_with(${table.modelId}, 'dbt_model:')`,
+    ),
+    check(
+      "catalog_model_test_scope_datasets_check",
+      sql`cardinality(${table.datasets})>=1 and cardinality(${table.datasets})<=128 and array_position(${table.datasets},null) is null and octet_length(${table.datasets}::text)<=8192`,
+    ),
+  ],
+);
+
+export const catalogModelProfile = pgTable(
+  "catalog_model_profile",
+  {
+    modelId: text("model_id").primaryKey(),
+    publicationRunId: uuid("publication_run_id").notNull(),
+    synthetic: boolean("synthetic").notNull(),
+    measuredAt: timestamp("measured_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    datasets: text("datasets").array().notNull(),
+    columns: text("columns").array().notNull(),
+    body: jsonb("body").notNull(),
+  },
+  (table) => [
+    check(
+      "catalog_model_profile_model_check",
+      sql`${table.modelId} ~ '^dbt_model:[a-z_][a-z0-9_]{0,127}$' or (${table.synthetic} and ${table.modelId} ~ '^raw_table:raw_sample_ecommerce[.][a-z_][a-z0-9_]{0,127}$')`,
+    ),
+    check(
+      "catalog_model_profile_scope_check",
+      sql`(cardinality(${table.datasets})>=1 and cardinality(${table.datasets})<=128) and (cardinality(${table.columns})>=1 and cardinality(${table.columns})<=case when ${table.synthetic} then 128 else 12 end) and array_position(${table.datasets},null) is null and array_position(${table.columns},null) is null and octet_length(${table.datasets}::text)<=8192 and octet_length(${table.columns}::text)<=case when ${table.synthetic} then 32768 else 4096 end`,
+    ),
+    check(
+      "catalog_model_profile_body_check",
+      sql`octet_length(${table.body}::text)<=case when ${table.synthetic} then 131072 else 8192 end and case when jsonb_typeof(${table.body}->'columns')='array' then jsonb_typeof(${table.body})='object' and ${table.body} ?& array['row_count','sampled','sample_limit','columns'] and ${table.body}-array['row_count','sampled','sample_limit','columns']='{}'::jsonb and jsonb_array_length(${table.body}->'columns')=cardinality(${table.columns}) else false end`,
+    ),
+  ],
+);
+
+export const catalogModelProfileHistory = pgTable(
+  "catalog_model_profile_history",
+  {
+    modelId: text("model_id").notNull(),
+    publicationRunId: uuid("publication_run_id").notNull(),
+    synthetic: boolean("synthetic").notNull(),
+    measuredAt: timestamp("measured_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    datasets: text("datasets").array().notNull(),
+    columns: text("columns").array().notNull(),
+    body: jsonb("body").notNull(),
+  },
+  (table) => [
+    primaryKey({
+      name: "catalog_model_profile_history_pkey",
+      columns: [table.modelId, table.publicationRunId],
+    }),
+    check(
+      "catalog_model_profile_history_model_check",
+      sql`${table.modelId} ~ '^dbt_model:[a-z_][a-z0-9_]{0,127}$' or (${table.synthetic} and ${table.modelId} ~ '^raw_table:raw_sample_ecommerce[.][a-z_][a-z0-9_]{0,127}$')`,
+    ),
+    check(
+      "catalog_model_profile_history_scope_check",
+      sql`(cardinality(${table.datasets})>=1 and cardinality(${table.datasets})<=128) and (cardinality(${table.columns})>=1 and cardinality(${table.columns})<=case when ${table.synthetic} then 128 else 12 end) and array_position(${table.datasets},null) is null and array_position(${table.columns},null) is null and octet_length(${table.datasets}::text)<=8192 and octet_length(${table.columns}::text)<=case when ${table.synthetic} then 32768 else 4096 end`,
+    ),
+    check(
+      "catalog_model_profile_history_body_check",
+      sql`octet_length(${table.body}::text)<=case when ${table.synthetic} then 131072 else 8192 end and case when jsonb_typeof(${table.body}->'columns')='array' then jsonb_typeof(${table.body})='object' and ${table.body} ?& array['row_count','sampled','sample_limit','columns'] and ${table.body}-array['row_count','sampled','sample_limit','columns']='{}'::jsonb and jsonb_array_length(${table.body}->'columns')=cardinality(${table.columns}) else false end`,
+    ),
+  ],
+);
+
+// Profile bindings for the bundled synthetic demo contain no sampled rows.
+export const catalogDemoProfileBinding = pgTable(
+  "catalog_demo_profile_binding",
+  {
+    modelId: text("model_id")
+      .primaryKey()
+      .references(() => catalogNode.id, { onDelete: "cascade" }),
+    syncId: uuid("sync_id")
+      .notNull()
+      .references(() => catalogSync.id, { onDelete: "cascade" }),
+    publicationRunId: uuid("publication_run_id")
+      .notNull()
+      .references(() => run.id, { onDelete: "cascade" }),
+    datasets: text("datasets").array().notNull(),
+    columns: text("columns").array().notNull(),
+    relation: jsonb("relation").notNull(),
+  },
+  (table) => [
+    check(
+      "catalog_demo_profile_binding_model_check",
+      sql`${table.modelId} ~ '^(?:dbt_model:[a-z_][a-z0-9_]{0,127}|raw_table:raw_sample_ecommerce[.][a-z_][a-z0-9_]{0,127})$'`,
+    ),
+    check(
+      "catalog_demo_profile_binding_scope_check",
+      sql`cardinality(${table.datasets})>=1 and cardinality(${table.datasets})<=128 and cardinality(${table.columns})>=1 and cardinality(${table.columns})<=128 and array_position(${table.datasets},null) is null and array_position(${table.columns},null) is null and octet_length(${table.datasets}::text)<=8192 and octet_length(${table.columns}::text)<=32768`,
+    ),
+    check(
+      "catalog_demo_profile_binding_relation_check",
+      sql`jsonb_typeof(${table.relation})='object' and octet_length(${table.relation}::text)<=32768 and coalesce(${table.relation}->'columns'=to_jsonb(${table.columns}),false) and case when ${table.modelId} like 'raw_table:%' then coalesce(${table.relation}->>'schema'='raw_sample_ecommerce' and ${table.relation}->>'alias'=split_part(${table.modelId},'.',2) and ${table.relation}->'raw'='true'::jsonb and ${table.relation}->'mart'='false'::jsonb,false) else true end`,
+    ),
+  ],
+);
+
+export const catalogModelPreview = pgTable(
+  "catalog_model_preview",
+  {
+    modelId: text("model_id")
+      .primaryKey()
+      .references(() => catalogNode.id, { onDelete: "cascade" }),
+    syncId: uuid("sync_id")
+      .notNull()
+      .references(() => catalogSync.id, { onDelete: "cascade" }),
+    publicationRunId: uuid("publication_run_id")
+      .notNull()
+      .references(() => run.id, { onDelete: "cascade" }),
+    capturedAt: timestamp("captured_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    datasets: text("datasets").array().notNull(),
+    synthetic: boolean("synthetic").notNull(),
+    relation: jsonb("relation").notNull(),
+    body: jsonb("body").notNull(),
+  },
+  (table) => [
+    check(
+      "catalog_model_preview_scope_check",
+      sql`(cardinality(${table.datasets})>=1 and cardinality(${table.datasets})<=128) and array_position(${table.datasets},null) is null and octet_length(${table.datasets}::text)<=8192`,
+    ),
+    check(
+      "catalog_model_preview_body_check",
+      sql`octet_length(${table.body}::text)<=524288 and case when jsonb_typeof(${table.body}->'columns')='array' and jsonb_typeof(${table.body}->'rows')='array' then (jsonb_array_length(${table.body}->'columns')>=1 and jsonb_array_length(${table.body}->'columns')<=12) and jsonb_array_length(${table.body}->'rows')<=50 else false end`,
+    ),
+    check(
+      "catalog_model_preview_relation_check",
+      sql`jsonb_typeof(${table.relation})='object' and octet_length(${table.relation}::text)<=4096`,
+    ),
+  ],
+);
+
+/*
+ * One row per call to an embedding provider, by the job (documents) and the
+ * api (a search query). Money is integer micro-dollars. Inserted by both,
+ * changed by neither; `at` is the database's clock.
+ */
+export const embeddingUsage = pgTable(
+  "embedding_usage",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    at: timestamp("at", { withTimezone: true })
+      .notNull()
+      .default(sql`clock_timestamp()`),
+    provider: text("provider").notNull(),
+    model: text("model").notNull(),
+    tokens: integer("tokens").notNull(),
+    costMicroUsd: bigint("cost_micro_usd", { mode: "number" }).notNull(),
+    purpose: text("purpose").notNull(),
+    // Gemini's batch answer carries no count; the caller estimates it.
+    tokensEstimated: boolean("tokens_estimated").notNull(),
+    durationMs: integer("duration_ms").notNull(),
+    runId: uuid("run_id").references(() => run.id),
+    requestId: uuid("request_id"),
+  },
+  (table) => [
+    check("embedding_usage_duration_ms_check", sql`${table.durationMs} >= 0`),
+    check(
+      "embedding_usage_cause_check",
+      // The purpose check names an unsupported purpose; this check owns causes.
+      sql`(${table.purpose} <> 'document' and ${table.purpose} <> 'query') or (${table.purpose} = 'document' and ${table.runId} is not null and ${table.requestId} is null) or (${table.purpose} = 'query' and ${table.runId} is null and ${table.requestId} is not null)`,
+    ),
+    index("embedding_usage_at_idx").on(table.at),
+    check(
+      "embedding_usage_provider_check",
+      sql`${table.provider} in ('openai', 'gemini')`,
+    ),
+    check("embedding_usage_tokens_check", sql`${table.tokens} >= 0`),
+    check(
+      "embedding_usage_cost_micro_usd_check",
+      sql`${table.costMicroUsd} >= 0`,
+    ),
+    check(
+      "embedding_usage_purpose_check",
+      sql`${table.purpose} in ('document', 'query')`,
+    ),
+  ],
+);
+
+const bytea = customType<{ data: Buffer }>({ dataType: () => "bytea" });
+
+export const REPORT_PREVIEW_MAX_BYTES = 5 * 1024 * 1024;
+
+export const reportPreview = pgTable(
+  "report_preview",
+  {
+    reportPath: text("report_path").notNull(),
+    role: text("role").notNull(),
+    theme: text("theme").notNull(),
+    png: bytea("png").notNull(),
+    sha256: text("sha256").notNull(),
+    renderedAt: timestamp("rendered_at", { withTimezone: true }).notNull(),
+    runId: uuid("run_id")
+      .notNull()
+      .references(() => run.id),
+  },
+  (table) => [
+    primaryKey({ columns: [table.reportPath, table.role, table.theme] }),
+    check(
+      "report_preview_theme_check",
+      sql`${table.theme} in ('light', 'dark')`,
+    ),
+    check(
+      "report_preview_path_check",
+      sql`${table.reportPath} like '%.html' and strpos(${table.reportPath}, '..') = 0 and ${table.reportPath} !~ '[\\\\\\x01-\\x1f\\x7f-\\u009f]' and ${table.reportPath} !~ '(^|/)[.]?(/|$)'`,
+    ),
+    check(
+      "report_preview_role_check",
+      sql`${table.role} ~ '^[a-z][a-z0-9_]*$'`,
+    ),
+    check(
+      "report_preview_sha256_check",
+      sql`${table.sha256} ~ '^[0-9a-f]{64}$'`,
+    ),
+    check(
+      "report_preview_digest_check",
+      sql`${table.sha256} = encode(sha256(${table.png}), 'hex')`,
+    ),
+    check(
+      "report_preview_signature_check",
+      sql`substring(${table.png} from 1 for 8) = decode('89504e470d0a1a0a', 'hex')`,
+    ),
+    check(
+      "report_preview_rendered_at_check",
+      sql`isfinite(${table.renderedAt}) and ${table.renderedAt} >= timestamptz '0001-01-01 00:00:00+00' and ${table.renderedAt} <= now() + interval '1 hour'`,
+    ),
+    check(
+      "report_preview_size_check",
+      sql`octet_length(${table.png}) <= ${REPORT_PREVIEW_MAX_BYTES}`.inlineParams(),
+    ),
+  ],
+);
+
+export const queryResult = pgTable(
+  "query_result",
+  {
+    pageExportId: uuid("page_export_id").references(() => pageExport.id, {
+      onDelete: "set null",
+    }),
+    id: uuid("id").primaryKey().defaultRandom(),
+    principalKind: text("principal_kind").notNull(),
+    principalId: text("principal_id").notNull(),
+    dataset: text("dataset").notNull(),
+    rowScope: text("row_scope"),
+    /** The tags decided when the answer was stored: {unmasked, masked, catalog}. */
+    masking: jsonb("masking"),
+    aqlHash: text("aql_hash").notNull(),
+    sqlHash: text("sql_hash").notNull(),
+    columns: jsonb("columns").notNull(),
+    totalRows: integer("total_rows").notNull(),
+    bytes: bigint("bytes", { mode: "number" }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    check(
+      "query_result_row_scope_check",
+      sql`${table.rowScope} ~ '^[a-f0-9]{64}$'`,
+    ),
+    check(
+      "query_result_masking_check",
+      sql`${table.masking} is null or (jsonb_typeof(${table.masking}) = 'object' and jsonb_typeof(${table.masking}->'unmasked') = 'array' and jsonb_typeof(${table.masking}->'masked') = 'array' and not jsonb_path_exists(${table.masking}, '$."unmasked"[*]?(@.type() != "string")'::jsonpath) and not jsonb_path_exists(${table.masking}, '$."masked"[*]?(@.type() != "string")'::jsonpath) and coalesce(${table.masking}->>'catalog', '') ~ '^[a-f0-9]{64}$')`,
+    ),
+    check("query_result_rows_check", sql`${table.totalRows} >= 0`),
+    check("query_result_bytes_check", sql`${table.bytes} >= 0`),
+    check(
+      "query_result_principal_check",
+      sql`${table.principalKind} in ('person', 'service_account', 'anonymous')`,
+    ),
+    unique("query_result_principal_unique").on(
+      table.id,
+      table.principalKind,
+      table.principalId,
+    ),
+    check(
+      "query_result_retention_check",
+      sql`${table.expiresAt} = ${table.createdAt} + case when ${table.principalKind} = 'anonymous' then interval '1 hour' else interval '24 hours' end`,
+    ),
+    index("query_result_owner_idx").on(
+      table.principalKind,
+      table.principalId,
+      table.createdAt,
+    ),
+    index("query_result_expiry_idx").on(table.expiresAt),
+  ],
+);
+
+// Migration 0016 makes this composite foreign key DEFERRABLE INITIALLY DEFERRED:
+// rows arrive before finish inserts the immutable result metadata.
+export const queryResultRow = pgTable(
+  "query_result_row",
+  {
+    resultId: uuid("result_id").notNull(),
+    ordinal: integer("ordinal").notNull(),
+    cells: jsonb("cells").notNull(),
+    principalKind: text("principal_kind").notNull(),
+    principalId: text("principal_id").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.resultId, table.ordinal] }),
+    check("query_result_row_ordinal_check", sql`${table.ordinal} >= 0`),
+    foreignKey({
+      name: "query_result_row_principal_fk",
+      columns: [table.resultId, table.principalKind, table.principalId],
+      foreignColumns: [
+        queryResult.id,
+        queryResult.principalKind,
+        queryResult.principalId,
+      ],
+    }).onDelete("cascade"),
+  ],
+);
+
+export const queryResultLink = pgTable(
+  "query_result_link",
+  {
+    digest: bytea("digest").primaryKey(),
+    connection: jsonb("connection").$type<Connection>().notNull(),
+    resultId: uuid("result_id").notNull(),
+    principalKind: text("principal_kind").notNull(),
+    principalId: text("principal_id").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  },
+  (table) => [
+    check(
+      "query_result_link_digest_check",
+      sql`octet_length(${table.digest}) = 32`,
+    ),
+    check(
+      "query_result_link_connection_check",
+      sql`coalesce(
+        jsonb_typeof(${table.connection}->'id') = 'string' and ${table.connection}->>'id' <> '' and
+        case ${table.connection}->>'kind'
+          when 'session' then ${table.principalKind} = 'person'
+          when 'api_key' then ${table.principalKind} = 'service_account'
+          when 'oauth' then ${table.principalKind} = 'person'
+            and jsonb_typeof(${table.connection}->'sessionId') = 'string'
+            and jsonb_typeof(${table.connection}->'issuedAt') = 'number'
+            and jsonb_typeof(${table.connection}->'expiresAt') = 'number'
+          when 'key_pair' then ${table.principalKind} = 'service_account'
+            and jsonb_typeof(${table.connection}->'expiresAt') = 'number'
+          else false end, false)`,
+    ),
+    check(
+      "query_result_link_principal_check",
+      sql`${table.principalKind} in ('person', 'service_account')`,
+    ),
+    check(
+      "query_result_link_retention_check",
+      sql`${table.expiresAt} <= ${table.createdAt} + interval '15 minutes'`,
+    ),
+    foreignKey({
+      name: "query_result_link_principal_fk",
+      columns: [table.resultId, table.principalKind, table.principalId],
+      foreignColumns: [
+        queryResult.id,
+        queryResult.principalKind,
+        queryResult.principalId,
+      ],
+    }).onDelete("cascade"),
+    index("query_result_link_result_idx").on(table.resultId),
+  ],
+);
+
+// Bounded compiled evidence, correlated with audit_event by request_id.
+export const queryExecution = pgTable(
+  "query_execution",
+  {
+    requestId: uuid("request_id").primaryKey(),
+    sql: text("sql").notNull(),
+    gitSha: text("git_sha").notNull(),
+    at: timestamp("at", { withTimezone: true })
+      .notNull()
+      .default(sql`clock_timestamp()`),
+  },
+  (table) => [
+    check(
+      "query_execution_git_sha_check",
+      sql`${table.gitSha} ~ '^([0-9a-f]{40}|[0-9a-f]{64})$'`,
+    ),
+    check(
+      "query_execution_sql_bytes_check",
+      sql`octet_length(${table.sql}) <= 262144`,
+    ),
+  ],
+);
+
+export const syncVerification = pgTable(
+  "sync_verification",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    repository: text("repository").notNull(),
+    branch: text("branch").notNull(),
+    gitSha: text("git_sha").notNull(),
+    definitionDigest: text("definition_digest").notNull(),
+    ownershipDigest: text("ownership_digest").notNull(),
+    verifiedAt: timestamp("verified_at", { withTimezone: true }).notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    isCurrent: boolean("is_current").notNull(),
+    auditId: bigint("audit_id", { mode: "number" })
+      .notNull()
+      .unique()
+      .references(() => auditEvent.id),
+  },
+  (table) => [
+    uniqueIndex("sync_verification_current_uidx")
+      .on(table.isCurrent)
+      .where(sql`${table.isCurrent}`),
+    check(
+      "sync_verification_binding_check",
+      sql`${table.repository} ~ '^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$' and ${table.branch} ~ '^[A-Za-z0-9_./-]{1,255}$' and ${table.gitSha} ~ '^([0-9a-f]{40}|[0-9a-f]{64})$' and ${table.definitionDigest} ~ '^[0-9a-f]{64}$' and ${table.ownershipDigest} ~ '^[0-9a-f]{64}$'`,
+    ),
+    check(
+      "sync_verification_expiry_check",
+      sql`isfinite(${table.verifiedAt}) and isfinite(${table.expiresAt}) and ${table.expiresAt} >= ${table.verifiedAt} and ${table.expiresAt} <= ${table.verifiedAt}+interval '300 seconds' and (not ${table.isCurrent} or ${table.expiresAt} > ${table.verifiedAt})`,
+    ),
+  ],
+);
+
+export const syncAdmission = pgTable(
+  "sync_admission",
+  {
+    id: boolean("id").primaryKey().default(true),
+    lastAdmittedAt: timestamp("last_admitted_at", { withTimezone: true }),
+  },
+  (table) => [check("sync_admission_id_check", sql`${table.id}`)],
+);
+
+export const syncAuthorizationRequest = pgTable(
+  "sync_authorization_request",
+  {
+    id: uuid("id").primaryKey(),
+    syncName: text("sync_name").notNull(),
+    sourceRunId: uuid("source_run_id")
+      .notNull()
+      .references(() => run.id),
+    invocationRunId: uuid("invocation_run_id")
+      .notNull()
+      .references(() => run.id),
+    definitionDigest: text("definition_digest").notNull(),
+    ordinal: integer("ordinal").notNull(),
+    operation: text("operation").notNull(),
+    rows: integer("rows").notNull(),
+    bytes: integer("bytes").notNull(),
+    requests: integer("requests").notNull(),
+    callbackRequests: integer("callback_requests").notNull(),
+    admittedAt: timestamp("admitted_at", { withTimezone: true }).notNull(),
+    deadline: timestamp("deadline", { withTimezone: true }).notNull(),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    /** A refused request's policy tag refusal, which jobs reads through sync_refusal. */
+    refusal: jsonb("refusal"),
+  },
+  (table) => [
+    uniqueIndex("sync_request_active_uidx")
+      .on(sql`(true)`)
+      .where(sql`${table.completedAt} is null`),
+    uniqueIndex("sync_grant_ordinal_uidx").on(
+      table.invocationRunId,
+      table.operation,
+      table.ordinal,
+    ),
+    check(
+      "sync_request_metadata_check",
+      sql`${table.syncName} ~ '^[a-z][a-z0-9_]{0,62}$' and ${table.definitionDigest} ~ '^[0-9a-f]{64}$' and octet_length(${table.syncName})+octet_length(${table.definitionDigest})+128 <= 16384 and ${table.ordinal} between 0 and 1000000 and ${table.operation} in ('read','preview','send','discard') and ${table.rows} between 0 and 2000 and ${table.bytes} between 0 and 524288 and ${table.requests} between 0 and 32 and ${table.callbackRequests} between 0 and 32 and (${table.operation}!='send' or (${table.rows} <= 100 and ${table.bytes} <= 32768 and ${table.requests}=1 and ${table.callbackRequests}=1)) and (${table.operation}!='discard' or (${table.rows}=0 and ${table.bytes}=0 and ${table.requests}=0 and ${table.callbackRequests}=0))`,
+    ),
+    check(
+      "sync_request_deadline_check",
+      sql`isfinite(${table.admittedAt}) and ${table.deadline}=${table.admittedAt}+interval '2 seconds'`,
+    ),
+    check(
+      "sync_request_refusal_check",
+      sql`${table.refusal} is null or (${table.completedAt} is not null and jsonb_typeof(${table.refusal})='object' and ${table.refusal} - array['code','field','value'] = '{}'::jsonb and coalesce(${table.refusal}->>'code','') in ('sync.unmask_refused','sync.field_denied','sync.key_masked','policy_tags.lineage_untagged','sync.snapshot_unavailable') and jsonb_typeof(${table.refusal}->'field')='string' and length(${table.refusal}->>'field') <= 256 and jsonb_typeof(${table.refusal}->'value')='string' and length(${table.refusal}->>'value') <= 256)`,
+    ),
+  ],
+);
+
+export const syncGrant = pgTable(
+  "sync_grant",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    requestId: uuid("request_id")
+      .notNull()
+      .unique()
+      .references(() => syncAuthorizationRequest.id),
+    verificationId: uuid("verification_id")
+      .notNull()
+      .references(() => syncVerification.id),
+    auditId: bigint("audit_id", { mode: "number" })
+      .notNull()
+      .unique()
+      .references((): AnyPgColumn => auditEvent.id),
+    principal: text("principal").notNull(),
+    fields: text("fields").array().notNull(),
+    origin: text("origin").notNull(),
+    manifestDigest: text("manifest_digest").notNull(),
+    limits: jsonb("limits").notNull(),
+    // Column to mask the sender applies; a column it does not name is sent
+    // in the clear (sync_masks_valid, migration 0093).
+    masks: jsonb("masks")
+      .notNull()
+      .default(sql`'{}'::jsonb`),
+    issuedAt: timestamp("issued_at", { withTimezone: true }).notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    consumedAt: timestamp("consumed_at", { withTimezone: true }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    releasedAt: timestamp("released_at", { withTimezone: true }),
+  },
+  (table) => [
+    check(
+      "sync_grant_scope_check",
+      sql`${table.principal} ~ '^[a-z][a-z0-9_]{0,62}$' and ${table.manifestDigest} ~ '^[0-9a-f]{64}$' and case when array_ndims(${table.fields})=1 then cardinality(${table.fields}) >= 1 and cardinality(${table.fields}) <= 128 and array_position(${table.fields},null::text) is null and array_position(${table.fields},'') is null and octet_length(${table.fields}::text)<=8192 else false end and ${table.origin} ~ '^https://[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?[.][a-z]{2,63}$'`,
+    ),
+    check(
+      "sync_grant_limits_check",
+      sql`public.sync_limits_valid(${table.limits})`,
+    ),
+    check(
+      "sync_grant_masks_check",
+      sql`public.sync_masks_valid(${table.masks},${table.fields})`,
+    ),
+    check(
+      "sync_grant_expiry_check",
+      sql`isfinite(${table.issuedAt}) and isfinite(${table.expiresAt}) and ${table.expiresAt} > ${table.issuedAt} and ${table.expiresAt} <= ${table.issuedAt}+interval '150 seconds'`,
+    ),
+    check(
+      "sync_grant_consumption_check",
+      sql`(${table.consumedAt} is null or (${table.consumedAt} >= ${table.issuedAt} and ${table.consumedAt} < ${table.expiresAt})) and (${table.releasedAt} is null or (${table.consumedAt} is not null and ${table.releasedAt} >= ${table.consumedAt} and ${table.releasedAt} < ${table.expiresAt}))`,
+    ),
+  ],
+);
+
+export const syncQuota = pgTable(
+  "sync_quota",
+  {
+    invocationRunId: uuid("invocation_run_id")
+      .primaryKey()
+      .references(() => run.id),
+    readGrantId: uuid("read_grant_id")
+      .notNull()
+      .unique()
+      .references(() => syncGrant.id),
+    syncName: text("sync_name").notNull(),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
+    deadline: timestamp("deadline", { withTimezone: true }).notNull(),
+    reservedBytes: integer("reserved_bytes").notNull(),
+    attemptedBytes: integer("attempted_bytes").notNull().default(0),
+    attemptedRequests: integer("attempted_requests").notNull().default(0),
+  },
+  (table) => [
+    index("sync_quota_window_idx").on(table.syncName, table.startedAt),
+    check(
+      "sync_quota_bounds_check",
+      sql`isfinite(${table.startedAt}) and ${table.deadline} > ${table.startedAt} and ${table.deadline} <= ${table.startedAt}+interval '600 seconds' and ${table.reservedBytes} between 0 and 524288 and ${table.attemptedBytes} between 0 and 1048576 and ${table.attemptedRequests} between 0 and 32`,
+    ),
+  ],
+);
+
+/**
+ * The authenticated caller of a manual or preview sync, written only by
+ * sync_enqueue_manual with its job request. requested_by stays display text.
+ */
+export const syncCaller = pgTable(
+  "sync_caller",
+  {
+    jobRequestId: uuid("job_request_id")
+      .primaryKey()
+      .references(() => jobRequest.id),
+    syncName: text("sync_name").notNull(),
+    sourceRunId: uuid("source_run_id")
+      .notNull()
+      .references(() => run.id),
+    mode: text("mode").notNull(),
+    selection: text("selection").notNull(),
+    principalKind: text("principal_kind").notNull(),
+    principalId: text("principal_id").notNull(),
+    via: text("via").notNull(),
+    connection: jsonb("connection").$type<Connection>().notNull(),
+    address: text("address"),
+    invocationRunId: uuid("invocation_run_id").references(() => run.id),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    uniqueIndex("sync_caller_invocation_uidx")
+      .on(table.invocationRunId)
+      .where(sql`${table.invocationRunId} is not null`),
+    check(
+      "sync_caller_binding_check",
+      sql`${table.syncName} ~ '^[a-z][a-z0-9_]{0,62}$' and ${table.mode} in ('run','resume','preview','discard') and ${table.selection} in ('served','named') and ${table.via} in ('browser','api','cli') and octet_length(${table.principalId}) between 1 and 256 and (${table.address} is null or octet_length(${table.address}) <= 64) and (${table.mode} not in ('preview','discard') or ${table.principalKind}='person')`,
+    ),
+    check(
+      "sync_caller_connection_check",
+      sql`octet_length(${table.connection}::text) <= 1024 and coalesce(jsonb_typeof(${table.connection}->'id')='string' and ${table.connection}->>'id'<>'' and case ${table.connection}->>'kind' when 'session' then ${table.principalKind}='person' when 'api_key' then ${table.principalKind}='service_account' when 'oauth' then ${table.principalKind}='person' and jsonb_typeof(${table.connection}->'sessionId')='string' and jsonb_typeof(${table.connection}->'issuedAt')='number' and jsonb_typeof(${table.connection}->'expiresAt')='number' when 'key_pair' then ${table.principalKind}='service_account' and jsonb_typeof(${table.connection}->'expiresAt')='number' else false end,false)`,
+    ),
+    check(
+      "sync_caller_expiry_check",
+      sql`isfinite(${table.createdAt}) and ${table.expiresAt} > ${table.createdAt} and ${table.expiresAt} <= ${table.createdAt}+interval '20 minutes'`,
+    ),
+  ],
+);
+
+/**
+ * Every record type the project declares, written by the migrator at deploy
+ * from the pages catalog. The record_version trigger checks fields against
+ * these declarations (rule 3). A type no longer declared is retired.
+ */
+export const recordType = pgTable(
+  "record_type",
+  {
+    name: text("name").primaryKey(),
+    entity: text("entity"),
+    key: text("key"),
+    attach: jsonb("attach"),
+    fields: jsonb("fields").notNull(),
+    edit: text("edit").notNull(),
+    roles: text("roles")
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    publish: boolean("publish").notNull().default(false),
+    deployedAt: timestamp("deployed_at", { withTimezone: true }).notNull(),
+    retiredAt: timestamp("retired_at", { withTimezone: true }),
+  },
+  (table) => [
+    check(
+      "record_type_edit_check",
+      sql`${table.edit} in ('own','role','none','owner')`,
+    ),
+    check(
+      "record_type_target_check",
+      sql`(${table.key} is null) <> (${table.attach} is null) and (${table.entity} is null) = (${table.key} is null)`,
+    ),
+    check(
+      "record_type_fields_check",
+      sql`jsonb_typeof(${table.fields}) = 'array'`,
+    ),
+  ],
+);
+
+/** One record of a declared type and what it is attached to. Its fields are versions. */
+export const record = pgTable(
+  "record",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    type: text("type")
+      .notNull()
+      .references(() => recordType.name),
+    entityKey: text("entity_key"),
+    attachMetric: text("attach_metric"),
+    attachFrom: date("attach_from"),
+    attachTo: date("attach_to"),
+    /** The grain of a period record: attach_from and attach_to are its first and last day. */
+    attachGrain: text("attach_grain"),
+    narrow: jsonb("narrow")
+      .notNull()
+      .default(sql`'{}'::jsonb`),
+    createdBy: text("created_by").notNull(),
+    createdByKind: text("created_by_kind").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index("record_type_entity_key_idx").on(table.type, table.entityKey),
+    index("record_type_attach_idx").on(
+      table.type,
+      table.attachMetric,
+      table.attachFrom,
+    ),
+    check(
+      "record_grain_check",
+      sql`${table.attachGrain} in ('day','week','month','quarter','year')`,
+    ),
+    check(
+      "record_bounds_check",
+      sql`length(${table.entityKey}) <= 1024 and length(${table.attachMetric}) <= 256 and jsonb_typeof(${table.narrow}) = 'object' and octet_length(${table.narrow}::text) <= 4096 and length(${table.createdBy}) between 1 and 256 and ${table.createdByKind} in ('person','service_account')`,
+    ),
+  ],
+);
+
+/** Every version of a record. The current one has the highest version. */
+export const recordVersion = pgTable(
+  "record_version",
+  {
+    recordId: uuid("record_id")
+      .notNull()
+      .references(() => record.id),
+    version: integer("version").notNull(),
+    fields: jsonb("fields").notNull(),
+    hidden: boolean("hidden").notNull().default(false),
+    author: text("author").notNull(),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.recordId, table.version] }),
+    check(
+      "record_version_bounds_check",
+      sql`${table.version} >= 1 and octet_length(${table.fields}::text) <= 65536 and length(${table.author}) between 1 and 256`,
+    ),
+  ],
+);
+
+// The grant migration owns the security barrier and the filtered projection.
+export const recordPublished = pgView("record_published", {
+  id: uuid("id").notNull(),
+  type: text("type").notNull(),
+  entityKey: text("entity_key"),
+  fields: jsonb("fields").notNull(),
+  author: text("author").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull(),
+  attachMetric: text("attach_metric"),
+  periodStart: date("period_start"),
+  periodEnd: date("period_end"),
+  grain: text("grain"),
+  splitDimension: text("split_dimension"),
+  splitValue: text("split_value"),
+}).existing();
+
+export const pagePreview = pgTable(
+  "page_preview",
+  {
+    pagePath: text("page_path").notNull(),
+    role: text("role").notNull(),
+    theme: text("theme").notNull(),
+    png: bytea("png").notNull(),
+    catalogDatasets: text("catalog_datasets").array(),
+    sha256: text("sha256").notNull(),
+    renderedAt: timestamp("rendered_at", { withTimezone: true }).notNull(),
+    runId: uuid("run_id")
+      .notNull()
+      .references(() => run.id),
+  },
+  (table) => [
+    primaryKey({ columns: [table.pagePath, table.role, table.theme] }),
+    check(
+      "page_preview_catalog_datasets_check",
+      sql`cardinality(${table.catalogDatasets})<=4096 and octet_length(${table.catalogDatasets}::text)<=262144`,
+    ),
+    check("page_preview_theme_check", sql`${table.theme} in ('light', 'dark')`),
+    check(
+      "page_preview_path_check",
+      sql`${table.pagePath} <> '' and strpos(${table.pagePath}, '..') = 0 and ${table.pagePath} !~ '[\\\\\\x01-\\x1f\\x7f-\\u009f]' and ${table.pagePath} !~ '(^|/)[.]?(/|$)'`,
+    ),
+    check("page_preview_role_check", sql`${table.role} ~ '^[a-z][a-z0-9_]*$'`),
+    check("page_preview_sha256_check", sql`${table.sha256} ~ '^[0-9a-f]{64}$'`),
+    check(
+      "page_preview_digest_check",
+      sql`${table.sha256} = encode(sha256(${table.png}), 'hex')`,
+    ),
+    check(
+      "page_preview_signature_check",
+      sql`substring(${table.png} from 1 for 8) = decode('89504e470d0a1a0a', 'hex')`,
+    ),
+    check(
+      "page_preview_rendered_at_check",
+      sql`isfinite(${table.renderedAt}) and ${table.renderedAt} >= timestamptz '0001-01-01 00:00:00+00' and ${table.renderedAt} <= now() + interval '1 hour'`,
+    ),
+    check(
+      "page_preview_size_check",
+      sql`octet_length(${table.png}) <= ${REPORT_PREVIEW_MAX_BYTES}`.inlineParams(),
+    ),
+  ],
+);
+export const pagePreviewCatalogScope = pgTable(
+  "page_preview_catalog_scope",
+  {
+    tokenDigest: bytea("token_digest").primaryKey(),
+    catalogDatasets: text("catalog_datasets").array().notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    check(
+      "page_preview_catalog_scope_digest_check",
+      sql`octet_length(${table.tokenDigest})=32`,
+    ),
+    check(
+      "page_preview_catalog_scope_datasets_check",
+      sql`cardinality(${table.catalogDatasets})<=4096 and octet_length(${table.catalogDatasets}::text)<=262144`,
+    ),
+    index("page_preview_catalog_scope_expiry").on(table.expiresAt),
+  ],
+);
+export const metricOwner = pgTable(
+  "metric_owner",
+  {
+    metricKey: text("metric_key").primaryKey(),
+    email: text("email").notNull(),
+    assignedBy: text("assigned_by").notNull(),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+    revision: bigint("revision", { mode: "bigint" })
+      .notNull()
+      .default(sql`1`),
+  },
+  (table) => [
+    check(
+      "metric_owner_key_check",
+      sql`length(${table.metricKey}) <= 200 and ${table.metricKey} ~ '^[A-Za-z0-9_.-]{1,128}[.][A-Za-z0-9_.-]{1,128}$'`,
+    ),
+    check(
+      "metric_owner_email_check",
+      sql`${table.email} = public.access_fold(${table.email}) and public.access_valid_matcher(${table.email},null,null)`,
+    ),
+    check("metric_owner_revision_check", sql`${table.revision} > 0`),
+  ],
+);
+
+export const metricFollower = pgTable(
+  "metric_follower",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    metricKey: text("metric_key").notNull(),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.metricKey] }),
+    check(
+      "metric_follower_key_check",
+      sql`length(${table.metricKey}) <= 200 and ${table.metricKey} ~ '^[A-Za-z0-9_.-]{1,128}[.][A-Za-z0-9_.-]{1,128}$'`,
+    ),
+  ],
+);
+
+export const personTitle = pgTable(
+  "person_title",
+  {
+    email: text("email").primaryKey(),
+    title: text("title").notNull(),
+    setBy: text("set_by").notNull(),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+    revision: bigint("revision", { mode: "bigint" })
+      .notNull()
+      .default(sql`1`),
+  },
+  (table) => [
+    check(
+      "person_title_email_check",
+      sql`${table.email} = public.access_fold(${table.email}) and public.access_valid_matcher(${table.email},null,null)`,
+    ),
+    check(
+      "person_title_title_check",
+      sql`public.curation_valid_heading(${table.title})`,
+    ),
+    check("person_title_revision_check", sql`${table.revision} > 0`),
+  ],
+);
+
+export const personalAlertRule = pgTable(
+  "personal_alert_rule",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    label: text("label").notNull(),
+    metric: text("metric").notNull(),
+    condition: jsonb("condition").notNull(),
+    grain: text("grain").notNull(),
+    severity: text("severity").notNull(),
+    enabled: boolean("enabled").notNull().default(true),
+    revision: uuid("revision").notNull().defaultRandom(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index("personal_alert_rule_owner").on(table.userId),
+    check(
+      "personal_alert_rule_label",
+      sql`char_length(${table.label}) >= 1 and char_length(${table.label}) <= 120 and btrim(${table.label})=${table.label} and ${table.label} !~ '[[:cntrl:]]'`,
+    ),
+    check(
+      "personal_alert_rule_metric",
+      sql`${table.metric} ~ '^[A-Za-z_][A-Za-z0-9_]*[.][A-Za-z_][A-Za-z0-9_]*$' and octet_length(${table.metric})<=256`,
+    ),
+    check(
+      "personal_alert_rule_grain",
+      sql`${table.grain} in ('day','week','month')`,
+    ),
+    check(
+      "personal_alert_rule_severity",
+      sql`${table.severity} in ('info','warning','critical')`,
+    ),
+    check(
+      "personal_alert_rule_condition",
+      sql`octet_length(${table.condition}::text)<=256 and (
+      (jsonb_typeof(${table.condition}->'above')='number' and ${table.condition}=jsonb_build_object('above',${table.condition}->'above')) or
+      (jsonb_typeof(${table.condition}->'below')='number' and ${table.condition}=jsonb_build_object('below',${table.condition}->'below')) or
+      (jsonb_typeof(${table.condition}->'change')='string' and ${table.condition}->>'change' ~ '^[+±-][0-9]+([.][0-9]+)?%$' and
+      ${table.condition}->>'against' in ('prior_period','prior_year') and
+      ${table.condition}=jsonb_build_object('change',${table.condition}->'change','against',${table.condition}->'against'))
+    ) is true`,
+    ),
+  ],
+);
+
+/**
+ * A person's saved filters of one dashboard page, under a name. Only the owner
+ * lists or deletes it; the constraints are the only validator of a view.
+ */
+export const savedView = pgTable(
+  "saved_view",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    pagePath: text("page_path").notNull(),
+    name: text("name").notNull(),
+    searchParams: jsonb("search_params").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    unique("saved_view_owner_page_name").on(
+      table.userId,
+      table.pagePath,
+      table.name,
+    ),
+    check(
+      "saved_view_name",
+      sql`char_length(${table.name}) >= 1 and char_length(${table.name}) <= 60 and btrim(${table.name})=${table.name} and ${table.name} !~ '[[:cntrl:]]'`,
+    ),
+    check(
+      "saved_view_page_path",
+      sql`char_length(${table.pagePath}) >= 1 and char_length(${table.pagePath}) <= 512 and ${table.pagePath} !~ '[[:cntrl:]\\\\]' and ('/'||${table.pagePath}||'/') !~ '/([.]{1,2})?/'`,
+    ),
+    check(
+      "saved_view_search_params",
+      sql`jsonb_typeof(${table.searchParams})='object' and octet_length(${table.searchParams}::text)<=4096 and jsonb_path_exists(${table.searchParams},'strict $.*?(@.type() != "string" && @.type() != "array")'::jsonpath,'{}',true) is false and jsonb_path_exists(${table.searchParams},'strict $.*?(@.type() == "array")[*]?(@.type() != "string")'::jsonpath,'{}',true) is false`,
+    ),
+  ],
+);
+
+export const teamAlertRule = pgTable(
+  "team_alert_rule",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    role: text("role").notNull(),
+    createdBy: text("created_by").notNull(),
+    updatedBy: text("updated_by").notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    label: text("label").notNull(),
+    metric: text("metric").notNull(),
+    condition: jsonb("condition").notNull(),
+    grain: text("grain").notNull(),
+    severity: text("severity").notNull(),
+    enabled: boolean("enabled").notNull().default(true),
+    revision: uuid("revision").notNull().defaultRandom(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index("team_alert_rule_role").on(table.role),
+    check("team_alert_rule_role", sql`${table.role} ~ '^[a-z][a-z0-9_]*$'`),
+    check(
+      "team_alert_rule_label",
+      sql`char_length(${table.label}) >= 1 and char_length(${table.label}) <= 120 and btrim(${table.label})=${table.label} and ${table.label} !~ '[[:cntrl:]]'`,
+    ),
+    check(
+      "team_alert_rule_metric",
+      sql`${table.metric} ~ '^[A-Za-z_][A-Za-z0-9_]*[.][A-Za-z_][A-Za-z0-9_]*$' and octet_length(${table.metric})<=256`,
+    ),
+    check(
+      "team_alert_rule_grain",
+      sql`${table.grain} in ('day','week','month')`,
+    ),
+    check(
+      "team_alert_rule_severity",
+      sql`${table.severity} in ('info','warning','critical')`,
+    ),
+    check(
+      "team_alert_rule_condition",
+      sql`octet_length(${table.condition}::text)<=256 and (
+      (jsonb_typeof(${table.condition}->'above')='number' and ${table.condition}=jsonb_build_object('above',${table.condition}->'above')) or
+      (jsonb_typeof(${table.condition}->'below')='number' and ${table.condition}=jsonb_build_object('below',${table.condition}->'below')) or
+      (jsonb_typeof(${table.condition}->'change')='string' and ${table.condition}->>'change' ~ '^[+±-][0-9]+([.][0-9]+)?%$' and
+      ${table.condition}->>'against' in ('prior_period','prior_year') and
+      ${table.condition}=jsonb_build_object('change',${table.condition}->'change','against',${table.condition}->'against'))
+    ) is true`,
+    ),
+  ],
+);
+
+export const teamAlertEditorSet = pgTable(
+  "team_alert_editor_set",
+  {
+    role: text("role").primaryKey(),
+    revision: bigint("revision", { mode: "bigint" })
+      .notNull()
+      .default(sql`1`),
+    updatedBy: text("updated_by").notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    check(
+      "team_alert_editor_set_role",
+      sql`${table.role} ~ '^[a-z][a-z0-9_]*$'`,
+    ),
+    check("team_alert_editor_set_revision", sql`${table.revision}>0`),
+  ],
+);
+export const teamAlertEditor = pgTable(
+  "team_alert_editor",
+  {
+    role: text("role").notNull(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    addedBy: text("added_by").notNull(),
+    addedAt: timestamp("added_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.role, table.userId] }),
+    check("team_alert_editor_role", sql`${table.role} ~ '^[a-z][a-z0-9_]*$'`),
+  ],
+);
+export const teamAlertMute = pgTable(
+  "team_alert_mute",
+  {
+    ruleId: uuid("rule_id")
+      .notNull()
+      .references(() => teamAlertRule.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    mutedAt: timestamp("muted_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [primaryKey({ columns: [table.ruleId, table.userId] })],
+);
+export const teamAlertChange = pgTable(
+  "team_alert_change",
+  {
+    id: bigint("id", { mode: "bigint" })
+      .primaryKey()
+      .generatedAlwaysAsIdentity(),
+    ruleId: uuid("rule_id").notNull(),
+    role: text("role").notNull(),
+    actor: text("actor").notNull(),
+    action: text("action").notNull(),
+    before: jsonb("before"),
+    after: jsonb("after"),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("team_alert_change_rule").on(table.ruleId, table.id),
+    check(
+      "team_alert_change_action",
+      sql`${table.action} in ('create','update','pause','resume','delete')`,
+    ),
+    check(
+      "team_alert_change_snapshots",
+      sql`(${table.before} is null or octet_length(${table.before}::text)<=2048) and (${table.after} is null or octet_length(${table.after}::text)<=2048)`,
+    ),
+  ],
+);
+
+/**
+ * The one rule a saved, pinned, asked-about or counted target follows, per
+ * kind: a qualified metric name, a page path, a report path, or a catalog
+ * name (dataset, dbt model, term, source) without its `kind:` prefix. A view
+ * pin's target is its saved view's id. Inlined into every CHECK that names a
+ * target, and into usage_rollup's filter, so restore needs no extra function.
+ */
+function resourceTargetCheck(kind: AnyPgColumn, target: AnyPgColumn): SQL {
+  return sql`char_length(${target}) >= 1 and char_length(${target}) <= 1024 and ${target} !~ '[[:cntrl:]\\\\]' and case ${kind}
+    when 'metric' then char_length(${target}) <= 200 and ${target} ~ '^[A-Za-z0-9_.-]{1,128}[.][A-Za-z0-9_.-]{1,128}$'
+    when 'page' then ${target} !~ '(^|/)([.]{1,2})?(/|$)'
+    when 'report' then ${target} like '%.html' and strpos(${target}, '..') = 0 and ${target} !~ '(^|/)[.]?(/|$)'
+    when 'dataset' then ${target} ~ '^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$'
+    when 'model' then ${target} ~ '^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$'
+    when 'term' then ${target} ~ '^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$'
+    when 'source' then ${target} ~ '^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$'
+    when 'view' then ${target} ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+    else false end`;
+}
+
+/**
+ * A person's pins on their home (docs/specs/2026-11-30-catalog-filters-and-home.md,
+ * H2). The deferrable pin_position_key, the pin_limit cap and the
+ * pin_view_owner rule are in 0103's hand-written SQL.
+ */
+export const pin = pgTable(
+  "pin",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(),
+    target: text("target").notNull(),
+    position: integer("position").notNull(),
+    savedViewId: uuid("saved_view_id").references(() => savedView.id, {
+      onDelete: "cascade",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    primaryKey({
+      name: "pin_pkey",
+      columns: [table.userId, table.kind, table.target],
+    }),
+    check(
+      "pin_kind_check",
+      sql`${table.kind} in ('metric','page','report','dataset','model','term','source','view')`,
+    ),
+    check("pin_target_check", resourceTargetCheck(table.kind, table.target)),
+    check("pin_position_check", sql`${table.position} >= 0`),
+    check(
+      "pin_view_check",
+      sql`(${table.kind} = 'view') = (${table.savedViewId} is not null) and (${table.savedViewId} is null or ${table.target} = ${table.savedViewId}::text)`,
+    ),
+    index("pin_saved_view_idx")
+      .on(table.savedViewId)
+      .where(sql`${table.savedViewId} is not null`),
+  ],
+);
+
+/**
+ * What a person last opened, for the home's Recent (home spec H3): one row
+ * per target, moved to now on each visit. The SPA records a visit when a
+ * resource page settles; reads, previews, MCP and impersonation never write
+ * one. The recent_visit_trim trigger in 0110's hand-written SQL keeps each
+ * person's newest 30.
+ */
+export const recentVisit = pgTable(
+  "recent_visit",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(),
+    target: text("target").notNull(),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({
+      name: "recent_visit_pkey",
+      columns: [table.userId, table.kind, table.target],
+    }),
+    check(
+      "recent_visit_kind_check",
+      sql`${table.kind} in ('metric','page','report','dataset','model','term','source')`,
+    ),
+    check(
+      "recent_visit_target_check",
+      resourceTargetCheck(table.kind, table.target),
+    ),
+    index("recent_visit_user_at_idx").on(table.userId, table.at),
+  ],
+);
+
+/**
+ * A person's choices for their home (home spec H1): which kinds Needs
+ * attention holds. One row per person; no row means the default.
+ */
+export const homePreference = pgTable(
+  "home_preference",
+  {
+    userId: text("user_id")
+      .primaryKey()
+      .references(() => user.id, { onDelete: "cascade" }),
+    attention: text("attention")
+      .array()
+      .notNull()
+      .default(sql`'{alerts,data_health}'::text[]`),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    check(
+      "home_preference_attention_check",
+      sql`${table.attention} <@ array['alerts','data_health','no_description','budget_missing']::text[] and cardinality(${table.attention}) <= 4 and array_position(${table.attention}, null) is null`,
+    ),
+  ],
+);
+
+/**
+ * A person's folders of saved things, three deep. Names are unique within a
+ * parent, the top level included. Deleting a folder that still holds folders
+ * or items is refused: the service moves them to its parent first.
+ */
+export const savedFolder = pgTable(
+  "saved_folder",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    parentId: uuid("parent_id").references((): AnyPgColumn => savedFolder.id, {
+      onDelete: "restrict",
+    }),
+    name: text("name").notNull(),
+    position: integer("position").notNull().default(0),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    unique("saved_folder_name_key")
+      .on(table.userId, table.parentId, table.name)
+      .nullsNotDistinct(),
+    check(
+      "saved_folder_name_check",
+      sql`char_length(${table.name}) >= 1 and char_length(${table.name}) <= 60 and btrim(${table.name})=${table.name} and ${table.name} !~ '[[:cntrl:]]'`,
+    ),
+    check("saved_folder_position_check", sql`${table.position} >= 0`),
+    index("saved_folder_parent_idx").on(table.parentId),
+  ],
+);
+
+/** One saved thing of a person, at the top level or in one of their folders. */
+export const savedItem = pgTable(
+  "saved_item",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(),
+    target: text("target").notNull(),
+    folderId: uuid("folder_id").references(() => savedFolder.id, {
+      onDelete: "restrict",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    primaryKey({
+      name: "saved_item_pkey",
+      columns: [table.userId, table.kind, table.target],
+    }),
+    check(
+      "saved_item_kind_check",
+      sql`${table.kind} in ('metric','page','report','dataset','model','term','source')`,
+    ),
+    check(
+      "saved_item_target_check",
+      resourceTargetCheck(table.kind, table.target),
+    ),
+    index("saved_item_folder_idx").on(table.folderId),
+  ],
+);
+
+/**
+ * A question on one resource, routed to a person, a team or the admins.
+ * status follows the answers through the answer_status trigger; the api
+ * holds no UPDATE on it.
+ */
+export const question = pgTable(
+  "question",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    resourceKind: text("resource_kind").notNull(),
+    resourceKey: text("resource_key").notNull(),
+    title: text("title").notNull(),
+    body: text("body"),
+    askedBy: text("asked_by").references(() => user.id, {
+      onDelete: "set null",
+    }),
+    askedVia: text("asked_via").notNull(),
+    askedClient: text("asked_client"),
+    assigneeKind: text("assignee_kind").notNull(),
+    assignee: text("assignee"),
+    status: text("status").notNull().default("open"),
+    docsState: text("docs_state").notNull().default("none"),
+    docsClosedBy: text("docs_closed_by"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    check(
+      "question_resource_kind_check",
+      sql`${table.resourceKind} in ('metric','dataset','page','report')`,
+    ),
+    check(
+      "question_resource_key_check",
+      resourceTargetCheck(table.resourceKind, table.resourceKey),
+    ),
+    check(
+      "question_title_check",
+      sql`char_length(${table.title}) >= 1 and char_length(${table.title}) <= 200 and btrim(${table.title})=${table.title} and ${table.title} !~ '[[:cntrl:]\\u202a-\\u202e\\u2066-\\u2069]'`,
+    ),
+    check(
+      "question_body_check",
+      sql`${table.body} is null or (char_length(${table.body}) >= 1 and char_length(${table.body}) <= 10000 and translate(${table.body}, chr(10) || chr(9), '') !~ '[[:cntrl:]\\u0080-\\u009f\\u202a-\\u202e\\u2066-\\u2069]')`,
+    ),
+    check(
+      "question_asked_via_check",
+      sql`${table.askedVia} in ('web','mcp','cli','api')`,
+    ),
+    check(
+      "question_asked_client_check",
+      sql`${table.askedClient} is null or (${table.askedVia} = 'mcp' and char_length(${table.askedClient}) >= 1 and char_length(${table.askedClient}) <= 80 and btrim(${table.askedClient})=${table.askedClient} and ${table.askedClient} !~ '[[:cntrl:]]')`,
+    ),
+    check(
+      "question_assignee_check",
+      sql`case ${table.assigneeKind}
+    when 'person' then ${table.assignee} is not null and char_length(${table.assignee}) >= 1 and char_length(${table.assignee}) <= 128 and ${table.assignee} !~ '[[:cntrl:][:space:]]'
+    when 'team' then ${table.assignee} is not null and ${table.assignee} ~ '^[a-z][a-z0-9_]{0,62}$'
+    when 'admins' then ${table.assignee} is null
+    else false end`,
+    ),
+    check(
+      "question_status_check",
+      sql`${table.status} in ('open','answered','verified')`,
+    ),
+    check(
+      "question_docs_state_check",
+      sql`${table.docsState} in ('none','requested','closed')`,
+    ),
+    check(
+      "question_docs_closed_by_check",
+      sql`(${table.docsState} = 'closed') = (${table.docsClosedBy} is not null) and (${table.docsClosedBy} is null or ${table.docsClosedBy} ~ '^commit:[0-9a-f]{7,64}$' or (${table.docsClosedBy} !~ '^commit:' and char_length(${table.docsClosedBy}) >= 1 and char_length(${table.docsClosedBy}) <= 128 and ${table.docsClosedBy} !~ '[[:cntrl:][:space:]]'))`,
+    ),
+    index("question_resource_idx").on(
+      table.resourceKind,
+      table.resourceKey,
+      table.createdAt,
+    ),
+    index("question_asked_by_idx").on(table.askedBy, table.createdAt),
+    index("question_assignee_idx").on(
+      table.assigneeKind,
+      table.assignee,
+      table.status,
+    ),
+    index("question_status_idx").on(table.status, table.createdAt),
+  ],
+);
+
+/** An answer to a question; at most one per question is the verified one. */
+export const answer = pgTable(
+  "answer",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    questionId: uuid("question_id")
+      .notNull()
+      .references(() => question.id, { onDelete: "cascade" }),
+    author: text("author").references(() => user.id, { onDelete: "set null" }),
+    body: text("body").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    editedAt: timestamp("edited_at", { withTimezone: true }),
+    verifiedAt: timestamp("verified_at", { withTimezone: true }),
+    verifiedBy: text("verified_by").references(() => user.id, {
+      onDelete: "set null",
+    }),
+  },
+  (table) => [
+    check(
+      "answer_body_check",
+      sql`char_length(${table.body}) >= 1 and char_length(${table.body}) <= 10000 and translate(${table.body}, chr(10) || chr(9), '') !~ '[[:cntrl:]\\u0080-\\u009f\\u202a-\\u202e\\u2066-\\u2069]'`,
+    ),
+    check(
+      "answer_verified_check",
+      sql`${table.verifiedBy} is null or ${table.verifiedAt} is not null`,
+    ),
+    index("answer_question_idx").on(table.questionId, table.createdAt),
+    uniqueIndex("answer_verified_uidx")
+      .on(table.questionId)
+      .where(sql`${table.verifiedAt} is not null`),
+  ],
+);
+
+const USAGE_KINDS = sql.raw(
+  `'metric','dataset','model','source','page','report'`,
+);
+const USAGE_DOORS = sql.raw(`'web','mcp','api','report','sync'`);
+
+/**
+ * Who read what, per day and door, rolled up from audit_event by
+ * usage_rollup() and kept 90 days for distinct counts. principal_id is never
+ * returned by any route or tool.
+ */
+export const usageRead = pgTable(
+  "usage_read",
+  {
+    day: date("day").notNull(),
+    resourceKind: text("resource_kind").notNull(),
+    resourceKey: text("resource_key").notNull(),
+    principalKind: text("principal_kind").notNull(),
+    principalId: text("principal_id").notNull(),
+    door: text("door").notNull(),
+    team: text("team"),
+    reads: integer("reads").notNull(),
+  },
+  (table) => [
+    primaryKey({
+      name: "usage_read_pkey",
+      columns: [
+        table.day,
+        table.resourceKind,
+        table.resourceKey,
+        table.principalKind,
+        table.principalId,
+        table.door,
+      ],
+    }),
+    check(
+      "usage_read_resource_kind_check",
+      sql`${table.resourceKind} in (${USAGE_KINDS})`,
+    ),
+    check(
+      "usage_read_resource_key_check",
+      resourceTargetCheck(table.resourceKind, table.resourceKey),
+    ),
+    check(
+      "usage_read_principal_kind_check",
+      sql`${table.principalKind} in ('person','agent')`,
+    ),
+    check(
+      "usage_read_principal_id_check",
+      sql`char_length(${table.principalId}) >= 1 and char_length(${table.principalId}) <= 200`,
+    ),
+    check("usage_read_door_check", sql`${table.door} in (${USAGE_DOORS})`),
+    check(
+      "usage_read_team_check",
+      sql`${table.team} is null or ${table.team} ~ '^[a-z][a-z0-9_]*$'`,
+    ),
+    check("usage_read_reads_check", sql`${table.reads} > 0`),
+    index("usage_read_resource_idx").on(
+      table.resourceKind,
+      table.resourceKey,
+      table.day,
+    ),
+  ],
+);
+
+/** Distinct people, agents and reads per resource, day and door; kept 400 days. */
+export const usageDay = pgTable(
+  "usage_day",
+  {
+    day: date("day").notNull(),
+    resourceKind: text("resource_kind").notNull(),
+    resourceKey: text("resource_key").notNull(),
+    door: text("door").notNull(),
+    people: integer("people").notNull(),
+    agents: integer("agents").notNull(),
+    reads: integer("reads").notNull(),
+  },
+  (table) => [
+    primaryKey({
+      name: "usage_day_pkey",
+      columns: [table.day, table.resourceKind, table.resourceKey, table.door],
+    }),
+    check(
+      "usage_day_resource_kind_check",
+      sql`${table.resourceKind} in (${USAGE_KINDS})`,
+    ),
+    check(
+      "usage_day_resource_key_check",
+      resourceTargetCheck(table.resourceKind, table.resourceKey),
+    ),
+    check("usage_day_door_check", sql`${table.door} in (${USAGE_DOORS})`),
+    check(
+      "usage_day_counts_check",
+      sql`${table.people} >= 0 and ${table.agents} >= 0 and ${table.reads} > 0`,
+    ),
+    index("usage_day_resource_idx").on(
+      table.resourceKind,
+      table.resourceKey,
+      table.day,
+    ),
+  ],
+);
+
+/** usage_rollup()'s one-row watermark; only that function writes it. */
+export const usageRollupState = pgTable(
+  "usage_rollup_state",
+  {
+    id: boolean("id").primaryKey().default(true),
+    lastAuditId: bigint("last_audit_id", { mode: "number" })
+      .notNull()
+      .default(0),
+    rolledAt: timestamp("rolled_at", { withTimezone: true }),
+  },
+  (table) => [
+    check("usage_rollup_state_id_check", sql`${table.id}`),
+    check(
+      "usage_rollup_state_last_audit_id_check",
+      sql`${table.lastAuditId} >= 0`,
+    ),
+  ],
+);
+
+/**
+ * Searches that found nothing, per day, normalized query and door. No person
+ * column; only the admin adoption service reads it. Kept 90 days.
+ */
+export const searchMiss = pgTable(
+  "search_miss",
+  {
+    day: date("day").notNull(),
+    query: text("query").notNull(),
+    door: text("door").notNull(),
+    count: integer("count").notNull(),
+  },
+  (table) => [
+    primaryKey({
+      name: "search_miss_pkey",
+      columns: [table.day, table.query, table.door],
+    }),
+    check(
+      "search_miss_query_check",
+      sql`char_length(${table.query}) >= 1 and char_length(${table.query}) <= 80 and ${table.query} = regexp_replace(lower(btrim(${table.query})), '[[:space:]]+', ' ', 'g') and ${table.query} !~ '[[:cntrl:]]'`,
+    ),
+    check("search_miss_door_check", sql`${table.door} in ('web','mcp','api')`),
+    check("search_miss_count_check", sql`${table.count} > 0`),
+  ],
+);
+
+export const alertCheck = pgTable(
+  "alert_check",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    runId: uuid("run_id")
+      .unique()
+      .references(() => run.id, { onDelete: "cascade" }),
+    personalRuleId: uuid("personal_rule_id")
+      .unique()
+      .references(() => personalAlertRule.id, { onDelete: "cascade" }),
+    teamRuleId: uuid("team_rule_id")
+      .unique()
+      .references(() => teamAlertRule.id, { onDelete: "cascade" }),
+    datasets: text("datasets").array().notNull(),
+    requestedAt: timestamp("requested_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    status: text("status").notNull().default("pending"),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    evaluated: integer("evaluated").notNull().default(0),
+    failures: integer("failures").notNull().default(0),
+  },
+  (table) => [
+    check(
+      "alert_check_source",
+      sql`num_nonnulls(${table.runId},${table.personalRuleId},${table.teamRuleId})=1`,
+    ),
+    check(
+      "alert_check_status",
+      sql`${table.status} in ('pending','passed','failed')`,
+    ),
+    check(
+      "alert_check_finished",
+      sql`(${table.status}='pending') = (${table.finishedAt} is null)`,
+    ),
+    check(
+      "alert_check_counts",
+      sql`${table.evaluated}>=0 and ${table.failures}>=0`,
+    ),
+    check(
+      "alert_check_datasets",
+      sql`cardinality(${table.datasets}) <= 1000 and array_position(${table.datasets},null) is null`,
+    ),
+  ],
+);
+export const alertFollowUp = pgTable(
+  "alert_follow_up",
+  {
+    rule: text("rule").notNull(),
+    period: date("period").notNull(),
+    group: jsonb("group").notNull(),
+    recordId: uuid("record_id")
+      .notNull()
+      .references(() => record.id),
+    annotationId: uuid("annotation_id").references(() => record.id),
+  },
+  (table) => [primaryKey({ columns: [table.rule, table.period, table.group] })],
+);
+export const notification = pgTable(
+  "notification",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    recipientUserId: text("recipient_user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    /** `alert`, or `question` for an event on a question (docs/decisions/saved_usage_questions.md). */
+    kind: text("kind").notNull().default("alert"),
+    rule: text("rule").notNull(),
+    severity: text("severity"),
+    metric: text("metric"),
+    period: date("period"),
+    group: jsonb("group").notNull(),
+    value: numeric("value"),
+    change: numeric("change"),
+    withheld: boolean("withheld").notNull(),
+    link: text("link").notNull(),
+    followUp: uuid("follow_up").references(() => record.id),
+    catalogSyncId: uuid("catalog_sync_id"),
+    semanticSourceDigest: text("semantic_source_digest"),
+    personalRuleId: uuid("personal_rule_id"),
+    teamRuleId: uuid("team_rule_id"),
+    teamAlertLabel: text("team_alert_label"),
+    teamAlertRevision: uuid("team_alert_revision"),
+    teamRole: text("team_role"),
+    personalAlertLabel: text("personal_alert_label"),
+    personalAlertRevision: uuid("personal_alert_revision"),
+    /** The policy tags the notification shows in the clear, decided again on every read. */
+    unmaskedTags: text("unmasked_tags")
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    inboxVisible: boolean("inbox_visible").notNull().default(true),
+    questionId: uuid("question_id").references(() => question.id, {
+      onDelete: "cascade",
+    }),
+    questionEvent: text("question_event"),
+    /** The resource's label when the event happened, never the question or answer body. */
+    questionLabel: text("question_label"),
+    /** Who the question went to, as its page names them. */
+    questionRoutedTo: text("question_routed_to"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    readAt: timestamp("read_at", { withTimezone: true }),
+  },
+  (table) => [
+    check(
+      "notification_kind",
+      sql`(${table.kind}='alert' and ${table.severity} is not null and ${table.metric} is not null and ${table.period} is not null
+      and ${table.questionId} is null and ${table.questionEvent} is null and ${table.questionLabel} is null and ${table.questionRoutedTo} is null)
+      or (${table.kind}='question' and ${table.questionId} is not null and ${table.questionEvent} in ('asked','answered','verified')
+      and ${table.rule}='question:'||${table.questionEvent} and ${table.severity} is null and ${table.metric} is null and ${table.period} is null
+      and ${table.value} is null and ${table.change} is null and ${table.group}='{}'::jsonb and not ${table.withheld} and ${table.followUp} is null
+      and ${table.catalogSyncId} is null and ${table.semanticSourceDigest} is null and ${table.personalRuleId} is null
+      and cardinality(${table.unmaskedTags})=0
+      and char_length(${table.questionLabel}) >= 1 and char_length(${table.questionLabel}) <= 200 and ${table.questionLabel} !~ '[[:cntrl:]]'
+      and char_length(${table.questionRoutedTo}) >= 1 and char_length(${table.questionRoutedTo}) <= 200 and ${table.questionRoutedTo} !~ '[[:cntrl:]]')`,
+    ),
+    index("notification_question_idx").on(table.questionId),
+    unique("notification_once").on(
+      table.recipientUserId,
+      table.rule,
+      table.period,
+      table.group,
+    ),
+    check(
+      "notification_team_scope",
+      sql`(${table.teamRuleId} is null and ${table.teamAlertLabel} is null and ${table.teamAlertRevision} is null and ${table.teamRole} is null) or (${table.teamRuleId} is not null and ${table.teamAlertLabel} is not null and ${table.teamAlertRevision} is not null and ${table.teamRole} is not null and ${table.personalRuleId} is null and ${table.rule}='team_'||replace(${table.teamRuleId}::text,'-','') and char_length(${table.teamAlertLabel}) >= 1 and char_length(${table.teamAlertLabel}) <= 120 and ${table.followUp} is null)`,
+    ),
+    check(
+      "notification_personal_scope",
+      sql`(${table.personalRuleId} is null and ${table.personalAlertLabel} is null and ${table.personalAlertRevision} is null) or (
+      ${table.personalRuleId} is not null and ${table.personalAlertLabel} is not null and ${table.personalAlertRevision} is not null and
+      ${table.rule}='personal_'||replace(${table.personalRuleId}::text,'-','') and
+      char_length(${table.personalAlertLabel}) between 1 and 120 and ${table.followUp} is null)`,
+    ),
+    check(
+      "notification_source_proof",
+      sql`${table.catalogSyncId} is null or (${table.semanticSourceDigest} is not null and ${table.semanticSourceDigest} ~ '^[a-f0-9]{64}$')`,
+    ),
+    check(
+      "notification_severity",
+      sql`${table.severity} in ('info','warning','critical')`,
+    ),
+    check(
+      "notification_group",
+      sql`jsonb_typeof(${table.group})='object' and octet_length(${table.group}::text)<=65536`,
+    ),
+    check(
+      "notification_withheld",
+      sql`not ${table.withheld} or (${table.value} is null and ${table.change} is null and ${table.group}='{}'::jsonb and ${table.followUp} is null)`,
+    ),
+    check(
+      "notification_link",
+      sql`(${table.kind}='alert' and ${table.link} ~ '^/catalog/metrics/[A-Za-z0-9_]+/[A-Za-z0-9_]+$') or (${table.kind}='question' and ${table.link}='/questions/'||${table.questionId}::text)`,
+    ),
+  ],
+);
+
+export const actionSend = pgTable(
+  "action_send",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    action: text("action").notNull(),
+    connection: text("connection").notNull(),
+    operation: text("operation").notNull(),
+    entityKey: text("entity_key").notNull(),
+    fields: jsonb("fields").notNull(),
+    requestedBy: text("requested_by").notNull(),
+    requestedByKind: text("requested_by_kind").notNull(),
+    status: text("status").notNull().default("pending"),
+    reason: text("reason"),
+    requestedAt: timestamp("requested_at", { withTimezone: true })
+      .notNull()
+      .default(sql`clock_timestamp()`),
+    startedAt: timestamp("started_at", { withTimezone: true }),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    bodyDigest: text("body_digest").notNull(),
+    operationDigest: text("operation_digest").notNull(),
+    actionEntity: text("action_entity"),
+    keyDimension: text("key_dimension"),
+    requiredDatasets: text("required_datasets").array(),
+  },
+  (t) => [
+    check(
+      "action_send_scope_check",
+      sql`(${t.actionEntity} is null and ${t.keyDimension} is null and ${t.requiredDatasets} is null) or (${t.actionEntity} is not null and length(${t.actionEntity}) > 0 and (${t.keyDimension} is null or length(${t.keyDimension}) > 0) and ${t.requiredDatasets} is not null and cardinality(${t.requiredDatasets}) > 0 and array_position(${t.requiredDatasets}, null) is null and array_position(${t.requiredDatasets}, '') is null)`,
+    ),
+    check(
+      "action_send_names_check",
+      sql`${t.action} ~ '^[a-z][a-z0-9_]{0,62}$' and ${t.connection} ~ '^[a-z][a-z0-9_]{0,62}$' and ${t.operation} ~ '^[a-z][a-z0-9_]{0,62}$'`,
+    ),
+    check(
+      "action_send_body_check",
+      sql`length(${t.entityKey}) >= 1 and length(${t.entityKey}) <= 1024 and jsonb_typeof(${t.fields}) = 'object' and octet_length(jsonb_build_object('action', ${t.action}, 'entity_key', ${t.entityKey}, 'fields', ${t.fields})::text) <= 32768`,
+    ),
+    check(
+      "action_send_requester_check",
+      sql`length(${t.requestedBy}) >= 1 and length(${t.requestedBy}) <= 256 and ${t.requestedByKind} in ('person','service_account')`,
+    ),
+    check(
+      "action_send_state_check",
+      sql`(${t.status} = 'pending' and ${t.reason} is null and ${t.startedAt} is null and ${t.finishedAt} is null) or (${t.status} = 'sending' and ${t.reason} is null and ${t.startedAt} is not null and ${t.finishedAt} is null) or (${t.status} = 'done' and ${t.reason} is null and ${t.startedAt} is not null and ${t.finishedAt} is not null) or (${t.status} = 'failed' and ${t.reason} is not null and ${t.finishedAt} is not null)`,
+    ),
+    check(
+      "action_send_reason_check",
+      sql`${t.reason} is null or ${t.reason} in ('grant_expired','connection_changed','destination_refused','destination_unavailable','request_refused','response_too_large','sender_failed')`,
+    ),
+    check(
+      "action_send_times_check",
+      sql`isfinite(${t.requestedAt}) and (${t.startedAt} is null or (isfinite(${t.startedAt}) and ${t.startedAt} >= ${t.requestedAt})) and (${t.finishedAt} is null or (isfinite(${t.finishedAt}) and ${t.finishedAt} >= coalesce(${t.startedAt}, ${t.requestedAt})))`,
+    ),
+    check(
+      "action_send_digest_check",
+      sql`${t.bodyDigest} = encode(sha256(convert_to(jsonb_build_object('action', ${t.action}, 'entity_key', ${t.entityKey}, 'fields', ${t.fields})::text, 'UTF8')), 'hex')`,
+    ),
+    check(
+      "action_send_operation_digest_check",
+      sql`${t.operationDigest} ~ '^[a-f0-9]{64}$'`,
+    ),
+    unique("action_send_binding_unique").on(
+      t.id,
+      t.connection,
+      t.operation,
+      t.bodyDigest,
+      t.operationDigest,
+    ),
+    index("action_send_pending_idx")
+      .on(t.requestedAt)
+      .where(sql`${t.status} = 'pending'`),
+  ],
+);
+export const actionSendGrant = pgTable(
+  "action_send_grant",
+  {
+    sendId: uuid("send_id").primaryKey(),
+    connection: text("connection").notNull(),
+    operation: text("operation").notNull(),
+    bodyDigest: text("body_digest").notNull(),
+    operationDigest: text("operation_digest").notNull(),
+    auditId: bigint("audit_id", { mode: "number" })
+      .notNull()
+      .references(() => auditEvent.id),
+    issuedAt: timestamp("issued_at", { withTimezone: true }).notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    consumedAt: timestamp("consumed_at", { withTimezone: true }),
+  },
+  (t) => [
+    foreignKey({
+      name: "action_send_grant_binding_fk",
+      columns: [
+        t.sendId,
+        t.connection,
+        t.operation,
+        t.bodyDigest,
+        t.operationDigest,
+      ],
+      foreignColumns: [
+        actionSend.id,
+        actionSend.connection,
+        actionSend.operation,
+        actionSend.bodyDigest,
+        actionSend.operationDigest,
+      ],
+    }),
+    check(
+      "action_send_grant_expiry_check",
+      sql`isfinite(${t.issuedAt}) and ${t.expiresAt} > ${t.issuedAt} and ${t.expiresAt} <= ${t.issuedAt} + interval '600 seconds' and (${t.consumedAt} is null or (${t.consumedAt} >= ${t.issuedAt} and ${t.consumedAt} < ${t.expiresAt}))`,
+    ),
+  ],
+);
+
+export const pageExport = pgTable(
+  "page_export",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    page: text("page").notNull(),
+    format: text("format").notNull(),
+    filters: jsonb("filters").notNull(),
+    parameter: text("parameter"),
+    theme: text("theme").notNull(),
+    requestedBy: text("requested_by")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    connection: jsonb("connection").$type<Connection>().notNull(),
+    datasets: text("datasets").array().notNull(),
+    requiredFilters: jsonb("required_filters").notNull(),
+    status: text("status").notNull().default("pending"),
+    reason: text("reason"),
+    file: bytea("file"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    expiresAt: timestamp("expires_at", { withTimezone: true })
+      .notNull()
+      .default(sql`now() + interval '24 hours'`),
+    grantExpiresAt: timestamp("grant_expires_at", { withTimezone: true })
+      .notNull()
+      .default(sql`now() + interval '5 minutes'`),
+    grantDigest: bytea("grant_digest"),
+    bearerDigest: bytea("bearer_digest"),
+    bearerExpiresAt: timestamp("bearer_expires_at", { withTimezone: true }),
+    /**
+     * The masking decision of every answer the render stored, combined by the
+     * database as each is stored: {unmasked, masked, catalog}. Null until the
+     * first answer; the catalog is empty when the answers' digests differ.
+     */
+    masking: jsonb("masking").$type<{
+      unmasked: string[];
+      masked: string[];
+      catalog: string;
+    }>(),
+    /** Every answer the render stored, so a release refuses when one is gone. */
+    answers: uuid("answers")
+      .array()
+      .notNull()
+      .default(sql`'{}'::uuid[]`),
+  },
+  (table) => [
+    check("page_export_format", sql`${table.format} in ('pdf','pptx')`),
+    check("page_export_theme", sql`${table.theme} in ('light','dark')`),
+    check(
+      "page_export_status",
+      sql`${table.status} in ('pending','running','done','failed')`,
+    ),
+    check(
+      "page_export_reason",
+      sql`${table.reason} is null or ${table.reason} in ('render_failed','grant_expired','invalid_pdf','too_large')`,
+    ),
+    check(
+      "page_export_finished",
+      sql`(${table.status}='done') = (${table.file} is not null) and (${table.status}='failed') = (${table.reason} is not null)`,
+    ),
+    check(
+      "page_export_file",
+      sql`${table.file} is null or (${table.format}='pdf' and octet_length(${table.file}) between 5 and 20971520 and substring(${table.file} from 1 for 5)=decode('255044462d','hex')) or (${table.format}='pptx' and octet_length(${table.file}) between 4 and 52428800 and substring(${table.file} from 1 for 4)=decode('504b0304','hex'))`,
+    ),
+    check(
+      "page_export_filters",
+      sql`jsonb_typeof(${table.filters})='object' and octet_length(${table.filters}::text)<=65536 and jsonb_typeof(${table.requiredFilters})='array'`,
+    ),
+    check(
+      "page_export_expiry",
+      sql`${table.expiresAt} <= ${table.createdAt} + interval '24 hours' and ${table.grantExpiresAt} <= ${table.createdAt} + interval '5 minutes'`,
+    ),
+    check(
+      "page_export_masking",
+      sql`(${table.masking} is null) = (cardinality(${table.answers}) = 0) and (${table.masking} is null or (jsonb_typeof(${table.masking}) = 'object' and jsonb_typeof(${table.masking}->'unmasked') = 'array' and jsonb_typeof(${table.masking}->'masked') = 'array' and not jsonb_path_exists(${table.masking}, '$."unmasked"[*]?(@.type() != "string")'::jsonpath) and not jsonb_path_exists(${table.masking}, '$."masked"[*]?(@.type() != "string")'::jsonpath) and coalesce(${table.masking}->>'catalog', '') ~ '^([a-f0-9]{64})?$'))`,
+    ),
+    check(
+      "page_export_digests",
+      sql`(${table.grantDigest} is null or octet_length(${table.grantDigest})=32) and (${table.bearerDigest} is null or octet_length(${table.bearerDigest})=32)`,
+    ),
+  ],
+);
+
+export const notificationSetting = pgTable(
+  "notification_setting",
+  {
+    userId: text("user_id")
+      .primaryKey()
+      .references(() => user.id, { onDelete: "cascade" }),
+    channels: text("channels")
+      .array()
+      .notNull()
+      .default(sql`'{inbox}'::text[]`),
+    ruleChannels: jsonb("rule_channels")
+      .notNull()
+      .default(sql`'{}'::jsonb`),
+    timezone: text("timezone").notNull().default("UTC"),
+    quietStart: text("quiet_start"),
+    quietEnd: text("quiet_end"),
+    digest: text("digest").notNull().default("off"),
+    digestHour: integer("digest_hour").notNull().default(8),
+  },
+  (table) => [
+    check(
+      "notification_setting_channels",
+      sql`${table.channels} <@ array['inbox','email','slack']::text[] and array_position(${table.channels},null) is null and cardinality(${table.channels})<=3`,
+    ),
+    check(
+      "notification_setting_rule_channels",
+      sql`jsonb_typeof(${table.ruleChannels})='object' and octet_length(${table.ruleChannels}::text)<=65536 and not jsonb_path_exists(${table.ruleChannels}, 'strict $.keyvalue()?(((@."key" == "" || @."value".type() != "array") || @."value".size() > 3) || exists (@."value"[*]?(@.type() != "string" || (@ != "inbox" && @ != "email") && @ != "slack")))'::jsonpath)`,
+    ),
+    check(
+      "notification_setting_timezone",
+      sql`public.notification_timezone_valid(${table.timezone})`,
+    ),
+    check(
+      "notification_setting_quiet",
+      sql`(${table.quietStart} is null and ${table.quietEnd} is null) or (${table.quietStart} is not null and ${table.quietEnd} is not null and ${table.quietStart} ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$' and ${table.quietEnd} ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$' and ${table.quietStart}<>${table.quietEnd})`,
+    ),
+    check(
+      "notification_setting_digest",
+      sql`${table.digest} in ('off','daily') and ${table.digestHour} between 0 and 23`,
+    ),
+  ],
+);
+export const notificationDelivery = pgTable(
+  "notification_delivery",
+  {
+    notificationId: uuid("notification_id")
+      .notNull()
+      .references(() => notification.id, { onDelete: "cascade" }),
+    channel: text("channel").notNull(),
+    status: text("status").notNull().default("pending"),
+    reason: text("reason"),
+    dueAt: timestamp("due_at", { withTimezone: true }).notNull(),
+    batchKey: text("batch_key").notNull(),
+    attemptedAt: timestamp("attempted_at", { withTimezone: true }),
+    batchId: uuid("batch_id"),
+    reviewPending: boolean("review_pending").notNull().default(false),
+    allowedIds: uuid("allowed_ids").array(),
+    accessRevision: bigint("access_revision", { mode: "bigint" }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.notificationId, table.channel] }),
+    check(
+      "notification_delivery_channel",
+      sql`${table.channel} in ('inbox','email','slack')`,
+    ),
+    check(
+      "notification_delivery_status",
+      sql`${table.status} in ('pending','sending','done','failed')`,
+    ),
+    check(
+      "notification_delivery_reason",
+      sql`${table.reason} is null or ${table.reason} in ('ok','invalid','address','network','timeout','too_large','redirect','http','callback','slack_user_not_found','provider_refused','channel_disabled','recipient_unavailable','sender_failed')`,
+    ),
+    check(
+      "notification_delivery_state",
+      sql`(${table.status}='pending' and ${table.reason} is null and ${table.attemptedAt} is null) or (${table.status}='sending' and ${table.reason} is null and ${table.attemptedAt} is not null) or (${table.status}='done' and ${table.reason}='ok' and ${table.attemptedAt} is not null) or (${table.status}='failed' and ${table.reason} is not null and ${table.reason}<>'ok')`,
+    ),
+    check(
+      "notification_delivery_allowed_ids",
+      sql`cardinality(${table.allowedIds}) <= 16`,
+    ),
+    index("notification_delivery_batch")
+      .on(table.batchId, table.notificationId)
+      .where(sql`${table.status}='sending'`),
+    index("notification_delivery_review")
+      .on(table.attemptedAt)
+      .where(sql`${table.reviewPending}`),
+    index("notification_delivery_due")
+      .on(table.dueAt)
+      .where(sql`${table.status}='pending'`),
+  ],
+);
+
+/** Migrator-owned deployment identity for bounded delivery reconciliation. */
+export const deliveryConfiguration = pgTable(
+  "delivery_configuration",
+  {
+    singleton: boolean("singleton").primaryKey().default(true),
+    projectName: text("project_name").notNull(),
+    digest: text("digest").notNull(),
+    actionBindings: text("action_bindings").array().notNull(),
+    channels: text("channels").array().notNull(),
+  },
+  (table) => [
+    check("delivery_configuration_singleton", sql`${table.singleton}`),
+    check(
+      "delivery_configuration_project",
+      sql`${table.projectName} ~ '^[a-z][a-z0-9_]{0,39}$'`,
+    ),
+    check(
+      "delivery_configuration_digest",
+      sql`${table.digest} ~ '^[a-f0-9]{64}$'`,
+    ),
+    check(
+      "delivery_configuration_actions",
+      sql`array_position(${table.actionBindings},null) is null and (cardinality(${table.actionBindings})=0 or array_to_string(${table.actionBindings},',') ~ '^([a-z][a-z0-9_]{0,62}/[a-z][a-z0-9_]{0,62}/[a-z][a-z0-9_]{0,62}/[a-f0-9]{64})(,[a-z][a-z0-9_]{0,62}/[a-z][a-z0-9_]{0,62}/[a-z][a-z0-9_]{0,62}/[a-f0-9]{64})*$')`,
+    ),
+    check(
+      "delivery_configuration_channels",
+      sql`${table.channels} <@ array['inbox','email','slack']::text[] and array_position(${table.channels},null) is null and cardinality(${table.channels})<=3`,
+    ),
+  ],
+);
+
+const POLICY_WAREHOUSES = resourceWarehouses.filter(
+  (warehouse) => warehouseResourceMetadata(warehouse).policy_supported,
+);
+const METERED_WAREHOUSES = resourceWarehouses.filter(warehouseIsMetered);
+
+// CHECK definitions need escaped literals from the shipped descriptor.
+const warehouseLiterals = (warehouses: readonly string[]) =>
+  sql.join(
+    warehouses.map((warehouse) => sql`${warehouse}`.inlineParams()),
+    sql`,`,
+  );
+const policyWarehouseLiterals = warehouseLiterals(POLICY_WAREHOUSES);
+const meteredWarehouseLiterals = warehouseLiterals(METERED_WAREHOUSES);
+
+function warehouseProfileTimeoutLimit(warehouseColumn: AnyPgColumn): SQL {
+  const maximum = resourceLimits.profile_timeout_seconds.max;
+  const overrides = POLICY_WAREHOUSES.flatMap((warehouse) => {
+    const limit =
+      warehouseResourceMetadata(warehouse).profile_timeout_max_seconds;
+    return limit === null
+      ? []
+      : [sql`when ${warehouseColumn} = ${warehouse} then ${limit}`];
+  });
+  return overrides.length === 0
+    ? sql`${maximum}`.inlineParams()
+    : sql`case ${sql.join(overrides, sql` `)} else ${maximum} end`.inlineParams();
+}
+
+const maximumResourceUnitsSql =
+  sql`${String(maximumResourceUnits)}::bigint`.inlineParams();
+
+export const warehouseResourcePolicy = pgTable(
+  "warehouse_resource_policy",
+  {
+    warehouse: text("warehouse").primaryKey(),
+    configured: boolean("configured").notNull(),
+    revision: bigint("revision", { mode: "bigint" }).notNull(),
+    profileMemoryMib: integer("profile_memory_mib").notNull(),
+    profileTimeoutSeconds: integer("profile_timeout_seconds").notNull(),
+    profileThreads: integer("profile_threads").notNull(),
+    profileMaxBytes: bigint("profile_max_bytes", { mode: "number" }).notNull(),
+    overallDailyLimit: bigint("overall_daily_limit", {
+      mode: "number",
+    }).notNull(),
+    profileDailyLimit: bigint("profile_daily_limit", {
+      mode: "number",
+    }).notNull(),
+    softPercent: integer("soft_percent").notNull(),
+  },
+  (table) => [
+    check("warehouse_resource_policy_revision", sql`${table.revision} > 0`),
+    check(
+      "warehouse_resource_policy_engine",
+      sql`${table.warehouse} in (${policyWarehouseLiterals})`,
+    ),
+    check(
+      "warehouse_resource_policy_local",
+      sql`(${table.profileMemoryMib} >= ${resourceLimits.profile_memory_mib.min} and ${table.profileMemoryMib} <= ${resourceLimits.profile_memory_mib.max}) and (${table.profileTimeoutSeconds} >= ${resourceLimits.profile_timeout_seconds.min} and ${table.profileTimeoutSeconds} <= ${warehouseProfileTimeoutLimit(table.warehouse)}) and (${table.profileThreads} >= ${resourceLimits.profile_threads.min} and ${table.profileThreads} <= ${resourceLimits.profile_threads.max})`.inlineParams(),
+    ),
+    check(
+      "warehouse_resource_policy_daily",
+      sql`${table.overallDailyLimit} >= 0 and ${table.overallDailyLimit} <= ${maximumResourceUnitsSql} and ${table.profileDailyLimit} >= 0 and ${table.profileDailyLimit} <= ${table.overallDailyLimit} and ${table.profileMaxBytes} >= 0 and ${table.profileMaxBytes} <= ${maximumResourceUnitsSql}`,
+    ),
+    check(
+      "warehouse_resource_policy_soft",
+      sql`${table.softPercent} >= ${resourceLimits.soft_percent.min} and ${table.softPercent} <= ${resourceLimits.soft_percent.max}`.inlineParams(),
+    ),
+  ],
+);
+
+export const warehouseResourceUsage = pgTable(
+  "warehouse_resource_usage",
+  {
+    warehouse: text("warehouse").notNull(),
+    day: date("day").notNull(),
+    overall: bigint("overall", { mode: "number" }).notNull(),
+    profiling: bigint("profiling", { mode: "number" }).notNull(),
+    overallWarned: boolean("overall_warned").notNull(),
+    profilingWarned: boolean("profiling_warned").notNull(),
+  },
+  (table) => [
+    primaryKey({
+      name: "warehouse_resource_usage_pkey",
+      columns: [table.warehouse, table.day],
+    }),
+    check(
+      "warehouse_resource_usage_engine",
+      sql`${table.warehouse} in (${meteredWarehouseLiterals})`,
+    ),
+    check(
+      "warehouse_resource_usage_counts",
+      sql`${table.overall} >= 0 and ${table.profiling} >= 0 and ${table.profiling} <= ${table.overall}`,
+    ),
+  ],
+);
+
+export const warehouseResourceReservation = pgTable(
+  "warehouse_resource_reservation",
+  {
+    warehouse: text("warehouse").notNull(),
+    reservationId: uuid("reservation_id").notNull(),
+    day: date("day").notNull(),
+    profiling: boolean("profiling").notNull(),
+    units: bigint("units", { mode: "number" }).notNull(),
+  },
+  (table) => [
+    index("warehouse_resource_reservation_day_idx").on(
+      table.warehouse,
+      table.day,
+    ),
+    primaryKey({
+      name: "warehouse_resource_reservation_pkey",
+      columns: [table.warehouse, table.reservationId],
+    }),
+    check(
+      "warehouse_resource_reservation_engine",
+      sql`${table.warehouse} in (${meteredWarehouseLiterals})`,
+    ),
+    check(
+      "warehouse_resource_reservation_units",
+      sql`${table.units} >= 0 and ${table.units} <= ${maximumResourceUnitsSql}`,
+    ),
+  ],
+);
+
+export const warehouseResourcePipeline = pgTable(
+  "warehouse_resource_pipeline",
+  {
+    warehouse: text("warehouse").notNull(),
+    invocationId: uuid("invocation_id").notNull(),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
+    day: date("day").notNull(),
+    observedUnits: bigint("observed_units", { mode: "bigint" }).notNull(),
+    stopRequired: boolean("stop_required").notNull(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+  },
+  (table) => [
+    primaryKey({
+      name: "warehouse_resource_pipeline_pkey",
+      columns: [table.warehouse, table.invocationId],
+    }),
+    check(
+      "warehouse_resource_pipeline_engine",
+      sql`${table.warehouse} in (${meteredWarehouseLiterals})`,
+    ),
+    check(
+      "warehouse_resource_pipeline_units",
+      sql`${table.observedUnits} >= 0 and ${table.observedUnits} <= ${maximumResourceUnitsSql}`,
+    ),
+    check(
+      "warehouse_resource_pipeline_finished",
+      sql`${table.finishedAt} is null or ${table.finishedAt} >= ${table.startedAt}`,
+    ),
+    uniqueIndex("warehouse_resource_pipeline_pending_idx")
+      .on(table.warehouse)
+      .where(sql`${table.finishedAt} is null`),
+    index("warehouse_resource_pipeline_day_idx").on(table.warehouse, table.day),
+  ],
+);
+
+export const warehouseResourcePipelineReceipt = pgTable(
+  "warehouse_resource_pipeline_receipt",
+  {
+    warehouse: text("warehouse").notNull(),
+    invocationId: uuid("invocation_id").notNull(),
+    submissionId: text("submission_id").notNull(),
+    project: text("project").notNull(),
+    location: text("location").notNull(),
+    queryId: text("query_id"),
+  },
+  (table) => [
+    primaryKey({
+      name: "warehouse_resource_pipeline_receipt_pkey",
+      columns: [table.warehouse, table.invocationId, table.submissionId],
+    }),
+    foreignKey({
+      name: "warehouse_resource_pipeline_receipt_invocation_fk",
+      columns: [table.warehouse, table.invocationId],
+      foreignColumns: [
+        warehouseResourcePipeline.warehouse,
+        warehouseResourcePipeline.invocationId,
+      ],
+    }).onDelete("cascade"),
+  ],
+);
+
+/*
+ * The quality score (docs/specs/2026-11-30-quality-score.md, Q5). The runner's
+ * quality job writes all three tables through jobs_rw after every chain run
+ * and catalog publish; the api reads them through api_rw and writes nothing.
+ * resource_key is the resource's catalog node id without its kind prefix:
+ * a metric's '<dataset>.<metric>', a dataset's name, a dbt model's name, a
+ * raw table's '<schema>.<table>'. The api finds the node as metric:,
+ * dataset:, dbt_model: or raw_table: plus the key, and shows a row only to a
+ * reader the catalog shows that node to.
+ */
+const QUALITY_KINDS = sql.raw(`('metric', 'dataset', 'model', 'source')`);
+const SHA = sql.raw(`'^([0-9a-f]{40}|[0-9a-f]{64})$'`);
+/*
+ * Each jsonpath below finds an element that breaks the shape; its CHECK holds
+ * when it finds none. They are written as Postgres prints a jsonpath (keys
+ * quoted, each `||` and `!` in parentheses), so the migration checker can
+ * compare the constraint with the schema.
+ */
+const key = (name: string) => `@."${name}"`;
+const anyOf = (...conditions: string[]) =>
+  conditions.reduce((left, right) => `(${left} || ${right})`);
+const not = (condition: string) =>
+  condition.startsWith("(") ? `!${condition}` : `!(${condition})`;
+const typed = (name: string, type: string) => [
+  `!(exists (${key(name)}))`,
+  `${key(name)}.type() != "${type}"`,
+];
+const oneOf = (name: string, values: readonly string[]) => [
+  ...typed(name, "string"),
+  not(anyOf(...values.map((value) => `${key(name)} == "${value}"`))),
+];
+const numberIn = (name: string, low: number, high?: number) => [
+  ...typed(name, "number"),
+  `${key(name)} < ${String(low)}`,
+  ...(high === undefined ? [] : [`${key(name)} > ${String(high)}`]),
+];
+const textOrNull = (name: string) => [
+  `!(exists (${key(name)}))`,
+  not(
+    anyOf(`${key(name)}.type() == "string"`, `${key(name)}.type() == "null"`),
+  ),
+];
+/*
+ * A string longer than max characters, max a multiple of 100: Postgres caps
+ * one regex repeat count at 255. A null is no string and passes.
+ */
+const longerThan = (name: string, max: number) =>
+  `${key(name)} like_regex "^(.{100}){${String(max / 100)}}." flag "s"`;
+const finds = (path: string, conditions: string[]) =>
+  sql.raw(`'${path}?${anyOf(`@.type() != "object"`, ...conditions)}'`);
+const DIMENSIONS = ["documentation", "ownership", "tests", "freshness"];
+const QUALITY_DIMENSION_ITEM = finds("$[*]", [
+  ...oneOf("name", DIMENSIONS),
+  ...numberIn("points", 0, 100),
+  ...numberIn("max", 0, 100),
+  `${key("points")} > ${key("max")}`,
+]);
+const QUALITY_CHECK_ITEM = finds("$[*]", [
+  ...oneOf("dimension", DIMENSIONS),
+  ...typed("check", "string"),
+  `${key("check")} == ""`,
+  ...numberIn("points", 0, 100),
+  ...numberIn("earned", 0, 1),
+  ...oneOf("who", ["git", "app", "measured"]),
+  ...typed("required", "boolean"),
+  // Bounded so a check cannot carry data: the job writes fixed phrasing.
+  ...textOrNull("file"),
+  longerThan("file", 300),
+  ...textOrNull("detail"),
+  longerThan("detail", 500),
+  ...textOrNull("origin"),
+  longerThan("origin", 300),
+]);
+const QUALITY_TYPE_ITEM = finds("$.*", [
+  ...numberIn("score", 0, 100),
+  ...numberIn("documentation_score", 0, 100),
+  ...numberIn("count", 0),
+  `${key("count")}.floor() != ${key("count")}`,
+  ...numberIn("poor", 0),
+  `${key("poor")}.floor() != ${key("poor")}`,
+  `${key("poor")} > ${key("count")}`,
+]);
+const qualityResourceChecks = (
+  name: string,
+  table: {
+    resourceKind: AnyPgColumn;
+    resourceKey: AnyPgColumn;
+    weight: AnyPgColumn;
+    score: AnyPgColumn;
+    documentationScore: AnyPgColumn;
+  },
+) => [
+  check(
+    `${name}_resource_kind_check`,
+    sql`${table.resourceKind} in ${QUALITY_KINDS}`,
+  ),
+  // One path segment of the per-resource route: no space, control character or slash.
+  check(
+    `${name}_resource_key_check`,
+    sql`char_length(${table.resourceKey}) >= 1 and char_length(${table.resourceKey}) <= 300 and ${table.resourceKey} !~ '[[:space:][:cntrl:]/]'`,
+  ),
+  check(
+    `${name}_weight_check`,
+    sql`${table.weight} > 0 and ${table.weight} <= 10000`,
+  ),
+  check(
+    `${name}_score_check`,
+    sql`${table.score} >= 0 and ${table.score} <= 100`,
+  ),
+  check(
+    `${name}_documentation_score_check`,
+    sql`${table.documentationScore} >= 0 and ${table.documentationScore} <= 100`,
+  ),
+];
+
+export const qualityScore = pgTable(
+  "quality_score",
+  {
+    resourceKind: text("resource_kind").notNull(),
+    resourceKey: text("resource_key").notNull(),
+    label: text("label").notNull(),
+    area: text("area"),
+    weight: numeric("weight").notNull(),
+    score: smallint("score").notNull(),
+    documentationScore: smallint("documentation_score").notNull(),
+    // [{name, points, max}], one per dimension.
+    dimensions: jsonb("dimensions").notNull(),
+    // [{dimension, check, points, earned (0..1), who, file, detail, required, origin}].
+    checks: jsonb("checks").notNull(),
+    templateFile: text("template_file"),
+    buildSha: text("build_sha").notNull(),
+    computedAt: timestamp("computed_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    primaryKey({
+      name: "quality_score_pkey",
+      columns: [table.resourceKind, table.resourceKey],
+    }),
+    ...qualityResourceChecks("quality_score", table),
+    check(
+      "quality_score_label_check",
+      sql`char_length(${table.label}) >= 1 and char_length(${table.label}) <= 300 and ${table.label} !~ '[[:cntrl:]]'`,
+    ),
+    check(
+      "quality_score_area_check",
+      sql`char_length(${table.area}) >= 1 and char_length(${table.area}) <= 100 and ${table.area} !~ '[[:cntrl:]]'`,
+    ),
+    check(
+      "quality_score_dimensions_check",
+      sql`jsonb_typeof(${table.dimensions}) = 'array' and jsonb_array_length(${table.dimensions}) <= 4 and jsonb_path_exists(${table.dimensions}, ${QUALITY_DIMENSION_ITEM}::jsonpath, '{}', true) is false`,
+    ),
+    check(
+      "quality_score_checks_check",
+      sql`jsonb_typeof(${table.checks}) = 'array' and jsonb_array_length(${table.checks}) <= 200 and octet_length(${table.checks}::text) <= 131072 and jsonb_path_exists(${table.checks}, ${QUALITY_CHECK_ITEM}::jsonpath, '{}', true) is false`,
+    ),
+    check(
+      "quality_score_template_file_check",
+      sql`char_length(${table.templateFile}) >= 1 and char_length(${table.templateFile}) <= 512 and ${table.templateFile} !~ '[[:cntrl:]]'`,
+    ),
+    check("quality_score_build_sha_check", sql`${table.buildSha} ~ ${SHA}`),
+  ],
+);
+
+/* One row per resource per day, which the runner keeps 400 days. */
+export const qualityScoreDay = pgTable(
+  "quality_score_day",
+  {
+    day: date("day").notNull(),
+    resourceKind: text("resource_kind").notNull(),
+    resourceKey: text("resource_key").notNull(),
+    score: smallint("score").notNull(),
+    documentationScore: smallint("documentation_score").notNull(),
+    weight: numeric("weight").notNull(),
+  },
+  (table) => [
+    primaryKey({
+      name: "quality_score_day_pkey",
+      columns: [table.day, table.resourceKind, table.resourceKey],
+    }),
+    // One resource's history, which the per-resource route reads.
+    index("quality_score_day_resource_idx").on(
+      table.resourceKind,
+      table.resourceKey,
+      table.day,
+    ),
+    ...qualityResourceChecks("quality_score_day", table),
+  ],
+);
+
+/* The project's and each type's score per day. */
+export const qualityProjectDay = pgTable(
+  "quality_project_day",
+  {
+    day: date("day").primaryKey(),
+    score: smallint("score").notNull(),
+    documentationScore: smallint("documentation_score").notNull(),
+    // {metric: {score, documentation_score, count, poor}, ...}; a type with no resources is left out.
+    typeScores: jsonb("type_scores").notNull(),
+    buildSha: text("build_sha").notNull(),
+  },
+  (table) => [
+    check(
+      "quality_project_day_score_check",
+      sql`${table.score} >= 0 and ${table.score} <= 100`,
+    ),
+    check(
+      "quality_project_day_documentation_score_check",
+      sql`${table.documentationScore} >= 0 and ${table.documentationScore} <= 100`,
+    ),
+    check(
+      "quality_project_day_type_scores_check",
+      sql`jsonb_typeof(${table.typeScores}) = 'object' and (${table.typeScores} - array['metric', 'model', 'dataset', 'source']) = '{}'::jsonb and jsonb_path_exists(${table.typeScores}, ${QUALITY_TYPE_ITEM}::jsonpath, '{}', true) is false`,
+    ),
+    check(
+      "quality_project_day_build_sha_check",
+      sql`${table.buildSha} ~ ${SHA}`,
+    ),
+  ],
+);

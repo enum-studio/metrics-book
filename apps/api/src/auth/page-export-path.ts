@@ -1,0 +1,68 @@
+import { FONT_NAME } from "../brand/paths.js";
+
+export function parseOwnerReadPath(path: string): string | undefined {
+  return /^\/api\/v1\/metrics\/([a-z][a-z0-9_]*\.[a-z][a-z0-9_]*)\/owners$/u.exec(
+    path,
+  )?.[1];
+}
+
+/** The page-preview browser allowlist, narrowed to one export at the API too. */
+export function exportReadPath(
+  method: string,
+  path: string,
+  page: string,
+  datasets: readonly string[],
+  ownerMetrics: readonly string[] = [],
+) {
+  if (
+    path.includes("..") ||
+    path.includes("\\") ||
+    /[\x00-\x1f\x7f]/u.test(path)
+  )
+    return false;
+  if (method === "POST") return path === "/api/v1/query";
+  if (method !== "GET") return false;
+  if (path === `/api/v1/pages/${page}`) return true;
+  // `path` arrives percent-decoded once (page-export-render.ts), so the
+  // browser's `metric%3A` id reaches here as `metric:`; a double-encoded
+  // `%253A` stays `%3A` and matches nothing.
+  const metricId =
+    /^\/api\/v1\/metrics\/metric:([a-z][a-z0-9_]*)\.[a-z][a-z0-9_]*$/u.exec(
+      path,
+    )?.[1];
+  if (metricId !== undefined) return datasets.includes(metricId);
+  const dataset =
+    /^\/api\/v1\/(?:datasets|metrics)\/([a-z][a-z0-9_]*)(?:\.[a-z][a-z0-9_]*)?$/u.exec(
+      path,
+    )?.[1];
+  if (dataset !== undefined) return datasets.includes(dataset);
+  const ownerMetric = parseOwnerReadPath(path);
+  if (ownerMetric !== undefined) {
+    const dataset = ownerMetric.split(".", 1)[0];
+    return (
+      dataset !== undefined &&
+      datasets.includes(dataset) &&
+      ownerMetrics.includes(ownerMetric)
+    );
+  }
+  return (
+    [
+      "/page-preview",
+      "/report-preview-frame",
+      "/brand/palette.css",
+      "/brand/brand.json",
+      "/brand/look.css",
+      "/api/v1/catalog/tree",
+      "/api/v1/alerts",
+    ].includes(path) ||
+    /^\/page-preview\/assets\/[A-Za-z0-9_-]+\.(?:js|css|woff2)$/u.test(path) ||
+    (path.startsWith("/brand/fonts/") &&
+      FONT_NAME.test(path.slice("/brand/fonts/".length))) ||
+    /^\/api\/v1\/query-results\/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u.test(
+      path,
+    ) ||
+    /^\/api\/v1\/records\/[a-z][a-z0-9_]*(?:\/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\/history)?$/u.test(
+      path,
+    )
+  );
+}

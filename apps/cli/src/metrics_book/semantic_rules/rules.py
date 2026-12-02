@@ -1,0 +1,987 @@
+"""The rules on the names, descriptions and tags of a semantic root's AML
+(docs/standards/naming.md, docs/decisions/semantic.md), which anfra does not check.
+"""
+
+import re
+from collections.abc import Callable, Iterator, Sequence
+from dataclasses import dataclass
+from difflib import get_close_matches
+from pathlib import Path
+from typing import override
+from urllib.parse import unquote, urlsplit
+
+from markdown_it import MarkdownIt
+from markdown_it.token import Token
+
+from metrics_book.conventions.exceptions import Exceptions
+from metrics_book.conventions.model import DEFAULTS, Conventions
+from metrics_book.output import codes
+from metrics_book.semantic_roots import terms_folder_of
+from metrics_book.semantic_rules.aml import AmlBlock, AmlField, metric_references
+from metrics_book.templates.library import MANIFEST, load_template
+from metrics_book.templates.lock import read_lock
+
+UNITS = ("money", "count", "quantity", "rate", "ratio", "duration")
+TIERS = ("north_star", "driver", "guardrail", "diagnostic")
+DIRECTIONS = ("higher_is_better", "lower_is_better", "in_band", "neutral")
+ROLLUPS = ("sum", "last", "first", "average", "median", "ratio", "distinct")
+# Each tag a metric carries exactly once, with the values it may take.
+ONE_OF_TAGS = (
+    ("unit", UNITS),
+    ("tier", TIERS),
+    ("direction", DIRECTIONS),
+    ("rollup", ROLLUPS),
+)
+METRIC_LINES = ("Definition", "When to use", "Formula")
+OPTIONAL_LINES = (
+    "Why it matters",
+    "Not for",
+    "Also called",
+    "Not the same as",
+    "Caveats",
+    "Decisions",
+    "When it moves",
+    "Moves with",
+    "Read it by",
+)
+READING_SECTIONS = (
+    "Why it matters",
+    "Caveats",
+    "Decisions",
+    "When it moves",
+    "Moves with",
+)
+IMPORTANCE = ("critical", "high", "medium", "low")
+METRIC_LINK = re.compile(r"\[\[([^]\n]+)\]\]")
+ENCODED_BRACKET = re.compile(
+    r"\\[\[\]]|%5[bd]|&(#0*9[13]|#x0*5[bd]|lbrack|rbrack|lsqb|rsqb);", re.I
+)
+LINE_LABEL = re.compile(r"^\*\*([^*\n]+):\*\*", re.MULTILINE)
+OLD_LINES = {
+    "Aliases": "move the content into **Also called:**",
+    "Grain and filters": "move the content into Formula",
+    "Sample questions": "remove the line",
+}
+SNAKE_CASE = re.compile(r"[a-z][a-z0-9]*(_[a-z0-9]+)*")
+# A tag is a key, a colon and a value, in ASCII; `term` is the one tag without a value.
+TAG_SPELLING = re.compile(r"[a-z0-9_]+:[a-z0-9_.@:]+|term")
+# The key of the retired sensitivity tag, which mb check refuses
+# (access.sensitivity_tag_retired): a restricted domain closes a dataset now.
+SENSITIVITY_KEY = "sensitivity"
+
+
+@dataclass(frozen=True)
+class Problem:
+    path: Path
+    line: int
+    what: str
+    code: str
+    field: str
+    value: object
+    rule: str
+    suggestion: str
+    rule_id: str | None = None
+    name: str | None = None
+    severity: str = "error"
+
+    def __str__(self) -> str:
+        return f"{self.path}:{self.line}: {self.what}"
+
+
+def check_aml(
+    root: Path,
+    blocks: Sequence[AmlBlock],
+    *,
+    conventions: Conventions = DEFAULTS,
+    default_style: frozenset[str] = frozenset(),
+    house_style: bool = False,
+    exceptions: Exceptions | None = None,
+) -> list[Problem]:
+    """Every problem in the blocks read from the AML under root, in file and line
+    order."""
+    fields = [field for block in blocks for field in block.fields]
+    metrics = [field for field in fields if field.kind == "metric"]
+    terms = [field for field in fields if is_term(field)]
+    template_tag = template_tag_of(root)
+    exceptions = exceptions or Exceptions()
+    default_paths = {(root.parent / path).absolute() for path in default_style}
+    items: list[AmlBlock | AmlField] = [*blocks, *fields]
+    found = [
+        Problem(
+            item.path,
+            item.start_line,
+            f"{item.kind} {item.name}: {sentence}",
+            "semantic_rule",
+            field,
+            getattr(item, field),
+            f"{item.kind} must follow the semantic naming standard",
+            sentence,
+            rule_id,
+            f"{item.owner}.{item.name}" if isinstance(item, AmlField) else None,
+        )
+        for item in items
+        for field, sentence, rule_id in item_sentences(
+            item,
+            metrics,
+            terms,
+            template_tag,
+            conventions=DEFAULTS
+            if item.path.absolute() in default_paths
+            else conventions,
+            look_alikes=[
+                metric
+                for metric in metrics
+                if not house_style
+                or (metric.path.absolute() in default_paths)
+                == (item.path.absolute() in default_paths)
+            ],
+        )
+        if not (
+            isinstance(item, AmlField)
+            and item.path.absolute() not in default_paths
+            and exceptions.waives(rule_id, f"{item.owner}.{item.name}")
+        )
+    ]
+    keys = {metric.name for metric in metrics}
+    for block in blocks:
+        for tag in block.tags:
+            if block.kind == "dataset" and tag.startswith("domain:") and "." in tag:
+                rule = (
+                    "a dataset's domain: tag is one word, because the "
+                    "<domain>_viewer role reads it exactly"
+                )
+                word = tag.split(".")[0]
+                found.append(
+                    Problem(
+                        block.path,
+                        block.start_line,
+                        f"{block.kind} {block.name}: the tag {tag!r} has a dot; {rule}",
+                        "dataset_domain_nested",
+                        "tags",
+                        tag,
+                        rule,
+                        f"Tag the dataset {word} and nest on its metrics, as {tag}",
+                    )
+                )
+    for metric in metrics:
+        text = metric.description or ""
+        if spelling := metric_link_spelling(text):
+            value = next(
+                (
+                    m[0]
+                    for m in re.finditer(METRIC_LINK.pattern + r"|<[^>\n]+>|\S+", text)
+                    if metric_link_spelling(m[0])
+                ),
+                text,
+            )
+            links = [("encoded_metric_link", value, spelling)]
+        else:
+            links = [
+                (
+                    "metric_link_in_alias",
+                    m[0],
+                    'Use plain names without links in "Also called ..."',
+                )
+                for sentence in re.findall(r"Also called ([^.]+)\.", text)
+                for m in METRIC_LINK.finditer(sentence)
+            ]
+        for code, value, sentence in links:
+            decoded = _token_metric_links(value) or set(METRIC_LINK.findall(value))
+            suggestion = f"[[{sorted(decoded)[0]}]]" if decoded else "[[key]]"
+            if code == "encoded_metric_link":
+                suggestion += " or drop the encoded bracket from the URL"
+            found.append(
+                Problem(
+                    metric.path,
+                    metric.start_line,
+                    f"metric {metric.name}: {sentence}",
+                    code,
+                    "description",
+                    value,
+                    "Metric links count only when written literally as [[key]]",
+                    suggestion,
+                )
+            )
+        if any(
+            other.name == metric.name and other.owner != metric.owner
+            for other in metrics
+        ):
+            rule = "Metric keys must be unique across the project"
+            suggestion = "Rename one metric and update its references"
+            found.append(
+                Problem(
+                    metric.path,
+                    metric.start_line,
+                    f"metric {metric.name}: {rule}; {suggestion}",
+                    "duplicate_metric_key",
+                    "name",
+                    metric.name,
+                    rule,
+                    suggestion,
+                )
+            )
+        for key in sorted(metric_links(metric.description or "") - keys):
+            nearest = get_close_matches(key, sorted(keys), n=1, cutoff=0)
+            suggestion = f"[[{nearest[0]}]]" if nearest else "Declare a metric key"
+            rule = "Links must name a metric key in the project"
+            found.append(
+                Problem(
+                    metric.path,
+                    metric.start_line,
+                    f"metric {metric.name}: {rule}; unknown [[{key}]]; "
+                    f"use {suggestion}",
+                    "unknown_metric_link",
+                    "description",
+                    key,
+                    rule,
+                    suggestion,
+                )
+            )
+    found.extend(reading_problems(root, blocks, conventions, default_paths, exceptions))
+    return sorted(found, key=lambda problem: (problem.path, problem.line))
+
+
+def item_sentences(
+    item: AmlBlock | AmlField,
+    metrics: Sequence[AmlField],
+    terms: Sequence[AmlField],
+    template_tag: Callable[[Path], str | None],
+    *,
+    conventions: Conventions = DEFAULTS,
+    look_alikes: Sequence[AmlField] | None = None,
+) -> Iterator[tuple[str, str, str | None]]:
+    # A template tags every block, metric and term, since `mb templates copy` can
+    # copy a metric or a term on its own.
+    tag = template_tag(item.path)
+    tagged = isinstance(item, AmlBlock) or item.kind == "metric" or is_term(item)
+    if tag and tagged and tag not in item.tags:
+        yield "tags", f"needs @tag('{tag}')", None
+    for tag_text in item.tags:
+        for sentence in tag_sentences(tag_text):
+            yield "tags", sentence, None
+    if isinstance(item, AmlBlock):
+        return
+    if item.kind == "metric":
+        yield from metric_sentences(
+            item, metrics, conventions=conventions, look_alikes=look_alikes
+        )
+    elif item.kind == "measure" and not item.hidden:
+        yield "hidden", "must be hidden: true; people query metrics, not measures", None
+    elif item.kind == "dimension":
+        yield from dimension_sentences(item, terms, conventions=conventions)
+
+
+def tag_sentences(tag: str) -> Iterator[str]:
+    """The sentences for a tag that is misspelt. A sensitivity tag is refused by
+    the domains check (access.sensitivity_tag_retired), wherever it sits."""
+    if not TAG_SPELLING.fullmatch(tag):
+        yield (
+            f"the tag {tag!r} is not spelt in one way; it may hold only lowercase a to "
+            "z, digits, _ . @ and :, as key:value"
+        )
+
+
+def is_sensitivity_tag(tag: str) -> bool:
+    """Whether the tag is the retired sensitivity tag, `sensitivity:<anything>`,
+    in any case."""
+    key, colon, _ = tag.partition(":")
+    return bool(colon) and key.strip().lower() == SENSITIVITY_KEY
+
+
+def is_term(field: AmlField) -> bool:
+    return field.kind == "dimension" and "term" in field.tags
+
+
+def template_tag_of(
+    root: Path, folder: Path | None = None
+) -> Callable[[Path], str | None]:
+    """The tag a path's blocks, metrics, terms and apps carry, or None: the
+    template's id and version in the core's `templates/<id>/semantic/`, the id and
+    the version in templates.lock.yml in a project's `templates/<id>/` folder of
+    `folder`, which is the folder of root that holds the path when None."""
+    if (root.parent / MANIFEST).is_file():
+        template = load_template(root.parent)
+        return lambda path: f"template:{template.id}@{template.version}"
+    installed = read_lock(root.parent)
+
+    def project_tag(path: Path) -> str | None:
+        base = folder or root / path.relative_to(root).parts[0]
+        parts = path.relative_to(base).parts
+        if len(parts) > 2 and parts[0] == "templates" and parts[1] in installed:
+            return f"template:{parts[1]}@{installed[parts[1]].version}"
+        return None
+
+    return project_tag
+
+
+def template_key_problem(tag: str | None, declared: object) -> str | None:
+    """The sentence for a term or app whose `template:` key is not the id and
+    version of the tag it is under, if it is not."""
+    wanted = tag.removeprefix("template:") if tag else None
+    return f"needs template: {wanted}" if wanted and declared != wanted else None
+
+
+def metric_sentences(
+    metric: AmlField,
+    metrics: Sequence[AmlField],
+    *,
+    conventions: Conventions = DEFAULTS,
+    look_alikes: Sequence[AmlField] | None = None,
+) -> Iterator[tuple[str, str, str | None]]:
+    yield from name_sentences(metric, conventions=conventions)
+    mine = label_words(metric.label, conventions=conventions)
+    sharing = [
+        m
+        for m in (metrics if look_alikes is None else look_alikes)
+        if m.name != metric.name
+        and mine & label_words(m.label, conventions=conventions)
+    ]
+    sections = metric_sections(metric.description or "")
+    use = metric_links(sections.get("When to use", ""))
+    if (
+        "semantic.look_alike_links" not in conventions.off
+        and sharing
+        and use.isdisjoint(other.name for other in sharing)
+    ):
+        nearest = min(
+            sharing, key=lambda other: (other.owner != metric.owner, other.name)
+        )
+        yield (
+            "description",
+            "the line **When to use:** must name at least one look-alike "
+            "with a link; "
+            f"use [[{nearest.name}]]",
+            "semantic.look_alike_links",
+        )
+    keys = {other.name for other in metrics}
+    missing = metric_references(metric.definition or "", keys) - set(
+        metric_links(sections.get("Formula", ""))
+    )
+    if missing:
+        links = " ".join(f"[[{key}]]" for key in sorted(missing))
+        formula = sections.get("Formula", "").replace("\n", " ")
+        yield (
+            "description",
+            f"Formula must link AQL metrics {', '.join(sorted(missing))}; "
+            f"use **Formula:** {formula} {links}",
+            None,
+        )
+    if metric.name in metric_links(metric.description or ""):
+        yield "description", "a metric cannot link itself; remove the self link", None
+    for key, values in ONE_OF_TAGS:
+        yield from (
+            ("tags", sentence, None)
+            for sentence in one_of_sentences(metric, key, values)
+        )
+    if len(domains := tags_of(metric, "domain:")) != 1:
+        yield "tags", f"needs exactly one domain: tag; it has {len(domains)}", None
+    for key in conventions.required_tags:
+        count = len(tags_of(metric, f"{key}:"))
+        if count != 1:
+            yield (
+                "tags",
+                f"needs exactly one {key}: tag; it has {count}",
+                "metrics.required_tags",
+            )
+
+    units = tags_of(metric, "unit:")
+    ends_in_vat = conventions.money_ending.search(metric.name)
+    if (
+        "metrics.money_endings" not in conventions.off
+        and "money" in units
+        and not ends_in_vat
+    ):
+        yield (
+            "name",
+            "a money metric's name must end in "
+            f"{' or '.join(conventions.money_endings)}, then an "
+            "optional currency code like _eur",
+            "metrics.money_endings",
+        )
+    elif "metrics.money_endings" not in conventions.off and len(
+        conventions.money_word.findall(metric.name)
+    ) > (1 if ends_in_vat else 0):
+        yield (
+            "name",
+            f"{' or '.join(conventions.money_endings)} may only end the name, "
+            "before an optional "
+            "currency code",
+            "metrics.money_endings",
+        )
+    for pattern, condition, tag, rule_id in conventions.tag_of_name:
+        if (
+            rule_id not in conventions.off
+            and pattern.search(metric.name)
+            and tag not in metric.tags
+        ):
+            yield "tags", f"a name {condition} needs {tag}", rule_id
+    if "metrics.period_words" not in conventions.off and (
+        period := conventions.period_word.search(metric.name)
+    ):
+        yield (
+            "name",
+            f"the name holds '{period[1]}', but a period comparison is not "
+            "a metric; "
+            "compare periods in the query",
+            "metrics.period_words",
+        )
+
+
+def one_of_sentences(
+    metric: AmlField, key: str, values: Sequence[str]
+) -> Iterator[str]:
+    """The sentence for a metric that does not carry exactly one `key:` tag, or whose
+    tag is not one of values."""
+    options = f"{', '.join(values[:-1])} or {values[-1]}"
+    found = tags_of(metric, f"{key}:")
+    if len(found) != 1:
+        yield f"needs exactly one {key}: tag ({options}); it has {len(found)}"
+    elif found[0] not in values:
+        yield f"has {key}:{found[0]}, which is none of {options}"
+
+
+def metric_description_sentences(
+    metric: AmlField, *, conventions: Conventions = DEFAULTS
+) -> Iterator[tuple[str, str, str]]:
+    """The section a description fault is in ("" for the whole text), the fault
+    and the change that fixes it."""
+    text = metric.description or ""
+    # A project adds sections through documentation: in conventions.yml; they
+    # follow the core optional ones, in the order the project lists them.
+    optional_lines = (*OPTIONAL_LINES, *conventions.metric_labels)
+    allowed = ", ".join(f"**{label}:**" for label in (*METRIC_LINES, *optional_lines))
+    for label in LINE_LABEL.findall(text):
+        if label not in (*METRIC_LINES, *optional_lines):
+            suggestion = OLD_LINES.get(label, f"use only {allowed}")
+            yield label, f"the line **{label}:** is not allowed", suggestion
+            return
+    labels = LINE_LABEL.findall(text)
+    sections = metric_sections(text)
+    for index, label in enumerate(METRIC_LINES):
+        if (
+            index >= len(labels)
+            or labels[index] != label
+            or not sections.get(label)
+            or (index == 0 and text.split("**", 1)[0].strip())
+        ):
+            yield (
+                label,
+                needs(label),
+                "start with Definition, When to use, Formula in that order",
+            )
+            return
+    optional = labels[len(METRIC_LINES) :]
+    if outside := next((x for x in optional if x not in optional_lines), None):
+        yield (
+            outside,
+            f"the line **{outside}:** is not an optional section",
+            "start with Definition, When to use, Formula in that order, then use "
+            "only the optional sections "
+            + ", ".join(f"**{label}:**" for label in optional_lines),
+        )
+        return
+    if (
+        len(set(optional)) != len(optional)
+        or optional != sorted(optional, key=optional_lines.index)
+        or any(not sections.get(label) for label in optional)
+    ):
+        yield (
+            "",
+            "the optional sections repeat, are out of order or are empty",
+            "write each optional section once, in this order, with text: "
+            + ", ".join(optional_lines),
+        )
+        return
+    suggestions = {
+        "heading_open": "Use a paragraph or - list instead of a heading",
+        "image": "Describe the image in words",
+    }
+    for suggestion in dict.fromkeys(
+        suggestions[token.type]
+        for token in markdown_tokens(text)
+        if token.type in suggestions
+    ):
+        yield "", suggestion, suggestion
+    for sentence in markdown_safety_sentences(
+        text, relative_prefixes=("/catalog/terms/",)
+    ):
+        yield "", sentence, sentence
+
+
+def markdown_safety_sentences(
+    text: str, *, relative_prefixes: tuple[str, ...] = ()
+) -> Iterator[str]:
+    if any(t.type in {"html_inline", "html_block"} for t in markdown_tokens(text)):
+        yield "Use Markdown instead of raw HTML"
+    for token in markdown_tokens(text):
+        if token.type == "link_open":
+            href = str(token.attrGet("href") or "")
+            if not href.startswith(("#", *relative_prefixes)) and urlsplit(
+                href
+            ).scheme.lower() not in {
+                "http",
+                "https",
+                "mailto",
+            }:
+                yield "Use an http, https or mailto link, or a relative # anchor"
+
+
+class MetricMarkdown(MarkdownIt):
+    # Expose unsafe destinations as tokens so the check refuses them, rather
+    # than treating them as ordinary text as a safe renderer would.
+    @override
+    def validateLink(self, url: str) -> bool:
+        return True
+
+
+MARKDOWN = MetricMarkdown("commonmark")
+
+
+def markdown_tokens(text: str) -> Iterator[Token]:
+    for token in MARKDOWN.parse(text):
+        yield token
+        yield from token.children or ()
+
+
+def metric_link_spelling(text: str) -> str | None:
+    literal = set(METRIC_LINK.findall(text))
+    if (
+        not _token_metric_links(text) <= literal
+        or ENCODED_BRACKET.search(text)
+        or any("\\" in key for key in METRIC_LINK.findall(text))
+    ):
+        return (
+            "Write metric links literally as [[key]], without bracket escapes "
+            "or character references"
+        )
+    return None
+
+
+def metric_links(text: str) -> set[str]:
+    if metric_link_spelling(text):
+        return set()
+    return _token_metric_links(text)
+
+
+def _token_metric_links(text: str) -> set[str]:
+    return {
+        key
+        for token in markdown_tokens(text)
+        if token.type == "text"
+        for key in METRIC_LINK.findall(token.content)
+    }
+
+
+def metric_sections(text: str) -> dict[str, str]:
+    parts = LINE_LABEL.split(text)
+    return {parts[i]: parts[i + 1].strip() for i in range(1, len(parts), 2)}
+
+
+def dimension_sentences(
+    dimension: AmlField,
+    terms: Sequence[AmlField],
+    *,
+    conventions: Conventions = DEFAULTS,
+) -> Iterator[tuple[str, str, str | None]]:
+    yield from name_sentences(dimension, conventions=conventions)
+    name, boolean = (
+        dimension.name,
+        dimension.name.startswith(conventions.boolean_prefixes),
+    )
+    if (
+        "columns.boolean_prefixes" not in conventions.off
+        and dimension.type == "truefalse"
+        and not boolean
+    ):
+        yield (
+            "name",
+            "a truefalse dimension's name must start with "
+            f"{' or '.join(conventions.boolean_prefixes)}",
+            "columns.boolean_prefixes",
+        )
+    elif (
+        "columns.boolean_prefixes" not in conventions.off
+        and dimension.type != "truefalse"
+        and boolean
+    ):
+        yield (
+            "type",
+            "only a truefalse dimension's name starts with "
+            f"{' or '.join(conventions.boolean_prefixes)}",
+            "columns.boolean_prefixes",
+        )
+    if (
+        "columns.date_suffix" not in conventions.off
+        and dimension.type == "date"
+        and not name.endswith(conventions.date_suffix)
+    ):
+        yield (
+            "name",
+            f"a date dimension's name must end in {conventions.date_suffix}",
+            "columns.date_suffix",
+        )
+    if (
+        "columns.timestamp_suffix" not in conventions.off
+        and dimension.type == "datetime"
+        and not name.endswith(conventions.timestamp_suffix)
+    ):
+        yield (
+            "name",
+            f"a datetime dimension's name must end in {conventions.timestamp_suffix}",
+            "columns.timestamp_suffix",
+        )
+    if is_term(dimension):
+        # An id is text but not categorical, so it lists no values.
+        categorical = dimension.type == "text" and not dimension.primary_key
+        values = ["Values"] if categorical else []
+        for sentence in description_sentences(
+            dimension, ["Aliases", "Not the same as", *values]
+        ):
+            yield "description", sentence, None
+        for other in terms:
+            if other.name == name and other != dimension:
+                yield (
+                    "tags",
+                    f"is tagged term here and in {other.owner} ({other.path}:"
+                    f"{other.start_line}); tag a term on one dimension only",
+                    None,
+                )
+
+
+def name_sentences(
+    field: AmlField, *, conventions: Conventions = DEFAULTS
+) -> Iterator[tuple[str, str, str | None]]:
+    if not SNAKE_CASE.fullmatch(field.name):
+        yield "name", "the name must be snake_case (lowercase words joined by _)", None
+        return
+    in_words = field.name.replace("_", " ")
+    if not field.label:
+        yield "label", "has no label", None
+    elif (
+        "semantic.label_matches_name" not in conventions.off
+        and " ".join(words_of(field.label, conventions=conventions)) != in_words
+    ):
+        yield (
+            "label",
+            f"the label '{field.label}' must say the name in words, '{in_words}', "
+            "in sentence case with acronyms in upper case",
+            "semantic.label_matches_name",
+        )
+
+
+def description_sentences(field: AmlField, lines: Sequence[str]) -> Iterator[str]:
+    if field.description is None:
+        yield "has no description"
+        return
+    if not starts_with_sentence(field.description):
+        yield "the description must start with a sentence that ends in a full stop"
+    for line in lines:
+        if not has_line(field, line):
+            yield needs(line)
+
+
+def starts_with_sentence(text: str) -> bool:
+    """Whether the first paragraph of text, up to its first **Line:**, ends in a
+    full stop."""
+    intro = re.split(r"^\*\*", text, maxsplit=1, flags=re.MULTILINE)[0]
+    return re.split(r"\n\s*\n", intro.strip())[0].endswith(".")
+
+
+def needs(line: str) -> str:
+    return f"the description needs a line **{line}:** with text"
+
+
+def find_line(field: AmlField, line: str) -> re.Match[str] | None:
+    """The match of the line **line:** with text in the description, whose group
+    `text` runs to the next line that starts with ** or the next blank line."""
+    pattern = (
+        rf"^\*\*{re.escape(line)}:\*\*[ \t]*(?P<text>\S.*?)(?=\n\*\*|\n[ \t]*\n|\Z)"
+    )
+    return re.search(pattern, field.description or "", re.MULTILINE | re.DOTALL)
+
+
+def has_line(field: AmlField, line: str) -> bool:
+    return find_line(field, line) is not None
+
+
+def tags_of(field: AmlField, prefix: str) -> list[str]:
+    return [tag.removeprefix(prefix) for tag in field.tags if tag.startswith(prefix)]
+
+
+def words_of(label: str, *, conventions: Conventions = DEFAULTS) -> list[str]:
+    return re.sub(r"[^a-z0-9]+", " ", conventions.fold(label.lower())).split()
+
+
+def label_words(
+    label: str | None, *, conventions: Conventions = DEFAULTS
+) -> frozenset[str]:
+    """A label's words in lowercase with a final s dropped, naming words left out."""
+    return (
+        frozenset(
+            w.removesuffix("s") for w in words_of(label or "", conventions=conventions)
+        )
+        - conventions.singular_naming_words
+    )
+
+
+def owner_team(value: str) -> str:
+    team = re.sub(r"[^a-z0-9_]", "_", value.lower()).strip("_")
+    return team if re.match(r"[a-z]", team) else "team_" + team
+
+
+def section_warnings(
+    root: Path,
+    blocks: Sequence[AmlBlock],
+    *,
+    conventions: Conventions = DEFAULTS,
+    default_style: frozenset[str] = frozenset(),
+    house_style: bool = False,
+    exceptions: Exceptions | None = None,
+) -> Iterator[Problem]:
+    """A critical or high importance metric that leaves a reading section unwritten.
+    A warning: `mb check` shows it and still passes."""
+    for block in blocks:
+        for metric in block.fields:
+            sections = metric_sections(metric.description or "")
+            unwritten = [label for label in READING_SECTIONS if not sections.get(label)]
+            if (
+                metric.kind == "metric"
+                and {"importance:critical", "importance:high"} & set(metric.tags)
+                and unwritten
+            ):
+                yield Problem(
+                    metric.path,
+                    metric.start_line,
+                    f"metric {metric.name}: {', '.join(unwritten)} not written",
+                    codes.SEMANTIC_SECTION_MISSING,
+                    "description",
+                    unwritten,
+                    "A critical or high importance metric writes "
+                    + ", ".join(READING_SECTIONS),
+                    f"Write **{unwritten[0]}:** in the description",
+                    name=f"{metric.owner}.{metric.name}",
+                    severity="warning",
+                )
+
+
+def reading_problems(
+    root: Path,
+    blocks: Sequence[AmlBlock],
+    conventions: Conventions,
+    default_paths: set[Path],
+    exceptions: Exceptions,
+) -> Iterator[Problem]:
+    metrics = [f for b in blocks for f in b.fields if f.kind == "metric"]
+    models = {b.name: b for b in blocks if b.kind == "model"}
+    datasets = {b.name: b for b in blocks if b.kind == "dataset"}
+    dimensions = {
+        f"{f.owner}.{f.name}" for b in blocks for f in b.fields if f.kind == "dimension"
+    }
+    term_names = {p.stem for p in terms_folder_of(root).rglob("*.md")}
+    pairs: set[frozenset[str]] = set()
+    for metric in metrics:
+
+        def problem(
+            code: str,
+            field: str,
+            value: object,
+            rule: str,
+            suggestion: str,
+            rule_id: str | None = None,
+            *,
+            metric: AmlField = metric,
+            message: str | None = None,
+        ) -> Problem:
+            return Problem(
+                metric.path,
+                metric.start_line,
+                f"metric {metric.name}: {message or rule}",
+                code,
+                field,
+                value,
+                rule,
+                suggestion,
+                rule_id,
+                f"{metric.owner}.{metric.name}",
+            )
+
+        style = DEFAULTS if metric.path.absolute() in default_paths else conventions
+        for key, allowed in (
+            ("importance", IMPORTANCE),
+            ("owner", ()),
+            ("role", ("building_block",)),
+        ):
+            values = tags_of(metric, key + ":")
+            if len(values) > 1:
+                yield problem(
+                    codes.SEMANTIC_TAG_COUNT,
+                    "tags",
+                    len(values),
+                    f"At most one {key}: tag is allowed",
+                    f"Keep one {key}: tag",
+                )
+            for value in values:
+                if (allowed and value not in allowed) or (
+                    key == "owner" and not re.fullmatch(r"[a-z][a-z0-9_]*", value)
+                ):
+                    yield problem(
+                        codes.SEMANTIC_TAG_VALUE,
+                        "tags",
+                        f"{key}:{value}",
+                        f"The {key}: tag must use an allowed value",
+                        ", ".join(allowed) if allowed else "owner:" + owner_team(value),
+                    )
+        if (
+            not tags_of(metric, "importance:")
+            and "role:building_block" not in metric.tags
+            and "metrics.importance" not in style.off
+            and not (
+                metric.path.absolute() not in default_paths
+                and exceptions.waives(
+                    "metrics.importance", f"{metric.owner}.{metric.name}"
+                )
+            )
+        ):
+            yield problem(
+                codes.SEMANTIC_IMPORTANCE_REQUIRED,
+                "tags",
+                0,
+                "A metric needs an importance: tag unless it is role:building_block",
+                ", ".join("importance:" + v for v in IMPORTANCE),
+                "metrics.importance",
+            )
+        text = metric.description or ""
+        generated = set(LINE_LABEL.findall(text)) & {"Who may see it", "Where it sits"}
+        if generated:
+            for label in sorted(generated):
+                yield problem(
+                    codes.SEMANTIC_SECTION_GENERATED,
+                    "description",
+                    label,
+                    f"**{label}:** is generated",
+                    "Remove it, it is generated",
+                )
+        else:
+            for label, fault, suggestion in metric_description_sentences(
+                metric, conventions=conventions
+            ):
+                yield problem(
+                    codes.SEMANTIC_SECTION_FORM,
+                    "description",
+                    (metric_sections(text).get(label) if label else text) or None,
+                    "A description holds the three required sections, then "
+                    "the optional ones once each, in order, with text",
+                    suggestion,
+                    message=fault if fault == suggestion else f"{fault}; {suggestion}",
+                )
+        sections = metric_sections(text)
+        if "Also called" in sections:
+            aliases = sections["Also called"]
+            if (
+                not all(name.strip() for name in aliases.split(","))
+                or any(c in aliases for c in "\n[]<>*")
+                or re.search(r"\s+or\s+", aliases)
+            ):
+                yield problem(
+                    codes.SEMANTIC_SECTION_ALIASES,
+                    "description.Also called",
+                    aliases,
+                    "**Also called:** is a comma-separated list of plain names",
+                    "Orders, Purchases",
+                )
+        comparison = sections.get("Not the same as", "")
+        for sentence in re.split(r"(?<=[.!?])\s+", comparison):
+            if sentence.strip() and not metric_links(sentence):
+                yield problem(
+                    codes.SEMANTIC_SECTION_COMPARISON,
+                    "description.Not the same as",
+                    sentence,
+                    "Each **Not the same as:** sentence needs a metric link",
+                    "Link the compared metric as [[metric_key]]",
+                )
+        linked: set[str] = set()
+        for line in sections.get("Moves with", "").splitlines():
+            match = re.fullmatch(
+                r"\[\[([^]\n]+)\]\]: (same way|opposite way|either way), (\S.*)", line
+            )
+            if not match:
+                yield problem(
+                    codes.SEMANTIC_MOVES_WITH_FORM,
+                    "description.Moves with",
+                    line,
+                    "Each Moves with line needs a metric, direction and reason",
+                    "[[metric_key]]: same way, explain why",
+                )
+                continue
+            pair = frozenset((metric.name, match[1]))
+            if match[1] in linked:
+                yield problem(
+                    codes.SEMANTIC_MOVES_WITH_REPEATED,
+                    "description.Moves with",
+                    match[1],
+                    "A Moves with section names each metric once",
+                    f"Keep one line for [[{match[1]}]]",
+                )
+                continue
+            linked.add(match[1])
+            if pair in pairs:
+                yield problem(
+                    codes.SEMANTIC_MOVES_WITH_TWICE,
+                    "description.Moves with",
+                    sorted(pair),
+                    "A Moves with link counts both ways",
+                    "Keep it on one of the two metrics",
+                )
+            pairs.add(pair)
+        dataset = datasets.get(metric.owner)
+        if dataset is None:
+            continue
+        available = {
+            f.name
+            for name in dataset.models
+            if name in models
+            for f in models[name].fields
+            if f.kind == "dimension"
+        } | {f.name for f in dataset.fields if f.kind == "dimension"}
+        qualified = {
+            f"{name}.{f.name}"
+            for name in dataset.models
+            if name in models
+            for f in models[name].fields
+            if f.kind == "dimension"
+        } | {
+            f"{f.model or f.owner}.{f.name}"
+            for f in dataset.fields
+            if f.kind == "dimension"
+        }
+        for raw_name in sections.get("Read it by", "").split(","):
+            name = raw_name.strip().strip("`")
+            if name and name not in available | qualified:
+                nearest = get_close_matches(
+                    name, sorted(available | qualified), n=1, cutoff=0
+                )
+                yield problem(
+                    codes.SEMANTIC_READ_IT_BY_UNKNOWN,
+                    "description.Read it by",
+                    name,
+                    "Read it by dimensions must exist in the metric's dataset",
+                    nearest[0] if nearest else "Declare a dimension in this dataset",
+                )
+        for token in markdown_tokens(text):
+            if token.type != "link_open":
+                continue
+            href = unquote(str(token.attrGet("href") or ""))
+            if not href.startswith("/catalog/terms/"):
+                continue
+            target = href.removeprefix("/catalog/terms/")
+            choices = dimensions if target.startswith("dimension:") else term_names
+            key = target.removeprefix("dimension:").removeprefix("term:")
+            if key not in choices:
+                nearest = get_close_matches(key, sorted(choices), n=1, cutoff=0)
+                yield problem(
+                    codes.SEMANTIC_SECTION_LINK_UNKNOWN,
+                    "description",
+                    key,
+                    "Dimension and term links must exist in the project",
+                    nearest[0] if nearest else "Declare the linked term or dimension",
+                )

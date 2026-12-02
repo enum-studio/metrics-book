@@ -1,0 +1,14 @@
+# template: ecommerce@1
+label: Add product note
+entity: dim_products_base__products.product
+fields:
+  - name: note
+    type: text
+    max: 500
+    required: true
+target:
+  records: product_note
+roles:
+  - admin
+  - sales_viewer
+confirm: false

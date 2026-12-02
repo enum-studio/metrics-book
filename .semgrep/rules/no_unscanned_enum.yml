@@ -1,0 +1,9 @@
+rules:
+  - id: no-unscanned-enum
+    languages: [generic]
+    severity: ERROR
+    message: Use an object or union type; Semgrep does not inspect enum initializers.
+    pattern-regex: >-
+      (?<![\w$@.])enum(?=[\s\x{A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}\x{FEFF}]|/\*|//)
+    paths:
+      include: ["*.ts", "*.tsx", "*.mts", "*.cts"]

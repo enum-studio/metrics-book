@@ -1,0 +1,573 @@
+---
+// The site's header: the mark and the name, the Product and Resources menus,
+// two plain links (Pricing and Docs), GitHub and the demo. Each menu is a
+// <details>, so it opens without JavaScript; src/scripts/menus.ts adds hover,
+// Escape and one open at a time. Each Product group's title links to its page
+// (/build/, /read/, /ask/, /govern/, /plan/), and the Read and Ask items to sections
+// of theirs. Every item goes to a page of the site, a section of one or a docs
+// page that exists: an item with nothing real behind it is left out. The public docs (apps/docs) render this header too: `wide` lets the
+// bar span the window beside their sidebar, and the `tools` slot takes their
+// search. The theme switch sits at the end on every page and at every width.
+import mark from "@enum-studio/tokens/mark.svg?raw";
+import { LINKS, repositoryLink } from "../links";
+import ThemeSwitch from "./ThemeSwitch.astro";
+
+interface Props {
+  wide?: boolean;
+  /** The phone menu below 960px; off in the docs, which have Starlight's. */
+  phoneMenu?: boolean;
+}
+
+const { wide = false, phoneMenu = !wide } = Astro.props;
+const repository = repositoryLink();
+
+interface Item {
+  label: string;
+  note: string;
+  href: string;
+  tab?: string;
+}
+
+// Links to the front page's sections start with "/#" so they work from the
+// 404 page too. `tab` picks a tab in the tour when the link is followed.
+const product: { title: string; href: string; items: Item[] }[] = [
+  {
+    title: "Build",
+    href: LINKS.build,
+    items: [
+      { label: "Project format", note: "One place for each part", href: LINKS.buildFormat },
+      { label: "Standards", note: "The rules, written down", href: LINKS.buildStandards },
+      { label: "Templates and skills", note: "A working start for each job", href: LINKS.buildTemplates },
+      { label: "Checks", note: "Every change tested first", href: LINKS.buildChecks },
+      { label: "Branches and review", note: "Nothing live until you merge", href: LINKS.buildReview },
+    ],
+  },
+  {
+    title: "Read",
+    href: LINKS.read,
+    items: [
+      { label: "Dashboards", note: "Where the business stands", href: LINKS.dashboards },
+      { label: "Goals", note: "Whether each number is on track", href: LINKS.goals },
+      { label: "Metric catalog", note: "What every metric means", href: LINKS.catalog },
+      { label: "Guides", note: "How the numbers fit together", href: LINKS.guides },
+    ],
+  },
+  {
+    title: "Ask",
+    href: LINKS.ask,
+    items: [
+      { label: "MCP connector", note: "Claude Code, Codex and Cursor", href: LINKS.askMcp },
+      { label: "CLI", note: "The same answers from a terminal", href: LINKS.askCli },
+      { label: "API", note: "One source for your own tools", href: LINKS.askApi },
+      { label: "Data apps", note: "Tools on the same metrics", href: LINKS.askApps },
+      { label: "Syncs", note: "Marts to another tool, once adapters ship", href: LINKS.askSyncs },
+    ],
+  },
+  {
+    title: "Govern",
+    href: LINKS.govern,
+    items: [
+      { label: "Access", note: "Who may read each dataset", href: LINKS.governAccess },
+      { label: "Audit log", note: "Every request, kept", href: LINKS.governAudit },
+      { label: "Masking", note: "Personal columns stay masked", href: LINKS.governMasking },
+      { label: "Your server", note: "The whole stack on one VM", href: LINKS.governServer },
+    ],
+  },
+  {
+    title: "Plan",
+    href: LINKS.plan,
+    items: [
+      { label: "Budgets", note: "Owners set each period's target", href: LINKS.budgets },
+      { label: "Notes", note: "Why a number moved, kept beside it", href: LINKS.notes },
+    ],
+  },
+];
+
+const resources: { title: string; items: Item[] }[] = [
+  {
+    title: "Learn",
+    items: [
+      { label: "Docs", note: "Guides, concepts and reference", href: LINKS.docs },
+      { label: "Quickstart", note: "A project on your machine", href: LINKS.quickstart },
+      { label: "Why agent-first BI", note: "And when it does not fit", href: LINKS.why },
+      { label: "What it costs", note: "One server against a warehouse bill", href: LINKS.cost },
+    ],
+  },
+  {
+    title: "Project",
+    items: [
+      { label: "Built on open source", note: "Each tool and why it is here", href: "/#oss" },
+      { label: "Integrations", note: "Every source dlt can load", href: LINKS.integrations },
+      { label: "Security", note: "How data and access are kept", href: LINKS.securityModel },
+      { label: "Changelog", note: "What changed in each version", href: LINKS.changelog },
+      ...(repository ? [{ label: "GitHub", note: "The code, under Apache 2.0", href: repository }] : []),
+    ],
+  },
+];
+
+const bars =
+  '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path class="open" d="M4 7h16M4 12h16M4 17h16"/><path class="shut" d="M6 6l12 12M18 6L6 18"/></svg>';
+
+const chevron =
+  '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
+---
+
+<header class="top" data-menus>
+  <div class:list={["wrap", "bar", { wide }]}>
+    <a class="brand" href="/">
+      <span class="mark" aria-hidden="true" set:html={mark} />
+      <span class="name" translate="no">Metrics Book</span>
+    </a>
+    <nav class="site" aria-label="Site">
+      <details class="menu" data-menu>
+        <summary>Product<Fragment set:html={chevron} /></summary>
+        <div class="drop">
+          <div class="card">
+            {
+              product.map((group) => (
+                <div>
+                  <a class="title" href={group.href}>
+                    {group.title}
+                  </a>
+                  <ul>
+                    {group.items.map((item) => (
+                      <li>
+                        <a href={item.href} data-tab-link={item.tab}>
+                          <b>{item.label}</b>
+                          <span>{item.note}</span>
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))
+            }
+            <div class="note">
+              <b>See it on sample data</b>
+              <p>The demo is open to anyone, with no sign-in.</p>
+              <a class="btn btn-primary btn-small" href={LINKS.demo}>Open the live demo</a>
+            </div>
+          </div>
+        </div>
+      </details>
+      <details class="menu" data-menu>
+        <summary>Resources<Fragment set:html={chevron} /></summary>
+        <div class="drop">
+          <div class="card narrow">
+            {
+              resources.map((group) => (
+                <div>
+                  <p class="title">{group.title}</p>
+                  <ul>
+                    {group.items.map((item) => (
+                      <li>
+                        <a href={item.href}>
+                          <b>{item.label}</b>
+                          <span>{item.note}</span>
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))
+            }
+            <div class="note">
+              <b>Not released yet</b>
+              <p>The first release, 0.1, isn't out. The docs describe how it will work.</p>
+              <a class="btn btn-secondary btn-small" href={LINKS.docs}>Read the docs</a>
+            </div>
+          </div>
+        </div>
+      </details>
+      <a class="plain" href={LINKS.pricing}>Pricing</a>
+      <a class="plain" href={LINKS.docs}>Docs</a>
+    </nav>
+    <div class="end">
+      <slot name="tools" />
+      <ThemeSwitch />
+      {repository && <a class="plain github" href={repository}>GitHub</a>}
+      <a class="btn btn-primary btn-small" href={LINKS.demo}><span class="long">Open the live demo</span><span class="short">Live demo</span></a>
+      {
+        phoneMenu && (
+          <details class="phone" data-phone-menu>
+            <summary aria-label="Menu">
+              <Fragment set:html={bars} />
+            </summary>
+            <div class="sheet">
+              <nav aria-label="Site, phone">
+                <details class="part">
+                  <summary>
+                    Product
+                    <Fragment set:html={chevron} />
+                  </summary>
+                  {product.map((group) => (
+                    <div class="group">
+                      <a class="head" href={group.href}>
+                        {group.title}
+                      </a>
+                      <ul>
+                        {group.items.map((item) => (
+                          <li>
+                            <a href={item.href}>{item.label}</a>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))}
+                </details>
+                <details class="part">
+                  <summary>
+                    Resources
+                    <Fragment set:html={chevron} />
+                  </summary>
+                  {resources.map((group) => (
+                    <div class="group">
+                      <p class="head">{group.title}</p>
+                      <ul>
+                        {group.items.map((item) => (
+                          <li>
+                            <a href={item.href}>{item.label}</a>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))}
+                </details>
+                <a class="row" href={LINKS.pricing}>
+                  Pricing
+                </a>
+                <a class="row" href={LINKS.docs}>
+                  Docs
+                </a>
+              </nav>
+              <div class="sheet-end">
+                <ThemeSwitch labelled />
+              </div>
+            </div>
+          </details>
+        )
+      }
+    </div>
+  </div>
+</header>
+
+<script>
+  import "../scripts/menus.ts";
+</script>
+
+<style>
+  .top {
+    position: relative;
+    z-index: 5;
+  }
+  .bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-4);
+    padding-block: var(--space-4);
+  }
+  .bar.wide {
+    max-width: none;
+  }
+  /* The name never shrinks under what follows it; the bar's end gives way. */
+  .brand {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: 36px;
+    color: var(--ink);
+    text-decoration: none;
+  }
+  .mark {
+    display: flex;
+    color: var(--mark);
+    flex: none;
+    width: 1.25rem;
+  }
+  .name {
+    font-size: var(--type-body);
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  nav,
+  .end {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+  }
+  .plain,
+  summary {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 36px;
+    padding: 0 14px;
+    border-radius: var(--radius-pill);
+    font-size: var(--type-ui);
+    font-weight: 500;
+    color: var(--ink);
+    text-decoration: none;
+    cursor: pointer;
+  }
+  summary {
+    list-style: none;
+  }
+  summary::-webkit-details-marker {
+    display: none;
+  }
+  .plain:hover,
+  summary:hover,
+  .menu[open] summary {
+    background: var(--raised);
+  }
+  summary :global(svg) {
+    transition: transform 0.2s ease;
+  }
+  .menu[open] summary :global(svg) {
+    transform: rotate(180deg);
+  }
+  .drop {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    padding-inline: var(--page-pad);
+  }
+  .card {
+    display: grid;
+    /* Five groups and the demo note: two rows of three, and one row from 1280. */
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-8);
+    max-width: calc(var(--landing-max) - 2 * var(--page-pad));
+    margin: 0 auto;
+    padding: var(--space-8);
+    border-radius: var(--radius-sheet);
+    background: var(--surface);
+    box-shadow: var(--shadow-sheet), var(--shadow);
+    animation: drop 0.2s ease-out;
+  }
+  @media (min-width: 1280px) {
+    .card {
+      grid-template-columns: repeat(5, minmax(0, 1fr)) minmax(0, 1.15fr);
+      gap: var(--space-6);
+    }
+  }
+  .card.narrow {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(0, 1.15fr);
+    max-width: 50rem;
+  }
+  @keyframes drop {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+  }
+  .title {
+    display: block;
+    margin: 0 0 10px;
+    padding-bottom: var(--space-3);
+    border-bottom: 1px solid var(--line);
+    font-size: var(--type-body);
+    font-weight: 600;
+    color: var(--ink);
+    text-decoration: none;
+  }
+  a.title::after {
+    content: " \2192" / "";
+    color: var(--ink-3);
+  }
+  a.title:hover {
+    text-decoration: underline;
+  }
+  ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .card ul a {
+    display: block;
+    padding: var(--space-2) 0;
+    text-decoration: none;
+  }
+  .card ul b {
+    display: block;
+    font-size: var(--type-ui);
+    font-weight: 500;
+    color: var(--ink);
+  }
+  .card ul span {
+    display: block;
+    font-size: var(--type-meta);
+    color: var(--ink-3);
+  }
+  .card ul a:hover b {
+    text-decoration: underline;
+  }
+  .note {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    padding: var(--space-6);
+    border-radius: var(--radius-card);
+    background: var(--accent-soft);
+  }
+  .note b {
+    font-size: var(--type-body);
+    color: var(--ink);
+  }
+  .note p {
+    margin: var(--space-2) 0 var(--space-5);
+    font-size: var(--type-ui);
+    color: var(--ink-2);
+  }
+  .note .btn {
+    margin-top: auto;
+  }
+  @media (max-width: 959px) {
+    .site {
+      display: none;
+    }
+  }
+
+  /* ---- The phone menu, below 960px ------------------------------------- */
+
+  .phone {
+    display: none;
+  }
+  @media (max-width: 959px) {
+    .phone {
+      display: block;
+    }
+  }
+  .phone > summary {
+    justify-content: center;
+    width: 44px;
+    min-height: 44px;
+    padding: 0;
+  }
+  .phone > summary :global(.shut),
+  .phone[open] > summary :global(.open) {
+    display: none;
+  }
+  .phone[open] > summary :global(.shut) {
+    display: inline;
+  }
+  .sheet {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    max-height: calc(100dvh - 76px);
+    overflow-y: auto;
+    padding: var(--space-2) var(--page-pad) var(--space-6);
+    border-top: 1px solid var(--line);
+    background: var(--surface);
+    box-shadow: var(--shadow-sheet), var(--shadow);
+    animation: drop 0.2s ease-out;
+  }
+  .sheet nav {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+  }
+  .part > summary,
+  .row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    color: var(--ink);
+    text-decoration: none;
+    width: 100%;
+    min-height: 48px;
+    padding: 0;
+    border-bottom: 1px solid var(--line);
+    border-radius: 0;
+    font-size: var(--type-body);
+    font-weight: 500;
+  }
+  .part > summary:hover,
+  .part[open] > summary,
+  .row:hover {
+    background: none;
+  }
+  .group {
+    padding: var(--space-2) 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .group .head {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    margin: 0;
+    font-size: var(--type-ui);
+    font-weight: 600;
+    color: var(--ink);
+    text-decoration: none;
+  }
+  a.head::after {
+    content: " \2192" / "";
+    margin-left: 6px;
+    color: var(--ink-3);
+  }
+  .group ul a {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    padding-left: var(--space-4);
+    font-size: var(--type-ui);
+    color: var(--ink-2);
+    text-decoration: none;
+  }
+  .part[open] > summary :global(svg) {
+    transform: rotate(180deg);
+  }
+  .sheet-end {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    margin-top: var(--space-4);
+  }
+  /* The labelled switch's icon lines up with the rows above it. */
+  .sheet-end > :global(.theme-switch) {
+    margin-left: calc(-1 * var(--space-3));
+  }
+  /* With the phone menu, the theme switch moves into it below 960px. */
+  @media (max-width: 959px) {
+    .end:has(.phone) > :global(.theme-switch) {
+      display: none;
+    }
+  }
+  @media (pointer: coarse) {
+    .brand {
+      min-height: 44px;
+    }
+  }
+  @media (max-width: 639px) {
+    .github {
+      display: none;
+    }
+  }
+  /* Below 375px (down to 320, the reflow width) the demo button's long label
+     and the menu do not fit beside the name: the button says "Live demo". */
+  .end > .btn .short {
+    display: none;
+  }
+  @media (max-width: 374px) {
+    .end > .btn .long {
+      display: none;
+    }
+    .end > .btn .short {
+      display: inline;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .card,
+    summary :global(svg) {
+      animation: none;
+      transition: none;
+    }
+  }
+</style>

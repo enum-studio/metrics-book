@@ -1,0 +1,143 @@
+# Release, deploy and retire
+
+These are the Phase 10 release decisions. The release workflow and packaging are implemented; the first public release has not shipped.
+
+Before tagging the merge commit, run `uv run python apps/cli/scripts/release.py verify <version>`.
+It runs `uv run --frozen mb check --all --json`, then `uv run --frozen pytest stack/e2e -q -n 4 --dist loadgroup`, stopping at a failure.
+Both use `release_proof_environment()` with `MB_TEST_ROTATION=all`,
+`MB_WARNING_SWEEP=full` and `MB_E2E_UPGRADES=full`. Runner, CLI, monitoring,
+stack, api, web and e2e suites inherit that environment. JSON reports
+`full_test_rotation: true`. `release_dry_run.py` calls the same gate before packaging.
+`release_proof_environment` has one caller, `release.py`'s `verify_heavy_proofs`.
+GitHub Actions runs `check-tag`, builds and publishes; it has no test jobs.
+E2e runs outside `mb check` because the full release proof can exceed its deliberate 1,800 second deadline. The ordinary check deadline stays unchanged.
+
+## Changelog before the tag
+
+**Write the changelog before the tag.** `apps/cli/scripts/release.py prepare` writes the entry in a pull request. A tag's workflow cannot amend the tagged commit, and the wheel must carry the same text for `mb upgrade`. The workflow refuses a tag without the entry.
+
+Stops being right when the wheel no longer carries the changelog.
+
+## Versioned docs
+
+**Ship versioned docs as a release asset and a manifest.** `apps/site/docs-versions.json` holds a SHA-256 for each archive. Dokploy builds metricsbook.io from `main`, so the release workflow cannot write to the site's disk.
+
+Stops being right when the release builds and deploys the site itself.
+
+## Publishing to PyPI
+
+**Publish through `pypa/gh-action-pypi-publish` in the GitHub environment `pypi`, as the last irreversible step.** Images and docs must succeed first, because a PyPI version number cannot be reused.
+
+Stops being right when the images move to a second registry.
+
+## Native image builds
+
+**Build images on native amd64 and arm64 runners and merge by digest.** This avoids building under QEMU.
+
+Stops being right when `ubuntu-24.04-arm` runners are not available to the repository.
+
+## Format migrations
+
+**0.1.0 ships zero real format migrations.** The package lock requirement changes
+the unreleased format in place. On 18 November 2026 the repository has no release
+tags, `apps/site/docs-versions.json` is empty, and the CLI area still records that
+it is unpublished. No released project needs a migration. Existing development
+projects run `mb packages lock` and review unknown pins before upgrading.
+
+Synthetic migrations through the engine's public interface and a frozen format 1 fixture prove the engine.
+
+Stops being right at format 2, when the first real migration brings its own test.
+
+## Installed upgrade version
+
+**`mb upgrade` requires the installed `mb` to equal the target version.** The wheel holds exactly one core's managed files.
+
+Stops being right when one wheel can hold several cores.
+
+## Failed upgrade checks
+
+**A failed `mb check --all` after an upgrade leaves the changed files in place for the pull request.** The check's findings are what the agent fixes next. To undo, run the commands in the result's top-level `undo` list. They restore tracked files and remove the exact paths the upgrade added, including ignored files. `git checkout .` alone leaves new files behind.
+
+Stops being right if upgrades ever run without git.
+
+## Managed agent configs
+
+**Track generated agent configs in `.metrics_book/managed.lock.yml` with hashes.** `mb upgrade` rewrites only what nobody changed. A project made before the lock keeps its files and reports them.
+
+Stops being right when those configs move under `.metrics_book/`.
+
+## Verification baseline
+
+**`mb verify` compares every metric against a baseline file captured before the merge.** A file needs no migration, new route or write path. A dbt change moves metrics no pull request lists, so comparing only named metrics would miss changes covered by rule 15.
+
+Stops being right when production keeps its own number history.
+
+## Read-only service account
+
+**Declare `agent_readonly` in the project that wants it, never in the `mb init` default.** `apps/cli/tests/secrets/monitoring_secrets_security_test.py` asserts the default holds only `monitoring`, and rule 13 forbids loosening that.
+
+Stops being right when that test's reason changes.
+
+## Host unit evidence
+
+**Prove the host unit on a real Linux host and retain the evidence.** Nested systemd in a container proves little about a real VM's seccomp, Yama and Docker accounting.
+
+`mb host-metrics install` ships the collector and both proof scripts in root-owned
+paths outside projects. Martin's installation checklist and proof run remain owed;
+their evidence belongs at `docs/decisions/evidence/host_unit_linux.md`.
+
+Stops being right when CI has a disposable Linux VM.
+
+## Public demo
+
+**Use the `env` secrets provider and remake the demo on a fresh volume for upgrades.** The anonymous check refuses a project with secret files. The byte check refuses anything but what the template ships.
+
+The demo is built from the installed wheel with `mb build --core`; this proves
+the package's project files and images, not a published release. Restore waits
+until the API migration creates `job_request` before it reports ready. The live
+admin key-generation path remains unproved by the demo test.
+
+Stops being right when the demo holds state worth keeping.
+
+## Environment wiring
+
+**Keep a project's environment wiring for `env` in a compose override file outside the project.** `mb check` refuses a compose override beside `compose.yml`, and Dokploy clears the checkout on each deploy.
+
+`mb secrets provision` writes plaintext role passwords only to the external host
+file or provider, with names-only output. It keeps existing values. For env it
+also generates a missing backup age pair, keeps complete pairs and refuses
+incomplete pairs before writing. Only restore receives the private identity.
+
+Provisioning rewrites its generated override. Operator-added mappings go in
+the second names-only `/etc/metrics-book/<project>.local.override.yml`, loaded
+last and never rewritten by provisioning. Dokploy keeps both in persistent
+File Mounts under `../files/`. The 11 bootstrap password names declared for
+`postgres` reach that service alone; clients receive only their own logins and
+declared secrets. A host file supplies interpolation, never a shared service
+`env_file`.
+
+Stops being right when compose.yml itself declares every provider's wiring.
+
+## Core image references
+
+**The wheel names core images by tag, and `mb build` does not verify signatures.** The guide documents `cosign verify` instead. Digest pins in the wheel need a two-step release, and verification needs cosign on every machine.
+
+Stops being right after 0.1.0 if a user asks for it or a supply-chain report calls for it. That is a follow-up issue, not Phase 10.
+
+## Existing Postgres volumes
+
+**Do not automate role provisioning for existing Postgres volumes at 0.1.0.** Every deployment starts from a fresh volume, and the first release has no earlier production to move.
+
+Stops being right at the first release with a new role.
+
+## Off-VM backups
+
+**Run off-VM backups as a host timer running rclone on encrypted files.** The stack never holds storage credentials, and runner code does not perform the transfer.
+
+Stops being right when a project needs restore from inside the stack.
+
+## Job timeouts and one release at a time
+
+**Every release job has `timeout-minutes`, and the workflow queues runs per ref and never cancels a running release.** A hung job otherwise runs to GitHub's 6 hour default on the repository's bill. Limits: `check` 10, `wheel` 10, `manifests` 10, `pypi` 10, `github-release` 10, `docs` 20 (a pnpm install and the docs build), `images` 60 (the native arm64 build is the slowest step and its runner time is unproven until the first release). The `concurrency` group is the workflow and the ref, with `cancel-in-progress: false`, because cancelling a run after the registry push or the PyPI upload would leave a half-published release that cannot be reused.
+
+Stops being right when a first real release shows an image build needing more than 60 minutes, or when two tags must build at once.

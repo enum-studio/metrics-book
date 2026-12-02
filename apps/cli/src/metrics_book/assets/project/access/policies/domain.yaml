@@ -1,0 +1,36 @@
+# A domain declared in access/domains.yml. Its id is the domain's name and its
+# one attribute, `restricted`, the flag mb build baked into the image. `open`
+# decides whether a principal may see what a restricted domain holds: admin
+# opens every domain, <name>_viewer opens its own, and anyone opens a domain
+# that is not restricted. A restricted flag that is missing or not a boolean
+# opens to admin and <name>_viewer alone.
+#
+# This is where a project widens who opens a domain: add a rule here, for
+# example `roles: [hr_lead]` with `R.id == "people"`. Keep dataset_readers.yaml
+# in step, since a dataset in the domain is read through it.
+apiVersion: api.cerbos.dev/v1
+resourcePolicy:
+  resource: domain
+  version: default
+  rules:
+    - actions: [open]
+      effect: EFFECT_ALLOW
+      roles: [admin]
+    - actions: [open]
+      effect: EFFECT_ALLOW
+      roles: ["*"]
+      condition:
+        match:
+          all:
+            of:
+              - expr: size(R.id) > 0
+              - expr: R.id + "_viewer" in P.roles
+    - actions: [open]
+      effect: EFFECT_ALLOW
+      roles: ["*"]
+      condition:
+        match:
+          all:
+            of:
+              - expr: has(R.attr.restricted)
+              - expr: type(R.attr.restricted) == bool && R.attr.restricted == false

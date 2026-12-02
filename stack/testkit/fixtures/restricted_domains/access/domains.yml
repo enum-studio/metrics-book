@@ -1,0 +1,6 @@
+domains:
+  people:
+    owner: hr@example.com
+    restricted: true
+  sales:
+    owner: sales@example.com

@@ -1,0 +1,28 @@
+---
+// Every price the cost page uses, as the vendor's own page showed it, from src/lib/costs.ts.
+import { readOnText, sources } from "../lib/costs";
+---
+
+<p>Every price, as the vendor's own page showed it on {readOnText}.</p>
+<table>
+  <thead>
+    <tr>
+      <th>Vendor</th>
+      <th>Item</th>
+      <th>As shown</th>
+    </tr>
+  </thead>
+  <tbody>
+    {
+      sources.map((s) => (
+        <tr>
+          <td>{s.vendor}</td>
+          <td>{s.item}</td>
+          <td>
+            <a href={s.source_url}>{s.quote}</a>
+          </td>
+        </tr>
+      ))
+    }
+  </tbody>
+</table>

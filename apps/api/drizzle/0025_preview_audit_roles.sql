@@ -1,0 +1,1 @@
+ALTER TABLE "audit_event" ADD COLUMN "roles" text[] DEFAULT '{}'::text[] NOT NULL;

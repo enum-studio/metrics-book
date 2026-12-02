@@ -1,0 +1,45 @@
+title = "Metrics Book"
+
+[extend]
+useDefault = true
+
+# These additions cover ciphertext and tree build output.
+# Fixtures stay subject to the pinned scanner's rules: recorded provider
+# answers are where keys could slip in. Tests build any fake keys in code.
+
+# The values in a secrets/*.enc.yaml file are sops ciphertext. The list matches
+# the ciphertext token itself rather than the file name: gitleaks 8.30 lets a
+# path-plus-regex list (condition = "AND") skip the whole file, which would hide
+# a plaintext secret pasted into an .enc.yaml file. A plaintext line there is
+# still a finding.
+[[allowlists]]
+description = "sops ciphertext values in *.enc.yaml files"
+regexTarget = "line"
+regexes = ['''ENC\[AES256_GCM,data:[A-Za-z0-9+/=]+,iv:[A-Za-z0-9+/=]+,tag:[A-Za-z0-9+/=]+,type:[a-z]+\]''']
+
+# A go.sum line is a module path, a version and its base64 h1: checksum, which
+# generic-api-key reads as a key. Upstream skips go.sum by path; this list
+# matches only a whole checksum line, so any other text in go.sum is a finding.
+[[allowlists]]
+description = "Go module checksum lines"
+regexTarget = "line"
+regexes = ['''\A\s*\S+ v\S+ h1:[A-Za-z0-9+/]{43}=\s*\z''']
+
+# Tree scans exclude installed environments and build output, including
+# untracked files. The shipped history config omits this path allowlist so
+# every committed path is scanned.
+[[allowlists]]
+description = "ignored worktrees, environments and build output"
+paths = [
+  '''(^|/)\.claude/worktrees/''',
+  '''(^|/)node_modules/''',
+  '''(^|/)\.venv/''',
+  '''(^|/)(target|dbt_packages|dist)/''',
+  '''(^|/)\.metrics_book/state/''',
+]
+
+[[rules]]
+id = "metrics-book-download-token"
+description = "Metrics Book CSV download credential"
+regex = '''mb_dl_[A-Za-z0-9_-]{43}'''
+keywords = ["mb_dl_"]

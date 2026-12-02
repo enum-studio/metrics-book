@@ -1,0 +1,210 @@
+import { Hono, type Context } from "hono";
+import { answer } from "../admin/routes.js";
+import type { Authenticate, Resource } from "../auth/authenticate.js";
+import {
+  folderId,
+  folderInput,
+  folderPatch,
+  folderRemovedShape,
+  folderRestoredShape,
+  folderShape,
+  restoreInput,
+  savedChangeShape,
+  savedItemInput,
+  savedRemovedShape,
+  savedShape,
+  savedStateShape,
+  savedTarget,
+  stateQuery,
+  type Saved,
+} from "../services/saved.js";
+import {
+  describe,
+  emptyQuery,
+  jsonBody,
+  validate,
+  type RestEnv,
+} from "./validation.js";
+
+/** A person's own saved folders and the items filed in them. */
+export function savedRoutes(
+  authenticate: Authenticate,
+  resource: Resource,
+  service: Saved,
+  crossSite: (c: Context) => Response | null,
+) {
+  const routes = new Hono<RestEnv>();
+  const noStore = { "cache-control": "no-store" };
+  const read = async (c: Context<RestEnv>, next: () => Promise<void>) => {
+    c.set("principal", await authenticate(c, resource));
+    return next();
+  };
+  const write = async (c: Context<RestEnv>, next: () => Promise<void>) => {
+    c.set("principal", await authenticate(c, resource));
+    return crossSite(c) ?? next();
+  };
+  routes.get(
+    "/me/saved",
+    read,
+    describe("list_saved", savedShape),
+    validate("query", emptyQuery),
+    (c) =>
+      answer(c, async () =>
+        c.json(
+          await service.read(c.get("principal"), c.get("requestId")),
+          200,
+          noStore,
+        ),
+      ),
+  );
+  routes.get(
+    "/me/saved/state",
+    read,
+    describe("get_saved_state", savedStateShape),
+    validate("query", stateQuery),
+    (c) =>
+      answer(c, async () =>
+        c.json(
+          await service.state(
+            c.get("principal"),
+            c.get("requestId"),
+            c.req.valid("query"),
+          ),
+          200,
+          noStore,
+        ),
+      ),
+  );
+  routes.post(
+    "/me/saved/folders",
+    write,
+    describe("create_saved_folder", folderShape),
+    validate("query", emptyQuery),
+    jsonBody(
+      "Use a JSON object with name and parent_id.",
+      'Send {"name":"Board pack","parent_id":null}.',
+    ),
+    validate("json", folderInput),
+    (c) =>
+      answer(c, async () =>
+        c.json(
+          await service.createFolder(
+            c.get("principal"),
+            c.get("requestId"),
+            c.req.valid("json"),
+          ),
+          200,
+          noStore,
+        ),
+      ),
+  );
+  routes.post(
+    "/me/saved/folders/restore",
+    write,
+    describe("restore_saved_folder", folderRestoredShape),
+    validate("query", emptyQuery),
+    jsonBody(
+      "Use a JSON object with the undo that deleting a folder returned.",
+      'Send {"undo": <the undo from DELETE /me/saved/folders/{id}>}.',
+    ),
+    validate("json", restoreInput),
+    (c) =>
+      answer(c, async () =>
+        c.json(
+          await service.restoreFolder(
+            c.get("principal"),
+            c.get("requestId"),
+            c.req.valid("json"),
+          ),
+          200,
+          noStore,
+        ),
+      ),
+  );
+  routes.patch(
+    "/me/saved/folders/:id",
+    write,
+    describe("update_saved_folder", folderShape),
+    validate("query", emptyQuery),
+    validate("param", folderId),
+    jsonBody(
+      "Use a JSON object with name, parent_id or position.",
+      'Send {"name":"Board pack 2027"}.',
+    ),
+    validate("json", folderPatch),
+    (c) =>
+      answer(c, async () =>
+        c.json(
+          await service.updateFolder(
+            c.get("principal"),
+            c.get("requestId"),
+            c.req.valid("param"),
+            c.req.valid("json"),
+          ),
+          200,
+          noStore,
+        ),
+      ),
+  );
+  routes.delete(
+    "/me/saved/folders/:id",
+    write,
+    describe("delete_saved_folder", folderRemovedShape),
+    validate("query", emptyQuery),
+    validate("param", folderId),
+    (c) =>
+      answer(c, async () =>
+        c.json(
+          await service.removeFolder(
+            c.get("principal"),
+            c.get("requestId"),
+            c.req.valid("param"),
+          ),
+          200,
+          noStore,
+        ),
+      ),
+  );
+  routes.put(
+    "/me/saved/items",
+    write,
+    describe("save_item", savedChangeShape),
+    validate("query", emptyQuery),
+    jsonBody(
+      "Use a JSON object with kind, target and folder_id.",
+      'Send {"kind":"metric","target":"sales.net_sales","folder_id":null}.',
+    ),
+    validate("json", savedItemInput),
+    (c) =>
+      answer(c, async () =>
+        c.json(
+          await service.saveItem(
+            c.get("principal"),
+            c.get("requestId"),
+            c.req.valid("json"),
+          ),
+          200,
+          noStore,
+        ),
+      ),
+  );
+  routes.delete(
+    "/me/saved/items",
+    write,
+    describe("remove_saved_item", savedRemovedShape),
+    validate("query", savedTarget),
+    (c) =>
+      answer(c, async () =>
+        c.json(
+          await service.removeItem(
+            c.get("principal"),
+            c.get("requestId"),
+            c.req.valid("query"),
+          ),
+          200,
+          noStore,
+        ),
+      ),
+  );
+  return routes;
+}

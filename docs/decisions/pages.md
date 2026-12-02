@@ -1,0 +1,509 @@
+# Pages, blocks, actions and records
+
+The spec is `docs/specs/2026-11-24-pages-blocks-actions.md`. Martin chose
+unattended execution on 24 November 2026, so the phase session made the calls
+below where the spec leaves a choice. None reopens the spec's "Settled by
+inspection" list. Each says when it stops being right.
+
+## The block catalog is one JSON Schema
+
+**Every built-in block's inputs are a `$defs` entry in
+`apps/cli/src/metrics_book/schemas/page.schema.json`, with a description and
+one example.** `mb check`, `mb blocks list --json`, the api and the SPA read
+that one file, as the api already reads `stack.schema.json`. Two lists of
+inputs would drift, and an agent writing a page reads the same list the check
+uses.
+
+Stops being right when a block needs an input JSON Schema cannot say; then
+the check grows a rule, never a second list.
+
+## A definition is named by its file stem
+
+**`actions/log_follow_up.yml` is the action `log_follow_up`; the same holds for
+record types, connections, alert rules and areas.** There is no `name:` key to
+disagree with the file. Pages are named by their path under `pages/` without
+`.yml`, and `[name]` in a file stem marks an entity page.
+
+Stops being right if two kinds ever need to share one folder.
+
+## Definitions reach the api in the built image
+
+**`mb build` writes the shell, pages, actions, record types, connections and
+alert rules into the api image as a catalog, and the api reads it once at
+start.** This is how datasets and reports reach the api today
+(`catalog/datasets.json`, `catalog/reports.json`), so a definition still changes
+only through a reviewed commit and a new image (rule 6). Record types are also
+written into Postgres at deploy, by the migrate step, so the constraint on the
+record table checks a record against the type that was deployed (rule 3).
+
+Stops being right when definitions are hot-reloaded without a new image.
+
+## Row permissions for the first public release
+
+A person's assigned row-level security (RLS) rules determine which rows they may access. A rule applies to a declared field in the data. For example, a rule on partner country can allow rows where that field is Denmark, and a rule on business unit can allow rows for the wholesale unit. The same permissions apply to the person's semantic queries and attached records, including requests made by their agent. The country example uses the value stored on the row. The reader's physical location has no bearing on access.
+
+### Current dataset checks
+
+**A record is read when Cerbos allows `read` on its record type and the person
+may `query` every dataset that contains the entity's model, read from the
+catalog.** An entity missing from the catalog reads as not found.
+A dimension local to a dataset may use its prefix as the dataset only when
+its semantic dimension node exists with an empty `datasets` array, the
+prefix's dataset node exists, and no `contains` edge links the dimension to
+a model. This fallback stops being right when the catalog records datasets
+for every dimension.
+
+An entity page's parameter uses the shared key of its record types.
+`mb check` refuses record types on one entity with different keys, reporting
+both keys and a key that would pass. Their declaration order cannot choose
+the page's key.
+
+For a row-protected dataset the record service checks entity keys through the caller's governed semantic query. Attached annotations need stored narrowing that satisfies every applicable rule. A history read checks the current scope of its saved target before returning versions. Counts and page limits apply to the records the caller can see. An unresolved key or restriction yields no protected content.
+
+## Native write-back and external tools
+
+Metrics Book writes notes, annotations and their follow-up history to operational PostgreSQL. Entity notes carry the warehouse entity's stable key. Trend annotations carry the metric, date or range, and applicable dimension values. The same arrangement works with either supported warehouse.
+
+For larger datasets and general business edits, recommend a tool owned by the organisation. The Page may present its action alongside a note or follow-up. For example, a person can add a partner note in Metrics Book and create a task in the CRM from the same Page. The CRM tool owns the task and writes it to the CRM.
+
+External HTTP actions declare an HTTPS origin, secret names and allowed method/path pairs. The isolated sender executes the queued operation and the Page displays its status.
+
+## Page previews come from the renderer that shoots reports
+
+**`mb page preview --png` downloads a PNG the jobs lane rendered, light and
+dark, with the project's look, through the report preview renderer
+(Playwright and Chromium, `jobs/report_previews.py`).** The brand preview's
+resvg scene draws a fixed picture, not a page of live blocks, so it cannot show
+a page. A preview is a data request made as the `report_preview` service
+account, decided by Cerbos on the `page` resource like any reader's.
+
+The renderer opens `/page-preview?path=<path>&theme=light|dark`, a separate
+Vite entry mounting shared page content and blocks without the SPA shell,
+rail, router or session bootstrap. Its document and hashed assets use the
+report host's live, one-role bearer check. Filter defaults come from the page.
+
+Only page renders add the host, hashed JS/CSS/WOFF2 assets, public brand JSON,
+look CSS, project brand fonts (WOFF2, WOFF, TTF and OTF), page answers, metric metadata, record-type reads and the exact
+`/api/v1/catalog/tree` read for the live page's prose link resolution.
+The exact `GET /api/v1/alerts` read evaluates the page's alert rules as its viewer.
+Page mode also admits the constant `/report-preview-frame` document for custom blocks.
+It refuses report hosts, assets and report reads.
+Reports retain their allowlist. Shell, preferences, administration, traversal
+and undeclared dataset queries stay refused. Account, network and limits stay.
+
+Stops being right when another read is needed; extend contract and security tests first.
+
+## The alerts block evaluates as its viewer
+
+**The `alerts` block asks the api to evaluate the declared rules now, as the
+signed-in person, through the query service.** The rule file is the one
+definition; the block and the notifications evaluate it through one service,
+so a block cannot show an alert its viewer may not see, and a notification
+cannot carry a number its recipient may not see.
+
+An alert using `outside: expected` reads both bounds from its metric's entry
+in `semantic/metric_values.yml`. Bounds are quoted decimals in the metric's raw
+units. Both endpoints count as inside the range. A missing value does not
+trigger. A dataset or default entry cannot supply a metric's range.
+
+```yaml
+metrics:
+  ecommerce_sales.total_net_sales_excl_vat:
+    expected: {min: "500.00", max: "1200.00"}
+```
+
+The compiler embeds these bounds in the alert catalog. `mb check` refuses an
+outside alert without a valid range with `alerts.expected_range_undeclared`.
+The API keeps a 409 backstop before any data query.
+
+A group present in the base period and missing from the current period does
+not trigger. Its value and change are null. The block shows
+"Alert rules with no value this period", rather than inventing zero or a
+fall of 100 percent. Groups are
+ordered by their dimension names and values, including these missing groups.
+Only triggered groups have severity headings. Missing values appear in a
+separate neutral list below them. Values use the metric's number format.
+Threshold bounds show their exact declared number. Each row states its
+condition in words.
+Threshold decisions use exact decimal arithmetic. A prior-year week moves
+back 364 days so its weekdays match.
+
+Hidden and unknown rules are omitted from a 200 answer. Both take the same
+dataset lookup, Cerbos checks and audited refusal path. Other visible rules
+in the request still evaluate through the viewer's query service.
+
+Stops being right if live evaluation of a page's rules costs more than the
+page's other blocks together; then the block reads the last evaluation stored
+by the jobs lane, decided per viewer.
+
+## Notifications use the same check's authorized recipients
+
+**The API evaluates each rule as every recipient who may query all of its
+metric's datasets.** Cerbos decides each read. Its audit row names the
+recipient, `via: alert_check`, and the check id in `client_id`.
+The jobs lane only enqueues the published datasets. It never reaches anfra.
+
+For datasets without row permissions, a denied recipient gets one withheld
+notification per rule and period only
+when an authorized recipient of that check saw a trigger. It carries the
+rule, severity, metric, period and link. Its group is empty, its value and
+change are null, and it carries no follow-up id. If nobody may query, nothing
+is evaluated or sent. Inbox reads recheck current dataset access before
+returning a stored number or group.
+
+For a row-protected metric, each recipient must trigger the rule on their
+own visible rows. The API verifies that its row rules match the published AML
+and binds the calculation to that source in anfra. A protected secondary
+dataset makes a rule unavailable until its row filters can be proved in the
+primary dataset's query. The receipt carries the
+link and omits the group, numbers, follow-up and explanation action.
+
+This can change when a stored receipt proves the recipient's exact row scope
+at calculation and at read or delivery.
+
+## Personal check-ins show current alerts
+
+`my_metrics` considers the recipient's authorized receipts for the current
+completed period of each selected metric's declared rules. It evaluates each
+rule once under the reader's permissions and returns a receipt only when its
+group still triggers. Reading the inbox changes the receipt's read state.
+An alert drops out when its group recovers, the rule's period advances or the
+receipt can no longer be shown. Open follow-ups retain their own status.
+The check-in rechecks at most five rules and reads at most 50 receipts per
+page. When either bound is exceeded, it sets `alerts_truncated`.
+
+## Alerts creates follow-ups as one core principal
+
+**`alerts` is an internal service principal with role `alerts`. Its only
+credential-free write is creating an open follow-up for a pending check.**
+It cannot edit or hide a record. The record type's Cerbos policy must allow
+it to write. `mb check` asks Cerbos itself about every declared follow-up type.
+The API binds each write to its rule's declared type. The database grants the
+core principal any attachable type while its check is pending, so the
+rule-to-type binding belongs to the API. Projects cannot declare an `alerts`
+service account or role. The record store calls `record_apply` through an atomic,
+idempotent definer, keyed by rule, period and group. The record and its audit
+row commit together. Closing is an ordinary declared action using the
+record id and `status: done`, under the person's own credential.
+
+Stops being right when more unattended writers need this path. Each new
+principal needs its own narrow operation and review, rather than inheriting
+this exception.
+
+## Shared registry files are merged by the phase session
+
+**Issues that add a project file kind each add a few lines to the same
+registries (`load_project`, `is_semantic_input`, `project_of`,
+`output/codes.py`, the refusal codes page, the managed `AGENTS.md` block).**
+They run in parallel, and the phase session resolves those append-only
+conflicts at merge. The rest of each issue's files are its own.
+
+Stops being right if one of those registries stops being a list.
+
+## A page without an audience is for everyone signed in
+
+**A page file's `audience` is optional and defaults to `everyone`; a list of
+roles narrows it.** The page is a layout, not data: every block on it still
+reads through the query service, which Cerbos decides per dataset, and the
+pages api drops a block, a badge or a section naming a dataset the person may
+not query. So a page open to everyone shows each reader only the numbers they
+could already ask for. The `page` policy's own fallback (no audience
+attribute: admin only) still guards a resource built without one.
+
+Stops being right when a page carries content of its own that is not read
+through a dataset, such as prose a team wants private; then that page lists
+its audience, or the default turns to admin only.
+
+## A sub page is visible only with its parent
+
+**Cerbos decides a sub page on its own resource and on its parent's, with
+the same action, and both must allow it.** A sub page shows under its
+parent's title and tabs, so a person who may not see the parent would see
+its title through the sub page. A sub page has no shell group of its own and
+takes its parent's. A refused sub page answers like a missing page, and the
+shell and the family tabs leave it out. The rule lives in `pageResourcesOf`
+and `authorizeEach`, which every page decision uses.
+
+Stops being right when a sub page is meant to stand on its own, such as a
+page linked from outside its family to people who may not see the parent;
+then it belongs at the top level, not in a family.
+
+## Keep named owners and titles with people
+
+Named metric owners and people's titles are database state, like team curation.
+Changing jobs does not require changing a governed metric definition in git.
+The owning team remains the metric's `owner:` tag, reviewed with its definition.
+An owner or title uses the access design's folded email so an invited person can
+receive both before signing in. Followers use person IDs and disappear on user deletion.
+Owner assignment follows the metric policy; titles require admin permission.
+Both writes use transactional audit and the explicit CLI `access:write` grant.
+
+Cerbos is the only authority for changing an owner. The metric policy can grant
+an owning team's lead `assign_owner`, so the database definer checks a live
+original person session rather than curation's admin role. The service asks
+Cerbos inside the access transaction before calling that definer. Titles remain
+admin-only. An owner must have current dataset query permission, or a direct
+pending invitation whose dataset roles allow it on first sign-in. This is not
+a grant of data access. Recipients are checked again against current grants
+and Cerbos when the notification list is resolved.
+
+A follow is a person's setting. Its writes lock only that person's follow
+namespace, retain transactional audit and share the existing per-person rate
+limiter. Removing a follow needs no current dataset permission. The paged owner
+list asks one dataset decision batch and writes one audit event per page.
+Deleting a person also clears their folded-email owners and title.
+
+Stops being right when ownership needs several accountable people or provider-specific
+identities for the same address. That needs an explicit identity and assignment design.
+
+## Actions use the caller's data permissions
+
+**`mb actions run` uses the caller's existing sign-in, without an
+`access:write` grant.** Access and curation writes change who may see data;
+actions write business records under the roles the action declares. Cerbos
+checks `action:run` and the same dataset permissions as a record read in one
+batch, then the record store checks `record_type:write`. Both paths use
+`recordDatasets`: an entity type requires `query` on every dataset that
+contains the entity's model, read from the catalog. An entity missing from
+the catalog reads as not found. The dataset fallback requires an existing
+semantic dimension with empty `datasets`, an existing prefix dataset, and no
+`contains` edge from that dimension to a model. It stops being right when
+the catalog records datasets for every dimension. An attached type requires
+every dataset of its metric.
+Admin has no exception to an action's roles. Service accounts obey the same role rule.
+Agents run actions against a production project only when a person tells
+them to. MCP has no write tool.
+
+Stops being right when a business requires a separate approval for data
+writes; then actions gain their own grant, never `access:write`.
+
+## Connection actions are queued with one grant
+
+At enqueue, the API checks the caller's action and dataset grants. On a dataset
+with row rules it looks up the submitted stable key through the caller's governed
+warehouse query. PostgreSQL commits the pending send, original entity and key
+dimension, dataset names, audit row and ten-minute grant together. The isolated
+jobs lane checks expiry when taking the single-use grant and sends through the
+guarded sender. The API holds no provider secret. Reading status requires the
+requester or an admin to pass the current action, dataset and row checks for the
+original binding.
+
+Stops being right when a connection needs a different transport or delivery
+contract, which requires its own boundary review.
+
+
+## Block export switches
+
+A block inherits its page's resolved export formats. Its own `exports` list
+leaves it out of every format the list omits; an empty list exports nothing.
+A block cannot enable a format its page disables. Markdown skips excluded
+blocks before reading their data or definitions, and print and Present hosts
+do not mount them. Present uses one section per step, or one block per step
+on phones, with the step preserved in the URL.
+
+## Page exports render as the person who asked
+
+A PDF or PowerPoint export uses the requester's live session or OAuth connection, with current
+roles resolved on every read. It never borrows the report_preview account.
+The API decides and audits export before inserting its private export row and
+job together. The five-minute grant deadline starts at enqueue. Jobs claims the
+row once through a definer that generates a random grant and stores only its
+digest; the raw grant travels in memory to the API, never in job arguments.
+Exchange atomically consumes it and returns a digest-backed bearer, valid for
+at most three minutes and never past the grant deadline.
+
+That bearer is accepted only on the page preview browser's read allowlist,
+limited to its concrete page, declared queryable datasets and dimension filters.
+The preview URL must carry exactly the queued filters, theme and format.
+The API appends date conditions for the pinned current and comparison periods;
+the renderer cannot widen them by changing its AQL. Record reads are limited to
+the page's record types and, on an entity page, its entity key.
+A browser-session renderer may read metric ownership only for metric cards
+included in the queued format. The ordinary owner-read policy still applies.
+A renderer whose request has no saved owner scope cannot read owners.
+Every query still goes through Cerbos and audit as the requester. It cannot
+open a person's screens, write records or mint a transferable CSV credential.
+The renderer keeps the preview uid, child cleanup, network restrictions, pins
+and API revision check. PDFs have a database-enforced 20 MiB cap and PowerPoint files a 50 MiB cap.
+Both expire at 24 hours; every download rechecks page export, dataset query and
+record-type read permission. Record history is admitted only for declared history
+blocks and records of their exact entity. Paged results carry their originating
+export id in Postgres, so the bearer cannot read the person's unrelated results.
+An alert in a PDF, PowerPoint or shared Page PNG binds its full dataset
+membership and semantic source at rendering. A change in that membership or a
+lost query permission prevents download. Render a fresh artifact to capture
+the new scope.
+
+Backups omit exports, including their ephemeral credentials.
+
+This stops being right when rendering requires another route or a different
+principal. Review the authentication contract and containment tests first.
+
+
+## Notifications use one delivery attempt
+
+Email uses Resend and Slack uses email lookup followed by a direct message.
+Core descriptors fix their hosts and paths. Project settings enable each
+channel and each person chooses delivery, quiet hours and a daily digest.
+Queued messages use only recipient-specific notification rows. Quiet hours
+and the digest hour follow the person's IANA time zone, including daylight
+saving changes. Inbox rows remain available immediately.
+
+A committed take precedes outbound delivery. Failed or abandoned attempts are
+not retried, because a timeout cannot prove the provider did not accept them.
+One daily digest contains a bounded summary and directs remaining items to the
+inbox. Disabling a channel cancels pending delivery. This choice stops being
+right when delivery guarantees require provider-backed idempotency or receipts.
+## Custom drawing keeps the declared data
+
+Add `draw: step_chart` to any built-in block for level 2. Custom drawing
+calls the same query functions and receives the same data as the built-in.
+Tables retain stored query columns and rows plus live record columns joined
+by stable key. Records carry current values and declared history. Reading
+blocks receive the existing catalog tree, and metric cards and equations also
+receive their existing metric details; metric cards include visible ownership.
+Prose receives its text and link catalog. Statements receive their resolved
+header, range and page size and preserve the print-size marker.
+No custom adapter invents a query. The script is `blocks/step_chart.js`;
+removing that line restores the built-in drawing.
+Level 3 is `custom: {script: step_chart, datasets: [sales], width: half}`.
+Its SDK queries use only those datasets through the host and query service.
+The host appends page dimensions and the entity key to queries, suggestions and
+CSV exports. It reads the configured date from authorized dataset and metric
+metadata, and appends the union of the current and comparison periods.
+Truncated metadata or conflicting date settings refuse the drawing; a dataset
+without a configured date remains nontemporal.
+An optional `actions` list declares actions alongside table actions on the page.
+
+The catalog embeds each used script's text and SHA-256 in its block. Page and
+dataset decisions run before that block can enter an answer. The build stages
+only checked JavaScript files, never the raw blocks directory or links.
+`Anfra.block.data` holds the built-in data reader's results. Metric results
+retain raw rows and column metadata under `data` alongside their display values;
+`Anfra.block` also carries filters, the parameter, width and the action bridge.
+Theme tokens are CSS properties named `--anfra-*` and follow `Anfra.theme`.
+External module imports are refused because browsers cannot enforce their SRI;
+external script elements use the report check's integrity tokens.
+
+A built-in table runs one dataset query. Its metric columns must all belong to
+one dataset that contains its row dimension. The compiler refuses a mixed or
+unrelated column with `pages.table_dataset`, naming the column and suggesting
+metrics from the same dataset, separate tables, or a custom block. It writes
+that common dataset into the catalog; the API also refuses a catalog whose
+table metric references disagree with one another or its declared dataset.
+This stops being right when tables acquire an explicit, governed join contract
+across datasets. Until then no renderer substitutes a different dataset's metric.
+
+A table catalog entry includes its dataset when its row dimension identifies
+one unambiguously, even without a metric column. The page answer drops that
+built-in table when the person cannot describe its dataset. This tightens
+visibility for existing tables as well as custom drawings.
+
+Stops being right when the SDK provides a built-in block or action protocol.
+## Check orphaned record keys inside the warehouse
+
+The chain checks published record keys with one warehouse anti-join after publish.
+It uses the build credential and the generation just published,
+under the build lock. This is internal maintenance, not a person's request or sync.
+It sends nothing out of the stack, needs no new grant or Cerbos decision,
+and never uses the sync-only `read_published` reader.
+Only keys already held by the records table return, with the distinct count
+and the first 100 keys per type. Failure is recorded without failing the chain.
+No record is deleted or hidden. Ops reads retain their authorization and audit.
+Ops readers see each type's count. Keys require Cerbos `read` on the active
+record type and `query` on every dataset returned by `recordDatasets` for
+the entity recorded with that step, even when the current declaration changes.
+The records service shares this decision with ops in one Cerbos batch.
+The ops audit hook records the type and dataset decisions before returning keys.
+An audit failure refuses the answer. The answer copies only counts, authorized
+keys, not-checked reasons and refusal codes. A last-passed read audits the resolved run id.
+The no-Cerbos maintenance decision stops being right when the step returns
+more than keys, or its output reaches readers beyond ops.
+
+Unpublished types are recorded as `not_checked: publish is off`.
+This stops being right when unpublished types need orphan checks; then the
+chain loads their keys alone.
+
+Number fields declare a scale from 0 to 9. The database refuses values that
+exceed that scale or decimal(38, scale), before a record is saved. The load
+checks that invariant with a named error, including under optimized Python,
+and declares the same column scale without rounding.
+This stops being right when a supported warehouse can preserve a wider scale;
+then the declaration, database constraint and destination change together.
+
+The published customer-note type and its dependent models live in the shared
+`stack/testkit/fixtures/customer_notes` fixture. Only the main and sample
+end-to-end groups install it into their disposable example before building.
+Template installation and sample loading create no published record type or
+raw_records load step. The template's order notes, product notes and follow-ups
+remain unpublished. Every module in those two groups shares two seeded records
+before its one cached chain runs. Other groups install no publishing fixture
+and seed no records. This keeps the shipped example removable without deleting
+project-owned declarations that depend on template dimensions.
+
+Deploy checks the proposed fields against each published type's current shown
+records through the same database validator before updating the declaration.
+It refuses with `records.declaration_narrowed`, the type, field, count and one
+record id. The transaction preserves every old declaration on refusal.
+Deploy locks the type rows for update; record validation holds a key-share
+lock through the write transaction, so writes cannot invalidate that check.
+
+## Owner assignment and titles on metric screens
+
+The owners response includes `can_assign`, decided through the same Cerbos
+`metric/assign_owner` call as the owner write. It reveals only the caller's
+own right. The picker appears when that right is allowed; the write checks
+it again. People remains admin-only, and its response includes each title.
+Admins can select a person from the People directory. A lead who may assign
+the metric can enter the owner's email directly. Both use the existing owner
+endpoint and confirmation.
+
+Stops being right when team leads need their own directory; give that
+read its own scoped service and authorization before widening People.
+
+## Name the questions a metric cannot answer
+
+The fixed metric card order includes Not for, separately from Use for and
+Caveats. An optional `**Not for:**` description section supplies that field.
+It follows Why it matters in the source format and uses the same checked
+links and Markdown rules as the other sections. Existing descriptions remain
+valid. This stops being right if exclusions become structured query rules
+rather than guidance for a reader.
+
+
+## Statement labels preserve entity keys
+
+A statement can name a display dimension with `label`, for example
+`fct_orders_base__orders.order_number`. The entity URL and its parameter keep
+the declared stable key. The compiler requires the label to belong to that
+entity's model and records its dataset. If that model belongs to several
+datasets, the statement declares `dataset` explicitly. The block queries the label through
+the ordinary API with the page's filters and entity key; a missing result
+falls back to that key, and multiple labels refuse the statement. Custom
+statement drawing uses the same data reader. Without a label the statement
+prints the key, so existing pages keep their meaning.
+
+This stops being right when an entity's display name spans multiple fields;
+declare a semantic display dimension rather than concatenate client-side.
+
+## Reconcile delivery after removing the final feature
+
+The API reconciles at startup and every ten seconds, including deployments
+with no connection actions or external notification channels. Each pass
+terminalizes at most 100 actions and 100 notification deliveries. Removed or
+changed action bindings fail as `connection_changed`; disabled channels fail
+as `channel_disabled`. Expired pending grants and abandoned sends older than
+one minute fail without retries. Fresh sends finish with their existing grant.
+
+The migrator atomically deploys record declarations and one narrowly scoped
+`delivery_configuration` row. Its project name and digest pin the allowed
+action bindings and channels. Only the migrator writes it. An old API digest
+or another project name makes reconciliation a no-op. This does not replace
+the catalog or authorize sending. A project rename is refused; a person must
+stop the old API and jobs, verify the database belongs to that project, and
+explicitly migrate the stored project name before deploying the renamed
+project. Restores retain this identity and separately invalidate uncertain
+outbound work through the restore procedure.
+
+This stops being right if several projects share one application database or
+sending is allowed to outlive the current bounded child lifetime.

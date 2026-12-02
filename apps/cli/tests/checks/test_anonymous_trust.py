@@ -1,0 +1,289 @@
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+import yaml
+from typer.testing import CliRunner
+
+from metrics_book.checks.access import check_admin_guard, check_root
+from metrics_book.checks.registry import checks_for
+from metrics_book.cli import app
+from metrics_book.dev.images import CoreImages, project_build_commands
+from metrics_book.dev.workspace import locate
+from metrics_book.output.refusal import RefusalError
+from metrics_book.project import ProjectError, load_project, parse_yaml
+from metrics_book.templates.dbt_files import template_packages_text
+from metrics_book.templates.library import HubPackage
+from metrics_book.templates.lock import sha256
+
+FORGED = (
+    ("pipelines/shopify.py", "anonymous_needs_sample_data"),
+    ("pipelines/sample_ecommerce/__init__.py", "anonymous_needs_sample_data"),
+    ("transform/seeds/customers.csv", "anonymous_not_sample_project"),
+    ("transform/models/external.sql", "anonymous_not_sample_project"),
+    ("semantic/models/private.model.aml", "anonymous_not_sample_project"),
+    (
+        "semantic/datasets/templates/ecommerce/private.dataset.aml",
+        "anonymous_not_sample_project",
+    ),
+    ("access/policies/dataset.yaml", "anonymous_not_sample_project"),
+    ("jobs/shopify.py", "anonymous_not_sample_project"),
+    ("terms/private.md", "anonymous_not_sample_project"),
+    ("brand/logo.svg", "anonymous_not_sample_project"),
+    ("transform/packages.yml", "anonymous_not_sample_project"),
+)
+
+
+def test_forged_lock_cannot_bless_project_bytes(
+    sample_project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lock_path = sample_project / "templates.lock.yml"
+    lock = parse_yaml("templates.lock.yml", lock_path.read_text())
+    entry = lock["templates"]["ecommerce"]
+    for relative, _ in FORGED:
+        path = sample_project / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if relative.startswith("access/policies/"):
+            # Valid policy syntax reaches the forged-lock check after the admin guard.
+            path.write_text(path.read_text() + "# forged policy bytes\n")
+        elif relative == "transform/packages.yml":
+            path.write_text(path.read_text() + "# forged package\n")
+            entry["edits"].append("hub_package:attacker/data@1.0.0")
+        else:
+            path.write_text(
+                "---\nname: Private\naliases: []\nrelated: []\n"
+                "owner: demo@example.invalid\n---\nChanged term.\n"
+                if relative.startswith("terms/")
+                else "changed data or policy\n"
+            )
+        entry["files"][relative] = sha256(path.read_bytes())
+    lock_path.write_text(yaml.safe_dump(lock))
+    expected = set(FORGED)
+    assert expected <= {(f["field"], f["code"]) for f in check_root(sample_project)}
+    assert check_admin_guard(sample_project) == []
+    with pytest.raises(RefusalError) as caught:
+        project_build_commands(
+            locate(sample_project),
+            "test",
+            CoreImages("api", "jobs"),
+            {"anfra": "anfra", "cerbos": "cerbos"},
+        )
+    assert expected <= {(f.field, f.code) for f in caught.value.refusals}
+    monkeypatch.chdir(sample_project)
+    result = CliRunner().invoke(app, ["build", "--json"])
+    assert result.exit_code == 1, result.output
+    assert expected <= {
+        (f["field"], f["code"]) for f in json.loads(result.output)["refusals"]
+    }
+
+
+def test_lock_version_must_match_installed_template(sample_project: Path) -> None:
+    path = sample_project / "templates.lock.yml"
+    lock = parse_yaml(path.name, path.read_text())
+    for version in (2, True, 1.0, "1"):
+        lock["templates"]["ecommerce"]["version"] = version
+        path.write_text(yaml.safe_dump(lock))
+        assert any(
+            f["code"] == "anonymous_not_sample_project"
+            for f in check_root(sample_project)
+        ), version
+
+
+def test_lock_edits_cannot_bless_dependencies(sample_project: Path) -> None:
+    path = sample_project / "templates.lock.yml"
+    lock = parse_yaml(path.name, path.read_text())
+    lock["templates"]["ecommerce"]["edits"].append("hub_package:attacker/data@1.0.0")
+    path.write_text(yaml.safe_dump(lock))
+    packages = sample_project / "transform/packages.yml"
+    packages.write_text(
+        template_packages_text(
+            packages.read_text(), [HubPackage("attacker/data", "1.0.0")]
+        )
+    )
+    assert any(
+        f["field"] == "transform/packages.yml" for f in check_root(sample_project)
+    )
+
+
+def test_no_secret_files_reach_anonymous_images(sample_project: Path) -> None:
+    relatives = ("secrets/jobs.enc.yaml", "secrets/deep/names.yaml")
+    for relative in relatives:
+        path = sample_project / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch()
+    refused = {
+        f["field"]
+        for f in check_root(sample_project)
+        if f["code"] == "anonymous_paid_key"
+    }
+    assert set(relatives) <= refused
+
+
+def test_unreadable_project_files_refuse(sample_project: Path) -> None:
+    for relative in ("templates.lock.yml", "stack.yml", "secrets.yml"):
+        path = sample_project / relative
+        path.chmod(0)
+        try:
+            assert check_root(sample_project), relative
+        finally:
+            path.chmod(0o644)
+
+
+def test_sensitive_names_are_refused_without_reading(sample_project: Path) -> None:
+    relatives = ("pipelines/.env-probe", "pipelines/value.key")
+    for relative in relatives:
+        (sample_project / relative).touch(mode=0)
+    findings = check_root(sample_project)
+    for relative in relatives:
+        assert any(f["field"] == relative and f["value"] == "extra" for f in findings)
+
+
+def test_image_excluded_outputs_do_not_break_the_demo(sample_project: Path) -> None:
+    for relative in (
+        "pipelines/__pycache__/cached.pyc",
+        "transform/target/run.json",
+        "transform/logs/dbt.log",
+        "transform/dbt_packages/package.sql",
+        "semantic/.DS_Store",
+    ):
+        path = sample_project / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch()
+    assert check_root(sample_project) == []
+
+
+def test_closed_project_keeps_the_required_access_checks(
+    sample_project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (sample_project / "access/anonymous.yml").unlink()
+    path = sample_project / "stack.yml"
+    stack = parse_yaml(path.name, path.read_text())
+    stack["search"] = {"provider": "openai", "model": "text-embedding-3-large"}
+    path.write_text(yaml.safe_dump(stack))
+    monkeypatch.chdir(sample_project)
+    assert [(check.name, check.required) for check in checks_for([], all=False)] == [
+        ("assignments_retired", True),
+        ("access_admin_guard", True),
+        ("agent_readonly_access", True),
+        ("sync_definitions", True),
+        ("definition_files", True),
+    ]
+    stack["checks"] = {"off": ["no_such_check"]}
+    path.write_text(yaml.safe_dump(stack))
+    with pytest.raises(ProjectError) as caught:
+        checks_for([], all=False)
+    assert "anonymous_access" not in str(caught.value)
+
+
+def test_only_anonymous_projects_may_omit_search(sample_project: Path) -> None:
+    assert load_project(sample_project).stack.search_provider == ""
+    (sample_project / "access/anonymous.yml").unlink()
+    with pytest.raises(ProjectError, match="search"):
+        load_project(sample_project)
+
+
+def test_nested_project_check_returns_structured_refusal(
+    sample_project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (sample_project / "pipelines/private.py").touch()
+    shutil.rmtree(sample_project / ".git")
+    repository = sample_project.parent
+    subprocess.run(
+        ["git", "init", "-b", "main", str(repository)], check=True, capture_output=True
+    )
+    # The nested project must use its parent's repository, as an organisation may.
+    subprocess.run(
+        ["git", "-C", str(sample_project), "rev-parse", "--show-toplevel"],
+        check=True,
+        capture_output=True,
+    )
+    monkeypatch.chdir(sample_project)
+    result = CliRunner().invoke(app, ["check", "--json", "--staged"])
+    assert result.exit_code == 1, result.output
+    document = json.loads(result.stdout)
+    assert any(
+        f["code"] == "anonymous_needs_sample_data"
+        and f["field"] == "pipelines/private.py"
+        and f["value"] == '"extra"'
+        for f in document["refusals"]
+    )
+    assert any(
+        f["file"].endswith("access/anonymous.yml")
+        for c in document["checks"]
+        for f in c.get("findings", [])
+    )
+
+
+def test_unreadable_secrets_document_refuses(sample_project: Path) -> None:
+    (sample_project / "secrets.yml").write_text("[invalid")
+    assert any(
+        f["code"] == "anonymous_schema" and f["field"] == "secrets.yml"
+        for f in check_root(sample_project)
+    )
+
+
+def test_shipped_dependency_lock_is_accepted(
+    sample_project: Path, repo_root: Path
+) -> None:
+    (sample_project / "transform/package-lock.yml").write_bytes(
+        (repo_root / "templates/ecommerce/transform/package-lock.yml").read_bytes()
+    )
+    assert check_root(sample_project) == []
+
+
+def test_default_brand_is_required(sample_project: Path) -> None:
+    path = sample_project / "stack.yml"
+    stack = parse_yaml(path.name, path.read_text())
+    stack["brand"] = {"name": "Another product"}
+    path.write_text(yaml.safe_dump(stack))
+    assert any(
+        f["field"] == "brand" and f["code"] == "anonymous_not_sample_project"
+        for f in check_root(sample_project)
+    )
+
+
+@pytest.mark.parametrize(
+    ("command", "relative", "bad_packages"),
+    [
+        ("check", "secrets/jobs.enc.yaml", False),
+        ("check", "secrets/deep/names.yaml", True),
+        ("build", "secrets/jobs.enc.yaml", True),
+        ("build", "secrets/deep/names.yaml", False),
+    ],
+)
+def test_check_reports_the_anonymous_secret_file_refusal(
+    sample_project: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    command: str,
+    relative: str,
+    bad_packages: bool,
+) -> None:
+    path = sample_project / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.touch()
+    if bad_packages:
+        (sample_project / "transform/packages.yml").write_text("invalid packages\n")
+    monkeypatch.chdir(sample_project)
+    arguments = [command, "--json", *(["--staged"] if command == "check" else [])]
+    result = CliRunner().invoke(app, arguments)
+    assert result.exit_code == 1, result.output
+    assert any(
+        f["code"] == "anonymous_paid_key" and f["field"] == relative
+        for f in json.loads(result.output)["refusals"]
+    )
+
+
+def test_anonymous_refusals_are_advertised() -> None:
+    description = json.loads(CliRunner().invoke(app, ["--help", "--json"]).stdout)
+    command = next(
+        command for command in description["commands"] if command["name"] == "check"
+    )
+    assert {
+        "anonymous_role_not_viewer",
+        "anonymous_needs_sample_data",
+        "anonymous_paid_key",
+        "anonymous_not_sample_project",
+        "anonymous_schema",
+    } <= set(command["refusal_codes"])

@@ -1,0 +1,53 @@
+---
+// One feature in a CardGrid: a title, a short paragraph and the visual that
+// proves it (a capture, the file behind it, or both) in the grey panel.
+// `id` makes the card an anchor the header can link to.
+interface Props {
+  title: string;
+  id?: string;
+}
+
+const { title, id } = Astro.props;
+---
+
+<article class="panel feature" id={id}>
+  <div class="words">
+    <h3>{title}</h3>
+    <p><slot /></p>
+  </div>
+  {
+    Astro.slots.has("show") && (
+      <div class="show">
+        <slot name="show" />
+      </div>
+    )
+  }
+</article>
+
+<style>
+  .feature {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-6);
+    padding: clamp(1.25rem, 3vw, 2rem);
+    scroll-margin-top: var(--space-8);
+  }
+  .words p {
+    margin: var(--space-2) 0 0;
+    text-wrap: pretty;
+  }
+  .show {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    min-width: 0;
+  }
+  .show :global(.file pre) {
+    overflow-x: auto;
+    white-space: pre;
+    overflow-wrap: normal;
+  }
+  .show :global(.file-name) {
+    overflow-wrap: anywhere;
+  }
+</style>

@@ -1,0 +1,459 @@
+{
+  "pipelines/sample_ecommerce/__init__.py": {
+    "schemas": [
+      "raw_sample_ecommerce",
+      "raw_sample_ecommerce_staging"
+    ],
+    "relations": []
+  },
+  "transform/models/templates/ecommerce/base_packages/conversion_rates_base/staging/stg_conversion_rates_base__sample_ecommerce_rates.sql": {
+    "schemas": [],
+    "relations": [
+      {
+        "schema": "staging",
+        "name": "stg_conversion_rates_base__sample_ecommerce_rates"
+      }
+    ]
+  },
+  "transform/models/templates/ecommerce/base_packages/customers_base/staging/stg_customers_base__sample_ecommerce_customers.sql": {
+    "schemas": [],
+    "relations": [
+      {
+        "schema": "staging",
+        "name": "stg_customers_base__sample_ecommerce_customers"
+      }
+    ]
+  },
+  "transform/models/templates/ecommerce/base_packages/inventory_base/staging/stg_inventory_base__sample_ecommerce_inventory_snapshots.sql": {
+    "schemas": [],
+    "relations": [
+      {
+        "schema": "staging",
+        "name": "stg_inventory_base__sample_ecommerce_snapshots"
+      }
+    ]
+  },
+  "transform/models/templates/ecommerce/base_packages/inventory_base/staging/stg_inventory_base__sample_ecommerce_stock_receipts.sql": {
+    "schemas": [],
+    "relations": [
+      {
+        "schema": "staging",
+        "name": "stg_inventory_base__sample_ecommerce_stock_receipts"
+      }
+    ]
+  },
+  "transform/models/templates/ecommerce/base_packages/marketing_base/staging/stg_marketing_base__sample_ecommerce_ad_spend.sql": {
+    "schemas": [],
+    "relations": [
+      {
+        "schema": "staging",
+        "name": "stg_marketing_base__sample_ecommerce_ad_spend"
+      }
+    ]
+  },
+  "transform/models/templates/ecommerce/base_packages/orders_base/staging/stg_orders_base__sample_ecommerce_fulfillments.sql": {
+    "schemas": [],
+    "relations": [
+      {
+        "schema": "staging",
+        "name": "stg_orders_base__sample_ecommerce_fulfillments"
+      }
+    ]
+  },
+  "transform/models/templates/ecommerce/base_packages/orders_base/staging/stg_orders_base__sample_ecommerce_order_lines.sql": {
+    "schemas": [],
+    "relations": [
+      {
+        "schema": "staging",
+        "name": "stg_orders_base__sample_ecommerce_order_lines"
+      }
+    ]
+  },
+  "transform/models/templates/ecommerce/base_packages/orders_base/staging/stg_orders_base__sample_ecommerce_orders.sql": {
+    "schemas": [],
+    "relations": [
+      {
+        "schema": "staging",
+        "name": "stg_orders_base__sample_ecommerce_orders"
+      }
+    ]
+  },
+  "transform/models/templates/ecommerce/base_packages/orders_base/staging/stg_orders_base__sample_ecommerce_orders_discount_codes.sql": {
+    "schemas": [],
+    "relations": [
+      {
+        "schema": "staging",
+        "name": "stg_orders_base__sample_ecommerce_discount_codes"
+      }
+    ]
+  },
+  "transform/models/templates/ecommerce/base_packages/orders_base/staging/stg_orders_base__sample_ecommerce_refunds.sql": {
+    "schemas": [],
+    "relations": [
+      {
+        "schema": "staging",
+        "name": "stg_orders_base__sample_ecommerce_refunds"
+      }
+    ]
+  },
+  "transform/models/templates/ecommerce/base_packages/orders_base/staging/stg_orders_base__sample_ecommerce_refunds_refund_lines.sql": {
+    "schemas": [],
+    "relations": [
+      {
+        "schema": "staging",
+        "name": "stg_orders_base__sample_ecommerce_refund_lines"
+      }
+    ]
+  },
+  "transform/models/templates/ecommerce/base_packages/orders_base/staging/stg_orders_base__sample_ecommerce_returns.sql": {
+    "schemas": [],
+    "relations": [
+      {
+        "schema": "staging",
+        "name": "stg_orders_base__sample_ecommerce_returns"
+      }
+    ]
+  },
+  "transform/models/templates/ecommerce/base_packages/planning_base/staging/stg_planning_base__sample_ecommerce_budget.sql": {
+    "schemas": [],
+    "relations": [
+      {
+        "schema": "staging",
+        "name": "stg_planning_base__sample_ecommerce_budget"
+      }
+    ]
+  },
+  "transform/models/templates/ecommerce/base_packages/products_base/staging/stg_products_base__sample_ecommerce_products.sql": {
+    "schemas": [],
+    "relations": [
+      {
+        "schema": "staging",
+        "name": "stg_products_base__sample_ecommerce_products"
+      }
+    ]
+  },
+  "transform/models/templates/ecommerce/base_packages/products_base/staging/stg_products_base__sample_ecommerce_variants.sql": {
+    "schemas": [],
+    "relations": [
+      {
+        "schema": "staging",
+        "name": "stg_products_base__sample_ecommerce_variants"
+      }
+    ]
+  },
+  "transform/models/templates/ecommerce/base_packages/service_base/staging/stg_service_base__sample_ecommerce_complaints.sql": {
+    "schemas": [],
+    "relations": [
+      {
+        "schema": "staging",
+        "name": "stg_service_base__sample_ecommerce_complaints"
+      }
+    ]
+  },
+  "transform/models/templates/ecommerce/base_packages/stores_base/staging/stg_stores_base__sample_ecommerce_store_visits.sql": {
+    "schemas": [],
+    "relations": [
+      {
+        "schema": "staging",
+        "name": "stg_stores_base__sample_ecommerce_store_visits"
+      }
+    ]
+  },
+  "transform/models/templates/ecommerce/base_packages/web_analytics_base/staging/stg_web_analytics_base__sample_ecommerce_web_sessions.sql": {
+    "schemas": [],
+    "relations": [
+      {
+        "schema": "staging",
+        "name": "stg_web_analytics_base__sample_ecommerce_sessions"
+      }
+    ]
+  },
+  "transform/models/templates/ecommerce/base_packages/conversion_rates_base/intermediate/int_conversion_rates_base__fill_every_date.sql": {
+    "schemas": [],
+    "relations": [
+      {
+        "schema": "intermediate",
+        "name": "int_conversion_rates_base__fill_every_date"
+      }
+    ]
+  },
+  "transform/models/templates/ecommerce/base_packages/conversion_rates_base/staging/stg_conversion_rates_base__rates.sql": {
+    "schemas": [],
+    "relations": [
+      {
+        "schema": "staging",
+        "name": "stg_conversion_rates_base__rates"
+      }
+    ]
+  },
+  "transform/models/templates/ecommerce/base_packages/customers_base/staging/stg_customers_base__customers.sql": {
+    "schemas": [],
+    "relations": [
+      {
+        "schema": "staging",
+        "name": "stg_customers_base__customers"
+      }
+    ]
+  },
+  "transform/models/templates/ecommerce/base_packages/inventory_base/staging/stg_inventory_base__inventory_snapshots.sql": {
+    "schemas": [],
+    "relations": [
+      {
+        "schema": "staging",
+        "name": "stg_inventory_base__inventory_snapshots"
+      }
+    ]
+  },
+  "transform/models/templates/ecommerce/base_packages/inventory_base/staging/stg_inventory_base__stock_receipts.sql": {
+    "schemas": [],
+    "relations": [
+      {
+        "schema": "staging",
+        "name": "stg_inventory_base__stock_receipts"
+      }
+    ]
+  },
+  "transform/models/templates/ecommerce/base_packages/marketing_base/staging/stg_marketing_base__ad_spend.sql": {
+    "schemas": [],
+    "relations": [
+      {
+        "schema": "staging",
+        "name": "stg_marketing_base__ad_spend"
+      }
+    ]
+  },
+  "transform/models/templates/ecommerce/base_packages/orders_base/intermediate/int_orders_base__calculate_order_deliveries.sql": {
+    "schemas": [],
+    "relations": [
+      {
+        "schema": "intermediate",
+        "name": "int_orders_base__calculate_order_deliveries"
+      }
+    ]
+  },
+  "transform/models/templates/ecommerce/base_packages/orders_base/intermediate/int_orders_base__calculate_order_line_amounts.sql": {
+    "schemas": [],
+    "relations": [
+      {
+        "schema": "intermediate",
+        "name": "int_orders_base__calculate_order_line_amounts"
+      }
+    ]
+  },
+  "transform/models/templates/ecommerce/base_packages/orders_base/intermediate/int_orders_base__calculate_order_line_refunds_and_returns.sql": {
+    "schemas": [],
+    "relations": [
+      {
+        "schema": "intermediate",
+        "name": "int_orders_base__calculate_line_refunds_and_returns"
+      }
+    ]
+  },
+  "transform/models/templates/ecommerce/base_packages/orders_base/intermediate/int_orders_base__calculate_refund_line_amounts.sql": {
+    "schemas": [],
+    "relations": [
+      {
+        "schema": "intermediate",
+        "name": "int_orders_base__calculate_refund_line_amounts"
+      }
+    ]
+  },
+  "transform/models/templates/ecommerce/base_packages/orders_base/intermediate/int_orders_base__find_first_orders.sql": {
+    "schemas": [],
+    "relations": [
+      {
+        "schema": "intermediate",
+        "name": "int_orders_base__find_first_orders"
+      }
+    ]
+  },
+  "transform/models/templates/ecommerce/base_packages/orders_base/staging/stg_orders_base__fulfillments.sql": {
+    "schemas": [],
+    "relations": [
+      {
+        "schema": "staging",
+        "name": "stg_orders_base__fulfillments"
+      }
+    ]
+  },
+  "transform/models/templates/ecommerce/base_packages/orders_base/staging/stg_orders_base__order_discount_codes.sql": {
+    "schemas": [],
+    "relations": [
+      {
+        "schema": "staging",
+        "name": "stg_orders_base__order_discount_codes"
+      }
+    ]
+  },
+  "transform/models/templates/ecommerce/base_packages/orders_base/staging/stg_orders_base__order_lines.sql": {
+    "schemas": [],
+    "relations": [
+      {
+        "schema": "staging",
+        "name": "stg_orders_base__order_lines"
+      }
+    ]
+  },
+  "transform/models/templates/ecommerce/base_packages/orders_base/staging/stg_orders_base__orders.sql": {
+    "schemas": [],
+    "relations": [
+      {
+        "schema": "staging",
+        "name": "stg_orders_base__orders"
+      }
+    ]
+  },
+  "transform/models/templates/ecommerce/base_packages/orders_base/staging/stg_orders_base__refund_lines.sql": {
+    "schemas": [],
+    "relations": [
+      {
+        "schema": "staging",
+        "name": "stg_orders_base__refund_lines"
+      }
+    ]
+  },
+  "transform/models/templates/ecommerce/base_packages/orders_base/staging/stg_orders_base__refunds.sql": {
+    "schemas": [],
+    "relations": [
+      {
+        "schema": "staging",
+        "name": "stg_orders_base__refunds"
+      }
+    ]
+  },
+  "transform/models/templates/ecommerce/base_packages/orders_base/staging/stg_orders_base__returns.sql": {
+    "schemas": [],
+    "relations": [
+      {
+        "schema": "staging",
+        "name": "stg_orders_base__returns"
+      }
+    ]
+  },
+  "transform/models/templates/ecommerce/base_packages/planning_base/staging/stg_planning_base__budget.sql": {
+    "schemas": [],
+    "relations": [
+      {
+        "schema": "staging",
+        "name": "stg_planning_base__budget"
+      }
+    ]
+  },
+  "transform/models/templates/ecommerce/base_packages/planning_base/staging/stg_planning_base__records_budget.sql": {
+    "schemas": [],
+    "relations": [
+      {
+        "schema": "staging",
+        "name": "stg_planning_base__records_budget"
+      }
+    ]
+  },
+  "transform/models/templates/ecommerce/base_packages/products_base/staging/stg_products_base__products.sql": {
+    "schemas": [],
+    "relations": [
+      {
+        "schema": "staging",
+        "name": "stg_products_base__products"
+      }
+    ]
+  },
+  "transform/models/templates/ecommerce/base_packages/products_base/staging/stg_products_base__variants.sql": {
+    "schemas": [],
+    "relations": [
+      {
+        "schema": "staging",
+        "name": "stg_products_base__variants"
+      }
+    ]
+  },
+  "transform/models/templates/ecommerce/base_packages/service_base/staging/stg_service_base__complaints.sql": {
+    "schemas": [],
+    "relations": [
+      {
+        "schema": "staging",
+        "name": "stg_service_base__complaints"
+      }
+    ]
+  },
+  "transform/models/templates/ecommerce/base_packages/stores_base/staging/stg_stores_base__store_visits.sql": {
+    "schemas": [],
+    "relations": [
+      {
+        "schema": "staging",
+        "name": "stg_stores_base__store_visits"
+      }
+    ]
+  },
+  "transform/models/templates/ecommerce/base_packages/web_analytics_base/staging/stg_web_analytics_base__web_sessions.sql": {
+    "schemas": [],
+    "relations": [
+      {
+        "schema": "staging",
+        "name": "stg_web_analytics_base__web_sessions"
+      }
+    ]
+  },
+  "transform/models/templates/ecommerce/high_level_packages/ecommerce_high_level/intermediate/int_ecommerce_high_level__calculate_abc_grades.sql": {
+    "schemas": [],
+    "relations": [
+      {
+        "schema": "intermediate",
+        "name": "int_ecommerce_high_level__calculate_abc_grades"
+      }
+    ]
+  },
+  "transform/models/templates/ecommerce/high_level_packages/ecommerce_high_level/intermediate/int_ecommerce_high_level__calculate_daily_variant_movements.sql": {
+    "schemas": [],
+    "relations": [
+      {
+        "schema": "intermediate",
+        "name": "int_ecommerce_high_level__calculate_daily_movements"
+      }
+    ]
+  },
+  "transform/models/templates/ecommerce/high_level_packages/ecommerce_high_level/intermediate/int_ecommerce_high_level__calculate_expected_return_rates.sql": {
+    "schemas": [],
+    "relations": [
+      {
+        "schema": "intermediate",
+        "name": "int_ecommerce_high_level__calculate_return_rates"
+      }
+    ]
+  },
+  "transform/models/templates/ecommerce/high_level_packages/ecommerce_high_level/intermediate/int_ecommerce_high_level__calculate_order_profits.sql": {
+    "schemas": [],
+    "relations": [
+      {
+        "schema": "intermediate",
+        "name": "int_ecommerce_high_level__calculate_order_profits"
+      }
+    ]
+  },
+  "transform/models/templates/ecommerce/high_level_packages/ecommerce_high_level/intermediate/int_ecommerce_high_level__create_variant_days.sql": {
+    "schemas": [],
+    "relations": [
+      {
+        "schema": "intermediate",
+        "name": "int_ecommerce_high_level__create_variant_days"
+      }
+    ]
+  },
+  "transform/models/templates/ecommerce/high_level_packages/ecommerce_high_level/intermediate/int_ecommerce_high_level__find_order_line_unit_costs.sql": {
+    "schemas": [],
+    "relations": [
+      {
+        "schema": "intermediate",
+        "name": "int_ecommerce_high_level__find_line_unit_costs"
+      }
+    ]
+  },
+  "records/budget.yml": {
+    "schemas": [],
+    "relations": [
+      {
+        "schema": "raw_records",
+        "name": "budget"
+      }
+    ]
+  }
+}

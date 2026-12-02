@@ -1,0 +1,52 @@
+"""Activation preserves network membership and keeps state private to jobs."""
+
+from pathlib import Path
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def test_sync_reuses_exact_networks_and_api_limits() -> None:
+    services = yaml.safe_load((ROOT / "stack/compose.yml").read_text())["services"]
+    assert services["api"]["networks"] == [
+        "edge",
+        "app",
+        "query",
+        "monitoring",
+        "report_preview",
+    ]
+    assert services["jobs"]["networks"] == [
+        "data",
+        "egress",
+        "monitoring_ingest",
+        "report_preview",
+    ]
+    assert services["api"]["deploy"]["resources"]["limits"] == {
+        "memory": "512m",
+        "cpus": "1.0",
+    }
+    assert services["jobs"]["cap_add"] == [
+        "CHOWN",
+        "SETUID",
+        "SETGID",
+        "KILL",
+        "SETPCAP",
+    ]
+
+
+def test_sync_state_mount_belongs_only_to_jobs() -> None:
+    document = yaml.safe_load((ROOT / "stack/compose.yml").read_text())
+    owners = [
+        name
+        for name, service in document["services"].items()
+        for mount in service.get("volumes", [])
+        if mount.get("source") == "sync_state"
+    ]
+    assert owners == ["jobs"]
+    jobs = document["services"]["jobs"]
+    assert jobs["environment"]["SYNC_STATE_URI"] == "file:///data/sync"
+    assert {"type": "volume", "source": "sync_state", "target": "/data/sync"} in jobs[
+        "volumes"
+    ]
+    assert "sync_state" in document["volumes"]

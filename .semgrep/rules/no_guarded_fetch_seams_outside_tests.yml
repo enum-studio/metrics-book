@@ -1,0 +1,18 @@
+rules:
+  - id: no-guarded-fetch-seams-outside-tests
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      createGuardedFetch takes lookup, ca and dial for tests only: they choose
+      where a request connects and whom it trusts. Outside a test, use
+      guardedFetch, which has none of them.
+    pattern: createGuardedFetch($OPTIONS, ...)
+    paths:
+      include:
+        - "apps/**"
+      exclude:
+        - "**/*_security_test.ts"
+        - "**/*.test.ts"
+        - "**/node_modules/**"
+    metadata:
+      spec: "docs/specs/2026-10-25-open-data-stack.md, Security: Outbound fetches"

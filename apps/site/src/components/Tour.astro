@@ -1,0 +1,296 @@
+---
+// #tour: what the team opens, as five tabs. Four are screenshots of the live
+// demo on sample data (public/shots/, made by scripts/encode-shots.sh); the
+// last is a data app the agent builds, beside the file that produces it.
+import { LINKS } from "../links";
+import Thread from "./Thread.astro";
+import ReorderTool from "./ReorderTool.astro";
+
+const shots = [
+  {
+    key: "pages",
+    label: "Dashboards",
+    shot: "overview",
+    caption: "Each page shows where the business stands, with period and comparison filters, plans and alerts.",
+    alt: "The Management overview page in the live demo: four headline numbers, period and comparison filters, and charts against plan.",
+  },
+  {
+    key: "goals",
+    label: "Goals",
+    shot: "goals",
+    caption: "Goals for each team as a tree: where every number should be by now, and whether it is.",
+    alt: "The Goals page in the live demo: each team's goals with the numbers behind them.",
+  },
+  {
+    key: "metric",
+    label: "Metric catalog",
+    shot: "catalog",
+    caption: "Everyone can open a metric and read what it measures, when to use it, how it is computed and who owns it.",
+    alt: "The catalog entry for Total net sales excl VAT: what it measures, when to use it, what it is not the same as, its formula, freshness and owners.",
+  },
+  {
+    key: "guide",
+    label: "Guides",
+    shot: "guide",
+    caption: "Guides explain how the numbers fit together, with live values in the text.",
+    alt: "A guide in the live demo that explains how the shop makes money, with live values.",
+  },
+];
+const own = {
+  key: "own",
+  label: "Build your own",
+  caption: "Your agent builds tools of your own too. A data app is an HTML file that asks for your governed metrics by name.",
+};
+const tabs = [...shots, own];
+
+const app = `const app = Anfra.createApp({ title: "Reorder tool" });
+app.createQuery("stock", {
+  dataset: "ecommerce_inventory",
+  aql: \`
+explore {
+  dimensions {
+    product: dim_products_base__variants.product_title
+  }
+  measures {
+<span class="add">    on_hand: latest_number_of_units_on_hand,</span><span class="add">    per_week: average_number_of_units_sold_per_week,</span><span class="add">    cover: latest_weeks_of_stock_cover,</span>  }
+}\`,
+});`;
+---
+
+<section class="sec" id="tour" aria-labelledby="tour-h">
+  <div class="wrap">
+    <div class="head">
+      <h2 id="tour-h" class="h2">One place for the numbers your team runs on</h2>
+      <p>
+        What your agent builds, your team opens: dashboards, goals, a metric catalog and guides, all reading the same
+        governed metrics.
+      </p>
+    </div>
+    <Thread step={3}>Your team reads <code>total_net_sales_excl_vat</code> on a dashboard and in the catalog</Thread>
+    <div class="panel stage" data-tabs>
+      <div class="stage-top">
+        <div class="stage-tabs" role="tablist" aria-label="Screens from the live demo" data-rotate="5200" style="--rotate: 5200ms">
+          {
+            tabs.map((tab, index) => (
+              <button
+                type="button"
+                class="chip timer"
+                role="tab"
+                id={`tour-tab-${tab.key}`}
+                aria-controls={`tour-panel-${tab.key}`}
+                aria-selected={index === 0 ? "true" : "false"}
+                tabindex={index === 0 ? 0 : -1}
+                data-key={tab.key}
+                data-tab-caption={tab.caption}
+              >
+                {tab.label}
+              </button>
+            ))
+          }
+        </div>
+        <p data-caption aria-live="polite">{tabs[0].caption}</p>
+      </div>
+      <div class="stage-shot">
+        {
+          shots.map((tab, index) => (
+            <div
+              role="tabpanel"
+              id={`tour-panel-${tab.key}`}
+              aria-labelledby={`tour-tab-${tab.key}`}
+              hidden={index !== 0}
+            >
+              <picture>
+                <source
+                  media="(max-width: 639px)"
+                  type="image/avif"
+                  srcset={`/shots/${tab.shot}-phone-390.avif 390w, /shots/${tab.shot}-phone-780.avif 780w`}
+                  sizes="82vw"
+                />
+                <source
+                  media="(max-width: 639px)"
+                  type="image/webp"
+                  srcset={`/shots/${tab.shot}-phone-390.webp 390w, /shots/${tab.shot}-phone-780.webp 780w`}
+                  sizes="82vw"
+                />
+                <source
+                  type="image/avif"
+                  srcset={`/shots/${tab.shot}-1280.avif 1280w, /shots/${tab.shot}-2560.avif 2560w`}
+                  sizes="(min-width: 1200px) 1040px, 90vw"
+                />
+                <img
+                  src={`/shots/${tab.shot}-1280.webp`}
+                  srcset={`/shots/${tab.shot}-1280.webp 1280w, /shots/${tab.shot}-2560.webp 2560w`}
+                  sizes="(min-width: 1200px) 1040px, 90vw"
+                  width="1280"
+                  height="800"
+                  loading="lazy"
+                  decoding="async"
+                  alt={tab.alt}
+                />
+              </picture>
+            </div>
+          ))
+        }
+        <div role="tabpanel" id="tour-panel-own" aria-labelledby="tour-tab-own" hidden>
+          <div class="own">
+            <div>
+              <p class="ask"><small>You ask your agent</small>Build a reorder tool. Show what runs out first and how many to order.</p>
+              <div class="own-file">
+                <p class="file-name">semantic/apps/reorder.html</p>
+                <pre tabindex="0" aria-label="semantic/apps/reorder.html" set:html={app} />
+              </div>
+            </div>
+            <div>
+              <ReorderTool />
+              <p class="cap">
+                An illustration of a data app, with made-up products. The three metrics it asks for are in the sample
+                project.
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <p class="more"><a class="btn btn-secondary btn-small" href={LINKS.read}>See what your team reads</a></p>
+  </div>
+</section>
+
+<style>
+  .more {
+    margin: var(--space-8) 0 0;
+    text-align: center;
+  }
+  .stage {
+    overflow: hidden;
+    padding: var(--space-6) var(--space-6) 0;
+  }
+  .stage-top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3) var(--space-6);
+    margin-bottom: var(--space-6);
+  }
+  .stage-top p {
+    max-width: 32rem;
+    margin: 0;
+    font-size: var(--type-ui);
+    line-height: 1.5;
+  }
+  .stage-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+  .stage-shot {
+    max-width: 65rem;
+    margin: 0 auto;
+    overflow: hidden;
+    border-radius: var(--radius-card) var(--radius-card) 0 0;
+    background: var(--surface);
+    box-shadow: var(--shadow-sheet);
+  }
+  [role="tabpanel"] {
+    animation: swap 0.45s ease-out;
+  }
+  [role="tabpanel"][hidden] {
+    display: none;
+  }
+  @keyframes swap {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+  }
+  img {
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 1280 / 690;
+    object-fit: cover;
+    object-position: top;
+  }
+  .own {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr);
+    gap: 36px;
+    align-items: center;
+    aspect-ratio: 1280 / 690;
+    padding: calc(var(--space-8) + var(--space-2));
+  }
+  .ask {
+    width: fit-content;
+    max-width: 92%;
+    margin: 0 0 var(--space-3) auto;
+    padding: 11px var(--space-4);
+    border-radius: 18px 18px 6px 18px;
+    background: var(--accent);
+    color: var(--on-accent);
+    font-size: var(--type-ui);
+    line-height: 1.5;
+  }
+  .ask small {
+    display: block;
+    margin-bottom: 2px;
+    font-size: var(--type-meta);
+    opacity: 0.8;
+  }
+  .own-file {
+    overflow: hidden;
+    border-radius: var(--radius-card);
+    background: var(--raised);
+  }
+  .own-file pre {
+    margin: 0;
+    padding: var(--space-3) var(--space-4) 14px;
+    font-size: 12px;
+    line-height: 20px;
+    color: var(--ink);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .own-file pre :global(.add) {
+    display: block;
+    margin: 0 calc(-1 * var(--space-4));
+    padding: 0 var(--space-4);
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-weight: 500;
+  }
+  @media (max-width: 959px) {
+    .own {
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--space-6);
+      aspect-ratio: auto;
+      padding: var(--space-6);
+    }
+  }
+  @media (max-width: 639px) {
+    .stage {
+      padding: var(--space-4) var(--space-4) 0;
+    }
+    .stage-shot:not(:has(#tour-panel-own:not([hidden]))) {
+      max-width: 82%;
+    }
+    img {
+      aspect-ratio: 390 / 470;
+    }
+    .own {
+      padding: var(--space-4);
+    }
+    .own-file pre {
+      overflow-x: auto;
+      font-size: 12px;
+      line-height: 19px;
+      white-space: pre;
+      padding: 10px var(--space-3) var(--space-3);
+    }
+    .own-file pre :global(.add) {
+      width: max-content;
+      min-width: calc(100% + var(--space-6));
+      margin: 0 calc(-1 * var(--space-3));
+      padding: 0 var(--space-3);
+    }
+  }
+</style>

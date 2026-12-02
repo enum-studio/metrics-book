@@ -1,0 +1,164 @@
+---
+// The Govern page's lead, inside the Lead section's grey panel (the Lead holds
+// the heading): pick who asks and what for, and the card shows how they sign
+// in, what Cerbos decides and what goes into the audit log before an answer
+// goes out. The decision is src/lib/gate.ts; the HTML shows
+// the first state, Sam asking for contribution profit and refused.
+import { ASKERS, ASKS, FIRST, auditLine, decide, signsIn } from "../lib/gate";
+
+const asker = ASKERS[FIRST.asker];
+const ask = ASKS[FIRST.ask];
+const decision = decide(asker, ask);
+// A long metric name may break after these words on a phone.
+const breakable = (name: string) => name.replaceAll("_", "_<wbr>");
+---
+
+<div class="gate" data-gate>
+  <div role="group" aria-labelledby="gate-who">
+    <p class="label" id="gate-who">Who asks</p>
+    <div class="row" data-askers>
+      {
+        ASKERS.map((one, index) => (
+          <button type="button" class="chip" aria-pressed={index === FIRST.asker ? "true" : "false"}>
+            {one.name}
+          </button>
+        ))
+      }
+    </div>
+  </div>
+  <div role="group" aria-labelledby="gate-what">
+    <p class="label" id="gate-what">Asks for</p>
+    <div class="row" data-asks>
+      {
+        ASKS.map((one, index) => (
+          <button type="button" class="chip" aria-pressed={index === FIRST.ask ? "true" : "false"}>
+            {one.label}
+          </button>
+        ))
+      }
+    </div>
+  </div>
+  <dl class="card check" aria-live="polite">
+    <div><dt>Signs in as</dt><dd data-who>{signsIn(asker)}</dd></div>
+    <div>
+      <dt>Metric</dt><dd><span class="mono metric" data-metric set:html={breakable(ask.metric)} /></dd>
+    </div>
+    <div>
+      <dt>Cerbos</dt><dd
+        ><span class:list={["tag", "verdict", { deny: !decision.allowed }]} data-verdict
+          >{decision.allowed ? "allow" : "deny"}</span
+        >{" "}<span data-rule>{decision.rule}</span></dd
+      >
+    </div>
+    <div><dt>Answer</dt><dd data-answer>{decision.answer}</dd></div>
+  </dl>
+  <ol class="audit" aria-label="Audit log, newest first" data-audit>
+    <li>{auditLine(1, asker, ask)}</li>
+  </ol>
+  <p class="cap">The sample shop's policies, with one change: its profit domain is marked restricted in access/domains.yml. The sample restricts none.</p>
+</div>
+
+<script>
+  import "../scripts/gate.ts";
+</script>
+
+<style>
+  .gate {
+    display: grid;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    grid-template-areas:
+      "who check"
+      "what check"
+      "what audit"
+      ". cap";
+    gap: 0 clamp(1.5rem, 4vw, 3rem);
+    align-items: start;
+  }
+  .gate > div:nth-child(1) {
+    grid-area: who;
+  }
+  .gate > div:nth-child(2) {
+    grid-area: what;
+  }
+  .check {
+    grid-area: check;
+  }
+  .audit {
+    grid-area: audit;
+  }
+  .cap {
+    grid-area: cap;
+  }
+  .label {
+    margin: 0 0 10px;
+    font-size: var(--type-ui);
+    font-weight: 500;
+    line-height: 20px;
+    color: var(--ink-3);
+  }
+  .row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    margin-bottom: var(--space-5);
+  }
+  .check {
+    margin: 0;
+    padding: 6px var(--space-5);
+  }
+  .check div {
+    display: grid;
+    grid-template-columns: 5.5rem minmax(0, 1fr);
+    gap: var(--space-3);
+    align-items: baseline;
+    padding: 13px 0;
+    border-top: 1px solid var(--line);
+    font-size: var(--type-ui);
+    line-height: 20px;
+  }
+  .check div:first-child {
+    border-top: 0;
+  }
+  .check dd {
+    margin: 0;
+    color: var(--ink);
+    overflow-wrap: anywhere;
+  }
+  .metric {
+    font-size: 13px;
+  }
+  .verdict {
+    margin-right: 2px;
+    font-family: var(--font-mono);
+  }
+  .verdict.deny {
+    background: var(--ink);
+    color: var(--surface);
+  }
+  .audit {
+    margin: 14px 4px 0;
+    padding: 0;
+    list-style: none;
+    font: 12px / 20px var(--font-mono);
+    overflow-wrap: anywhere;
+  }
+  .audit :global(li:first-child) {
+    color: var(--ink);
+  }
+  .cap {
+    margin: var(--space-3) 4px 0;
+    font-size: var(--type-meta);
+  }
+  @media (max-width: 959px) {
+    .gate {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-areas: "who" "what" "check" "audit" "cap";
+    }
+  }
+  @media (max-width: 639px) {
+    .check div {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 2px;
+    }
+  }
+</style>

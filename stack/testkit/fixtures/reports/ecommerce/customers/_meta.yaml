@@ -1,0 +1,7 @@
+apps:
+  retention.html:
+    name: Retention
+    audience: [viewer]
+    owner: data@example.com
+    template: ecommerce@1
+    order: 4

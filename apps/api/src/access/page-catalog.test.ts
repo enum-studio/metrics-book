@@ -1,0 +1,531 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, it } from "vitest";
+import {
+  loadPageCatalog,
+  recordType,
+  pageResourceOf,
+  pageResourcesOf,
+  recordTypeResource,
+  sharedAlertName,
+} from "./page-catalog.js";
+
+const empty = {
+  shell: {
+    groups: [],
+    filters: [],
+    exports: ["present", "markdown", "pdf", "pptx"],
+    csv: true,
+  },
+  pages: [],
+  actions: [],
+  record_types: [],
+  connections: [],
+  alert_rules: [],
+};
+it("accepts optional typed goal plans and refuses unknown plan fields", () => {
+  const root = mkdtempSync(join(tmpdir(), "mb_goals_catalog_"));
+  const node = {
+    metric: "sales.revenue",
+    direction: "higher_is_better",
+    target: { kind: "vs_last_year", value: "0.10" },
+    children: [],
+  };
+  const plan = {
+    year: 2026,
+    team: "marketing",
+    title: "Marketing",
+    objective: "Grow",
+    root: node.metric,
+    file: "goals/2026/marketing.yml",
+    tree: node,
+    guardrails: [],
+    status: {
+      at_risk: "0.98",
+      off_track: "0.93",
+      band: { on_track: "0.03", at_risk: "0.08" },
+    },
+  };
+  try {
+    mkdirSync(join(root, "catalog"));
+    writeFileSync(
+      join(root, "catalog/pages.json"),
+      JSON.stringify({ ...empty, goals: [plan] }),
+    );
+    expect(loadPageCatalog(root).goals).toEqual([plan]);
+    writeFileSync(
+      join(root, "catalog/pages.json"),
+      JSON.stringify({ ...empty, goals: [{ ...plan, unknown: "refuse" }] }),
+    );
+    expect(() => loadPageCatalog(root)).toThrow("rebuild the api image");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+it("reads the built snapshot and leaves it unchanged after the file changes", () => {
+  const root = mkdtempSync(join(tmpdir(), "mb_catalog_"));
+  try {
+    mkdirSync(join(root, "catalog"));
+    writeFileSync(join(root, "catalog/pages.json"), JSON.stringify(empty));
+    const loaded = loadPageCatalog(root);
+    writeFileSync(join(root, "catalog/pages.json"), "{}");
+    expect(loaded).toEqual(empty);
+    expect(() => loadPageCatalog(root)).toThrow("rebuild the api image");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+it.each([
+  undefined,
+  "{",
+  {},
+  { ...empty, pages: [{ path: "../escape" }] },
+  { ...empty, alert_rules: [{ name: "up", metric: "unresolved" }] },
+  { ...empty, connections: [{ name: "crm", token: "forbidden" }] },
+])("refuses a missing or malformed snapshot: %j", (value) => {
+  const root = mkdtempSync(join(tmpdir(), "mb_catalog_"));
+  try {
+    mkdirSync(join(root, "catalog"));
+    if (value !== undefined)
+      writeFileSync(
+        join(root, "catalog/pages.json"),
+        typeof value === "string" ? value : JSON.stringify(value),
+      );
+    expect(() => loadPageCatalog(root)).toThrow("rebuild the api image");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it("shares the record resource shape while keeping read and write roles explicit", () => {
+  const type = {
+    name: "order_note",
+    entity: "orders.number",
+    edit: "own",
+  } as const;
+  expect(recordTypeResource(type)).toEqual({
+    kind: "record_type",
+    id: "order_note",
+    attr: { entity: type.entity, edit: "own", writers: [] },
+  });
+  expect(recordTypeResource(type, ["viewer", "admin"])).toMatchObject({
+    attr: { writers: ["admin", "viewer"] },
+  });
+  expect(recordTypeResource(undefined)).toEqual({
+    kind: "record_type",
+    id: "(unknown)",
+    attr: { entity: null, edit: null, writers: [] },
+  });
+});
+
+it.each([
+  {
+    kind: "table",
+    dataset: "sales",
+    columns: [
+      { metric: "revenue", dataset: "sales" },
+      { metric: "orders", dataset: "sales" },
+    ],
+    valid: true,
+  },
+  {
+    kind: "table",
+    dataset: undefined,
+    columns: [
+      { metric: "revenue", dataset: "sales" },
+      { metric: "orders", dataset: "sales" },
+    ],
+    valid: true,
+  },
+  {
+    kind: "table",
+    dataset: undefined,
+    columns: [
+      { metric: "revenue", dataset: "sales" },
+      { metric: "cost", dataset: "profit" },
+    ],
+    valid: false,
+  },
+  {
+    kind: "table",
+    dataset: "profit",
+    columns: [{ metric: "revenue", dataset: "sales" }],
+    valid: false,
+  },
+  {
+    kind: "table",
+    dataset: "sales",
+    columns: [
+      { metric: "amount", dataset: "sales" },
+      { metric: "amount", dataset: "profit" },
+    ],
+    valid: false,
+  },
+  {
+    kind: "trend",
+    dataset: undefined,
+    columns: [
+      { metric: "revenue", dataset: "sales" },
+      { metric: "cost", dataset: "profit" },
+    ],
+    valid: true,
+  },
+])(
+  "checks one table dataset without restricting other block readers: %j",
+  ({ kind, dataset, columns, valid }) => {
+    const root = mkdtempSync(join(tmpdir(), "mb_catalog_"));
+    try {
+      mkdirSync(join(root, "catalog"));
+      const block =
+        kind === "table"
+          ? { table: { rows: "orders.order", dataset, columns } }
+          : { trend: { metrics: columns } };
+      writeFileSync(
+        join(root, "catalog/pages.json"),
+        JSON.stringify({
+          ...empty,
+          pages: [
+            {
+              path: "orders",
+              title: "Orders",
+              subtitle: "",
+              parent: null,
+              subpages: [],
+              tab: "Orders",
+              kind: "dashboard",
+              audience: "everyone",
+              parameter: null,
+              dimension: null,
+              filters: [],
+              exports: ["markdown"],
+              csv: true,
+              sections: [{ blocks: [block] }],
+            },
+          ],
+        }),
+      );
+      if (valid) expect(loadPageCatalog(root).pages).toHaveLength(1);
+      else expect(() => loadPageCatalog(root)).toThrow("rebuild the api image");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  },
+);
+
+it("accepts the additive Goals app entry without treating it as a page resource", () => {
+  const root = mkdtempSync(join(tmpdir(), "mb_app_shell_"));
+  try {
+    mkdirSync(join(root, "catalog"));
+    const shell = {
+      ...empty.shell,
+      groups: [
+        { name: "Overview", pages: ["management/overview", { app: "goals" }] },
+      ],
+    };
+    writeFileSync(
+      join(root, "catalog/pages.json"),
+      JSON.stringify({ ...empty, shell }),
+    );
+    expect(loadPageCatalog(root).shell).toEqual(shell);
+    for (const entry of [
+      { app: "unknown" },
+      { app: "goals", page: "management/overview" },
+    ]) {
+      writeFileSync(
+        join(root, "catalog/pages.json"),
+        JSON.stringify({
+          ...empty,
+          shell: { ...shell, groups: [{ name: "Overview", pages: [entry] }] },
+        }),
+      );
+      expect(() => loadPageCatalog(root)).toThrow("rebuild the api image");
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it("offers split_by only on period types and keeps narrow_by out of periods", () => {
+  const base = {
+    name: "budget",
+    fields: [],
+    edit: "owner",
+    owners_from: ["budget"],
+  };
+  const metrics = [{ metric: "net_sales", dataset: "orders" }];
+  expect(
+    recordType.safeParse({
+      ...base,
+      attach: { metrics, date: "period" },
+      split_by: { net_sales: ["country"] },
+    }).success,
+  ).toBe(true);
+  for (const date of ["point", "range"])
+    expect(
+      recordType.safeParse({
+        ...base,
+        attach: { metrics, date, narrow_by: [] },
+        split_by: { net_sales: ["country"] },
+      }).success,
+    ).toBe(false);
+  expect(
+    recordType.safeParse({
+      ...base,
+      attach: { metrics, date: "period", narrow_by: [] },
+    }).success,
+  ).toBe(false);
+  expect(
+    recordType.safeParse({
+      ...base,
+      entity: "orders",
+      key: "order_id",
+      split_by: {},
+    }).success,
+  ).toBe(false);
+});
+
+it("reserves the generated personal and team alert names for the API", () => {
+  for (const prefix of ["personal", "team"]) {
+    expect(
+      sharedAlertName.safeParse(`${prefix}_${"a".repeat(32)}`).success,
+    ).toBe(false);
+  }
+  expect(sharedAlertName.safeParse("team_sales").success).toBe(true);
+});
+
+const familyPage = (
+  path: string,
+  family: { parent?: string; subpages?: string[]; parameter?: string } = {},
+) => ({
+  path,
+  title: path,
+  subtitle: "",
+  parent: family.parent ?? null,
+  subpages: family.subpages ?? [],
+  tab: path,
+  kind: "dashboard",
+  audience: "everyone",
+  parameter: family.parameter ?? null,
+  dimension: family.parameter === undefined ? null : "customers.customer",
+  filters: [],
+  exports: [],
+  csv: true,
+  sections: [],
+});
+const profit = "management/profit";
+const byMarket = `${profit}/by-market`;
+const bridge = `${profit}/margin-bridge`;
+
+/** Writes a catalog of these pages and loads it the way the api starts. */
+function loadPages(pages: unknown[], shellPages: unknown[] = [profit]) {
+  const root = mkdtempSync(join(tmpdir(), "mb_catalog_"));
+  try {
+    mkdirSync(join(root, "catalog"));
+    writeFileSync(
+      join(root, "catalog/pages.json"),
+      JSON.stringify({
+        ...empty,
+        shell: {
+          ...empty.shell,
+          groups: [{ name: "Management", pages: shellPages }],
+        },
+        pages,
+      }),
+    );
+    return loadPageCatalog(root);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+const guide = {
+  path: "guides/start",
+  title: "Start",
+  parent: null,
+  subpages: [],
+  tab: "Start",
+  subtitle: "The one sum.",
+  kind: "guide",
+  parameter: null,
+  dimension: null,
+  filters: [],
+  exports: ["markdown"],
+  csv: false,
+  audience: "everyone",
+  sections: [
+    {
+      blocks: [
+        { bridge: { metric: { metric: "profit", dataset: "shop" } } },
+        {
+          drivers: {
+            metric: { metric: "sales", dataset: "shop" },
+            width: "half",
+          },
+        },
+      ],
+    },
+  ],
+};
+function load(value: unknown) {
+  const root = mkdtempSync(join(tmpdir(), "mb_catalog_"));
+  try {
+    mkdirSync(join(root, "catalog"));
+    writeFileSync(join(root, "catalog/pages.json"), JSON.stringify(value));
+    return loadPageCatalog(root);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+it("loads a parent with its sub pages in tab order", () => {
+  const catalog = loadPages([
+    familyPage(profit, { subpages: [byMarket, bridge] }),
+    familyPage(byMarket, { parent: profit }),
+    familyPage(bridge, { parent: profit }),
+  ]);
+  expect(catalog.pages[0]?.subpages).toEqual([byMarket, bridge]);
+});
+
+it.each([
+  {
+    case: "a listed sub page that is not a page",
+    pages: [familyPage(profit, { subpages: [byMarket] })],
+  },
+  {
+    case: "a listed sub page naming another parent",
+    pages: [
+      familyPage(profit, { subpages: [byMarket] }),
+      familyPage("management/cash"),
+      familyPage(byMarket, { parent: "management/cash" }),
+    ],
+  },
+  {
+    case: "a listed sub page with no parent",
+    pages: [familyPage(profit, { subpages: [byMarket] }), familyPage(byMarket)],
+  },
+  {
+    case: "a sub page its parent does not list",
+    pages: [familyPage(profit), familyPage(byMarket, { parent: profit })],
+  },
+  {
+    case: "a sub page whose parent is not a page",
+    pages: [familyPage(byMarket, { parent: profit })],
+  },
+  {
+    case: "a sub page with sub pages",
+    pages: [
+      familyPage(profit, { subpages: [byMarket] }),
+      familyPage(byMarket, { parent: profit, subpages: [`${byMarket}/eu`] }),
+      familyPage(`${byMarket}/eu`, { parent: byMarket }),
+    ],
+  },
+  {
+    case: "an entity sub page",
+    pages: [
+      familyPage(profit, { subpages: [`${profit}/[customer]`] }),
+      familyPage(`${profit}/[customer]`, {
+        parent: profit,
+        parameter: "customer",
+      }),
+    ],
+  },
+  {
+    case: "an entity page with sub pages",
+    pages: [
+      familyPage(profit, {
+        parameter: "customer",
+        subpages: [byMarket],
+      }),
+      familyPage(byMarket, { parent: profit }),
+    ],
+  },
+  {
+    case: "a sub page listed twice",
+    pages: [
+      familyPage(profit, { subpages: [byMarket, byMarket] }),
+      familyPage(byMarket, { parent: profit }),
+    ],
+  },
+])("refuses a catalog with $case", ({ pages }) => {
+  expect(() => loadPages(pages)).toThrow("rebuild the api image");
+});
+
+it.each([
+  { case: "by path", entry: byMarket },
+  {
+    case: "with a badge",
+    entry: {
+      page: byMarket,
+      badge: { metric: "net_sales", dataset: "orders" },
+    },
+  },
+])("refuses a shell group that lists a sub page $case", ({ entry }) => {
+  const pages = [
+    familyPage(profit, { subpages: [byMarket] }),
+    familyPage(byMarket, { parent: profit }),
+  ];
+  expect(() => loadPages(pages, [profit])).not.toThrow();
+  expect(() => loadPages(pages, [profit, entry])).toThrow(
+    "rebuild the api image",
+  );
+});
+
+it("decides a sub page on its parent's shell group and on its parent", () => {
+  const catalog = loadPages([
+    familyPage(profit, { subpages: [byMarket] }),
+    familyPage(byMarket, { parent: profit }),
+  ]);
+  const [parent, sub] = catalog.pages;
+  if (parent === undefined || sub === undefined) throw new Error("no pages");
+  expect(pageResourceOf(catalog)(sub).attr).toEqual({
+    path: byMarket,
+    group: "Management",
+    audience: "everyone",
+  });
+  expect(pageResourcesOf(catalog)(sub).map(({ id }) => id)).toEqual([
+    `page:${byMarket}`,
+    `page:${profit}`,
+  ]);
+  expect(pageResourcesOf(catalog)(parent).map(({ id }) => id)).toEqual([
+    `page:${profit}`,
+  ]);
+});
+
+it("carries the Metrics Book group, reading minutes and the bridge and drivers blocks", () => {
+  const loaded = load({
+    ...empty,
+    shell: {
+      ...empty.shell,
+      groups: [{ name: "Metrics Book", book: true, pages: ["guides/start"] }],
+    },
+    pages: [{ ...guide, reading_minutes: 7.5 }],
+    areas: [
+      { name: "sales", label: "Sales", question: "More?", reading_minutes: 2 },
+    ],
+  });
+  expect(loaded.shell.groups[0]?.book).toBe(true);
+  expect(loaded.pages[0]?.reading_minutes).toBe(7.5);
+  expect(loaded.areas?.[0]?.reading_minutes).toBe(2);
+  expect(loaded.pages[0]?.sections[0]?.blocks[0]?.bridge?.metric).toEqual({
+    metric: "profit",
+    dataset: "shop",
+  });
+  // A catalog without any of them still parses.
+  expect(load({ ...empty, pages: [guide] }).pages[0]?.reading_minutes).toBe(
+    undefined,
+  );
+});
+it("refuses two Metrics Book groups and negative reading minutes", () => {
+  const groups = ["One", "Two"].map((name) => ({
+    name,
+    book: true,
+    pages: [],
+  }));
+  expect(() => load({ ...empty, shell: { ...empty.shell, groups } })).toThrow(
+    "rebuild the api image",
+  );
+  expect(() =>
+    load({ ...empty, pages: [{ ...guide, reading_minutes: -1 }] }),
+  ).toThrow("rebuild the api image");
+});

@@ -1,0 +1,2446 @@
+<!doctype html>
+<!--
+  Acquisition over the marketing dataset, in the look of the executive flash. A year earlier is never a
+  metric of its own (docs/standards/naming.md, Period comparisons are not metrics): each tile asks for
+  the same metric again through relative_period, which shifts the reader's date range back by a year.
+  Cohort figures (lifetime value to acquisition cost, payback) follow the month of the first order and
+  take their own month range, not the order dates: cohorts have no path to a platform or campaign, so
+  they are never split by one, and only cohorts that have finished their 365 days are in them.
+-->
+<html lang="en">
+  <head>
+    <meta
+      name="description"
+      content="What winning customers costs and what it buys."
+    />
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Acquisition</title>
+    <!-- font -->
+    <link
+      rel="stylesheet"
+      href="https://cdn.jsdelivr.net/npm/@fontsource-variable/inter@5.2.5/index.css"
+      integrity="sha384-ZTIcl2CmY0wyM9ANOhomBco7rEUIlWztf6lGcLKCocKUrIgGCsfisuZyE+hadW8K"
+      crossorigin="anonymous"
+    />
+    <style>
+      :root {
+        --mb-font: "Inter Variable", system-ui, sans-serif;
+      }
+    </style>
+    <!-- font end -->
+    <link
+      rel="stylesheet"
+      href="https://cdn.jsdelivr.net/npm/basecoat-css@1.0.2/dist/basecoat.cdn.min.css"
+      integrity="sha384-XWKdrxzE2X33lI8Q03C9fIbqdLWV11whVNycR2/3bMNJY73EEQOa7rmN+SeiSCor"
+      crossorigin="anonymous"
+    />
+    <script
+      src="https://cdn.jsdelivr.net/npm/echarts@6.1.0/dist/echarts.min.js"
+      integrity="sha384-C2iskrW/uPW46KzOjrvJIQo4YkV8lkD+QS0CrDN18IIPIpT/g2USu8bTP3nvmIAD"
+      crossorigin="anonymous"
+    ></script>
+    <style>
+      /* palette bottle: written by mb fmt from the project's palette; change the palette, not this block */
+      :root {
+        --mb-page: #f6f6f4;
+        --mb-surface: #ffffff;
+        --mb-surface-raised: #ffffff;
+        --mb-sunken: #ececea;
+        --mb-ink: #161716;
+        --mb-ink-secondary: #464946;
+        --mb-ink-muted: #5c5f5b;
+        --mb-border: #dededa;
+        --mb-input: #838680;
+        --mb-accent: #1f4a3a;
+        --mb-accent-ink: #f6f6f4;
+        --mb-accent-soft: #d5e0d8;
+        --mb-nav-highlight: #d5e0d8;
+        --mb-badge: #1f4a3a;
+        --mb-badge-ink: #f6f6f4;
+        --mb-chart-text: #5c5f5b;
+        --mb-chart-grid: #dededa;
+        --mb-chart-axis: #c9c9c4;
+        --mb-current: #2f6e55;
+        --mb-previous: #94958f;
+        --mb-plan: #464946;
+        --mb-cat-1: #1d865a;
+        --mb-cat-2: #d2983f;
+        --mb-cat-3: #3d73b6;
+        --mb-cat-4: #cc7044;
+        --mb-cat-5: #7955a0;
+        --mb-cat-6: #83963a;
+        --mb-cat-7: #c66b89;
+        --mb-cat-8: #4f509c;
+        --mb-seq-1: #cfeddc;
+        --mb-seq-2: #a3d9bb;
+        --mb-seq-3: #6fbe95;
+        --mb-seq-4: #3f9a6f;
+        --mb-seq-5: #277a55;
+        --mb-seq-6: #1b5a3e;
+        --mb-seq-7: #133f2b;
+        --mb-better: #1f4a3a;
+        --mb-better-soft: #d5e0d8;
+        --mb-worse: #9a2f22;
+        --mb-worse-soft: #f4e4e1;
+        --mb-warning: #464946;
+        --mb-warning-soft: #ececea;
+      }
+      .dark {
+        --mb-page: #0b0d0f;
+        --mb-surface: #171a1f;
+        --mb-surface-raised: #1d2126;
+        --mb-sunken: #1d2126;
+        --mb-ink: #e9ecef;
+        --mb-ink-secondary: #a7b0b8;
+        --mb-ink-muted: #8c949b;
+        --mb-border: #24292e;
+        --mb-input: #6b737a;
+        --mb-accent: #8fc1a6;
+        --mb-accent-ink: #0b0d0f;
+        --mb-accent-soft: #1b2321;
+        --mb-nav-highlight: #1b2321;
+        --mb-badge: #8fc1a6;
+        --mb-badge-ink: #0b0d0f;
+        --mb-chart-text: #8c949b;
+        --mb-chart-grid: #24292e;
+        --mb-chart-axis: #343b42;
+        --mb-current: #8fc1a6;
+        --mb-previous: #6b737a;
+        --mb-plan: #a7b0b8;
+        --mb-cat-1: #339c6d;
+        --mb-cat-2: #b57e26;
+        --mb-cat-3: #4c88d3;
+        --mb-cat-4: #cc7044;
+        --mb-cat-5: #926abe;
+        --mb-cat-6: #83963a;
+        --mb-cat-7: #ca6e8c;
+        --mb-cat-8: #6769bf;
+        --mb-seq-1: #133f2b;
+        --mb-seq-2: #1b5a3e;
+        --mb-seq-3: #277a55;
+        --mb-seq-4: #3f9a6f;
+        --mb-seq-5: #6fbe95;
+        --mb-seq-6: #a3d9bb;
+        --mb-seq-7: #cfeddc;
+        --mb-better: #8fc1a6;
+        --mb-better-soft: #1b2321;
+        --mb-worse: #d98a80;
+        --mb-worse-soft: #d98a801f;
+        --mb-warning: #a7b0b8;
+        --mb-warning-soft: #1d2126;
+      }
+      /* palette end */
+
+      /* Basecoat's variables, mapped to palette roles. */
+      :root {
+        --background: var(--mb-page);
+        --foreground: var(--mb-ink);
+        --card: var(--mb-surface);
+        --card-foreground: var(--mb-ink);
+        --popover: var(--mb-surface-raised);
+        --popover-foreground: var(--mb-ink);
+        --primary: var(--mb-accent);
+        --primary-foreground: var(--mb-accent-ink);
+        --secondary: var(--mb-sunken);
+        --secondary-foreground: var(--mb-ink-secondary);
+        --muted: var(--mb-sunken);
+        --muted-foreground: var(--mb-ink-muted);
+        --accent: var(--mb-sunken);
+        --accent-foreground: var(--mb-ink);
+        --destructive: var(--mb-worse);
+        --border: var(--mb-border);
+        --input: var(--mb-input);
+        --ring: var(--mb-accent);
+        --radius: 0.625rem;
+      }
+
+      /* Three sizes only (20, 14, 12px), one control height (32px), tabular numerals. */
+      body {
+        font: 14px/20px var(--mb-font);
+        font-variant-numeric: tabular-nums;
+        background: var(--background);
+        color: var(--foreground);
+        margin: 0;
+        padding: 24px;
+        max-width: 1280px;
+        margin-inline: auto;
+      }
+      h1 {
+        font-size: 20px;
+        line-height: 28px;
+        font-weight: 600;
+        margin: 0;
+        text-wrap: balance;
+      }
+      .caption {
+        font-size: 12px;
+        line-height: 16px;
+        color: var(--muted-foreground);
+        margin: 0;
+      }
+      .header {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        margin-bottom: 16px;
+        max-width: 72ch;
+      }
+      .btn,
+      .input {
+        height: 32px;
+        font-size: 14px;
+      }
+      .card {
+        border-radius: 14px;
+        box-shadow: none;
+      }
+      .card > header {
+        padding-bottom: 0;
+      }
+      .card h2 {
+        font-size: 14px;
+        line-height: 20px;
+        font-weight: 600;
+      }
+      .card > header p {
+        font-size: 12px;
+        line-height: 16px;
+      }
+
+      /* Basecoat's .card is a clipped column: make the bar a row. */
+      .card.filters {
+        flex-direction: row;
+        flex-wrap: wrap;
+        gap: 16px;
+        align-items: flex-end;
+        justify-content: flex-start;
+        padding: 12px 16px;
+        margin-bottom: 16px;
+        overflow: visible;
+      }
+      .field-group {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .field-group > label {
+        font-weight: 500;
+      }
+      .date-range {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+      }
+      .date-range .input {
+        width: 9.5rem;
+      }
+      .date-range .input[type="month"] {
+        width: 12rem;
+      }
+      .presets {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+      }
+      /* A pressed button is the choice applied now. */
+      .btn[aria-pressed="true"] {
+        background: var(--mb-accent-soft);
+        border-color: var(--mb-accent);
+        color: var(--mb-ink);
+      }
+      /* Presets count back from the newest day loaded, and this chip names it. */
+      .through {
+        display: inline-flex;
+        align-items: center;
+        height: 24px;
+        padding: 0 8px;
+        border-radius: 999px;
+        background: var(--mb-sunken);
+        color: var(--mb-ink-secondary);
+        font-size: 12px;
+        line-height: 16px;
+        font-weight: 500;
+      }
+      .through[hidden] {
+        display: none;
+      }
+      .period {
+        margin-bottom: 8px;
+      }
+
+      /* A group is one north star with the drivers that move it: the star is wider and tinted. */
+      .group {
+        margin-bottom: 16px;
+      }
+      .group h2 {
+        font-size: 14px;
+        line-height: 20px;
+        font-weight: 600;
+        margin: 0;
+      }
+      .group .caption {
+        margin-bottom: 8px;
+      }
+      .tiles {
+        position: relative;
+        display: grid;
+        grid-template-columns: var(--cols, 1.5fr repeat(4, 1fr));
+        gap: 16px;
+      }
+      .tiles.plain {
+        --cols: repeat(5, 1fr);
+      }
+      .tile {
+        gap: 8px;
+        padding: 16px;
+      }
+      .tile.star {
+        background: var(--mb-accent-soft);
+      }
+      .tile h2 {
+        margin: 0;
+      }
+      .tile .figure {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+      }
+      .tile .value {
+        font-size: 20px;
+        line-height: 28px;
+        font-weight: 600;
+      }
+      .tile .badge {
+        font-size: 12px;
+        line-height: 16px;
+        font-weight: 500;
+        border-color: transparent;
+        color: var(--mb-ink-secondary);
+        background: var(--mb-sunken);
+      }
+      .tile .badge.better {
+        color: var(--mb-better);
+        background: var(--mb-better-soft);
+      }
+      .tile .badge.worse {
+        color: var(--mb-worse);
+        background: var(--mb-worse-soft);
+      }
+      .tile .badge[hidden] {
+        display: none;
+      }
+      @media (max-width: 960px) {
+        .tiles {
+          grid-template-columns: repeat(2, 1fr);
+        }
+        .tile.star {
+          grid-column: 1 / -1;
+        }
+      }
+
+      .grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 16px;
+        margin-bottom: 16px;
+      }
+      .grid.mix {
+        grid-template-columns: 3fr 2fr;
+        margin-bottom: 0;
+      }
+      @media (max-width: 960px) {
+        .grid,
+        .grid.one,
+        .grid.mix {
+          grid-template-columns: 1fr;
+        }
+      }
+      @media (max-width: 600px) {
+        .card.filters .field-group {
+          width: 100%;
+        }
+        .date-range .input,
+        .date-range .input[type="month"] {
+          flex: 1 1 12rem;
+          width: auto;
+          min-width: 12rem;
+        }
+        .presets {
+          flex-basis: 100%;
+        }
+        .tile {
+          padding: 12px;
+        }
+        .share-bar {
+          display: none;
+        }
+      }
+      .body {
+        position: relative;
+      }
+      .chart {
+        height: 320px;
+      }
+      .chart:focus-visible {
+        outline: 2px solid var(--ring);
+        outline-offset: 4px;
+        border-radius: 4px;
+      }
+      .spoken {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+      }
+      .scroll {
+        overflow-x: auto;
+      }
+      .table th {
+        white-space: normal;
+      }
+      .grid.one {
+        grid-template-columns: 1fr;
+      }
+      .grid .wide {
+        grid-column: 1 / -1;
+      }
+      #spend-show-all {
+        margin-top: 8px;
+      }
+      /* Range brushing: the brushed months as a chip under the chart, and an "only" line on each
+         block they narrow. A finger scrolls the page instead, so a touch screen never brushes. */
+      .brushed {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        margin-top: 8px;
+      }
+      .brushed[hidden],
+      .narrowed[hidden] {
+        display: none;
+      }
+      .chip {
+        display: inline-flex;
+        align-items: center;
+        min-height: 32px;
+        padding: 0 12px;
+        border-radius: 999px;
+        background: var(--mb-accent-soft);
+        border: 1px solid var(--mb-accent);
+        font-weight: 500;
+      }
+      .narrowed {
+        color: var(--mb-ink);
+        font-weight: 500;
+      }
+      @media (pointer: coarse) {
+        .fine-only {
+          display: none;
+        }
+      }
+      #spend-show-all[hidden] {
+        display: none;
+      }
+      .table td.number,
+      .table th.number {
+        text-align: right;
+      }
+      .share {
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 8px;
+      }
+      .share-bar {
+        width: 40px;
+        height: 6px;
+        border-radius: 3px;
+        background: var(--muted);
+        overflow: hidden;
+      }
+      .share-bar > span {
+        display: block;
+        height: 100%;
+        background: var(--mb-seq-4);
+      }
+
+      .exports {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 4px;
+        margin-block: 8px;
+      }
+      /* The CSV row sits close under what it downloads and close to the card's edge, its text in
+         line with the title's. */
+      .card > .exports {
+        margin: -16px 14px;
+      }
+      .exports .btn {
+        height: auto;
+        min-height: 32px;
+        max-width: 100%;
+        white-space: normal;
+        text-align: left;
+        background: transparent;
+        border: 0;
+        color: var(--mb-ink-muted);
+        font-size: 12px;
+      }
+
+      /* A sortable header is a button. Its arrow shows the order applied now: before the label in a
+         number column, so the label lines up with the numbers under it, and after it in a text one. */
+      .table th .sort {
+        padding: 0;
+        border: 0;
+        background: none;
+        color: inherit;
+        font: inherit;
+        text-align: inherit;
+        cursor: pointer;
+      }
+      .table th .sort:hover,
+      .table th[aria-sort] .sort {
+        color: var(--mb-ink);
+      }
+      .table th .sort:focus-visible {
+        outline: 2px solid var(--ring);
+        outline-offset: 2px;
+        border-radius: 2px;
+      }
+      .table th.number .sort::after {
+        display: none;
+      }
+      /* A no-break space keeps the arrow on the line of the word beside it. */
+      .table th[aria-sort="descending"] .sort::after {
+        content: "\00a0\2193";
+      }
+      .table th.number[aria-sort="descending"] .sort::before {
+        content: "\2193\00a0";
+      }
+      .table th[aria-sort="ascending"] .sort::after {
+        content: "\00a0\2191";
+      }
+      .table th.number[aria-sort="ascending"] .sort::before {
+        content: "\2191\00a0";
+      }
+      .table th:not([aria-sort]) .sort:hover::after,
+      .table th:not([aria-sort]) .sort:focus-visible::after {
+        content: "\00a0\2195";
+        color: var(--mb-ink-muted);
+      }
+      .table th.number:not([aria-sort]) .sort:hover::before,
+      .table th.number:not([aria-sort]) .sort:focus-visible::before {
+        content: "\2195\00a0";
+        color: var(--mb-ink-muted);
+      }
+
+      /* A query's loading, error and empty states cover what it draws. */
+      .status {
+        position: absolute;
+        inset: 0;
+        display: none;
+        align-items: center;
+        justify-content: center;
+        border-radius: 14px;
+        background: color-mix(in oklab, var(--card) 85%, transparent);
+      }
+      .status.visible {
+        display: flex;
+      }
+      .status > * {
+        width: 100%;
+      }
+      .status .skeleton {
+        height: 100%;
+        border-radius: 14px;
+      }
+      .status .empty {
+        text-align: center;
+        color: var(--muted-foreground);
+      }
+      /* A table wider than its card scrolls sideways under its first column, which stays put. Once
+         it scrolls, a rule on that column's edge shows the numbers pass under it. */
+      .scroll {
+        scroll-timeline: --across inline;
+      }
+      .scroll .table:not(.statement) tr > :first-child {
+        position: sticky;
+        left: 0;
+        z-index: 1;
+        background: var(--card);
+        animation: scrolled linear both;
+        animation-timeline: --across;
+        animation-range: 0 16px;
+      }
+      .scroll .table:not(.statement) tbody tr:hover > :first-child {
+        background: color-mix(in oklab, var(--muted) 50%, var(--card));
+      }
+      @keyframes scrolled {
+        to {
+          box-shadow: inset -1px 0 var(--mb-border);
+        }
+      }
+      /* A phone narrows the page's and each card's edge, so charts and tables keep the width, and a
+         long first column wraps instead of pushing the numbers out of view. */
+      @media (max-width: 600px) {
+        body {
+          padding: 16px;
+        }
+        .card:not(.tile, .filters) {
+          gap: 16px;
+          padding-block: 16px;
+        }
+        .card:not(.tile) > :is(header, section) {
+          padding-inline: 16px;
+        }
+        .card > .exports {
+          margin: -8px 6px;
+        }
+        .scroll .table:not(.statement, .grid-table) tr > :first-child {
+          white-space: normal;
+          min-width: 7rem;
+        }
+        /* The dates stack and line up, with "to" before the second. */
+        .date-range {
+          display: grid;
+          grid-template-columns: auto 1fr;
+        }
+        .date-range > .input:first-child {
+          grid-column: 2;
+        }
+        .date-range > :not(.input, .caption) {
+          grid-column: 1 / -1;
+          justify-self: start;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main data-anfra-container="page" data-anfra-label="Acquisition">
+      <div class="header">
+        <h1>Acquisition</h1>
+        <p class="caption">
+          What winning customers costs and what it buys, set against the same
+          days a year earlier. Amounts are in EUR excl VAT, on the UTC day of
+          the order or the ad. New customers are identified customers on their
+          first order. Last-click figures count the orders a campaign's visit
+          led to; platform figures are what the platforms claim for themselves.
+        </p>
+      </div>
+
+      <div
+        class="card filters"
+        data-anfra-container="controls"
+        data-anfra-label="Controls"
+      >
+        <div
+          class="field-group"
+          data-anfra-block="date-picker"
+          data-anfra-label="Order date"
+          data-anfra-control="dates"
+        >
+          <label for="date-from">Order date</label>
+          <div class="date-range">
+            <input id="date-from" class="input" type="date" aria-label="From" />
+            <span class="caption">to</span>
+            <input id="date-to" class="input" type="date" aria-label="To" />
+            <div class="presets">
+              <button
+                class="btn"
+                data-variant="outline"
+                type="button"
+                data-preset="year"
+              >
+                Last 12 months
+              </button>
+              <button
+                class="btn"
+                data-variant="outline"
+                type="button"
+                data-preset="ytd"
+              >
+                Year to date
+              </button>
+              <button
+                class="btn"
+                data-variant="outline"
+                type="button"
+                data-preset="month"
+              >
+                Last month
+              </button>
+            </div>
+            <span class="through" id="through" hidden></span>
+          </div>
+        </div>
+      </div>
+
+      <p class="caption period" id="period"></p>
+
+      <section
+        class="group"
+        data-anfra-container="acquisition"
+        data-anfra-label="Acquisition"
+      >
+        <h2>Acquisition</h2>
+        <p class="caption narrowed" data-narrowed hidden></p>
+        <p class="caption">
+          New-customer sales for each euro of marketing is the lead. Marketing
+          as a whole, what it costs and the customers it wins move it.
+        </p>
+        <div class="tiles" id="acquisition-tiles">
+          <div id="acquisition-status" class="status"></div>
+        </div>
+      </section>
+
+      <section
+        class="group"
+        data-anfra-container="paid"
+        data-anfra-label="Paid ads"
+      >
+        <h2>Paid ads</h2>
+        <p class="caption narrowed" data-narrowed hidden></p>
+        <p class="caption">
+          Google, Meta and TikTok only. Email and affiliate report no clicks to
+          the platforms and are left out.
+        </p>
+        <div class="tiles plain" id="paid-tiles">
+          <div id="paid-status" class="status"></div>
+        </div>
+      </section>
+
+      <div class="grid" data-anfra-container="trends" data-anfra-label="Trends">
+        <section
+          class="card wide"
+          data-anfra-block="efficiency-by-month"
+          data-anfra-label="Marketing efficiency ratios by month"
+        >
+          <header>
+            <h2>Marketing efficiency by month</h2>
+            <p>
+              Net sales per euro of marketing, and the part of it that comes
+              from first orders.
+              <span class="fine-only"
+                >Drag across months to narrow the tiles and tables below to
+                them.</span
+              >
+            </p>
+          </header>
+          <section class="body">
+            <div
+              id="efficiency-by-month"
+              class="chart"
+              data-anfra-query="efficiencyByMonth"
+            ></div>
+            <div class="brushed" id="brushed" hidden>
+              <span class="chip" id="brushed-range"></span>
+              <button
+                class="btn"
+                data-variant="outline"
+                type="button"
+                id="brush-clear"
+              >
+                Show every month
+              </button>
+            </div>
+            <div id="efficiency-by-month-status" class="status"></div>
+          </section>
+        </section>
+        <section
+          class="card"
+          data-anfra-block="spend-by-month"
+          data-anfra-label="Marketing spend by month"
+        >
+          <header>
+            <h2>Total marketing spend excl VAT by month</h2>
+            <p>
+              What each platform spent, month by month. Click a platform in the
+              legend to hide it, or Alt-click it to see it alone.
+            </p>
+          </header>
+          <section class="body">
+            <div
+              id="spend-by-month"
+              class="chart"
+              data-anfra-query="spendByPlatform"
+            ></div>
+            <button
+              class="btn"
+              data-variant="outline"
+              type="button"
+              id="spend-show-all"
+              hidden
+            >
+              Show all platforms
+            </button>
+            <div id="spend-by-month-status" class="status"></div>
+          </section>
+        </section>
+        <section
+          class="card"
+          data-anfra-block="cac-by-month"
+          data-anfra-label="Customer acquisition cost by month"
+        >
+          <header>
+            <h2>Customer acquisition cost excl VAT by month</h2>
+            <p>What one new customer cost, month by month.</p>
+          </header>
+          <section class="body">
+            <div
+              id="cac-by-month"
+              class="chart"
+              data-anfra-query="spendByMonth"
+            ></div>
+            <div id="cac-by-month-status" class="status"></div>
+          </section>
+        </section>
+      </div>
+
+      <div
+        class="grid one"
+        data-anfra-container="breakdowns"
+        data-anfra-label="Platforms and campaigns"
+      >
+        <section
+          class="card"
+          data-anfra-block="by-platform"
+          data-anfra-label="Spend and return by platform"
+        >
+          <header>
+            <h2>Marketing spend and return by platform</h2>
+            <p class="narrowed" data-narrowed hidden></p>
+            <p>
+              Share is of all marketing spend for the dates above. A platform
+              reads high when its own return is far above the last-click return
+              and the over-attribution is far above 1.
+            </p>
+          </header>
+          <section class="body">
+            <div class="scroll">
+              <table class="table" data-anfra-query="byPlatform">
+                <thead>
+                  <tr>
+                    <th data-sort="platform">Platform</th>
+                    <th
+                      class="number"
+                      data-sort="spend"
+                      data-sort-default="desc"
+                    >
+                      Spend
+                    </th>
+                    <th class="number">Share</th>
+                    <th class="number" data-sort="roas">Return on ad spend</th>
+                    <th class="number" data-sort="platform_roas">
+                      Platform return
+                    </th>
+                    <th class="number" data-sort="over_attribution">
+                      Over-attribution
+                    </th>
+                    <th class="number" data-sort="cpc">Cost per click</th>
+                    <th class="number" data-sort="ctr">Click through</th>
+                    <th class="number" data-sort="cpm">Cost per 1,000 views</th>
+                  </tr>
+                </thead>
+                <tbody id="by-platform-rows"></tbody>
+              </table>
+            </div>
+            <div id="by-platform-status" class="status"></div>
+          </section>
+        </section>
+        <section
+          class="card"
+          data-anfra-block="by-campaign"
+          data-anfra-label="Top campaigns by spend"
+        >
+          <header>
+            <h2 id="by-campaign-title">
+              Ten campaigns with the most marketing spend
+            </h2>
+            <p>The same measures as above, for the dates above.</p>
+            <p class="narrowed" data-narrowed hidden></p>
+          </header>
+          <section class="body">
+            <div class="scroll">
+              <table class="table" data-anfra-query="byCampaign">
+                <thead>
+                  <tr>
+                    <th>Campaign</th>
+                    <th>Platform</th>
+                    <th
+                      class="number"
+                      data-sort="spend"
+                      data-sort-default="desc"
+                    >
+                      Spend
+                    </th>
+                    <th class="number" data-sort="roas">Return on ad spend</th>
+                    <th class="number" data-sort="platform_roas">
+                      Platform return
+                    </th>
+                    <th class="number" data-sort="over_attribution">
+                      Over-attribution
+                    </th>
+                  </tr>
+                </thead>
+                <tbody id="by-campaign-rows"></tbody>
+              </table>
+            </div>
+            <div id="by-campaign-status" class="status"></div>
+          </section>
+        </section>
+      </div>
+
+      <section
+        class="group"
+        data-anfra-container="payback"
+        data-anfra-label="Payback"
+      >
+        <h2>Payback by acquisition month</h2>
+        <p class="caption">
+          A cohort is the customers whose first order fell in one month, set
+          against that month's marketing spend. This section ignores the order
+          dates above: it follows the first-order months below, and shows only
+          cohorts that have finished their 365 days, so the newest year is never
+          in it.
+        </p>
+        <div
+          class="card filters"
+          data-anfra-container="cohort-controls"
+          data-anfra-label="Cohort controls"
+        >
+          <div
+            class="field-group"
+            data-anfra-block="date-picker"
+            data-anfra-label="First-order month"
+            data-anfra-control="cohorts"
+          >
+            <label for="cohort-from">First-order month</label>
+            <div class="date-range">
+              <input
+                id="cohort-from"
+                class="input"
+                type="month"
+                aria-label="From"
+              />
+              <span class="caption">to</span>
+              <input
+                id="cohort-to"
+                class="input"
+                type="month"
+                aria-label="To"
+              />
+              <div class="presets">
+                <button
+                  class="btn"
+                  data-variant="outline"
+                  type="button"
+                  data-cohorts="12"
+                >
+                  Latest 12 finished
+                </button>
+                <button
+                  class="btn"
+                  data-variant="outline"
+                  type="button"
+                  data-cohorts="24"
+                >
+                  Latest 24 finished
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <p class="caption period" id="cohort-period"></p>
+        <div class="tiles plain" id="cohort-tiles">
+          <div id="cohort-status" class="status"></div>
+        </div>
+      </section>
+
+      <div
+        class="grid"
+        data-anfra-container="payback-trends"
+        data-anfra-label="Payback by month"
+      >
+        <section
+          class="card"
+          data-anfra-block="ltv-by-month"
+          data-anfra-label="Lifetime value to acquisition cost by acquisition month"
+        >
+          <header>
+            <h2>
+              Customer lifetime value to acquisition cost by acquisition month
+            </h2>
+            <p>
+              What a cohort's first 365 days earned in gross profit for each
+              euro its month's marketing cost.
+            </p>
+          </header>
+          <section class="body">
+            <div
+              id="ltv-by-month"
+              class="chart"
+              data-anfra-query="paybackByMonth"
+            ></div>
+            <div id="ltv-by-month-status" class="status"></div>
+          </section>
+        </section>
+        <section
+          class="card"
+          data-anfra-block="payback-by-month"
+          data-anfra-label="Payback by acquisition month"
+        >
+          <header>
+            <h2>
+              Acquisition cost payback period in months by acquisition month
+            </h2>
+            <p>
+              The months until a cohort's gross profit paid back its month's
+              marketing. 0 is the month of the first order.
+            </p>
+          </header>
+          <section class="body">
+            <div
+              id="payback-by-month"
+              class="chart"
+              data-anfra-query="paybackByMonth"
+            ></div>
+            <div id="payback-by-month-status" class="status"></div>
+          </section>
+        </section>
+      </div>
+    </main>
+
+    <script>
+      // Follow the host without remounting or querying again.
+      const applyTheme = () =>
+        document.documentElement.classList.toggle(
+          "dark",
+          Anfra.theme.scheme === "dark",
+        );
+      applyTheme();
+
+      const FONT = getComputedStyle(document.documentElement)
+        .getPropertyValue("--mb-font")
+        .trim();
+
+      // An axis tick drops the zeros a whole number does not need: 100%, not 100.0%, and EUR 250,
+      // not EUR 250.00. A tick between whole numbers keeps its decimals.
+      const ticks = new Map();
+      function tickOf(intl) {
+        if (!ticks.has(intl))
+          ticks.set(
+            intl,
+            new Intl.NumberFormat(undefined, {
+              ...intl.resolvedOptions(),
+              trailingZeroDisplay: "stripIfInteger",
+            }),
+          );
+        return ticks.get(intl);
+      }
+
+      function chartTheme() {
+        const css = getComputedStyle(document.documentElement);
+        const get = (role) => css.getPropertyValue(`--mb-${role}`).trim();
+        return {
+          text: get("chart-text"),
+          grid: get("chart-grid"),
+          axis: get("chart-axis"),
+          ink: get("ink"),
+          raised: get("surface-raised"),
+          border: get("border"),
+          current: get("current"),
+          cat: [1, 2, 3, 4, 5, 6, 7, 8].map((n) => get(`cat-${n}`)),
+        };
+      }
+
+      // ---- Dates: the default and presets are whole UTC days, the calendar_date grain. ----
+      // They count back from the newest day loaded, not from today: data arrives in batches, so a
+      // range that ran to today would end in empty days and set them against full days a year
+      // earlier. Until that day is known, and if nothing is loaded, they count from yesterday.
+      const isoDay = (date) => date.toISOString().slice(0, 10);
+      const utcDay = (iso) => new Date(`${iso}T00:00:00Z`);
+      const yesterday = isoDay(new Date(Date.now() - 86_400_000));
+      let newestDay = yesterday;
+      function presetRange(preset, end = newestDay) {
+        const last = utcDay(end);
+        const year = last.getUTCFullYear();
+        const month = last.getUTCMonth();
+        if (preset === "ytd")
+          return [isoDay(new Date(Date.UTC(year, 0, 1))), end];
+        // The last whole month: the newest day's own month only once that day ends it.
+        if (preset === "month") {
+          const ends = isoDay(new Date(Date.UTC(year, month + 1, 0))) === end;
+          return [
+            isoDay(new Date(Date.UTC(year, ends ? month : month - 1, 1))),
+            ends ? end : isoDay(new Date(Date.UTC(year, month, 0))),
+          ];
+        }
+        // Twelve calendar months, the last of them running to the newest day.
+        return [isoDay(new Date(Date.UTC(year, month - 11, 1))), end];
+      }
+
+      // A cohort has finished when its last month ended a year before the newest day loaded. The newest
+      // finished month is the one before the month that day's next day falls in, unless that day
+      // closes a month; counting back from it gives the latest N finished cohorts.
+      function cohortRange(count, end = newestDay) {
+        const newest = utcDay(end);
+        const nextDay = new Date(
+          Date.UTC(
+            newest.getUTCFullYear() - 1,
+            newest.getUTCMonth(),
+            newest.getUTCDate() + 1,
+          ),
+        );
+        const year = nextDay.getUTCFullYear();
+        const month = nextDay.getUTCMonth();
+        return [
+          isoDay(new Date(Date.UTC(year, month - count, 1))),
+          isoDay(new Date(Date.UTC(year, month, 0))),
+        ];
+      }
+      const defaultCohorts = cohortRange(12);
+
+      // ---- SDK wiring ----
+      const app = Anfra.createApp({ title: "Acquisition" });
+
+      // The newest day loaded: the last order day. The date spine also runs over plan days, so the
+      // query asks for the newest actual day, which is null on a day only a plan covers.
+      // It is the only query declared when app.execute() is called here, so it runs alone, and
+      // the others first run once their range counts from it.
+      const newest = app.createQuery("newest", {
+        dataset: "ecommerce_marketing",
+        aql: `
+        explore {
+          measures { newest_day: max(dim_ecommerce_high_level__dates.actual_calendar_date) }
+        }
+      `,
+      });
+      const anchored = app.execute();
+
+      // Every tile asks for its metric, the same metric a year earlier, and the change between them.
+      const totals = {
+        acquisition: app.createQuery("acquisition", {
+          dataset: "ecommerce_marketing",
+          aql: `
+          explore {
+            measures {
+              amer: acquisition_marketing_efficiency_ratio,
+              amer_year_before: acquisition_marketing_efficiency_ratio | relative_period(dim_ecommerce_high_level__dates.calendar_date, interval(-1 year)),
+              amer_change: safe_divide(acquisition_marketing_efficiency_ratio, acquisition_marketing_efficiency_ratio | relative_period(dim_ecommerce_high_level__dates.calendar_date, interval(-1 year))) - 1,
+              mer: marketing_efficiency_ratio,
+              mer_year_before: marketing_efficiency_ratio | relative_period(dim_ecommerce_high_level__dates.calendar_date, interval(-1 year)),
+              mer_change: safe_divide(marketing_efficiency_ratio, marketing_efficiency_ratio | relative_period(dim_ecommerce_high_level__dates.calendar_date, interval(-1 year))) - 1,
+              spend: total_marketing_spend_excl_vat,
+              spend_year_before: total_marketing_spend_excl_vat | relative_period(dim_ecommerce_high_level__dates.calendar_date, interval(-1 year)),
+              spend_change: safe_divide(total_marketing_spend_excl_vat, total_marketing_spend_excl_vat | relative_period(dim_ecommerce_high_level__dates.calendar_date, interval(-1 year))) - 1,
+              cac: customer_acquisition_cost_excl_vat,
+              cac_year_before: customer_acquisition_cost_excl_vat | relative_period(dim_ecommerce_high_level__dates.calendar_date, interval(-1 year)),
+              cac_change: safe_divide(customer_acquisition_cost_excl_vat, customer_acquisition_cost_excl_vat | relative_period(dim_ecommerce_high_level__dates.calendar_date, interval(-1 year))) - 1,
+              new_customers: fct_orders_base__orders.number_of_new_customers,
+              new_customers_year_before: fct_orders_base__orders.number_of_new_customers | relative_period(dim_ecommerce_high_level__dates.calendar_date, interval(-1 year)),
+              new_customers_change: safe_divide(fct_orders_base__orders.number_of_new_customers, fct_orders_base__orders.number_of_new_customers | relative_period(dim_ecommerce_high_level__dates.calendar_date, interval(-1 year))) - 1,
+            }
+          }
+        `,
+        }),
+        paid: app.createQuery("paid", {
+          dataset: "ecommerce_marketing",
+          aql: `
+          explore {
+            measures {
+              roas: return_on_ad_spend,
+              roas_year_before: return_on_ad_spend | relative_period(dim_ecommerce_high_level__dates.calendar_date, interval(-1 year)),
+              roas_change: safe_divide(return_on_ad_spend, return_on_ad_spend | relative_period(dim_ecommerce_high_level__dates.calendar_date, interval(-1 year))) - 1,
+              platform_roas: platform_return_on_ad_spend,
+              platform_roas_year_before: platform_return_on_ad_spend | relative_period(dim_ecommerce_high_level__dates.calendar_date, interval(-1 year)),
+              platform_roas_change: safe_divide(platform_return_on_ad_spend, platform_return_on_ad_spend | relative_period(dim_ecommerce_high_level__dates.calendar_date, interval(-1 year))) - 1,
+              over_attribution: platform_over_attribution_ratio,
+              over_attribution_year_before: platform_over_attribution_ratio | relative_period(dim_ecommerce_high_level__dates.calendar_date, interval(-1 year)),
+              over_attribution_change: safe_divide(platform_over_attribution_ratio, platform_over_attribution_ratio | relative_period(dim_ecommerce_high_level__dates.calendar_date, interval(-1 year))) - 1,
+              cpc: average_cost_per_click_excl_vat,
+              cpc_year_before: average_cost_per_click_excl_vat | relative_period(dim_ecommerce_high_level__dates.calendar_date, interval(-1 year)),
+              cpc_change: safe_divide(average_cost_per_click_excl_vat, average_cost_per_click_excl_vat | relative_period(dim_ecommerce_high_level__dates.calendar_date, interval(-1 year))) - 1,
+              ctr: click_through_rate,
+              ctr_year_before: click_through_rate | relative_period(dim_ecommerce_high_level__dates.calendar_date, interval(-1 year)),
+              ctr_change: safe_divide(click_through_rate, click_through_rate | relative_period(dim_ecommerce_high_level__dates.calendar_date, interval(-1 year))) - 1,
+            }
+          }
+        `,
+        }),
+        // Cohort metrics follow the month of the first order: their year earlier is the cohorts of the
+        // months a year before the ones chosen, never a sum of days.
+        cohort: app.createQuery("cohort", {
+          dataset: "ecommerce_marketing",
+          aql: `
+          explore {
+            measures {
+              ltv: customer_lifetime_value_to_acquisition_cost_ratio,
+              ltv_year_before: customer_lifetime_value_to_acquisition_cost_ratio | relative_period(dim_ecommerce_high_level__dates.calendar_date, interval(-1 year)),
+              ltv_change: safe_divide(customer_lifetime_value_to_acquisition_cost_ratio, customer_lifetime_value_to_acquisition_cost_ratio | relative_period(dim_ecommerce_high_level__dates.calendar_date, interval(-1 year))) - 1,
+              payback: acquisition_cost_payback_period_in_months,
+              payback_year_before: acquisition_cost_payback_period_in_months | relative_period(dim_ecommerce_high_level__dates.calendar_date, interval(-1 year)),
+              payback_change: acquisition_cost_payback_period_in_months - (acquisition_cost_payback_period_in_months | relative_period(dim_ecommerce_high_level__dates.calendar_date, interval(-1 year))),
+            }
+          }
+        `,
+        }),
+      };
+
+      const efficiencyByMonth = app.createQuery("efficiencyByMonth", {
+        dataset: "ecommerce_marketing",
+        aql: `
+        explore {
+          dimensions { period: dim_ecommerce_high_level__dates.calendar_date }
+          measures {
+            mer: marketing_efficiency_ratio,
+            amer: acquisition_marketing_efficiency_ratio,
+          }
+          sorts { period asc }
+        }
+      `,
+      });
+
+      const spendByMonth = app.createQuery("spendByMonth", {
+        dataset: "ecommerce_marketing",
+        aql: `
+        explore {
+          dimensions { period: dim_ecommerce_high_level__dates.calendar_date | month() }
+          measures {
+            spend: total_marketing_spend_excl_vat,
+            cac: customer_acquisition_cost_excl_vat,
+          }
+          sorts { period asc }
+        }
+      `,
+      });
+
+      // Spend by platform and month, stacked, so each month's stack is that month's spend.
+      const spendByPlatform = app.createQuery("spendByPlatform", {
+        dataset: "ecommerce_marketing",
+        aql: `
+        explore {
+          dimensions {
+            period: dim_ecommerce_high_level__dates.calendar_date | month(),
+            platform: fct_ecommerce_high_level__daily_campaign_results.platform,
+          }
+          measures { spend: total_marketing_spend_excl_vat }
+          sorts { period asc }
+        }
+      `,
+      });
+
+      const byPlatform = app.createQuery("byPlatform", {
+        dataset: "ecommerce_marketing",
+        aql: `
+        explore {
+          dimensions { platform: fct_ecommerce_high_level__daily_campaign_results.platform }
+          measures {
+            spend: total_marketing_spend_excl_vat,
+            roas: return_on_ad_spend,
+            platform_roas: platform_return_on_ad_spend,
+            over_attribution: platform_over_attribution_ratio,
+            cpc: average_cost_per_click_excl_vat,
+            ctr: click_through_rate,
+            cpm: cost_per_thousand_impressions_excl_vat,
+          }
+          sorts { spend desc }
+        }
+      `,
+      });
+
+      const byCampaign = app.createQuery("byCampaign", {
+        dataset: "ecommerce_marketing",
+        aql: `
+        explore {
+          dimensions {
+            campaign: fct_ecommerce_high_level__daily_campaign_results.campaign_name,
+            platform: fct_ecommerce_high_level__daily_campaign_results.platform,
+          }
+          measures {
+            spend: total_marketing_spend_excl_vat,
+            roas: return_on_ad_spend,
+            platform_roas: platform_return_on_ad_spend,
+            over_attribution: platform_over_attribution_ratio,
+          }
+          sorts { spend desc }
+          limit: 10
+        }
+      `,
+      });
+
+      // One row per acquisition month: the cohort's own value, not a share of the period.
+      const paybackByMonth = app.createQuery("paybackByMonth", {
+        dataset: "ecommerce_marketing",
+        aql: `
+        explore {
+          dimensions { period: dim_ecommerce_high_level__dates.calendar_date | month() }
+          measures {
+            ltv: customer_lifetime_value_to_acquisition_cost_ratio,
+            payback: acquisition_cost_payback_period_in_months,
+          }
+          sorts { period asc }
+        }
+      `,
+      });
+
+      const field = "dim_ecommerce_high_level__dates.calendar_date";
+      const dates = app.createFilter("dates", {
+        dataset: "ecommerce_marketing",
+        field,
+        label: "Order date",
+        default: { operator: "between", values: presetRange("year") },
+      });
+      const cohorts = app.createFilter("cohorts", {
+        dataset: "ecommerce_marketing",
+        field,
+        label: "First-order month",
+        default: { operator: "between", values: defaultCohorts },
+      });
+      const cohortQueries = [totals.cohort, paybackByMonth];
+      const dateQueries = [
+        totals.acquisition,
+        totals.paid,
+        efficiencyByMonth,
+        spendByMonth,
+        spendByPlatform,
+        byPlatform,
+        byCampaign,
+      ];
+      for (const query of dateQueries) app.mapControl(dates, query, { field });
+      // Range brushing: the efficiency chart groups by the order date with a month drill, so a
+      // brushed month reaches the tiles and tables as a date range, not as its first day.
+      const monthDrill = app.createDateDrill("months", { default: "month" });
+      app.mapControl(monthDrill, efficiencyByMonth, { field });
+      for (const target of [
+        totals.acquisition,
+        totals.paid,
+        byPlatform,
+        byCampaign,
+      ])
+        app.mapCrossFilter(efficiencyByMonth, target);
+      for (const query of cohortQueries)
+        app.mapControl(cohorts, query, { field });
+
+      // ---- Rendering ----
+      const money = new Intl.NumberFormat(undefined, {
+        style: "currency",
+        currency: "EUR",
+        maximumFractionDigits: 0,
+      });
+      const moneyCents = new Intl.NumberFormat(undefined, {
+        style: "currency",
+        currency: "EUR",
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      });
+      const moneyShort = new Intl.NumberFormat(undefined, {
+        style: "currency",
+        currency: "EUR",
+        notation: "compact",
+        maximumFractionDigits: 1,
+      });
+      const count = new Intl.NumberFormat(undefined, {
+        maximumFractionDigits: 0,
+      });
+      const ratio = new Intl.NumberFormat(undefined, {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      });
+      const months = new Intl.NumberFormat(undefined, {
+        minimumFractionDigits: 1,
+        maximumFractionDigits: 1,
+      });
+      const percent = new Intl.NumberFormat(undefined, {
+        style: "percent",
+        minimumFractionDigits: 1,
+        maximumFractionDigits: 1,
+      });
+      const percentShort = new Intl.NumberFormat(undefined, {
+        style: "percent",
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      });
+      const change = new Intl.NumberFormat(undefined, {
+        style: "percent",
+        minimumFractionDigits: 1,
+        maximumFractionDigits: 1,
+        signDisplay: "exceptZero",
+      });
+      const difference = new Intl.NumberFormat(undefined, {
+        minimumFractionDigits: 1,
+        maximumFractionDigits: 1,
+        signDisplay: "exceptZero",
+      });
+      const day = new Intl.DateTimeFormat(undefined, {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+        timeZone: "UTC",
+      });
+      const monthName = new Intl.DateTimeFormat(undefined, {
+        month: "short",
+        year: "2-digit",
+        timeZone: "UTC",
+      });
+      const monthYear = new Intl.DateTimeFormat(undefined, {
+        month: "short",
+        year: "numeric",
+        timeZone: "UTC",
+      });
+      const dayMonth = new Intl.DateTimeFormat(undefined, {
+        day: "numeric",
+        month: "short",
+        timeZone: "UTC",
+      });
+      const MONTHS_IN = { month: 1, quarter: 3 };
+      function periodName(start, grain) {
+        const first = utcDay(String(start).slice(0, 10));
+        return grain === "quarter"
+          ? `Q${Math.floor(first.getUTCMonth() / 3) + 1} ${first.getUTCFullYear()}`
+          : monthYear.format(first);
+      }
+
+      // A period is cut short when the applied range starts after its first day or ends before its
+      // last. Presets end on the newest day loaded, so the latest month often is one: marked, its
+      // short total does not read as a fall.
+      function cutShort(start, grain = "month") {
+        const [from, to] = dates.appliedCondition?.values ?? [];
+        if (!from || !to) return null;
+        const first = String(start).slice(0, 10);
+        const begin = utcDay(first);
+        const last = isoDay(
+          new Date(
+            Date.UTC(
+              begin.getUTCFullYear(),
+              begin.getUTCMonth() + MONTHS_IN[grain],
+              0,
+            ),
+          ),
+        );
+        const begins = from > first ? from : first;
+        const ends = to < last ? to : last;
+        if (begins > ends || (begins === first && ends === last)) return null;
+        const count = (a, b) =>
+          Math.round((utcDay(b) - utcDay(a)) / 86_400_000) + 1;
+        const span = [
+          begins === first ? "" : `from ${dayMonth.format(utcDay(begins))}`,
+          ends === last ? "" : `to ${dayMonth.format(utcDay(ends))}`,
+        ]
+          .filter(Boolean)
+          .join(" ");
+        return {
+          span,
+          days: count(begins, ends),
+          of: count(first, last),
+        };
+      }
+      function showNote(id, text) {
+        const note = document.getElementById(id);
+        note.textContent = text;
+        note.hidden = text === "";
+      }
+      // The sentence under a monthly chart that has a month cut short, or nothing.
+      function shortNote(rows, mark) {
+        const short = rows
+          .map((row) => [row, cutShort(row.period)])
+          .filter(([, cut]) => cut);
+        return short
+          .map(
+            ([row, cut]) =>
+              `${periodName(row.period, "month")} runs ${cut.span}, ${cut.days} of ${cut.of} days, so ${mark}.`,
+          )
+          .join(" ");
+      }
+
+      // A month cut short is hatched where it is a bar and hollow where it is a point, so its smaller
+      // total does not read as a fall, and a note under the chart names the month and its days.
+      function markShort(id, rows, option) {
+        const short = rows.map((row) => cutShort(row.period) !== null);
+        const surface = getComputedStyle(document.documentElement)
+          .getPropertyValue("--mb-surface-raised")
+          .trim();
+        option.series = option.series.map((each) => ({
+          ...each,
+          data: each.data.map((value, index) =>
+            !short[index] || value === null || typeof value === "object"
+              ? value
+              : each.type === "bar"
+                ? {
+                    value,
+                    itemStyle: {
+                      decal: {
+                        symbol: "rect",
+                        symbolSize: 1,
+                        dashArrayX: [1, 0],
+                        dashArrayY: [3, 3],
+                        rotation: -Math.PI / 4,
+                        color: surface,
+                      },
+                    },
+                  }
+                : {
+                    value,
+                    symbol: "circle",
+                    symbolSize: 8,
+                    itemStyle: {
+                      color: surface,
+                      borderColor:
+                        each.itemStyle?.color ?? each.lineStyle?.color,
+                      borderWidth: 2,
+                    },
+                  },
+          ),
+        }));
+        const count = (type) =>
+          option.series.filter((each) => each.type === type).length;
+        const marks = [
+          count("bar") === 1
+            ? "its bar is hatched"
+            : count("bar") > 1
+              ? "its bars are hatched"
+              : "",
+          count("line") === 1
+            ? "its point is hollow"
+            : count("line") > 1
+              ? "its points are hollow"
+              : "",
+        ].filter(Boolean);
+        let note = document.getElementById(`${id}-note`);
+        if (!note) {
+          note = element("p", "caption note");
+          note.id = `${id}-note`;
+          note.hidden = true;
+          document.getElementById(id).after(note);
+        }
+        showNote(note.id, shortNote(rows, marks.join(" and ")));
+        return option;
+      }
+
+      // The first tile of the report is its lead and is tinted. `better` says which way is good; spend
+      // has none, so it is never flagged. Payback changes in months, everything else by its percent of
+      // the year before. The group is the container the tile sits in.
+      // prettier-ignore
+      const TILES = [
+        { group: "acquisition", query: "acquisition", key: "amer", title: "Acquisition marketing efficiency ratio", format: ratio, better: "up" },
+        { group: "acquisition", query: "acquisition", key: "mer", title: "Marketing efficiency ratio", format: ratio, better: "up" },
+        { group: "acquisition", query: "acquisition", key: "spend", title: "Total marketing spend excl VAT", format: money, better: null },
+        { group: "acquisition", query: "acquisition", key: "cac", title: "Customer acquisition cost excl VAT", format: moneyCents, better: "down" },
+        { group: "acquisition", query: "acquisition", key: "new_customers", title: "Number of new customers", format: count, better: "up" },
+        { group: "paid", query: "paid", key: "roas", title: "Return on ad spend", format: ratio, better: "up" },
+        { group: "paid", query: "paid", key: "platform_roas", title: "Platform return on ad spend", format: ratio, better: "up" },
+        { group: "paid", query: "paid", key: "over_attribution", title: "Platform over attribution ratio", format: ratio, better: "down" },
+        { group: "paid", query: "paid", key: "cpc", title: "Average cost per click excl VAT", format: moneyCents, better: "down" },
+        { group: "paid", query: "paid", key: "ctr", title: "Click through rate", format: percentShort, better: "up" },
+        { group: "cohort", query: "cohort", key: "ltv", title: "Customer lifetime value to acquisition cost ratio", format: ratio, better: "up" },
+        { group: "cohort", query: "cohort", key: "payback", title: "Acquisition cost payback period in months", format: months, better: "down", months: true },
+      ];
+
+      function element(tag, className, text) {
+        const el = document.createElement(tag);
+        if (className) el.className = className;
+        if (text !== undefined) el.textContent = text;
+        return el;
+      }
+
+      for (const [index, tile] of TILES.entries()) {
+        const el = element("section", `card tile${index === 0 ? " star" : ""}`);
+        el.dataset.tile = tile.key;
+        Object.assign(el.dataset, {
+          anfraBlock: tile.key.replaceAll("_", "-"),
+          anfraLabel: tile.title,
+          anfraQuery: tile.query,
+        });
+        const badge = element("span", "badge");
+        badge.hidden = true;
+        const figure = element("div", "figure");
+        figure.append(element("span", "value"), badge);
+        el.append(
+          element("h2", "", tile.title),
+          figure,
+          element("div", "caption before"),
+        );
+        const grid = document.getElementById(`${tile.group}-tiles`);
+        grid.insertBefore(el, grid.querySelector(".status"));
+      }
+
+      const PLATFORMS = {
+        google_ads: "Google Ads",
+        meta_ads: "Meta Ads",
+        tiktok_ads: "TikTok Ads",
+      };
+      const platformLabel = (value) =>
+        PLATFORMS[value] ??
+        value.charAt(0).toUpperCase() + value.slice(1).replaceAll("_", " ");
+      const noSpend = (query) =>
+        query.result.rows.length === 0 ||
+        Number(query.result.rows[0].spend) === 0;
+      const noCohorts = (query) =>
+        query.result.rows.length === 0 || query.result.rows[0].ltv === null;
+      const noRows = (query) => query.result.rows.length === 0;
+
+      function renderExports(drawn, status) {
+        let controls = status.parentElement.nextElementSibling;
+        if (controls?.dataset.exports !== status.id) {
+          controls = element("div", "exports");
+          controls.dataset.exports = status.id;
+          const note = element("span", "caption");
+          note.setAttribute("role", "status");
+          for (const query of drawn) {
+            const label =
+              {
+                latest: "Latest day loaded",
+                returnsByCategory: "Return rates by product category",
+              }[query.name] ??
+              document
+                .querySelector(`[data-anfra-query~="${query.name}"]`)
+                .closest("[data-anfra-label]").dataset.anfraLabel;
+            const button = element(
+              "button",
+              "btn",
+              drawn.length > 1 ? `${label} CSV` : "CSV",
+            );
+            button.type = "button";
+            button.dataset.export = query.name;
+            button.setAttribute("aria-label", `Download ${label} CSV`);
+            button.addEventListener("click", async () => {
+              button.dataset.busy = "true";
+              button.disabled = true;
+              note.textContent = "Preparing CSV...";
+              try {
+                await query.export();
+                note.textContent = "Download started";
+              } catch (error) {
+                note.textContent = error.message;
+              } finally {
+                delete button.dataset.busy;
+                button.disabled = query.state !== "success";
+              }
+            });
+            controls.append(button);
+          }
+          controls.append(note);
+          status.parentElement.after(controls);
+        }
+        controls.querySelectorAll("button").forEach((button, index) => {
+          button.disabled =
+            drawn[index].state !== "success" || button.dataset.busy === "true";
+        });
+      }
+
+      // A column header sorts its table on the server, so a limited list shows the top of the new
+      // order. The first click puts the largest number or the first name on top, the second flips
+      // it and the third returns to the report's own order. The ties keep equal rows in one order,
+      // and onSort retitles a table whose rows depend on the order.
+      function sortable(query, ties, onSort = () => {}) {
+        const table = document.querySelector(
+          `table[data-anfra-query~="${query.name}"]`,
+        );
+        const headers = [...table.querySelectorAll("th[data-sort]")];
+        const first = (th) =>
+          th.classList.contains("number") ? "desc" : "asc";
+        const applied = () => {
+          const [sort] = query.sort;
+          if (sort) return sort;
+          const th = headers.find((each) => each.dataset.sortDefault);
+          return (
+            th && { field: th.dataset.sort, direction: th.dataset.sortDefault }
+          );
+        };
+        const show = () => {
+          const sort = applied();
+          for (const th of headers)
+            if (th.dataset.sort === sort?.field)
+              th.setAttribute(
+                "aria-sort",
+                sort.direction === "desc" ? "descending" : "ascending",
+              );
+            else th.removeAttribute("aria-sort");
+          onSort(sort);
+        };
+        for (const th of headers) {
+          const button = element("button", "sort", th.textContent.trim());
+          button.type = "button";
+          th.replaceChildren(button);
+          button.addEventListener("click", () => {
+            const field = th.dataset.sort;
+            const sort = applied();
+            const flipped = first(th) === "desc" ? "asc" : "desc";
+            const direction =
+              sort?.field !== field
+                ? first(th)
+                : sort.direction === first(th)
+                  ? flipped
+                  : null;
+            query.setSort(
+              direction === null
+                ? []
+                : [
+                    { field, direction },
+                    ...ties
+                      .filter((tie) => tie !== field)
+                      .map((tie) => ({ field: tie, direction: "asc" })),
+                  ],
+            );
+            show();
+            app.execute();
+          });
+        }
+        show();
+      }
+
+      // One cover for the queries a block draws from: an error beats loading, loading beats empty.
+      function renderStatus(drawn, elementId, isEmpty, emptyText) {
+        const el = document.getElementById(elementId);
+        renderExports(drawn, el);
+        el.replaceChildren();
+        const failed = drawn.find((query) => query.state === "error");
+        if (failed) {
+          const alert = element("div", "alert");
+          alert.dataset.variant = "destructive";
+          const detail = element("section", "", failed.error.message);
+          alert.append(
+            element("h2", "", "Couldn't load these numbers"),
+            detail,
+          );
+          el.append(alert);
+        } else if (
+          drawn.some(
+            // Idle is a query waiting for the newest day before its first run.
+            (query) => query.state === "executing" || query.state === "idle",
+          )
+        ) {
+          el.append(element("div", "skeleton"));
+        } else if (
+          drawn.every((query) => query.state === "success") &&
+          isEmpty(drawn[0])
+        ) {
+          el.append(element("div", "empty", emptyText));
+        }
+        el.classList.toggle("visible", el.childElementCount > 0);
+      }
+
+      function renderTiles() {
+        for (const tile of TILES) {
+          const row = totals[tile.query].result?.rows[0];
+          if (!row) continue;
+          const el = document.querySelector(`[data-tile="${tile.key}"]`);
+          const value = row[tile.key];
+          const before = row[`${tile.key}_year_before`];
+          const delta = row[`${tile.key}_change`];
+          el.querySelector(".value").textContent =
+            value === null ? "No data" : tile.format.format(value);
+          el.querySelector(".before").textContent =
+            before === null
+              ? "No data a year earlier"
+              : `${tile.format.format(before)} a year earlier`;
+          const badge = el.querySelector(".badge");
+          const text =
+            delta === null
+              ? ""
+              : tile.months
+                ? `${difference.format(Number(delta))} mo`
+                : change.format(delta);
+          // The sign is the one the shown figure has: a change that rounds to zero has none.
+          const sign =
+            delta === null
+              ? 0
+              : Math.sign(
+                  Math.round(Number(delta) * (tile.months ? 10 : 1000)),
+                );
+          const verdict =
+            sign === 0 || tile.better === null
+              ? ""
+              : sign > 0 === (tile.better === "up")
+                ? "better"
+                : "worse";
+          badge.hidden = delta === null;
+          badge.textContent = `${sign > 0 ? "\u25b2 " : sign < 0 ? "\u25bc " : ""}${text}`;
+          badge.className = `badge ${verdict}`.trim();
+          badge.title =
+            verdict === "worse"
+              ? `${text} on a year earlier, the wrong way`
+              : `${text} on a year earlier`;
+        }
+      }
+
+      // The keyboard reads a chart as the mouse does. Tab stops on the chart; the arrow keys, Home and
+      // End walk its points and show each one's tooltip, which a screen reader hears from the live
+      // region; Escape hides it. Where a click on a point does something, Enter does the same.
+      const spoken = Object.assign(document.createElement("p"), {
+        className: "spoken",
+      });
+      spoken.setAttribute("aria-live", "polite");
+      document.body.append(spoken);
+      function describeChart(chart, keys) {
+        chart.setOption({
+          aria: {
+            enabled: true,
+            label: { description: `${chart.spokenName}. ${keys}` },
+          },
+        });
+      }
+      function keyboardChart(chart, el) {
+        chart.spokenName = el
+          .closest(".card")
+          .querySelector("h2")
+          .textContent.replace(/\s+/g, " ")
+          .trim();
+        describeChart(chart, "The arrow keys read each point.");
+        chart.setOption({ tooltip: { className: "chart-tip" } });
+        el.tabIndex = 0;
+        let at = -1;
+        el.addEventListener("keydown", (event) => {
+          const series = chart.getOption().series ?? [];
+          const lengths = series.map((one) => one.data?.length ?? 0);
+          const count = Math.max(0, ...lengths);
+          if (count === 0) return;
+          const step = {
+            ArrowRight: 1,
+            ArrowDown: 1,
+            ArrowLeft: -1,
+            ArrowUp: -1,
+          }[event.key];
+          if (event.key === "Escape") {
+            at = -1;
+            chart.dispatchAction({ type: "hideTip" });
+            spoken.textContent = "";
+            return;
+          }
+          if (event.key === "Enter" && chart.pick && at >= 0) {
+            chart.pick(at, event.shiftKey);
+            return;
+          }
+          // From no point, the left arrow starts at the last one.
+          if (step !== undefined)
+            at =
+              at < 0 && step < 0
+                ? count - 1
+                : Math.min(count - 1, Math.max(0, at + step));
+          else if (event.key === "Home") at = 0;
+          else if (event.key === "End") at = count - 1;
+          else return;
+          event.preventDefault();
+          chart.dispatchAction({
+            type: "showTip",
+            seriesIndex: lengths.indexOf(count),
+            dataIndex: at,
+          });
+          spoken.textContent = el.querySelector(".chart-tip")?.innerText ?? "";
+        });
+        el.addEventListener("blur", () => {
+          at = -1;
+          chart.dispatchAction({ type: "hideTip" });
+        });
+      }
+      const charts = {};
+      function chartOf(id) {
+        if (charts[id]) return charts[id];
+        const el = document.getElementById(id);
+        const chart = (charts[id] = echarts.init(el));
+        keyboardChart(chart, el);
+        let desktopTop;
+        function reserveLegend() {
+          const legend = chart.getModel().getComponent("legend");
+          if (!legend?.get("show")) return;
+          desktopTop ??= chart.getOption().grid[0].top;
+          const { group } = chart.getViewOfComponentModel(legend);
+          // A legend that wraps, on a phone or in a half-width card, pushes the plot down.
+          const top = Math.max(desktopTop, group.getBoundingRect().height + 24);
+          if (chart.getOption().grid[0].top !== top)
+            chart.setOption({ grid: { top } });
+        }
+        chart.on("finished", () => queueMicrotask(reserveLegend));
+        return chart;
+      }
+      const asNumber = (v) => (v === null ? null : Number(v));
+      // Each series says its type and its number format. A lone series is the current period; several
+      // take the breakdown colours in order. One y-axis: a second measure is a second chart.
+      // Legend isolate on the stacked spend: a click hides a platform and the axis rescales, an
+      // Alt-click shows that platform alone, and an Alt-click on the one left alone brings the others
+      // back, as Show all platforms does. That button sits under the chart, so the legend never moves
+      // when it appears. It stays in the chart and queries nothing; the platform does not
+      // filter the page, since a ratio of net sales to one platform's spend would divide a whole by
+      // a part.
+      function isolateOnAltClick(chart) {
+        let alt = false;
+        chart.getZr().on("mousedown", (event) => {
+          alt = event.event.altKey;
+        });
+        const showAll = document.getElementById("spend-show-all");
+        showAll.addEventListener("click", () =>
+          chart.dispatchAction({ type: "legendAllSelect" }),
+        );
+        for (const name of [
+          "legendselectchanged",
+          "legendselected",
+          "legendunselected",
+          "legendselectall",
+        ])
+          chart.on(name, (event) => {
+            showAll.hidden = Object.values(event.selected).every(Boolean);
+          });
+        chart.on("legendselectchanged", (event) => {
+          if (!alt) return;
+          alt = false;
+          const names = Object.keys(event.selected);
+          if (names.every((name) => !event.selected[name])) {
+            chart.dispatchAction({ type: "legendAllSelect" });
+            return;
+          }
+          chart.dispatchAction({ type: "legendSelect", name: event.name });
+          for (const name of names)
+            if (name !== event.name)
+              chart.dispatchAction({ type: "legendUnSelect", name });
+        });
+      }
+      function renderSpendByPlatform() {
+        if (!spendByPlatform.result) return;
+        const theme = chartTheme();
+        const rows = spendByPlatform.result.rows;
+        const months = [...new Set(rows.map((row) => row.period))].map(
+          (period) => ({ period }),
+        );
+        // The largest platform over the period sits at the bottom of each stack.
+        const totalOf = new Map();
+        for (const row of rows)
+          totalOf.set(
+            row.platform,
+            (totalOf.get(row.platform) ?? 0) + Number(row.spend ?? 0),
+          );
+        const platforms = [...totalOf.keys()].sort(
+          (a, b) => totalOf.get(b) - totalOf.get(a),
+        );
+        // A platform keeps its colour whatever the dates: the colour follows the platform, not its rank.
+        const known = Object.keys(PLATFORMS);
+        const others = platforms.filter(
+          (platform) => !known.includes(platform),
+        );
+        const colourOf = (platform) =>
+          theme.cat[
+            known.includes(platform)
+              ? known.indexOf(platform)
+              : known.length + others.indexOf(platform)
+          ];
+        const fresh = !charts["spend-by-month"];
+        const chart = chartOf("spend-by-month");
+        if (fresh) isolateOnAltClick(chart);
+        const option = {
+          animation: false,
+          textStyle: { color: theme.text, fontFamily: FONT },
+          grid: { left: 8, right: 16, top: 36, bottom: 8, containLabel: true },
+          legend: {
+            icon: "circle",
+            left: 0,
+            top: 0,
+            itemWidth: 12,
+            itemHeight: 12,
+            textStyle: { color: theme.text },
+          },
+          tooltip: {
+            trigger: "axis",
+            axisPointer: { type: "shadow" },
+            backgroundColor: theme.raised,
+            borderColor: theme.border,
+            textStyle: { color: theme.ink },
+            valueFormatter: (v) =>
+              v === null || v === undefined ? "No spend" : money.format(v),
+          },
+          xAxis: {
+            type: "category",
+            data: months.map(({ period }) =>
+              monthName.format(new Date(period)),
+            ),
+            axisLine: { lineStyle: { color: theme.axis } },
+            axisLabel: { color: theme.text, interval: 0, hideOverlap: true },
+          },
+          yAxis: {
+            type: "value",
+            axisLabel: {
+              color: theme.text,
+              formatter: (v) => moneyShort.format(v),
+            },
+            splitLine: { lineStyle: { color: theme.grid } },
+          },
+          series: platforms.map((platform) => ({
+            name: platform === null ? "No platform" : platformLabel(platform),
+            type: "bar",
+            stack: "spend",
+            barMaxWidth: 40,
+            itemStyle: { color: colourOf(platform) },
+            data: months.map(({ period }) =>
+              asNumber(
+                rows.find(
+                  (row) => row.period === period && row.platform === platform,
+                )?.spend ?? null,
+              ),
+            ),
+          })),
+        };
+        chart.setOption(markShort("spend-by-month", months, option), {
+          replaceMerge: ["series"],
+        });
+      }
+
+      function renderByMonth(id, query, series) {
+        if (!query.result) return;
+        const theme = chartTheme();
+        const rows = query.result.rows;
+        const colorOf = (index) =>
+          series.length === 1 ? theme.current : theme.cat[index];
+        const option = {
+          animation: false,
+          textStyle: {
+            color: theme.text,
+            fontFamily: FONT,
+          },
+          grid: {
+            left: 8,
+            right: 16,
+            top: series.length < 2 ? 16 : 36,
+            bottom: 8,
+            containLabel: true,
+          },
+          legend: {
+            show: series.length > 1,
+            icon: "circle",
+            left: 0,
+            top: 0,
+            itemWidth: 12,
+            itemHeight: 12,
+            textStyle: {
+              color: theme.text,
+              width:
+                window.innerWidth < 600
+                  ? document.getElementById(id).clientWidth - 44
+                  : undefined,
+              overflow: "break",
+            },
+          },
+          tooltip: {
+            trigger: "axis",
+            axisPointer: { type: "shadow" },
+            backgroundColor: theme.raised,
+            borderColor: theme.border,
+            textStyle: { color: theme.ink },
+          },
+          xAxis: {
+            type: "category",
+            data: rows.map((row) => monthName.format(new Date(row.period))),
+            axisLine: { lineStyle: { color: theme.axis } },
+            axisLabel: { color: theme.text, interval: 0, hideOverlap: true },
+          },
+          yAxis: {
+            type: "value",
+            axisLabel: {
+              color: theme.text,
+              formatter: (v) => tickOf(series[0].axisFormat).format(v),
+            },
+            splitLine: { lineStyle: { color: theme.grid } },
+          },
+          series: series.map((item, index) => ({
+            name: item.name,
+            type: item.type,
+            barMaxWidth: 40,
+            symbol: "circle",
+            symbolSize: 6,
+            itemStyle: {
+              color: colorOf(index),
+              borderRadius: [4, 4, 0, 0],
+            },
+            lineStyle: { color: colorOf(index) },
+            data: rows.map((row) => asNumber(row[item.key])),
+            tooltip: {
+              valueFormatter: (v) =>
+                v === null || v === undefined
+                  ? "No data"
+                  : item.axisFormat.format(v),
+            },
+          })),
+        };
+        // A month the order dates cut short is marked; a cohort month is never cut short.
+        chartOf(id).setOption(
+          cohortQueries.includes(query) ? option : markShort(id, rows, option),
+          { replaceMerge: ["series"] },
+        );
+      }
+
+      // A rate that does not exist for a platform reads as a dash: email and affiliate have no impressions.
+      const cell = (value, format) =>
+        value === null ? "–" : format.format(value);
+      function numberCells(row, specs) {
+        return specs.map(([key, format]) =>
+          element("td", "number", cell(row[key], format)),
+        );
+      }
+      function renderByPlatform() {
+        if (!byPlatform.result) return;
+        const rows = byPlatform.result.rows;
+        const total = rows.reduce((sum, row) => sum + Number(row.spend), 0);
+        document.getElementById("by-platform-rows").replaceChildren(
+          ...rows.map((row) => {
+            const tr = document.createElement("tr");
+            const share = element("td", "number");
+            const wrap = element("div", "share");
+            const bar = element("span", "share-bar");
+            const fill = document.createElement("span");
+            const portion = total === 0 ? 0 : Number(row.spend) / total;
+            fill.style.width = `${Math.max(0, Math.min(100, portion * 100))}%`;
+            bar.append(fill);
+            wrap.append(percent.format(portion), bar);
+            share.append(wrap);
+            tr.append(
+              element("td", "", platformLabel(row.platform)),
+              element("td", "number", money.format(row.spend)),
+              share,
+              ...numberCells(row, [
+                ["roas", ratio],
+                ["platform_roas", ratio],
+                ["over_attribution", ratio],
+                ["cpc", moneyCents],
+                ["ctr", percentShort],
+                ["cpm", moneyCents],
+              ]),
+            );
+            return tr;
+          }),
+        );
+      }
+      function renderByCampaign() {
+        if (!byCampaign.result) return;
+        document.getElementById("by-campaign-rows").replaceChildren(
+          ...byCampaign.result.rows.map((row) => {
+            const tr = document.createElement("tr");
+            tr.append(
+              element("td", "", row.campaign),
+              element("td", "", platformLabel(row.platform)),
+              element("td", "number", money.format(row.spend)),
+              ...numberCells(row, [
+                ["roas", ratio],
+                ["platform_roas", ratio],
+                ["over_attribution", ratio],
+              ]),
+            );
+            return tr;
+          }),
+        );
+      }
+
+      // The queries each cover watches, the cover's element, what counts as empty and what it says.
+      // prettier-ignore
+      const COVERS = [
+        [[totals.acquisition], "acquisition-status", noSpend, "No marketing for these dates"],
+        [[totals.paid], "paid-status", () => false, "No paid ads for these dates"],
+        [[totals.cohort], "cohort-status", noCohorts, "No finished cohorts in these months"],
+        [[efficiencyByMonth], "efficiency-by-month-status", noRows, "No marketing for these dates"],
+        [[spendByPlatform], "spend-by-month-status", noRows, "No marketing for these dates"],
+        [[spendByMonth], "cac-by-month-status", noRows, "No marketing for these dates"],
+        [[byPlatform], "by-platform-status", noRows, "No marketing for these dates"],
+        [[byCampaign], "by-campaign-status", noRows, "No marketing for these dates"],
+        [[paybackByMonth], "ltv-by-month-status", noRows, "No finished cohorts in these months"],
+        [[paybackByMonth], "payback-by-month-status", noRows, "No finished cohorts in these months"],
+      ];
+
+      sortable(byPlatform, ["platform"]);
+      // The list keeps ten campaigns, so its title names the order that picked them.
+      const CAMPAIGN_ORDER = {
+        spend: ["the most marketing spend", "the least marketing spend"],
+        roas: [
+          "the highest return on ad spend",
+          "the lowest return on ad spend",
+        ],
+        platform_roas: [
+          "the highest platform return",
+          "the lowest platform return",
+        ],
+        over_attribution: [
+          "the most over-attribution",
+          "the least over-attribution",
+        ],
+      };
+      sortable(byCampaign, ["campaign", "platform"], (sort) => {
+        const [most, least] = CAMPAIGN_ORDER[sort.field];
+        document.getElementById("by-campaign-title").textContent =
+          `Ten campaigns with ${sort.direction === "desc" ? most : least}`;
+      });
+
+      // Dragging across months selects them and runs the tiles and tables for those months only.
+      // The monthly charts keep the whole range around them. A new date range clears the brush, which
+      // would otherwise point at other months.
+      let brushed = null;
+      const fine = matchMedia("(pointer: fine)").matches;
+      function renderBrush() {
+        const rows = efficiencyByMonth.result?.rows ?? [];
+        if (!fine || rows.length === 0) return;
+        const chart = chartOf("efficiency-by-month");
+        const fresh = !chart.brushable;
+        const style = getComputedStyle(document.documentElement);
+        chart.setOption({
+          brush: {
+            xAxisIndex: 0,
+            brushType: "lineX",
+            brushMode: "single",
+            transformable: false,
+            brushStyle: {
+              color: echarts.color.modifyAlpha(
+                style.getPropertyValue("--mb-accent").trim(),
+                0.12,
+              ),
+              borderColor: style.getPropertyValue("--mb-accent").trim(),
+              borderWidth: 1,
+            },
+            outOfBrush: { colorAlpha: 0.35 },
+          },
+        });
+        chart.dispatchAction({
+          type: "takeGlobalCursor",
+          key: "brush",
+          brushOption: { brushType: "lineX", brushMode: "single" },
+        });
+        chart.dispatchAction({
+          type: "brush",
+          areas: brushed
+            ? [
+                {
+                  // Whole months, from the start of the first to the end of the last, over the plot. A
+                  // category range snaps to the points, so the box is set in pixels.
+                  brushType: "rect",
+                  range: brushRange(chart),
+                },
+              ]
+            : [],
+        });
+        if (!fresh) return;
+        chart.brushable = true;
+        let anchor = null;
+        chart.on("brushEnd", (event) => {
+          const shown = efficiencyByMonth.result?.rows ?? [];
+          const [area] = event.areas;
+          if (!area || shown.length === 0) return clearBrush(true);
+          const [first, last] = area.coordRange.map((index) =>
+            Math.min(shown.length - 1, Math.max(0, Math.round(index))),
+          );
+          anchor = first;
+          brushMonths(first, last);
+        });
+        // Enter narrows to the month the keyboard is on; Shift+Enter stretches from the month the
+        // narrowing started on to reach it, as a longer drag would.
+        chart.pick = (index, stretch) => {
+          if (!stretch || brushed === null) anchor = index;
+          brushMonths(anchor, index);
+        };
+        describeChart(
+          chart,
+          "The arrow keys read each month. Enter narrows the tiles and tables below to that month, and Shift+Enter stretches the narrowed months to reach it.",
+        );
+      }
+      function brushMonths(from, to) {
+        const shown = efficiencyByMonth.result?.rows ?? [];
+        const [first, last] = [from, to].sort((a, b) => a - b);
+        brushed = [first, last];
+        efficiencyByMonth.select(shown.slice(first, last + 1));
+        app.execute();
+      }
+      function brushRange(chart) {
+        const at = (index) => chart.convertToPixel({ xAxisIndex: 0 }, index);
+        const half = (at(1) - at(0)) / 2;
+        const plot = chart
+          .getModel()
+          .getComponent("grid")
+          .coordinateSystem.getRect();
+        return [
+          [at(brushed[0]) - half, at(brushed[1]) + half],
+          [plot.y, plot.y + plot.height],
+        ];
+      }
+      function clearBrush(execute) {
+        if (brushed === null) return;
+        brushed = null;
+        app.clearSelection();
+        if (execute) app.execute();
+      }
+      document
+        .getElementById("brush-clear")
+        .addEventListener("click", () => clearBrush(true));
+      function renderBrushed() {
+        const rows = efficiencyByMonth.selectedRows;
+        const range =
+          rows.length === 0
+            ? ""
+            : [rows[0], rows.at(-1)]
+                .map((row) => monthYear.format(new Date(row.period)))
+                .filter((name, index, both) => both.indexOf(name) === index)
+                .join(" to ");
+        document.getElementById("brushed").hidden = range === "";
+        document.getElementById("brushed-range").textContent = range;
+        document.querySelectorAll("[data-narrowed]").forEach((note) => {
+          note.textContent = range && `${range} only`;
+          note.hidden = range === "";
+        });
+      }
+
+      function render() {
+        for (const [drawn, id, isEmpty, text] of COVERS)
+          renderStatus(drawn, id, isEmpty, text);
+        renderTiles();
+        // prettier-ignore
+        renderByMonth("efficiency-by-month", efficiencyByMonth, [
+          { name: "Marketing efficiency ratio", key: "mer", type: "line", axisFormat: ratio },
+          { name: "Acquisition marketing efficiency ratio", key: "amer", type: "line", axisFormat: ratio },
+        ]);
+        renderBrush();
+        renderBrushed();
+        // prettier-ignore
+        renderSpendByPlatform();
+        // prettier-ignore
+        renderByMonth("cac-by-month", spendByMonth, [
+          { name: "Customer acquisition cost excl VAT", key: "cac", type: "line", axisFormat: moneyCents },
+        ]);
+        // prettier-ignore
+        renderByMonth("ltv-by-month", paybackByMonth, [
+          { name: "Lifetime value to acquisition cost", key: "ltv", type: "bar", axisFormat: ratio },
+        ]);
+        // prettier-ignore
+        renderByMonth("payback-by-month", paybackByMonth, [
+          { name: "Payback in months", key: "payback", type: "line", axisFormat: months },
+        ]);
+        renderByPlatform();
+        renderByCampaign();
+      }
+
+      app.subscribe(render);
+      Anfra.theme.subscribe(() => {
+        applyTheme();
+        render();
+      });
+      window.addEventListener("resize", () =>
+        Object.values(charts).forEach((chart) => chart.resize()),
+      );
+
+      // Date range: the comparison needs one, so an incomplete or reversed range is not applied.
+      const fromInput = document.getElementById("date-from");
+      const toInput = document.getElementById("date-to");
+      const shiftYear = (iso) =>
+        `${Number(iso.slice(0, 4)) - 1}${iso.slice(4)}`;
+      const label = (a, b, format) =>
+        `${format.format(new Date(a))} to ${format.format(new Date(b))}`;
+      // Nothing runs until the newest day is known and both ranges count from it.
+      let started = false;
+      const run = () => started && app.execute();
+      const pressed = (buttons, range, current) =>
+        buttons.forEach((button) => {
+          const [from, to] = range(button);
+          button.setAttribute(
+            "aria-pressed",
+            String(from === current[0] && to === current[1]),
+          );
+        });
+      const presets = document.querySelectorAll("[data-preset]");
+      function applyDateRange() {
+        // A range past the newest day would set empty days against full ones a year earlier.
+        if (toInput.value > newestDay) toInput.value = newestDay;
+        if (
+          !fromInput.value ||
+          !toInput.value ||
+          fromInput.value > toInput.value
+        )
+          return;
+        clearBrush(false);
+        dates.setCondition({
+          operator: "between",
+          values: [fromInput.value, toInput.value],
+        });
+        document.getElementById("period").textContent =
+          `${label(fromInput.value, toInput.value, day)}, against ${label(shiftYear(fromInput.value), shiftYear(toInput.value), day)}`;
+        pressed(presets, (button) => presetRange(button.dataset.preset), [
+          fromInput.value,
+          toInput.value,
+        ]);
+        run();
+      }
+      fromInput.addEventListener("change", applyDateRange);
+      toInput.addEventListener("change", applyDateRange);
+      presets.forEach((button) => {
+        button.addEventListener("click", () => {
+          [fromInput.value, toInput.value] = presetRange(button.dataset.preset);
+          applyDateRange();
+        });
+      });
+
+      // Cohort months: whole calendar months, from the first of the first to the last of the last.
+      const cohortFrom = document.getElementById("cohort-from");
+      const cohortTo = document.getElementById("cohort-to");
+      const cohortButtons = document.querySelectorAll("[data-cohorts]");
+      const monthRange = () => [
+        `${cohortFrom.value}-01`,
+        isoDay(
+          new Date(
+            Date.UTC(
+              Number(cohortTo.value.slice(0, 4)),
+              Number(cohortTo.value.slice(5)),
+              0,
+            ),
+          ),
+        ),
+      ];
+      function applyCohortRange() {
+        if (
+          !cohortFrom.value ||
+          !cohortTo.value ||
+          cohortFrom.value > cohortTo.value
+        )
+          return;
+        const [from, to] = monthRange();
+        cohorts.setCondition({ operator: "between", values: [from, to] });
+        document.getElementById("cohort-period").textContent =
+          `First orders in ${label(from, to, monthName)}, against ${label(shiftYear(from), shiftYear(to), monthName)}`;
+        pressed(
+          cohortButtons,
+          (button) => cohortRange(Number(button.dataset.cohorts)),
+          [from, to],
+        );
+        run();
+      }
+      cohortFrom.addEventListener("change", applyCohortRange);
+      cohortTo.addEventListener("change", applyCohortRange);
+      cohortButtons.forEach((button) => {
+        button.addEventListener("click", () => {
+          const [from, to] = cohortRange(Number(button.dataset.cohorts));
+          cohortFrom.value = from.slice(0, 7);
+          cohortTo.value = to.slice(0, 7);
+          applyCohortRange();
+        });
+      });
+
+      // Once the newest day is known, both ranges count back from it and every other query runs for
+      // the first time. A newest day after yesterday is still being loaded, so the ranges stop at
+      // yesterday.
+      anchored.then(() => {
+        const loaded = newest.result?.rows[0]?.newest_day;
+        if (loaded !== null && loaded !== undefined) {
+          const iso = String(loaded).slice(0, 10);
+          newestDay = iso < yesterday ? iso : yesterday;
+          const through = document.getElementById("through");
+          through.textContent = `Data through ${day.format(utcDay(newestDay))}`;
+          through.hidden = false;
+        }
+        fromInput.max = toInput.max = newestDay;
+        cohortFrom.max = cohortTo.max = cohortRange(1)[1].slice(0, 7);
+        [fromInput.value, toInput.value] = presetRange("year");
+        [cohortFrom.value, cohortTo.value] = cohortRange(12).map((iso) =>
+          iso.slice(0, 7),
+        );
+        applyDateRange();
+        applyCohortRange();
+        started = true;
+        app.execute();
+      });
+    </script>
+  </body>
+</html>

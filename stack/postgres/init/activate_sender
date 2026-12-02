@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# A person invokes this explicitly after reviewed --enable-delivery provisioning.
+# No .sh or .sql suffix: the Postgres entrypoint must never execute it at init.
+# Passwords reach psql only through its environment and \getenv, never argv.
+set +x
+set -euo pipefail
+if [[ $# != 0 ]]; then
+  echo 'activate_sender accepts no arguments; use the reviewed operator environment' >&2
+  exit 2
+fi
+names=(SYNC_GRANT_CONSUMER_PASSWORD)
+export MB_ACTIVATE_RESULT=false MB_ACTIVATE_EXPORT=false
+case "${MB_DELIVERY_ROLES:-}" in
+  consumer) ;;
+  sync)
+    names+=(SYNC_RESULT_WRITER_PASSWORD)
+    export MB_ACTIVATE_RESULT=true ;;
+  sync_postgres)
+    names+=(SYNC_RESULT_WRITER_PASSWORD WAREHOUSE_EXPORT_READER_PASSWORD)
+    export MB_ACTIVATE_RESULT=true MB_ACTIVATE_EXPORT=true ;;
+  *) echo 'Provision --enable-delivery before activating sender roles' >&2; exit 1 ;;
+esac
+for name in "${names[@]}"; do
+  if [[ ! ${!name:-} =~ ^[0-9a-f]{48}$ ]]; then
+    echo "$name must hold its provisioned 24-byte hexadecimal value" >&2
+    exit 1
+  fi
+done
+
+PGOPTIONS='-c statement_timeout=5000ms -c lock_timeout=1000ms -c default_transaction_read_only=off' \
+psql --host=/var/run/postgresql --username=postgres --dbname=metrics_book \
+  --no-psqlrc --no-password --quiet --set=ON_ERROR_STOP=1 <<'SQL'
+set track_activities=off;
+begin;
+set local log_statement='none';
+set local log_min_duration_statement=-1;
+set local log_min_duration_sample=-1;
+set local log_min_error_statement='panic';
+set local pg_stat_statements.track_utility=off;
+set local password_encryption='scram-sha-256';
+select pg_advisory_xact_lock(hashtextextended('metrics_book.provision.sync_roles',0)) \g /dev/null
+do $$ begin
+  if not (select rolsuper from pg_roles where rolname=current_user) then
+    raise exception 'Delivery activation requires cluster administration' using errcode='42501';
+  end if;
+  if (select count(*) from pg_roles where rolname in
+      ('sync_grant_consumer','sync_result_writer','warehouse_export_reader'))<>3
+    or exists(select from pg_roles where rolname in
+      ('sync_grant_consumer','sync_result_writer','warehouse_export_reader')
+      and (rolsuper or rolcreatedb or rolcreaterole or rolreplication or rolbypassrls
+        or rolinherit or rolconfig is not null or rolconnlimit<>-1 or rolvaliduntil is not null))
+    or exists(select from pg_db_role_setting where setrole in
+      (select oid from pg_roles where rolname in
+        ('sync_grant_consumer','sync_result_writer','warehouse_export_reader')))
+    or exists(select from pg_auth_members where member in
+      (select oid from pg_roles where rolname in
+        ('sync_grant_consumer','sync_result_writer','warehouse_export_reader'))
+      or roleid in (select oid from pg_roles where rolname in
+        ('sync_grant_consumer','sync_result_writer','warehouse_export_reader')))
+    or exists(select from pg_shdepend where refclassid='pg_authid'::regclass and deptype='o'
+      and refobjid in (select oid from pg_roles where rolname in
+        ('sync_grant_consumer','sync_result_writer','warehouse_export_reader'))) then
+    raise exception 'Incompatible delivery role attributes, memberships or ownership' using errcode='42501';
+  end if;
+end $$;
+\getenv consumer_password SYNC_GRANT_CONSUMER_PASSWORD
+\getenv activate_result MB_ACTIVATE_RESULT
+\getenv activate_export MB_ACTIVATE_EXPORT
+alter role sync_grant_consumer login password :'consumer_password';
+\if :activate_result
+  \getenv result_password SYNC_RESULT_WRITER_PASSWORD
+  alter role sync_result_writer login password :'result_password';
+\endif
+\if :activate_export
+  \getenv export_password WAREHOUSE_EXPORT_READER_PASSWORD
+  alter role warehouse_export_reader login password :'export_password';
+\endif
+commit;
+SQL
+echo 'Configured delivery roles activated. Restart the jobs lane to run its preflight.'

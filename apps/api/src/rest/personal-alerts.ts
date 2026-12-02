@@ -1,0 +1,129 @@
+import { teamAlertsShape, type TeamAlerts } from "../services/team-alerts.js";
+import { Hono, type Context } from "hono";
+import { answer } from "../admin/routes.js";
+import type { Authenticate, Resource } from "../auth/authenticate.js";
+import {
+  personalAlertId,
+  personalAlertInput,
+  personalAlertShape,
+  recipientPage,
+  recipientQuery,
+  personalAlertsShape,
+  removedPersonalAlertShape,
+  type createPersonalAlerts,
+} from "../services/personal-alerts.js";
+import {
+  describe,
+  emptyQuery,
+  jsonBody,
+  validate,
+  type RestEnv,
+} from "./validation.js";
+
+export function personalAlertRoutes(
+  authenticate: Authenticate,
+  resource: Resource,
+  service: ReturnType<typeof createPersonalAlerts>,
+  crossSite: (c: Context) => Response | null,
+  teams?: TeamAlerts,
+) {
+  const routes = new Hono<RestEnv>();
+  routes.get(
+    "/me/alert-recipients",
+    async (c, next) => {
+      c.set("principal", await authenticate(c, resource));
+      return next();
+    },
+    describe("list_alert_recipients", recipientPage),
+    validate("query", recipientQuery),
+    (c) =>
+      answer(c, async () =>
+        c.json(
+          await service.recipients(
+            c.get("principal"),
+            c.get("requestId"),
+            c.req.valid("query").cursor,
+          ),
+          200,
+          { "cache-control": "no-store" },
+        ),
+      ),
+  );
+  routes.get(
+    "/me/alerts",
+    async (c, next) => {
+      c.set("principal", await authenticate(c, resource));
+      return next();
+    },
+    describe(
+      "list_personal_alerts",
+      personalAlertsShape.extend(teamAlertsShape.shape),
+    ),
+    validate("query", emptyQuery),
+    (c) =>
+      answer(c, async () =>
+        c.json(
+          {
+            ...(await service.list(c.get("principal"), c.get("requestId"))),
+            ...(teams
+              ? await teams.list(c.get("principal"), c.get("requestId"))
+              : { teams: [], team_alerts: [] }),
+          },
+          200,
+          { "cache-control": "no-store" },
+        ),
+      ),
+  );
+  routes.post(
+    "/me/alerts",
+    async (c, next) => {
+      c.set("principal", await authenticate(c, resource));
+      return crossSite(c) ?? next();
+    },
+    describe("create_personal_alert", personalAlertShape),
+    validate("query", emptyQuery),
+    jsonBody(
+      "Use a JSON object with the alert label, metric, condition and period.",
+    ),
+    validate("json", personalAlertInput),
+    (c) =>
+      answer(c, async () =>
+        c.json(
+          await service.create(
+            c.get("principal"),
+            c.get("requestId"),
+            c.req.valid("json"),
+          ),
+          200,
+          {
+            "cache-control": "no-store",
+          },
+        ),
+      ),
+  );
+  routes.delete(
+    "/me/alerts/:id",
+    async (c, next) => {
+      c.set("principal", await authenticate(c, resource));
+      return crossSite(c) ?? next();
+    },
+    describe("remove_personal_alert", removedPersonalAlertShape),
+    validate("query", emptyQuery),
+    validate("param", personalAlertId),
+    (c) =>
+      answer(c, async () =>
+        c.json(
+          await service.remove(
+            c.get("principal"),
+            c.get("requestId"),
+            c.req.valid("param"),
+          ),
+          200,
+          {
+            "cache-control": "no-store",
+          },
+        ),
+      ),
+  );
+  return routes;
+}

@@ -1,0 +1,25 @@
+# template: ecommerce@1
+# A budget for a metric and month, quarter or year, total or per split value.
+# The team its budget: tag names sets it, through the role <team>_budget_owner;
+# admin sets every budget. Each chain run publishes it as raw_records.budget.
+attach:
+  metrics:
+    [
+      total_net_sales_excl_vat,
+      number_of_orders,
+      total_expected_contribution_profit_excl_vat,
+      total_marketing_spend_excl_vat,
+      number_of_new_customers,
+    ]
+  date: period
+  grains: [month, quarter, year]
+split_by:
+  total_net_sales_excl_vat: [country, channel]
+  number_of_orders: [country, channel]
+  total_marketing_spend_excl_vat: [channel]
+fields:
+  - { name: value, type: number, required: true, scale: 2 }
+  - { name: comment, type: text, max: 280 }
+edit: owner
+owners_from: [budget]
+publish: true

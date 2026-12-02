@@ -1,0 +1,1268 @@
+@import "tailwindcss";
+/* The tokens sit in their own layer, after Tailwind's, so they still beat every
+   Tailwind layer but lose to unlayered CSS: a project's /brand/look.css is
+   unlayered, and its fonts and radii win over the tokens' defaults, round
+   corners included, whatever order the stylesheets load in. */
+@import "@enum-studio/tokens/tokens.css" layer(tokens);
+@import "@enum-studio/tokens/theme.css";
+@import "@enum-studio/tokens/fonts.css";
+
+/*
+ * `table` is our component class (below), not Tailwind's `display: table`
+ * utility. The utility layer would beat the card rules of a narrow list.
+ */
+@source not inline("table");
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Type, space, radius and shadows come from the tokens; every colour comes from
+   the project's palette, which the api serves as /brand/palette.css (index.html).
+   This block replaces the tokens' colour utilities with the palette's roles, so a
+   screen writes `bg-surface text-ink` and follows the brand and the theme. */
+@theme inline reference {
+  --color-*: initial;
+  --color-page: var(--mb-page);
+  --color-surface: var(--mb-surface);
+  --color-surface-raised: var(--mb-surface-raised);
+  --color-sunken: var(--mb-sunken);
+  --color-ink: var(--mb-ink);
+  --color-ink-secondary: var(--mb-ink-secondary);
+  --color-ink-muted: var(--mb-ink-muted);
+  --color-border: var(--mb-border);
+  --color-strong: var(--mb-input);
+  --color-input: var(--mb-input);
+  --color-accent: var(--mb-accent);
+  --color-accent-ink: var(--mb-accent-ink);
+  --color-accent-soft: var(--mb-accent-soft);
+  --color-nav-highlight: var(--mb-nav-highlight);
+  --color-badge: var(--mb-badge);
+  --color-badge-ink: var(--mb-badge-ink);
+  --color-better: var(--mb-better);
+  --color-better-soft: var(--mb-better-soft);
+  --color-worse: var(--mb-worse);
+  --color-worse-soft: var(--mb-worse-soft);
+  --color-warning: var(--mb-warning);
+  --color-warning-soft: var(--mb-warning-soft);
+
+  /* The app's plain `rounded` is the control radius; the tokens' 2px is the site's. */
+  --radius: var(--radius-control);
+  --radius-card: var(--radius-card);
+  --radius-chip: var(--radius-chip);
+  --radius-nav-item: var(--radius-nav-item);
+  --shadow-card: var(--shadow-card);
+  --font-display: var(--font-display);
+  --font-numbers: var(--font-numbers);
+  --font-labels: var(--font-labels);
+}
+
+@layer base {
+  :root {
+    --nav-width: var(--tree-width);
+    --radius-chip: var(--radius-control);
+    --radius-nav-item: var(--radius-control);
+    --shadow-card: none;
+    --font-display: var(--font-text);
+    --font-numbers: var(--font-text);
+    --font-labels: var(--font-text);
+    --label-case: none;
+    --label-tracking: normal;
+    /* Keep intrinsic row heights, including wrapped cells and borderless last rows. */
+    --density-row: auto;
+    --density-pad: var(--space-4);
+    --density-gap: var(--space-7);
+    --density-kpi-gap: var(--space-3);
+    /* Diagram geometry includes the heading's separate 1px border. */
+    --diagram-heading-height: 43px;
+    --radius-none: 0px;
+    /* The banner above every screen while an admin views as another person. */
+    --viewing-bar: 0px;
+  }
+
+  :root[data-density="compact"] {
+    --density-row: calc(var(--space-1) * 8);
+    --density-pad: var(--space-3);
+    --density-gap: var(--space-4);
+    --density-kpi-gap: var(--space-2);
+  }
+
+  /* Two lines on a phone, so "Read only" never truncates away; one above. */
+  :root.viewing-as {
+    --viewing-bar: 3.5rem;
+    @variant sm {
+      --viewing-bar: 2.75rem;
+    }
+  }
+
+  body {
+    @apply bg-page font-sans text-ui text-ink antialiased;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    a,
+    button,
+    summary,
+    [data-row] {
+      transition:
+        color 100ms,
+        background-color 100ms,
+        border-color 100ms;
+    }
+  }
+
+  /* One ring for every control a keyboard reaches, in the accent, outside the control's own edge. */
+  :focus-visible {
+    outline: 2px solid var(--mb-accent);
+    outline-offset: 2px;
+  }
+
+  code,
+  pre {
+    font-size: var(--type-meta);
+  }
+
+  summary {
+    cursor: pointer;
+  }
+
+  summary:hover {
+    color: var(--mb-ink);
+  }
+
+  summary::marker {
+    color: var(--mb-ink-muted);
+  }
+
+  /*
+   * Two control edges from the palette's own roles. A field keeps its
+   * outline at 3:1 against the surface, so it reads as a place to type; a
+   * button is named by its text, so its edge only separates it from the page.
+   */
+  :root {
+    --field-edge: color-mix(in srgb, var(--mb-input) 85%, var(--mb-surface));
+    --control-edge: color-mix(in srgb, var(--mb-input) 40%, var(--mb-border));
+    --control-edge-hover: color-mix(
+      in srgb,
+      var(--mb-input) 70%,
+      var(--mb-border)
+    );
+    --accent-hover: color-mix(in srgb, var(--mb-accent) 86%, var(--mb-ink));
+  }
+
+  /* One checkbox and one radio for the whole app, drawn from the palette. */
+  input[type="checkbox"],
+  input[type="radio"] {
+    appearance: none;
+    display: inline-grid;
+    flex: none;
+    place-content: center;
+    box-sizing: border-box;
+    inline-size: 1rem;
+    block-size: 1rem;
+    margin: 0;
+    border: 1px solid var(--field-edge);
+    background: var(--mb-surface);
+    color: var(--mb-accent-ink);
+    vertical-align: -0.1875rem;
+    cursor: pointer;
+  }
+
+  input[type="checkbox"] {
+    border-radius: var(--radius-control);
+  }
+
+  input[type="radio"] {
+    border-radius: var(--radius-round);
+  }
+
+  input[type="checkbox"]:hover,
+  input[type="radio"]:hover {
+    border-color: var(--mb-input);
+  }
+
+  input[type="checkbox"]:checked,
+  input[type="checkbox"]:indeterminate {
+    border-color: var(--mb-accent);
+    background: var(--mb-accent);
+  }
+
+  input[type="checkbox"]:checked::before {
+    inline-size: 0.3125rem;
+    block-size: 0.5625rem;
+    margin-block-start: -0.125rem;
+    border: solid currentColor;
+    border-width: 0 0.125rem 0.125rem 0;
+    transform: rotate(45deg);
+    content: "";
+  }
+
+  input[type="checkbox"]:indeterminate::before {
+    inline-size: 0.5rem;
+    block-size: 0.125rem;
+    background: currentColor;
+    content: "";
+  }
+
+  input[type="radio"]:checked {
+    border: 0.3125rem solid var(--mb-accent);
+    background: var(--mb-surface);
+  }
+
+  input[type="checkbox"]:disabled,
+  input[type="radio"]:disabled {
+    cursor: default;
+    opacity: 0.5;
+  }
+}
+
+/* Page titles use the compact heading size on phones and the title size
+   on wider screens. Sections use the body size. */
+@layer components {
+  .page-title {
+    @apply font-display text-heading font-semibold tracking-tight text-ink sm:text-title;
+    line-height: 1.2;
+  }
+
+  .section-title {
+    @apply font-display text-body font-semibold tracking-tight text-ink;
+  }
+
+  .page-note {
+    @apply mt-1 max-w-(--measure) text-ink-secondary;
+  }
+
+  .link {
+    color: var(--mb-accent);
+    text-underline-offset: 2px;
+  }
+
+  .link:hover {
+    text-decoration-line: underline;
+  }
+
+  /* A link in a list of links: the row is the affordance, so it stays ink until hovered. */
+  .row-link {
+    color: var(--mb-ink);
+    text-underline-offset: 2px;
+  }
+
+  .row-link:hover {
+    color: var(--mb-accent);
+    text-decoration-line: underline;
+  }
+
+  .button {
+    padding-inline: calc(var(--density-pad) * 0.75);
+    border-color: var(--control-edge);
+    @apply inline-flex h-8 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded border bg-surface font-medium whitespace-nowrap text-ink disabled:cursor-default pointer-coarse:min-h-(--tap);
+  }
+
+  .button:not(:disabled):hover {
+    border-color: var(--control-edge-hover);
+    background: var(--mb-sunken);
+  }
+
+  .button > svg {
+    flex: none;
+    color: var(--mb-ink-secondary);
+  }
+
+  /* A form's own action is the one filled button on it. */
+  .button:is([type="submit"], .button-primary) {
+    border-color: var(--mb-accent);
+    background: var(--mb-accent);
+    color: var(--mb-accent-ink);
+  }
+
+  .button:is([type="submit"], .button-primary) > svg {
+    color: currentColor;
+  }
+
+  .button:is([type="submit"], .button-primary):not(:disabled):hover {
+    border-color: var(--accent-hover);
+    background: var(--accent-hover);
+  }
+
+  /* A button that cannot act yet stays readable instead of fading: check:ui
+     holds its text to 4.5:1 like any other. */
+  .button:disabled,
+  .button:is([type="submit"], .button-primary):disabled {
+    border-color: var(--mb-border);
+    background: var(--mb-surface);
+    color: var(--mb-ink-secondary);
+  }
+
+  .icon-button {
+    @apply inline-grid size-6 shrink-0 cursor-pointer place-items-center rounded text-ink-muted hover:bg-surface hover:text-ink pointer-coarse:size-(--tap);
+  }
+
+  .kbd {
+    @apply rounded-chip border border-border px-1 look-label text-label leading-4 text-ink-muted;
+  }
+
+  .badge {
+    @apply inline-flex items-center rounded-full bg-badge px-2 text-meta leading-5 font-medium text-badge-ink;
+  }
+
+  /* A set of choices of which one is on, in one piece. */
+  .segmented {
+    @apply inline-flex gap-0.5 rounded-sheet bg-sunken p-0.5;
+  }
+
+  /* On a phone a long set of choices scrolls sideways in one row instead of
+     wrapping into a block. min-w-0 lifts a fieldset's default min-content
+     floor, which would otherwise outrank max-w-full and widen the page. */
+  @media (width < 640px) {
+    .segmented {
+      @apply max-w-full min-w-0 flex-nowrap! overflow-x-auto;
+      scrollbar-width: none;
+    }
+  }
+
+  .segmented > * {
+    @apply inline-flex h-7 items-center rounded px-2.5 whitespace-nowrap text-ink-secondary hover:text-ink pointer-coarse:h-(--tap);
+  }
+
+  .segmented > [aria-current="page"],
+  .segmented > [aria-selected="true"],
+  .segmented > [aria-pressed="true"] {
+    @apply bg-surface font-medium text-ink;
+    box-shadow: var(--shadow-sheet);
+  }
+
+  /* A block of its own on a settings or admin page. */
+  .panel {
+    @apply rounded-card border border-border;
+    padding: var(--density-pad);
+    box-shadow: var(--shadow-card);
+  }
+
+  .field {
+    padding-inline: calc(var(--density-pad) * 0.5);
+    border-color: var(--field-edge);
+    @apply h-8 min-w-0 rounded border bg-surface text-ink placeholder:text-ink-muted pointer-coarse:min-h-(--tap);
+  }
+
+  .field:not(:disabled):hover {
+    border-color: var(--mb-input);
+  }
+
+  /* A field in use takes the accent edge and a soft ring instead of the offset outline. */
+  .field:focus-visible,
+  .field:focus {
+    border-color: var(--mb-accent);
+    outline: 3px solid color-mix(in srgb, var(--mb-accent) 22%, transparent);
+    outline-offset: 0;
+  }
+
+  .field:disabled {
+    background: var(--mb-sunken);
+    color: var(--mb-ink-muted);
+  }
+
+  .select-control {
+    @apply relative inline-flex min-w-0;
+  }
+
+  .select-input {
+    @apply w-full cursor-pointer appearance-none truncate disabled:cursor-default;
+  }
+
+  .select-input:not(.select-input-icon) {
+    padding-inline-end: var(--space-7);
+  }
+
+  .select-chevron {
+    @apply pointer-events-none absolute top-1/2 -translate-y-1/2 text-ink-muted;
+    inset-inline-end: var(--space-2);
+  }
+
+  .select-trigger-icon {
+    @apply pointer-events-none inline-flex;
+  }
+
+  .select-input-icon {
+    @apply absolute inset-0 size-full opacity-0;
+  }
+
+  .select-control:has(.select-input-icon:focus-visible) {
+    outline: 2px solid var(--mb-accent);
+    outline-offset: 2px;
+  }
+
+  @supports (appearance: base-select) and selector(select::picker(select)) {
+    .select-input:not([multiple]):not([size]),
+    .select-input::picker(select) {
+      appearance: base-select;
+    }
+
+    .select-input:not([multiple]):not([size]) {
+      align-items: center;
+    }
+
+    .select-input::picker-icon {
+      display: none;
+    }
+
+    /* An icon trigger stays fully transparent: its picker sits in the top
+       layer, which the select's opacity does not reach. */
+    .select-input-icon {
+      border: 0;
+      background: transparent;
+    }
+
+    .select-input::picker(select) {
+      box-sizing: border-box;
+      inline-size: max-content;
+      min-inline-size: anchor-size(width);
+      max-inline-size: min(var(--tree-width), calc(100dvw - var(--space-4)));
+      margin-block: var(--space-1);
+      padding: var(--space-1);
+      border: 1px solid var(--mb-border);
+      border-radius: var(--radius-card);
+      background: var(--mb-surface-raised);
+      color: var(--mb-ink);
+      box-shadow: var(--shadow-sheet);
+    }
+
+    .select-input option {
+      display: flex;
+      align-items: center;
+      gap: var(--space-3);
+      min-block-size: var(--space-8);
+      padding: var(--space-1) var(--space-2);
+      border-radius: var(--radius-control);
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+
+    .select-input option:checked {
+      background: var(--mb-nav-highlight);
+      font-weight: 600;
+    }
+
+    .select-input:not([data-picker-input="keyboard"])
+      option:not(:disabled):hover,
+    .select-input:not([data-picker-input="pointer"])
+      option:not(:disabled):focus-visible {
+      background: var(--mb-accent);
+      color: var(--mb-accent-ink);
+    }
+
+    .select-input[data-picker-input="keyboard"]
+      option:hover:not(:focus-visible):not(:checked) {
+      background: transparent;
+    }
+
+    .select-input[data-picker-input="pointer"] option:focus-visible {
+      outline: none;
+    }
+
+    .select-input:not([data-picker-input="pointer"]) option:focus-visible {
+      outline-color: currentColor;
+      outline-offset: -2px;
+    }
+
+    .select-input option::checkmark {
+      order: 1;
+      margin-inline-start: auto;
+      color: currentColor;
+    }
+
+    @media (pointer: coarse) {
+      .select-input option {
+        min-block-size: var(--tap);
+      }
+    }
+  }
+
+  /* Labels beside their controls; on a phone, one column so the controls line up. */
+  .inline-fields {
+    @apply flex flex-wrap items-center gap-x-4 gap-y-2 text-ink-secondary;
+  }
+
+  .inline-fields label {
+    @apply flex items-center gap-2 whitespace-nowrap;
+  }
+
+  /* On a phone, two controls a row, each named above itself, so a filter bar stays short. */
+  @media (width < 600px) {
+    .inline-fields {
+      @apply grid grid-cols-2 gap-x-3 gap-y-3;
+    }
+
+    .inline-fields label:has(select, .field) {
+      @apply flex-col items-stretch gap-1 text-meta whitespace-normal text-ink-muted;
+    }
+
+    .inline-fields
+      label:has(select, .field)
+      :is(select, .field, .select-control) {
+      @apply w-full text-ui text-ink;
+    }
+
+    .inline-fields label:not(:has(select, .field)) {
+      @apply col-span-full;
+    }
+  }
+
+  .tabs {
+    @apply flex flex-wrap gap-x-5 border-b border-border;
+  }
+
+  .tab {
+    @apply -mb-px cursor-pointer border-b-2 border-transparent py-2 text-ink-secondary hover:text-ink;
+  }
+
+  .tab[aria-current="page"] {
+    @apply border-accent font-medium text-ink;
+  }
+
+  .tab-count {
+    @apply ml-1 text-meta font-normal text-ink-muted;
+  }
+
+  /* A label and its value, the same on every detail page. */
+  .facts {
+    @apply flex flex-col gap-3;
+  }
+
+  .facts dt {
+    @apply text-meta text-ink-muted;
+  }
+
+  .facts dd {
+    @apply mt-0.5 min-w-0 break-words text-ink;
+  }
+
+  /* A rounded frame around a table; it scrolls sideways inside itself on a phone. */
+  .table-frame {
+    @apply max-w-full overflow-x-auto rounded border border-border;
+    container-type: inline-size;
+  }
+
+  /*
+   * What a row expands to spans every column, so on a phone it is wider than
+   * the frame; its content stays in the frame's visible width instead.
+   */
+  .row-detail {
+    @apply sticky left-3 max-w-[calc(100cqw-1.5rem)];
+  }
+
+  .table {
+    @apply w-full border-collapse text-left;
+  }
+
+  /* A tinted header, between the sunken ground and the card, as the prototype's. */
+  .table thead th {
+    @apply border-b border-border px-3 py-1.5 text-meta font-medium whitespace-nowrap text-ink-secondary;
+    background: color-mix(in srgb, var(--mb-sunken) 65%, var(--mb-surface));
+  }
+
+  .table tbody th,
+  .table tbody td {
+    @apply border-b border-border align-middle font-normal text-ink-secondary;
+    padding: calc(var(--density-pad) * 0.5) calc(var(--density-pad) * 0.75);
+  }
+
+  .table tbody tr {
+    height: var(--density-row);
+  }
+
+  .table tbody tr:last-child > * {
+    border-bottom: 0;
+  }
+
+  .table tbody tr:hover {
+    background: var(--mb-sunken);
+  }
+
+  .table .primary-cell {
+    color: var(--mb-ink);
+  }
+
+  /* The heading of rows that belong together, in a table or over its cards. */
+  .table tbody th.table-group {
+    @apply border-t border-b-0 border-border pt-4 pb-1 text-meta font-semibold text-ink;
+  }
+
+  .table tbody:first-of-type th.table-group {
+    @apply border-t-0 pt-3;
+  }
+
+  .table tbody tr:has(> th.table-group):hover {
+    background: none;
+  }
+
+  /*
+   * A list of records: a table where the list has room, and a card per row
+   * where it has not. The width is the list's own, so a collapsed sidebar
+   * gives the table back; the rows stay the same elements, so an open form
+   * keeps what was typed when the layout changes.
+   */
+  .data-table {
+    container: data-table / inline-size;
+  }
+
+  /* A column's card label, written out because it holds more than words. */
+  .data-table .data-card-label {
+    display: none;
+  }
+
+  @container data-table (width < 56rem) {
+    .data-table .table-frame {
+      @apply overflow-visible rounded-none border-0;
+    }
+
+    .data-table .table,
+    .data-table .table > tbody,
+    .data-table .table tbody > tr {
+      display: block;
+    }
+
+    .data-table .table > thead {
+      @apply sr-only;
+    }
+
+    .data-table .table tbody > tr {
+      height: auto;
+    }
+
+    .data-table .table tbody > tr:hover {
+      background: none;
+    }
+
+    .data-table .table tbody > tr.data-row {
+      @apply mt-3 grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-4 gap-y-1.5 rounded border border-border bg-surface p-(--density-pad);
+    }
+
+    .data-table tbody:first-of-type > tr.data-row:first-child {
+      @apply mt-0;
+    }
+
+    .data-table tr.data-row > * {
+      @apply col-span-full border-0 p-0 text-start;
+    }
+
+    /* The title first, then the lead cell, wherever the lead's column is. */
+    .data-table tr.data-row > .data-title {
+      @apply -order-2 font-medium text-ink;
+    }
+
+    /*
+     * A cell's column heading, beside its value. It is drawn, not written, so
+     * a cell's text stays its value; the empty alternative keeps a screen
+     * reader on the column header it already announces. A browser without
+     * the alternative (Safari before 17.4) keeps the first declaration.
+     */
+    .data-table tr.data-row > .data-cell[data-label] {
+      display: grid;
+      grid-template-columns: subgrid;
+    }
+
+    .data-table tr.data-row > .data-cell[data-label]::before {
+      content: attr(data-label);
+      content: attr(data-label) / "";
+      @apply text-start text-meta text-ink-muted;
+    }
+
+    .data-table tr.data-row > .data-cell.data-carded {
+      display: grid;
+      grid-template-columns: subgrid;
+    }
+
+    .data-table tr.data-row > .data-carded > .data-card-label {
+      display: block;
+      @apply min-w-0 text-start text-meta whitespace-normal text-ink-muted wrap-anywhere;
+    }
+
+    /*
+     * A card label's chips sit on their own line under the column name and
+     * wrap to the width the names give the label column, never widening it,
+     * so a long chip does not squeeze the values beside it.
+     */
+    .data-table tr.data-row > .data-carded > .data-card-label .data-card-tags {
+      contain: inline-size;
+      @apply mt-0.5;
+    }
+
+    .data-table tr.data-row > .data-lead {
+      @apply -order-1 mb-1.5;
+    }
+
+    .data-table tr.data-row > .data-actions {
+      @apply mt-3;
+    }
+
+    .data-table tr.data-row > .data-cell.data-empty {
+      display: none;
+    }
+
+    /* Desktop alignment sits on the cell; a card starts every value beside its heading. */
+    .data-table .data-value {
+      @apply min-w-0 text-start;
+    }
+
+    /* A numeric column's right alignment is a utility, which outranks this layer. */
+    .data-table .data-value .text-right {
+      @apply text-start!;
+    }
+
+    .data-table tr.data-row:has(+ tr.data-detail) {
+      @apply rounded-b-none;
+    }
+
+    .data-table tr.data-detail > td {
+      @apply block rounded-b border border-t-0 border-border p-(--density-pad);
+    }
+
+    .data-table .row-detail {
+      position: static;
+      max-width: none;
+    }
+
+    .data-table tbody th.table-group {
+      @apply block border-0 px-0 pt-5 pb-0;
+    }
+
+    .data-table tbody:first-of-type th.table-group {
+      @apply pt-0;
+    }
+  }
+
+  /* Hidden until a keyboard reaches it, then a chip at the top left. */
+  .skip-link {
+    @apply sr-only;
+  }
+
+  .skip-link:focus {
+    position: fixed;
+    top: 0.5rem;
+    left: 0.5rem;
+    z-index: 50;
+    width: auto;
+    height: auto;
+    margin: 0;
+    padding: 0.5rem 0.75rem;
+    overflow: visible;
+    clip-path: none;
+    white-space: nowrap;
+    border-radius: var(--radius-chip);
+    background: var(--mb-surface);
+    color: var(--mb-ink);
+    box-shadow: var(--shadow-sheet);
+  }
+
+  /* A scrolling side column with no heavy scrollbar. */
+  .thin-scroll {
+    scrollbar-width: thin;
+    scrollbar-color: transparent transparent;
+  }
+
+  /* The thumb shows while the column is in use, so a still sidebar has no grey bar in it. */
+  .thin-scroll:hover,
+  .thin-scroll:focus-within {
+    scrollbar-color: var(--mb-border) transparent;
+  }
+}
+
+@layer components {
+  /* On a phone the page is the screen itself; from laptop width it is a sheet beside the column. */
+  .page-inset {
+    @apply flex flex-1 outline-none lg:p-2 lg:pl-0;
+  }
+
+  /* The sheet's padding is a pair of variables, so a bar that runs edge to edge can bleed by the same amount. */
+  .page-sheet {
+    --sheet-pad-x: var(--space-4);
+    --sheet-pad-top: var(--space-5);
+    @apply min-w-0 flex-1 bg-surface lg:rounded-sheet lg:shadow-sheet;
+    padding: var(--sheet-pad-top) var(--sheet-pad-x)
+      calc(var(--space-8) + var(--space-2));
+    counter-reset: section;
+    @variant sm {
+      --sheet-pad-x: var(--space-6);
+    }
+    @variant md {
+      --sheet-pad-x: var(--space-8);
+      --sheet-pad-top: var(--space-7);
+    }
+    @variant lg {
+      --sheet-pad-x: calc(var(--space-8) + var(--space-2));
+      --sheet-pad-top: var(--space-8);
+    }
+  }
+
+  .block-stack {
+    gap: var(--density-gap);
+    counter-reset: section;
+  }
+
+  .kpi-tiles {
+    gap: var(--density-kpi-gap);
+  }
+
+  .kpi-tiles > div {
+    @apply rounded-card border border-border;
+    padding: calc(var(--density-pad) * 0.75);
+    box-shadow: var(--shadow-card);
+  }
+
+  .look-rail.dark {
+    color-scheme: dark;
+    color: var(--mb-ink);
+  }
+
+  :root[data-page-inset="none"] .page-inset {
+    padding: 0;
+  }
+
+  :root[data-page-inset="none"] .page-sheet {
+    border-radius: var(--radius-none);
+    box-shadow: var(--shadow-none);
+  }
+
+  /* Operations already uses separate cards, so cards is the default. */
+  :root[data-kpi-layout="joined"] .kpi-tiles {
+    gap: 0;
+    @apply overflow-hidden rounded-card border border-border;
+  }
+
+  :root[data-kpi-layout="joined"] .kpi-tiles > div {
+    border: 0;
+    border-radius: var(--radius-none);
+    box-shadow: var(--shadow-none);
+  }
+
+  :root[data-segmented="pills"] .segmented {
+    gap: var(--space-1);
+    padding: 0;
+    background: none;
+  }
+
+  :root[data-segmented="pills"] .segmented > * {
+    border: 1px solid var(--mb-border);
+    border-radius: var(--radius-pill);
+  }
+
+  /* A filter or a choice that opens a list: a pill with its name and value. */
+  .chip {
+    @apply relative inline-flex min-w-0 max-w-full shrink-0 cursor-pointer items-center gap-1.5 border border-border bg-surface px-3.5 whitespace-nowrap text-ink hover:bg-sunken pointer-coarse:min-h-(--tap);
+    block-size: calc(var(--space-8) + 2px);
+    border-color: color-mix(in srgb, var(--mb-input) 26%, var(--mb-border));
+    border-radius: var(--radius-chip);
+  }
+
+  .chip:hover {
+    border-color: color-mix(in srgb, var(--mb-input) 48%, var(--mb-border));
+  }
+
+  .chip > svg {
+    @apply shrink-0 text-ink-muted;
+  }
+
+  .chip-k {
+    @apply text-ink-muted;
+  }
+
+  .chip-v {
+    @apply min-w-0 truncate font-medium;
+  }
+
+  .chip[aria-expanded="true"],
+  .chip.on {
+    background: var(--mb-accent-soft);
+    border-color: color-mix(in srgb, var(--mb-accent) 30%, var(--mb-border));
+  }
+
+  .chip.on .chip-k,
+  .chip.on .chip-v,
+  .chip.on > svg,
+  .chip[aria-expanded="true"] > svg {
+    color: var(--mb-accent);
+  }
+
+  /* A set dimension: the chip opens its values, the cross removes the filter. */
+  .dim-chip {
+    @apply cursor-default gap-0 pr-1 pl-0;
+  }
+
+  .dim-open {
+    @apply inline-flex h-full min-w-0 cursor-pointer items-center gap-1.5 pr-1 pl-3.5;
+    border-radius: var(--radius-chip);
+  }
+
+  .dim-x {
+    @apply inline-grid size-6 shrink-0 cursor-pointer place-items-center pointer-coarse:size-(--tap);
+    border-radius: var(--radius-pill);
+    color: var(--mb-accent);
+  }
+
+  .dim-x:hover {
+    background: color-mix(in srgb, var(--mb-accent) 14%, transparent);
+  }
+
+  .chip-add {
+    @apply border-dashed text-ink-secondary hover:border-solid;
+    background: transparent;
+  }
+
+  /* The popover: an anchored panel from 640px, a bottom sheet below. */
+  .pop {
+    position: fixed;
+    inset: var(--pop-top, 0) auto auto var(--pop-left, 0);
+    z-index: 40;
+    display: flex;
+    flex-direction: column;
+    inline-size: 17.5rem;
+    max-block-size: min(28rem, 72vh);
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    border: 1px solid var(--mb-border);
+    border-radius: var(--radius-card);
+    background: var(--mb-surface-raised);
+    color: var(--mb-ink);
+    box-shadow: var(--shadow);
+    outline: none;
+  }
+
+  .pop-grab {
+    display: none;
+  }
+
+  .pop-head {
+    @apply flex items-center justify-between gap-2 px-3.5 pt-2.5 pb-1 text-meta font-medium text-ink-muted;
+  }
+
+  .pop-x {
+    display: none;
+  }
+
+  .pop-body {
+    @apply flex flex-col gap-px overflow-y-auto px-1.5 pt-1 pb-1.5;
+  }
+
+  .pop-search {
+    @apply mx-0.5 mt-0.5 mb-1.5;
+  }
+
+  .pop-note {
+    @apply px-2.5 py-2 text-meta text-ink-muted;
+  }
+
+  .opt-row {
+    @apply flex w-full min-w-0 cursor-pointer items-center gap-2.5 px-2.5 text-left text-ink;
+    min-block-size: 2.25rem;
+    border-radius: var(--radius-control);
+  }
+
+  .opt-row:hover,
+  .opt-row:focus-visible,
+  .opt-row:has(:focus-visible) {
+    background: var(--mb-sunken);
+    outline: none;
+  }
+
+  .opt-row > svg {
+    @apply shrink-0 text-ink-muted;
+  }
+
+  .opt-row[aria-pressed="true"] {
+    @apply font-medium;
+  }
+
+  .opt-row .opt-check {
+    @apply ml-auto text-accent;
+  }
+
+  .opt-row .opt-meta {
+    @apply ml-auto text-meta text-ink-muted tabular-nums;
+  }
+
+  @media (max-width: 639px) {
+    .pop[data-sheet] {
+      inset: auto 0 0;
+      inline-size: 100%;
+      max-inline-size: 100%;
+      max-block-size: 82dvh;
+      padding-block-end: var(--safe-bottom);
+      border-width: 1px 0 0;
+      border-radius: var(--radius-sheet);
+      border-end-start-radius: var(--radius-none);
+      border-end-end-radius: var(--radius-none);
+      box-shadow: var(--shadow-sheet);
+      transform: translateY(var(--pop-drag, 0));
+    }
+
+    .pop[data-sheet]::backdrop {
+      background: var(--scrim);
+    }
+
+    .pop-grab {
+      display: block;
+      flex: none;
+      inline-size: var(--space-8);
+      block-size: var(--space-1);
+      margin: var(--space-2) auto 0;
+      border-radius: var(--radius-pill);
+      background: var(--mb-border);
+      touch-action: none;
+    }
+
+    .pop[data-sheet] .pop-head {
+      @apply py-1.5 pr-2 pl-4.5 text-body font-semibold text-ink;
+      touch-action: none;
+    }
+
+    .pop-x {
+      display: inline-grid;
+    }
+
+    .pop-body {
+      @apply px-2 pt-1 pb-3;
+    }
+
+    .opt-row {
+      @apply px-3 text-body;
+      min-block-size: 3rem;
+    }
+
+    .pop-search {
+      @apply h-10 text-body;
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .pop[data-sheet]:not([data-dragging]) {
+      transition: transform 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+
+    .pop[data-sheet][open] {
+      animation: sheet-in 280ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+  }
+
+  /* While a block loads, a shimmering shape takes its place. */
+  .skeleton,
+  [data-block] [data-loading]:not(dialog *) {
+    display: block;
+    border-radius: var(--radius-control);
+    background: linear-gradient(
+      90deg,
+      var(--mb-sunken) 25%,
+      color-mix(in srgb, var(--mb-sunken) 35%, var(--mb-surface)) 50%,
+      var(--mb-sunken) 75%
+    );
+    background-size: 200% 100%;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .skeleton,
+    [data-block] [data-loading]:not(dialog *) {
+      animation: shimmer 1.1s linear infinite;
+    }
+  }
+
+  :root[data-section-numbers="true"] .section-title::before {
+    counter-increment: section;
+    content: counter(section, decimal-leading-zero) " ";
+    @apply mr-2 text-ink-muted;
+    font-family: var(--font-numbers);
+  }
+
+  /* The popover: an anchored panel from 640px, a bottom sheet below. */
+  .pop {
+    position: fixed;
+    inset: var(--pop-top, 0) auto auto var(--pop-left, 0);
+    z-index: 40;
+    display: flex;
+    flex-direction: column;
+    inline-size: 17.5rem;
+    max-block-size: min(28rem, 72vh);
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    border: 1px solid var(--mb-border);
+    border-radius: var(--radius-card);
+    background: var(--mb-surface-raised);
+    color: var(--mb-ink);
+    box-shadow: var(--shadow);
+    outline: none;
+  }
+
+  .pop-grab {
+    display: none;
+  }
+
+  .pop-head {
+    @apply flex items-center justify-between gap-2 px-3.5 pt-2.5 pb-1 text-meta font-medium text-ink-muted;
+  }
+
+  .pop-x {
+    display: none;
+  }
+
+  .pop-body {
+    @apply flex flex-col gap-px overflow-y-auto px-1.5 pt-1 pb-1.5;
+  }
+
+  .pop-search {
+    @apply mx-0.5 mt-0.5 mb-1.5;
+  }
+
+  .pop-note {
+    @apply px-2.5 py-2 text-meta text-ink-muted;
+  }
+
+  .opt-row {
+    @apply flex w-full min-w-0 cursor-pointer items-center gap-2.5 px-2.5 text-left text-ink;
+    min-block-size: 2.25rem;
+    border-radius: var(--radius-control);
+  }
+
+  .opt-row:hover,
+  .opt-row:focus-visible,
+  .opt-row:has(:focus-visible) {
+    background: var(--mb-sunken);
+    outline: none;
+  }
+
+  .opt-row > svg {
+    @apply shrink-0 text-ink-muted;
+  }
+
+  .opt-row[aria-pressed="true"] {
+    @apply font-medium;
+  }
+
+  .opt-row .opt-check {
+    @apply ml-auto text-accent;
+  }
+
+  .opt-row .opt-meta {
+    @apply ml-auto text-meta text-ink-muted tabular-nums;
+  }
+
+  @media (max-width: 639px) {
+    .pop[data-sheet] {
+      inset: auto 0 0;
+      inline-size: 100%;
+      max-inline-size: 100%;
+      max-block-size: 82dvh;
+      padding-block-end: var(--safe-bottom);
+      border-width: 1px 0 0;
+      border-radius: var(--radius-sheet);
+      border-end-start-radius: var(--radius-none);
+      border-end-end-radius: var(--radius-none);
+      box-shadow: var(--shadow-sheet);
+      transform: translateY(var(--pop-drag, 0));
+    }
+
+    .pop[data-sheet]::backdrop {
+      background: var(--scrim);
+    }
+
+    .pop-grab {
+      display: block;
+      flex: none;
+      inline-size: var(--space-8);
+      block-size: var(--space-1);
+      margin: var(--space-2) auto 0;
+      border-radius: var(--radius-pill);
+      background: var(--mb-border);
+      touch-action: none;
+    }
+
+    .pop[data-sheet] .pop-head {
+      @apply py-1.5 pr-2 pl-4.5 text-body font-semibold text-ink;
+      touch-action: none;
+    }
+
+    .pop-x {
+      display: inline-grid;
+    }
+
+    .pop-body {
+      @apply px-2 pt-1 pb-3;
+    }
+
+    .opt-row {
+      @apply px-3 text-body;
+      min-block-size: 3rem;
+    }
+
+    .pop-search {
+      @apply h-10 text-body;
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .pop[data-sheet]:not([data-dragging]) {
+      transition: transform 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+
+    .pop[data-sheet][open] {
+      animation: sheet-in 280ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+  }
+
+  /* In the anchored panel, a choice is a 44px target below 1024px and on touch;
+     the phone's sheet keeps its own 48px rows. */
+  @media (min-width: 640px) and (max-width: 1023px),
+    (min-width: 640px) and (pointer: coarse) {
+    .opt-row {
+      min-block-size: var(--tap);
+    }
+  }
+}
+
+@keyframes shimmer {
+  from {
+    background-position: 100% 0;
+  }
+
+  to {
+    background-position: -100% 0;
+  }
+}
+
+@keyframes sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+}
+
+/* Round corners (packages/tokens, data-corners): chips and segmented controls
+   become pills. The chip default sits in a layer, so a project's own chip
+   radius in the unlayered /brand/look.css wins over it. */
+@layer base {
+  :root[data-corners="round"] {
+    --radius-chip: var(--radius-pill);
+  }
+}
+
+:root[data-corners="round"] .segmented {
+  border-radius: var(--radius-pill);
+}
+
+:root[data-corners="round"] .segmented > * {
+  border-radius: var(--radius-pill);
+}
+
+@utility look-numbers {
+  font-family: var(--font-numbers);
+}
+
+@utility look-label {
+  font-family: var(--font-labels);
+  text-transform: var(--label-case);
+  letter-spacing: var(--label-tracking);
+}
+
+/* Keep the warning glyph recognizable even in a monochrome project palette. */
+.load-status-warning {
+  color: var(--load-warning);
+}
+
+.page-sheet {
+  --page-max: 88rem;
+}

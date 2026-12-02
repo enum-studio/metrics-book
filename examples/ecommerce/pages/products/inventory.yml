@@ -1,0 +1,37 @@
+# template: ecommerce@1
+page: Inventory
+filters:
+  - period
+  - compare
+sections:
+  - title: Stock at period end
+    blocks:
+      - kpi_tiles:
+          query_together: true
+          metrics:
+            - latest_total_stock_value_at_cost_excl_vat
+            - latest_total_dead_stock_value_at_cost_excl_vat
+            - latest_share_of_variants_out_of_stock
+            - latest_weeks_of_stock_cover
+  - title: Stockouts and estimated lost sales
+    blocks:
+      - trend:
+          metrics:
+            - total_estimated_lost_net_sales_excl_vat
+            - number_of_variant_days_out_of_stock
+          grain: month
+      - table:
+          rows: dim_products_base__variants.product_category
+          columns:
+            - metric: total_estimated_lost_net_sales_excl_vat
+              bar: true
+            - metric: number_of_variant_days_out_of_stock
+  - title: How well stock sells
+    blocks:
+      - trend:
+          metrics:
+            - sell_through_rate
+            - full_price_sell_through_rate
+            - inventory_turnover_ratio
+            - gross_margin_return_on_inventory
+          grain: month

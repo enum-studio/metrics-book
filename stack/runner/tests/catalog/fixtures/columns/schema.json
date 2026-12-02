@@ -1,0 +1,14 @@
+{
+  "\"warehouse\".\"raw\".\"orders\"": {
+    "id": "integer",
+    "customer_id": "integer",
+    "amount": "decimal(18,4)",
+    "discount": "decimal(18,4)",
+    "created_at": "timestamp"
+  },
+  "\"warehouse\".\"raw\".\"customers\"": {
+    "id": "integer",
+    "name": "varchar",
+    "country": "varchar"
+  }
+}

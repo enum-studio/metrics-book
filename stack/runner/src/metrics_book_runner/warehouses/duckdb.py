@@ -1,0 +1,2999 @@
+"""The duckdb warehouse: build in one file, serve each run's marts as Parquet.
+
+dlt and dbt build in build.duckdb. dbt writes a run's marts as Parquet under
+MARTS_URI/<run_id>/, and anfra reads serve-<run_id>.duckdb with views pinned
+to that directory. Publishing atomically replaces the data-source manifest
+(docs/specs/2026-10-25-open-data-stack.md, Data path). served.json lists the
+kept runs, oldest first; the manifest names the one being served.
+"""
+
+import errno
+import fcntl
+import json
+import logging
+import math
+import os
+import platform
+import re
+import selectors
+import shutil
+import stat
+import struct
+import sys
+import tempfile
+import threading
+import time
+from collections.abc import Collection, Iterable, Iterator, Mapping
+from contextlib import contextmanager
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+from uuid import UUID, uuid4
+
+import dlt
+import duckdb
+import sqlglot
+import yaml
+from dlt.common.destination import Destination, TLoaderFileFormat
+from dlt.destinations.impl.duckdb.configuration import DuckDbCredentials
+from psycopg.sql import SQL, Identifier
+from sqlglot import exp
+from sqlglot.errors import SqlglotError
+from sqlglot.optimizer.scope import Scope, traverse_scope
+
+from metrics_book.dbt_profile import DUCKDB_MEMORY_LIMIT
+from metrics_book.output.codes import (
+    EXPORT_UNSEALED_GENERATION,
+    PROJECT_UNUSABLE,
+    SERVING_MANIFEST_UNSUPPORTED,
+    SERVING_RETIREMENT_UNREADABLE,
+)
+from metrics_book.project import WarehouseConfig
+from metrics_book_runner import identity
+from metrics_book_runner.artifacts import (
+    MAX_BYTES,
+    ArtifactError,
+    directory,
+    fields,
+    read_bytes,
+    read_file,
+    read_json,
+)
+from metrics_book_runner.descendants import lane_processes, process_uid
+from metrics_book_runner.identity import CHILD_LOCK, PIPE, ChildTimeout, start_child
+from metrics_book_runner.warehouses import (
+    DATA_SOURCES_FILE,
+    KEPT_RUNS,
+    ORPHAN_QUERY,
+    RUN_ID,
+    SERVED_SCHEMA,
+    SERVING_FILE_MODE,
+    ChildEnvironment,
+    OrphanAnswer,
+    PrunedGenerations,
+    QueryPlan,
+    ServingRefusalError,
+    ServingRetirementError,
+    StoragePart,
+    StorageReport,
+    WarehouseError,
+    WarehouseRefusal,
+    ddl,
+    diagnostics,
+    local_file_uri,
+    manifest_marts,
+    model_layer,
+    native,
+    publish_contract,
+    publish_copy,
+    refuse_unknown_settings,
+    refuse_unless_run_id,
+    refuse_unsafe_serving_directory,
+    replace_file,
+    require_export_models,
+    sync_directory,
+    threads,
+    write_data_sources,
+)
+from metrics_book_runner.warehouses.export import (
+    CAPTURED_MARTS_RULE,
+    NEW_PUBLICATION,
+    PublishedInput,
+    PublishedReader,
+    ReadLease,
+    eligible_marts,
+    file_fingerprint,
+    input_publication,
+    publication,
+    refusal,
+    selected_model,
+)
+from metrics_book_runner.warehouses.model_preview import (
+    COLUMNS as PROFILE_BATCH_COLUMNS,
+)
+from metrics_book_runner.warehouses.model_preview import (
+    ModelPreviewRelation,
+    PreviewRows,
+    preview_query,
+    preview_rows,
+)
+from metrics_book_runner.warehouses.model_profile import (
+    ROW_LIMIT,
+    ModelProfile,
+    profile_kinds,
+    profile_query,
+    profile_result,
+    profile_types_query,
+)
+from metrics_book_runner.warehouses.native_child import RemoteConnection, read_catalog
+from metrics_book_runner.warehouses.pruning import (
+    Catalog,
+    PruneBlockerError,
+    PruningWarehouse,
+)
+from metrics_book_runner.warehouses.resource_policy import ProfileResources
+
+# The jobs container's own build volume (docs/build/README.md, compose volumes).
+DEFAULT_BUILD_PATH = Path("/data/build/build.duckdb")
+SETTINGS = frozenset({"path", "threads", "benchmark_run_id", "export_max_bytes"})
+BENCHMARK_ENVIRONMENT: frozenset[str] = frozenset()
+# Empty typed views answer before any run has been published.
+UNPUBLISHED = ".unpublished"
+SERVE_FILE = "serve.duckdb"
+SERVED_FILE = "served.json"
+READER_GRACE_SECONDS = 300
+# Total bytes of the files one publish captures; a project can change it.
+PUBLISH_MAX_BYTES = 512 * 1024**3
+PUBLISH_FREE_MARGIN_BYTES = 1024**3
+PUBLISH_STALL_SECONDS = 300
+STAGING_PREFIX = ".publish-"
+STAGING_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+COPY_SCRIPT = Path(publish_copy.__file__)
+# A sealed generation: only its owner changes names, the build group reads.
+GENERATION_MODE = 0o2750
+PARQUET_MODE = 0o640
+MARKER_MODE = 0o644
+# Metadata refresh and the final commit share one transaction. Give large prunes
+# ten minutes while still bounding a native wait on step-written bytes.
+PRUNE_TIMEOUT_SECONDS = 600
+
+
+# Only canonical scalar types supported by the contract grammar reach the worker's
+# native binder. A compromised child must not supply arbitrary type grammar.
+PARQUET_TYPES = (
+    frozenset(
+        [
+            "BOOLEAN",
+            "TINYINT",
+            "SMALLINT",
+            "INTEGER",
+            "BIGINT",
+            "UTINYINT",
+            "USMALLINT",
+            "UINTEGER",
+            "UBIGINT",
+            "HUGEINT",
+            "UHUGEINT",
+            "FLOAT",
+            "DOUBLE",
+            "VARCHAR",
+            "BLOB",
+            "DATE",
+            "TIME",
+            "TIME_NS",
+            "TIMESTAMP",
+            "TIMESTAMP_S",
+            "TIMESTAMP_MS",
+            "TIMESTAMP_NS",
+            "INTERVAL",
+            "UUID",
+            "BIT",
+            "JSON",
+            "BIGNUM",
+            "VARIANT",
+        ]
+    )
+    | {"TIME WITH TIME ZONE", "TIMESTAMP WITH TIME ZONE"}
+    | {
+        f"DECIMAL({precision},{scale})"
+        for precision in range(1, 39)
+        for scale in range(precision + 1)
+    }
+)
+
+# The contract grammar also permits "integer array", but no nested type grammar.
+# DuckDB 1.5.6 cannot export a VARIANT below the Parquet root.
+PARQUET_TYPES |= {f"{kind}[]" for kind in PARQUET_TYPES if kind != "VARIANT"}
+
+
+class PublishServedError(WarehouseError):
+    pass
+
+
+class PublishOutcomeUnknownError(WarehouseError):
+    pass
+
+
+def revoke_after_failure(marts: Path, run_id: str, error: Exception) -> None:
+    try:
+        revoke_published_input_access(marts, run_id)
+    except Exception as revoke_error:
+        detail = f"{error}; export_revoke_failed ({type(revoke_error).__name__})"
+        if isinstance(error, WarehouseError):
+            if error.field and error.suggestion:
+                detail += f": {error.field}; {error.suggestion}"
+            raise WarehouseError(
+                detail,
+                field=error.field,
+                value=error.value,
+                rule=error.rule,
+                suggestion=error.suggestion,
+            ) from error
+        raise WarehouseError(detail) from error
+
+
+def revoke_published_input_access(marts: Path, run_id: str) -> None:
+    if platform.system() != "Linux":
+        return
+    try:
+        with directory((marts / run_id).absolute()) as parent:
+            if os.fstat(parent).st_uid == identity.current_uid() and (
+                os.environ.get("MB_SYNC_ENABLED") == "1"
+                or any(
+                    tag == 2 and uid == 1003 for tag, _, uid in _input_access(parent)
+                )
+            ):
+                _input_acl(parent, 0)
+    except OSError as error:
+        if error.errno == errno.ENOTSUP and os.environ.get("MB_SYNC_ENABLED") != "1":
+            return
+        raise WarehouseError("export_permissions") from None
+    except ArtifactError as error:
+        if (
+            isinstance(error.__cause__, OSError)
+            and error.__cause__.errno == errno.ENOTSUP
+            and os.environ.get("MB_SYNC_ENABLED") != "1"
+        ):
+            return
+        raise WarehouseError("export_permissions") from None
+
+
+def unreadable(error: BaseException) -> WarehouseError:
+    """EACCES and EPERM mean the grant is wrong; anything else means no snapshot."""
+    denied = isinstance(error, PermissionError) or isinstance(
+        error.__cause__, PermissionError
+    )
+    return WarehouseError(
+        "export_permissions" if denied else "sync.snapshot_unavailable",
+        suggestion=NEW_PUBLICATION if denied else None,
+    )
+
+
+def _input_acl(descriptor: int, permissions: int) -> None:
+    attribute = "system.posix_acl_access"
+    getter, setter = getattr(os, "getxattr", None), getattr(os, "setxattr", None)
+    if not callable(getter) or not callable(setter):
+        raise WarehouseError("export_permissions")
+    mode, undefined = os.fstat(descriptor).st_mode, 0xFFFFFFFF
+    try:
+        entries = list(
+            struct.iter_unpack(
+                "<HHI", getter(f"/proc/self/fd/{descriptor}", attribute)[4:]
+            )
+        )
+    except OSError as error:
+        if error.errno != errno.ENODATA:
+            raise
+        entries = [
+            (1, (mode >> 6) & 7, undefined),
+            (4, (mode >> 3) & 7, undefined),
+            (16, (mode >> 3) & 7, undefined),
+            (32, mode & 7, undefined),
+        ]
+    if not any(tag == 16 for tag, _, _ in entries):
+        group = next(value for tag, value, _ in entries if tag == 4)
+        entries.append((16, group, undefined))
+    mask = next(value for tag, value, _ in entries if tag == 16)
+    if permissions & mask != permissions:
+        # Widening the mask would change existing group access.
+        raise WarehouseError("export_permissions")
+    entries = [entry for entry in entries if (entry[0], entry[2]) != (2, 1003)]
+    entries.append((2, permissions, 1003))
+    setter(
+        f"/proc/self/fd/{descriptor}",
+        attribute,
+        struct.pack("<I", 2)
+        + b"".join(
+            struct.pack("<HHI", *entry)
+            for entry in sorted(entries, key=lambda entry: (entry[0], entry[2]))
+        ),
+    )
+
+
+def _input_access(descriptor: int) -> set[tuple[int, int, int]]:
+    getter = getattr(os, "getxattr", None)
+    if not callable(getter):
+        raise WarehouseError("export_permissions")
+    try:
+        raw = getter(f"/proc/self/fd/{descriptor}", "system.posix_acl_access")
+    except OSError as error:
+        if error.errno == errno.ENODATA:
+            return set()
+        raise
+    return {entry for entry in struct.iter_unpack("<HHI", raw[4:])}
+
+
+def _input_granted(descriptor: int, permissions: int) -> bool:
+    entries = _input_access(descriptor)
+    return (2, permissions, 1003) in entries and any(
+        tag == 16 and mask & permissions == permissions for tag, mask, _ in entries
+    )
+
+
+def input_permissions(
+    path: Path, owner_uid: int, *, restart: bool = False
+) -> WarehouseError:
+    return WarehouseError(
+        "export_permissions",
+        field=str(path),
+        value=owner_uid,
+        rule="Every inode under the marts root needs a named uid 1003 ACL entry "
+        "that its owner sets, and the worker sets it only on inodes it owns.",
+        suggestion="Use the current runner bootstrap to restore supervisor-owned root "
+        "controls on a POSIX ACL filesystem."
+        if restart
+        else f"As uid {owner_uid}, set a named uid 1003 ACL with no access "
+        "on this inode on a POSIX ACL filesystem, then retry.",
+    )
+
+
+def close_unpublished_inputs(
+    marts: Path, *, verify: bool = False, served: Iterable[str] = ()
+) -> int:
+    try:
+        with directory(marts.absolute()) as root:
+            names, closed = os.listdir(root), 0
+            for name in names:
+                info = os.stat(name, dir_fd=root, follow_symlinks=False)
+                if not (stat.S_ISDIR(info.st_mode) or stat.S_ISREG(info.st_mode)):
+                    continue
+                flags = getattr(os, "O_PATH", os.O_RDONLY) | os.O_NOFOLLOW
+                if stat.S_ISDIR(info.st_mode):
+                    flags |= os.O_DIRECTORY
+                try:
+                    descriptor = os.open(name, flags, dir_fd=root)
+                except OSError:
+                    raise input_permissions(marts / name, info.st_uid) from None
+                try:
+                    info = os.fstat(descriptor)
+                    if not (stat.S_ISDIR(info.st_mode) or stat.S_ISREG(info.st_mode)):
+                        continue
+                    named = [
+                        p
+                        for tag, p, uid in _input_access(descriptor)
+                        if tag == 2 and uid == 1003
+                    ]
+                    abandoned = (
+                        info.st_uid == identity.current_uid() == 1001
+                        and name not in served
+                    )
+                    if not named or (
+                        any(named) and (stat.S_ISREG(info.st_mode) or abandoned)
+                    ):
+                        if info.st_uid == identity.current_uid():
+                            try:
+                                _input_acl(descriptor, 0)
+                            except OSError:
+                                if info.st_uid != 1000:
+                                    raise
+                                os.chmod(
+                                    f"/proc/self/fd/{descriptor}",
+                                    stat.S_IMODE(info.st_mode) & ~0o077,
+                                )
+                            closed += int(abandoned and any(named))
+                        elif verify or info.st_uid != 1000:
+                            raise input_permissions(marts / name, info.st_uid)
+                except OSError:
+                    raise input_permissions(marts / name, info.st_uid) from None
+                finally:
+                    os.close(descriptor)
+            if identity.current_uid() == 1001:
+                logging.getLogger(__name__).warning(
+                    "sync_inputs_closed count=%d", closed
+                )
+            return len(names)
+    except (OSError, ArtifactError):
+        raise WarehouseError("export_permissions") from None
+
+
+def install_published_input_acl(marts: Path, *, default_only: bool = False) -> None:
+    """Only the supervisor controls the store root, independently of its steps."""
+    from metrics_book_runner.store_permissions import root_acl
+
+    try:
+        with directory(marts.absolute(), path_only=True) as descriptor:
+            info = os.fstat(descriptor)
+            if (info.st_uid, info.st_gid) != (
+                1001,
+                1000,
+            ) or identity.current_uid() != 1001:
+                raise WarehouseError("export_permissions")
+            root_acl(descriptor, 0, default=True)
+            if not default_only:
+                root_acl(descriptor, 5)
+    except (OSError, AttributeError, ValueError, ArtifactError):
+        raise WarehouseError("export_permissions") from None
+
+
+def refuse_live_builders() -> None:
+    """A uid 1000 process alive now could still be writing what publish captures."""
+    if not identity.is_worker():
+        return
+    alive = sum(process_uid(pid) == 1000 for pid in lane_processes("build"))
+    if alive:
+        raise refusal(
+            "export_build_lane_active",
+            "build_lane.uid_1000_processes",
+            alive,
+            "No uid 1000 process may be alive from capture through publication.",
+            "Let the build steps finish or stop them, then publish again.",
+        )
+
+
+COPY_REQUEST_REFUSALS = {
+    "copy_names": (
+        "The copy request names must be a list or tuple of strings.",
+        "Pass names as a list or tuple of strings.",
+    ),
+    "copy_unhashed": (
+        "The copy request unhashed must be a list or tuple of strings.",
+        "Pass unhashed as a list or tuple of strings.",
+    ),
+}
+
+COPY_REFUSALS = {
+    "export_bounds": (
+        "The served marts must fit warehouse.settings.export_max_bytes.",
+        "Raise export_max_bytes in stack.yml or make the served marts smaller.",
+    ),
+    "export_disk_space": (
+        "Free space must cover every file to copy plus a margin of 1 GiB.",
+        "Free space on the marts volume, then publish again.",
+    ),
+    "export_disk_full": (
+        "The marts volume must have room for the copies while publish runs.",
+        "Free space on the marts volume, then publish again.",
+    ),
+    "export_copy_failed": (
+        "Every served mart must be copied and flushed to disk.",
+        "Check the marts volume, then publish again.",
+    ),
+    "export_changed": (
+        "A served mart must be one regular file with one link.",
+        "Build a new run and publish it.",
+    ),
+    "export_mode": (
+        "A published file a sync reads must have mode 0640.",
+        "Build a new run and publish it.",
+    ),
+    "export_uid": (
+        "A published file a sync reads must be owned by the worker.",
+        "Build a new run and publish it.",
+    ),
+    "export_stalled": (
+        "A copy must keep moving bytes; it stops after 300 seconds without any.",
+        "Check the marts volume, then publish again.",
+    ),
+}
+
+RESTART_SUGGESTIONS = {
+    "export_disk_full": (
+        "Free space on the marts volume, then build a new run and publish it."
+    ),
+    "export_copy_failed": (
+        "Check the marts volume, then build a new run and publish it."
+    ),
+}
+
+
+def copy_refusal(
+    code: str, field: str, value: int, *, rule_key: object = None
+) -> WarehouseError:
+    key = code if rule_key is None else rule_key
+    if (
+        not isinstance(key, str)
+        or key not in COPY_REFUSALS
+        or code != ("export_changed" if key in ("export_mode", "export_uid") else key)
+    ):
+        return refusal(
+            "export_copy_failed", "copy_rule", 0, *COPY_REFUSALS["export_copy_failed"]
+        )
+    rule, suggestion = COPY_REFUSALS[key]
+    return refusal(code, field, value, rule, suggestion)
+
+
+def error_code(error: OSError) -> str:
+    full = error.errno in (errno.ENOSPC, errno.EDQUOT)
+    return "export_disk_full" if full else "export_copy_failed"
+
+
+def run_publish_copy(
+    parent: int,
+    staged: int | None,
+    copy_request: Mapping[str, object],
+) -> dict[str, dict[str, str | int]]:
+    """Fails only when the child moves no byte for PUBLISH_STALL_SECONDS."""
+    names = copy_request["names"]
+    if not isinstance(names, (tuple, list)) or any(
+        not isinstance(name, str) for name in names
+    ):
+        raise refusal(
+            "copy_names", "copy_names", 0, *COPY_REQUEST_REFUSALS["copy_names"]
+        )
+    unhashed = copy_request.get("unhashed", ())
+    if not isinstance(unhashed, (tuple, list)) or any(
+        not isinstance(name, str) for name in unhashed
+    ):
+        raise refusal(
+            "copy_unhashed", "copy_unhashed", 0, *COPY_REQUEST_REFUSALS["copy_unhashed"]
+        )
+    limit = PUBLISH_STALL_SECONDS
+    descriptors = tuple(fd for fd in (parent, staged) if fd is not None)
+    answer: bytearray | None = None
+    with CHILD_LOCK:
+        process = start_child(
+            [sys.executable, "-I", str(COPY_SCRIPT), json.dumps(copy_request)],
+            environment={"PATH": os.defpath},
+            maintenance=True,
+            stdout=PIPE,
+            pass_fds=descriptors,
+            new_session=True,
+        )
+        assert process.stdout is not None
+        try:
+            with process.stdout, selectors.DefaultSelector() as selector:
+                selector.register(process.stdout, selectors.EVENT_READ)
+                moved = time.monotonic()
+                while True:
+                    remaining = limit - (time.monotonic() - moved)
+                    if remaining <= 0:
+                        raise copy_refusal("export_stalled", "copy_seconds", limit)
+                    if not selector.select(min(remaining, 1)):
+                        continue
+                    data = os.read(process.stdout.fileno(), 65536)
+                    if not data:
+                        break
+                    moved = time.monotonic()
+                    if answer is not None:
+                        answer += data
+                    elif b"\n" in data:
+                        answer = bytearray(data.partition(b"\n")[2])
+            status = process.wait(timeout=limit)
+        except ChildTimeout:
+            raise copy_refusal("export_stalled", "copy_seconds", limit) from None
+        finally:
+            if process.poll() is None:
+                process.kill()
+                try:
+                    process.wait(timeout=5)
+                except ChildTimeout:
+                    # Blocked in the kernel: it dies when the disk answers.
+                    logging.getLogger(__name__).warning(
+                        "publish_copy_abandoned pid=%d", process.pid
+                    )
+    return parse_copy_answer(bytes(answer or b""), status, names, unhashed=unhashed)
+
+
+def parse_copy_answer(
+    answer: bytes,
+    status: int,
+    names: Collection[str],
+    *,
+    unhashed: Collection[str] = (),
+) -> dict[str, dict[str, str | int]]:
+    try:
+        result = json.loads(answer)
+    except ValueError:
+        raise copy_refusal("export_copy_failed", "copy_exit", status) from None
+    if not isinstance(result, dict) or (
+        "files" not in result
+        and (
+            not isinstance(result.get("code"), str)
+            or not isinstance(result.get("field"), str)
+            or type(result.get("value")) is not int
+        )
+    ):
+        raise copy_refusal("export_copy_failed", "copy_answer", 0)
+    if "files" not in result:
+        raise copy_refusal(
+            result["code"],
+            result["field"],
+            result["value"],
+            rule_key=result.get("rule_key"),
+        )
+    files: dict[str, dict[str, str | int]] = result["files"]
+    if (
+        not isinstance(files, dict)
+        or files.keys() != set(names)
+        or any(
+            not isinstance(item, dict)
+            or item.keys() != {"size", "sha256"}
+            or type(item["size"]) is not int
+            or item["size"] < 0
+            or not isinstance(item["sha256"], str)
+            or (
+                item["sha256"] != ""
+                if name in unhashed
+                else re.fullmatch(r"[0-9a-f]{64}", item["sha256"]) is None
+            )
+            for name, item in files.items()
+        )
+    ):
+        raise copy_refusal("export_copy_failed", "copy_answer", 0)
+    return files
+
+
+def inode(info: os.stat_result) -> tuple[int, int]:
+    return info.st_dev, info.st_ino
+
+
+def grant_published_input_access(
+    marts: Path,
+    run_id: str,
+    names: tuple[str, ...],
+    *,
+    installed: Mapping[str, tuple[int, int]],
+    retained: bool = False,
+) -> None:
+    """Grant uid 1003 the generation folder and exactly the inodes publish installed."""
+    enabled = os.environ.get("MB_SYNC_ENABLED") == "1"
+    if platform.system() != "Linux":
+        if enabled:
+            raise WarehouseError("export_permissions")
+        return
+    try:
+        with directory(marts.absolute()) as root:
+            getter = getattr(os, "getxattr", None)
+            if not callable(getter):
+                raise WarehouseError("export_permissions")
+            try:
+                defaults = getter(root, "system.posix_acl_default")
+            except OSError as error:
+                # No list, or a store such as tmpfs that cannot hold one, where
+                # install refuses: sync was never given access here to extend.
+                if error.errno in (errno.ENODATA, errno.ENOTSUP) and not enabled:
+                    return
+                if error.errno == errno.ENODATA:
+                    raise input_permissions(
+                        marts, os.fstat(root).st_uid, restart=True
+                    ) from None
+                raise
+            if not any(
+                tag == 2 and uid == 1003
+                for tag, _, uid in struct.iter_unpack("<HHI", defaults[4:])
+            ):
+                if enabled:
+                    raise input_permissions(marts, os.fstat(root).st_uid, restart=True)
+                return
+            if enabled and (
+                (2, 0, 1003) not in set(struct.iter_unpack("<HHI", defaults[4:]))
+                or not _input_granted(root, 5)
+            ):
+                raise input_permissions(marts, os.fstat(root).st_uid, restart=True)
+        with directory((marts / run_id).absolute()) as parent:
+            if os.fstat(parent).st_uid == identity.current_uid():
+                _input_acl(parent, 5)
+            if identity.is_worker() and not _input_granted(parent, 5):
+                raise WarehouseError("export_permissions")
+            files = (
+                ".marts.json",
+                ".publication.json",
+                *(name + ".parquet" for name in names),
+            )
+            for name in files:
+                descriptor = os.open(
+                    name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent
+                )
+                try:
+                    info = os.fstat(descriptor)
+                    if (
+                        not stat.S_ISREG(info.st_mode)
+                        or info.st_nlink != 1
+                        or inode(info) != installed.get(name)
+                    ):
+                        raise WarehouseError("export_permissions")
+                    if info.st_uid == identity.current_uid():
+                        _input_acl(descriptor, 4)
+                    if identity.is_worker() and not _input_granted(descriptor, 4):
+                        raise WarehouseError("export_permissions")
+                finally:
+                    os.close(descriptor)
+    except (OSError, ArtifactError, WarehouseError) as error:
+        if isinstance(error, WarehouseError):
+            if not retained:
+                revoke_after_failure(marts, run_id, error)
+            raise
+        refused = WarehouseError("export_permissions")
+        if not retained:
+            revoke_after_failure(marts, run_id, refused)
+        raise refused from None
+
+
+def published_owner() -> int:
+    return 1001 if identity.current_uid() == 1003 else identity.current_uid()
+
+
+def read_publication(parent: int) -> dict[str, Any]:
+    descriptor = os.open(
+        ".publication.json", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent
+    )
+    with os.fdopen(descriptor, "rb") as stream:
+        info = os.fstat(stream.fileno())
+        if (
+            not stat.S_ISREG(info.st_mode)
+            or info.st_nlink != 1
+            or info.st_uid != published_owner()
+            or stat.S_IMODE(info.st_mode) != MARKER_MODE
+            or info.st_size > MAX_BYTES
+        ):
+            raise WarehouseError("export_changed")
+        return fields(json.loads(stream.read(MAX_BYTES + 1)), {"files": dict})
+
+
+def child_environment(kind: str, declared: set[str]) -> ChildEnvironment:
+    if kind == "sync":
+        return ChildEnvironment(inherited=frozenset({"MARTS_URI"}))
+    if kind == "dlt_pipeline":
+        credentials = {
+            name
+            for name in declared
+            if name.startswith("DESTINATION__DUCKDB__CREDENTIALS__")
+        }
+        return ChildEnvironment(inherited=frozenset({"MARTS_URI", *credentials}))
+    return ChildEnvironment(supplied=frozenset({"MB_RUN_MARTS_DIR"}))
+
+
+def catalog_run(name: str) -> str:
+    if name.startswith("empty-"):
+        name, _, nonce = name.removeprefix("empty-").rpartition(".")
+        refuse_unless_run_id(nonce)
+    if name != UNPUBLISHED:
+        refuse_unless_run_id(name)
+    return name
+
+
+def resolved_credentials(
+    database: str, *, read_only: bool, build_threads: int | None = None
+) -> DuckDbCredentials:
+    # dlt fills fields left out from DESTINATION__DUCKDB__CREDENTIALS__* unless the
+    # credentials arrive resolved, so a project value could reach the load.
+    credentials = DuckDbCredentials.from_init_value(
+        {"database": database, "read_only": read_only}
+    )
+    if build_threads is not None:
+        credentials.global_config = {"threads": build_threads}
+    credentials.resolve()
+    return credentials
+
+
+WIDE_PROFILE_BATCH_COLUMNS = 4
+
+
+def _profile_columns(
+    connection: duckdb.DuckDBPyConnection,
+    table: Identifier,
+    relation: ModelPreviewRelation,
+    columns: tuple[str, ...],
+) -> tuple[object, ...] | None:
+    types = profile_types_query(table, columns)
+    kinds = profile_kinds(
+        connection.execute(types.as_string()).fetchone(), len(columns)
+    )
+    if kinds is None:
+        return None
+    query = profile_query(
+        table, columns, kinds, relation.profile_categories, relation.profile_identifiers
+    )
+    row = connection.execute(query.as_string()).fetchone()
+    return (*kinds, *row) if row is not None else None
+
+
+def _profile_batches(
+    connection: duckdb.DuckDBPyConnection,
+    table: Identifier,
+    relation: ModelPreviewRelation,
+) -> dict[str, object]:
+    # All batches must use the very same rows even when LIMIT has no ordering
+    # guarantee. The capped connection keeps this private temp table in memory.
+    sample = Identifier("temp", "mb_profile_sample")
+    marker_name = "_mb_profile_ordinal"
+    while marker_name in relation.columns:
+        marker_name += "_"
+    marker = Identifier(marker_name)
+    projection = SQL(", ").join(Identifier(col) for col in relation.columns)
+    materialize = SQL(
+        "create temp table {} as select row_number() over () as {}, captured.* "
+        "from (select {} from {} limit {}) as captured"
+    ).format(sample, marker, projection, table, SQL(str(ROW_LIMIT + 1)))
+    connection.execute(materialize.as_string())
+    discard = SQL("delete from {} where {} > ?").format(sample, marker)
+    count = connection.execute(discard.as_string(), [ROW_LIMIT]).fetchone()
+    return {
+        "sampled": count == (1,),
+        "batches": [
+            _profile_columns(
+                connection,
+                sample,
+                relation,
+                relation.columns[index : index + WIDE_PROFILE_BATCH_COLUMNS],
+            )
+            for index in range(0, len(relation.columns), WIDE_PROFILE_BATCH_COLUMNS)
+        ],
+    }
+
+
+def _decode_profile_batches(
+    value: object, relation: ModelPreviewRelation
+) -> ModelProfile | None:
+    if not isinstance(value, dict):
+        return None
+    sampled, batches = value.get("sampled"), value.get("batches")
+    chunks = [
+        relation.columns[index : index + WIDE_PROFILE_BATCH_COLUMNS]
+        for index in range(0, len(relation.columns), WIDE_PROFILE_BATCH_COLUMNS)
+    ]
+    if (
+        type(sampled) is not bool
+        or not isinstance(batches, list)
+        or len(chunks) != len(batches)
+    ):
+        return None
+    result: ModelProfile | None = None
+    for columns, batch in zip(chunks, batches, strict=True):
+        decoded = profile_result(
+            batch, columns, relation.profile_categories, relation.profile_identifiers
+        )
+        if decoded is None or decoded["sampled"]:
+            return None
+        if result is None:
+            result = decoded
+        elif result["row_count"] == decoded["row_count"]:
+            result["columns"].extend(decoded["columns"])
+        else:
+            return None
+    if result is None or (sampled and result["row_count"] != ROW_LIMIT):
+        return None
+    result["sampled"] = sampled
+    return result
+
+
+class DuckdbWarehouse(PruningWarehouse):
+    type = "duckdb"
+    sql_dialect = "duckdb"
+    # By default dlt loads DuckDB with INSERT statements of up to 16 MiB,
+    # which DuckDB parses inside the load child, 20 at a time: 3 GiB at
+    # scale 1, more than the jobs container has (docs/decisions/runner.md).
+    # From jsonl DuckDB reads each file itself.
+    dlt_loader_file_format: TLoaderFileFormat = "jsonl"
+
+    def __init__(
+        self,
+        *,
+        build_path: Path,
+        marts: Path,
+        threads: int = 4,
+        anfra_config: Path | None = None,
+        export_access: bool = True,
+        export_max_bytes: int = PUBLISH_MAX_BYTES,
+    ) -> None:
+        self.build_path = build_path
+        self.marts = marts
+        self.threads = threads
+        self.export_access = export_access
+        self.export_max_bytes = export_max_bytes
+        self.anfra_config = (anfra_config or marts.parent / "anfra_config").resolve()
+
+    def native_configuration(self) -> list[str]:
+        return [
+            str(self.build_path),
+            str(self.marts),
+            str(self.anfra_config),
+            str(diagnostics.TIMEOUT_MS),
+        ]
+
+    def source_tables(self, packages: list[str]) -> object:
+        with native.session(self.native_configuration()) as child:
+            return child.call("sources", packages)
+
+    def read_model_previews(
+        self, relations: Mapping[str, ModelPreviewRelation]
+    ) -> dict[str, PreviewRows]:
+        result: dict[str, PreviewRows] = {}
+        with native.session(self.native_configuration()) as child:
+            for model_id, relation in relations.items():
+                value = child.call(
+                    "model_preview", relation.descriptor, relation.publication_run
+                )
+                rows = preview_rows(value, len(relation.columns))
+                if rows is not None:
+                    result[model_id] = rows
+        return result
+
+    def profile_model(self, relation: ModelPreviewRelation) -> ModelProfile | None:
+        resources = ProfileResources.read(self._run_connection)
+        with native.session(
+            self.native_configuration(), timeout=resources.timeout_seconds
+        ) as child:
+            result = child.call(
+                "model_profile",
+                relation.descriptor,
+                relation.publication_run,
+                [resources.memory_mib, resources.timeout_seconds, resources.threads],
+            )
+        if len(relation.columns) > PROFILE_BATCH_COLUMNS:
+            return _decode_profile_batches(result, relation)
+        return profile_result(
+            result,
+            relation.columns,
+            relation.profile_categories,
+            relation.profile_identifiers,
+        )
+
+    def _read_model_preview(
+        self,
+        descriptor: dict[str, Any],
+        publication_run: str,
+        profile_resources: list[int] | None = None,
+    ) -> PreviewRows | tuple[object, ...] | dict[str, object] | None:
+        full_profile = (
+            profile_resources is not None and descriptor.get("full_profile") is True
+        )
+        relation = ModelPreviewRelation(
+            name=descriptor["alias"],
+            schema=descriptor["schema"],
+            alias=descriptor["alias"],
+            columns=tuple(descriptor["columns"]),
+            publication_run=publication_run,
+            mart=descriptor["mart"],
+            synthetic=full_profile,
+            full_profile=full_profile,
+            raw=descriptor.get("raw", False),
+            profile_categories={
+                name: tuple(labels)
+                for name, labels in descriptor.get("profile_categories", {}).items()
+            },
+            profile_identifiers=frozenset(descriptor.get("profile_identifiers", ())),
+        )
+        profile = (
+            ProfileResources(*profile_resources)
+            if profile_resources is not None
+            else None
+        )
+        refuse_unless_run_id(relation.publication_run)
+        self._refuse_unsafe_build_paths()
+        source = (
+            self._serve_path(relation.publication_run)
+            if relation.mart
+            else self.build_path
+        )
+        database = "published" if relation.mart else self.build_path.stem
+        name = Identifier(database, relation.schema, relation.alias)
+        config: dict[str, str | bool | int | float | list[str]] = {
+            "threads": 1,
+            "memory_limit": DUCKDB_MEMORY_LIMIT,
+        }
+        if profile:
+            config.update(
+                threads=profile.threads,
+                memory_limit=f"{profile.memory_mib}MiB",
+                max_temp_directory_size="0B",
+                temp_directory="",
+            )
+        timeout_ms = profile.timeout_seconds * 1000 if profile else None
+        try:
+            with duckdb.connect(config=config) as connection:
+                ddl.attach_read_only(connection, source, database)
+                ddl.allow_only_directory(connection, self.marts.resolve())
+                with diagnostics.cancellation(connection, timeout_ms=timeout_ms):
+                    if relation.raw:
+                        physical = connection.execute(
+                            "select exists(select 1 from duckdb_tables() "
+                            "where database_name=? and schema_name=? and table_name=?)",
+                            [database, relation.schema, relation.alias],
+                        ).fetchone()
+                        if physical != (True,):
+                            return None
+                    if profile:
+                        if len(relation.columns) > PROFILE_BATCH_COLUMNS:
+                            return _profile_batches(connection, name, relation)
+                        return _profile_columns(
+                            connection, name, relation, relation.columns
+                        )
+                    query = preview_query(name, relation.columns)
+                    rows = connection.execute(query.as_string()).fetchall()
+                    return preview_rows(rows, len(relation.columns))
+        except (duckdb.Error, WarehouseError):
+            # The diagnostics or binding message can contain a source value.
+            return None
+
+    def orphaned_keys(
+        self, record_table: str, model: str, column: str, limit: int
+    ) -> OrphanAnswer:
+        self.confirm_prune_locks()
+        with native.session(self.native_configuration()) as child:
+            count, keys = child.call(
+                "orphans", record_table, model, column, limit, self._run_id
+            )
+        return OrphanAnswer(int(count), tuple(native.strings(keys)))
+
+    def _orphaned_keys(
+        self, record_table: str, model: str, column: str, limit: int, run_id: str
+    ) -> OrphanAnswer:
+        self._refuse_unsafe_build_paths()
+        for name in (record_table, model, column):
+            ddl.identifier(name)
+        with duckdb.connect() as connection:
+            ddl.attach_read_only(connection, self.build_path, "build")
+            ddl.attach_read_only(connection, self._serve_path(run_id), "published")
+            ddl.allow_only_directory(connection, self.marts.resolve())
+            with diagnostics.cancellation(connection):
+                row = connection.execute(
+                    SQL(ORPHAN_QUERY)
+                    .format(
+                        Identifier("build", "raw_records", record_table),
+                        Identifier("published", "marts", model),
+                        Identifier(column),
+                        SQL("?"),
+                    )
+                    .as_string(),
+                    [limit],
+                ).fetchone()
+        assert row is not None
+        return OrphanAnswer(int(row[0]), tuple(row[1]))
+
+    def dlt_tables(self, connection: Any, schema: str, catalog: Catalog) -> set[str]:
+        if not isinstance(connection, RemoteConnection):
+            return super().dlt_tables(connection, schema, catalog)
+        if catalog.relations.get((schema, "_dlt_version")) != "table":
+            return set()
+        return set(
+            native.strings(
+                connection.session.call(
+                    "tables", schema, self.dlt_version_query(schema)
+                )
+            )
+        )
+
+    def dlt_destination(self) -> Destination[Any, Any]:
+        return dlt.destinations.duckdb(
+            credentials=resolved_credentials(
+                str(self.build_path), read_only=False, build_threads=self.threads
+            ),
+            max_parallel_load_jobs=1,
+        )
+
+    def dlt_read_destination(self) -> Destination[Any, Any] | None:
+        # Opening a file that is not there would make it, and read-only refuses
+        # a write; no file means nothing has been loaded.
+        if not self.build_path.exists():
+            return None
+        if identity.is_worker():
+            raise native.WarehouseRefusalError(
+                "warehouse_child_required", "source_tables"
+            )
+        return self._dlt_read_destination()
+
+    def _dlt_read_destination(self) -> Destination[Any, Any] | None:
+        if not self.build_path.exists():
+            return None
+        self._refuse_unsafe_build_paths()
+        return dlt.destinations.duckdb(
+            credentials=resolved_credentials(str(self.build_path), read_only=True)
+        )
+
+    def refuse_unsafe_build_file(self) -> None:
+        # Native readers run as the step identity with a process deadline. Load and
+        # dbt children still have no deadline, so reject blocking names before launch.
+        self._refuse_unsafe_build_paths()
+        spill = Path(f"{self.build_path}.tmp")
+        if os.path.lexists(spill):
+            try:
+                refuse_unless_plain_files(spill)
+            except WarehouseError as error:
+                raise build_file_unsafe(spill) from error
+
+    def _refuse_unsafe_build_paths(self) -> None:
+        for suffix in ("", ".wal", ".wal.checkpoint", ".wal.recovery"):
+            path = Path(f"{self.build_path}{suffix}")
+            if os.path.lexists(path) and not stat.S_ISREG(path.lstat().st_mode):
+                raise build_file_unsafe(path)
+
+    @contextmanager
+    def prune_session(self, *, write: bool) -> Iterator[Any]:
+        if not self.build_path.exists() and not write:
+            yield None
+            return
+        with native.session(
+            self.native_configuration(), timeout=PRUNE_TIMEOUT_SECONDS
+        ) as child:
+            child.call("open", write)
+            yield RemoteConnection(child)
+            child.call("commit")
+
+    @contextmanager
+    def _prune_session(self, *, write: bool) -> Iterator[Any]:
+        self._refuse_unsafe_build_paths()
+        self.build_path.parent.mkdir(parents=True, exist_ok=True)
+        with duckdb.connect(
+            str(self.build_path),
+            read_only=not write,
+            config={
+                "autoinstall_known_extensions": False,
+                "autoload_known_extensions": False,
+            },
+        ) as connection:
+            connection.execute("begin transaction")
+            try:
+                yield connection
+                connection.execute("commit")
+            except BaseException:
+                connection.execute("rollback")
+                raise
+
+    def prune_schema_exists(self, connection: Any, schema: str) -> bool:
+        row = connection.execute(
+            "select exists(select 1 from duckdb_schemas() where schema_name = ?"
+            " and database_name = current_database())",
+            [schema],
+        ).fetchone()
+        if row is None or len(row) != 1 or type(row[0]) is not bool:
+            raise native.malformed(row)
+        return row[0]
+
+    def prune_catalog(
+        self, connection: Any, *, resolve_dependencies: bool = True
+    ) -> Catalog:
+        if isinstance(connection, RemoteConnection):
+            return read_catalog(
+                connection.session.call("catalog", resolve_dependencies)
+            )
+        (database,) = connection.execute("select current_database()").fetchone()
+        rows = connection.execute(
+            "select schema_name, table_name, 'table', null from duckdb_tables()"
+            " where not internal and database_name = current_database() "
+            "union all select schema_name, view_name, 'view', sql from duckdb_views()"
+            " where not internal and database_name = current_database() "
+            "union all select schema_name, sequence_name, 'other', null"
+            " from duckdb_sequences() where database_name = current_database() "
+            "union all select schema_name, index_name, 'other', null"
+            " from duckdb_indexes() where database_name = current_database() "
+            "union all select schema_name, type_name, 'other', null "
+            "from duckdb_types() where not internal "
+            "and database_name = current_database()"
+        ).fetchall()
+        relations = {(schema, name): kind for schema, name, kind, _ in rows}
+        schemas = frozenset(
+            row[0]
+            for row in connection.execute(
+                "select schema_name from duckdb_schemas() where "
+                "database_name = current_database() and not internal"
+            ).fetchall()
+        )
+        if not resolve_dependencies:
+            return Catalog(relations, {}, schemas)
+        macro = connection.execute(
+            "select schema_name, function_name from duckdb_functions() "
+            "where not internal and database_name = current_database() "
+            "order by schema_name, function_name limit 1"
+        ).fetchone()
+        if macro is not None:
+            raise PruneBlockerError("prune_unresolved_dependent", ".".join(macro))
+        dependencies = {}
+        canonical = {
+            tuple(part.casefold() for part in relation): relation
+            for relation in relations
+        }
+        for schema, name, kind, text in rows:
+            if kind != "view":
+                continue
+            found: set[tuple[str, str]] = set()
+            try:
+                statement = sqlglot.parse_one(text, read="duckdb")
+                if not isinstance(statement, exp.Create) or not isinstance(
+                    statement.expression, exp.Query
+                ):
+                    raise PruneBlockerError(
+                        "prune_unresolved_dependent", schema + "." + name
+                    )
+                cte_references = {
+                    id(table)
+                    for scope in traverse_scope(statement.expression)
+                    for table in scope.tables
+                    if isinstance(scope.sources.get(table.alias_or_name), Scope)
+                }
+                for source in statement.expression.find_all(exp.Table):
+                    if id(source) in cte_references:
+                        continue
+                    if isinstance(source.this, exp.Func):
+                        if isinstance(
+                            source.this, exp.Anonymous
+                        ) and source.this.name.casefold() in ("query", "query_table"):
+                            raise PruneBlockerError(
+                                "prune_unresolved_dependent", schema + "." + name
+                            )
+                        if (
+                            isinstance(source.this, exp.Anonymous)
+                            and source.this.name.casefold() == "duckdb_tables"
+                        ):
+                            # Catalog readers observe table removal without a FROM.
+                            found.update(
+                                r for r, kind in relations.items() if kind == "table"
+                            )
+                        continue
+                    relation = canonical.get(
+                        ((source.db or schema).casefold(), source.name.casefold())
+                    )
+                    # dbt-duckdb names every relation database.schema.name.
+                    if (
+                        not isinstance(source.this, exp.Identifier)
+                        or source.catalog.casefold() not in ("", database.casefold())
+                        or relation is None
+                    ):
+                        raise PruneBlockerError(
+                            "prune_unresolved_dependent", schema + "." + name
+                        )
+                    found.add(relation)
+            except (SqlglotError, RecursionError):
+                raise PruneBlockerError(
+                    "prune_unresolved_dependent", schema + "." + name
+                ) from None
+            dependencies[(schema, name)] = frozenset(found)
+        return Catalog(
+            relations,
+            dependencies,
+            schemas,
+            {
+                (schema, name): text
+                for schema, name, kind, text in rows
+                if kind == "view"
+            },
+        )
+
+    def dbt_target(self) -> dict[str, object]:
+        return {
+            "type": "duckdb",
+            "path": str(self.build_path),
+            # The runner sets it to MARTS_URI/<run_id> for each run.
+            "external_root": "{{ env_var('MB_RUN_MARTS_DIR') }}",
+            "threads": self.threads,
+            "settings": {"memory_limit": DUCKDB_MEMORY_LIMIT},
+        }
+
+    def dbt_environment(self, run_id: str) -> dict[str, str]:
+        refuse_unless_run_id(run_id)
+        if (self.marts.parent / "benchmark_run_id").exists():
+            diagnostics.safe_build_file(self.build_path)
+        marts = self.marts / run_id
+        marts.mkdir()
+        return {"MB_RUN_MARTS_DIR": str(marts)}
+
+    def dbt_catalog_environment(self, run_id: str | None = None) -> dict[str, str]:
+        if (self.marts.parent / "benchmark_run_id").exists():
+            diagnostics.safe_build_file(self.build_path)
+        if run_id is not None:
+            # A run's own build before it is published: the lineage step reads
+            # the columns of the generation it is about to serve.
+            refuse_unless_run_id(run_id)
+            return {"MB_RUN_ID": run_id, "MB_RUN_MARTS_DIR": str(self.marts / run_id)}
+        # dbt compiles and reads the catalog without building a model, so it
+        # writes no file under the name; the profile only has to resolve it.
+        run = self._current()
+        # Models may read MB_RUN_ID while dbt parses, as on every warehouse;
+        # before a publish it is the nil uuid, which names no run.
+        run_id = str(UUID(int=0)) if run == UNPUBLISHED else run
+        return {"MB_RUN_ID": run_id, "MB_RUN_MARTS_DIR": str(self.marts / run)}
+
+    def check_serving(self) -> None:
+        refuse_unsafe_serving_directory(self.anfra_config, marts=self.marts)
+
+    @contextmanager
+    def serving_lock(self) -> Iterator[None]:
+        self.check_serving()
+        descriptor = os.open(
+            self.anfra_config / ".serve.lock",
+            os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW,
+            0o600,
+        )
+        with os.fdopen(descriptor, "a+b") as lock:
+            self._trusted_file(self.anfra_config / ".serve.lock")
+            # A process that can open a lock read-only can hold it and block writers.
+            os.fchmod(lock.fileno(), 0o600)
+            deadline = time.monotonic() + 5
+            while True:
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    if time.monotonic() >= deadline:
+                        raise ServingRefusalError(
+                            "serving_lock_timeout: serving is busy; "
+                            "retry after the current writer finishes"
+                        ) from None
+                    time.sleep(0.05)
+            try:
+                self._recover_switch()
+                self._remove_staging()
+                yield
+            finally:
+                fcntl.flock(lock, fcntl.LOCK_UN)
+
+    def create_unpublished_views(self, manifest_path: Path) -> None:
+        pass
+
+    def prepare_serving(self, manifest_path: Path, out_dir: Path) -> None:
+        with self.serving_lock():
+            selected = self._manifest_selection()
+            current = selected[0] if selected else UNPUBLISHED
+            source = self.anfra_config
+            records = self._served_records()
+            destination = out_dir.resolve()
+            retired = self._retired() if source != destination else {}
+            self.anfra_config = destination
+            self.check_serving()
+            if source != self.anfra_config:
+                with self.serving_lock():
+                    replace_file(
+                        self.anfra_config / SERVED_FILE,
+                        json.dumps(records),
+                        mode=SERVING_FILE_MODE,
+                    )
+                    replace_file(
+                        self.anfra_config / "retired.json",
+                        json.dumps(retired),
+                        mode=SERVING_FILE_MODE,
+                    )
+            path = self._serve_path(current)
+            unavailable = False
+            try:
+                empty = not os.path.lexists(path) or self._unpublished_catalog(path)
+                empty = empty or current == UNPUBLISHED
+            except duckdb.Error as error:
+                unavailable, empty = True, True
+                logging.getLogger(__name__).warning(
+                    "serving_catalog_unavailable: run %s could not open (%s); "
+                    "original catalog retained; serving unpublished",
+                    current,
+                    type(error).__name__,
+                )
+            marts = (
+                (
+                    {}
+                    if current != UNPUBLISHED and self._empty(current)
+                    else read_marts(manifest_path)
+                )
+                if empty
+                else None
+            )
+            path = self._replace_serving(
+                current, marts or (), columns=marts, unavailable=unavailable
+            )
+            if current == UNPUBLISHED or not selected or selected[1] != path:
+                self._activate(current, path=path)
+            if current != UNPUBLISHED and empty:
+                logging.getLogger(__name__).warning(
+                    "serving_catalog_missing: run %s has no grouped rows "
+                    "and null or zero "
+                    "totals until rollback or the next publish; published identity "
+                    "and history retained",
+                    current,
+                )
+
+    def serving_catalog_missing(self) -> bool:
+        selected = self._manifest_selection()
+        if selected is None or selected[0] == UNPUBLISHED:
+            return False
+        path = selected[1]
+        try:
+            return not os.path.lexists(path) or self._unpublished_catalog(path)
+        except duckdb.Error as error:
+            raise WarehouseError("serving_catalog_unavailable") from error
+
+    def _unpublished_catalog(self, path: Path) -> bool:
+        self._trusted_file(path)
+        if path.lstat().st_size == 0:
+            return True
+        try:
+            with duckdb.connect(str(path), read_only=True) as connection:
+                row = connection.execute(
+                    "select exists(select 1 from duckdb_tables() "
+                    "where schema_name = 'main' "
+                    "and table_name = '_metrics_book_unpublished')"
+                ).fetchone()
+        except duckdb.IOException as error:
+            if str(error).endswith(
+                "exists, but it is not a valid DuckDB database file!"
+            ):
+                return True
+            raise
+        return row is not None and bool(row[0])
+
+    def _published_marts(self, run: str) -> tuple[str, ...]:
+        path = self.marts / run / ".marts.json"
+        try:
+            names = json.loads(read_file(path))
+        except (ArtifactError, OSError, ValueError, RecursionError):
+            raise invalid_saved_marts(run) from None
+        if (
+            not isinstance(names, list)
+            or not names
+            or len(names) != len(set(name for name in names if isinstance(name, str)))
+            or not all(
+                isinstance(name, str)
+                and name
+                and not any(part in name for part in ("/", "\\", "\x00"))
+                for name in names
+            )
+        ):
+            raise invalid_saved_marts(run)
+        return tuple(ddl.identifier(name) for name in names)
+
+    def _missing_marts(self, run: str, names: Iterable[str]) -> tuple[str, ...]:
+        directory = self.marts / run
+        return tuple(
+            name
+            for name in names
+            if not (directory / f"{name}.parquet").is_file()
+            or (directory / f"{name}.parquet").is_symlink()
+        )
+
+    def _sync_run(self, run: str, names: Iterable[str]) -> None:
+        """Makes what a manifest will name durable before the manifest moves."""
+        directory = self.marts / run
+        try:
+            for name in (*(f"{name}.parquet" for name in names), ".marts.json"):
+                sync_regular_file(directory / name)
+            sync_directory(directory)
+            sync_directory(self.marts)
+        except OSError as error:
+            raise WarehouseError(
+                f"run_marts_unreadable: run {run} could not be made durable "
+                f"({type(error).__name__}); build and publish a successful run"
+            ) from error
+
+    def _serve_path(self, run: str) -> Path:
+        if run != UNPUBLISHED:
+            refuse_unless_run_id(run)
+        return self.anfra_config / f"serve-{run}.duckdb"
+
+    def _trusted_file(self, path: Path) -> None:
+        info = path.lstat()
+        if (
+            not stat.S_ISREG(info.st_mode)
+            or info.st_uid != identity.current_uid()
+            or info.st_mode & 0o022
+            or info.st_nlink != 1
+        ):
+            raise unsafe_serving_file(path)
+
+    def _activate(self, run: str, *, path: Path | None = None) -> None:
+        # With the path alone anfra opens the file read-write, which fails on its
+        # read-only mount (docs/decisions/anfra.md).
+        source: dict[str, object] = {
+            "type": "duckdb",
+            "connection": {
+                "path": f"{path or self._serve_path(run)}?access_mode=read_only"
+            },
+        }
+        write_data_sources(self.anfra_config, source)
+
+    def _replace_serving(
+        self,
+        run: str,
+        names: Iterable[str],
+        *,
+        columns: Mapping[str, list[tuple[str, str]]] | None = None,
+        unavailable: bool = False,
+    ) -> Path:
+        path = (
+            self.anfra_config / f"serve-empty-{run}.{uuid4()}.duckdb"
+            if unavailable
+            else self._serve_path(run)
+        )
+        if os.path.lexists(path):
+            self._trusted_file(path)
+            if columns is None and not self._unpublished_catalog(path):
+                return path
+        names = tuple(names)
+        schemas = []
+        if columns is None and names:
+            with native.session(self.native_configuration()) as child:
+                schemas = child.call(
+                    "columns",
+                    [str(self.marts / run / f"{name}.parquet") for name in names],
+                )
+            if not isinstance(schemas, list) or len(schemas) != len(names):
+                raise native.malformed(schemas)
+        staged = self.anfra_config / f".{SERVE_FILE}.{uuid4()}.new"
+        # DuckDB rejects a pre-created empty file. Build in a private directory,
+        # then create the published inode ourselves with exclusive, no-follow open.
+        with tempfile.TemporaryDirectory(
+            prefix=".serve-build-", dir=self.anfra_config
+        ) as directory:
+            built = Path(directory) / SERVE_FILE
+            with duckdb.connect(
+                str(built),
+                config={
+                    "autoinstall_known_extensions": False,
+                    "autoload_known_extensions": False,
+                },
+            ) as connection:
+                if columns is None:
+                    connection.execute(
+                        "create temp macro read_parquet(path) as table select * from "
+                        "system.main.read_parquet(path, "
+                        "schema=getvariable('mb_parquet_schema'))"
+                    )
+                ddl.create_schema(connection, SERVED_SCHEMA)
+                if columns is not None and run != UNPUBLISHED:
+                    connection.execute(
+                        "create table _metrics_book_unpublished as select true as empty"
+                    )
+                for index, name in enumerate(names):
+                    if columns is not None:
+                        ddl.create_empty_view(
+                            connection, SERVED_SCHEMA, name, columns[name]
+                        )
+                    else:
+                        schema = schemas[index]
+                        if not isinstance(schema, list) or not schema:
+                            raise native.malformed(schema)
+                        fields = {}
+                        for entry in schema:
+                            pair = native.strings(entry)
+                            if len(pair) != 2 or pair[0] in fields:
+                                raise native.malformed(entry)
+                            if pair[
+                                1
+                            ] not in PARQUET_TYPES or not ddl.IDENTIFIER.fullmatch(
+                                pair[0]
+                            ):
+                                raise native.malformed(entry)
+                            fields[pair[0]] = {
+                                "name": pair[0],
+                                "type": pair[1],
+                                "default_value": None,
+                            }
+                        schema_type = duckdb.map_type(
+                            duckdb.sqltypes.VARCHAR,
+                            duckdb.struct_type(
+                                {
+                                    "name": duckdb.sqltypes.VARCHAR,
+                                    "type": duckdb.sqltypes.VARCHAR,
+                                    "default_value": duckdb.sqltypes.VARCHAR,
+                                }
+                            ),
+                        )
+                        connection.execute(
+                            "set variable mb_parquet_schema = ?",
+                            [duckdb.Value(fields, schema_type)],
+                        )
+                        ddl.create_view_over_parquet(
+                            connection,
+                            SERVED_SCHEMA,
+                            name,
+                            self.marts / run / f"{name}.parquet",
+                        )
+            descriptor = os.open(
+                staged,
+                os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                SERVING_FILE_MODE,
+            )
+            try:
+                with os.fdopen(descriptor, "wb") as output, built.open("rb") as source:
+                    shutil.copyfileobj(source, output)
+                    output.flush()
+                    os.fchmod(output.fileno(), SERVING_FILE_MODE)
+                    os.fsync(output.fileno())
+                sync_directory(self.anfra_config)
+                os.replace(staged, path)
+                sync_directory(self.anfra_config)
+            finally:
+                staged.unlink(missing_ok=True)
+        return path
+
+    def _switch(
+        self,
+        run: str,
+        runs: list[str],
+        retired: dict[str, float],
+        *,
+        empty_run: str | None = None,
+    ) -> None:
+        before = self._served_records()
+        after = [
+            {"run_id": item, "empty": True}
+            if item == empty_run or self._empty(item)
+            else item
+            for item in runs
+        ]
+        current = self._current() if self._has_current() else None
+        replace_file(
+            self.anfra_config / "switch.json",
+            json.dumps(
+                {
+                    "from": current,
+                    "to": run,
+                    "before": before,
+                    "after": after,
+                }
+            ),
+            mode=SERVING_FILE_MODE,
+        )
+        try:
+            self._write_served(runs, empty_run=empty_run)
+            self._activate(run)
+        except OSError as error:
+            try:
+                selected = self._manifest_current()
+            except Exception as uncertain:
+                raise outcome_unknown(run, error) from uncertain
+            if selected == run:
+                raise served_anyway(run, error) from error
+            self._recover_switch()
+            raise
+        # The manifest has moved, so the run is served whatever happens below, and
+        # the job must say so whatever the error. An intent left behind is
+        # reconciled by the next operation.
+        try:
+            if current is not None and current != run:
+                retired[current] = time.time()
+            replace_file(
+                self.anfra_config / "retired.json",
+                json.dumps(retired),
+                mode=SERVING_FILE_MODE,
+            )
+            (self.anfra_config / "switch.json").unlink()
+            sync_directory(self.anfra_config)
+            self._retention({*runs, run})
+        except Exception as error:
+            raise served_anyway(run, error) from error
+
+    def _recover_switch(self) -> None:
+        path = self.anfra_config / "switch.json"
+        if not path.exists():
+            return
+        self._trusted_file(path)
+        intent = json.loads(read_file(path))
+        actual = self._manifest_current()
+        if actual == intent["to"]:
+            records = intent["after"]
+            previous = intent["from"]
+            if previous is not None and previous != actual:
+                retired = self._retired()
+                retired[previous] = time.time()
+                replace_file(
+                    self.anfra_config / "retired.json",
+                    json.dumps(retired),
+                    mode=SERVING_FILE_MODE,
+                )
+        elif actual == intent["from"]:
+            records = intent["before"]
+        else:
+            raise ServingRefusalError(
+                "serving_switch_conflict: data_sources.yml names neither run in "
+                "switch.json; restore the file a reviewed change wrote, then "
+                "remove switch.json"
+            )
+        replace_file(
+            self.anfra_config / SERVED_FILE, json.dumps(records), mode=SERVING_FILE_MODE
+        )
+        path.unlink()
+        sync_directory(self.anfra_config)
+
+    def _retired(self) -> dict[str, float]:
+        path = self.anfra_config / "retired.json"
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            return {}
+        except OSError as error:
+            raise retirement_refusal(
+                "read", "Check that retired.json is readable by the worker."
+            ) from error
+        failures = (
+            (not stat.S_ISREG(info.st_mode), "type"),
+            (info.st_uid != identity.current_uid(), "owner"),
+            (info.st_nlink != 1, "links"),
+            (stat.S_IMODE(info.st_mode) != SERVING_FILE_MODE, "mode"),
+        )
+        rules = {
+            "type": "retired.json must be a regular file.",
+            "owner": "retired.json must be owned by the worker.",
+            "links": "retired.json must have exactly one hard link.",
+            "mode": "retired.json must have mode 0640.",
+        }
+        for failed, value in failures:
+            if failed:
+                raise retirement_refusal(
+                    value,
+                    rules[value],
+                    suggestion=self._retirement_repair_suggestion(info),
+                )
+        if info.st_size > MAX_BYTES:
+            return self._unreadable_retirement(path, info, "size")
+        try:
+            stamps = json.loads(read_file(path))
+        except ArtifactError as error:
+            raise retirement_refusal(
+                "read",
+                "The worker must be able to read retired.json.",
+                suggestion=self._retirement_repair_suggestion(info),
+            ) from error
+        except OSError as error:
+            raise retirement_refusal(
+                "read",
+                "The worker must be able to read retired.json.",
+                suggestion=self._retirement_repair_suggestion(info),
+            ) from error
+        except (UnicodeError, ValueError, RecursionError):
+            return self._unreadable_retirement(path, info, "parse")
+        try:
+            retired = {run: float(value) for run, value in stamps.items()}
+        except (AttributeError, TypeError, ValueError, OverflowError):
+            return self._unreadable_retirement(path, info, "stamp")
+        if not all(math.isfinite(value) for value in retired.values()):
+            return self._unreadable_retirement(path, info, "stamp")
+        return retired
+
+    def _unreadable_retirement(
+        self, path: Path, info: os.stat_result, value: str
+    ) -> dict[str, float]:
+        if value in {"parse", "stamp"}:
+            retry_at = math.ceil(
+                max(info.st_mtime, info.st_ctime) + READER_GRACE_SECONDS
+            )
+            if time.time() > retry_at:
+                logging.getLogger(__name__).warning(
+                    "serving_retirement_repaired: %s has invalid %s beyond "
+                    "reader grace",
+                    path.name,
+                    value,
+                )
+                return {}
+            try:
+                retry = datetime.fromtimestamp(retry_at, UTC).isoformat(
+                    timespec="seconds"
+                )
+            except (OverflowError, OSError, ValueError):
+                retry = f"Unix timestamp {retry_at:.6f} UTC"
+            raise retirement_refusal(
+                value,
+                "retired.json must contain finite retirement timestamps.",
+                suggestion=f"retry after {retry.replace('+00:00', 'Z')}",
+            )
+        raise retirement_refusal(
+            value,
+            "retired.json must be no larger than 32 MiB.",
+            suggestion=self._retirement_repair_suggestion(info),
+        )
+
+    @staticmethod
+    def _retirement_repair_suggestion(info: os.stat_result) -> str:
+        retry_at = math.ceil(info.st_ctime + READER_GRACE_SECONDS)
+        try:
+            retry = datetime.fromtimestamp(retry_at, UTC).isoformat(timespec="seconds")
+        except (OverflowError, OSError, ValueError):
+            retry = f"Unix timestamp {retry_at:.6f} UTC"
+        return (
+            "As uid 1001, replace retired.json with {} at mode 0640 after "
+            f"{retry.replace('+00:00', 'Z')}"
+        )
+
+    def _remove_staging(self) -> None:
+        # Under the lock, so anything staged here belongs to a dead writer.
+        for path in self.anfra_config.glob(".serve-build-*"):
+            shutil.rmtree(path)
+        for path in self.anfra_config.glob(".*.new"):
+            token = path.name.removesuffix(".new").rpartition(".")[2]
+            # Staging may include links to folders; lstat must not follow them.
+            if RUN_ID.fullmatch(token) and not stat.S_ISDIR(path.lstat().st_mode):
+                path.unlink()
+
+    def _retention(self, kept: set[str]) -> None:
+        # Run folders go only through prune_published, which a sync's read lease
+        # holds off. Here go the catalogs of runs past their reader grace.
+        retired = self._retired()
+        now = time.time()
+        for path in self.anfra_config.glob("serve-*.duckdb"):
+            try:
+                run = catalog_run(
+                    path.name.removeprefix("serve-").removesuffix(".duckdb")
+                )
+            except WarehouseError:
+                continue
+            if run not in kept and (
+                now - retired[run] >= READER_GRACE_SECONDS
+                if run in retired
+                else not os.path.lexists(self.marts / run)
+            ):
+                path.unlink()
+        # Startup needs trusted publication history while a lease or deferred
+        # prune keeps an older generation on disk.
+        replace_file(
+            self.anfra_config / "retired.json",
+            json.dumps(
+                {
+                    run: at
+                    for run, at in retired.items()
+                    if run in kept
+                    or now - at < READER_GRACE_SECONDS
+                    or os.path.lexists(self.marts / run)
+                }
+            ),
+            mode=SERVING_FILE_MODE,
+        )
+
+    def _exports(
+        self,
+        names: tuple[str, ...],
+        manifest: Mapping[str, object] | None,
+        export_models: Collection[str],
+    ) -> tuple[str, ...]:
+        """The captured marts a configured sync can read."""
+        if not self.export_access:
+            return ()
+        eligible = eligible_marts(manifest, export_models)
+        return tuple(name for name in eligible if name in names)
+
+    @contextmanager
+    def _staging(self) -> Iterator[int]:
+        # The lock lives as long as this publish or its copy child. Taking it under
+        # the serving lock means stale cleanup never sees an unlocked live folder.
+        with self.serving_lock():
+            try:
+                temporary = tempfile.mkdtemp(prefix=STAGING_PREFIX, dir=self.marts)
+                descriptor = os.open(temporary, STAGING_FLAGS)
+                fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError as error:
+                raise copy_refusal(
+                    error_code(error), "staging", error.errno or 0
+                ) from None
+        try:
+            info = os.fstat(descriptor)
+            if info.st_uid != identity.current_uid() or info.st_mode & 0o077:
+                raise WarehouseError("export_changed")
+            yield descriptor
+        finally:
+            os.close(descriptor)
+            self._remove_staging_folder(Path(temporary))
+
+    @staticmethod
+    def _remove_staging_folder(path: Path) -> bool:
+        # Cleanup never decides a publish: the run may already be served, and the
+        # next worker start or prune tries again.
+        try:
+            shutil.rmtree(path)
+        except OSError as error:
+            logging.getLogger(__name__).warning(
+                "publish_staging_left %s: %s", path.name, type(error).__name__
+            )
+            return False
+        return True
+
+    def _staging_directories(self) -> list[Path]:
+        """This worker's own folders: a step can plant the same name in the root."""
+        try:
+            with os.scandir(self.marts) as entries:
+                return [
+                    Path(entry.path)
+                    for entry in entries
+                    if entry.name.startswith(STAGING_PREFIX)
+                    and entry.is_dir(follow_symlinks=False)
+                    and entry.stat(follow_symlinks=False).st_uid
+                    == identity.current_uid()
+                ]
+        except OSError as error:
+            # Diagnostics report an unreadable store themselves.
+            logging.getLogger(__name__).warning(
+                "publish_staging_unlisted: %s", type(error).__name__
+            )
+            return []
+
+    def remove_stale_staging(self) -> int:
+        """Removes what a killed publish left; a live publish holds its folder lock."""
+        removed = 0
+        for path in self._staging_directories():
+            try:
+                descriptor = os.open(path, STAGING_FLAGS)
+            except OSError as error:
+                logging.getLogger(__name__).warning(
+                    "publish_staging_left %s: %s", path.name, type(error).__name__
+                )
+                continue
+            try:
+                fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                removed += self._remove_staging_folder(path)
+            except BlockingIOError:
+                continue
+            finally:
+                os.close(descriptor)
+        return removed
+
+    def _capture(
+        self,
+        parent: int,
+        staged: int | None,
+        names: tuple[str, ...],
+        unhashed: tuple[str, ...],
+    ) -> dict[str, dict[str, str | int]]:
+        return run_publish_copy(
+            parent,
+            staged,
+            {
+                "names": names,
+                "unhashed": unhashed,
+                "parent": parent,
+                "staged": staged,
+                "max_bytes": self.export_max_bytes,
+                "margin_bytes": PUBLISH_FREE_MARGIN_BYTES,
+            },
+        )
+
+    @contextmanager
+    def _publication_files(
+        self,
+        path: Path,
+        names: tuple[str, ...],
+        manifest: Mapping[str, object] | None,
+        export_models: Collection[str],
+    ) -> Iterator[tuple[int, int | None, dict[str, dict[str, str | int]]]]:
+        failure: OSError | None = None
+        exports = self._exports(names, manifest, export_models)
+        unhashed = tuple(name for name in names if name not in exports)
+        with directory(path.absolute()) as parent:
+            # Directory acquisition must not relabel a serving switch failure.
+            try:
+                if not names:
+                    yield parent, None, {}
+                elif os.path.lexists(path / ".publication.json"):
+                    yield parent, None, self._capture(parent, None, names, unhashed)
+                else:
+                    with self._staging() as staged:
+                        yield (
+                            parent,
+                            staged,
+                            self._capture(parent, staged, names, unhashed),
+                        )
+            except OSError as error:
+                failure = error
+        if failure is not None:
+            raise failure
+
+    @staticmethod
+    def _seal_generation(parent: int, path: Path) -> None:
+        """Before the copies land, so no step ever sees them under a writable name."""
+        owner = os.fstat(parent).st_uid
+        if owner != identity.current_uid():
+            raise refusal(
+                "export_generation_owner",
+                str(path),
+                owner,
+                "A served generation must belong to the supervisor.",
+                "Build the run with the current runner, then publish it.",
+            )
+        os.fchmod(parent, GENERATION_MODE)
+
+    def publish(
+        self,
+        run_id: str,
+        *,
+        empty: bool = False,
+        manifest: Mapping[str, object] | None = None,
+        export_models: Collection[str],
+    ) -> None:
+        require_export_models(export_models)
+        refuse_unless_run_id(run_id)
+        required = publish_contract(self.type, code=PROJECT_UNUSABLE)[self.type]
+        # The descriptor walk refuses links, and MARTS_URI may name one.
+        marts = self.marts.resolve()
+        with self.serving_lock():
+            run_directory = marts / run_id
+            actual = tuple(run_directory.glob("*.parquet"))
+            if empty and actual:
+                raise WarehouseError("empty manifest disagrees with built marts")
+            if run_directory.is_symlink() or (not empty and not actual):
+                raise WarehouseError(
+                    f"publish_no_marts: run {run_id} has no marts; "
+                    "build and publish a successful run first"
+                )
+            names = () if empty else manifest_marts(manifest, materialized=required)
+            names = tuple(ddl.identifier(name) for name in names)
+            if not empty and not names:
+                raise WarehouseError("publish_no_marts: manifest names no marts")
+            missing = self._missing_marts(run_id, names)
+            if missing:
+                raise WarehouseError(
+                    f"publish_marts_mismatch: missing marts {', '.join(missing)}; "
+                    "restore the manifest's built marts"
+                )
+            run_directory.mkdir(exist_ok=True)
+            exports = self._exports(names, manifest, export_models)
+            refuse_live_builders()
+            attempt = self.anfra_config / f"publication-{run_id}.json"
+            state = attempt_state(attempt)
+            # Without installed sync inputs a first attempt may retry. After a
+            # sync install, a missing marker means tampering.
+            resumable = state in (None, ATTEMPT_COPYING)
+            if (
+                manifest is not None
+                and not os.path.lexists(run_directory / ".publication.json")
+                and not resumable
+            ):
+                raise publication_changed(run_directory)
+            if manifest is not None and state is None:
+                write_attempt(attempt, ATTEMPT_COPYING)
+        with (
+            self._publication_files(run_directory, names, manifest, export_models) as (
+                parent,
+                staged,
+                fingerprints,
+            ),
+            self.serving_lock(),
+        ):
+            retired = self._retired()
+            opened = os.fstat(parent)
+            try:
+                named = run_directory.lstat()
+            except OSError:
+                raise publication_changed(run_directory) from None
+            if (opened.st_dev, opened.st_ino) != (named.st_dev, named.st_ino) or (
+                manifest is not None and not os.path.lexists(attempt)
+            ):
+                raise publication_changed(run_directory)
+            expected: dict[str, object] = {}
+            if manifest is not None:
+                expected.update(publication(run_id, manifest))
+                expected["files"] = {name: fingerprints[name] for name in exports}
+            marker = run_directory / ".publication.json"
+            if (
+                manifest is not None
+                and not os.path.lexists(marker)
+                and (run_id in self._served() or run_id in retired or not resumable)
+            ):
+                raise publication_changed(run_directory)
+            if os.path.lexists(marker):
+                try:
+                    previous = read_publication(parent)
+                except (ArtifactError, ValueError, RecursionError):
+                    raise WarehouseError("export_unavailable") from None
+                if manifest is None or previous != expected:
+                    raise publication_changed(run_directory)
+            installing = False
+            refuse_live_builders()
+            self._seal_generation(parent, run_directory)
+            if exports and not os.path.lexists(marker):
+                write_attempt(attempt, ATTEMPT_INSTALLING)
+                installing = True
+            if staged is not None:
+                for name in fingerprints:
+                    os.replace(
+                        name + ".parquet",
+                        name + ".parquet",
+                        src_dir_fd=staged,
+                        dst_dir_fd=parent,
+                    )
+                os.fsync(parent)
+            installed = {
+                name + ".parquet": inode(
+                    os.stat(name + ".parquet", dir_fd=parent, follow_symlinks=False)
+                )
+                for name in fingerprints
+            }
+            metadata = {".marts.json": json.dumps(names)}
+            if manifest is not None:
+                metadata[".publication.json"] = json.dumps(expected)
+            with directory(run_directory.absolute()) as metadata_parent:
+                for name, contents in metadata.items():
+                    try:
+                        descriptor = os.open(
+                            name,
+                            os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+                            dir_fd=metadata_parent,
+                        )
+                    except FileNotFoundError:
+                        pass
+                    else:
+                        with os.fdopen(descriptor, "rb") as stream:
+                            info = os.fstat(stream.fileno())
+                            # Keep confirmed metadata grants across refused retries.
+                            if (
+                                stat.S_ISREG(info.st_mode)
+                                and info.st_uid == identity.current_uid()
+                                and info.st_nlink == 1
+                                and stat.S_IMODE(info.st_mode) == MARKER_MODE
+                                and stream.read(MAX_BYTES + 1) == contents.encode()
+                            ):
+                                installed[name] = inode(info)
+                                continue
+                    try:
+                        replace_file(run_directory / name, contents)
+                        installed[name] = inode(
+                            os.stat(name, dir_fd=metadata_parent, follow_symlinks=False)
+                        )
+                    except OSError as error:
+                        # directory() would relabel it as an unsafe directory.
+                        code = error_code(error)
+                        if not installing:
+                            raise copy_refusal(code, name, error.errno or 0) from error
+                        # The attempt says installing, so a retry of this run refuses.
+                        raise refusal(
+                            code,
+                            name,
+                            error.errno or 0,
+                            COPY_REFUSALS[code][0],
+                            RESTART_SUGGESTIONS[code],
+                        ) from error
+            served = self._served()
+            retained_input = run_id in served or run_id in retired
+            if served and self._has_current():
+                current = self._current()
+                if current in served:
+                    served = served[: served.index(current) + 1]
+            history = [*(run for run in served if run != run_id), run_id]
+            newest_nonempty = next(
+                (
+                    run
+                    for run in reversed(history)
+                    if not (empty if run == run_id else self._empty(run))
+                ),
+                None,
+            )
+            kept = [
+                run
+                for run in history
+                if run in history[-KEPT_RUNS:] or run == newest_nonempty
+            ]
+            switching = False
+            try:
+                self._sync_run(run_id, names)
+                self._replace_serving(run_id, names)
+                self._manifest_current()
+                if exports:
+                    refuse_live_builders()
+                    # A table mart lives in build.duckdb and has no Parquet file.
+                    grant_published_input_access(
+                        marts,
+                        run_id,
+                        exports,
+                        installed=installed,
+                        retained=retained_input,
+                    )
+                switching = True
+                self._switch(run_id, kept, retired, empty_run=run_id if empty else None)
+            except Exception as error:
+                if (
+                    exports
+                    and not isinstance(
+                        error, (PublishServedError, PublishOutcomeUnknownError)
+                    )
+                    and not retained_input
+                ):
+                    if switching:
+                        try:
+                            selected = self._manifest_current()
+                        except Exception as uncertain:
+                            raise outcome_unknown(run_id, error) from uncertain
+                        if selected == run_id:
+                            raise served_anyway(run_id, error) from error
+                    revoke_after_failure(marts, run_id, error)
+                if (
+                    isinstance(error, WarehouseError)
+                    and error.field
+                    and error.suggestion
+                ):
+                    raise WarehouseError(
+                        f"{error}: {error.field}; {error.suggestion}",
+                        field=error.field,
+                        value=error.value,
+                        suggestion=error.suggestion,
+                    ) from error
+                raise
+
+    @contextmanager
+    def read_published(
+        self,
+        source: PublishedInput,
+        lease: ReadLease,
+        *,
+        preflight_seconds: int = 60,
+        batch_rows: int = 128,
+    ) -> Iterator[PublishedReader]:
+        refuse_unless_run_id(source.run_id)
+        node = selected_model(source)
+        name = ddl.identifier(str(node["alias"]))
+        for column in source.columns:
+            ddl.identifier(column)
+        lease.start(source, preflight_seconds)
+        path = self.marts.resolve() / source.run_id
+        reader = None
+        try:
+            with directory(path.absolute()) as parent:
+
+                def confirm_publication() -> dict[str, Any]:
+                    try:
+                        names = json.loads(read_bytes(parent, ".marts.json"))
+                        marker = read_publication(parent)
+                    except ArtifactError as error:
+                        raise unreadable(error) from None
+                    except (ValueError, RecursionError):
+                        raise WarehouseError("export_unavailable") from None
+                    if (
+                        not isinstance(names, list)
+                        or name not in names
+                        or {key: marker.get(key) for key in input_publication(source)}
+                        != input_publication(source)
+                    ):
+                        raise WarehouseError("export_unavailable")
+                    if name not in marker["files"]:
+                        raise refusal(
+                            "export_not_captured",
+                            name,
+                            len(marker["files"]),
+                            CAPTURED_MARTS_RULE,
+                            NEW_PUBLICATION,
+                        )
+                    sealed = os.fstat(parent)
+                    if (
+                        sealed.st_uid != published_owner()
+                        or stat.S_IMODE(sealed.st_mode) & 0o777
+                        != GENERATION_MODE & 0o777
+                    ):
+                        raise WarehouseError("export_changed")
+                    return marker
+
+                marker = confirm_publication()
+                descriptor = os.open(
+                    name + ".parquet",
+                    os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+                    dir_fd=parent,
+                )
+                try:
+                    opened = os.fstat(descriptor)
+                    if (
+                        not stat.S_ISREG(opened.st_mode)
+                        or opened.st_nlink != 1
+                        or opened.st_uid != published_owner()
+                        or stat.S_IMODE(opened.st_mode) != PARQUET_MODE
+                    ):
+                        raise WarehouseError("export_changed")
+
+                    fingerprint = marker["files"].get(name)
+                    if not isinstance(
+                        fingerprint, dict
+                    ) or opened.st_size != fingerprint.get("size"):
+                        raise WarehouseError("export_changed")
+                    if (
+                        file_fingerprint(descriptor, lease.preflight_deadline)
+                        != fingerprint
+                    ):
+                        raise WarehouseError("export_changed")
+                    native_path = (
+                        "/proc/self/fd/"
+                        if Path("/proc/self/fd").is_dir()
+                        else "/dev/fd/"
+                    ) + str(descriptor)
+                    with duckdb.connect(
+                        config={
+                            "threads": 1,
+                            "memory_limit": "64MB",
+                            "autoload_known_extensions": False,
+                            "autoinstall_known_extensions": False,
+                        }
+                    ) as connection:
+                        timer = threading.Timer(
+                            min(
+                                preflight_seconds,
+                                lease.preflight_deadline - time.monotonic(),
+                            ),
+                            connection.interrupt,
+                        )
+                        timer.start()
+                        try:
+                            columns = SQL(", ").join(
+                                Identifier(column) for column in source.columns
+                            )
+                            guard = Identifier("_export_" + uuid4().hex)
+                            size = SQL(" + ").join(
+                                SQL(
+                                    "coalesce(octet_length(encode(cast({} as "
+                                    "varchar))),0)"
+                                ).format(Identifier(column))
+                                for column in source.columns
+                            )
+                            projected = SQL(", ").join(
+                                SQL("case when {} then {} end").format(
+                                    guard, Identifier(column)
+                                )
+                                for column in source.columns
+                            )
+                            connection.execute(
+                                SQL(
+                                    "with selected as (select {} from "
+                                    "read_parquet($path) limit $rows), "
+                                    "sized as materialized (select {},({}) <= $bytes "
+                                    "as {} from selected) "
+                                    "select {},{} from sized"
+                                )
+                                .format(columns, columns, size, guard, guard, projected)
+                                .as_string(),
+                                {
+                                    "path": native_path,
+                                    "rows": lease.max_rows + 1,
+                                    "bytes": lease.max_bytes,
+                                },
+                            )
+
+                            def fetch(count: int) -> list[tuple[Any, ...]]:
+                                try:
+                                    rows = connection.fetchmany(count)
+                                except duckdb.Error:
+                                    raise WarehouseError("export_unavailable") from None
+                                if any(row[0] is not True for row in rows):
+                                    raise WarehouseError("export_bounds")
+                                return [row[1:] for row in rows]
+
+                            def confirm() -> None:
+                                try:
+                                    actual = os.stat(
+                                        name + ".parquet",
+                                        dir_fd=parent,
+                                        follow_symlinks=False,
+                                    )
+                                    if (
+                                        actual.st_dev,
+                                        actual.st_ino,
+                                        actual.st_size,
+                                        actual.st_mtime_ns,
+                                        actual.st_ctime_ns,
+                                    ) != (
+                                        opened.st_dev,
+                                        opened.st_ino,
+                                        opened.st_size,
+                                        opened.st_mtime_ns,
+                                        opened.st_ctime_ns,
+                                    ):
+                                        raise WarehouseError("export_unavailable")
+                                    confirm_publication()
+                                except (OSError, ArtifactError) as error:
+                                    raise unreadable(error) from None
+
+                            reader = PublishedReader(
+                                source,
+                                lease,
+                                fetch,
+                                confirm,
+                                preflight_seconds=preflight_seconds,
+                                batch_rows=batch_rows,
+                            )
+                            yield reader
+                        finally:
+                            if reader is not None:
+                                reader.closed = True
+                            timer.cancel()
+                            timer.join()
+                finally:
+                    os.close(descriptor)
+        except (OSError, ArtifactError) as error:
+            raise unreadable(error) from None
+        except duckdb.Error:
+            raise WarehouseError("export_unavailable") from None
+
+    def prune_published(self, *, dry_run: bool = False) -> PrunedGenerations:
+        # A run-id folder with no run row is still pruned and listed in removed.
+        removed, leased, waiting = [], [], []
+        with self.serving_lock():
+            if not dry_run:
+                self.remove_stale_staging()
+            kept = set(self._served())
+            retired = self._retired()
+            now = time.time()
+            for run in self._run_directories():
+                if run.name in kept or run.name == UNPUBLISHED:
+                    continue
+                # anfra readers that opened a run before it stopped being served
+                # finish inside the grace. Only a run the worker served has a
+                # stamp. A step can make any number of folders, so stamping them
+                # would let it grow the file past the cap read_file enforces.
+                # st_ctime it cannot set back.
+                if now - retired.get(run.name, run.lstat().st_ctime) < (
+                    READER_GRACE_SECONDS
+                ):
+                    waiting.append(run.name)
+                    continue
+                with self.generation_prune(run.name) as allowed:
+                    if not allowed:
+                        leased.append(run.name)
+                        continue
+                    if not dry_run:
+                        try:
+                            self._serve_path(run.name).unlink(missing_ok=True)
+                            shutil.rmtree(run)
+                        except OSError as error:
+                            # A step can plant a folder the worker cannot empty.
+                            # That must not fail this and every later prune; the
+                            # next pass tries again.
+                            logging.getLogger(__name__).warning(
+                                "retention could not remove run %s: %s",
+                                run.name,
+                                type(error).__name__,
+                            )
+                            continue
+                    removed.append(run.name)
+            if not dry_run:
+                self._remove_orphan_receipts(kept)
+        return PrunedGenerations(
+            removed=tuple(removed), leased=tuple(leased), waiting=tuple(waiting)
+        )
+
+    def _remove_orphan_receipts(self, kept: set[str]) -> None:
+        # Covers runs pruned above and folders a step deleted that it owned.
+        for path in self.anfra_config.glob("publication-*.json"):
+            run = path.name.removeprefix("publication-").removesuffix(".json")
+            if (
+                RUN_ID.fullmatch(run)
+                and run not in kept
+                and not os.path.lexists(self.marts / run)
+            ):
+                path.unlink(missing_ok=True)
+
+    def _has_current(self) -> bool:
+        return os.path.lexists(self.anfra_config / DATA_SOURCES_FILE)
+
+    def current_run(self) -> str | None:
+        self.check_serving()
+        if not self._has_current():
+            return None
+        run = self._current()
+        return None if run == UNPUBLISHED else run
+
+    def rollback_target(self) -> tuple[str, str]:
+        with self.serving_lock():
+            return self._rollback_target()
+
+    def _rollback_target(self) -> tuple[str, str]:
+        served = self._served()
+        if not served or self.current_run() is None:
+            raise WarehouseError(
+                "rollback_no_nonempty_run: no kept non-empty run; "
+                "build and publish a successful run first"
+            )
+        current = self._current()
+        previous = next(
+            (
+                run
+                for run in reversed(served)
+                if run != current and not self._empty(run)
+            ),
+            None,
+        )
+        if current not in served or previous is None:
+            raise WarehouseError(
+                "rollback_no_nonempty_run: no kept non-empty run; "
+                "build and publish a successful run first"
+            )
+        return current, previous
+
+    def rollback(self, *, expected: tuple[str, str] | None = None) -> str:
+        with self.serving_lock():
+            retired = self._retired()
+            current, previous = (
+                self._rollback_target() if expected is None else expected
+            )
+            served, actual = self._served(), self._current()
+            if actual not in {current, previous} or previous not in served:
+                raise WarehouseError("rollback_conflict")
+            if actual == current and self._rollback_target() != (current, previous):
+                raise WarehouseError("rollback_conflict")
+            if self._empty(previous):
+                raise WarehouseError("rollback_empty_target")
+            try:
+                names = self._published_marts(previous)
+            except WarehouseError:
+                if expected is None:
+                    raise
+                raise WarehouseError("rollback_empty_target") from None
+            if self._missing_marts(previous, names):
+                raise WarehouseError("rollback_empty_target")
+            self._require_sealed_generation(previous, names)
+            try:
+                self._sync_run(previous, names)
+            except WarehouseError as error:
+                raise WarehouseError("rollback_empty_target") from error
+            if self._run_connection is not None:
+                self.confirm_prune_locks()
+            try:
+                self._replace_serving(previous, names)
+            except duckdb.Error as error:
+                raise WarehouseError("rollback_empty_target") from error
+            history = served[: served.index(previous) + 1]
+            if actual == previous:
+                # An earlier rollback landed; only its history may be left to do.
+                self._write_served(history)
+            else:
+                self._switch(previous, history, retired)
+            return previous
+
+    def _require_sealed_generation(self, run: str, names: tuple[str, ...]) -> None:
+        # Older publishers left builder inodes even in sealed folders with syncs.
+        refused = WarehouseRefusal(
+            EXPORT_UNSEALED_GENERATION,
+            field="source_run_id",
+            value=run,
+            rule="Rollback requires supervisor-owned sealed marts and a sealed folder.",
+            suggestion="Build and publish a new run with the current runner.",
+        )
+        try:
+            with directory(self.marts.resolve() / run) as parent:
+                folder = os.fstat(parent)
+                files = [
+                    (
+                        os.stat(
+                            name + ".parquet", dir_fd=parent, follow_symlinks=False
+                        ),
+                        publish_copy.PARQUET_MODE,
+                    )
+                    for name in names
+                ]
+                files.append(
+                    (
+                        os.stat(".marts.json", dir_fd=parent, follow_symlinks=False),
+                        MARKER_MODE,
+                    )
+                )
+                if (
+                    folder.st_uid == identity.current_uid()
+                    and stat.S_IMODE(folder.st_mode) == GENERATION_MODE
+                    and all(
+                        stat.S_ISREG(info.st_mode)
+                        and info.st_uid == identity.current_uid()
+                        and stat.S_IMODE(info.st_mode) == mode
+                        and info.st_nlink == 1
+                        for info, mode in files
+                    )
+                ):
+                    return
+        except (OSError, ArtifactError) as error:
+            raise refused from error
+        raise refused
+
+    def prune_drop(self, connection: Any, statement: str) -> None:
+        try:
+            super().prune_drop(connection, statement)
+        except (duckdb.DependencyException, duckdb.CatalogException) as error:
+            raise WarehouseError("prune_apply_dependency") from error
+
+    def explain(self, sql: str) -> QueryPlan:
+        run = self.current_run()
+        serve = self._serve_path(run or UNPUBLISHED)
+        if not serve.exists():
+            raise WarehouseError(
+                f"{serve} does not exist yet; mbr prepare-serving writes it"
+            )
+        if run is not None:
+            refuse_unless_plain_files(self.marts / run)
+        with native.session(self.native_configuration()) as child:
+            value = native.strings(
+                child.call(
+                    "explain",
+                    sql,
+                    str(serve),
+                    str(self.anfra_config / UNPUBLISHED if run is None else self.marts),
+                )
+            )
+        if len(value) != 3 or value[1] != "text" or value[0] != sql:
+            raise native.malformed(value)
+        return QueryPlan(sql, "text", diagnostics.bounded_plan(value[2]))
+
+    def _explain(self, sql: str, serve: Path, allowed: Path) -> QueryPlan:
+        statements = duckdb.extract_statements(sql)
+        if len(statements) != 1 or statements[0].type != duckdb.StatementType.SELECT:
+            raise WarehouseError("explain takes exactly one select statement")
+        # Planning still binds relations, so retain the serving filesystem boundary.
+        with duckdb.connect() as connection:
+            ddl.attach_read_only(connection, serve, "serve")
+            connection.execute("use serve")
+            connection.execute("set enable_profiling = 'no_output'")
+            connection.execute("set disabled_optimizers = 'compressed_materialization'")
+            ddl.allow_only_directory(
+                connection,
+                allowed,
+            )
+            with diagnostics.cancellation(connection):
+                plan = connection.sql(sql).explain(type="standard")
+        return QueryPlan(sql=sql, format="text", plan=plan)
+
+    def explain_model(self, sql: str) -> QueryPlan:
+        # A killed publish's private folder would make the marts unreadable here.
+        self.remove_stale_staging()
+        refuse_unless_plain_files(self.marts.resolve())
+        with native.session(self.native_configuration()) as child:
+            value = native.strings(child.call("explain_model", sql))
+        if len(value) != 3 or value[1] != "text" or value[0] != sql:
+            raise native.malformed(value)
+        return QueryPlan(sql, "text", diagnostics.bounded_plan(value[2]))
+
+    def _explain_model(self, sql: str) -> QueryPlan:
+        # The runner holds the global build lock for the whole diagnostic job.
+        # Attach the live file read-only rather than copying a changing database.
+        try:
+            statements = duckdb.extract_statements(sql)
+            if (
+                len(statements) != 1
+                or statements[0].type != duckdb.StatementType.SELECT
+            ):
+                raise WarehouseError("diagnostics_sql")
+            query = statements[0].query
+            diagnostics.validate_sql(query, self.sql_dialect)
+            self._refuse_unsafe_build_paths()
+            # A view in the build file can name any path under marts.
+            refuse_unless_plain_files(self.marts.resolve())
+            with duckdb.connect(
+                config={
+                    "autoinstall_known_extensions": False,
+                    "autoload_known_extensions": False,
+                }
+            ) as connection:
+                ddl.attach_read_only(connection, self.build_path, "build")
+                if connection.execute(
+                    "select count(*) from duckdb_functions()"
+                    " where database_name = 'build' and not internal"
+                ).fetchall()[0][0]:
+                    raise WarehouseError("diagnostics_sql")
+                connection.execute("use build")
+                connection.execute("set enable_profiling = 'no_output'")
+                connection.execute(
+                    "set disabled_optimizers = 'compressed_materialization'"
+                )
+                ddl.allow_only_directory(connection, self.marts.resolve())
+                with diagnostics.cancellation(connection):
+                    plan = connection.sql(query).explain(type="standard")
+        except (duckdb.ParserException, duckdb.NotImplementedException):
+            raise WarehouseError("diagnostics_sql") from None
+        except duckdb.Error:
+            raise WarehouseError("diagnostics_failed") from None
+        return QueryPlan(sql, "text", diagnostics.bounded_plan(plan))
+
+    @contextmanager
+    def benchmark_environment(self, run_id: str) -> Iterator[Mapping[str, str]]:
+        with diagnostics.benchmark_directories(
+            run_id, self.type, self.threads
+        ) as overrides:
+            yield overrides
+
+    def benchmark_size_bytes(self) -> int:
+        return size(self.build_path)
+
+    def storage(self) -> StorageReport:
+        parts: list[StoragePart] = []
+        if self.build_path.exists():
+            parts.append(
+                StoragePart("build", str(self.build_path), size(self.build_path))
+            )
+        parts.extend(
+            StoragePart("run", run.name, size(run))
+            for run in sorted(self._run_directories())
+        )
+        parts.extend(
+            StoragePart("staging", path.name, size(path))
+            for path in sorted(self._staging_directories())
+        )
+        parts.extend(
+            StoragePart("serve", str(serve), size(serve))
+            for serve in sorted(self.anfra_config.glob("serve-*.duckdb"))
+            if serve.is_file() and not serve.is_symlink()
+        )
+        return StorageReport(tuple(parts))
+
+    def _manifest_current(self) -> str | None:
+        selected = self._manifest_selection()
+        return selected[0] if selected else None
+
+    def _manifest_selection(self) -> tuple[str, Path] | None:
+        manifest = self.anfra_config / DATA_SOURCES_FILE
+        if not os.path.lexists(manifest):
+            return None
+        self._trusted_file(manifest)
+        path: object = None
+        try:
+            source = yaml.safe_load(manifest.read_text())["data_sources"]["serve"]
+            path = source["connection"]["path"]
+            prefix = str(self.anfra_config / "serve-")
+            suffix = ".duckdb?access_mode=read_only"
+            if (
+                not isinstance(path, str)
+                or not path.startswith(prefix)
+                or not path.endswith(suffix)
+            ):
+                raise ValueError("unexpected serving path")
+            run = catalog_run(path[len(prefix) : -len(suffix)])
+            return run, Path(path.removesuffix("?access_mode=read_only"))
+        except (
+            KeyError,
+            TypeError,
+            ValueError,
+            yaml.YAMLError,
+            RecursionError,
+            WarehouseError,
+        ) as error:
+            raise ServingRefusalError(
+                json.dumps(
+                    {
+                        "code": SERVING_MANIFEST_UNSUPPORTED,
+                        "field": "data_sources.serve.connection.path",
+                        "value": path[:256]
+                        if isinstance(path, str)
+                        else type(path).__name__,
+                        "rule": "Use a read-only worker catalog for the run "
+                        "in ANFRA_CONFIG_URI.",
+                        "suggestion": f"remove {manifest} and run prepare-serving "
+                        "to start unpublished, then publish a successful run",
+                    }
+                )
+            ) from error
+
+    def _current(self) -> str:
+        return self._manifest_current() or UNPUBLISHED
+
+    def _served_records(self) -> list[str | dict[str, object]]:
+        path = self.anfra_config / SERVED_FILE
+        if not path.exists():
+            return []
+        self._trusted_file(path)
+        records = json.loads(read_file(path))
+        if not isinstance(records, list):
+            raise WarehouseError(f"{path} is not a list of run ids")
+        for record in records:
+            run = record.get("run_id") if isinstance(record, dict) else record
+            if not isinstance(run, str) or (
+                isinstance(record, dict) and record != {"run_id": run, "empty": True}
+            ):
+                raise WarehouseError(f"{path} is not a list of run ids")
+            refuse_unless_run_id(run)
+        return records
+
+    def _served(self) -> list[str]:
+        return [
+            str(record["run_id"]) if isinstance(record, dict) else record
+            for record in self._served_records()
+        ]
+
+    def _empty(self, run: str) -> bool:
+        return {"run_id": run, "empty": True} in self._served_records()
+
+    def _write_served(self, runs: list[str], *, empty_run: str | None = None) -> None:
+        records = [
+            {"run_id": run, "empty": True}
+            if run == empty_run or self._empty(run)
+            else run
+            for run in runs
+        ]
+        replace_file(
+            self.anfra_config / SERVED_FILE, json.dumps(records), mode=SERVING_FILE_MODE
+        )
+
+    def _run_directories(self) -> Iterator[Path]:
+        with os.scandir(self.marts) as entries:
+            for entry in entries:
+                is_run = RUN_ID.fullmatch(entry.name)
+                if is_run and entry.is_dir(follow_symlinks=False):
+                    yield Path(entry.path)
+
+
+ATTEMPT_COPYING = "copying"
+ATTEMPT_INSTALLING = "installing"
+
+
+def attempt_state(path: Path) -> str | None:
+    """None when no publish began. A receipt that says nothing cannot be resumed."""
+    if not os.path.lexists(path):
+        return None
+    try:
+        state = json.loads(read_file(path)).get("state")
+    except (ArtifactError, ValueError, AttributeError, RecursionError):
+        return ""
+    return state if isinstance(state, str) else ""
+
+
+def write_attempt(path: Path, state: str) -> None:
+    replace_file(path, json.dumps({"state": state}), mode=SERVING_FILE_MODE)
+
+
+def publication_changed(path: Path) -> WarehouseError:
+    return refusal(
+        "export_changed",
+        str(path),
+        0,
+        "A publication keeps the marker and files it was first published with.",
+        "Build a new run and publish it.",
+    )
+
+
+def outcome_unknown(run: str, error: Exception) -> WarehouseError:
+    return PublishOutcomeUnknownError(
+        f"publish_outcome_unknown: run {run} may be served ({type(error).__name__}); "
+        "preserve its files and restore readable protected serving state "
+        "before retrying"
+    )
+
+
+def served_anyway(run: str, error: Exception) -> WarehouseError:
+    return PublishServedError(
+        f"publish_served: run {run} is served; work after the switch failed "
+        f"({type(error).__name__}); the next publish or rollback reconciles it"
+    )
+
+
+def invalid_saved_marts(run: str) -> WarehouseError:
+    return WarehouseError(
+        f"rollback_no_nonempty_run: run {run} has invalid saved marts; "
+        "build and publish a successful run first"
+    )
+
+
+def build_file_unsafe(path: Path) -> WarehouseError:
+    return WarehouseError(
+        f"build_file_unsafe: {path} is not what DuckDB leaves there; a step planted "
+        "it, so treat it as an incident and remove it"
+    )
+
+
+def unsafe_serving_file(path: Path) -> WarehouseError:
+    return WarehouseError(
+        f"unsafe serving file: {path.name}; only the worker writes this "
+        "directory, so follow docs/operations/serving-state.md"
+    )
+
+
+def retirement_refusal(
+    value: str, rule: str, *, suggestion: str | None = None
+) -> ServingRetirementError:
+    return ServingRetirementError(
+        json.dumps(
+            {
+                "code": SERVING_RETIREMENT_UNREADABLE,
+                "field": "retired.json",
+                "value": value,
+                "rule": rule,
+                "suggestion": suggestion
+                or "Check that retired.json is readable by the worker.",
+            }
+        )
+    )
+
+
+def sync_regular_file(path: Path) -> None:
+    # O_NONBLOCK and the fstat: a FIFO a step swapped in must not block the worker,
+    # and O_NOFOLLOW: a link must not stand in for the file a manifest names.
+    descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    try:
+        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+            raise WarehouseError(f"{path.name} is not a regular file")
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
+def refuse_unless_plain_files(top: Path) -> None:
+    """Refuses anything under top but folders and regular files.
+
+    Native child deadlines also cover C waits. This preflight avoids spending
+    that deadline on a known plant. A step can swap a name after the check;
+    docs/security/threat_model.md (B5) states the remaining availability limit.
+    """
+
+    def unlistable(error: OSError) -> None:
+        # os.walk skips a folder it cannot list unless told otherwise, and a step can
+        # make one that DuckDB can still pass through to a FIFO or a link inside.
+        raise error
+
+    try:
+        plain = stat.S_ISDIR(top.lstat().st_mode) and all(
+            stat.S_ISDIR(info.st_mode) or stat.S_ISREG(info.st_mode)
+            for root, folders, files in os.walk(top, onerror=unlistable)
+            for info in (os.lstat(Path(root) / name) for name in (*folders, *files))
+        )
+    except OSError as error:
+        raise WarehouseError(f"{top.name} could not be read") from error
+    if not plain:
+        raise WarehouseError(f"{top.name} holds something other than regular files")
+
+
+def read_marts(manifest_path: Path) -> dict[str, list[tuple[str, str]]]:
+    """Each mart dbt writes as Parquet, with its contract's (column, type) pairs.
+
+    A mart is a model in a marts folder that dbt-duckdb materializes as an
+    external file; another package's marts folder, such as
+    dbt_project_evaluator's, holds tables and is not served.
+    """
+    manifest = read_json(manifest_path)
+    nodes = fields(manifest, {"nodes": dict})["nodes"]
+    marts: dict[str, list[tuple[str, str]]] = {}
+    for node in nodes.values():
+        fields(node, {"resource_type": str, "fqn": list, "config": dict})
+        if any(type(part) is not str for part in node["fqn"]):
+            raise ArtifactError("mart fqn must hold names")
+        if node["resource_type"] == "model" and model_layer(node["fqn"]) == "marts":
+            fields(node["config"], {"materialized": str})
+        if not manifest_marts(
+            {**manifest, "nodes": {"selected": node}}, materialized="external"
+        ):
+            continue
+        fields(node, {"alias": str, "columns": dict})
+        for column in node["columns"].values():
+            fields(column, {"name": str})
+            if (
+                column.get("data_type") is not None
+                and type(column["data_type"]) is not str
+            ):
+                raise ArtifactError("mart type must be text")
+        name = node["alias"]
+        columns = [
+            (column["name"], column.get("data_type"))
+            for column in node["columns"].values()
+        ]
+        untyped = [column for column, kind in columns if not kind]
+        if not columns or untyped:
+            raise WarehouseError(
+                f"{manifest_path}: mart {name} declares no type for "
+                f"{', '.join(untyped) or 'any column'}; serving needs every "
+                "column's data_type for an empty view before its first run"
+            )
+        marts[ddl.identifier(name)] = columns
+    return marts
+
+
+def size(path: Path) -> int:
+    if path.is_file():
+        return path.stat().st_size
+    return sum(entry.stat().st_size for entry in path.rglob("*") if entry.is_file())
+
+
+def export_max_bytes(config: WarehouseConfig) -> int:
+    value = config.settings.get("export_max_bytes", PUBLISH_MAX_BYTES)
+    if not isinstance(value, int) or isinstance(value, bool) or value < 1:
+        raise WarehouseError(
+            f"stack.yml's warehouse.settings.export_max_bytes is {value!r}; it must "
+            "be a whole number of at least 1"
+        )
+    return value
+
+
+def warehouse(config: WarehouseConfig) -> DuckdbWarehouse:
+    refuse_unknown_settings(config, SETTINGS)
+    if "benchmark_run_id" in config.settings:
+        root = diagnostics.benchmark_root(config.settings["benchmark_run_id"])
+        build_path = root / "build" / "build.duckdb"
+        if build_path.resolve() != build_path or (
+            build_path.exists() and build_path.stat().st_nlink > 1
+        ):
+            raise WarehouseError("benchmark_path")
+        return DuckdbWarehouse(
+            build_path=build_path,
+            marts=root / "marts",
+            threads=threads(config),
+            export_access=False,
+        )
+    path = config.settings.get("path", str(DEFAULT_BUILD_PATH))
+    if not isinstance(path, str):
+        raise WarehouseError(
+            f"stack.yml's warehouse.settings.path is {path!r}; it must be a path"
+        )
+    return DuckdbWarehouse(
+        build_path=Path(path),
+        marts=local_file_uri("MARTS_URI"),
+        threads=threads(config),
+        anfra_config=local_file_uri("ANFRA_CONFIG_URI")
+        if "ANFRA_CONFIG_URI" in os.environ
+        else None,
+        export_max_bytes=export_max_bytes(config),
+    )

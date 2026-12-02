@@ -1,0 +1,36 @@
+name: Sign-off
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+permissions:
+  contents: read
+concurrency:
+  group: sign-off-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  sign-off:
+    name: Sign-off
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check every commit's author sign-off
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          commits=$(git rev-list --no-merges "$BASE_SHA..$HEAD_SHA")
+          for commit in $commits; do
+            author=$(git show -s --format='%an <%ae>' "$commit")
+            trailers=$(git show -s --format='%(trailers:key=Signed-off-by,valueonly)' "$commit")
+            if ! grep -Fx -- "$author" <<< "$trailers" > /dev/null; then
+              echo "::error::Commit $commit lacks a Signed-off-by trailer matching its author."
+              exit 1
+            fi
+          done

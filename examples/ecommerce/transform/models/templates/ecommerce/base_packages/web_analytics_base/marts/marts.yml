@@ -1,0 +1,130 @@
+# The layer's config, merged into each model below (docs/standards/sql.md, Layers).
+anchors:
+  - &layer
+    meta:
+      &layer_meta {
+        metrics_book: { profile_every_hours: 24, profile_on_publish: true },
+      }
+    materialized: "{{ 'external' if target.type == 'duckdb' else 'table' }}"
+    tags: ["template:ecommerce"]
+
+  - &type_string string
+  - &type_date "{{ 'date' if target.type == 'bigquery' else 'date' }}"
+  - &type_bigint "{{ 'int64' if target.type == 'bigquery' else 'bigint' }}"
+
+models:
+  - name: fct_web_analytics_base__daily_sessions
+    description: |
+      ### Description
+      One row per day, marketing channel and device: how many visits the web shop had, and how many of them added to cart, started checkout, bought and stayed engaged. It is the one place web visits are counted, so every traffic and conversion metric agrees.
+
+      ### Business purpose and context
+      - **Primary domain**: Web analytics
+      - **Key stakeholders**: Marketing for traffic by channel; the commercial team for conversion through the shop's funnel; product for behaviour by device
+      - **Business need addressed**: How many people visit the shop, from where and on what, and how far they get before they buy
+
+      ### Data overview
+      - **Data grain**: One row per day, channel and device
+      - **Coverage and scope**: The web shop, every channel and the three device types, every day the data holds; store visits are not tracked
+
+      ### Key business rules
+      - **Rules and calculations**: One session is one tracked visit. The channel is the one orders and ad spend carry, so the three break down alike
+      - **Edge cases**: Store visits have no rows, so sessions are compared only with the orders placed online. Sessions that added to cart, started checkout, bought or were engaged are counted within the day's sessions, not added to them. A purchase is counted on the day of the order, and a test order or one cancelled later still counts as one
+
+      ### Usage
+      - **Primary use cases**: Sessions by day, channel and device; add to cart rate; conversion rate, checkout completion rate and engagement rate
+      - **Join to**: orders and ad spend on channel and day, through the date model in the high-level package
+      - **Caveats**: Counts of sessions can be added across rows, but a person who visits twice is two sessions, so they are visits, not visitors
+    config:
+      <<: *layer
+      tags: ["template:ecommerce", "no_logic"]
+      contract:
+        enforced: true
+      # The date the semantic layer filters on; DuckDB's marts are external
+      # Parquet and take no index (performance.md, Storage).
+      indexes: "{{ [{'columns': ['session_date']}] if target.type == 'postgres' else [] }}"
+      meta:
+        <<: *layer_meta
+        labels: [site]
+    columns:
+      - name: daily_sessions_sk
+        data_type: *type_string
+        description: Unique key for one day of visits from one channel on one device.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - unique
+          - not_null
+      - name: session_date
+        data_type: *type_date
+        description: The UTC day of the visits.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - not_null
+      - name: channel
+        data_type: *type_string
+        description: >
+          The marketing channel the visits came from, the same channel orders
+          and ad spend carry. Values: 'organic_search', 'paid_search',
+          'paid_social', 'email', 'affiliate', 'direct', 'other' and 'referral'.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values:
+                  [
+                    organic_search,
+                    paid_search,
+                    paid_social,
+                    email,
+                    affiliate,
+                    direct,
+                    other,
+                    referral,
+                  ]
+      - name: device
+        data_type: *type_string
+        description: >
+          The device the visits were made on. Values: 'desktop', 'mobile' and
+          'tablet'.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - not_null
+      - name: sessions
+        data_type: *type_bigint
+        description: >
+          How many visits the web shop had. One session is one tracked visit,
+          however many pages it viewed.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - not_null
+      - name: sessions_with_add_to_cart
+        data_type: *type_bigint
+        description: >
+          How many of the sessions put at least one item in the cart.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - not_null
+      - name: sessions_with_checkout_started
+        data_type: *type_bigint
+        description: >
+          How many of the sessions started the checkout.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - not_null
+      - name: sessions_with_purchase
+        data_type: *type_bigint
+        description: >
+          How many of the sessions ended in an order. Never above the sessions
+          that started checkout.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - not_null
+      - name: engaged_sessions
+        data_type: *type_bigint
+        description: >
+          How many of the sessions were engaged: the visitor stayed, viewed two
+          pages or bought. Never below the sessions that added to cart.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - not_null

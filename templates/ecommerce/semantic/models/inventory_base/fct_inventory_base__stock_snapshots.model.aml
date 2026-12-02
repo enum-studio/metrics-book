@@ -1,0 +1,66 @@
+@tag('label:inventory')
+@tag('template:ecommerce@1')
+Model fct_inventory_base__stock_snapshots {
+  type: 'table'
+  label: 'Stock snapshots'
+  description: '''One row per Monday, variant and warehouse: how many units were on hand at the weekly count, what each unit cost, and what the stock was worth at cost. It is the record of stock at the start of each week.'''
+  data_source_name: 'serve'
+  table_name: 'marts.fct_inventory_base__stock_snapshots'
+
+  dimension stock_snapshot_sk {
+    label: 'Stock snapshot SK'
+    type: 'text'
+    primary_key: true
+    description: '''Unique ID for one count, made from the Monday, the variant and the warehouse.'''
+    definition: @sql {{ #SOURCE.stock_snapshot_sk }};;
+  }
+  dimension stock_snapshot_date {
+    label: 'Stock snapshot date'
+    type: 'date'
+    description: '''The Monday the stock was counted.'''
+    definition: @sql {{ #SOURCE.stock_snapshot_date }};;
+  }
+  dimension variant_id {
+    label: 'Variant ID'
+    type: 'text'
+    description: '''Unique ID for the variant counted. Join to dim_products_base__variants.'''
+    definition: @sql {{ #SOURCE.variant_id }};;
+  }
+  dimension warehouse_id {
+    label: 'Warehouse ID'
+    type: 'text'
+    description: '''The warehouse counted. Values: 'wh_cph' (the online warehouse), 'wh_stores' (the stock held in the stores).'''
+    definition: @sql {{ #SOURCE.warehouse_id }};;
+  }
+  dimension units_on_hand {
+    label: 'Units on hand'
+    type: 'number'
+    description: '''Units of the variant in the warehouse on the count's day. 0 means sold out; a source that lets stock be oversold can count fewer than 0.'''
+    definition: @sql {{ #SOURCE.units_on_hand }};;
+  }
+  dimension unit_cost_excl_vat_eur {
+    label: 'Unit cost excl VAT EUR'
+    type: 'number'
+    description: '''What one unit cost to buy on the count's day, excl VAT, in EUR.'''
+    definition: @sql {{ #SOURCE.unit_cost_excl_vat_eur }};;
+  }
+  dimension stock_value_at_cost_excl_vat_eur {
+    label: 'Stock value at cost excl VAT EUR'
+    type: 'number'
+    description: '''What the units on hand cost to buy, excl VAT, in EUR: units on hand times unit cost.'''
+    definition: @sql {{ #SOURCE.stock_value_at_cost_excl_vat_eur }};;
+  }
+  @tag('term')
+  @tag('template:ecommerce@1')
+  dimension is_out_of_stock {
+    label: 'Is out of stock'
+    type: 'truefalse'
+    description: '''
+      True if the count shows no units on hand: 0, or fewer when stock was oversold. False means at least one unit was on hand.
+
+      **Aliases:** Out of stock, Stockout, Sold out
+      **Not the same as:** Dead stock, which is stock that sits unsold.
+    '''
+    definition: @sql {{ #SOURCE.is_out_of_stock }};;
+  }
+}

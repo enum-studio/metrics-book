@@ -1,0 +1,271 @@
+/* Saved views: one row of tabs above the filter bar. On a phone it scrolls
+   sideways on its own, so the page never does. */
+.views-bar {
+  min-inline-size: 0;
+  margin-block-end: var(--space-2);
+}
+
+.views {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-inline-size: 0;
+  /* Room for the 2px focus ring and its 2px offset, which the scroll box
+     would clip; the negative margin keeps the row where it was. */
+  padding: var(--space-1);
+  margin: calc(var(--space-1) * -1);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+
+.views::-webkit-scrollbar {
+  display: none;
+}
+
+.view-group {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+}
+
+.view-tab {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: calc(var(--space-1) * 1.5);
+  max-inline-size: 16rem;
+  block-size: calc(var(--space-8) - 2px);
+  padding-inline: var(--space-3);
+  overflow: hidden;
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  color: var(--mb-ink-secondary);
+  font-size: var(--type-ui);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.view-tab:hover {
+  background: var(--mb-sunken);
+  color: var(--mb-ink);
+}
+
+.view-tab[aria-pressed="true"] {
+  background: var(--mb-sunken);
+  color: var(--mb-ink);
+  border-color: var(--mb-border);
+}
+
+/* The remove control is its own button beside the tab, never on it. Small to
+   look at; on touch its target grows to 44px by padding. */
+.view-del {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  inline-size: var(--space-6);
+  block-size: var(--space-6);
+  border-radius: var(--radius-pill);
+  color: var(--mb-ink-muted);
+  cursor: pointer;
+  opacity: 0;
+}
+
+.view-group:hover .view-del,
+.view-del:focus-visible,
+.view-tab[aria-pressed="true"] + .view-del {
+  opacity: 1;
+}
+
+.view-del:hover {
+  background: var(--mb-border);
+  color: var(--mb-ink);
+}
+
+/* Touch has no hover, so the remove control stays visible there. */
+@media (pointer: coarse) {
+  .view-del {
+    box-sizing: border-box;
+    inline-size: 2.75rem;
+    block-size: 2.75rem;
+    padding: calc((2.75rem - var(--space-6)) / 2);
+    background-clip: content-box;
+    opacity: 1;
+  }
+}
+
+.view-sep {
+  flex: none;
+  inline-size: 1px;
+  block-size: var(--space-4);
+  margin-inline: calc(var(--space-1) * 1.5);
+  background: var(--mb-border);
+}
+
+.view-new {
+  color: var(--mb-accent);
+}
+
+.views-error {
+  margin-block-start: var(--space-1);
+  color: var(--mb-worse);
+  font-size: var(--type-meta);
+}
+
+/* The save form inside its popover or sheet. */
+.view-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+}
+
+.view-field {
+  color: var(--mb-ink-secondary);
+  font-size: var(--type-meta);
+  font-weight: 500;
+}
+
+.view-refusal {
+  color: var(--mb-worse);
+  font-size: var(--type-meta);
+}
+
+.view-note {
+  color: var(--mb-ink-muted);
+  font-size: var(--type-meta);
+}
+
+.view-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding-block-start: var(--space-2);
+  border-block-start: 1px solid var(--mb-border);
+}
+
+@media (max-width: 639px) {
+  .view-form .field {
+    block-size: 2.75rem;
+  }
+
+  .view-foot .button {
+    flex: 1;
+    min-block-size: 3rem;
+  }
+}
+
+/* The freshness pill: when the inputs last loaded and the date the numbers
+   run through. Behind turns it to the warning role, with an icon and words. */
+.fresh {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(var(--space-1) * 1.5);
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  block-size: calc(var(--space-8) - 2px);
+  padding-inline: calc(var(--space-1) * 2.5);
+  border: 1px solid var(--mb-border);
+  border-radius: var(--radius-pill);
+  background: var(--mb-surface);
+  color: var(--mb-ink-secondary);
+  font-size: var(--type-meta);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.fresh:hover {
+  border-color: var(--control-edge-hover);
+}
+
+.fresh > svg {
+  flex: none;
+}
+
+.fresh-text {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fresh-thru {
+  color: var(--mb-ink-muted);
+}
+
+.fresh[data-fresh="behind"] {
+  border-color: color-mix(in srgb, var(--mb-warning) 35%, var(--mb-border));
+  background: var(--mb-warning-soft);
+  color: var(--mb-warning);
+}
+
+.fresh[data-fresh="behind"] .fresh-thru {
+  color: var(--mb-warning);
+}
+
+.src-row .src-when {
+  margin-inline-start: auto;
+  color: var(--mb-ink-muted);
+  font-size: var(--type-meta);
+  white-space: nowrap;
+}
+
+.src-row[data-behind] > svg,
+.src-row[data-behind] .src-when {
+  color: var(--mb-warning);
+}
+
+.pop:has(.src-row) {
+  inline-size: min(22rem, calc(100vw - var(--space-6)));
+}
+
+@media (max-width: 639px) {
+  .pop[data-sheet]:has(.src-row) {
+    inline-size: 100%;
+  }
+}
+
+.views-failed,
+.views-undo > * {
+  flex: none;
+  font-size: var(--type-meta);
+  color: var(--mb-ink-secondary);
+}
+
+.views-failed {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding-inline: var(--space-2);
+}
+
+.views-undo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.views-undo:not(:empty) {
+  margin-block-start: var(--space-1);
+}
+
+.view-link {
+  min-block-size: var(--space-6);
+  padding-inline: var(--space-1);
+  color: var(--mb-accent);
+  font-size: var(--type-meta);
+  font-weight: 500;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+@media (pointer: coarse) {
+  .view-link {
+    min-block-size: 2.75rem;
+    min-inline-size: 2.75rem;
+  }
+}

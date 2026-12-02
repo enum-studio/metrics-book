@@ -1,0 +1,384 @@
+import pg from "pg";
+import { decodeJwt } from "jose";
+import { superuserUrl } from "../../test/database.js";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { afterEach, expect, it } from "vitest";
+import { z } from "zod";
+import {
+  approveLogin,
+  startCliStack,
+  type CliStack,
+  localAccessIdentity,
+  opsTestQuery,
+  credentialState,
+  type CliIdentity,
+} from "../../test/cli/cli-stack.js";
+
+let stack: CliStack | undefined;
+afterEach(async () => {
+  await stack?.close();
+});
+
+it("keeps read login separate, applies audited changes and safely repeats revocation", async () => {
+  stack = await startCliStack({ access: true });
+  const admin = await stack.deviceIdentity("admin");
+  const path = join(admin.home, ".config/mb/credentials.json");
+  const before = await readFile(path);
+  const approval = await approveLogin(
+    stack,
+    "admin",
+    ["login", "--scopes", "access:write", "--json"],
+    admin,
+  );
+  expect(approval.exitCode).toBe(0);
+  expect(await readFile(path)).toEqual(before);
+  const grant = z
+    .record(
+      z.string(),
+      z.object({
+        access_token: z.string(),
+        scope: z.literal("metrics:read access:write"),
+        expires_at: z.number(),
+        refresh_token: z.never().optional(),
+      }),
+    )
+    .parse(
+      JSON.parse(
+        await readFile(
+          join(admin.home, ".config/mb/access-write.json"),
+          "utf8",
+        ),
+      ),
+    );
+  const create = await stack.run(
+    [
+      "access",
+      "invitations",
+      "create",
+      "--email",
+      "invite@example.com",
+      "--provider",
+      "oidc",
+      "--role",
+      "viewer",
+      "--json",
+    ],
+    admin,
+  );
+  expect(create.exitCode).toBe(0);
+  expect(create.document).toMatchObject({
+    applied: true,
+    changed: [],
+    affected_count: 1,
+  });
+  const result = z
+    .object({
+      assignment: z.object({ id: z.string(), revision: z.string() }),
+      delivery: z.literal("manual"),
+      email_sent: z.literal(false),
+    })
+    .parse(create.document?.data);
+  const id = result.assignment.id;
+  const duplicate = await stack.run(
+    [
+      "access",
+      "invitations",
+      "create",
+      "--email",
+      "invite@example.com",
+      "--provider",
+      "oidc",
+      "--role",
+      "viewer",
+      "--json",
+    ],
+    admin,
+  );
+  expect(duplicate.document).toMatchObject({
+    ok: false,
+    refusals: [{ code: "access.assignment_exists" }],
+  });
+  const edit = await stack.run(
+    [
+      "access",
+      "assignments",
+      "edit",
+      id,
+      "--revision",
+      "1",
+      "--role",
+      "sales_viewer",
+      "--json",
+    ],
+    admin,
+  );
+  expect(edit.exitCode).toBe(0);
+  const stale = await stack.run(
+    [
+      "access",
+      "assignments",
+      "edit",
+      id,
+      "--revision",
+      "1",
+      "--role",
+      "viewer",
+      "--json",
+    ],
+    admin,
+  );
+  expect(stale.document).toMatchObject({
+    ok: false,
+    refusals: [{ code: "access.stale_revision" }],
+  });
+  const view = await stack.run(
+    ["access", "invitations", "view", id, "--json"],
+    admin,
+  );
+  expect(view.document).toMatchObject({
+    data: { id, revision: "2", roles: ["sales_viewer"] },
+  });
+  for (const affected_count of [1, 0]) {
+    const revoke = await stack.run(
+      ["access", "invitations", "revoke", id, "--revision", "2", "--json"],
+      admin,
+    );
+    expect(revoke.exitCode).toBe(0);
+    expect(revoke.document).toMatchObject({ applied: true, affected_count });
+  }
+  const output = JSON.stringify([
+    approval,
+    create,
+    duplicate,
+    edit,
+    stale,
+    view,
+  ]);
+  for (const token of Object.values(grant))
+    if (output.includes(token.access_token))
+      throw new Error("CLI exposed a synthetic grant");
+  expect(await readFile(path)).toEqual(before);
+  expect(
+    (await stack.auditRows()).filter((row) => row.action === "access_create"),
+  ).toMatchObject([
+    { via: "cli", principal_kind: "person", decision: "allow" },
+  ]);
+});
+
+it("refuses read, ops-only and service credentials equally for hidden and missing targets", async () => {
+  stack = await startCliStack({ access: true });
+  const read = await stack.deviceIdentity("admin");
+  const service = await stack.apiKey("admin");
+  for (const identity of [read, service]) {
+    for (const person of ["existing", "missing"]) {
+      const reply = await stack.run(
+        ["access", "people", "suspend", person, "--reason", "test", "--json"],
+        identity,
+      );
+      expect(reply.exitCode).toBe(1);
+      expect(reply.document).toMatchObject({
+        ok: false,
+        refusals: [
+          {
+            code:
+              identity === read
+                ? "access.scope_required"
+                : "access.person_required",
+          },
+        ],
+      });
+    }
+  }
+  await approveLogin(
+    stack,
+    "admin",
+    ["login", "--scopes", "ops:write", "--json"],
+    read,
+  );
+  const ops = await stack.run(
+    ["access", "people", "unsuspend", "missing", "--json"],
+    read,
+  );
+  expect(ops.document).toMatchObject({
+    refusals: [{ code: "access.scope_required" }],
+  });
+  const viewer = await stack.deviceIdentity("viewer");
+  await approveLogin(
+    stack,
+    "viewer",
+    ["login", "--scopes", "access:write", "--json"],
+    viewer,
+  );
+  const denied = await stack.run(
+    ["access", "assignments", "list", "--json"],
+    viewer,
+  );
+  expect(denied.exitCode).toBe(1);
+  expect(denied.document).not.toHaveProperty("data");
+});
+
+it("stages local bootstrap once and recovers only initialized state without removing anchors", async () => {
+  stack = await startCliStack({ access: true });
+  const operator = await localAccessIdentity(stack);
+  const recovery = [
+    "access",
+    "recover-admin",
+    "--email",
+    "recover@example.com",
+    "--provider",
+    "dev",
+    "--reason",
+    "Authorized recovery",
+    "--json",
+  ];
+  expect((await stack.run(recovery, operator)).document).toMatchObject({
+    ok: false,
+    refusals: [{ code: "access.recovery_local_only" }],
+  });
+  const bootstrap = [
+    "access",
+    "bootstrap",
+    "--email",
+    "first@example.com",
+    "--provider",
+    "dev",
+    "--json",
+  ];
+  const starts = await Promise.all([
+    stack.run(bootstrap, operator),
+    stack.run(bootstrap, operator),
+  ]);
+  expect(starts.map((result) => result.exitCode).sort()).toEqual([0, 1]);
+  const staged = starts.find((result) => result.exitCode === 0);
+  expect(staged?.document).toMatchObject({
+    applied: true,
+    affected_count: 1,
+    state: "pending",
+  });
+  const source = operator.environment.MIGRATOR_DATABASE_URL;
+  if (!source) throw new Error("Local test fixture has no connection");
+  const databaseUrl = new URL(superuserUrl());
+  databaseUrl.pathname = new URL(source).pathname;
+  const database = new pg.Client({ connectionString: databaseUrl.href });
+  await database.connect();
+  try {
+    await database.query("set role access_owner");
+    await database.query(
+      "update access_assignment set created_at=now()-interval '8 days',expires_at=now()-interval '1 day' where state='pending' and claim_kind='local'",
+    );
+  } finally {
+    await database.end();
+  }
+  const replacement = await stack.run(bootstrap, operator);
+  expect(replacement.document).toMatchObject({
+    applied: true,
+    affected_count: 2,
+  });
+  const admin = await stack.deviceIdentity("admin");
+  const before = await stack.run(
+    ["access", "assignments", "list", "--json"],
+    admin,
+  );
+  expect((await stack.run(bootstrap, operator)).exitCode).toBe(1);
+  const recovered = await stack.run(recovery, operator);
+  expect(recovered.exitCode).toBe(0);
+  expect(recovered.document).toMatchObject({
+    applied: true,
+    affected_count: 1,
+    state: "pending",
+  });
+  const after = await stack.run(
+    ["access", "assignments", "list", "--json"],
+    admin,
+  );
+  const assignments = z.object({
+    assignments: z.array(
+      z.object({
+        id: z.string(),
+        state: z.string(),
+        roles: z.array(z.string()),
+      }),
+    ),
+  });
+  const previous = assignments.parse(before.document?.data).assignments;
+  const current = assignments.parse(after.document?.data).assignments;
+  expect(current.length).toBe(previous.length + 1);
+  expect(current).toEqual(expect.arrayContaining(previous));
+  expect(
+    current.filter(
+      (row) => row.state === "active" && row.roles.includes("admin"),
+    ),
+  ).toHaveLength(1);
+});
+
+it("refuses CLI self suspension and suspension of the last other direct admin without a ban", async () => {
+  const current = await startCliStack({ access: true });
+  stack = current;
+  const admin = await current.deviceIdentity("admin");
+  const login = ["login", "--scopes", "access:write", "--json"];
+  expect((await approveLogin(current, "admin", login, admin)).exitCode).toBe(0);
+  const signedInEmail = async (identity: CliIdentity) => {
+    const stored = z
+      .object({
+        logins: z.record(z.string(), z.object({ access_token: z.string() })),
+      })
+      .parse(await credentialState(identity));
+    const token = stored.logins[current.baseUrl]?.access_token;
+    if (token === undefined)
+      throw new Error("Fixture identity has no read login");
+    const { sub } = z.object({ sub: z.string() }).parse(decodeJwt(token));
+    const person = await opsTestQuery(
+      current,
+      'select email from "user" where id=$1',
+      [sub],
+    );
+    return z.object({ email: z.string() }).parse(person.rows[0]).email;
+  };
+  const people = await opsTestQuery(
+    current,
+    'select id,email from "user" where email=$1',
+    [await signedInEmail(admin)],
+  );
+  const actor = z
+    .object({ id: z.string(), email: z.string() })
+    .parse(people.rows[0]);
+  const refuse = async (id: string, code: string) => {
+    const reply = await current.run(
+      ["access", "people", "suspend", id, "--reason", "Guard test", "--json"],
+      admin,
+    );
+    expect(reply.exitCode).toBe(1);
+    expect(reply.document).toMatchObject({ ok: false, refusals: [{ code }] });
+    const persisted = await opsTestQuery(
+      current,
+      'select banned,ban_reason from "user" where id=$1',
+      [id],
+    );
+    expect(persisted.rows).toEqual([{ banned: false, ban_reason: null }]);
+  };
+  const otherAdmin = await current.deviceIdentity("admin");
+  await refuse(actor.id, "access.self_suspend");
+  await opsTestQuery(
+    current,
+    "insert into access_assignment(domain,provider,roles,created_by) values($1,'dev','{admin}','fixture domain admin')",
+    [actor.email.split("@")[1]],
+  );
+  await opsTestQuery(
+    current,
+    'update "user" set domain_verified=true where id=$1',
+    [actor.id],
+  );
+  await opsTestQuery(
+    current,
+    "update access_assignment set roles='{viewer}' where accepted_user_id=$1",
+    [actor.id],
+  );
+  const others = await opsTestQuery(
+    current,
+    'select id from "user" where email=$1',
+    [await signedInEmail(otherAdmin)],
+  );
+  const other = z.object({ id: z.string() }).parse(others.rows[0]);
+  await refuse(other.id, "access.last_admin");
+});

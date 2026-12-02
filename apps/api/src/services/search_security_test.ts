@@ -1,0 +1,423 @@
+import { createReportService } from "./reports.js";
+import pg from "pg";
+import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createAuditLog } from "../audit/audit-log.js";
+import { createAuthorizer } from "../access/authorize.js";
+import type { Principal } from "../access/principal.js";
+import { cerbosUrl, roleUrl } from "../../test/database.js";
+import {
+  person,
+  seedCatalog,
+  type Fixture,
+} from "../../test/catalog-fixture.js";
+import { createRateLimiter } from "./rate-limit.js";
+import { createSearchService } from "./search.js";
+import { SEARCH_SQL } from "./search.js";
+import { VISIBLE } from "./lineage.js";
+import { fakeEmbedder } from "../../test/fake-embedder.js";
+
+const migrator = new pg.Pool({ connectionString: roleUrl("migrator") });
+const api = new pg.Pool({ connectionString: roleUrl("api_rw") });
+const auditPool = new pg.Pool({ connectionString: roleUrl("audit_writer") });
+let fixture: Fixture;
+const principals: string[] = [];
+beforeEach(async () => {
+  fixture = await seedCatalog(migrator);
+});
+afterEach(async () => fixture.remove());
+afterAll(async () => {
+  await migrator.query(
+    "delete from audit_event where principal_id = any($1::text[])",
+    [principals],
+  );
+  await migrator.query(
+    "delete from query_rate where principal_id = any($1::text[])",
+    [principals],
+  );
+  await Promise.all([migrator.end(), api.end(), auditPool.end()]);
+});
+
+const ROLES: [string[], ("sales" | "eu" | "finance")[]][] = [
+  [["viewer"], ["sales", "eu"]],
+  [["sales_viewer"], ["sales", "eu"]],
+  [["finance_viewer"], ["finance"]],
+  [["admin"], ["sales", "eu", "finance"]],
+  [["unassigned"], []],
+  [[], []],
+];
+
+describe("search applies authorization in the SQL result", () => {
+  it("holds the catalog's exact VISIBLE literal in search", () => {
+    expect(VISIBLE).toBe(
+      "((datasets && $1::text[] or (kind = 'term' and datasets = '{}') or id like 'template:%') and (kind not in ('metric', 'dataset', 'relationship') or dataset = any($1::text[]) or id like 'template:%'))",
+    );
+    expect(SEARCH_SQL).toContain(VISIBLE);
+    expect(SEARCH_SQL).not.toContain("<@");
+  });
+
+  it.each(ROLES)(
+    "roles %j get identical hybrid answers with hidden nodes present or absent",
+    async (roles, visible) => {
+      const principal = person(roles, "search-security-");
+      principals.push(principal.id);
+      const authorizer = createAuthorizer(cerbosUrl());
+      const reportPaths = [
+        fixture.id.salesReport.slice(7),
+        fixture.id.financeReport.slice(7),
+      ];
+      const reportDecisions = await authorizer.authorize(
+        principal,
+        "view",
+        reportPaths.map((id) => ({
+          id,
+          kind: "report",
+          attr: { audience: ["finance_viewer"] },
+        })),
+      );
+      const service = createSearchService({
+        pool: {
+          connect: () => fixture.pool.connect(),
+          query: api.query.bind(api),
+        },
+        authorizer,
+        catalog: fixture.datasetCatalog,
+        reports: {
+          names: () => reportPaths,
+          attributes: () => Promise.resolve({ audience: ["finance_viewer"] }),
+        },
+        audit: createAuditLog(auditPool, api),
+        limiter: createRateLimiter(api, { limit: 1000, windowSeconds: 86400 }),
+        embedder: fakeEmbedder(),
+      });
+      const vector = JSON.stringify([1, ...Array<number>(1535).fill(0)]);
+      await fixture.db.query(
+        "update catalog_node set search_text = 'visibilityword', embedding = $2::vector, embedding_model = 'text-embedding-3-large', embedding_hash = repeat('a', 64) where id = any($1::text[])",
+        [Object.values(fixture.id), vector],
+      );
+      await fixture.db.query(
+        "update catalog_node set datasets = datasets || $2::text[] where id = $1",
+        [fixture.id.margin, [fixture.sales]],
+      );
+      const { rows: nodes } = await fixture.db.query<{
+        id: string;
+        kind: string;
+        datasets: string[];
+        dataset: string | null;
+      }>(
+        "select id, kind, datasets, dataset from catalog_node where id = any($1::text[])",
+        [Object.values(fixture.id)],
+      );
+      const allowedDatasets = visible.map((name) => fixture[name]);
+      const hidden = nodes
+        .filter((node) => {
+          if (node.id.startsWith("template:")) return false;
+          const accessible =
+            (node.kind === "term" && node.datasets.length === 0) ||
+            node.datasets.some((dataset) => allowedDatasets.includes(dataset));
+          const owner =
+            !["metric", "dataset"].includes(node.kind) ||
+            (node.dataset !== null && allowedDatasets.includes(node.dataset));
+          const report =
+            node.kind !== "report" ||
+            reportDecisions[reportPaths.indexOf(node.id.slice(7))] === true;
+          return !accessible || !owner || !report;
+        })
+        .map((node) => node.id);
+      const queries = [
+        "visibilityword",
+        fixture.id.margin,
+        fixture.id.unused,
+        fixture.id.salesReport,
+      ];
+      for (const query of queries) {
+        const input = { query, include_templates: true, limit: 5 };
+        const before = await service.search(principal, input);
+        expect(before.mode).toBe("hybrid");
+        expect(before).toHaveProperty("truncated", expect.any(Boolean));
+        expect(before.anchors.some((hit) => hidden.includes(hit.id))).toBe(
+          false,
+        );
+        const all = await service.search(principal, { ...input, limit: 50 });
+        expect(all.anchors.some((hit) => hidden.includes(hit.id))).toBe(false);
+        await fixture.db.query("savepoint hidden_nodes");
+        try {
+          await fixture.db.query(
+            "delete from catalog_node where id = any($1::text[])",
+            [hidden],
+          );
+          expect(await service.search(principal, input)).toEqual(before);
+          expect(
+            await service.search(principal, { ...input, limit: 50 }),
+          ).toEqual(all);
+        } finally {
+          await fixture.db.query("rollback to savepoint hidden_nodes");
+        }
+        expect(await service.search(principal, input)).toEqual(before);
+        expect(
+          await service.search(principal, { ...input, limit: 50 }),
+        ).toEqual(all);
+      }
+    },
+  );
+
+  it("does not let hidden, orphan, denied-report or unsearchable embeddings change words mode", async () => {
+    const principal = person(["viewer"], "search-security-");
+    principals.push(principal.id);
+    const service = createSearchService({
+      pool: {
+        connect: () => fixture.pool.connect(),
+        query: api.query.bind(api),
+      },
+      authorizer: createAuthorizer(cerbosUrl()),
+      catalog: fixture.datasetCatalog,
+      reports: {
+        names: () => [fixture.id.salesReport.slice(7)],
+        attributes: () => Promise.resolve({ audience: ["finance_viewer"] }),
+      },
+      audit: createAuditLog(auditPool, api),
+      limiter: createRateLimiter(api, { limit: 1000, windowSeconds: 86400 }),
+      embedder: fakeEmbedder(),
+    });
+    await fixture.db.query(
+      "update catalog_node set attrs = attrs || '{\"searchable\": false}'::jsonb where id = $1",
+      [fixture.id.euSales],
+    );
+    const input = { query: fixture.id.netSales, limit: 50 };
+    const before = await service.search(principal, input);
+    expect(before.mode).toBe("words");
+    expect(before.notice).toMatch(/documents.*not embedded/i);
+    await fixture.db.query(
+      "update catalog_node set embedding = $2::vector, embedding_model = 'text-embedding-3-large', embedding_hash = repeat('a', 64) where id = any($1::text[])",
+      [
+        [
+          fixture.id.margin,
+          fixture.id.unused,
+          fixture.id.salesReport,
+          fixture.id.euSales,
+        ],
+        JSON.stringify([1, ...Array<number>(1535).fill(0)]),
+      ],
+    );
+    expect(await service.search(principal, input)).toEqual(before);
+  });
+
+  it.each(ROLES)(
+    "roles %j cannot find a hidden metric by exact id",
+    async (roles, visible) => {
+      const principal: Principal = person(roles, "search-security-");
+      principals.push(principal.id);
+      await fixture.db.query(
+        "update catalog_node set search_text = case when id = $1 then 'margin cost' when id = $2 then 'margin report' when id = $3 then 'fct_finance' when id = $4 then 'cost' else search_text end where id = any($5::text[])",
+        [
+          fixture.id.margin,
+          fixture.id.financeReport,
+          fixture.id.martFinance,
+          fixture.id.cost,
+          [
+            fixture.id.margin,
+            fixture.id.financeReport,
+            fixture.id.martFinance,
+            fixture.id.cost,
+          ],
+        ],
+      );
+      const service = createSearchService({
+        pool: {
+          connect: () => fixture.pool.connect(),
+          query: api.query.bind(api),
+        },
+        authorizer: createAuthorizer(cerbosUrl()),
+        catalog: fixture.datasetCatalog,
+        reports: {
+          names: () => [
+            fixture.id.salesReport.slice(7),
+            fixture.id.financeReport.slice(7),
+          ],
+          attributes: (path) =>
+            Promise.resolve({
+              audience: [
+                path.includes("finance") ? "finance_viewer" : "viewer",
+              ],
+            }),
+        },
+        audit: createAuditLog(auditPool, api),
+        limiter: createRateLimiter(api, { limit: 1000, windowSeconds: 86400 }),
+        embedder: null,
+      });
+      for (const query of [
+        fixture.id.margin,
+        "margin",
+        "fct_finance",
+        "cost",
+      ]) {
+        const result = await service.search(principal, {
+          query,
+          include_templates: true,
+        });
+        if (
+          visible.includes("finance") &&
+          (query === fixture.id.margin || query === "margin")
+        )
+          expect(
+            result.anchors.some((hit) => hit.id === fixture.id.margin),
+          ).toBe(true);
+        if (query === "margin" && visible.includes("finance"))
+          expect(
+            result.anchors.some((hit) => hit.id === fixture.id.financeReport),
+          ).toBe(true);
+        if (!visible.includes("finance")) {
+          expect(
+            result.anchors.some((hit) => hit.id === fixture.id.margin),
+          ).toBe(false);
+          expect(
+            result.anchors.some((hit) => hit.id === fixture.id.financeReport),
+          ).toBe(false);
+          expect(
+            result.anchors.some((hit) => hit.id === fixture.id.martFinance),
+          ).toBe(false);
+          expect(result.anchors.some((hit) => hit.id === fixture.id.cost)).toBe(
+            false,
+          );
+        }
+        expect(result.anchors.some((hit) => hit.id === fixture.id.unused)).toBe(
+          false,
+        );
+      }
+    },
+  );
+});
+
+it.each(["viewer", "sales_viewer"])(
+  "filters report hits and counts by view for %s",
+  async (role) => {
+    const principal = person([role], "search-security-");
+    principals.push(principal.id);
+    const service = createSearchService({
+      pool: { ...fixture.pool, query: api.query.bind(api) },
+      authorizer: createAuthorizer(cerbosUrl()),
+      catalog: fixture.datasetCatalog,
+      reports: {
+        names: () => [fixture.id.salesReport.slice(7)],
+        attributes: () => Promise.resolve({ audience: ["viewer"] }),
+      },
+      audit: createAuditLog(auditPool, api),
+      limiter: createRateLimiter(api, { limit: 1000, windowSeconds: 86400 }),
+      embedder: null,
+    });
+    const input = {
+      query: fixture.id.salesReport,
+      kinds: ["report"],
+      limit: 1,
+    };
+    const present = await service.search(principal, input);
+    expect(present.anchors.map((node) => node.id)).toEqual(
+      role === "viewer" ? [fixture.id.salesReport] : [],
+    );
+    expect(present.truncated).toBe(false);
+    if (role === "sales_viewer") {
+      await fixture.db.query("savepoint denied_report");
+      await fixture.db.query("delete from catalog_node where id = $1", [
+        fixture.id.salesReport,
+      ]);
+      try {
+        expect(await service.search(principal, input)).toEqual(present);
+      } finally {
+        await fixture.db.query("rollback to savepoint denied_report");
+      }
+    }
+  },
+);
+
+it("filters by labels without finding a hidden labelled node, and refuses a malformed filter", async () => {
+  const principal = person(["sales_viewer"], "search-security-");
+  principals.push(principal.id);
+  const service = createSearchService({
+    pool: {
+      connect: () => fixture.pool.connect(),
+      query: api.query.bind(api),
+    },
+    authorizer: createAuthorizer(cerbosUrl()),
+    catalog: fixture.datasetCatalog,
+    reports: {
+      names: () => [],
+      attributes: () => Promise.resolve({ audience: ["finance_viewer"] }),
+    },
+    audit: createAuditLog(auditPool, api),
+    limiter: createRateLimiter(api, { limit: 1000, windowSeconds: 86400 }),
+    embedder: fakeEmbedder(),
+  });
+  const label = `l${fixture.prefix}`;
+  await fixture.db.query(
+    `update catalog_node set attrs = attrs || jsonb_build_object('labels', jsonb_build_array($2::text))
+      where id = any($1::text[])`,
+    [[fixture.id.netSales, fixture.id.margin], label],
+  );
+  for (const query of [fixture.id.netSales, fixture.id.margin]) {
+    const found = await service.search(principal, {
+      query,
+      limit: 50,
+      labels: [label],
+    });
+    expect(found.anchors.map((hit) => hit.id)).toEqual(
+      query === fixture.id.netSales ? [fixture.id.netSales] : [],
+    );
+    expect(
+      (
+        await service.search(principal, {
+          query,
+          limit: 50,
+          labels: ["no_such_label"],
+        })
+      ).anchors,
+    ).toEqual([]);
+  }
+  for (const labels of [[], ["Not A Label"], Array(21).fill("a")])
+    await expect(
+      service.search(principal, { query: "sales", labels }),
+    ).rejects.toMatchObject({ code: "invalid_labels", status: 400 });
+});
+
+it("fails closed when report Cerbos is unavailable despite visible datasets", async () => {
+  const principal = person(["viewer"], "search-security-");
+  principals.push(principal.id);
+  const path = fixture.id.salesReport.slice(7);
+  const audit = createAuditLog(auditPool, api);
+  const reports = createReportService({
+    pool: fixture.pool,
+    reports: new Map([
+      [
+        path,
+        {
+          path,
+          label: "Sales",
+          description: "Report.",
+          icon: null,
+          tags: [],
+          endorsed: false,
+          og_image: null,
+          audience: ["viewer"],
+          owner: "test",
+          template: null,
+          datasets: [fixture.sales],
+          metrics: [],
+        },
+      ],
+    ]),
+    catalog: fixture.datasetCatalog,
+    authorizer: createAuthorizer(new URL("http://127.0.0.1:1")),
+    audit,
+    projectRoot: process.cwd(),
+  });
+  const service = createSearchService({
+    pool: { ...fixture.pool, query: api.query.bind(api) },
+    authorizer: createAuthorizer(cerbosUrl()),
+    catalog: fixture.datasetCatalog,
+    reports,
+    audit,
+    limiter: createRateLimiter(api),
+    embedder: null,
+  });
+  await expect(
+    service.search(principal, { query: fixture.id.salesReport }),
+  ).rejects.toMatchObject({ status: 503, code: "unavailable" });
+});

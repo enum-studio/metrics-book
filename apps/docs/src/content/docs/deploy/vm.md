@@ -1,0 +1,353 @@
+---
+title: A VM with Docker Compose
+description: Build from source, supply secrets, start the stack and put Caddy in front of the api.
+---
+
+Run the full stack on one Linux VM with Docker Engine 28 or newer and Caddy for TLS.
+Compose preserves the internal networks, database roles, read-only roots and dropped capabilities in the security model.
+Use persistent local storage and keep backups off the VM.
+This guide uses source builds until the first public release. The release workflow already builds the images, CLI wheel and versioned docs; see [Upgrading versions](/docs/guides/upgrading/).
+The operator runs every step on a production host or in a production account. The agent prepares the project and its pull request, then checks production read-only.
+
+## 1. <span id="step-1"></span> Operator: Prepare the VM and project
+
+Complete [the shared preparation](/docs/deploy/#prepare-a-project) on the VM, including secrets, sign-in and the local image build.
+Point your domain's DNS records at the VM.
+Allow inbound 80 and 443 for Caddy, and restrict SSH to your administration network.
+Leave the api bound to `127.0.0.1:3000`; publish no database, Cerbos or anfra port.
+Expect Docker's Server version to be at least 28; an older engine refuses the Cerbos image mount.
+Keep crash handlers away from every container's memory and secrets: run `sudo systemctl disable --now apport.service`, put `kernel.core_pattern = core` and `fs.suid_dumpable = 0` in `/etc/sysctl.d/90-metrics-book.conf`, then run `sudo sysctl --system`.
+Apport rewrites `kernel.core_pattern` at every boot while it is enabled. `mb verify` refuses a host whose pattern starts with `|` or `@` with `verify.host_crash_dumps`.
+
+## 2. <span id="step-2"></span> Operator: Select all four images
+
+In the project directory, set the non-secret deployment variables.
+Replace the example origin with your domain.
+
+```bash
+export COMPOSE_PROJECT_NAME=acme_metrics
+export MB_API_IMAGE="acme_metrics-api:$(git rev-parse HEAD)"
+export MB_JOBS_IMAGE="acme_metrics-jobs:$(git rev-parse HEAD)"
+export MB_ANFRA_IMAGE="acme_metrics-anfra:$(git rev-parse HEAD)"
+export MB_CERBOS_IMAGE="acme_metrics-cerbos:$(git rev-parse HEAD)"
+export PUBLIC_BASE_URL=https://metrics.example.com
+```
+
+Expect these tags to match `mb build`'s `images` exactly.
+A missing `MB_*_IMAGE` stops Compose before it starts a container.
+
+## 3. <span id="step-3"></span> Operator: Place sops keys or map environment names
+
+For sops, have the operator transfer each container's key to `/etc/metrics-book/age/<container>.key` on the VM, mode 0400.
+Keep the operator key off the VM.
+The api key must be readable by uid 10001; jobs and serve_init use uid 1001, and anfra uses uid 1000.
+Have the operator check ownership and permissions without opening a key.
+Add the four lines `mb secrets init` prints to the host file `/etc/metrics-book/acme.env`, one per container, such as `JOBS_AGE_KEY_FILE=/etc/metrics-book/age/jobs.key`.
+`compose.yml` mounts each key read-only at `/run/secrets/age.key` in its own container and no other; write no key mount by hand.
+The entrypoint decrypts only its own encrypted file into its process environment.
+Under sops nothing writes `/etc/metrics-book/acme.override.yml`; create it as `services: {}` so the start command finds it.
+
+For env, use the override written by `mb secrets provision --compose-override` in shared preparation.
+Provisioning rewrites that file on every run; keep operator-added mappings in a second file, `/etc/metrics-book/acme.local.override.yml`.
+Map remaining project and sign-in names only to the services `mb secrets list` names.
+For every provider, put these names-only mappings in `/etc/metrics-book/acme.local.override.yml`, alongside any extra mappings:
+
+```yaml
+services:
+  api:
+    environment:
+      VICTORIAMETRICS_PASSWORD: ${API_VICTORIAMETRICS_PASSWORD:-}
+  jobs:
+    environment:
+      VICTORIAMETRICS_PASSWORD: ${JOBS_VICTORIAMETRICS_PASSWORD:-}
+```
+
+These repeat env provisioning's service-qualified names.
+For sops and Infisical, an absent host mapping becomes empty before the entrypoint loads its provider values.
+Both providers preserve inherited names absent from their files or folders, so an implicit mapping would retain `prep`'s placeholder.
+Compose merges it last, and provisioning leaves it alone.
+Keep both overrides outside the project: `mb check` refuses an override beside `compose.yml`.
+
+Use the host file and both overrides for every Compose invocation below:
+
+```bash
+dc() { docker compose --project-name acme_metrics --env-file /etc/metrics-book/acme.env -f compose.yml -f /etc/metrics-book/acme.override.yml -f /etc/metrics-book/acme.local.override.yml "$@"; }
+prep() { VICTORIAMETRICS_PASSWORD=configuration-only VICTORIAMETRICS_ADMIN_KEY=configuration-only dc "$@"; }
+```
+
+Compose interpolates the monitoring profile even while it is inactive.
+`prep` supplies non-secret placeholders for configuration, stopped store creation and the explicitly named core services below.
+Never use it to start VictoriaMetrics or vmalert.
+Before starting api or jobs, supply the real VICTORIAMETRICS_PASSWORD in each service's provider scope.
+The explicit mappings above keep the interpolation placeholder out of api and jobs, including when the provider omits this optional name.
+Their entrypoints load it from sops or Infisical; under env, provisioning supplies the service-qualified host names.
+After loading the provider, the entrypoint refuses the setup placeholder with `monitoring.password_placeholder` before api or jobs can start.
+Set VICTORIAMETRICS_PASSWORD in that service's provider scope and restart it; the override mappings remain a second layer.
+The native monitors receive their own credentials later.
+
+Under Infisical, create `/etc/metrics-book/acme.override.yml` as `services: {}` and keep the mappings above in the local override.
+Provision the Postgres host password file manually with the names in `mb secrets list`; `mb secrets provision` refuses Infisical.
+Start each internal service with `mb secrets start --container serve_init --json` and then `mb secrets start --container anfra --json`, after Postgres is healthy in step 5.
+The first command waits for serve_init to finish; anfra refuses unless it exited 0 on the selected jobs image.
+Supply each service's own universal-auth identity through the operator's trusted host environment, scoped to its folder in one environment only.
+Do not reuse an identity across environments.
+Set MB_INFISICAL_DOMAIN as a literal in reviewed host configuration outside the project for every mb Infisical command and image build.
+Never derive it from the checkout. A missing value or mismatch with stack.yml refuses before authentication.
+From the operator's workstation, run `mb secrets check --json` first; remove every reported undeclared name from its Infisical folder.
+The reviewed launcher authenticates once, checks one folder snapshot and injects that snapshot through a core-owned model of the selected service.
+Use it for native monitors too; their runtime uses immutable read-only volumes.
+A project Compose up must never recreate these Infisical services.
+It refuses missing or empty required credentials before Docker. It starts no dependencies. A monitor's credentials come from its own Infisical folder, never from the host environment. `--dry-run` reports the selected container and project without provider or Docker calls.
+It uses `stack.yml`'s name as the Compose project name; use that same name for the rest of the stack.
+It ignores project `.env` and Compose overrides. Only PATH, HOME, Docker connection settings, MB_ANFRA_IMAGE, MB_JOBS_IMAGE and LOG_LEVEL reach Compose from the trusted host environment.
+Two services accept more host settings. Restore also takes BACKUP_PATH, BACKUP_URI, RESTORE_DISK_FLOOR_BYTES, RESTORE_DATA_CEILING_BYTES and RESTORE_TIMEOUT_SECONDS.
+Alertmanager also takes ALERT_RECEIVER, and mb itself reads MB_ALERT_SMARTHOST (below) before launching it.
+The internal entrypoints fetch nothing and hold no identity. Do not launch them through a bare provider run.
+Infisical email launches also require MB_ALERT_SMARTHOST as a reviewed literal outside the project,
+exactly matching alert_email_smarthost. Never derive it from the checkout.
+
+## 4. <span id="step-4"></span> Operator: Supply Postgres first-start passwords
+
+Use the host file that `mb secrets provision` wrote, including with sops.
+The command reports every generated or kept role password name; there is no password list to maintain by hand.
+Expect initialization to create the app and warehouse databases, their separate roles and pgvector.
+Initialization runs only on an empty `pgdata`; provisioning again does not rotate a live database.
+Preserve a failed volume for diagnosis rather than deleting an existing database.
+
+## 5. <span id="step-5"></span> Operator: Start Postgres and Cerbos, then set the proxy trust
+
+Run from the project directory in the operator's configured launcher.
+`--quiet` validates without printing resolved secrets.
+
+```bash
+prep config --quiet
+prep up -d postgres cerbos
+prep ps --all
+prep create api
+docker network inspect acme_metrics_edge --format '{{(index .IPAM.Config 0).Gateway}}'
+```
+
+Expect Postgres and Cerbos to become healthy.
+A bind error means `.metrics_book/stack/` is missing; deploy the complete project checkout, including managed files.
+The gateway output is a candidate source address for host Caddy's connection through Docker's published port.
+Set `TRUSTED_PROXIES` to the actual proxy peer IP or narrow CIDR seen by the api, using the gateway only if it is that peer.
+Export `TRUSTED_PROXIES` in the same launcher before starting api.
+Never trust `0.0.0.0/0` or `::/0`.
+Production api startup refuses an empty or invalid `TRUSTED_PROXIES`.
+If client-address checks see the proxy instead of the client, verify the peer and forwarded headers before granting access.
+
+## 6. <span id="step-6"></span> Operator: Start the stack and run the first data chain
+
+Before starting jobs, create its backup directory:
+
+```bash
+export BACKUP_PATH=/var/lib/metrics-book/backups/acme_metrics
+sudo install -d -o 1001 -g 1000 -m 0700 "$BACKUP_PATH"
+```
+
+Jobs writes as uid 1001. Compose uses `create_host_path: false` and will not create this directory.
+Arrange [off-machine encrypted backups](https://github.com/enum-studio/metrics-book/blob/main/docs/operations/backup-offsite.md) before business data.
+
+For env and sops, the reviewed host launcher must also supply restore's four credential names listed by `mb secrets list`.
+Restore has no decrypting entrypoint.
+For Infisical, after the two reviewed internal starts, use `prep up -d --no-deps --wait --wait-timeout 180 api jobs restore_sandbox` in place of the first command below, then run `mb secrets start --container restore --json` with restore's own host identity.
+Keep later starts scoped the same way so Compose preserves the internal services' injected environments.
+
+```bash
+prep up -d --wait --wait-timeout 180 api jobs anfra restore restore_sandbox
+prep ps --all
+prep exec jobs with_secrets.sh jobs -- mbr run chain --trigger deploy
+```
+
+Expect `serve_init` to finish with exit 0, api and anfra to become healthy, and jobs to stay running.
+`serve_init` is a one-shot container; `Exited (0)` is success.
+Anfra waits for it to succeed.
+The entrypoint supplies secrets to this new process, including under sops; a plain `exec jobs mbr` would miss them.
+Under sops or Infisical, a plain `docker compose exec` in api or jobs can see the container's `configuration-only` placeholder while the main process has the real value, so use `with_secrets.sh`.
+The chain exits 0 after load, transform, tests, publish and catalog work.
+Exit 1 means the chain failed; exit 75 means it could not acquire the build lock, so retry after the scheduled run finishes.
+Do not treat an empty warehouse or a merely running worker as a passed data check.
+
+## 7. <span id="step-7"></span> Operator: Put Caddy in front
+
+Install Caddy as a host service with [its installation instructions](https://caddyserver.com/docs/install).
+Replace `/etc/caddy/Caddyfile` with your domain and the api upstream:
+
+```text
+metrics.example.com {
+    reverse_proxy 127.0.0.1:3000
+}
+```
+
+```bash
+sudo caddy validate --config /etc/caddy/Caddyfile
+sudo systemctl reload caddy
+curl --fail --silent --show-error https://metrics.example.com/health
+```
+
+Expect HTTP 200 and a valid certificate for your domain.
+Caddy [obtains TLS certificates](https://caddyserver.com/docs/quick-starts/reverse-proxy) when DNS and ports 80/443 reach it.
+A certificate error points to DNS or TLS setup; HTTP 502 means Caddy cannot reach the api.
+`/health` checks Postgres; it does not prove a data query works.
+
+## 8. <span id="step-8"></span> Operator: Bootstrap the first admin and check a governed answer
+
+After the stack is healthy and migrations have completed, the operator stages the first admin.
+Postgres publishes no port on the VM, so run bootstrap inside the jobs container, which reaches it on the data network.
+In the operator's trusted launch environment, put the migrator login in `MIGRATOR_DATABASE_URL`; under env it is `API_MIGRATOR_DATABASE_URL` in the host file.
+`-e` with a name alone passes it through without putting the value on the command line:
+
+```bash
+dc exec -e MIGRATOR_DATABASE_URL jobs mb access bootstrap --email admin@example.com --provider google --json
+```
+
+Use the intended admin address and the configured provider ID (`google`, `microsoft` or your `OIDC_PROVIDER_ID`).
+The command takes no `--url`, issues no session and stages a claim that expires after seven days.
+See [first-admin setup](/docs/deploy/#bootstrap-first-admin) for initialization and recovery behavior.
+Agents do not run production bootstrap or receive the operator credential.
+
+The named admin then signs in through that provider from their own terminal and runs a sample-template query.
+Verified sign-in activates the pending claim. Later agent checks use read-only credentials.
+
+```bash
+mb login --url https://metrics.example.com --web --json
+mb auth status --url https://metrics.example.com --json
+mb query --url https://metrics.example.com --dataset ecommerce_sales --aql 'explore { measures { total_net_sales_excl_vat } }' --json
+```
+
+Expect device approval, a valid credential and a successful query with rows.
+A 401 means the credential is missing or invalid; a 403 at sign-in can mean no assignment matched.
+A query refusal can mean your roles lack access; check the committed policies before changing them.
+A warehouse or semantic error after a successful login means the data chain or serving setup needs attention.
+Save this sample result for comparison, then configure your own sources through reviewed project changes.
+Arrange off-machine database and marts backups before loading business data.
+
+## Monitoring on the host
+
+The operator installs a locally built wheel into root-owned paths before running mb as root.
+The mb executable, its interpreter and package tree, and the uv used to install it must be writable only by root.
+Build the wheel from the reviewed core with `uv build --package metrics-book --wheel`.
+In the operator's root shell, use root-owned uv and Python to install that local wheel:
+
+```bash
+export UV_TOOL_DIR=/opt/metrics-book/mb-tool
+export UV_TOOL_BIN_DIR=/opt/metrics-book/bin
+uv tool install --python 3.13 /absolute/path/to/metrics_book-0.1.0-py3-none-any.whl
+```
+
+Use the wheel's actual path and version. The mb interpreter needs Python 3.13; the host proof scripts need system Python 3.11 or newer.
+Published wheels are not available yet. Return to the deployment shell for the steps below.
+The installer copies the wheel's collector, proof scripts and `prepare_store.py` into `/opt/metrics-book/host-metrics/`.
+Never run a project's copy of these scripts on the host.
+
+```bash
+sudo /opt/metrics-book/bin/mb host-metrics install --project-name acme_metrics --textfiles /var/lib/metrics-book/textfiles/acme_metrics --json
+export MB_TEXTFILES_PATH=/var/lib/metrics-book/textfiles/acme_metrics
+/opt/metrics-book/bin/mb fmt
+prep --profile restarts_only create victoriametrics gatus
+sudo python3 -I /opt/metrics-book/host-metrics/prepare_store.py "$(prep ps --all --quiet --no-trunc victoriametrics)" victoriametrics
+sudo python3 -I /opt/metrics-book/host-metrics/prepare_store.py "$(prep ps --all --quiet --no-trunc gatus)" gatus
+```
+
+`/opt/metrics-book/bin/mb fmt` intentionally rewrites the production checkout with every formatter, including the monitoring renderer.
+Run it as the deployment user and review its changes before creating the store containers.
+The executable, interpreter and package tree are the root-owned installation above.
+Use the `prep` helper from step 3 for store creation and inspection.
+Under Infisical, monitoring credentials belong in each service's own folder, and `mb secrets provision` refuses that provider.
+The commands create stopped containers that prepare only the persistent stores. They must not be started under Infisical.
+A placeholder cannot reach a running monitor: `create` never starts anything, and `mb secrets start` launches from its own core model, which differs from this one, so Compose recreates the stopped container with that model and the monitor's real credentials from its Infisical folder.
+After preparing both stores, Infisical operators start each monitor with its own host identity:
+
+```bash
+mb secrets start --container victoriametrics --json
+mb secrets start --container vmalert --json
+mb secrets start --container gatus --json
+mb secrets start --container postgres_exporter --json
+mb secrets start --container alertmanager --json
+prep --profile restarts_only up -d --no-deps node_exporter
+mb secrets check --runtime --json
+```
+
+node_exporter uses neither placeholder, so `prep` here changes nothing it runs with.
+Supply the independent MB_INFISICAL_DOMAIN and, for email, MB_ALERT_SMARTHOST settings described above.
+Never use project Compose up for these five services, including during a later deployment.
+The runtime check inspects mount metadata for all five native monitors under stack.yml's Compose project name, including stopped containers.
+It refuses binds, missing or duplicate monitors, writable or overlaid runtime mounts, inconsistent digest-name labels and storage with driver options.
+It makes no provider call and does not read volume contents or validate images, entrypoints, commands or running state.
+The trusted launcher checks runtime bytes before authentication; the mount check detects checkout binds on the four monitors with runtime mounts.
+It cannot detect Compose recreation of postgres_exporter, which has no runtime mounts, and is not an attestation against Docker administrators.
+Restarting a container started by that launcher preserves its validated runtime volume.
+After a deployment that changes monitoring, rerun the five mb secrets start commands above, then the runtime check.
+A passing metadata check does not show that new configuration is live.
+For env and sops, use the reviewed host launcher that supplies each native monitor's declared environment names.
+Env provisioning puts the generated native credentials in the host file; sops native monitors require the operator's launcher to decrypt their host-only files into the environment.
+They have no decrypting entrypoint. Include the scrape key, exporter DSN, Gatus token and selected receiver credential as listed by `mb secrets list`.
+Do not use `prep` for this start:
+
+```bash
+dc --profile restarts_only up -d --no-deps victoriametrics node_exporter vmalert gatus postgres_exporter alertmanager
+```
+
+Pass each full 64-character container id to `prepare_store.py`.
+Production `--textfiles` must use the fixed host path above, with root-owned parents.
+The checkout's absolute `/srv/acme_metrics/.metrics_book/stack/monitoring/textfiles` path is a development placeholder, not an accepted production installer path.
+Confirm node_exporter's actual `/textfiles` mount matches `MB_TEXTFILES_PATH`; deployment does not validate that setting.
+Then retain proof from the real VM in new files in a root-owned mode-0700 evidence directory:
+
+```bash
+sudo install -d -m 0700 /var/lib/metrics-book/evidence
+sudo /usr/bin/python3 -I /opt/metrics-book/host-metrics/prove_host_unit.py --project-name acme_metrics --textfiles /var/lib/metrics-book/textfiles/acme_metrics --json-out /var/lib/metrics-book/evidence/host-unit.json
+docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$(prep ps -q node_exporter)"
+sudo /usr/bin/python3 -I /opt/metrics-book/host-metrics/prove_host_usage.py --seconds 120 --allow-with-stack --node-exporter-url http://NODE_EXPORTER_IP:9100/metrics --json-out /var/lib/metrics-book/evidence/host-usage.json
+```
+
+Replace NODE_EXPORTER_IP with that internal address. Run usage proof on a quiet VM.
+A stale host textfile fails the unit proof and the doctor's `containers` check.
+After deployment follow [read-only verification](/docs/deploy/#changes-after-the-first-deployment), using `--first-deploy` only the first time.
+
+## Public sample demo
+
+Follow the [public demo runbook](https://github.com/enum-studio/metrics-book/blob/main/docs/operations/public-demo.md).
+It builds from a local wheel and requires sample-only data on a fresh volume.
+Remake a public demo for each upgrade; do not upgrade its existing warehouse.
+
+## Early access cloud warehouses
+
+Both cloud warehouses remain in early access, not yet supported. No real-account query is proven here.
+The optional overlay uses a relay between two internal networks. The gateway
+shares no network with anfra and needs no Landlock or special kernel ABI.
+The pinned socat 1.8.1.3 relay ran 32 children with a 64-PID limit under hardening.
+Peak memory was 7.51 MiB on native arm64 and 28.83 MiB on emulated amd64,
+under its 64 MiB cap. Its 32-child limit exceeds the gateway's 16 tunnels.
+Across repeated runs of 16 tunnels blocked both ways, peaks reached
+16.22 MiB on native arm64 and 30.63 MiB on emulated amd64.
+Direct capacity refusals are coded 503 responses. Canal-query can reduce a proxy
+refusal to "...: Forbidden" (422 query_failed).
+
+With the gateway down the relay accepts and closes, so the driver retries.
+The server did not answer within 45 seconds in the security recheck.
+The API's anfra deadline is 30 seconds; its message does not name the gateway.
+With the gateway stopped, the real API and a pinned engine with a throwaway source
+fixture returned HTTP 502 `engine_unavailable` after 30.02 seconds: "The query
+engine did not answer. Retry in a few seconds."
+That deadline bounds the response, not the warehouse work. In the recheck,
+14 aborted queries kept dialling for about 18 minutes. Thirty raised anfra from
+372 to 470 MiB. When the gateway returned, ten attempts reached it within
+30 seconds, so abandoned queries could run and bill. These used stand-ins.
+Anfra status stays healthy. The relay healthcheck now dials the gateway directly
+with socat and fails when it is unreachable. Alerting and upstream retry
+cancellation still need separate work.
+Docker Engine 28 already exceeds the Engine 26 minimum for volume subpaths.
+Use Compose 2.35 or newer, which also supports the base stack's image mounts.
+
+Export the four MB_*_IMAGE values and COMPOSE_FILE printed by mb build before
+running docker compose up -d. In --json, compose_file is separate from images.
+An explicit -f takes precedence over COMPOSE_FILE. The `dc` function in step 3
+supplies -f for both `dc` and `prep`, so add the gateway file right after
+`compose.yml` in the `dc` function:
+
+```bash
+dc() { docker compose --project-name acme_metrics --env-file /etc/metrics-book/acme.env -f compose.yml -f compose.warehouse_gateway.yml -f /etc/metrics-book/acme.override.yml -f /etc/metrics-book/acme.local.override.yml "$@"; }
+```
+
+DuckDB and Postgres use compose.yml alone and need no gateway file.

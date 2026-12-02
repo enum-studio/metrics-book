@@ -1,0 +1,42 @@
+@tag('label:site')
+@tag('template:ecommerce@1')
+Model fct_stores_base__daily_store_visits {
+  type: 'table'
+  label: 'Daily store visits'
+  description: '''One row per day and store: how many people came in, counted at the door. It is the one place store visits are counted, so every store traffic metric agrees.'''
+  data_source_name: 'serve'
+  table_name: 'marts.fct_stores_base__daily_store_visits'
+
+  dimension daily_store_visits_sk {
+    label: 'Daily store visits SK'
+    type: 'text'
+    primary_key: true
+    description: '''Unique key for one day of visits to one store.'''
+    definition: @sql {{ #SOURCE.daily_store_visits_sk }};;
+  }
+  dimension store_visit_date {
+    label: 'Store visit date'
+    type: 'date'
+    description: '''The UTC day of the visits.'''
+    definition: @sql {{ #SOURCE.store_visit_date }};;
+  }
+  dimension location_id {
+    label: 'Location ID'
+    type: 'text'
+    description: '''Unique ID for the store, the same one its orders carry as their location.'''
+    definition: @sql {{ #SOURCE.location_id }};;
+  }
+  dimension store_visits {
+    label: 'Store visits'
+    type: 'number'
+    description: '''How many people came into the store, counted at the door.'''
+    definition: @sql {{ #SOURCE.store_visits }};;
+  }
+  measure number_of_store_visits {
+    hidden: true
+    label: 'Number of store visits'
+    type: 'number'
+    description: 'Adds up the people counted at the door of every store.'
+    definition: @aql sum(fct_stores_base__daily_store_visits.store_visits) ;;
+  }
+}

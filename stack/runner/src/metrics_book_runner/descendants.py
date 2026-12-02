@@ -1,0 +1,279 @@
+"""Reap a step's descendants, including processes that escape its session."""
+
+import os
+import platform
+import resource
+import signal
+import subprocess
+import sys
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Literal
+
+# The fixed inode of the kernel's first PID namespace. Outside a container,
+# kill(-1) would reach every process this user owns.
+INITIAL_PID_NAMESPACE = "pid:[4026531836]"
+
+# Append-only, which is safe from any thread: two first failures at once just
+# leave two entries, and the first entry never changes.
+_failures: list[str] = []
+
+
+class DescendantsSurvived(BaseException):
+    """Containment failed; the run must fail and the worker must stop.
+
+    A job can lose this exception: a cleanup error replaces it, a thread ends
+    with it, a broad except catches it. So creating one records the failure,
+    whichever site raises it, and nothing resets the record.
+    """
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message)
+        if not _failures:
+            _failures.append(message)
+
+
+def refuse_after_failure() -> None:
+    """Raises the first containment failure again, for the process's whole life."""
+    if _failures:
+        raise DescendantsSurvived(_failures[0])
+
+
+def descendant_ids(excluded: set[int], deadline: float | None = None) -> set[int]:
+    if platform.system() != "Linux":
+        return set()
+    runner = os.getpid()
+    pending = {runner}
+    found: set[int] = set()
+    while pending:
+        if deadline is not None and time.monotonic() >= deadline:
+            raise DescendantsSurvived("step descendants survived the 2-second cleanup")
+        pid = pending.pop()
+        try:
+            # Path.glob swallows errors such as EMFILE, which would lose containment.
+            with os.scandir(f"/proc/{pid}/task") as tasks:
+                threads = [task.name for task in tasks if task.name.isdecimal()]
+            for thread in threads:
+                if deadline is not None and time.monotonic() >= deadline:
+                    raise DescendantsSurvived(
+                        "step descendants survived the 2-second cleanup"
+                    )
+                try:
+                    children = Path(f"/proc/{pid}/task/{thread}/children").read_bytes()
+                except (FileNotFoundError, ProcessLookupError):
+                    if thread == str(runner):
+                        raise
+                    if pid == runner:
+                        # Its children moved to a thread that may already be read.
+                        pending.add(pid)
+                    continue
+                for child in map(int, children.split()):
+                    if child not in excluded and child not in found:
+                        found.add(child)
+                        pending.add(child)
+        except Exception as error:
+            # A descendant can end at any moment; the runner's own entries cannot.
+            if pid != runner and isinstance(
+                error, FileNotFoundError | ProcessLookupError
+            ):
+                continue
+            raise DescendantsSurvived(
+                "step descendants could not be inspected"
+            ) from error
+    return found
+
+
+Lane = Literal["build", "sync"]
+LANE_UIDS = {"build": frozenset({1000, 1002}), "sync": frozenset({1003})}
+
+
+@dataclass(frozen=True)
+class LaneCleanup:
+    failed_lane: Lane
+    quiescent: bool
+    survivors: tuple[int, ...]
+    error: str | None = None
+    reaped: tuple[tuple[int, int], ...] = ()
+
+
+def process_status(pid: int | str = "self") -> dict[bytes, bytes]:
+    # Names are arbitrary bytes. Only the kernel's newline separates fields.
+    return dict(
+        line.split(b":", 1)
+        for line in Path(f"/proc/{pid}/status").read_bytes().split(b"\n")
+        if b":" in line
+    )
+
+
+def process_uid(pid: int) -> int | None:
+    try:
+        return int(process_status(pid)[b"Uid"].split()[0])
+    except (FileNotFoundError, ProcessLookupError):
+        return None
+
+
+def kill_lane_process(pid: int, lane: Lane) -> None:
+    # Bind the signal to the inspected task even if its numeric PID is recycled.
+    if not hasattr(os, "pidfd_open") or not hasattr(signal, "pidfd_send_signal"):
+        raise OSError("lane cleanup requires Linux pidfds")
+    try:
+        descriptor = os.pidfd_open(pid)
+    except ProcessLookupError:
+        return
+    try:
+        if process_uid(pid) in LANE_UIDS[lane]:
+            try:
+                signal.pidfd_send_signal(descriptor, signal.SIGKILL)
+            except ProcessLookupError:
+                return
+    finally:
+        os.close(descriptor)
+
+
+def lane_processes(lane: Lane) -> set[int]:
+    return {
+        int(path.name)
+        for path in Path("/proc").iterdir()
+        if path.name.isdecimal() and process_uid(int(path.name)) in LANE_UIDS[lane]
+    }
+
+
+def stop_other_processes(*, lane: Lane = "build") -> LaneCleanup:
+    """Stop one lane, retaining its locks whenever quiescence is unproved.
+
+    UID 1002 belongs to build cleanup for Phase 8 previews. Each uid gets its
+    own unprivileged reaper; a supervisor never broadcasts across credentials.
+    The caller owns lane restart policy and must keep the peer lane alive.
+    """
+    from metrics_book_runner.identity import lane_command
+
+    if platform.system() != "Linux" or lane not in LANE_UIDS:
+        return LaneCleanup(lane, False, (), "lane_cleanup_namespace")
+    try:
+        if os.readlink("/proc/self/ns/pid") == INITIAL_PID_NAMESPACE:
+            return LaneCleanup(lane, False, (), "lane_cleanup_namespace")
+    except OSError:
+        return LaneCleanup(lane, False, (), "lane_cleanup_namespace")
+    reaped: list[tuple[int, int]] = []
+
+    def reap_lane() -> set[int]:
+        for pid in lane_processes(lane):
+            try:
+                waited, status = os.waitpid(pid, os.WNOHANG)
+                if waited:
+                    reaped.append((waited, os.waitstatus_to_exitcode(status)))
+            except ChildProcessError:
+                # A live intermediate parent or PID 1 still owns this process.
+                continue
+        return lane_processes(lane)
+
+    error = None
+    try:
+        # Target descendants before the atomic kernel broadcast catches escapes.
+        for pid in descendant_ids(set(), time.monotonic() + 2):
+            kill_lane_process(pid, lane)
+    except (Exception, DescendantsSurvived):
+        error = "lane_targeted_cleanup_failed"
+    for uid in sorted(LANE_UIDS[lane]):
+        try:
+            # Adopted zombies must not consume the PID slots the reaper needs.
+            reap_lane()
+        except Exception:
+            return LaneCleanup(lane, False, (), "lane_inspection_failed")
+        try:
+            result = subprocess.run(
+                lane_command(
+                    uid,
+                    [
+                        sys.executable,
+                        "-I",
+                        "-m",
+                        "metrics_book_runner.lane_reaper",
+                        str(uid),
+                    ],
+                ),
+                env={"PATH": os.defpath},
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=2,
+                check=False,
+            )
+            if result.returncode:
+                error = "lane_reaper_failed"
+        except Exception:
+            error = "lane_reaper_failed"
+    deadline = time.monotonic() + 2
+    while True:
+        try:
+            survivors = reap_lane()
+        except Exception:
+            return LaneCleanup(lane, False, (), "lane_inspection_failed")
+        if not survivors or time.monotonic() >= deadline:
+            quiet = not survivors and error is None
+            pids = tuple(sorted(survivors))
+            return LaneCleanup(lane, quiet, pids, error, tuple(reaped))
+        time.sleep(0.01)
+
+
+def stop_descendants(
+    excluded: set[int],
+    main_pid: int,
+    main_finished: bool,
+    *,
+    timeout: float = 2,
+    lane: Lane = "build",
+) -> tuple[int, resource.struct_rusage] | None:
+    """Kill and reap new descendants until none remain, or refuse further work.
+
+    The entrypoint makes Linux runners subreapers, so double-forked orphans
+    become their children. Existing children and their subtrees are excluded.
+    """
+    deadline = time.monotonic() + timeout
+    main_result = None
+    try:
+        if platform.system() != "Linux":
+            os.killpg(main_pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    except Exception as error:
+        raise DescendantsSurvived("step process group could not be stopped") from error
+    while True:
+        remaining = descendant_ids(excluded, deadline)
+        if platform.system() == "Linux":
+            try:
+                remaining = {
+                    pid for pid in remaining if process_uid(pid) in LANE_UIDS[lane]
+                }
+            except Exception as error:
+                raise DescendantsSurvived(
+                    "step descendant identity could not be inspected"
+                ) from error
+        if not main_finished:
+            remaining.add(main_pid)
+        if not remaining:
+            return main_result
+        for pid in remaining:
+            try:
+                if platform.system() == "Linux":
+                    kill_lane_process(pid, lane)
+                else:
+                    os.kill(pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            except Exception as error:
+                raise DescendantsSurvived(
+                    "step descendant could not be stopped"
+                ) from error
+            try:
+                waited, status, usage = os.wait4(pid, os.WNOHANG)
+            except ChildProcessError:
+                # An intermediate parent still owns it; the next pass adopts it.
+                continue
+            if waited and pid == main_pid:
+                main_finished = True
+                main_result = (os.waitstatus_to_exitcode(status), usage)
+        if time.monotonic() >= deadline:
+            raise DescendantsSurvived("step descendants survived the 2-second cleanup")
+        time.sleep(0.01)

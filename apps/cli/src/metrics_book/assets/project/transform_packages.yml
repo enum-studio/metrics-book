@@ -1,0 +1,6 @@
+packages:
+  # mb check runs the evaluator over the project. 1.4.1 is the newest that runs
+  # on dbt Core 1.x; from 2.0.0 it runs as native `dbt check` checks and needs
+  # dbt 2.
+  - package: dbt-labs/dbt_project_evaluator
+    version: 1.4.1

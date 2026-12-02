@@ -1,0 +1,59 @@
+"""Which semantic folder a path is in: the repo anfra reads.
+
+A project keeps its semantic layer in `semantic/`, beside its stack.yml; the
+core keeps a template's in `templates/<id>/semantic/`, beside its template.yml.
+Any other folder called semantic is just a folder. A term file is in the root
+beside its `terms/` folder, which is where the same two keep it. The paths are
+relative to the repository root or absolute, and the current directory is where
+relative ones are looked up.
+"""
+
+from pathlib import Path
+
+from metrics_book.project import STACK_FILE
+from metrics_book.project.writes import WRITE_FOLDERS
+from metrics_book.templates.generated import GENERATED
+from metrics_book.templates.library import MANIFEST
+
+# sync_assets.py writes these exclusions into the production Docker ignore file.
+ANFRA_EXCLUDES = (*sorted(GENERATED), ".anfra", ".env*", "*.key")
+
+SEMANTIC_FOLDER = "semantic"
+TERMS_FOLDER = "terms"
+APPS_FOLDER = "apps"
+GOLDEN_FOLDER = "golden_queries"
+TERM_SUFFIX = ".md"
+REPORT_SUFFIX = ".html"
+META_FILE = "_meta.yaml"
+ROOT_MARKERS = (STACK_FILE, MANIFEST)
+
+
+def semantic_root_of(path: Path) -> Path | None:
+    """The nearest semantic root at or above path, or beside the terms folder path
+    is in, or None outside every one."""
+    if path.name == "shell.yml" and any(
+        (path.parent / marker).is_file() for marker in ROOT_MARKERS
+    ):
+        return path.parent / SEMANTIC_FOLDER
+    for directory in (path, *path.parents):
+        if (
+            directory.name == "access"
+            and path.is_relative_to(directory / "policies")
+            and (directory.parent / "goals").is_dir()
+            and any((directory.parent / marker).is_file() for marker in ROOT_MARKERS)
+        ):
+            return directory.parent / SEMANTIC_FOLDER
+        if directory.name in (
+            SEMANTIC_FOLDER,
+            TERMS_FOLDER,
+            "pages",
+            "blocks",
+            "goals",
+            *WRITE_FOLDERS,
+        ) and any((directory.parent / marker).is_file() for marker in ROOT_MARKERS):
+            return directory.parent / SEMANTIC_FOLDER
+    return None
+
+
+def terms_folder_of(root: Path) -> Path:
+    return root.parent / TERMS_FOLDER

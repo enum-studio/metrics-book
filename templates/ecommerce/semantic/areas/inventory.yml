@@ -1,0 +1,5 @@
+# template: ecommerce@1
+label: Inventory
+line: Stock held and how fast it moves
+question: Is there the right stock, and is it selling or sitting?
+order: 7

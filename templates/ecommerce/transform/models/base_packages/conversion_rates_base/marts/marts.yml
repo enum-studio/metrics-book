@@ -1,0 +1,98 @@
+# The layer's config, merged into each model below (docs/standards/sql.md, Layers).
+anchors:
+  - &layer
+    meta:
+      &layer_meta {
+        metrics_book: { profile_every_hours: 24, profile_on_publish: true },
+      }
+    materialized: "{{ 'external' if target.type == 'duckdb' else 'table' }}"
+    tags: ["template:ecommerce"]
+
+  - &type_boolean "{{ 'bool' if target.type == 'bigquery' else 'boolean' }}"
+  - &type_decimal_18_6 "{{ 'numeric' if target.type == 'bigquery' else 'decimal(18, 6)' }}"
+
+models:
+  - name: dim_conversion_rates_base__exchange_rates
+    description: |
+      ### Description
+      One row per day and currency, with the rate in force that day against the base currency. It is the one place money is converted from, through the conversion macros, so every converted amount in the project uses the same rate for the same day.
+
+      ### Business purpose and context
+      - **Primary domain**: Finance
+      - **Key stakeholders**: Finance, for which rates the numbers were converted at; every base package that holds money in more than one currency
+      - **Business need addressed**: Add up money earned in different currencies, each amount at the rate of its own day, once, in dbt
+
+      ### Data overview
+      - **Data grain**: One row per day and currency
+      - **Coverage and scope**: The currencies in the dbt var accepted_currencies, from each currency's first published rate to 180 days past the last. The base currency is here at a rate of 1
+
+      ### Key business rules
+      - **Rules and calculations**: A day takes the last rate published on or before it; is_carried_forward_exchange_rate says when that was an earlier day. A later rate never fills an earlier day
+      - **Edge cases**: A currency has no row before its first published rate, so an amount from then converts to null and its model's test fails. Days after the last published rate carry it forward and are not a forecast. A corrected rate moves the converted amounts of its days on the next build
+
+      ### Usage
+      - **Primary use cases**: Read only through the four conversion macros in macros/currency_conversion/, in one int_<package>__<objects>_convert_to_<currency> model per money entity. Reports and the semantic layer never convert with it
+      - **Join to**: Any amount, on its currency code and its own date
+      - **Caveats**: An amount converts through the base currency: times the target's rate, divided by the source's rate
+    config:
+      <<: *layer
+      tags: ["template:ecommerce", "no_logic"]
+      contract:
+        enforced: true
+      meta:
+        <<: *layer_meta
+        labels: [sales]
+    columns:
+      - name: exchange_rate_sk
+        data_type: string
+        description: Unique key for one currency on one day.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - unique
+          - not_null
+      - name: exchange_rate_date
+        data_type: date
+        description: The day the rate is in force for.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - not_null
+      - name: base_currency_code
+        data_type: string
+        description: The currency every rate is quoted against, in upper case. EUR in the sample data.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: "{{ accepted_currencies() }}"
+      - name: currency_code
+        data_type: string
+        description: The currency the rate is for, in upper case, one of the dbt var accepted_currencies. The base currency is here too, at a rate of 1.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: "{{ accepted_currencies() }}"
+      - name: exchange_rate
+        data_type: *type_decimal_18_6
+        description: Units of the currency that one unit of the base currency buys on the day, such as 7.46 DKK for 1 EUR. Decimal with six places, never a float.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - not_null
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+                inclusive: false
+      - name: exchange_rate_published_date
+        data_type: date
+        description: The day the rate in force was published, the same as exchange_rate_date unless it was carried forward.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - not_null
+      - name: is_carried_forward_exchange_rate
+        data_type: *type_boolean
+        description: True when no rate was published that day and the last earlier one holds, such as on a weekend. False when the rate was published that day, and always for the base currency.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - not_null

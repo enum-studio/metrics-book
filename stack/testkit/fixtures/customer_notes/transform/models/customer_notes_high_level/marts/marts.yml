@@ -1,0 +1,50 @@
+# This example is disabled when the e-commerce template is removed.
+anchors:
+  - &layer
+    materialized: "{{ 'external' if target.type == 'duckdb' else 'table' }}"
+    contract: { enforced: true }
+  - &type_bigint "{{ 'int64' if target.type == 'bigquery' else 'bigint' }}"
+models:
+  - name: dim_customer_notes_high_level__customers
+    config: *layer
+    description: |
+      ### Description
+      One row per customer, with the number of current published notes.
+      ### Business purpose and context
+      - **Primary domain**: Customer support
+      - **Key stakeholders**: Customer support
+      - **Business need addressed**: Join people's notes to the customer list
+      ### Data overview
+      - **Data grain**: One row per customer
+      - **Coverage and scope**: Every customer in the e-commerce template
+      ### Key business rules
+      - **Rules and calculations**: Count current published notes by customer key
+      - **Edge cases**: Zero when no published table or matching note exists
+      ### Usage
+      - **Primary use cases**: Follow up with customers
+      - **Join to**: dim_customers_base__customers on customer_id
+      - **Caveats**: Published notes are one chain run behind the screen
+    columns:
+      - name: customer_id
+        data_type: string
+        description: Customer key from the template.
+        data_tests: [unique, not_null]
+      - name: number_of_notes
+        data_type: *type_bigint
+        description: Number of current published notes, zero when none exist.
+        data_tests: [not_null]
+unit_tests:
+  - name: test_dim_customer_notes_high_level__customers
+    model: dim_customer_notes_high_level__customers
+    given:
+      - input: ref('dim_customers_base__customers')
+        rows: [{ customer_id: C-1 }, { customer_id: C-2 }]
+      - input: ref('fct_customer_notes_base__customer_notes')
+        rows:
+          - { customer_note_id: n1, customer_id: C-1 }
+          - { customer_note_id: n2, customer_id: C-1 }
+          - { customer_note_id: n3, customer_id: missing }
+    expect:
+      rows:
+        - { customer_id: C-1, number_of_notes: 2 }
+        - { customer_id: C-2, number_of_notes: 0 }

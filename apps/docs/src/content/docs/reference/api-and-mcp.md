@@ -1,0 +1,152 @@
+---
+title: API and MCP
+description: Query metrics, manage personal alerts and find the equivalent REST endpoints.
+---
+
+The MCP connector and REST API use the same services, authorization and audit. The connector reads governed data, lets you manage alerts for your own account and ask a question of a resource's owner. Shared definitions change in git. REST also has administrative credential routes, which require a person's permission and are not MCP tools.
+
+## Tools and data routes
+
+All REST paths below are relative to `/api/v1`. The connector is `/api/mcp`.
+
+| MCP tool        | Input                                                   | REST equivalent                      |
+| --------------- | ------------------------------------------------------- | ------------------------------------ |
+| `search`        | `query`, optional `kinds`, `labels`, `include_templates`, `limit` | `GET /search` with `q` for the query |
+| `get_metric`    | `name`, dataset-qualified or an alias                   | `GET /metrics/{name}`                |
+| `list_alert_recipients` | Optional `cursor` | `GET /me/alert-recipients` |
+| `list_personal_alerts` | none | `GET /me/alerts` |
+| `create_personal_alert` | `label`, `metric`, `when`, `grain`, optional `severity` and `channels` | `POST /me/alerts` |
+| `remove_personal_alert` | `id` | `DELETE /me/alerts/{id}` |
+| `draft_alert_rule` | `name`, `metric`, `when`, `grain`, optional `severity` and `notify` | None |
+| `get_dataset`   | `name`                                                  | `GET /datasets/{name}`               |
+| `get_term`      | `name` or alias                                         | `GET /terms/{name}`                  |
+| `trace_lineage` | `node`, `direction`, `level`, optional `depth`          | `GET /lineage/{node}`                |
+| `query` | `dataset`, [AQL](https://amql.org/docs/reference/aql), optional `limit`, `page_size`, `sort` | `POST /query` |
+| `get_query_page` | `result_id`, optional `cursor`, `page_size`, `sort` | `GET /query-results/{id}` |
+| `list_reports`  | none                                                    | `GET /reports`                       |
+| `get_report`    | `path`                                                  | `GET /reports/{path}`                |
+| `list_labels` | none | `GET /labels` |
+| `get_label` | `name` | `GET /labels/{name}` |
+| `get_page` | optional `path`, `filters`, `parameter` | `GET /shell` for visible Pages in `groups[].pages[]`; `POST /pages/{path}/export` with `format: markdown` to read |
+| `my_metrics` | optional `compare`, `limit`, `cursor` | `GET /me/metrics` |
+| `ask_question` | `resource_kind`, `resource_key`, `title`, optional `body` | `POST /questions` |
+
+`get_page` without a path lists visible Pages; with a path it reads authorized Markdown under the page's export permissions. `my_metrics` reads the signed-in person's owned and followed metrics, with at most 25 metrics per page. Neither tool writes records or runs actions.
+
+Personal alerts become active when you create them. Pass a qualified metric,
+a condition using `change`, `above` or `below`, and a metric period of
+`day`, `week` or `month`. The rule only notifies your account. Omit
+`channels` to follow your defaults, or pass an empty list to mute that
+rule. The two MCP actions that change your personal alerts require optional
+`alerts:write` OAuth consent. A read-only connection can list your rules. In the app, choose **Set up an
+alert** on a metric, Page or report. Pages and reports let you pick the metric
+to watch. Open **Settings > Alert rules** to see or remove your personal alerts.
+
+`draft_alert_rule` prepares a Git-managed alert for a metric your sign-in may
+read. Set `when` to `{"change":"-10%","against":"prior_period"}`,
+`{"below":1200}`, or `{"outside":"expected"}` for a change, threshold or
+expected range. The response includes the declaration's project path, YAML
+and activation steps. Add the file to your project, run `mb check`, and deploy
+the reviewed Git change to activate it. Use `mb alerts test <name> --dry-run`
+as an administrator to preview the deployed rule. In the web app, open
+**Settings > Alert rules** and choose **Shared rule** to draft the same
+declaration. Choose **Metric business owner** to notify the person currently
+assigned on the metric. Reassigning the metric updates who receives future alerts.
+
+Search returns small anchors with names, summaries, aliases, scores and template provenance. It defaults to 10 hits, with a maximum of 50. REST takes comma-separated `kinds` and textual booleans; MCP uses arrays and booleans.
+
+Labels organize resources and never decide access. `list_labels` returns each label the project declares in `labels.yml`, with when to use it and how many resources you may see carry it, by kind. `get_label` lists those resources: catalog nodes, and the pages, syncs, alerts, actions and record types, each decided by the rule that already shows it to you. A resource you may not see is neither counted nor named, and an undeclared label answers like a missing one. Pass `labels` to `search` (REST: `labels=shopify,sales`) to keep hits carrying any of the given labels; each anchor returns its `labels`. Catalog, page, sync, alert, action and record type answers carry `labels` too.
+
+Use detail tools before a query. A metric answer includes its definition, guidance, dataset, format, terms, reports, lineage summary and freshness. Dataset detail gives models, relationships and available fields. Lineage accepts `direction` of `up`, `down` or `both`, and `level` of `table` or `column`; depth defaults to 3, at most 10.
+
+REST also serves report definitions at `GET /reports/{path}/definition`. Verified answers teach the next reader. A question is verified when its owner,
+the asker or an admin marks one answer as the answer, not their own answer
+unless they are the assignee or an admin. `search` returns them as
+`answers` beside `anchors` (best word match first, at most 3), and `get_metric`
+returns `verified_answers` (newest first, at most 5). Each carries the question,
+the answer text, who answered and who verified it, with `source: "people"`.
+They are labelled as answers, never as definitions: read the definition first,
+and use an answer only to see how the owner explained it. In the CLI, read them
+with `mb questions answers metric:dataset.name`.
+
+`ask_question` files a question for the signed-in person when you cannot answer
+from the definitions. Look at the verified answers on the resource first. The
+question goes to the business owner, else the owning team, else the admins, and
+shows "asked through" your client. It needs the optional `questions:write` OAuth
+consent, is refused for service accounts, and is limited to 10 questions an hour
+and 50 a day. It writes no definition. The REST equivalent needs a person's own
+sign-in; `mb questions ask` uses it.
+
+No MCP tool writes or deletes a metric, term, report, policy or pipeline. Ops tools are not part of the connector.
+
+## Today's query answer
+
+Queries accept AQL and a dataset name. Raw SQL is refused. The default row cap is 1,000; an explicit `limit` may request up to 50,000.
+
+The answer contains column metadata, `result.fields`, the first page in `result.records`, `result_id`, `total_rows`, `next_cursor`, `has_more`, timings, `request_id`, `sql_hash`, `warnings`, `link` and `csv_url`. Decimal values stay strings. Compiled SQL is not returned. A `repeated_total` warning means a measure repeats while a dimension varies; check whether that dimension has a path to the fact before using the breakdown.
+
+`link` points to the dataset's catalog page with the AQL in the URL. It is `null` when that URL would exceed 2,048 characters or structured query inputs were used. It is not a stored-result link; use `result_id` for later pages.
+
+Results are stored, and later page reads do not rerun anfra. Pages default to 100 rows and cap at 1,000; continue with `get_query_page` or the REST result route and the returned `next_cursor`. Every page rechecks ownership and dataset access. Results expire after 24 hours, or after one hour for anonymous reads, and may be evicted earlier.
+
+For all rows, download `csv_url` into the workspace. REST returns a path on the deployment origin; MCP returns an absolute URL. The link is a bearer capability valid for up to 15 minutes while the owner's credential and access hold. Keep it out of transcripts, logs and other tools. CSV reads require dataset `query` permission; there is no separate export action.
+
+## Credentials and refusals
+
+Use [MCP OAuth](/docs/guides/connecting-mcp/) for an interactive client, `mb auth login --url https://metrics.example.com --json` for the CLI, or a [service account](/docs/guides/service-accounts/) for unattended REST calls. Tokens are bound to a resource: an API token does not open the connector.
+
+Cerbos decides dataset access before the engine runs. Hidden and missing resources have the same response. A refusal gives a stable code and, where safe, the field, value, rule and suggestion. MCP includes a sentence and structured refusal fields. Unexpected MCP failures return a request ID. See [API refusal codes](/docs/reference/api/refusal-codes/).
+
+The checked-in [OpenAPI document](https://github.com/enum-studio/metrics-book/blob/main/apps/api/openapi.json) is generated from the REST routes and is the authority for their request and response shapes. It covers `/api/v1`; the connector's OAuth routes are implemented separately. The [CLI reference](/docs/reference/cli/commands/) documents the commands that call these services.
+
+For a shared alert, select any combination of the metric business owner, yourself and named people. In MCP, use `list_alert_recipients` to find a person, then pass `person:<id>` in `notify` when drafting the rule. Each person receives the alert once per selected channel.
+
+## Team alerts
+
+`GET /api/v1/me/alerts` preserves `alerts` (personal) and adds `teams` and
+`team_alerts` for current memberships. Teams include `role`, `member_count`,
+`editors` (`id`, `name`) and `can_edit`. Team alerts include `id`, `name`, `team`,
+`label`, `metric`, `when`, `grain`, `severity`, `enabled`, UUID `revision`,
+`muted`, `can_edit`, `created_by`, `latest_change`, `last_fired_at` and
+`recipient_count`. History snapshots contain `label`, `metric`, `condition`,
+`grain`, `severity` and `enabled`.
+
+| Method | Path | Request | Response |
+| --- | --- | --- | --- |
+| POST | `/api/v1/teams/{role}/alerts` | `label`, `metric`, `when`, `grain`, `severity` | `{applied, alert}` |
+| PATCH | `/api/v1/teams/{role}/alerts/{id}` | UUID `revision`; any of `label`, `when`, `grain`, `severity`, `enabled` | `{applied, alert}` |
+| DELETE | `/api/v1/teams/{role}/alerts/{id}` | Query parameter `revision` (UUID); no body | `{applied, removed, id}` |
+| GET | `/api/v1/teams/{role}/alerts/{id}/history` | None | `{history: [{actor: {id, name}, action, at, before, after, withheld}]}`; newest 100 |
+| PUT | `/api/v1/me/team-alerts/{id}/mute` | `{muted: boolean}` | `{applied, id, muted}` |
+| GET | `/api/v1/curation/alert-editors` | None | `{teams: [{role, revision, editors: [{id, name, email}], member_count, team_alert_count}]}` |
+| POST | `/api/v1/curation/alert-editors` | `{role, revision, people: [id_or_email]}` | `{applied, actor, revision, diff: {before, after}}`; snapshots contain `role`, `revision`, `people` |
+
+Team alert writes accept `?dry_run=true`, validate without saving and return
+`applied: false`. Editor curation follows curation's immediate-write contract;
+its revisions are decimal strings, initially `"0"`. A member who is not an
+editor receives `alerts.not_team_editor` with `team` and a suggestion naming
+editors. Stale alert revisions return `alerts.stale_revision`; a full team
+returns `alerts.team_limit`. Non-members get `not_found`. Editor assignments
+refuse non-members with `alert_editors.not_member` and stale revisions with
+`access.stale_revision`. CLI editor changes need `access:write` and otherwise
+return `access.scope_required`. MCP's tool set is unchanged.
+
+Team roles in route paths match `^[a-z][a-z0-9_]*$` and contain at most 63
+characters. Invalid roles return `invalid_input`. Times in team alert responses,
+including history `at` and `last_fired_at`, are ISO 8601 UTC strings ending in `Z`.
+
+Team alerts and history entries include `withheld`. If the caller cannot
+describe the metric dataset, `label`, `metric` and `when` are null. History
+snapshots similarly have null `label`, `metric` and `condition`. Deleted alerts'
+history remains available to current team members. A denied team `view` hides
+that team without failing the personal alert list.
+
+PATCH derives its action from the changed fields. A pure enabled-state flip
+records pause or resume; other changes record update. An unchanged body returns
+`alerts.no_change`. Every edit rechecks the editor's metric permission and date
+metadata, returning hidden `metric_not_found` when unavailable. Editor curation
+returns `alert_editors.unknown_team` for a new set with no active team member.
+
+Notification settings include team rules with `source: "team"`, `team`,
+`withheld`, and nullable `label`, `metric` and `when`. Their names can be used in
+`rule_channels` even when their metric metadata is withheld.

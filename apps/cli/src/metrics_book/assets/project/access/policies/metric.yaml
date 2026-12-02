@@ -1,0 +1,10 @@
+# Assign people in the database, never in metric definitions.
+# Projects may grant assign_owner to a lead role when R.attr.owner_team matches its team.
+apiVersion: api.cerbos.dev/v1
+resourcePolicy:
+  resource: metric
+  version: default
+  rules:
+    - actions: [assign_owner]
+      effect: EFFECT_ALLOW
+      roles: [admin]

@@ -1,0 +1,176 @@
+.ops-container-dot {
+  display: inline-block;
+  flex-shrink: 0;
+  width: var(--space-2);
+  height: var(--space-2);
+  border-radius: var(--radius-round);
+}
+.ops-container-0 {
+  background: var(--mb-cat-1);
+}
+.ops-container-1 {
+  background: var(--mb-cat-2);
+}
+.ops-container-2 {
+  background: var(--mb-cat-3);
+}
+.ops-container-3 {
+  background: var(--mb-cat-4);
+}
+.ops-container-4 {
+  background: var(--mb-cat-5);
+}
+.ops-container-5 {
+  background: var(--mb-cat-6);
+}
+
+/* Checks are flush rows of the one card, edge to edge, a line between each. */
+.ops-checks {
+  margin-block: var(--space-2) calc(-1 * var(--density-pad));
+  margin-inline: calc(-1 * var(--density-pad));
+  border-block-start: 1px solid var(--mb-border);
+}
+
+/* A failing check: an amber-tinted row with its warning icon. The load token
+   stays amber in a monochrome project palette, where the warning role is grey. */
+.ops-fail {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-block-end: 1px solid var(--mb-border);
+  background: color-mix(in srgb, var(--load-warning) 8%, var(--mb-surface));
+}
+.ops-fail > svg {
+  flex: none;
+  margin-block-start: 0.125rem;
+  color: var(--load-warning);
+}
+
+/* The passing checks fold into the last row. */
+.ops-pass > summary {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  cursor: pointer;
+  list-style: none;
+}
+.ops-pass > ul {
+  padding-inline: var(--space-4);
+  border-block-start: 1px solid var(--mb-border);
+}
+.ops-pass > summary::-webkit-details-marker {
+  display: none;
+}
+.ops-pass > summary > svg:first-child {
+  margin-block-start: 0.1875rem;
+  color: var(--mb-ink-muted);
+}
+.ops-pass-chevron {
+  margin-inline-start: auto;
+  margin-block-start: 0.1875rem;
+  color: var(--mb-ink-muted);
+}
+.ops-pass[open] .ops-pass-chevron {
+  transform: rotate(90deg);
+}
+
+.ops-load {
+  display: grid;
+  gap: var(--space-3);
+}
+.ops-load-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+}
+.ops-switches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  max-inline-size: 100%;
+}
+.ops-switches .segmented {
+  max-inline-size: 100%;
+  overflow-x: auto;
+}
+.ops-headline {
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+}
+.ops-load-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-3);
+}
+.ops-band-key {
+  display: inline-block;
+  inline-size: 0.75rem;
+  block-size: 0.625rem;
+  margin-inline-end: var(--space-1);
+  vertical-align: -0.0625rem;
+  border: 1px solid var(--mb-previous);
+  background: color-mix(in srgb, var(--mb-previous) 20%, transparent);
+}
+
+/* The slowest steps and queries side by side from 1280 px, stacked below. */
+.ops-slowest {
+  display: grid;
+  gap: var(--space-4);
+  min-inline-size: 0;
+}
+@media (min-width: 1280px) {
+  .ops-slowest {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Each container's now and peak: three short columns, fine at any width. */
+.ops-containers {
+  inline-size: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-meta);
+}
+.ops-containers th,
+.ops-containers td {
+  padding: var(--space-1) var(--space-2);
+  border-block-end: 1px solid var(--mb-border);
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+.ops-containers thead th {
+  color: var(--mb-ink-muted);
+  font-weight: 500;
+}
+.ops-containers th:first-child {
+  text-align: start;
+}
+.ops-containers tbody th {
+  font-weight: 400;
+  white-space: nowrap;
+}
+.ops-containers th,
+.ops-containers td {
+  vertical-align: baseline;
+}
+.ops-containers .ops-container-dot {
+  display: inline-block;
+  margin-inline-end: var(--space-2);
+}
+/* A value and its share break between them, never inside either. */
+.ops-containers td > span {
+  white-space: nowrap;
+}
+.ops-containers tbody tr:last-child > * {
+  border-block-end: 0;
+}
+.ops-containers tfoot > tr > * {
+  border-block-start: 1px solid var(--mb-border);
+  border-block-end: 0;
+  font-weight: 500;
+}

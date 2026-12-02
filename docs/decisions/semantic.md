@@ -1,0 +1,902 @@
+# The semantic layer on anfra 0.14.2
+
+**We define each metric in one dataset, over reusable model measures.**
+This is our ownership rule, not an anfra limit. Standalone `Metric` objects
+and `Dataset ext = base.extend({ metric gmv: gmv })` can share a metric.
+One owner keeps domain access, catalog keys and metric links unambiguous;
+other datasets reuse its model measures instead of publishing another copy.
+
+The audit reran the 2026-10-25 probes on 2026-11-02 against the pinned
+`ghcr.io/holistics/anfra:0.14.2`: `@md` descriptions are refused, `show`
+exposes no tags, a two-way relationship loop fails every query, `percent_of_total`
+returns 0 to 1, and `relative_period` shifts only its named date field as
+recorded below. [amql.org](https://amql.org/) states no version and never
+names anfra. The pin, `anfra validate` and queries against the marts decide
+what works. Rerun these probes at the next pin change.
+
+## The AML anfra accepts
+
+The spec's first example of a metric (Semantic layer) was written before
+anfra was tried, and two things in it do not compile:
+
+| Written | anfra 0.14.2 | So |
+|---|---|---|
+| `@tag(...)` after a metric's properties, inside its block | "Expected a statement or '}'" | Tags go on the lines before the field: `@tag('unit:money')` then `metric ... {` |
+| `description: @md ... ;;` on a metric | "Incompatible property 'description' of 'Metric'" | A description is a string: `'''` for several lines. anfra strips the common indent (`anfra show`) |
+| Standalone `Metric` plus `Dataset b = a.extend({ metric gmv: gmv })` | Validates and answers | Supported; our one-owner rule still uses measures across domains |
+
+What does compile, and the template uses:
+
+```
+@tag('domain:sales')
+@tag('unit:money')
+@tag('template:ecommerce@1')
+metric average_order_value_excl_vat {
+  label: 'Average order value excl VAT'
+  type: 'number'
+  format: '[$€]#,##0.00'
+  description: '''
+    **Definition:** The average net sales of one order, before refunds. Also called AOV or basket size.
+    **When to use:** To see if customers spend more each time.
+    - For how many items they buy, use [[average_number_of_items_per_order]].
+    - For the price of one item, use [[average_sales_price_excl_vat]].
+    **Formula:** [[total_net_sales_before_refunds_excl_vat]] divided by [[number_of_orders]].
+    - One order per row; cancelled and test orders left out; VAT excluded.
+    - Refunds are not taken off, so the value does not fall as refunds arrive.
+  '''
+  definition: @aql safe_divide(total_net_sales_before_refunds_excl_vat, number_of_orders) ;;
+}
+```
+
+- A model may carry a `measure` with `hidden: true`, and any dataset that
+  lists the model can use it in a metric: `fct_orders_base__order_lines.total_net_sales_excl_vat`.
+  A metric and a measure may share a name; anfra keeps them apart, the
+  metric bare and the measure behind its model. Queried on the dev build
+  below: the metric over the measure answers 25,764.63 for September 2026.
+- Folders under `models/` and `datasets/` are fine: anfra reads every
+  `.aml` file in the repo; `.model` and `.dataset` are our naming convention.
+- `anfra validate` needs no warehouse and no network, and answers in under a
+  second. It exits 1 on any diagnostic or report. `anfra query validate
+  --dataset <name> '<aql>'` type-checks one query the same way.
+- A dimension's `@sql {{ #SOURCE.column }}` is not checked against the
+  table: a misspelt column compiles and fails only when queried. So every
+  model is proven by a query, not by `validate`.
+- anfra exposes no field's tags through `anfra show`, and they are only in
+  the lineage diagram's nodes. `mb check` reads tags from the AML itself.
+- `@md` descriptions are refused on models and datasets too, not only on
+  fields. A `'''` description loses the smallest count of leading spaces
+  of its lines; tabs do not count.
+- `anfra show` leaves out a label or description that is empty or absent,
+  and its YAML is not always YAML PyYAML reads (a description that starts
+  with a blank line). `semantic_rules` reads the AML itself
+  (`semantic_rules/aml.py`) and gives each description as `anfra show` would.
+- A model's description is the "### Description" paragraph of its mart in
+  `marts.yml`, in one line, so the model files stay short.
+
+## The catalog's AML boundary, 2026-11-02
+
+The catalog and semantic rules read every `.aml` under `semantic/`. Only plain
+`Model` and `Dataset` blocks are supported. `Metric`, `const`, `use`,
+`PartialDataset`, `Module` and assignments such as `Dataset x = y.extend(...)`
+are refused as `aml_form_unsupported`, even when anfra compiles them. A metric
+defined elsewhere could be served without a catalog entry or any rule applied.
+Write it inside a plain block instead. The long `RelationshipConfig` form gets
+the same refusal; use `relationship(...)` inside a plain Dataset block.
+The reader preserves both the third positional direction and the named
+`direction` argument from the [relationship reference](https://amql.org/docs/reference/aml/objects/dataset/relationship).
+
+This policy stops being right when the catalog reads every served definition
+and its tags from compiled output. `anfra show` emits YAML and `core.show` emits
+JSON for datasets, their models and metrics, without field tags or SQL.
+`core.lineage` adds cards with properties and tags. These are candidates for
+replacing this reader; prove coverage before extending the hand-written parser.
+
+The check, dev helper and production image copy the same semantic tree.
+`semantic_roots.ANFRA_EXCLUDES` defines the exclusions; `sync_assets.py` writes
+the production Docker ignore file. Generated folders, local anfra configuration
+and secret-shaped files are excluded. Check and dev supply their own data source.
+
+## Where things are
+
+In the template (`templates/ecommerce/`), and where `mb templates install`
+puts them in a project (`template.yml`):
+
+| What | In the template | In a project |
+|---|---|---|
+| one model per mart | `semantic/models/<package>/<mart>.model.aml` | `semantic/models/templates/ecommerce/...` |
+| one dataset per domain | `semantic/datasets/<dataset>.dataset.aml` | `semantic/datasets/templates/ecommerce/...` |
+| reports | `semantic/apps/<report>.html`, listed in `semantic/apps/_meta.yaml` | `semantic/apps/templates/ecommerce/...` |
+| term files | `terms/<term>.md` | `terms/templates/ecommerce/...` |
+
+- Every model names `data_source_name: 'serve'` and `table_name:
+  '"marts"."<mart>"'`: both warehouses serve each mart as a view of that name
+  (`stack/runner/.../warehouses/__init__.py`, `SERVED_SCHEMA`,
+  `DATA_SOURCE_NAME`).
+- Every model and dataset of the template, every metric, and every dimension
+  tagged `term` carries `@tag('template:ecommerce@1')`, since `mb templates
+  copy` can copy a metric or a term on its own.
+- **A `_meta.yaml` lists the apps of its own folder.** The reference host
+  (`holistics/anfra-host-example`, `server/meta.ts`) reads one `_meta.yaml`
+  at the root of `apps/`, with `folders` and `apps` keyed by path. Ours reads
+  every `_meta.yaml` under `apps/`, each keyed relative to its folder, so the
+  template's reports install and remove as one folder and never edit the
+  project's own file. Each app gets our two keys: `audience`, a list of role
+  names (Phase 4 checks them against the roles), and `owner`, an email; the
+  template's carry `template: ecommerce@1` too.
+- Sample-data labels ("Sample data:" before a dataset's label) wait for the
+  catalog (Phase 8): from Phase 11 the same datasets serve a store's own data,
+  so the label follows the installed adapter, not the AML.
+
+## Metrics and measures
+
+- **Reusable aggregations over a model's own columns are measures on that
+  model**, `hidden: true`. A measure that backs a metric of the same
+  calculation has the metric's name; one that is only a part of others is
+  named by the same rules (`total_number_of_sold_items`).
+- A calculation that reads another model belongs in the dataset, following
+  [AQL placement](https://amql.org/docs/aql/writing/where-to-define-aql).
+  Full-price sell-through aggregates full-price returns there instead of
+  hiding an order-lines reference on the variant-days model.
+- **Every metric is in exactly one dataset**, the one its `domain:` tag
+  names. A ratio that needs another domain's number (MER needs net sales and
+  marketing spend) lists both marts' models in its dataset and divides their
+  measures. `mb check` refuses a metric name defined in two datasets.
+- Filters that define a metric ("sold", "placed") are inside the measure,
+  so every dataset that uses it gets the same number.
+- **Every dataset carries `@tag('domain:<domain>')` on the dataset itself**,
+  besides the tags on its metrics. Cerbos reads a dataset's tags (Phase 4),
+  so a `<domain>_viewer` role reaches the datasets of its domain and no
+  other. A restricted domain (`restricted: true` in `access/domains.yml`)
+  closes a dataset; the retired `sensitivity:` tag is refused.
+- A measure over a mart that mixes units in one column (`total_target_value`
+  holds money and counts, one plan metric per row) is filtered to one
+  `metric_name` before it is summed, so no metric adds euros to orders.
+- A share of a whole carries `@tag('unit:rate')`, like any other rate.
+
+## Three sections describe every metric
+
+Martin decided on 2026-10-29 that Definition, When to use and Formula are
+enough documentation for agents. Three sections keep the meaning, the choice
+and the calculation together, without repeating guidance across sections.
+Definition includes other names as "Also called ...". When to use includes
+nearby questions, the metric to use for them, and reasons not to trust the
+number. Formula states the calculation, row grain and exclusions in words,
+even when AQL only points at a dbt column. Every section is required, non-empty
+and appears once, in that order, with no text before Definition.
+The four metric tags keep their existing values and requirements.
+
+Nothing is released: the core is 0.1.0 and has no external projects. This
+change therefore needs no `mb upgrade` migration. The template rewrite
+updates the bundled metrics alongside this rule.
+
+Stops being right when an agent needs documentation that none of the three
+lines can express clearly. Add a line only after a concrete question proves
+the gap. Once external projects exist, a breaking change needs a version
+and an `mb upgrade` migration.
+
+## Metric links and Markdown, 2026-10-29
+
+Martin chose `[[metric_key]]` links because a web of metrics helps people
+and agents navigate, understand context and search by meaning. Keys survive
+label renames. Definition, When to use and Formula are now Markdown sections,
+each once, in order and non-empty. Sections allow paragraphs, lists, bold,
+inline code and links; headings, raw HTML and images are refused.
+Formula links every bare metric reference in AQL. When to use links at least
+one shared-word look-alike. Every link resolves to a project metric, with a
+nearest-key suggestion on refusal. Keys are unique across datasets; a metric
+cannot link itself. A look-alike suggestion prefers the same dataset.
+
+The security follow-up on 2026-10-29 keeps cross-dataset mentions because
+navigation is their purpose. The service redacts inaccessible links to
+"another metric" before returning any description or summary. Public library
+keys cannot authorize private project links. Search text and embeddings replace
+only same-dataset links with labels. A built_from edge stays in one dataset.
+CommonMark tokens distinguish links from code and refuse HTML, images and
+unsafe link schemes. Renderers still treat the Markdown as untrusted.
+Definition's "Also called ..." sentence supplies aliases, separated by commas
+or "or" and ending in a full stop. Relation lists say when their limit cuts them.
+
+Stops being right when links need a namespace beyond globally unique project
+metric keys, or a concrete documentation need requires more Markdown.
+
+## Terms
+
+- A term is tagged on one dimension: the mart the Terms table of
+  `docs/design/ecommerce_marts.md` names first. The same column on other
+  marts gets a plain description that names where the term is defined.
+- A categorical term's `Values` line lists every value the mart can hold.
+
+## The checks
+
+- **`anfra_validate`**: `anfra validate` on every semantic repo the changed
+  files belong to, one `anfra query validate` per dataset to catch relationship
+  loops, and `anfra query validate` for every query of every
+  report, in the pinned image with no network. A report that names a field
+  or metric that is not there fails here.
+  On 2026-11-02, eight template datasets added 0.987 seconds in total,
+  97 to 147 ms each, after a 2.248-second compiler validation on 0.14.2.
+- **`semantic_rules`**, in Python over the AML text: the metric names
+  (`docs/standards/naming.md`), labels as the key in words, the description
+  shape, the `unit:` and `domain:` tags, a metric defined once, dimension
+  names, term-tagged dimensions and term files, `_meta.yaml`, and the
+  template's label on everything under a template. Term files and every
+  `_meta.yaml` take their shape from `term.schema.json` and
+  `apps_meta.schema.json` alone, which `load_project` also validates every
+  one of them against; `semantic_rules` puts each schema error on its line
+  and adds only what a schema cannot say: a term's file name and first
+  sentence, a name clashing with a dimension, `related` entries that
+  resolve, the template tag, and each report listed once, in the nearest
+  `_meta.yaml`. With the template's
+  redesign (`docs/design/ecommerce_template.md`) it adds the `tier:`,
+  `direction:` and `rollup:` tags.
+- **Tags**: `semantic_rules` refuses a tag that is not `key:value` in lower-case
+  ASCII (`term` is the one tag without a value). Access by domain retired the
+  sensitivity rule and its near-miss refusal: the domains check refuses any
+  `sensitivity:` tag wherever it sits (`access.sensitivity_tag_retired`), and the
+  api build and start refuse it too, since current policies ignore it.
+  It refuses a dot in a dataset's `domain:` tag (`dataset_domain_nested`), since
+  `<domain>_viewer` reads that tag exactly and would silently lose the dataset; a
+  metric's `domain:` may nest.
+- **Golden queries for the roles**: `semantic_rules` refuses a metric tagged
+  `tier:north_star` or `tier:driver` that no golden query asks for in
+  `measures { ... }` (`golden_query_missing`), and suggests the file of its
+  dataset's queries, or `golden_queries/<dataset>.yml`. It reads files only. It
+  covers the template's metrics in the core's template root and a project's own
+  metrics, never the template's metrics installed in a project, which gets no
+  golden queries. A hidden metric is left out. A golden file that does not read
+  is refused with `golden_file_unreadable`, and the rule checks no metric until
+  it reads, because an unread file cannot say which datasets it holds.
+- **The template's own check** proves the metric tree's arithmetic edges and
+  the golden queries on the dev build (`docs/design/ecommerce_template.md`).
+- **"Shares a word of its label"**, which requires `When to use` to name
+  at least one of the other metrics with `[[metric_key]]`,
+  compares a label's words in lowercase with a final `s` dropped, leaving out
+  the naming words: total, number, of, average, median, percentile, share,
+  rate, ratio, to, latest, opening, per, in, at, after, before, excl, incl,
+  vat, a, an, the, and, or.
+
+## AQL that holds, found while building the datasets
+
+Proven against plain SQL on the dev build; each is how the template writes
+it.
+
+- **Ratios use `safe_divide(a, b)`.** A plain `/` has no zero guard, and on
+  Postgres a zero divisor fails the whole query.
+- **Share of a whole**: `percent_of_total(m, 'grand_total')`, a fraction from
+  0 to 1 (the skill says 0 to 100); it keeps the query's filters and answers 1
+  with no breakdown.
+- **Breakdown denominators**: [`of_all(dimension)`](https://amql.org/docs/reference/aql/functions/lod/of_all)
+  removes grouping and filters only on the excluded dimension. A date filter
+  on another field stays. `keep_filters: true` preserves filters on that
+  excluded dimension while removing its grouping. Our earlier claim that
+  omitting it removed the period was wrong. It led to retaining reason
+  filters in denominators, which could turn return and cancellation rates
+  into 100%. Return and complaint denominators need no `of_all` across a
+  one-way join. The page's `keep_filters` example says "across all time"
+  without it, but the pin preserves other fields' filters: September 2026
+  without `keep_filters` reads 0.0914, the same as the plain rate.
+  Cancellation uses `of_all(cancellation_reason)` because
+  numerator and denominator share the orders model.
+- **A cohort baseline as a dimension**: the hidden dataset dimension
+  `cohort_net_sales_in_month_zero_excl_vat_eur` filters cohort sales to month
+  zero, then `dimensionalize(cohort_month_start_date)` attaches that baseline
+  to every row of the same cohort. The retention metric can compare later
+  months with it without filtering later months out of the query.
+- **Latest month at any grain**: a customer month joins every day of its
+  month through a hidden dates dimension (`calendar_month_start_date`) on an
+  inactive relationship, and the measure is `count_distinct`, so "last 7
+  days" or a quarter answers the month of the period's last day.
+- **Latest and opening**: `| where(calendar_date == max(calendar_date))`, or
+  `min` for opening, inside the measure; it follows whatever grain the query
+  asks for. A latest count with no rows is null: wrap it in `coalesce(.., 0)`.
+- **Average over days**: `unique(calendar_date) | select(x: m) | avg(x)`.
+- **Sums of parts** (contribution margin) wrap each part in `coalesce(x,
+  0)`: a day with ad spend and no sales has no sales row, and one null part
+  makes the whole sum null.
+- **Period comparison**: `m | relative_period(dim_ecommerce_high_level__dates.calendar_date, interval(-1 year))`.
+  It shifts a filter on the field it names, whether the reader's date control
+  or a `filters { ... }` line in the explore: with `calendar_date | month() ==
+  @2026-09-01` the shifted column reads September 2025 (27,465.93 against
+  25,764.63). **A filter on any other field is not shifted.** One on the fact's
+  own date, `fct_orders_base__orders.order_created_date | month() ==
+  @2026-09-01`, gave 25,764.63 in both columns, so the year earlier silently
+  read as this year. A filter on `channel` applies to both columns unchanged.
+  So filter on the dates dimension's `calendar_date`, never on a fact's date
+  column, in a query that compares periods. Tried 2026-10-26 on the dev build
+  with `dev_anfra.py anfra query`; rerun at an anfra bump.
+- **Filters**: chain `| where(a) | where(b)` rather than `and`.
+- **One-way joins are our default** for star and galaxy schemas, following
+  [AMQL's filter direction guidance](https://amql.org/docs/aml/joins/filter-direction).
+  Dimensions filter facts; a sparse fact must not narrow another fact's
+  population through their shared dimension. Write the direction explicitly:
+  `relationship(a > b, true, 'one_way')`. `rel_config(...)` fails validation.
+- **Template relationship audit, 2026-11-02.** Returns to order lines,
+  complaints to orders, and profit's costs and returns to orders are one-way
+  so their fields leave sold-item and order denominators intact. All other
+  relationships stay as follows:
+  - Sales: lines to orders stays two-way so product selections count orders
+    containing those products. Products to lines, dates to orders and refunds,
+    and dates to targets stay one-way to protect shared populations.
+  - Returns: orders to dates stays two-way within this single order population;
+    lines to orders stays two-way for product-specific order counts. Profits
+    to lines stays one-to-one, two-way, because both describe the same line.
+    Products to lines stays one-way so a fact cannot narrow the product list.
+  - Operations: orders to dates stays two-way within this order population.
+  - Profit: profits to lines stays one-to-one, two-way at the same grain;
+    lines to orders stays two-way for product-specific order counts. Orders,
+    spend and targets to dates stay one-way to keep their populations apart.
+  - Site: sessions, store visits, orders and lines to dates stay one-way;
+    a channel of one fact must not restrict another fact's days.
+  - Inventory: variant days to dates and variants, and lines to dates stay
+    one-way to keep sales and stock independent. Lines to variants stays
+    active and one-way: both shared dimensions filter facts without a reverse
+    path around the graph. Activating it left all 517 answering audit queries
+    unchanged; the old loop explanation was false. Profits to lines stays one-to-one, two-way at the same grain.
+  - Marketing: spend, orders and targets to dates stay one-way. Campaign
+    results to spend stays one-to-one, two-way at the same grain; lines to
+    orders stays two-way for product-specific order counts. Dates to
+    acquisition cohorts stays two-way to project monthly cohorts onto dates.
+  - Customers: orders and lifetimes to dates, orders and customer months to
+    customers, cohort months to acquisition cohorts, and targets to dates
+    stay one-way to keep populations independent. Customer months to dates
+    stays inactive and one-way for the latest-month count, whose measure
+    activates the alternative month-grain relationship.
+    Dates to acquisition cohorts stays two-way to project cohort months
+    onto dates.
+- **Two-way loops are refused.** A two-way loop (dates and channel) passes
+  `validate` but all 14 audit queries fail with "Ambiguous paths detected".
+  This does not forbid two shared one-way dimensions: inventory uses dates
+  and variants with no reverse filter path.
+- **Unreachable filters leave the metric whole on 0.14.2.** A child return or
+  order-cost field cannot filter an order or line measure across a one-way
+  join; complaint fields cannot filter delivery measures. August gross
+  profit filtered to `size_too_small` reads 21,320.86, and on-time delivery
+  filtered to a `late_delivery` complaint reads 0.9528. The service warns with
+  `filter_not_applied` (Field warnings, below). Contribution composites exclude all six order-cost fields
+  from cost parts and all 19 return fields from return parts with `of_all`.
+  Any child-field breakdown repeats the total at the other selected
+  dimensions. A cost-type filter repeats the unfiltered contribution total:
+  these fields do not allocate contribution. Use Dates for a day's result.
+  Model-level `of_all(fct_orders_base__order_costs)` validates on 0.14.2 but
+  also removes the parent period on DuckDB and Postgres: August CM2 becomes
+  -55,241.90 instead of 18,789.07 (rerun 3 November 2026). List the fields
+  explicitly instead; the golden tests discover every model field so an
+  added field is exercised automatically.
+- **Child copies of parent keys and dates are hidden.** Returns hide
+  `order_id`, `order_line_id`, `product_id`, `variant_id`,
+  `order_created_date` and `is_sold_item`; order costs hide `order_id`,
+  `order_created_date` and `is_cancelled_order`; complaints hide `order_id`.
+  Relationships and definitions still use them. Raw anfra `show` retains
+  hidden fields with `hidden: true`; `engine.show` omits hidden dimensions
+  and the catalog does not offer them. Hiding is presentation, not access
+  control: hand-written AQL can still name them. August `return_rate_items`
+  by `fct_orders_base__returns.order_created_date` gives 0.00447 on 1 August,
+  while the Dates field gives 0.136. Read the date from Dates and keys from
+  the parent rather than building a rate on a child's copy.
+- **Disconnected dimension pairs are refused.** Return and order-cost
+  fields have no fact-to-fact relationship. All 114 audited pairs refuse;
+  the service maps anfra's relationship-not-found error to
+  `400 unrelated_dimensions`, field `aql`, with a relationship rule and
+  the suggestion to query them separately. Retrying cannot add a join.
+- **Ignored breakdown warnings name each field and metric.** Gross profit by
+  reason and channel repeats each channel's total and carries
+  `breakdown_not_applied` for return reason. `repeated_total` additionally
+  detects whole-column repeats. Do not add these repeated reason rows. Shorthand
+  dataset metrics and model measures are recognized from dataset metadata
+  after the result transaction finishes; the lookup shares the query's
+  deadline and client cancellation.
+- **`with_relationships` and order, fixed in 0.18.0.** Between the same two models, a metric's
+  `with_relationships` takes effect only when the inactive relationship is
+  listed before the active one; listed after, it is silently ignored and
+  `validate` still passes. Proven on a scratch repo: (null, 3) against (2,
+  1); in the marketing dataset, swapping the lines turned lifetime value to
+  acquisition cost from 2.50 into 5.37.
+  This persists on 0.14.2, despite the active-first order in the documented
+  [role-playing pattern](https://amql.org/docs/aml/modeling-patterns/role-playing-dimensions).
+  The 7 November 2026 upgrade to 0.18.0 gives the correct result in both
+  declaration orders. Remove `relationship_order_unsupported` and its project
+  guidance. The real anfra regression test checks both orders against data.
+- **A breakdown with no path to a fact repeats that fact's total**, with no
+  error: conversion rate split by the sessions' channel divided every order
+  by each channel's sessions. The metric descriptions name known limits.
+  `breakdown_not_applied` identifies gross profit by reason even when
+  channels vary. `repeated_total` remains for measures and ad hoc expressions.
+- `anfra validate` and `anfra query validate` print YAML on stdout; an
+  unknown dataset prints `Error: ...` on stderr with no YAML. A report's
+  first load takes about 10 seconds while anfra warms its sidecars.
+- `anfra_validate` runs one `--network none` container with `anfra serve
+  --addr 127.0.0.1:7878`, healthy in about 0.7 seconds, then one `docker
+  exec anfra ...` per query at 0.05 to 0.2 seconds each. A report filter
+  with no `field` is a manual filter and has no query to check.
+
+## Access files
+
+**A project's access files are read once, when a process starts, and are baked
+into its image.** `stack/project/api.Dockerfile` copies `access/` into
+`/project/access`, and `stack/project/cerbos.Dockerfile` copies
+`access/policies/` into `/policies`. Compose mounts those policies from the
+Cerbos image (an image mount, read-only), and `stack/cerbos/config.yaml` sets
+`watchForChanges: false`. So a changed policy or service-account declaration
+is a new image and a deploy. No running process reloads a file, and an edit on
+the VM does not take effect.
+
+The reason is rules 6 and 14: definitions change in Git, through a reviewed
+pull request. A file that could change under a running process would let the
+api disagree with the commit that `mb verify` compares (`GIT_SHA`).
+
+Revoking a credential is not slowed by this. Credentials are rows in the app
+database, revoked from the admin screen or `mb sa revoke` at once. A service
+account removed from `service_accounts.yml` stops on the first request after
+the deploy (spec, Sign-in and tokens).
+
+The API reads service-account declarations at startup. People's assignments
+use Postgres, administered through People or `mb access` with transactional
+audit, as approved in people_access.md. Cerbos's side is in place.
+
+Stops being right when an organisation needs an access change in seconds and a
+deploy takes minutes. The answer is then a reload endpoint behind an admin
+credential that writes `audit_event`, not a watched folder.
+
+## Trying it
+
+`templates/ecommerce/semantic/scripts/dev_anfra.py` builds the template on
+sample data (seed 42, scale 0.1, last day 2026-10-24), serves the marts as
+the duckdb warehouse does, and runs any `anfra` command on the template's
+semantic layer over them, or `anfra serve` at http://127.0.0.1:7878. On that
+build, September 2026's net sales excl VAT through anfra is 25,764.63 EUR,
+the figure the marts design reconciles.
+
+## Store one run, then page or download it
+
+Every query streams once into Postgres. REST, MCP and the CLI read pages or
+stream CSV from that stored run, with ownership, Cerbos and audit on each read.
+Paging never reruns anfra, whose rows have no stable order across executions.
+The query row limit remains 1,000 by default and at most 50,000.
+Stops being right when answers must outlive a warehouse publish as governed
+snapshots; those need a separate lifecycle and explicit versioned definitions.
+
+| Limit | Why it is this size | When it stops being right |
+|---|---|---|
+| 100 rows by default, 1,000 maximum per page | An agent can inspect a small page; people can ask for more without loading the whole answer. | Measured client workflows need another page size within the memory bound. |
+| 2 MiB serialized per MCP page | The JSON-RPC id, absolute link and escaped text copy all count; halve wide pages until they fit. | The MCP format or client context budget changes. |
+| 256 MiB per result | An arriving answer must leave room for auth and audit in the app database; overflow aborts and deletes it. | Real queries need larger exports and a separate storage design is justified. |
+| 256 MiB of live results per principal | Old answers give way to the owner's newer work. | A measured workflow needs several large results at once. |
+| 2 GiB of live results per deployment | One VM has finite database space; evict the owner's oldest results first, then other owners' oldest if needed. | Deployment size or concurrent principal count changes. |
+| 24 hours | Enough time to inspect and download a run; reads expire immediately and the hourly job deletes rows and links. Backups have their own retention. | A reviewed retention rule requires shorter storage or durable snapshots. |
+| 15 minutes per CSV link | A hosted MCP client can download without an API credential and retry a failed stream. | Client download times or the tolerated bearer exposure changes. |
+
+`csv_url` is a relative deployment path on REST and an absolute URL on MCP,
+built from the configured resource origin. Each query and page answer mints
+a fresh link bound to its result, principal and minting credential; only its
+SHA-256 digest is stored. Anyone receiving it can download every row until
+expiry while the owner's access and credential hold. Keep links out of logs
+and transcripts. MCP answers carry `Cache-Control: no-store`; audit strings
+containing `mb_dl_` are digested by the shared audit writer. Revisit absolute
+URLs if a deployment gains several public origins with explicit trust rules.
+
+CSV is streamed as UTF-8 with RFC 4180 quoting, headers, unrounded decimal
+strings and empty nulls. Formula-like string cells receive an apostrophe.
+That protection differs from the spec's exact-value wording. A first MCP page
+that cannot fit even one row refuses and deletes its newly stored result;
+an existing result survives a refused page read and remains downloadable.
+These differences need an explicit spec decision, not a claim of CSV recovery.
+
+REST store pages cap at 2 MiB of cells, CSV chunks at 4 MiB, and a stored row
+at 2 MiB. CSV admits one stream per principal and two per deployment with
+backpressure. A four-connection result pool separates these reads and writes
+from auth and audit. Revisit these bounds when measured row widths, concurrent
+use or the database's memory change.
+
+The held-answer budget now guards pages: a 16 MiB main pool charges twice
+each final Buffer, at most 8 MiB per principal. Charges up to 64 KiB use a
+2 MiB pool capped at 256 KiB per principal, falling back within the main share.
+Temporary contention returns `answer_budget_full`; a page over its share
+returns `answer_over_share`. Two principals can fill the main pool; eight can
+fill the small pool. Remeasure after changes to Node, anfra, serialization,
+baseline memory or the 512 MiB api container limit.
+
+The 50,000-row probe uses a 1,000-character payload, four concurrent queries
+per transport, and a streamed CSV read of 51,750,104 bytes through REST
+credentials and the MCP link. On 2 November 2026, cumulative cgroup peaks
+were 250,572,800 bytes after REST pages, 269,578,240 after REST CSV,
+270,581,760 after MCP pages and 270,581,760 after MCP CSV (258.05 MiB
+overall), with zero OOM kills and zero held page bytes after completion.
+These include the probe's streaming client in the same 512 MiB container.
+Run the `pages` workload in `apps/api/test/query-memory-probe.mjs` to repeat.
+
+
+## SQL passthrough while a tag is masked, 2026-11-28
+
+anfra's SQL passthrough functions (`sql_*`, `agg_*` and `ai_*`) paste a
+native function call into the compiled SQL. Through them a caller reached
+DuckDB functions that read a masked column no reference names. While any
+policy tag is masked for the caller, the query service refuses caller AQL or
+query input that names one, with `masked_field_passthrough`, before anfra
+compiles. The compiled-SQL checker stays as the second wall and accepts only
+the functions anfra emits for typed AQL. Dimension, measure and metric
+definitions in git are reviewed and may still call passthrough; reports and
+pages in git run through the same check and are refused for a caller with a
+masked tag. The checker's whole-row and star refusals must stay, because
+`private__table_to_json` is callable. Spec: "AQL's raw-SQL escape" in
+`docs/specs/2026-11-28-column-policy-tags-and-masking.md`.
+
+Stops being right when anfra's compiler applies column rules from `dataperm`
+attributes. Its `dataperm` package names caller attributes for row and column
+rules, but nothing in the compiler reads them in 0.22 to 0.24 (upstream task
+T3). Masking should then move into anfra, and the API's two walls become a
+check on what anfra compiled.
+
+## Field warnings, 2026-11-03
+
+The query service tells a caller when a filter or breakdown field does not do
+what it reads as doing. The numbers do not change. REST, MCP and CLI receive the
+same warnings from this one service.
+
+Each field is decided by metric and field alone. The service compiles the metric
+with `field == null` and with `field != null`. Identical SQL means the field does
+not reach the metric. The rule never sees the query's literal, so it needs no
+second compile for another value and no special case for an `or`. Keys are metric
+times field, so the catalog bounds them. The cache lives and dies with the process.
+The probes execute no SQL, compare no numbers and read no warehouse.
+
+A checked filter gets one of two warnings, or none:
+
+| Code | Case | Extra field | Example, August 2026 gross profit |
+| --- | --- | --- | --- |
+| `filter_not_applied` | The field does not reach the metric. | | `return_reason == 'size_too_small'` reads the whole 21,320.8563. |
+| `filter_applied_through_relationship` | The field reaches, but only across a fan-out. | `relationship`, as AML writes it | `calendar_date == @2026-08-15` on `cohort_retention_rate` reads the whole month's 0.6095890410958904. |
+
+The engine turns a cross-model `or` into a semi-join on the other field,
+using the rows that hold `return_reason`. It keeps the key values found on
+those rows matching either side. On August 2026 sample data, `size_too_small OR
+web` reads 21,320.8563; `no_such_reason OR web` reads 11,357.3819. A key with no
+return row disappears even when the other side names it: `no_such_reason OR
+calendar_date == @2026-08-04` returns 0.0000, whereas the date alone returns
+360.4049. Eight of August's 31 days have this trap.
+
+Cross-model `and` also uses a semi-join: `web and reason == 'no_such_reason'`
+reads 0.0000, while `web and reason == 'size_too_small'` reads 11,357.3819.
+Separate comma clauses read 11,357.3819 for either reason. The API reports
+`warnings_not_checked` for either multi-field `and` or `or`; the null probe
+cannot establish a field's effect inside that combined clause.
+
+**`filter_applied_through_relationship`.** The SQL differs here, so the first rule
+is silent. The service walks the active AML relationships, which the catalog job
+writes to `catalog_node`, from the field's model to the models the metric reads. A
+filter flows from the one side of a relationship to the many side, where each row
+has one value: that is a direct filter and it does not warn. Across a two-way
+relationship from the many side to the one side, it can only keep the keys that
+have a match. Dates to cohorts is that step: a date selects its whole first-order
+month, which is why 15 August, 20 August and the whole month read the same. The
+warning names the relationship at the first such step. It stays silent when any
+model the metric reads has a direct path, because part of the metric then filters
+by row. If coarse paths name different first relationships, the service cannot
+name one effective key and makes no shared-key claim. A metric definition that
+overrides relationships carries `warnings_not_checked`
+for that path check: active relationships cannot describe its chosen path. An
+empty catalog read carries `warnings_not_checked` and is retried on the next
+query; no relationship claim is made until the catalog supplies it.
+
+A one-field breakdown carries `breakdown_not_applied` when the field does not
+reach the metric and its non-null value never changes across the answer. The
+existing first row and `differs` flags cover every batch, including queries with
+several measures. No grouped metric cells or keys are retained.
+
+Breakdowns with two or more fields carry `warnings_not_checked`, including
+`calendar_date | month(), return_reason`. Numbers do not change. Zero of the 113
+template goldens use two breakdowns, and the exhaustive matrix breaks down by one
+field only. Bring this check back when a measured multi-field use case justifies
+it, with a bounded summary inside the answer budget and regressions for combined
+measures, transformed dimensions and wide rows.
+
+### What is not checked
+
+The filter scan proves that a clause is supported before checking it. Commas at
+the top of a `filters` frame split clauses on masked text; commas inside brackets
+do not. A clause must name exactly one distinct field in any shape. A clause
+naming two or more distinct fields makes the query `warnings_not_checked`, with
+no `filter_not_applied`. Comma-separated clauses and same-field `and` remain
+checked. A dot outside a word or a word that could be an unclassified field also
+makes the query not checked. Functions and named arguments are identified by their
+opening parenthesis or colon. The scan is one pass and does not recurse.
+`like`, `ilike`, `not like`, and `matches` with a literal month or date range are
+checked. Relative date words in `matches @(last 7 days)` and `interval(7 days)`
+remain not checked because those words cannot be classified safely.
+
+For example, `channel != 'store' and (reason == 'size_too_small' or channel ==
+'web')` is not checked. Neither is a spaced reference such as `orders . channel`,
+including a newline or comment before the dot. Comparisons between bracketed
+expressions and multi-field calls are not checked either. In August gross profit,
+changing `no_such_reason` to `size_too_small` moves these answers:
+
+| Filter shape | First | Second |
+| --- | ---: | ---: |
+| `(web or store) == (reason == value)` | 6,208.0844 | 21,320.8563 |
+| `(web and not store) != (reason == value)` | 11,357.3819 | 21,320.8563 |
+| `concat(orders . sales_channel, reason)` | 0.0000 | 11,357.3819 |
+| `case(when: orders . sales_channel == 'web', then: reason == value, else: false)` | 0.0000 | 11,357.3819 |
+
+A quote the scanner cannot close safely also carries this terminal warning.
+
+Only dataset metrics requested by name are checked, including a direct alias. A
+query that names anything else in `measures` carries one `warnings_not_checked`
+alongside the warnings for its named metrics: `x: total_gross_profit_excl_vat * 1`
+filtered by `return_reason` reads 21,320.8563 and carries it. The null rule does
+not cover an expression because its keys would no longer be bounded by the
+catalog. `repeated_total` still catches an expression that repeats under a varying
+dimension, and only that.
+
+A query using `with_relationships`, explore-level `relationships`, `of_all`, `of_all_except`, `select` or `where` carries only
+`warnings_not_checked`. The rule compiles the bare metric, so it does not describe
+these. Structured filters with `aggregation` and AQL with more than one `explore`
+are also not checked. An expression aliased to a governed metric name is still
+an expression and gets no governed-metric claim. Breakdown checks also stay
+undecided for dataset-defined dimensions within a metric, including
+`dimensionalize`, and for relationships overridden by the metric. The catalog
+labels dataset-defined dimensions with `defined_in_dataset`; the API never
+inspects their SQL. Missing dependency metadata also leaves grouping unchecked. These cases can
+change grouping without changing a field's null-probe SQL. Repeating will not help
+in any of these cases, and the suggestion says so. `warnings_not_checked` means
+silence is not evidence that every field applied.
+
+### Timing and bounds
+
+The warning plan scans text iteratively in linear time, without recursive
+descent or rescanning nested brackets. It stays before the data query; anfra
+still decides whether the AQL is valid. Above `WARNING_PLAN_MAX_CHARS`, 64 KiB
+across AQL and filter expressions, the service skips planning and returns
+`warnings_not_checked`: the query is too long to check and repeating will not
+help. This limit changes neither query acceptance nor the answer.
+
+Warning decisions compile in one serial background queue, at most 256 waiting. An
+answer waits at most 300 ms for them, independently of its data-query deadline. A
+failed compile cannot refuse a finished answer. It is logged with the dataset,
+metric, field name and error kind, never the error's text. Transient failures are
+retried on a later query, with at least one second after each failed attempt,
+for at most three attempts per pair, then become
+`warnings_not_checked` for this process. A compiler 422 is terminal immediately: the field cannot compile in isolation,
+so the query settles as `warnings_not_checked`, even while other pairs remain
+queued. The refused pair is cached rather than compiled again. Such
+caller-chosen names and failed attempts have a separate 256-entry bound; older
+failed entries give way to new ones. Query-defined dimensions cannot shadow catalog fields: anfra refuses
+those definitions before any warning decision. When a pair has not completed, or the queue is full, the answer
+carries one `warnings_incomplete` asking the caller to repeat the query. A full
+queue answers at once. Shutdown drops what is queued so the process can exit.
+
+### Copies of parent fields
+
+Twenty-one additional copies are hidden from offered breakdowns and `engine.show`.
+The parent audit compares values and members for each dataset metric alone.
+Hiding changes discovery only; existing hand-written AQL still works.
+The copied order-lines `order_created_timestamp` is hidden along with its copied
+date. A fact's own event or observation dates remain visible, including variant
+days' `calendar_date` and customer months' `month_start_date`.
+
+The orders fact keeps its own `customer_id`. Four comparisons differ only in
+member count, 211 orders-side members against 2,719 customer-side members, with
+one repeated metric value on both sides. This direct customer key is not a header
+key copied onto a child fact. Hiding it would remove `customer_id` entirely from
+Marketing, Operations, Sales and Site.
+
+These seven matching fields also remain visible: campaign results' `ad_spend_sk`;
+order line profits' `order_line_id`, `order_id`, `customer_id`, `is_cancelled_order`
+and `is_sold_item`; and cohort months' `cohort_month_start_date`. They describe the
+same event or cohort as the parent, including attributes of the event rather than
+only columns that define its grain.
+
+Order lines' `sales_channel`, `customer_type` and `shipping_country_code` remain
+visible. Each differs from the parent's field on `store_conversion_rate` and
+`average_net_sales_per_session_excl_vat` in Site. Their fact populations differ:
+line-side attributes describe sold lines, while the parent includes orders that
+have no matching line in that query. The copy rule covers parent keys and dates,
+not every descriptive attribute.
+
+The hides deliberately leave no offered `variant_id` in Marketing, Profit,
+Returns, Sales or Site, and no offered `product_id` in Marketing, Profit or Site.
+Hiding `customer_first_order_date` also removes the only real split for eight
+metric/field pairs, including `median_days_to_second_order`. These costs prevent
+misleading choices in discovery; they do not remove the AML fields.
+
+### The sample-data oracle
+
+The default sweep chooses pairs by SHA-256 rank, covering every dataset metric
+and every distinct model field on both warehouses without their Cartesian product.
+A field reused by several datasets is sampled in one of those contexts; the full
+sweep checks them all. Each sampled field is used as a filter or breakdown, also
+chosen by hash; the full sweep checks both. A sample reuses a returned breakdown
+member and reads a complement only when an unchanged answer needs explaining.
+Parent-copy samples choose one metric and dataset per physical copy by the same
+stable hash rule.
+The default also selects one golden query per dataset by stable hash; full mode
+retains all 113 golden queries.
+Dedicated shapes cover every warning code. Set `MB_WARNING_SWEEP=full` to run
+the exhaustive filter, breakdown and parent-copy comparisons. The full sweep
+is required when warning code, a template's semantic files or the anfra pin files
+change. The default fails only `test_warning_oracle` for such a diff from the
+merge-base with `main`, naming `MB_WARNING_SWEEP=full`; other tests still collect
+and run, including security tests. `MB_WARNING_SWEEP` accepts only unset or exactly
+`full`; an invalid value refuses collection. Sample artifacts use a `sample-` prefix and do not replace the exhaustive lists below.
+
+The oracle uses seed 42, scale 0.1 and end date 2026-10-24, selecting August 2026.
+The full sweep tries every metric and every offered field, including the newly hidden
+copies, as both a filter and a breakdown on DuckDB and Postgres. Compatible
+metrics are batched; refused batches are split until the individual refusal is
+known. Each answer is compared with a baseline containing the same metric set.
+The sorted warned `[dataset, metric, field, kind]` rows must have the same pinned
+SHA-256 on each warehouse. The next full run must list every moved row before
+updating that pin; equal totals cannot hide a warning moving to another pair.
+Parent-copy comparisons request one metric at a time, because adding another
+metric can change join context. Every returned page is inspected. Numbers agree within 0.000001.
+Timestamp filters use the first member's month; other filters use its value.
+
+The pinned engine refuses 580 breakdown pairs: 63 in Customers and 517 in
+Inventory, with `502 engine_unavailable`. These have no answer to compare.
+The query service leaves those existing refusals in place. The fixture records
+each request and pins these counts. The variant-day key breakdown reaches the
+API's 50,000-row limit; every returned row is compared, and `has_more` remains
+explicit. The fixture records the capped requests too. These limits must be
+checked again at an anfra bump.
+
+Silent unchanged pairs are checked against an actual complementary filter and
+against every returned breakdown member in the same metric scope.
+`counterfactual_moved` records a changed number in at least one of those checks.
+`zero_or_null` requires the tested populations and all returned groups to stay
+zero or null. `one_member` requires removing that member to empty the value.
+Removing a component's only member can leave other composite parts; a nonzero
+residual must differ from the baseline and is `counterfactual_moved`.
+For example, expected contribution profit by `has_cost_recorded` has one true
+group at 13,584.4375. Excluding true changes it to -5,204.6300 on both warehouses;
+excluding false retains the baseline. Other composite parts supply that residual.
+`complete_coverage` is restricted to the measured cost-coverage rate that reads
+1 across all tested populations and groups. `cohort_month_grain` pins retention
+at 0.6095890410958904 for every August day: dates reach the cohort through
+`calendar_month_start_date`, so they select first-order months rather than daily
+cohorts, and the filter carries `filter_applied_through_relationship`. Selecting a
+date outside August returns null. The one finished-month
+member is removed using that actual member, rather than another fact's first
+member. Both checks assert the resulting value changes or empties.
+`unchecked_scope` requires a dataset-defined dimension or a declared
+`dimensionalize` or `with_relationships` dependency and an explicit `warnings_not_checked` in the actual answer. `refused_grouping` names a pinned
+engine refusal. No tag alone excuses a constant value. Any other silent unchanged
+pair fails the oracle, as does a `filter_not_applied` with a changed answer.
+Shared-key warnings are counted separately: their named relationship must be an
+active two-way AML relationship, and their numbers may change. The
+shapes oracle pins the four `or` values above with their warnings on both warehouses.
+
+The null rule removes 13 warnings from the previous literal/clause rule on each
+warehouse. Each removed warning names a field whose complementary filter changes
+the answer, such as `is_cancelled_order`; the original tested value alone kept
+the baseline. No new does-not-reach warning is added. The relationship walk adds
+451 shared-key warnings per warehouse: 48 keep the tested number and 403 change
+it. Both warehouses agree on every warning decision. All 2,374 silent unchanged
+pairs per warehouse have an asserted explanation in the generated list below.
+
+<!-- filter-oracle:begin -->
+
+The completed anfra 0.18.0 sweeps add exactly 14 warned breakdown pairs for
+`number_of_returning_customers`. Their empty counts now return zero rather
+than null. The previous warning identities and all 2,374 silent unchanged
+pairs, including their explanations, match on both warehouses. The exact
+addition and warning hashes are recorded in
+[the upgrade decision](anfra.md#warning-identity-after-the-count-change).
+
+The generated lists below name every silent unchanged pair. Brace notation
+`Model.{a, b}` lists `Model.a` and `Model.b`. It is a set, not AQL.
+
+| Warehouse | Metric/field checks | Numeric answers | Warned pairs | Silent unchanged | Refused |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `duckdb` | 21,258 | 20,678 | 7,789 | 2,374 | 580 |
+| `postgres` | 21,258 | 20,678 | 7,789 | 2,374 | 580 |
+
+| Dataset | Metrics | Use | Explanation | Warehouses | Fields |
+| --- | --- | --- | --- | --- | --- |
+| `ecommerce_customers` | `cohort_retention_rate` | breakdown | `cohort_month_grain` | both | `dim_ecommerce_high_level__dates.calendar_date` |
+| `ecommerce_customers` | `number_of_active_customers` | breakdown | `counterfactual_moved` | both | `fct_ecommerce_high_level__acquisition_cohorts.{cohort_month_start_date, customer_acquisition_cost_excl_vat_eur, gross_profit_within_365_days_per_customer_excl_vat_eur, gross_profit_within_90_days_per_customer_excl_vat_eur, has_finished_365_days, has_finished_90_days, marketing_spend_excl_vat_eur, months_to_payback, net_sales_within_365_days_per_customer_excl_vat_eur, net_sales_within_90_days_per_customer_excl_vat_eur, number_of_cohort_customers}` |
+| `ecommerce_customers` | `cohort_net_sales_retention_rate`, `cohort_retention_rate` | breakdown | `counterfactual_moved` | both | `fct_ecommerce_high_level__acquisition_cohorts.{cohort_month_start_date, customer_acquisition_cost_excl_vat_eur, gross_profit_within_365_days_per_customer_excl_vat_eur, gross_profit_within_90_days_per_customer_excl_vat_eur, has_finished_365_days, has_finished_90_days, marketing_spend_excl_vat_eur, months_to_payback, net_sales_within_365_days_per_customer_excl_vat_eur, net_sales_within_90_days_per_customer_excl_vat_eur, number_of_cohort_customers}`; `fct_ecommerce_high_level__cohort_months.{cohort_month_start_date, number_of_cohort_customers}` |
+| `ecommerce_customers` | `median_days_to_second_order` | breakdown | `counterfactual_moved` | both | `fct_ecommerce_high_level__acquisition_cohorts.{cohort_month_start_date, customer_acquisition_cost_excl_vat_eur, gross_profit_within_365_days_per_customer_excl_vat_eur, gross_profit_within_90_days_per_customer_excl_vat_eur, has_finished_365_days, has_finished_90_days, marketing_spend_excl_vat_eur, months_to_payback, net_sales_within_365_days_per_customer_excl_vat_eur, net_sales_within_90_days_per_customer_excl_vat_eur, number_of_cohort_customers}`; `fct_ecommerce_high_level__customer_lifetimes.{has_finished_365_days, has_finished_90_days, lifecycle_stage}` |
+| `ecommerce_customers` | `average_number_of_orders_per_customer`, `number_of_new_customers`, `number_of_ordering_customers`, `number_of_returning_customers`, `returning_customer_rate`, `share_of_orders_with_identified_customer` | breakdown | `counterfactual_moved` | both | `fct_ecommerce_high_level__acquisition_cohorts.{cohort_month_start_date, customer_acquisition_cost_excl_vat_eur, gross_profit_within_365_days_per_customer_excl_vat_eur, gross_profit_within_90_days_per_customer_excl_vat_eur, has_finished_365_days, has_finished_90_days, marketing_spend_excl_vat_eur, months_to_payback, net_sales_within_365_days_per_customer_excl_vat_eur, net_sales_within_90_days_per_customer_excl_vat_eur, number_of_cohort_customers}`; `fct_orders_base__orders.{cancellation_reason, is_cancelled_order, order_cancelled_timestamp, shipping_refunds_excl_vat_eur}` |
+| `ecommerce_customers` | `plan_variance_of_number_of_new_customers` | breakdown | `counterfactual_moved` | both | `fct_ecommerce_high_level__acquisition_cohorts.{cohort_month_start_date, customer_acquisition_cost_excl_vat_eur, gross_profit_within_365_days_per_customer_excl_vat_eur, gross_profit_within_90_days_per_customer_excl_vat_eur, has_finished_365_days, has_finished_90_days, marketing_spend_excl_vat_eur, months_to_payback, net_sales_within_365_days_per_customer_excl_vat_eur, net_sales_within_90_days_per_customer_excl_vat_eur, number_of_cohort_customers}`; `fct_orders_base__orders.{cancellation_reason, is_cancelled_order, order_cancelled_timestamp, shipping_refunds_excl_vat_eur}`; `fct_planning_base__daily_targets.{metric_name, series}` |
+| `ecommerce_customers` | `plan_number_of_new_customers` | breakdown | `counterfactual_moved` | both | `fct_ecommerce_high_level__acquisition_cohorts.{cohort_month_start_date, customer_acquisition_cost_excl_vat_eur, gross_profit_within_365_days_per_customer_excl_vat_eur, gross_profit_within_90_days_per_customer_excl_vat_eur, has_finished_365_days, has_finished_90_days, marketing_spend_excl_vat_eur, months_to_payback, net_sales_within_365_days_per_customer_excl_vat_eur, net_sales_within_90_days_per_customer_excl_vat_eur, number_of_cohort_customers}`; `fct_planning_base__daily_targets.{metric_name, series}` |
+| `ecommerce_customers` | `cohort_net_sales_retention_rate`, `cohort_retention_rate` | breakdown | `one_member` | both | `fct_ecommerce_high_level__cohort_months.has_finished_month` |
+| `ecommerce_customers` | `cohort_net_sales_retention_rate` | breakdown | `unchecked_scope` | both | `dim_customers_base__customers.{customer_country_code, has_marketing_consent}`; `dim_ecommerce_high_level__dates.calendar_date`; `fct_orders_base__customer_months.{customer_first_order_date, customer_id, customer_month_sk, has_order_in_month, is_active_customer, month_start_date, months_since_first_order}`; `fct_orders_base__orders.{cancellation_reason, channel, customer_first_order_date, customer_id, customer_type, financial_status, fulfillment_status, has_discount_code, is_ad_order, is_cancelled_order, is_delivered_on_time, is_delivered_order, is_early_order, is_failed_delivery, is_first_order, is_identified_customer, is_online_shop_order, is_repeat_customer, landing_utm_campaign, landing_utm_medium, landing_utm_source, location_id, order_cancelled_timestamp, order_created_date, order_created_timestamp, order_id, order_number, order_total_incl_vat_eur, sales_channel, shipping_country_code, shipping_price_excl_vat_eur, shipping_refunds_excl_vat_eur, shipping_revenue_excl_vat_eur, time_to_deliver_in_days, time_to_ship_in_hours, transaction_fee_excl_vat_eur}`; `fct_planning_base__daily_targets.{daily_target_sk, metric_name, series, target_date, target_value}` |
+| `ecommerce_customers` | `number_of_active_customers` | breakdown | `unchecked_scope` | both | `dim_ecommerce_high_level__dates.calendar_date`; `fct_orders_base__customer_months.{is_active_customer, month_start_date}` |
+| `ecommerce_customers` | `repeat_purchase_rate_within_365_days`, `repeat_purchase_rate_within_90_days` | breakdown | `zero_or_null` | both | `dim_customers_base__customers.{customer_country_code, customer_created_date, customer_created_timestamp, customer_id, has_marketing_consent}`; `dim_ecommerce_high_level__dates.calendar_date`; `fct_ecommerce_high_level__acquisition_cohorts.{cohort_month_start_date, customer_acquisition_cost_excl_vat_eur, gross_profit_within_365_days_per_customer_excl_vat_eur, gross_profit_within_90_days_per_customer_excl_vat_eur, has_finished_365_days, has_finished_90_days, marketing_spend_excl_vat_eur, months_to_payback, net_sales_within_365_days_per_customer_excl_vat_eur, net_sales_within_90_days_per_customer_excl_vat_eur, number_of_cohort_customers}`; `fct_ecommerce_high_level__cohort_months.{cohort_month_sk, cohort_month_start_date, cumulative_gross_profit_per_customer_excl_vat_eur, has_finished_month, months_since_first_order, net_sales_excl_vat_eur, number_of_cohort_customers, number_of_ordering_customers}`; `fct_ecommerce_high_level__customer_lifetimes.{acquisition_channel, customer_first_order_date, customer_id, days_to_second_order, first_order_main_product_category, gross_profit_within_365_days_excl_vat_eur, has_finished_365_days, has_finished_90_days, lifecycle_stage, net_sales_within_365_days_excl_vat_eur, net_sales_within_90_days_excl_vat_eur, number_of_orders_within_365_days, number_of_orders_within_90_days, rfm_segment}`; `fct_orders_base__customer_months.{customer_first_order_date, customer_id, customer_month_sk, has_order_in_month, is_active_customer, month_start_date, months_since_first_order}`; `fct_orders_base__orders.{cancellation_reason, channel, customer_first_order_date, customer_id, customer_type, financial_status, fulfillment_status, has_discount_code, is_ad_order, is_cancelled_order, is_delivered_on_time, is_delivered_order, is_early_order, is_failed_delivery, is_first_order, is_identified_customer, is_online_shop_order, is_repeat_customer, landing_utm_campaign, landing_utm_medium, landing_utm_source, location_id, order_cancelled_timestamp, order_created_date, order_created_timestamp, order_id, order_number, order_total_incl_vat_eur, sales_channel, shipping_country_code, shipping_price_excl_vat_eur, shipping_refunds_excl_vat_eur, shipping_revenue_excl_vat_eur, time_to_deliver_in_days, time_to_ship_in_hours, transaction_fee_excl_vat_eur}`; `fct_planning_base__daily_targets.{daily_target_sk, metric_name, series, target_date, target_value}` |
+| `ecommerce_customers` | `average_365_day_net_sales_per_new_customer_excl_vat`, `average_90_day_net_sales_per_new_customer_excl_vat` | breakdown | `zero_or_null` | both | `dim_customers_base__customers.{customer_country_code, customer_created_date, customer_created_timestamp, customer_id, has_marketing_consent}`; `dim_ecommerce_high_level__dates.calendar_date`; `fct_ecommerce_high_level__acquisition_cohorts.{cohort_month_start_date, customer_acquisition_cost_excl_vat_eur, gross_profit_within_365_days_per_customer_excl_vat_eur, gross_profit_within_90_days_per_customer_excl_vat_eur, has_finished_365_days, has_finished_90_days, marketing_spend_excl_vat_eur, months_to_payback, net_sales_within_365_days_per_customer_excl_vat_eur, net_sales_within_90_days_per_customer_excl_vat_eur, number_of_cohort_customers}`; `fct_ecommerce_high_level__cohort_months.{cohort_month_sk, cohort_month_start_date, cumulative_gross_profit_per_customer_excl_vat_eur, has_finished_month, months_since_first_order, net_sales_excl_vat_eur, number_of_cohort_customers, number_of_ordering_customers}`; `fct_orders_base__customer_months.{customer_first_order_date, customer_id, customer_month_sk, has_order_in_month, is_active_customer, month_start_date, months_since_first_order}`; `fct_orders_base__orders.{cancellation_reason, channel, customer_first_order_date, customer_id, customer_type, financial_status, fulfillment_status, has_discount_code, is_ad_order, is_cancelled_order, is_delivered_on_time, is_delivered_order, is_early_order, is_failed_delivery, is_first_order, is_identified_customer, is_online_shop_order, is_repeat_customer, landing_utm_campaign, landing_utm_medium, landing_utm_source, location_id, order_cancelled_timestamp, order_created_date, order_created_timestamp, order_id, order_number, order_total_incl_vat_eur, sales_channel, shipping_country_code, shipping_price_excl_vat_eur, shipping_refunds_excl_vat_eur, shipping_revenue_excl_vat_eur, time_to_deliver_in_days, time_to_ship_in_hours, transaction_fee_excl_vat_eur}`; `fct_planning_base__daily_targets.{daily_target_sk, metric_name, series, target_date, target_value}` |
+| `ecommerce_customers` | `average_365_day_gross_profit_per_new_customer_excl_vat` | breakdown | `zero_or_null` | both | `dim_customers_base__customers.{customer_country_code, customer_created_date, customer_created_timestamp, customer_id, has_marketing_consent}`; `dim_ecommerce_high_level__dates.calendar_date`; `fct_ecommerce_high_level__acquisition_cohorts.{cohort_month_start_date, customer_acquisition_cost_excl_vat_eur, gross_profit_within_365_days_per_customer_excl_vat_eur, gross_profit_within_90_days_per_customer_excl_vat_eur, has_finished_365_days, has_finished_90_days, marketing_spend_excl_vat_eur, months_to_payback, net_sales_within_365_days_per_customer_excl_vat_eur, net_sales_within_90_days_per_customer_excl_vat_eur, number_of_cohort_customers}`; `fct_orders_base__customer_months.{customer_first_order_date, customer_id, customer_month_sk, has_order_in_month, is_active_customer, month_start_date, months_since_first_order}` |
+| `ecommerce_customers` | `number_of_active_customers` | filter | `counterfactual_moved` | both | `fct_ecommerce_high_level__acquisition_cohorts.{cohort_month_start_date, customer_acquisition_cost_excl_vat_eur, gross_profit_within_365_days_per_customer_excl_vat_eur, gross_profit_within_90_days_per_customer_excl_vat_eur, has_finished_365_days, has_finished_90_days, marketing_spend_excl_vat_eur, months_to_payback, net_sales_within_365_days_per_customer_excl_vat_eur, net_sales_within_90_days_per_customer_excl_vat_eur, number_of_cohort_customers}` |
+| `ecommerce_customers` | `cohort_net_sales_retention_rate`, `cohort_retention_rate` | filter | `counterfactual_moved` | both | `fct_ecommerce_high_level__acquisition_cohorts.{cohort_month_start_date, customer_acquisition_cost_excl_vat_eur, gross_profit_within_365_days_per_customer_excl_vat_eur, gross_profit_within_90_days_per_customer_excl_vat_eur, has_finished_365_days, has_finished_90_days, marketing_spend_excl_vat_eur, months_to_payback, net_sales_within_365_days_per_customer_excl_vat_eur, net_sales_within_90_days_per_customer_excl_vat_eur, number_of_cohort_customers}`; `fct_ecommerce_high_level__cohort_months.{cohort_month_start_date, number_of_cohort_customers}` |
+| `ecommerce_customers` | `median_days_to_second_order` | filter | `counterfactual_moved` | both | `fct_ecommerce_high_level__acquisition_cohorts.{cohort_month_start_date, customer_acquisition_cost_excl_vat_eur, gross_profit_within_365_days_per_customer_excl_vat_eur, gross_profit_within_90_days_per_customer_excl_vat_eur, has_finished_365_days, has_finished_90_days, marketing_spend_excl_vat_eur, months_to_payback, net_sales_within_365_days_per_customer_excl_vat_eur, net_sales_within_90_days_per_customer_excl_vat_eur, number_of_cohort_customers}`; `fct_ecommerce_high_level__customer_lifetimes.{has_finished_365_days, has_finished_90_days, lifecycle_stage}` |
+| `ecommerce_customers` | `number_of_new_customers` | filter | `counterfactual_moved` | both | `fct_ecommerce_high_level__acquisition_cohorts.{cohort_month_start_date, customer_acquisition_cost_excl_vat_eur, gross_profit_within_365_days_per_customer_excl_vat_eur, gross_profit_within_90_days_per_customer_excl_vat_eur, has_finished_365_days, has_finished_90_days, marketing_spend_excl_vat_eur, months_to_payback, net_sales_within_365_days_per_customer_excl_vat_eur, net_sales_within_90_days_per_customer_excl_vat_eur, number_of_cohort_customers}`; `fct_orders_base__orders.{customer_type, is_cancelled_order, is_failed_delivery, order_created_timestamp, shipping_refunds_excl_vat_eur}` |
+| `ecommerce_customers` | `plan_variance_of_number_of_new_customers` | filter | `counterfactual_moved` | both | `fct_ecommerce_high_level__acquisition_cohorts.{cohort_month_start_date, customer_acquisition_cost_excl_vat_eur, gross_profit_within_365_days_per_customer_excl_vat_eur, gross_profit_within_90_days_per_customer_excl_vat_eur, has_finished_365_days, has_finished_90_days, marketing_spend_excl_vat_eur, months_to_payback, net_sales_within_365_days_per_customer_excl_vat_eur, net_sales_within_90_days_per_customer_excl_vat_eur, number_of_cohort_customers}`; `fct_orders_base__orders.{customer_type, is_cancelled_order, is_failed_delivery, order_created_timestamp, shipping_refunds_excl_vat_eur}`; `fct_planning_base__daily_targets.{metric_name, series}` |
+| `ecommerce_customers` | `number_of_returning_customers` | filter | `counterfactual_moved` | both | `fct_ecommerce_high_level__acquisition_cohorts.{cohort_month_start_date, customer_acquisition_cost_excl_vat_eur, gross_profit_within_365_days_per_customer_excl_vat_eur, gross_profit_within_90_days_per_customer_excl_vat_eur, has_finished_365_days, has_finished_90_days, marketing_spend_excl_vat_eur, months_to_payback, net_sales_within_365_days_per_customer_excl_vat_eur, net_sales_within_90_days_per_customer_excl_vat_eur, number_of_cohort_customers}`; `fct_orders_base__orders.{fulfillment_status, is_cancelled_order, order_created_timestamp, shipping_refunds_excl_vat_eur}` |
+| `ecommerce_customers` | `average_number_of_orders_per_customer`, `number_of_ordering_customers`, `returning_customer_rate`, `share_of_orders_with_identified_customer` | filter | `counterfactual_moved` | both | `fct_ecommerce_high_level__acquisition_cohorts.{cohort_month_start_date, customer_acquisition_cost_excl_vat_eur, gross_profit_within_365_days_per_customer_excl_vat_eur, gross_profit_within_90_days_per_customer_excl_vat_eur, has_finished_365_days, has_finished_90_days, marketing_spend_excl_vat_eur, months_to_payback, net_sales_within_365_days_per_customer_excl_vat_eur, net_sales_within_90_days_per_customer_excl_vat_eur, number_of_cohort_customers}`; `fct_orders_base__orders.{is_cancelled_order, order_created_timestamp, shipping_refunds_excl_vat_eur}` |
+| `ecommerce_customers` | `plan_number_of_new_customers` | filter | `counterfactual_moved` | both | `fct_ecommerce_high_level__acquisition_cohorts.{cohort_month_start_date, customer_acquisition_cost_excl_vat_eur, gross_profit_within_365_days_per_customer_excl_vat_eur, gross_profit_within_90_days_per_customer_excl_vat_eur, has_finished_365_days, has_finished_90_days, marketing_spend_excl_vat_eur, months_to_payback, net_sales_within_365_days_per_customer_excl_vat_eur, net_sales_within_90_days_per_customer_excl_vat_eur, number_of_cohort_customers}`; `fct_planning_base__daily_targets.{metric_name, series}` |
+| `ecommerce_customers` | `number_of_active_customers` | filter | `unchecked_scope` | both | `dim_ecommerce_high_level__dates.calendar_date` |
+| `ecommerce_customers` | `average_365_day_gross_profit_per_new_customer_excl_vat`, `average_365_day_net_sales_per_new_customer_excl_vat`, `average_90_day_net_sales_per_new_customer_excl_vat`, `repeat_purchase_rate_within_365_days`, `repeat_purchase_rate_within_90_days` | filter | `zero_or_null` | both | `dim_ecommerce_high_level__dates.calendar_date`; `fct_ecommerce_high_level__acquisition_cohorts.{cohort_month_start_date, customer_acquisition_cost_excl_vat_eur, gross_profit_within_365_days_per_customer_excl_vat_eur, gross_profit_within_90_days_per_customer_excl_vat_eur, has_finished_365_days, has_finished_90_days, marketing_spend_excl_vat_eur, months_to_payback, net_sales_within_365_days_per_customer_excl_vat_eur, net_sales_within_90_days_per_customer_excl_vat_eur, number_of_cohort_customers}`; `fct_ecommerce_high_level__customer_lifetimes.{acquisition_channel, customer_first_order_date, customer_id, days_to_second_order, first_order_main_product_category, gross_profit_within_365_days_excl_vat_eur, has_finished_365_days, has_finished_90_days, lifecycle_stage, net_sales_within_365_days_excl_vat_eur, net_sales_within_90_days_excl_vat_eur, number_of_orders_within_365_days, number_of_orders_within_90_days, rfm_segment}` |
+| `ecommerce_inventory` | `average_number_of_units_sold_per_week`, `full_price_sell_through_rate`, `gross_margin_return_on_inventory`, `inventory_turnover_ratio`, `latest_number_of_units_on_hand`, `latest_share_of_variants_out_of_stock`, `latest_total_dead_stock_value_at_cost_excl_vat`, `latest_total_stock_value_at_cost_excl_vat`, `latest_weeks_of_stock_cover`, `number_of_units_received`, `number_of_variant_days_out_of_stock`, `opening_number_of_units_on_hand`, `sell_through_rate`, `total_estimated_lost_net_sales_excl_vat` | breakdown | `counterfactual_moved` | both | `dim_products_base__variants.is_gift_card` |
+| `ecommerce_inventory` | `latest_share_of_variants_out_of_stock` | breakdown | `zero_or_null` | both | `dim_products_base__variants.{brand, color, product_category, product_subcategory, size}`; `fct_ecommerce_high_level__variant_days.{abc_grade, full_price_units_sold, is_dead_stock, units_returned, units_sold, warehouse_id}` |
+| `ecommerce_inventory` | `latest_share_of_variants_out_of_stock` | filter | `counterfactual_moved` | duckdb | `fct_ecommerce_high_level__variant_days.variant_day_sk` |
+| `ecommerce_inventory` | `opening_number_of_units_on_hand` | filter | `counterfactual_moved` | both | `dim_ecommerce_high_level__dates.calendar_date`; `dim_products_base__variants.is_gift_card`; `fct_ecommerce_high_level__variant_days.{calendar_date, is_out_of_stock, units_received}` |
+| `ecommerce_inventory` | `sell_through_rate` | filter | `counterfactual_moved` | both | `dim_products_base__variants.is_gift_card` |
+| `ecommerce_inventory` | `latest_share_of_variants_out_of_stock` | filter | `counterfactual_moved` | both | `dim_products_base__variants.{is_gift_card, list_price_incl_vat_eur, product_id, product_title, sku, variant_created_timestamp}`; `fct_ecommerce_high_level__variant_days.{is_out_of_stock, product_id, unit_cost_excl_vat_eur, units_received, units_sold_in_last_28_days, variant_id}` |
+| `ecommerce_inventory` | `full_price_sell_through_rate` | filter | `counterfactual_moved` | both | `dim_products_base__variants.is_gift_card`; `fct_ecommerce_high_level__order_line_profits.{cost_of_goods_sold_excl_vat_eur, expected_cost_of_goods_kept_excl_vat_eur, is_cancelled_order}`; `fct_orders_base__order_lines.{is_cancelled_order, is_gift_card, markdowns_excl_vat_eur, order_created_timestamp, unsent_quantity}` |
+| `ecommerce_inventory` | `inventory_turnover_ratio` | filter | `counterfactual_moved` | both | `dim_products_base__variants.is_gift_card`; `fct_ecommerce_high_level__order_line_profits.is_cancelled_order`; `fct_ecommerce_high_level__variant_days.is_out_of_stock`; `fct_orders_base__order_lines.{is_cancelled_order, is_gift_card, order_created_timestamp, returned_gross_sales_excl_vat_eur, returned_quantity, unsent_quantity}` |
+| `ecommerce_inventory` | `gross_margin_return_on_inventory` | filter | `counterfactual_moved` | both | `dim_products_base__variants.is_gift_card`; `fct_ecommerce_high_level__order_line_profits.is_cancelled_order`; `fct_ecommerce_high_level__variant_days.is_out_of_stock`; `fct_orders_base__order_lines.{is_cancelled_order, is_gift_card, order_created_timestamp, unsent_quantity}` |
+| `ecommerce_inventory` | `number_of_variant_days_out_of_stock`, `total_estimated_lost_net_sales_excl_vat` | filter | `counterfactual_moved` | both | `dim_products_base__variants.is_gift_card`; `fct_ecommerce_high_level__variant_days.{full_price_units_sold, is_dead_stock, stock_value_at_cost_excl_vat_eur, units_on_hand, units_returned, units_sold}` |
+| `ecommerce_inventory` | `latest_total_dead_stock_value_at_cost_excl_vat` | filter | `counterfactual_moved` | both | `dim_products_base__variants.is_gift_card`; `fct_ecommerce_high_level__variant_days.{full_price_units_sold, is_out_of_stock, units_received, units_returned, units_sold, units_sold_in_last_28_days}` |
+| `ecommerce_inventory` | `number_of_units_received` | filter | `counterfactual_moved` | both | `dim_products_base__variants.is_gift_card`; `fct_ecommerce_high_level__variant_days.is_dead_stock` |
+| `ecommerce_inventory` | `average_number_of_units_sold_per_week` | filter | `counterfactual_moved` | both | `dim_products_base__variants.is_gift_card`; `fct_ecommerce_high_level__variant_days.{is_dead_stock, is_out_of_stock, units_received}` |
+| `ecommerce_inventory` | `latest_number_of_units_on_hand`, `latest_total_stock_value_at_cost_excl_vat`, `latest_weeks_of_stock_cover` | filter | `counterfactual_moved` | both | `dim_products_base__variants.is_gift_card`; `fct_ecommerce_high_level__variant_days.{is_out_of_stock, units_received}` |
+| `ecommerce_inventory` | `latest_share_of_variants_out_of_stock` | filter | `refused_grouping` | postgres | `fct_ecommerce_high_level__variant_days.variant_day_sk` |
+| `ecommerce_inventory` | `latest_share_of_variants_out_of_stock` | filter | `zero_or_null` | both | `dim_products_base__variants.{brand, color, product_category, product_subcategory, size}`; `fct_ecommerce_high_level__variant_days.{abc_grade, full_price_units_sold, is_dead_stock, units_returned, units_sold, warehouse_id}` |
+| `ecommerce_marketing` | `acquisition_cost_payback_period_in_months`, `average_cost_per_click_excl_vat`, `click_through_rate`, `cost_per_thousand_impressions_excl_vat`, `platform_over_attribution_ratio`, `platform_return_on_ad_spend`, `profit_on_ad_spend`, `return_on_ad_spend`, `total_marketing_spend_excl_vat` | breakdown | `counterfactual_moved` | both | `fct_ecommerce_high_level__acquisition_cohorts.{cohort_month_start_date, customer_acquisition_cost_excl_vat_eur, gross_profit_within_365_days_per_customer_excl_vat_eur, gross_profit_within_90_days_per_customer_excl_vat_eur, has_finished_365_days, has_finished_90_days, marketing_spend_excl_vat_eur, months_to_payback, net_sales_within_365_days_per_customer_excl_vat_eur, net_sales_within_90_days_per_customer_excl_vat_eur, number_of_cohort_customers}` |
+| `ecommerce_marketing` | `acquisition_marketing_efficiency_ratio`, `customer_acquisition_cost_excl_vat`, `marketing_efficiency_ratio` | breakdown | `counterfactual_moved` | both | `fct_ecommerce_high_level__acquisition_cohorts.{cohort_month_start_date, customer_acquisition_cost_excl_vat_eur, gross_profit_within_365_days_per_customer_excl_vat_eur, gross_profit_within_90_days_per_customer_excl_vat_eur, has_finished_365_days, has_finished_90_days, marketing_spend_excl_vat_eur, months_to_payback, net_sales_within_365_days_per_customer_excl_vat_eur, net_sales_within_90_days_per_customer_excl_vat_eur, number_of_cohort_customers}`; `fct_orders_base__order_lines.is_cancelled_order`; `fct_orders_base__orders.{cancellation_reason, is_cancelled_order, order_cancelled_timestamp, shipping_refunds_excl_vat_eur}` |
+| `ecommerce_marketing` | `plan_total_marketing_spend_excl_vat`, `plan_variance_of_total_marketing_spend_excl_vat` | breakdown | `counterfactual_moved` | both | `fct_ecommerce_high_level__acquisition_cohorts.{cohort_month_start_date, customer_acquisition_cost_excl_vat_eur, gross_profit_within_365_days_per_customer_excl_vat_eur, gross_profit_within_90_days_per_customer_excl_vat_eur, has_finished_365_days, has_finished_90_days, marketing_spend_excl_vat_eur, months_to_payback, net_sales_within_365_days_per_customer_excl_vat_eur, net_sales_within_90_days_per_customer_excl_vat_eur, number_of_cohort_customers}`; `fct_planning_base__daily_targets.series` |
+| `ecommerce_marketing` | `plan_total_marketing_spend_excl_vat`, `plan_variance_of_total_marketing_spend_excl_vat` | breakdown | `one_member` | both | `fct_planning_base__daily_targets.metric_name` |
+| `ecommerce_marketing` | `acquisition_cost_payback_period_in_months` | breakdown | `zero_or_null` | both | `dim_ecommerce_high_level__dates.calendar_date` |
+| `ecommerce_marketing` | `customer_lifetime_value_to_acquisition_cost_ratio` | breakdown | `zero_or_null` | both | `dim_ecommerce_high_level__dates.calendar_date`; `fct_ecommerce_high_level__acquisition_cohorts.{cohort_month_start_date, customer_acquisition_cost_excl_vat_eur, gross_profit_within_365_days_per_customer_excl_vat_eur, gross_profit_within_90_days_per_customer_excl_vat_eur, has_finished_365_days, has_finished_90_days, marketing_spend_excl_vat_eur, months_to_payback, net_sales_within_365_days_per_customer_excl_vat_eur, net_sales_within_90_days_per_customer_excl_vat_eur, number_of_cohort_customers}`; `fct_ecommerce_high_level__daily_campaign_results.{ad_spend_date, ad_spend_sk, attributed_contribution_before_marketing_excl_vat_eur, attributed_net_sales_excl_vat_eur, attributed_orders, campaign_id, campaign_name, campaign_type, channel, clicks, impressions, is_paid_ads, marketing_spend_excl_vat_eur, platform, platform_conversion_value_excl_vat_eur, platform_conversions}`; `fct_marketing_base__ad_spend.{ad_spend_date, ad_spend_sk, campaign_id, campaign_name, campaign_type, channel, clicks, impressions, is_paid_ads, marketing_spend_excl_vat_eur, platform, platform_conversion_value_excl_vat_eur, platform_conversions, utm_medium, utm_source}`; `fct_orders_base__order_lines.{customer_id, customer_type, discounts_excl_vat_eur, gross_sales_excl_vat_eur, is_cancelled_order, is_full_price_item, is_gift_card, is_sold_item, markdowns_excl_vat_eur, net_sales_excl_vat_eur, order_created_date, order_created_timestamp, order_id, order_line_id, product_id, promotional_discounts_excl_vat_eur, quantity, refunded_quantity, refunds_excl_vat_eur, returned_gross_sales_excl_vat_eur, returned_quantity, sales_channel, shipping_country_code, unsent_quantity, variant_id, vat_rate}`; `fct_orders_base__orders.{cancellation_reason, channel, customer_first_order_date, customer_id, customer_type, financial_status, fulfillment_status, has_discount_code, is_ad_order, is_cancelled_order, is_delivered_on_time, is_delivered_order, is_early_order, is_failed_delivery, is_first_order, is_identified_customer, is_online_shop_order, is_repeat_customer, landing_utm_campaign, landing_utm_medium, landing_utm_source, location_id, order_cancelled_timestamp, order_created_date, order_created_timestamp, order_id, order_number, order_total_incl_vat_eur, sales_channel, shipping_country_code, shipping_price_excl_vat_eur, shipping_refunds_excl_vat_eur, shipping_revenue_excl_vat_eur, time_to_deliver_in_days, time_to_ship_in_hours, transaction_fee_excl_vat_eur}`; `fct_planning_base__daily_targets.{daily_target_sk, metric_name, series, target_date, target_value}` |
+| `ecommerce_marketing` | `acquisition_cost_payback_period_in_months`, `average_cost_per_click_excl_vat`, `click_through_rate`, `cost_per_thousand_impressions_excl_vat`, `platform_over_attribution_ratio`, `platform_return_on_ad_spend`, `profit_on_ad_spend`, `return_on_ad_spend`, `total_marketing_spend_excl_vat` | filter | `counterfactual_moved` | both | `fct_ecommerce_high_level__acquisition_cohorts.{cohort_month_start_date, customer_acquisition_cost_excl_vat_eur, gross_profit_within_365_days_per_customer_excl_vat_eur, gross_profit_within_90_days_per_customer_excl_vat_eur, has_finished_365_days, has_finished_90_days, marketing_spend_excl_vat_eur, months_to_payback, net_sales_within_365_days_per_customer_excl_vat_eur, net_sales_within_90_days_per_customer_excl_vat_eur, number_of_cohort_customers}` |
+| `ecommerce_marketing` | `acquisition_marketing_efficiency_ratio` | filter | `counterfactual_moved` | both | `fct_ecommerce_high_level__acquisition_cohorts.{cohort_month_start_date, customer_acquisition_cost_excl_vat_eur, gross_profit_within_365_days_per_customer_excl_vat_eur, gross_profit_within_90_days_per_customer_excl_vat_eur, has_finished_365_days, has_finished_90_days, marketing_spend_excl_vat_eur, months_to_payback, net_sales_within_365_days_per_customer_excl_vat_eur, net_sales_within_90_days_per_customer_excl_vat_eur, number_of_cohort_customers}`; `fct_orders_base__order_lines.{customer_type, is_cancelled_order, is_gift_card, order_created_timestamp, unsent_quantity}`; `fct_orders_base__orders.{customer_type, is_cancelled_order, is_failed_delivery, order_created_timestamp, shipping_refunds_excl_vat_eur}` |
+| `ecommerce_marketing` | `marketing_efficiency_ratio` | filter | `counterfactual_moved` | both | `fct_ecommerce_high_level__acquisition_cohorts.{cohort_month_start_date, customer_acquisition_cost_excl_vat_eur, gross_profit_within_365_days_per_customer_excl_vat_eur, gross_profit_within_90_days_per_customer_excl_vat_eur, has_finished_365_days, has_finished_90_days, marketing_spend_excl_vat_eur, months_to_payback, net_sales_within_365_days_per_customer_excl_vat_eur, net_sales_within_90_days_per_customer_excl_vat_eur, number_of_cohort_customers}`; `fct_orders_base__order_lines.{is_cancelled_order, is_gift_card, order_created_timestamp, refunded_quantity, refunds_excl_vat_eur, unsent_quantity}`; `fct_orders_base__orders.{is_cancelled_order, order_created_timestamp, shipping_refunds_excl_vat_eur}` |
+| `ecommerce_marketing` | `customer_acquisition_cost_excl_vat` | filter | `counterfactual_moved` | both | `fct_ecommerce_high_level__acquisition_cohorts.{cohort_month_start_date, customer_acquisition_cost_excl_vat_eur, gross_profit_within_365_days_per_customer_excl_vat_eur, gross_profit_within_90_days_per_customer_excl_vat_eur, has_finished_365_days, has_finished_90_days, marketing_spend_excl_vat_eur, months_to_payback, net_sales_within_365_days_per_customer_excl_vat_eur, net_sales_within_90_days_per_customer_excl_vat_eur, number_of_cohort_customers}`; `fct_orders_base__orders.{customer_type, is_cancelled_order, is_failed_delivery, order_created_timestamp, shipping_refunds_excl_vat_eur}` |
+| `ecommerce_marketing` | `plan_total_marketing_spend_excl_vat`, `plan_variance_of_total_marketing_spend_excl_vat` | filter | `counterfactual_moved` | both | `fct_ecommerce_high_level__acquisition_cohorts.{cohort_month_start_date, customer_acquisition_cost_excl_vat_eur, gross_profit_within_365_days_per_customer_excl_vat_eur, gross_profit_within_90_days_per_customer_excl_vat_eur, has_finished_365_days, has_finished_90_days, marketing_spend_excl_vat_eur, months_to_payback, net_sales_within_365_days_per_customer_excl_vat_eur, net_sales_within_90_days_per_customer_excl_vat_eur, number_of_cohort_customers}`; `fct_planning_base__daily_targets.series` |
+| `ecommerce_marketing` | `customer_lifetime_value_to_acquisition_cost_ratio` | filter | `zero_or_null` | both | `fct_ecommerce_high_level__acquisition_cohorts.{cohort_month_start_date, customer_acquisition_cost_excl_vat_eur, gross_profit_within_365_days_per_customer_excl_vat_eur, gross_profit_within_90_days_per_customer_excl_vat_eur, has_finished_365_days, has_finished_90_days, marketing_spend_excl_vat_eur, months_to_payback, net_sales_within_365_days_per_customer_excl_vat_eur, net_sales_within_90_days_per_customer_excl_vat_eur, number_of_cohort_customers}` |
+| `ecommerce_operations` | `complaint_rate`, `failed_delivery_rate`, `median_time_to_deliver_in_days`, `median_time_to_first_response_in_hours`, `median_time_to_resolve_complaint_in_hours`, `median_time_to_ship_in_hours`, `on_time_delivery_rate` | breakdown | `counterfactual_moved` | both | `fct_orders_base__orders.{cancellation_reason, is_cancelled_order, order_cancelled_timestamp, shipping_refunds_excl_vat_eur}` |
+| `ecommerce_operations` | `median_time_to_first_response_in_hours`, `median_time_to_resolve_complaint_in_hours` | filter | `counterfactual_moved` | both | `fct_orders_base__orders.{customer_type, fulfillment_status, has_discount_code, is_cancelled_order, is_failed_delivery, is_repeat_customer, order_created_timestamp, shipping_price_excl_vat_eur, shipping_refunds_excl_vat_eur, shipping_revenue_excl_vat_eur}` |
+| `ecommerce_operations` | `median_time_to_deliver_in_days`, `on_time_delivery_rate` | filter | `counterfactual_moved` | both | `fct_orders_base__orders.{is_cancelled_order, is_failed_delivery, order_created_timestamp, shipping_refunds_excl_vat_eur}` |
+| `ecommerce_operations` | `complaint_rate`, `failed_delivery_rate`, `median_time_to_ship_in_hours` | filter | `counterfactual_moved` | both | `fct_orders_base__orders.{is_cancelled_order, order_created_timestamp, shipping_refunds_excl_vat_eur}` |
+| `ecommerce_profit` | `share_of_net_sales_with_cost_recorded` | breakdown | `complete_coverage` | both | `dim_ecommerce_high_level__dates.calendar_date`; `fct_ecommerce_high_level__order_line_profits.{customer_type, is_first_order, is_return_window_open, order_created_date}`; `fct_orders_base__order_lines.{customer_type, is_full_price_item, order_created_date, quantity, refunded_quantity, returned_quantity, sales_channel, shipping_country_code, unsent_quantity, vat_rate}`; `fct_orders_base__orders.{channel, customer_type, financial_status, fulfillment_status, has_discount_code, is_ad_order, is_delivered_on_time, is_delivered_order, is_early_order, is_failed_delivery, is_first_order, is_identified_customer, is_online_shop_order, is_repeat_customer, landing_utm_campaign, landing_utm_medium, landing_utm_source, location_id, order_created_date, sales_channel, shipping_country_code, shipping_price_excl_vat_eur, shipping_revenue_excl_vat_eur, transaction_fee_excl_vat_eur}` |
+| `ecommerce_profit` | `total_expected_contribution_profit_excl_vat`, `total_first_order_contribution_profit_excl_vat` | breakdown | `counterfactual_moved` | both | `fct_ecommerce_high_level__order_line_profits.{has_cost_recorded, is_cancelled_order}`; `fct_orders_base__order_lines.is_cancelled_order`; `fct_orders_base__orders.{cancellation_reason, is_cancelled_order, order_cancelled_timestamp, shipping_refunds_excl_vat_eur}` |
+| `ecommerce_profit` | `plan_variance_of_total_expected_contribution_profit_excl_vat` | breakdown | `counterfactual_moved` | both | `fct_ecommerce_high_level__order_line_profits.{has_cost_recorded, is_cancelled_order}`; `fct_orders_base__order_lines.is_cancelled_order`; `fct_orders_base__orders.{cancellation_reason, is_cancelled_order, order_cancelled_timestamp, shipping_refunds_excl_vat_eur}`; `fct_planning_base__daily_targets.series` |
+| `ecommerce_profit` | `average_expected_contribution_profit_per_order_excl_vat`, `average_order_costs_per_order_excl_vat`, `expected_contribution_margin_rate`, `first_order_contribution_to_acquisition_cost_ratio`, `gross_margin_rate`, `payment_fee_rate`, `share_of_net_sales_with_cost_recorded`, `total_cost_of_goods_sold_excl_vat`, `total_expected_contribution_before_marketing_excl_vat`, `total_expected_return_losses_excl_vat`, `total_expected_returns_excl_vat`, `total_gross_profit_excl_vat`, `total_order_costs_excl_vat`, `total_return_costs_excl_vat`, `total_shipping_revenue_excl_vat` | breakdown | `counterfactual_moved` | both | `fct_ecommerce_high_level__order_line_profits.is_cancelled_order`; `fct_orders_base__order_lines.is_cancelled_order`; `fct_orders_base__orders.{cancellation_reason, is_cancelled_order, order_cancelled_timestamp, shipping_refunds_excl_vat_eur}` |
+| `ecommerce_profit` | `plan_total_expected_contribution_profit_excl_vat` | breakdown | `counterfactual_moved` | both | `fct_planning_base__daily_targets.series` |
+| `ecommerce_profit` | `average_expected_contribution_profit_per_order_excl_vat`, `average_order_costs_per_order_excl_vat`, `expected_contribution_margin_rate`, `first_order_contribution_to_acquisition_cost_ratio`, `gross_margin_rate`, `payment_fee_rate`, `share_of_net_sales_with_cost_recorded`, `total_cost_of_goods_sold_excl_vat`, `total_expected_contribution_before_marketing_excl_vat`, `total_expected_return_losses_excl_vat`, `total_expected_returns_excl_vat`, `total_gross_profit_excl_vat`, `total_order_costs_excl_vat`, `total_return_costs_excl_vat`, `total_shipping_revenue_excl_vat` | breakdown | `one_member` | both | `fct_ecommerce_high_level__order_line_profits.has_cost_recorded` |
+| `ecommerce_profit` | `plan_total_expected_contribution_profit_excl_vat`, `plan_variance_of_total_expected_contribution_profit_excl_vat` | breakdown | `one_member` | both | `fct_planning_base__daily_targets.metric_name` |
+| `ecommerce_profit` | `share_of_net_sales_with_cost_recorded` | filter | `complete_coverage` | both | `dim_ecommerce_high_level__dates.calendar_date`; `fct_ecommerce_high_level__order_line_profits.{customer_type, is_first_order, is_return_window_open, order_created_date}`; `fct_orders_base__order_lines.{customer_type, is_full_price_item, order_created_date, quantity, refunded_quantity, returned_quantity, sales_channel, shipping_country_code, unsent_quantity, vat_rate}`; `fct_orders_base__orders.{channel, customer_type, financial_status, fulfillment_status, has_discount_code, is_ad_order, is_delivered_on_time, is_delivered_order, is_early_order, is_failed_delivery, is_first_order, is_identified_customer, is_online_shop_order, is_repeat_customer, landing_utm_campaign, landing_utm_medium, landing_utm_source, location_id, order_created_date, sales_channel, shipping_country_code, shipping_price_excl_vat_eur, shipping_revenue_excl_vat_eur, transaction_fee_excl_vat_eur}` |
+| `ecommerce_profit` | `share_of_net_sales_with_cost_recorded` | filter | `counterfactual_moved` | both | `fct_ecommerce_high_level__order_line_profits.{cost_of_goods_sold_excl_vat_eur, customer_id, expected_cost_of_goods_kept_excl_vat_eur, expected_return_losses_excl_vat_eur, expected_return_rate, expected_returns_excl_vat_eur, is_cancelled_order, net_sales_excl_vat_eur, order_id, product_category, product_id, refunds_excl_vat_eur, variant_id}`; `fct_orders_base__order_lines.{customer_id, discounts_excl_vat_eur, gross_sales_excl_vat_eur, is_cancelled_order, is_gift_card, markdowns_excl_vat_eur, net_sales_excl_vat_eur, order_created_timestamp, order_id, product_id, promotional_discounts_excl_vat_eur, refunds_excl_vat_eur, returned_gross_sales_excl_vat_eur, variant_id}`; `fct_orders_base__orders.{customer_first_order_date, customer_id, is_cancelled_order, order_created_timestamp, order_id, order_number, order_total_incl_vat_eur, shipping_refunds_excl_vat_eur, time_to_deliver_in_days, time_to_ship_in_hours}` |
+| `ecommerce_profit` | `first_order_contribution_to_acquisition_cost_ratio` | filter | `counterfactual_moved` | both | `fct_ecommerce_high_level__order_line_profits.{customer_type, is_cancelled_order}`; `fct_orders_base__order_lines.{customer_type, is_cancelled_order, is_gift_card, order_created_timestamp, unsent_quantity}`; `fct_orders_base__orders.{customer_type, is_cancelled_order, is_failed_delivery, order_created_timestamp, shipping_refunds_excl_vat_eur}` |
+| `ecommerce_profit` | `total_first_order_contribution_profit_excl_vat` | filter | `counterfactual_moved` | both | `fct_ecommerce_high_level__order_line_profits.{customer_type, is_cancelled_order}`; `fct_orders_base__order_lines.{customer_type, is_cancelled_order, is_gift_card, order_created_timestamp}`; `fct_orders_base__orders.{customer_type, is_cancelled_order, is_failed_delivery, order_created_timestamp, shipping_refunds_excl_vat_eur}` |
+| `ecommerce_profit` | `total_cost_of_goods_sold_excl_vat` | filter | `counterfactual_moved` | both | `fct_ecommerce_high_level__order_line_profits.is_cancelled_order`; `fct_orders_base__order_lines.{is_cancelled_order, is_gift_card, order_created_timestamp, returned_gross_sales_excl_vat_eur, returned_quantity, unsent_quantity}`; `fct_orders_base__orders.{is_cancelled_order, order_created_timestamp, shipping_refunds_excl_vat_eur}` |
+| `ecommerce_profit` | `gross_margin_rate` | filter | `counterfactual_moved` | both | `fct_ecommerce_high_level__order_line_profits.is_cancelled_order`; `fct_orders_base__order_lines.{is_cancelled_order, is_gift_card, order_created_timestamp, unsent_quantity}`; `fct_orders_base__orders.{is_cancelled_order, order_created_timestamp, shipping_refunds_excl_vat_eur}` |
+| `ecommerce_profit` | `total_expected_return_losses_excl_vat`, `total_expected_returns_excl_vat` | filter | `counterfactual_moved` | both | `fct_ecommerce_high_level__order_line_profits.is_cancelled_order`; `fct_orders_base__order_lines.{is_cancelled_order, is_gift_card, order_created_timestamp}`; `fct_orders_base__orders.{is_cancelled_order, is_failed_delivery, order_created_timestamp, shipping_refunds_excl_vat_eur}` |
+| `ecommerce_profit` | `total_gross_profit_excl_vat` | filter | `counterfactual_moved` | both | `fct_ecommerce_high_level__order_line_profits.is_cancelled_order`; `fct_orders_base__order_lines.{is_cancelled_order, is_gift_card, order_created_timestamp}`; `fct_orders_base__orders.{is_cancelled_order, order_created_timestamp, shipping_refunds_excl_vat_eur}` |
+| `ecommerce_profit` | `expected_contribution_margin_rate` | filter | `counterfactual_moved` | both | `fct_ecommerce_high_level__order_line_profits.is_cancelled_order`; `fct_orders_base__order_lines.{is_cancelled_order, order_created_timestamp, unsent_quantity}`; `fct_orders_base__orders.{is_cancelled_order, order_created_timestamp, shipping_refunds_excl_vat_eur}` |
+| `ecommerce_profit` | `plan_variance_of_total_expected_contribution_profit_excl_vat` | filter | `counterfactual_moved` | both | `fct_ecommerce_high_level__order_line_profits.is_cancelled_order`; `fct_orders_base__order_lines.{is_cancelled_order, order_created_timestamp, unsent_quantity}`; `fct_orders_base__orders.{is_cancelled_order, order_created_timestamp, shipping_refunds_excl_vat_eur}`; `fct_planning_base__daily_targets.series` |
+| `ecommerce_profit` | `average_expected_contribution_profit_per_order_excl_vat`, `total_expected_contribution_before_marketing_excl_vat`, `total_expected_contribution_profit_excl_vat` | filter | `counterfactual_moved` | both | `fct_ecommerce_high_level__order_line_profits.is_cancelled_order`; `fct_orders_base__order_lines.{is_cancelled_order, order_created_timestamp}`; `fct_orders_base__orders.{is_cancelled_order, order_created_timestamp, shipping_refunds_excl_vat_eur}` |
+| `ecommerce_profit` | `total_return_costs_excl_vat` | filter | `counterfactual_moved` | both | `fct_orders_base__orders.{fulfillment_status, is_cancelled_order, is_failed_delivery, order_created_timestamp, shipping_refunds_excl_vat_eur}`; `fct_orders_base__returns.return_status` |
+| `ecommerce_profit` | `total_shipping_revenue_excl_vat` | filter | `counterfactual_moved` | both | `fct_orders_base__orders.{fulfillment_status, is_cancelled_order, order_created_timestamp, shipping_refunds_excl_vat_eur}` |
+| `ecommerce_profit` | `average_order_costs_per_order_excl_vat`, `payment_fee_rate`, `total_order_costs_excl_vat` | filter | `counterfactual_moved` | both | `fct_orders_base__orders.{is_cancelled_order, order_created_timestamp, shipping_refunds_excl_vat_eur}` |
+| `ecommerce_profit` | `plan_total_expected_contribution_profit_excl_vat` | filter | `counterfactual_moved` | both | `fct_planning_base__daily_targets.series` |
+| `ecommerce_returns` | `cancellation_rate`, `expected_return_rate_value`, `median_time_to_refund_in_days`, `return_rate_items`, `return_rate_value`, `share_of_returns_exchanged`, `size_return_rate_items` | breakdown | `counterfactual_moved` | both | `fct_orders_base__orders.shipping_refunds_excl_vat_eur` |
+| `ecommerce_returns` | `median_time_to_refund_in_days` | filter | `counterfactual_moved` | both | `dim_products_base__products.is_gift_card`; `fct_ecommerce_high_level__order_line_profits.{cost_of_goods_sold_excl_vat_eur, expected_cost_of_goods_kept_excl_vat_eur, is_cancelled_order}`; `fct_orders_base__order_lines.{is_cancelled_order, is_gift_card, order_created_timestamp, promotional_discounts_excl_vat_eur, unsent_quantity}`; `fct_orders_base__orders.{fulfillment_status, has_discount_code, is_cancelled_order, is_failed_delivery, order_created_timestamp, shipping_refunds_excl_vat_eur}`; `fct_orders_base__returns.return_status` |
+| `ecommerce_returns` | `share_of_returns_exchanged` | filter | `counterfactual_moved` | both | `dim_products_base__products.is_gift_card`; `fct_ecommerce_high_level__order_line_profits.{cost_of_goods_sold_excl_vat_eur, expected_cost_of_goods_kept_excl_vat_eur, is_cancelled_order}`; `fct_orders_base__order_lines.{is_cancelled_order, is_gift_card, order_created_timestamp, unsent_quantity}`; `fct_orders_base__orders.{fulfillment_status, is_cancelled_order, is_failed_delivery, order_created_timestamp, shipping_refunds_excl_vat_eur}`; `fct_orders_base__returns.{return_received_timestamp, return_status}` |
+| `ecommerce_returns` | `expected_return_rate_value` | filter | `counterfactual_moved` | both | `dim_products_base__products.is_gift_card`; `fct_ecommerce_high_level__order_line_profits.{is_cancelled_order, refunds_excl_vat_eur}`; `fct_orders_base__order_lines.{is_cancelled_order, is_gift_card, order_created_timestamp, refunded_quantity, refunds_excl_vat_eur, unsent_quantity}`; `fct_orders_base__orders.{is_cancelled_order, order_created_timestamp, shipping_refunds_excl_vat_eur}` |
+| `ecommerce_returns` | `return_rate_items`, `return_rate_value`, `size_return_rate_items` | filter | `counterfactual_moved` | both | `dim_products_base__products.is_gift_card`; `fct_ecommerce_high_level__order_line_profits.is_cancelled_order`; `fct_orders_base__order_lines.{is_cancelled_order, is_gift_card, order_created_timestamp}`; `fct_orders_base__orders.{is_cancelled_order, order_created_timestamp, shipping_refunds_excl_vat_eur}`; `fct_orders_base__returns.return_status` |
+| `ecommerce_returns` | `cancellation_rate` | filter | `counterfactual_moved` | both | `fct_orders_base__orders.{order_created_timestamp, shipping_refunds_excl_vat_eur}` |
+| `ecommerce_sales` | `average_markdown_depth`, `average_number_of_items_per_order`, `average_order_value_excl_vat`, `average_sales_price_excl_vat`, `discount_rate`, `markdown_rate`, `number_of_orders`, `share_of_net_sales_at_full_price`, `share_of_net_sales_from_returning_customers`, `share_of_orders_with_discount_code`, `share_of_total_net_sales_excl_vat`, `total_discounts_excl_vat`, `total_gift_card_sales_excl_vat`, `total_gross_sales_excl_vat`, `total_markdowns_excl_vat`, `total_net_sales_before_refunds_excl_vat`, `total_net_sales_excl_vat`, `total_new_customer_net_sales_excl_vat`, `total_order_value_incl_vat`, `total_promotional_discounts_excl_vat`, `total_refunds_excl_vat` | breakdown | `counterfactual_moved` | both | `fct_orders_base__order_lines.is_cancelled_order`; `fct_orders_base__orders.{cancellation_reason, is_cancelled_order, order_cancelled_timestamp, shipping_refunds_excl_vat_eur}` |
+| `ecommerce_sales` | `plan_variance_of_number_of_orders`, `plan_variance_of_total_net_sales_excl_vat` | breakdown | `counterfactual_moved` | both | `fct_orders_base__order_lines.is_cancelled_order`; `fct_orders_base__orders.{cancellation_reason, is_cancelled_order, order_cancelled_timestamp, shipping_refunds_excl_vat_eur}`; `fct_planning_base__daily_targets.series` |
+| `ecommerce_sales` | `total_refunds_processed_excl_vat` | breakdown | `counterfactual_moved` | both | `fct_orders_base__refund_lines.{is_cancelled_order, is_sold_item}` |
+| `ecommerce_sales` | `plan_number_of_orders`, `plan_total_net_sales_excl_vat` | breakdown | `counterfactual_moved` | both | `fct_planning_base__daily_targets.series` |
+| `ecommerce_sales` | `share_of_total_net_sales_excl_vat` | filter | `counterfactual_moved` | both | `dim_ecommerce_high_level__dates.calendar_date`; `dim_products_base__products.{brand, is_gift_card, product_category, product_id, product_subcategory, product_title}`; `fct_orders_base__order_lines.{customer_id, customer_type, discounts_excl_vat_eur, gross_sales_excl_vat_eur, is_cancelled_order, is_full_price_item, is_gift_card, markdowns_excl_vat_eur, net_sales_excl_vat_eur, order_created_date, order_created_timestamp, order_id, product_id, promotional_discounts_excl_vat_eur, quantity, refunded_quantity, refunds_excl_vat_eur, returned_gross_sales_excl_vat_eur, returned_quantity, sales_channel, shipping_country_code, unsent_quantity, variant_id, vat_rate}`; `fct_orders_base__orders.{channel, customer_first_order_date, customer_id, customer_type, financial_status, fulfillment_status, has_discount_code, is_ad_order, is_cancelled_order, is_delivered_on_time, is_delivered_order, is_early_order, is_failed_delivery, is_first_order, is_identified_customer, is_online_shop_order, is_repeat_customer, landing_utm_campaign, landing_utm_medium, landing_utm_source, location_id, order_created_date, order_created_timestamp, order_id, order_number, order_total_incl_vat_eur, sales_channel, shipping_country_code, shipping_price_excl_vat_eur, shipping_refunds_excl_vat_eur, shipping_revenue_excl_vat_eur, time_to_deliver_in_days, time_to_ship_in_hours, transaction_fee_excl_vat_eur}` |
+| `ecommerce_sales` | `total_new_customer_net_sales_excl_vat` | filter | `counterfactual_moved` | both | `dim_products_base__products.is_gift_card`; `fct_orders_base__order_lines.{customer_type, is_cancelled_order, is_gift_card, order_created_timestamp}`; `fct_orders_base__orders.{customer_type, is_cancelled_order, is_failed_delivery, order_created_timestamp, shipping_refunds_excl_vat_eur}` |
+| `ecommerce_sales` | `average_markdown_depth` | filter | `counterfactual_moved` | both | `dim_products_base__products.is_gift_card`; `fct_orders_base__order_lines.{is_cancelled_order, is_full_price_item, is_gift_card, order_created_timestamp, promotional_discounts_excl_vat_eur, returned_gross_sales_excl_vat_eur, returned_quantity, unsent_quantity}`; `fct_orders_base__orders.{fulfillment_status, has_discount_code, is_cancelled_order, is_failed_delivery, order_created_timestamp, shipping_price_excl_vat_eur, shipping_refunds_excl_vat_eur, shipping_revenue_excl_vat_eur}` |
+| `ecommerce_sales` | `total_markdowns_excl_vat` | filter | `counterfactual_moved` | both | `dim_products_base__products.is_gift_card`; `fct_orders_base__order_lines.{is_cancelled_order, is_full_price_item, is_gift_card, order_created_timestamp}`; `fct_orders_base__orders.{is_cancelled_order, is_failed_delivery, order_created_timestamp, shipping_refunds_excl_vat_eur}` |
+| `ecommerce_sales` | `share_of_net_sales_from_returning_customers` | filter | `counterfactual_moved` | both | `dim_products_base__products.is_gift_card`; `fct_orders_base__order_lines.{is_cancelled_order, is_gift_card, order_created_timestamp, refunded_quantity, refunds_excl_vat_eur, unsent_quantity}`; `fct_orders_base__orders.{is_cancelled_order, order_created_timestamp, shipping_refunds_excl_vat_eur}` |
+| `ecommerce_sales` | `plan_variance_of_total_net_sales_excl_vat` | filter | `counterfactual_moved` | both | `dim_products_base__products.is_gift_card`; `fct_orders_base__order_lines.{is_cancelled_order, is_gift_card, order_created_timestamp, refunded_quantity, refunds_excl_vat_eur, unsent_quantity}`; `fct_orders_base__orders.{is_cancelled_order, order_created_timestamp, shipping_refunds_excl_vat_eur}`; `fct_planning_base__daily_targets.series` |
+| `ecommerce_sales` | `total_promotional_discounts_excl_vat` | filter | `counterfactual_moved` | both | `dim_products_base__products.is_gift_card`; `fct_orders_base__order_lines.{is_cancelled_order, is_gift_card, order_created_timestamp, unsent_quantity}`; `fct_orders_base__orders.{fulfillment_status, is_cancelled_order, is_failed_delivery, order_created_timestamp, shipping_refunds_excl_vat_eur}` |
+| `ecommerce_sales` | `total_discounts_excl_vat`, `total_refunds_excl_vat` | filter | `counterfactual_moved` | both | `dim_products_base__products.is_gift_card`; `fct_orders_base__order_lines.{is_cancelled_order, is_gift_card, order_created_timestamp}`; `fct_orders_base__orders.{is_cancelled_order, is_failed_delivery, order_created_timestamp, shipping_refunds_excl_vat_eur}` |
+| `ecommerce_sales` | `average_sales_price_excl_vat`, `discount_rate`, `markdown_rate`, `share_of_net_sales_at_full_price`, `total_gross_sales_excl_vat`, `total_net_sales_before_refunds_excl_vat`, `total_net_sales_excl_vat` | filter | `counterfactual_moved` | both | `dim_products_base__products.is_gift_card`; `fct_orders_base__order_lines.{is_cancelled_order, is_gift_card, order_created_timestamp}`; `fct_orders_base__orders.{is_cancelled_order, order_created_timestamp, shipping_refunds_excl_vat_eur}` |
+| `ecommerce_sales` | `total_gift_card_sales_excl_vat` | filter | `counterfactual_moved` | both | `fct_orders_base__order_lines.{discounts_excl_vat_eur, is_cancelled_order, is_full_price_item, is_sold_item, markdowns_excl_vat_eur, order_created_timestamp, promotional_discounts_excl_vat_eur, quantity, refunded_quantity, refunds_excl_vat_eur, returned_gross_sales_excl_vat_eur, returned_quantity, unsent_quantity}`; `fct_orders_base__orders.{fulfillment_status, has_discount_code, is_cancelled_order, is_failed_delivery, order_created_timestamp, shipping_price_excl_vat_eur, shipping_refunds_excl_vat_eur, shipping_revenue_excl_vat_eur}` |
+| `ecommerce_sales` | `average_number_of_items_per_order`, `average_order_value_excl_vat` | filter | `counterfactual_moved` | both | `fct_orders_base__order_lines.{is_cancelled_order, order_created_timestamp}`; `fct_orders_base__orders.{is_cancelled_order, order_created_timestamp, shipping_refunds_excl_vat_eur}` |
+| `ecommerce_sales` | `number_of_orders`, `share_of_orders_with_discount_code`, `total_order_value_incl_vat` | filter | `counterfactual_moved` | both | `fct_orders_base__orders.{is_cancelled_order, order_created_timestamp, shipping_refunds_excl_vat_eur}` |
+| `ecommerce_sales` | `plan_variance_of_number_of_orders` | filter | `counterfactual_moved` | both | `fct_orders_base__orders.{is_cancelled_order, order_created_timestamp, shipping_refunds_excl_vat_eur}`; `fct_planning_base__daily_targets.series` |
+| `ecommerce_sales` | `total_refunds_processed_excl_vat` | filter | `counterfactual_moved` | both | `fct_orders_base__refund_lines.{is_cancelled_order, is_sold_item, refund_created_timestamp}` |
+| `ecommerce_sales` | `plan_number_of_orders`, `plan_total_net_sales_excl_vat` | filter | `counterfactual_moved` | both | `fct_planning_base__daily_targets.series` |
+| `ecommerce_site` | `average_net_sales_per_session_excl_vat` | breakdown | `counterfactual_moved` | both | `fct_orders_base__order_lines.{is_cancelled_order, is_gift_card}` |
+| `ecommerce_site` | `store_conversion_rate` | breakdown | `counterfactual_moved` | both | `fct_orders_base__orders.{cancellation_reason, fulfillment_status, has_discount_code, is_ad_order, is_cancelled_order, is_delivered_on_time, is_delivered_order, is_failed_delivery, is_online_shop_order, landing_utm_campaign, landing_utm_medium, landing_utm_source, order_cancelled_timestamp, shipping_price_excl_vat_eur, shipping_refunds_excl_vat_eur, shipping_revenue_excl_vat_eur, time_to_deliver_in_days, time_to_ship_in_hours}` |
+| `ecommerce_site` | `average_net_sales_per_session_excl_vat` | breakdown | `one_member` | both | `fct_orders_base__order_lines.is_sold_item` |
+| `ecommerce_site` | `store_conversion_rate` | breakdown | `one_member` | both | `fct_orders_base__orders.{channel, sales_channel}` |
+| `ecommerce_site` | `average_net_sales_per_session_excl_vat` | filter | `counterfactual_moved` | both | `fct_orders_base__order_lines.{is_cancelled_order, is_gift_card, order_created_timestamp}` |
+| `ecommerce_site` | `store_conversion_rate` | filter | `counterfactual_moved` | both | `fct_orders_base__orders.{fulfillment_status, has_discount_code, is_ad_order, is_cancelled_order, is_delivered_on_time, is_delivered_order, is_failed_delivery, is_online_shop_order, order_created_timestamp, shipping_price_excl_vat_eur, shipping_refunds_excl_vat_eur, shipping_revenue_excl_vat_eur}` |
+
+<!-- filter-oracle:end -->

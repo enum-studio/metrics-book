@@ -1,0 +1,101 @@
+# Harbor: blue for the current period, grey for a year earlier.
+# cat is the eight categorical colours in order, seq the seven sequential ones.
+# See docs/design/palettes.md.
+light:
+  page: "#f4f5f7"
+  surface: "#ffffff"
+  surface-raised: "#ffffff"
+  sunken: "#eef0f3"
+  ink: "#15171a"
+  ink-secondary: "#3f444c"
+  ink-muted: "#5f6670"
+  border: "#15171a1a"
+  input: "#15171a33"
+  accent: "#256abf"
+  accent-ink: "#ffffff"
+  accent-soft: "#eaf2fc"
+  nav-highlight: "#eaf2fc"
+  badge: "#256abf"
+  badge-ink: "#ffffff"
+  chart-text: "#5f6670"
+  chart-grid: "#e6e8ec"
+  chart-axis: "#c9cdd3"
+  current: "#2a78d6"
+  previous: "#8a919b"
+  plan: "#3f444c"
+  cat:
+    [
+      "#2a78d6",
+      "#eb6834",
+      "#1baf7a",
+      "#eda100",
+      "#e87ba4",
+      "#008300",
+      "#6250d6",
+      "#e34948",
+    ]
+  seq:
+    [
+      "#cde2fb",
+      "#9ec5f4",
+      "#6da7ec",
+      "#3987e5",
+      "#256abf",
+      "#184f95",
+      "#0d366b",
+    ]
+  better: "#0e7743"
+  better-soft: "#e7f4ec"
+  worse: "#c4382f"
+  worse-soft: "#fbeceb"
+  warning: "#9a5b00"
+  warning-soft: "#fdf3e1"
+dark:
+  page: "#0e1013"
+  surface: "#171a1f"
+  surface-raised: "#1d2127"
+  sunken: "#22262d"
+  ink: "#eef0f3"
+  ink-secondary: "#c8cdd4"
+  ink-muted: "#9aa1ab"
+  border: "#ffffff17"
+  input: "#ffffff29"
+  accent: "#3987e5"
+  accent-ink: "#0e1013"
+  accent-soft: "#16263b"
+  nav-highlight: "#16263b"
+  badge: "#3987e5"
+  badge-ink: "#0e1013"
+  chart-text: "#9aa1ab"
+  chart-grid: "#272b32"
+  chart-axis: "#3a3f47"
+  current: "#3987e5"
+  previous: "#6b717b"
+  plan: "#c8cdd4"
+  cat:
+    [
+      "#3987e5",
+      "#d95926",
+      "#199e70",
+      "#c98500",
+      "#d55181",
+      "#008300",
+      "#9085e9",
+      "#e66767",
+    ]
+  seq:
+    [
+      "#16263b",
+      "#184f95",
+      "#256abf",
+      "#3987e5",
+      "#6da7ec",
+      "#9ec5f4",
+      "#cde2fb",
+    ]
+  better: "#4cc38a"
+  better-soft: "#11291d"
+  worse: "#f07a6e"
+  worse-soft: "#3a1a17"
+  warning: "#f0b44c"
+  warning-soft: "#33270f"

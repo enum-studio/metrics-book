@@ -1,0 +1,30 @@
+---
+// The one big idea after a product page's hero: a centred heading and one
+// sentence, then a large real capture in the grey panel. `id` is the
+// section's anchor, which the header's items link to.
+interface Props {
+  id: string;
+  title: string;
+}
+
+const { id, title } = Astro.props;
+---
+
+<section class="sec" id={id} aria-labelledby={`${id}-h`}>
+  <div class="wrap">
+    <div class="head">
+      <h2 id={`${id}-h`} class="h2">{title}</h2>
+      <p><slot /></p>
+    </div>
+    <slot name="thread" />
+    <div class="panel big"><slot name="show" /></div>
+  </div>
+</section>
+
+<style>
+  .big {
+    display: grid;
+    gap: var(--space-6);
+    padding: clamp(1rem, 4vw, 3rem);
+  }
+</style>

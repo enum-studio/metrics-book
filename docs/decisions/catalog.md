@@ -1,0 +1,595 @@
+# The catalog and the connector
+
+Phase 5 builds one lineage graph, hybrid search over it, the MCP tools and
+`/api/v1`. These are the choices the spec left open, each with when it stops
+being right. Settled 2026-10-27; Martin may overrule any of them.
+
+## Settled questions
+
+| Question | Decision |
+|---|---|
+| Q1: semantic input | Read AML with the shared Python reader; pin anfra 0.13.3's known lineage omissions in the parity test. |
+| Q2: dbt artifacts | Run `dbt docs generate` against served marts through `Warehouse.dbt_catalog_environment()`. |
+| Q3: shared-node visibility | Intersect downstream `datasets` with allowed datasets; an unused node stays hidden. |
+| Q4: uninstalled templates | Index the bundled library separately with `template:<template>@<version>/` ids. |
+| Q5: catalog audit | Write one row per catalog request; queries retain their decision and result rows. |
+| Q6: rate limits | Search shares the query limit; detail reads and lineage use the deadlined pool. |
+| Q7: Gemini accounting | Estimate tokens from prefixed characters / 4, rounded up; date prices and record prefixes below. |
+| Q8: provider fixtures | Use marked synthetic documented answers; Martin confirms real answers before release. |
+| Q9: repeated totals | Flag the result with `repeated_total`; defer static refusal. |
+| Q10: UI URLs | Return report definitions as JSON, retain `.html` paths, cap query links at 2048 characters. |
+| Q11: image contents | Ship read-only `semantic/` and `terms/` in jobs and therefore serve_init. |
+| Q12: validation | Use pinned `zod@4.6.7` for REST, OpenAPI and MCP input schemas. |
+| Q13: search settings | Bake `MB_SEARCH_PROVIDER` and `MB_SEARCH_MODEL` from validated `stack.yml` at build. |
+| Q14: metric owner | Return `owner: null`; a new AML field needs a project-format decision. |
+| Q15: code layout | Keep `jobs/catalog.py` thin over `metrics_book_runner/catalog/`. |
+| Q16: pgvector setup | Recreate pre-extension dev/test volumes; require a superuser upgrade step once production exists. |
+
+## The catalog job reads the AML itself, not anfra
+
+The `jobs` container cannot reach anfra: anfra sits on the `query` and
+`warehouse` networks only, and rule 4 lets nothing but the api reach it. So
+the spec's "Semantic: read from anfra `core.show` and `core.lineage`" cannot
+run inside the job.
+
+The job reads the AML with the Python reader `mb check` already trusts
+(`metrics_book.semantic_rules.aml`). A test serves the template's dev build
+with the real anfra image and proves, for every metric, that every field
+`core.lineage` reports is in our graph. The graph's lineage is a superset of
+anfra 0.13.3's: anfra omits dependencies through references to dataset-defined
+dimensions, the right endpoint of `with_relationships`, and cross-model
+measures. The test pins exactly the seven known metric-to-field omissions as
+data and checks the graph's extras equal those pins, per metric. It fails if
+anfra reports a pinned field, so the pin must be removed. Evidence from the
+lineage and compiled-query probes is in
+[the tracked anfra 0.13.3 evidence](evidence/catalog_anfra_0_13_3_lineage.md).
+
+Stops being right: when anfra reports any pinned dependency, remove that pin;
+when anfra is upgraded, rerun the probe and update the pins for its new
+lineage behavior. Report queries are already checked against anfra by
+`anfra_validate` in `mb check`.
+
+The other two ways were worse:
+- the api writes a snapshot at start, which ties a job run to an api start
+  and needs a second report and term reader in TypeScript;
+- `mb build` runs anfra and bakes the answer into the jobs image, which needs
+  a published port to anfra's HTTP.
+
+Stops being right: when anfra's AML grows a feature the Python reader does
+not parse. The equality test fails first, and then the job should take its
+semantic layer from the api.
+
+The jobs image therefore carries `semantic/` and `terms/`, read-only. So
+does `serve_init`, which runs the same image.
+
+## Reuse the current published transform's compiled manifest
+
+The catalog runs `dbt docs generate` against served warehouse metadata as a
+`lineage` step. When that generation is this run's successful transform, it
+copies the worker-private compiled manifest into its fresh target directory
+and uses `--no-compile`. The existing artifact reader verifies the recorded
+run, SHA, successful step, bundle digest and matching invocation. Transform
+names its `prod` target explicitly; catalog requires that target in the
+digest-bound run results and the warehouse's adapter type in the manifest.
+It never reads a project's step-writable `transform/target` for reuse.
+
+A standalone catalog, unpublished build, different SHA or different target
+keeps the full compile. Corrupt current-run evidence remains a refusal;
+recompilation cannot conceal tampering. The warehouse module still supplies
+the served generation and metadata connection. No model is rebuilt.
+
+Either way it leaves out `dbt_project_evaluator`, which `mb check` runs on its
+own. Compiling an evaluator rule queries the project's exceptions seed, and a
+generation built without that seed would stop the catalog.
+
+Stops being right when catalog must describe definitions from a different
+target than the published build, or dbt changes its no-compile artifact contract.
+
+## Anchor a fresh deployment before its first publication
+
+Before a non-benchmark publish step has passed, startup records one core
+zero-second `noop` deploy request per image SHA. It makes the first-observed
+deployment time durable for schedule deadlines without running catalog against
+unbuilt marts. Concurrent starts use the existing catalog enqueue lock.
+The schedule observer revisits startup enqueueing; after publication it can
+request catalog for that SHA unless the chain already cataloged it. The noop
+anchor does not count as catalog completion, and a restart cannot move the
+first schedule deadline forward.
+
+Stops being right when deployment observation has its own durable record.
+
+## Who sees a node no single dataset owns
+
+Raw tables, staging models and the dimensions of a shared model belong to no
+one dataset. Each node carries `datasets`, the datasets downstream of it, and
+is visible when it shares one with the datasets the caller may describe.
+Cerbos decides those once per request, in batches of 50. Term files are visible
+to everyone signed in, and so is the template library.
+
+A metric, dataset or relationship node is also owned by one dataset, and is visible only
+when that dataset is among the ones the caller may describe, as well as
+sharing one. A metric that a metric of another dataset uses would otherwise
+carry that dataset in its `datasets`, and a caller of the other dataset
+would read its definition and its name. The rule is part of the one
+literal `VISIBLE` predicate every statement holds, and a template library
+item is exempt, since it belongs to no installed dataset.
+
+A node no dataset reaches, such as a source table nothing uses, is hidden
+from everyone, admins included. Its column names could be anything, and no
+connector question needs it.
+
+A node's `datasets` retains its seeded membership and unions its own dataset
+with the datasets of the semantic-layer nodes below it. Every dimension is
+seeded from its model's AML dataset membership, including fields no metric
+references. Reports keep their declared datasets locally. Reports and terms
+add nothing to upstream membership. The api also checks report audience
+from `reports.json`.
+
+The report service decides `view` from audience, owner and datasets once per
+request, in batches of 50. Catalog, lineage and search apply its allowlist
+alongside dataset visibility before limits and ranking. Either decision
+failing answers 503. Report access grants no dataset query access. Definition
+HTML is returned intact to the report's audience, including dataset and metric
+names; metadata reference lists are filtered to visible datasets.
+
+Lineage walks go through visible nodes only, so what a caller sees of a
+node's neighbours can be incomplete. `trace_lineage` answers
+`hidden_count`: how many hidden nodes sit next to the walk, counted at the
+depth bound too. It is a count, never a name, kind or dataset, so that an
+agent knows the lineage it sees is not the whole of it. It is the only
+number about hidden nodes in an answer; a group's members, `first` and
+`last` come from visible nodes alone.
+
+Stops being right: when an admin needs to browse unused sources in the
+catalog; then a Cerbos `catalog` resource should decide them.
+
+## A sync replaces the whole graph, or leaves the old one
+
+The catalog job swaps every node and edge in one transaction, so a reader
+sees the old graph or the new one, never half. Python checks only what the
+database cannot express: duplicate node ids, edges to unknown nodes, and the
+edge table (which kinds may join which, and a model reads a mart only).
+Migration 0014's constraints refuse the rest (rule 3).
+
+A sync that fails rolls back, and the old graph stays served. The job then
+writes a `failed` `catalog_sync` row in its own transaction, with
+`counts = {"error": {"class", "message"}}` passed through the runner's
+redaction, because a database error can carry a row's values. That row is
+how ops answers "why is the catalog stale?". A passed sync's `counts` is
+`{"nodes": {kind: n}, "edges": {edge_type: n}}`.
+
+Search text and its vector travel apart from the node, as
+`NodeSearch(text, embedding | None)`: a node has text to search by words even
+when no embedding key is set.
+
+Stops being right: if a graph grows too big to rewrite in one transaction;
+then sync by difference against the stored graph.
+
+### Allowed edges
+
+The pairs below are `(child_id, parent_id)`, as `graph.py`'s `EDGE_RULES`
+stores them. Containment follows the same stored order; it is not a data
+dependency. Column transformations compose as `transformation` stronger than
+`rename`, stronger than `pass_through`.
+
+| Child kind | Parent kind | Level | Edge type |
+|---|---|---|---|
+| `resource` | `source` | table | `contains` |
+| `raw_table` | `resource` | table | `loads` |
+| `raw_table` | `raw_table` | table | `child_table` |
+| `raw_column` | `raw_table` | column | `contains` |
+| `dbt_model` | `dbt_model`, `raw_table` | table | `depends_on` |
+| `dbt_column` | `dbt_model` | column | `contains` |
+| `dbt_column` | `dbt_column`, `raw_column` | column | `pass_through`, `rename`, `transformation` |
+| `model` | `dbt_model` in layer `mart` | table | `reads` |
+| `dataset` | `model` | table | `contains` |
+| `dimension` | `model` | column | `contains` |
+| `dimension` | `dbt_column` | column | `reads` |
+| `metric` | `dimension`, `metric` | column | `uses` |
+| `metric` | `model` | table | `uses` |
+| `relationship` | `dimension` (exactly two) | column | `joins` |
+| `report` | `metric`, `dimension` | column | `uses` |
+| `report` | `dataset` | table | `uses` |
+| `term` | `metric`, `dimension` | column | `related` |
+
+Metric-to-metric `built_from` and `mentions` edges point from a metric to
+its bare AQL dependencies and its documentation links respectively. Migration
+0018 adds these kinds and keys edges by child, parent and kind. `uses` still
+carries calculation lineage. Lineage walks, summaries and search provenance
+exclude both new kinds. Dataset propagation excludes them too, so a
+contextual link never widens visibility. The four metric relation lists read
+only their named kind and apply the normal visibility predicate.
+Each list returns anchors and a truncation flag after 50 visible neighbours.
+`built_from` stays within one dataset; `mentions` may cross datasets.
+
+## The template library is searched as its own layer
+
+Templates not installed are indexed from the `metrics_book` package in the
+jobs image, with ids prefixed `template:<template>@<version>/`, and marked
+`from_template`. An item whose installed copy exists in the project is left
+out. Search ranks a project's own items first, and returns template items
+only when asked or when nothing of the project's own matched. That is the
+spec's "reuse before building" for a metric nobody has installed yet.
+
+## Catalog reads are audited once
+
+Search, the `get_*` tools and lineage never reach anfra, so they write one
+audit row per request (the decision and the row count), not the two that
+bracket an anfra call. `query` still writes two.
+
+Stops being right: if search-as-you-type ever makes the audit table grow
+faster than its retention can handle; then sample, and say so in the threat
+model.
+
+## Search shares the query limit
+
+Search spends money on embeddings, so it takes from the per-principal query
+limit. The `get_*` tools and lineage are bounded by the deadlined pool alone.
+
+## Embedding providers
+
+- Gemini's batch answer carries no token count, so the job estimates it as
+  sent characters divided by 4, rounded up, prefixes included, and marks the row
+  `tokens_estimated`. The api does the same for a query. A `countTokens`
+  call would add a request to every search.
+- Prices live in `stack/runner/src/metrics_book_runner/catalog/embedding_prices.json`,
+  in integer micro-dollars per million tokens, dated. The api reads the same
+  numbers, and a test holds the two equal.
+- Gemini takes no `task_type`. Documents send `title: none | text: <text>`;
+  queries send `task: search result | query: <text>`. Both ask for 1,536
+  dimensions. The api normalizes query text to NFC, trims it and collapses
+  whitespace before prefixing and caching it.
+- The configured prices as of 2026-10-27 are 130,000 micro-USD per million
+  tokens (USD 0.13) for OpenAI `text-embedding-3-large`, and 200,000
+  micro-USD per million (USD 0.20) for Gemini `gemini-embedding-2`.
+  The price file records the provider model/pricing source URLs. Costs round
+  up to whole micro-dollars, including estimated billed failures.
+- **For Martin:** the Gemini price and its task prefixes are unconfirmed
+  against the provider; check them before release.
+- Tests never call a provider. The recorded responses are built from each
+  provider's documented examples and marked so. Before release, Martin
+  records one real answer per provider with `mb secrets run`, and the
+  fixtures are replaced without changing a test.
+
+## A breakdown that repeats a fact's total is flagged
+
+`semantic.md` asks Phase 5 to refuse or flag it. A static refusal needs the
+relationship graph and an AQL parser in the api, so for now `query` flags
+it: an answer with at least 2 rows, a dimension with 2 or more values and a
+measure the same in every row gets a `repeated_total` warning, with the
+suggestion to break down by a dimension related to the fact.
+
+Stops being right: once the api reads the relationships; then refuse before
+the query runs.
+
+## Metric documentation in the catalog
+
+From 2026-10-29, the AML reader stores metric description sections as
+`definition_text`, `when_to_use` and `formula`. The metric summary is the
+whole Definition section; anchors cut it at 240 characters. Executable AML
+field definitions are stored as `aql` for metrics and dimensions. Dimensions
+keep their existing aliases, distinction text and first-sentence summary.
+
+`get_metric` returns `definition` (the prose), `when_to_use`, `formula` and
+`aql`, alongside its identity, dataset, format, owner, tags, terms, reports,
+lineage, freshness and catalog stamp. Its optional, nullable `defined_in` names
+the AML path recorded on the containing dataset. It is absent on older APIs
+and null when the catalog has no path. The query uses the same visibility
+filter as the metric read. The executable `aql` returned for display is
+not a query input. `metricText` decides what of it a reader may see.
+Unreadable structured metric references become "another metric". Prose also
+redacts bare hidden keys. AQL preserves string literals, functions, named
+arguments, syntax words, visible models and their readable fields and measures.
+A hidden key that names a visible field of the definition's own model stays.
+Prose and AQL both preserve readable `model.word` references, so this display
+redaction does not promise to remove every spelling of a hidden key. Cerbos
+and catalog visibility govern data access; the threat model records the text
+exceptions and residuals.
+
+A metric's definition is its `formula`, its `aql` and the Formula section of
+its documentation and description. It is never shown with names replaced.
+When redaction would change any of the three for a reader, all three are
+withheld from that reader: `formula` and `aql` are null with
+`definition_hidden: true`, and the Formula section is left out of
+`documentation` and of the described metric's description. A formula with one
+name replaced still shows its arrangement, such as a parent less its siblings
+less another metric, and a reader who may query the parent and the siblings
+could subtract the hidden value. Redaction also changes text that names no
+hidden metric, so authors should know these definitions are withheld from
+every reader: one naming a model whose name is also a dataset's, one with a
+relationship path of three or more parts, such as `orders.customer.country`,
+and one naming a model the catalog does not hold. Other sections, such
+as Definition and When to use, are prose and keep the per-name replacement.
+
+Metrics, datasets and lineage can also carry `data_freshness` for the serving
+warehouse generation. `transformed_at` is the oldest confirmed build among the
+dbt tables directly read, or the build time of the model being described.
+`inputs` lists the raw tables and the last load that supplied rows to the
+serving build. A source update time is absent as a measurement unless the
+connector has an upstream watermark. A blocked branch, missing input evidence
+or truncated input list makes the set incomplete. The older `freshness` field
+still identifies the active publication event.
+
+Search embeds the full description,
+including Definition and When to use, so "Also called Revenue" remains
+findable. The catalog parses aliases from Definition's "Also called ..."
+sentence, split on commas and "or", for exact-alias search too. Service reads
+redact inaccessible `[[key]]` links before shortening summaries. Shared search
+text substitutes labels only for same-dataset mention targets; other links
+become "another metric". The job resolves targets through mention edges by id.
+
+Stops being right when AML supplies these as structured fields. Then read
+those fields and keep the same API meaning.
+
+## The shapes the UI will rely on
+
+- A report's definition is JSON, `{path, html}`, never `text/html`, so no
+  project HTML is ever rendered at the api's origin.
+- A report path includes `.html`, so `/definition` cannot collide with a
+  report's name.
+- `query` answers a link, `/catalog/datasets/<dataset>?aql=...`, or null
+  past 2048 characters. Phase 8 builds the page it opens.
+- One validator library, zod, serves the routes, the OpenAPI file and the
+  MCP tools.
+- A metric's `owner` is null: AML has no owner field, and adding one is a
+  project format change (rule 16), its own decision.
+- `get_dataset` answers `models` and `relationships`, which the app's ERD
+  draws and an agent reads before it writes a query that joins. A model is
+  its anchor plus `label` and `fields`: `{name, type, label, hidden, primary_key}` for each field the caller
+  sees, with `type` and `label` null when AML gives none. `primary_key` is
+  AML's explicit flag, false when unspecified. A relationship is
+  `{from: {model, field}, to: {model, field}, cardinality: "many_to_one" |
+  "one_to_one", active: boolean, direction: "two_way" | "one_way"}`. `from`
+  and `to` keep the order AML writes. The zod shapes are `modelAnswer` and
+  `relationshipAnswer` in `catalog-shapes.ts`.
+- A relationship that names a model or field the caller cannot see is left
+  out, never shown half, and so is one whose fields the answer cut at its
+  limit. Hidden looks like missing. The 200 relationship limit applies after
+  that, so what a caller cannot see never makes the list read as cut.
+- `hidden` is AML's display flag, not an access rule: access is decided by
+  datasets. A hidden field stays in a relationship, since join keys often
+  have the flag, but is omitted from model `fields` and offered dimensions.
+  A relationship to a model AML hides is left out, because the ERD has no
+  table to draw it on.
+
+## A relationship is a node, and lineage does not walk it
+
+The ERD needs the dataset that declares a join, its two fields, its
+cardinality, whether it is active and its direction. An edge carries none of
+those, so a relationship is a `relationship` node in the `semantic` layer,
+with those in `attrs` and two `joins` edges to the `dimension` nodes it joins.
+Migration 0015 allows the kind and the edge type, and refuses a relationship
+with no `dataset` (rule 3). Python checks the part the database cannot: that a
+relationship has exactly two `joins` edges (`Graph.add_edge` refuses a third,
+`Graph.check` an incomplete one, and `downstream_datasets` runs it).
+
+A relationship's `joins` edges give the datasets that read it to the fields it
+joins, so a caller of the dataset sees both fields. That widens visibility to
+the fields, their models and everything upstream of them, so
+`downstream_datasets` refuses a relationship unless the model of each field it
+joins is listed by the relationship's own dataset: a `contains` edge from the
+dataset node to the model, which is AML's `models` list for the dataset. A
+model no dataset lists is refused too, since a model that exists for joining is
+listed in the dataset's AML. Lineage skips
+`joins` edges like `contains` and `related`, and `trace_lineage` does not start
+at a relationship: they say which fields join, not where either comes from,
+and a relationship in a lineage walk would be noise in "where does this number
+come from?". A relationship id answers as a missing node.
+
+Stops being right: when a relationship joins more than two fields, as a
+composite key would; then the edge needs a position.
+
+## How the api learns the search provider
+
+`mb build` bakes `MB_SEARCH_PROVIDER` and `MB_SEARCH_MODEL` into the images
+from the validated `stack.yml`, as it bakes `MB_SECRETS_PROVIDER`. A second
+reader of the project format in TypeScript would be a second place for the
+format to drift.
+
+## Where the code lives
+
+The job is `jobs/catalog.py`, thin, over a `metrics_book_runner/catalog/`
+package: the readers, the sqlglot column pass, the graph, its store and the
+embedder.
+
+## pgvector
+
+The image is `pgvector/pgvector:pg18`. The init script creates the extension,
+because `migrator` is not a superuser. A volume made before that runs needs
+recreating (`mb dev reset`); there is no production database yet, so no
+migration path is kept for it.
+
+Stops being right: once a production database exists; from then on an
+extension change needs an upgrade step a superuser runs.
+
+## Reading dlt and dbt into the graph
+
+The sources and transform layers are read by `catalog/sources.py` and
+`catalog/dbt.py`. These are the choices that code makes.
+
+### The catalog reads the warehouse through a destination that cannot write
+
+`Warehouse.dlt_read_destination()` is the destination `read_sources` asks dlt
+for the stored schema of each package. It is read-only on both warehouses:
+- duckdb opens `build.duckdb` with dlt's `read_only` credential, and returns
+  `None` when the file is not there, because opening a missing file would make
+  it. No file means nothing has loaded, so each package has its source node
+  only.
+- postgres logs in as the owner, the one role that sees the raw schemas, with
+  the session option `-c default_transaction_read_only=on`, so the server
+  refuses a create or a delete.
+
+A security test per warehouse tries a write through it and fails if the flag
+or the option is removed. The postgres option is a session default, so a
+statement that runs `SET` could lift it; dlt's schema read sends none.
+
+Stops being right: when the catalog gets a login of its own that holds `select`
+on the raw schemas and nothing else. Then postgres should use it, and the
+option is no longer the only guard.
+
+### Only the manifest's root project is read
+
+`read_dbt` adds the models of the package named in `metadata.project_name`.
+The models of any other package are left out: hub and git packages such as
+`dbt_utils` and `dbt_project_evaluator` are tooling, and a local package is no
+longer how a template is installed (a template's models are copied into the
+project's own dbt project).
+
+Until that copy lands, the example project, whose models all sit in the local
+package `tpl_ecommerce`, yields no `dbt_model` nodes.
+
+Stops being right: if a project keeps models in a local dbt package of its own.
+Then `read_dbt` needs the package names from `packages.yml`.
+
+### Every sync says how many columns it could not trace
+
+`replace_graph` takes `unresolved_columns`, with no default, and records it in
+`catalog_sync.counts` beside the nodes and edges as `{model: n}`. It is `{}`
+when every column traced. A caller that has not measured it cannot call
+`replace_graph`, so "none" and "not measured" cannot be confused.
+
+A column whose parents sqlglot cannot all name has no edge at all, and so has a
+column that reads a table the catalog has no node for, such as a seed. Showing
+the parents it did find would pass a part for the whole.
+
+Stops being right: when ops needs the reason as well as the count in the
+catalog. Then the sync should store the `UnresolvedColumn` list, and the count
+becomes its length.
+
+### A contract column without a type is kept
+
+A model dbt cannot find in `catalog.json` gets its columns from the manifest's
+contract. A column that declares no `data_type` is kept, with `data_type`
+`None`, and sqlglot is told its type is `unknown`. Leaving it out would hide
+a column that exists from search and from lineage.
+
+Stops being right: if lineage starts to depend on a column's type. Then an
+untyped column should be unresolved.
+
+## Template ids come from package data
+
+The catalog loads the bundled library with `importlib.resources` from
+`metrics_book.templates/library`, then reads each manifest with
+`metrics_book.templates.library.load_template`. It never discovers the core
+by walking ancestors or trusting checkout markers in a project. If package
+data is absent in an editable core install, the core caller must explicitly
+pass `core_checkout` to `read_library`; the core's library tests pass their own
+checkout. Installed package data takes precedence over that development option.
+Without either source, the reader refuses to load a library.
+
+Remaining bundled items keep template-prefixed dataset contexts, including the
+bundled dataset's model containment edges. A customised installed dataset never
+supplies membership for bundled relationships. Installed items are omitted;
+a prefixed dataset is retained when remaining bundled items need its context.
+
+Stops being right: if packaging changes where template data lives, update the
+resource reader and rerun the project-local installation security regression.
+If development configuration becomes project-controlled, remove that option
+before using it to mint template ids.
+
+## A metric's domain nests in its tag
+
+`domain:sales.orders` puts a metric in Orders inside Sales, in the catalog's
+tree and on its overview, to any depth. The api passes the tag through and the
+SPA splits it, so nothing new crosses the wire and a project's one-word domains
+keep working. The dataset's own tag stays one word: it is the dataset's
+`domain` attribute, which `domain_reader` compares exactly with
+`<domain>_viewer`, and no access rule reads a metric's tag. The separator is a
+dot because the one tag spelling in `mb check` already allows it and refuses a
+slash.
+
+Stops being right: if access has to differ below a domain, a metric's tag cannot
+carry that. Split the dataset, one for each group that needs its own readers.
+
+### Category frequencies in column profiles
+
+In a dbt model's Columns tab, open a categorical column's distribution to see
+row counts and shares. The denominator includes nulls. DuckDB and PostgreSQL
+use the same bounded sample for the histogram and the column totals. Opening
+the dialog reads the saved observation. Older observations without a histogram
+show their recorded distinct and null counts.
+
+A project can approve up to eight display labels in dbt column metadata. For
+example, the ecommerce customer mart declares its four country codes:
+
+```yaml
+config:
+  meta:
+    metrics_book:
+      profile_role: category
+      profile_categories: ["DK", "DE", "NL", "SE"]
+```
+
+The warehouse returns indices for approved labels and counts for unnamed
+groups. The API checks today's label approval when serving historical profiles.
+Counts that could reveal a small group follow the profile's disclosure rules.
+
+
+### Typed column profiles
+
+The Columns tab reads the saved sample. Numeric profiles show observed minimum,
+quartiles and maximum, non-overlapping quantile buckets, and sign counts.
+Decimal boundaries preserve the warehouse's precision. Non-finite measurements
+stay outside the finite distribution. Temporal profiles show the range,
+calendar buckets and the count of future values at capture time.
+
+A real project can retain numeric or time bounds by setting a compatible
+`profile_role` on an approved preview column. The synthetic ecommerce
+demo can use its reviewed sample columns directly. Historical bounds require
+the same approved role and physical type today. Identifier profiles display
+key multiplicity and excess rows. Text profiles show length and blanks.
+A recognized structured format adds aggregate match and mismatch counts.
+No identifiers or free-text examples appear in these profiles.
+
+### Policy tags decide preview, profile and test details per reader
+
+Decided 29 November 2026 (task 4A of the column policy tags spec, decision 5).
+A column's policy tags, not the dbt `pii` flag, decide what the model preview,
+the model profile and a dbt test's details show each reader. The API decides
+the tags of the columns an answer would show, once per request through
+Cerbos, and records the result in `audit_event` as `unmasked` and `masked`.
+Stored rows and statistics are never masked: each read renders them.
+
+- **Preview.** A column whose tags the reader may unmask shows real values. A
+  masked column shows the server-computed mask, with `masked_fields` listing
+  field, tag and mask as a query answer does. A `deny` mask, a tag in
+  `policy_tags_unfit`, a tag with no `policy_tag` node, a hidden column and a
+  column the catalog holds no node for stay out (wave 4 fix, 29 November).
+- **Profile.** A column with any tag the reader may not unmask shows only its
+  null, non-null and distinct counts and `statistics_suppressed`. A column the
+  preview keeps out is left out of the profile too, even of one stored before.
+  A reader who may unmask every tag sees all of it.
+- **Test details.** A test that reads a tagged column shows status only unless
+  the reader may unmask every tag on it. Model-level flags and argument-name
+  checks are unchanged.
+- **The `pii` flag.** `meta: {pii: true}` is the `pii` tag only in a project
+  that declares `pii`, where the catalog sync lists it under `policy_tags`. A
+  flag with no such tag keeps today's withholding.
+
+- **Capture.** The runner stores a tagged column's real values in the preview
+  and the profile, because one stored result serves every reader and the API
+  masks it per reader. It leaves a column out when a tag has `mask: deny`, when
+  any tag is in `policy_tags_unfit`, when a tag has no `policy_tag` node, when
+  `pii: true` has no `pii` tag standing for it, and when the column is hidden.
+  `catalog/model_preview.py` decides the preview and demo-profile columns, and
+  `DECLARATIONS` in `jobs/model_profiles.py` rechecks them when a profile runs.
+
+This stops being right when a stored preview or profile can be read by anything
+other than the API, or when a warehouse-native policy layer decides who reads a
+column.
+
+## The policy tags tracer stays outside the shared SQL resolver
+
+Decided 30 November 2026, at the merge of access by domain into the policy
+tags phase. Access by domain added `project/sql_reads.py`, the one resolver of
+what a SQL text reads, which the domains check, the api build stage and the
+runner's dataset authority share. The policy tags lineage tracer
+(`project/column_tags.py`) keeps its own sqlglot walk for now, because it
+traces columns, not relations, and folding it in would change a security
+check in the last round before the phase's pull request.
+
+Folding the tracer into `sql_reads.py` is a follow-up: one list of table
+functions that read nothing and one list of refused functions, shared by both.
+
+This stops being right when either walk changes how it treats a table
+function or a scope: change both, or fold them first.

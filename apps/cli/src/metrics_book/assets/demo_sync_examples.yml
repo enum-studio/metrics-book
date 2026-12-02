@@ -1,0 +1,35 @@
+# Read-only catalog examples for the anonymous ecommerce demo.
+# The executable project entry point is syncs.yml at the project root.
+version: 1
+syncs:
+  - name: customer_marketing_preferences
+    owner: "@enum-studio"
+    purpose: Keep marketing contacts in sync with each customer's consent preference.
+    principal: sync_customer_marketing_preferences
+    model: model.ecommerce_example.dim_customers_base__customers
+    columns:
+      customer_id: external_id
+      has_marketing_consent: accepts_marketing
+    primary_key: [customer_id]
+    trigger: after_publish
+    destination:
+      adapter: braze
+      origin: https://marketing.invalid
+      secret_names: [DESTINATION__CUSTOMER_MARKETING_PREFERENCES__TOKEN]
+  - name: inventory_snapshots
+    owner: "@enum-studio"
+    purpose: Share daily available units by variant and warehouse with inventory planners.
+    principal: sync_inventory_snapshots
+    model: model.ecommerce_example.fct_ecommerce_high_level__variant_days
+    columns:
+      variant_day_sk: external_id
+      variant_id: variant_id
+      warehouse_id: warehouse_id
+      calendar_date: snapshot_date
+      units_on_hand: available_units
+    primary_key: [variant_day_sk]
+    trigger: manual
+    destination:
+      adapter: salesforce
+      origin: https://inventory.invalid
+      secret_names: [DESTINATION__INVENTORY_SNAPSHOTS__TOKEN]

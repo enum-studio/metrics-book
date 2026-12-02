@@ -1,0 +1,41 @@
+import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { pageExportInput } from "../../rest/page-exports.js";
+import { reportInput } from "../../rest/validation.js";
+import { unavailable } from "../../services/query.js";
+import { ANNOTATIONS, type ToolContext } from "../result.js";
+import { registerTool } from "../register.js";
+
+export function getPage(server: McpServer, context: ToolContext) {
+  registerTool(
+    server,
+    context,
+    "get_page",
+    {
+      description:
+        'Read the Metrics Book first: before you answer your first business question in a session, call get_page("book"), then read its start guide. The Metrics Book is this project\'s guides to how the business works and how its metrics relate; get_page("book") lists the start guide, every area you may see as "book/areas/<area>", and the other guides. Call get_page without path to list visible pages. Read a page as Markdown, with its applied filters, metric keys, definitions and page link. The page\'s Markdown export permissions apply.',
+      inputSchema: reportInput
+        .partial()
+        .extend(pageExportInput.pick({ filters: true, parameter: true }).shape)
+        .strict(),
+      annotations: ANNOTATIONS,
+    },
+    ({ path, ...input }) => {
+      const book = context.services.book;
+      if (path !== undefined && book?.isBookPath(path))
+        return book.markdown(context.principal, path, context.requestId);
+      if (!context.services.pageExports) throw unavailable();
+      if (path === undefined)
+        return context.services.pageExports.list(
+          context.principal,
+          context.requestId,
+        );
+      return context.services.pageExports.export(
+        context.principal,
+        path,
+        { ...input, format: "markdown" },
+        context.requestId,
+        context.responseSignal,
+      );
+    },
+  );
+}

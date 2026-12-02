@@ -1,0 +1,13 @@
+apps:
+  merchandising.html:
+    name: Merchandising
+    audience: [viewer]
+    owner: data@example.com
+    template: ecommerce@1
+    order: 1
+  inventory.html:
+    name: Inventory
+    audience: [viewer]
+    owner: data@example.com
+    template: ecommerce@1
+    order: 2

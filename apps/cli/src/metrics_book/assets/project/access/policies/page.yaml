@@ -1,0 +1,28 @@
+# A page is seen by the roles its audience lists, or by every signed-in role
+# when the audience is the string everyone. One whose audience is missing,
+# empty or any other shape is admin's alone.
+apiVersion: api.cerbos.dev/v1
+resourcePolicy:
+  resource: page
+  version: default
+  rules:
+    - actions: [view, export]
+      effect: EFFECT_ALLOW
+      roles: ["*"]
+      condition:
+        match:
+          any:
+            of:
+              - all:
+                  of:
+                    - expr: has(R.attr.audience)
+                    - expr: type(R.attr.audience) == string
+                    - expr: R.attr.audience == "everyone"
+              - all:
+                  of:
+                    - expr: has(R.attr.audience)
+                    - expr: type(R.attr.audience) == list
+                    - expr: hasIntersection(R.attr.audience, P.roles)
+    - actions: [view, export]
+      effect: EFFECT_ALLOW
+      roles: [admin]

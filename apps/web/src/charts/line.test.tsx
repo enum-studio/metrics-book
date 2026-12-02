@@ -1,0 +1,349 @@
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, expect, it, vi } from "vitest";
+import type { ChartOption } from "./echarts";
+import { publishHover, useHoveredPoint } from "./hover-sync";
+import { LineView } from "./line";
+
+const chart = vi.hoisted(() => ({
+  setOption: vi.fn<(option: ChartOption) => void>(),
+  resize: vi.fn(),
+  dispose: vi.fn(),
+  on: vi.fn<(name: string, handler: (event: unknown) => void) => void>(),
+  dispatchAction: vi.fn<(action: Record<string, unknown>) => void>(),
+  getOption: vi.fn<() => unknown>(() => ({ dataZoom: [] })),
+}));
+vi.mock("./echarts", () => ({ echarts: { init: () => chart } }));
+// One theme object, as useChartTheme memoises it: a new one redraws the chart.
+const theme = vi.hoisted(() => ({
+  roles: {
+    current: "current-role",
+    previous: "previous-role",
+    plan: "plan-role",
+    ink: "ink-role",
+  },
+  echarts: {},
+}));
+vi.mock("./theme", () => ({ useChartTheme: () => theme }));
+
+Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+let root: Root | undefined;
+afterEach(() => {
+  act(() => root?.unmount());
+  document.body.replaceChildren();
+  vi.unstubAllGlobals();
+  vi.clearAllMocks();
+});
+
+function renderedAxis(format: string, dateGrain?: "day" | "week" | "month") {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe = vi.fn();
+      disconnect = vi.fn();
+    },
+  );
+  act(() => {
+    root = createRoot(document.body.appendChild(document.createElement("div")));
+    root.render(
+      <LineView
+        categories={["2026-09-07"]}
+        dateGrain={dateGrain}
+        lines={[{ name: "Sales", values: [14000] }]}
+        markers={[{ category: "2026-09-07", text: "Campaign" }]}
+        format={format}
+        brand={{ locale: "en-US", currency: "GBP" }}
+        label="Sales trend"
+      />,
+    );
+  });
+  const option = chart.setOption.mock.calls[0]?.[0];
+  const axis = option?.yAxis;
+  if (
+    Array.isArray(axis) ||
+    axis === undefined ||
+    axis.type !== "value" ||
+    typeof axis.axisLabel?.formatter !== "function"
+  )
+    throw new Error("No numeric axis formatter");
+  return { format: axis.axisLabel.formatter, option };
+}
+
+it.each([
+  ["[$€]#,##0.00", "€14K"],
+  ["[$$]#,##0.00", "$14K"],
+])(
+  "compacts %s axis ticks without cents, keeping the metric currency",
+  (format, expected) => {
+    const { format: tick, option } = renderedAxis(format);
+    expect(tick(14000, 0, undefined)).toBe(expected);
+    expect(option?.series).toMatchObject([
+      {
+        markPoint: {
+          data: [{ name: "Campaign", coord: ["2026-09-07", 14000] }],
+        },
+      },
+    ]);
+  },
+);
+
+it.each([
+  ["0.0%", 0.012, 0.014, "1.2%", "1.4%"],
+  ["0.00", 0.0012, 0.0014, "0.0012", "0.0014"],
+] as const)(
+  "keeps distinct fractional ticks for %s",
+  (format, first, second, firstLabel, secondLabel) => {
+    const { format: tick } = renderedAxis(format);
+    expect(tick(first, 0, undefined)).toBe(firstLabel);
+    expect(tick(second, 1, undefined)).toBe(secondLabel);
+  },
+);
+
+it.each([
+  ["day", "29 Dec 2025"],
+  ["week", "29 Dec 2025"],
+  ["month", "Dec 2025"],
+] as const)(
+  "formats date axis ticks at %s grain without changing annotation categories",
+  (grain, expected) => {
+    const { option } = renderedAxis("#,##0", grain);
+    const axis = option?.xAxis;
+    if (
+      !axis ||
+      Array.isArray(axis) ||
+      axis.type !== "category" ||
+      typeof axis.axisLabel?.formatter !== "function"
+    )
+      throw new Error("No calendar axis formatter");
+    expect(axis.axisLabel.formatter("2025-12-29", 0, undefined)).toBe(expected);
+    expect(axis.data).toEqual(["2026-09-07"]);
+  },
+);
+
+const WEEKS = [
+  "2026-11-02",
+  "2026-11-09",
+  "2026-11-16",
+  "2026-11-23",
+  "2026-11-30",
+];
+const SCOPE = {
+  grain: "week" as const,
+  range: { start: "2026-11-01", end: "2026-11-30" },
+};
+
+function renderTrend() {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe = vi.fn();
+      disconnect = vi.fn();
+    },
+  );
+  act(() => {
+    root = createRoot(document.body.appendChild(document.createElement("div")));
+    root.render(
+      <LineView
+        categories={WEEKS}
+        dateGrain="week"
+        lines={[
+          { name: "Net sales", values: [1200, 1300, 1100, 900, 1000] },
+          {
+            name: "Comparison period",
+            previous: true,
+            values: [1000, 1000, 1000, 1000, 1000],
+          },
+        ]}
+        format="[$€]#,##0"
+        brand={{ locale: "en-GB", currency: "EUR" }}
+        label="Net sales trend"
+        comparisonLabel="Last year"
+        better="higher"
+        scope={SCOPE}
+        zoom
+      />,
+    );
+  });
+  const option = chart.setOption.mock.calls[0]?.[0];
+  if (option === undefined) throw new Error("No chart option");
+  const handler = (name: string) => {
+    const found = chart.on.mock.calls.find(([event]) => event === name)?.[1];
+    if (found === undefined) throw new Error(`No ${name} handler`);
+    return found;
+  };
+  return { option, handler };
+}
+
+it("shows a point's value, last year and the change with its verdict in the trend's tooltip", () => {
+  const { option } = renderTrend();
+  const tooltip = option.tooltip;
+  if (
+    tooltip === undefined ||
+    Array.isArray(tooltip) ||
+    typeof tooltip.formatter !== "function"
+  )
+    throw new Error("No tooltip formatter");
+  const text = tooltip.formatter(
+    [{ dataIndex: 1 }] as Parameters<typeof tooltip.formatter>[0],
+    "",
+    () => undefined,
+  );
+  expect(text).toBe(
+    "9 Nov 2026\nNet sales: €1,300\nLast year: €1,000\nChange: +30.0%, better",
+  );
+});
+
+it("zooms on a mouse drag only and offers Reset zoom while zoomed", () => {
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: query.includes("pointer: fine"),
+  }));
+  const { option, handler } = renderTrend();
+  expect(option.toolbox).toMatchObject({
+    show: true,
+    itemSize: 0,
+    feature: { dataZoom: { yAxisIndex: "none" } },
+  });
+  expect(chart.dispatchAction).toHaveBeenCalledWith({
+    type: "takeGlobalCursor",
+    key: "dataZoomSelect",
+    dataZoomSelectActive: true,
+  });
+  const element = document.querySelector("[data-line-chart]");
+  if (element === null) throw new Error("No chart element");
+  chart.dispatchAction.mockClear();
+  element.dispatchEvent(
+    Object.assign(new Event("pointerdown"), { pointerType: "touch" }),
+  );
+  expect(chart.dispatchAction).toHaveBeenCalledWith(
+    expect.objectContaining({ dataZoomSelectActive: false }),
+  );
+  expect(document.querySelector("[data-zoom-reset]")).toBeNull();
+  chart.getOption.mockReturnValue({ dataZoom: [{ start: 20, end: 60 }] });
+  act(() => {
+    handler("datazoom")({});
+  });
+  const reset = document.querySelector("[data-zoom-reset]");
+  if (!(reset instanceof HTMLButtonElement)) throw new Error("No Reset zoom");
+  expect(reset.textContent).toBe("Reset zoom");
+  act(() => {
+    reset.click();
+  });
+  expect(chart.dispatchAction).toHaveBeenCalledWith({
+    type: "dataZoom",
+    start: 0,
+    end: 100,
+  });
+  chart.getOption.mockReturnValue({ dataZoom: [{ start: 0, end: 100 }] });
+  act(() => {
+    handler("datazoom")({});
+  });
+  expect(document.querySelector("[data-zoom-reset]")).toBeNull();
+});
+
+it("publishes the hovered point with the trend's grain and range, and clears it on leave", () => {
+  const seen: (string | null)[] = [];
+  function Reader() {
+    seen.push(useHoveredPoint()?.date ?? null);
+    return null;
+  }
+  const reader = createRoot(document.createElement("div"));
+  act(() => {
+    reader.render(<Reader />);
+  });
+  const { handler } = renderTrend();
+  act(() => {
+    handler("updateAxisPointer")({ axesInfo: [{ axisDim: "x", value: 3 }] });
+  });
+  expect(seen.at(-1)).toBe("2026-11-23");
+  act(() => {
+    handler("globalout")({});
+  });
+  expect(seen.at(-1)).toBeNull();
+  act(() => {
+    reader.unmount();
+  });
+  publishHover(null);
+});
+
+it("draws a chart of few points without zoom", () => {
+  renderedAxis("#,##0");
+  expect(chart.setOption.mock.calls[0]?.[0].toolbox).toBeUndefined();
+  expect(document.querySelector("[data-zoom-reset]")).toBeNull();
+});
+
+it("draws a plan line dashed in the plan role and adds the variance to the tooltip", () => {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe = vi.fn();
+      disconnect = vi.fn();
+    },
+  );
+  act(() => {
+    root = createRoot(document.body.appendChild(document.createElement("div")));
+    root.render(
+      <LineView
+        categories={["Jan", "Feb"]}
+        lines={[
+          { name: "Actual", values: [1000, null] },
+          { name: "Plan", values: [900, 900], plan: true },
+        ]}
+        format="#,##0"
+        brand={{ locale: "en-US", currency: "GBP" }}
+        label="Actual and plan"
+      />,
+    );
+  });
+  const option = chart.setOption.mock.calls[0]?.[0];
+  const series = option?.series;
+  if (!Array.isArray(series)) throw new Error("No series");
+  expect(
+    series.map((each) => (each as { lineStyle: unknown }).lineStyle),
+  ).toEqual([
+    { width: 2, type: "solid", color: "current-role" },
+    { width: 2, type: "dashed", color: "plan-role" },
+  ]);
+  const tooltip = option?.tooltip;
+  if (Array.isArray(tooltip) || typeof tooltip?.formatter !== "function")
+    throw new Error("No tooltip formatter");
+  const text = (index: number) =>
+    (tooltip.formatter as (raw: unknown) => string)([{ dataIndex: index }]);
+  expect(text(0)).toBe("Jan\nActual: 1,000\nPlan: 900\nVariance: 100");
+  // No actual in Feb, so there is no variance to show.
+  expect(text(1)).toBe("Feb\nActual: No value\nPlan: 900");
+});
+
+it("names a chart's series in a legend, and a single line needs none", () => {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe = vi.fn();
+      disconnect = vi.fn();
+    },
+  );
+  const render = (lines: { name: string; values: number[]; plan?: true }[]) => {
+    act(() => {
+      root = createRoot(
+        document.body.appendChild(document.createElement("div")),
+      );
+      root.render(
+        <LineView
+          categories={["Jan", "Feb"]}
+          lines={lines}
+          format="#,##0"
+          brand={{ locale: "en-US", currency: "GBP" }}
+          label="Lines"
+        />,
+      );
+    });
+    return chart.setOption.mock.calls.at(-1)?.[0];
+  };
+  const both = render([
+    { name: "Actual", values: [1, 2] },
+    { name: "Plan", values: [1, 2], plan: true },
+  ]);
+  expect(both?.legend).toMatchObject({
+    data: [{ name: "Actual" }, { name: "Plan" }],
+  });
+  expect(render([{ name: "Actual", values: [1, 2] }])?.legend).toBeUndefined();
+});

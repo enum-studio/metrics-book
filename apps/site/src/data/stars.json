@@ -1,0 +1,10 @@
+{
+  "read": "2026-12-01",
+  "repos": {
+    "dlt-hub/dlt": 6164,
+    "dbt-labs/dbt": 14234,
+    "duckdb/duckdb": 43550,
+    "holistics/anfra": 138,
+    "cerbos/cerbos": 4678
+  }
+}

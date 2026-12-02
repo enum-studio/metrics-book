@@ -1,0 +1,112 @@
+---
+// One answer grid: the count of wrong answers, 220 dots and a key. The dots
+// come from src/lib/answers.ts, drawn the same way on every build.
+import { ANSWERS, VIEWBOX, dots } from "../lib/answers";
+
+interface Props {
+  wrong: number;
+  blank: number;
+}
+const { wrong, blank } = Astro.props;
+const grid = dots(wrong, blank);
+const right = ANSWERS - wrong - blank;
+const label = blank
+  ? `${String(ANSWERS)} answers: ${String(right)} right, ${String(blank)} where it said it can't answer, none wrong.`
+  : `${String(ANSWERS)} answers: ${String(right)} right and ${String(wrong)} wrong.`;
+---
+
+<div class="card count">
+  <p class="big">{wrong} <small>of {ANSWERS} answers wrong</small></p>
+  <svg class="marks" viewBox={VIEWBOX} role="img" aria-label={label}>
+    {grid.map((dot, i) => <circle class={dot.mark} style={`--i:${String(i)}`} cx={dot.x} cy={dot.y} r={dot.r} />)}
+  </svg>
+  <ul class="key">
+    <li><i class="right"></i>{right} right</li>
+    {wrong > 0 && <li><i class="wrong"></i>{wrong} wrong</li>}
+    {blank > 0 && <li><i class="blank"></i>{blank} where it said it can't answer</li>}
+  </ul>
+</div>
+
+<style>
+  .count {
+    padding: var(--space-6);
+  }
+  .big {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--space-3);
+    margin: 0 0 var(--space-5);
+    font-size: var(--type-figure);
+    line-height: 1;
+    font-weight: 600;
+    letter-spacing: -0.03em;
+    color: var(--ink);
+    font-variant-numeric: tabular-nums;
+  }
+  .big small {
+    font-size: var(--type-body);
+    font-weight: 400;
+    letter-spacing: 0;
+    color: var(--ink-3);
+  }
+  .marks {
+    display: block;
+    width: 100%;
+    height: auto;
+    overflow: visible;
+  }
+  .right {
+    fill: var(--accent);
+    background: var(--accent);
+  }
+  /* Wrong answers are a soft red, never a strong one. */
+  .wrong {
+    fill: color-mix(in srgb, var(--out) 45%, var(--surface));
+    background: color-mix(in srgb, var(--out) 45%, var(--surface));
+  }
+  .blank {
+    fill: var(--line-strong);
+    background: var(--line-strong);
+  }
+  :global(.will-reveal:not(.seen)) circle {
+    opacity: 0;
+  }
+  :global(.seen) circle {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: dot-in 0.35s ease-out both;
+    animation-delay: calc(var(--i) * 5ms);
+  }
+  @keyframes dot-in {
+    from {
+      opacity: 0;
+      transform: scale(0.3);
+    }
+  }
+  .key {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 22px;
+    margin: 18px 0 0;
+    padding: 0;
+    list-style: none;
+    font-size: var(--type-ui);
+    font-variant-numeric: tabular-nums;
+  }
+  .key li {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .key i {
+    width: 12px;
+    height: 12px;
+    border-radius: var(--radius-pill);
+  }
+  @media (max-width: 639px) {
+    .count {
+      padding: var(--space-5);
+    }
+  }
+</style>

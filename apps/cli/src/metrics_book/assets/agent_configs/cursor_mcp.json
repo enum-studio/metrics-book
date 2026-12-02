@@ -1,0 +1,8 @@
+{
+  "_comment": "The local connector. mb dev up prints the port of this checkout's stack (30000 to 39999, from the checkout's path); put it in place of <port>.",
+  "mcpServers": {
+    "metrics_book": {
+      "url": "http://localhost:<port>/api/mcp"
+    }
+  }
+}

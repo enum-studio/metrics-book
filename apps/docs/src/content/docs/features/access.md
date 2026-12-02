@@ -1,0 +1,22 @@
+---
+title: Access
+description: People sign in as themselves and an agent asks as the person using it. Cerbos checks every request against policies in your git repository before any data is read.
+---
+
+## Decide who reads each dataset
+
+A viewer reads every open domain, and a restricted domain needs its own `<domain>_viewer` role. Roles are looked up on every request, so a new assignment counts on the person's next request. A dataset someone may not read answers like one that does not exist.
+
+## Change it in your project
+
+- `access/domains.yml` marks a domain restricted, and `access/policies/` holds the Cerbos policies. Both change through a reviewed pull request.
+- People's roles live in the app database. An admin assigns them in People or with `mb access assignments`, signed in as themselves. From the CLI a change needs its own `access:write` grant, for at most one hour with no refresh.
+- `access/service_accounts.yml` gives a report or tool its own account and roles.
+- `mb check` runs the policy tests before a change ships.
+
+## Learn more
+
+- [Access on metricsbook.io](https://metricsbook.io/govern/access/)
+- [Access policies](/docs/guides/access-policies/)
+- [Service accounts](/docs/guides/service-accounts/)
+- [Security model](/docs/concepts/security/)

@@ -1,0 +1,91 @@
+"""The shell, page files and schema-backed built-in block catalog."""
+
+import json
+import re
+from collections.abc import Collection
+from dataclasses import dataclass
+from functools import cache
+from importlib import resources
+from pathlib import Path
+from typing import Any
+
+from metrics_book.project import check_names_once, parse_yaml, validate
+from metrics_book.project.inputs import definition_inputs
+
+PERIODS = (
+    "today",
+    "yesterday",
+    "week_to_date",
+    "month_to_date",
+    "quarter_to_date",
+    "year_to_date",
+    "last_7_days",
+    "last_30_days",
+    "last_month",
+    "last_quarter",
+    "last_year",
+)
+COMPARISONS = ("prior_period", "prior_year", "none")
+
+
+@dataclass(frozen=True)
+class Page:
+    path: str
+    title: str
+    kind: str
+    parameter: str | None
+    document: dict[str, Any]
+    parent: str | None = None
+    subpages: tuple[str, ...] = ()
+
+
+def entity_parameter(path: str) -> str | None:
+    match = re.fullmatch(r"\[([^\[\]]+)\]", Path(path).name)
+    return match[1] if match else None
+
+
+@cache
+def block_catalog() -> dict[str, Any]:
+    schema = resources.files("metrics_book") / "schemas/page.schema.json"
+    return dict(json.loads(schema.read_text())["$defs"])
+
+
+def load_shell(root: Path) -> dict[str, Any]:
+    path = root / "shell.yml"
+    document: dict[str, Any] = (
+        parse_yaml("shell.yml", path.read_text()) if path.exists() else {}
+    )
+    validate("shell.yml", document, "shell")
+    check_names_once(
+        "shell.yml", [f["name"] for f in document.get("filters", [])], prefix="filters"
+    )
+    return document
+
+
+def parent_page(name: str, names: Collection[str]) -> str | None:
+    """The page whose folder holds the page name: management/profit holds
+    management/profit/by-market."""
+    parent = name.rpartition("/")[0]
+    return parent if parent and parent in names else None
+
+
+def load_pages(root: Path) -> tuple[Page, ...]:
+    documents: dict[str, dict[str, Any]] = {}
+    for path in sorted(definition_inputs(root, "pages")):
+        relative = path.relative_to(root).as_posix()
+        document = parse_yaml(relative, path.read_text())
+        validate(relative, document, "page")
+        name = path.relative_to(root / "pages").with_suffix("").as_posix()
+        documents[name] = document
+    return tuple(
+        Page(
+            name,
+            document["page"],
+            document.get("kind", "dashboard"),
+            entity_parameter(name),
+            document,
+            parent_page(name, documents),
+            tuple(f"{name}/{stem}" for stem in document.get("subpages", [])),
+        )
+        for name, document in sorted(documents.items())
+    )

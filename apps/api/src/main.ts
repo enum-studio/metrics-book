@@ -1,0 +1,881 @@
+import { createTeamAlerts } from "./services/team-alerts.js";
+import { createAlertEditors } from "./services/alert-editors.js";
+import {
+  createWarehouseResources,
+  resourceWarehouse,
+} from "./services/warehouse-resources.js";
+import { cloudQueryAdmission } from "./services/cloud-query-admission.js";
+import { createModelSqlService } from "./services/model-sql.js";
+import {
+  createModelTestsService,
+  modelTestIdKey,
+} from "./services/model-tests.js";
+import { loadReverseEtlCatalog } from "./services/pipeline-catalog.js";
+import { projectSourceSettings } from "./access/project-source.js";
+import { createModelPreviews } from "./services/model-previews.js";
+import { createModelProfiles } from "./services/model-profiles.js";
+import { deliveryConfiguration } from "./db/delivery-configuration.js";
+import { createNotificationDelivery } from "./services/notification-delivery.js";
+import { createDeliveryReconciliation } from "./services/delivery-reconciliation.js";
+import { createMyMetrics } from "./services/my-metrics.js";
+import { createGoalsService } from "./services/goals.js";
+import { createMetricValuesService } from "./services/metric-values.js";
+import {
+  createNotificationSettings,
+  notificationChannels,
+} from "./services/notification-settings.js";
+import {
+  createAlertChecks,
+  createNotifications,
+} from "./services/alert-checks.js";
+import {
+  createMetricOwnerReader,
+  createMetricOwners,
+} from "./services/metric-owners.js";
+import { loadPageCatalog, type PageCatalog } from "./access/page-catalog.js";
+import { loadDatabaseProjectAccess } from "./access/project-access.js";
+import { createSyncRuntime } from "./sync/runtime.js";
+import { loadAdminActions } from "./auth/impersonation.js";
+import { createAccessManagement } from "./services/access-management.js";
+import { join } from "node:path";
+import { loadReportPreview } from "./spa/report-preview.js";
+import { createAdminPeople } from "./services/admin-people.js";
+import { createOpsUsage } from "./services/ops-usage.js";
+import { createPreferences } from "./services/preferences.js";
+import { serve } from "@hono/node-server";
+import { createApp } from "./app.js";
+import { createOpsRuntime } from "./services/ops-runtime.js";
+import { createMonitoringClient } from "./ops/monitoring-client.js";
+import { createAuth } from "./auth/auth.js";
+import {
+  checkOidcDiscovery,
+  confirmBuiltProvider,
+} from "./auth/oidc-discovery.js";
+import { createAdminActions } from "./services/admin-action.js";
+import { createAuditRead } from "./services/audit-read.js";
+import { createTeamCuration } from "./services/team-curation.js";
+import { createBookService } from "./services/book.js";
+import { createConnections } from "./services/connections.js";
+import { createServiceAccountKeys } from "./services/service-account-keys.js";
+import { createAuthorizer } from "./access/authorize.js";
+import { assertRestrictedClosed } from "./access/restricted-probe.js";
+import { loadDatasetCatalog } from "./access/catalog.js";
+import { createAuditLog } from "./audit/audit-log.js";
+import { type Brand, loadBrand } from "./brand/load.js";
+import {
+  ANONYMOUS_LIMITS,
+  HTTP_TIMEOUTS,
+  loadConfig,
+  readAnfraUrl,
+  readCerbosUrl,
+  readDatabaseUrl,
+  readSpaDir,
+} from "./config.js";
+import { oauthResources } from "./auth/oauth.js";
+import { syncServiceAccounts } from "./auth/service-accounts.js";
+import { ensureSigningKey } from "./http/signing-key.js";
+import { createLogger } from "./log.js";
+import { loadDocs, type DocsSite } from "./spa/docs.js";
+import { loadSpa, type Spa } from "./spa/spa.js";
+import { databasePool, deadlinedPool } from "./services/deadlined-pool.js";
+import {
+  loadReportCatalog,
+  type ReportCatalog,
+} from "./access/report-catalog.js";
+import { createQueryEmbedder } from "./embedding/embedder.js";
+import { guardedFetch } from "./http/guarded-fetch.js";
+import { createCatalogService } from "./services/catalog.js";
+import { createSearchService } from "./services/search.js";
+import {
+  createResourceUsage,
+  createUsageVisibility,
+} from "./services/resource-usage.js";
+import { createUsageReport } from "./services/usage-report.js";
+import { databaseRateLimitStorage } from "./http/rate-limit-storage.js";
+import { createAlertService } from "./services/alerts.js";
+import { createPersonalAlerts } from "./services/personal-alerts.js";
+import { createPins, createTargetResolver } from "./services/pins.js";
+import { createHome } from "./services/home.js";
+import { createRecents } from "./services/recents.js";
+import { createSaved } from "./services/saved.js";
+import { createSavedViews } from "./services/saved-views.js";
+import { createQualityService } from "./services/quality.js";
+import { createQuestions } from "./services/questions.js";
+import { createPageExports } from "./services/page-exports.js";
+import { createPageMarkdown } from "./services/page-markdown.js";
+import { createPageService } from "./services/pages.js";
+import { createRecordStore } from "./services/record-store.js";
+import { createActionService } from "./services/actions.js";
+import { createRecordService } from "./services/records.js";
+import { createReportService } from "./services/reports.js";
+import {
+  createReportPreviews,
+  pagePreviewSource,
+  createReportPreviewPool,
+} from "./services/report-previews.js";
+import { createQueryResultStore } from "./services/query-results-store.js";
+import { createRateLimiter } from "./services/rate-limit.js";
+import { loadOpsBudgets } from "./ops/load-budgets.js";
+import { createEventLoopDelayWindow } from "./ops/event-loop-delay.js";
+import { createOpsBudgets } from "./services/ops-budgets.js";
+import { maskingKey } from "./services/masking.js";
+import {
+  createOpsMetrics,
+  createOpsMetricsPool,
+} from "./services/ops-metrics.js";
+
+/** A query that anfra has not answered in this long is given up on. */
+const ANFRA_TIMEOUT_MS = 30_000;
+
+const config = loadConfig(process.env, loadDatabaseProjectAccess);
+const logger = createLogger(config.logLevel);
+if (config.anonymous !== null)
+  logger.warn(
+    "Anonymous public demo access is enabled; viewer configuration and nonempty catalog with shipped sample template labels checked",
+  );
+
+// A connection attempt to a database that has gone quiet gives up after two
+// seconds, so /health answers 503 inside the health check's three-second timeout.
+const pool = databasePool({
+  connectionString: config.databaseUrl,
+  connectionTimeoutMillis: 2_000,
+  statement_timeout: 2_000,
+  query_timeout: 2_100,
+});
+// A connection that drops (Postgres restarting, say) is reported on the
+// pool; unhandled, it would end the process. The next query opens a new one.
+pool.on("error", (error) => {
+  logger.error("database connection failed", { error: String(error) });
+});
+
+// Four connections bound stored writers and exports without occupying the auth pool.
+const QUERY_RESULT_CONNECTIONS = 4;
+const queryResultPool = databasePool({
+  connectionString: config.databaseUrl,
+  connectionTimeoutMillis: 2_000,
+  max: QUERY_RESULT_CONNECTIONS,
+  statement_timeout: ANFRA_TIMEOUT_MS,
+  query_timeout: ANFRA_TIMEOUT_MS + 10_000,
+});
+queryResultPool.on("error", (error) => {
+  logger.error("query result connection failed", { error: String(error) });
+});
+export const queryResults = createQueryResultStore(
+  queryResultPool,
+  ANFRA_TIMEOUT_MS,
+);
+
+// The audit log has a pool and a role of its own: audit_writer may insert into
+// audit_event and do nothing else. A request the api cannot record is one it
+// must refuse, so it does not start without a reachable audit login.
+const auditPool = deadlinedPool(
+  readDatabaseUrl(process.env, "AUDIT_DATABASE_URL"),
+);
+auditPool.on("error", (error) => {
+  logger.error("audit connection failed", { error: String(error) });
+});
+// The rate limit counts on a pool of its own, api_rw's like the main one, so a
+// stalled count is cancelled after the deadline and the request is refused.
+// The revocation check of every token, the connection service and the audit
+// read use it too, for the same reason.
+const limiterPool = deadlinedPool(config.databaseUrl);
+if (config.anonymous !== null)
+  limiterPool.maxWaiting = ANONYMOUS_LIMITS.credentialWaiting;
+limiterPool.on("error", (error) => {
+  logger.error("rate-limit connection failed", { error: String(error) });
+});
+
+const previewPool = createReportPreviewPool(config.databaseUrl);
+previewPool.on("error", (error) => {
+  logger.error("preview connection failed", { error: String(error) });
+});
+
+// Better Auth counts every anonymous request on a pool of its own, so a flood
+// of them queues behind nothing the token checks wait on and the other way
+// round. The same helper, so a stalled count is cancelled after the deadline
+// and answered 503.
+const countPool = deadlinedPool(config.databaseUrl);
+countPool.on("error", (error) => {
+  logger.error("rate-limit count connection failed", {
+    error: String(error),
+  });
+});
+
+function refuseToStart(error: unknown): never {
+  logger.error("the api will not start", { error: String(error) });
+  process.exit(1);
+}
+await auditPool.query("select 1").catch(refuseToStart);
+
+// The one service layer: every data request is decided by Cerbos and audited
+// in it. The routes and tools Phase 5 adds are thin adapters over it. The
+// catalog is read once, and a file that is missing or malformed stops the
+// start, since no dataset could then be decided on.
+let catalog: ReturnType<typeof loadDatasetCatalog>;
+let reports: ReportCatalog;
+let pages: PageCatalog;
+try {
+  catalog = loadDatasetCatalog(config.projectRoot);
+  reports = loadReportCatalog(config.projectRoot);
+  pages = loadPageCatalog(config.projectRoot);
+} catch (error) {
+  refuseToStart(error);
+}
+// The brand mb build baked is read once too, and a file that is not what the
+// build made stops the start rather than being served.
+let brand: Brand;
+try {
+  brand = loadBrand(config.projectRoot);
+} catch (error) {
+  refuseToStart(error);
+}
+// The SPA apps/web built, from the folder SPA_DIR names, read once like the
+// brand.
+let spa: Spa;
+try {
+  spa = loadSpa(readSpaDir(process.env));
+} catch (error) {
+  refuseToStart(error);
+}
+let docs: DocsSite | null;
+try {
+  docs = await loadDocs(config.docsDir);
+} catch (error) {
+  refuseToStart(error);
+}
+const authorizer = createAuthorizer(readCerbosUrl(process.env));
+// Cerbos serves its own image's policies. One older than this api would open a
+// restricted domain to viewer, so the start asks it first and stops unless a
+// restricted dataset is denied to viewer and to the anonymous roles.
+await assertRestrictedClosed(
+  authorizer,
+  config.anonymous === null ? null : config.anonymous.roles,
+).catch(refuseToStart);
+const audit = createAuditLog(auditPool, limiterPool);
+const limiter = createRateLimiter(limiterPool);
+const monitoring = createMonitoringClient(config.victoriaMetricsUrl);
+const warehouse = resourceWarehouse(config.projectRoot);
+const ops = createOpsRuntime({
+  admitWarehouseQuery: cloudQueryAdmission(warehouse, pool),
+  databaseUrl: config.databaseUrl,
+  anfraUrl: readAnfraUrl(process.env),
+  weekStarts: brand.weekStarts,
+  projectRoot: config.projectRoot,
+  gitSha: config.gitSha,
+  monitoring,
+  externalCheckUrl: config.externalCheckUrl,
+  authorizer,
+  audit,
+  limiter,
+  catalog,
+  logger,
+});
+if (config.anonymous !== null)
+  ops.credentialPool.maxWaiting = ANONYMOUS_LIMITS.credentialWaiting;
+await ops.healthReady;
+const budgets = loadOpsBudgets(config.projectRoot);
+const opsAction = ops.act;
+const metricsPool = createOpsMetricsPool(config.databaseUrl);
+metricsPool.on("error", (error) => {
+  logger.error("metrics connection failed", { error: String(error) });
+});
+const eventLoop = createEventLoopDelayWindow();
+const opsMetrics = createOpsMetrics({
+  eventLoop,
+  warehouse,
+  pool: metricsPool,
+  act: opsAction,
+  access: config.access,
+  budgets: createOpsBudgets({
+    pool: metricsPool,
+    act: opsAction,
+    budgets,
+    gitSha: config.gitSha,
+  }),
+});
+const services = {
+  pool: config.anonymous === null ? limiterPool : pool,
+  catalog,
+  authorizer,
+  audit,
+};
+const reportService = createReportService({
+  ...services,
+  reports,
+  projectRoot: config.projectRoot,
+});
+const {
+  source_repository: sourceRepository,
+  publish_model_sql: publishModelSql,
+  publish_compiled_model_sql: publishCompiledModelSql,
+} = projectSourceSettings(config.projectRoot);
+const modelTests = createModelTestsService({
+  ...services,
+  gitSha: config.gitSha,
+  publicDemo: config.anonymous !== null,
+  testIdKey: modelTestIdKey(config.authSecret),
+});
+const catalogService = createCatalogService({
+  ...services,
+  reports: reportService,
+  modelTests,
+  pages,
+  commit: config.gitSha,
+  ...(sourceRepository && {
+    projectSource: { repository: sourceRepository, gitSha: config.gitSha },
+  }),
+  allowAnonymousModelPaths: config.anonymous !== null,
+  reverseEtl: loadReverseEtlCatalog(
+    config.projectRoot,
+    process.env.MB_SYNC_ENABLED === "1",
+    config.anonymous === null ? [] : catalog.syncExamples,
+  ),
+});
+const search = createSearchService({
+  ...services,
+  limiter,
+  logger,
+  embedder:
+    config.search === null
+      ? null
+      : createQueryEmbedder({ ...config.search, fetch: guardedFetch }),
+  reports: {
+    names: () => [...reports.keys()],
+    attributes: (path) => {
+      const report = reports.get(path);
+      return Promise.resolve(
+        report === undefined
+          ? null
+          : {
+              audience: [...report.audience],
+              owner: report.owner,
+              datasets: [...report.datasets],
+            },
+      );
+    },
+  },
+});
+const pageService = createPageService({ ...services, pages, catalogService });
+const usageVisibility = createUsageVisibility({
+  pool: limiterPool,
+  authorizer,
+  catalog,
+  reports: reportService,
+  pages,
+});
+const queries = ops.queryService(
+  queryResults,
+  config.publicBaseUrl,
+  maskingKey(config.authSecret),
+);
+const actionService = createActionService({
+  queries,
+  logger,
+  recordTypes: pages.record_types,
+  pool,
+  actions: pages.actions,
+  connections: pages.connections,
+  authorizer,
+  catalog,
+  audit,
+  records: createRecordStore(pool, authorizer, pages),
+});
+const recordService = createRecordService({
+  queries,
+  store: createRecordStore(limiterPool, authorizer, pages),
+  authorizer,
+  catalog,
+  recordTypes: pages.record_types,
+  pool: limiterPool,
+  audit,
+});
+const metricOwners = createMetricOwners({
+  logger,
+  pool: limiterPool,
+  authorizer,
+  baseUrl: config.publicBaseUrl,
+  catalog,
+  records: pages,
+});
+const alertService = createAlertService({
+  pool: limiterPool,
+  gitSha: config.gitSha,
+  rules: pages.alert_rules,
+  datasets: catalog,
+  authorizer,
+  audit,
+  queries,
+  catalog: catalogService,
+});
+const deliveryReconciliation = createDeliveryReconciliation(
+  limiterPool,
+  deliveryConfiguration(config.projectRoot, pages),
+  () => {
+    logger.error("delivery reconciliation failed", {
+      code: "delivery.reconcile_failed",
+    });
+  },
+);
+await deliveryReconciliation.start().catch(refuseToStart);
+const enabledNotifications = notificationChannels(config.projectRoot);
+const questions = createQuestions({
+  pool: limiterPool,
+  audit,
+  authorizer,
+  catalog,
+  reports,
+  limiter,
+  linkPages: pageService.linkPages,
+  mayViewPage: pageService.mayViewPage,
+  notificationChannels: enabledNotifications,
+});
+const notificationDelivery = createNotificationDelivery({
+  gitSha: config.gitSha,
+  pool: limiterPool,
+  datasets: catalog,
+  authorizer,
+  audit,
+  questionsVisibleTo: questions.visibleTo,
+  onFailure: () => {
+    logger.error("notification authorization failed", {
+      code: "notification.authority_failed",
+    });
+  },
+});
+if (enabledNotifications.some((channel) => channel !== "inbox"))
+  notificationDelivery.start();
+const alertChecks = createAlertChecks({
+  gitSha: config.gitSha,
+  notificationChannels: enabledNotifications,
+  pool: limiterPool,
+  listener: () => limiterPool.connect(),
+  rules: pages.alert_rules,
+  alerts: alertService,
+  owners: metricOwners,
+  datasets: catalog,
+  authorizer,
+  audit,
+  records: createRecordStore(limiterPool, authorizer, pages),
+  logger,
+});
+await alertChecks.start().catch(refuseToStart);
+const teamCuration = createTeamCuration({
+  pool: limiterPool,
+  authorizer,
+  baseUrl: config.publicBaseUrl,
+  catalog,
+  reports,
+  linkPages: pageService.linkPages,
+});
+
+const targetResolver = createTargetResolver({
+  pool: limiterPool,
+  authorizer,
+  catalog,
+  reports,
+  pagePaths: () => pages.pages.map((page) => page.path),
+  linkPages: pageService.linkPages,
+});
+
+// The OIDC issuer is checked once, with a deadline, and what is checked is
+// what is used (oidc-discovery.ts, docs/decisions/auth.md).
+const { oidc } = config.signInProviders;
+const checked =
+  oidc === undefined
+    ? undefined
+    : await checkOidcDiscovery(oidc.issuer, {
+        loopbackHttp: config.developing,
+      }).catch(refuseToStart);
+
+const auth = createAuth({
+  authorizer,
+  adminActions: () => loadAdminActions(config.projectRoot),
+  audit,
+  pool,
+  deadlinePool: limiterPool,
+  rateLimitPool: countPool,
+  baseUrl: config.publicBaseUrl,
+  secret: config.authSecret,
+  anonymous: config.anonymous,
+  anonymousDiskPath: config.anonymousDiskPath,
+  anonymousReadBudget: config.anonymousReadBudget,
+  devSignIn: config.devSignIn,
+  trustedProxies: config.trustedProxies,
+  logger,
+  access: config.access,
+  providers: {
+    ...config.signInProviders,
+    ...(oidc &&
+      checked && {
+        oidc: {
+          ...oidc,
+          endpoints: {
+            authorization: checked.authorizationEndpoint,
+            token: checked.tokenEndpoint,
+          },
+        },
+      }),
+  },
+});
+if (oidc !== undefined && checked !== undefined)
+  await confirmBuiltProvider(auth.$context, oidc.id, checked).catch(
+    refuseToStart,
+  );
+if (config.devSignIn) logger.warn("the dev sign-in is open");
+
+// The signing key is made here, once, and not by the first visitor to the key
+// set (src/http/signing-key.ts).
+await ensureSigningKey(auth).catch(refuseToStart);
+
+// The clients of the project's service accounts follow its declarations: made
+// when new, and disabled when gone, before the first request.
+await syncServiceAccounts(
+  pool,
+  config.access,
+  Object.values(oauthResources(config.publicBaseUrl)),
+).catch(refuseToStart);
+
+const act = createAdminActions({
+  baseUrl: config.publicBaseUrl,
+  authorizer,
+  audit,
+});
+const sync = createSyncRuntime({
+  projectRoot: config.projectRoot,
+  gitSha: config.gitSha,
+  databaseUrl: config.databaseUrl,
+  environment: process.env,
+  monitoring: config.victoriaMetricsUrl !== null,
+  auth,
+  authorizer,
+  access: config.access,
+  datasets: catalog,
+  audit,
+  act: opsAction,
+  logger,
+});
+// An unverified review disables sync routes while unrelated API services start.
+await sync.start().catch(refuseToStart);
+const notifications = createNotifications(limiterPool, {
+  gitSha: config.gitSha,
+  actions: pages.actions,
+  authorizer,
+  datasets: catalog,
+  audit,
+  questionsVisibleTo: questions.visibleTo,
+});
+const myMetrics = createMyMetrics({
+  pool: limiterPool,
+  authorizer,
+  datasets: catalog,
+  audit,
+  catalog: catalogService,
+  values: createMetricValuesService({
+    catalog: catalogService,
+    queries,
+    publicBaseUrl: config.publicBaseUrl,
+  }),
+  notifications,
+  alerts: alertService,
+  records: recordService,
+  pages,
+  pageService,
+});
+const quality = createQualityService(services);
+const recents = createRecents({
+  pool: limiterPool,
+  audit,
+  resolve: targetResolver,
+  limiter,
+});
+const app = createApp({
+  goals: createGoalsService({
+    pages,
+    catalog: catalogService,
+    datasets: catalog,
+    authorizer,
+    audit,
+    queries,
+    limiter,
+    records: recordService,
+    owners: createMetricOwnerReader({ pool: limiterPool }),
+  }),
+  alertChecks,
+  notifications,
+  myMetrics,
+  alertService,
+  pages,
+  syncReview: sync.review,
+  syncRequests: sync.requests,
+  pool,
+  gitSha: config.gitSha,
+  logger,
+  auth,
+  brand,
+  spa,
+  docs,
+  pagePreview: loadReportPreview(
+    join(readSpaDir(process.env), "page-preview"),
+    "page-preview.html",
+  ),
+  reportPreview: loadReportPreview(join(readSpaDir(process.env), "preview")),
+  queries,
+  teamAlerts: createTeamAlerts({
+    pool: limiterPool,
+    audit,
+    catalog: catalogService,
+    gitSha: config.gitSha,
+    datasets: catalog,
+    authorizer,
+  }),
+  alertEditors: createAlertEditors({
+    pool: limiterPool,
+    authorizer,
+    baseUrl: config.publicBaseUrl,
+  }),
+  personalAlerts: createPersonalAlerts({
+    pool: limiterPool,
+    audit,
+    catalog: catalogService,
+    gitSha: config.gitSha,
+    datasets: catalog,
+    authorizer,
+    available: enabledNotifications,
+  }),
+  savedViews: createSavedViews({ pool: limiterPool, audit }),
+  resourceUsage: createResourceUsage({
+    pool: limiterPool,
+    audit,
+    visibility: usageVisibility,
+  }),
+  usageReport: createUsageReport({
+    pool: limiterPool,
+    act,
+    audit,
+    visibility: usageVisibility,
+  }),
+  questions,
+  pins: createPins({ pool: limiterPool, audit, resolve: targetResolver }),
+  recents,
+  home: createHome({
+    pool: limiterPool,
+    audit,
+    recents,
+    resolve: targetResolver,
+    catalog: catalogService,
+    quality,
+  }),
+  saved: createSaved({ pool: limiterPool, audit, resolve: targetResolver }),
+  warehouseResources: createWarehouseResources({
+    warehouse,
+    pool: limiterPool,
+    authorizer,
+    audit,
+    baseUrl: config.publicBaseUrl,
+  }),
+  notificationSettings: createNotificationSettings(
+    limiterPool,
+    audit,
+    enabledNotifications,
+    {
+      rules: pages.alert_rules,
+      gitSha: config.gitSha,
+      datasets: catalog,
+      authorizer,
+    },
+  ),
+  preferences: createPreferences({
+    pool: limiterPool,
+    authorizer,
+    audit,
+    defaultTheme: brand.defaultMode,
+  }),
+  modelSql: createModelSqlService({
+    pool,
+    datasets: catalog,
+    authorizer,
+    audit,
+    gitSha: config.gitSha,
+    privateEnabled: publishModelSql === true,
+    privateCompiledEnabled: publishCompiledModelSql === true,
+    publicDemo: config.anonymous !== null,
+  }),
+  modelTests,
+  catalog: catalogService,
+  quality,
+  search,
+  reports: reportService,
+  pageService,
+  modelPreviews: createModelPreviews({
+    ...services,
+    gitSha: config.gitSha,
+    allowAnonymous: config.anonymous !== null,
+    maskingKey: maskingKey(config.authSecret),
+  }),
+  modelProfiles: createModelProfiles({
+    ...services,
+    gitSha: config.gitSha,
+    allowAnonymous: config.anonymous !== null,
+  }),
+  pageExports: createPageExports({
+    gitSha: config.gitSha,
+    alertRules: pages.alert_rules,
+    metricCatalog: catalogService,
+    pool,
+    weekStarts: queries.weekStarts,
+    datasets: catalog,
+    pageService,
+    authorizer,
+    audit,
+    pageMarkdown: createPageMarkdown({
+      queries,
+      catalog: catalogService,
+      records: recordService,
+      alerts: alertService,
+    }),
+  }),
+  recordService,
+  pagePreviews: createReportPreviews(
+    {
+      ...services,
+      pool: previewPool,
+      reports,
+      anonymousLimits:
+        auth.anonymousLimits?.storage ??
+        databaseRateLimitStorage(countPool, logger),
+      logger,
+      limiter,
+      gitSha: config.gitSha,
+    },
+    pagePreviewSource(
+      pages,
+      config.access.serviceAccounts.get("report_preview")?.roles ?? [],
+    ),
+  ),
+  actionService,
+  reportPreviews: createReportPreviews({
+    ...services,
+    pool: previewPool,
+    anonymousLimits:
+      auth.anonymousLimits?.storage ??
+      databaseRateLimitStorage(countPool, logger),
+    reports,
+    logger,
+    limiter,
+    gitSha: config.gitSha,
+  }),
+
+  opsMetrics,
+  ...ops.appDeps,
+  opsUsage: createOpsUsage({
+    pool: metricsPool,
+    act: opsAction,
+    monitoring,
+    budgets,
+    health: ops.appDeps.opsReads.health,
+  }),
+  serviceAccountKeys: createServiceAccountKeys({
+    baseUrl: config.publicBaseUrl,
+    pool,
+    authorizer,
+    audit,
+    access: config.access,
+  }),
+  connections: createConnections({
+    pool: limiterPool,
+    access: config.access,
+    act,
+  }),
+  teamCuration,
+  book: createBookService({
+    pages,
+    pageService,
+    catalog: catalogService,
+    queries,
+    teamCuration,
+    audit,
+    logger,
+  }),
+  auditRead: createAuditRead({
+    pool: limiterPool,
+    act,
+    redactCuration: teamCuration.redact,
+  }),
+  accessManagement: createAccessManagement({
+    pool: limiterPool,
+    authorizer,
+    baseUrl: config.publicBaseUrl,
+  }),
+  metricOwners,
+  adminPeople: createAdminPeople({
+    metricOwners,
+    pool: limiterPool,
+    access: config.access,
+    act,
+    logger,
+    audit,
+  }),
+});
+
+// Every interface: inside a container the proxy reaches the api from outside.
+await auth.anonymousLimits?.ready.catch(refuseToStart);
+await app.authenticate.ready.catch(refuseToStart);
+const server = serve(
+  {
+    fetch: app.fetch,
+    port: config.port,
+    hostname: "0.0.0.0",
+    serverOptions: config.anonymous === null ? {} : HTTP_TIMEOUTS,
+  },
+  (info) => {
+    logger.info("listening", { port: info.port, git_sha: config.gitSha });
+  },
+);
+
+function shutDown(signal: NodeJS.Signals): void {
+  logger.info("shutting down", { signal });
+  auth.anonymousLimits?.close();
+  app.authenticate.close();
+  // Stops taking connections and waits for the requests in flight, then
+  // closes the pool; with nothing left open, the process exits on its own.
+  server.close((error) => {
+    if (error) {
+      logger.error("server did not close cleanly", { error: String(error) });
+      process.exitCode = 1;
+    }
+    Promise.all([
+      alertChecks.stop(),
+      deliveryReconciliation.stop(),
+      notificationDelivery.stop(),
+    ])
+      .finally(() => {
+        queries.close();
+        eventLoop.close();
+        return Promise.all([
+          pool.end(),
+          queryResultPool.end(),
+          auditPool.end(),
+          limiterPool.end(),
+          countPool.end(),
+          previewPool.end(),
+          metricsPool.end(),
+          ops.close(),
+          sync.close(),
+        ]);
+      })
+      .then(
+        () => {
+          logger.info("stopped");
+        },
+        (poolError: unknown) => {
+          logger.error("database pool did not close cleanly", {
+            error: String(poolError),
+          });
+          process.exitCode = 1;
+        },
+      );
+  });
+}
+
+process.once("SIGTERM", shutDown);
+process.once("SIGINT", shutDown);

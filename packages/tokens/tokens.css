@@ -1,0 +1,231 @@
+/* ---------------------------------------------------------------------------
+   The look Power BI Metrics Book and Metrics Book share: Enum Studio's brand
+   (docs/brand.md in the enumstudio repository), as custom properties.
+
+   Paper, white cards, neutral greys and one accent. Bottle green is what is
+   the reader's: the primary button, the selected thing, the current place.
+   The one red, --out, is for a rate getting worse and a stopped state; a
+   refusal and a delete are ink with a plain word.
+
+   Light is the default. The dark values follow the reader's system setting
+   (prefers-color-scheme) unless the product has set data-theme="light" on the
+   root, and a product with a theme toggle sets data-theme="dark" to force
+   them. The dark block is written twice, once for each way in, because CSS has
+   no way to share a declaration list between a media query and an attribute
+   selector. contrast.test.ts fails when the two copies differ.
+
+   Every text pair below is measured by contrast.test.ts, from these values,
+   at 4.5:1 or more on every ground it can sit on, in both themes. Control
+   edges reach 3:1 on the grounds where fields appear.
+--------------------------------------------------------------------------- */
+
+:root {
+  color-scheme: light;
+
+  /* ---- Grounds ------------------------------------------------------------ */
+  --bg: #f8f9fa;
+  --surface: #ffffff;
+  --raised: #f1f3f4;
+  --canvas: #f1f3f4;
+  --line: #e4e7e9;
+  --line-strong: #cdd3d7;
+  --line-control: #7d858a;
+
+  /* ---- Ink ---------------------------------------------------------------- */
+  --ink: #171b1e;
+  --ink-2: #444d54;
+  --ink-3: #59636b;
+
+  /* ---- The one accent ------------------------------------------------------ */
+  --accent: #1f4a3a;
+  --accent-hover: #173a2d;
+  --accent-soft: #e5efe9;
+  --on-accent: #ffffff;
+
+  /* The mark's lines: the green on paper, the ink in dark. */
+  --mark: #1f4a3a;
+
+  /* enumstudio.com's red, only for a rate getting worse and a stopped state. */
+  --out: #9a2f22;
+  /* A skipped load is amber even when a project uses a monochrome palette. */
+  --load-warning: #905f00;
+
+  --select: rgba(23, 27, 30, 0.14);
+  --scrim: rgba(23, 27, 30, 0.3);
+  --shadow: 0 1px 1px rgba(23, 27, 30, 0.04), 0 8px 24px rgba(23, 27, 30, 0.06);
+  /* A thin ring and shallow shadow separate sheets from the canvas. */
+  --shadow-sheet:
+    0 0 0 1px rgba(23, 27, 30, 0.07), 0 1px 2px rgba(23, 27, 30, 0.05),
+    0 6px 20px rgba(23, 27, 30, 0.04);
+
+  /* ---- Type ----------------------------------------------------------------
+     Two families, one job each, from fonts.css: Inter for every word, IBM
+     Plex Mono for figures, keys and small labels. No third family, no italic
+     (docs/brand.md in the enumstudio repository). */
+  --font-text: "Inter Variable", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+
+  /* Six sizes and no others. */
+  --type-title: 28px; /* a page's name: a metric, a folder, a book, Terms, Settings */
+  --type-heading: 20px; /* a heading inside a page, the book's name in the tree */
+  --type-body: 15px; /* reading text: description, when to use, the formula */
+  --type-ui: 13px; /* tree, tables, tabs, buttons, fields, notes, chips */
+  --type-meta: 12px; /* facts, counts, captions, hints */
+  --type-label: 11px; /* the small mono labels over sections */
+
+  /* The landing's hero only. An app's KPI tile caps its figure at
+     --type-display too. */
+  --type-display: clamp(2.2rem, 1.5rem + 2.6vw, 3.25rem);
+  /* A product site's front page: the hero's headline and sentence, a
+     section's heading and its smaller form, and a large figure. Both
+     products' sites share the landing's look. metricsbook.io's front page,
+     approved on 1 December 2026, sets them at 64, 20, 48, 40 and 64 pixels
+     at the widest. */
+  --type-hero: clamp(2.5rem, 1.5rem + 3.4vw, 4rem);
+  --type-lede: clamp(1.0625rem, 1rem + 0.3vw, 1.25rem);
+  --type-section: clamp(2rem, 1.4rem + 2vw, 3rem);
+  --type-section-small: clamp(1.875rem, 1.4rem + 1.4vw, 2.5rem);
+  --type-figure: clamp(2.75rem, 2rem + 2.6vw, 4rem);
+
+  /* The product's name beside the mark (docs/brand.md, "The name"). */
+  --type-name: 1.3rem;
+
+  --measure: 38rem;
+  --section-y: clamp(6rem, 11vw, 10rem);
+
+  /* ---- Shape and space ----------------------------------------------------
+     The site's radius is nearly square. An app's controls take --radius-control,
+     and its sheets, the page and the assistant, are the one rounder thing. Space
+     runs on a 4px grid. */
+  --radius: 2px;
+  --radius-control: 5px; /* a control or a small panel in an app: a button, a field, a row, a table's frame */
+  /* A card inside a sheet: a tile, a chart, a popover. Both products draw cards;
+     square keeps it at the sheet's radius, round sets it between control and sheet. */
+  --radius-card: var(--radius-sheet);
+  --radius-sheet: 7px;
+  --radius-round: 50%;
+  --radius-pill: 9999px;
+  --shadow-none: none;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-7: 28px;
+  --space-8: 32px;
+
+  /* The shell's columns. */
+  --rail-width: 220px;
+  --tree-width: 268px;
+  --assistant-width: 360px;
+  --page-min: 480px; /* the page column a saved tree or assistant width gives way to */
+  --bar-height: 48px;
+  --read-max: 860px;
+
+  /* The smallest thing a thumb may be asked to hit. Applied under (pointer: coarse) by each product. */
+  --tap: 44px;
+
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+
+  /* The page column outside the shell. */
+  --page-max: 66rem;
+  /* A product site's front page column, shared like the sizes above: 1200
+     pixels of content at the widest. */
+  --landing-max: 81rem;
+  --page-pad: clamp(1.25rem, 4vw, 3rem);
+}
+
+/* ---------------------------------------------------------------------------
+   Corners. Two looks for an app's shapes, chosen by data-corners on the root.
+   square is the values above and applies without the attribute, so a product
+   that sets nothing, Power BI Metrics Book among them, keeps them. round is the
+   app prototype Martin approved on 30 November 2026: softer controls and cards,
+   with chips and segmented controls drawn as pills by the product's own rules.
+--------------------------------------------------------------------------- */
+
+/* :where() keeps the specificity of a plain :root. A product that overrides
+   these radii from another stylesheet imports this file into a cascade layer,
+   as Metrics Book's SPA does, so its unlayered overrides win in any order. */
+:root:where([data-corners="round"]) {
+  --radius-control: 10px;
+  --radius-card: 14px;
+  --radius-sheet: 18px;
+}
+
+/* ---------------------------------------------------------------------------
+   Dark. The canvas matches the page ground. Sheets use their surface fill
+   and border. The lighter green serves as both the accent text and fill.
+--------------------------------------------------------------------------- */
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+
+    --bg: #111416;
+    --surface: #191e22;
+    --raised: #21272b;
+    --canvas: #111416;
+    --line: #2d353b;
+    --line-strong: #3d484f;
+    --line-control: #737e86;
+
+    --ink: #edf0f2;
+    --ink-2: #b0bac1;
+    --ink-3: #99a4ac;
+
+    --accent: #8fc1a6;
+    --accent-hover: #a3cfb6;
+    --accent-soft: #21332b;
+    --on-accent: #111416;
+
+    --mark: #edf0f2;
+
+    --out: #d98a80;
+    --load-warning: #f2be55;
+
+    --select: rgba(237, 240, 242, 0.18);
+    --scrim: rgba(0, 0, 0, 0.6);
+    --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 10px 30px rgba(0, 0, 0, 0.3);
+    --shadow-sheet:
+      0 0 0 1px rgba(237, 240, 242, 0.08), 0 1px 2px rgba(0, 0, 0, 0.4),
+      0 10px 30px rgba(0, 0, 0, 0.3);
+  }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --bg: #111416;
+  --surface: #191e22;
+  --raised: #21272b;
+  --canvas: #111416;
+  --line: #2d353b;
+  --line-strong: #3d484f;
+  --line-control: #737e86;
+
+  --ink: #edf0f2;
+  --ink-2: #b0bac1;
+  --ink-3: #99a4ac;
+
+  --accent: #8fc1a6;
+  --accent-hover: #a3cfb6;
+  --accent-soft: #21332b;
+  --on-accent: #111416;
+
+  --mark: #edf0f2;
+
+  --out: #d98a80;
+  --load-warning: #f2be55;
+
+  --select: rgba(237, 240, 242, 0.18);
+  --scrim: rgba(0, 0, 0, 0.6);
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 10px 30px rgba(0, 0, 0, 0.3);
+  --shadow-sheet:
+    0 0 0 1px rgba(237, 240, 242, 0.08), 0 1px 2px rgba(0, 0, 0, 0.4),
+    0 10px 30px rgba(0, 0, 0, 0.3);
+}

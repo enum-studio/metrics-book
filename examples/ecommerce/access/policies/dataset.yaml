@@ -1,0 +1,13 @@
+# A dataset of the semantic layer; its tags come from AML.
+apiVersion: api.cerbos.dev/v1
+resourcePolicy:
+  resource: dataset
+  version: default
+  importDerivedRoles: [dataset_readers]
+  rules:
+    - actions: [describe, query]
+      effect: EFFECT_ALLOW
+      derivedRoles: [open_reader, domain_reader]
+    - actions: [describe, query]
+      effect: EFFECT_ALLOW
+      roles: [admin]

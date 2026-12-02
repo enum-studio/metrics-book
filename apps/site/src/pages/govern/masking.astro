@@ -1,0 +1,236 @@
+---
+// Govern, Masking. Every claim traces to the code and the column policy tags
+// spec (docs/specs/2026-11-28-column-policy-tags-and-masking.md): tags are a
+// project's own in access/policy_tags.yml, the template's pii uses sha256 and
+// count_only (templates/ecommerce/access/policy_tags.yml); the masks are
+// MASKS in apps/api/src/services/masking.ts, a keyed HMAC from AUTH_SECRET;
+// Cerbos decides unmask (access/policies/policy_tag.yaml); the plan checker
+// refuses a filter with masked_field_filter (apps/api/src/semantic/masked-plan.ts);
+// mb check refuses untagged lineage; each exit masks per the spec's
+// decision 5; the demo tags its sample email (docs/guides/templates.md).
+import Closing from "../../components/Closing.astro";
+import Page from "../../components/Page.astro";
+import CardGrid from "../../components/product/CardGrid.astro";
+import Faq from "../../components/product/Faq.astro";
+import FeatureRow from "../../components/product/FeatureRow.astro";
+import FeatureRows from "../../components/product/FeatureRows.astro";
+import Follow from "../../components/product/Follow.astro";
+import Lead from "../../components/product/Lead.astro";
+import ProductHero from "../../components/product/ProductHero.astro";
+import SecurityGrid from "../../components/product/SecurityGrid.astro";
+import Shot from "../../components/product/Shot.astro";
+import SmallFeature from "../../components/product/SmallFeature.astro";
+import WorksWith from "../../components/product/WorksWith.astro";
+import { LINKS } from "../../links";
+
+const title = "Masking: personal columns stay masked | Metrics Book";
+const description =
+  "Tag a column once in git. Anyone a policy does not let see it gets a masked value, computed on the server, in answers, downloads and syncs.";
+
+const tag = `tags:
+  pii:
+    description: >
+      Identifies or contacts
+      a single person, ...
+    examples:
+      - email, phone, ...
+    mask: <b>sha256</b>
+    aggregates: <b>count_only</b>`;
+
+const guide = `pii:
+  <b>applies_when</b>: >
+    Tag the column where the
+    value first enters the
+    project, usually the dbt
+    source, ...
+  <b>not_examples</b>:
+    - "country_code, city:
+      shared by many people"`;
+
+const answer = `<span class="p"># customer_email in a row:</span>
+<span class="p">#</span> <b>h_3f9a1c27e0b4d855</b>
+"masked_fields": [{
+  "field": "customer_email",
+  "tag": "pii",
+  "mask": "sha256"
+}]`;
+
+const outcomes = [
+  ["select it", "every address comes back as h_ and 16 hex characters, the same each time"],
+  ["count it", "count distinct still works on the hashed values"],
+  ["filter on it", "refused with masked_field_filter, since a match would give a person away"],
+  ["with pii_reader", "the same query returns the real addresses"],
+];
+
+const apply = `<span class="p">$</span> mb tags apply --downstream \\
+  --dry-run --json pii \\
+  sample_ecommerce.customers.email
+<span class="p"># tags the column and each one
+# built from it, shown as a diff</span>`;
+
+const masks = [
+  ["sha256", "a keyed hash, stable, so you can still count and join"],
+  ["sha256_number", "a stand-in number, equal for equal values"],
+  ["round", "rounded down to a step, such as 10,000"],
+  ["last4", "the last four characters"],
+  ["year", "the year of a date"],
+  ["null, constant", "nothing, or (masked)"],
+  ["deny", "any request that touches the field is refused"],
+];
+
+const unmask = `- actions: [<b>unmask</b>]
+  effect: EFFECT_ALLOW
+  roles: [admin]
+- actions: [<b>unmask</b>]
+  effect: EFFECT_ALLOW
+  roles: ["*"]
+  # R.attr.tag + "_reader" in P.roles`;
+
+const exits = [
+  ["REST, MCP, CLI", "masked per caller"],
+  ["CSV downloads", "masked per caller, rechecked on read"],
+  ["page exports", "masked per requester"],
+  ["alerts", "a masked number is withheld"],
+  ["previews, profiles", "masked values, or counts only"],
+  ["syncs", "masked unless syncs.yml unmasks the tag"],
+];
+
+const faq = [
+  {
+    q: "Is anything masked in the browser?",
+    a: "No. Every mask is computed by the API before a result is kept, sent or stored. The real value never reaches a reader who may not see it.",
+  },
+  {
+    q: "Can someone undo the hash by hashing guesses?",
+    a: "No. The hash is keyed with a secret from your server, so hashing a list of addresses does not match it. Rotating that secret changes every hash.",
+  },
+  {
+    q: "Which tags come with it?",
+    a: "None are built in. The e-commerce template brings one, <code>pii</code>, as an example, and each project declares its own, such as <code>salary</code> or <code>health</code>.",
+  },
+  {
+    q: "What if an agent forgets to tag a new column?",
+    a: "<code>mb check</code> refuses a column built from a tagged one unless it carries the tag or declassifies it with a reason. The refusal names the command that fixes it.",
+  },
+  {
+    q: "Is a hash enough for a column like gender?",
+    a: "No. A stable stand-in hides values, not how often each one appears. Use <code>null</code>, <code>constant</code> or <code>deny</code> for a column with few values.",
+  },
+];
+---
+
+<Page title={title} description={description} path={LINKS.governMasking}>
+  <ProductHero
+    eyebrow="Masking"
+    title="Column masking for personal data, set once in git"
+    cta={{ label: "Start with the quickstart", href: LINKS.quickstart }}
+    link={{ label: "See how the sample masks email", href: LINKS.maskingDocs }}
+  >
+    Anyone a policy does not let see a tagged column gets a masked value, computed on the server, in answers, downloads and syncs.
+    <Shot
+      slot="show"
+      shot="access"
+      eager
+      alt="The Customers dataset's Access tab in the live demo: Customer email, tagged pii, is hashed for you."
+    />
+    <div class="card file" slot="show">
+      <p class="file-name">access/policy_tags.yml, shortened</p>
+      <pre tabindex="0" aria-label="access/policy_tags.yml, shortened" set:html={tag} />
+    </div>
+  </ProductHero>
+
+  <Lead id="example" title="One tag, the same mask everywhere">
+    In the live demo email carries the <code>pii</code> tag, so a visitor counts customers and never reads an address.
+    <Follow slot="thread"><code>total_net_sales_excl_vat</code> carries no tag, so it reads the same for everyone</Follow>
+    <div class="card file" slot="show">
+      <p class="file-name">a query on customers, as a viewer</p>
+      <ul class="rows">
+        {
+          outcomes.map(([what, then]) => (
+            <li>
+              <code>{what}</code>
+              {then}
+            </li>
+          ))
+        }
+      </ul>
+    </div>
+  </Lead>
+
+  <FeatureRows id="how" title="Masking that follows the data from source to answer">
+    <FeatureRow title="Declare tags with guidance for agents" id="declare">
+      Each tag says what it covers and when to apply it, and <code>mb check</code> refuses one that leaves that out.
+      <div class="card file" slot="show">
+        <p class="file-name">access/policy_tags.yml, the pii tag's guidance</p>
+        <pre tabindex="0" aria-label="access/policy_tags.yml, the pii tag's guidance" set:html={guide} />
+      </div>
+    </FeatureRow>
+    <FeatureRow title="Tag the whole column path" id="lineage">
+      <code>mb tags apply --downstream</code> writes the tag onto every column built from the one you tag, as a diff.
+      <div class="term" slot="show">
+        <pre tabindex="0" aria-label="Tagging a column and everything built from it" set:html={apply} />
+      </div>
+    </FeatureRow>
+    <FeatureRow title="Pick a mask that fits the data" id="masks">
+      A hash keeps an email countable, a stand-in keeps a salary a number, and <code>mb check</code> refuses a misfit.
+      <div class="card file" slot="show">
+        <p class="file-name">the masks a tag can set</p>
+        <ul class="rows">
+          {
+            masks.map(([name, what]) => (
+              <li>
+                <code>{name}</code>
+                {what}
+              </li>
+            ))
+          }
+        </ul>
+      </div>
+    </FeatureRow>
+    <FeatureRow title="Let Cerbos decide who unmasks" id="unmask">
+      An admin unmasks every tag and <code>&lt;tag&gt;_reader</code> its own, always after the dataset check.
+      <div class="card file" slot="show">
+        <p class="file-name">access/policies/policy_tag.yaml, shortened</p>
+        <pre tabindex="0" aria-label="access/policies/policy_tag.yaml, shortened" set:html={unmask} />
+      </div>
+    </FeatureRow>
+    <FeatureRow title="Check the compiled query first" id="plan">
+      A filter, sort or join on a masked column is refused before any rows are fetched.
+      <div class="card file" slot="show">
+        <p class="file-name">an answer for a viewer, shortened</p>
+        <pre tabindex="0" aria-label="A masked answer, shortened" set:html={answer} />
+      </div>
+    </FeatureRow>
+    <FeatureRow title="Mask every exit the same way" id="exits">
+      Answers, downloads, exports, alerts and syncs share one service, and a sync unmasks only what its reviewed <code>syncs.yml</code> names.
+      <div class="card file" slot="show">
+        <p class="file-name">where the mask applies</p>
+        <ul class="rows">
+          {
+            exits.map(([name, what]) => (
+              <li>
+                <code>{name}</code>
+                {what}
+              </li>
+            ))
+          }
+        </ul>
+      </div>
+    </FeatureRow>
+  </FeatureRows>
+
+  <CardGrid id="more" columns={4}>
+    <SmallFeature icon="server" title="Compute masks on the server">Nothing is hidden in the browser.</SmallFeature>
+    <SmallFeature icon="lock" title="Key every hash">Nobody can hash a list of guesses to match one.</SmallFeature>
+    <SmallFeature icon="rows" title="Keep masking on record">The audit log keeps which tags a request showed.</SmallFeature>
+    <SmallFeature icon="check" title="Show masking in the catalog">A field says "hashed for you" or "hidden for you".</SmallFeature>
+  </CardGrid>
+
+  <WorksWith items={["dbt Core", "anfra", "Cerbos", "DuckDB", "Postgres"]} />
+
+  <SecurityGrid />
+
+  <Faq items={faq} />
+
+  <Closing />
+</Page>

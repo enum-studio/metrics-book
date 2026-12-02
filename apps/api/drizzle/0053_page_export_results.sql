@@ -1,0 +1,2 @@
+ALTER TABLE "query_result" ADD COLUMN "page_export_id" uuid;--> statement-breakpoint
+ALTER TABLE "query_result" ADD CONSTRAINT "query_result_page_export_id_page_export_id_fk" FOREIGN KEY ("page_export_id") REFERENCES "public"."page_export"("id") ON DELETE set null ON UPDATE no action;

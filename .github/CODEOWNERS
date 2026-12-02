@@ -1,0 +1,120 @@
+# The maintainer reviews every pull request.
+#
+# The sensitive paths are listed again on purpose: if the catch-all line is
+# ever narrowed, these stay owned. The last matching line wins, so keep this
+# list below the catch-all.
+#
+# Ownership blocks a merge only while the branch rule on main requires a
+# review from code owners.
+
+*                                    @mbrummerstedt
+
+.github/workflows/                   @mbrummerstedt
+apps/cli/scripts/release.py          @mbrummerstedt
+apps/cli/scripts/release_dry_run.py  @mbrummerstedt
+apps/cli/src/metrics_book/host_metrics_install.py @mbrummerstedt
+apps/cli/src/metrics_book/secrets/provision.py @mbrummerstedt
+apps/cli/src/metrics_book/verify/    @mbrummerstedt
+/AGENTS.md                           @mbrummerstedt
+stack/monitoring/host_metrics.py    @mbrummerstedt
+stack/monitoring/host_metrics.service @mbrummerstedt
+stack/monitoring/host_metrics.timer @mbrummerstedt
+
+apps/api/src/spa/                    @mbrummerstedt
+apps/web/src/reports/                @mbrummerstedt
+apps/api/src/auth/                   @mbrummerstedt
+apps/api/src/semantic/               @mbrummerstedt
+apps/api/src/mcp/                    @mbrummerstedt
+apps/api/src/http/                   @mbrummerstedt
+apps/api/vitest.config.ts            @mbrummerstedt
+apps/api/test/unit-files.json        @mbrummerstedt
+apps/api/test/unit-project.ts        @mbrummerstedt
+apps/api/test/global-setup.ts        @mbrummerstedt
+apps/api/drizzle/                    @mbrummerstedt
+apps/cli/src/metrics_book/secrets/   @mbrummerstedt
+apps/cli/src/metrics_book/project/warehouse_traits.yml @mbrummerstedt
+apps/cli/src/metrics_book/project/warehouse_traits.py @mbrummerstedt
+apps/cli/src/metrics_book/remote/    @mbrummerstedt
+stack/compose.yml                    @mbrummerstedt
+stack/compose.warehouse_gateway.yml  @mbrummerstedt
+stack/runner/src/metrics_book_runner/warehouse_gateway.py @mbrummerstedt
+stack/postgres/                      @mbrummerstedt
+stack/secrets/                       @mbrummerstedt
+stack/project/                       @mbrummerstedt
+stack/monitoring/                    @mbrummerstedt
+stack/runner/                       @mbrummerstedt
+# Export controls stay explicit even if the area owners above are narrowed.
+stack/runner/AGENTS.md                @mbrummerstedt
+stack/AGENTS.md                       @mbrummerstedt
+stack/runner/src/metrics_book_runner/sync_sender.py @mbrummerstedt
+stack/runner/src/metrics_book_runner/sync_destination.py @mbrummerstedt
+stack/runner/src/metrics_book_runner/sync_control.py @mbrummerstedt
+stack/runner/src/metrics_book_runner/sync_preview.py @mbrummerstedt
+stack/runner/src/metrics_book_runner/sync_monitoring.py @mbrummerstedt
+stack/runner/src/metrics_book_runner/sync_worker.py @mbrummerstedt
+stack/runner/src/metrics_book_runner/jobs/sync.py @mbrummerstedt
+stack/runner/src/metrics_book_runner/warehouses/ @mbrummerstedt
+stack/runner/src/metrics_book_runner/warehouses/export.py @mbrummerstedt
+stack/runner/src/metrics_book_runner/identity.py @mbrummerstedt
+stack/runner/src/metrics_book_runner/protection.py @mbrummerstedt
+stack/runner/src/metrics_book_runner/descendants.py @mbrummerstedt
+stack/runner/src/metrics_book_runner/lane_reaper.py @mbrummerstedt
+stack/runner/src/metrics_book_runner/context.py @mbrummerstedt
+stack/runner/src/metrics_book_runner/entry.py @mbrummerstedt
+stack/runner/src/metrics_book_runner/cli.py @mbrummerstedt
+stack/tests/fixtures/public_addresses.json @mbrummerstedt
+apps/api/src/http/guarded-fetch_security_test.ts @mbrummerstedt
+apps/api/src/services/sync*.ts        @mbrummerstedt
+apps/api/src/access/sync-principal.ts @mbrummerstedt
+apps/api/src/rest/sync.ts             @mbrummerstedt
+apps/api/src/rest/verify.ts           @mbrummerstedt
+apps/api/src/db/sync*.ts              @mbrummerstedt
+apps/api/drizzle/0038_reverse_etl.sql @mbrummerstedt
+apps/api/drizzle/0039_sync_owner.sql  @mbrummerstedt
+apps/api/drizzle/0040_sync_caller.sql @mbrummerstedt
+apps/api/drizzle/0041_sync_discard_preview.sql @mbrummerstedt
+apps/api/drizzle/down/0040_sync_caller.sql @mbrummerstedt
+apps/api/drizzle/down/0038_reverse_etl.sql @mbrummerstedt
+apps/api/drizzle/down/0041_sync_discard_preview.sql @mbrummerstedt
+stack/postgres/init/03_sync_roles.sql @mbrummerstedt
+apps/cli/src/metrics_book/assets/stack/postgres/init/03_sync_roles.sql @mbrummerstedt
+apps/cli/src/metrics_book/assets/project/access/policies/sync.yaml @mbrummerstedt
+apps/cli/src/metrics_book/sync_catalog.py @mbrummerstedt
+apps/cli/src/metrics_book/definition_digest.py @mbrummerstedt
+apps/cli/src/metrics_book/project/codeowners.py @mbrummerstedt
+**/stack.yml                         @mbrummerstedt
+# Declaring, restricting or unrestricting a domain, and the dbt groups that
+# put models in one (access by domain).
+**/access/domains.yml                @mbrummerstedt
+**/_groups.yml                       @mbrummerstedt
+# Which tags exist and how each masks a column for people without it
+# (policy tags). A project's own copy is covered by its /access/ line.
+**/access/policy_tags.yml            @mbrummerstedt
+apps/cli/src/metrics_book/assets/definition_paths.json @mbrummerstedt
+apps/api/src/services/definition-paths.json @mbrummerstedt
+docs/specs/2026-11-10-reverse-etl.md  @mbrummerstedt
+docs/decisions/reverse_etl.md         @mbrummerstedt
+docs/decisions/runner.md              @mbrummerstedt
+apps/api/src/ops/                   @mbrummerstedt
+apps/api/src/services/ops-*          @mbrummerstedt
+apps/api/src/services/query-evidence* @mbrummerstedt
+apps/cli/src/metrics_book/ops/       @mbrummerstedt
+apps/cli/src/metrics_book/assets/project/agents_managed_block.md @mbrummerstedt
+docs/security/                      @mbrummerstedt
+docs/decisions/ops.md                @mbrummerstedt
+docs/decisions/monitoring.md         @mbrummerstedt
+.github/                             @mbrummerstedt
+*_security_test.*                    @mbrummerstedt
+.gitleaks.toml                       @mbrummerstedt
+.gitleaksignore                      @mbrummerstedt
+.semgrep-exceptions.yml              @mbrummerstedt
+.semgrep/                            @mbrummerstedt
+apps/cli/src/metrics_book/assets/compose.warehouse_gateway.yml @mbrummerstedt
+apps/cli/src/metrics_book/assets/stack/runner/src/metrics_book_runner/warehouse_gateway.py @mbrummerstedt
+examples/ecommerce/compose.warehouse_gateway.yml @mbrummerstedt
+examples/ecommerce/.metrics_book/stack/runner/src/metrics_book_runner/warehouse_gateway.py @mbrummerstedt
+stack/runner/src/metrics_book_runner/warehouses/run_schemas.py @mbrummerstedt
+apps/cli/src/metrics_book/checks/cerbos.py @mbrummerstedt
+apps/cli/src/metrics_book/checks/   @mbrummerstedt
+apps/cli/src/metrics_book/assets/semgrep* @mbrummerstedt
+apps/cli/src/metrics_book/assets/config/trivyignore.yaml @mbrummerstedt

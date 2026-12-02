@@ -1,0 +1,657 @@
+# The layer's config, merged into each model below (docs/standards/sql.md, Layers).
+anchors:
+  - &layer
+    meta:
+      &layer_meta {
+        metrics_book: { profile_every_hours: 24, profile_on_publish: true },
+      }
+    materialized: table
+    tags: ["template:ecommerce"]
+
+models:
+  - name: int_ecommerce_high_level__find_order_line_unit_costs
+    description: |
+      ### Description
+      One row per order line, with what one unit of the item cost to buy in at the time of the order, and the line's own columns the order line profit mart reads. Sits between the order line, variant and stock count marts and the order line profit mart.
+
+      ### Transformation purpose
+      - **Pipeline layer**: Business rules
+      - **Transformation objectives**: Give every order line the unit cost of its day, not today's cost, so cost of goods follows the prices paid when the stock came in
+      - **Pipeline position**: fct_orders_base__order_lines, fct_orders_base__orders, dim_products_base__variants and fct_inventory_base__stock_snapshots, then this model, then fct_ecommerce_high_level__order_line_profits
+
+      ### Key business logic
+      - **Main transformations**: The cost of a variant from the stock count of the Monday of the order's week. The line's ids, day, country, customer type, flags, quantities, sales and refunds, its order's first-order flag and its variant's category come along unchanged
+      - **Business rules implemented**: A variant costs the same in both warehouses. A gift card costs nothing, since it is paid for and not bought in
+      - **Edge cases**: If the order week has no usable cost, the model takes the cost on the variant's earliest stock count, including for a gap later in the series. A non-gift-card variant without either cost has a null cost
+
+      ### Context
+      - **Key stakeholders**: The order line profit mart, and through it cost of goods and contribution
+    config:
+      <<: *layer
+      # Postgres cuts names at 63 characters, and a unit test adds 12 to the name it reads.
+      alias: int_ecommerce_high_level__find_line_unit_costs
+      meta:
+        <<: *layer_meta
+        labels: [profit]
+    columns:
+      - name: order_line_id
+        description: Unique ID for the order line.
+        tags: ["template:ecommerce"]
+        data_tests: [unique, not_null]
+      - name: order_id
+        description: Unique ID for the order the line is on.
+      - name: customer_id
+        description: Unique ID for the customer who placed the order.
+      - name: product_id
+        description: Unique ID for the product ordered.
+      - name: variant_id
+        description: Unique ID for the variant ordered.
+      - name: order_created_date
+        description: The UTC day the order was placed.
+      - name: shipping_country_code
+        description: "The country the order ships to, in upper case. Values: 'DK', 'SE', 'DE', 'NL'."
+      - name: customer_type
+        description: "The order's customer type, from fct_orders_base__order_lines. Values: 'new', 'returning', 'unidentified'."
+      - name: is_first_order
+        description: True if the line's order is the customer's first order that went ahead, from fct_orders_base__orders. False for every other order, cancelled ones and those with no customer included.
+      - name: is_cancelled_order
+        description: True if the order was cancelled before it shipped. False means it went ahead.
+      - name: is_sold_item
+        description: True when the line is not a gift card and its order was not cancelled.
+      - name: quantity
+        description: Units on the line.
+      - name: unsent_quantity
+        description: Units paid back because they could not be sent. 0 when none.
+      - name: returned_quantity
+        description: Units of returns that were received. 0 when none.
+      - name: net_sales_excl_vat_eur
+        description: What the customer paid for the line after sale prices and discounts, excl VAT, in EUR. Before refunds.
+      - name: refunds_excl_vat_eur
+        description: Money paid back for the line, for any reason, excl VAT, in EUR. 0 when none.
+      - name: product_category
+        description: The product category of the variant ordered.
+      - name: unit_cost_excl_vat_eur
+        description: What one unit cost to buy in at the time of the order, excl VAT, in EUR. 0 for a gift card. Null when the variant was never counted.
+
+  - name: int_ecommerce_high_level__calculate_expected_return_rates
+    description: |
+      ### Description
+      One row per product category, shipping country and month, with the share of sales that customers have sent back in the year before. Sits between the order line and variant marts and the order line profit mart.
+
+      ### Transformation purpose
+      - **Pipeline layer**: Business rules
+      - **Transformation objectives**: Expect returns for orders that are too recent to have had theirs yet
+      - **Pipeline position**: fct_orders_base__order_lines and dim_products_base__variants, then this model, then fct_ecommerce_high_level__order_line_profits
+
+      ### Key business logic
+      - **Main transformations**: Net sales and the net sales of received returns, totalled per category, country and month, then summed over the 12 months that ended two months before each month
+      - **Business rules implemented**: Only sold items count. The two month gap lets recent returns come in. The first two months of the history have no such past, so they use the history's first 12 months
+      - **Edge cases**: A category with sales and no returns gets 0. A category and country with no sales in the 12 months have no rate, which is null
+
+      ### Context
+      - **Key stakeholders**: The order line profit mart, for expected returns and the cost of the goods expected to be kept
+    config:
+      <<: *layer
+      alias: int_ecommerce_high_level__calculate_return_rates
+      meta:
+        <<: *layer_meta
+        labels: [returns]
+    columns:
+      - name: expected_return_rate_sk
+        description: Unique ID for one product category, shipping country and month.
+        tags: ["template:ecommerce"]
+        data_tests: [unique, not_null]
+      - name: product_category
+        description: The product category of the items sold.
+      - name: shipping_country_code
+        description: The country the orders shipped to, as an upper case code.
+      - name: month_start_date
+        description: The first day of the month the rate is for. Orders placed in this month expect this rate.
+      - name: expected_return_rate
+        description: The share of net sales that came back as returns over the past 12 months, such as 0.15 for 15%. Null when the past had no sales.
+
+  - name: int_ecommerce_high_level__calculate_daily_variant_movements
+    description: |
+      ### Description
+      One row per variant, warehouse and day with a sale, a return or a delivery, with the units of each. Sits between the order line and stock delivery marts and the daily stock grid.
+
+      ### Transformation purpose
+      - **Pipeline layer**: Business rules
+      - **Transformation objectives**: Count the units that move in and out of each warehouse once per day, from orders and from deliveries
+      - **Pipeline position**: fct_orders_base__order_lines and fct_inventory_base__stock_receipts, then this model, then int_ecommerce_high_level__create_variant_days
+
+      ### Key business logic
+      - **Main transformations**: Units sold, full-price units sold, units returned and net sales totalled on the order's day, units received on the delivery's day, then both side by side
+      - **Business rules implemented**: Only sold items sell: a cancelled order or a gift card sells nothing. Store orders sell from the stores' warehouse and every other order from the online warehouse
+      - **Edge cases**: A day with a sale and a delivery is one row. A column with nothing that day is 0
+
+      ### Context
+      - **Key stakeholders**: The daily stock grid, and through it sell-through and units sold per week
+    config:
+      <<: *layer
+      alias: int_ecommerce_high_level__calculate_daily_movements
+      meta:
+        <<: *layer_meta
+        labels: [inventory]
+    columns:
+      - name: variant_day_sk
+        description: Unique ID for one variant, warehouse and day.
+        tags: ["template:ecommerce"]
+        data_tests: [unique, not_null]
+      - name: variant_id
+        description: Unique ID for the variant.
+      - name: warehouse_id
+        description: "The warehouse the units moved in or out of. Values: 'wh_cph' (online), 'wh_stores' (the stores)."
+      - name: calendar_date
+        description: The UTC day of the order or of the delivery.
+      - name: units_sold
+        description: Units of sold items on orders placed this day. 0 when none.
+      - name: full_price_units_sold
+        description: Units of those sold items sold at their list price, with no markdown. 0 when none.
+      - name: units_returned
+        description: Units of those sold items that came back in a received return. Counted on the order's day, not the return's. 0 when none.
+      - name: net_sales_after_refunds_excl_vat_eur
+        description: What customers paid for those sold items after sale prices and discounts, less refunds, excl VAT, in EUR, as the template's net sales count them. 0 when none.
+      - name: units_received
+        description: Units delivered into the warehouse this day. 0 when none.
+
+  - name: int_ecommerce_high_level__create_variant_days
+    description: |
+      ### Description
+      One row per variant, warehouse and day, from the first day on or after the first stock count of all on which the variant sold, came in or was counted there, to the last day of the data. Each day carries the latest stock count and the day's movements. Sits between the stock count and movement models and the variant day mart.
+
+      ### Transformation purpose
+      - **Pipeline layer**: Business rules
+      - **Transformation objectives**: Make a day for every day a variant could sell from the first stock count on, so no sold unit drops out of the grid and stock can be read for any day in it
+      - **Pipeline position**: int_ecommerce_high_level__calculate_daily_variant_movements, fct_inventory_base__stock_snapshots and dim_ecommerce_high_level__dates, then this model, then fct_ecommerce_high_level__variant_days
+
+      ### Key business logic
+      - **Main transformations**: Every day of the dates mart from a variant's first day on, which is never before the first stock count of all, each given the latest stock count on or before it, then the day's movements
+      - **Business rules implemented**: Units on hand do not move between counts, so a Wednesday shows the Monday's count even after the Tuesday's sales
+      - **Edge cases**: Sales and deliveries before the first stock count of all get no row, since stock is unknown then. A day before the variant's own first count takes that first count. A missed count is carried on from the one before. A day without movements has zeros
+
+      ### Context
+      - **Key stakeholders**: The variant day mart, for stock value, sell-through and dead stock
+    config:
+      <<: *layer
+      meta:
+        <<: *layer_meta
+        labels: [inventory]
+    columns:
+      - name: variant_day_sk
+        description: Unique ID for one variant, warehouse and day.
+        tags: ["template:ecommerce"]
+        data_tests: [unique, not_null]
+      - name: variant_id
+        description: Unique ID for the variant.
+      - name: warehouse_id
+        description: "The warehouse the stock is in. Values: 'wh_cph' (online), 'wh_stores' (the stores)."
+      - name: calendar_date
+        description: The UTC day.
+      - name: stock_counted_date
+        description: The day of the stock count this day carries. Null only if the warehouse never counted the variant.
+      - name: units_on_hand
+        description: Units in the warehouse at that count. Null when stock_counted_date is.
+      - name: unit_cost_excl_vat_eur
+        description: What one unit cost to buy in at that count, excl VAT, in EUR. Null when stock_counted_date is.
+      - name: is_out_of_stock
+        description: True when that count has no units on hand, as on the stock count. Null when stock_counted_date is.
+      - name: units_sold
+        description: Units of sold items on orders placed this day. 0 when none.
+      - name: full_price_units_sold
+        description: Units of those sold items sold with no markdown. 0 when none.
+      - name: units_returned
+        description: Units of those sold items that came back in a received return. 0 when none.
+      - name: net_sales_after_refunds_excl_vat_eur
+        description: What customers paid for those sold items, less refunds, excl VAT, in EUR. 0 when none.
+      - name: units_received
+        description: Units delivered into the warehouse this day. 0 when none.
+      - name: data_start_date
+        description: The first day of the dates mart, the same on every row. The variant day mart needs it to tell a day with too short a history for dead stock.
+
+  - name: int_ecommerce_high_level__calculate_abc_grades
+    description: |
+      ### Description
+      One row per variant, with its ABC grade: how much of the shop's net sales it made in the 365 days up to the last day of the data. It also carries the variant's product and for-sale flag, so the variant day mart reads the variants through this model alone. Sits between the order line, variant and dates marts and the variant day mart.
+
+      ### Transformation purpose
+      - **Pipeline layer**: Business rules
+      - **Transformation objectives**: Tell the few variants that make most of the sales from the long tail, so buying can keep the first in stock and clear the rest
+      - **Pipeline position**: fct_orders_base__order_lines, dim_products_base__variants and dim_ecommerce_high_level__dates, then this model, then fct_ecommerce_high_level__variant_days
+
+      ### Key business logic
+      - **Main transformations**: Net sales per variant over the 365 days up to and including the last day of the dates mart, ranked from the highest, each with the share of all net sales made by the variants up to and including it
+      - **Business rules implemented**: Grade a while that share is at most 0.80, b while it is at most 0.95, c for the rest. Net sales are of sold items, after refunds. The last day is the last order day, not today, so a build on the same data always grades the same
+      - **Edge cases**: A variant with no sales in the 365 days is c. Variants with equal sales are ranked by variant_id, so the grade does not change between builds
+
+      ### Context
+      - **Key stakeholders**: The variant day mart, and through it buying and merchandising
+    config:
+      <<: *layer
+      meta:
+        <<: *layer_meta
+        labels: [inventory]
+    columns:
+      - name: variant_id
+        description: Unique ID for the variant.
+        tags: ["template:ecommerce"]
+        data_tests: [unique, not_null]
+      - name: product_id
+        description: Unique ID for the variant's product, as on the variants mart. The variant day mart reads the variant through this model, so it carries what that mart needs.
+      - name: is_variant_for_sale
+        description: True when the variant is active and is not the gift card, as on the variants mart. False for discontinued variants and the gift card.
+      - name: net_sales_excl_vat_eur
+        description: What customers paid for the variant's sold items in the 365 days up to and including the last day of the data, after discounts and less refunds, excl VAT, in EUR. 0 when none.
+      - name: cumulative_share_of_net_sales
+        description: The net sales of this variant and of every variant ranked above it, as a share of all net sales in the 365 days, such as 0.62. Null when the 365 days had no net sales.
+      - name: abc_grade
+        description: "The variant's grade by net sales. Values: 'a' (the variants making the top 80% of net sales), 'b' (the next 15%), 'c' (the rest)."
+
+  - name: int_ecommerce_high_level__calculate_order_profits
+    description: |
+      ### Description
+      One row per order with a sold item, with its net sales after refunds and its gross profit. Sits between the order line profit mart and the customer lifetime and cohort month marts.
+
+      ### Transformation purpose
+      - **Pipeline layer**: Business rules
+      - **Transformation objectives**: Work out an order's gross profit once, the way the profit dataset counts it, for every mart that follows customers over time
+      - **Pipeline position**: fct_ecommerce_high_level__order_line_profits, then this model, then fct_ecommerce_high_level__customer_lifetimes and fct_ecommerce_high_level__cohort_months
+
+      ### Key business logic
+      - **Main transformations**: The order's sold items summed: net sales less refunds, and that less the cost of goods sold
+      - **Business rules implemented**: Gross profit is net sales after refunds less the cost of the goods the customer kept, as total gross profit in the profit dataset
+      - **Edge cases**: A line without a unit cost adds no cost. An order with no sold item, such as a cancelled order or a gift card alone, has no row
+
+      ### Context
+      - **Key stakeholders**: The customer lifetime and cohort month marts, and through them retention, marketing and finance
+    config:
+      <<: *layer
+      meta:
+        <<: *layer_meta
+        labels: [profit]
+    columns:
+      - name: order_id
+        description: Unique ID for the order.
+        tags: ["template:ecommerce"]
+        data_tests: [unique, not_null]
+      - name: customer_id
+        description: Unique ID for the customer who placed the order. Null when the order has no known customer.
+      - name: order_created_date
+        description: The UTC day the order was placed.
+      - name: net_sales_excl_vat_eur
+        description: Net sales after refunds of the order's sold items, excl VAT, in EUR.
+      - name: gross_profit_excl_vat_eur
+        description: Net sales after refunds less the cost of goods sold of the order's sold items, excl VAT, in EUR.
+
+unit_tests:
+  - name: an_order_takes_its_weeks_monday_cost_or_the_first_count
+    description: A Wednesday order takes its Monday's cost, one warehouse or two; an order before the first count takes the first; a gift card costs nothing even when its variant was counted; every line carries its variant's category, its order's first-order flag and its own columns, customer type included, unchanged.
+    model: int_ecommerce_high_level__find_order_line_unit_costs
+    config: { tags: ["template:ecommerce"] }
+    given:
+      - input: ref('fct_orders_base__order_lines')
+        format: csv
+        rows: |
+          order_line_id,order_id,customer_id,product_id,variant_id,order_created_date,shipping_country_code,customer_type,is_cancelled_order,is_gift_card,is_sold_item,quantity,unsent_quantity,returned_quantity,net_sales_excl_vat_eur,refunds_excl_vat_eur
+          oli_1,ord_1,cus_1,prd_1,var_1,2025-01-08,DK,new,false,false,true,2,0,1,50.00,10.00
+          oli_2,ord_2,cus_2,prd_1,var_1,2025-01-15,SE,returning,false,false,true,3,1,0,90.00,0.00
+          oli_3,ord_3,cus_3,prd_1,var_1,2025-01-03,DE,new,true,false,false,4,0,0,30.00,30.00
+          oli_4,ord_4,,prd_2,var_2,2025-01-08,NL,unidentified,false,true,false,5,0,2,25.00,5.00
+      - input: ref('fct_orders_base__orders')
+        format: csv
+        rows: |
+          order_id,is_first_order
+          ord_1,true
+          ord_2,false
+          ord_3,false
+          ord_4,false
+      - input: ref('dim_products_base__variants')
+        format: csv
+        rows: |
+          variant_id,product_category
+          var_1,apparel
+          var_2,gift_cards
+      - input: ref('fct_inventory_base__stock_snapshots')
+        format: csv
+        rows: |
+          stock_snapshot_date,variant_id,warehouse_id,unit_cost_excl_vat_eur
+          2025-01-06,var_1,wh_cph,10.00
+          2025-01-06,var_1,wh_stores,10.00
+          2025-01-13,var_1,wh_cph,12.00
+          2025-01-06,var_2,wh_cph,7.00
+    expect:
+      format: csv
+      rows: |
+        order_line_id,order_id,customer_id,product_id,variant_id,order_created_date,shipping_country_code,customer_type,is_first_order,is_cancelled_order,is_sold_item,quantity,unsent_quantity,returned_quantity,net_sales_excl_vat_eur,refunds_excl_vat_eur,product_category,unit_cost_excl_vat_eur
+        oli_1,ord_1,cus_1,prd_1,var_1,2025-01-08,DK,new,true,false,true,2,0,1,50.00,10.00,apparel,10.00
+        oli_2,ord_2,cus_2,prd_1,var_1,2025-01-15,SE,returning,false,false,true,3,1,0,90.00,0.00,apparel,12.00
+        oli_3,ord_3,cus_3,prd_1,var_1,2025-01-03,DE,new,false,true,false,4,0,0,30.00,30.00,apparel,10.00
+        oli_4,ord_4,,prd_2,var_2,2025-01-08,NL,unidentified,false,false,false,5,0,2,25.00,5.00,gift_cards,0.00
+
+  - name: the_window_is_months_13_to_2_back_with_a_first_year_start
+    description: March 2026 looks at February 2025 to January 2026 and nothing nearer or older; the first two months use the first year; March 2025 has only January behind it.
+    model: int_ecommerce_high_level__calculate_expected_return_rates
+    config: { tags: ["template:ecommerce"] }
+    given:
+      - input: ref('fct_orders_base__order_lines')
+        format: csv
+        rows: |
+          variant_id,shipping_country_code,order_created_date,quantity,returned_quantity,net_sales_excl_vat_eur,is_sold_item
+          var_1,DK,2025-01-10,1,0,100.00,true
+          var_1,DK,2025-02-10,1,1,100.00,true
+          var_1,DK,2026-01-10,1,1,100.00,true
+          var_1,DK,2026-02-10,1,0,100.00,true
+          var_1,DK,2026-03-10,1,0,100.00,true
+      - input: ref('dim_products_base__variants')
+        format: csv
+        rows: |
+          variant_id,product_category
+          var_1,apparel
+    expect:
+      format: csv
+      rows: |
+        month_start_date,expected_return_rate
+        2025-01-01,0.5
+        2025-02-01,0.5
+        2025-03-01,0.0
+        2025-04-01,0.5
+        2025-05-01,0.5
+        2025-06-01,0.5
+        2025-07-01,0.5
+        2025-08-01,0.5
+        2025-09-01,0.5
+        2025-10-01,0.5
+        2025-11-01,0.5
+        2025-12-01,0.5
+        2026-01-01,0.5
+        2026-02-01,0.5
+        2026-03-01,1.0
+
+  - name: a_category_with_sales_and_no_returns_expects_none
+    description: Sales and no returns give a rate of 0, not null.
+    model: int_ecommerce_high_level__calculate_expected_return_rates
+    config: { tags: ["template:ecommerce"] }
+    given:
+      - input: ref('fct_orders_base__order_lines')
+        format: csv
+        rows: |
+          variant_id,shipping_country_code,order_created_date,quantity,returned_quantity,net_sales_excl_vat_eur,is_sold_item
+          var_1,DK,2025-01-10,1,0,100.00,true
+          var_1,DK,2025-03-10,1,0,50.00,true
+      - input: ref('dim_products_base__variants')
+        format: csv
+        rows: |
+          variant_id,product_category
+          var_1,home
+    expect:
+      format: csv
+      rows: |
+        month_start_date,expected_return_rate
+        2025-01-01,0.0
+        2025-02-01,0.0
+        2025-03-01,0.0
+
+  - name: store_orders_sell_from_stores_and_unsold_items_sell_none
+    description: A store order counts in the stores' warehouse; a cancelled order and a gift card give no row.
+    model: int_ecommerce_high_level__calculate_daily_variant_movements
+    config: { tags: ["template:ecommerce"] }
+    given:
+      - input: ref('fct_orders_base__order_lines')
+        format: csv
+        rows: |
+          variant_id,sales_channel,order_created_date,quantity,returned_quantity,is_sold_item
+          var_1,web,2025-01-06,2,1,true
+          var_1,store,2025-01-06,1,0,true
+          var_2,web,2025-01-06,3,0,false
+          var_3,web,2025-01-06,1,0,false
+      - input: ref('fct_inventory_base__stock_receipts')
+        format: csv
+        rows: |
+          variant_id,warehouse_id,stock_received_date,received_units
+    expect:
+      format: csv
+      rows: |
+        variant_id,warehouse_id,calendar_date,units_sold,units_returned,units_received
+        var_1,wh_cph,2025-01-06,2,1,0
+        var_1,wh_stores,2025-01-06,1,0,0
+
+  - name: a_sale_and_a_delivery_on_one_day_give_one_row
+    description: A sale and a delivery of one variant in one warehouse on one day are one row; a delivery alone is a row with no sales.
+    model: int_ecommerce_high_level__calculate_daily_variant_movements
+    config: { tags: ["template:ecommerce"] }
+    given:
+      - input: ref('fct_orders_base__order_lines')
+        format: csv
+        rows: |
+          variant_id,sales_channel,order_created_date,quantity,returned_quantity,is_sold_item
+          var_1,web,2025-01-06,2,0,true
+      - input: ref('fct_inventory_base__stock_receipts')
+        format: csv
+        rows: |
+          variant_id,warehouse_id,stock_received_date,received_units
+          var_1,wh_cph,2025-01-06,10
+          var_1,wh_cph,2025-01-07,5
+    expect:
+      format: csv
+      rows: |
+        variant_id,warehouse_id,calendar_date,units_sold,units_returned,units_received
+        var_1,wh_cph,2025-01-06,2,0,10
+        var_1,wh_cph,2025-01-07,0,0,5
+
+  - name: full_price_units_and_net_sales_count_sold_items_on_their_day
+    description: Of three units sold one day, the two with no markdown are full price; net sales add up less refunds; a cancelled line adds neither; a delivery day alone has zeros.
+    model: int_ecommerce_high_level__calculate_daily_variant_movements
+    config: { tags: ["template:ecommerce"] }
+    given:
+      - input: ref('fct_orders_base__order_lines')
+        format: csv
+        rows: |
+          variant_id,sales_channel,order_created_date,quantity,is_full_price_item,net_sales_excl_vat_eur,refunds_excl_vat_eur,is_sold_item
+          var_1,web,2025-01-06,2,true,80.00,0.00,true
+          var_1,web,2025-01-06,1,false,30.00,10.00,true
+          var_1,web,2025-01-06,4,false,160.00,0.00,false
+      - input: ref('fct_inventory_base__stock_receipts')
+        format: csv
+        rows: |
+          variant_id,warehouse_id,stock_received_date,received_units
+          var_1,wh_cph,2025-01-07,5
+    expect:
+      format: csv
+      rows: |
+        variant_id,calendar_date,units_sold,full_price_units_sold,net_sales_after_refunds_excl_vat_eur
+        var_1,2025-01-06,3,2,100.00
+        var_1,2025-01-07,0,0,0.00
+
+  - name: a_sale_before_a_variants_first_count_carries_that_count
+    description: A sale on the Friday before one variant's first Monday count gets a row from that Friday on, carrying that first count, when another variant was counted a week earlier; days without movements have zeros.
+    model: int_ecommerce_high_level__create_variant_days
+    config: { tags: ["template:ecommerce"] }
+    given:
+      - input: ref('int_ecommerce_high_level__calculate_daily_variant_movements')
+        format: csv
+        rows: |
+          variant_id,warehouse_id,calendar_date,units_sold,full_price_units_sold,units_returned,net_sales_after_refunds_excl_vat_eur,units_received
+          var_1,wh_cph,2025-01-10,2,1,0,70.00,0
+      - input: ref('fct_inventory_base__stock_snapshots')
+        format: csv
+        rows: |
+          stock_snapshot_date,variant_id,warehouse_id,units_on_hand,unit_cost_excl_vat_eur
+          2025-01-06,var_2,wh_cph,7,9.00
+          2025-01-13,var_1,wh_cph,4,10.00
+      - input: ref('dim_ecommerce_high_level__dates')
+        format: csv
+        rows: |
+          calendar_date,is_within_order_history
+          2025-01-06,true
+          2025-01-10,true
+          2025-01-11,true
+          1900-01-01,false
+          2099-12-31,false
+    expect:
+      format: csv
+      rows: |
+        variant_id,calendar_date,stock_counted_date,units_on_hand,units_sold,full_price_units_sold,units_returned,net_sales_after_refunds_excl_vat_eur,units_received
+        var_1,2025-01-10,2025-01-13,4,2,1,0,70.00,0
+        var_1,2025-01-11,2025-01-13,4,0,0,0,0.00,0
+        var_2,2025-01-06,2025-01-06,7,0,0,0,0.00,0
+        var_2,2025-01-10,2025-01-06,7,0,0,0,0.00,0
+        var_2,2025-01-11,2025-01-06,7,0,0,0,0.00,0
+
+  - name: a_sale_before_the_first_count_of_all_gets_no_row
+    description: Stock is unknown before the first count of any variant, so a sale the Friday before it gets no row, while a sale on the first count's own day does.
+    model: int_ecommerce_high_level__create_variant_days
+    config: { tags: ["template:ecommerce"] }
+    given:
+      - input: ref('int_ecommerce_high_level__calculate_daily_variant_movements')
+        format: csv
+        rows: |
+          variant_id,warehouse_id,calendar_date,units_sold,units_returned,units_received
+          var_1,wh_cph,2025-01-03,2,0,0
+          var_2,wh_cph,2025-01-06,3,0,0
+      - input: ref('fct_inventory_base__stock_snapshots')
+        format: csv
+        rows: |
+          stock_snapshot_date,variant_id,warehouse_id,units_on_hand,unit_cost_excl_vat_eur
+          2025-01-06,var_2,wh_cph,7,9.00
+      - input: ref('dim_ecommerce_high_level__dates')
+        format: csv
+        rows: |
+          calendar_date,is_within_order_history
+          2025-01-03,true
+          2025-01-04,true
+          2025-01-05,true
+          2025-01-06,true
+          2025-01-07,true
+          1900-01-01,false
+          2099-12-31,false
+    expect:
+      format: csv
+      rows: |
+        variant_id,calendar_date,stock_counted_date,units_on_hand,units_sold
+        var_2,2025-01-06,2025-01-06,7,3
+        var_2,2025-01-07,2025-01-06,7,0
+
+  - name: a_day_carries_the_latest_count_even_when_one_was_missed
+    description: A Wednesday carries its Monday's count and the next Monday its own, with the out-of-stock flag of the count; a Monday with no count carries the one before.
+    model: int_ecommerce_high_level__create_variant_days
+    config: { tags: ["template:ecommerce"] }
+    given:
+      - input: ref('int_ecommerce_high_level__calculate_daily_variant_movements')
+        format: csv
+        rows: |
+          variant_id,warehouse_id,calendar_date,units_sold,units_returned,units_received
+      - input: ref('fct_inventory_base__stock_snapshots')
+        format: csv
+        rows: |
+          stock_snapshot_date,variant_id,warehouse_id,units_on_hand,unit_cost_excl_vat_eur,is_out_of_stock
+          2025-01-06,var_1,wh_cph,5,10.00,false
+          2025-01-13,var_1,wh_cph,0,11.00,true
+      - input: ref('dim_ecommerce_high_level__dates')
+        format: csv
+        rows: |
+          calendar_date,is_within_order_history
+          2025-01-06,true
+          2025-01-08,true
+          2025-01-13,true
+          2025-01-20,true
+          1900-01-01,false
+          2099-12-31,false
+    expect:
+      format: csv
+      rows: |
+        calendar_date,stock_counted_date,units_on_hand,unit_cost_excl_vat_eur,is_out_of_stock
+        2025-01-06,2025-01-06,5,10.00,false
+        2025-01-08,2025-01-06,5,10.00,false
+        2025-01-13,2025-01-13,0,11.00,true
+        2025-01-20,2025-01-13,0,11.00,true
+
+  - name: every_day_carries_the_first_date_of_the_dates_mart
+    description: The first date of the dates mart is carried on every row, also when it is before the first count and so before the first row of the grid.
+    model: int_ecommerce_high_level__create_variant_days
+    config: { tags: ["template:ecommerce"] }
+    given:
+      - input: ref('int_ecommerce_high_level__calculate_daily_variant_movements')
+        format: csv
+        rows: |
+          variant_id,warehouse_id,calendar_date,units_sold,units_returned,units_received
+      - input: ref('fct_inventory_base__stock_snapshots')
+        format: csv
+        rows: |
+          stock_snapshot_date,variant_id,warehouse_id,units_on_hand,unit_cost_excl_vat_eur
+          2025-01-06,var_1,wh_cph,5,10.00
+      - input: ref('dim_ecommerce_high_level__dates')
+        format: csv
+        rows: |
+          calendar_date,is_within_order_history
+          2025-01-01,true
+          2025-01-06,true
+          2025-01-08,true
+          1900-01-01,false
+          2099-12-31,false
+    expect:
+      format: csv
+      rows: |
+        calendar_date,data_start_date
+        2025-01-06,2025-01-01
+        2025-01-08,2025-01-01
+
+  - name: variants_making_80_percent_of_net_sales_are_a_the_next_15_b
+    description: Of 100 in net sales, the variant whose share runs to 0.60 and the one that ends at exactly 0.80 are a, the one that ends at 0.95 is b, the rest c; refunds come off; the first of the 365 days counts and the day before it does not; a cancelled line does not count; a variant with no sales is c.
+    model: int_ecommerce_high_level__calculate_abc_grades
+    config: { tags: ["template:ecommerce"] }
+    given:
+      - input: ref('fct_orders_base__order_lines')
+        format: csv
+        rows: |
+          variant_id,order_created_date,is_sold_item,net_sales_excl_vat_eur,refunds_excl_vat_eur
+          var_1,2025-12-31,true,70.00,10.00
+          var_2,2025-01-01,true,20.00,0.00
+          var_3,2025-06-01,true,15.00,0.00
+          var_4,2025-06-01,true,5.00,0.00
+          var_4,2024-12-31,true,500.00,0.00
+          var_5,2025-06-01,false,900.00,0.00
+      - input: ref('dim_products_base__variants')
+        format: csv
+        rows: |
+          variant_id,product_id,is_variant_for_sale
+          var_1,prd_1,true
+          var_2,prd_1,true
+          var_3,prd_2,true
+          var_4,prd_2,false
+          var_5,prd_3,true
+      - input: ref('dim_ecommerce_high_level__dates')
+        format: csv
+        rows: |
+          calendar_date,is_within_order_history
+          2024-12-31,true
+          2025-12-31,true
+          1900-01-01,false
+          2099-12-31,false
+    expect:
+      format: csv
+      rows: |
+        variant_id,product_id,is_variant_for_sale,net_sales_excl_vat_eur,cumulative_share_of_net_sales,abc_grade
+        var_1,prd_1,true,60.00,0.60,a
+        var_2,prd_1,true,20.00,0.80,a
+        var_3,prd_2,true,15.00,0.95,b
+        var_4,prd_2,false,5.00,1.00,c
+        var_5,prd_3,true,0.00,1.00,c
+
+  - name: an_orders_gross_profit_counts_sold_items_and_uncosted_lines
+    description: Two sold lines of an order add up, net of refunds; a line without a unit cost adds its sales and no cost; an unsold line counts nowhere, and an order with only unsold lines has no row.
+    model: int_ecommerce_high_level__calculate_order_profits
+    config: { tags: ["template:ecommerce"] }
+    given:
+      - input: ref('fct_ecommerce_high_level__order_line_profits')
+        format: csv
+        rows: |
+          order_id,customer_id,order_created_date,is_sold_item,net_sales_excl_vat_eur,refunds_excl_vat_eur,cost_of_goods_sold_excl_vat_eur
+          ord_1,cus_1,2025-01-08,true,100.00,20.00,30.00
+          ord_1,cus_1,2025-01-08,true,50.00,0.00,
+          ord_1,cus_1,2025-01-08,false,25.00,0.00,0.00
+          ord_2,cus_2,2025-01-09,false,40.00,0.00,10.00
+    expect:
+      format: csv
+      rows: |
+        order_id,customer_id,order_created_date,net_sales_excl_vat_eur,gross_profit_excl_vat_eur
+        ord_1,cus_1,2025-01-08,130.00,100.00

@@ -1,0 +1,178 @@
+---
+// The reorder tool, an illustration of a data app with made-up products. The
+// HTML shows it at 6 weeks; src/scripts/reorder.ts redraws it for 4 or 8, with
+// the same arithmetic (src/lib/reorder.ts).
+import { FIRST_WEEKS, WEEKS, reorder } from "../lib/reorder";
+
+const { lines, summary } = reorder(FIRST_WEEKS);
+---
+
+<div class="reorder" data-reorder>
+  <div class="top">
+    <b>Reorder tool</b>
+    <div class="pick" role="group" aria-label="Weeks of stock to keep">
+      <span>Keep stock for</span>
+      {
+        WEEKS.map((weeks) => (
+          <button type="button" aria-pressed={weeks === FIRST_WEEKS ? "true" : "false"} data-weeks={weeks}>
+            {weeks} weeks
+          </button>
+        ))
+      }
+    </div>
+  </div>
+  <table>
+    <thead>
+      <tr><th scope="col">Product</th><th scope="col">On hand</th><th scope="col">Sold a week</th><th scope="col">Weeks left</th><th scope="col">Order</th></tr>
+    </thead>
+    <tbody>
+      {
+        lines.map((line) => (
+          <tr class:list={{ need: line.need }}>
+            <th scope="row">{line.name}</th>
+            <td>{line.onHand}</td>
+            <td>{line.perWeek}</td>
+            <td>{line.cover}</td>
+            <td><b>{line.order}</b></td>
+          </tr>
+        ))
+      }
+    </tbody>
+  </table>
+  <p class="sum" aria-live="polite" data-summary>{summary}</p>
+</div>
+
+<script>
+  import "../scripts/reorder.ts";
+</script>
+
+<style>
+  .reorder {
+    padding: var(--space-5) var(--space-5) 14px;
+    border-radius: var(--radius-card);
+    box-shadow: inset 0 0 0 1px var(--line);
+  }
+  .top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    padding-bottom: 14px;
+  }
+  .top > b {
+    font-size: var(--type-body);
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .pick {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: var(--type-meta);
+  }
+  .pick span {
+    margin-right: var(--space-1);
+  }
+  .pick button {
+    min-height: 30px;
+    padding: 0 var(--space-3);
+    border: 0;
+    border-radius: var(--radius-pill);
+    background: var(--raised);
+    color: var(--ink);
+    font: 500 var(--type-meta) / 1 var(--font-text);
+    cursor: pointer;
+    transition:
+      background 0.2s ease,
+      color 0.2s ease;
+  }
+  .pick button[aria-pressed="true"] {
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-variant-numeric: tabular-nums;
+  }
+  thead th {
+    padding: var(--space-2) 0;
+    border-bottom: 1px solid var(--line);
+    font-size: var(--type-meta);
+    font-weight: 400;
+    text-align: right;
+  }
+  thead th:first-child {
+    text-align: left;
+  }
+  tbody th,
+  tbody td {
+    padding: 11px 0;
+    border-bottom: 1px solid var(--line);
+    font-size: var(--type-ui);
+  }
+  tbody th {
+    font-weight: 400;
+    color: var(--ink);
+    text-align: left;
+  }
+  tbody td {
+    padding-left: 10px;
+    text-align: right;
+  }
+  tbody td b {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 56px;
+    min-height: 26px;
+    padding: 0 10px;
+    border-radius: var(--radius-pill);
+    font-weight: 500;
+    color: var(--ink-3);
+    transition:
+      background 0.25s ease,
+      color 0.25s ease;
+  }
+  /* As specific as the rule above it, so the pill's text takes the colour
+     that pairs with the accent. */
+  tbody tr.need td b {
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+  .sum {
+    margin: var(--space-3) 0 0;
+    font-size: var(--type-meta);
+  }
+  @media (max-width: 959px) {
+    .pick button {
+      min-height: 36px;
+    }
+  }
+  @media (max-width: 639px) {
+    .reorder {
+      padding: var(--space-4) 14px var(--space-3);
+    }
+    .top {
+      flex-direction: column;
+      align-items: flex-start;
+    }
+    .pick {
+      flex-wrap: wrap;
+    }
+    .pick span {
+      flex-basis: 100%;
+      margin: 0 0 2px;
+    }
+    .pick button {
+      min-height: var(--tap);
+    }
+    thead th:nth-child(2),
+    thead th:nth-child(3),
+    tbody td:nth-of-type(1),
+    tbody td:nth-of-type(2) {
+      display: none;
+    }
+  }
+</style>

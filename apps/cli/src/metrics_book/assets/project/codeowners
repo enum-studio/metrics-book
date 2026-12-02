@@ -1,0 +1,19 @@
+# Name the people who review changes to this project's sensitive paths.
+# Replace @your-github-handle before these rules mean anything.
+/access/ {{owner}}
+/transform/**/_groups.yml {{owner}}
+/secrets.yml {{owner}}
+/secrets/ {{owner}}
+/stack.yml {{owner}}
+/conventions.yml {{owner}}
+/standards/ {{owner}}
+/compose.yml {{owner}}
+/.metrics_book/ {{owner}}
+/.github/ {{owner}}
+/.claude/ {{owner}}
+/.codex/ {{owner}}
+/.cursor/ {{owner}}
+/.devcontainer/ {{owner}}
+/jobs/ {{owner}}
+/pipelines/ {{owner}}
+/perf/ {{owner}}

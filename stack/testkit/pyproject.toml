@@ -1,0 +1,8 @@
+# Test code only: not a workspace member, never built or shipped. pytest finds
+# it through the root pythonpath; this file makes mb check type-check and test
+# it as a package of its own.
+[project]
+name = "metrics-book-testkit"
+version = "0.1.0"
+description = "The shared test setup layer: projects, built projects and their cache."
+requires-python = "==3.13.*"

@@ -1,0 +1,360 @@
+---
+// Where Metrics Book sits among the ways to get BI: who runs it against how
+// the bill grows. The points beside the chart name the same four; pointing at
+// one lights up the other. Moved from the front page on 1 December 2026; it
+// lays out by its own width, so in the docs' column the chart sits under the
+// points.
+
+interface Way {
+  key: string;
+  name: string;
+  short: string;
+  /** Position in the plot, 0 to 1 from the bottom left. */
+  x: number;
+  y: number;
+  us?: boolean;
+  /** The line beside the chart: its lead in bold, then the rest. */
+  lead: string;
+  point: string;
+}
+
+const ways: Way[] = [
+  {
+    key: "cloud",
+    name: "Cloud warehouse and BI tool",
+    short: "Run for you, billed per query and seat",
+    x: 0.24,
+    y: 0.2,
+    lead: "A cloud warehouse and a BI tool",
+    point: "run it for you, and bill every query and every seat.",
+  },
+  {
+    key: "agent",
+    name: "Agent on a cloud warehouse",
+    short: "Fast to build, every question billed",
+    x: 0.24,
+    y: 0.72,
+    lead: "An agent on a cloud warehouse",
+    point: "lets your agent build and ask, and bills every question it asks.",
+  },
+  {
+    key: "diy",
+    name: "Open source, by hand",
+    short: "One server, one skilled person",
+    x: 0.76,
+    y: 0.2,
+    lead: "An open-source stack, by hand,",
+    point: "costs one server, and takes a skilled person to build and keep running.",
+  },
+  {
+    key: "us",
+    name: "Metrics Book",
+    short: "Your agent runs it, on one server",
+    x: 0.76,
+    y: 0.72,
+    us: true,
+    lead: "Metrics Book",
+    point: "gives you the open-source price, and your agent does the running.",
+  },
+];
+
+const W = 520;
+const H = 420;
+const P = { left: 44, right: 16, top: 16, bottom: 44 };
+const px = (x: number) => P.left + (W - P.left - P.right) * x;
+const py = (y: number) => H - P.bottom - (H - P.top - P.bottom) * y;
+const midX = px(0.5);
+const midY = py(0.5);
+---
+
+<div class="position-room not-content">
+<div class="position" data-position>
+  <div>
+    <ul class="points">
+      {
+        ways
+          .filter((w) => !w.us)
+          .map((w) => (
+            <li data-way={w.key}>
+              <b>{w.lead}</b> {w.point}
+            </li>
+          ))
+      }
+    </ul>
+    {
+      ways
+        .filter((w) => w.us)
+        .map((w) => (
+          <p class="closer" data-way={w.key}>
+            {w.lead} {w.point}
+          </p>
+        ))
+    }
+  </div>
+
+  <svg class="quad" viewBox={`0 0 ${String(W)} ${String(H)}`} role="img" aria-labelledby="quad-t">
+    <title id="quad-t">
+      A chart of four ways to get BI, by who runs it and how the bill grows. A cloud warehouse and a
+      BI tool, and an agent on a cloud warehouse, bill every question. An open-source stack by hand
+      needs a skilled person. Metrics Book is run by your agent, at one server's price.
+    </title>
+    <defs>
+      <pattern id="quad-grid" width="24" height="24" patternUnits="userSpaceOnUse" x={P.left} y={P.top}>
+        <path d="M24 0 L0 0 0 24" class="q-cell"></path>
+      </pattern>
+      <marker id="quad-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M0 0 L10 5 L0 10" class="q-head"></path>
+      </marker>
+    </defs>
+    <rect x={P.left} y={P.top} width={W - P.left - P.right} height={H - P.top - P.bottom} fill="url(#quad-grid)"></rect>
+    <rect class="q-wash" x={midX} y={P.top} width={W - P.right - midX} height={midY - P.top}></rect>
+    <line class="q-mid" x1={midX} y1={P.top} x2={midX} y2={H - P.bottom}></line>
+    <line class="q-mid" x1={P.left} y1={midY} x2={W - P.right} y2={midY}></line>
+    <line class="q-axis" x1={P.left} y1={H - P.bottom} x2={P.left} y2={P.top} marker-end="url(#quad-arrow)"></line>
+    <line class="q-axis" x1={P.left} y1={H - P.bottom} x2={W - P.right} y2={H - P.bottom} marker-end="url(#quad-arrow)"></line>
+    <text class="q-axis-label" x={P.left} y={H - 16}><tspan class="strong">The bill:</tspan> billed per question</text>
+    <text class="q-axis-label" x={W - P.right} y={H - 16} text-anchor="end">stays flat as questions grow</text>
+    <text class="q-axis-label" transform={`translate(${String(P.left - 16)} ${String(H - P.bottom)}) rotate(-90)`}><tspan class="strong">Who runs it:</tspan> a person</text>
+    <text class="q-axis-label" transform={`translate(${String(P.left - 16)} ${String(P.top)}) rotate(-90)`} text-anchor="end">your agent</text>
+
+    {
+      ways.map((w) => {
+        const [cx, cy] = [px(w.x), py(w.y)];
+        return (
+          <g class:list={["way", { us: w.us }]} data-way={w.key} style={`--dx:${String(px(0.5) - cx)}px;--dy:${String(py(0.5) - cy)}px`}>
+            <circle class="halo" cx={cx} cy={cy} r={w.us ? 20 : 15} />
+            <circle class="dot" cx={cx} cy={cy} r={w.us ? 8 : 6.5} />
+            <text class="q-name" x={cx} y={cy - 40}>
+              {w.name}
+            </text>
+            <text class="q-note" x={cx} y={cy - 22}>
+              {w.short}
+            </text>
+          </g>
+        );
+      })
+    }
+  </svg>
+</div>
+</div>
+
+<script>
+  for (const root of document.querySelectorAll<HTMLElement>("[data-position]")) {
+    const all = [...root.querySelectorAll<Element>("[data-way]")];
+    const light = (key: string | null) => {
+      for (const el of all) el.classList.toggle("lit", key !== null && el.getAttribute("data-way") === key);
+      root.classList.toggle("lighting", key !== null);
+    };
+    for (const el of all) {
+      el.addEventListener("pointerenter", () => {
+        light(el.getAttribute("data-way"));
+      });
+      el.addEventListener("pointerleave", () => {
+        light(null);
+      });
+    }
+    if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      root.classList.add("will-place");
+      const watch = new IntersectionObserver(
+        (entries) => {
+          if (!entries.some((e) => e.isIntersecting)) return;
+          watch.disconnect();
+          root.classList.add("placed");
+        },
+        { threshold: 0.4 },
+      );
+      watch.observe(root);
+    }
+  }
+</script>
+
+<style>
+  .position-room {
+    container: position / inline-size;
+  }
+  .position {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-8);
+    align-items: center;
+    margin-top: var(--space-7);
+  }
+  @container position (min-width: 960px) {
+    .position {
+      grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+    }
+  }
+  .points {
+    display: grid;
+    gap: var(--space-4);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .points li,
+  .closer {
+    position: relative;
+    max-width: 42ch;
+    padding-left: var(--space-5);
+    transition: color 0.2s ease;
+  }
+  .points li::before,
+  .closer::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 0.75em;
+    width: var(--space-2);
+    height: 1px;
+    background: var(--ink-3);
+    transition:
+      width 0.2s ease,
+      background 0.2s ease;
+  }
+  .points b,
+  .closer {
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .closer {
+    margin: var(--space-6) 0 0;
+    color: var(--accent);
+  }
+  .closer::before {
+    background: var(--accent);
+  }
+  .lighting :is(li, .closer):not(.lit) {
+    color: var(--ink-3);
+  }
+  .lighting :is(li, .closer):not(.lit) b {
+    color: var(--ink-3);
+  }
+  :is(li, .closer).lit::before {
+    width: var(--space-4);
+    left: -8px;
+    background: var(--accent);
+  }
+
+  .quad {
+    display: block;
+    width: 100%;
+    height: auto;
+    font-family: var(--font-text);
+    overflow: visible;
+  }
+  .q-cell {
+    fill: none;
+    stroke: var(--line);
+    stroke-width: 0.6;
+  }
+  .q-wash {
+    fill: var(--accent-soft);
+    opacity: 0.85;
+  }
+  .q-mid {
+    stroke: var(--line-strong);
+    stroke-dasharray: 3 4;
+  }
+  .q-axis {
+    stroke: var(--ink-2);
+    stroke-width: 1.2;
+  }
+  .q-head {
+    fill: none;
+    stroke: var(--ink-2);
+    stroke-width: 1.5;
+  }
+  .q-axis-label {
+    fill: var(--ink-3);
+    font: 13px var(--font-mono);
+  }
+  .q-axis-label .strong {
+    fill: var(--ink);
+    font-weight: 600;
+  }
+  .way .dot {
+    fill: var(--surface);
+    stroke: var(--ink-3);
+    stroke-width: 1.75;
+  }
+  .way .halo {
+    fill: var(--accent);
+    opacity: 0;
+    transition: opacity 0.2s ease;
+  }
+  .way.lit .halo {
+    opacity: 0.14;
+  }
+  .way.lit .dot {
+    stroke: var(--ink);
+  }
+  .way.us .dot {
+    fill: var(--accent);
+    stroke: var(--accent);
+  }
+  .way.us .halo {
+    opacity: 0.16;
+  }
+  .q-name,
+  .q-note {
+    text-anchor: middle;
+  }
+  .q-name {
+    fill: var(--ink);
+    font-size: 14px;
+    font-weight: 600;
+  }
+  .q-note {
+    fill: var(--ink-3);
+    font-size: 13px;
+  }
+  .us .q-name {
+    fill: var(--accent);
+    font-size: 15.5px;
+    font-weight: 650;
+  }
+  .way {
+    cursor: default;
+  }
+
+  /* On arrival the four start at the centre and move out to their places. */
+  @media (prefers-reduced-motion: no-preference) {
+    .will-place .way {
+      transform: translate(var(--dx), var(--dy));
+      opacity: 0;
+      transition:
+        transform 0.9s cubic-bezier(0.2, 0.7, 0.2, 1),
+        opacity 0.5s ease;
+    }
+    .will-place .way.us {
+      transition-delay: 0.25s;
+    }
+    .will-place.placed .way {
+      transform: none;
+      opacity: 1;
+    }
+    .will-place.placed .way.us .halo {
+      animation: ping 1.6s ease-out 1.1s 2;
+      transform-box: fill-box;
+      transform-origin: center;
+    }
+  }
+  @keyframes ping {
+    from {
+      transform: scale(0.6);
+      opacity: 0.35;
+    }
+    to {
+      transform: scale(1.8);
+      opacity: 0;
+    }
+  }
+  /* The chart is drawn 520 wide. Narrower than 500px its words would fall
+     under 12px on screen, so it gives way to the four points above it,
+     which say the same. */
+  @container position (max-width: 499px) {
+    .quad {
+      display: none;
+    }
+  }
+</style>

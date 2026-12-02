@@ -1,0 +1,84 @@
+# Fjord: Harbor with teal in place of blue. See docs/design/palettes.md.
+extends: harbor
+light:
+  page: "#f3f5f4"
+  surface-raised: "#ffffff"
+  surface: "#ffffff"
+  sunken: "#ecf0ef"
+  ink: "#121615"
+  ink-secondary: "#3c4644"
+  ink-muted: "#5a6461"
+  chart-text: "#5a6461"
+  accent: "#007a70"
+  accent-ink: "#ffffff"
+  accent-soft: "#e5f3f1"
+  nav-highlight: "#e5f3f1"
+  badge: "#007a70"
+  badge-ink: "#ffffff"
+  chart-grid: "#e5e9e8"
+  chart-axis: "#c6cecc"
+  current: "#008a7e"
+  previous: "#879290"
+  plan: "#3c4644"
+  cat:
+    [
+      "#008a7e",
+      "#eb6834",
+      "#2a78d6",
+      "#eda100",
+      "#e87ba4",
+      "#008300",
+      "#6250d6",
+      "#e34948",
+    ]
+  seq:
+    [
+      "#cae7e2",
+      "#96cfc6",
+      "#5bb6ab",
+      "#009e90",
+      "#007f73",
+      "#006157",
+      "#00443d",
+    ]
+dark:
+  page: "#0d1110"
+  surface-raised: "#1c2221"
+  surface: "#161b1a"
+  sunken: "#212827"
+  ink: "#edf1f0"
+  ink-secondary: "#c5cfcc"
+  ink-muted: "#97a3a0"
+  chart-text: "#97a3a0"
+  accent: "#14a89c"
+  accent-ink: "#0d1110"
+  accent-soft: "#10302c"
+  nav-highlight: "#10302c"
+  badge: "#14a89c"
+  badge-ink: "#0d1110"
+  chart-grid: "#252c2b"
+  chart-axis: "#38403e"
+  current: "#14a89c"
+  previous: "#68736f"
+  plan: "#c5cfcc"
+  cat:
+    [
+      "#14a89c",
+      "#d95926",
+      "#3987e5",
+      "#c98500",
+      "#d55181",
+      "#008300",
+      "#9085e9",
+      "#e66767",
+    ]
+  seq:
+    [
+      "#10302c",
+      "#006157",
+      "#007f73",
+      "#009e90",
+      "#5bb6ab",
+      "#96cfc6",
+      "#cae7e2",
+    ]

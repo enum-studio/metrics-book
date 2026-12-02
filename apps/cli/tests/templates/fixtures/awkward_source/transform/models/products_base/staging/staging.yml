@@ -1,0 +1,105 @@
+version: 2
+anchors:
+  - &layer
+    materialized: view
+models:
+  - name: stg_products_base__awkward_products
+    description: Invented products for the contract regression.
+    config: { <<: *layer, contract: { enforced: true } }
+    columns:
+      - {
+          name: product_id,
+          data_type: "varchar",
+          description: "Product id in the invented source.",
+          data_tests: [unique, not_null],
+        }
+      - {
+          name: product_title,
+          data_type: "varchar",
+          description: "Product title in the invented source.",
+        }
+      - {
+          name: product_category,
+          data_type: "varchar",
+          description: "Product category in the invented source.",
+        }
+      - {
+          name: product_subcategory,
+          data_type: "varchar",
+          description: "Product subcategory in the invented source.",
+        }
+      - {
+          name: brand,
+          data_type: "varchar",
+          description: "Brand in the invented source.",
+        }
+      - {
+          name: is_gift_card,
+          data_type: "boolean",
+          description: "Is gift card in the invented source.",
+        }
+      - {
+          name: product_created_timestamp,
+          data_type: "timestamp",
+          description: "Product created timestamp in the invented source.",
+        }
+      - {
+          name: product_updated_timestamp,
+          data_type: "timestamp",
+          description: "Product updated timestamp in the invented source.",
+        }
+  - name: stg_products_base__awkward_variants
+    description: Invented variants for the contract regression.
+    config: { <<: *layer, contract: { enforced: true } }
+    columns:
+      - {
+          name: variant_id,
+          data_type: "varchar",
+          description: "Variant id in the invented source.",
+          data_tests: [unique, not_null],
+        }
+      - {
+          name: product_id,
+          data_type: "varchar",
+          description: "Product id in the invented source.",
+        }
+      - {
+          name: sku,
+          data_type: "varchar",
+          description: "Sku in the invented source.",
+        }
+      - {
+          name: size,
+          data_type: "varchar",
+          description: "Size in the invented source.",
+        }
+      - {
+          name: color,
+          data_type: "varchar",
+          description: "Color in the invented source.",
+        }
+      - {
+          name: list_price_incl_vat_eur,
+          data_type: "decimal(18, 4)",
+          description: "List price incl vat eur in the invented source.",
+        }
+      - {
+          name: unit_cost_excl_vat_eur,
+          data_type: "decimal(18, 4)",
+          description: "Unit cost excl vat eur in the invented source.",
+        }
+      - {
+          name: is_active_variant,
+          data_type: "boolean",
+          description: "Is active variant in the invented source.",
+        }
+      - {
+          name: variant_created_timestamp,
+          data_type: "timestamp",
+          description: "Variant created timestamp in the invented source.",
+        }
+      - {
+          name: variant_updated_timestamp,
+          data_type: "timestamp",
+          description: "Variant updated timestamp in the invented source.",
+        }

@@ -1,0 +1,36 @@
+name: Bug report
+description: Give a person or agent enough detail to reproduce a bug.
+body:
+  - type: markdown
+    attributes:
+      value: Use sample data. Remove secret values and private data. Report vulnerabilities through SECURITY.md.
+  - type: input
+    id: version
+    attributes:
+      label: Metrics Book version or commit
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Operating system, tool versions and warehouse type
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Exact commands and sample files to reproduce
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened, with redacted errors or output
+    validations:
+      required: true

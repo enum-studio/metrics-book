@@ -1,0 +1,9 @@
+---
+// Starlight's head, plus the round corners the site wears: tokens.css reads
+// data-corners on the root, and Starlight builds the <html> element itself.
+// The api hashes every inline script of this build into its policy.
+import Default from "@astrojs/starlight/components/Head.astro";
+---
+
+<Default />
+<script is:inline>document.documentElement.dataset.corners = "round";</script>

@@ -1,0 +1,7 @@
+# template: ecommerce@1
+label: Set budget
+entity: dim_ecommerce_high_level__dates.calendar_date
+fields:
+  - { name: value, type: number, required: true }
+target: { records: budget }
+roles: [admin, finance_budget_owner, marketing_budget_owner]

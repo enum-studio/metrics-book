@@ -1,0 +1,48 @@
+[Unit]
+Description=Read Metrics Book Docker inventory for node-exporter
+After=docker.service
+
+[Service]
+Type=oneshot
+User=metrics-book-monitor
+Group=docker
+WorkingDirectory=/opt/metrics-book/stack/monitoring
+Environment=NODE_TEXTFILE_DIRECTORY=./textfiles
+Environment=PATH=/usr/sbin:/usr/bin:/sbin:/bin
+ExecStart=/usr/bin/python3 -I -S /opt/metrics-book/stack/monitoring/host_metrics.py --project metrics_book
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX
+SystemCallFilter=@system-service
+RestrictNamespaces=yes
+MemoryDenyWriteExecute=yes
+ProtectClock=yes
+ProtectKernelLogs=yes
+ProtectHostname=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+ProtectProc=invisible
+ProcSubset=pid
+# ProcSubset=pid hides /proc/sys. systemd reads these two settings before the
+# sandbox starts and hands them over in $CREDENTIALS_DIRECTORY.
+LoadCredential=fs.suid_dumpable:/proc/sys/fs/suid_dumpable
+LoadCredential=kernel.core_pattern:/proc/sys/kernel/core_pattern
+ReadWritePaths=/opt/metrics-book/stack/monitoring/textfiles
+CapabilityBoundingSet=
+MemoryMax=64M
+CPUQuota=10%
+TimeoutStartSec=250
+
+# mb host-metrics install renders this file from the wheel.
+# Production textfiles use /var/lib/metrics-book/textfiles/<project>; compose
+# selects the same directory with MB_TEXTFILES_PATH.
+# Docker group membership is host authority; this program only issues read calls.

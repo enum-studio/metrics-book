@@ -1,0 +1,379 @@
+"""Declared operations retain the sender's real TLS and one-use grant controls."""
+
+import asyncio
+import json
+from dataclasses import replace
+from pathlib import Path
+from uuid import UUID, uuid4
+
+import psycopg
+import pytest
+import yaml
+from runner_support import write_project
+from sync_sender_security_test import (
+    TOKEN,
+    Handler,
+    Receiver,
+    dial,
+    https,
+    transport,
+)
+
+from metrics_book.project import load_project
+from metrics_book.project.connection_operations import load_connection_operation
+from metrics_book.project.notification_operations import NOTIFICATION_OPERATIONS
+from metrics_book_runner import sync_sender
+from metrics_book_runner.action_lane import deliver_pending, next_pending
+from metrics_book_runner.context import action_environment, notification_environment
+from metrics_book_runner.identity import sync_credentials
+from metrics_book_runner.lane_environment import lane_environment
+from metrics_book_runner.records import Connection
+
+__all__ = ["dial", "https", "transport"]
+
+
+def operation_project(root: Path, method: str = "POST") -> Path:
+    root = write_project(root)
+    (root / "connections").mkdir(exist_ok=True)
+    (root / "connections/crm.yml").write_text(
+        yaml.safe_dump(
+            {
+                "kind": "http",
+                "origin": "https://public.test",
+                "secret_names": ["CONNECTION__CRM__TOKEN"],
+                "allow": [
+                    {
+                        "operation": "create_task",
+                        "method": method,
+                        "path": "/tasks/{note}",
+                    }
+                ],
+            }
+        )
+    )
+    entries = yaml.safe_load((root / "secrets.yml").read_text())
+    entries.append(
+        {
+            "name": "CONNECTION__CRM__TOKEN",
+            "used_by": ["jobs"],
+            "description": "Synthetic action fixture",
+            "required": True,
+            "rotate_days": 90,
+        }
+    )
+    (root / "secrets.yml").write_text(yaml.safe_dump(entries))
+    return root
+
+
+def sender(root: Path) -> sync_sender.SyncSender:
+    operation = load_connection_operation(root, "crm", "create_task")
+    return sync_sender.SyncSender(operation, operation.origin)
+
+
+def send(root: Path, body: bytes = b"{}") -> sync_sender.SendResult:
+    return asyncio.run(
+        sender(root).send("entity", body, TOKEN, fields={"note": "a/b?é"})
+    )
+
+
+@pytest.mark.parametrize("method", ["POST", "PUT", "PATCH"])
+def test_allowed_operation_uses_exact_method_and_encoded_path(
+    tmp_path: Path, transport: Receiver, monkeypatch: pytest.MonkeyPatch, method: str
+) -> None:
+    monkeypatch.setattr(Handler, "do_POST", Handler.do_PUT, raising=False)
+    root = operation_project(tmp_path / "project", method)
+    assert send(root).reason == "ok"
+    assert transport.requests[0][:2] == (method, "/tasks/a%2Fb%3F%C3%A9")
+
+
+@pytest.mark.parametrize("address", ["127.0.0.1", "10.0.0.1", "64:ff9b::a00:1"])
+def test_connection_refuses_private_dns(
+    tmp_path: Path, transport: Receiver, monkeypatch: pytest.MonkeyPatch, address: str
+) -> None:
+    root = operation_project(tmp_path / "project", "PUT")
+
+    async def resolve(host: str) -> list[str]:
+        return [address]
+
+    monkeypatch.setattr(sync_sender, "_resolve", resolve)
+    assert send(root).reason == "address"
+    assert transport.requests == []
+
+
+@pytest.mark.parametrize("mode,expected", [("redirect", "redirect"), ("echo", "ok")])
+def test_connection_never_exposes_peer_text(
+    tmp_path: Path, transport: Receiver, mode: str, expected: str
+) -> None:
+    root = operation_project(tmp_path / "project", "PUT")
+    transport.mode = mode
+    result = send(root)
+    assert result.reason == expected
+    assert TOKEN not in repr(result)
+    assert len(transport.requests) == 1
+
+
+def test_connection_body_cap_precedes_dial(tmp_path: Path, transport: Receiver) -> None:
+    root = operation_project(tmp_path / "project", "PUT")
+    assert send(root, b"x" * 32769).reason == "too_large"
+    assert transport.requests == []
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [("method", "DELETE"), ("path", "/other"), ("origin", "https://other.test")],
+)
+def test_descriptor_cannot_override_deployed_operation(
+    tmp_path: Path, field: str, value: str
+) -> None:
+    root = operation_project(tmp_path / "project")
+    descriptor = load_connection_operation(root, "crm", "create_task")
+    forged = replace(descriptor, **{field: value})
+    with pytest.raises(ValueError, match="configuration refused"):
+        sync_sender.SyncSender(forged, forged.origin)
+
+
+@pytest.mark.parametrize("value", ["", ".", "..", None, ["other"], {"bad": "value"}])
+def test_placeholder_cannot_be_missing_or_a_dot_segment(
+    tmp_path: Path, value: object
+) -> None:
+    root = operation_project(tmp_path / "project")
+    descriptor = load_connection_operation(root, "crm", "create_task")
+    with pytest.raises(ValueError, match="connection_path_field"):
+        descriptor.target({"note": value})
+
+
+def test_connection_credential_only_reaches_its_action(tmp_path: Path) -> None:
+    root = operation_project(tmp_path / "project")
+    project = load_project(root)
+    source = {
+        "CONNECTION__CRM__TOKEN": TOKEN,
+        "CONNECTION__OTHER__TOKEN": "synthetic_other",
+        "SYNC_GRANT_DATABASE_URL": "synthetic_grant",
+        "SYNC_RESULT_WRITER_DATABASE_URL": "synthetic_results",
+        "DATABASE_URL": "synthetic_jobs",
+        "REPORT_PREVIEW_PRIVATE_JWK": "synthetic_preview",
+        "DESTINATION__OTHER__TOKEN": "synthetic_destination",
+    }
+    action = action_environment(project, "crm", source)
+    assert action == {
+        "CONNECTION__CRM__TOKEN": TOKEN,
+        "SYNC_GRANT_DATABASE_URL": "synthetic_grant",
+    }
+    assert sync_credentials(action, action=True) == action
+    with pytest.raises(ValueError, match="sync_credential_names"):
+        sync_credentials(action)
+    for lane in ("build", "observer", "scheduler"):
+        assert not any(
+            name.startswith("CONNECTION__")
+            for name in lane_environment(lane, project, source)
+        )
+    supervisor = lane_environment("sync", project, source)
+    assert supervisor["CONNECTION__CRM__TOKEN"] == TOKEN
+    assert "CONNECTION__OTHER__TOKEN" not in supervisor
+    with pytest.raises(ValueError, match="action_credential_names"):
+        sync_credentials({**action, "DATABASE_URL": "synthetic_jobs"}, action=True)
+
+
+def enqueue(connection: Connection, digest: str) -> str:
+    row = connection.execute(
+        "select public.action_send_enqueue("
+        "%s,%s,%s,%s,%s::jsonb,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb,%s,%s,%s,%s)",
+        (
+            "create_task",
+            "crm",
+            "create_task",
+            "entity",
+            json.dumps({"note": "hello"}),
+            "person",
+            "action_fixture",
+            ["admin"],
+            "api",
+            None,
+            None,
+            uuid4(),
+            "fixture",
+            json.dumps([{"name": "note", "type": "text", "max": 100}]),
+            digest,
+            "fixture.entity",
+            "fixture.entity_id",
+            ["fixture"],
+        ),
+    ).fetchone()
+    assert row is not None
+    return str(row[0])
+
+
+def test_consumed_grant_cannot_send_again(
+    tmp_path: Path, database, transport: Receiver
+) -> None:
+    root = operation_project(tmp_path / "project", "PUT")
+    descriptor = load_connection_operation(root, "crm", "create_task")
+    with psycopg.connect(database.url("migrator"), autocommit=True) as connection:
+        send_id = enqueue(connection, descriptor.digest)
+        credentials = {descriptor.secret_name: TOKEN}
+        assert deliver_pending(connection, root, send_id, credentials)
+        assert not deliver_pending(connection, root, send_id, credentials)
+        assert len(transport.requests) == 1
+        assert json.loads(transport.requests[0][3]) == {
+            "action": "create_task",
+            "entity_key": "entity",
+            "fields": {"note": "hello"},
+        }
+        assert connection.execute(
+            "select status,reason from action_send where id=%s", (send_id,)
+        ).fetchone() == ("done", None)
+
+
+@pytest.mark.parametrize("change", ["origin", "removed"])
+def test_changed_connection_fails_closed_without_starving_queue(
+    tmp_path: Path, database, transport: Receiver, change: str
+) -> None:
+    root = operation_project(tmp_path / "project", "PUT")
+    descriptor = load_connection_operation(root, "crm", "create_task")
+    with psycopg.connect(database.url("migrator"), autocommit=True) as connection:
+        changed_id = enqueue(connection, descriptor.digest)
+        following_id = enqueue(connection, descriptor.digest)
+        path = root / "connections/crm.yml"
+        original = path.read_text()
+        if change == "removed":
+            path.unlink()
+        else:
+            document = yaml.safe_load(original)
+            document["origin"] = "https://other.test"
+            path.write_text(yaml.safe_dump(document))
+        assert deliver_pending(
+            connection, root, changed_id, {descriptor.secret_name: TOKEN}
+        )
+        assert transport.requests == []
+        assert connection.execute(
+            "select status,reason from action_send where id=%s", (changed_id,)
+        ).fetchone() == ("failed", "connection_changed")
+        assert next_pending(connection) == (following_id, "crm")
+        path.write_text(original)
+        assert deliver_pending(
+            connection, root, following_id, {descriptor.secret_name: TOKEN}
+        )
+        assert len(transport.requests) == 1
+
+
+def test_action_requires_commit_before_send(
+    tmp_path: Path, database, transport: Receiver
+) -> None:
+    root = operation_project(tmp_path / "project", "PUT")
+    with (
+        psycopg.connect(database.url("migrator")) as connection,
+        pytest.raises(ValueError, match="action_requires_autocommit"),
+    ):
+        deliver_pending(connection, root, str(uuid4()), {})
+    assert transport.requests == []
+
+
+def test_scan_fails_abandoned_sends_without_reissuing_consumed_grants(
+    tmp_path: Path, database
+) -> None:
+    root = operation_project(tmp_path / "project", "PUT")
+    descriptor = load_connection_operation(root, "crm", "create_task")
+    with psycopg.connect(database.url("migrator"), autocommit=True) as connection:
+        abandoned = enqueue(connection, descriptor.digest)
+        active = enqueue(connection, descriptor.digest)
+        pending = enqueue(connection, descriptor.digest)
+        for send_id in (abandoned, active):
+            assert connection.execute(
+                "select (public.action_send_take(%s,'crm','create_task',"
+                "(select body_digest from action_send_pending where id=%s),%s)).id",
+                (send_id, send_id, descriptor.digest),
+            ).fetchone() == (UUID(send_id),)
+        connection.execute(
+            "update action_send set "
+            "requested_at=clock_timestamp()-interval '2 minutes',"
+            "started_at=clock_timestamp()-interval '90 seconds' where id=%s",
+            (abandoned,),
+        )
+        assert next_pending(connection) == (pending, "crm")
+        assert connection.execute(
+            "select status,reason from action_send where id=%s", (abandoned,)
+        ).fetchone() == ("failed", "sender_failed")
+        assert connection.execute(
+            "select status,reason from action_send where id=%s", (active,)
+        ).fetchone() == ("sending", None)
+        assert connection.execute(
+            "select consumed_at is not null from action_send_grant where send_id=%s",
+            (abandoned,),
+        ).fetchone() == (True,)
+        assert not deliver_pending(connection, root, abandoned, {})
+        assert next_pending(connection) == (pending, "crm")
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("origin", "https://other.test"),
+        ("method", "DELETE"),
+        ("path", "/other"),
+        ("auth_header", "X-Other"),
+        ("content_type", "text/plain"),
+    ],
+)
+def test_fixed_notification_operation_cannot_be_overridden(
+    field: str, value: str
+) -> None:
+    descriptor = replace(NOTIFICATION_OPERATIONS[0], **{field: value})
+    with pytest.raises(ValueError, match="configuration refused"):
+        sync_sender.SyncSender(descriptor, descriptor.origin)
+
+
+def test_notification_sender_requires_delivery_key_before_network() -> None:
+    descriptor = NOTIFICATION_OPERATIONS[0]
+    result = asyncio.run(
+        sync_sender.SyncSender(descriptor, descriptor.origin).send("", b"{}", TOKEN)
+    )
+    assert result.reason == "invalid"
+
+
+def test_notification_credentials_are_exclusive_to_notification_child(
+    tmp_path: Path,
+) -> None:
+    root = operation_project(tmp_path / "project")
+    stack = yaml.safe_load((root / "stack.yml").read_text())
+    stack["notifications"] = {"email": True, "email_from": "notify@example.com"}
+    (root / "stack.yml").write_text(yaml.safe_dump(stack))
+    entries = yaml.safe_load((root / "secrets.yml").read_text())
+    entries.append(
+        {
+            "name": "NOTIFY__EMAIL__API_KEY",
+            "used_by": ["jobs"],
+            "description": "Synthetic notify fixture",
+            "required": True,
+            "rotate_days": 90,
+        }
+    )
+    (root / "secrets.yml").write_text(yaml.safe_dump(entries))
+    project = load_project(root)
+    source = {
+        "NOTIFY__EMAIL__API_KEY": "synthetic_email",
+        "NOTIFY__SLACK__TOKEN": "synthetic_slack",
+        "CONNECTION__CRM__TOKEN": TOKEN,
+        "SYNC_GRANT_DATABASE_URL": "synthetic_grant",
+        "DATABASE_URL": "synthetic_jobs",
+        "REPORT_PREVIEW_PRIVATE_JWK": "synthetic_preview",
+    }
+    child = notification_environment(project, source)
+    assert child == {
+        "NOTIFY__EMAIL__API_KEY": "synthetic_email",
+        "SYNC_GRANT_DATABASE_URL": "synthetic_grant",
+    }
+    assert sync_credentials(child, notification=True) == child
+    for options in ({}, {"action": True}):
+        with pytest.raises(ValueError):
+            sync_credentials(child, **options)
+    with pytest.raises(ValueError, match="notification_credential_names"):
+        sync_credentials({**child, "CONNECTION__CRM__TOKEN": TOKEN}, notification=True)
+    assert "NOTIFY__EMAIL__API_KEY" not in action_environment(project, "crm", source)
+    for lane in ("build", "observer", "scheduler"):
+        assert not any(
+            name.startswith("NOTIFY__")
+            for name in lane_environment(lane, project, source)
+        )
+    supervisor = lane_environment("sync", project, source)
+    assert supervisor["NOTIFY__EMAIL__API_KEY"] == "synthetic_email"
+    assert "NOTIFY__SLACK__TOKEN" not in supervisor

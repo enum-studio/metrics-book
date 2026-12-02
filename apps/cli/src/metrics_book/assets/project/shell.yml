@@ -1,0 +1,4 @@
+groups: []
+filters:
+  - { name: period, kind: period, default: month_to_date }
+  - { name: compare, kind: compare, default: prior_period }

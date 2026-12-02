@@ -1,0 +1,5 @@
+# template: ecommerce@1
+label: Profit
+line: From goods cost to contribution profit
+question: Does selling earn money after goods, delivery, returns and marketing?
+order: 2

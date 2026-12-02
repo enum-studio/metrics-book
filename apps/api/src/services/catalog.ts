@@ -1,0 +1,2056 @@
+import { modelProjectPath, modelSourceUrl } from "../access/project-source.js";
+import { randomUUID } from "node:crypto";
+import type { Authorizer } from "../access/authorize.js";
+import type { Principal } from "../access/principal.js";
+import { type AuditLog, AuditUnavailable } from "../audit/audit-log.js";
+import { InvalidPolicyTag, type MaskingAudit } from "../access/policy-tags.js";
+import {
+  type Anchor,
+  anchor,
+  type DataFreshness,
+  type DatasetAnswer,
+  type Freshness,
+  datasetAnswer,
+  DIRECTIONS,
+  LEVELS,
+  type LineageAnswer,
+  lineageAnswer,
+  type LineageInput,
+  type MetricAnswer,
+  metricAnswer,
+  metricNodeAttrs,
+  type MetricValues,
+  type PageMetricDescriptor,
+  type ModelField,
+  nodeAttrs,
+  type RelationshipAnswer,
+  relationshipAnswer,
+  type TermAnswer,
+  termAnswer,
+} from "./catalog-shapes.js";
+import { invalidName } from "./audit-name.js";
+import {
+  type CatalogTreeWithDates,
+  catalogTreeAnswer,
+  TREE_LIMIT,
+  TREE_STATEMENT,
+  type TreeRow,
+  type TreeModelRow,
+  MODEL_PAGE_SIZE,
+  TREE_MODELS_STATEMENT,
+  treeAttrs,
+  treeValueDates,
+} from "./catalog-tree.js";
+import {
+  addLoadHistory,
+  addDeliveryHistory,
+  groupSources,
+  SOURCE_LIMIT,
+  SOURCES_STATEMENT,
+  type ReverseEtlCatalog,
+  type SourceCatalog,
+  type SourceRow,
+} from "./pipeline-catalog.js";
+import { catalogSync, type Queryable, servedRun } from "./freshness.js";
+import {
+  hasDataFreshness,
+  readDataFreshness,
+} from "./catalog-data-freshness.js";
+import {
+  INPUT_BEHIND_HOURS,
+  mergePageFreshness,
+  type PageDataFreshness,
+} from "./page-freshness.js";
+import {
+  LINEAGE_STATEMENTS,
+  collapse,
+  expandedWalk,
+  lineageSummary,
+  type NodeRow,
+  walk,
+} from "./lineage.js";
+import {
+  type DatasetCatalog,
+  notFound,
+  ServiceError,
+  unavailable,
+} from "./query.js";
+import {
+  visibleCatalog,
+  visibleDatasets,
+  type CatalogVisibility,
+} from "./visibility.js";
+import type { ReportVisibility } from "./reports.js";
+import { definitionTexts, firstSentence, metricText } from "./metric-text.js";
+import {
+  MODEL_METRICS_STATEMENT,
+  MODELS_STATEMENT,
+} from "./catalog-models-sql.js";
+import {
+  type ModelFilter,
+  type ModelFolderAnswer,
+  type ModelListAnswer,
+  type ModelsRow,
+  modelFolder,
+  modelList,
+  placeModels,
+} from "./catalog-models.js";
+import { mayReadModelData } from "./model-preview-access.js";
+import { anyMasked, policyTagNotes, policyTagState } from "./policy-tags.js";
+import { GROUPABLE_MASKS } from "./masking.js";
+import { publishedRowPolicies } from "./row-scope.js";
+import { invalidPolicyTagRefusal } from "./query-masking.js";
+import type { PageCatalog } from "../access/page-catalog.js";
+import {
+  areaOfMetric,
+  budgetOwnerOf,
+  pagesNaming,
+  technicalOwnerFor,
+  treeEdgesOf,
+  trustOf,
+  type TreeEdge,
+} from "./metric-facts.js";
+import type { ModelTestsAnswer } from "./model-tests.js";
+import {
+  getLabel,
+  type LabelDeps,
+  listLabels,
+  type LabelAnswer,
+  type LabelsAnswer,
+  validLabel,
+} from "./labels.js";
+
+export const DEFAULT_DEPTH = 3;
+export const MAX_DEPTH = 10;
+/** Most items of one list in an answer; the answer says when it cut one. */
+const LIST_LIMIT = 200;
+/** Most fields one answer lists across all its models. */
+const FIELD_LIMIT = 2000;
+/** Most related terms, reports or metrics of one kind on a metric or term. */
+const RELATED_LIMIT = 50;
+/** Most candidates an ambiguous_name refusal lists. */
+const CANDIDATES = 10;
+
+/** Every statement that reads catalog_node holds VISIBLE (catalog_security_test.ts checks it). */
+export const CATALOG_STATEMENTS = {
+  // $1 allowed datasets, $3 the name, $4 'metric' or 'term'. An exact id wins
+  // over a name or alias, which may match several visible nodes.
+  find: `select id, kind, layer, name, label, description, attrs, dataset, template
+      from catalog_node
+     where ((datasets && $1::text[] or (kind = 'term' and datasets = '{}') or id like 'template:%') and (kind not in ('metric', 'dataset', 'relationship') or dataset = any($1::text[]) or id like 'template:%'))
+       and not (kind = 'report' and id <> all($2::text[]))
+       and (kind = $4 or ($4 = 'term' and kind = 'dimension' and attrs @> '{"term": true}'::jsonb))
+       and (id = $3 or id = $4 || ':' || $3 or ($4 = 'term' and id = 'dimension:' || $3)
+            or lower(name) = lower($3)
+            or exists (
+              select 1 from jsonb_array_elements_text(
+                case when jsonb_typeof(attrs->'aliases') = 'array' then attrs->'aliases' else '[]'::jsonb end
+              ) as alias where lower(alias) = lower($3)))
+     order by (id = $3 or id = $4 || ':' || $3
+               or ($4 = 'term' and id = 'dimension:' || $3)) desc, id
+     limit 12`,
+  byId: `select id, kind, layer, name, label, description, attrs, dataset, template
+      from catalog_node
+     where ((datasets && $1::text[] or (kind = 'term' and datasets = '{}') or id like 'template:%') and (kind not in ('metric', 'dataset', 'relationship') or dataset = any($1::text[]) or id like 'template:%'))
+       and not (kind = 'report' and id <> all($2::text[]))
+       and id = $3`,
+  pageMetrics: `select id, label, attrs, dataset, datasets
+      from catalog_node
+     where ((datasets && $1::text[] or (kind = 'term' and datasets = '{}') or id like 'template:%') and (kind not in ('metric', 'dataset', 'relationship') or dataset = any($1::text[]) or id like 'template:%'))
+       and not (kind = 'report' and id <> all($2::text[]))
+       and kind = 'metric' and id = any($3::text[])`,
+  // $3 a node, $4 true for its children, $5 edge types, $6 kinds, $7 limit.
+  neighbours: `select n.id, n.kind, n.layer, n.name, n.label, n.description, n.attrs, n.dataset, n.template
+      from catalog_edge e
+      join catalog_node n on n.id = case when $4::boolean then e.child_id else e.parent_id end
+     where (case when $4::boolean then e.parent_id else e.child_id end) = $3
+       and e.edge_type = any($5::text[]) and kind = any($6::text[])
+       and ((datasets && $1::text[] or (kind = 'term' and datasets = '{}') or id like 'template:%') and (kind not in ('metric', 'dataset', 'relationship') or dataset = any($1::text[]) or id like 'template:%'))
+       and not (kind = 'report' and id <> all($2::text[]))
+     order by n.id
+     limit $7`,
+  // $3 a dataset, $4 a kind, $5 limit. A metric belongs to one dataset; a model
+  // or dimension is listed in every dataset that reads it.
+  ofDataset: `select id, kind, layer, name, label, description, attrs, dataset, template
+      from catalog_node
+     where ((datasets && $1::text[] or (kind = 'term' and datasets = '{}') or id like 'template:%') and (kind not in ('metric', 'dataset', 'relationship') or dataset = any($1::text[]) or id like 'template:%'))
+       and not (kind = 'report' and id <> all($2::text[]))
+       and kind = $4
+       and (case when kind = 'metric' then dataset = $3 else $3 = any(datasets) end)
+       and not (attrs @> '{"hidden": true}'::jsonb)
+     order by id
+     limit $5`,
+  // $3 dimension ids: those the caller sees that AML hides neither by themselves
+  // nor by their model. A Values block offers these as breakdowns, and no others.
+  offeredFields: `select n.id
+      from catalog_node n
+     where ((datasets && $1::text[] or (kind = 'term' and datasets = '{}') or id like 'template:%') and (kind not in ('metric', 'dataset', 'relationship') or dataset = any($1::text[]) or id like 'template:%'))
+       and not (kind = 'report' and id <> all($2::text[]))
+       and n.id = any($3::text[]) and kind = 'dimension'
+       and not (attrs @> '{"hidden": true}'::jsonb)
+       and not exists (select 1 from catalog_edge e
+                         join catalog_node m on m.id = e.parent_id
+                        where e.child_id = n.id and e.edge_type = 'contains'
+                          and m.kind = 'model' and m.attrs @> '{"hidden": true}'::jsonb)`,
+  // $3 a dataset, $4 limit, $5 dimension ids: those of the dataset the caller
+  // sees that AML hides neither by themselves nor by their model, as
+  // offeredFields. The ids come from offeredValues, which already drops hidden
+  // ones; the check stays here so this statement is safe on its own.
+  splitBy: `select n.id, n.attrs
+      from catalog_node n
+     where ((datasets && $1::text[] or (kind = 'term' and datasets = '{}') or id like 'template:%') and (kind not in ('metric', 'dataset', 'relationship') or dataset = any($1::text[]) or id like 'template:%'))
+       and not (kind = 'report' and id <> all($2::text[]))
+       and kind = 'dimension' and $3 = any(datasets) and n.id = any($5::text[])
+       and not (attrs @> '{"hidden": true}'::jsonb)
+       and not exists (select 1 from catalog_edge e
+                         join catalog_node m on m.id = e.parent_id
+                        where e.child_id = n.id and e.edge_type = 'contains'
+                          and m.kind = 'model' and m.attrs @> '{"hidden": true}'::jsonb)
+     order by n.id
+     limit $4`,
+  // $3 model ids: the marts they read.
+  marts: `select distinct n.id, n.name
+      from catalog_edge e join catalog_node n on n.id = e.parent_id
+     where e.child_id = any($3::text[]) and e.edge_type = 'reads'
+       and kind = 'dbt_model' and layer = 'mart'
+       and ((datasets && $1::text[] or (kind = 'term' and datasets = '{}') or id like 'template:%') and (kind not in ('metric', 'dataset', 'relationship') or dataset = any($1::text[]) or id like 'template:%'))
+       and not (kind = 'report' and id <> all($2::text[]))
+     order by n.id`,
+  // $3 model ids, $4 limit: the visible fields each holds, by its contains
+  // edge, hidden in AML or not: a relationship may join a hidden field.
+  fields: `select e.parent_id as model_id, n.id, n.kind, n.layer, n.name, n.label, n.description, n.attrs, n.dataset, n.template
+      from catalog_edge e
+      join catalog_node n on n.id = e.child_id
+     where e.parent_id = any($3::text[]) and e.edge_type = 'contains' and kind = 'dimension'
+       and ((datasets && $1::text[] or (kind = 'term' and datasets = '{}') or id like 'template:%') and (kind not in ('metric', 'dataset', 'relationship') or dataset = any($1::text[]) or id like 'template:%'))
+       and not (kind = 'report' and id <> all($2::text[]))
+     order by e.parent_id, n.id
+     limit $4`,
+  // $3 a dataset, $4 limit. A relationship is read whole or not at all: it
+  // has exactly two joins edges, and each goes to a field the caller sees, in
+  // a model of this dataset that the caller sees and AML does not hide. The
+  // limit applies after that, so what is left out never counts toward it.
+  relationships: `select n.id, n.kind, n.layer, n.name, n.label, n.description, n.attrs, n.dataset, n.template,
+           (select coalesce(array_agg(e.parent_id), '{}') from catalog_edge e
+             where e.child_id = n.id and e.edge_type = 'joins') as ends
+      from catalog_node n
+     where kind = 'relationship' and dataset = $3
+       and ((datasets && $1::text[] or (kind = 'term' and datasets = '{}') or id like 'template:%') and (kind not in ('metric', 'dataset', 'relationship') or dataset = any($1::text[]) or id like 'template:%'))
+       and not (kind = 'report' and id <> all($2::text[]))
+       and 2 = (select count(*) from catalog_edge e
+                 where e.child_id = n.id and e.edge_type = 'joins')
+       and 2 = (select count(*) from catalog_edge e
+                  join catalog_node on catalog_node.id = e.parent_id
+                 where e.child_id = n.id and e.edge_type = 'joins'
+                   and ((datasets && $1::text[] or (kind = 'term' and datasets = '{}') or id like 'template:%') and (kind not in ('metric', 'dataset', 'relationship') or dataset = any($1::text[]) or id like 'template:%'))
+       and not (kind = 'report' and id <> all($2::text[]))
+                   and exists (select 1 from catalog_edge c
+                                 join catalog_node m on m.id = c.parent_id
+                                where c.child_id = e.parent_id and c.edge_type = 'contains'
+                                  and kind = 'model' and $3 = any(datasets)
+                                  and not (attrs @> '{"hidden": true}'::jsonb)
+                                  and ((datasets && $1::text[] or (kind = 'term' and datasets = '{}') or id like 'template:%') and (kind not in ('metric', 'dataset', 'relationship') or dataset = any($1::text[]) or id like 'template:%'))
+       and not (kind = 'report' and id <> all($2::text[]))))
+     order by n.id
+     limit $4`,
+};
+
+/** What the service reads through: a pg.Pool, or a test's one session. */
+export interface ReadPool {
+  connect(): Promise<Queryable & { release(error?: Error): void }>;
+}
+
+export type CatalogDeps = {
+  /** The deadlined pool: a request waits on it, and a stalled database fails it with 503. */
+  pool: ReadPool;
+  authorizer: Authorizer;
+  catalog: DatasetCatalog;
+  audit: AuditLog;
+  reports?: ReportVisibility;
+  projectSource?: { repository: string; gitSha: string };
+  allowAnonymousModelPaths?: boolean;
+  reverseEtl?: ReverseEtlCatalog & { definitionDigest?: string };
+  /** The pages, actions, record types and alert rules a label read counts, each decided by the rule that shows it. */
+  pages?: PageCatalog;
+  /** The deployed commit, which an alert rule's source is checked against. */
+  commit: string;
+  /** The model tests service, for the trust a metric's page shows. */
+  modelTests?: (
+    principal: Principal,
+    name: string,
+    history: number,
+    requestId?: string,
+  ) => Promise<ModelTestsAnswer>;
+};
+
+/** A metric-tree term as one caller may see it: a hidden term carries nothing but that fact. */
+export type MetricEdgeTerm =
+  | {
+      visible: true;
+      dataset: string;
+      metric: string;
+      label: string | null;
+      /** The dataset date its values read on, else null. */
+      date: string | null;
+      sign: 1 | -1;
+    }
+  | { visible: false };
+/** One visible metric and every metric-tree edge it is the parent of. */
+export type MetricEdges = {
+  dataset: string;
+  metric: string;
+  label: string | null;
+  date: string | null;
+  edges: {
+    operator: "sum" | "product" | "ratio" | "influences";
+    children: MetricEdgeTerm[];
+  }[];
+};
+
+export interface CatalogService {
+  withReports(reports: ReportVisibility): CatalogService;
+  /** Reuse visibility only within one read request; metric masking and audit remain per call. */
+  forPrincipal(principal: Principal): CatalogService;
+  /**
+   * `options.include: ["trust"]` adds the latest test results of the marts the
+   * metric reads, for the metric's own page; the other callers leave it out.
+   */
+  getMetric(
+    principal: Principal,
+    input: { name: string },
+    options?: { include?: readonly "trust"[] },
+  ): Promise<MetricAnswer>;
+  /** The metric's own tree edges, each term resolved under the caller's visibility. */
+  metricEdges(
+    principal: Principal,
+    input: { name: string },
+  ): Promise<MetricEdges>;
+  pageMetricDescriptors(
+    principal: Principal,
+    names: readonly string[],
+  ): Promise<Record<string, PageMetricDescriptor>>;
+  /** The page's freshness over the named metrics, each only as far as the principal may see it. */
+  pageDataFreshness(
+    principal: Principal,
+    names: readonly string[],
+  ): Promise<PageDataFreshness | undefined>;
+  /**
+   * Which of the named metrics read an input that is behind, by the rule page
+   * freshness judges by, each only as far as the principal may see it. One
+   * statement and one audit row for all of them; a hidden metric is never
+   * named.
+   */
+  metricsBehind(
+    principal: Principal,
+    names: readonly string[],
+  ): Promise<string[]>;
+  getDataset(
+    principal: Principal,
+    input: { name: string },
+  ): Promise<DatasetAnswer>;
+  getTerm(principal: Principal, input: { name: string }): Promise<TermAnswer>;
+  traceLineage(
+    principal: Principal,
+    input: LineageInput,
+  ): Promise<LineageAnswer>;
+  catalogSources(principal: Principal): Promise<SourceCatalog>;
+  catalogSyncs(
+    principal: Principal,
+    liveSyncNames?: () => Promise<ReadonlySet<string>>,
+  ): Promise<ReverseEtlCatalog>;
+  /** `value_dates: true` adds each metric's values date for an internal reader; no route sets it. */
+  catalogTree(
+    principal: Principal,
+    input?: {
+      include_models?: boolean;
+      model_offset?: number;
+      value_dates?: boolean;
+    },
+  ): Promise<CatalogTreeWithDates>;
+  /** One folder of the dbt project: its counts, child folders and a page of its own models. */
+  modelFolder(
+    principal: Principal,
+    input: {
+      path: string;
+      offset: number;
+      limit: number;
+      descendants?: boolean;
+    },
+  ): Promise<ModelFolderAnswer>;
+  /** A page of the dbt models at or below a folder that match a search and a filter. */
+  listModels(
+    principal: Principal,
+    input: {
+      q?: string;
+      only?: ModelFilter;
+      path?: string;
+      offset: number;
+      limit: number;
+    },
+  ): Promise<ModelListAnswer>;
+  /** Every declared label, with what the caller may see that carries it. */
+  listLabels(
+    principal: Principal,
+    liveSyncNames?: () => Promise<ReadonlySet<string>>,
+  ): Promise<LabelsAnswer>;
+  /** One label and the resources the caller may see that carry it. */
+  getLabel(
+    principal: Principal,
+    input: { name: string },
+    liveSyncNames?: () => Promise<ReadonlySet<string>>,
+  ): Promise<LabelAnswer>;
+}
+
+/** What a request came to: an answer, or a refusal with the audit row to write for it. */
+type Settled<T> =
+  | { answer: T; id: string; dataset: string | null; rows: number }
+  | { error: ServiceError; id: string; reason: string };
+
+const PLAIN = /^[\w.@:/-]{1,300}$/;
+/** What the audit log calls the thing a request named. */
+const named = (kind: string, input: string) =>
+  PLAIN.test(input)
+    ? input.includes(":") && kind === "node"
+      ? input
+      : `${kind}:${input}`
+    : invalidName(input);
+/** Text a person typed: not empty, not long, well formed, and no control character. */
+const validName = (name: string, longest: number) =>
+  name.length > 0 &&
+  name.length <= longest &&
+  name.isWellFormed() &&
+  !/\p{Cc}/u.test(name);
+
+type RelationshipEnd = RelationshipAnswer["from"];
+const sameEnd = (a: RelationshipEnd, b: RelationshipEnd) =>
+  a.model === b.model && a.field === b.field;
+
+const anchorOf = (
+  row: NodeRow,
+  text: Awaited<ReturnType<typeof metricText>>,
+): Anchor => {
+  const attrs = nodeAttrs.parse(row.attrs);
+  return anchor.parse({
+    kind: row.kind,
+    id: row.id,
+    name: row.name,
+    summary: (text(attrs.summary ?? row.description, row.id) ?? "").slice(
+      0,
+      240,
+    ),
+    aliases: attrs.aliases.map((alias) => text(alias, row.id)),
+    labels: attrs.labels,
+    from_template: row.template !== null || row.id.startsWith("template:"),
+  });
+};
+
+export function createCatalogService(deps: CatalogDeps): CatalogService {
+  return catalogService(deps);
+}
+
+function catalogService(
+  deps: CatalogDeps,
+  scoped?: { principal: Principal; read: () => Promise<CatalogVisibility> },
+): CatalogService {
+  const { pool, authorizer, catalog, audit } = deps;
+  const labelDeps = (
+    liveSyncNames?: () => Promise<ReadonlySet<string>>,
+  ): LabelDeps => ({
+    authorizer,
+    datasets: catalog,
+    ...(deps.pages !== undefined && { pages: deps.pages }),
+    ...(deps.reverseEtl !== undefined && { syncs: deps.reverseEtl.syncs }),
+    commit: deps.commit,
+    ...(liveSyncNames !== undefined && { liveSyncNames }),
+  });
+
+  async function dataFreshnessFor(
+    db: Queryable,
+    principal: Principal,
+    allowed: CatalogVisibility,
+    roots: string[],
+    served?: Freshness,
+  ): Promise<Map<string, DataFreshness>> {
+    if (
+      !roots.length ||
+      !catalog.rowRules ||
+      principal.page_export ||
+      principal.observePreviewCatalog ||
+      principal.impersonation ||
+      (principal.kind === "anonymous" && deps.allowAnonymousModelPaths !== true)
+    )
+      return new Map();
+    const publication = served === undefined ? await servedRun(db) : served;
+    if (!publication) return new Map();
+    const queryable = new Set(
+      await visibleDatasets(authorizer, catalog, principal, "query"),
+    );
+    const unscoped = allowed[0].filter(
+      (name) => queryable.has(name) && catalog.rowRules?.(name).length === 0,
+    );
+    return readDataFreshness(db, allowed, roots, unscoped, publication.run_id);
+  }
+
+  /** One request's reads, all against one snapshot, so a sync between two of them cannot mix graphs. */
+  async function snapshot<T>(work: (db: Queryable) => Promise<T>): Promise<T> {
+    const guarded = (client: Queryable): Queryable => ({
+      query: async (text, values) => {
+        try {
+          return await client.query(text, values);
+        } catch (cause) {
+          throw unavailable(cause);
+        }
+      },
+    });
+    let client: Awaited<ReturnType<ReadPool["connect"]>>;
+    try {
+      client = await pool.connect();
+    } catch (cause) {
+      throw unavailable(cause);
+    }
+    try {
+      const db = guarded(client);
+      await db.query("begin isolation level repeatable read read only");
+      return await work(db);
+    } finally {
+      // A client that cannot roll back is not given back to the pool.
+      await client.query("rollback").then(
+        () => {
+          client.release();
+        },
+        (cause: unknown) => {
+          client.release(
+            cause instanceof Error ? cause : new Error(String(cause)),
+          );
+        },
+      );
+    }
+  }
+
+  /**
+   * Decides what the principal may see once, runs the reads, and writes the
+   * request's one audit row (docs/decisions/catalog.md) before anything is
+   * answered. fallbackId names the request in the row when no node was found.
+   */
+  async function serve<T>(
+    principal: Principal,
+    fallbackId: string,
+    work: (
+      allowed: CatalogVisibility,
+      record: (decided: MaskingAudit) => void,
+    ) => Promise<Settled<T>>,
+    scope: "catalog" | "datasets" = "catalog",
+  ): Promise<T> {
+    const requestId = randomUUID();
+    // The policy tags this request decided, for its audit row.
+    let masking: MaskingAudit | undefined;
+    const decided = (next: MaskingAudit) => {
+      masking = {
+        unmasked: [
+          ...new Set([...(masking?.unmasked ?? []), ...next.unmasked]),
+        ].sort(),
+        masked: [
+          ...new Set([...(masking?.masked ?? []), ...next.masked]),
+        ].sort(),
+      };
+    };
+    const record = async (
+      event: Partial<Parameters<AuditLog["record"]>[0]> & {
+        id: string;
+        decision: "allow" | "deny";
+        status: string;
+      },
+    ) => {
+      try {
+        await audit.record({
+          principal,
+          requestId,
+          action: "describe",
+          resource: { kind: "catalog", id: event.id },
+          decision: event.decision,
+          status: event.status,
+          ...(event.reason !== undefined && { reason: event.reason }),
+          ...(event.dataset !== undefined && { dataset: event.dataset }),
+          ...(event.rows !== undefined && { rows: event.rows }),
+          ...(masking !== undefined && { masking }),
+        });
+      } catch (error) {
+        if (error instanceof AuditUnavailable) throw unavailable(error);
+        throw error;
+      }
+    };
+    let settled: Settled<T>;
+    try {
+      settled = await work(
+        scope === "datasets"
+          ? [await visibleDatasets(authorizer, catalog, principal), []]
+          : scoped?.principal === principal
+            ? await scoped.read()
+            : await visibleCatalog(
+                authorizer,
+                catalog,
+                deps.reports,
+                principal,
+              ),
+        decided,
+      );
+    } catch (error) {
+      // Whatever stopped the request is recorded and answered 503: a shape
+      // that failed to parse or a bug is not a 500 with no row.
+      const answer =
+        error instanceof ServiceError
+          ? error
+          : error instanceof InvalidPolicyTag
+            ? invalidPolicyTagRefusal(error)
+            : unavailable(error);
+      await record({
+        id: fallbackId,
+        decision: "deny",
+        reason: error instanceof ServiceError ? error.code : "internal",
+        status: answer.code,
+      });
+      throw answer;
+    }
+    if ("error" in settled) {
+      await record({
+        id: settled.id,
+        decision: "deny",
+        reason: settled.reason,
+        status: settled.error.code,
+      });
+      throw settled.error;
+    }
+    await record({
+      id: settled.id,
+      decision: "allow",
+      status: "ok",
+      rows: settled.rows,
+      ...(settled.dataset !== null && { dataset: settled.dataset }),
+    });
+    return settled.answer;
+  }
+
+  const related = async (
+    db: Queryable,
+    allowed: CatalogVisibility,
+    id: string,
+    children: boolean,
+    edgeTypes: string[],
+    kinds: string[],
+    limit = RELATED_LIMIT,
+  ) =>
+    (
+      await db.query<NodeRow>(CATALOG_STATEMENTS.neighbours, [
+        ...allowed,
+        id,
+        children,
+        edgeTypes,
+        kinds,
+        limit,
+      ])
+    ).rows;
+
+  /** A metric's Values block as this caller may use it: a breakdown not offered cannot be asked for. */
+  async function offeredValues(
+    db: Queryable,
+    allowed: CatalogVisibility,
+    values: MetricValues | null,
+    dataset: string | null,
+  ): Promise<MetricValues | null> {
+    if (values === null) return null;
+    const idOf = (field: string) =>
+      `dimension:${field.includes(".") ? field : `${String(dataset)}.${field}`}`;
+    const fields = Object.entries(values.breakdowns);
+    const { rows } = await db.query<{ id: string }>(
+      CATALOG_STATEMENTS.offeredFields,
+      [...allowed, fields.map(([, field]) => idOf(field))],
+    );
+    const offered = new Set(rows.map((row) => row.id));
+    const breakdowns = Object.fromEntries(
+      fields.filter(([, field]) => offered.has(idOf(field))),
+    );
+    return {
+      ...values,
+      breakdowns,
+      breakdown: Object.hasOwn(breakdowns, values.breakdown)
+        ? values.breakdown
+        : "none",
+    };
+  }
+
+  /** The one visible node a name means, or why there is not exactly one. */
+  async function resolve(
+    db: Queryable,
+    allowed: CatalogVisibility,
+    name: string,
+    kind: "metric" | "term",
+  ): Promise<{ row: NodeRow } | { candidates: NodeRow[] }> {
+    const { rows } = await db.query<NodeRow>(CATALOG_STATEMENTS.find, [
+      ...allowed,
+      name,
+      kind,
+    ]);
+    const exact = rows.find(
+      (row) =>
+        row.id === name ||
+        row.id === `${kind}:${name}` ||
+        (kind === "term" && row.id === `dimension:${name}`),
+    );
+    const only = rows.length === 1 ? rows[0] : undefined;
+    const row = exact ?? only;
+    return row === undefined ? { candidates: rows } : { row };
+  }
+
+  /**
+   * The terms of a metric's tree edges as one caller may see them. A tree
+   * names a metric by its key alone; the built documentation says which
+   * dataset that key lives in (without one, the root dataset's own). The
+   * term is then looked up by exact id under the caller's visibility: one the
+   * caller may not describe, or that AML marks hidden, answers only that it
+   * is there, never as another visible metric of the same name or alias.
+   * metricEdges and getMetric both read terms through this one function.
+   */
+  async function treeTerms(
+    db: Queryable,
+    allowed: CatalogVisibility,
+    own: string,
+    attrs: unknown,
+  ): Promise<MetricEdges["edges"]> {
+    const datasets = [own, ...deps.catalog.names()];
+    const homeOf = (metric: string) =>
+      datasets.find(
+        (dataset) =>
+          (deps.catalog.metricDocumentation?.(dataset, metric) ?? null) !==
+          null,
+      ) ?? own;
+    const edges: MetricEdges["edges"] = [];
+    // One after another: a connection runs one statement at a time.
+    for (const edge of treeAttrs.parse(attrs).tree) {
+      const children: MetricEdgeTerm[] = [];
+      for (const child of edge.children) {
+        const key = `${homeOf(child.metric)}.${child.metric}`;
+        const found = await resolve(db, allowed, key, "metric");
+        const term =
+          "row" in found && found.row.id === `metric:${key}`
+            ? found.row
+            : undefined;
+        children.push(
+          term === undefined ||
+            term.dataset === null ||
+            nodeAttrs.parse(term.attrs).hidden
+            ? { visible: false }
+            : {
+                visible: true,
+                dataset: term.dataset,
+                metric: term.name,
+                label: term.label,
+                date: metricNodeAttrs.parse(term.attrs).values?.date ?? null,
+                sign: child.sign,
+              },
+        );
+      }
+      edges.push({ operator: edge.operator, children });
+    }
+    return edges;
+  }
+
+  const ambiguous = (kind: string, candidates: NodeRow[]) =>
+    new ServiceError(
+      409,
+      "ambiguous_name",
+      `More than one ${kind} you can use answers to that name. Ask again with one of the ids in the suggestion.`,
+      undefined,
+      {
+        field: "name",
+        rule: `A name that more than one ${kind} answers to is refused; an id names exactly one.`,
+        suggestion: `Use one of: ${candidates
+          .slice(0, CANDIDATES)
+          .map((row) => row.id)
+          .join(", ")}${candidates.length > CANDIDATES ? ", ..." : ""}`,
+      },
+    );
+
+  /** Settles a name that did not resolve to one node. */
+  const unresolved = <T>(
+    found: { candidates: NodeRow[] },
+    kind: "metric" | "term",
+    id: string,
+  ): Settled<T> =>
+    found.candidates.length === 0
+      ? { error: notFound(`${kind}_not_found`), id, reason: "not_found" }
+      : { error: ambiguous(kind, found.candidates), id, reason: "ambiguous" };
+
+  /**
+   * Every dbt model the caller sees, placed in its folder when the caller may
+   * see its file, as the catalog tree decides it: a person, or an anonymous
+   * visitor where the deployment shows model paths, and only a model whose
+   * every dataset the caller may describe.
+   */
+  async function placedModels(
+    db: Queryable,
+    principal: Principal,
+    allowed: CatalogVisibility,
+  ) {
+    const canReadPaths =
+      !principal.impersonation &&
+      !principal.observePreviewCatalog &&
+      !principal.page_export &&
+      (principal.kind === "person" ||
+        (principal.kind === "anonymous" &&
+          deps.allowAnonymousModelPaths === true));
+    const { rows } = await db.query<ModelsRow>(MODELS_STATEMENT, [
+      allowed[0],
+      mayReadModelData(principal, deps.allowAnonymousModelPaths === true),
+    ]);
+    const metrics = new Map(
+      rows.length === 0
+        ? []
+        : (
+            await db.query<{ model_id: string; metrics: number }>(
+              MODEL_METRICS_STATEMENT,
+              [allowed[0], rows.map((row) => row.id)],
+            )
+          ).rows.map((row) => [row.model_id, row.metrics]),
+    );
+    return placeModels(rows, {
+      // The repository wraps the dbt project in transform/; folders start at dbt_project.yml.
+      fileOf: (row) =>
+        canReadPaths && row.can_describe_all
+          ? modelProjectPath(row.path)?.replace(/^transform\//u, "")
+          : undefined,
+      text: await metricText(db, allowed),
+      summary: firstSentence,
+      metrics,
+    });
+  }
+
+  const service: CatalogService = {
+    forPrincipal(principal) {
+      let allowed: Promise<CatalogVisibility> | undefined;
+      return catalogService(deps, {
+        principal,
+        read: () =>
+          (allowed ??= visibleCatalog(
+            authorizer,
+            catalog,
+            deps.reports,
+            principal,
+          )),
+      });
+    },
+    withReports: (reports) =>
+      deps.reports === reports
+        ? service
+        : createCatalogService({ ...deps, reports }),
+    pageMetricDescriptors(principal, names) {
+      return serve(
+        principal,
+        "page-metrics",
+        async ([allowed]) => {
+          const queryable = new Set(
+            await visibleDatasets(authorizer, catalog, principal, "query"),
+          );
+          const shared = allowed.filter((name) => queryable.has(name));
+          return snapshot(async (db) => {
+            const policies = await publishedRowPolicies(db, catalog, shared);
+            const ordinary = new Set(
+              shared.filter((name) => policies.get(name)?.protected === false),
+            );
+            const { rows } = await db.query<{
+              id: string;
+              label: string | null;
+              attrs: unknown;
+              dataset: string | null;
+              datasets: string[];
+            }>(CATALOG_STATEMENTS.pageMetrics, [
+              allowed,
+              [],
+              names.slice(0, 64).map((name) => `metric:${name}`),
+            ]);
+            const answer: Record<string, PageMetricDescriptor> = {};
+            for (const row of rows) {
+              if (
+                row.dataset === null ||
+                !ordinary.has(row.dataset) ||
+                row.datasets.length === 0 ||
+                row.datasets.some((dataset) => !ordinary.has(dataset))
+              )
+                continue;
+              const parsed = metricNodeAttrs.safeParse(row.attrs);
+              if (!parsed.success) continue;
+              const attrs = parsed.data;
+              answer[row.id.slice("metric:".length)] = {
+                label: row.label,
+                format: attrs.format,
+                tags: attrs.tags.filter(
+                  (tag) =>
+                    tag.startsWith("direction:") || tag.startsWith("tier:"),
+                ),
+                values:
+                  attrs.values === null ? null : { date: attrs.values.date },
+              };
+            }
+            return {
+              answer,
+              id: "page-metrics",
+              dataset: null,
+              rows: Object.keys(answer).length,
+            };
+          });
+        },
+        "datasets",
+      );
+    },
+    pageDataFreshness(principal, names) {
+      return serve(
+        principal,
+        "page-freshness",
+        (allowed) =>
+          snapshot(async (db) => {
+            const roots = names.slice(0, 64).map((name) => `metric:${name}`);
+            // The statement keeps only the metrics and inputs this principal
+            // may see: a hidden metric answers like one without evidence.
+            const found = await dataFreshnessFor(db, principal, allowed, roots);
+            const answer = mergePageFreshness(roots, found, Date.now());
+            return {
+              answer,
+              id: "page-freshness",
+              dataset: null,
+              rows: answer?.inputs.length ?? 0,
+            };
+          }),
+        "datasets",
+      );
+    },
+    metricsBehind(principal, names) {
+      return serve(
+        principal,
+        "metrics-behind",
+        (allowed) =>
+          snapshot(async (db) => {
+            const roots = names.slice(0, 64).map((name) => `metric:${name}`);
+            const found = await dataFreshnessFor(db, principal, allowed, roots);
+            const now = Date.now();
+            const answer = roots.flatMap((root) =>
+              mergePageFreshness([root], found, now)?.inputs.some(
+                (input) => input.behind,
+              ) === true
+                ? [root.slice("metric:".length)]
+                : [],
+            );
+            return {
+              answer,
+              id: "metrics-behind",
+              dataset: null,
+              rows: answer.length,
+            };
+          }),
+        "datasets",
+      );
+    },
+    metricEdges: (principal, { name }) => {
+      const fallback = named("metric", name);
+      return serve<MetricEdges>(principal, fallback, async (allowed) => {
+        if (!validName(name, 200))
+          return {
+            error: notFound("metric_not_found"),
+            id: fallback,
+            reason: "invalid_name",
+          };
+        return snapshot(async (db) => {
+          const found = await resolve(db, allowed, name, "metric");
+          if (!("row" in found)) return unresolved(found, "metric", fallback);
+          const { row } = found;
+          if (row.dataset === null || row.id.startsWith("template:"))
+            return {
+              error: notFound("metric_not_found"),
+              id: fallback,
+              reason: "not_found",
+            };
+          const dateOf = (attrs: unknown) =>
+            metricNodeAttrs.parse(attrs).values?.date ?? null;
+          const own = row.dataset;
+          const edges = await treeTerms(db, allowed, own, row.attrs);
+          return {
+            answer: {
+              dataset: row.dataset,
+              metric: row.name,
+              label: row.label,
+              date: dateOf(row.attrs),
+              edges,
+            },
+            id: row.id,
+            dataset: row.dataset,
+            rows: 1,
+          };
+        });
+      });
+    },
+    getMetric: async (principal, { name }, options) => {
+      const fallback = named("metric", name);
+      const answer = await serve<MetricAnswer>(
+        principal,
+        fallback,
+        async (allowed, record) => {
+          if (!validName(name, 200))
+            return {
+              error: notFound("metric_not_found"),
+              id: fallback,
+              reason: "invalid_name",
+            };
+          return snapshot(async (db) => {
+            const text = await metricText(db, allowed);
+            const anchor = (node: NodeRow) => anchorOf(node, text);
+            const found = await resolve(db, allowed, name, "metric");
+            if (!("row" in found)) return unresolved(found, "metric", fallback);
+            const { row } = found;
+            const attrs = metricNodeAttrs.parse(row.attrs);
+            // One after another: a connection runs one statement at a time.
+            const terms = await related(
+              db,
+              allowed,
+              row.id,
+              true,
+              ["related"],
+              ["term"],
+            );
+            const dimensions = await related(
+              db,
+              allowed,
+              row.id,
+              false,
+              ["uses"],
+              ["dimension"],
+            );
+            const reports = await related(
+              db,
+              allowed,
+              row.id,
+              true,
+              ["uses"],
+              ["report"],
+            );
+            const summary = await lineageSummary(db, allowed, row.id);
+            const served = await servedRun(db);
+            const stamp = await catalogSync(db);
+            const values = await offeredValues(
+              db,
+              allowed,
+              attrs.values,
+              row.dataset,
+            );
+            const relatedTerms = [
+              ...terms,
+              ...dimensions.filter(
+                (dimension) => nodeAttrs.parse(dimension.attrs).term,
+              ),
+            ].sort((a, b) => a.id.localeCompare(b.id));
+            const metricAnchors = async (reverse: boolean, edge: string) => {
+              const nodes = await related(
+                db,
+                allowed,
+                row.id,
+                reverse,
+                [edge],
+                ["metric"],
+                RELATED_LIMIT + 1,
+              );
+              return {
+                anchors: nodes
+                  .slice(0, RELATED_LIMIT)
+                  .map((node) => ({ ...anchor(node), label: node.label })),
+                truncated: nodes.length > RELATED_LIMIT,
+              };
+            };
+            const sources =
+              row.dataset === null
+                ? []
+                : (
+                    await db.query<NodeRow>(CATALOG_STATEMENTS.byId, [
+                      ...allowed,
+                      row.dataset.startsWith("template:")
+                        ? row.dataset
+                        : `dataset:${row.dataset}`,
+                    ])
+                  ).rows;
+            const generated =
+              row.dataset === null || row.id.startsWith("template:")
+                ? null
+                : deps.catalog.metricDocumentation?.(row.dataset, row.name);
+            const technicalOwner = technicalOwnerFor(
+              principal,
+              generated?.technical_owner,
+            );
+            // Resolve references under the same visibility as the metric itself.
+            const visibleKey = async (key: string) =>
+              "row" in (await resolve(db, allowed, key, "metric"));
+            let position = generated?.where_it_sits ?? null;
+            if (position !== null) {
+              const children = [];
+              for (const child of position.children)
+                if (
+                  await visibleKey(
+                    child.dataset
+                      ? `${child.dataset}.${child.metric}`
+                      : child.metric,
+                  )
+                )
+                  children.push(child);
+              const siblings = [];
+              for (const sibling of position.siblings)
+                if (await visibleKey(sibling)) siblings.push(sibling);
+              position =
+                children.length === position.children.length
+                  ? {
+                      parent:
+                        position.parent !== null &&
+                        (await visibleKey(position.parent))
+                          ? position.parent
+                          : null,
+                      siblings,
+                      children,
+                    }
+                  : {
+                      parent: null,
+                      siblings: [],
+                      children: [],
+                      incomplete: true,
+                    };
+            }
+            // The metric's own sum, product and ratio edges, each child
+            // decided by treeTerms, as metricEdges decides it.
+            const treeEdges: TreeEdge[] =
+              row.dataset !== null && !row.id.startsWith("template:")
+                ? treeEdgesOf(
+                    await treeTerms(db, allowed, row.dataset, row.attrs),
+                  )
+                : [];
+            let explainedIn:
+              | {
+                  guides: { path: string; title: string }[];
+                  area: { name: string; label: string } | null;
+                }
+              | undefined;
+            // How many pages this reader may see name the metric.
+            let pagesNamed: number | undefined;
+            if (deps.pages !== undefined && row.dataset !== null) {
+              try {
+                const named = await pagesNaming(
+                  { pages: deps.pages, authorizer, catalog: deps.catalog },
+                  principal,
+                  row.dataset,
+                  row.name,
+                );
+                pagesNamed = named.length;
+                explainedIn = {
+                  guides: named.flatMap(({ path, title, kind }) =>
+                    kind === "guide" ? [{ path, title }] : [],
+                  ),
+                  // An area the book hides from this reader is not named.
+                  area: await areaOfMetric(
+                    deps.pages.areas,
+                    row.attrs,
+                    async (refs) => {
+                      let seen = 0;
+                      for (const ref of refs)
+                        if (await visibleKey(`${ref.dataset}.${ref.metric}`))
+                          seen += 1;
+                      return seen;
+                    },
+                  ),
+                };
+              } catch (cause) {
+                throw unavailable(cause);
+              }
+            }
+            const moves = [];
+            for (const move of generated?.moves_with ?? [])
+              if (
+                "row" in
+                (await resolve(
+                  db,
+                  allowed,
+                  `${move.dataset}.${move.metric}`,
+                  "metric",
+                ))
+              )
+                moves.push({ ...move, reason: text(move.reason, row.id) });
+            // Public demo documentation may name a seeded example person. Ordinary
+            // assignments and account profile fields stay behind the owner service.
+            const demoOwner =
+              principal.kind === "anonymous" && row.template === "ecommerce@1"
+                ? (
+                    await db.query<{ label: string }>(
+                      `
+                select sample.label from metric_owner o
+                join "user" u on u.email=o.email and u.provider='demo_fixture'
+                join (values
+                  ('demo-business-owner-maya','maya.chen@example.com','Maya Chen'),
+                  ('demo-business-owner-sam','sam.rivera@example.com','Sam Rivera'),
+                  ('demo-business-owner-alex','alex.morgan@example.com','Alex Morgan')
+                ) as sample(id,email,label) on (sample.id,sample.email)=(u.id,u.email)
+                where o.metric_key=$1`,
+                      [row.id.slice("metric:".length)],
+                    )
+                  ).rows[0]?.label
+                : undefined;
+            const refresh = await dataFreshnessFor(
+              db,
+              principal,
+              allowed,
+              [row.id],
+              served,
+            );
+            const caller = { authorizer, principal, record };
+            // The breakdowns the metric's Values block offers this reader,
+            // each once: the dimensions it is meant to be read by.
+            const breakdownIds = [
+              ...new Set(
+                Object.values(values?.breakdowns ?? {}).map(
+                  (field) =>
+                    `dimension:${field.includes(".") ? field : `${String(row.dataset)}.${field}`}`,
+                ),
+              ),
+            ];
+            const dimensionRows =
+              values !== null &&
+              row.dataset !== null &&
+              !row.id.startsWith("template:")
+                ? (
+                    await db.query<{ id: string; attrs: unknown }>(
+                      CATALOG_STATEMENTS.splitBy,
+                      [...allowed, row.dataset, FIELD_LIMIT, breakdownIds],
+                    )
+                  ).rows.map((dimension) => ({
+                    name: dimension.id.slice("dimension:".length),
+                    attrs: nodeAttrs.parse(dimension.attrs),
+                  }))
+                : undefined;
+            // One decision for the metric's tags and its dimensions' tags.
+            const notesOf = await policyTagNotes(
+              db,
+              [
+                ...attrs.policy_tags,
+                ...(dimensionRows ?? []).flatMap((d) => d.attrs.policy_tags),
+              ],
+              caller,
+            );
+            const metricNotes = notesOf(
+              attrs.policy_tags,
+              attrs.policy_tags_unfit,
+            );
+            // A breakdown the query service would refuse this reader is not
+            // offered: a mask that merges values, or a lineage lock.
+            const splitBy = dimensionRows
+              ?.filter(
+                ({ attrs: own }) =>
+                  policyTagState(own).policy_tags_lineage_untagged ===
+                    undefined &&
+                  (notesOf(own.policy_tags, own.policy_tags_unfit) ?? []).every(
+                    (note) => !note.masked || GROUPABLE_MASKS.has(note.mask),
+                  ),
+              )
+              .map(({ name }) => name);
+            const changes = generated?.changes;
+            const answer = metricAnswer.parse({
+              who_may_see: generated?.who_may_see ?? null,
+              where_it_sits: position,
+              moves_with: moves,
+              built_from: await metricAnchors(false, "built_from"),
+              used_by: await metricAnchors(true, "built_from"),
+              mentions: await metricAnchors(false, "mentions"),
+              mentioned_by: await metricAnchors(true, "mentions"),
+              id: row.id,
+              name: row.name,
+              label: row.label,
+              summary: text(attrs.summary, row.id),
+              definition: text(attrs.definition_text, row.id),
+              when_to_use: text(attrs.when_to_use, row.id),
+              // documentation's Formula section is withheld with them.
+              ...definitionTexts(
+                text,
+                row.id,
+                attrs.formula,
+                attrs.aql,
+                generated?.documentation,
+              ),
+              defined_in: sources[0]
+                ? nodeAttrs.parse(sources[0].attrs).path
+                : null,
+              dataset: row.dataset,
+              format: attrs.format,
+              owner: null,
+              ...(demoOwner && { demo_business_owner: demoOwner }),
+              tags: attrs.tags,
+              labels: attrs.labels,
+              ...(attrs.policy_tags.length > 0 && {
+                policy_tags: metricNotes,
+                masked: anyMasked(metricNotes),
+              }),
+              ...policyTagState(attrs),
+              values,
+              tree_edges: treeEdges,
+              ...(explainedIn !== undefined && { explained_in: explainedIn }),
+              budget_owner: budgetOwnerOf(attrs.tags),
+              // An email crosses only the person's own sign-in or mb.
+              ...(technicalOwner !== undefined && {
+                technical_owner: technicalOwner,
+              }),
+              // `auto` follows the period the reader picks, so it is no grain.
+              ...(values !== null && {
+                ...(values.grain !== "auto" && { time_grain: values.grain }),
+                time_column: values.date,
+              }),
+              ...(splitBy !== undefined && { split_by: splitBy }),
+              // Commit subjects are prose people wrote: a hidden metric or
+              // field they name is withheld as in the documentation.
+              ...(changes !== undefined && {
+                changes: {
+                  count: changes.count,
+                  latest:
+                    changes.latest === null
+                      ? null
+                      : {
+                          subject: text(changes.latest.subject, row.id) ?? "",
+                          at: changes.latest.at,
+                        },
+                },
+              }),
+              ...(pagesNamed !== undefined && {
+                used_on: { pages: pagesNamed, reports: reports.length },
+              }),
+              related_terms: relatedTerms.map(anchor),
+              reports: reports.map((node) => ({
+                ...anchor(node),
+                label: node.label,
+              })),
+              lineage_summary: {
+                marts: summary.marts.map(anchor),
+                root_columns: summary.root_columns.map(anchor),
+                truncated: summary.truncated,
+              },
+              freshness: served,
+              ...(refresh.has(row.id) && {
+                data_freshness: refresh.get(row.id),
+                freshness_target_hours: INPUT_BEHIND_HOURS,
+              }),
+              from_template:
+                row.template !== null || row.id.startsWith("template:"),
+              catalog: stamp,
+            });
+            return { answer, id: row.id, dataset: row.dataset, rows: 1 };
+          });
+        },
+      );
+      // The latest test results on the marts the metric reads, only where the
+      // caller asks for them: each is a read of its own, written to the audit.
+      // They are read after the snapshot closes: the tests service takes its
+      // own connection.
+      const marts = answer.lineage_summary.marts;
+      if (
+        options?.include?.includes("trust") !== true ||
+        deps.modelTests === undefined ||
+        marts.length === 0
+      )
+        return answer;
+      const results: ModelTestsAnswer[] = [];
+      for (const mart of marts)
+        try {
+          results.push(
+            await deps.modelTests(
+              principal,
+              mart.id.replace(/^dbt_model:/u, ""),
+              1,
+            ),
+          );
+        } catch (error) {
+          // A mart this reader may not describe (403, 404) adds nothing. Any
+          // other failure leaves a mart's results unknown, so the answer
+          // carries no trust at all: a partial one could read all passing.
+          if (
+            !(error instanceof ServiceError) ||
+            (error.status !== 403 && error.status !== 404)
+          )
+            return answer;
+        }
+      // Every call refused: say nothing rather than zero tests.
+      return results.length === 0
+        ? answer
+        : { ...answer, trust: trustOf(results) };
+    },
+
+    getDataset: (principal, { name }) => {
+      const fallback = named("dataset", name);
+      return serve<DatasetAnswer>(
+        principal,
+        fallback,
+        async (allowed, record) => {
+          if (!validName(name, 128))
+            return {
+              error: notFound("dataset_not_found"),
+              id: fallback,
+              reason: "invalid_name",
+            };
+          return snapshot(async (db) => {
+            const text = await metricText(db, allowed);
+            const anchor = (node: NodeRow) => anchorOf(node, text);
+            const { rows } = await db.query<NodeRow>(CATALOG_STATEMENTS.byId, [
+              ...allowed,
+              `dataset:${name}`,
+            ]);
+            const [row] = rows;
+            if (row === undefined)
+              return {
+                error: notFound("dataset_not_found"),
+                id: fallback,
+                reason: "not_found",
+              };
+            const listed = (kind: string) =>
+              db
+                .query<NodeRow>(CATALOG_STATEMENTS.ofDataset, [
+                  ...allowed,
+                  name,
+                  kind,
+                  LIST_LIMIT + 1,
+                ])
+                .then((result) => result.rows);
+            const models = await listed("model");
+            const dimensions = await listed("dimension");
+            const metrics = await listed("metric");
+            const stamp = await catalogSync(db);
+            const served = await servedRun(db);
+            const shown = models.slice(0, LIST_LIMIT);
+            const marts = await db.query<{ id: string; name: string }>(
+              CATALOG_STATEMENTS.marts,
+              [...allowed, shown.map((model) => model.id)],
+            );
+            const fields = await db.query<NodeRow & { model_id: string }>(
+              CATALOG_STATEMENTS.fields,
+              [...allowed, shown.map((model) => model.id), FIELD_LIMIT + 1],
+            );
+            const joins = await db.query<NodeRow & { ends: string[] }>(
+              CATALOG_STATEMENTS.relationships,
+              [...allowed, name, LIST_LIMIT + 1],
+            );
+            const attrs = nodeAttrs.parse(row.attrs);
+            const caller = { authorizer, principal, record };
+            const cut = (rows: NodeRow[]) =>
+              rows.slice(0, LIST_LIMIT).map(anchor);
+            const fieldsShown = fields.rows.slice(0, FIELD_LIMIT);
+            const modelAttrs = new Map(
+              shown.map((model) => [model.id, nodeAttrs.parse(model.attrs)]),
+            );
+            const notes = await policyTagNotes(
+              db,
+              [
+                // Only the tags the answer shows: a hidden field is left out.
+                ...fieldsShown.flatMap((field) => {
+                  const own = nodeAttrs.parse(field.attrs);
+                  return own.hidden ? [] : own.policy_tags;
+                }),
+                ...[...modelAttrs.values()].flatMap((own) =>
+                  Object.values(own.measure_policy_tags).flat(),
+                ),
+              ],
+              caller,
+            );
+            const located = new Map<string, RelationshipEnd>();
+            const modelAnswers = shown.map((model) => {
+              const own = fieldsShown.filter(
+                (field) => field.model_id === model.id,
+              );
+              for (const field of own)
+                located.set(field.id, { model: model.name, field: field.name });
+              const measures = Object.entries(
+                modelAttrs.get(model.id)?.measure_policy_tags ?? {},
+              ).filter(([, tags]) => tags.length > 0);
+              const unfit = Object.entries(
+                modelAttrs.get(model.id)?.measure_policy_tags_unfit ?? {},
+              ).filter(([, tags]) => tags.length > 0);
+              return {
+                ...anchor(model),
+                label: model.label,
+                fields: own
+                  .filter((field) => !nodeAttrs.parse(field.attrs).hidden)
+                  .map((field): ModelField => {
+                    const attrs = nodeAttrs.parse(field.attrs);
+                    return {
+                      name: field.name,
+                      type: attrs.type,
+                      label: field.label,
+                      hidden: attrs.hidden,
+                      primary_key: attrs.primary_key,
+                      policy_tags: notes(
+                        attrs.policy_tags,
+                        attrs.policy_tags_unfit,
+                      ),
+                      ...(attrs.policy_tags.length > 0 && {
+                        masked: anyMasked(
+                          notes(attrs.policy_tags, attrs.policy_tags_unfit),
+                        ),
+                      }),
+                      ...policyTagState(attrs),
+                    };
+                  }),
+                ...(measures.length > 0 && {
+                  measure_policy_tags: Object.fromEntries(
+                    measures.map(([measure, tags]) => [
+                      measure,
+                      notes(
+                        tags,
+                        modelAttrs.get(model.id)?.measure_policy_tags_unfit[
+                          measure
+                        ],
+                      ) ?? [],
+                    ]),
+                  ),
+                }),
+                ...(unfit.length > 0 && {
+                  measure_policy_tags_unfit: Object.fromEntries(unfit),
+                }),
+              };
+            });
+            const relationships = joins.rows
+              .slice(0, LIST_LIMIT)
+              .flatMap((joined): RelationshipAnswer[] => {
+                const [first, second] = joined.ends.map((end) =>
+                  located.get(end),
+                );
+                // The statement kept the relationship for fields the caller
+                // sees; one the answer cut at its limit is left out, never
+                // shown half.
+                if (first === undefined || second === undefined) return [];
+                const declared = relationshipAnswer.parse(joined.attrs);
+                // The edges and the attrs come from one relationship in the
+                // graph; a disagreement is a broken graph, not a hidden field.
+                if (!(
+                  (sameEnd(declared.from, first) &&
+                    sameEnd(declared.to, second)) ||
+                  (sameEnd(declared.from, second) &&
+                    sameEnd(declared.to, first))
+                ))
+                  throw new Error(
+                    `relationship ${joined.id} names fields it does not join`,
+                  );
+                return [declared];
+              });
+            const refresh = await dataFreshnessFor(
+              db,
+              principal,
+              allowed,
+              [row.id],
+              served,
+            );
+            const answer = datasetAnswer.parse({
+              id: row.id,
+              name: row.name,
+              label: row.label,
+              description: text(row.description, row.id),
+              tags: attrs.tags,
+              labels: attrs.labels,
+              models: modelAnswers,
+              relationships,
+              dimensions: cut(dimensions),
+              metrics: cut(metrics),
+              marts: marts.rows.map((mart) => ({ ...mart, freshness: served })),
+              ...(refresh.has(row.id) && {
+                data_freshness: refresh.get(row.id),
+              }),
+              truncated:
+                [models, dimensions, metrics, joins.rows].some(
+                  (list) => list.length > LIST_LIMIT,
+                ) || fields.rows.length > FIELD_LIMIT,
+              from_template:
+                row.template !== null || row.id.startsWith("template:"),
+              catalog: stamp,
+            });
+            return { answer, id: row.id, dataset: name, rows: 1 };
+          });
+        },
+      );
+    },
+
+    listLabels: (principal, liveSyncNames) =>
+      serve<LabelsAnswer>(principal, "labels", (allowed) =>
+        snapshot(async (db) => {
+          const answer = await listLabels(
+            db,
+            allowed,
+            labelDeps(liveSyncNames),
+            principal,
+          );
+          return {
+            answer,
+            id: "labels",
+            dataset: null,
+            rows: answer.labels.length,
+          };
+        }),
+      ),
+
+    getLabel: (principal, { name }, liveSyncNames) => {
+      const fallback = named("label", name);
+      return serve<LabelAnswer>(principal, fallback, async (allowed) => {
+        if (!validLabel(name))
+          return {
+            error: notFound("label_not_found"),
+            id: fallback,
+            reason: "invalid_name",
+          };
+        return snapshot(async (db) => {
+          const answer = await getLabel(
+            db,
+            allowed,
+            labelDeps(liveSyncNames),
+            principal,
+            name,
+          );
+          if (answer === null)
+            return {
+              error: notFound("label_not_found"),
+              id: fallback,
+              reason: "not_found",
+            };
+          return {
+            answer,
+            id: fallback,
+            dataset: null,
+            rows: answer.resources.length,
+          };
+        });
+      });
+    },
+
+    getTerm: (principal, { name }) => {
+      const fallback = named("term", name);
+      return serve<TermAnswer>(principal, fallback, async (allowed) => {
+        if (!validName(name, 200))
+          return {
+            error: notFound("term_not_found"),
+            id: fallback,
+            reason: "invalid_name",
+          };
+        return snapshot(async (db) => {
+          const text = await metricText(db, allowed);
+          const anchor = (node: NodeRow) => anchorOf(node, text);
+          const found = await resolve(db, allowed, name, "term");
+          if (!("row" in found)) return unresolved(found, "term", fallback);
+          const { row } = found;
+          const attrs = nodeAttrs.parse(row.attrs);
+          const metrics =
+            row.kind === "term"
+              ? await related(
+                  db,
+                  allowed,
+                  row.id,
+                  false,
+                  ["related"],
+                  ["metric"],
+                )
+              : await related(db, allowed, row.id, true, ["uses"], ["metric"]);
+          const stamp = await catalogSync(db);
+          const answer = termAnswer.parse({
+            id: row.id,
+            kind: row.kind,
+            name: row.name,
+            label: row.label,
+            summary: text(attrs.summary, row.id),
+            definition: text(row.description, row.id),
+            aliases: attrs.aliases.map((alias) => text(alias, row.id)),
+            labels: attrs.labels,
+            related_metrics: metrics.map(anchor),
+            from_template:
+              row.template !== null || row.id.startsWith("template:"),
+            catalog: stamp,
+          });
+          return { answer, id: row.id, dataset: row.dataset, rows: 1 };
+        });
+      });
+    },
+
+    traceLineage: (principal, input) => {
+      const fallback = named("node", input.node);
+      const refuse = (
+        code: "invalid_depth" | "invalid_direction" | "invalid_level",
+        detail: {
+          field: string;
+          value: string | number;
+          rule: string;
+          suggestion: string;
+        },
+      ): Settled<LineageAnswer> => ({
+        error: new ServiceError(
+          400,
+          code,
+          `The ${detail.field} was refused: ${detail.rule}.`,
+          undefined,
+          detail,
+        ),
+        id: fallback,
+        reason: code,
+      });
+      return serve<LineageAnswer>(
+        principal,
+        fallback,
+        async (allowed, record) => {
+          // The input is checked before the graph is, so a refusal for it says
+          // nothing about whether the node exists.
+          const direction = DIRECTIONS.find((each) => each === input.direction);
+          if (direction === undefined)
+            return refuse("invalid_direction", {
+              field: "direction",
+              value: input.direction.slice(0, 40),
+              rule: "direction is one of up, down or both",
+              suggestion:
+                "Use up for what a node comes from, down for what uses it, or both.",
+            });
+          const level = LEVELS.find((each) => each === input.level);
+          if (level === undefined)
+            return refuse("invalid_level", {
+              field: "level",
+              value: input.level.slice(0, 40),
+              rule: "level is table or column",
+              suggestion:
+                "Use table for models and tables, column for columns and fields.",
+            });
+          const depth = input.depth ?? DEFAULT_DEPTH;
+          if (!Number.isInteger(depth) || depth < 1 || depth > MAX_DEPTH)
+            return refuse("invalid_depth", {
+              field: "depth",
+              value: Number.isFinite(depth) ? depth : String(depth),
+              rule: `depth is a whole number from 1 to ${String(MAX_DEPTH)}`,
+              suggestion: `Use a depth of ${String(MAX_DEPTH)} or less; the default is ${String(DEFAULT_DEPTH)}.`,
+            });
+          for (const [field, value] of [
+            ["up_depth", input.up_depth],
+            ["down_depth", input.down_depth],
+          ] as const) {
+            if (
+              input.expanded &&
+              value !== undefined &&
+              (!Number.isInteger(value) || value < 0 || value > MAX_DEPTH)
+            )
+              return refuse("invalid_depth", {
+                field,
+                value: Number.isFinite(value) ? value : String(value),
+                rule: `depth is a whole number from 0 to ${String(MAX_DEPTH)}`,
+                suggestion:
+                  "Use 0 to omit a direction, or a depth of 10 or less.",
+              });
+          }
+          if (!validName(input.node, 300))
+            return {
+              error: notFound("node_not_found"),
+              id: fallback,
+              reason: "invalid_name",
+            };
+          return snapshot(async (db) => {
+            const request = {
+              node: input.node,
+              direction,
+              level,
+              depth:
+                input.expanded && input.compare !== undefined
+                  ? MAX_DEPTH
+                  : depth,
+              include_metrics: input.include_metrics,
+              up_depth:
+                input.compare === undefined ? input.up_depth : MAX_DEPTH,
+              down_depth:
+                input.compare === undefined ? input.down_depth : MAX_DEPTH,
+            };
+            const caller = { authorizer, principal, record };
+            const walked = input.expanded
+              ? await expandedWalk(db, allowed, request, caller)
+              : await walk(db, allowed, request, caller);
+            if (walked === null)
+              return {
+                error: notFound("node_not_found"),
+                id: fallback,
+                reason: "not_found",
+              };
+            const catalog = await catalogSync(db);
+            const root =
+              walked.root ?? walked.nodes.find(({ id }) => id === input.node);
+            const refreshNodes = root ? [...walked.nodes, root] : walked.nodes;
+            const refresh = await dataFreshnessFor(db, principal, allowed, [
+              ...new Set(
+                refreshNodes
+                  .filter((node) => hasDataFreshness(node.node_kind))
+                  .map((node) => node.id),
+              ),
+            ]);
+            for (const node of refreshNodes) {
+              const evidence = refresh.get(node.id);
+              if (evidence) node.data_freshness = evidence;
+            }
+            const shown = input.expanded
+              ? walked
+              : collapse(walked.nodes, walked.edges, input.node);
+            const projectSource = deps.projectSource;
+            if (
+              projectSource !== undefined &&
+              catalog.git_sha === projectSource.gitSha &&
+              principal.kind === "person" &&
+              !principal.impersonation &&
+              !principal.observePreviewCatalog &&
+              !principal.page_export &&
+              (root?.node_kind === "dbt_model" ||
+                root?.node_kind === "dbt_column")
+            ) {
+              const { rows } = await db.query<{ path: string | null }>(
+                LINEAGE_STATEMENTS.sourceModel,
+                [...allowed, root.id, root.node_kind === "dbt_column"],
+              );
+              const path = rows.length === 1 ? rows[0]?.path : null;
+              if (path) {
+                const url = modelSourceUrl(
+                  projectSource.repository,
+                  catalog.git_sha,
+                  path,
+                );
+                if (url !== undefined) {
+                  root.source_url = url;
+                  const shownRoot = walked.nodes.find(
+                    ({ id }) => id === root.id,
+                  );
+                  if (shownRoot !== undefined) shownRoot.source_url = url;
+                }
+              }
+            }
+            const answer = lineageAnswer.parse({
+              node: input.node,
+              direction,
+              level,
+              depth: request.depth,
+              nodes: shown.nodes,
+              edges: shown.edges,
+              hidden_count: walked.hidden_count,
+              truncated: walked.truncated,
+              ...(walked.root !== undefined
+                ? { root: walked.root, depth_limited: walked.depth_limited }
+                : {}),
+              catalog,
+            });
+            return {
+              answer,
+              id: input.node,
+              dataset: null,
+              rows: walked.nodes.length,
+            };
+          });
+        },
+      );
+    },
+
+    catalogSources: (principal) =>
+      serve(
+        principal,
+        "sources",
+        (allowed) =>
+          snapshot(async (db) => {
+            const { rows } = await db.query<SourceRow>(SOURCES_STATEMENT, [
+              ...allowed,
+              SOURCE_LIMIT + 1,
+            ]);
+            const hasDescription = rows.some(
+              (row) =>
+                row.source.description ||
+                row.resource?.description ||
+                row.raw_table?.description,
+            );
+            const text = hasDescription
+              ? await metricText(db, allowed)
+              : (description: string | null) => description;
+            const answer = groupSources(rows, text);
+            const demo = principal.kind === "anonymous";
+            const canReadHistory =
+              !principal.impersonation &&
+              answer.sources.length > 0 &&
+              (demo
+                ? deps.allowAnonymousModelPaths === true
+                : (
+                    await authorizer.authorize(principal, "read", [
+                      { kind: "ops", id: "source_history", attr: {} },
+                    ])
+                  )[0] === true);
+            if (canReadHistory)
+              await addLoadHistory(
+                db,
+                answer,
+                allowed[0].filter(
+                  (name) => catalog.rowRules?.(name).length === 0,
+                ),
+                demo,
+              );
+            return {
+              answer,
+              id: "sources",
+              dataset: null,
+              rows: Math.min(rows.length, SOURCE_LIMIT),
+            };
+          }),
+        "datasets",
+      ),
+
+    catalogSyncs: (principal, liveSyncNames) =>
+      serve(
+        principal,
+        "syncs",
+        async ([allowed]) => {
+          const datasets = new Set(allowed);
+          const entries = (deps.reverseEtl?.syncs ?? []).filter(
+            (entry) =>
+              entry.datasets.length > 0 &&
+              entry.datasets.every((dataset) => datasets.has(dataset)),
+          );
+          let live: ReadonlySet<string> | undefined;
+          if (
+            principal.kind !== "anonymous" &&
+            liveSyncNames !== undefined &&
+            entries.some((entry) => !entry.example)
+          ) {
+            try {
+              live = await liveSyncNames();
+            } catch (error) {
+              // No ops read permission: return only the catalog examples.
+              if (!(
+                error instanceof ServiceError &&
+                error.status === 403 &&
+                error.code === "forbidden"
+              ))
+                throw error;
+            }
+          }
+          const syncs = entries
+            .filter((entry) => entry.example || live?.has(entry.name))
+            .map((entry) => ({
+              ...entry,
+              history: [...(entry.history ?? [])],
+            }));
+          const digest = deps.reverseEtl?.definitionDigest;
+          if (digest && live?.size)
+            await snapshot((db) => addDeliveryHistory(db, syncs, digest));
+          return {
+            answer: { syncs },
+            id: "syncs",
+            dataset: null,
+            rows: syncs.length,
+          };
+        },
+        "datasets",
+      ),
+
+    modelFolder: (principal, input) =>
+      serve<ModelFolderAnswer>(
+        principal,
+        "models",
+        (allowed) =>
+          snapshot(async (db) => {
+            const placed = await placedModels(db, principal, allowed);
+            const answer = modelFolder(
+              placed.models,
+              {
+                ...input,
+                unplaced: placed.unplaced,
+                lastRunAt: placed.lastRunAt,
+              },
+              await catalogSync(db),
+            );
+            return {
+              answer,
+              id: "models",
+              dataset: null,
+              rows: answer.models.length,
+            };
+          }),
+        "datasets",
+      ),
+
+    listModels: (principal, input) =>
+      serve<ModelListAnswer>(
+        principal,
+        "models",
+        (allowed) =>
+          snapshot(async (db) => {
+            const placed = await placedModels(db, principal, allowed);
+            const answer = modelList(
+              placed.models,
+              input,
+              await catalogSync(db),
+            );
+            return {
+              answer,
+              id: "models",
+              dataset: null,
+              rows: answer.models.length,
+            };
+          }),
+        "datasets",
+      ),
+
+    catalogTree: (principal, input) =>
+      // The tree lists no reports, so report visibility must not gate this read.
+      serve<CatalogTreeWithDates>(
+        principal,
+        "tree",
+        (allowed) =>
+          snapshot(async (db) => {
+            const { rows } = await db.query<TreeRow>(TREE_STATEMENT, [
+              ...allowed,
+              TREE_LIMIT + 1,
+            ]);
+            const text = await metricText(db, allowed);
+            const answer: CatalogTreeWithDates = catalogTreeAnswer(
+              rows,
+              await catalogSync(db),
+              text,
+            );
+            if (input?.value_dates) answer.value_dates = treeValueDates(rows);
+            let shown = Math.min(rows.length, TREE_LIMIT);
+            if (input?.include_models) {
+              const offset = input.model_offset ?? 0;
+              const { rows: models } = await db.query<TreeModelRow>(
+                TREE_MODELS_STATEMENT,
+                [...allowed, MODEL_PAGE_SIZE + 1, offset],
+              );
+              const canReadModelPaths =
+                !principal.impersonation &&
+                !principal.observePreviewCatalog &&
+                !principal.page_export &&
+                (principal.kind === "person" ||
+                  (principal.kind === "anonymous" &&
+                    deps.allowAnonymousModelPaths === true));
+              answer.models = models.slice(0, MODEL_PAGE_SIZE).map((model) => {
+                const attrs = nodeAttrs.parse(model.attrs);
+                const projectPath =
+                  canReadModelPaths && model.can_describe_all
+                    ? modelProjectPath(attrs.path)
+                    : undefined;
+                return {
+                  id: model.id,
+                  name: model.name,
+                  label: model.label,
+                  layer: model.layer,
+                  description:
+                    firstSentence(text(model.description, model.id)) || null,
+                  materialization: attrs.materialization,
+                  from_template: model.template !== null,
+                  ...(projectPath === undefined
+                    ? {}
+                    : { project_path: projectPath }),
+                };
+              });
+              answer.next_model_offset =
+                models.length > MODEL_PAGE_SIZE
+                  ? offset + MODEL_PAGE_SIZE
+                  : null;
+              shown += answer.models.length;
+            }
+            return { answer, id: "tree", dataset: null, rows: shown };
+          }),
+        "datasets",
+      ),
+  };
+  return service;
+}

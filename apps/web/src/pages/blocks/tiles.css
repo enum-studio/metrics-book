@@ -1,0 +1,90 @@
+/* KPI tiles: the link to the metric, a hero tile, numbers, a compact value in
+   a narrow tile and the change pill's sentence. Colours are palette roles. */
+
+[data-kpi-tile] {
+  container-type: inline-size;
+}
+
+.kpi-link {
+  color: inherit;
+  text-decoration-line: none;
+  border-radius: var(--radius-control);
+}
+
+[data-kpi-tile]:has(> .kpi-link:hover) {
+  border-color: var(--mb-border-strong, var(--mb-border));
+}
+
+.kpi-link:focus-visible {
+  outline: 2px solid var(--mb-accent);
+  outline-offset: 2px;
+}
+
+/* Tabular, open digits: a column of tiles lines its numbers up. */
+[data-kpi-value],
+[data-kpi-change],
+[data-kpi-at] {
+  font-feature-settings: "tnum", "ss01";
+}
+
+/* A north-star metric: a larger value. */
+[data-kpi-tile][data-hero] [data-kpi-value] {
+  font-size: clamp(var(--type-title), 15cqi, var(--type-display));
+}
+
+/* The point hovered on the trend. */
+[data-kpi-tile][data-at] {
+  border-color: var(--mb-ink-secondary);
+}
+
+[data-value-compact] {
+  display: none;
+}
+
+@container (max-width: 12.5rem) {
+  [data-value-full] {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  [data-value-compact] {
+    display: inline;
+  }
+}
+
+/* The change pill's sentence, on hover and on keyboard focus. */
+[data-kpi-hint] {
+  display: none;
+  position: absolute;
+  inset-inline: 0;
+  top: 100%;
+  z-index: 20;
+  margin-top: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--mb-border);
+  border-radius: var(--radius-control);
+  background: var(--mb-surface-raised);
+  color: var(--mb-ink);
+  box-shadow: var(--shadow-sheet);
+  font-size: var(--type-meta);
+  line-height: 1.45;
+  font-feature-settings: "tnum", "ss01";
+  pointer-events: none;
+}
+
+.kpi-link {
+  position: relative;
+}
+
+[data-kpi-change] {
+  cursor: help;
+}
+
+[data-kpi-change]:hover + [data-kpi-hint],
+.kpi-link:focus-visible [data-kpi-hint] {
+  display: block;
+}

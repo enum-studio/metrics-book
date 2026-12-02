@@ -1,0 +1,5 @@
+# template: ecommerce@1
+label: Returns
+line: What comes back and how fast
+question: How much is sent back or cancelled, and how fast does the money go back?
+order: 5

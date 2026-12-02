@@ -1,0 +1,18 @@
+# maximum bytes are decimal bytes, not GiB.
+format: 1
+budgets:
+  - name: transform_wall_time
+    measure: transform_wall_ms
+    maximum: 300000
+  - name: ecommerce_sales_query_p95
+    template: ecommerce
+    measure: query_p95_ms
+    maximum: 800
+    selector: ecommerce_sales
+  - name: step_peak_memory
+    measure: step_peak_rss_bytes
+    maximum: 2000000000
+    selector: "*"
+  - name: embedding_monthly_spend
+    measure: embedding_month_micro_usd
+    maximum: 5000000

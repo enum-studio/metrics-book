@@ -1,0 +1,115 @@
+---
+// The warehouse switch in #oss: one setting in stack.yml picks the warehouse.
+// Each warehouse and its status come from src/lib/stack.ts, which
+// /integrations/ reads too.
+import { WAREHOUSES } from "../lib/stack";
+
+const first = WAREHOUSES[0];
+---
+
+<div class="panel wh" data-warehouse={JSON.stringify(WAREHOUSES)}>
+  <div>
+    <p class="title">Rather use another warehouse? It is one setting.</p>
+    <div class="row" role="group" aria-label="Warehouse">
+      {
+        WAREHOUSES.map((w) => (
+          <button type="button" class="chip" aria-pressed={w.type === first.type ? "true" : "false"} data-type={w.type}>
+            {w.type}
+          </button>
+        ))
+      }
+    </div>
+    <p class="note" aria-live="polite">
+      <span class:list={["tag", { quiet: !first.built }]} data-label>{first.label}</span>
+      <span data-status>{first.status}</span>
+    </p>
+  </div>
+  <pre class="card yaml" aria-label="stack.yml"><span class="p"># stack.yml</span>
+warehouse:
+  type: <b data-yaml>{first.type}</b></pre>
+</div>
+
+<script>
+  interface Warehouse {
+    type: string;
+    label: string;
+    status: string;
+    built: boolean;
+  }
+  for (const root of document.querySelectorAll<HTMLElement>("[data-warehouse]")) {
+    const warehouses = JSON.parse(root.dataset.warehouse ?? "[]") as Warehouse[];
+    const yaml = root.querySelector<HTMLElement>("[data-yaml]");
+    const label = root.querySelector<HTMLElement>("[data-label]");
+    const status = root.querySelector<HTMLElement>("[data-status]");
+    const buttons = [...root.querySelectorAll<HTMLButtonElement>("[data-type]")];
+    for (const button of buttons) {
+      button.addEventListener("click", () => {
+        const w = warehouses.find((one) => one.type === button.dataset.type);
+        if (!w || !yaml || !label || !status) return;
+        for (const b of buttons) b.setAttribute("aria-pressed", String(b === button));
+        yaml.textContent = w.type;
+        label.textContent = w.label;
+        label.classList.toggle("quiet", !w.built);
+        status.textContent = w.status;
+      });
+    }
+  }
+</script>
+
+<style>
+  .wh {
+    grid-column: 2 / -1;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--space-5) var(--space-8);
+    align-items: center;
+    padding: var(--space-6);
+  }
+  .title {
+    margin: 0;
+    font-weight: 500;
+    color: var(--ink);
+  }
+  .row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    margin-top: 14px;
+  }
+  .row .chip {
+    font-family: var(--font-mono);
+  }
+  .note {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin: 14px 0 0;
+    font-size: var(--type-ui);
+    line-height: 1.5;
+  }
+  .yaml {
+    min-width: 15rem;
+    margin: 0;
+    padding: 18px 22px;
+    font-size: 13px;
+    line-height: 22px;
+    color: var(--ink);
+  }
+  .yaml .p {
+    color: var(--ink-3);
+  }
+  .yaml b {
+    font-weight: 500;
+    color: var(--accent);
+  }
+  @media (max-width: 959px) {
+    .wh {
+      grid-column: 1;
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .yaml {
+      min-width: 0;
+    }
+  }
+</style>

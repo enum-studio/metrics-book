@@ -1,0 +1,280 @@
+# Release: images, a signed manifest per image, the wheel, the docs archive,
+# PyPI and the GitHub release. Why it is built this way: docs/decisions/release.md.
+#
+# A tag v<version> runs it. A manual run takes a ref, builds everything and
+# publishes nothing: every step that writes outside the runner has
+# `if: github.event_name == 'push'`. PyPI comes after images and docs because a
+# PyPI version can never be reused; if an image build fails, nothing
+# irreversible has happened.
+#
+# `apps/cli/scripts/release_dry_run.py` proves what can be proved without
+# publishing. Unproven until the first real release: keyless OIDC signing, the
+# GHCR push and its package visibility, the PyPI trusted publisher,
+# `gh release create`, arm64 runner time, and an anonymous public pull.
+name: release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Branch, tag or commit to build. Nothing is published."
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  REGISTRY: ghcr.io/enum-studio
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      sha: ${{ steps.version.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          enable-cache: false
+      - name: Refuse a tag without its changelog entry and matching versions
+        if: github.event_name == 'push'
+        run: uv run --frozen --package metrics-book python apps/cli/scripts/release.py check-tag "$GITHUB_REF_NAME"
+      - id: version
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            version="${GITHUB_REF_NAME#v}"
+          else
+            version="$(sed -n 's/^version = "\(.*\)"/\1/p' apps/cli/pyproject.toml)"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  images:
+    needs: [check]
+    strategy:
+      matrix:
+        image:
+          - { name: api, dockerfile: apps/api/Dockerfile }
+          - { name: jobs, dockerfile: stack/runner/Dockerfile }
+        platform:
+          - { os: linux/amd64, arch: amd64, runner: ubuntu-24.04 }
+          - { os: linux/arm64, arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.platform.runner }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE_NAME: metrics-book-${{ matrix.image.name }}:${{ needs.check.outputs.sha }}-${{ matrix.platform.arch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - name: Enable the preinstalled Docker containerd store
+        run: |
+          if [ ! -f /etc/docker/daemon.json ]; then
+            echo '{}' | sudo tee /etc/docker/daemon.json > /dev/null
+          fi
+          sudo jq '.features["containerd-snapshotter"] = true' /etc/docker/daemon.json > "$RUNNER_TEMP/daemon.json"
+          sudo cp "$RUNNER_TEMP/daemon.json" /etc/docker/daemon.json
+          sudo systemctl restart docker
+          docker info -f '{{json .DriverStatus}}' | grep -q io.containerd.snapshotter.v1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: ${{ matrix.image.dockerfile }}
+          platforms: ${{ matrix.platform.os }}
+          build-args: GIT_SHA=${{ needs.check.outputs.sha }}
+          sbom: true
+          provenance: mode=max
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ needs.check.outputs.sha }}
+            org.opencontainers.image.version=${{ needs.check.outputs.version }}
+          load: true
+          tags: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          enable-cache: false
+      - name: Refuse HIGH and CRITICAL image vulnerabilities before pushing
+        run: uv run --frozen --package metrics-book python -m metrics_book.checks.image_scan --require-images "$REGISTRY/$IMAGE_NAME"
+      - if: github.event_name == 'push'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - id: push
+        env:
+          BUILD_DIGEST: ${{ steps.build.outputs.digest }}
+        if: github.event_name == 'push'
+        run: |
+          pushed="$(docker push "$REGISTRY/$IMAGE_NAME")"
+          printf '%s\n' "$pushed"
+          digest="$(printf '%s\n' "$pushed" | sed -nE 's/.*digest: (sha256:[0-9a-f]{64}).*/\1/p')"
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          test "$digest" = "$BUILD_DIGEST"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      - if: github.event_name == 'push'
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          mkdir digests
+          touch "digests/${DIGEST#sha256:}"
+      - if: github.event_name == 'push'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: digest-${{ matrix.image.name }}-${{ matrix.platform.arch }}
+          path: digests/*
+          if-no-files-found: error
+
+  manifests:
+    needs: [check, images]
+    # The job is skipped on a manual run so that it waits for nothing; each step
+    # keeps the condition too, as the test requires of every publishing step.
+    if: github.event_name == 'push'
+    strategy:
+      matrix:
+        image: [api, jobs]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      packages: write
+      id-token: write
+    steps:
+      - if: github.event_name == 'push'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: digest-${{ matrix.image }}-*
+          merge-multiple: true
+          path: digests
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - if: github.event_name == 'push'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+        with:
+          cosign-release: v3.1.4
+      - if: github.event_name == 'push'
+        env:
+          IMAGE: ${{ env.REGISTRY }}/metrics-book-${{ matrix.image }}
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          refs=()
+          for digest in digests/*; do refs+=("$IMAGE@sha256:$(basename "$digest")"); done
+          docker buildx imagetools create -t "$IMAGE:$VERSION" "${refs[@]}"
+          manifest="$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{json .Manifest}}' | jq -r .digest)"
+          cosign sign --yes "$IMAGE@$manifest"
+
+  wheel:
+    needs: [check]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          enable-cache: false
+      - run: uv build --package metrics-book
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+
+  docs:
+    needs: [check]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          enable-cache: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      # Node 24 ships corepack, which installs the pnpm that package.json pins.
+      - run: corepack enable && pnpm install --frozen-lockfile
+      - env:
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          uv run --frozen --package metrics-book python apps/cli/scripts/release.py docs-archive "$VERSION" --out out
+          uv run --frozen --package metrics-book python apps/cli/scripts/release.py notes "$VERSION" --out out/notes.md
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: docs
+          path: out/
+          if-no-files-found: error
+
+  pypi:
+    needs: [manifests, wheel, docs]
+    # Skipped on a manual run, so the `pypi` environment's approval never waits.
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - if: github.event_name == 'push'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist
+      - if: github.event_name == 'push'
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+
+  github-release:
+    needs: [check, pypi, docs, wheel]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: docs
+          path: out
+      - if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.check.outputs.version }}
+        run: gh release create "v$VERSION" --verify-tag --notes-file out/notes.md dist/* "out/metrics-book-docs-$VERSION.tar.gz"

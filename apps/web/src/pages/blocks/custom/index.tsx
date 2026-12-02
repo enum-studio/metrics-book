@@ -1,0 +1,161 @@
+import type { NumberBrand } from "@metrics-book/charts";
+import { useQuery } from "@tanstack/react-query";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { mountReport, type Datasets } from "../../../reports/host";
+import { brandQuery } from "../../../shell/brand";
+import { Loading } from "../../../shell/states";
+import { BlockFailure } from "../state";
+import { usePageMetricDescriptors, usePageViewer } from "../../viewer";
+import { scopedInput, type BlockProps } from "../types";
+import { PreviewFrame, PreviewIdentity } from "../../preview-context";
+import { blockPlugin } from "./bridge";
+import { customDataQuery } from "./data";
+
+export function blockDefinition(script: string): string {
+  const source = JSON.stringify(script).replaceAll("<", "\\u003c");
+  // The theme carries colours only, and the sandbox cannot load the app's
+  // fonts, so without a fallback every block draws in the browser's serif.
+  return `<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;background:var(--anfra-color-bg);color:var(--anfra-color-fg);font:var(--anfra-type-body,400 13px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif)}svg{max-width:100%}</style></head><body><script>const drawing = document.createElement('script'); drawing.textContent = ${source}; document.body.append(drawing);</script></body></html>`;
+}
+
+export function CustomFrame({
+  script,
+  data,
+  datasets,
+  actions,
+  brand,
+  dateConditions,
+  ...props
+}: BlockProps & {
+  script: string;
+  data: unknown;
+  datasets: Datasets;
+  actions: readonly string[];
+  brand: NumberBrand;
+  dateConditions?: Readonly<Record<string, { expr: string }[]>>;
+}) {
+  const framePath = useContext(PreviewFrame);
+  const frame = useRef<HTMLIFrameElement>(null);
+  const [loaded, setLoaded] = useState(false);
+  const [error, setError] = useState<Error>();
+  const mounted = useRef<ReturnType<typeof mountReport>>(undefined);
+  const shared = useMemo(
+    () => ({
+      filters: props.filters,
+      parameter: props.parameter,
+      width: props.width,
+      inputs: Object.fromEntries(
+        Object.entries(props.inputs).filter(([key]) => key !== "code"),
+      ),
+    }),
+    [props.filters, props.parameter, props.width, props.inputs],
+  );
+  const scheme = useRef(props.theme);
+  scheme.current = props.theme;
+  useEffect(() => {
+    if (!loaded) return;
+    const body = frame.current?.contentDocument?.body;
+    if (!body) {
+      setError(new Error("Custom block frame unavailable"));
+      return;
+    }
+    mounted.current = mountReport(
+      body,
+      blockDefinition(script),
+      datasets,
+      scheme.current,
+      "Custom block",
+      false,
+      brand,
+      {
+        plugins: [blockPlugin(shared, data, actions, Object.keys(datasets))],
+        queryInput: (dataset) => ({
+          ...scopedInput(shared.filters.input, shared.parameter),
+          conditions: [
+            ...shared.filters.input.conditions,
+            ...(dateConditions?.[dataset] ?? []),
+          ],
+        }),
+        onSettled(state) {
+          frame.current?.setAttribute("data-custom-settled", state);
+        },
+      },
+    );
+    return () => {
+      mounted.current?.unmount();
+      mounted.current = undefined;
+    };
+  }, [loaded, script, datasets, shared, data, actions, brand, dateConditions]);
+  useEffect(() => {
+    mounted.current?.setTheme(props.theme);
+  }, [props.theme, loaded]);
+  return (
+    <>
+      {error && <BlockFailure error={error} />}
+      <iframe
+        ref={frame}
+        title="Custom block host"
+        src={framePath}
+        data-custom-settled={error ? "failed" : "pending"}
+        className="block h-80 w-full border-0"
+        onLoad={() => {
+          setLoaded(true);
+        }}
+      />
+    </>
+  );
+}
+
+export default function CustomBlock(props: BlockProps) {
+  const previewIdentity = useContext(PreviewIdentity);
+  const { data: brand, error: brandError } = useQuery(brandQuery);
+  const block = props.inputs.block;
+  const alerts = block === "alerts";
+  const records = block === "records";
+  const metrics =
+    block === "kpi_tiles" || block === "trend" || block === "notice";
+  const viewer = usePageViewer(
+    alerts ||
+      records ||
+      metrics ||
+      block === "table" ||
+      (props.actions?.length ?? 0) > 0,
+  );
+  const signedIn = viewer != null && viewer !== "anonymous";
+  const hideMemberBlock = (alerts || records) && !signedIn;
+  const unresolved = viewer === undefined || (metrics && viewer === null);
+  const descriptors = usePageMetricDescriptors(viewer);
+  const query = customDataQuery(
+    props,
+    previewIdentity,
+    viewer ?? null,
+    descriptors,
+  );
+  const content = useQuery(
+    unresolved || hideMemberBlock ? { ...query, enabled: false } : query,
+  );
+  if (hideMemberBlock) return null;
+  if (unresolved) return <Loading what="the custom block" />;
+  const code = props.inputs.code;
+  if (
+    typeof code !== "object" ||
+    code === null ||
+    !("text" in code) ||
+    typeof code.text !== "string"
+  )
+    return <BlockFailure error={new Error("Custom block script missing")} />;
+  const error = content.error ?? brandError;
+  if (error !== null) return <BlockFailure error={error} />;
+  if (content.data === undefined || brand === undefined)
+    return <Loading what="the custom block" />;
+  return (
+    <CustomFrame
+      key={viewer ?? "shared"}
+      {...props}
+      script={code.text}
+      {...content.data}
+      brand={brand}
+      actions={signedIn ? (props.actions ?? []) : []}
+    />
+  );
+}

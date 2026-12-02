@@ -1,0 +1,85 @@
+# The layer's config, merged into each model below (docs/standards/sql.md, Layers).
+anchors:
+  - &layer
+    meta:
+      &layer_meta {
+        metrics_book: { profile_every_hours: 24, profile_on_publish: true },
+      }
+    materialized: table
+    tags: ["template:ecommerce"]
+
+models:
+  - name: int_conversion_rates_base__fill_every_date
+    description: |
+      ### Description
+      One row per day and currency the project converts, with the rate in force that day: the last one published on or before it. Sits between the staged rates and the exchange rate dimension.
+
+      ### Transformation purpose
+      - **Pipeline layer**: Business rules
+      - **Transformation objectives**: Give every day a rate, so an amount dated on a weekend or a bank holiday converts like any other
+      - **Pipeline position**: stg_conversion_rates_base__rates, then this model, then dim_conversion_rates_base__exchange_rates
+
+      ### Key business logic
+      - **Main transformations**: A day spine from the first published rate to 180 days past the last (the dbt var conversion_rates_days_ahead). Each published rate holds until the currency's next one, and each day takes the rate whose span it falls in. The base currency gets a rate of 1 on every day
+      - **Business rules implemented**: A day takes the last rate published on or before it, never a later one, so a past number never moves to a rate nobody knew then. Only the currencies in the dbt var accepted_currencies are kept
+      - **Edge cases**: A day before a currency's first published rate has no row for that currency, so an amount from then fails its conversion test instead of taking a later rate. Days after the last published rate carry it forward; they are not a forecast
+
+      ### Context
+      - **Key stakeholders**: The exchange rate dimension, and through it every int_<package>__<objects>_convert_to_<currency> model
+    config:
+      <<: *layer
+      meta:
+        <<: *layer_meta
+        labels: [sales]
+    columns:
+      - name: exchange_rate_sk
+        description: Unique key for one currency on one day.
+        tags: ["template:ecommerce"]
+        data_tests: [unique, not_null]
+      - name: exchange_rate_date
+        description: The day the rate is in force for.
+      - name: base_currency_code
+        description: The currency every rate is quoted against, in upper case. EUR in the sample data.
+      - name: currency_code
+        description: The currency the rate is for, in upper case. The base currency is here too, at a rate of 1.
+      - name: exchange_rate
+        description: Units of the currency that one unit of the base currency buys on the day, such as 7.46 DKK for 1 EUR.
+      - name: exchange_rate_published_date
+        description: The day the rate in force was published, the same as exchange_rate_date unless it was carried forward.
+      - name: is_carried_forward_exchange_rate
+        description: True when no rate was published that day and the last earlier one holds, such as on a weekend. False when the rate was published that day, and always for the base currency.
+
+unit_tests:
+  - name: the_last_published_rate_holds_until_the_next
+    description: Friday's rate holds over the weekend until Monday's. A currency first published on Monday has no rate on the days before, so no amount takes a rate published after its day. A currency outside accepted_currencies and a row for the base currency itself are left out, and the base currency is at 1 every day.
+    model: int_conversion_rates_base__fill_every_date
+    config: { tags: ["template:ecommerce"] }
+    overrides:
+      vars:
+        conversion_rates_days_ahead: 1
+    given:
+      - input: ref('stg_conversion_rates_base__rates')
+        format: csv
+        rows: |
+          exchange_rate_published_date,base_currency_code,currency_code,exchange_rate
+          2026-01-02,EUR,DKK,7.460000
+          2026-01-05,EUR,DKK,7.470000
+          2026-01-05,EUR,USD,1.080000
+          2026-01-02,EUR,JPY,162.000000
+          2026-01-02,EUR,EUR,1.000000
+    expect:
+      format: csv
+      rows: |
+        exchange_rate_date,base_currency_code,currency_code,exchange_rate,exchange_rate_published_date,is_carried_forward_exchange_rate
+        2026-01-02,EUR,DKK,7.460000,2026-01-02,false
+        2026-01-03,EUR,DKK,7.460000,2026-01-02,true
+        2026-01-04,EUR,DKK,7.460000,2026-01-02,true
+        2026-01-05,EUR,DKK,7.470000,2026-01-05,false
+        2026-01-06,EUR,DKK,7.470000,2026-01-05,true
+        2026-01-05,EUR,USD,1.080000,2026-01-05,false
+        2026-01-06,EUR,USD,1.080000,2026-01-05,true
+        2026-01-02,EUR,EUR,1.000000,2026-01-02,false
+        2026-01-03,EUR,EUR,1.000000,2026-01-03,false
+        2026-01-04,EUR,EUR,1.000000,2026-01-04,false
+        2026-01-05,EUR,EUR,1.000000,2026-01-05,false
+        2026-01-06,EUR,EUR,1.000000,2026-01-06,false

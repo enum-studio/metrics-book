@@ -1,0 +1,253 @@
+-- Refuse to roll back while the old target check cannot represent live splits.
+-- Lock declarations before records, the same order as deployment and creates.
+lock table public.record_type in exclusive mode;
+lock table public.record in share mode;
+do $$
+begin
+  if exists(select from public.record r
+    where r.attach_grain is not null and r.narrow<>'{}'::jsonb
+      and not coalesce((select v.hidden from public.record_version v where v.record_id=r.id
+        order by v.version desc limit 1),true)) then
+    raise exception 'Hide live split records before rolling back budget splits'
+      using errcode='55000',constraint='record_budget_splits_down';
+  end if;
+end $$;
+--> statement-breakpoint
+create or replace function public.record_target_check() returns trigger
+language plpgsql set search_path=pg_catalog,public as $$
+declare
+  declared public.record_type;
+  problem jsonb;
+  unit interval;
+  period_start date;
+  closed_before date=pg_catalog.date_trunc('month',pg_catalog.clock_timestamp() at time zone 'UTC')::date;
+  holder public.record;
+begin
+  select * into declared from public.record_type t where t.name=new.type;
+  if not found then
+    problem=pg_catalog.jsonb_build_object('code','records.type_unknown','field',null,'value',new.type,
+      'rule','a record type the project declares');
+  elsif declared.retired_at is not null then
+    problem=pg_catalog.jsonb_build_object('code','records.type_retired','field',null,'value',new.type,
+      'rule','a record type the project declares');
+  elsif declared.key is not null then
+    if new.entity_key is null or new.entity_key='' or new.attach_metric is not null or new.attach_from is not null
+      or new.attach_to is not null or new.attach_grain is not null or new.narrow<>'{}'::jsonb then
+      problem=pg_catalog.jsonb_build_object('code','records.target_invalid','field','entity_key','value',new.entity_key,
+        'rule','a key of '||declared.entity||' and no attachment');
+    end if;
+  elsif new.entity_key is not null or new.attach_metric is null or new.attach_from is null then
+    problem=pg_catalog.jsonb_build_object('code','records.target_invalid','field','attach_metric','value',new.attach_metric,
+      'rule','a metric and a date, and no entity key');
+  elsif pg_catalog.jsonb_typeof(declared.attach->'metrics')='array' and not exists(
+    select from pg_catalog.jsonb_array_elements(declared.attach->'metrics') as m(v) where m.v->>'metric'=new.attach_metric) then
+    problem=pg_catalog.jsonb_build_object('code','records.target_invalid','field','attach_metric','value',new.attach_metric,
+      'rule','one of '||(select pg_catalog.string_agg(m.v->>'metric',', ') from pg_catalog.jsonb_array_elements(declared.attach->'metrics') as m(v)));
+  elsif declared.attach->>'date' is distinct from 'period' and new.attach_grain is not null then
+    problem=pg_catalog.jsonb_build_object('code','records.target_invalid','field','attach_grain','value',new.attach_grain,
+      'rule','no grain: the type attaches to '||coalesce(declared.attach->>'date','a date'));
+  elsif declared.attach->>'date'='point' and new.attach_to is not null then
+    problem=pg_catalog.jsonb_build_object('code','records.target_invalid','field','attach_to','value',new.attach_to,
+      'rule','no end date: the type attaches to one date');
+  elsif declared.attach->>'date'='range' and (new.attach_to is null or new.attach_to<new.attach_from) then
+    problem=pg_catalog.jsonb_build_object('code','records.target_invalid','field','attach_to','value',new.attach_to,
+      'rule','an end date on or after attach_from');
+  elsif declared.attach->>'date'='period' and (new.attach_grain is null or not coalesce(
+      coalesce(declared.attach->'grains','["day","week","month","quarter","year"]'::jsonb) ? new.attach_grain,false)) then
+    problem=pg_catalog.jsonb_build_object('code','records.target_invalid','field','attach_grain','value',new.attach_grain,
+      'rule','one of '||(select pg_catalog.string_agg(g.v,', ') from pg_catalog.jsonb_array_elements_text(
+        coalesce(declared.attach->'grains','["day","week","month","quarter","year"]'::jsonb)) as g(v)));
+  elsif declared.attach->>'date'='period' and new.narrow<>'{}'::jsonb then
+    problem=pg_catalog.jsonb_build_object('code','records.target_invalid','field','narrow','value',new.narrow,
+      'rule','no dimension: a period record covers the whole metric');
+  elsif declared.attach->>'date' is distinct from 'period' and exists(select from pg_catalog.jsonb_each(new.narrow) n
+    where not coalesce(declared.attach->'narrow_by' ? n.key,false) or pg_catalog.jsonb_typeof(n.value)<>'string') then
+    problem=pg_catalog.jsonb_build_object('code','records.target_invalid','field','narrow','value',new.narrow,
+      'rule','text values for '||coalesce((select pg_catalog.string_agg(d.v,', ')
+        from pg_catalog.jsonb_array_elements_text(declared.attach->'narrow_by') as d(v)),'no dimension'));
+  end if;
+  if problem is null and declared.attach->>'date'='period' then
+    unit=case new.attach_grain when 'day' then interval '1 day' when 'week' then interval '1 week'
+      when 'month' then interval '1 month' when 'quarter' then interval '3 months' else interval '1 year' end;
+    period_start=pg_catalog.date_trunc(new.attach_grain,new.attach_from::timestamp)::date;
+    if new.attach_from<>period_start then
+      problem=pg_catalog.jsonb_build_object('code','records.target_invalid','field','attach_from','value',new.attach_from,
+        'rule','the first day of a '||new.attach_grain||case new.attach_grain when 'day' then ''
+          when 'week' then ', a Monday' when 'month' then ', the 1st' when 'quarter' then ', 1 Jan, 1 Apr, 1 Jul or 1 Oct'
+          else ', 1 Jan' end||': '||period_start);
+    elsif new.attach_to is distinct from (period_start+unit)::date-1 then
+      problem=pg_catalog.jsonb_build_object('code','records.target_invalid','field','attach_to','value',new.attach_to,
+        'rule','the last day of the '||new.attach_grain||' from '||new.attach_from||': '||((period_start+unit)::date-1));
+    elsif new.attach_from<closed_before then
+      problem=pg_catalog.jsonb_build_object('code','records.period_closed','field','attach_from','value',closed_before,
+        'rule','a period starting on or after '||closed_before||', the first day of the current month');
+    elsif pg_catalog.current_setting('transaction_isolation')<>'read committed' then
+      -- The lookup below must see every committed period, which a snapshot
+      -- older than the lock hides. SERIALIZABLE does not fail an overlapping
+      -- pair against an autocommit writer, so only READ COMMITTED is allowed.
+      raise exception 'Period records are written under READ COMMITTED'
+        using errcode='25000',constraint='record_period_isolation';
+    else
+      -- One writer at a time per type and metric, so two creates cannot both
+      -- find the period free.
+      perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(pg_catalog.jsonb_build_array('record_period',new.type,new.attach_metric)::text,0));
+      select r.* into holder from public.record r
+        where r.type=new.type and r.attach_metric=new.attach_metric
+          and r.attach_from<=new.attach_to and r.attach_to>=new.attach_from
+          and not coalesce((select v.hidden from public.record_version v where v.record_id=r.id
+            order by v.version desc limit 1),true)
+        order by r.attach_from,r.id limit 1;
+      if found and holder.attach_grain=new.attach_grain and holder.attach_from=new.attach_from then
+        problem=pg_catalog.jsonb_build_object('code','records.period_taken','field','attach_from','value',holder.id,
+          'rule','one '||new.type||' record per metric and period: record '||holder.id||' holds the '
+            ||new.attach_grain||' from '||new.attach_from);
+      elsif found then
+        problem=pg_catalog.jsonb_build_object('code','records.period_overlaps','field','attach_from','value',holder.id,
+          'rule','no '||new.type||' periods that overlap: record '||holder.id||' holds the '
+            ||holder.attach_grain||' from '||holder.attach_from||' to '||holder.attach_to);
+      end if;
+    end if;
+  end if;
+  if problem is not null then perform public.record_refuse(problem); end if;
+  return new;
+end $$;
+revoke all on function public.record_target_check() from public;
+--> statement-breakpoint
+create or replace function public.record_apply_unchecked(principal_kind text,principal_id text,principal_roles text[],channel text,
+  client text,credential_kind text,credential_id text,request uuid,decision text,operation text,type_name text,
+  target_id uuid,target jsonb,fields jsonb,decision_inputs jsonb default null)
+returns jsonb
+language plpgsql security definer set search_path=pg_catalog,public as $$
+declare
+  declared public.record_type;
+  existing public.record;
+  latest public.record_version;
+  next_version integer=1;
+  session_ref text=case when credential_kind='session' then credential_id end;
+  decided jsonb=case when decision_inputs is null then '{}'::jsonb
+    else pg_catalog.jsonb_build_object('authorization',decision_inputs) end;
+begin
+  if not coalesce((principal_kind='service_account' and principal_id='alerts' and channel='alert_check'
+      and principal_roles=array['alerts'] and credential_kind='alert_check' and credential_id=request::text and operation='create'
+      and exists(select from public.record_type where name=type_name and attach is not null)
+      and fields->>'status'='open' and exists(select from public.alert_check c where c.id=request and c.status='pending'))
+    or (principal_kind='person' and credential_kind='session'
+      and exists(select from public.session s join public."user" u on u.id=s.user_id
+        where s.id=credential_id and u.id=principal_id and s.expires_at>pg_catalog.clock_timestamp() and not u.banned)
+      and not exists(select from public.access_impersonation where target_session_id=credential_id))
+    or (principal_kind='service_account' and principal_id<>'alerts' and credential_kind='api_key'
+      and exists(select from public.service_account_api_key k where k.id::text=credential_id
+        and k.account=principal_id and k.revoked_at is null and k.expires_at>pg_catalog.clock_timestamp()))
+    or (principal_kind='service_account' and principal_id<>'alerts' and credential_kind='key_pair'
+      and exists(select from public.service_account_key k where k.client_id='sa:'||principal_id
+        and k.kid=credential_id and k.revoked_at is null)),false) then
+    raise exception 'Live credential required' using errcode='42501',constraint='record_principal_check';
+  end if;
+  if decision_inputs is not null and pg_catalog.jsonb_typeof(decision_inputs)<>'object' then
+    raise exception 'Decision inputs are an object' using errcode='22023';
+  end if;
+  if decision='deny' then
+    insert into public.audit_event(principal_kind,principal_id,roles,via,client_id,session_id,request_id,action,
+      resource_kind,resource_id,decision,status,after)
+    values(principal_kind,principal_id,coalesce(principal_roles,'{}'),channel,client,session_ref,request,
+      'record_'||operation,'record_type',type_name,'deny','forbidden',pg_catalog.jsonb_build_object('record_id',target_id)||decided);
+    return null;
+  elsif decision is distinct from 'allow' then
+    raise exception 'Unknown record decision' using errcode='22023';
+  end if;
+  select * into declared from public.record_type t where t.name=type_name;
+  if operation='create' then
+    existing.id=pg_catalog.gen_random_uuid();
+    existing.entity_key=target->>'entity_key';
+    existing.attach_metric=target->>'attach_metric';
+    existing.attach_from=(target->>'attach_from')::date;
+    existing.attach_to=(target->>'attach_to')::date;
+    existing.attach_grain=target->>'attach_grain';
+    existing.narrow=coalesce(target->'narrow','{}'::jsonb);
+  elsif operation in ('edit','hide') then
+    select * into existing from public.record r where r.id=target_id and r.type=type_name for update;
+    if found then
+      select * into latest from public.record_version v where v.record_id=existing.id order by v.version desc limit 1;
+    end if;
+    if not found or latest.hidden then
+      perform public.record_refuse(pg_catalog.jsonb_build_object('code','records.record_unknown','field','id',
+        'value',target_id,'rule','the id of a shown record of '||type_name));
+    end if;
+    if declared.edit='none' then
+      perform public.record_refuse(pg_catalog.jsonb_build_object('code','records.edit_none','field','id',
+        'value',target_id,'rule',type_name||' records do not change after they are written'));
+    elsif declared.edit='own' and (existing.created_by<>principal_id or existing.created_by_kind<>principal_kind) then
+      perform public.record_refuse(pg_catalog.jsonb_build_object('code','records.edit_own','field','id',
+        'value',target_id,'rule','only the author of a '||type_name||' record changes it'));
+    end if;
+    next_version=latest.version+1;
+    if operation='hide' then fields=latest.fields; end if;
+  else
+    raise exception 'Unknown record operation' using errcode='22023';
+  end if;
+  -- An owner-edited type is decided on its metric's tags. Without the inputs
+  -- for this record's metric, and at least one owner or admin role the
+  -- principal holds, nothing shows what the allow rested on.
+  if declared.edit='owner' and (pg_catalog.jsonb_typeof(decision_inputs->'metric_tags') is distinct from 'array'
+      or pg_catalog.jsonb_typeof(decision_inputs->'owners_from') is distinct from 'array'
+      or pg_catalog.jsonb_typeof(decision_inputs->'matched_roles') is distinct from 'array'
+      or decision_inputs->>'metric' is distinct from existing.attach_metric
+      or pg_catalog.jsonb_array_length(decision_inputs->'matched_roles')=0
+      or exists(select from pg_catalog.jsonb_array_elements(decision_inputs->'matched_roles') as m(v)
+        where pg_catalog.jsonb_typeof(m.v)<>'string' or not (m.v#>>'{}')=any(coalesce(principal_roles,'{}')))) then
+    raise exception 'Owner decision inputs required' using errcode='42501',constraint='record_owner_decision';
+  end if;
+  insert into public.audit_event(principal_kind,principal_id,roles,via,client_id,session_id,request_id,action,
+    resource_kind,resource_id,decision,status,metrics,after)
+  values(principal_kind,principal_id,coalesce(principal_roles,'{}'),channel,client,session_ref,request,
+    'record_'||operation,'record',existing.id::text,'allow','ok',
+    case when existing.attach_metric is not null then array[existing.attach_metric] end,
+    pg_catalog.jsonb_build_object('type',type_name,'record_id',existing.id,'version',next_version,
+      'entity_key',existing.entity_key,'attach_metric',existing.attach_metric,'attach_from',existing.attach_from,
+      'attach_to',existing.attach_to,'narrow',existing.narrow)
+      ||case when existing.attach_grain is null then '{}'::jsonb
+        else pg_catalog.jsonb_build_object('attach_grain',existing.attach_grain) end
+      ||decided);
+  if operation='create' then
+    insert into public.record(id,type,entity_key,attach_metric,attach_from,attach_to,attach_grain,narrow,created_by,created_by_kind)
+    values(existing.id,type_name,existing.entity_key,existing.attach_metric,existing.attach_from,existing.attach_to,
+      existing.attach_grain,existing.narrow,principal_id,principal_kind);
+  end if;
+  insert into public.record_version(record_id,version,fields,hidden,author)
+  values(existing.id,next_version,fields,operation='hide',principal_id);
+  return pg_catalog.jsonb_build_object('id',existing.id,'version',next_version);
+end $$;
+revoke all on function public.record_apply_unchecked(text,text,text[],text,text,text,text,uuid,text,text,text,uuid,jsonb,jsonb,jsonb) from public;
+--> statement-breakpoint
+drop view public.record_published;
+-- The owner executes the view's table reads. jobs_rw receives no record
+-- table grant, and a hidden latest version must never reveal an older one.
+create view public.record_published with (security_barrier = true) as
+select
+    r.id,
+    r.type,
+    r.entity_key,
+    coalesce((
+        select pg_catalog.jsonb_object_agg(f.key, f.value)
+        from pg_catalog.jsonb_each(v.fields) f
+        where exists (
+            select from pg_catalog.jsonb_array_elements(t.fields) declared
+            where declared->>'name' = f.key
+        )
+    ), '{}'::jsonb) as fields,
+    v.author,
+    r.created_at,
+    v.at as updated_at
+from public.record r
+join public.record_type t on t.name = r.type
+join lateral (
+    select version.fields, version.author, version.at, version.hidden
+    from public.record_version version
+    where version.record_id = r.id
+    order by version.version desc
+    limit 1
+) v on true
+where t.publish and t.retired_at is null and not v.hidden;
+--> statement-breakpoint
+revoke all on public.record_published from public, api_rw, jobs_rw, backup_reader;
+grant select on public.record_published to jobs_rw;

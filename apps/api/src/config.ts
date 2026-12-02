@@ -1,0 +1,489 @@
+import { ANONYMOUS_ANSWER_BYTES } from "./http/anonymous-refusals.js";
+import { readDatabaseUrl } from "./database-url.js";
+import { loadAnonymous, type AnonymousAccess } from "./access/anonymous.js";
+import { isIPv4 } from "node:net";
+import { isAbsolute } from "node:path";
+import { findInvalidTrustedProxies } from "@better-auth/core/utils/ip";
+import {
+  loadDatabaseProjectAccess,
+  type ProjectAccess,
+} from "./access/project-access.js";
+import type { SignInProviders } from "./auth/providers.js";
+import {
+  readSearchSettings,
+  type SearchSettings,
+} from "./embedding/settings.js";
+import { LOG_LEVELS, type LogLevel } from "./log.js";
+
+export { readDatabaseUrl };
+
+export type Config = {
+  /** The api's own role, api_rw. */
+  anonymous: AnonymousAccess | null;
+  anonymousDiskPath: string;
+  anonymousReadBudget: ReturnType<typeof readAnonymousReadBudget>;
+  databaseUrl: string;
+  victoriaMetricsUrl: URL | null;
+  /** MB_EXTERNAL_CHECK_URL, baked from stack.yml: shown by the doctor, never fetched. */
+  externalCheckUrl: string | null;
+  publicBaseUrl: URL;
+  gitSha: string;
+  logLevel: LogLevel;
+  port: number;
+  docsDir: string | undefined;
+  /** Signs Better Auth's cookies and tokens. */
+  authSecret: string;
+  /** Whether POST /api/auth/dev/sign-in exists (readDevSignIn). */
+  devSignIn: boolean;
+  /** NODE_ENV is development or test: plain http to a loopback identity provider is allowed. */
+  developing: boolean;
+  /**
+   * The reverse proxy's addresses, whose X-Forwarded-For entries name the
+   * client. Empty: no forwarded header is trusted.
+   */
+  trustedProxies: string[];
+  /** PROJECT_ROOT: the project's files in the image, where access/ and catalog/ are. */
+  projectRoot: string;
+  /** <PROJECT_ROOT>/access/*.yml, read once: a deploy restarts the api. */
+  access: ProjectAccess;
+  signInProviders: SignInProviders;
+  search: SearchSettings | null;
+};
+
+type Environment = Record<string, string | undefined>;
+
+/**
+ * Reads the environment once, at start. A missing or malformed variable stops
+ * start-up with an error that names it, rather than surfacing later as a
+ * failed request.
+ */
+export function loadConfig(
+  environment: Environment,
+  readAccess = loadDatabaseProjectAccess,
+): Config {
+  refuseBetterAuthVariables(environment);
+  const publicBaseUrl = readPublicBaseUrl(environment);
+  const trustedProxies = readTrustedProxies(environment);
+  const access = readAccess(required(environment, "PROJECT_ROOT"));
+  refuseSourceRangesWithoutProxy(access, trustedProxies);
+  const anonymous = loadAnonymous(
+    required(environment, "PROJECT_ROOT"),
+    environment.ALLOW_ANONYMOUS_ACCESS,
+  );
+  if (anonymous !== null && environment.MB_SEARCH_PROVIDER)
+    throw new Error(
+      "ALLOW_ANONYMOUS_ACCESS=1 forbids MB_SEARCH_PROVIDER; refusing to start",
+    );
+  return {
+    anonymous,
+    anonymousReadBudget: readAnonymousReadBudget(environment),
+    anonymousDiskPath: readAnonymousDiskPath(environment, publicBaseUrl),
+    databaseUrl: readDatabaseUrl(environment, "DATABASE_URL"),
+    victoriaMetricsUrl: readVictoriaMetricsUrl(environment),
+    externalCheckUrl: readExternalCheckUrl(environment),
+    publicBaseUrl,
+    gitSha: readGitSha(environment),
+    logLevel: readLogLevel(environment),
+    port: readPort(environment),
+    docsDir: environment.DOCS_DIR || undefined,
+    authSecret: readAuthSecret(environment),
+    devSignIn: readDevSignIn(environment, publicBaseUrl),
+    developing: ["development", "test"].includes(environment.NODE_ENV ?? ""),
+    trustedProxies,
+    projectRoot: required(environment, "PROJECT_ROOT"),
+    access: { assignments: [], serviceAccounts: access.serviceAccounts },
+    signInProviders: readSignInProviders(environment),
+    search: readSearchSettings(environment),
+  };
+}
+
+/**
+ * A service account's source_cidrs are checked against the address
+ * TRUSTED_PROXIES lets the api read from X-Forwarded-For. With none named no
+ * address can be read, and the account would be refused every request.
+ */
+function refuseSourceRangesWithoutProxy(
+  access: ProjectAccess,
+  trustedProxies: readonly string[],
+): void {
+  if (trustedProxies.length > 0) return;
+  for (const [name, { source_cidrs }] of access.serviceAccounts)
+    if (source_cidrs !== undefined)
+      throw new Error(
+        `access/service_accounts.yml: ${name} sets source_cidrs, but TRUSTED_PROXIES is empty, so the api cannot see a client's address: name the reverse proxy in TRUSTED_PROXIES, or remove source_cidrs`,
+      );
+}
+
+/**
+ * Each provider is on when its client id and secret are both set, and off
+ * when neither is; one without the other is a mistake, not a choice.
+ */
+function readSignInProviders(environment: Environment): SignInProviders {
+  const google = readClient(
+    environment.GOOGLE_CLIENT_ID,
+    environment.GOOGLE_CLIENT_SECRET,
+    "GOOGLE",
+  );
+  const microsoft = readClient(
+    environment.MICROSOFT_CLIENT_ID,
+    environment.MICROSOFT_CLIENT_SECRET,
+    "MICROSOFT",
+  );
+  const oidc = readClient(
+    environment.OIDC_CLIENT_ID,
+    environment.OIDC_CLIENT_SECRET,
+    "OIDC",
+  );
+  return {
+    ...(google && { google }),
+    ...(microsoft && {
+      microsoft: { ...microsoft, tenantId: readTenantId(environment) },
+    }),
+    ...(oidc && {
+      oidc: {
+        ...oidc,
+        id: readOidcProviderId(environment),
+        issuer: readOidcIssuer(environment),
+      },
+    }),
+  };
+}
+
+function readClient(
+  clientId = "",
+  clientSecret = "",
+  prefix: string,
+): { clientId: string; clientSecret: string } | undefined {
+  if (clientId === "" && clientSecret === "") return undefined;
+  const [set, unset] = clientId === "" ? ["SECRET", "ID"] : ["ID", "SECRET"];
+  if (clientId === "" || clientSecret === "")
+    throw new Error(
+      `${prefix}_CLIENT_${unset} is not set, though ${prefix}_CLIENT_${set} is: the provider needs both`,
+    );
+  return { clientId, clientSecret };
+}
+
+/**
+ * One organisation's tenant, as the GUID its tokens carry in tid. Never
+ * common or organizations: any tenant's admin can give an account any email.
+ */
+function readTenantId(environment: Environment): string {
+  const value = required(environment, "MICROSOFT_TENANT_ID").toLowerCase();
+  if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(value))
+    throw new Error(
+      "MICROSOFT_TENANT_ID must be the organisation's tenant id, a GUID; common and organizations would let any tenant sign in",
+    );
+  return value;
+}
+
+/** The name rules use in provider:, distinct from the providers the api has itself. */
+function readOidcProviderId(environment: Environment): string {
+  const value = required(environment, "OIDC_PROVIDER_ID");
+  if (
+    !/^[a-z][a-z0-9-]{0,31}$/.test(value) ||
+    ["google", "microsoft", "dev"].includes(value)
+  )
+    throw new Error(
+      "OIDC_PROVIDER_ID must be a lowercase name like okta, and not google, microsoft or dev",
+    );
+  return value;
+}
+
+/** Plain http only for a loopback issuer: its keys and tokens travel this way. */
+function readOidcIssuer(environment: Environment): URL {
+  const url = readUrl(environment, "OIDC_ISSUER", ["https:", "http:"]);
+  if (url.protocol === "http:" && !isLoopback(url))
+    throw new Error(
+      "OIDC_ISSUER must be https://, unless its host is loopback",
+    );
+  return url;
+}
+
+/**
+ * Better Auth reads BETTER_AUTH_SECRET, BETTER_AUTH_URL and others straight
+ * from the environment, over or beside what createAuth passes. None may be
+ * set, so this file stays the one place the api is configured.
+ */
+function refuseBetterAuthVariables(environment: Environment): void {
+  const set = Object.keys(environment).filter(
+    (name) =>
+      name.startsWith("BETTER_AUTH_") && environment[name] !== undefined,
+  );
+  if (set.length > 0)
+    throw new Error(
+      `${set.join(", ")} must not be set: the api configures Better Auth itself`,
+    );
+}
+
+/** Plain http only for a loopback address in production: cookies are Secure on https alone. */
+function readPublicBaseUrl(environment: Environment): URL {
+  const url = readUrl(environment, "PUBLIC_BASE_URL", ["http:", "https:"]);
+  // Tokens are issued for <PUBLIC_BASE_URL>/api/mcp, and the MCP plugin
+  // accepts that resource only over https or on a loopback host.
+  if (url.protocol !== "https:" && !isLoopback(url))
+    throw new Error(
+      "PUBLIC_BASE_URL must be https://, unless its host is loopback: OAuth tokens are issued for the audience it names",
+    );
+  return url;
+}
+
+export function isLoopback(url: URL): boolean {
+  return (
+    url.hostname === "localhost" ||
+    url.hostname === "[::1]" ||
+    (isIPv4(url.hostname) && url.hostname.startsWith("127."))
+  );
+}
+
+function readAnonymousDiskPath(
+  environment: Environment,
+  publicBaseUrl: URL,
+): string {
+  const path = environment.ANONYMOUS_DISK_PATH ?? "/";
+  if (
+    path !== "/" &&
+    (!isAbsolute(path) ||
+      !isLoopback(publicBaseUrl) ||
+      !["development", "test"].includes(environment.NODE_ENV ?? ""))
+  )
+    throw new Error(
+      "ANONYMOUS_DISK_PATH must be /, or an absolute path in development or test with a loopback PUBLIC_BASE_URL",
+    );
+  return path;
+}
+
+/** Cerbos's address on the internal app network. */
+export function readCerbosUrl(environment: Environment): URL {
+  return readUrl(environment, "CERBOS_URL", ["http:", "https:"]);
+}
+
+/** anfra's address on the internal query network. */
+export function readAnfraUrl(environment: Environment): URL {
+  return readUrl(environment, "ANFRA_URL", ["http:", "https:"]);
+}
+
+/**
+ * SPA_DIR: the folder apps/web built, which the api serves. Set by the image
+ * to its root-owned copy, and by whoever starts the api from source.
+ */
+export function readSpaDir(environment: Environment): string {
+  return required(environment, "SPA_DIR");
+}
+
+/** PROJECT_ROOT: the project's files in the image, where access/ and catalog/ are. */
+export function readProjectRoot(environment: Environment): string {
+  return required(environment, "PROJECT_ROOT");
+}
+
+function required(environment: Environment, name: string): string {
+  const value = environment[name];
+  if (value === undefined || value === "")
+    throw new Error(`${name} is not set`);
+  return value;
+}
+
+function readUrl(
+  environment: Environment,
+  name: string,
+  protocols: readonly string[],
+): URL {
+  const value = required(environment, name);
+  if (!URL.canParse(value)) throw new Error(`${name} is not a URL`);
+  const url = new URL(value);
+  if (!protocols.includes(url.protocol)) {
+    throw new Error(
+      `${name} must be a ${protocols.map((protocol) => `${protocol}//`).join(" or ")} URL`,
+    );
+  }
+  return url;
+}
+
+function readGitSha(environment: Environment): string {
+  const value = required(environment, "GIT_SHA");
+  if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(value))
+    throw new Error(
+      "GIT_SHA must be a commit sha, 40 or 64 lowercase hex digits",
+    );
+  return value;
+}
+
+function readLogLevel(environment: Environment): LogLevel {
+  const value = required(environment, "LOG_LEVEL");
+  const level = LOG_LEVELS.find((candidate) => candidate === value);
+  if (level === undefined)
+    throw new Error(`LOG_LEVEL must be one of ${LOG_LEVELS.join(", ")}`);
+  return level;
+}
+
+function readPort(environment: Environment): number {
+  const value = environment.PORT;
+  if (value === undefined || value === "") return 3000;
+  const port = Number(value);
+  if (!/^\d+$/.test(value) || port < 1 || port > 65535)
+    throw new Error("PORT must be a whole number from 1 to 65535");
+  return port;
+}
+
+function readAuthSecret(environment: Environment): string {
+  const value = required(environment, "AUTH_SECRET");
+  if (decodedBytes(value) < 32)
+    throw new Error(
+      "AUTH_SECRET must be at least 32 random bytes, as hex or base64url (openssl rand -hex 32)",
+    );
+  return value;
+}
+
+/** How many bytes a hex or base64url string holds; 0 for anything else. */
+function decodedBytes(value: string): number {
+  if (/^(?:[0-9a-f]{2})+$/i.test(value)) return value.length / 2;
+  if (/^[A-Za-z0-9_-]+$/.test(value))
+    return Buffer.from(value, "base64url").length;
+  return 0;
+}
+
+/**
+ * The dev sign-in has three locks, and any one shuts it: NODE_ENV must be
+ * development or test, ALLOW_DEV_SIGN_IN must be 1, and PUBLIC_BASE_URL must
+ * be a loopback address. The api image sets NODE_ENV=production, so the flag
+ * copied into production opens nothing, and neither does a public host.
+ */
+function readDevSignIn(environment: Environment, publicBaseUrl: URL): boolean {
+  const flag = environment.ALLOW_DEV_SIGN_IN;
+  if (flag !== undefined && !["", "0", "1"].includes(flag))
+    throw new Error("ALLOW_DEV_SIGN_IN must be 1, 0 or unset");
+  const mode = environment.NODE_ENV;
+  return (
+    flag === "1" &&
+    (mode === "development" || mode === "test") &&
+    isLoopback(publicBaseUrl)
+  );
+}
+
+/**
+ * Required in production: with no proxy named, no client has an address of
+ * its own, so every one shares a rate-limit bucket, and one can lock out all.
+ */
+function readTrustedProxies(environment: Environment): string[] {
+  const value = environment.TRUSTED_PROXIES;
+  if (value === undefined || value.trim() === "") {
+    if (environment.NODE_ENV === "production")
+      throw new Error(
+        "TRUSTED_PROXIES is not set: in production it must name the reverse proxy's address",
+      );
+    return [];
+  }
+  const entries = value.split(",").map((entry) => entry.trim());
+  for (const entry of entries) {
+    // Better Auth's own parser, so no entry passes here that it then drops.
+    if (findInvalidTrustedProxies([entry]).length > 0)
+      throw new Error(
+        `TRUSTED_PROXIES must be IP addresses or CIDR ranges, separated by commas: ${entry} is neither`,
+      );
+    if (
+      entry.includes("/") &&
+      Number(entry.slice(entry.lastIndexOf("/") + 1)) === 0
+    )
+      throw new Error(
+        `TRUSTED_PROXIES must not trust every address: ${entry} would believe any client's X-Forwarded-For`,
+      );
+  }
+  return entries;
+}
+
+// One process serves the demo. These limits are admission controls, before any data work.
+export const ANONYMOUS_LIMITS = {
+  requests: 120,
+  // One goals read of the sample plan takes 7 (one per dataset); 180 leaves
+  // room for a full browse per address per minute.
+  queries: 180,
+  csv: 5,
+  failures: 600,
+  credentialWaiting: 20,
+  windowMs: 60_000,
+  entries: 10_000,
+  concurrent: 4,
+  // Guards against one address holding every slot, not ordinary browsing: a
+  // page's two page reads and one quick catalog read fit, and one slot is
+  // always left for another address. Requests beyond it wait like any other.
+  slotsPerAddress: 3,
+  bodies: 16,
+  bodiesPerAddress: 2,
+  mcpBatch: 4,
+  waiting: 20,
+  reservedWaiting: 4,
+  quietRequests: 20,
+  waitMs: 2_000,
+  deadlineMs: 5_000,
+  answerBytes: ANONYMOUS_ANSWER_BYTES,
+  csvBytes: 1024 * 1024,
+  csvStreams: 4,
+  csvMs: 30_000,
+  resultBytes: 64 * 1024 * 1024,
+  resultSeconds: 3_600,
+  minimumFreeRatio: 0.15,
+  diskIntervalMs: 30_000,
+};
+export function readAnonymousReadBudget(environment: Environment) {
+  function limit(name: string, fallback: number, maximum: number) {
+    const value = environment[name];
+    if (value === undefined) return fallback;
+    if (!/^[1-9][0-9]*$/u.test(value) || Number(value) > maximum)
+      throw new Error(
+        `${name} must be an integer from 1 to ${String(maximum)}`,
+      );
+    return Number(value);
+  }
+  return {
+    bodiesPerAddress: limit(
+      "MB_DEMO_PAGE_READS",
+      ANONYMOUS_LIMITS.bodiesPerAddress,
+      // A tab never sends more page reads than its address may run at once.
+      ANONYMOUS_LIMITS.slotsPerAddress,
+    ),
+    requests: limit(
+      "MB_DEMO_REQUESTS_PER_MINUTE",
+      ANONYMOUS_LIMITS.requests,
+      600,
+    ),
+    queries: limit("MB_DEMO_QUERIES_PER_MINUTE", ANONYMOUS_LIMITS.queries, 300),
+  };
+}
+export const HTTP_TIMEOUTS = {
+  headersTimeout: 5_000,
+  requestTimeout: 10_000,
+  keepAliveTimeout: 1_000,
+  connectionsCheckingInterval: 1_000,
+};
+/** Same ASCII URL rule as stack.schema.json; never parse or fetch this public value. */
+export function readExternalCheckUrl(environment: Environment): string | null {
+  const raw = environment.MB_EXTERNAL_CHECK_URL;
+  if (!raw) return null;
+  const literal =
+    /^https:\/\/[A-Za-z0-9.-]+(?::0*(?:[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?(?:\/(?:[A-Za-z0-9._~!$&'()*+,;=:@\/-]|%[A-Fa-f0-9]{2})*)?(?![\s\S])/;
+  if (raw.length > 2048 || !literal.test(raw))
+    throw new Error(
+      "MB_EXTERNAL_CHECK_URL must be an https status-page URL without credentials, query or fragment",
+    );
+  return raw;
+}
+
+export function readVictoriaMetricsUrl(environment: Environment): URL | null {
+  const raw = environment.VICTORIAMETRICS_URL;
+  if (!raw) return null;
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new Error("VICTORIAMETRICS_URL must be an HTTP(S) origin");
+  }
+  if (
+    !["http:", "https:"].includes(url.protocol) ||
+    url.username ||
+    url.password ||
+    url.pathname !== "/" ||
+    url.search ||
+    url.hash
+  )
+    throw new Error("VICTORIAMETRICS_URL must be an HTTP(S) origin");
+  return url;
+}

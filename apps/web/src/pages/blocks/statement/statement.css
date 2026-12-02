@@ -1,0 +1,28 @@
+@page statement-a4 {
+  size: A4;
+  margin: 16mm;
+}
+@page statement-letter {
+  size: letter;
+  margin: 16mm;
+}
+@media print {
+  body:has([data-statement-size="a4"]) {
+    page: statement-a4;
+  }
+  body:has([data-statement-size="letter"]) {
+    page: statement-letter;
+  }
+  main {
+    min-height: auto;
+  }
+  main > .block-stack > section {
+    break-inside: avoid;
+  }
+  body:has([data-statement-size]) main > .block-stack > section + section {
+    break-before: page;
+  }
+  .statement {
+    break-after: avoid;
+  }
+}

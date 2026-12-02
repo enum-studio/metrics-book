@@ -1,0 +1,54 @@
+/** Where the brand is served, and the one content type of each file. */
+export const BRAND_PREFIX = "/brand/";
+
+const SVG = "image/svg+xml";
+const PNG = "image/png";
+export const CSS = "text/css; charset=utf-8";
+
+/**
+ * The only files the api serves from the brand folder, each with the type it
+ * is sent as. A request path is never joined onto a folder and a type is never
+ * sniffed: a request is matched against these names, so a file that is not
+ * named here is not served, whatever is planted next to the real ones.
+ */
+export const BRAND_FILE_TYPES: Readonly<Record<string, string>> = {
+  "brand.json": "application/json; charset=utf-8",
+  "palette.css": CSS,
+  "look.css": CSS,
+  "favicon.svg": SVG,
+  "favicon.ico": "image/vnd.microsoft.icon",
+  "apple-touch-icon.png": PNG,
+  "icon-192.png": PNG,
+  "icon-512.png": PNG,
+  "icon-maskable-512.png": PNG,
+  "social.png": PNG,
+  ...Object.fromEntries(
+    ["logo", "logo-dark", "mark", "mark-dark"].flatMap((role) => [
+      [`${role}.svg`, SVG],
+      [`${role}.png`, PNG],
+    ]),
+  ),
+};
+
+/**
+ * The core's own stylesheet for the access pages (access-css.ts), served beside
+ * the brand's files. It is not in the map above on purpose: the loader opens
+ * only the map's names, so a project's file of this name is never read, and
+ * brand.json cannot name it.
+ */
+export const ACCESS_STYLESHEET = "access.css";
+
+/** Each served path, written out, for the public-paths list. */
+export const BRAND_PATHS: readonly string[] = [
+  ...Object.keys(BRAND_FILE_TYPES),
+  ACCESS_STYLESHEET,
+].map((name) => `${BRAND_PREFIX}${name}`);
+
+export const FONT_TYPES: Readonly<Record<string, string>> = {
+  woff2: "font/woff2",
+  woff: "font/woff",
+  ttf: "font/ttf",
+  otf: "font/otf",
+};
+export const FONT_NAME =
+  /^[a-z0-9]+(?:-[a-z0-9]+)*-(?:[1-9]00|regular|bold)(?:-italic)?\.(woff2|woff|ttf|otf)$/;

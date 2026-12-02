@@ -1,0 +1,650 @@
+import { startCerbosPolicy } from "../../test/cerbos-policy.js";
+import { createAuthorizer } from "../access/authorize.js";
+import { randomUUID } from "node:crypto";
+import pg from "pg";
+import { afterAll, beforeAll, expect, it } from "vitest";
+import { z } from "zod";
+import {
+  BASE,
+  build,
+  pool,
+  migrator,
+  signIn,
+} from "../../test/service-account.js";
+import { roleUrl } from "../../test/database.js";
+import { datasetAttributes } from "../../test/project-catalog.js";
+import { logger } from "../../test/log-sink.js";
+import { createApp } from "../app.js";
+import { createAuditLog } from "../audit/audit-log.js";
+import { createCatalogService } from "./catalog.js";
+import { createTeamAlerts, teamAlertShape } from "./team-alerts.js";
+import { createAlertEditors } from "./alert-editors.js";
+import { createPersonalAlerts } from "./personal-alerts.js";
+import type { Principal } from "../access/principal.js";
+const policy = startCerbosPolicy({});
+const authorizer = createAuthorizer(policy.url);
+const auditPool = new pg.Pool({ connectionString: roleUrl("audit_writer") });
+const audit = createAuditLog(auditPool, pool);
+const datasets = {
+  names: () => ["team_sales"],
+  attributes: () => Promise.resolve(datasetAttributes(["domain:sales"])),
+};
+const catalog = createCatalogService({
+  commit: "test",
+  pool,
+  authorizer,
+  audit,
+  catalog: datasets,
+  reports: { visibleReportIds: () => Promise.resolve([]) },
+});
+const deps = { pool, audit, catalog, gitSha: "test", datasets, authorizer };
+const service = createTeamAlerts(deps);
+const editors = createAlertEditors({
+  pool,
+  authorizer,
+  baseUrl: new URL(BASE),
+});
+const built = build([]);
+const app = createApp({
+  pool,
+  auth: built.auth,
+  logger,
+  gitSha: "test",
+  teamAlerts: service,
+  alertEditors: editors,
+  personalAlerts: createPersonalAlerts({ ...deps, available: ["inbox"] }),
+});
+const people: Record<string, { cookie: string; principal: Principal }> = {};
+let id: string;
+let revision: string;
+const body = {
+  label: "Sales low",
+  metric: "team_sales.sales",
+  when: { below: 100 },
+  grain: "day",
+  severity: "warning",
+};
+async function request(
+  who: string,
+  method: string,
+  path: string,
+  body?: object,
+) {
+  const user = people[who];
+  if (!user) throw new Error("Missing fixture person");
+  if (method === "DELETE" && body && "revision" in body) {
+    path += `${path.includes("?") ? "&" : "?"}revision=${String(body.revision)}`;
+    body = undefined;
+  }
+  return app.request(`/api/v1${path}`, {
+    method,
+    headers: {
+      cookie: user.cookie,
+      origin: BASE,
+      "content-type": "application/json",
+    },
+    ...(body && { body: JSON.stringify(body) }),
+  });
+}
+beforeAll(async () => {
+  for (const [name, roles] of Object.entries({
+    admin: ["admin", "finance"],
+    editor: ["finance", "viewer"],
+    member: ["finance"],
+    outsider: ["viewer"],
+  })) {
+    const cookie = await signIn(built, roles);
+    const session = await built.auth.api.getSession({
+      headers: new Headers({ cookie }),
+    });
+    if (!session) throw new Error("Missing session");
+    people[name] = {
+      cookie,
+      principal: {
+        kind: "person",
+        id: session.user.id,
+        roles,
+        attributes: {},
+        via: "browser",
+        client_id: null,
+        connection: { kind: "session", id: session.session.id },
+      },
+    };
+  }
+  await migrator.query(
+    "insert into catalog_sync(git_sha,status,finished_at) values('test','passed',now())",
+  );
+  await migrator.query(`insert into catalog_node(id,kind,layer,name,dataset,datasets,attrs) values
+    ('dataset:team_sales','dataset','semantic','team_sales','team_sales','{team_sales}',jsonb_build_object('semantic_source_digest',repeat('a',64),'row_scoped',false,'tags',array['domain:sales'])),
+    ('metric:team_sales.sales','metric','semantic','sales','team_sales','{team_sales}','{"values":{"date":"orders.date","periods":["28d"],"period":"28d","compare":"none","grain":"day","breakdowns":{},"breakdown":"none"}}')`);
+  const response = await request("admin", "POST", "/curation/alert-editors", {
+    role: "finance",
+    revision: "0",
+    people: [people.editor?.principal.id],
+  });
+  expect(response.status, await response.clone().text()).toBe(200);
+});
+afterAll(async () => {
+  await auditPool.end();
+  policy.close();
+});
+it("lets an editor create a team rule, and audits the admin's explicit editor grant", async () => {
+  const response = await request(
+    "editor",
+    "POST",
+    "/teams/finance/alerts",
+    body,
+  );
+  expect(response.status, await response.clone().text()).toBe(200);
+  const result = z
+    .object({ applied: z.literal(true), alert: teamAlertShape })
+    .parse(await response.json());
+  id = result.alert.id;
+  revision = result.alert.revision;
+  expect(result.alert).toMatchObject({
+    team: "finance",
+    can_edit: true,
+    recipient_count: 3,
+    muted: false,
+  });
+  expect(
+    (
+      await pool.query(
+        "select action from audit_event where action='access_alert_editors_set' and resource_id='finance'",
+      )
+    ).rowCount,
+  ).toBe(1);
+});
+it("lists team alerts and editor names without changing the personal list", async () => {
+  const response = await request("member", "GET", "/me/alerts");
+  expect(response.status).toBe(200);
+  const listed = z
+    .object({
+      alerts: z.array(z.unknown()),
+      teams: z.array(z.object({ role: z.string(), can_edit: z.boolean() })),
+      team_alerts: z.array(teamAlertShape),
+    })
+    .parse(await response.json());
+  expect(listed.alerts).toEqual([]);
+  expect(listed.teams.find((t) => t.role === "finance")).toEqual({
+    role: "finance",
+    can_edit: false,
+  });
+  expect(
+    listed.team_alerts.map((a) => ({ id: a.id, can_edit: a.can_edit })),
+  ).toEqual([{ id, can_edit: false }]);
+  const outsider = await request("outsider", "GET", "/me/alerts");
+  expect(await outsider.json()).toMatchObject({ team_alerts: [] });
+});
+it("refuses every editor write to non-editors, including admins, with a named editor suggestion", async () => {
+  for (const who of ["member", "admin"])
+    for (const [method, path, value] of [
+      ["POST", "/teams/finance/alerts", body],
+      ["PATCH", `/teams/finance/alerts/${id}`, { revision, enabled: false }],
+      ["DELETE", `/teams/finance/alerts/${id}`, { revision }],
+    ] as const) {
+      const response = await request(who, method, path, value);
+      expect(response.status).toBe(403);
+      const refusal = z
+        .object({ error: z.string(), team: z.string(), suggestion: z.string() })
+        .parse(await response.json());
+      expect(refusal.error).toBe("alerts.not_team_editor");
+      expect(refusal.team).toBe("finance");
+      expect(refusal.suggestion).toContain("alert editors");
+    }
+});
+it("makes hidden history, writes and mutes indistinguishable from missing", async () => {
+  for (const [method, suffix, value] of [
+    ["GET", "/history", undefined],
+    ["PATCH", "", { revision, enabled: false }],
+    ["DELETE", "", { revision }],
+  ] as const) {
+    const hidden = await request(
+      "outsider",
+      method,
+      `/teams/finance/alerts/${id}${suffix}`,
+      value,
+    );
+    const missing = await request(
+      "outsider",
+      method,
+      `/teams/finance/alerts/${randomUUID()}${suffix}`,
+      value,
+    );
+    expect(hidden.status).toBe(404);
+    expect(await hidden.json()).toEqual(await missing.json());
+  }
+  const hidden = await request(
+    "outsider",
+    "PUT",
+    `/me/team-alerts/${id}/mute`,
+    { muted: true },
+  );
+  const missing = await request(
+    "outsider",
+    "PUT",
+    `/me/team-alerts/${randomUUID()}/mute`,
+    { muted: true },
+  );
+  expect(hidden.status).toBe(404);
+  expect(await hidden.json()).toEqual(await missing.json());
+});
+it("mutes only the caller and validates dry runs without saving rule, mute or history", async () => {
+  const before = (await pool.query("select count(*) from team_alert_change"))
+    .rows;
+  expect(
+    (
+      await request(
+        "editor",
+        "PATCH",
+        `/teams/finance/alerts/${id}?dry_run=true`,
+        { revision, label: "Preview" },
+      )
+    ).status,
+  ).toBe(200);
+  expect(
+    (
+      await request(
+        "member",
+        "PUT",
+        `/me/team-alerts/${id}/mute?dry_run=true`,
+        { muted: true },
+      )
+    ).status,
+  ).toBe(200);
+  expect(
+    (await pool.query("select count(*) from team_alert_change")).rows,
+  ).toEqual(before);
+  expect((await pool.query("select * from team_alert_mute")).rowCount).toBe(0);
+  expect(
+    (
+      await request("member", "PUT", `/me/team-alerts/${id}/mute`, {
+        muted: true,
+      })
+    ).status,
+  ).toBe(200);
+  expect(
+    (
+      await pool.query("select user_id from team_alert_mute where rule_id=$1", [
+        id,
+      ])
+    ).rows,
+  ).toEqual([{ user_id: people.member?.principal.id }]);
+  expect(
+    (
+      await request("member", "PUT", `/me/team-alerts/${id}/mute`, {
+        muted: false,
+      })
+    ).status,
+  ).toBe(200);
+});
+it("refuses threshold probing by an editor who cannot query the metric", async () => {
+  const member = people.member?.principal;
+  if (!member) throw new Error("Missing member");
+  await migrator.query(
+    "insert into team_alert_editor(role,user_id,added_by) values('finance',$1,'test')",
+    [member.id],
+  );
+  const before = (
+    await pool.query("select * from alert_check where team_rule_id=$1", [id])
+  ).rows;
+  const response = await request(
+    "member",
+    "PATCH",
+    `/teams/finance/alerts/${id}`,
+    { revision, when: { below: 50 } },
+  );
+  expect(response.status).toBe(404);
+  expect(await response.json()).toMatchObject({ error: "metric_not_found" });
+  expect(
+    (await pool.query("select * from alert_check where team_rule_id=$1", [id]))
+      .rows,
+  ).toEqual(before);
+  await migrator.query(
+    "delete from team_alert_editor where role='finance' and user_id=$1",
+    [member.id],
+  );
+});
+it("redacts metadata and history for members refused describe and permits MCP member reads and consented mutes", async () => {
+  const member = people.member?.principal;
+  if (!member) throw new Error("Missing member");
+  const mcp = { ...member, via: "mcp" as const, scopes: ["metrics:read"] };
+  const listed = await service.list(mcp, randomUUID());
+  expect(listed.team_alerts.find((a) => a.id === id)).toMatchObject({
+    withheld: true,
+    label: null,
+    metric: null,
+    when: null,
+    latest_change: {
+      withheld: true,
+      after: { label: null, metric: null, condition: null },
+    },
+  });
+  const history = await service.history(mcp, randomUUID(), "finance", id);
+  expect(history.history[0]).toMatchObject({
+    withheld: true,
+    after: { label: null, metric: null, condition: null },
+  });
+  expect(history.history[0]?.at).toMatch(/Z$/);
+  await expect(service.mute(mcp, randomUUID(), id, true)).rejects.toMatchObject(
+    { status: 403 },
+  );
+  expect(
+    await service.mute(
+      { ...mcp, scopes: ["metrics:read", "alerts:write"] },
+      randomUUID(),
+      id,
+      true,
+    ),
+  ).toMatchObject({ muted: true });
+  await service.mute(
+    { ...mcp, scopes: ["metrics:read", "alerts:write"] },
+    randomUUID(),
+    id,
+    false,
+  );
+});
+it("records one decision outcome for no-change and stale writes", async () => {
+  const person = people.editor?.principal;
+  if (!person) throw new Error("Missing editor");
+  for (const [input, code] of [
+    [{ revision, label: body.label }, "alerts.no_change"],
+    [{ revision: randomUUID(), label: "Stale" }, "alerts.stale_revision"],
+  ] as const) {
+    const requestId = randomUUID();
+    await expect(
+      service.change(person, requestId, "finance", id, input, "update"),
+    ).rejects.toMatchObject({ code });
+    expect(
+      (
+        await pool.query(
+          "select decision,reason from audit_event where request_id=$1 and action='team_alert_decision'",
+          [requestId],
+        )
+      ).rows,
+    ).toEqual([{ decision: "deny", reason: "update" }]);
+  }
+});
+it("skips a denied team and records one list decision across all roles", async () => {
+  const editor = people.editor?.principal;
+  if (!editor) throw new Error("Missing editor");
+  const requestId = randomUUID();
+  await service.list(editor, requestId);
+  expect(
+    (
+      await pool.query(
+        "select decision from audit_event where request_id=$1 and action='team_alert_decision'",
+        [requestId],
+      )
+    ).rows,
+  ).toEqual([{ decision: "allow" }]);
+  const denied = startCerbosPolicy({
+    "team_alert.yaml": `
+    - actions: [view]
+      effect: EFFECT_DENY
+      roles: ["*"]
+      condition:
+        match:
+          expr: R.attr.team == "finance"
+`,
+  });
+  try {
+    const filtered = createTeamAlerts({
+      ...deps,
+      authorizer: createAuthorizer(denied.url),
+    });
+    const listed = await filtered.list(editor, randomUUID());
+    expect(listed.team_alerts).toEqual([]);
+    expect(listed.teams.map((team) => team.role)).toEqual(["viewer"]);
+  } finally {
+    denied.close();
+  }
+});
+it("changes, pauses, resumes and deletes with explicit revisions and visible history", async () => {
+  for (const changes of [
+    {
+      label: body.label,
+      grain: body.grain,
+      severity: body.severity,
+      enabled: true,
+      when: { below: 101 },
+    },
+    { label: "Updated" },
+    { enabled: false },
+    { enabled: true },
+  ]) {
+    const response = await request(
+      "editor",
+      "PATCH",
+      `/teams/finance/alerts/${id}`,
+      { revision, ...changes },
+    );
+    expect(response.status, await response.clone().text()).toBe(200);
+    revision = z.object({ alert: teamAlertShape }).parse(await response.json())
+      .alert.revision;
+  }
+  expect(
+    (
+      await request("editor", "PATCH", `/teams/finance/alerts/${id}`, {
+        revision: randomUUID(),
+        label: "Stale",
+      })
+    ).status,
+  ).toBe(409);
+  const history = await request(
+    "member",
+    "GET",
+    `/teams/finance/alerts/${id}/history`,
+  );
+  expect(history.status).toBe(200);
+  expect(
+    z
+      .object({ history: z.array(z.object({ action: z.string() })) })
+      .parse(await history.json())
+      .history.map((h) => h.action),
+  ).toEqual(["resume", "pause", "update", "update", "create"]);
+  expect(
+    (
+      await request("editor", "DELETE", `/teams/finance/alerts/${id}`, {
+        revision,
+      })
+    ).status,
+  ).toBe(200);
+});
+it("retains deleted history and refuses malformed team paths and unknown editor teams", async () => {
+  const history = await request(
+    "member",
+    "GET",
+    `/teams/finance/alerts/${id}/history`,
+  );
+  expect(history.status).toBe(200);
+  const entries = z
+    .object({
+      history: z.array(
+        z.object({
+          action: z.string(),
+          at: z.string(),
+          before: z.unknown(),
+          after: z.unknown(),
+          withheld: z.boolean(),
+        }),
+      ),
+    })
+    .parse(await history.json()).history;
+  expect(entries[0]).toMatchObject({
+    action: "delete",
+    before: { label: null, metric: null, condition: null },
+    after: null,
+    withheld: true,
+  });
+  expect(entries[0]?.at).toMatch(/Z$/);
+  for (const role of ["Finance", "x".repeat(64)])
+    expect(
+      (await request("editor", "POST", `/teams/${role}/alerts`, body)).status,
+    ).toBe(400);
+  expect(
+    await (
+      await request("admin", "POST", "/curation/alert-editors", {
+        role: "unknown_team",
+        revision: "0",
+        people: [],
+      })
+    ).json(),
+  ).toMatchObject({ error: "alert_editors.unknown_team" });
+});
+it("requires an admin and member editors, and checks the editor set revision", async () => {
+  expect(
+    (
+      await request("member", "POST", "/curation/alert-editors", {
+        role: "finance",
+        revision: "1",
+        people: [],
+      })
+    ).status,
+  ).toBe(403);
+  expect(
+    (await request("member", "GET", "/curation/alert-editors")).status,
+  ).toBe(403);
+  expect(
+    (await request("admin", "GET", "/curation/alert-editors")).status,
+  ).toBe(200);
+  expect(
+    await (
+      await request("admin", "POST", "/curation/alert-editors", {
+        role: "finance",
+        revision: "1",
+        people: [people.outsider?.principal.id],
+      })
+    ).json(),
+  ).toMatchObject({ error: "alert_editors.not_member" });
+  expect(
+    await (
+      await request("admin", "POST", "/curation/alert-editors", {
+        role: "finance",
+        revision: "0",
+        people: [],
+      })
+    ).json(),
+  ).toMatchObject({ error: "access.stale_revision" });
+  expect(
+    (
+      await request("admin", "POST", "/curation/alert-editors", {
+        role: "finance",
+        revision: "1",
+        people: [people.editor?.principal.id, people.admin?.principal.id],
+      })
+    ).status,
+  ).toBe(200);
+  expect(
+    (await request("admin", "POST", "/teams/finance/alerts", body)).status,
+  ).toBe(200);
+});
+it("rejects unsupported credentials and MCP without consent before a write", async () => {
+  const person = people.editor?.principal;
+  if (!person) throw new Error("Missing editor");
+  for (const override of [
+    { kind: "service_account" as const },
+    { connection: { kind: "api_key" as const, id: "key" } },
+    { via: "mcp" as const, scopes: [] },
+    {
+      page_export: {
+        id: randomUUID(),
+        catalog_datasets: [],
+        query_datasets: [],
+        row_scopes: {},
+        alert_sources: {},
+        record_sources: {},
+        alert_rules: [],
+        reference_date: "2026-11-30",
+        conditions: [],
+      },
+    },
+  ])
+    await expect(
+      service.change(
+        { ...person, ...override },
+        randomUUID(),
+        "finance",
+        null,
+        body,
+        "create",
+      ),
+    ).rejects.toMatchObject({ status: 403 });
+  const admin = people.admin?.principal;
+  if (
+    admin?.connection?.kind !== "session" ||
+    person.connection?.kind !== "session"
+  )
+    throw new Error("Missing sessions");
+  await migrator.query(`insert into oauth_client(id,client_id,name,redirect_uris,token_endpoint_auth_method,application_type,grant_types,scopes,disabled)
+    values('team-alert-cli','mb-cli','CLI','{}','none','native','{urn:ietf:params:oauth:grant-type:device_code}','{metrics:read,access:write}',false) on conflict(client_id) do nothing`);
+  const cliAdmin: Principal = {
+    ...admin,
+    via: "api",
+    client_id: "mb-cli",
+    scopes: ["metrics:read", "access:write"],
+    connection: {
+      kind: "oauth",
+      id: "mb-cli",
+      sessionId: admin.connection.id,
+      issuedAt: Date.now(),
+      expiresAt: Date.now() + 3500000,
+    },
+  };
+  expect(
+    await editors.change(cliAdmin, randomUUID(), {
+      role: "finance",
+      revision: "2",
+      people: [admin.id, person.id],
+    }),
+  ).toMatchObject({ applied: true, revision: "3" });
+  await migrator.query(
+    "update session set impersonated_by=$2,expires_at=created_at+interval '15 minutes' where id=$1",
+    [person.connection.id, admin.id],
+  );
+  const context = (
+    await migrator.query<{ id: string }>(
+      "insert into access_impersonation(actor_person_id,target_person_id,actor_session_id,target_session_id,expires_at) values($1,$2,$3,$4,now()+interval '15 minutes') returning id",
+      [admin.id, person.id, admin.connection.id, person.connection.id],
+    )
+  ).rows[0];
+  if (!context) throw new Error("Missing impersonation");
+  await expect(
+    service.change(
+      {
+        ...person,
+        impersonation: {
+          id: context.id,
+          actor_person_id: admin.id,
+          actor_session_id: admin.connection.id,
+          expires_at: new Date(Date.now() + 900000).toISOString(),
+        },
+      },
+      randomUUID(),
+      "finance",
+      null,
+      body,
+      "create",
+    ),
+  ).rejects.toMatchObject({ status: 403 });
+  const cli: Principal = {
+    ...admin,
+    via: "api",
+    client_id: "mb-cli",
+    scopes: ["metrics:read"],
+    connection: {
+      kind: "oauth",
+      id: "mb-cli",
+      sessionId: admin.connection.id,
+      issuedAt: Date.now(),
+      expiresAt: Date.now() + 3600000,
+    },
+  };
+  await expect(
+    editors.change(cli, randomUUID(), {
+      role: "finance",
+      revision: "2",
+      people: [],
+    }),
+  ).rejects.toMatchObject({ code: "access.scope_required" });
+});

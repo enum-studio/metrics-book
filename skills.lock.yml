@@ -1,0 +1,129 @@
+# The third-party agent skills this repository installs, and where each goes.
+# `mb skills sync` installs them into <area>/.claude/skills/ and
+# <area>/.agents/skills/, which Git ignores. `mb skills sync --update` shows
+# what a newer commit changes before this file is touched.
+#
+# sha:     the commit of the source's default branch the skills were read at
+# licence: as the source publishes it. A source with no open licence is synced
+#          locally and never committed here.
+# path:    the skill's folder in the source; the last part is its installed name
+# area:    root, pipelines, transform, semantic, access, api or monitoring
+#
+# Skills a source offers that are not listed here are left out on purpose; the
+# open data stack spec (Agent skills) says why for each.
+format: 1
+sources:
+  - repo: duckdb/duckdb-skills
+    sha: 7feda8e01e22bc0886c86123f3884947e36d8c69
+    licence: MIT
+    skills:
+      - path: skills/query
+        area: root
+      - path: skills/duckdb-docs
+        area: root
+      - path: skills/read-file
+        area: root
+  - repo: dbt-labs/dbt-agent-skills
+    sha: b8facde20b7a92c40ce3e6b86b71c4b92aa44040
+    licence: Apache-2.0
+    skills:
+      - path: skills/dbt/skills/using-dbt-for-analytics-engineering
+        area: transform
+      - path: skills/dbt/skills/adding-dbt-unit-test
+        area: transform
+      - path: skills/dbt/skills/running-dbt-commands
+        area: transform
+      - path: skills/dbt/skills/maintaining-dbt-documentation
+        area: transform
+      - path: skills/dbt/skills/troubleshooting-dbt-job-errors
+        area: transform
+      - path: skills/dbt/skills/using-dbt-state
+        area: transform
+  - repo: dlt-hub/dlthub-ai-workbench
+    sha: 8eeaa327eea5ced2037ebf5dbbd9d4c428350558
+    licence: dltHub License, all rights reserved
+    skills:
+      - path: workbench/rest-api-pipeline/skills/adjust-endpoint
+        area: pipelines
+      - path: workbench/rest-api-pipeline/skills/create-rest-api-pipeline
+        area: pipelines
+      - path: workbench/rest-api-pipeline/skills/debug-pipeline
+        area: pipelines
+      - path: workbench/rest-api-pipeline/skills/find-source
+        area: pipelines
+      - path: workbench/rest-api-pipeline/skills/new-endpoint
+        area: pipelines
+      - path: workbench/rest-api-pipeline/skills/optimize-rest-api-performance
+        area: pipelines
+      - path: workbench/rest-api-pipeline/skills/validate-data
+        area: pipelines
+      - path: workbench/rest-api-pipeline/skills/view-data
+        area: pipelines
+      # The SQL toolkit's debug-pipeline, find-source, validate-data and view-data
+      # share their names with the REST API toolkit's, installed above.
+      - path: workbench/sql-database-pipeline/skills/add-table
+        area: pipelines
+      - path: workbench/sql-database-pipeline/skills/adjust-table
+        area: pipelines
+      - path: workbench/sql-database-pipeline/skills/create-sql-database-pipeline
+        area: pipelines
+      - path: workbench/sql-database-pipeline/skills/optimize-sql-performance
+        area: pipelines
+      - path: workbench/filesystem-pipeline/skills/add-incremental-loading
+        area: pipelines
+      - path: workbench/performance/skills/optimize-performance
+        area: pipelines
+      - path: workbench/data-quality/skills/define-data-quality-checks
+        area: pipelines
+  - repo: holistics/anfra-skills
+    sha: 84e2b4ffc9455fe9501f7a37a3c42b352532a6a1
+    licence: none published
+    skills:
+      - path: plugins/anfra/skills/aml
+        area: semantic
+      - path: plugins/anfra/skills/aql
+        area: semantic
+      - path: plugins/anfra/skills/write-aql
+        area: semantic
+      - path: plugins/anfra/skills/validate-aql
+        area: semantic
+      - path: plugins/anfra/skills/run-aql
+        area: semantic
+      - path: plugins/anfra/skills/lookup-values
+        area: semantic
+      - path: plugins/anfra/skills/build-data-app
+        area: semantic
+  - repo: cerbos/skills
+    sha: 14f4ffe6f0dfd9752f4a0263fdbde3788076221b
+    licence: Apache-2.0
+    skills:
+      - path: skills/cerbos
+        area: access
+      - path: skills/cerbos-policy
+        area: access
+  - repo: honojs/skills
+    sha: e54ce51f6effaeb574ebd2629e89e086e14a2db3
+    licence: MIT
+    skills:
+      - path: skills/hono
+        area: api
+  - repo: better-auth/skills
+    sha: 20c9e88a5c007461a703f1c213572b073196113e
+    licence: none published
+    skills:
+      - path: better-auth/best-practices
+        area: api
+      - path: security
+        area: api
+  - repo: VictoriaMetrics/skills
+    sha: 994870ed3bce991a84fd673332e8bd3b708f77ba
+    licence: Apache-2.0
+    skills:
+      - path: plugins/query/skills/victoriametrics-query
+        area: monitoring
+      - path: plugins/query/skills/alertmanager-query
+        area: monitoring
+      - path: plugins/diagnostics/skills/investigating-with-observability
+        area: monitoring
+      - path: plugins/diagnostics/skills/victoriametrics-cardinality-analysis
+        area: monitoring

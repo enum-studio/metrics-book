@@ -1,0 +1,154 @@
+import { DEFAULT_NUMBER_BRAND } from "@metrics-book/charts";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  createMemoryHistory,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { beforeEach, vi } from "vitest";
+import { ownHomeQuery } from "../api/curation";
+import { routeTree } from "../router";
+import { brandQuery, parseBrand } from "../shell/brand";
+import { DEFAULT_LOOK } from "../shell/brand-look.fixture";
+import { meQuery } from "../shell/theme";
+import { viewingQuery } from "../shell/viewing";
+import { treeQuery } from "../api/catalog";
+import { pageQuery, shellQuery, type Page, type Shell } from "./data";
+
+Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+beforeEach(() => {
+  vi.stubGlobal("matchMedia", () => ({ matches: false }));
+  // Filter values shared between pages live in localStorage: each test starts with none.
+  localStorage.clear();
+});
+
+export const TODAY = "2026-11-24";
+
+export const SHELL: Shell = {
+  groups: [
+    {
+      name: "Management",
+      pages: [
+        {
+          path: "sales/overview",
+          title: "Sales overview",
+          kind: "dashboard",
+          subpages: [],
+          badge: { metric: "orders", dataset: "shop" },
+        },
+        {
+          path: "sales/[partner]",
+          title: "Partner",
+          kind: "dashboard",
+          subpages: [],
+          badge: null,
+        },
+      ],
+    },
+    {
+      name: "Guides",
+      pages: [
+        {
+          path: "guides/how",
+          title: "How it works",
+          kind: "guide",
+          subpages: [],
+          badge: null,
+        },
+      ],
+    },
+  ],
+  filters: [
+    { name: "period", kind: "period", default: "month_to_date" },
+    { name: "compare", kind: "compare", default: "prior_period" },
+    { name: "country", kind: "dimension", dimension: "partners.country" },
+    { name: "currency", kind: "currency", default: "EUR" },
+  ],
+  exports: [],
+  csv: true,
+};
+
+export const PAGE: Page = {
+  path: "sales/overview",
+  title: "Sales overview",
+  family: null,
+  subtitle: "How the shop sells.",
+  kind: "dashboard",
+  filters: ["period", "compare", "country"],
+  parameter: null,
+  sections: [{ title: "Trend", blocks: [] }, { blocks: [] }],
+  exports: [],
+  csv: true,
+};
+
+let root: Root | undefined;
+export function close() {
+  act(() => root?.unmount());
+  document.body.replaceChildren();
+  vi.useRealTimers();
+}
+
+/** The real router at one address with the shell, page, brand and person already answered; nothing fetches. */
+export async function openAt(
+  path: string,
+  seed: (client: QueryClient) => void = () => undefined,
+) {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(`${TODAY}T12:00:00Z`));
+  const client = new QueryClient({
+    defaultOptions: {
+      queries: { enabled: false, staleTime: Number.POSITIVE_INFINITY },
+    },
+  });
+  client.setQueryData(shellQuery.queryKey, structuredClone(SHELL));
+  client.setQueryData(pageQuery(PAGE.path).queryKey, structuredClone(PAGE));
+  client.setQueryData(
+    brandQuery.queryKey,
+    parseBrand({
+      name: "Acme",
+      paths: {},
+      ...DEFAULT_NUMBER_BRAND,
+      ...DEFAULT_LOOK,
+    }),
+  );
+  client.setQueryData(meQuery.queryKey, {
+    kind: "person",
+    id: "viewer",
+    name: "Viewer",
+    email: "viewer@example.test",
+    may_admin: false,
+    theme: "light",
+  });
+  client.setQueryData(viewingQuery.queryKey, null);
+  client.setQueryData(ownHomeQuery.queryKey, {
+    fallback: true,
+    sections: [],
+    next_cursor: null,
+  });
+  client.setQueryData(treeQuery.queryKey, {
+    bridge: null,
+    domains: [],
+    datasets: [{ id: "dataset:shop", name: "shop", label: null }],
+    terms: [],
+    truncated: false,
+    catalog: { git_sha: "abc1234", synced_at: "2026-10-30T10:00:00Z" },
+  });
+  seed(client);
+  const router = createRouter({
+    routeTree,
+    context: { queryClient: client },
+    history: createMemoryHistory({ initialEntries: [path] }),
+  });
+  await act(async () => {
+    root = createRoot(document.body.appendChild(document.createElement("div")));
+    root.render(
+      <QueryClientProvider client={client}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    );
+    await router.load();
+  });
+  return { router, client };
+}

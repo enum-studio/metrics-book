@@ -1,0 +1,22 @@
+groups: [
+    # template:ecommerce@1 shell groups begin
+    # prettier-ignore
+    {"name": "Overview", "pages": ["management/overview", {"app": "goals"}]},
+    # prettier-ignore
+    {"name": "Finance", "teams": ["finance"], "pages": ["management/profit"]},
+    # prettier-ignore
+    {"name": "Marketing", "teams": ["marketing"], "pages": ["management/acquisition", "management/retention", "management/funnel"]},
+    # prettier-ignore
+    {"name": "Operational", "pages": ["operations/orders", "operations/performance", "products/overview", "products/inventory", "products/merchandising"]},
+    # prettier-ignore
+    {"name": "Metrics Book", "book": true, "pages": ["guides/how-the-shop-makes-money", "guides/reading-a-metric-name"]},
+    # template:ecommerce@1 shell groups end
+  ]
+filters:
+  - { name: period, kind: period, default: year_to_date }
+  - { name: compare, kind: compare, default: prior_year }
+
+  # template:ecommerce@1 shell filters begin
+  - name: channel
+    dimension: fct_orders_base__orders.channel
+  # template:ecommerce@1 shell filters end

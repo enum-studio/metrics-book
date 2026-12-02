@@ -1,0 +1,88 @@
+# The layer's config, merged into each model below (docs/standards/sql.md, Layers).
+anchors:
+  - &layer
+    meta:
+      &layer_meta {
+        metrics_book: { profile_every_hours: 24, profile_on_publish: true },
+      }
+    materialized: view
+    tags: ["template:ecommerce"]
+
+models:
+  - name: stg_service_base__complaints
+    description: |
+      ### Description
+      One row per customer service case, with the related order, contact channel,
+      category and case milestones.
+
+      ### Transformation purpose
+      - **Pipeline layer**: Staging contract
+      - **Transformation objectives**: Give the downstream models a shared set of fields and types
+      - **Pipeline position**: Takes rows from registered source fillers. Read by `fct_service_base__complaints` for case volume and response or resolution time.
+
+      ### Key business logic
+      - **Main transformations**: Keep the declared fields from every registered filler and append their rows
+      - **Business rules implemented**: No filtering or deduplication here
+      - **Edge cases**: With no registered filler, the contract has no rows. The first reply and resolution can be empty while a case is being handled. An order can have more than one case.
+
+      ### Context
+      - **Key stakeholders**: Analysts and engineers mapping new source data or tracing a record into the marts
+    config:
+      <<: *layer
+      contract: { enforced: true }
+      meta:
+        {
+          staging_contract: true,
+          metrics_book: { profile_every_hours: 24, profile_on_publish: true },
+          labels: [operations],
+        }
+    columns:
+      - name: complaint_id
+        data_type: string
+        description: Unique ID for one customer service case.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - unique
+          - not_null
+      - name: order_id
+        data_type: string
+        description: Unique ID for the order the case is about. Join to fct_orders_base__orders.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - not_null
+      - name: complaint_created_timestamp
+        data_type: timestamp
+        description: When the case was opened, in UTC.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - not_null
+      - name: complaint_created_date
+        data_type: date
+        description: The UTC day the case was opened.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - not_null
+      - name: complaint_category
+        data_type: string
+        description: >
+          What the customer complained about. Values: 'late_delivery' (the
+          parcel came after its promised date), 'damaged_item' (it arrived
+          broken), 'wrong_item' (another item than the one ordered),
+          'quality' (the item did not hold up), 'missing_item' (an item was not
+          in the parcel), 'other'.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - not_null
+      - name: contact_channel
+        data_type: string
+        description: >
+          How the customer got in touch. Values: 'email', 'chat', 'phone'.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - not_null
+      - name: complaint_first_responded_timestamp
+        data_type: timestamp
+        description: When the shop first replied to the customer, in UTC. Null means nobody has answered yet.
+      - name: complaint_resolved_timestamp
+        data_type: timestamp
+        description: When the case was resolved, in UTC. Null means the case is still open.

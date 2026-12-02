@@ -1,0 +1,569 @@
+"""Prove the release without publishing it: images, signatures, wheel, docs.
+
+Why the release is built this way: docs/decisions/release.md. The images are
+built with the workflow's Dockerfiles, context and arguments and pushed to a
+registry on 127.0.0.1 only, signed with a throwaway key, and checked for an SBOM
+and every requested platform. The wheel and the sdist are installed in throwaway
+venvs and the docs archive is made. Nothing leaves this machine.
+
+Run it with the same cosign version the workflow installs. Keyless signing, the
+GHCR push, the PyPI trusted publisher, `gh release create`, arm64 runner time and
+an anonymous public pull stay unproven until the first real release.
+
+Example: uv run python apps/cli/scripts/release_dry_run.py --version 0.1.0 --json
+"""
+
+import argparse
+import json
+import os
+import platform
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any
+
+import release  # the sibling script, found because its folder leads sys.path
+
+ROOT = Path(__file__).resolve().parents[3]
+STATE = ROOT / ".metrics_book/state/release-dry-run"
+REPORT = STATE / "report.json"
+HOST = "127.0.0.1:5000"
+GHCR = "ghcr.io/enum-studio"
+REGISTRY_NAME = "mb_p10_05_registry"
+BUILDER = "mb_p10_05_builder"
+# The pins are in the spec's Versions table; the workflow installs the same cosign.
+REGISTRY_IMAGE = (
+    "registry:3@sha256:82f6ff4a7f982960c8aa51617fea3aabc485df6e55cce80d22deb1de36f1bc3c"
+)
+COSIGN_VERSION = "v3.1.4"
+COSIGN_DIGEST = (
+    "sha256:0f06154836d2de34f887a5c273506d52ca43edaa1d9e53e6510fa78a48f69c2d"
+)
+COSIGN_IMAGE = f"ghcr.io/sigstore/cosign/cosign:{COSIGN_VERSION}@{COSIGN_DIGEST}"
+IMAGES = {"api": "apps/api/Dockerfile", "jobs": "stack/runner/Dockerfile"}
+
+BUILDER_UNREACHABLE = "dry_run.builder_unreachable"
+COMMAND_FAILED = "dry_run.command_failed"
+CHECK_FAILED = "dry_run.check_failed"
+CLEANUP_FAILED = "dry_run.cleanup_failed"
+# What the pinned cosign v3 prints when the key does not match the signature.
+MISMATCH = "accepted signatures do not match threshold"
+
+
+class DryRunError(Exception):
+    def __init__(
+        self, code: str, field: str, value: object, rule: str, suggestion: str
+    ) -> None:
+        self.result: dict[str, Any] = dict(
+            ok=False,
+            code=code,
+            field=field,
+            value=value,
+            rule=rule,
+            suggestion=suggestion,
+        )
+        super().__init__(rule)
+
+
+def expect(condition: bool, field: str, value: object, rule: str) -> None:
+    if not condition:
+        raise DryRunError(
+            CHECK_FAILED,
+            field,
+            value,
+            rule,
+            "Fix the release and run the dry run again.",
+        )
+
+
+def run(argv: list[str], *, cwd: Path = ROOT, env: dict[str, str] | None = None) -> str:
+    done = subprocess.run(
+        argv,
+        check=False,
+        cwd=cwd,
+        env=None if env is None else {**os.environ, **env},
+        capture_output=True,
+        text=True,
+    )
+    if done.returncode:
+        raise DryRunError(
+            COMMAND_FAILED,
+            "command",
+            dict(argv=argv, exit_code=done.returncode, stderr=done.stderr[-400:]),
+            "Every command of the dry run must exit 0.",
+            "Fix the failure the stderr shows and run the dry run again.",
+        )
+    return done.stdout
+
+
+def docker_json(argv: list[str]) -> Any:
+    inspected = run(["docker", "buildx", "imagetools", "inspect", *argv])
+    return json.loads(inspected)
+
+
+def registry_bytes(repository: str, digest: str) -> int:
+    """The compressed size of the image's layers and config, as the registry has it."""
+    manifest = docker_json(["--raw", f"{repository}@{digest}"])
+    if "manifests" in manifest:
+        return sum(
+            registry_bytes(repository, entry["digest"])
+            for entry in manifest["manifests"]
+            if entry.get("platform", {}).get("os") != "unknown"
+        )
+    layers = sum(int(layer["size"]) for layer in manifest["layers"])
+    return int(manifest["config"]["size"]) + layers
+
+
+@contextmanager
+def step(steps: list[dict[str, Any]], name: str) -> Iterator[dict[str, Any]]:
+    values: dict[str, Any] = {}
+    started = time.monotonic()
+    try:
+        yield values
+    finally:
+        seconds = round(time.monotonic() - started, 1)
+        steps.append(dict(name=name, seconds=seconds, **values))
+
+
+def native_platform() -> str:
+    return (
+        "linux/arm64" if platform.machine() in ("arm64", "aarch64") else "linux/amd64"
+    )
+
+
+def cosign(keys: Path, *arguments: str) -> str:
+    return run(
+        [
+            *("docker", "run", "--rm", "--network", "host"),
+            *("--user", f"{os.getuid()}:{os.getgid()}"),
+            *("-v", f"{keys}:/keys", "-w", "/keys", "-e", "COSIGN_PASSWORD="),
+            *(COSIGN_IMAGE, *arguments),
+        ]
+    )
+
+
+def start_registry() -> None:
+    # A tmpfs keeps the image's VOLUME from leaving an anonymous volume behind.
+    run(
+        [
+            *("docker", "run", "-d", "--rm", "--name", REGISTRY_NAME),
+            *("--tmpfs", "/var/lib/registry", "-p", f"{HOST}:5000", REGISTRY_IMAGE),
+        ]
+    )
+    for _ in range(60):
+        try:
+            urllib.request.urlopen(f"http://{HOST}/v2/", timeout=30).close()
+            return
+        except (urllib.error.URLError, OSError):
+            time.sleep(0.5)
+    expect(False, "registry", HOST, "The registry must answer on 127.0.0.1:5000.")
+
+
+def start_builder(work: Path) -> None:
+    store = json.loads(run(["docker", "info", "--format", "{{json .DriverStatus}}"]))
+    expect(
+        ["driver-type", "io.containerd.snapshotter.v1"] in store,
+        "image_store",
+        store,
+        "Enable Docker's containerd image store to retain loaded attestations.",
+    )
+    run(
+        [
+            *("docker", "buildx", "create", "--name", BUILDER, "--bootstrap"),
+            *("--driver", "docker-container", "--driver-opt", "network=host"),
+        ]
+    )
+    # A build that pushes proves the builder can reach the registry.
+    context = work / "preflight"
+    context.mkdir()
+    (context / "Dockerfile").write_text("FROM scratch\nLABEL mb.preflight=1\n")
+    try:
+        run(
+            [
+                *("docker", "buildx", "build", "--builder", BUILDER, "--push"),
+                *("--tag", f"{HOST}/preflight:1", str(context)),
+            ]
+        )
+    except DryRunError as error:
+        raise DryRunError(
+            BUILDER_UNREACHABLE,
+            "builder",
+            BUILDER,
+            "The buildx builder must reach the registry on 127.0.0.1:5000.",
+            "Check Docker's host networking, then run the dry run again.",
+        ) from error
+
+
+def build_image(
+    name: str, version: str, platforms: list[str], commit: str, work: Path
+) -> dict[str, Any]:
+    repository = f"{HOST}/metrics-book-{name}"
+    labels = {
+        "org.opencontainers.image.source": "https://github.com/enum-studio/metrics-book",
+        "org.opencontainers.image.revision": commit,
+        "org.opencontainers.image.version": version,
+    }
+    digests = []
+    for each in platforms:
+        metadata = work / f"{name}-{each.split('/')[1]}.json"
+        tag = f"{repository}:{work.name}-{each.split('/')[1]}"
+        run(
+            ["docker", "buildx", "build", "--builder", BUILDER]
+            + ["--file", IMAGES[name], "--platform", each]
+            + ["--build-arg", f"GIT_SHA={commit}"]
+            + ["--sbom=true", "--provenance=mode=max"]
+            + [option for k, v in labels.items() for option in ("--label", f"{k}={v}")]
+            + ["--load", "--tag", tag]
+            + ["--metadata-file", str(metadata), str(ROOT)]
+        )
+        digest = json.loads(metadata.read_text())["containerimage.digest"]
+        try:
+            run(
+                [
+                    sys.executable,
+                    "-m",
+                    "metrics_book.checks.image_scan",
+                    "--require-images",
+                    tag,
+                ]
+            )
+            run(["docker", "push", tag])
+            pushed_digest = docker_json([tag, "--format", "{{json .Manifest}}"])[
+                "digest"
+            ]
+            expect(
+                pushed_digest == digest,
+                "image_digest",
+                dict(built=digest, pushed=pushed_digest),
+                "The push must match the scanned build, including attestations.",
+            )
+            digests.append(pushed_digest)
+        finally:
+            run(["docker", "image", "rm", tag])
+    run(
+        ["docker", "buildx", "imagetools", "create", "-t", f"{repository}:{version}"]
+        + [f"{repository}@{digest}" for digest in digests]
+    )
+    manifest = docker_json(
+        [f"{repository}:{version}", "--format", "{{json .Manifest}}"]
+    )
+    return dict(
+        image=name,
+        repository=repository,
+        digest=manifest["digest"],
+        platforms=platforms,
+        bytes=registry_bytes(repository, manifest["digest"]),
+    )
+
+
+def check_attestations(built: dict[str, Any], version: str) -> dict[str, Any]:
+    index = docker_json(["--raw", f"{built['repository']}:{version}"])
+    images, attested = {}, {}
+    for entry in index["manifests"]:
+        reference = entry.get("annotations", {}).get("vnd.docker.reference.digest")
+        if reference is None:
+            images[entry["digest"]] = "/".join(
+                entry["platform"][key] for key in ("os", "architecture")
+            )
+            continue
+        layers = docker_json(["--raw", f"{built['repository']}@{entry['digest']}"])[
+            "layers"
+        ]
+        types = [
+            layer.get("annotations", {}).get("in-toto.io/predicate-type")
+            for layer in layers
+        ]
+        attested[reference] = [each for each in types if each]
+    platforms = sorted(images.values())
+    expect(
+        platforms == sorted(built["platforms"]),
+        "platforms",
+        platforms,
+        "Every requested platform must be in the manifest.",
+    )
+    missing = [
+        images[digest]
+        for digest in images
+        if not any("spdx" in each.lower() for each in attested.get(digest, []))
+    ]
+    expect(missing == [], "sbom", missing, "Every platform needs an SBOM attestation.")
+    return dict(image=built["image"], platforms=platforms, sbom=True)
+
+
+def sign_and_verify(built: dict[str, Any], keys: Path) -> dict[str, Any]:
+    ref = f"{built['repository']}@{built['digest']}"
+    cosign(
+        keys / "a",
+        "sign",
+        "--yes",
+        "--tlog-upload=false",
+        "--use-signing-config=false",
+        "--key",
+        "/keys/cosign.key",
+        ref,
+    )
+    verify = ["verify", "--insecure-ignore-tlog=true", "--key"]
+    cosign(keys / "a", *verify, "/keys/cosign.pub", ref)
+    try:
+        cosign(keys / "b", *verify, "/keys/cosign.pub", ref)
+    except DryRunError as error:
+        # Only cosign's own mismatch counts: a pull or network failure is not a refusal.
+        stderr = str(error.result["value"].get("stderr", ""))
+        if MISMATCH not in stderr:
+            raise
+        return dict(image=built["image"], verified=True, wrong_key_refused=True)
+    raise DryRunError(
+        CHECK_FAILED,
+        "cosign",
+        built["image"],
+        "A second key must not verify the signature.",
+        "Check the cosign version and the verify flags.",
+    )
+
+
+def install(venv: Path, package: Path) -> Path:
+    run(["uv", "venv", str(venv)])
+    run(["uv", "pip", "install", "--python", str(venv / "bin/python"), str(package)])
+    return venv / "bin"
+
+
+def check_project(project: Path, executable: Path) -> int:
+    checked = subprocess.run(
+        [str(executable), "check", "--json"],
+        check=False,
+        cwd=project,
+        capture_output=True,
+        text=True,
+    )
+    try:
+        document = json.loads(checked.stdout)
+    except ValueError:
+        document = None
+    expect(
+        checked.returncode == 0
+        and isinstance(document, dict)
+        and document.get("ok") is True,
+        "mb_check",
+        dict(exit_code=checked.returncode),
+        "mb check --json in a new project must exit 0 with ok: true.",
+    )
+    return checked.returncode
+
+
+def build_packages(version: str, work: Path) -> dict[str, Any]:
+    dist = work / "dist"
+    run(["uv", "build", "--package", "metrics-book", "--out-dir", str(dist)])
+    wheel = next(dist.glob("*.whl"))
+    sdist = next(dist.glob("*.tar.gz"))
+    metadata = "from importlib.metadata import version; print(version('metrics-book'))"
+    bins = {
+        kind: install(work / f"venv_{kind}", package)
+        for kind, package in (("wheel", wheel), ("sdist", sdist))
+    }
+    # The version mb reports and the package metadata come from two files.
+    for kind, bin_dir in bins.items():
+        reported = json.loads(run([str(bin_dir / "mb"), "--version", "--json"]))
+        expect(
+            reported["data"]["version"] == version,
+            f"{kind}_version",
+            reported["data"]["version"],
+            f"mb --version from the {kind} must print {version}.",
+        )
+        installed = run([str(bin_dir / "python"), "-I", "-c", metadata]).strip()
+        expect(
+            installed == version,
+            f"{kind}_metadata",
+            installed,
+            f"The {kind} must install as {version}.",
+        )
+    bin_dir = bins["wheel"]
+    # Outside this checkout: mb init joins an enclosing git repository, and
+    # mb check there would check the core itself.
+    with tempfile.TemporaryDirectory(prefix="mb_p10_05_") as outside:
+        project = Path(outside) / "dry_run_project"
+        run(
+            [
+                str(bin_dir / "mb"),
+                "init",
+                str(project),
+                "--name",
+                "dry_run",
+                "--code-owner",
+                "@metrics-book-release-test",
+                "--json",
+            ]
+        )
+        check_exit = check_project(project, bin_dir / "mb")
+    return dict(
+        wheel_bytes=wheel.stat().st_size,
+        sdist_bytes=sdist.stat().st_size,
+        mb_check_exit=check_exit,
+    )
+
+
+def docs_archive(version: str, work: Path) -> dict[str, Any]:
+    def runner(
+        argv: list[str], cwd: Path, *, env: Mapping[str, str] | None = None
+    ) -> str:
+        return run(argv, cwd=cwd, env=None if env is None else dict(env))
+
+    result = release.docs_archive(ROOT, version, work / "docs", run=runner)
+    return dict(bytes=result["bytes"], sha256=result["sha256"])
+
+
+def keep_locally(built: list[dict[str, Any]], version: str, native: str) -> list[str]:
+    """Tag what was built for the native platform where `mb build` looks for it."""
+    tags = []
+    for item in built:
+        source = f"{item['repository']}:{version}"
+        target = f"{GHCR}/metrics-book-{item['image']}:{version}"
+        run(["docker", "pull", "--platform", native, source])
+        run(["docker", "tag", source, target])
+        run(["docker", "rmi", source])
+        tags.append(target)
+    return tags
+
+
+def cleanup(registry: bool, builder: bool, paths: list[Path]) -> list[dict[str, Any]]:
+    """Remove only what this run made; return every removal that failed.
+
+    The builder's state volume `buildx_buildkit_mb_p10_05_builder0_state` is kept
+    on purpose, because a script never removes a volume. The next run reuses it.
+    """
+    failed: list[dict[str, Any]] = []
+    commands = [["docker", "rm", "-f", REGISTRY_NAME]] * registry + [
+        ["docker", "buildx", "rm", "--keep-state", BUILDER]
+    ] * builder
+    for argv in commands:
+        done = subprocess.run(argv, check=False, capture_output=True, text=True)
+        if done.returncode:
+            failed.append(
+                dict(argv=argv, exit_code=done.returncode, stderr=done.stderr[-400:])
+            )
+
+    def remember(_: object, path: str, error: BaseException) -> None:
+        failed.append(dict(path=path, error=str(error)))
+
+    for path in paths:
+        if path.exists():
+            shutil.rmtree(path, onexc=remember)
+    return failed
+
+
+def verify_heavy_proofs(root: Path) -> None:
+    def runner(
+        argv: list[str], cwd: Path, *, env: Mapping[str, str] | None = None
+    ) -> str:
+        return run(argv, cwd=cwd, env=None if env is None else dict(env))
+
+    release.verify_heavy_proofs(root, run=runner)
+
+
+def dry_run(
+    version: str, native_only: bool, keep: bool, cleanup_failed: list[dict[str, Any]]
+) -> dict[str, Any]:
+    verify_heavy_proofs(ROOT)
+    steps: list[dict[str, Any]] = []
+    native = native_platform()
+    platforms = [native] if native_only else ["linux/amd64", "linux/arm64"]
+    commit = run(["git", "rev-parse", "HEAD"]).strip()
+    STATE.mkdir(parents=True, exist_ok=True)
+    keys, work = STATE / "keys", Path(tempfile.mkdtemp(dir=STATE, prefix="work_"))
+    registry = builder = False
+    started = time.monotonic()
+    try:
+        with step(steps, "registry"):
+            registry = True
+            start_registry()
+        with step(steps, "builder") as values:
+            builder = True
+            start_builder(work)
+            values["builder"] = BUILDER
+        built = []
+        for name in IMAGES:
+            with step(steps, f"build_{name}") as values:
+                built.append(build_image(name, version, platforms, commit, work))
+                values.update(built[-1])
+        with step(steps, "attestations") as values:
+            values["images"] = [check_attestations(item, version) for item in built]
+        with step(steps, "signatures") as values:
+            for sub in ("a", "b"):
+                (keys / sub).mkdir(parents=True)
+                cosign(keys / sub, "generate-key-pair")
+            values["cosign"] = COSIGN_VERSION
+            values["images"] = [sign_and_verify(item, keys) for item in built]
+        with step(steps, "packages") as values:
+            values.update(build_packages(version, work))
+        with step(steps, "docs_archive") as values:
+            values.update(docs_archive(version, work))
+        if keep:
+            with step(steps, "keep_images") as values:
+                values["tags"] = keep_locally(built, version, native)
+    finally:
+        cleanup_failed.extend(
+            cleanup(registry, builder, [keys] + ([] if keep else [work]))
+        )
+    return dict(
+        ok=True,
+        command="release-dry-run",
+        version=version,
+        platforms=platforms,
+        commit=commit,
+        seconds=round(time.monotonic() - started, 1),
+        steps=steps,
+        unproven=[
+            "keyless OIDC signing",
+            "the GHCR push and its package visibility",
+            "the PyPI trusted publisher",
+            "gh release create",
+            "arm64 runner time",
+            "an anonymous public pull",
+        ],
+    )
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--version", required=True)
+    parser.add_argument("--native-only", action="store_true")
+    parser.add_argument("--keep", action="store_true")
+    parser.add_argument("--json", action="store_true")
+    options = parser.parse_args(argv)
+    cleanup_failed: list[dict[str, Any]] = []
+    try:
+        result = dry_run(
+            options.version, options.native_only, options.keep, cleanup_failed
+        )
+    except DryRunError as error:
+        result = error.result
+    result["cleanup_failed"] = cleanup_failed
+    if cleanup_failed and result["ok"]:
+        result.update(
+            ok=False,
+            code=CLEANUP_FAILED,
+            field="cleanup",
+            value=cleanup_failed,
+            rule="The dry run must remove everything it made.",
+            suggestion="Remove what cleanup_failed names, then run the dry run again.",
+        )
+    REPORT.parent.mkdir(parents=True, exist_ok=True)
+    REPORT.write_text(json.dumps(result, indent=2) + "\n")
+    if options.json:
+        print(json.dumps(result))
+    elif result["ok"]:
+        for each in result["steps"]:
+            print(f"{each['name']}: {each['seconds']}s")
+    else:
+        print(f"{result['code']}: {result['rule']} {result['suggestion']}")
+    return 0 if result["ok"] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

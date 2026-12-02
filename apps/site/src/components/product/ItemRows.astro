@@ -1,0 +1,121 @@
+---
+// A group page's overview (/build/, /read/, /ask/, /govern/, /plan/): a
+// heading, then one row for each item in the header's Product menu, with its
+// icon, title and line, linking to the item's own page. The whole row is the
+// link, so it is one large target at every width.
+import { ICONS, type IconName } from "./icons";
+
+interface Props {
+  id: string;
+  title: string;
+  items: { icon: IconName; title: string; line: string; href: string }[];
+}
+
+const { id, title, items } = Astro.props;
+---
+
+<section class="sec" id={id} aria-labelledby={`${id}-h`}>
+  <div class="wrap">
+    <div class="head">
+      <h2 id={`${id}-h`} class="h2 small">{title}</h2>
+      {
+        Astro.slots.has("default") && (
+          <p>
+            <slot />
+          </p>
+        )
+      }
+    </div>
+    <ul class="rows" role="list">
+      {
+        items.map((item) => (
+          <li>
+            <a class="row" href={item.href} data-item={item.href}>
+              <span class="icon" aria-hidden="true" set:html={ICONS[item.icon]} />
+              <span class="words">
+                <b>{item.title}</b>
+                <span class="line">{item.line}</span>
+              </span>
+              <span class="go" aria-hidden="true">
+                Learn more
+              </span>
+            </a>
+          </li>
+        ))
+      }
+    </ul>
+  </div>
+</section>
+
+<style>
+  .rows {
+    max-width: 56rem;
+    margin: 0 auto;
+    padding: 0;
+    list-style: none;
+    border-top: 1px solid var(--line);
+  }
+  li {
+    border-bottom: 1px solid var(--line);
+  }
+  .row {
+    display: grid;
+    grid-template-columns: 24px minmax(0, 1fr) auto;
+    gap: var(--space-5);
+    align-items: center;
+    min-height: var(--tap);
+    padding: var(--space-6) 0;
+    color: var(--ink-3);
+    text-decoration: none;
+  }
+  .icon {
+    display: flex;
+    width: 24px;
+    height: 24px;
+    color: var(--ink);
+  }
+  .icon :global(svg) {
+    width: 100%;
+    height: 100%;
+  }
+  .words {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  b {
+    color: var(--ink);
+    font-size: var(--type-heading);
+    font-weight: 600;
+    line-height: 1.3;
+    letter-spacing: -0.01em;
+  }
+  .line {
+    font-size: var(--type-ui);
+    line-height: 1.5;
+  }
+  .go {
+    color: var(--accent);
+    font-size: var(--type-ui);
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  .go::after {
+    content: " \2192";
+  }
+  .row:hover b {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  @media (max-width: 639px) {
+    .row {
+      grid-template-columns: 24px minmax(0, 1fr);
+      align-items: start;
+      gap: var(--space-2) var(--space-4);
+      padding: var(--space-5) 0;
+    }
+    .go {
+      grid-column: 2;
+    }
+  }
+</style>

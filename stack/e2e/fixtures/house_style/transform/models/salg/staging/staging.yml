@@ -1,0 +1,21 @@
+models:
+  - name: src_salg__ordrer
+    description: One row per order.
+    config:
+      materialized: view
+    columns:
+      - name: order_id
+        data_type: varchar
+        description: order_id
+        data_tests:
+          - unique
+          - not_null
+      - name: er_test
+        data_type: boolean
+        description: er_test
+      - name: order_dato
+        data_type: date
+        description: order_dato
+      - name: order_tid
+        data_type: timestamp
+        description: order_tid

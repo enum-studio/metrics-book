@@ -1,0 +1,47 @@
+[project]
+name = "metrics-book-workspace"
+version = "0"
+requires-python = ">=3.13.10,<3.14"
+
+[tool.uv]
+package = false
+required-version = ">=0.12.8"
+exclude-newer = "24 hours"
+# DuckDB 2.0 waits on dlt and dbt-duckdb (docs/specs/2026-10-25-open-data-stack.md, Versions).
+constraint-dependencies = ["duckdb<2"]
+
+[tool.uv.workspace]
+members = ["apps/cli", "stack/runner"]
+
+[tool.uv.sources]
+metrics-book = { workspace = true }
+metrics-book-runner = { workspace = true }
+
+[dependency-groups]
+# ruff, sqlfmt, sqlfluff and yamllint are runtime dependencies of metrics-book,
+# which mb check runs them from, so the one pin is in apps/cli/pyproject.toml and
+# the dev environment gets them through it.
+dev = [
+  "metrics-book",
+  "metrics-book-runner[bigquery,snowflake]",
+  "psutil==7.2.2",
+  "pytest==9.1.1",
+  "pytest-xdist==3.8.0",
+  "mypy==2.4.0",
+  "types-PyYAML==6.0.12.20260906",
+  "zstandard==0.25.0",
+  "types-defusedxml==0.7.0.20260504",
+]
+
+[tool.sqlfmt]
+line_length = 88
+exclude = ["**/target/**", "**/dbt_packages/**", "**/node_modules/**"]
+
+[tool.pytest.ini_options]
+# Every suite shares the session cleanup hook and Docker ownership helpers, and
+# the shared test setup layer (stack/testkit/AGENTS.md).
+pythonpath = [".", "stack/testkit/src"]
+markers = [
+  "docker: requires a real Docker engine (inherited from fixtures)",
+  "network: requires codeload.github.com and Docker",
+]

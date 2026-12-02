@@ -1,0 +1,29 @@
+packages:
+  - apps/api
+  - apps/docs
+  - apps/site
+  - apps/web
+  - packages/charts
+  - packages/tokens
+
+allowBuilds:
+  esbuild: true
+  # Its postinstall would write a hook into the shared .git/hooks; lefthook is installed on purpose with `pnpm exec lefthook install`.
+  lefthook: false
+
+overrides:
+  # GHSA-g3hv-75wg-m249 is fixed only in minimatch 11, and eslint and
+  # @redocly/openapi-core pin older majors. All of it is dev tooling. 11 drops
+  # the callable export @redocly's readFileFromUrl uses, for the headers of a
+  # remote $ref; openapi-typescript reads apps/api/openapi.json, a local file.
+  "minimatch@<11.0.8": 11.0.8
+  # GHSA-ghv9-86vm-4v8m is fixed in cross-spawn 7.1.0. @modelcontextprotocol/sdk
+  # and eslint pin ^7.0.x; 7.1.0 is inside that range.
+  "cross-spawn@<7.1.0": 7.1.0
+  # drizzle-kit 0.31 loads its config through @esbuild-kit, which pins esbuild
+  # 0.18 and its dev-server advisory (GHSA-67mh-4wv8-2f99). drizzle-kit only
+  # transforms TypeScript, which 0.25 does the same way.
+  "@esbuild-kit/core-utils>esbuild": 0.25.12
+  # better-auth pins @better-auth/utils 0.5.0, the adapters' peer range took
+  # 0.5.1, and @better-auth/core was built twice with its request state split.
+  "@better-auth/utils": 0.5.0

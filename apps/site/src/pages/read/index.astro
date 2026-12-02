@@ -1,0 +1,166 @@
+---
+// The Read overview, on the product template: a hero with a capture, one row
+// for each Read item that leads to its own page (/read/dashboards/,
+// /read/goals/, /read/catalog/, /read/guides/), alerts and exports, small
+// features, the guard rails and questions. Every screen is the live demo on
+// sample data. test_product_pages.py holds the page's links, files and wording.
+import Closing from "../../components/Closing.astro";
+import Page from "../../components/Page.astro";
+import CardGrid from "../../components/product/CardGrid.astro";
+import Faq from "../../components/product/Faq.astro";
+import FeatureCard from "../../components/product/FeatureCard.astro";
+import ItemRows from "../../components/product/ItemRows.astro";
+import ProductHero from "../../components/product/ProductHero.astro";
+import SecurityGrid from "../../components/product/SecurityGrid.astro";
+import Shot from "../../components/product/Shot.astro";
+import SmallFeature from "../../components/product/SmallFeature.astro";
+import WorksWith from "../../components/product/WorksWith.astro";
+import { hangingLines } from "../../lib/code";
+import { LINKS } from "../../links";
+
+const title = "Read the numbers your team runs on | Metrics Book";
+const description =
+  "Dashboards, goals, a metric catalog and guides, each a file in your project that reads the same governed metrics.";
+
+const items = [
+  {
+    icon: "layers" as const,
+    title: "Dashboards",
+    line: "A short file names the metrics and blocks, and readers pick the period.",
+    href: LINKS.dashboards,
+  },
+  {
+    icon: "check" as const,
+    title: "Goals",
+    line: "One plan a year, each number marked on track, at risk or off track.",
+    href: LINKS.goals,
+  },
+  {
+    icon: "book" as const,
+    title: "Metric catalog",
+    line: "What every metric means and how it is computed, for people and agents.",
+    href: LINKS.catalog,
+  },
+  {
+    icon: "rows" as const,
+    title: "Guides",
+    line: "Prose with live numbers in it, for how the business works.",
+    href: LINKS.guides,
+  },
+];
+
+const alert = `metric: <b>total_net_sales_excl_vat</b>
+when:
+  change: "-10%"
+  against: prior_period
+grain: week
+severity: warning
+notify: [owner]
+follow_up:
+  records: metric_follow_up
+  assign: owner`;
+
+const formats = ["Present mode", "Markdown", "PDF", "PowerPoint", "Table CSV"];
+
+const faq = [
+  {
+    q: "Where do the numbers come from?",
+    a: "From the governed metrics in your project, queried on your own server. A page names its metrics and blocks; it holds no SQL of its own.",
+  },
+  {
+    q: "Who can see a page?",
+    a: "A page's <code>audience</code> decides who may open it, and it defaults to everyone. Dataset and row permissions still apply to every number on it, and to every export.",
+  },
+  {
+    q: "Can my team change a dashboard in the browser?",
+    a: "Pages are files in your project. Your agent edits them, <code>mb check</code> tests them, and they go live when you merge. Admins can pin pages to a team's home in the app.",
+  },
+  {
+    q: "What does the demo show?",
+    a: "The sample e-commerce project on sample data. It is open to anyone, with no sign-in.",
+  },
+];
+---
+
+<Page title={title} description={description} path="/read/">
+  <ProductHero
+    eyebrow="Read"
+    title="Dashboards and goals with every number defined once"
+    link={{ label: "Read the pages guide", href: LINKS.pagesGuide }}
+  >
+    Dashboards, goals, a metric catalog and guides read the same governed metrics. Each is a file in your project.
+    <Shot
+      slot="show"
+      shot="overview"
+      eager
+      alt="The Management overview page in the live demo: four headline numbers, period and comparison filters, and monthly net sales against the prior year."
+    />
+  </ProductHero>
+
+  <ItemRows id="items" title="One definition behind every screen your team opens" items={items}>
+    Each screen is a short file your agent writes and mb check tests.
+  </ItemRows>
+
+  <CardGrid id="act" title="Hear about a move before anyone asks" columns={2}>
+    <Fragment slot="intro">Alerts tell the owner when a number moves, and every page leaves as a file.</Fragment>
+    <FeatureCard title="Alert the owner when a number moves">
+      This rule tells the owner when net sales fall 10% on the week before, and opens a follow-up.
+      <div class="card file" slot="show">
+        <p class="file-name">alerts/net_sales_down.yml</p>
+        <pre tabindex="0" aria-label="alerts/net_sales_down.yml" set:html={hangingLines(alert)} />
+      </div>
+    </FeatureCard>
+    <FeatureCard title="Export any page in five formats">
+      Every page exports by default, and a block can opt out. The reader's permissions apply to every file.
+      <div class="card formats" slot="show">
+        <p class="file-name">Export, on every page</p>
+        <ul>{formats.map((format) => <li>{format}</li>)}</ul>
+      </div>
+    </FeatureCard>
+  </CardGrid>
+
+  <CardGrid id="more" columns={4}>
+    <SmallFeature icon="calendar" title="Share one period filter">Every page takes the period and comparison set once in shell.yml.</SmallFeature>
+    <SmallFeature icon="team" title="Group pages by team">Sidebar groups show each team the pages meant for it.</SmallFeature>
+    <SmallFeature icon="home" title="Pin pages to team homes">Admins pin pages, metrics and reports to a team's home.</SmallFeature>
+    <SmallFeature icon="phone" title="Read every page on a phone">Below 1024px a page stacks into one column.</SmallFeature>
+  </CardGrid>
+
+  <WorksWith
+    items={[
+      { name: "anfra", role: "Answers every number" },
+      { name: "DuckDB", role: "The default warehouse" },
+      { name: "dbt Core", role: "Builds the models it reads" },
+      { name: "Claude Code", role: "Writes pages and goals" },
+      { name: "Codex", role: "Writes pages and goals" },
+      { name: "GitHub", role: "Reviews each change" },
+    ]}
+  />
+
+  <SecurityGrid />
+
+  <Faq items={faq} />
+
+  <Closing />
+</Page>
+
+<style>
+  .formats ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    margin: 0;
+    padding: var(--space-4);
+    list-style: none;
+  }
+  .formats li {
+    display: inline-flex;
+    align-items: center;
+    min-height: 36px;
+    padding: 0 var(--space-4);
+    border-radius: var(--radius-pill);
+    background: var(--raised);
+    color: var(--ink);
+    font-size: var(--type-ui);
+  }
+</style>

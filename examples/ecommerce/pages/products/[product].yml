@@ -1,0 +1,32 @@
+# template: ecommerce@1
+page: Product details
+filters:
+  - period
+  - compare
+sections:
+  - title: Product
+    blocks:
+      - table:
+          rows: dim_products_base__products.product
+          columns:
+            - dimension: product_title
+            - dimension: product_category
+            - dimension: brand
+            - total_net_sales_excl_vat
+          actions:
+            - add_product_note
+  - title: Sales
+    blocks:
+      - kpi_tiles:
+          query_together: true
+          metrics:
+            - total_net_sales_excl_vat
+            - number_of_orders
+      - trend:
+          metrics:
+            - total_net_sales_excl_vat
+  - title: Notes and history
+    blocks:
+      - records:
+          type: product_note
+          history: true

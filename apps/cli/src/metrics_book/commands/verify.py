@@ -1,0 +1,184 @@
+import hashlib
+import os
+import stat
+from dataclasses import replace
+from pathlib import Path
+from typing import Annotated
+
+import typer
+
+from metrics_book.output import codes
+from metrics_book.output.refusal import RefusalError, refuse
+from metrics_book.output.result import emit, refusing
+from metrics_book.remote.options import JsonOption, UrlOption
+from metrics_book.verify import readonly_client
+from metrics_book.verify.baseline import call, read, unreadable
+from metrics_book.verify.checks import baseline_details, verify
+from metrics_book.verify.pr_body import expected_changes
+from metrics_book.verify.review import review_check
+
+
+@refusing(
+    "verify",
+    (
+        *codes.REMOTE_CODES,
+        codes.USAGE,
+        codes.VERIFY_SHA_MISMATCH,
+        codes.VERIFY_DOCTOR,
+        codes.VERIFY_HOST_CRASH_DUMPS,
+        codes.VERIFY_BUDGET,
+        codes.VERIFY_METRIC_UNANSWERED,
+        codes.VERIFY_NUMBER_MOVED,
+        codes.VERIFY_BASELINE_UNREADABLE,
+        codes.VERIFY_NOT_FIRST_DEPLOY,
+        codes.VERIFY_PR_BODY_UNREADABLE,
+        codes.SYNC_REVIEW_UNVERIFIED,
+        codes.PROJECT_UNUSABLE,
+    ),
+)
+def command(
+    sha: Annotated[str, typer.Option(help="Merged git SHA to verify.")],
+    baseline: Annotated[
+        Path | None, typer.Option(help="Private baseline captured before merge.")
+    ] = None,
+    pr_body: Annotated[
+        Path | None, typer.Option(help="Pull request body with expected_changes.")
+    ] = None,
+    first_deploy: Annotated[
+        bool, typer.Option(help="Prove this deployment has no previous evidence.")
+    ] = False,
+    without_host_inventory: Annotated[
+        bool,
+        typer.Option(help="Allow unmeasured host inventory; keep measured failures."),
+    ] = False,
+    url: UrlOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Check a deployment with MB_API_KEY using GET requests only.
+
+    Enabled syncs also require current API review evidence for this SHA.
+    GitHub.com classic protection is supported; unsupported or unverifiable
+    review refuses. This command cannot refresh evidence or queue exports.
+
+    Capture a baseline before merge. Save the PR body with gh pr view N --json
+    body -q .body > pr.md. The reviewer checks the result's sha and
+    pr_body_sha256 against the merge and saved PR body. This does not bind
+    the local file to the SHA. Use none or - metric_name: reason in its
+    single expected_changes section. Report failures for a person to resolve.
+    Example: mb verify --sha SHA --baseline baseline.json --pr-body pr.md --json
+    """
+    if (first_deploy and (baseline is not None or pr_body is not None)) or (
+        not first_deploy and (baseline is None or pr_body is None)
+    ):
+        raise refuse(
+            codes.USAGE,
+            "Choose --baseline and --pr-body together, or --first-deploy.",
+            field="--first-deploy",
+            suggestion="Supply exactly one verification form.",
+            exit_code=2,
+        )
+    context: dict[str, object] = {"baseline_age_months": None, "baseline_git_sha": None}
+    try:
+        client, principal = readonly_client(url)
+        before = read(baseline) if baseline is not None else None
+        context.update(baseline_details(before))
+        if before is not None and before.origin != client.origin:
+            raise unreadable(
+                "--baseline", str(baseline), "A baseline is for one origin."
+            )
+        if before is not None and before.principal != principal:
+            raise unreadable(
+                "principal",
+                principal.id,
+                "A baseline and its verification use the same account and roles; "
+                f"the baseline has {before.principal.id} with "
+                f"{','.join(before.principal.roles)}.",
+            )
+        expected: frozenset[str] = frozenset()
+        digest = None
+        if pr_body is not None:
+            try:
+                descriptor = os.open(pr_body, os.O_RDONLY | os.O_NONBLOCK)
+                with os.fdopen(descriptor, "rb") as file:
+                    if not stat.S_ISREG(os.fstat(file.fileno()).st_mode):
+                        raise ValueError("The PR body must be a regular file.")
+                    raw = file.read()
+                expected = expected_changes(raw.decode())
+            except (OSError, ValueError) as error:
+                raise refuse(
+                    codes.VERIFY_PR_BODY_UNREADABLE,
+                    str(error)
+                    if isinstance(error, ValueError)
+                    else "Read a PR body with one expected_changes section: none, or "
+                    "- metric_name: reason lines, outside code fences.",
+                    field="--pr-body",
+                    value=str(pr_body),
+                    suggestion="Save a readable regular UTF-8 file without a byte "
+                    "order mark, using only ## expected_changes followed by a newline "
+                    "and none or plain - metric_name: reason lines.",
+                ) from None
+            digest = hashlib.sha256(raw).hexdigest()
+        result = verify(
+            client,
+            principal,
+            sha,
+            before,
+            expected,
+            without_host_inventory,
+            lambda message: typer.echo(message, err=True),
+        )
+        review = call(client, "read_sync_review")
+        checked_review = review_check(review, sha)
+        result = replace(
+            result,
+            checks=(*result.checks, checked_review),
+            refusals=(
+                *result.refusals,
+                *((checked_review.refusal(),) if not checked_review.passed else ()),
+            ),
+            details={**result.details, "review": review},
+        )
+    except RefusalError as error:
+        for key, value in context.items():
+            error.details.setdefault(key, value)
+        if not json_output:
+            _print_context(error.details, failed=True)
+        raise
+    # Nothing binds the file to the merge: the reviewer compares these two.
+    result.details.update(sha=sha, pr_body_sha256=digest)
+    if not json_output:
+        _print_context(result.details, failed=not result.ok)
+        skipped_review = result.details.get("review")
+        if isinstance(skipped_review, dict) and skipped_review.get("enabled") is False:
+            typer.echo(
+                "Not compared: review: no sync declarations",
+                err=not result.ok,
+            )
+    summary = "Deployment checks passed."
+    if "compared" in result.details:
+        compared = result.details["compared"]
+        assert isinstance(compared, dict)
+        points = compared["points"]
+        summary += (
+            f" Compared {compared['metrics']} of {compared['metrics_total']} metrics, "
+            f"{points} point{'s' if points != 1 else ''}."
+        )
+    emit(
+        "verify",
+        result,
+        json_output=json_output,
+        text=summary + " " + str(result.details),
+    )
+
+
+def _print_context(details: dict[str, object], *, failed: bool) -> None:
+    typer.echo(
+        f"Baseline {details['baseline_git_sha']}: "
+        f"{details['baseline_age_months']} calendar months old, "
+        f"captured {details.get('baseline_captured_at', 'unavailable')}.",
+        err=failed,
+    )
+    excluded = details.get("not_compared", {})
+    assert isinstance(excluded, dict)
+    for name, reason in excluded.items():
+        typer.echo(f"Not compared: {name}: {reason}", err=failed)

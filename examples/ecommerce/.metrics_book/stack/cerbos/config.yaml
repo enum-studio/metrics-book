@@ -1,0 +1,23 @@
+server:
+  httpListenAddr: ":3592"
+  grpcListenAddr: "127.0.0.1:3593"
+  adminAPI:
+    enabled: false
+storage:
+  driver: disk
+  disk:
+    directory: /policies
+    watchForChanges: false
+# A condition that errors refuses, even inside a `none`, and refuses that
+# action for every rule it could match (docs/decisions/access.md).
+engine:
+  strictEvaluation: true
+audit:
+  enabled: true
+  accessLogsEnabled: true
+  decisionLogsEnabled: true
+  backend: file
+  file:
+    path: stdout
+telemetry:
+  disabled: true

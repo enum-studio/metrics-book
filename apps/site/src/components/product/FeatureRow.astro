@@ -1,0 +1,75 @@
+---
+// One row in FeatureRows: a title and a short paragraph beside the visual that
+// proves it (a capture, the file behind it or real command output) in the grey
+// panel. Every other row puts its visual on the left from 1024px up. `id`
+// makes the row an anchor the header can link to.
+interface Props {
+  title: string;
+  id?: string;
+}
+
+const { title, id } = Astro.props;
+---
+
+<article class="row" id={id}>
+  <div class="words">
+    <h3>{title}</h3>
+    <p><slot /></p>
+  </div>
+  <div class="panel show"><slot name="show" /></div>
+</article>
+
+<style>
+  .row {
+    display: grid;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    gap: clamp(2rem, 5vw, 4.5rem);
+    align-items: center;
+    scroll-margin-top: var(--space-8);
+  }
+  .row:nth-child(even) {
+    grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+  }
+  .row:nth-child(even) .words {
+    order: 2;
+  }
+  h3 {
+    font-size: var(--type-section-small);
+    line-height: 1.15;
+    letter-spacing: -0.015em;
+  }
+  .words p {
+    margin: var(--space-4) 0 0;
+    max-width: 30rem;
+    text-wrap: pretty;
+  }
+  .words p :global(code) {
+    font-size: 0.92em;
+    color: var(--ink);
+  }
+  .show {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    min-width: 0;
+    padding: clamp(1rem, 3vw, 2.5rem);
+  }
+  .show :global(.file pre) {
+    overflow-x: auto;
+    white-space: pre;
+    overflow-wrap: normal;
+  }
+  .show :global(.file-name) {
+    overflow-wrap: anywhere;
+  }
+  @media (max-width: 1023px) {
+    .row,
+    .row:nth-child(even) {
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--space-6);
+    }
+    .row:nth-child(even) .words {
+      order: 0;
+    }
+  }
+</style>

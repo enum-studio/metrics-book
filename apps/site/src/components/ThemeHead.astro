@@ -1,0 +1,25 @@
+---
+// The theme before first paint, in the <head> of every page of metricsbook.io
+// and the public docs: light unless the reader picked dark, whatever the
+// system prefers. tokens.css reads data-theme; color-scheme follows it so the
+// browser's own parts (scroll bars, form controls) match. data-theme-ready
+// says scripts run, so the theme switch shows (ThemeSwitch.astro); without
+// JavaScript it would do nothing, so it stays hidden. The same rule as
+// themeFrom in src/lib/theme.ts, written out because an inline script cannot
+// import. The api hashes every inline script of the docs into their policy
+// (apps/api/src/spa/docs.ts).
+---
+
+<script is:inline>
+  (() => {
+    let theme = "light";
+    try {
+      if (localStorage.getItem("starlight-theme") === "dark") theme = "dark";
+    } catch {
+      // Storage can be blocked, as in some private windows: the page stays light.
+    }
+    document.documentElement.dataset.theme = theme;
+    document.documentElement.style.colorScheme = theme;
+    document.documentElement.dataset.themeReady = "";
+  })();
+</script>

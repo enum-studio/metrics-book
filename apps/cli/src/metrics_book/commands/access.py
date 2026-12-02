@@ -1,0 +1,547 @@
+import json
+from pathlib import Path
+from typing import Annotated
+
+import typer
+
+from metrics_book.output import codes
+from metrics_book.output.result import Result, emit, refusing
+from metrics_book.remote import JsonObject
+from metrics_book.remote.access import (
+    apply_change,
+    change_file,
+    read_access,
+    test_address,
+)
+from metrics_book.remote.options import DryRunOption, JsonOption, UrlOption
+
+app = typer.Typer(
+    help=(
+        "Manage people's database access as a signed-in person. "
+        "Writes require explicit access:write approval. "
+        "Agents run access-changing commands only when a person tells them to."
+    )
+)
+ATTRIBUTE_PARSE_SUGGESTION = "Use a JSON file containing string-array attributes."
+people = typer.Typer(help="Read people and explicitly suspend or unsuspend sign-in.")
+assignments = typer.Typer(help="Read and change provider-bound role assignments.")
+invitations = typer.Typer(
+    help="Manage pending address invitations with manual delivery."
+)
+app.add_typer(people, name="people")
+app.add_typer(assignments, name="assignments")
+app.add_typer(invitations, name="invitations")
+policies = typer.Typer(
+    help="Refresh the project's access policy files from the core's copy."
+)
+app.add_typer(policies, name="policies")
+
+RoleOption = Annotated[
+    list[str], typer.Option("--role", help="Replacement role; repeat for each role.")
+]
+AttributesOption = Annotated[
+    Path | None,
+    typer.Option(
+        "--attributes",
+        help="JSON file of string-array attributes; default is an empty object.",
+    ),
+]
+RevisionOption = Annotated[
+    str,
+    typer.Option(
+        "--revision", help="Current displayed revision; stale revisions refuse."
+    ),
+]
+LimitOption = Annotated[int, typer.Option("--limit", help="Page size, from 1 to 200.")]
+CursorOption = Annotated[
+    str | None, typer.Option("--cursor", help="Cursor from the previous page.")
+]
+ACCESS_CODES = (*codes.REMOTE_CODES, *codes.ACCESS_CODES)
+
+
+def answer(name: str, result: Result, json_output: bool) -> None:
+    diff = result.details.get("diff")
+    emit(
+        name,
+        result,
+        json_output=json_output,
+        text=diff if isinstance(diff, str) else json.dumps(result.details, indent=2),
+    )
+
+
+def write(
+    name: str, change: JsonObject, url: str | None, dry_run: bool, json_output: bool
+) -> None:
+    answer(name, apply_change(change, url=url, dry_run=dry_run), json_output)
+
+
+@people.command("list")
+@refusing("access people list", ACCESS_CODES)
+def list_people(
+    url: UrlOption = None,
+    limit: LimitOption = 50,
+    cursor: CursorOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """List people visible to the signed-in administrator.
+
+    Example: mb access people list --json
+    """
+    answer(
+        "access people list",
+        read_access("people", url=url, limit=limit, cursor=cursor),
+        json_output,
+    )
+
+
+@people.command("view")
+@refusing("access people view", ACCESS_CODES)
+def view_person(
+    identifier: str, url: UrlOption = None, json_output: JsonOption = False
+) -> None:
+    """Find a person by ID in the authorized people pages.
+
+    Example: mb access people view person_id --json
+    """
+    answer(
+        "access people view",
+        read_access("people", url=url, identifier=identifier),
+        json_output,
+    )
+
+
+@people.command("suspend")
+@refusing("access people suspend", ACCESS_CODES)
+def suspend(
+    identifier: str,
+    reason: Annotated[
+        str, typer.Option("--reason", help="Audit reason for suspension.")
+    ],
+    url: UrlOption = None,
+    dry_run: DryRunOption = False,
+    json_output: JsonOption = False,
+) -> None:
+    """Suspend sign-in and revoke the person's connections. Repeats are safe.
+
+    Example: mb access people suspend person_id --reason "Operator request" --json
+    """
+    write(
+        "access people suspend",
+        {"kind": "suspend", "person_id": identifier, "reason": reason},
+        url,
+        dry_run,
+        json_output,
+    )
+
+
+@people.command("unsuspend")
+@refusing("access people unsuspend", ACCESS_CODES)
+def unsuspend(
+    identifier: str,
+    url: UrlOption = None,
+    dry_run: DryRunOption = False,
+    json_output: JsonOption = False,
+) -> None:
+    """Restore sign-in eligibility. Repeats are safe.
+
+    Example: mb access people unsuspend person_id --dry-run --json
+    """
+    write(
+        "access people unsuspend",
+        {"kind": "unsuspend", "person_id": identifier},
+        url,
+        dry_run,
+        json_output,
+    )
+
+
+@assignments.command("list")
+@refusing("access assignments list", ACCESS_CODES)
+def list_assignments(
+    url: UrlOption = None,
+    limit: LimitOption = 50,
+    cursor: CursorOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """List assignments, including stable IDs and revisions.
+
+    Example: mb access assignments list --json
+    """
+    answer(
+        "access assignments list",
+        read_access("assignments", url=url, limit=limit, cursor=cursor),
+        json_output,
+    )
+
+
+@invitations.command("list")
+@refusing("access invitations list", ACCESS_CODES)
+def list_invitations(
+    url: UrlOption = None,
+    limit: LimitOption = 50,
+    cursor: CursorOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """List pending address invitations, including expiry.
+
+    Example: mb access invitations list --json
+    """
+    answer(
+        "access invitations list",
+        read_access("invitations", url=url, limit=limit, cursor=cursor),
+        json_output,
+    )
+
+
+@assignments.command("view")
+@refusing("access assignments view", ACCESS_CODES)
+def view_assignment(
+    identifier: str, url: UrlOption = None, json_output: JsonOption = False
+) -> None:
+    """Find an assignment by stable ID in the authorized pages.
+
+    Example: mb access assignments view f6cce546-f39c-444e-9d01-65ab4af16c7a --json
+    """
+    answer(
+        "access assignments view",
+        read_access("assignments", url=url, identifier=identifier),
+        json_output,
+    )
+
+
+@invitations.command("view")
+@refusing("access invitations view", ACCESS_CODES)
+def view_invitation(
+    identifier: str, url: UrlOption = None, json_output: JsonOption = False
+) -> None:
+    """Find a pending invitation by stable ID in the authorized pages.
+
+    Example: mb access invitations view f6cce546-f39c-444e-9d01-65ab4af16c7a --json
+    """
+    answer(
+        "access invitations view",
+        read_access("invitations", url=url, identifier=identifier),
+        json_output,
+    )
+
+
+@assignments.command("create")
+@refusing("access assignments create", ACCESS_CODES)
+def create_assignment(
+    provider: Annotated[
+        str, typer.Option("--provider", help="Provider that proves the identity.")
+    ],
+    role: RoleOption,
+    email: Annotated[
+        str | None, typer.Option("--email", help="Address matcher.")
+    ] = None,
+    domain: Annotated[
+        str | None, typer.Option("--domain", help="Domain matcher.")
+    ] = None,
+    idp_group: Annotated[
+        str | None, typer.Option("--idp-group", help="Provider group matcher.")
+    ] = None,
+    attributes: AttributesOption = None,
+    url: UrlOption = None,
+    dry_run: DryRunOption = False,
+    json_output: JsonOption = False,
+) -> None:
+    """Create exactly one address, domain or group assignment. Duplicate creates refuse.
+
+    Example: mb access assignments create --domain x.io --provider oidc --role viewer
+    """
+    change: JsonObject = {
+        "kind": "create",
+        "provider": provider,
+        "roles": list(role),
+        "attributes": change_file(attributes, suggestion=ATTRIBUTE_PARSE_SUGGESTION),
+    }
+    change.update(
+        {
+            key: value
+            for key, value in {
+                "email": email,
+                "domain": domain,
+                "idp_group": idp_group,
+            }.items()
+            if value is not None
+        }
+    )
+    write("access assignments create", change, url, dry_run, json_output)
+
+
+@invitations.command("create")
+@refusing("access invitations create", ACCESS_CODES)
+def create_invitation(
+    email: Annotated[
+        str, typer.Option("--email", help="Address that must prove provider ownership.")
+    ],
+    provider: Annotated[str, typer.Option("--provider", help="Sign-in provider.")],
+    role: RoleOption,
+    attributes: AttributesOption = None,
+    url: UrlOption = None,
+    dry_run: DryRunOption = False,
+    json_output: JsonOption = False,
+) -> None:
+    """Create an address grant with manual delivery. No email is sent.
+
+    Example: mb access invitations create --email a@x.test --provider oidc --role viewer
+    """
+    write(
+        "access invitations create",
+        {
+            "kind": "create",
+            "email": email,
+            "provider": provider,
+            "roles": list(role),
+            "attributes": change_file(
+                attributes, suggestion=ATTRIBUTE_PARSE_SUGGESTION
+            ),
+        },
+        url,
+        dry_run,
+        json_output,
+    )
+
+
+@assignments.command("edit")
+@refusing("access assignments edit", ACCESS_CODES)
+def edit_assignment(
+    identifier: str,
+    revision: RevisionOption,
+    role: RoleOption,
+    attributes: AttributesOption = None,
+    url: UrlOption = None,
+    dry_run: DryRunOption = False,
+    json_output: JsonOption = False,
+) -> None:
+    """Replace roles and attributes at an explicit revision. Never retries writes.
+
+    Example: mb access assignments edit ID --revision 1 --role viewer --dry-run
+    """
+    write(
+        "access assignments edit",
+        {
+            "kind": "update",
+            "id": identifier,
+            "revision": revision,
+            "roles": list(role),
+            "attributes": change_file(
+                attributes, suggestion=ATTRIBUTE_PARSE_SUGGESTION
+            ),
+        },
+        url,
+        dry_run,
+        json_output,
+    )
+
+
+@assignments.command("revoke")
+@refusing("access assignments revoke", ACCESS_CODES)
+def revoke_assignment(
+    identifier: str,
+    revision: RevisionOption,
+    url: UrlOption = None,
+    dry_run: DryRunOption = False,
+    json_output: JsonOption = False,
+) -> None:
+    """Revoke an assignment at its displayed revision. Repeats are safe.
+
+    Example: mb access assignments revoke ID --revision 1 --dry-run --json
+    """
+    write(
+        "access assignments revoke",
+        {"kind": "revoke", "id": identifier, "revision": revision},
+        url,
+        dry_run,
+        json_output,
+    )
+
+
+@invitations.command("revoke")
+@refusing("access invitations revoke", ACCESS_CODES)
+def revoke_invitation(
+    identifier: str,
+    revision: RevisionOption,
+    url: UrlOption = None,
+    dry_run: DryRunOption = False,
+    json_output: JsonOption = False,
+) -> None:
+    """Revoke an invitation at its displayed revision. Repeats are safe.
+
+    Example: mb access invitations revoke ID --revision 1 --dry-run --json
+    """
+    write(
+        "access invitations revoke",
+        {"kind": "revoke", "id": identifier, "revision": revision},
+        url,
+        dry_run,
+        json_output,
+    )
+
+
+@app.command("test")
+@refusing("access test", ACCESS_CODES)
+def test(
+    email: Annotated[
+        str, typer.Option("--email", help="Address to preview conditionally.")
+    ],
+    url: UrlOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Read the conditional address match report; never grants access.
+
+    Example: mb access test --email person@example.com --json
+    """
+    answer("access test", test_address(email, url=url), json_output)
+
+
+@app.command("bootstrap")
+@refusing("access bootstrap", codes.ACCESS_CODES)
+def bootstrap(
+    email: Annotated[str, typer.Option("--email", help="First admin address.")],
+    provider: Annotated[
+        str, typer.Option("--provider", help="Provider that proves ownership.")
+    ],
+    if_needed: Annotated[
+        bool,
+        typer.Option(
+            "--if-needed",
+            help="Keep an existing live dev claim; requires both dev locks.",
+        ),
+    ] = False,
+    dry_run: DryRunOption = False,
+    json_output: JsonOption = False,
+) -> None:
+    """Stage the first admin locally. No session is issued.
+
+    Example: mb access bootstrap --email a@x.test --provider oidc --dry-run --json
+    """
+    from metrics_book.project.local_access import local_claim
+
+    answer(
+        "access bootstrap",
+        local_claim(email, provider, reason=None, dry_run=dry_run, if_needed=if_needed),
+        json_output,
+    )
+
+
+@app.command("recover-admin")
+@refusing("access recover-admin", codes.ACCESS_CODES)
+def recover_admin(
+    email: Annotated[str, typer.Option("--email", help="Recovery admin address.")],
+    provider: Annotated[
+        str, typer.Option("--provider", help="Provider that proves ownership.")
+    ],
+    reason: Annotated[
+        str, typer.Option("--reason", help="Operator's audited recovery reason.")
+    ],
+    dry_run: DryRunOption = False,
+    json_output: JsonOption = False,
+) -> None:
+    """Add a local pending admin claim while preserving initialized state and anchors.
+
+    Example: mb access recover-admin --email a@x.test --provider oidc --reason recovery
+    """
+    from metrics_book.project.local_access import local_claim
+
+    answer(
+        "access recover-admin",
+        local_claim(email, provider, reason=reason, dry_run=dry_run),
+        json_output,
+    )
+
+
+@app.command("title")
+@refusing("access title", ACCESS_CODES)
+def title(
+    email: str,
+    title: str,
+    url: UrlOption = None,
+    dry_run: DryRunOption = False,
+    json_output: JsonOption = False,
+) -> None:
+    """Set a person's title as an admin with access:write.
+
+    Agents run this only when a person tells them to.
+
+    Example: mb access title person@example.com "Finance lead" --dry-run --json
+    """
+    from metrics_book.commands.owners import metric_people_request
+
+    answer(
+        "access title",
+        metric_people_request(
+            "set_person_title",
+            url=url,
+            parameters={"email": email},
+            body={"title": title},
+            dry_run=dry_run,
+        ),
+        json_output,
+    )
+
+
+@policies.command("sync")
+@refusing(
+    "access policies sync",
+    (
+        codes.PROJECT_UNUSABLE,
+        codes.FILESYSTEM,
+        codes.SYMLINK,
+        codes.ACCESS_POLICIES_OVERWRITE,
+    ),
+)
+def sync_policies(
+    dry_run: DryRunOption = False,
+    json_output: JsonOption = False,
+    overwrite: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--overwrite",
+            help="A shipped file the project changed to replace, as "
+            "access/policies/<name>; repeat for each.",
+        ),
+    ] = None,
+) -> None:
+    """Copy the core's access policies and their tests over the project's.
+
+    mb init copies the policies and the project owns them, so an older project
+    can lack rules a newer core needs, such as domain.yaml and the declared and
+    restricted reader rules (domains.policies_outdated). Writes every file under
+    access/policies and access/tests that differs from the core's copy, all or
+    none, and keeps files the core does not ship. A shipped file the project
+    has with other contents may hold its own narrowed rules: the sync refuses
+    it (access.policies_overwrite) and writes nothing unless --overwrite names
+    it. Read the --dry-run diff first and carry the project's rules over, for
+    example a wider rule in domain.yaml. --json lists under retired_tags every
+    dataset, model or field still tagged sensitivity:, which the current
+    policies ignore. Changes only files; no access is granted until the next mb
+    build and deploy.
+
+    Example: mb access policies sync --dry-run --json
+    Example: mb access policies sync --overwrite access/policies/dataset_readers.yaml
+    """
+    from metrics_book.access_policies import sync_policies as sync
+    from metrics_book.commands import project_unusable
+    from metrics_book.project import ProjectError, find_root
+
+    try:
+        root = find_root()
+    except ProjectError as error:
+        raise project_unusable(error) from error
+    result = sync(root, dry_run=dry_run, overwrite=overwrite or ())
+    diff = result.details.get("diff")
+    changes = diff.rstrip("\n") if isinstance(diff, str) and diff else ""
+    lines = [changes or "Nothing to change."]
+    retired = result.details.get("retired_tags")
+    lines += [
+        f"{each['code']}: {each['field']}: {each['value']}; {each['suggestion']}"
+        for each in (retired if isinstance(retired, list) else [])
+    ]
+    emit(
+        "access policies sync",
+        result,
+        json_output=json_output,
+        text="\n".join(lines),
+    )

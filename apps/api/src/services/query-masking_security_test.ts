@@ -1,0 +1,2169 @@
+import { randomUUID } from "node:crypto";
+import type pg from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { alertFixture } from "../../test/alerts-fixture.js";
+import {
+  serveFlaggedRun,
+  switchDuringQuery,
+} from "../../test/lineage-flags.js";
+import {
+  fixtureSemanticDigest,
+  warmAnfraFixture,
+} from "../../test/anfra-fixture.js";
+import {
+  authorizer,
+  BASE,
+  migrator,
+  pool,
+} from "../../test/service-account.js";
+import type { Principal } from "../access/principal.js";
+import type { SemanticEngine } from "../semantic/engine.js";
+import type { QueryTransforms } from "../semantic/query-input.js";
+import { maskCell, maskingKey, tagPolicy, type TagPolicy } from "./masking.js";
+import { createQueryService } from "./query.js";
+import { readRunsInForce, RUNS_IN_FORCE } from "./lineage-flags.js";
+import { requestMasking } from "./query-masking.js";
+import { createQueryResultStore } from "./query-results-store.js";
+import { createRateLimiter } from "./rate-limit.js";
+
+// Spec decisions 3, 4 and 6 on real Postgres, Cerbos and anfra: the caller
+// who may not unmask `pii` gets keyed hashes in every batch, page and CSV,
+// the reader and the admin get real values, the audit row says which, and a
+// plan that uses the field where its mask does not hold requests no rows.
+const dataset = "ecommerce_sales";
+const orders = "fct_orders_base__orders";
+const TAGGED = `dbt_column:${orders}.customer_id`;
+// The catalog lists every dimension the tests read, as the sync does: a field
+// the catalog does not list takes every tag of its model.
+const DIMENSIONS = [
+  "shipping_country_code",
+  "customer_id",
+  "order_id",
+  "order_created_date",
+  "order_created_timestamp",
+  "order_total_incl_vat_eur",
+].map((name) => `dimension:${orders}.${name}`);
+const key = maskingKey("0f".repeat(32));
+const pii = (attrs: Record<string, unknown>) =>
+  tagPolicy(
+    "pii",
+    "Identifies or contacts a single person, alone or with other columns.",
+    attrs,
+  );
+const sha256 = pii({ mask: "sha256", aggregates: "count_only" });
+
+let fixture: Awaited<ReturnType<typeof alertFixture>>;
+let engine: SemanticEngine;
+beforeAll(async () => {
+  fixture = await alertFixture();
+  engine = (await warmAnfraFixture()).engine;
+  await migrator.query(
+    "update catalog_node set attrs=jsonb_set(attrs,'{row_scoped}','false'::jsonb) where id=$1",
+    [`dataset:${dataset}`],
+  );
+  // The tag the catalog sync publishes on the mart column, after inheritance.
+  await migrator.query(
+    `insert into catalog_node (id, kind, layer, name, attrs, datasets)
+     values ($1, 'dbt_column', 'mart', 'customer_id', '{"policy_tags":["pii"]}'::jsonb, array[$2])`,
+    [TAGGED, dataset],
+  );
+  await migrator.query(
+    `insert into catalog_node (id, kind, layer, name, attrs, datasets)
+     select id, 'dimension', 'semantic', split_part(id, '.', 2), '{}'::jsonb, array[$2]
+       from unnest($1::text[]) as id`,
+    [DIMENSIONS, dataset],
+  );
+}, 180_000);
+afterAll(async () => {
+  await migrator.query("delete from catalog_node where id = any($1::text[])", [
+    [TAGGED, ...DIMENSIONS],
+  ]);
+  await fixture.close();
+});
+
+// `others` add fixture policies; `catalog` reads every policy from its
+// policy_tag node, as production does.
+function services(
+  policy: TagPolicy = sha256,
+  others: TagPolicy[] = [],
+  catalog = false,
+  // Fix 3h: compile this AQL in place of the caller's, as a reviewed
+  // definition in git that calls a passthrough function would.
+  compileAs?: string,
+  // The engine the service calls, as a test wraps it (switchDuringQuery).
+  inner: SemanticEngine = engine,
+) {
+  const asked = { rows: 0, compiles: 0 };
+  const counted: SemanticEngine = {
+    ...inner,
+    compile: (input) => {
+      asked.compiles++;
+      return inner.compile(compileAs ? { ...input, aql: compileAs } : input);
+    },
+    queryRows: (principal, input, onBatch) => {
+      asked.rows++;
+      return inner.queryRows(principal, input, onBatch);
+    },
+  };
+  const queries = createQueryService({
+    pool,
+    results: createQueryResultStore(pool),
+    catalog: {
+      ...fixture.datasets,
+      semanticSourceDigest: fixtureSemanticDigest(),
+      rowRules: () => [],
+      rowJoins: () => [],
+    },
+    authorizer,
+    audit: fixture.audit,
+    engine: counted,
+    limiter: createRateLimiter(pool, { limit: 1000, windowSeconds: 86400 }),
+    publicBaseUrl: new URL(BASE),
+    maskingKey: key,
+    ...(!catalog && {
+      tagPolicies: () =>
+        Promise.resolve(
+          new Map([policy, ...others].map((each) => [each.tag, each])),
+        ),
+    }),
+  });
+  return { queries, asked };
+}
+
+const caller = (
+  roles: string[],
+  kind: Principal["kind"] = "person",
+): Principal => ({
+  kind,
+  id: `masking-${kind}-${roles.join("-")}-${String(Math.random()).slice(2)}`,
+  client_id: null,
+  via: "api",
+  roles,
+  attributes: {},
+});
+const viewer = () => caller(["viewer"]);
+const reader = () => caller(["viewer", "pii_reader"]);
+const admin = () => caller(["admin"]);
+
+const byCustomer = `explore { dimensions { c: ${orders}.customer_id } measures { n: count(${orders}.order_id) } }`;
+const sorted = (records: readonly unknown[][]) =>
+  records.map((row) => JSON.stringify(row)).sort();
+const masking = async (requestId: string) =>
+  (
+    await migrator.query<{ after: unknown; status: string }>(
+      "select after, status from audit_event where request_id = $1 and action = 'query' and after is not null",
+      [requestId],
+    )
+  ).rows;
+
+/**
+ * Every row of one answer, across its pages, each page masked as the first:
+ * a limit or one page would keep a different subset each run.
+ */
+async function everyRow(
+  queries: ReturnType<typeof services>["queries"],
+  principal: Principal,
+  aql: string,
+) {
+  const first = await queries.queryDataset(principal, {
+    dataset,
+    aql,
+    limit: 10_000,
+    page_size: 1000,
+  });
+  const records = [...first.result.records];
+  for (let cursor = first.next_cursor; cursor !== null;) {
+    const next = await queries.readQueryPage(principal, first.result_id, {
+      cursor,
+      page_size: 1000,
+    });
+    expect(next.masked_fields).toEqual(first.masked_fields);
+    records.push(...next.result.records);
+    cursor = next.next_cursor;
+  }
+  expect(first.has_more).toBe(false);
+  expect(records).toHaveLength(first.total_rows);
+  return { first, records };
+}
+
+describe("a query answer", () => {
+  it("gives a viewer keyed hashes and masked_fields, and the reader and admin real values", async () => {
+    const { queries } = services();
+    const real = await everyRow(queries, admin(), byCustomer);
+    const unmasked = await everyRow(queries, reader(), byCustomer);
+    const masked = await everyRow(queries, viewer(), byCustomer);
+    expect(real.records.length).toBeGreaterThan(10);
+    expect(real.first.masked_fields).toBeUndefined();
+    expect(unmasked.first.masked_fields).toBeUndefined();
+    expect(sorted(unmasked.records)).toEqual(sorted(real.records));
+    expect(masked.first.masked_fields).toEqual([
+      {
+        field: "c",
+        tag: "pii",
+        mask: "sha256",
+        semantic_field: `${orders}.customer_id`,
+      },
+    ]);
+    expect(masked.first.columns[0]).toMatchObject({ semantic_type: "text" });
+    expect(
+      masked.records.every(
+        ([value]) =>
+          value === null ||
+          (typeof value === "string" && /^h_[0-9a-f]{16}$/.test(value)),
+      ),
+    ).toBe(true);
+    expect(sorted(masked.records)).toEqual(
+      sorted(
+        real.records.map(([value, count]) => [
+          maskCell(value as string | null, sha256, "text", key),
+          count,
+        ]),
+      ),
+    );
+  });
+
+  // anfra 0.24.0 describes an unaliased model field as a model field
+  // (adhoc false, modelId set, bare fieldName); 0.22.0 called it ad hoc.
+  // Every other case aliases its fields, so these guard the bare form.
+  it("masks an unaliased dimension", async () => {
+    const { queries } = services();
+    const aql = `explore { dimensions { ${orders}.customer_id } measures { n: count(${orders}.order_id) } }`;
+    // Both answers whole: the query has no order, so the first pages of two
+    // asks can hold different customers.
+    const real = await everyRow(queries, reader(), aql);
+    const masked = await everyRow(queries, viewer(), aql);
+    expect(real.first.masked_fields).toBeUndefined();
+    expect(masked.records.length).toBeGreaterThan(10);
+    expect(masked.records).toHaveLength(real.records.length);
+    expect(masked.first.masked_fields).toEqual([
+      {
+        field: `${orders}->customer_id`,
+        tag: "pii",
+        mask: "sha256",
+        semantic_field: `${orders}.customer_id`,
+      },
+    ]);
+    expect(sorted(masked.records)).toEqual(
+      sorted(
+        real.records.map(([value, count]) => [
+          maskCell(value as string | null, sha256, "text", key),
+          count,
+        ]),
+      ),
+    );
+  });
+
+  it("holds a tagged unaliased model measure to its aggregates", async () => {
+    await withNodes(
+      [ordersModel({ total_order_value_incl_vat: ["fix3a_pay"] })],
+      [],
+      async () => {
+        const pay = tagPolicy("fix3a_pay", "A person's pay.", {
+          mask: "sha256",
+          aggregates: "count_only",
+        });
+        const { queries } = services(sha256, [pay]);
+        const aql = `explore { dimensions { k: ${orders}.shipping_country_code } measures { ${orders}.total_order_value_incl_vat } }`;
+        expect(
+          await refusal(queries.queryDataset(viewer(), { dataset, aql })),
+        ).toMatchObject({ status: 403, value: "fix3a_pay" });
+        const clear = await queries.queryDataset(admin(), { dataset, aql });
+        expect(clear.masked_fields).toBeUndefined();
+        expect(clear.result.records.length).toBeGreaterThan(0);
+      },
+    );
+  });
+
+  it("keeps a number a number under sha256_number", async () => {
+    const { queries } = services(
+      pii({ mask: "sha256_number", aggregates: "count_only" }),
+    );
+    const answer = await queries.queryDataset(viewer(), {
+      dataset,
+      aql: byCustomer,
+    });
+    expect(answer.columns[0]).toMatchObject({ semantic_type: "number" });
+    expect(answer.masked_fields).toEqual([
+      {
+        field: "c",
+        tag: "pii",
+        mask: "sha256_number",
+        semantic_field: `${orders}.customer_id`,
+      },
+    ]);
+    for (const [value] of answer.result.records)
+      if (value !== null) expect(value).toMatch(/^[1-9]\d{0,14}$/);
+  });
+
+  it("masks every page it stores and every CSV line it serves", async () => {
+    const { queries } = services();
+    const principal = viewer();
+    const first = await queries.queryDataset(principal, {
+      dataset,
+      aql: byCustomer,
+      limit: 5000,
+      page_size: 7,
+    });
+    const seen = [...first.result.records];
+    let cursor = first.next_cursor;
+    while (cursor !== null) {
+      const next = await queries.readQueryPage(principal, first.result_id, {
+        cursor,
+        page_size: 7,
+      });
+      expect(next.masked_fields).toEqual(first.masked_fields);
+      seen.push(...next.result.records);
+      cursor = next.next_cursor;
+    }
+    expect(seen).toHaveLength(first.total_rows);
+    expect(seen.length).toBeGreaterThan(7);
+    for (const [value] of seen)
+      expect(
+        value === null ||
+          (typeof value === "string" && /^h_[0-9a-f]{16}$/.test(value)),
+      ).toBe(true);
+    const csv: string[] = [];
+    for await (const chunk of await queries.downloadQueryResult(
+      principal,
+      first.result_id,
+    ))
+      csv.push(Buffer.from(chunk).toString("utf8"));
+    const lines = csv.join("").trim().split("\r\n");
+    expect(lines[0]).toBe("c,n");
+    expect(lines).toHaveLength(first.total_rows + 1);
+    for (const line of lines.slice(1))
+      expect(line).toMatch(/^(h_[0-9a-f]{16})?,\d+$/);
+  });
+
+  it("refuses a filter, a sort or a breakdown the mask does not hold before anfra streams any row", async () => {
+    for (const [policy, aql, code] of [
+      [
+        sha256,
+        `explore { dimensions { k: ${orders}.shipping_country_code } measures { n: count(${orders}.order_id) } filters { ${orders}.customer_id == 'c_1' } }`,
+        "masked_field_filter",
+      ],
+      [
+        sha256,
+        `explore { dimensions { c: ${orders}.customer_id } sorts { c asc } }`,
+        "masked_field_use",
+      ],
+      [
+        pii({ mask: "last4", aggregates: "count_only" }),
+        byCustomer,
+        "masked_field_use",
+      ],
+      [
+        pii({ mask: "deny", aggregates: "allowed" }),
+        byCustomer,
+        "masked_field_denied",
+      ],
+      [
+        sha256,
+        `explore { dimensions { k: ${orders}.shipping_country_code } measures { n: min(${orders}.customer_id) } }`,
+        "masked_field_use",
+      ],
+    ] as const) {
+      const { queries, asked } = services(policy);
+      const refused: unknown = await queries
+        .queryDataset(viewer(), { dataset, aql })
+        .catch((error: unknown) => error);
+      expect(refused).toMatchObject({
+        status: 403,
+        code,
+        field: `${orders}.customer_id`,
+        value: "pii",
+      });
+      expect(asked.rows).toBe(0);
+    }
+  });
+});
+
+// P-C1: AQL's SQL passthrough emits DuckDB's COLUMNS('regex'), which reads
+// the columns a constant matches. A prefix filter on it recovered a masked
+// value one character at a time.
+describe("a function that reads a column the plan does not name (P-C1)", () => {
+  const C = `sql_text('COLUMNS', '^customer_id$')`;
+  const probes = [
+    `explore { dimensions { c: ${orders}.customer_id } measures { n: count(${orders}.order_id) } filters { sql_truefalse('starts_with', sql_text('concat', ${C}, ${orders}.shipping_country_code), 'c_1') } }`,
+    `explore { dimensions { k: ${orders}.shipping_country_code } measures { n: count(${orders}.order_id) } filters { sql_truefalse('starts_with', ${C}, 'c_1') } }`,
+  ];
+  // Fix 3g: the first wall is the caller's AQL. anfra receives no compile
+  // request, so no candidate exists for the plan checker to judge.
+  it("is refused with masked_field_passthrough before anfra compiles", async () => {
+    for (const aql of probes) {
+      const { queries, asked } = services();
+      expect(
+        await refusal(queries.queryDataset(viewer(), { dataset, aql })),
+      ).toMatchObject({
+        status: 403,
+        code: "masked_field_passthrough",
+        field: "aql",
+        value: "sql_truefalse",
+        rule: expect.stringContaining("sql_*, agg_* or ai_*") as unknown,
+        suggestion: expect.stringContaining("use AQL functions") as unknown,
+      });
+      expect(asked).toEqual({ rows: 0, compiles: 0 });
+    }
+  });
+  // The first wall reads caller AQL only. A reviewed definition in git may
+  // call a passthrough function, so the caller's AQL names none and anfra
+  // compiles the P-C1 plan: the second wall must refuse it, with the rule and
+  // a suggestion. (A fixture definition would need a rebuilt semantic bundle;
+  // this substitutes anfra's real compile of the probe at the engine.)
+  it("refuses the compiled COLUMNS plan when caller AQL names no passthrough", async () => {
+    const { queries, asked } = services(sha256, [], false, probes[1]);
+    const refused = await refusal(
+      queries.queryDataset(viewer(), { dataset, aql: byCustomer }),
+    );
+    expect(refused).toMatchObject({
+      status: 403,
+      code: "masked_field_use",
+      rule: expect.any(String) as unknown,
+      suggestion: expect.any(String) as unknown,
+    });
+    expect(asked.compiles).toBe(1);
+    expect(asked.rows).toBe(0);
+  });
+  it("refuses each of the ten passthrough functions, in any case", async () => {
+    for (const fn of [
+      "Sql_Text",
+      "SQL_NUMBER",
+      "sql_Date",
+      "Sql_DateTime",
+      "sQl_TrueFalse",
+      "Agg_Text",
+      "AGG_NUMBER",
+      "agg_Date",
+      "Agg_DateTime",
+      "aGg_TrueFalse",
+    ]) {
+      const { queries, asked } = services();
+      const aql = `explore { dimensions { k: ${orders}.shipping_country_code } measures { n: count(${orders}.order_id) } filters { ${fn}('upper', ${orders}.shipping_country_code) == 'DK' } }`;
+      expect(
+        await refusal(queries.queryDataset(viewer(), { dataset, aql })),
+        fn,
+      ).toMatchObject({
+        status: 403,
+        code: "masked_field_passthrough",
+        field: "aql",
+        value: fn.toLowerCase(),
+      });
+      expect(asked).toEqual({ rows: 0, compiles: 0 });
+    }
+  });
+  it("refuses one inside a query input filter or condition", async () => {
+    const aql = `explore { dimensions { k: ${orders}.shipping_country_code } measures { n: count(${orders}.order_id) } }`;
+    const empty = { filters: [], conditions: [], sorts: [], dateDrills: [] };
+    const cases: [QueryTransforms, string, string][] = [
+      [
+        {
+          ...empty,
+          filters: [{ field: C, operator: "is", values: ["c_1"] }],
+        },
+        "input.filters[0].field",
+        "sql_text",
+      ],
+      [
+        {
+          ...empty,
+          conditions: [{ expr: `sql_truefalse('starts_with', ${C}, 'c_1')` }],
+        },
+        "input.conditions[0].expr",
+        "sql_truefalse",
+      ],
+    ];
+    for (const [input, field, fn] of cases) {
+      const { queries, asked } = services();
+      expect(
+        await refusal(queries.queryDataset(viewer(), { dataset, aql, input })),
+        field,
+      ).toMatchObject({
+        status: 403,
+        code: "masked_field_passthrough",
+        field,
+        value: fn,
+      });
+      expect(asked).toEqual({ rows: 0, compiles: 0 });
+    }
+  });
+  it("passes a passthrough call while no tag is masked for the caller", async () => {
+    const { queries } = services();
+    for (const principal of [reader(), admin()]) {
+      const answer = await queries.queryDataset(principal, {
+        dataset,
+        aql: `explore { dimensions { k: ${orders}.shipping_country_code } measures { n: count(${orders}.order_id) } filters { sql_text('lower', ${orders}.shipping_country_code) != '' } }`,
+      });
+      expect(answer.result.records.length).toBeGreaterThan(0);
+      expect(answer.masked_fields).toBeUndefined();
+    }
+  });
+});
+
+describe("the audit row", () => {
+  it("records what each caller saw masked and in the clear", async () => {
+    const { queries } = services();
+    for (const [principal, expected] of [
+      [viewer(), { unmasked: [], masked: ["pii"] }],
+      [
+        caller(["viewer"], "service_account"),
+        { unmasked: [], masked: ["pii"] },
+      ],
+      [reader(), { unmasked: ["pii"], masked: [] }],
+      [admin(), { unmasked: ["pii"], masked: [] }],
+    ] as const) {
+      const answer = await queries.queryDataset(principal, {
+        dataset,
+        aql: byCustomer,
+      });
+      expect(await masking(answer.request_id)).toEqual([
+        { after: expected, status: "ok" },
+      ]);
+    }
+  });
+
+  it("records the masking of a refused query too", async () => {
+    const { queries } = services();
+    const principal = viewer();
+    await expect(
+      queries.queryDataset(principal, {
+        dataset,
+        aql: `explore { dimensions { c: ${orders}.customer_id } sorts { c asc } }`,
+      }),
+    ).rejects.toMatchObject({ code: "masked_field_use" });
+    const rows = await migrator.query<{ after: unknown; status: string }>(
+      "select after, status from audit_event where principal_id = $1 and action = 'query' and after is not null",
+      [principal.id],
+    );
+    expect(rows.rows).toEqual([
+      { after: { unmasked: [], masked: ["pii"] }, status: "masked_field_use" },
+    ]);
+  });
+
+  it("records empty lists for a query that touches no tagged column", async () => {
+    const { queries } = services();
+    const answer = await queries.queryDataset(viewer(), {
+      dataset,
+      aql: `explore { dimensions { k: ${orders}.shipping_country_code } }`,
+    });
+    expect(answer.masked_fields).toBeUndefined();
+    expect(await masking(answer.request_id)).toEqual([
+      { after: { unmasked: [], masked: [] }, status: "ok" },
+    ]);
+  });
+});
+
+// Catalog nodes one test adds or changes and then removes or restores, so the
+// next test reads the catalog as the file's setup left it. Deleting a node
+// deletes its edges.
+async function withNodes(
+  nodes: { id: string; kind: string; name: string; attrs: object }[],
+  edges: [string, string][],
+  run: () => Promise<void>,
+) {
+  const added: string[] = [];
+  const changed: { id: string; attrs: unknown }[] = [];
+  try {
+    for (const node of nodes) {
+      const before = await migrator.query<{ attrs: unknown }>(
+        "select attrs from catalog_node where id = $1",
+        [node.id],
+      );
+      const [existing] = before.rows;
+      if (existing) {
+        changed.push({ id: node.id, attrs: existing.attrs });
+        await migrator.query(
+          "update catalog_node set attrs = $2::jsonb where id = $1",
+          [node.id, JSON.stringify(node.attrs)],
+        );
+        continue;
+      }
+      await migrator.query(
+        `insert into catalog_node (id, kind, layer, name, description, attrs)
+         values ($1, $2, 'semantic', $3, $4, $5::jsonb)`,
+        [
+          node.id,
+          node.kind,
+          node.name,
+          node.kind === "policy_tag" ? "A fixture tag." : null,
+          JSON.stringify(node.attrs),
+        ],
+      );
+      added.push(node.id);
+    }
+    for (const [child, parent] of edges)
+      await migrator.query(
+        "insert into catalog_edge (child_id, parent_id, level, edge_type) values ($1, $2, 'column', 'reads')",
+        [child, parent],
+      );
+    await run();
+  } finally {
+    await migrator.query(
+      "delete from catalog_node where id = any($1::text[])",
+      [added],
+    );
+    for (const { id, attrs } of changed)
+      await migrator.query(
+        "update catalog_node set attrs = $2::jsonb where id = $1",
+        [id, JSON.stringify(attrs)],
+      );
+    await migrator.query(
+      "delete from catalog_edge where child_id = any($1::text[])",
+      [edges.map(([child]) => child)],
+    );
+  }
+}
+const tagNode = (name: string, mask: string, aggregates: string) => ({
+  id: `policy_tag:${name}`,
+  kind: "policy_tag",
+  name,
+  attrs: {
+    name,
+    description: "A fixture tag.",
+    applies_when: "In this test.",
+    examples: ["x"],
+    not_examples: [],
+    owner: null,
+    mask,
+    aggregates,
+  },
+});
+const ordersModel = (
+  measures: Record<string, string[]>,
+  own?: Record<string, string[]>,
+) => ({
+  id: `model:${orders}`,
+  kind: "model",
+  name: orders,
+  attrs: {
+    measure_policy_tags: measures,
+    ...(own && { measure_policy_tags_own: own }),
+  },
+});
+const refusal = (promise: Promise<unknown>) =>
+  promise.then(
+    () => undefined,
+    (error: unknown) => error,
+  );
+
+describe("a measure's own tag (S3a-H4)", () => {
+  const pay = (aggregates: "allowed" | "count_only") =>
+    tagPolicy("fix3a_pay", "A person's pay.", { mask: "sha256", aggregates });
+  const total = `${orders}.total_order_value_incl_vat`;
+  const explore = (rest = "") =>
+    `explore { dimensions { k: ${orders}.shipping_country_code } measures { n: ${total} } ${rest} }`;
+  it("lets an allowed measure be shown, filtered and sorted", async () => {
+    await withNodes(
+      [ordersModel({ total_order_value_incl_vat: ["fix3a_pay"] })],
+      [],
+      async () => {
+        const { queries } = services(sha256, [pay("allowed")]);
+        // Its aggregate is allowed, so the measure itself is shown.
+        const shown = await queries.queryDataset(viewer(), {
+          dataset,
+          aql: explore(),
+        });
+        expect(shown.result.records.length).toBeGreaterThan(0);
+        // A maintainer's decision of 28 November: an `allowed` aggregate
+        // runs on real values, so a filter or a sort on it shows only what
+        // the answer shows. Fix 3c had refused both.
+        await expect(
+          queries.queryDataset(viewer(), {
+            dataset,
+            aql: explore("filters { n > 3 }"),
+          }),
+        ).resolves.toBeDefined();
+        // A sort by an aggregate the tag allows shows only what the answer shows.
+        await expect(
+          queries.queryDataset(viewer(), {
+            dataset,
+            aql: explore("sorts { n desc }"),
+          }),
+        ).resolves.toBeDefined();
+        // The caller who may unmask it filters freely.
+        await expect(
+          queries.queryDataset(admin(), {
+            dataset,
+            aql: explore("filters { n > 3 } sorts { n desc }"),
+          }),
+        ).resolves.toBeDefined();
+      },
+    );
+  });
+  it("refuses a filter or a sort on a count_only measure it shows", async () => {
+    await withNodes(
+      [ordersModel({ number_of_orders: ["fix3a_pay"] })],
+      [],
+      async () => {
+        const { queries } = services(sha256, [pay("count_only")]);
+        const counted = (rest = "") =>
+          `explore { dimensions { k: ${orders}.shipping_country_code } measures { o: ${orders}.number_of_orders } ${rest} }`;
+        await expect(
+          queries.queryDataset(viewer(), { dataset, aql: counted() }),
+        ).resolves.toBeDefined();
+        for (const [rest, code] of [
+          ["filters { o > 3 }", "masked_field_filter"],
+          ["sorts { o desc }", "masked_field_use"],
+        ] as const)
+          expect(
+            await refusal(
+              queries.queryDataset(viewer(), { dataset, aql: counted(rest) }),
+            ),
+          ).toMatchObject({ status: 403, code, value: "fix3a_pay" });
+      },
+    );
+  });
+  it("follows the tag's aggregates wherever the measure is computed", async () => {
+    await withNodes(
+      [ordersModel({ total_order_value_incl_vat: ["fix3a_pay"] })],
+      [],
+      async () => {
+        const { queries } = services(sha256, [pay("count_only")]);
+        for (const rest of ["", "sorts { n desc }", "filters { n > 3 }"])
+          expect(
+            await refusal(
+              queries.queryDataset(viewer(), { dataset, aql: explore(rest) }),
+            ),
+          ).toMatchObject({ status: 403, value: "fix3a_pay" });
+      },
+    );
+  });
+});
+
+// R3a-H1: a measure's tag holds where the measure is not selected, and ad
+// hoc or unlisted fields fail closed.
+describe("a semantic tag decided before anfra runs the plan (R3a-H1)", () => {
+  const pay = tagPolicy("fix3c_pay", "A person's pay.", {
+    mask: "sha256",
+    aggregates: "count_only",
+  });
+  const total = `${orders}.total_order_value_incl_vat`;
+  it("refuses a filter on an unselected masked measure before anfra runs it", async () => {
+    await withNodes(
+      [ordersModel({ total_order_value_incl_vat: ["fix3c_pay"] })],
+      [],
+      async () => {
+        const { queries, asked } = services(sha256, [pay]);
+        const aql = `explore { dimensions { k: ${orders}.shipping_country_code } measures { n: count(${orders}.order_id) } filters { ${orders}.order_total_incl_vat_eur > ${total} } }`;
+        expect(
+          await refusal(queries.queryDataset(viewer(), { dataset, aql })),
+        ).toMatchObject({
+          status: 403,
+          code: "masked_field_filter",
+          value: "fix3c_pay",
+        });
+        expect(asked.rows).toBe(0);
+        await expect(
+          queries.queryDataset(admin(), { dataset, aql }),
+        ).resolves.toBeDefined();
+      },
+    );
+  });
+  it("refuses an ad hoc expression over a masked measure", async () => {
+    await withNodes(
+      [ordersModel({ total_order_value_incl_vat: ["fix3c_pay"] })],
+      [],
+      async () => {
+        const { queries } = services(sha256, [pay]);
+        expect(
+          await refusal(
+            queries.queryDataset(viewer(), {
+              dataset,
+              aql: `explore { dimensions { k: ${orders}.shipping_country_code } measures { n: ${total} * 1 } }`,
+            }),
+          ),
+        ).toMatchObject({
+          status: 403,
+          code: "masked_field_use",
+          value: "fix3c_pay",
+        });
+      },
+    );
+  });
+  it("gives a measure its model's map leaves out every tag of its model", async () => {
+    await withNodes([ordersModel({ number_of_orders: [] })], [], async () => {
+      const { queries } = services();
+      expect(
+        await refusal(
+          queries.queryDataset(viewer(), {
+            dataset,
+            aql: `explore { measures { t: ${total} } }`,
+          }),
+        ),
+      ).toMatchObject({ status: 403, code: "masked_field_use", value: "pii" });
+      // A measure the map lists untagged is not masked.
+      await expect(
+        queries.queryDataset(viewer(), {
+          dataset,
+          aql: `explore { measures { o: ${orders}.number_of_orders } }`,
+        }),
+      ).resolves.toBeDefined();
+    });
+  });
+});
+
+// General M1: a measure's inherited tag sits on the column it reads, so
+// it marks no aggregate; only its own tag does.
+describe("a measure's inherited tag (general M1)", () => {
+  const sortedCount = `explore { dimensions { k: ${orders}.shipping_country_code } measures { n: count(${orders}.order_id) } sorts { n desc } }`;
+  it("leaves a sort on an unrelated count to pass", async () => {
+    await withNodes(
+      [
+        ordersModel(
+          { number_of_ordering_customers: ["pii"], number_of_orders: [] },
+          { number_of_ordering_customers: [], number_of_orders: [] },
+        ),
+      ],
+      [],
+      async () => {
+        const { queries } = services();
+        await expect(
+          queries.queryDataset(viewer(), { dataset, aql: sortedCount }),
+        ).resolves.toBeDefined();
+      },
+    );
+  });
+  it("still marks every aggregate with a measure's own tag", async () => {
+    await withNodes(
+      [
+        ordersModel(
+          { number_of_ordering_customers: ["pii"] },
+          { number_of_ordering_customers: ["pii"] },
+        ),
+      ],
+      [],
+      async () => {
+        const { queries, asked } = services();
+        expect(
+          await refusal(
+            queries.queryDataset(viewer(), { dataset, aql: sortedCount }),
+          ),
+        ).toMatchObject({
+          status: 403,
+          code: "masked_field_use",
+          value: "pii",
+        });
+        expect(asked.rows).toBe(0);
+      },
+    );
+  });
+});
+
+// General Medium of fix 3d: a tag the fallback gave a metric sits on no
+// column, so the checker never sees it in the plan. Any aggregate may be the
+// metric, so a sort or a filter on one is refused under count_only.
+describe("a fallback metric's tags (fix 3e)", () => {
+  const metric = (fallback: boolean) => ({
+    id: `metric:${dataset}.total_net_sales_excl_vat`,
+    kind: "metric",
+    name: "total_net_sales_excl_vat",
+    attrs: {
+      policy_tags: ["pii"],
+      policy_tags_own: [],
+      ...(fallback && { policy_tags_fallback: true }),
+    },
+  });
+  const counted = (rest: string) =>
+    `explore { dimensions { k: ${orders}.shipping_country_code } measures { n: count(${orders}.order_id) } ${rest} }`;
+  it("refuses a sort or a filter on an aggregate under count_only", async () => {
+    await withNodes([metric(true)], [], async () => {
+      const { queries, asked } = services();
+      for (const [rest, code] of [
+        ["sorts { n desc }", "masked_field_use"],
+        ["filters { n > 3 }", "masked_field_filter"],
+      ] as const)
+        expect(
+          await refusal(
+            queries.queryDataset(viewer(), { dataset, aql: counted(rest) }),
+          ),
+          rest,
+        ).toMatchObject({ status: 403, code, value: "pii" });
+      expect(asked.rows).toBe(0);
+    });
+  });
+  it("places the tag on the columns it reads without the fallback", async () => {
+    await withNodes([metric(false)], [], async () => {
+      const { queries } = services();
+      for (const rest of ["sorts { n desc }", "filters { n > 3 }"])
+        await expect(
+          queries.queryDataset(viewer(), { dataset, aql: counted(rest) }),
+          rest,
+        ).resolves.toBeDefined();
+    });
+  });
+});
+
+describe("a tag whose mask does not fit its column (S3a-H5)", () => {
+  it("denies the column before anfra streams any row", async () => {
+    await migrator.query(
+      `update catalog_node set attrs = attrs || '{"policy_tags_unfit":["pii"]}'::jsonb where id = $1`,
+      [TAGGED],
+    );
+    try {
+      const { queries, asked } = services(
+        pii({ mask: "last4", aggregates: "allowed" }),
+      );
+      expect(
+        await refusal(
+          queries.queryDataset(viewer(), { dataset, aql: byCustomer }),
+        ),
+      ).toMatchObject({
+        status: 403,
+        code: "masked_field_denied",
+        field: `${orders}.customer_id`,
+        value: "pii",
+      });
+      expect(asked.rows).toBe(0);
+      // A caller who may unmask the tag reads the real value.
+      await expect(
+        queries.queryDataset(reader(), { dataset, aql: byCustomer }),
+      ).resolves.toBeDefined();
+    } finally {
+      await migrator.query(
+        "update catalog_node set attrs = attrs - 'policy_tags_unfit' where id = $1",
+        [TAGGED],
+      );
+    }
+  });
+});
+
+describe("a column the served run's lineage step flags (policy tags safety net)", () => {
+  // A project that skipped mb check: shipping_country_code derives from a pii
+  // column and declares no tag, so the lineage step flags it before publish.
+  const FLAGGED = `dbt_column:${orders}.shipping_country_code`;
+  const byCountry = `explore { dimensions { s: ${orders}.shipping_country_code } measures { n: count(${orders}.order_id) } }`;
+  const DETAIL = {
+    pii: {
+      code: "policy_tags.lineage_untagged",
+      origin: "shop.customers.email",
+      suggestion:
+        "mb tags apply pii shop.customers.email --downstream; or declassify it.",
+    },
+  };
+  const denied = {
+    status: 403,
+    code: "policy_tags.lineage_untagged",
+    value: "pii",
+    suggestion:
+      "mb tags apply pii shop.customers.email --downstream; or declassify it.",
+  };
+  const catalogNodes = async () =>
+    (
+      await migrator.query<{ n: number }>(
+        "select count(*)::int as n from catalog_node where id = $1 and attrs ? 'policy_tags_lineage_untagged'",
+        [FLAGGED],
+      )
+    ).rows;
+
+  it("denies the column to every caller, admins included, before anfra streams a row, while the catalog has not copied the flag", async () => {
+    // Published, catalog not yet run: only the lineage step's table names
+    // the flag (the publish-to-catalog window).
+    const served = await serveFlaggedRun(migrator, { [FLAGGED]: DETAIL });
+    try {
+      expect(await catalogNodes()).toEqual([{ n: 0 }]);
+      for (const principal of [viewer(), reader(), admin()]) {
+        const { queries, asked } = services();
+        const refused = await refusal(
+          queries.queryDataset(principal, { dataset, aql: byCountry }),
+        );
+        expect(refused).toMatchObject({
+          ...denied,
+          field: `${orders}.shipping_country_code`,
+        });
+        expect((refused as Error).message).toContain("shop.customers.email");
+        expect(asked.rows).toBe(0);
+      }
+      // A query that does not read the column still answers.
+      await expect(
+        services().queries.queryDataset(admin(), { dataset, aql: byCustomer }),
+      ).resolves.toBeDefined();
+    } finally {
+      await served.drop();
+    }
+  });
+
+  it("refuses a stored answer's pages and CSV once a column is flagged after it was stored", async () => {
+    const before = await serveFlaggedRun(migrator);
+    const { queries } = services();
+    const principal = admin();
+    const first = await queries.queryDataset(principal, {
+      dataset,
+      aql: byCountry,
+      page_size: 2,
+    });
+    const served = await serveFlaggedRun(migrator, { [FLAGGED]: DETAIL });
+    try {
+      expect(
+        await refusal(queries.downloadQueryResult(principal, first.result_id)),
+      ).toMatchObject({ ...denied, field: "result_id" });
+      if (first.next_cursor !== null)
+        expect(
+          await refusal(
+            queries.readQueryPage(principal, first.result_id, {
+              cursor: first.next_cursor,
+              page_size: 2,
+            }),
+          ),
+        ).toMatchObject({ ...denied, field: "result_id" });
+    } finally {
+      await served.drop();
+      await before.drop();
+    }
+  });
+
+  it("answers again once a run's lineage step flags nothing, as after the project declares the tag", async () => {
+    const served = await serveFlaggedRun(migrator);
+    try {
+      await expect(
+        services().queries.queryDataset(admin(), { dataset, aql: byCountry }),
+      ).resolves.toBeDefined();
+    } finally {
+      await served.drop();
+    }
+  });
+
+  it("refuses with catalog_unavailable when the served run has no lineage record and the project declares a tag", async () => {
+    const tag = "policy_tag:fix4c_unrecorded";
+    await migrator.query(
+      `insert into catalog_node (id, kind, layer, name, attrs)
+       values ($1, 'policy_tag', 'semantic', 'fix4c_unrecorded', $2::jsonb)
+       on conflict (id) do nothing`,
+      [
+        tag,
+        JSON.stringify({
+          name: "fix4c_unrecorded",
+          mask: "sha256",
+          aggregates: "count_only",
+          description: "A test tag.",
+          applies_when: "Never.",
+          examples: [],
+        }),
+      ],
+    );
+    const served = await serveFlaggedRun(migrator, {}, { recorded: false });
+    try {
+      for (const aql of [byCountry, byCustomer]) {
+        const principal = admin();
+        const { queries, asked } = services();
+        const refused = await refusal(
+          queries.queryDataset(principal, { dataset, aql }),
+        );
+        expect(refused).toMatchObject({
+          status: 503,
+          code: "unavailable",
+          field: "run_id",
+          value: served.run,
+        });
+        expect(asked.rows).toBe(0);
+        expect(
+          (
+            await migrator.query<{ reason: string }>(
+              "select reason from audit_event where principal_id = $1 and action = 'query' order by id desc limit 1",
+              [principal.id],
+            )
+          ).rows,
+        ).toEqual([{ reason: "catalog_unavailable" }]);
+      }
+    } finally {
+      await served.drop();
+      await migrator.query("delete from catalog_node where id = $1", [tag]);
+    }
+  });
+});
+
+describe("a column the served run declares before the catalog sync (wave 4c)", () => {
+  // A new column with a declared pii tag: the lineage step recorded its tag
+  // for the run before publish, and the catalog sync has not run yet.
+  const COUNTRY = `dbt_column:${orders}.shipping_country_code`;
+  const byCountry = `explore { dimensions { s: ${orders}.shipping_country_code } measures { n: count(${orders}.order_id) } }`;
+
+  it("masks the column for a caller who may not unmask the tag while the catalog shows no tag", async () => {
+    const shown = await migrator.query(
+      "select 1 from catalog_node where id = $1 and attrs ? 'policy_tags'",
+      [COUNTRY],
+    );
+    expect(shown.rows).toEqual([]);
+    const served = await serveFlaggedRun(
+      migrator,
+      {},
+      { columns: { [COUNTRY]: { tags: ["pii"] } } },
+    );
+    try {
+      const { queries } = services();
+      const masked = await queries.queryDataset(viewer(), {
+        dataset,
+        aql: byCountry,
+      });
+      expect(masked.masked_fields).toEqual([
+        expect.objectContaining({ field: "s", tag: "pii", mask: "sha256" }),
+      ]);
+      expect(masked.result.records.length).toBeGreaterThan(0);
+      expect(
+        masked.result.records.every(
+          ([value]) =>
+            value === null ||
+            (typeof value === "string" && /^h_[0-9a-f]{16}$/.test(value)),
+        ),
+      ).toBe(true);
+      const real = await queries.queryDataset(reader(), {
+        dataset,
+        aql: byCountry,
+      });
+      expect(real.masked_fields).toBeUndefined();
+    } finally {
+      await served.drop();
+    }
+  });
+
+  it("refuses a relation the served run did not record, for every caller, before anfra streams a row", async () => {
+    const served = await serveFlaggedRun(
+      migrator,
+      {},
+      {
+        catalogColumns: false,
+        columns: { "dbt_column:fix4c_other_mart.id": { tags: [] } },
+      },
+    );
+    try {
+      for (const principal of [viewer(), admin()]) {
+        const { queries, asked } = services();
+        const refused = await refusal(
+          queries.queryDataset(principal, { dataset, aql: byCustomer }),
+        );
+        expect(refused).toMatchObject({
+          status: 503,
+          code: "unavailable",
+          field: orders,
+          value: served.run,
+        });
+        expect((refused as Error).message).toContain(orders);
+        expect(asked.rows).toBe(0);
+      }
+    } finally {
+      await served.drop();
+    }
+  });
+});
+
+describe("a publish whose switch lands before its record (wave 4c round 5)", () => {
+  // The runner records a publish intent before the warehouse switches. Until
+  // a passed publish step resolves it, anfra may serve the pending run while
+  // the ledger still names the previous one.
+  const COUNTRY = `dbt_column:${orders}.shipping_country_code`;
+  const byCountry = `explore { dimensions { s: ${orders}.shipping_country_code } measures { n: count(${orders}.order_id) } }`;
+  const hashed = (records: readonly unknown[][]) =>
+    records.every(
+      ([value]) =>
+        value === null ||
+        (typeof value === "string" && /^h_[0-9a-f]{16}$/.test(value)),
+    );
+
+  it("masks a column the pending run newly tags pii while the served run records it untagged", async () => {
+    const served = await serveFlaggedRun(migrator);
+    const pending = await serveFlaggedRun(
+      migrator,
+      {},
+      { pending: true, columns: { [COUNTRY]: { tags: ["pii"] } } },
+    );
+    try {
+      const { queries } = services();
+      const masked = await queries.queryDataset(viewer(), {
+        dataset,
+        aql: byCountry,
+      });
+      expect(masked.masked_fields).toEqual([
+        expect.objectContaining({ field: "s", tag: "pii", mask: "sha256" }),
+      ]);
+      expect(masked.result.records.length).toBeGreaterThan(0);
+      expect(hashed(masked.result.records)).toBe(true);
+    } finally {
+      await pending.drop();
+      await served.drop();
+    }
+  });
+
+  it("keeps masking by the pending run after its publish record fails, until a later publish resolves it", async () => {
+    const served = await serveFlaggedRun(migrator);
+    // The switch landed and recording it failed: the intent stays, and no
+    // passed publish step names the run.
+    const failed = await serveFlaggedRun(
+      migrator,
+      {},
+      { pending: true, columns: { [COUNTRY]: { tags: ["pii"] } } },
+    );
+    let later: Awaited<ReturnType<typeof serveFlaggedRun>> | undefined;
+    try {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const masked = await services().queries.queryDataset(viewer(), {
+          dataset,
+          aql: byCountry,
+        });
+        expect(masked.masked_fields).toEqual([
+          expect.objectContaining({ field: "s", tag: "pii" }),
+        ]);
+        expect(hashed(masked.result.records)).toBe(true);
+      }
+      // A later publish resolves the failed one; only its record applies.
+      later = await serveFlaggedRun(migrator);
+      const resolved = await services().queries.queryDataset(viewer(), {
+        dataset,
+        aql: byCountry,
+      });
+      expect(resolved.masked_fields).toBeUndefined();
+    } finally {
+      await later?.drop();
+      await failed.drop();
+      await served.drop();
+    }
+  });
+
+  it("refuses with catalog_unavailable while a pending run has no lineage record", async () => {
+    const served = await serveFlaggedRun(migrator);
+    const pending = await serveFlaggedRun(
+      migrator,
+      {},
+      { pending: true, recorded: false },
+    );
+    try {
+      for (const principal of [viewer(), admin()]) {
+        const { queries, asked } = services();
+        const refused = await refusal(
+          queries.queryDataset(principal, { dataset, aql: byCountry }),
+        );
+        expect(refused).toMatchObject({
+          status: 503,
+          code: "unavailable",
+          // Round 6 general L3: the refusal names the run with no record.
+          field: "run_id",
+          value: pending.run,
+        });
+        expect(asked.rows).toBe(0);
+        expect(
+          (
+            await migrator.query<{ reason: string }>(
+              "select reason from audit_event where principal_id = $1 and action = 'query' order by id desc limit 1",
+              [principal.id],
+            )
+          ).rows,
+        ).toEqual([{ reason: "catalog_unavailable" }]);
+      }
+    } finally {
+      await pending.drop();
+      await served.drop();
+    }
+  });
+
+  // Round 6, general M1 and security M1: masking is read once, before anfra
+  // runs the plan. A switch the runner begins after that read must refuse
+  // the answer before any row leaves, so R2 is never served under R1's masks.
+  for (const [when, resolved] of [
+    ["query", false],
+    ["query", true],
+    ["batch", false],
+    ["batch", true],
+  ] as const)
+    it(`refuses, retryably, an answer whose runs in force change while anfra runs it (${when}, ${resolved ? "switch recorded" : "intent pending"})`, async () => {
+      const served = await serveFlaggedRun(migrator);
+      const switching = switchDuringQuery(engine, migrator, {
+        columns: { [COUNTRY]: { tags: ["pii"] } },
+        resolved,
+        when,
+      });
+      try {
+        const { queries, asked } = services(
+          sha256,
+          [],
+          false,
+          undefined,
+          switching.engine,
+        );
+        const principal = viewer();
+        const refused = await refusal(
+          queries.queryDataset(principal, { dataset, aql: byCountry }),
+        );
+        expect(refused).toMatchObject({
+          status: 503,
+          code: "unavailable",
+          retryAfter: 5,
+          field: "run_id",
+          value: served.run,
+        });
+        expect((refused as { suggestion: string }).suggestion).toMatch(
+          /^Retry/,
+        );
+        expect(asked.rows).toBe(1);
+        expect(switching.runs).toHaveLength(1);
+        // Nothing was kept, so no page or CSV of it can be served.
+        expect(
+          (
+            await migrator.query(
+              "select id from query_result where principal_id = $1",
+              [principal.id],
+            )
+          ).rows,
+        ).toEqual([]);
+        // A retry reads the runs now in force and masks by the new run.
+        const retried = await services().queries.queryDataset(viewer(), {
+          dataset,
+          aql: byCountry,
+        });
+        expect(retried.masked_fields).toEqual([
+          expect.objectContaining({ field: "s", tag: "pii" }),
+        ]);
+        expect(hashed(retried.result.records)).toBe(true);
+      } finally {
+        await switching.drop();
+        await served.drop();
+      }
+    });
+
+  it("checks an unqualified column against its own select, whatever alias the plan gives (round 6 general L1, security L2)", async () => {
+    const served = await serveFlaggedRun(migrator, {}, { omit: [COUNTRY] });
+    try {
+      const masking = await requestMasking({
+        db: pool,
+        authorizer,
+        policies: () => Promise.resolve(new Map([[sha256.tag, sha256]])),
+        principal: admin(),
+        dataset,
+        key,
+        record: () => undefined,
+        unavailable: () => new Error("unavailable"),
+      });
+      if (masking === null) throw new Error("the catalog carries a tag");
+      const column = "shipping_country_code";
+      for (const sql of [
+        `select ${column} as ${column} from ${orders}`,
+        `with t as (select ${column} as ${column} from ${orders}) select ${column} from t`,
+        `select ${column} from (select ${column} as ${column} from ${orders}) s`,
+        // Another item's alias, and a scalar table function, hide nothing
+        // (round 7 general L1).
+        `select ${column} as x, 1 as ${column} from ${orders}`,
+        `select 1 as ${column}, ${column} as x from ${orders}`,
+        `select ${column} from ${orders}, generate_series(1, 2)`,
+      ])
+        await expect(masking.verify(sql)).rejects.toMatchObject({
+          status: 503,
+          code: "unavailable",
+          field: `${orders}.${column}`,
+          value: served.run,
+        });
+      // A recorded column, and an alias read as a bare ORDER BY item, pass.
+      await masking.verify(
+        `select lower(order_id) as e from ${orders} group by 1 order by e`,
+      );
+      // In GROUP BY both warehouses bind a base column first, which the
+      // record may lack (L2-r10).
+      await expect(
+        masking.verify(
+          `select lower(order_id) as e from ${orders} group by e order by e`,
+        ),
+      ).rejects.toMatchObject({ status: 503, field: `${orders}.e` });
+      // An unqualified outer column of a correlated subquery binds first to
+      // the subquery's own relation, which may hold a column its record
+      // lacks: it is refused with a suggestion to qualify it (round 7
+      // general L2, docs/decisions/masking_binding.md). Qualified, it is
+      // refused too: the order lines may hold a column named like the
+      // orders, which DuckDB reads the field from (masking binder F7).
+      const lines = "fct_orders_base__order_lines";
+      const correlated = await masking
+        .verify(
+          `select order_id from ${orders} where exists (select 1 from ${lines} l where l.order_id = order_number)`,
+        )
+        .catch((error: unknown) => error);
+      expect(correlated).toMatchObject({
+        status: 503,
+        code: "unavailable",
+        field: `${lines}.order_number`,
+      });
+      expect((correlated as { suggestion: string }).suggestion).toMatch(
+        /^Qualify order_number /,
+      );
+      await expect(
+        masking.verify(
+          `select order_id from ${orders} where exists (select 1 from ${lines} l where l.order_id = ${orders}.order_number)`,
+        ),
+      ).rejects.toMatchObject({
+        status: 503,
+        code: "unavailable",
+        field: `${lines}.${orders}`,
+      });
+      // An outer column neither select lists is still refused.
+      await expect(
+        masking.verify(
+          `select order_id from ${orders} where exists (select 1 from ${lines} l where l.order_id = unlisted_anywhere)`,
+        ),
+      ).rejects.toMatchObject({ status: 503, code: "unavailable" });
+      // An enclosing table function whose columns cannot be named accepts
+      // nothing for a subquery: SQL would bind the name to the inner
+      // relation first, so the check refuses it (merge security L1).
+      await expect(
+        masking.verify(
+          `select order_id from ${orders}, json_each('{}') where exists (select 1 from ${lines} l where l.order_id = unlisted_anywhere)`,
+        ),
+      ).rejects.toMatchObject({
+        status: 503,
+        code: "unavailable",
+        field: `${lines}.unlisted_anywhere`,
+      });
+    } finally {
+      await served.drop();
+    }
+  });
+
+  it("refuses an unrecorded base column beside a table function whose outputs cannot be named (round 8 security L1)", async () => {
+    const served = await serveFlaggedRun(migrator, {}, { omit: [COUNTRY] });
+    try {
+      const masking = await requestMasking({
+        db: pool,
+        authorizer,
+        policies: () => Promise.resolve(new Map([[sha256.tag, sha256]])),
+        principal: admin(),
+        dataset,
+        key,
+        record: () => undefined,
+        unavailable: () => new Error("unavailable"),
+      });
+      if (masking === null) throw new Error("the catalog carries a tag");
+      const column = "shipping_country_code";
+      // SQL binds the name to the base relation, since json_each has no such
+      // output; the lineage record does not list it, so the check refuses.
+      for (const sql of [
+        `select ${column} from ${orders}, json_each('{}')`,
+        `select 1 from ${orders}, json_each('{}') where ${column} = 'DK'`,
+        // DuckDB's json_each returns type, Postgres's does not.
+        `select type from ${orders}, json_each('{}')`,
+      ])
+        await expect(masking.verify(sql)).rejects.toMatchObject({
+          status: 503,
+          code: "unavailable",
+          value: served.run,
+        });
+      await expect(
+        masking.verify(`select ${column} from ${orders}, json_each('{}')`),
+      ).rejects.toMatchObject({ field: `${orders}.${column}` });
+      // A table function whose outputs cannot be named is refused by name,
+      // for every caller (masking binder F2).
+      await expect(
+        masking.verify(`select ${column} from ${orders}, json_tree('{}')`),
+      ).rejects.toMatchObject({
+        status: 400,
+        code: "invalid_query",
+        field: "json_tree",
+      });
+      // Unqualified, json_each's outputs are refused beside a base relation,
+      // which may hold a column of the same name (masking binder round 2 H1).
+      await expect(
+        masking.verify(`select key, value from ${orders}, json_each('{}')`),
+      ).rejects.toMatchObject({ status: 503, field: `${orders}.key` });
+      // A listed column, and json_each's own outputs on both warehouses, pass.
+      await masking.verify(
+        `select o.order_id, j.key, j.value from ${orders} o, json_each('{}') j`,
+      );
+    } finally {
+      await served.drop();
+    }
+  });
+
+  it("refuses an unrecorded column an unnameable source in a nested, lateral or correlated select would accept (round 9 security L1)", async () => {
+    const lines = "fct_orders_base__order_lines";
+    const column = "shipping_country_code";
+    // The record lists the column for the order lines, not for the orders,
+    // so only the enclosing select may accept it.
+    const served = await serveFlaggedRun(
+      migrator,
+      {},
+      {
+        omit: [COUNTRY],
+        columns: { [`dbt_column:${lines}.${column}`]: { tags: [] } },
+      },
+    );
+    try {
+      const masking = await requestMasking({
+        db: pool,
+        authorizer,
+        policies: () => Promise.resolve(new Map([[sha256.tag, sha256]])),
+        principal: admin(),
+        dataset,
+        key,
+        record: () => undefined,
+        unavailable: () => new Error("unavailable"),
+      });
+      if (masking === null) throw new Error("the catalog carries a tag");
+      // The inner select reads only a subquery whose output cannot be
+      // named, so SQL binds the name to the orders in the enclosing select.
+      for (const sql of [
+        `select (select ${column} from (select order_id || 'x' from ${lines}) o) as x from ${orders}`,
+        `select s.${column} as x from ${orders} c, lateral (select ${column} from (select order_id || 'x' from ${lines}) o) s`,
+        `select 1 from ${orders} where exists (select 1 from (select order_id || 'x' from ${lines}) o where ${column} = 'DK')`,
+      ])
+        await expect(masking.verify(sql)).rejects.toMatchObject({
+          status: 503,
+          code: "unavailable",
+          field: `${orders}.${column}`,
+          value: served.run,
+        });
+      // A column the enclosing select lists passes qualified through named
+      // outputs. Through the unnamed output, which may hold a column named
+      // like the qualifier (masking binder F7), unqualified, or at the top,
+      // the reference is refused naming that source
+      // (docs/decisions/masking_binding.md).
+      await masking.verify(
+        `select (select ${orders}.order_number from (select order_id as k from ${lines}) o) as x from ${orders}`,
+      );
+      await expect(
+        masking.verify(
+          `select (select ${orders}.order_number from (select order_id || 'x' from ${lines}) o) as x from ${orders}`,
+        ),
+      ).rejects.toMatchObject({
+        status: 503,
+        code: "unavailable",
+        field: `o.${orders}`,
+      });
+      for (const [sql, field] of [
+        [
+          `select (select order_number from (select order_id || 'x' from ${lines}) o) as x from ${orders}`,
+          "o.order_number",
+        ],
+        [
+          `select ${column} from (select order_id || 'x' from ${lines}) o`,
+          `o.${column}`,
+        ],
+      ] as const)
+        await expect(masking.verify(sql)).rejects.toMatchObject({
+          status: 503,
+          code: "unavailable",
+          field,
+          value: served.run,
+        });
+    } finally {
+      await served.drop();
+    }
+  });
+
+  it("binds every column reference as both warehouses do, reading the record as a lower bound (round 10 security, docs/decisions/masking_binding.md)", async () => {
+    const lines = "fct_orders_base__order_lines";
+    const column = "shipping_country_code";
+    // The record lists the column for the order lines, not for the orders,
+    // whose generation may hold it unrecorded.
+    const served = await serveFlaggedRun(
+      migrator,
+      {},
+      {
+        omit: [COUNTRY],
+        columns: { [`dbt_column:${lines}.${column}`]: { tags: [] } },
+      },
+    );
+    try {
+      const masking = await requestMasking({
+        db: pool,
+        authorizer,
+        policies: () => Promise.resolve(new Map([[sha256.tag, sha256]])),
+        principal: admin(),
+        dataset,
+        key,
+        record: () => undefined,
+        unavailable: () => new Error("unavailable"),
+      });
+      if (masking === null) throw new Error("the catalog carries a tag");
+      const refused = async (sql: string, field: string) => {
+        const error = await masking
+          .verify(sql)
+          .then(() => undefined)
+          .catch((caught: unknown) => caught);
+        expect(error, sql).toMatchObject({
+          status: 503,
+          code: "unavailable",
+          field,
+          value: served.run,
+        });
+        return (error as { suggestion: string }).suggestion;
+      };
+      // L1-r10: a named inner source passes the name on to the orders, in
+      // every form; DuckDB 1.5.6 and Postgres 18.7 both bind it there.
+      for (const sql of [
+        `select (select ${column} from (select order_id as k from ${lines}) o) as x from ${orders}`,
+        `select s.${column} as x from ${orders} c, lateral (select ${column} from (select order_id as k from ${lines}) o) s`,
+        `select 1 as x from ${orders} where exists (select 1 from (select order_id as k from ${lines}) o where ${column} = 'DK')`,
+        `with o as (select order_id as k from ${lines}) select (select ${column} from o) as x from ${orders}`,
+        `select (select ${column}) as x from ${orders}`,
+      ])
+        expect(await refused(sql, `${orders}.${column}`)).toMatch(
+          /^Qualify shipping_country_code /,
+        );
+      // L2-r10: an alias in WHERE, GROUP BY, HAVING or inside an ORDER BY
+      // expression binds the base column.
+      for (const sql of [
+        `select 1 as ${column} from ${orders} where ${column} = 'DK'`,
+        `select count(*) as ${column} from ${orders} group by ${column}`,
+        `select 1 as ${column} from ${orders} having max(${column}) > 'A'`,
+        `select order_id as ${column} from ${orders} order by ${column} || ''`,
+      ])
+        await refused(sql, `${orders}.${column}`);
+      await masking.verify(
+        `select order_id as ${column} from ${orders} order by ${column}`,
+      );
+      // L3-r10: a star in a CTE expands to the orders' recorded columns.
+      await masking.verify(
+        `with m as (select * from ${orders}) select order_id, (select count(order_id) from m) as n from m`,
+      );
+      // Info-r10: the innermost select that may hold the name binds it.
+      await masking.verify(
+        `select (select (select ${column}) from ${lines}) as x from ${orders}`,
+      );
+      await refused(
+        `select (select (select order_number) from ${lines}) as x from ${orders}`,
+        `${lines}.order_number`,
+      );
+      // Info-r10: an inner star may read a column the record lacks.
+      for (const sql of [
+        `select ${column} as x from (select * from ${orders}) o`,
+        `select o.${column} as x from (select * from ${orders}) o`,
+      ])
+        await refused(sql, `${orders}.${column}`);
+      // A star read by position, and a plan libpg-query cannot read.
+      for (const sql of [
+        `select (select * from ${orders} limit 1) as x`,
+        `select x from (select * from ${orders}) s(a, x)`,
+        `select order_id from ${lines} union all select * from ${orders}`,
+      ])
+        expect(await refused(sql, `${orders}.*`)).toMatch(/by position/);
+      await refused(`from ${orders} select ${column}`, "aql");
+    } finally {
+      await served.drop();
+    }
+  });
+
+  it("binds only a closed set of nodes, clauses and functions, and refuses the rest (masking binder security round 1, docs/decisions/masking_binding.md)", async () => {
+    const lines = "fct_orders_base__order_lines";
+    const column = "shipping_country_code";
+    // As in round 10: the order lines list the column, the orders' record
+    // lacks it, and their generation may hold it.
+    const served = await serveFlaggedRun(
+      migrator,
+      {},
+      {
+        omit: [COUNTRY],
+        columns: { [`dbt_column:${lines}.${column}`]: { tags: [] } },
+      },
+    );
+    try {
+      const masking = await requestMasking({
+        db: pool,
+        authorizer,
+        policies: () => Promise.resolve(new Map([[sha256.tag, sha256]])),
+        principal: admin(),
+        dataset,
+        key,
+        record: () => undefined,
+        unavailable: () => new Error("unavailable"),
+      });
+      if (masking === null) throw new Error("the catalog carries a tag");
+      const refusalOf = (sql: string) =>
+        masking
+          .verify(sql)
+          .then(() => undefined)
+          .catch((caught: unknown) => caught);
+      const unrecorded = {
+        status: 503,
+        code: "unavailable",
+        value: served.run,
+      };
+      // F1: USING and NATURAL merge columns each warehouse names its own way.
+      for (const sql of [
+        `select ${column} as x from (select 'x' as ${column}) a full join ${orders} using (${column})`,
+        `select ${column} as x from (select 'x' as ${column}) a right join ${orders} using (${column})`,
+        `select ${column} as x from (select 'x' as ${column}) a natural full join ${orders}`,
+        `select ${column} as x from ${lines} natural join ${orders}`,
+      ]) {
+        const error = await refusalOf(sql);
+        expect(error, sql).toMatchObject({ ...unrecorded, field: "aql" });
+        expect((error as { suggestion: string }).suggestion).toMatch(
+          /^Send a plan without (join using|natural join)/,
+        );
+      }
+      // F2: ON reads the join's inputs, a table function's arguments the
+      // items before it; F3: a FROM subquery the items before it on DuckDB.
+      for (const sql of [
+        `select u as x from ${orders} c, unnest(array[${column}]) u, ${lines} d`,
+        `select count(*) as n from ${lines} o, ${orders} c join ${orders} d on c.order_id = d.order_id and ${column} = 'DK'`,
+        `select (select x.p from ${orders} c, (select ${column} as p) x limit 1) as y from ${lines}`,
+        // DuckDB reads ON's unqualified name from the items before the join.
+        `select (select count(*) from ${orders} s, (select 1 as k) a join (select 1 as j) b on a.k = b.j and ${column} = 'DK') as n from ${lines}`,
+      ])
+        expect(await refusalOf(sql), sql).toMatchObject({
+          ...unrecorded,
+          field: `${orders}.${column}`,
+        });
+      // F4: a function or operator off the closed list, for every caller.
+      for (const [sql, field] of [
+        [`select columns('${column}') from ${orders}`, "columns"],
+        [`select columns(*) from ${orders}`, "columns"],
+        [`select #3 as x from ${orders}`, "#"],
+        [`select max(*) as x from ${orders}`, "max(*)"],
+        [`select read_csv('/etc/passwd') as x from ${orders}`, "read_csv"],
+      ] as const) {
+        const error = await refusalOf(sql);
+        expect(error, sql).toMatchObject({
+          status: 400,
+          code: "invalid_query",
+          field,
+          value: field,
+        });
+        expect((error as { suggestion: string }).suggestion).toMatch(
+          /^Use AQL's typed functions/,
+        );
+      }
+      // F6: a relation the record does not know, named like a CTE elsewhere.
+      expect(
+        await refusalOf(
+          `select s.* from secret_relation s where exists (with secret_relation as (select 1 as a) select 1 from secret_relation)`,
+        ),
+      ).toMatchObject({ ...unrecorded, field: "secret_relation" });
+      // F7: a qualifier resolving outward past a relation that may hold a
+      // column of its name.
+      expect(
+        await refusalOf(
+          `select (select max(o.${column}) from ${orders}) as x from ${lines} o`,
+        ),
+      ).toMatchObject({ ...unrecorded, field: `${orders}.o` });
+      // anfra's shapes still pass: qualified columns, joins on ON, CTEs.
+      await masking.verify(
+        `with t as (select ${lines}.${column} as k, count(${lines}.order_id) as n from ${lines} group by 1) select t.k, t.n from t order by 1 limit 4`,
+      );
+    } finally {
+      await served.drop();
+    }
+  });
+
+  it("matches a star's answer header to the record by position (masking binder F5)", async () => {
+    const served = await serveFlaggedRun(migrator, {}, { omit: [COUNTRY] });
+    try {
+      const masking = await requestMasking({
+        db: pool,
+        authorizer,
+        policies: () => Promise.resolve(new Map([[sha256.tag, sha256]])),
+        principal: admin(),
+        dataset,
+        key,
+        record: () => undefined,
+        unavailable: () => new Error("unavailable"),
+      });
+      if (masking === null) throw new Error("the catalog carries a tag");
+      const prefix = `dbt_column:${orders}.`;
+      const listed = (
+        await migrator.query<{ node_id: string }>(
+          "select node_id from policy_tag_lineage_column where run_id = $1 and node_id like $2 order by node_id",
+          [served.run, `${prefix}%`],
+        )
+      ).rows.map(({ node_id }) => node_id.slice(prefix.length));
+      const country = "shipping_country_code";
+      expect(listed).not.toContain(country);
+      const header = (names: readonly string[]) =>
+        names.map((name) => ({
+          name,
+          fieldName: name,
+          label: name,
+          adhoc: true,
+          isMeasure: false,
+        }));
+      const answer = async (sql: string, names: readonly string[]) => {
+        await masking.verify(sql);
+        return masking
+          .header(header(names), [...names])
+          .then(() => undefined)
+          .catch((caught: unknown) => caught);
+      };
+      const unrecorded = {
+        status: 503,
+        code: "unavailable",
+        value: served.run,
+      };
+      // The star expands to the unrecorded column too: one column more than
+      // the record lists, whatever the plan names elsewhere.
+      for (const sql of [
+        `select * from ${orders} where exists (select 1 as ${country})`,
+        `select o.* from ${orders} o where exists (select 1 from fct_orders_base__order_lines l where l.${country} = 'DK')`,
+        `select * from ${orders}`,
+      ])
+        expect(await answer(sql, [...listed, country]), sql).toMatchObject({
+          ...unrecorded,
+          field: `${orders}.*`,
+        });
+      // As many columns as listed, one of them unrecorded.
+      expect(
+        await answer(`select * from ${orders}`, [...listed.slice(1), country]),
+      ).toMatchObject({ ...unrecorded, field: `${orders}.${country}` });
+      // A named output must stand at its own position.
+      expect(
+        await answer(`select order_id as k, * from ${orders}`, [
+          ...listed,
+          "k",
+        ]),
+      ).toMatchObject({ ...unrecorded });
+      // Exactly the recorded columns pass the header check.
+      const passed = await answer(`select * from ${orders}`, listed);
+      expect(passed).not.toMatchObject({ code: "unavailable" });
+    } finally {
+      await served.drop();
+    }
+  });
+
+  it("masks by the runs in force the caller read and confirms, without reading them again (round 7 general L5)", async () => {
+    const served = await serveFlaggedRun(migrator, {}, { omit: [COUNTRY] });
+    try {
+      const statements: string[] = [];
+      const db = {
+        query: <R extends pg.QueryResultRow>(
+          text: string,
+          values?: unknown[],
+        ) => {
+          statements.push(text);
+          return pool.query<R>(text, values);
+        },
+      };
+      const context = {
+        db,
+        authorizer,
+        policies: () => Promise.resolve(new Map([[sha256.tag, sha256]])),
+        principal: admin(),
+        dataset,
+        key,
+        record: () => undefined,
+        unavailable: () => new Error("unavailable"),
+      };
+      const inForce = await readRunsInForce(pool);
+      expect(inForce.runs).toEqual([served.run]);
+      const masking = await requestMasking({
+        ...context,
+        runsInForce: inForce,
+      });
+      if (masking === null) throw new Error("the catalog carries a tag");
+      // One snapshot: the masking never reads the runs in force itself.
+      expect(statements).not.toContain(RUNS_IN_FORCE);
+      // Its lineage is that of those runs: a column they did not record is
+      // refused, naming the run.
+      await expect(
+        masking.verify(`select shipping_country_code from ${orders}`),
+      ).rejects.toMatchObject({
+        status: 503,
+        field: `${orders}.shipping_country_code`,
+        value: served.run,
+      });
+      // A run the caller read with no lineage record is refused by name,
+      // though the warehouse's served run has one.
+      const unrecorded = randomUUID();
+      await expect(
+        requestMasking({
+          ...context,
+          runsInForce: { runs: [unrecorded], stamp: "read" },
+        }),
+      ).rejects.toMatchObject({
+        status: 503,
+        field: "run_id",
+        value: unrecorded,
+      });
+    } finally {
+      await served.drop();
+    }
+  });
+
+  it("refuses a column the runs in force did not record, in a relation they did", async () => {
+    const served = await serveFlaggedRun(migrator, {}, { omit: [COUNTRY] });
+    try {
+      for (const principal of [viewer(), admin()]) {
+        const { queries, asked } = services();
+        const refused = await refusal(
+          queries.queryDataset(principal, { dataset, aql: byCountry }),
+        );
+        expect(refused).toMatchObject({
+          status: 503,
+          code: "unavailable",
+          field: `${orders}.shipping_country_code`,
+          value: served.run,
+        });
+        expect(asked.rows).toBe(0);
+      }
+      // A column the run recorded in the same relation is still served.
+      const { queries } = services();
+      const answer = await queries.queryDataset(admin(), {
+        dataset,
+        aql: `explore { dimensions { o: ${orders}.order_id } measures { n: count(${orders}.order_id) } }`,
+      });
+      expect(answer.result.records.length).toBeGreaterThan(0);
+    } finally {
+      await served.drop();
+    }
+  });
+});
+
+describe("the catalog's own tag lookup (G3a-M5)", () => {
+  const lines = "fct_orders_base__order_lines";
+  const country = `${orders}.shipping_country_code`;
+  it("reads policy_tag nodes, a dimension's own tag, measure tags and a missing measure's model", async () => {
+    await withNodes(
+      [
+        tagNode("fix3a_region", "sha256", "count_only"),
+        tagNode("fix3a_total", "sha256", "count_only"),
+        tagNode("fix3a_orders", "sha256", "count_only"),
+        tagNode("fix3a_lines", "sha256", "count_only"),
+        tagNode("pii", "sha256", "count_only"),
+        {
+          id: `dimension:${country}`,
+          kind: "dimension",
+          name: "shipping_country_code",
+          attrs: { policy_tags: ["fix3a_region"] },
+        },
+        {
+          id: `dbt_column:${country}`,
+          kind: "dbt_column",
+          name: "shipping_country_code",
+          attrs: {},
+        },
+        // A measure's tags: one from what it reads, one its own @tag gave it.
+        ordersModel({
+          total_order_value_incl_vat: ["fix3a_total"],
+          number_of_orders: ["fix3a_orders"],
+        }),
+        // A model the catalog holds no node for: its mart's column tag.
+        {
+          id: `dbt_column:${lines}.variant_id`,
+          kind: "dbt_column",
+          name: "variant_id",
+          attrs: { policy_tags: ["fix3a_lines"] },
+        },
+      ],
+      [[`dimension:${country}`, `dbt_column:${country}`]],
+      async () => {
+        const { queries } = services(sha256, [], true);
+        const principal = viewer();
+        // The dimension's own tag masks it, with the policy its node publishes.
+        const broken = await queries.queryDataset(principal, {
+          dataset,
+          aql: `explore { dimensions { k: ${country} } measures { n: ${orders}.number_of_orders } }`,
+        });
+        expect(broken.masked_fields).toEqual([
+          {
+            field: "k",
+            tag: "fix3a_region",
+            mask: "sha256",
+            semantic_field: country,
+          },
+        ]);
+        for (const [value] of broken.result.records)
+          expect(
+            value === null ||
+              (typeof value === "string" && /^h_[0-9a-f]{16}$/.test(value)),
+          ).toBe(true);
+        // The measure's @tag allows count, which it is. Every tag of the
+        // model the plan reads is decided before anfra runs it.
+        expect(await masking(broken.request_id)).toEqual([
+          {
+            after: {
+              unmasked: [],
+              masked: ["fix3a_orders", "fix3a_region", "fix3a_total"],
+            },
+            status: "ok",
+          },
+        ]);
+        // A summed measure under count_only is refused.
+        expect(
+          await refusal(
+            queries.queryDataset(principal, {
+              dataset,
+              aql: `explore { measures { t: ${orders}.total_order_value_incl_vat } }`,
+            }),
+          ),
+        ).toMatchObject({ code: "masked_field_use", value: "fix3a_total" });
+        // A measure of a model without a node takes every tag of its mart.
+        expect(
+          await refusal(
+            queries.queryDataset(principal, {
+              dataset,
+              aql: `explore { measures { g: ${lines}.total_gross_sales_excl_vat } }`,
+            }),
+          ),
+        ).toMatchObject({ code: "masked_field_use", value: "fix3a_lines" });
+      },
+    );
+  });
+});
+
+describe("the audit row of every caller (G3a-L6)", () => {
+  const masked = { unmasked: [], masked: ["pii"] };
+  it("records the masking of an anonymous query", async () => {
+    const { queries } = services();
+    const answer = await queries.queryDataset(
+      { ...caller(["viewer"]), kind: "anonymous", id: "anonymous" },
+      { dataset, aql: byCustomer },
+    );
+    expect(answer.masked_fields?.map((each) => each.tag)).toEqual(["pii"]);
+    expect(await masking(answer.request_id)).toEqual([
+      { after: masked, status: "ok" },
+    ]);
+  });
+  it("records the masking of a page export's query", async () => {
+    const requester = `exporter-${randomUUID().slice(0, 8)}`;
+    await migrator.query(
+      `insert into "user"(id,name,email,provider,email_verified_at_sign_in) values ($1,'Exporter',$1 || '@example.com','dev',true)`,
+      [requester],
+    );
+    const exportId = (
+      await migrator.query<{ id: string }>(
+        `insert into page_export(page,format,filters,theme,requested_by,connection,datasets,required_filters)
+         values ('sales','pdf','{}'::jsonb,'light',$1,'{}'::jsonb,array[$2],'[]'::jsonb) returning id`,
+        [requester, dataset],
+      )
+    ).rows[0]?.id;
+    const { queries } = services();
+    const answer = await queries.queryDataset(
+      {
+        ...viewer(),
+        id: requester,
+        page_export: {
+          id: String(exportId),
+          catalog_datasets: [dataset],
+          query_datasets: [dataset],
+          row_scopes: { [dataset]: null },
+          alert_sources: {},
+          record_sources: {},
+          alert_rules: [],
+          reference_date: "2026-11-28",
+          conditions: [],
+        },
+      },
+      { dataset, aql: byCustomer },
+    );
+    expect(answer.masked_fields?.map((each) => each.tag)).toEqual(["pii"]);
+    expect(await masking(answer.request_id)).toEqual([
+      { after: masked, status: "ok" },
+    ]);
+  });
+  it("records the masking of an impersonated query on its impersonation row", async () => {
+    const suffix = randomUUID().slice(0, 8);
+    const [actor, target] = [`admin-${suffix}`, `member-${suffix}`];
+    await migrator.query(
+      `insert into "user"(id,name,email,provider,email_verified_at_sign_in) values
+        ($1,'Admin',$1 || '@example.com','dev',true),
+        ($2,'Member',$2 || '@example.com','dev',true)`,
+      [actor, target],
+    );
+    await migrator.query(
+      `insert into access_assignment(email,provider,roles,created_by,accepted_user_id,accepted_at) values
+        ($1 || '@example.com','dev','{admin}','test',$1,now()),
+        ($2 || '@example.com','dev','{viewer}','test',$2,now())`,
+      [actor, target],
+    );
+    await migrator.query(
+      `insert into session(id,user_id,token,expires_at,updated_at) values
+        ($1,$1,$1,now()+interval '1 hour',now()),
+        ($2,$2,$2,now()+interval '10 minutes',now())`,
+      [actor, target],
+    );
+    const context = (
+      await pool.query<{ id: string }>(
+        "select impersonation_start($1,$2,$3) as id",
+        [actor, target, randomUUID()],
+      )
+    ).rows[0]?.id;
+    expect(context).toBeTruthy();
+    const { queries } = services();
+    const answer = await queries.queryDataset(
+      {
+        kind: "person",
+        id: target,
+        via: "browser",
+        roles: ["viewer"],
+        attributes: {},
+        client_id: null,
+        connection: { kind: "session", id: target },
+        impersonation: {
+          id: String(context),
+          actor_person_id: actor,
+          actor_session_id: actor,
+          expires_at: "2099-01-01T00:00:00.000Z",
+        },
+      },
+      { dataset, aql: byCustomer },
+    );
+    expect(answer.masked_fields?.map((each) => each.tag)).toEqual(["pii"]);
+    const rows = await migrator.query<{
+      after: unknown;
+      actor_person_id: string;
+      impersonation_id: string;
+    }>(
+      "select after, actor_person_id, impersonation_id from audit_event where request_id = $1 and action = 'query' and after is not null",
+      [answer.request_id],
+    );
+    expect(rows.rows).toEqual([
+      { after: masked, actor_person_id: actor, impersonation_id: context },
+    ]);
+  });
+});
+
+describe("a year-masked date in Explore (G3a-M2)", () => {
+  const born = tagPolicy("fix3a_born", "A person's birth date.", {
+    mask: "year",
+    aggregates: "count_only",
+  });
+  const date = `${orders}.order_created_date`;
+  const stamp = `${orders}.order_created_timestamp`;
+  it("passes a year grain, masked to the year it already shows", async () => {
+    await withNodes(
+      [
+        {
+          id: `dbt_column:${date}`,
+          kind: "dbt_column",
+          name: "order_created_date",
+          attrs: { policy_tags: ["fix3a_born"] },
+        },
+        {
+          id: `dbt_column:${stamp}`,
+          kind: "dbt_column",
+          name: "order_created_timestamp",
+          attrs: { policy_tags: ["fix3a_born"] },
+        },
+      ],
+      [],
+      async () => {
+        const { queries } = services(sha256, [born]);
+        for (const field of [date, stamp]) {
+          const aql = `explore { dimensions { y: ${field} | year() } measures { n: count(${orders}.order_id) } }`;
+          const real = await queries.queryDataset(admin(), { dataset, aql });
+          const masked = await queries.queryDataset(viewer(), {
+            dataset,
+            aql,
+          });
+          expect(masked.masked_fields).toEqual([
+            {
+              field: "y",
+              tag: "fix3a_born",
+              mask: "year",
+              semantic_field: field,
+            },
+          ]);
+          expect(sorted(masked.result.records)).toEqual(
+            sorted(
+              real.result.records.map(([value, count]) => [
+                typeof value === "string" ? value.slice(0, 4) : value,
+                count,
+              ]),
+            ),
+          );
+        }
+        // Without the grain, the breakdown would merge different dates.
+        expect(
+          await refusal(
+            queries.queryDataset(viewer(), {
+              dataset,
+              aql: `explore { dimensions { d: ${date} } measures { n: count(${orders}.order_id) } }`,
+            }),
+          ),
+        ).toMatchObject({
+          code: "masked_field_use",
+          value: "fix3a_born",
+          suggestion: expect.stringContaining("year") as unknown,
+        });
+      },
+    );
+  });
+});

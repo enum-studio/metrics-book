@@ -1,0 +1,232 @@
+import { useQuery } from "@tanstack/react-query";
+import { getRouteApi, Link } from "@tanstack/react-router";
+import { ApiError } from "../api/client";
+import { MetricAlertAction } from "../settings/metric-alert-action";
+import { ErrorState, Loading, RefusalState } from "../shell/states";
+import { useRecordVisit } from "../home/record-visit";
+import { meQuery, useShownTheme } from "../shell/theme";
+import { BLOCKS } from "./blocks";
+import { figureFilters } from "./blocks/guide/value";
+import { MetricSheetHost, useMetricSheetSearch } from "./blocks/metric-sheet";
+import { PageContent } from "./content";
+import { isGuidePage, pageQuery, shellQuery } from "./data";
+import { FilterBar } from "./filter-bar";
+import { FreshnessPill } from "./freshness";
+import { PageTabs } from "./page-tabs";
+import { QuestionsSection } from "../questions/questions-section";
+import { ResourceMeta } from "../shell/resource-meta";
+import { Present } from "./present";
+import { ExportMenu } from "./export-menu";
+import { exportFormat } from "./export-formats";
+import { pageAlertChoices } from "./metric-alert-choices";
+import { ClearFilters, usePageFilters, useSharedFilters } from "./use-filters";
+import { ViewTabs } from "./views";
+
+const route = getRouteApi("/shell/wide/pages/$");
+
+/**
+ * One page: its title, filters and each section in
+ * order with its blocks laid out by width. An entity page names its value
+ * under the title and holds every block to it.
+ */
+export default function PageScreen() {
+  const { _splat: path = "" } = route.useParams();
+  const shell = useQuery(shellQuery);
+  const page = useQuery(pageQuery(path));
+  useRecordVisit("page", path, page.isSuccess);
+  const search = route.useSearch();
+  const format = exportFormat(search.export);
+  // An export or Present reads its filters only from the address.
+  const shared = useSharedFilters({
+    path,
+    shell: shell.data,
+    page: page.data,
+    sharing: format === undefined,
+  });
+  const values = usePageFilters(shared.search);
+  const theme = useShownTheme();
+  const me = useQuery(meQuery);
+  const navigate = route.useNavigate();
+  const sheet = useMetricSheetSearch();
+  const error = page.error ?? shell.error;
+  if (error instanceof ApiError && error.status === 403)
+    return <RefusalState error={error} />;
+  if (error instanceof ApiError && error.status === 404)
+    return (
+      <>
+        <h1 className="page-title">Page not found</h1>
+        <p className="page-note">
+          This page does not exist, or you do not have access to it.
+        </p>
+        <Link to="/catalog" className="button mt-4">
+          Open the catalog
+        </Link>
+      </>
+    );
+  if (error !== null) return <ErrorState error={error} />;
+  if (
+    page.data === undefined ||
+    shell.data === undefined ||
+    values === undefined
+  )
+    return <Loading what="the page" />;
+  const leave = () => {
+    if (document.fullscreenElement)
+      void document.exitFullscreen().then(
+        () => true,
+        () => false,
+      );
+    void navigate({
+      search: (previous) => {
+        const next = { ...previous };
+        delete next.export;
+        delete next.step;
+        return next;
+      },
+      replace: true,
+    });
+  };
+  const exportFilters = Object.fromEntries(
+    Object.entries(shared.search).filter(([name]) =>
+      page.data.filters.includes(name),
+    ),
+  );
+  if (search.export === "present" && page.data.exports.includes("present"))
+    return (
+      <Present
+        page={page.data}
+        filters={values}
+        exportFilters={exportFilters}
+        theme={theme}
+        step={search.step}
+        leave={leave}
+        changeStep={(step) => {
+          void navigate({
+            search: (previous) => ({ ...previous, step: String(step) }),
+            replace: true,
+          });
+        }}
+      />
+    );
+  // Saved views and freshness belong to the live dashboard, never to an export.
+  const live = format === undefined && page.data.kind === "dashboard";
+  // Save, usage and questions name an exact page; an entity page's value is not one.
+  const resource = format === undefined && page.data.parameter === null;
+  const freshness = page.data.data_freshness;
+  const clear =
+    format === undefined && shared.filtered ? shared.clear : undefined;
+  const bar = (
+    <FilterBar
+      compact={format === undefined}
+      filters={shell.data.filters}
+      page={page.data}
+      values={values}
+      clear={clear}
+      trailing={
+        live && freshness !== undefined && freshness.inputs.length > 0 ? (
+          <FreshnessPill freshness={freshness} />
+        ) : undefined
+      }
+    />
+  );
+  const controls =
+    live && page.data.filters.length > 0 ? (
+      <>
+        <ViewTabs key={path} path={path} filters={page.data.filters} />
+        {bar}
+      </>
+    ) : (
+      bar
+    );
+  const body = (
+    <ClearFilters.Provider value={clear}>
+      {format !== undefined && controls}
+      <PageContent
+        key={path}
+        blocks={BLOCKS}
+        prioritizeViewport={page.data.kind === "dashboard"}
+        exportFormat={format}
+        controls={format === undefined ? controls : undefined}
+        tabs={
+          format === undefined && page.data.family !== null ? (
+            <PageTabs family={page.data.family} open={page.data.path} />
+          ) : undefined
+        }
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            {resource && (
+              <ResourceMeta kind="page" target={path} label={page.data.title} />
+            )}
+            {format === undefined && (
+              <MetricAlertAction
+                key={path}
+                context="page"
+                {...pageAlertChoices(page.data)}
+              />
+            )}
+            <ExportMenu
+              signedIn={me.data?.kind === "person"}
+              page={page.data}
+              filters={exportFilters}
+              theme={theme}
+              present={() => {
+                if (document.fullscreenEnabled)
+                  void document.documentElement.requestFullscreen().then(
+                    () => true,
+                    () => false,
+                  );
+                void navigate({
+                  search: (previous) => ({
+                    ...previous,
+                    export: "present",
+                    step: "1",
+                  }),
+                });
+              }}
+            />
+          </div>
+        }
+        page={page.data}
+        filters={values}
+        theme={theme}
+        metricSearch={{
+          value:
+            typeof search.metric_search === "string"
+              ? search.metric_search
+              : "",
+          change: (value) => {
+            void navigate({
+              search: (previous) => ({
+                ...previous,
+                metric_search: value,
+              }),
+              replace: true,
+            });
+          },
+        }}
+      />
+      {resource && (
+        <div
+          className={
+            page.data.kind === "guide" ? "guide-reading mt-12" : "mt-8"
+          }
+        >
+          <QuestionsSection kind="page" target={path} label={page.data.title} />
+        </div>
+      )}
+    </ClearFilters.Provider>
+  );
+  // A dashboard has no sheet context: its metric links keep the metric's page.
+  return isGuidePage(shell.data, path) ? (
+    <MetricSheetHost
+      current={sheet.current}
+      change={sheet.change}
+      filters={figureFilters(values, page.data.filters.length > 0)}
+      parameter={page.data.parameter}
+    >
+      {body}
+    </MetricSheetHost>
+  ) : (
+    body
+  );
+}

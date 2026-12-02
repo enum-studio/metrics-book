@@ -1,0 +1,17 @@
+# Name the people who review changes to this project's sensitive paths.
+# Replace @your-github-handle before these rules mean anything.
+/access/ @mbrummerstedt
+/transform/**/_groups.yml @mbrummerstedt
+/secrets.yml @mbrummerstedt
+/secrets/ @mbrummerstedt
+/stack.yml @mbrummerstedt
+/compose.yml @mbrummerstedt
+/.metrics_book/ @mbrummerstedt
+/.github/ @mbrummerstedt
+/.claude/ @mbrummerstedt
+/.codex/ @mbrummerstedt
+/.cursor/ @mbrummerstedt
+/.devcontainer/ @mbrummerstedt
+/jobs/ @mbrummerstedt
+/pipelines/ @mbrummerstedt
+/perf/ @mbrummerstedt

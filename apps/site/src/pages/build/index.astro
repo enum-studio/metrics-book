@@ -1,0 +1,159 @@
+---
+// The Build page, the overview of its group: a hero with a capture, one row
+// for each item page (the header's Build items), the stack in five steps, one
+// metric followed from its source to its definition, the parts that stay
+// yours, what it works with, the guard rails and questions. Every screen is the
+// live demo on sample data, beside the file in the sample project
+// (examples/ecommerce) or the template it comes from, shortened. Every claim
+// traces to the code (test_subpages.py holds the page's links and wording).
+import BuildSteps from "../../components/BuildSteps.astro";
+import Closing from "../../components/Closing.astro";
+import Page from "../../components/Page.astro";
+import CardGrid from "../../components/product/CardGrid.astro";
+import Faq from "../../components/product/Faq.astro";
+import FeatureCard from "../../components/product/FeatureCard.astro";
+import ItemRows from "../../components/product/ItemRows.astro";
+import type { IconName } from "../../components/product/icons";
+import Follow from "../../components/product/Follow.astro";
+import Lead from "../../components/product/Lead.astro";
+import ProductHero from "../../components/product/ProductHero.astro";
+import Shot from "../../components/product/Shot.astro";
+import SecurityGrid from "../../components/product/SecurityGrid.astro";
+import WorksWith from "../../components/product/WorksWith.astro";
+import Yours from "../../components/Yours.astro";
+import { LINKS } from "../../links";
+
+const title = "Build your BI with an agent | Metrics Book";
+const description =
+  "From your first source to a dashboard your team opens, each part of Metrics Book is a file your agent writes and the checks test.";
+
+const load = `warehouse:
+  type: duckdb
+schedules:
+  - job: <b>chain</b>
+    cron: <b>"0 * * * *"</b>
+    max_wait_seconds: 600`;
+
+const model = `- name: <b>fct_orders_base__order_lines</b>
+  config:
+    contract:
+      enforced: true
+  columns:
+    - name: order_line_id
+      data_tests: [<b>unique, not_null</b>]
+    - name: order_id
+      data_tests:
+        - <b>not_null</b>
+        - <b>relationships</b>: ...
+    - name: customer_type
+      data_tests:
+        - <b>not_null</b>
+        - <b>accepted_values</b>: ...`;
+
+const metric = `@tag('owner:commercial')
+metric <b>total_net_sales_excl_vat</b> {
+  label: 'Total net sales excl VAT'
+  description: '''
+    **Definition:** What customers
+    paid for items after sale
+    prices, discounts and refunds.
+  '''
+  definition: @aql
+    fct_orders_base__order_lines
+    .total_net_sales_excl_vat ;;
+}`;
+
+// The Build group's items, as the header's Product menu lists them.
+const parts: { icon: IconName; title: string; line: string; href: string }[] = [
+  { icon: "folder", title: "Project format", line: "One repository, with a place for each part.", href: LINKS.buildFormat },
+  { icon: "book", title: "Standards", line: "The rules, written down where your agent reads them.", href: LINKS.buildStandards },
+  { icon: "layers", title: "Templates and skills", line: "A working start and a guide for each job.", href: LINKS.buildTemplates },
+  { icon: "check", title: "Checks", line: "Every change tested before anyone reviews it.", href: LINKS.buildChecks },
+  { icon: "branch", title: "Branches and review", line: "Nothing goes live until a person merges.", href: LINKS.buildReview },
+];
+
+const faq = [
+  {
+    q: "Can I install it today?",
+    a: "Not yet: the first release, 0.1, is not out. The live demo runs the sample project on sample data, open to anyone.",
+  },
+  {
+    q: "Which warehouses does it run on?",
+    a: "DuckDB by default, on your server, and Postgres. BigQuery and Snowflake are early access: built, and not yet run against a real account.",
+  },
+  {
+    q: "Do I need an agent?",
+    a: "No. Every part is a plain file and every command runs in a terminal, with <code>--json</code> for scripts. An agent is the fast way to write them.",
+  },
+  {
+    q: "What happens when a test fails?",
+    a: "If it is an error-level test, nothing publishes: the run stops before publish, and the team keeps reading the last good tables. A warn-level test is shown and does not stop it.",
+  },
+  {
+    q: "Can tables sync back to another tool?",
+    a: "Once a pinned adapter for that tool is added. A sync is declared in <code>syncs.yml</code>; core ships no adapter yet.",
+  },
+];
+---
+
+<Page title={title} description={description} path="/build/">
+  <ProductHero eyebrow="Build" title="BI your agent builds and you review">
+    From your first source to a dashboard your team opens, each part is a file your agent writes and the checks test.
+    <Shot
+      slot="show"
+      shot="tests"
+      eager
+      alt="The order lines model in the live demo: six tests passing in the latest build, each with its severity, result and when it last ran."
+    />
+  </ProductHero>
+
+  <ItemRows id="parts" title="Five parts make every change land the same way" items={parts}>
+    Each part has a page of its own, with the files, the commands and the output from a real project.
+  </ItemRows>
+
+  <Lead id="how" title="Connect your data. Your agent handles the rest.">
+    Loading, modelling, metrics, access, dashboards and syncs come in one platform. Each part is a file your agent can
+    write and you can review.
+    <Follow slot="thread"><code>total_net_sales_excl_vat</code> is loaded, tested and defined below, then read on every page</Follow>
+    <BuildSteps slot="show" />
+  </Lead>
+
+  <CardGrid id="source" title="Follow one number from source to definition" columns={3}>
+    <Fragment slot="intro">One metric, from the rows it starts as to the definition every page reads.</Fragment>
+    <FeatureCard id="load" title="Load a source with dlt">
+      Your agent adds a dlt source to pipelines/. The chain job loads it, builds the models and publishes them, here
+      every hour.
+      <div class="card file" slot="show">
+        <p class="file-name">stack.yml, shortened</p>
+        <pre tabindex="0" aria-label="stack.yml, shortened" set:html={load} />
+      </div>
+    </FeatureCard>
+    <FeatureCard id="model" title="Test it in dbt models">
+      Raw rows become tested tables in dbt. Nothing publishes when a load or an error-level test fails.
+      <div class="card file" slot="show">
+        <p class="file-name">orders_base/marts/marts.yml, shortened</p>
+        <pre tabindex="0" aria-label="orders_base/marts/marts.yml, shortened" set:html={model} />
+      </div>
+    </FeatureCard>
+    <FeatureCard id="define" title="Define the metric once">
+      Each metric has one definition and an owner. Its domain decides who may see it.
+      <div class="card file" slot="show">
+        <p class="file-name">ecommerce_sales.dataset.aml, shortened</p>
+        <pre tabindex="0" aria-label="ecommerce_sales.dataset.aml, shortened" set:html={metric} />
+      </div>
+    </FeatureCard>
+  </CardGrid>
+
+  <Yours />
+
+  <WorksWith items={["dlt", "dbt Core", "DuckDB", "anfra", "Claude Code", "Codex", "Cursor", "GitHub"]} />
+
+  <SecurityGrid />
+
+  <Faq items={faq} />
+
+  <Closing />
+  <script>
+    import "../../scripts/tabs.ts";
+  </script>
+</Page>

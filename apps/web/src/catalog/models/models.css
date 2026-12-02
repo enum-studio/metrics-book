@@ -1,0 +1,158 @@
+/* dbt models: the project's folders; the tree is in the sidebar. */
+
+.md-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  margin-block: var(--space-2) var(--space-4);
+}
+
+.md-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  max-inline-size: 34rem;
+  margin-block-end: var(--space-4);
+}
+
+.md-search > svg {
+  position: absolute;
+  inset-inline-start: var(--space-3);
+  color: var(--mb-ink-muted);
+  pointer-events: none;
+}
+
+.md-search .field {
+  padding-inline-start: 2.25rem;
+}
+
+.md-main {
+  display: grid;
+  min-inline-size: 0;
+  gap: var(--space-4);
+}
+
+.md-layer {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.md-layer-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+}
+
+.md-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(13rem, 100%), 1fr));
+  gap: var(--space-3);
+}
+
+.md-card {
+  display: grid;
+  block-size: 100%;
+  align-content: start;
+  gap: var(--space-1);
+  padding: var(--space-3) 0.875rem;
+  border: 1px solid var(--mb-border);
+  border-radius: var(--radius-card);
+  background: var(--mb-surface);
+  color: var(--mb-ink);
+}
+
+.md-card:hover {
+  border-color: var(--mb-input);
+}
+
+.md-card-head {
+  display: flex;
+  min-inline-size: 0;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--type-ui);
+}
+
+.md-card-head > svg {
+  flex: none;
+  color: var(--mb-ink-muted);
+}
+
+.md-health {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin-block-start: var(--space-1);
+}
+
+.md-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--mb-sunken);
+  color: var(--mb-ink-secondary);
+  font-size: var(--type-meta);
+  line-height: 1.25rem;
+  white-space: nowrap;
+}
+
+.md-pill-worse {
+  background: var(--mb-worse-soft);
+  color: var(--mb-worse);
+}
+
+/* Passing tests read as plain; only what needs action gets colour (N9). */
+.md-pill-better > svg {
+  color: var(--mb-ink-muted);
+}
+
+a.md-pill:hover {
+  text-decoration: underline;
+}
+
+.md-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.md-chip-n {
+  color: var(--mb-ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.md-model {
+  display: grid;
+  gap: 0.125rem;
+}
+
+.md-name {
+  font-size: var(--type-meta);
+  overflow-wrap: anywhere;
+}
+
+.md-name:hover {
+  text-decoration: underline;
+}
+
+.md-desc {
+  font-size: var(--type-meta);
+  font-weight: 400;
+  color: var(--mb-ink-secondary);
+}
+
+.md-group-link {
+  display: inline-flex;
+  min-inline-size: 0;
+  align-items: center;
+  gap: var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+.md-group-link:hover code {
+  text-decoration: underline;
+}

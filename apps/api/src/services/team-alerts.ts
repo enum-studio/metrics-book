@@ -1,0 +1,621 @@
+import type pg from "pg";
+import { z } from "zod";
+import { session, type Principal } from "../access/principal.js";
+import { grantShape } from "../access/database-access.js";
+import {
+  alertCondition,
+  type CatalogAlertRule,
+} from "../access/page-catalog.js";
+import type { createPersonalAlerts } from "./personal-alerts.js";
+import { describedAlertDatasets } from "./team-alert-visibility.js";
+import { alertRule } from "./alert-rule.js";
+import { authorizedAlertSource } from "./alert-source.js";
+import { notFound, ServiceError, unavailable } from "./query.js";
+
+const person = z.object({ id: z.string(), name: z.string().nullable() });
+const fields = {
+  label: z.string(),
+  metric: z.string(),
+  when: alertCondition,
+  grain: z.enum(["day", "week", "month"]),
+  severity: z.enum(["info", "warning", "critical"]),
+};
+export const teamAlertInput = z.strictObject(fields);
+type TeamAlertInput = z.infer<typeof teamAlertInput>;
+export const teamAlertPatch = teamAlertInput
+  .omit({ metric: true })
+  .partial()
+  .extend({ revision: z.uuid(), enabled: z.boolean().optional() })
+  .strict();
+const snapshot = teamAlertInput.omit({ when: true }).extend({
+  label: z.string().nullable(),
+  metric: z.string().nullable(),
+  condition: alertCondition.nullable(),
+  enabled: z.boolean(),
+});
+export const teamAlertHistory = z.object({
+  withheld: z.boolean().default(false),
+  actor: person,
+  action: z.enum(["create", "update", "pause", "resume", "delete"]),
+  at: z
+    .string()
+    .transform((value) => new Date(value).toISOString())
+    .pipe(z.iso.datetime()),
+  before: snapshot.nullable(),
+  after: snapshot.nullable(),
+});
+export const teamAlertShape = teamAlertInput.extend({
+  withheld: z.boolean().default(false),
+  label: z.string().nullable(),
+  metric: z.string().nullable(),
+  when: alertCondition.nullable(),
+  id: z.uuid(),
+  name: z.string(),
+  team: z.string(),
+  enabled: z.boolean(),
+  revision: z.uuid(),
+  muted: z.boolean(),
+  can_edit: z.boolean(),
+  created_by: person,
+  latest_change: teamAlertHistory.nullable(),
+  last_fired_at: z
+    .string()
+    .transform((value) => new Date(value).toISOString())
+    .pipe(z.iso.datetime())
+    .nullable(),
+  recipient_count: z.number(),
+});
+export const teamShape = z.object({
+  role: z.string(),
+  member_count: z.number(),
+  editors: z.array(person),
+  can_edit: z.boolean(),
+});
+export const teamAlertsShape = z.object({
+  teams: z.array(teamShape),
+  team_alerts: z.array(teamAlertShape),
+});
+export const teamAlertResult = z.object({
+  applied: z.boolean(),
+  alert: teamAlertShape,
+});
+export const teamAlertDelete = z.object({
+  applied: z.boolean(),
+  removed: z.boolean(),
+  id: z.uuid(),
+});
+export const teamAlertMute = z.strictObject({ muted: z.boolean() });
+export const teamAlertMuteResult = teamAlertMute.extend({
+  applied: z.boolean(),
+  id: z.uuid(),
+});
+export const teamAlertName = (id: string) => `team_${id.replaceAll("-", "")}`;
+
+const EDITORS =
+  "select id,name from team_alert_people(array[$1]) where editor order by name,id";
+const LIST = `with members as materialized (select * from team_alert_people($2::text[])),
+  teams as (select role,count(*)::int as member_count,
+    coalesce(jsonb_agg(jsonb_build_object('id',id,'name',name) order by name,id) filter(where editor),'[]'::jsonb) as editors,
+    bool_or(id=$1 and editor) as can_edit from members group by role),
+  alerts as (select r.role,r.created_at,r.id,jsonb_build_object('id',r.id,'name','team_'||replace(r.id::text,'-',''),'team',r.role,
+    'label',r.label,'metric',r.metric,'when',r.condition,'grain',r.grain,'severity',r.severity,'enabled',r.enabled,'revision',r.revision,
+    'muted',exists(select from team_alert_mute m where m.rule_id=r.id and m.user_id=$1),'can_edit',caller.editor,
+    'created_by',jsonb_build_object('id',r.created_by,'name',(select name from "user" where id=r.created_by)),
+    'latest_change',(select jsonb_build_object('actor',jsonb_build_object('id',h.actor,'name',u.name),'action',h.action,'at',h.at,'before',h.before,'after',h.after)
+      from team_alert_change h left join "user" u on u.id=h.actor where h.rule_id=r.id order by h.id desc limit 1),
+    'last_fired_at',(select max(created_at) from notification where team_rule_id=r.id and recipient_user_id=$1),
+    'recipient_count',(select count(*) from members m where m.role=r.role and not exists(select from team_alert_mute muted where muted.rule_id=r.id and muted.user_id=m.id))) as alert
+    from team_alert_rule r join members caller on caller.role=r.role and caller.id=$1 where ($3::uuid is null or r.id=$3))
+  select jsonb_build_object('role',t.role,'member_count',t.member_count,'editors',t.editors,'can_edit',t.can_edit) as team,
+    coalesce((select jsonb_agg(a.alert order by a.created_at,a.id) from alerts a where a.role=t.role),'[]'::jsonb) as alerts from teams t order by t.role`;
+
+type Deps = Omit<Parameters<typeof createPersonalAlerts>[0], "available">;
+export function createTeamAlerts(deps: Deps) {
+  function editorRefusal(team: string, editors: { name: string }[]) {
+    return new ServiceError(
+      403,
+      "alerts.not_team_editor",
+      "Only this team's alert editors can change its alerts.",
+      undefined,
+      {
+        rule: "current team membership and an alert editor appointment",
+        field: "team",
+        value: team,
+        team,
+        suggestion: editors.length
+          ? `Ask ${editors.map((e) => e.name).join(" or ")}, the ${team} team's alert editors.`
+          : `Ask an admin to appoint alert editors for ${team}.`,
+      },
+    );
+  }
+  async function audit(
+    principal: Principal,
+    requestId: string,
+    action: string,
+    id: string,
+    error?: ServiceError,
+  ) {
+    try {
+      await deps.audit.record({
+        principal,
+        requestId,
+        action: principal.impersonation
+          ? "browser_operation"
+          : "team_alert_decision",
+        resource: { kind: "team_alert", id },
+        decision: error ? "deny" : "allow",
+        status: error?.code ?? "ok",
+        // The attempted action, so a refused delete reads differently from a
+        // refused update.
+        reason: action,
+      });
+    } catch (cause) {
+      throw unavailable(cause);
+    }
+  }
+  async function currentPerson(principal: Principal, action: string) {
+    const connection = principal.connection;
+    if (
+      principal.kind !== "person" ||
+      principal.impersonation ||
+      principal.page_export ||
+      !connection ||
+      !["session", "oauth"].includes(connection.kind) ||
+      !(
+        principal.via === "browser" ||
+        (["api", "cli"].includes(principal.via) &&
+          principal.client_id === "mb-cli") ||
+        principal.via === "mcp"
+      ) ||
+      (action !== "view" &&
+        principal.via === "mcp" &&
+        !principal.scopes?.includes("alerts:write"))
+    )
+      throw new ServiceError(
+        403,
+        "forbidden",
+        "Use your own browser, mb-cli or MCP sign-in with alerts:write for MCP changes.",
+      );
+    const liveRow = await deps.pool.query<{ grant: unknown }>(
+      `select access_person(id) as grant from "user" where id=$1 and not banned`,
+      [principal.id],
+    );
+    if (!liveRow.rows[0]) throw notFound("not_found");
+    return { ...principal, ...grantShape.parse(liveRow.rows[0].grant) };
+  }
+  async function decide<T>(
+    principal: Principal,
+    requestId: string,
+    action: string,
+    team: string | null,
+    id: string | null,
+    work: (live: Principal, team: string) => Promise<T>,
+    patch?: unknown,
+    // The database function wrote the allow decision in the change's own
+    // transaction, so a failed audit rolled the change back.
+    decidedInTransaction = false,
+  ): Promise<T> {
+    try {
+      const live = await currentPerson(principal, action);
+      if (id) {
+        const row = await deps.pool.query<{ role: string }>(
+          "select role from team_alert_rule where id=$1 and ($2::text is null or role=$2) union select role from team_alert_change where rule_id=$1 and ($2::text is null or role=$2) and $3::boolean limit 1",
+          [id, team, action === "view"],
+        );
+        if (!row.rows[0]) throw notFound("not_found");
+        team = row.rows[0].role;
+      }
+      if (team === null || !live.roles.includes(team))
+        throw notFound("not_found");
+      const editors = await deps.pool.query<{ id: string; name: string }>(
+        EDITORS,
+        [team],
+      );
+      if (action === "update") {
+        const parsed = teamAlertPatch.safeParse(patch);
+        if (parsed.success) {
+          const changes = {
+            ...parsed.data,
+            ...(parsed.data.when ? { condition: parsed.data.when } : {}),
+          };
+          const derived = await deps.pool.query<{ action: string }>(
+            "select team_alert_action(team_alert_snapshot(r),team_alert_snapshot(r)||($2::jsonb-'revision'-'when')) as action from team_alert_rule r where id=$1",
+            [id, JSON.stringify(changes)],
+          );
+          action =
+            derived.rows[0]?.action === "none"
+              ? "update"
+              : (derived.rows[0]?.action ?? "update");
+        }
+      }
+      const [allowed] = await deps.authorizer.authorize(live, action, [
+        {
+          kind: "team_alert",
+          id: id ?? team,
+          attr: { team, editors: editors.rows.map((e) => e.id) },
+        },
+      ]);
+      if (!allowed) {
+        if (action === "view" || action === "mute") throw notFound("not_found");
+        throw editorRefusal(team, editors.rows);
+      }
+      const result = await work(live, team);
+      if (!decidedInTransaction)
+        await audit(live, requestId, action, id ?? team);
+      return result;
+    } catch (cause) {
+      const error = cause instanceof ServiceError ? cause : unavailable(cause);
+      if (error.code !== "unavailable")
+        await audit(
+          principal,
+          requestId,
+          action,
+          id ?? team ?? "unavailable",
+          error,
+        );
+      throw error;
+    }
+  }
+  async function transaction<T>(
+    dryRun: boolean,
+    work: (client: pg.PoolClient) => Promise<T>,
+    team?: string,
+  ) {
+    const client = await deps.pool.connect();
+    let discard = false;
+    async function rollback() {
+      try {
+        await client.query("rollback");
+      } catch (rollbackError) {
+        discard = true;
+        throw unavailable(rollbackError);
+      }
+    }
+    try {
+      let result: T;
+      try {
+        await client.query("begin");
+        result = await work(client);
+        await client.query("set constraints all immediate");
+        if (!dryRun) await client.query("commit");
+      } catch (cause) {
+        await rollback();
+        if (cause instanceof ServiceError) throw cause;
+        const error = z
+          .object({
+            code: z.string(),
+            constraint: z.string().optional(),
+            detail: z.string().optional(),
+          })
+          .safeParse(cause).data;
+        if (
+          error?.constraint === "team_alert_member_required" ||
+          error?.code === "P0002"
+        )
+          throw notFound("not_found");
+        if (error?.constraint === "team_alert_editor_required" && team) {
+          const editors = await deps.pool.query<{ name: string }>(EDITORS, [
+            team,
+          ]);
+          throw editorRefusal(team, editors.rows);
+        }
+        if (error?.constraint === "team_alert_no_change")
+          throw new ServiceError(
+            400,
+            "alerts.no_change",
+            "Nothing changed.",
+            undefined,
+            {
+              field: "body",
+              value: "unchanged",
+              rule: "At least one field must change",
+              suggestion: "Send at least one changed field.",
+            },
+          );
+        if (error?.constraint === "team_alert_rule_revision")
+          throw new ServiceError(
+            409,
+            "alerts.stale_revision",
+            "The alert changed. Read it again and use its current revision.",
+            undefined,
+            {
+              field: "revision",
+              value: error.detail,
+              rule: "The expected revision must match the current revision",
+              suggestion: "Read the alert and send its current revision.",
+            },
+          );
+        if (error?.constraint === "team_alert_rule_limit")
+          throw new ServiceError(
+            409,
+            "alerts.team_limit",
+            "Remove a team alert before adding another. Each team can have 32.",
+            undefined,
+            {
+              field: "team",
+              value: Number(error.detail ?? 32),
+              rule: "At most 32 alerts per team",
+              suggestion: "Delete a team alert before creating another.",
+            },
+          );
+        if (error?.code === "42501")
+          throw new ServiceError(
+            403,
+            "forbidden",
+            "Your live sign-in and team editor membership are required.",
+          );
+        if (error && ["23514", "23502", "22P02", "22023"].includes(error.code))
+          throw new ServiceError(
+            400,
+            "invalid_body",
+            "The database refused this alert.",
+            undefined,
+            {
+              field: error.constraint,
+              rule: "team alert constraints",
+              suggestion:
+                "Use a label of 1-120 characters and a valid metric, condition, grain and severity.",
+            },
+          );
+        throw unavailable(cause);
+      }
+      if (dryRun) await rollback();
+      return result;
+    } finally {
+      client.release(discard);
+    }
+  }
+  function redactHistory(
+    change: z.infer<typeof teamAlertHistory>,
+    described: Set<string>,
+  ) {
+    const hide = (value: z.infer<typeof snapshot> | null) =>
+      value &&
+      (!value.metric || !described.has(value.metric.split(".")[0] ?? ""));
+    const withheld = Boolean(hide(change.before) || hide(change.after));
+    const redact = (value: z.infer<typeof snapshot> | null) =>
+      value && hide(value)
+        ? { ...value, label: null, metric: null, condition: null }
+        : value;
+    return {
+      ...change,
+      withheld,
+      before: redact(change.before),
+      after: redact(change.after),
+    };
+  }
+  async function present(principal: Principal, values: unknown[]) {
+    const alerts = values.map((value) => teamAlertShape.parse(value));
+    const described = await describedAlertDatasets(
+      principal,
+      alerts.flatMap((a) => (a.metric ? [a.metric] : [])),
+      deps.datasets,
+      deps.authorizer,
+    );
+    return alerts.map((alert) => {
+      const withheld =
+        !alert.metric || !described.has(alert.metric.split(".")[0] ?? "");
+      return {
+        ...alert,
+        withheld,
+        ...(withheld ? { label: null, metric: null, when: null } : {}),
+        latest_change: alert.latest_change
+          ? redactHistory(alert.latest_change, described)
+          : null,
+      };
+    });
+  }
+  async function readOne(
+    client: Pick<pg.Pool, "query">,
+    principal: Principal,
+    id: string,
+  ) {
+    const rows = await client.query<{ alerts: unknown[] }>(LIST, [
+      principal.id,
+      principal.roles,
+      id,
+    ]);
+    const [alert] = await present(
+      principal,
+      rows.rows.flatMap((row) => row.alerts),
+    );
+    if (!alert) throw notFound("not_found");
+    return alert;
+  }
+  return {
+    async list(principal: Principal, requestId: string) {
+      try {
+        const live = await currentPerson(principal, "view");
+        const rows = await deps.pool.query<{
+          team: unknown;
+          alerts: unknown[];
+        }>(LIST, [live.id, live.roles, null]);
+        const candidates = rows.rows.map((row) => ({
+          ...row,
+          team: teamShape.parse(row.team),
+        }));
+        const allowed = await deps.authorizer.authorize(
+          live,
+          "view",
+          candidates.map(({ team }) => ({
+            kind: "team_alert",
+            id: team.role,
+            attr: { team: team.role, editors: team.editors.map((e) => e.id) },
+          })),
+        );
+        const visible = candidates.filter((_, index) => allowed[index]);
+        const result = {
+          teams: visible.map((row) => row.team),
+          team_alerts: await present(
+            live,
+            visible.flatMap((row) => row.alerts),
+          ),
+        };
+        await audit(live, requestId, "view", "teams");
+        return result;
+      } catch (cause) {
+        const error =
+          cause instanceof ServiceError ? cause : unavailable(cause);
+        if (error.code !== "unavailable")
+          await audit(principal, requestId, "view", "teams", error);
+        throw error;
+      }
+    },
+    history(principal: Principal, requestId: string, role: string, id: string) {
+      return decide(principal, requestId, "view", role, id, async (live) => {
+        const rows = await deps.pool.query<{ change: unknown }>(
+          `select jsonb_build_object('actor',jsonb_build_object('id',h.actor,'name',u.name),'action',h.action,'at',h.at,'before',h.before,'after',h.after) as change from team_alert_change h left join "user" u on u.id=h.actor where h.rule_id=$1 order by h.id desc limit 100`,
+          [id],
+        );
+        const history = rows.rows.map((r) => teamAlertHistory.parse(r.change));
+        const described = await describedAlertDatasets(
+          live,
+          history.flatMap((h) =>
+            [h.before?.metric, h.after?.metric].filter(
+              (metric): metric is string => Boolean(metric),
+            ),
+          ),
+          deps.datasets,
+          deps.authorizer,
+        );
+        return { history: history.map((h) => redactHistory(h, described)) };
+      });
+    },
+    change(
+      principal: Principal,
+      requestId: string,
+      role: string,
+      id: string | null,
+      input: unknown,
+      operation: "create" | "update" | "delete",
+      dryRun = false,
+    ) {
+      return decide(
+        principal,
+        requestId,
+        operation,
+        role,
+        id,
+        async (live, team) => {
+          const parsed = (
+            operation === "create"
+              ? teamAlertInput
+              : operation === "update"
+                ? teamAlertPatch
+                : z.strictObject({ revision: z.uuid() })
+          ).safeParse(input);
+          if (!parsed.success)
+            throw new ServiceError(
+              400,
+              "invalid_body",
+              "Send the documented team alert fields and current revision.",
+            );
+          if (operation !== "delete") {
+            const prior = id
+              ? (
+                  await deps.pool.query<TeamAlertInput>(
+                    'select label,metric,condition as "when",grain,severity from team_alert_rule where id=$1',
+                    [id],
+                  )
+                ).rows[0]
+              : {};
+            const body = teamAlertInput
+              .strip()
+              .parse({ ...prior, ...parsed.data });
+            const rule: CatalogAlertRule = alertRule(
+              { ...body, condition: body.when },
+              "team_alert_draft",
+              [team],
+            );
+            if (
+              !(await authorizedAlertSource(
+                deps.pool,
+                deps.datasets,
+                deps.gitSha,
+                rule,
+                deps.authorizer,
+                live,
+              ))
+            )
+              throw notFound("metric_not_found");
+            if (
+              !(await deps.catalog.getMetric(live, { name: body.metric }))
+                .values?.date
+            ) {
+              if (operation === "create")
+                throw new ServiceError(
+                  409,
+                  "values_unavailable",
+                  "This metric needs a calendar date before it can be monitored.",
+                );
+              throw notFound("metric_not_found");
+            }
+          }
+          return transaction(
+            dryRun,
+            async (client) => {
+              const kind = operation;
+              const result = await client.query<{ result: { id: string } }>(
+                "select team_alert_apply($1,$2,$3,$4,$5,$6) as result",
+                [
+                  live.id,
+                  session(live),
+                  live.via,
+                  live.client_id,
+                  requestId,
+                  JSON.stringify({ ...parsed.data, kind, role: team, id }),
+                ],
+              );
+              const target = z
+                .object({ id: z.uuid() })
+                .parse(result.rows[0]?.result).id;
+              if (operation === "delete")
+                return { applied: !dryRun, removed: !dryRun, id: target };
+              return {
+                applied: !dryRun,
+                alert: await readOne(client, live, target),
+              };
+            },
+            team,
+          );
+        },
+        input,
+        !dryRun,
+      );
+    },
+    mute(
+      principal: Principal,
+      requestId: string,
+      id: string,
+      muted: boolean,
+      dryRun = false,
+    ) {
+      return decide(
+        principal,
+        requestId,
+        "mute",
+        null,
+        id,
+        (live) =>
+          transaction(dryRun, async (client) => {
+            await client.query(
+              "select team_alert_mute_apply($1,$2,$3,$4,$5,$6,$7)",
+              [
+                live.id,
+                session(live),
+                live.via,
+                live.client_id,
+                requestId,
+                id,
+                muted,
+              ],
+            );
+            return { applied: !dryRun, id, muted };
+          }),
+        undefined,
+        !dryRun,
+      );
+    },
+  };
+}
+export type TeamAlerts = ReturnType<typeof createTeamAlerts>;

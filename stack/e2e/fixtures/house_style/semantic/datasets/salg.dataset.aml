@@ -1,0 +1,17 @@
+@tag('domain:sales')
+Dataset salg {
+  label: 'Salg'
+  data_source_name: 'serve'
+  models: [fact_salg__ordrer]
+  relationships: []
+  @tag('domain:sales') @tag('unit:count') @tag('rollup:sum')
+  @tag('tier:diagnostic') @tag('direction:neutral') @tag('owner:data')
+  metric antal_ordrer {
+    label: 'Antal ordrer'
+    type: 'number'
+    description: '''**Definition:** Ordrer uden testordrer.
+**When to use:** Til salg.
+**Formula:** Antal rækker.'''
+    definition: @aql fact_salg__ordrer.antal ;;
+  }
+}

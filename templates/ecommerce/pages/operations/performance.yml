@@ -1,0 +1,46 @@
+# template: ecommerce@1
+page: Operations and returns
+filters:
+  - period
+  - compare
+sections:
+  - title: Delivery and returns
+    blocks:
+      - kpi_tiles:
+          query_together: true
+          metrics:
+            - on_time_delivery_rate
+            - failed_delivery_rate
+            - median_time_to_ship_in_hours
+      - kpi_tiles:
+          metrics:
+            - return_rate_items
+      - trend:
+          metrics:
+            - on_time_delivery_rate
+            - median_time_to_deliver_in_days
+            - number_of_orders
+          grain: month
+  - title: Customer service by contact channel
+    blocks:
+      - table:
+          rows: fct_service_base__complaints.contact_channel
+          columns:
+            - metric: complaint_rate
+              bar: true
+            - metric: median_time_to_first_response_in_hours
+            - metric: median_time_to_resolve_complaint_in_hours
+  - title: Why items come back
+    blocks:
+      - table:
+          rows: fct_orders_base__returns.return_reason
+          columns:
+            - metric: return_rate_items
+              bar: true
+            - metric: return_rate_value
+      - trend:
+          metrics:
+            - median_time_to_refund_in_days
+            - share_of_returns_exchanged
+            - total_return_costs_excl_vat
+          grain: month

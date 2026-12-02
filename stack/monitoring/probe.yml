@@ -1,0 +1,83 @@
+images:
+  victoria_metrics: victoriametrics/victoria-metrics v1.154.1 VictoriaMetrics/VictoriaMetrics /victoria-metrics-prod 8428 /health
+  vmalert: victoriametrics/vmalert v1.154.1 VictoriaMetrics/VictoriaMetrics /vmalert-prod 8880 /health
+  alertmanager: prom/alertmanager v0.34.1 prometheus/alertmanager /bin/alertmanager 9093 /-/healthy
+  node_exporter: prom/node-exporter v1.12.1 prometheus/node_exporter /bin/node_exporter 9100 /metrics
+  cadvisor: ghcr.io/google/cadvisor v0.60.6 google/cadvisor /usr/bin/cadvisor 8080 /healthz
+  postgres_exporter: quay.io/prometheuscommunity/postgres-exporter v0.18.0 prometheus-community/postgres_exporter /bin/postgres_exporter 9187 /metrics
+  gatus: twinproduction/gatus v5.37.0 TwiN/gatus /gatus 8080 /health
+arguments:
+  victoria_metrics: -storageDataPath=/tmp/data -retentionPeriod=31d -storage.minFreeDiskSpaceBytes=16MiB
+  vmalert: -datasource.url=http://127.0.0.1:8428 -notifier.blackhole -rule=/probe/rules.yml
+  alertmanager: --config.file=/probe/basic-alertmanager.yml --storage.path=/tmp --cluster.listen-address=
+restore_dockerfile: |
+  ARG POSTGRES_IMAGE
+  FROM ${POSTGRES_IMAGE} AS postgres
+  RUN mkdir -p /out/usr/local/bin && cp /usr/lib/postgresql/18/bin/pg_dump /usr/lib/postgresql/18/bin/pg_restore /usr/lib/postgresql/18/bin/psql /out/usr/local/bin/ && for binary in /out/usr/local/bin/*; do ldd "$binary" | awk '{if ($1 ~ /^\//) print $1; else if ($3 ~ /^\//) print $3}' | while read -r library; do target="$library"; case "$target" in /lib/*|/lib64/*) target="/usr$target";; esac; mkdir -p "/out$(dirname "$target")"; cp -L "$library" "/out$target"; done; done && find /out -type f | sort > /out/libraries.txt
+  FROM python:3.13-slim@sha256:d98cc29d3266e535dd9da1099688d9cb3ca4753813571e071763d17725460962
+  COPY --from=postgres /out/ /opt/postgres-tools/
+  RUN cp -a --update=none /opt/postgres-tools/usr/. /usr/ && cp /opt/postgres-tools/libraries.txt /libraries.txt && rm -rf /opt/postgres-tools
+  COPY age age-keygen /usr/local/bin/
+  USER 65534:65534
+  ENTRYPOINT ["/bin/sh"]
+restore_script: |
+  set -eu
+  umask 077
+  pg_dump -h "$1" -U postgres -d probe -Fc -f /tmp/plain.dump
+  age-keygen -o /tmp/identity 2>/dev/null
+  age-keygen -y /tmp/identity > /tmp/recipient
+  age -R /tmp/recipient -o /tmp/dump.age /tmp/plain.dump
+  age -d -i /tmp/identity -o /tmp/decrypted.dump /tmp/dump.age
+  pg_restore --exit-on-error -h "$2" -U postgres -d probe /tmp/decrypted.dump
+  pg_dump --version
+  pg_restore --version
+  psql --version
+  age --version
+  sha256sum /tmp/plain.dump /tmp/dump.age /tmp/decrypted.dump
+  cat /libraries.txt
+files:
+  basic-alertmanager.yml:
+    { route: { receiver: probe }, receivers: [{ name: probe }] }
+  rules.yml: { groups: [] }
+  gatus.yml:
+    metrics: true
+    endpoints:
+      - name: ${PROBE_NAME}
+        url: http://localhost:8080/health
+        interval: 5s
+        conditions:
+          - "[STATUS] == 200"
+  native-rules.yml:
+    groups:
+      - name: gatus
+        rules:
+          - alert: GatusDown
+            expr: up{job='gatus_probe'} == 0
+  alertmanager.yml: |
+    route: {receiver: probe}
+    receivers:
+      - name: probe
+        email_configs:
+          - to: probe@example.invalid
+            from: probe@example.invalid
+            smarthost: localhost:25
+            auth_password_file: /run/private/email
+        telegram_configs:
+          - bot_token_file: /run/private/telegram
+            chat_id: 1
+        slack_configs:
+          - api_url_file: /run/private/slack
+        webhook_configs:
+          - url_file: /run/private/webhook
+  alertmanager-entrypoint.sh: |
+    set -eu
+    umask 077
+    test "$(stat -c %a /run/private)" = 700
+    printf '%s' "$PROBE_EMAIL" > /run/private/email
+    printf '%s' "$PROBE_TELEGRAM" > /run/private/telegram
+    printf '%s' "$PROBE_SLACK" > /run/private/slack
+    printf '%s' "$PROBE_WEBHOOK" > /run/private/webhook
+    /bin/amtool check-config /probe/alertmanager.yml >/dev/null
+    test "$(find /run/private -type f | wc -l)" -eq 4
+    test "$(stat -c %a /run/private/email)" = 600
+    exec /bin/alertmanager --config.file=/probe/alertmanager.yml --storage.path=/tmp --cluster.listen-address=

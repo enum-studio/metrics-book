@@ -1,0 +1,173 @@
+"""The reader and anfra 0.13.3 agree on a small repo, as `anfra show` gives it.
+
+Needs docker and the pinned image; the test fails, never skips, without them.
+"""
+
+from pathlib import Path
+from typing import Any
+
+from metrics_book.semantic_rules.aml import AmlBlock, AmlField, read_repo
+
+from .semantic_rules_support import DATA_SOURCES, anfra_show, write_files
+
+ORDERS = r"""// Placed orders; a { here and a 'quote there are comments.
+@tag('template:ecommerce@1')
+Model orders {
+  type: 'table'
+  label: 'Orders'
+  description: '''
+    One row per order.{TRAILING_SPACES}
+
+      Placed orders only.
+  '''
+  data_source_name: 'serve'
+  table_name: '"marts"."orders"'
+
+  @tag('term')
+  dimension order_id {
+    label: "The order's id"
+    type: 'text'
+    primary_key: true
+    description: 'The id of the order, \'O-\' and a number.'
+    definition: @sql {{ #SOURCE.order_id }};;
+  }
+  dimension customer_id {
+    label: 'Customer id'
+    type: 'text'
+    hidden: true /* the join key */
+    definition: @sql {{ #SOURCE.customer_id }};;
+  }
+  @tag('unit:money')
+  measure total_net_sales {
+    label: 'Total net sales'
+    type: 'number'
+    hidden: true
+    definition: @sql sum({{ #SOURCE.net_sales }});;
+    aggregation_type: 'custom'
+  }
+}
+"""
+# anfra keeps a line's trailing spaces; a token here keeps them out of the source.
+ORDERS = ORDERS.replace("{TRAILING_SPACES}", "  ")
+CUSTOMERS = """\
+Model customers {
+  type: 'table'
+  data_source_name: 'serve'
+  table_name: '"marts"."customers"'
+
+  dimension customer_id {
+    label: 'Customer id'
+    type: 'text'
+    primary_key: true
+    definition: @sql {{ #SOURCE.customer_id }};;
+  }
+  measure number_of_customers {
+    label: 'Number of customers'
+    type: 'number'
+    description: "Customers who ordered."
+    definition: @sql count(distinct {{ #SOURCE.customer_id }});;
+    aggregation_type: 'custom'
+  }
+}
+"""
+SALES = """\
+@tag('template:ecommerce@1')
+Dataset sales {
+  label: 'Sales'
+  description: '''
+    Orders and the customers who placed them.
+  '''
+  data_source_name: 'serve'
+  models: [orders, customers]
+  relationships: [relationship(orders.customer_id > customers.customer_id, true)]
+
+  @tag('domain:sales')
+  metric total_net_sales {
+    label: 'Total net sales'
+    type: 'number'
+    description: '''
+      **Definition:** Net sales. Also called Revenue.
+      **When to use:** Compare sales.
+      **Formula:** Sum net amounts.
+    '''
+    definition: @aql orders.total_net_sales ;;
+  }
+}
+"""
+CUSTOMER_COUNT = """\
+Dataset customer_count {
+  data_source_name: 'serve'
+  models: [customers]
+  relationships: []
+
+  metric number_of_customers {
+    label: 'Number of customers'
+    type: 'number'
+    definition: @aql customers.number_of_customers ;;
+  }
+}
+"""
+
+
+def reader_field(field: AmlField) -> tuple[Any, ...]:
+    return (field.name, field.label, field.description, field.kind, field.hidden)
+
+
+def anfra_field(field: dict[str, Any]) -> tuple[Any, ...]:
+    description = field.get("description")
+    return (field["name"], field["label"], description, field["role"], field["hidden"])
+
+
+def as_reader(dataset: AmlBlock, models: dict[str, AmlBlock]) -> dict[str, Any]:
+    return {
+        "label": dataset.label,
+        "description": dataset.description,
+        "metrics": [reader_field(f) for f in dataset.fields if f.kind == "metric"],
+        "models": {
+            name: (
+                models[name].label,
+                models[name].description,
+                [reader_field(f) for f in models[name].fields],
+            )
+            for name in dataset.models
+        },
+    }
+
+
+def as_anfra(shown: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "label": shown.get("label"),
+        "description": shown.get("description"),
+        "metrics": [anfra_field(f) for f in shown["metrics"]],
+        "models": {
+            m["name"]: (
+                m.get("label"),
+                m.get("description"),
+                [anfra_field(f) for f in m["fields"]],
+            )
+            for m in shown["models"]
+        },
+    }
+
+
+def test_the_reader_and_anfra_agree_on_every_dataset(
+    tmp_path: Path, anfra_tool: str
+) -> None:
+    repo = write_files(
+        tmp_path / "repo",
+        {
+            ".anfra/config.yml": "{}\n",
+            ".anfra/data_sources.yml": DATA_SOURCES,
+            "models/orders.model.aml": ORDERS,
+            "models/customers.model.aml": CUSTOMERS,
+            "datasets/sales.dataset.aml": SALES,
+            "datasets/customer_count.dataset.aml": CUSTOMER_COUNT,
+        },
+    )
+    blocks = read_repo(repo)
+    models = {block.name: block for block in blocks if block.kind == "model"}
+    datasets = [block for block in blocks if block.kind == "dataset"]
+    assert [dataset.name for dataset in datasets] == ["customer_count", "sales"]
+    for dataset in datasets:
+        shown = anfra_show(repo, dataset.name, anfra_tool)
+        assert as_reader(dataset, models) == as_anfra(shown), dataset.name

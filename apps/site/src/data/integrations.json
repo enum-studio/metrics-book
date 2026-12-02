@@ -1,0 +1,505 @@
+{
+  "dlt": {
+    "version": "1.31.0",
+    "read": "2026-12-01",
+    "source": "https://github.com/dlt-hub/dlt/tree/1.31.0",
+    "verified_sources": "https://github.com/dlt-hub/verified-sources/tree/3957506893a7da821dbcc6acd51c7ca4475d1f53",
+    "docs": "https://dlthub.com/docs/dlt-ecosystem/verified-sources/",
+    "sources": [
+      {
+        "id": "sql_database",
+        "name": "30+ SQL databases",
+        "category": "APIs, databases and files",
+        "line": "Postgres, MySQL, SQL Server and 30 more, table by table.",
+        "href": "https://dlthub.com/docs/dlt-ecosystem/verified-sources/sql_database",
+        "kind": "core"
+      },
+      {
+        "id": "filesystem",
+        "name": "Cloud storage and filesystem",
+        "category": "APIs, databases and files",
+        "line": "CSV, Parquet and JSON files from S3, GCS, Azure or disk.",
+        "href": "https://dlthub.com/docs/dlt-ecosystem/verified-sources/filesystem",
+        "kind": "core"
+      },
+      {
+        "id": "rest_api",
+        "name": "REST APIs",
+        "category": "APIs, databases and files",
+        "line": "Any REST API, described in a few lines of config.",
+        "href": "https://dlthub.com/docs/dlt-ecosystem/verified-sources/rest_api",
+        "kind": "core"
+      },
+      {
+        "id": "bing_webmaster",
+        "name": "Bing Webmaster Tools",
+        "category": "Marketing and analytics",
+        "line": "Organic search traffic from Bing Webmaster Tools.",
+        "href": "https://github.com/dlt-hub/verified-sources/tree/3957506893a7da821dbcc6acd51c7ca4475d1f53/sources/bing_webmaster",
+        "kind": "verified"
+      },
+      {
+        "id": "facebook_ads",
+        "name": "Facebook Ads",
+        "category": "Marketing and analytics",
+        "line": "Campaigns, ad sets, ads and insights from Meta.",
+        "href": "https://dlthub.com/docs/dlt-ecosystem/verified-sources/facebook_ads",
+        "kind": "verified"
+      },
+      {
+        "id": "google_ads",
+        "name": "Google Ads",
+        "category": "Marketing and analytics",
+        "line": "Campaigns, ad groups and spend from Google Ads.",
+        "href": "https://dlthub.com/docs/dlt-ecosystem/verified-sources/google_ads",
+        "kind": "verified"
+      },
+      {
+        "id": "google_analytics",
+        "name": "Google Analytics",
+        "category": "Marketing and analytics",
+        "line": "Reports and dimensions from Google Analytics 4.",
+        "href": "https://dlthub.com/docs/dlt-ecosystem/verified-sources/google_analytics",
+        "kind": "verified"
+      },
+      {
+        "id": "matomo",
+        "name": "Matomo",
+        "category": "Marketing and analytics",
+        "line": "Reports and raw visits from Matomo.",
+        "href": "https://dlthub.com/docs/dlt-ecosystem/verified-sources/matomo",
+        "kind": "verified"
+      },
+      {
+        "id": "shopify_dlt",
+        "name": "Shopify",
+        "category": "Commerce and payments",
+        "line": "Orders, products and customers from Shopify.",
+        "href": "https://dlthub.com/docs/dlt-ecosystem/verified-sources/shopify",
+        "kind": "verified"
+      },
+      {
+        "id": "stripe_analytics",
+        "name": "Stripe",
+        "category": "Commerce and payments",
+        "line": "Customers, subscriptions and events from Stripe.",
+        "href": "https://dlthub.com/docs/dlt-ecosystem/verified-sources/stripe",
+        "kind": "verified"
+      },
+      {
+        "id": "freshdesk",
+        "name": "Freshdesk",
+        "category": "Sales and support",
+        "line": "Tickets, agents and companies from Freshdesk.",
+        "href": "https://dlthub.com/docs/dlt-ecosystem/verified-sources/freshdesk",
+        "kind": "verified"
+      },
+      {
+        "id": "hubspot",
+        "name": "HubSpot",
+        "category": "Sales and support",
+        "line": "Contacts, companies and deals from HubSpot.",
+        "href": "https://dlthub.com/docs/dlt-ecosystem/verified-sources/hubspot",
+        "kind": "verified"
+      },
+      {
+        "id": "pipedrive",
+        "name": "Pipedrive",
+        "category": "Sales and support",
+        "line": "Deals, persons and activities from Pipedrive.",
+        "href": "https://dlthub.com/docs/dlt-ecosystem/verified-sources/pipedrive",
+        "kind": "verified"
+      },
+      {
+        "id": "salesforce",
+        "name": "Salesforce",
+        "category": "Sales and support",
+        "line": "Salesforce objects through the Bulk API.",
+        "href": "https://dlthub.com/docs/dlt-ecosystem/verified-sources/salesforce",
+        "kind": "verified"
+      },
+      {
+        "id": "zendesk",
+        "name": "Zendesk",
+        "category": "Sales and support",
+        "line": "Tickets, chats and calls from Zendesk.",
+        "href": "https://dlthub.com/docs/dlt-ecosystem/verified-sources/zendesk",
+        "kind": "verified"
+      },
+      {
+        "id": "airtable",
+        "name": "Airtable",
+        "category": "Work and collaboration",
+        "line": "Tables from Airtable bases.",
+        "href": "https://dlthub.com/docs/dlt-ecosystem/verified-sources/airtable",
+        "kind": "verified"
+      },
+      {
+        "id": "asana_dlt",
+        "name": "Asana",
+        "category": "Work and collaboration",
+        "line": "Projects, tasks and teams from Asana.",
+        "href": "https://dlthub.com/docs/dlt-ecosystem/verified-sources/asana",
+        "kind": "verified"
+      },
+      {
+        "id": "github",
+        "name": "GitHub",
+        "category": "Work and collaboration",
+        "line": "Issues, pull requests and reactions from GitHub.",
+        "href": "https://dlthub.com/docs/dlt-ecosystem/verified-sources/github",
+        "kind": "verified"
+      },
+      {
+        "id": "google_sheets",
+        "name": "Google Sheets",
+        "category": "Work and collaboration",
+        "line": "Tabs and named ranges from Google Sheets.",
+        "href": "https://dlthub.com/docs/dlt-ecosystem/verified-sources/google_sheets",
+        "kind": "verified"
+      },
+      {
+        "id": "inbox",
+        "name": "Inbox",
+        "category": "Work and collaboration",
+        "line": "Messages and attachments from an email inbox over IMAP.",
+        "href": "https://dlthub.com/docs/dlt-ecosystem/verified-sources/inbox",
+        "kind": "verified"
+      },
+      {
+        "id": "jira",
+        "name": "Jira",
+        "category": "Work and collaboration",
+        "line": "Issues, users and projects from Jira.",
+        "href": "https://dlthub.com/docs/dlt-ecosystem/verified-sources/jira",
+        "kind": "verified"
+      },
+      {
+        "id": "notion",
+        "name": "Notion",
+        "category": "Work and collaboration",
+        "line": "Databases and pages from Notion.",
+        "href": "https://dlthub.com/docs/dlt-ecosystem/verified-sources/notion",
+        "kind": "verified"
+      },
+      {
+        "id": "slack",
+        "name": "Slack",
+        "category": "Work and collaboration",
+        "line": "Channels and message history from Slack.",
+        "href": "https://dlthub.com/docs/dlt-ecosystem/verified-sources/slack",
+        "kind": "verified"
+      },
+      {
+        "id": "personio",
+        "name": "Personio",
+        "category": "People and hiring",
+        "line": "Employees, absences and attendance from Personio.",
+        "href": "https://dlthub.com/docs/dlt-ecosystem/verified-sources/personio",
+        "kind": "verified"
+      },
+      {
+        "id": "workable",
+        "name": "Workable",
+        "category": "People and hiring",
+        "line": "Candidates, jobs and events from Workable.",
+        "href": "https://dlthub.com/docs/dlt-ecosystem/verified-sources/workable",
+        "kind": "verified"
+      },
+      {
+        "id": "kinesis",
+        "name": "Amazon Kinesis",
+        "category": "Databases and streams",
+        "line": "Records from Amazon Kinesis streams.",
+        "href": "https://dlthub.com/docs/dlt-ecosystem/verified-sources/amazon_kinesis",
+        "kind": "verified"
+      },
+      {
+        "id": "kafka",
+        "name": "Kafka",
+        "category": "Databases and streams",
+        "line": "Messages from Kafka topics.",
+        "href": "https://dlthub.com/docs/dlt-ecosystem/verified-sources/kafka",
+        "kind": "verified"
+      },
+      {
+        "id": "mongodb",
+        "name": "MongoDB",
+        "category": "Databases and streams",
+        "line": "Collections from MongoDB, loaded incrementally.",
+        "href": "https://dlthub.com/docs/dlt-ecosystem/verified-sources/mongodb",
+        "kind": "verified"
+      },
+      {
+        "id": "pg_replication",
+        "name": "Postgres replication",
+        "category": "Databases and streams",
+        "line": "Postgres changes through logical replication.",
+        "href": "https://dlthub.com/docs/dlt-ecosystem/verified-sources/pg_replication",
+        "kind": "verified"
+      },
+      {
+        "id": "chess",
+        "name": "Chess.com",
+        "category": "Content and the web",
+        "line": "Player profiles and games from Chess.com.",
+        "href": "https://dlthub.com/docs/dlt-ecosystem/verified-sources/chess",
+        "kind": "verified"
+      },
+      {
+        "id": "mux",
+        "name": "Mux",
+        "category": "Content and the web",
+        "line": "Video views from Mux.",
+        "href": "https://dlthub.com/docs/dlt-ecosystem/verified-sources/mux",
+        "kind": "verified"
+      },
+      {
+        "id": "scraping",
+        "name": "Scrapy",
+        "category": "Content and the web",
+        "line": "Pages crawled with Scrapy.",
+        "href": "https://dlthub.com/docs/dlt-ecosystem/verified-sources/scrapy",
+        "kind": "verified"
+      },
+      {
+        "id": "strapi",
+        "name": "Strapi",
+        "category": "Content and the web",
+        "line": "Content types from Strapi.",
+        "href": "https://dlthub.com/docs/dlt-ecosystem/verified-sources/strapi",
+        "kind": "verified"
+      },
+      {
+        "id": "unstructured_data",
+        "name": "Unstructured data",
+        "category": "Content and the web",
+        "line": "Structured fields read out of documents and files.",
+        "href": "https://github.com/dlt-hub/verified-sources/tree/3957506893a7da821dbcc6acd51c7ca4475d1f53/sources/unstructured_data",
+        "kind": "verified"
+      }
+    ],
+    "destinations": [
+      {
+        "id": "athena",
+        "name": "Athena",
+        "category": "Warehouses and databases",
+        "line": "Amazon Athena tables over S3.",
+        "href": "https://dlthub.com/docs/dlt-ecosystem/destinations/athena"
+      },
+      {
+        "id": "bigquery",
+        "name": "BigQuery",
+        "category": "Warehouses and databases",
+        "line": "Google BigQuery datasets.",
+        "href": "https://dlthub.com/docs/dlt-ecosystem/destinations/bigquery"
+      },
+      {
+        "id": "clickhouse",
+        "name": "ClickHouse",
+        "category": "Warehouses and databases",
+        "line": "ClickHouse tables.",
+        "href": "https://dlthub.com/docs/dlt-ecosystem/destinations/clickhouse"
+      },
+      {
+        "id": "databricks",
+        "name": "Databricks",
+        "category": "Warehouses and databases",
+        "line": "Delta tables in Databricks.",
+        "href": "https://dlthub.com/docs/dlt-ecosystem/destinations/databricks"
+      },
+      {
+        "id": "dremio",
+        "name": "Dremio",
+        "category": "Warehouses and databases",
+        "line": "Dremio, over object storage.",
+        "href": "https://dlthub.com/docs/dlt-ecosystem/destinations/dremio"
+      },
+      {
+        "id": "duckdb",
+        "name": "DuckDB",
+        "category": "Warehouses and databases",
+        "line": "A DuckDB database file.",
+        "href": "https://dlthub.com/docs/dlt-ecosystem/destinations/duckdb"
+      },
+      {
+        "id": "fabric",
+        "name": "Fabric",
+        "category": "Warehouses and databases",
+        "line": "A Microsoft Fabric warehouse.",
+        "href": "https://dlthub.com/docs/dlt-ecosystem/destinations/fabric"
+      },
+      {
+        "id": "motherduck",
+        "name": "MotherDuck",
+        "category": "Warehouses and databases",
+        "line": "Hosted DuckDB and DuckLake on MotherDuck.",
+        "href": "https://dlthub.com/docs/dlt-ecosystem/destinations/motherduck"
+      },
+      {
+        "id": "mssql",
+        "name": "MS SQL",
+        "category": "Warehouses and databases",
+        "line": "Microsoft SQL Server tables.",
+        "href": "https://dlthub.com/docs/dlt-ecosystem/destinations/mssql"
+      },
+      {
+        "id": "postgres",
+        "name": "Postgres",
+        "category": "Warehouses and databases",
+        "line": "Postgres tables.",
+        "href": "https://dlthub.com/docs/dlt-ecosystem/destinations/postgres"
+      },
+      {
+        "id": "redshift",
+        "name": "Redshift",
+        "category": "Warehouses and databases",
+        "line": "Amazon Redshift tables.",
+        "href": "https://dlthub.com/docs/dlt-ecosystem/destinations/redshift"
+      },
+      {
+        "id": "snowflake",
+        "name": "Snowflake",
+        "category": "Warehouses and databases",
+        "line": "Snowflake tables.",
+        "href": "https://dlthub.com/docs/dlt-ecosystem/destinations/snowflake"
+      },
+      {
+        "id": "sqlalchemy",
+        "name": "SQL database via SQLAlchemy",
+        "category": "Warehouses and databases",
+        "line": "Any database with an SQLAlchemy dialect.",
+        "href": "https://dlthub.com/docs/dlt-ecosystem/destinations/sqlalchemy"
+      },
+      {
+        "id": "synapse",
+        "name": "Synapse",
+        "category": "Warehouses and databases",
+        "line": "Azure Synapse Analytics.",
+        "href": "https://dlthub.com/docs/dlt-ecosystem/destinations/synapse"
+      },
+      {
+        "id": "ducklake",
+        "name": "DuckLake",
+        "category": "Lakes and files",
+        "line": "A DuckLake catalog over files you own.",
+        "href": "https://dlthub.com/docs/dlt-ecosystem/destinations/ducklake"
+      },
+      {
+        "id": "filesystem",
+        "name": "Object store & filesystem",
+        "category": "Lakes and files",
+        "line": "Parquet, CSV, Delta or Iceberg files in a bucket or on disk.",
+        "href": "https://dlthub.com/docs/dlt-ecosystem/destinations/filesystem"
+      },
+      {
+        "id": "lance",
+        "name": "Lance",
+        "category": "Vector databases",
+        "line": "Lance datasets on disk or in a bucket.",
+        "href": "https://dlthub.com/docs/dlt-ecosystem/destinations/lance"
+      },
+      {
+        "id": "lancedb",
+        "name": "LanceDB",
+        "category": "Vector databases",
+        "line": "LanceDB tables with embeddings.",
+        "href": "https://dlthub.com/docs/dlt-ecosystem/destinations/lancedb"
+      },
+      {
+        "id": "qdrant",
+        "name": "Qdrant",
+        "category": "Vector databases",
+        "line": "Qdrant collections with embeddings.",
+        "href": "https://dlthub.com/docs/dlt-ecosystem/destinations/qdrant"
+      },
+      {
+        "id": "weaviate",
+        "name": "Weaviate",
+        "category": "Vector databases",
+        "line": "Weaviate classes with embeddings.",
+        "href": "https://dlthub.com/docs/dlt-ecosystem/destinations/weaviate"
+      },
+      {
+        "id": "destination",
+        "name": "Custom destination",
+        "category": "Your own code",
+        "line": "A Python function that receives each batch, for reverse ETL.",
+        "href": "https://dlthub.com/docs/dlt-ecosystem/destinations/destination"
+      }
+    ],
+    "left_out": [
+      {
+        "id": "pokemon",
+        "reason": "dlt's example source for writing a new one"
+      },
+      {
+        "id": "dummy",
+        "reason": "dlt's stand-in destination for tests"
+      }
+    ]
+  },
+  "ours": {
+    "_note": "Written by hand; scripts/integrations.py keeps this block as it is. Each entry is true in this repository today. The warehouses and the projects underneath live in src/lib/stack.ts, shared with the front page.",
+    "agents": [
+      {
+        "id": "claude",
+        "name": "Claude",
+        "status": "over MCP",
+        "line": "Add a remote MCP connector with your deployment's URL, then sign in with OAuth.",
+        "href": "/docs/guides/connecting-mcp/"
+      },
+      {
+        "id": "codex",
+        "name": "Codex",
+        "status": "over MCP",
+        "line": "Connects as an HTTP MCP server and signs in through OAuth.",
+        "href": "/docs/guides/connecting-mcp/"
+      },
+      {
+        "id": "cursor",
+        "name": "Cursor",
+        "status": "over MCP",
+        "line": "Connects as a remote MCP server and signs in through OAuth.",
+        "href": "/docs/guides/connecting-mcp/"
+      },
+      {
+        "id": "any_mcp_client",
+        "name": "Any MCP client",
+        "status": "over MCP",
+        "line": "Any client with Streamable HTTP, OAuth discovery and PKCE.",
+        "href": "/docs/guides/connecting-mcp/"
+      }
+    ],
+    "ways_out": [
+      {
+        "id": "mcp",
+        "name": "MCP connector",
+        "status": "built in",
+        "line": "Search, explain and query metrics as the signed-in person.",
+        "href": "/docs/guides/connecting-mcp/"
+      },
+      {
+        "id": "cli",
+        "name": "CLI",
+        "status": "built in",
+        "line": "The same answers from a terminal, with --json on every command.",
+        "href": "/docs/reference/cli/commands/"
+      },
+      {
+        "id": "api",
+        "name": "API",
+        "status": "built in",
+        "line": "One governed source for your own tools and scripts.",
+        "href": "/docs/reference/api-and-mcp/"
+      },
+      {
+        "id": "data_apps",
+        "name": "Data apps",
+        "status": "built in",
+        "line": "Your own tools on the same metrics and access rules.",
+        "href": "/#tour"
+      }
+    ]
+  }
+}

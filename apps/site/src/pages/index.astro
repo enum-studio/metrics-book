@@ -1,0 +1,35 @@
+---
+// The front page of metricsbook.io, to the design Martin approved on
+// 1 December 2026. One metric, total_net_sales_excl_vat, is followed down the
+// page in four marked steps. Every number's sources fold under its section
+// (src/lib/sources.ts, held by test_home_sources.py), and every address
+// is in src/links.ts. The look is the shared tokens (packages/tokens).
+import Agents from "../components/Agents.astro";
+import Ask from "../components/Ask.astro";
+import Closing from "../components/Closing.astro";
+import Hero from "../components/Hero.astro";
+import OpenSource from "../components/OpenSource.astro";
+import Page from "../components/Page.astro";
+import Safe from "../components/Safe.astro";
+import Tour from "../components/Tour.astro";
+import Trust from "../components/Trust.astro";
+
+const title = "Metrics Book: the open-source BI platform built for agents";
+const description =
+  "An all-in-one BI platform your coding agent sets up and runs. Standards, templates and checks on every change keep its work right, from source to answer.";
+---
+
+<Page title={title} description={description} path="/">
+  <Hero />
+  <Agents />
+  <Safe />
+  <Tour />
+  <Ask />
+  <Trust />
+  <OpenSource />
+  <Closing />
+  <script>
+    import "../scripts/tabs.ts";
+    import "../scripts/reveal.ts";
+  </script>
+</Page>

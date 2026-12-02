@@ -1,0 +1,12 @@
+Dataset no_label {
+  label: 'No label'
+  data_source_name: 'serve'
+  models: [fct_orders]
+  relationships: []
+
+  // Does not compile: a metric needs a label.
+  metric number_of_orders {
+    type: 'number'
+    definition: @aql count(fct_orders.order_id) ;;
+  }
+}

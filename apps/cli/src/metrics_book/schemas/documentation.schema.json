@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "The documentation key of conventions.yml, project format 1",
+  "description": "One template per resource type. Omitted, each type uses the core standard. Typed literals only: no expressions, no plugins. Turning off a required section is refused (conventions.required_section_off).",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "metric": { "$ref": "#/$defs/template" },
+    "dataset": { "$ref": "#/$defs/template" },
+    "model": { "$ref": "#/$defs/template" },
+    "source": { "$ref": "#/$defs/template" }
+  },
+  "$defs": {
+    "template": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "off": {
+          "description": "Names of core sections to leave out of the score.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9 '-]{0,59}$"
+          }
+        },
+        "sections": {
+          "description": "Sections the project adds, or core sections it tightens (required, applies_to).",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name"],
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^[A-Za-z][A-Za-z0-9 '-]{0,59}$"
+              },
+              "required": { "type": "boolean" },
+              "applies_to": {
+                "description": "A tag the resource carries, such as unit:money.",
+                "type": "string",
+                "pattern": "^[a-z][a-z_]*:[a-z0-9_.]{1,60}$"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

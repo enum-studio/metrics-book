@@ -1,0 +1,3 @@
+from metrics_book.agent_evals.setup import prepare
+
+prepare()

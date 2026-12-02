@@ -1,0 +1,50 @@
+[
+  {
+    "value": "DK",
+    "literal": "'DK'"
+  },
+  {
+    "value": "O'Brien",
+    "literal": "'O\\'Brien'"
+  },
+  {
+    "value": "a\\b",
+    "literal": "'a\\\\b'"
+  },
+  {
+    "value": "line\nnext",
+    "literal": "'line\\nnext'"
+  },
+  {
+    "value": "tab\there",
+    "literal": "'tab\\there'"
+  },
+  {
+    "value": "cr\rhere",
+    "literal": "'cr\\rhere'"
+  },
+  {
+    "value": "$x and ${y}",
+    "literal": "'\\$x and \\${y}'"
+  },
+  {
+    "value": "q'\\\n$\t\r",
+    "literal": "'q\\'\\\\\\n\\$\\t\\r'"
+  },
+  {
+    "value": "\\'",
+    "literal": "'\\\\\\''"
+  },
+  {
+    "value": "'",
+    "literal": "'\\''"
+  },
+  {
+    "value": "\\",
+    "literal": "'\\\\'"
+  },
+  {
+    "value": "æøå 🙂",
+    "literal": "'æøå 🙂'"
+  }
+]

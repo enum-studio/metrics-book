@@ -1,0 +1,98 @@
+---
+// A section's sources, folded right under the claims they back: closed, a
+// small "Sources"; open, who measured each number, the sample, the date and
+// any caveat, with a link to the primary source. The sources themselves are
+// in src/lib/sources.ts.
+import { citedSources, detailParts, type SourceKey } from "../lib/sources";
+
+interface Props {
+  cites: readonly SourceKey[];
+  /** Center the fold under centered text. */
+  center?: boolean;
+}
+const { cites, center = false } = Astro.props;
+const sources = citedSources(cites);
+
+const chevron =
+  '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
+---
+
+<details class:list={["source-fold", { center }]} data-sources={cites.join(" ")}>
+  <summary>Sources<Fragment set:html={chevron} /></summary>
+  <ul>
+    {
+      sources.map((source) => (
+        <li data-source={source.key}>
+          <p>
+            <b>{source.publisher}.</b> <a href={source.href}>{source.title}</a>. {source.date}.
+          </p>
+          <p>{detailParts(source.detail).map((part) => (part.code ? <code>{part.text}</code> : part.text))}</p>
+        </li>
+      ))
+    }
+  </ul>
+</details>
+
+<style>
+  .source-fold {
+    margin-top: var(--space-4);
+    font-size: var(--type-meta);
+    line-height: 1.5;
+    color: var(--ink-3);
+  }
+  .center {
+    max-width: 47.5rem;
+    margin-inline: auto;
+    text-align: center;
+  }
+  summary {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 32px;
+    font-weight: 400;
+    cursor: pointer;
+    list-style: none;
+  }
+  summary::-webkit-details-marker {
+    display: none;
+  }
+  summary:hover {
+    color: var(--ink);
+  }
+  summary :global(svg) {
+    transition: transform 0.15s ease;
+  }
+  [open] > summary :global(svg) {
+    transform: rotate(180deg);
+  }
+  ul {
+    display: grid;
+    gap: var(--space-3);
+    max-width: 47.5rem;
+    margin: var(--space-1) 0 0;
+    padding: 0;
+    list-style: none;
+    text-align: left;
+  }
+  p {
+    margin: 0;
+    text-wrap: pretty;
+  }
+  b {
+    font-weight: 600;
+    color: var(--ink);
+  }
+  /* A command stays on one line, so a phone never breaks it at a hyphen. */
+  code {
+    font: inherit;
+    font-family: var(--font-mono);
+    white-space: nowrap;
+  }
+  /* On a touch screen the summary is a 44px target. */
+  @media (pointer: coarse) {
+    summary {
+      min-height: var(--tap);
+    }
+  }
+</style>

@@ -1,0 +1,1 @@
+../../../../../../../apps/cli/src/metrics_book/assets/project/profiling.sql

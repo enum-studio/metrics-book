@@ -1,0 +1,223 @@
+import { z } from "zod";
+import type { DataFreshness } from "./catalog-shapes.js";
+import type { Queryable } from "./freshness.js";
+import type { CatalogVisibility } from "./visibility.js";
+
+const NODE_LIMIT = 3_000;
+const INPUT_LIMIT = 24;
+const observation = z.object({
+  freshness_run_id: z.uuid().optional(),
+  transformed_at: z.iso.datetime().optional(),
+  ingested_at: z.iso.datetime().optional(),
+  freshness_inputs_incomplete: z.boolean().optional(),
+});
+
+type Observation = {
+  id: string;
+  kind: string;
+  label: string;
+  evidence: unknown;
+  parents: string[];
+  withheld: boolean;
+};
+
+// The column-to-table edges treat a referenced field as an input from the
+// serving table. Source and resource containers traverse their raw tables in
+// the opposite direction from ordinary lineage.
+//
+// A node is eligible only when every dataset it belongs to is visible,
+// unrestricted and not row-scoped. `blocked` judges every membership in one
+// hash join over `visible`, and `eligible` drops those nodes by id, which is
+// visible's key, through one hashed subplan. A correlated subquery here
+// scanned the unindexed `visible` once per node, a cost that grew with the
+// square of the catalog. `not in` rather than an anti join keeps the
+// planner's estimate of `eligible` near its size; an anti join's estimate of
+// one row turned the walk below into nested loops.
+export const DATA_FRESHNESS_STATEMENT = `with recursive visible as materialized (
+    select id,kind,name,label,attrs,datasets
+      from catalog_node
+     where ((datasets && $1::text[] or (kind = 'term' and datasets = '{}') or id like 'template:%') and (kind not in ('metric', 'dataset', 'relationship') or dataset = any($1::text[]) or id like 'template:%'))
+       and not (kind = 'report' and id <> all($2::text[]))
+       and kind in ('metric','dataset','model','dimension','dbt_model','dbt_column',
+                    'source','resource','raw_table','raw_column')
+       and not (attrs @> '{"hidden": true}'::jsonb)
+  ), blocked as materialized (
+    select v.id
+      from visible v
+      cross join unnest(v.datasets) as membership(name)
+      left join visible policy on policy.id = 'dataset:' || membership.name
+     where membership.name is null or membership.name <> all($4::text[])
+        or policy.kind is distinct from 'dataset'
+        or policy.name is distinct from membership.name
+        or policy.attrs->'row_scoped' is distinct from 'false'::jsonb
+  ), eligible as materialized (
+    select v.* from visible v
+     where cardinality(v.datasets) > 0
+       and exists (select 1 from visible where attrs->>'freshness_run_id' = $6)
+       and v.id not in (select id from blocked)
+  ), dependencies as materialized (
+    select e.child_id as node_id, e.parent_id as input_id
+      from catalog_edge e
+      join eligible n on n.id = e.child_id
+     where (n.kind = 'dbt_model' and e.edge_type = 'depends_on' and e.level = 'table')
+        or (n.kind = 'model' and e.edge_type = 'reads' and e.level = 'table')
+        or (n.kind = 'dataset' and e.edge_type = 'contains' and e.level = 'table')
+        or (n.kind in ('dimension','dbt_column','raw_column') and e.edge_type = 'contains' and e.level = 'column')
+        or (n.kind = 'metric' and e.edge_type in ('uses','built_from'))
+    union
+    select e.parent_id, e.child_id
+      from catalog_edge e
+      join eligible n on n.id = e.parent_id
+     where e.level = 'table'
+       and ((n.kind = 'source' and e.edge_type = 'contains')
+         or (n.kind = 'resource' and e.edge_type = 'loads'))
+  ), upstream(id) as (
+    select id from eligible where id = any($3::text[])
+    union
+    select eligible.id from upstream
+      join dependencies d on d.node_id = upstream.id
+      join eligible on eligible.id = d.input_id
+  ), reached as materialized (
+    select id from upstream limit $5
+  )
+  select n.id, n.kind, coalesce(n.label,n.name) as label,
+         jsonb_strip_nulls(jsonb_build_object(
+           'freshness_run_id', n.attrs->'freshness_run_id',
+           'transformed_at', n.attrs->'transformed_at',
+           'ingested_at', n.attrs->'ingested_at',
+           'freshness_inputs_incomplete', n.attrs->'freshness_inputs_incomplete'
+         )) as evidence,
+         coalesce(array_agg(reached_input.id order by reached_input.id)
+           filter (where reached_input.id is not null), '{}') as parents,
+         coalesce(bool_or(d.input_id is not null and reached_input.id is null), false) as withheld
+    from reached
+    join eligible n on n.id = reached.id
+    left join dependencies d on d.node_id = n.id
+    left join reached reached_input on reached_input.id = d.input_id
+   group by n.id, n.kind, n.label, n.name, n.attrs`;
+
+const temporalKinds = new Set([
+  "metric",
+  "dataset",
+  "model",
+  "dimension",
+  "dbt_model",
+  "dbt_column",
+  "source",
+  "resource",
+  "raw_table",
+  "raw_column",
+]);
+export const hasDataFreshness = (kind: string) => temporalKinds.has(kind);
+
+function oldestFirst(left: string | null, right: string | null): number {
+  return (
+    (left === null ? Number.MAX_SAFE_INTEGER : Date.parse(left)) -
+    (right === null ? Number.MAX_SAFE_INTEGER : Date.parse(right))
+  );
+}
+
+export async function readDataFreshness(
+  db: Queryable,
+  allowed: CatalogVisibility,
+  roots: string[],
+  unrestricted: string[],
+  publication: string,
+): Promise<Map<string, DataFreshness>> {
+  const result = new Map<string, DataFreshness>();
+  if (!roots.length || !unrestricted.length) return result;
+  const { rows } = await db.query<Observation>(DATA_FRESHNESS_STATEMENT, [
+    ...allowed,
+    roots,
+    unrestricted,
+    NODE_LIMIT + 1,
+    publication,
+  ]);
+  if (rows.length > NODE_LIMIT) return result;
+  const nodes = new Map(
+    rows.map((row) => {
+      const parsed = observation.safeParse(row.evidence);
+      const evidence =
+        parsed.success && parsed.data.freshness_run_id === publication
+          ? parsed.data
+          : undefined;
+      return [
+        row.id,
+        {
+          ...row,
+          evidence,
+          incomplete: parsed.data?.freshness_inputs_incomplete === true,
+        },
+      ];
+    }),
+  );
+  for (const id of roots) {
+    if (!nodes.has(id)) continue;
+    const inputs = new Map<string, DataFreshness["inputs"][number]>();
+    const transforms: string[] = [];
+    const visited = new Set<string>();
+    let unknownInputs = false;
+    let unknownTransform = false;
+    const pending = [{ nodeId: id, seekTransform: true }];
+    while (pending.length) {
+      const step = pending.pop();
+      if (step === undefined) break;
+      const node = nodes.get(step.nodeId);
+      if (node === undefined) continue;
+      const transform = step.seekTransform && node.kind === "dbt_model";
+      const visit = `${step.seekTransform ? "transform" : "source"}:${node.id}`;
+      if (visited.has(visit)) continue;
+      visited.add(visit);
+      if (transform) {
+        if (node.evidence?.transformed_at)
+          transforms.push(node.evidence.transformed_at);
+        else unknownTransform = true;
+      }
+      if (node.kind === "raw_table") {
+        inputs.set(node.id, {
+          node_id: node.id,
+          label: node.label,
+          loaded_at: node.evidence?.ingested_at ?? null,
+          source_updated_at: null,
+        });
+      } else if (!node.parents.length || node.withheld || node.incomplete) {
+        unknownInputs = true;
+      }
+      if (
+        step.seekTransform &&
+        !transform &&
+        (node.withheld || !node.parents.length)
+      )
+        unknownTransform = true;
+      for (const parent of node.parents) {
+        pending.push({
+          nodeId: parent,
+          seekTransform: step.seekTransform && !transform,
+        });
+      }
+    }
+    const ordered = [...inputs.values()].sort(
+      (left, right) =>
+        oldestFirst(left.loaded_at, right.loaded_at) ||
+        left.node_id.localeCompare(right.node_id),
+    );
+    const transformedAt = unknownTransform
+      ? null
+      : (transforms.sort(oldestFirst)[0] ?? null);
+    if (
+      transformedAt === null &&
+      !ordered.some((input) => input.loaded_at !== null)
+    )
+      continue;
+    result.set(id, {
+      transformed_at: transformedAt,
+      inputs: ordered.slice(0, INPUT_LIMIT),
+      complete:
+        !unknownInputs &&
+        ordered.length > 0 &&
+        ordered.length <= INPUT_LIMIT &&
+        ordered.every((input) => input.loaded_at !== null),
+    });
+  }
+  return result;
+}

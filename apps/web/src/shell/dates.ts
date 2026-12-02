@@ -1,0 +1,82 @@
+import { formatResultCell, type ValuesAnswer } from "@metrics-book/charts";
+
+/** Timestamps belong to the viewer's local day; metric dates stay calendar dates. */
+export function localDay(value: string | Date): string {
+  const date = new Date(value);
+  return [
+    date.getFullYear(),
+    String(date.getMonth() + 1).padStart(2, "0"),
+    String(date.getDate()).padStart(2, "0"),
+  ].join("-");
+}
+
+export function dayHeading(value: string, now = new Date()): string {
+  if (localDay(value) === localDay(now)) return "Today";
+  const yesterday = new Date(now);
+  yesterday.setDate(yesterday.getDate() - 1);
+  if (localDay(value) === localDay(yesterday)) return "Yesterday";
+  return new Intl.DateTimeFormat("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  }).format(new Date(value));
+}
+
+export function calendarDate(
+  value: string,
+  grain: ValuesAnswer["grain"] = "day",
+): string {
+  return new Intl.DateTimeFormat("en-GB", {
+    day: grain === "month" ? undefined : "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(
+    new Date(`${formatResultCell(value, { semantic_type: "date" })}T00:00:00Z`),
+  );
+}
+
+export function periodLabel({
+  start,
+  end,
+}: {
+  start: string;
+  end: string;
+}): string {
+  const first = new Date(`${start}T00:00:00Z`);
+  const next = new Date(`${end}T00:00:00Z`);
+  const monthEnd = new Date(first);
+  monthEnd.setUTCMonth(monthEnd.getUTCMonth() + 1);
+  if (first.getUTCDate() === 1 && next.getTime() === monthEnd.getTime())
+    return new Intl.DateTimeFormat("en-GB", {
+      month: "long",
+      year: "numeric",
+      timeZone: "UTC",
+    }).format(first);
+  next.setUTCDate(next.getUTCDate() - 1);
+  const last = next.toISOString().slice(0, 10);
+  if (start === last) return calendarDate(start);
+  const sameYear = first.getUTCFullYear() === next.getUTCFullYear();
+  const sameMonth = sameYear && first.getUTCMonth() === next.getUTCMonth();
+  const from = sameMonth
+    ? String(first.getUTCDate())
+    : sameYear
+      ? new Intl.DateTimeFormat("en-GB", {
+          day: "numeric",
+          month: "short",
+          timeZone: "UTC",
+        }).format(first)
+      : calendarDate(start);
+  return `${from} to ${calendarDate(last)}`;
+}
+
+const UTC_DATE_TIME = new Intl.DateTimeFormat("en-GB", {
+  dateStyle: "medium",
+  timeStyle: "short",
+  timeZone: "UTC",
+});
+
+/** A recorded moment, the same for every viewer: "27 Nov 2026, 15:09 UTC". */
+export function utcDateTime(value: string | Date): string {
+  return `${UTC_DATE_TIME.format(new Date(value))} UTC`;
+}

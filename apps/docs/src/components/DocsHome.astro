@@ -1,0 +1,209 @@
+---
+// The docs' front page under its title, after docs.secoda.co's getting
+// started: the quickstart, then one panel per reader (the person who sets it
+// up, the agent, the reader), each led by its role page with the pages it
+// sends them to, then the common jobs. Titles and descriptions are the pages'
+// own, and every page named here must be in the sidebar.
+import { getEntry } from "astro:content";
+import { docsBase } from "../base.mjs";
+
+const base = docsBase();
+const href = (id: string) => (id === "index" ? `${base}/` : `${base}/${id}/`);
+
+async function page(id: string) {
+  const entry = await getEntry("docs", id);
+  if (!entry) throw new Error(`The docs have no ${id} page.`);
+  return { href: href(id), title: entry.data.title, description: entry.data.description };
+}
+
+const quickstart = await page("quickstart");
+
+const roles = await Promise.all(
+  [
+    { id: "get-started/set-up", links: ["guides/one-vm", "deploy", "guides/templates", "guides/access-policies"] },
+    {
+      id: "get-started/agents",
+      links: ["concepts/built-for-agents", "reference/cli/commands", "reference/cli/refusal-codes", "guides/connecting-mcp"],
+    },
+    {
+      id: "get-started/readers",
+      links: ["features/dashboards", "features/metric-catalog", "guides/notifications", "features/mcp"],
+    },
+  ].map(async (role) => ({ ...(await page(role.id)), links: await Promise.all(role.links.map(page)) })),
+);
+
+const common = await Promise.all(
+  ["guides/connecting-mcp", "guides/one-vm", "guides/access-policies", "guides/templates", "deploy", "guides/upgrading"].map(page),
+);
+---
+
+<div class="docs-home not-content">
+  <div class="ways">
+    <section class="way start">
+      <h2><a href={quickstart.href}>{quickstart.title}</a></h2>
+      <p>{quickstart.description}</p>
+      <a class="go" href={quickstart.href}>Make your first project</a>
+    </section>
+    {
+      roles.map((role) => (
+        <section class="way">
+          <h2>
+            <a href={role.href}>{role.title}</a>
+          </h2>
+          <p>{role.description}</p>
+          <ul>
+            {role.links.map((link) => (
+              <li>
+                <a href={link.href}>{link.title}</a>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))
+    }
+  </div>
+
+  <h2 class="common-title" id="common-tasks">Do the common jobs</h2>
+  <ul class="common">
+    {
+      common.map((page) => (
+        <li>
+          <a href={page.href}>
+            <b>{page.title}</b>
+            {page.description && <span>{page.description}</span>}
+          </a>
+        </li>
+      ))
+    }
+  </ul>
+</div>
+
+<style>
+  .docs-home {
+    margin-top: var(--space-6);
+  }
+  .ways {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-4);
+  }
+  .way {
+    display: flex;
+    flex-direction: column;
+    padding: var(--space-6);
+    border-radius: var(--radius-sheet);
+    background: var(--raised);
+    color: var(--ink-3);
+    text-decoration: none;
+  }
+  .way h2 {
+    margin: 0;
+    font-size: var(--type-body);
+    font-weight: 600;
+    letter-spacing: 0;
+    line-height: 1.4;
+  }
+  .way h2 a {
+    color: var(--ink);
+    text-decoration: none;
+  }
+  .way h2 a:hover {
+    text-decoration: underline;
+  }
+  .common b {
+    display: block;
+    color: var(--ink);
+    font-size: var(--type-body);
+    font-weight: 600;
+  }
+  .way p,
+  .common span {
+    display: block;
+    margin: var(--space-1) 0 0;
+    font-size: var(--type-ui);
+    line-height: 1.5;
+    color: var(--ink-3);
+  }
+  .go {
+    display: inline-flex;
+    align-items: center;
+    align-self: flex-start;
+    min-height: var(--tap);
+    margin-top: auto;
+    padding-top: var(--space-3);
+    color: var(--accent);
+    font-size: var(--type-ui);
+    font-weight: 500;
+    text-decoration: none;
+  }
+  .go:hover {
+    text-decoration: underline;
+  }
+  .go::after {
+    content: "\a0\2192";
+  }
+  .way ul {
+    margin: var(--space-4) 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  .way li + li {
+    margin-top: var(--space-1);
+  }
+  .way li a {
+    font-size: var(--type-ui);
+    font-weight: 500;
+    color: var(--ink);
+    text-decoration: none;
+  }
+  .way li a:hover {
+    color: var(--accent);
+    text-decoration: underline;
+  }
+  .common-title {
+    margin: calc(2 * var(--space-6)) 0 var(--space-4);
+    color: var(--ink);
+    font-size: var(--type-heading);
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+  .common {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-2) var(--space-6);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .common a {
+    display: block;
+    padding: var(--space-3) 0;
+    border-top: 1px solid var(--line);
+    text-decoration: none;
+  }
+  .common a:hover b {
+    color: var(--accent);
+    text-decoration: underline;
+  }
+  @media (max-width: 49.99rem), (pointer: coarse) {
+    .way h2 a {
+      display: inline-flex;
+      align-items: center;
+      min-height: var(--tap);
+    }
+    .way li a {
+      display: flex;
+      align-items: center;
+      min-height: var(--tap);
+    }
+  }
+  @media (max-width: 40rem) {
+    .ways,
+    .common {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .way {
+      padding: var(--space-5);
+    }
+  }
+</style>

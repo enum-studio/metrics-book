@@ -1,0 +1,68 @@
+# apps/site
+
+The landing page of metricsbook.io, in Astro without Starlight. Its build
+also builds the docs for the public site and copies them to `dist/docs/`,
+so `dist/` is the whole site.
+
+`docs-versions.json` lists released docs archives by version, URL and
+SHA-256. The site build verifies each archive and installs it under
+`dist/docs/<version>/`; an invalid or unavailable archive fails the build.
+
+Spec: `docs/specs/2026-10-27-website.md`. Look: `packages/tokens`. The
+front page, the product pages (`/build/`, `/read/`, `/ask/`, `/govern/`)
+and Pricing (`/pricing/`) share one design. Every page uses
+`components/Page.astro` for its head, header and footer, and the product
+pages are built from `components/product/`.
+`/integrations/` renders `src/data/integrations.json` and the warehouses and
+projects in `src/lib/stack.ts`, which the front page's `#oss` shares. A person
+regenerates the JSON's dlt half by hand, with network, after every dlt
+upgrade: `uv run python apps/site/scripts/integrations.py`, after moving its
+verified-sources commit with the pin. It imports dlt's private
+`dlt._workspace.cli._init_command`, the first thing an upgrade breaks.
+
+## Rules here
+
+- Every claim on the page traces to the spec's "Facts the copy relies on"
+  table. A new claim adds its row. No invented numbers, quotes or logos.
+- Every number's sources fold under its section (`SourceFold.astro`).
+  The sources live in `src/lib/sources.ts`, which the README's footnotes
+  share; `src/pages/test_home_sources.py` holds the page to them.
+- Star counts and the date they were read live in `src/data/stars.json`.
+  Refresh both with `node scripts/stars.mjs`; a visitor's browser never
+  asks GitHub.
+- Product screenshots are AVIF and WebP files in `public/shots/`, made by
+  `scripts/encode-shots.sh` from 3x PNG captures of the demo. Each has a
+  width and height, and those below the fold load lazily.
+- Nothing on the page says an install works before 0.1 ships.
+- Colours, type sizes, radii and spaces come from the tokens, with the root's
+  `data-corners="round"`. A picture may mix two tokens; a new value is a new
+  token for both products. No icons in tinted squares, and an eyebrow
+  only in a product page's hero (`components/product/ProductHero.astro`).
+- Motion shows how the product works, never decorates, and few things move
+  at once. It starts when its block comes into view.
+- Every page opens light, whatever the system prefers, and turns dark only
+  when the reader presses the header's switch. A page's <head> renders
+  `ThemeHead.astro` and its <html> carries `data-theme="light"` (Page.astro
+  does both). The pick is stored under `starlight-theme`, shared with the
+  docs; `src/pages/test_theme.py` holds every page to it in a browser.
+- Every interactive part shows its first state without JavaScript, works
+  from the keyboard and holds still under `prefers-reduced-motion`. Tabs
+  follow the WAI-ARIA pattern (`src/scripts/tabs.ts`).
+- Every address the page links to is in `src/links.ts`; `src/links.test.ts`
+  fails when a docs link has no page. A link with nothing real behind it is
+  left out.
+
+## Check
+
+```bash
+pnpm --filter @metrics-book/site build
+pnpm --filter @metrics-book/site test
+uv run pytest apps/site
+```
+
+The Python tests in `src/pages/` read the built `dist/`, so they run after
+the build. `mb check` runs both as one check, `site_pages`, whenever a file
+of apps/site, apps/docs, packages/tokens or the README changes; rerun it
+alone with `mb check --only site_pages --json`. The light set's test
+selection skips test files under `src/`, so `site_pages` is their only route
+into `mb check`.

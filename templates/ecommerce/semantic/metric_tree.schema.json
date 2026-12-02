@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Metric tree: semantic/metric_tree.yml",
+  "type": "object",
+  "required": ["roots", "edges"],
+  "additionalProperties": false,
+  "properties": {
+    "month_dimension": {
+      "description": "The date field, as model.field, that edges are proved by month on when a dataset has more than one date key.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$"
+    },
+    "roots": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "$ref": "#/$defs/metric" }
+    },
+    "edges": { "type": "array", "items": { "$ref": "#/$defs/edge" } }
+  },
+  "$defs": {
+    "metric": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+    "child": {
+      "type": "object",
+      "required": ["metric"],
+      "additionalProperties": false,
+      "properties": {
+        "metric": { "$ref": "#/$defs/metric" },
+        "sign": { "enum": [1, -1] }
+      }
+    },
+    "edge": {
+      "type": "object",
+      "required": ["parent", "operator", "children"],
+      "additionalProperties": false,
+      "properties": {
+        "parent": { "$ref": "#/$defs/metric" },
+        "operator": { "enum": ["sum", "product", "ratio", "influences"] },
+        "children": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/child" }
+        }
+      },
+      "if": { "properties": { "operator": { "const": "ratio" } } },
+      "then": { "properties": { "children": { "minItems": 2, "maxItems": 2 } } }
+    }
+  }
+}

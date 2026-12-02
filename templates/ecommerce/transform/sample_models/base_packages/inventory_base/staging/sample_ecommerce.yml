@@ -1,0 +1,125 @@
+# The layer's config, merged into each model below (docs/standards/sql.md, Layers).
+anchors:
+  - &layer
+    meta:
+      &layer_meta {
+        metrics_book: { profile_every_hours: 24, profile_on_publish: true },
+      }
+    materialized: view
+    tags: ["template:ecommerce"]
+
+models:
+  - name: stg_inventory_base__sample_ecommerce_inventory_snapshots
+    description: |
+      ### Description
+      One row per stock count from the sample_ecommerce source: a variant in a
+      warehouse on a Monday, with the units on hand and what each unit cost.
+      The first stop for stock counts, before any business rule is applied.
+
+      ### Transformation purpose
+      - **Pipeline layer**: Raw to clean
+      - **Transformation objectives**: Business names for every column, VAT and currency named on the unit cost, ids as text, a surrogate key because the source key spans three columns
+      - **Pipeline position**: raw_sample_ecommerce.inventory_snapshots, then this model, then fct_inventory_base__stock_snapshots
+
+      ### Key business logic
+      - **Main transformations**: Renaming, and one key made from the Monday, the variant and the warehouse
+      - **Business rules implemented**: None; no row is left out here
+      - **Edge cases**: A variant has no count before the first Monday it is counted, so earlier days have none. The unit cost is the cost on the count's day, so it can differ between counts
+
+      ### Context
+      - **Key stakeholders**: Every inventory_base model downstream
+    # Postgres names are at most 63 characters, and a unit test of a model that
+    # reads this one names its input __dbt__cte__ plus this relation's name. The
+    # model's name is 56 characters, so the view takes a shorter one.
+    config:
+      <<: *layer
+      contract: { enforced: true }
+      alias: stg_inventory_base__sample_ecommerce_snapshots
+      meta:
+        <<: *layer_meta
+        labels: [inventory]
+    columns:
+      - name: stock_snapshot_sk
+        data_type: string
+        description: Unique ID for one count, made from the Monday, the variant and the warehouse.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - unique
+          - not_null
+      - name: stock_snapshot_date
+        data_type: date
+        description: The Monday the stock was counted.
+      - name: variant_id
+        data_type: string
+        description: Unique ID for the variant counted. Join to dim_products_base__variants.
+      - name: warehouse_id
+        data_type: string
+        description: >
+          The warehouse counted. Values: 'wh_cph' (the online warehouse),
+          'wh_stores' (the stock held in the stores).
+      - name: units_on_hand
+        data_type: bigint
+        description: Units of the variant in the warehouse on the count's day. 0 means sold out.
+      - name: unit_cost_excl_vat_eur
+        data_type: decimal(18, 4)
+        description: What one unit cost to buy on the count's day, excl VAT, in EUR.
+
+  - name: stg_inventory_base__sample_ecommerce_stock_receipts
+    description: |
+      ### Description
+      One row per delivery from the sample_ecommerce source: units of one
+      variant arriving from a supplier into a warehouse. The first stop for
+      deliveries, before any business rule is applied.
+
+      ### Transformation purpose
+      - **Pipeline layer**: Raw to clean
+      - **Transformation objectives**: Business names for every column, VAT and currency named on the unit cost, ids as text, the delivery time kept in UTC with its day beside it
+      - **Pipeline position**: raw_sample_ecommerce.stock_receipts, then this model, then fct_inventory_base__stock_receipts
+
+      ### Key business logic
+      - **Main transformations**: Renaming, the delivery time in UTC, and its UTC day
+      - **Business rules implemented**: None; no row is left out here
+      - **Edge cases**: A delivery on a day after the last count of a variant is not yet in any count
+
+      ### Context
+      - **Key stakeholders**: Every inventory_base model downstream
+    config:
+      <<: *layer
+      contract: { enforced: true }
+      meta:
+        <<: *layer_meta
+        labels: [inventory]
+    columns:
+      - name: stock_receipt_id
+        data_type: string
+        description: Unique ID for one delivery.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - unique
+          - not_null
+      - name: variant_id
+        data_type: string
+        description: Unique ID for the variant delivered. Join to dim_products_base__variants.
+      - name: warehouse_id
+        data_type: string
+        description: >
+          The warehouse the units arrived in. Values: 'wh_cph' (the online
+          warehouse), 'wh_stores' (the stock held in the stores).
+      - name: stock_received_timestamp
+        data_type: timestamp
+        description: When the delivery arrived, in UTC.
+      - name: stock_received_date
+        data_type: date
+        description: The UTC day the delivery arrived.
+      - name: received_units
+        data_type: bigint
+        description: Units in the delivery.
+      - name: unit_cost_excl_vat_eur
+        data_type: decimal(18, 4)
+        description: What one unit of the delivery cost to buy, excl VAT, in EUR.
+      - name: supplier_id
+        data_type: string
+        description: Unique ID for the supplier that sent the delivery.
+      - name: purchase_order_number
+        data_type: string
+        description: The number of the purchase order the delivery was ordered on.

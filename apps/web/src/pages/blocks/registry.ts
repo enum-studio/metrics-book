@@ -1,0 +1,44 @@
+import CustomBlock from "./custom";
+import Alerts from "./alerts";
+import Areas from "./areas";
+import Bridge from "./bridge";
+import Drivers from "./drivers";
+import Equation from "./equation/equation";
+import Glossary from "./glossary";
+import KpiTiles from "./kpi-tiles";
+import MetricCard from "./metric-card/metric-card";
+import MetricList from "./metric-list";
+import Metrics from "./metrics";
+import Naming from "./naming";
+import Notice from "./notice";
+import Records from "./records";
+import Table from "./table";
+import Trend from "./trend";
+import Statement from "./statement";
+import type { Block } from "./types";
+
+/**
+ * The one map from a block's name in a page file to the component that draws
+ * it. A block this map lacks shows a "not drawn yet" panel, so each later
+ * block adds one line here.
+ */
+export const pageBlocks = (prose: Block): Readonly<Record<string, Block>> => ({
+  custom: CustomBlock,
+  areas: Areas,
+  metrics: Metrics,
+  naming: Naming,
+  glossary: Glossary,
+  metric_list: MetricList,
+  alerts: Alerts,
+  equation: Equation,
+  bridge: Bridge,
+  drivers: Drivers,
+  metric_card: MetricCard,
+  kpi_tiles: KpiTiles,
+  trend: Trend,
+  notice: Notice,
+  prose,
+  table: Table,
+  records: Records,
+  statement: Statement,
+});

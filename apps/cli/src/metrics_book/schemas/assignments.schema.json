@@ -1,0 +1,94 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "access/assignments.yml, project format 1",
+  "description": "Who may sign in, and with which roles. Each rule matches one email address, one domain or one group from the identity provider; a person no rule matches is refused at sign-in, and one several rules match gets all their roles. An email rule matches a verified address, ignoring case. A domain rule matches only when the sign-in provider proves the person belongs to that domain's organisation: Google Workspace, the configured Microsoft tenant, or the organisation's own OIDC provider. An idp_group rule names the provider that asserts the group, and matches only a group that provider asserted. An email or domain rule that names a provider matches only people who signed in through it.",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "required": ["roles"],
+    "additionalProperties": false,
+    "properties": {
+      "email": {
+        "type": "string",
+        "pattern": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$",
+        "patternErrorMessage": "email is one address, like martin@example.com"
+      },
+      "domain": {
+        "type": "string",
+        "pattern": "^[a-z0-9-]+(\\.[a-z0-9-]+)+$",
+        "patternErrorMessage": "domain is lowercase without an @, like example.com",
+        "allOf": [
+          {
+            "not": {
+              "enum": [
+                "gmail.com",
+                "googlemail.com",
+                "outlook.com",
+                "hotmail.com",
+                "live.com",
+                "msn.com",
+                "yahoo.com",
+                "icloud.com",
+                "me.com",
+                "aol.com",
+                "proton.me",
+                "protonmail.com",
+                "gmx.com",
+                "gmx.de",
+                "web.de",
+                "mail.com",
+                "yandex.com",
+                "qq.com",
+                "163.com"
+              ]
+            },
+            "errorMessage": "domain names a mail service anyone can sign up to; give each person there an email rule instead"
+          }
+        ]
+      },
+      "idp_group": {
+        "type": "string",
+        "pattern": "^\\S(.*\\S)?$",
+        "patternErrorMessage": "idp_group is the group's name as the provider sends it, without spaces around it"
+      },
+      "provider": {
+        "description": "The sign-in provider's id, like google or microsoft.",
+        "type": "string",
+        "pattern": "^\\S+$",
+        "patternErrorMessage": "provider is the sign-in provider's id, like google or microsoft"
+      },
+      "roles": {
+        "type": "array",
+        "minItems": 1,
+        "errorMessage": "roles lists at least one role, like [viewer]",
+        "items": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "patternErrorMessage": "a role is named in snake_case, like finance_viewer"
+        }
+      },
+      "attributes": {
+        "description": "Read by policies, like markets: [DK, SE].",
+        "type": "object",
+        "additionalProperties": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "allOf": [
+      {
+        "oneOf": [
+          { "required": ["email"] },
+          { "required": ["domain"] },
+          { "required": ["idp_group"] }
+        ],
+        "errorMessage": "a rule matches exactly one of email, domain or idp_group"
+      },
+      {
+        "dependentRequired": { "idp_group": ["provider"] },
+        "errorMessage": "an idp_group rule names the provider that asserts the group, like provider: okta"
+      }
+    ]
+  }
+}

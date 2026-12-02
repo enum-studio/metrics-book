@@ -1,0 +1,294 @@
+import { queryOptions, type QueryClient } from "@tanstack/react-query";
+import { api, read } from "../api/client";
+import type { operations } from "../api/schema";
+import { metricQuery, readMetric } from "../catalog/values/queries";
+import { accountQueryReference } from "../api/account-reference";
+import { rangeFilter, type PageFilters, type Range } from "./filters";
+import type { PageViewer } from "./viewer";
+
+export type Shell =
+  operations["get_shell"]["responses"][200]["content"]["application/json"];
+export type ShellPage = Shell["groups"][number]["pages"][number];
+/** A page's sub page in the shell: its own address, title and tab label. */
+export type SubPage = ShellPage["subpages"][number];
+export type Page =
+  operations["get_page"]["responses"][200]["content"]["application/json"];
+/** The pages one parent heads: the parent first, then its sub pages, each with its tab label. */
+export type PageFamily = NonNullable<Page["family"]>;
+export type Badge = NonNullable<ShellPage["badge"]>;
+export type PageMetricDescriptors = NonNullable<
+  Page["metric_descriptors"]
+>["items"];
+export type PageMetricDescriptor = PageMetricDescriptors[string];
+
+/** A guide page has no filter bar and gives its metric links the side sheet. */
+export function isGuidePage(shell: Shell | undefined, path: string) {
+  return (shell?.groups ?? []).some((group) =>
+    group.pages.some((each) => each.path === path && each.kind === "guide"),
+  );
+}
+
+export const shellQuery = queryOptions({
+  queryKey: ["pages", "shell"],
+  queryFn: () => read(api.GET("/api/v1/shell")),
+  staleTime: Infinity,
+});
+
+function rendererPagePath(path: string) {
+  const segments = path.split("/");
+  if (
+    segments.some(
+      (segment) => segment === "" || segment === "." || segment === "..",
+    ) ||
+    path.endsWith("/preview")
+  )
+    throw new Error("Invalid Page definition path.");
+  return segments.map(encodeURIComponent).join("/");
+}
+
+export const pageQuery = (
+  path: string,
+  caller: "interactive" | "renderer" = "interactive",
+) =>
+  queryOptions({
+    queryKey: ["pages", "page", path],
+    queryFn: () =>
+      read(
+        api.GET("/api/v1/pages/{path}", {
+          params: { path: { path } },
+          // The export credential checks the same literal separators as the router.
+          ...(caller === "renderer" && {
+            pathSerializer: (template) =>
+              template.replace("{path}", rendererPagePath(path)),
+          }),
+        }),
+      ),
+    retry: false,
+  });
+
+const pendingReads = new WeakMap<
+  QueryClient,
+  { active: number; waiting: Set<() => void> }
+>();
+
+/** Runs one anonymous data read inside the page's read allowance (`page_read_concurrency`); a person reads at once. */
+export async function pageRead<T>(
+  client: QueryClient,
+  signal: AbortSignal,
+  load: () => Promise<T>,
+): Promise<T> {
+  signal.throwIfAborted();
+  const viewer = client.getQueryData(accountQueryReference.queryKey);
+  if (viewer?.kind === "person") return load();
+  const capacity = Math.min(4, Math.max(1, viewer?.page_read_concurrency ?? 2));
+
+  const queue = pendingReads.get(client) ?? { active: 0, waiting: new Set() };
+  pendingReads.set(client, queue);
+  if (queue.active < capacity) queue.active++;
+  else {
+    await new Promise<void>((resolve, reject) => {
+      const remove = () => {
+        queue.waiting.delete(start);
+        signal.removeEventListener("abort", abort);
+      };
+      const start = () => {
+        remove();
+        resolve();
+      };
+      const abort = () => {
+        remove();
+        reject(new DOMException("Page read canceled", "AbortError"));
+      };
+      queue.waiting.add(start);
+      signal.addEventListener("abort", abort, { once: true });
+    });
+  }
+  try {
+    signal.throwIfAborted();
+    return await load();
+  } finally {
+    const next = queue.waiting.values().next().value;
+    if (next === undefined) queue.active--;
+    else next();
+  }
+}
+
+const runQuery = (
+  client: QueryClient,
+  signal: AbortSignal,
+  dataset: string,
+  aql: string,
+  input?: PageFilters["input"],
+) =>
+  pageRead(client, signal, () =>
+    read(
+      api.POST("/api/v1/query", {
+        body: { dataset, aql, limit: 1000, page_size: 1000, input },
+        signal,
+      }),
+    ),
+  );
+
+export const numberCell = (cell: unknown) =>
+  typeof cell === "string" || typeof cell === "number" ? Number(cell) : null;
+
+/** A metric as pages name it: its own name and the dataset that holds it. */
+export type MetricRef = { metric: string; dataset: string };
+
+export const metricDefinition = (
+  client: QueryClient,
+  ref: MetricRef,
+  viewer?: PageViewer,
+) => {
+  const name = [ref.dataset, ref.metric].join(".");
+  const definition = metricQuery(name);
+  return client.query({
+    ...definition,
+    queryKey:
+      viewer === undefined
+        ? definition.queryKey
+        : [...definition.queryKey, viewer],
+    queryFn: ({ signal }) =>
+      pageRead(client, signal, () => readMetric(name, signal)),
+    staleTime: "static",
+  });
+};
+
+export const metricDate = async (client: QueryClient, ref: MetricRef) =>
+  (await metricDefinition(client, ref)).values?.date ?? null;
+
+/** The metric over one range under the dimension filters, through the query service: its number, or null when it has no date field to hold to the range or no row. */
+export async function metricValue(
+  client: QueryClient,
+  signal: AbortSignal,
+  ref: MetricRef,
+  range: Range,
+  input: PageFilters["input"],
+) {
+  return (await metricValueData(client, signal, ref, range, input)).value;
+}
+
+export async function metricValueData(
+  client: QueryClient,
+  signal: AbortSignal,
+  ref: MetricRef,
+  range: Range,
+  input: PageFilters["input"],
+  reviewedDate?: string | null,
+) {
+  const answer = await metricRows(
+    client,
+    signal,
+    ref,
+    range,
+    input,
+    undefined,
+    reviewedDate,
+  );
+  const at = answer?.result.fields.indexOf("value") ?? -1;
+  return {
+    value: answer === null ? null : numberCell(answer.result.records[0]?.[at]),
+    columns: answer?.columns ?? [],
+    rows: answer?.result.records ?? [],
+  };
+}
+
+/** Scalar columns from one declared multi-measure explore in request order. */
+export async function metricScalars(
+  client: QueryClient,
+  signal: AbortSignal,
+  dataset: string,
+  metrics: readonly string[],
+  date: string,
+  range: Range,
+  input: PageFilters["input"],
+): Promise<(number | null)[] | null> {
+  const named = metrics.map((metric, index) => ({
+    metric,
+    alias: `value_${String(index)}`,
+  }));
+  const measures = named.map(({ alias, metric }) => `${alias}: ${metric}`);
+  const answer = await runQuery(
+    client,
+    signal,
+    dataset,
+    `explore { measures { ${measures.join(", ")} } filters { ${rangeFilter(date, range)} } }`,
+    input,
+  );
+  const columns = named.map(({ alias }) => answer.result.fields.indexOf(alias));
+  const [row] = answer.result.records;
+  if (
+    answer.has_more ||
+    answer.next_cursor ||
+    answer.result.records.length > 1 ||
+    answer.result.fields.length !== metrics.length ||
+    columns.some(
+      (index) => index < 0 || (row !== undefined && index >= row.length),
+    )
+  )
+    return null;
+  return columns.map((index) => numberCell(row?.[index]));
+}
+
+/** The declared metric query shared by built-in and custom drawing, retaining its column metadata. */
+export async function metricRows(
+  client: QueryClient,
+  signal: AbortSignal,
+  ref: MetricRef,
+  range: Range,
+  input: PageFilters["input"],
+  grain?: "day" | "week" | "month",
+  reviewedDate?: string | null,
+) {
+  const date =
+    reviewedDate === undefined ? await metricDate(client, ref) : reviewedDate;
+  if (date === null) return null;
+  const aql =
+    grain === undefined
+      ? `explore { measures { value: ${ref.metric} } filters { ${rangeFilter(date, range)} } }`
+      : `explore { dimensions { bucket: ${date} | ${grain}() } measures { value: ${ref.metric} } filters { ${rangeFilter(date, range)} } sorts { bucket asc } }`;
+  return runQuery(client, signal, ref.dataset, aql, input);
+}
+
+/** A badge's number, or null when the metric has no date field to hold to the range: the metric over the current range and dimension filters, through the query service. */
+export const badgeQuery = (badge: Badge, filters: PageFilters) =>
+  queryOptions({
+    queryKey: ["pages", "badge", badge, filters.range, filters.input],
+    retry: false,
+    queryFn: ({ client, signal }) =>
+      metricValue(client, signal, badge, filters.range, filters.input),
+  });
+
+/** What a dimension filter offers: its distinct values, read from the first dataset that has the dimension. */
+export const optionsQuery = (dimension: string, datasets: readonly string[]) =>
+  queryOptions({
+    queryKey: ["pages", "options", dimension, datasets],
+    staleTime: 5 * 60_000,
+    retry: false,
+    queryFn: async ({ client, signal }) => {
+      for (const name of datasets) {
+        const detail = await read(
+          api.GET("/api/v1/datasets/{name}", { params: { path: { name } } }),
+        );
+        const offered =
+          detail.dimensions.some((each) => each.name === dimension) ||
+          detail.models.some((model) =>
+            model.fields.some(
+              (field) => `${model.name}.${field.name}` === dimension,
+            ),
+          );
+        if (!offered) continue;
+        const answer = await runQuery(
+          client,
+          signal,
+          name,
+          `explore { dimensions { value: ${dimension} } sorts { value asc } }`,
+        );
+        const rows: readonly (readonly unknown[])[] = answer.result.records;
+        return rows
+          .map((row) => row[0])
+          .filter((value) => typeof value === "string");
+      }
+      return [];
+    },
+  });

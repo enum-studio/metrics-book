@@ -1,0 +1,5 @@
+# template: ecommerce@1
+label: Customers
+line: Who buys and whether they come back
+question: How many customers are new or returning, and what are they worth?
+order: 4

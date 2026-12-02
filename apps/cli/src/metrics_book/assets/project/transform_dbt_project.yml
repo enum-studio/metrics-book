@@ -1,0 +1,40 @@
+name: PROJECT_NAME
+version: "1.0.0"
+config-version: 2
+profile: metrics_book
+require-dbt-version: [">=1.12.0", "<2.0.0"]
+
+# A test runs only when the selection builds every model it reads, so a build of
+# one package leaves out the tests between packages.
+flags:
+  indirect_selection: buildable
+
+# The schema of every model is its layer folder's name, and a mart's is the
+# warehouse's to decide (macros/generate_schema_name.sql). A model's
+# materialization is set in the yml of its layer folder (docs/standards/sql.md,
+# Layers); nothing here names a package or a template, so a model copied in from
+# a template behaves as one written here.
+models:
+  PROJECT_NAME:
+    # Writes a DuckDB profile of each table model where the runner asks for one
+    # with MB_RUN_PROFILES_DIR, and does nothing without it (macros/profiling.sql).
+    +pre-hook: "{{ start_profiling() }}"
+
+# mb check runs dbt_project_evaluator, and a row of
+# seeds/dbt_project_evaluator_exceptions.csv excuses one model from one rule (the
+# package's docs/customization/exceptions.md); its comment says why. A row with a
+# template in its template column is that template's: removing it removes the row.
+# The package's empty copy is left out, and the column types are the package's
+# own, since a seed with no rows reads as numbers.
+seeds:
+  dbt_project_evaluator:
+    dbt_project_evaluator_exceptions:
+      +enabled: false
+  PROJECT_NAME:
+    dbt_project_evaluator_exceptions:
+      +column_types:
+        fct_name: "{{ 'varchar' if target.type in ['redshift', 'postgres', 'snowflake', 'trino', 'greenplum'] else 'string' }}"
+        column_name: "{{ 'varchar' if target.type in ['redshift', 'postgres', 'snowflake', 'trino', 'greenplum'] else 'string' }}"
+        id_to_exclude: "{{ 'varchar' if target.type in ['redshift', 'postgres', 'snowflake', 'trino', 'greenplum'] else 'string' }}"
+        comment: "{{ 'varchar' if target.type in ['redshift', 'postgres', 'snowflake', 'trino', 'greenplum'] else 'string' }}"
+        template: "{{ 'varchar' if target.type in ['redshift', 'postgres', 'snowflake', 'trino', 'greenplum'] else 'string' }}"

@@ -1,0 +1,67 @@
+groups:
+  - name: metrics_book_static
+    interval: 30s
+    rules:
+      - record: metrics_book_disk_free_ratio
+        expr: max by (instance, mountpoint) (node_filesystem_avail_bytes{mountpoint=~"/|/data",fstype!="tmpfs"} / node_filesystem_size_bytes{mountpoint=~"/|/data",fstype!="tmpfs"})
+      - record: metrics_book_disk_days_until_full
+        expr: "WITH (\n  available = max by (instance, mountpoint) (last_over_time(node_filesystem_avail_bytes{mountpoint=~\"/|/data\",fstype!=\"tmpfs\"}[1m])),\n  daily = (available)[7d:1d]\n) available / on (instance, mountpoint) (-deriv(daily) * 86400 > 0) and on (instance, mountpoint) (count_over_time(daily) >= 3) and on (instance, mountpoint) (tlast_over_time(daily) - tfirst_over_time(daily) >= 172800)"
+      - alert: metrics_book_scrape_failed
+        expr: up == 0
+        for: 2m
+      - alert: metrics_book_container_restarted
+        expr: changes(metrics_book_container_start_time_seconds[15m]) > 0 and (max_over_time(metrics_book_container_start_time_seconds[15m]) != min_over_time(metrics_book_container_start_time_seconds[15m]))
+        for: 2m
+      - alert: metrics_book_host_inventory_stale
+        expr: time() - metrics_book_host_inventory_timestamp_seconds > 120
+        for: 2m
+      - alert: metrics_book_host_core_handler_enabled
+        expr: metrics_book_host_core_handler == 1
+        for: 2m
+      - alert: metrics_book_job_exit_failed
+        expr: (job_exit_code{job!="sync"} != 0) or ((job_exit_code{job="sync"} > 0) and on (job) (time() - metrics_book_sync_observed_timestamp_seconds{job="sync"} <= 120) and on (job) (metrics_book_sync_observer_failed{job="sync"} == 0))
+        for: 2m
+      - alert: metrics_book_serving_catalog_missing
+        expr: metrics_book_serving_catalog_missing == 1
+        for: 2m
+      - alert: metrics_book_warehouse_resource_warning
+        expr: metrics_book_warehouse_resource_soft_limit == 1
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.warehouse }} reached its {{ $labels.scope }} resource warning threshold"
+      - alert: metrics_book_queue_stale
+        expr: metrics_book_queue_oldest_seconds > 600
+        for: 2m
+      - alert: metrics_book_disk_free_low
+        expr: metrics_book_disk_free_ratio < 0.1
+        for: 2m
+      - alert: metrics_book_disk_full_soon
+        expr: metrics_book_disk_days_until_full < 7
+        for: 2m
+      - alert: metrics_book_denied_requests
+        expr: sum(increase(metrics_book_audit_events_total{event="deny"}[5m])) >= 10
+      - alert: metrics_book_auth_failures
+        expr: sum(increase(metrics_book_auth_failures_total[5m])) >= 10
+      - alert: metrics_book_key_created
+        expr: sum(increase(metrics_book_audit_events_total{event="key_created"}[5m])) > 0
+      - alert: metrics_book_admin_action
+        expr: sum(increase(metrics_book_audit_events_total{event="admin_action"}[5m])) > 0
+      - alert: metrics_book_credential_expiring
+        expr: metrics_book_credential_expiry_timestamp_seconds - time() <= 1209600
+        for: 2m
+      - alert: metrics_book_transform_freshness_failed
+        expr: metrics_book_budget_failed{name="transform_freshness"} == 1 and on () (max(max_over_time(job_last_success_timestamp_seconds{job=~"chain|transform"}[31d])) > 0)
+        for: 2m
+      - alert: metrics_book_api_health_failed
+        expr: gatus_results_endpoint_success{group="api",name="health"} == 0
+        for: 2m
+      - alert: metrics_book_host_inventory_missing
+        expr: (absent(metrics_book_host_inventory_timestamp_seconds)) and on () (min(time() - tfirst_over_time(up{job="node"}[31d])) > 120)
+      - alert: metrics_book_disk_missing
+        expr: (absent(metrics_book_disk_free_ratio{mountpoint="/"}) or absent(metrics_book_disk_free_ratio{mountpoint="/data"})) and on () (min(time() - tfirst_over_time(up{job="node"}[31d])) > 120)
+      - alert: metrics_book_transform_freshness_missing
+        expr: (absent(metrics_book_budget_failed{name="transform_freshness"})) and on () (min(time() - tfirst_over_time(up{job="node"}[31d])) > 120) and on () (max(max_over_time(job_last_success_timestamp_seconds{job=~"chain|transform"}[31d])) > 0)
+      - alert: metrics_book_api_health_missing
+        expr: (absent(gatus_results_endpoint_success{group="api",name="health"})) and on () (min(time() - tfirst_over_time(up{job="node"}[31d])) > 120)

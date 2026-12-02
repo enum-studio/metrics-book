@@ -1,0 +1,175 @@
+---
+// /ask/: the overview of the Ask group. One row for each item in the
+// header's Ask menu, each linking to its own page (src/pages/ask/*.astro),
+// where the facts and their sources sit. What is said here is a summary of
+// those pages and comes from the same code and docs:
+// - the connector: apps/docs guides/connecting-mcp.md and
+//   reference/api-and-mcp.md (no tool writes a definition, the get_metric
+//   answer's fields as in apps/api/openapi.json);
+// - mb: apps/cli (one JSON document, exit 0, 1 or 2);
+// - data apps: apps/cli help_topics/reports.md;
+// - syncs: apps/cli project/sync_adapters.py, whose ADAPTERS is empty.
+// test_product_pages.py and test_ask_pages.py hold the overview's links.
+import Closing from "../../components/Closing.astro";
+import Page from "../../components/Page.astro";
+import Code from "../../components/ask/Code.astro";
+import CardGrid from "../../components/product/CardGrid.astro";
+import Faq from "../../components/product/Faq.astro";
+import Follow from "../../components/product/Follow.astro";
+import ItemRows from "../../components/product/ItemRows.astro";
+import Lead from "../../components/product/Lead.astro";
+import ProductHero from "../../components/product/ProductHero.astro";
+import SecurityGrid from "../../components/product/SecurityGrid.astro";
+import Shot from "../../components/product/Shot.astro";
+import SmallFeature from "../../components/product/SmallFeature.astro";
+import WorksWith from "../../components/product/WorksWith.astro";
+import { LINKS } from "../../links";
+
+const title = "Ask the governed metrics from anywhere | Metrics Book";
+const description =
+  "The MCP connector, the mb CLI, the API and data apps reach the same metrics through one query service, as the person asking.";
+
+const items = [
+  {
+    icon: "code",
+    title: "MCP connector",
+    line: "Your agent reads each metric's definition before it queries, and sees only what you may see.",
+    href: LINKS.askMcp,
+  },
+  {
+    icon: "terminal",
+    title: "CLI",
+    line: "The same answers in a terminal or a script, as one JSON document, with refusals that say what would pass.",
+    href: LINKS.askCli,
+  },
+  {
+    icon: "server",
+    title: "API",
+    line: "REST routes under /api/v1 for your own tools, with service accounts declared in git.",
+    href: LINKS.askApi,
+  },
+  {
+    icon: "layers",
+    title: "Data apps",
+    line: "Small HTML apps your agent writes on the governed metrics, compiled by mb check before they ship.",
+    href: LINKS.askApps,
+  },
+  {
+    icon: "download",
+    title: "Syncs",
+    line: "Published marts to another tool's API, reviewed in git. No adapter ships yet.",
+    href: LINKS.askSyncs,
+  },
+] as const;
+
+const calls = `<b>search</b> { "query": "net sales" }
+<b>get_metric</b> { "name": "total_net_sales_excl_vat" }
+<b>get_dataset</b> { "name": "ecommerce_sales" }
+<b>query</b> {
+  "dataset": "ecommerce_sales",
+  "aql": "explore { measures { total_net_sales_excl_vat } }"
+}`;
+
+const answer = `<span class="p">get_metric</span> { "name": "total_net_sales_excl_vat" }
+{
+  <b>"name"</b>: "total_net_sales_excl_vat",
+  <b>"dataset"</b>: "ecommerce_sales",
+  <b>"definition"</b>: …,
+  <b>"when_to_use"</b>: …,
+  <b>"formula"</b>: …,
+  <b>"owner"</b>: …,
+  <b>"freshness"</b>: …
+}`;
+
+const faq = [
+  {
+    q: "Which way should I use?",
+    a: "Your agent uses the MCP connector or the CLI. Your own code uses the API. A tool for people that the built-in Pages do not cover is a data app. All four ask the same service.",
+  },
+  {
+    q: "Does every way see the same data?",
+    a: "Yes. Each request runs as the person or service account asking, Cerbos decides it before the engine runs, and it is written to the audit log.",
+  },
+  {
+    q: "Can any of them change a metric?",
+    a: "No. No tool, route or screen writes or deletes a metric, term, report, policy or pipeline. Those change in git, through a reviewed pull request.",
+  },
+  {
+    q: "Can they run raw SQL?",
+    a: "No. A query is AQL against a named dataset, and raw SQL is refused. That keeps every answer on the governed definitions.",
+  },
+  {
+    q: "Where does the data live?",
+    a: "On your own server. The connector, the API and the CLI all reach it there, through the same access check and audit log.",
+  },
+];
+---
+
+<Page title={title} description={description} path="/ask/">
+  <ProductHero
+    eyebrow="Ask"
+    title="Governed answers in every agent and tool"
+    cta={{ label: "Start with the quickstart", href: LINKS.quickstart }}
+    link={{ label: "Connect your agent", href: LINKS.connectMcp }}
+  >
+    The MCP connector, the CLI, the API and data apps ask one query service, so every tool gets the same number.
+    <Fragment slot="show">
+      <Code name="The calls an agent makes to answer net sales" html={calls} />
+      <p class="cap">The connector's own tools and inputs, in the order its docs give.</p>
+    </Fragment>
+  </ProductHero>
+
+  <ItemRows id="ways" title="The same number in every tool" items={[...items]}>
+    Each way asks the same service, as the person asking, through the same access check and audit log.
+  </ItemRows>
+
+  <Lead id="answers" title="Every answer carries its definition">
+    Before it queries, an agent reads what a metric measures, when to use it, its formula and how fresh it is.
+    <Follow slot="thread"><code>total_net_sales_excl_vat</code> as your agent reads it, and as your team does</Follow>
+    <div class="pair" slot="show">
+      <Code name="The connector's get_metric answer, shortened" html={answer} />
+      <Shot
+        shot="catalog"
+        alt="The catalog entry for Total net sales excl VAT: what it measures, when to use it, what it is not the same as, its formula, freshness and owners."
+      />
+    </div>
+  </Lead>
+
+  <CardGrid id="more" columns={4}>
+    <SmallFeature icon="lock" title="Run every query as you">Cerbos decides each request before the engine runs.</SmallFeature>
+    <SmallFeature icon="warning" title="Fix a request from its refusal">A stable code, the field and a suggestion that would pass.</SmallFeature>
+    <SmallFeature icon="code" title="Query in AQL, never raw SQL">Every query names a dataset and its governed metrics.</SmallFeature>
+    <SmallFeature icon="clock" title="Sign in with one-hour tokens">A connector token lasts one hour and works only there.</SmallFeature>
+  </CardGrid>
+
+  <WorksWith
+    items={[
+      { name: "Claude Code", role: "Connects over MCP or runs mb" },
+      { name: "Codex", role: "Connects over MCP or runs mb" },
+      { name: "Cursor", role: "Connects over MCP or runs mb" },
+      { name: "anfra", role: "Compiles and runs each query" },
+      "Cerbos",
+      { name: "dlt", role: "Delivers syncs, once adapters ship" },
+    ]}
+  />
+
+  <SecurityGrid />
+
+  <Faq items={faq} />
+
+  <Closing />
+</Page>
+
+<style>
+  .pair {
+    display: grid;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    gap: var(--space-6);
+    align-items: start;
+  }
+  @media (max-width: 959px) {
+    .pair {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+</style>

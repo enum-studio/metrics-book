@@ -1,0 +1,65 @@
+@tag('label:inventory')
+@tag('template:ecommerce@1')
+Model fct_inventory_base__stock_receipts {
+  type: 'table'
+  label: 'Stock receipts'
+  description: '''One row per delivery: units of one variant arriving from a supplier into a warehouse, with the day it arrived and what each unit cost. It is the record of stock coming in.'''
+  data_source_name: 'serve'
+  table_name: 'marts.fct_inventory_base__stock_receipts'
+
+  dimension stock_receipt_id {
+    label: 'Stock receipt ID'
+    type: 'text'
+    primary_key: true
+    description: '''Unique ID for one delivery.'''
+    definition: @sql {{ #SOURCE.stock_receipt_id }};;
+  }
+  dimension variant_id {
+    label: 'Variant ID'
+    type: 'text'
+    description: '''Unique ID for the variant delivered. Join to dim_products_base__variants.'''
+    definition: @sql {{ #SOURCE.variant_id }};;
+  }
+  dimension warehouse_id {
+    label: 'Warehouse ID'
+    type: 'text'
+    description: '''The warehouse the units arrived in. Values: 'wh_cph' (the online warehouse), 'wh_stores' (the stock held in the stores).'''
+    definition: @sql {{ #SOURCE.warehouse_id }};;
+  }
+  dimension stock_received_timestamp {
+    label: 'Stock received timestamp'
+    type: 'datetime'
+    description: '''When the delivery arrived, in UTC.'''
+    definition: @sql {{ #SOURCE.stock_received_timestamp }};;
+  }
+  dimension stock_received_date {
+    label: 'Stock received date'
+    type: 'date'
+    description: '''The UTC day the delivery arrived.'''
+    definition: @sql {{ #SOURCE.stock_received_date }};;
+  }
+  dimension received_units {
+    label: 'Received units'
+    type: 'number'
+    description: '''Units in the delivery.'''
+    definition: @sql {{ #SOURCE.received_units }};;
+  }
+  dimension unit_cost_excl_vat_eur {
+    label: 'Unit cost excl VAT EUR'
+    type: 'number'
+    description: '''What one unit of the delivery cost to buy, excl VAT, in EUR.'''
+    definition: @sql {{ #SOURCE.unit_cost_excl_vat_eur }};;
+  }
+  dimension supplier_id {
+    label: 'Supplier ID'
+    type: 'text'
+    description: '''Unique ID for the supplier that sent the delivery.'''
+    definition: @sql {{ #SOURCE.supplier_id }};;
+  }
+  dimension purchase_order_number {
+    label: 'Purchase order number'
+    type: 'text'
+    description: '''The number of the purchase order the delivery was ordered on.'''
+    definition: @sql {{ #SOURCE.purchase_order_number }};;
+  }
+}

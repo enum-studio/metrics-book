@@ -1,0 +1,215 @@
+# The api's test Postgres, one server per checkout.
+#
+# Do not run `docker compose up` on this file by hand: the port and the
+# project name are derived from the checkout's path in test/database.ts, and
+# this file has no defaults for them on purpose. `pnpm test` starts it;
+# `pnpm db:test:down` removes it.
+#
+# The stack's own first-start scripts are mounted, so tests run against the
+# real roles, databases and grants. The passwords are for this throwaway
+# server only, which listens on 127.0.0.1.
+services:
+  postgres:
+    image: pgvector/pgvector:pg18@sha256:38681dc6eaf55308e2a4c6de392d131652dcfac70e1263e35cd9b5ea3fe39782
+    # Reap orphaned exec children without treating their failures as backend crashes.
+    init: true
+    networks: [database]
+    environment:
+      POSTGRES_PASSWORD: postgres_test
+      MIGRATOR_PASSWORD: migrator_test
+      API_RW_PASSWORD: api_rw_test
+      AUDIT_WRITER_PASSWORD: audit_writer_test
+      JOBS_RW_PASSWORD: jobs_rw_test
+      WAREHOUSE_PASSWORD: warehouse_test
+      WAREHOUSE_READER_PASSWORD: warehouse_reader_test
+      WAREHOUSE_DIAGNOSTICS_PASSWORD: ${WAREHOUSE_DIAGNOSTICS_PASSWORD:?run pnpm test}
+      WAREHOUSE_PUBLISHER_PASSWORD: ${WAREHOUSE_PUBLISHER_PASSWORD:?run pnpm test}
+      BENCHMARK_OWNER_PASSWORD: ${BENCHMARK_OWNER_PASSWORD:?run pnpm test}
+      BACKUP_READER_PASSWORD: ${BACKUP_READER_PASSWORD:?run pnpm test}
+      POSTGRES_EXPORTER_PASSWORD: ${POSTGRES_EXPORTER_PASSWORD:?run pnpm test}
+    ports:
+      - "127.0.0.1:${MB_API_TEST_PG_PORT:?run pnpm test instead of docker compose directly}:5432"
+    volumes:
+      - ../../../stack/postgres/init:/docker-entrypoint-initdb.d:ro
+    # Disk-backed data matches production and avoids charging retained results
+    # and WAL to the test container's memory limit. The harness owns cleanup.
+    # This disposable volume needs no crash durability; data still lives on disk.
+    # Eight api workers start CLI stacks of a dozen pools each, and the CLI
+    # and runner suites connect here too. At the default 100 connections the
+    # adc4e744 full run refused new connections ("remaining connection slots
+    # are reserved"), which the api answered with instant 503s.
+    command:
+      [
+        postgres,
+        -c,
+        max_connections=200,
+        -c,
+        autovacuum_naptime=15s,
+        -c,
+        fsync=off,
+        -c,
+        synchronous_commit=off,
+        -c,
+        full_page_writes=off,
+      ]
+    deploy:
+      resources:
+        # The memory limit is production's and query-memory asserts it. Eight
+        # api workers and the CLI and runner suites share this server, so it
+        # gets more than production's one CPU: with one, their statement and
+        # audit deadlines ran out.
+        limits: { memory: 1g, cpus: "4" }
+    healthcheck:
+      # Over TCP, which the image opens only after the init scripts finish.
+      # The same replay and startup pins as stack/compose.yml, so a reused
+      # server matches a fresh one: the warehouse login's database defaults
+      # cannot stop it, and 04 keeps freeze and prune to the publisher.
+      test:
+        - CMD-SHELL
+        - >-
+          pg_isready --host 127.0.0.1 --username postgres &&
+          PGOPTIONS='-c statement_timeout=0 -c lock_timeout=0
+          -c idle_in_transaction_session_timeout=0 -c transaction_timeout=0
+          -c idle_session_timeout=0
+          -c default_transaction_read_only=off'
+          psql --host=/var/run/postgresql --username=postgres --dbname=metrics_book
+          --no-psqlrc --no-password --quiet --set=ON_ERROR_STOP=1
+          --file=/docker-entrypoint-initdb.d/02_access_owner.sql
+          --file=/docker-entrypoint-initdb.d/03_sync_roles.sql
+          --file=/docker-entrypoint-initdb.d/04_publication.sql
+      # Every second while the container starts, since `pnpm test` waits on
+      # `up --wait`; every 30 seconds once it is up, since it outlives the run
+      # and a check each second, in every checkout, kept Docker busy. A start
+      # that never succeeds fails in about two minutes: the 60 seconds of
+      # start, then three failed checks in a row (retries count only after
+      # the start period, so 60 of them would wait half an hour).
+      interval: 30s
+      start_period: 60s
+      start_interval: 1s
+      timeout: 3s
+      retries: 3
+
+  restore_sandbox:
+    image: pgvector/pgvector:pg18@sha256:38681dc6eaf55308e2a4c6de392d131652dcfac70e1263e35cd9b5ea3fe39782
+    networks: [database]
+    user: "999:999"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 64
+    tmpfs:
+      - /tmp:size=16m,uid=999,gid=999,mode=0700
+      - /var/run/postgresql:size=8m,uid=999,gid=999,mode=0775
+    environment:
+      POSTGRES_PASSWORD: restore_admin_test
+      RESTORE_OWNER_PASSWORD: ${RESTORE_OWNER_PASSWORD:?run pnpm test}
+      POSTGRES_INITDB_ARGS: --allow-group-access
+    ports: ["127.0.0.1::5432"]
+    volumes:
+      - ../../../stack/postgres/sandbox:/docker-entrypoint-initdb.d:ro
+    entrypoint:
+      - sh
+      - -c
+      - docker-ensure-initdb.sh "$$@" && chmod 0750 "$$PGDATA" && exec postgres "$$@"
+      - --
+    command:
+      [
+        -c,
+        autovacuum=off,
+        -c,
+        temp_file_limit=65536,
+        -c,
+        wal_level=minimal,
+        -c,
+        max_wal_senders=0,
+        -c,
+        max_wal_size=64MB,
+        -c,
+        shared_buffers=32MB,
+        -c,
+        max_connections=8,
+        -c,
+        superuser_reserved_connections=3,
+        -c,
+        shared_preload_libraries=pg_stat_statements,
+      ]
+    deploy:
+      resources:
+        limits: { memory: 384m, cpus: "0.5", pids: 64 }
+    healthcheck:
+      test: [CMD, pg_isready, -h, 127.0.0.1]
+      start_period: 60s
+      start_interval: 1s
+      interval: 30s
+      timeout: 3s
+      retries: 3
+
+  postgres_exporter:
+    image: quay.io/prometheuscommunity/postgres-exporter:v0.18.0@sha256:3a9be51b73ac4f007cec8a36d824253c0607d065196072b61d8808714d7e8044
+    networks: [database]
+    user: "65534:65534"
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    restart: unless-stopped
+    command: [--no-collector.stat_statements]
+    environment:
+      DATA_SOURCE_NAME: postgresql://postgres_exporter:${POSTGRES_EXPORTER_PASSWORD:?run pnpm test}@postgres:5432/metrics_book?sslmode=disable
+    ports:
+      - "127.0.0.1:${MB_API_TEST_EXPORTER_PORT:?run pnpm test}:9187"
+    depends_on:
+      # Restarted with a new server: its one connection to the old one would
+      # answer the next scrape with pg_up 0.
+      postgres: { condition: service_healthy, restart: true }
+    healthcheck:
+      test: [CMD, /bin/postgres_exporter, --version]
+      start_period: 30s
+      start_interval: 1s
+      interval: 30s
+      timeout: 3s
+      retries: 3
+    deploy:
+      resources:
+        limits: { memory: 128m, cpus: "0.25" }
+
+  # The real Cerbos, serving the example project's policies under the shipped
+  # config (strict evaluation on), for the access tests.
+  cerbos: &cerbos
+    scale: 1
+    user: "10001:10001"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs: [/tmp:size=16m, /.cache:size=16m]
+    image: ghcr.io/cerbos/cerbos:0.57.0@sha256:e5e3b150b3cb0090975605254f255164567d67e233634199fb20972e3eaff300
+    network_mode: bridge
+    command: [server, --config=/config/config.yaml]
+    ports:
+      - "127.0.0.1:${MB_API_TEST_CERBOS_PORT:?run pnpm test}:3592"
+    volumes:
+      - ../../../stack/cerbos/config.yaml:/config/config.yaml:ro
+      - ../../../examples/ecommerce/access/policies:/policies:ro
+    healthcheck:
+      test:
+        [CMD, /cerbos, healthcheck, --config=/config/config.yaml, --kind=http]
+      # As for Postgres above: every second while it starts, every 30 seconds
+      # once it is up.
+      interval: 30s
+      start_period: 60s
+      start_interval: 1s
+      timeout: 3s
+      retries: 3
+    deploy:
+      resources:
+        limits: { memory: 256m, cpus: "0.5" }
+
+  cerbos_worker:
+    <<: *cerbos
+    ports: ["127.0.0.1::3592"]
+
+networks:
+  database:
+    # Leave the daemon's default address pools available to other stacks.
+    ipam:
+      config:
+        - subnet: ${MB_API_TEST_DB_SUBNET:?run pnpm test}

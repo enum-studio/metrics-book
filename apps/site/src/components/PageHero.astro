@@ -1,0 +1,59 @@
+---
+// The top of a sub-page: a centred headline on two lines, one sentence and
+// two buttons, the demo first.
+import { LINKS } from "../links";
+
+interface Props {
+  /** The headline's two lines. */
+  lines: [string, string];
+  /** The second button; the docs unless a page names a closer one. */
+  more?: { label: string; href: string };
+}
+
+const { lines, more = { label: "Read the docs", href: LINKS.docs } } = Astro.props;
+---
+
+<section class="page-hero" aria-labelledby="page-h">
+  <div class="wrap">
+    <h1 id="page-h">{lines[0]}<br />{lines[1]}</h1>
+    <p><slot /></p>
+    <div class="go">
+      <a class="btn btn-primary" href={LINKS.demo}>Open the live demo</a>
+      <a class="btn btn-secondary" href={more.href}>{more.label}</a>
+    </div>
+  </div>
+</section>
+
+<style>
+  .page-hero {
+    padding-top: clamp(3.5rem, 8vw, 7rem);
+    text-align: center;
+  }
+  h1 {
+    max-width: 54rem;
+    margin: 0 auto;
+    font-size: var(--type-hero);
+    line-height: 1.06;
+    letter-spacing: -0.022em;
+  }
+  p {
+    max-width: 40rem;
+    margin: var(--space-6) auto 0;
+    font-size: var(--type-lede);
+    line-height: 1.4;
+    letter-spacing: -0.01em;
+    text-wrap: pretty;
+  }
+  .go {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: var(--space-3);
+    margin-top: var(--space-8);
+  }
+  @media (max-width: 639px) {
+    .go .btn {
+      flex: 1 1 100%;
+    }
+  }
+</style>

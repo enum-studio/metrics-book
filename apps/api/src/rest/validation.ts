@@ -1,0 +1,291 @@
+import { LABEL_NAME } from "../access/labels.js";
+import { queryTransforms } from "../semantic/query-input.js";
+import { inputEcho } from "../services/input-echo.js";
+import type { Context, MiddlewareHandler } from "hono";
+import { describeRoute, resolver, validator } from "hono-openapi";
+import { z } from "zod";
+import type { AppEnv } from "../app.js";
+import { DEFAULT_DEPTH, MAX_DEPTH } from "../services/catalog.js";
+import { DIRECTIONS, LEVELS } from "../services/catalog-shapes.js";
+import { ROW_CAP } from "../semantic/engine.js";
+import {
+  MODEL_FILTERS,
+  MODEL_LIST_DEFAULT,
+  MODEL_LIST_LIMIT,
+} from "../services/catalog-models.js";
+
+export type RestEnv = AppEnv;
+const text = (max: number) =>
+  z
+    .string()
+    .min(1)
+    .max(max)
+    .refine(
+      (value) => value.trim() !== "" && value.isWellFormed(),
+      "Use non-empty, well-formed text.",
+    );
+export const nameInput = z.object({ name: text(1024) });
+export const nodeInput = z.object({ node: text(1024) });
+export const reportInput = z.object({ path: text(1024) });
+export const emptyQuery = z.strictObject({});
+export const searchInput = z.strictObject({
+  q: text(8192),
+  kinds: z
+    .string()
+    .transform((value) => value.split(","))
+    .pipe(
+      z.array(
+        z.enum([
+          "metric",
+          "dimension",
+          "dataset",
+          "term",
+          "report",
+          "model",
+          "column",
+          "source",
+        ]),
+      ),
+    )
+    .optional(),
+  include_templates: z
+    .enum(["true", "false"])
+    .transform((value) => value === "true")
+    .optional(),
+  limit: z.coerce.number().int().min(1).max(50).default(10),
+  /** Any of these labels, comma separated, as labels.yml declares them. */
+  labels: z
+    .string()
+    .transform((value) => value.split(","))
+    .pipe(z.array(z.string().regex(LABEL_NAME)).min(1).max(20))
+    .optional(),
+});
+export const catalogTreeQuery = z.strictObject({
+  include_models: z
+    .enum(["true", "false"])
+    .transform((value) => value === "true")
+    .optional(),
+  model_offset: z.coerce.number().int().min(0).max(2_147_483_647).optional(),
+});
+/** A folder of the dbt project from dbt_project.yml: no dot segment, no empty segment. */
+const modelFolderPath = z
+  .string()
+  .max(1024)
+  .regex(
+    /^(?:[A-Za-z0-9_-][A-Za-z0-9_.-]{0,127}(?:\/[A-Za-z0-9_-][A-Za-z0-9_.-]{0,127}){0,31})?$/u,
+    "Use a folder path such as models/staging, with no leading or trailing slash and no dot segment.",
+  );
+const modelPage = {
+  offset: z.coerce.number().int().min(0).max(2_147_483_647).default(0),
+  limit: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(MODEL_LIST_LIMIT)
+    .default(MODEL_LIST_DEFAULT),
+};
+export const modelFolderQuery = z.strictObject({
+  path: modelFolderPath.default(""),
+  /** "true" adds every folder below `path`, so one answer draws the tree. */
+  descendants: z
+    .enum(["true", "false"])
+    .transform((value) => value === "true")
+    .optional(),
+  ...modelPage,
+});
+export const modelListQuery = z.strictObject({
+  q: text(200)
+    .refine(
+      (value) => !/\p{Cc}/u.test(value),
+      "Use text without control characters.",
+    )
+    .optional(),
+  only: z.enum(MODEL_FILTERS).optional(),
+  path: modelFolderPath.optional(),
+  ...modelPage,
+});
+export const lineageQuery = z.strictObject({
+  direction: z.enum(DIRECTIONS),
+  level: z.enum(LEVELS),
+  depth: z.coerce.number().int().min(1).max(MAX_DEPTH).default(DEFAULT_DEPTH),
+  up_depth: z.coerce.number().int().min(0).max(MAX_DEPTH).optional(),
+  down_depth: z.coerce.number().int().min(0).max(MAX_DEPTH).optional(),
+  expanded: z
+    .enum(["true", "false"])
+    .transform((value) => value === "true")
+    .optional(),
+  include_metrics: z
+    .enum(["true", "false"])
+    .transform((value) => value === "true")
+    .optional(),
+  compare: text(1024).optional(),
+});
+export const queryInput = z.strictObject({
+  dataset: text(128),
+  aql: text(100_000),
+  limit: z.number().int().min(1).max(ROW_CAP.max).optional(),
+  input: queryTransforms.optional(),
+});
+export const refusal = z
+  .object({
+    error: z.string(),
+    message: z.string(),
+    field: z.string().nullable(),
+    value: z.union([z.string(), z.number(), z.boolean(), z.null()]),
+    rule: z.string().nullable(),
+    suggestion: z.string().nullable(),
+    team: z.string().optional(),
+  })
+  .meta({ id: "Refusal" });
+export const authRefusal = z
+  .strictObject({ error: z.string() })
+  .meta({ id: "AuthRefusal" });
+export const authMessageRefusal = z
+  .strictObject({ error: z.string(), message: z.string() })
+  .meta({ id: "AuthMessageRefusal" });
+export const originRefusal = z
+  .strictObject({
+    error: z.literal("origin_refused"),
+    message: z.string(),
+  })
+  .meta({ id: "OriginRefusal" });
+export const bodyTooLargeRefusal = z
+  .strictObject({
+    error: z.literal("body_too_large"),
+    message: z
+      .string()
+      .regex(/^A request body can be at most [0-9]+ bytes\.$/u),
+  })
+  .meta({ id: "BodyTooLargeRefusal" });
+export const uriTooLongRefusal = z
+  .strictObject({ error: z.literal("uri_too_long") })
+  .meta({ id: "UriTooLongRefusal" });
+
+export function invalidInput(
+  c: Context,
+  field: string,
+  value: unknown,
+  rule: string,
+  suggestion = "Correct this field to satisfy the rule and retry.",
+) {
+  return c.json(
+    {
+      error: "invalid_input",
+      message: "The request contains an invalid input.",
+      field: field.slice(0, 120),
+      value: inputEcho(value),
+      rule: rule.slice(0, 120),
+      suggestion,
+    },
+    400,
+  );
+}
+
+export function validate<
+  T extends z.ZodType,
+  Target extends "query" | "param" | "json",
+>(target: Target, schema: T, suggestion?: string) {
+  return validator<T, Target, RestEnv, string>(target, schema, (result, c) => {
+    if (result.success) return;
+    const issue = result.error[0];
+    const segment = issue?.path?.[0];
+    const unknownKey: unknown =
+      issue && "keys" in issue && Array.isArray(issue.keys)
+        ? issue.keys[0]
+        : undefined;
+    const field = String(
+      typeof segment === "object"
+        ? segment.key
+        : (segment ?? (typeof unknownKey === "string" ? unknownKey : target)),
+    );
+    const data: unknown = result.data;
+    const value: unknown =
+      typeof data === "object" && data !== null
+        ? Object.entries(data).find(([key]) => key === field)?.[1]
+        : data;
+    return invalidInput(
+      c,
+      field,
+      value,
+      issue?.message ?? "Use the documented request shape.",
+      suggestion,
+    );
+  });
+}
+
+export function describe(
+  operationId: string,
+  schema: z.ZodType,
+  success: 200 | 202 = 200,
+) {
+  const json = (shape: z.ZodType) => ({
+    "application/json": { schema: resolver(shape) },
+  });
+  const either = (first: z.ZodType, second: z.ZodType) =>
+    json(z.union([first, second]));
+  return describeRoute({
+    operationId,
+    responses: {
+      [success]: {
+        description: "The authorized result.",
+        content: json(schema),
+      },
+      400: { description: "Invalid input.", content: json(refusal) },
+      413: {
+        description: "The request body is too large.",
+        content: json(bodyTooLargeRefusal),
+      },
+      414: {
+        description: "The request URL is too long.",
+        content: json(uriTooLongRefusal),
+      },
+      401: {
+        description: "A valid API credential is required.",
+        content: json(authRefusal),
+      },
+      403: {
+        description: "The caller is not allowed.",
+        content: json(z.union([refusal, authRefusal, originRefusal])),
+      },
+      404: {
+        description: "Missing or unavailable to this caller.",
+        content: json(refusal),
+      },
+      409: {
+        description: "The request conflicts with current state.",
+        content: json(refusal),
+      },
+      429: {
+        description: "The request limit was reached.",
+        content: either(refusal, authMessageRefusal),
+      },
+      500: {
+        description: "The request failed.",
+        content: either(refusal, authRefusal),
+      },
+      502: {
+        description: "A required service failed.",
+        content: json(refusal),
+      },
+      503: {
+        description: "A required service is unavailable.",
+        content: either(refusal, authMessageRefusal),
+      },
+    },
+  });
+}
+
+export function jsonBody(
+  rule: string,
+  suggestion?: string,
+): MiddlewareHandler<RestEnv> {
+  return async (c, next) => {
+    try {
+      await c.req.json();
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+      return invalidInput(c, "body", null, rule, suggestion);
+    }
+    return next();
+  };
+}

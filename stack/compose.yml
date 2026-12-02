@@ -1,0 +1,849 @@
+# The stack every project's compose.yml is generated from.
+#
+# Only api publishes a port. anfra, cerbos and postgres sit on internal
+# networks with no route out; stack/tests/compose_security_test.py fails if
+# any of that opens. The four MB_*_IMAGE variables have no default: `mb build`
+# builds the images from one commit of the project and sets them.
+#
+# Secrets are not written here. api, jobs, serve_init and anfra get theirs from
+# their entrypoint, except Infisical internal services use mb secrets start.
+# postgres and restore_sandbox run the
+# upstream image, so their first-start passwords are passed through by name from
+# the environment compose runs in. Infisical native services use mb secrets start.
+# Other providers use reviewed host mappings for monitoring credentials.
+#
+# Needs Docker Engine 28 or newer, for the image mount cerbos reads its
+# policies from.
+
+# The upstream images `mb build` layers a project's files onto
+# (stack/project/anfra.Dockerfile and cerbos.Dockerfile). Pinned here by
+# digest; the services run the layered images from MB_ANFRA_IMAGE and
+# MB_CERBOS_IMAGE.
+x-base-images:
+  anfra: ghcr.io/holistics/anfra:0.24.0@sha256:3069516e661de41df1a0f8a60bfbd71304e93e6ad5b3edbe4f9baf93dc3e8f41
+  cerbos: ghcr.io/cerbos/cerbos:0.57.0@sha256:e5e3b150b3cb0090975605254f255164567d67e233634199fb20972e3eaff300
+
+# Every service starts from this and states its exceptions where it is defined.
+x-hardened: &hardened
+  security_opt: [no-new-privileges:true]
+  cap_drop: [ALL]
+  read_only: true
+  tmpfs: [/tmp:size=64m]
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options:
+      max-size: 10m
+      max-file: "3"
+
+services:
+  api:
+    ulimits:
+      core: 1
+    <<: *hardened
+    image: ${MB_API_IMAGE:?MB_API_IMAGE is not set; mb build sets it}
+    # The api image's own user, which has no home (apps/api/Dockerfile).
+    # Naming it here keeps a project layer from making it root.
+    user: "10001:10001"
+    networks: [edge, app, query, monitoring, report_preview]
+    ports:
+      # Loopback by default: the reverse proxy on the VM is the public door.
+      - ${MB_API_BIND:-127.0.0.1}:${MB_API_PORT:-3000}:3000
+    environment:
+      ALLOW_ANONYMOUS_ACCESS: ${ALLOW_ANONYMOUS_ACCESS:-0}
+      PUBLIC_BASE_URL:
+      # Operator-owned TCP hosts; unset allows only the postgres service.
+      DATABASE_ALLOWED_HOSTS:
+      # The reverse proxy's addresses, comma-separated, whose X-Forwarded-For
+      # the api believes. Unset, the api refuses to start in production.
+      TRUSTED_PROXIES:
+      GITHUB_REVIEW_TOKEN:
+      # Operator history anchor, never supplied by the reviewed project tree.
+      SYNC_ACTIVATION_SHA:
+      SYNC_REPOSITORY:
+      SYNC_BRANCH:
+      ANFRA_URL: http://anfra:7878
+      CERBOS_URL: http://cerbos:3592
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      # Where the api reads service-account declarations and anonymous policy,
+      # which its image holds (stack/project/api.Dockerfile).
+      PROJECT_ROOT: /project
+      # The sign-in providers' settings, none of them secrets: a provider is on
+      # when its client id and secret are both in the api's secrets, and the
+      # api refuses to start when it lacks the setting its provider needs.
+      MICROSOFT_TENANT_ID:
+      OIDC_ISSUER:
+      OIDC_PROVIDER_ID:
+      VICTORIAMETRICS_URL: ${VICTORIAMETRICS_URL:-http://victoriametrics:8428}
+      VICTORIAMETRICS_PASSWORD:
+    volumes:
+      # api's own sops age key: the host's API_AGE_KEY_FILE, mode 0400
+      # and owned by this container's user. Unset under env and infisical,
+      # an empty file the entrypoint never reads.
+      - type: bind
+        source: ${API_AGE_KEY_FILE:-/dev/null}
+        target: /run/secrets/age.key
+        read_only: true
+        bind:
+          create_host_path: false
+      # api's own machine identity: the host's API_INFISICAL_IDENTITY_FILE,
+      # two lines (client id, client secret), mode 0400 and owned by this
+      # container's user, as the age key is. A file, not an environment
+      # variable, so it is not in this file, `docker inspect` or compose config.
+      # Where it is sent is baked into the image from stack.yml. Unset under sops
+      # and env, when the entrypoint never reads it.
+      - type: bind
+        source: ${API_INFISICAL_IDENTITY_FILE:-/dev/null}
+        target: /run/secrets/infisical_identity
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      # The api image has node and nothing else to make a request with.
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/health').then((r) => r.json()).then((body) => process.exit(body.database?.ok === true ? 0 : 1)).catch(() => process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    depends_on:
+      postgres:
+        condition: service_healthy
+      cerbos:
+        condition: service_healthy
+        # Recreating Cerbos restarts the api, so its start-up probe runs again.
+        restart: true
+    deploy:
+      resources:
+        limits: { memory: 512m, cpus: "1.0" }
+
+  postgres:
+    ulimits:
+      core: 1
+    <<: *hardened
+    init: true
+    image: pgvector/pgvector:pg18@sha256:38681dc6eaf55308e2a4c6de392d131652dcfac70e1263e35cd9b5ea3fe39782
+    # Parallel warehouse queries outgrow Docker's 64 MiB default. This is
+    # charged within the existing 1 GiB container memory limit.
+    shm_size: 256m
+    # Constraint details and failed statements can contain SQL; suppress both on every start.
+    # JIT is off: with one CPU, compiling each parallel worker's code cost more than
+    # it saved on the marts' scans (docs/decisions/warehouses.md, Turn JIT off).
+    command:
+      [
+        postgres,
+        -c,
+        jit=off,
+        -c,
+        log_error_verbosity=terse,
+        -c,
+        log_min_error_statement=panic,
+        -c,
+        shared_preload_libraries=pg_stat_statements,
+        -c,
+        pg_stat_statements.track_utility=off,
+        -c,
+        autovacuum_naptime=15s,
+        -c,
+        hba_file=/docker-entrypoint-initdb.d/pg_hba.conf,
+      ]
+    networks: [app, data, warehouse]
+    # The one writable root: the upstream entrypoint starts as root, chowns
+    # the data directory and drops to the postgres user, and needs these
+    # capabilities for that; KILL lets init forward signals after the uid change.
+    read_only: false
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID, KILL]
+    environment:
+      POSTGRES_PASSWORD:
+      MIGRATOR_PASSWORD:
+      API_RW_PASSWORD:
+      AUDIT_WRITER_PASSWORD:
+      JOBS_RW_PASSWORD:
+      WAREHOUSE_PASSWORD:
+      WAREHOUSE_PUBLISHER_PASSWORD:
+      WAREHOUSE_READER_PASSWORD:
+      WAREHOUSE_DIAGNOSTICS_PASSWORD:
+      BENCHMARK_OWNER_PASSWORD:
+      BACKUP_READER_PASSWORD:
+      POSTGRES_EXPORTER_PASSWORD:
+    volumes:
+      # Postgres 18 images keep PGDATA under /var/lib/postgresql/18/docker.
+      - type: volume
+        source: pgdata
+        target: /var/lib/postgresql
+      # Long syntax so a missing init directory stops the first start rather
+      # than being created empty, which would make a server with no roles.
+      - type: bind
+        source: ./postgres/init
+        target: /docker-entrypoint-initdb.d
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      # Over TCP: during first start the entrypoint runs a socket-only server
+      # for the init scripts, which pg_isready on the socket reports as ready.
+      # The project login owns the warehouse database, so its defaults reach
+      # the replay; startup options outrank them, \connect included.
+      test:
+        - CMD-SHELL
+        - >-
+          pg_isready -h 127.0.0.1 -p 5432 -U postgres &&
+          PGOPTIONS='-c statement_timeout=0 -c lock_timeout=0
+          -c idle_in_transaction_session_timeout=0 -c transaction_timeout=0
+          -c idle_session_timeout=0
+          -c default_transaction_read_only=off'
+          psql --host=/var/run/postgresql --username=postgres --dbname=metrics_book
+          --no-psqlrc --no-password --quiet --set=ON_ERROR_STOP=1
+          --file=/docker-entrypoint-initdb.d/02_access_owner.sql
+          --file=/docker-entrypoint-initdb.d/03_sync_roles.sql
+          --file=/docker-entrypoint-initdb.d/04_publication.sql
+          && /docker-entrypoint-initdb.d/05_sender_hba.sh
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+    deploy:
+      resources:
+        limits: { memory: 1g, cpus: "1.0" }
+
+  anfra:
+    ulimits:
+      core: 1
+    <<: *hardened
+    image: ${MB_ANFRA_IMAGE:?MB_ANFRA_IMAGE is not set; mb build sets it}
+    # The anfra user of the upstream image, stated so a project layer cannot
+    # turn it back into root.
+    user: "1000:1000"
+    # anfra's own /mcp is never exposed: the api's allowlist is the one door.
+    command: [serve, --no-apps, --no-mcp, --addr, "0.0.0.0:7878"]
+    environment:
+      # Hides the causes anfra can hide; all stay in its log (docs/decisions/anfra.md).
+      ANFRA_HIDE_ERROR_CAUSES: "1"
+      ANFRA_QUERY_CACHE_ENABLED: "0"
+    # That log quotes failing queries and paths, so it may not grow without end.
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "5"
+    # warehouse reaches the local database. The gateway overlay adds remote access.
+    # The entrypoint gives anfra only its reader login from its secrets provider.
+    networks: [query, warehouse]
+    tmpfs:
+      - /tmp:size=64m
+      - /run/anfra_credentials:size=1m,uid=1000,gid=1000,mode=0700
+      # Binaries stay in the read-only image. anfra writes repository state here.
+      - /home/anfra/.anfra/repos:size=256m,uid=1000,gid=1000,mode=0700,noexec
+    volumes:
+      # anfra's own sops age key: the host's ANFRA_AGE_KEY_FILE, mode 0400
+      # and owned by this container's user. Unset under env and infisical,
+      # an empty file the entrypoint never reads.
+      - type: bind
+        source: ${ANFRA_AGE_KEY_FILE:-/dev/null}
+        target: /run/secrets/age.key
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: volume
+        source: marts
+        target: /data/marts
+        read_only: true
+      # The image links /repo/.anfra/data_sources.yml, which anfra reads on
+      # every request, to the file the worker switches here.
+      - type: volume
+        source: anfra_config
+        target: /data/anfra_config
+        read_only: true
+    healthcheck:
+      # anfra checks the server and its sidecars and exits 1 unless they answer.
+      test: [CMD, anfra, status]
+      interval: 15s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    depends_on:
+      serve_init:
+        condition: service_completed_successfully
+    deploy:
+      resources:
+        limits: { memory: 2g, cpus: "2.0" }
+
+  cerbos:
+    ulimits:
+      core: 1
+    <<: *hardened
+    image: &cerbos_image ${MB_CERBOS_IMAGE:?MB_CERBOS_IMAGE is not set; mb build sets it}
+    # The upstream image runs as root; Cerbos needs no user of its own.
+    user: "10001:10001"
+    command: [server, --config=/config/config.yaml]
+    networks: [app]
+    tmpfs: [/tmp:size=16m, /.cache:size=16m]
+    volumes:
+      - type: bind
+        source: ./cerbos/config.yaml
+        target: /config/config.yaml
+        read_only: true
+        bind:
+          create_host_path: false
+      # The upstream image declares /policies a volume. Compose keeps an
+      # anonymous volume across a recreate, so a new policy image would go on
+      # serving the old policies. An image mount is read-only and follows the
+      # image. It needs Docker Engine 28 or newer; on an older engine compose
+      # refuses to create cerbos.
+      - type: image
+        source: *cerbos_image
+        target: /policies
+        image:
+          subpath: policies
+    healthcheck:
+      test:
+        [CMD, /cerbos, healthcheck, --config=/config/config.yaml, --kind=http]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    deploy:
+      resources:
+        limits: { memory: 256m, cpus: "0.5" }
+
+  serve_init:
+    ulimits:
+      core: 1
+    <<: *hardened
+    image: ${MB_JOBS_IMAGE:?MB_JOBS_IMAGE is not set; mb build sets it}
+    # Upgrade the store before jobs depends on this command completing.
+    user: "0:0"
+    cap_add: [CHOWN, SETUID, SETGID, SETPCAP]
+    entrypoint:
+      [
+        /app/.venv/bin/python3,
+        -I,
+        -m,
+        metrics_book_runner.identity,
+        --unprivileged,
+        /usr/local/bin/with_secrets.sh,
+        serve_init,
+        --,
+      ]
+    command: [mbr, prepare-serving]
+    restart: "no"
+    networks: [data]
+    environment:
+      MARTS_URI: file:///data/marts
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    volumes:
+      # serve_init's own sops age key: the host's SERVE_INIT_AGE_KEY_FILE,
+      # mode 0400 and owned by uid 1001, the user it drops to. Unset under
+      # env and infisical, an empty file the entrypoint never reads.
+      - type: bind
+        source: ${SERVE_INIT_AGE_KEY_FILE:-/dev/null}
+        target: /run/secrets/age.key
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: volume
+        source: marts
+        target: /data/marts
+      - type: volume
+        source: anfra_config
+        target: /data/anfra_config
+    depends_on:
+      postgres:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits: { memory: 512m, cpus: "1.0" }
+
+  jobs:
+    ulimits:
+      core: 1
+    <<: *hardened
+    # Bound moving fork chains and the zombies they leave during cleanup.
+    pids_limit: 2048
+    image: ${MB_JOBS_IMAGE:?MB_JOBS_IMAGE is not set; mb build sets it}
+    # CHOWN upgrades only the pinned marts root before dropping to 1001:1000.
+    # SETPCAP establishes inheritance; both leave every later capability set.
+    user: "0:0"
+    cap_add: [CHOWN, SETUID, SETGID, KILL, SETPCAP]
+    command: [mbr, worker, --with-scheduler]
+    networks: [data, egress, monitoring_ingest, report_preview]
+    # The root is read-only: the runner writes only to /tmp, the build
+    # volume, the marts store and the data-source manifest.
+    tmpfs: [/tmp:size=512m]
+    environment:
+      MARTS_URI: file:///data/marts
+      BUILD_ARTIFACTS_URI: ${BUILD_ARTIFACTS_URI:-file:///data/build/artifacts}
+      SYNC_API_ORIGIN: ${MB_SYNC_API_ORIGIN:-}
+      SYNC_STATE_URI: file:///data/sync
+      BACKUP_URI: ${BACKUP_URI:-file:///data/backups}
+      PUBLIC_BASE_URL:
+      REPORT_PREVIEW_API_URL: http://api:3000
+      REPORT_PREVIEW_ASSETS_URI: file:///opt/preview-assets
+      BACKUP_AGE_RECIPIENT:
+      VICTORIAMETRICS_URL: ${VICTORIAMETRICS_URL:-http://victoriametrics:8428}
+      GATUS_URL: ${GATUS_URL:-http://gatus:8080}
+      GATUS_TOKEN:
+      VICTORIAMETRICS_PASSWORD:
+      ANFRA_CONFIG_URI: file:///data/anfra_config
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    volumes:
+      # jobs's own sops age key: the host's JOBS_AGE_KEY_FILE, mode 0400 and
+      # owned by uid 1001, the user it drops to. Unset under env and
+      # infisical, an empty file the entrypoint never reads.
+      - type: bind
+        source: ${JOBS_AGE_KEY_FILE:-/dev/null}
+        target: /run/secrets/age.key
+        read_only: true
+        bind:
+          create_host_path: false
+      # jobs's own machine identity: the host's JOBS_INFISICAL_IDENTITY_FILE,
+      # two lines (client id, client secret), mode 0400 and owned by uid 1001,
+      # as the age key is. A file, not an environment
+      # variable, so it is not in this file, `docker inspect` or compose config.
+      # Where it is sent is baked into the image from stack.yml. Unset under sops
+      # and env, when the entrypoint never reads it.
+      - type: bind
+        source: ${JOBS_INFISICAL_IDENTITY_FILE:-/dev/null}
+        target: /run/secrets/infisical_identity
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: volume
+        source: build
+        target: /data/build
+      - type: volume
+        source: sync_state
+        target: /data/sync
+      - type: volume
+        source: marts
+        target: /data/marts
+      - type: volume
+        source: anfra_config
+        target: /data/anfra_config
+      - type: bind
+        source: ${BACKUP_PATH:-./backups}
+        target: /data/backups
+        bind:
+          create_host_path: false
+    depends_on:
+      serve_init:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+    deploy:
+      resources:
+        # The largest share: dlt and dbt run DuckDB here. The limits add up
+        # to 7,968 MiB including the sandbox, restore, serve_init and monitoring,
+        # leaving 224 MiB of an 8 GiB VM for the OS and proxy.
+        # Compose refuses a pids_limit that differs from this one.
+        limits: { memory: 2560m, cpus: "2.0", pids: 2048 }
+
+  restore:
+    ulimits:
+      core: 1
+    <<: *hardened
+    image: ${MB_JOBS_IMAGE:?MB_JOBS_IMAGE is not set; mb build sets it}
+    # jobs writes backups as uid 1001, mode 0700. Restore reads them as that uid
+    # and runs no project code, so it never needs the shared stores' uid 1000.
+    user: "1001:1000"
+    entrypoint: [with_secrets.sh, restore, --]
+    command: [mbr, restore-worker]
+    # The queue login on data; both sandbox logins on restore_sandbox.
+    networks: [data, restore_sandbox]
+    # The sandbox's group: restore lists its read-only volume to measure it.
+    group_add: ["999"]
+    tmpfs: ["/tmp:size=32m,uid=1001,gid=1000,mode=0700"]
+    environment:
+      BACKUP_URI: ${BACKUP_URI:-file:///data/backups}
+      BACKUP_AGE_IDENTITY: ${BACKUP_AGE_IDENTITY:-}
+      RESTORE_DATABASE_URL: ${RESTORE_DATABASE_URL:-}
+      RESTORE_ADMIN_DATABASE_URL: ${RESTORE_ADMIN_DATABASE_URL:-}
+      RESTORE_REQUEST_DATABASE_URL: ${RESTORE_REQUEST_DATABASE_URL:-}
+      # The sandbox shares a disk with live Postgres; these two protect it.
+      RESTORE_SANDBOX_URI: file:///sandbox
+      RESTORE_DISK_FLOOR_BYTES: ${RESTORE_DISK_FLOOR_BYTES:-2147483648}
+      RESTORE_DATA_CEILING_BYTES: ${RESTORE_DATA_CEILING_BYTES:-8589934592}
+      RESTORE_TIMEOUT_SECONDS: ${RESTORE_TIMEOUT_SECONDS:-600}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    volumes:
+      - type: bind
+        source: ${BACKUP_PATH:-./backups}
+        target: /data/backups
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: volume
+        source: restore_pgdata
+        target: /sandbox
+        read_only: true
+    healthcheck:
+      test: [CMD, test, -f, /tmp/restore-ready]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    depends_on:
+      # Not required: an unconfigured sandbox must not stop restore starting to say
+      # so, and restore itself retries until the sandbox is up.
+      restore_sandbox:
+        condition: service_healthy
+        required: false
+      postgres:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits: { memory: 320m, cpus: "0.5" }
+
+  # The monthly restore test's own capped server. Archive SQL runs here as the
+  # non-owner restore_owner, on a network it shares with restore alone, so a
+  # forged archive reaches this server and nothing else.
+  restore_sandbox:
+    ulimits:
+      core: 1
+    <<: *hardened
+    image: pgvector/pgvector:pg18@sha256:38681dc6eaf55308e2a4c6de392d131652dcfac70e1263e35cd9b5ea3fe39782
+    user: "999:999"
+    pids_limit: 64
+    networks: [restore_sandbox]
+    tmpfs:
+      - /tmp:size=16m,uid=999,gid=999,mode=0700
+      - /var/run/postgresql:size=8m,uid=999,gid=999,mode=0775
+    # The upstream entrypoint sets the data directory to 0700 on every start, so
+    # this one initializes, then restores the 0750 that lets restore measure it.
+    entrypoint:
+      - sh
+      - -c
+      - docker-ensure-initdb.sh "$$@" && chmod 0750 "$$PGDATA" && exec postgres "$$@"
+      - --
+    # temp_file_limit is in kB. It and the server-wide settings here are out of
+    # reach of a non-superuser. Fsync stays on: it slows a filling archive.
+    # max_locks_per_transaction: docs/decisions/runner.md sizes it from cleanup.
+    command:
+      - -c
+      - autovacuum=off
+      - -c
+      - temp_file_limit=65536
+      - -c
+      - wal_level=minimal
+      - -c
+      - max_wal_senders=0
+      - -c
+      - max_wal_size=64MB
+      - -c
+      - shared_buffers=32MB
+      - -c
+      - max_connections=8
+      - -c
+      - superuser_reserved_connections=3
+      - -c
+      - max_locks_per_transaction=512
+      - -c
+      - shared_preload_libraries=pg_stat_statements
+      - -c
+      - pg_stat_statements.track_utility=off
+      - -c
+      - log_error_verbosity=terse
+      - -c
+      - log_min_error_statement=panic
+    environment:
+      POSTGRES_PASSWORD: ${RESTORE_ADMIN_PASSWORD:-}
+      RESTORE_OWNER_PASSWORD:
+      POSTGRES_INITDB_ARGS: --allow-group-access
+    volumes:
+      - type: volume
+        source: restore_pgdata
+        target: /var/lib/postgresql
+      - type: bind
+        source: ./postgres/sandbox
+        target: /docker-entrypoint-initdb.d
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: [CMD, pg_isready, -h, 127.0.0.1, -p, "5432", -U, postgres]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+    deploy:
+      resources:
+        limits: { memory: 384m, cpus: "0.5", pids: 64 }
+
+  # Six upstream images, no cAdvisor. The host unit collects container CPU and
+  # memory through Docker CLI stats. Secrets are injected on the host by name.
+  victoriametrics:
+    ulimits:
+      core: 1
+    <<: *hardened
+    profiles: [restarts_only]
+    image: victoriametrics/victoria-metrics:v1.154.1@sha256:c7884f32920dd45a9d86542a717227e63af03e060e53bbf8031e6e6fd0e1e05d
+    user: "65534:65534"
+    networks: [monitoring, monitoring_ingest]
+    command:
+      - -storageDataPath=/victoria-metrics-data/store
+      - -envflag.enable
+      - -httpAuth.username=metrics_book
+      - -storage.maxHourlySeries=10000
+      - -storage.maxDailySeries=20000
+      - -retentionPeriod=31d
+      - -promscrape.config=/config/scrape.yml
+    environment:
+      MONITORING_API_KEY:
+      httpAuth_password: ${VICTORIAMETRICS_PASSWORD:?VICTORIAMETRICS_PASSWORD is required; mb dev up writes the passwords for development}
+      snapshotAuthKey: ${VICTORIAMETRICS_ADMIN_KEY:?VICTORIAMETRICS_ADMIN_KEY is required; mb dev up writes the passwords for development}
+      forceMergeAuthKey: ${VICTORIAMETRICS_ADMIN_KEY:?VICTORIAMETRICS_ADMIN_KEY is required; mb dev up writes the passwords for development}
+      forceFlushAuthKey: ${VICTORIAMETRICS_ADMIN_KEY:?VICTORIAMETRICS_ADMIN_KEY is required; mb dev up writes the passwords for development}
+      search_resetCacheAuthKey: ${VICTORIAMETRICS_ADMIN_KEY:?VICTORIAMETRICS_ADMIN_KEY is required; mb dev up writes the passwords for development}
+      reloadAuthKey: ${VICTORIAMETRICS_ADMIN_KEY:?VICTORIAMETRICS_ADMIN_KEY is required; mb dev up writes the passwords for development}
+      pprofAuthKey: ${VICTORIAMETRICS_ADMIN_KEY:?VICTORIAMETRICS_ADMIN_KEY is required; mb dev up writes the passwords for development}
+      flagsAuthKey: ${VICTORIAMETRICS_ADMIN_KEY:?VICTORIAMETRICS_ADMIN_KEY is required; mb dev up writes the passwords for development}
+      configAuthKey: ${VICTORIAMETRICS_ADMIN_KEY:?VICTORIAMETRICS_ADMIN_KEY is required; mb dev up writes the passwords for development}
+      deleteAuthKey: ${VICTORIAMETRICS_ADMIN_KEY:?VICTORIAMETRICS_ADMIN_KEY is required; mb dev up writes the passwords for development}
+    volumes:
+      - type: volume
+        source: metrics
+        target: /victoria-metrics-data
+      - type: bind
+        source: ./monitoring/runtime/scrape.yml
+        target: /config/scrape.yml
+        read_only: true
+        bind: { create_host_path: false }
+    healthcheck:
+      test:
+        [
+          CMD,
+          /bin/sh,
+          -ec,
+          /usr/bin/wget -q -O /dev/null http://127.0.0.1:8428/health,
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    deploy:
+      resources:
+        limits: { memory: 128m, cpus: "0.5" }
+
+  vmalert:
+    ulimits:
+      core: 1
+    <<: *hardened
+    profiles: [restarts_only]
+    image: victoriametrics/vmalert:v1.154.1@sha256:aafb962b5a5713c71f0d697d629416f9cccf23aecb74f0ec5e829ddbf3f221f2
+    user: "65534:65534"
+    networks: [monitoring]
+    command:
+      - -envflag.enable
+      - -datasource.basicAuth.username=metrics_book
+      - -remoteWrite.basicAuth.username=metrics_book
+      - -remoteRead.basicAuth.username=metrics_book
+      - -rule=/config/alerts.yml
+      - -rule=/config/rules.yml
+      - -datasource.url=http://victoriametrics:8428
+      - -remoteWrite.url=http://victoriametrics:8428
+      - -remoteRead.url=http://victoriametrics:8428
+      - -notifier.url=http://alertmanager:9093
+    environment:
+      datasource_basicAuth_password: ${VICTORIAMETRICS_PASSWORD:?VICTORIAMETRICS_PASSWORD is required; mb dev up writes the passwords for development}
+      remoteWrite_basicAuth_password: ${VICTORIAMETRICS_PASSWORD:?VICTORIAMETRICS_PASSWORD is required; mb dev up writes the passwords for development}
+      remoteRead_basicAuth_password: ${VICTORIAMETRICS_PASSWORD:?VICTORIAMETRICS_PASSWORD is required; mb dev up writes the passwords for development}
+    volumes:
+      - type: bind
+        source: ./monitoring/runtime/alerts.yml
+        target: /config/alerts.yml
+        read_only: true
+        bind: { create_host_path: false }
+      - type: bind
+        source: ./monitoring/runtime/rules.yml
+        target: /config/rules.yml
+        read_only: true
+        bind: { create_host_path: false }
+    healthcheck:
+      test:
+        [
+          CMD,
+          /bin/sh,
+          -ec,
+          /usr/bin/wget -q -O /dev/null http://127.0.0.1:8880/health,
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    deploy:
+      resources:
+        limits: { memory: 48m, cpus: "0.25" }
+
+  alertmanager:
+    ulimits:
+      core: 1
+    <<: *hardened
+    profiles: [restarts_only]
+    image: prom/alertmanager:v0.34.1@sha256:e9733bafb1bdef9b00e25a21f8f99dc26a22224bf16641ad754d1649f4c3357a
+    user: "65534:65534"
+    networks: [monitoring, monitoring_egress]
+    entrypoint: [/bin/sh, /config/alertmanager-entrypoint.sh]
+    environment:
+      ALERT_RECEIVER:
+      ALERT_SMTP_PASSWORD:
+      ALERT_SLACK_WEBHOOK_URL:
+      ALERT_WEBHOOK_URL:
+    tmpfs:
+      - /tmp:size=16m
+      - /alertmanager:size=16m
+      - /run/private:size=1m,uid=65534,gid=65534,mode=0700
+    volumes:
+      - type: bind
+        source: ./monitoring/runtime/alertmanager.yml
+        target: /config/alertmanager.yml
+        read_only: true
+        bind: { create_host_path: false }
+      - type: bind
+        source: ./monitoring/runtime/alertmanager-entrypoint.sh
+        target: /config/alertmanager-entrypoint.sh
+        read_only: true
+        bind: { create_host_path: false }
+    healthcheck:
+      test:
+        [
+          CMD,
+          /bin/sh,
+          -ec,
+          /bin/wget -q -O /dev/null http://127.0.0.1:9093/-/healthy,
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    deploy:
+      resources:
+        limits: { memory: 48m, cpus: "0.25" }
+
+  node_exporter:
+    ulimits:
+      core: 1
+    <<: *hardened
+    profiles: [restarts_only]
+    image: prom/node-exporter:v1.12.1@sha256:1b4e4438faca4dd7e001dd445d161a4a2091b0fededa84093b3a8dfeae1f1be0
+    user: "65534:65534"
+    networks: [monitoring]
+    command:
+      - --collector.textfile.directory=/textfiles
+      - --collector.filesystem.mount-points-include=^(/|/data)\z
+      - --collector.filesystem.fs-types-exclude=^tmpfs\z
+    volumes:
+      - type: bind
+        source: ${MB_TEXTFILES_PATH:-./monitoring/textfiles}
+        target: /textfiles
+        read_only: true
+        bind: { create_host_path: false }
+      # An empty directory on the observed filesystem, never its root or data.
+      - type: bind
+        source: ./monitoring/filesystem
+        target: /data
+        read_only: true
+        bind: { create_host_path: false }
+    healthcheck:
+      test:
+        [
+          CMD,
+          /bin/sh,
+          -ec,
+          /bin/wget -q -O /dev/null http://127.0.0.1:9100/metrics,
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    deploy:
+      resources:
+        limits: { memory: 32m, cpus: "0.25" }
+
+  postgres_exporter:
+    ulimits:
+      core: 1
+    <<: *hardened
+    profiles: [restarts_only]
+    image: quay.io/prometheuscommunity/postgres-exporter:v0.18.0@sha256:3a9be51b73ac4f007cec8a36d824253c0607d065196072b61d8808714d7e8044
+    user: "65534:65534"
+    networks: [monitoring, app]
+    environment:
+      DATA_SOURCE_NAME:
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          CMD,
+          /bin/sh,
+          -ec,
+          /bin/wget -q -O /dev/null http://127.0.0.1:9187/metrics,
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    deploy:
+      resources:
+        limits: { memory: 32m, cpus: "0.25" }
+
+  gatus:
+    ulimits:
+      core: 1
+    <<: *hardened
+    profiles: [restarts_only]
+    image: twinproduction/gatus:v5.37.0@sha256:094eb186e55235db367e90e9d56140e5897b7044c41de23cde4cc18e6da1242e
+    user: "65534:65534"
+    networks: [monitoring, monitoring_ingest]
+    environment:
+      GATUS_CONFIG_PATH: /config/gatus.yml
+      GATUS_TOKEN:
+    volumes:
+      - type: volume
+        source: gatus
+        target: /data
+      - type: bind
+        source: ./monitoring/runtime/gatus.yml
+        target: /config/gatus.yml
+        read_only: true
+        bind: { create_host_path: false }
+    # Scratch has neither sh nor wget. VM scrapes it; up == 0 alerts in vmalert.
+    healthcheck:
+      disable: true
+    deploy:
+      resources:
+        limits: { memory: 64m, cpus: "0.5" }
+
+networks:
+  report_preview:
+    internal: true
+  edge: {}
+  egress: {}
+  # Native receivers only. No other service has this route out.
+  monitoring_egress: {}
+  app:
+    internal: true
+  query:
+    internal: true
+  data:
+    internal: true
+  # anfra and postgres only: anfra's route to a postgres warehouse.
+  warehouse:
+    internal: true
+  monitoring:
+    internal: true
+  monitoring_ingest:
+    internal: true
+  restore_sandbox:
+    internal: true
+
+volumes:
+  pgdata: {}
+  restore_pgdata: {}
+  build: {}
+  sync_state: {}
+  marts: {}
+  metrics: {}
+  gatus: {}
+  # On disk, so anfra's data-source file is still there after serve_init exits.
+  # It holds no secret: on postgres anfra takes its password from its own
+  # environment (docs/decisions/anfra.md).
+  anfra_config: {}

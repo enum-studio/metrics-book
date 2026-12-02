@@ -1,0 +1,15 @@
+# Public receiver forms. config.py selects one before mounting the native config.
+email:
+  - to: alerts@example.invalid
+    from: metrics-book@example.invalid
+    smarthost: mail.example.invalid:587
+    auth_username: metrics-book
+    auth_password_file: /run/private/email
+slack:
+  - api_url_file: /run/private/slack
+    http_config:
+      follow_redirects: false
+webhook:
+  - url_file: /run/private/webhook
+    http_config:
+      follow_redirects: false

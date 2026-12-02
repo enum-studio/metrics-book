@@ -1,0 +1,5 @@
+target/
+dbt_packages/
+node_modules/
+.venv/
+.claude/worktrees/

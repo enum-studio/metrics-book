@@ -1,0 +1,100 @@
+---
+// The Govern group page: the hero, then one row per item, each linking to its
+// own page (/govern/access/, /govern/audit/, /govern/masking/,
+// /govern/server/), and the questions that span them. The capture is the live
+// demo on sample data, as an anonymous visitor sees it. The claims behind
+// each row are on the item page it links to.
+import Closing from "../../components/Closing.astro";
+import Page from "../../components/Page.astro";
+import Faq from "../../components/product/Faq.astro";
+import ItemRows from "../../components/product/ItemRows.astro";
+import ProductHero from "../../components/product/ProductHero.astro";
+import Shot from "../../components/product/Shot.astro";
+import { LINKS } from "../../links";
+
+const title = "Govern what your agent reads | Metrics Book";
+const description =
+  "People sign in as themselves, and an agent asks as the person using it. Cerbos decides each request, and the decision is logged before an answer goes out.";
+
+const tag = `tags:
+  pii:
+    mask: <b>sha256</b>
+    aggregates: <b>count_only</b>`;
+
+const items = [
+  {
+    icon: "team",
+    title: "Access",
+    line: "Who may read each dataset, decided by Cerbos on every request from policies in git.",
+    href: LINKS.governAccess,
+  },
+  {
+    icon: "rows",
+    title: "Audit log",
+    line: "Every request, allowed or refused, on record before an answer goes out.",
+    href: LINKS.governAudit,
+  },
+  {
+    icon: "lock",
+    title: "Masking",
+    line: "Personal columns come back hashed unless a policy lets the reader see them.",
+    href: LINKS.governMasking,
+  },
+  {
+    icon: "server",
+    title: "Your server",
+    line: "The whole stack on one Linux VM, with only the API facing the internet.",
+    href: LINKS.governServer,
+  },
+] as const;
+
+const faq = [
+  {
+    q: "Does an agent hold a warehouse key?",
+    a: "No. It signs in over MCP with OAuth as the person using it, and gets what that person may see. A service account has its own key.",
+  },
+  {
+    q: "Who can change who sees what?",
+    a: "Admins, in People or with <code>mb</code>, signed in as themselves. From the CLI a change needs its own <code>access:write</code> grant, for at most one hour with no refresh.",
+  },
+  {
+    q: "Can an admin see what someone else sees?",
+    a: "In the browser only, read only, and for at most 15 minutes.",
+  },
+  {
+    q: "Can an agent change a metric from a chat?",
+    a: "No. Definitions change in git, through a pull request a person reviews. No tool, route or screen writes a metric.",
+  },
+  {
+    q: "What does someone see when they ask for a metric they may not read?",
+    a: `"No metric by that name is available to you." The <a href="${LINKS.securityModel}">security model</a> has the rest.`,
+  },
+];
+---
+
+<Page title={title} description={description} path={LINKS.govern}>
+  <ProductHero
+    eyebrow="Govern"
+    title="Governance built in, for people and their agents"
+    cta={{ label: "Start with the quickstart", href: LINKS.quickstart }}
+    link={{ label: "Read the security model", href: LINKS.securityModel }}
+  >
+    People sign in as themselves, and an agent asks as the person using it.
+    <Shot
+      slot="show"
+      shot="access"
+      eager
+      alt="The Customers dataset's Access tab in the live demo: you can read it, its domain is customers, and Customer email, tagged pii, is hashed for you."
+    />
+    <div class="card file" slot="show">
+      <p class="file-name">access/policy_tags.yml, shortened</p>
+      <pre tabindex="0" aria-label="access/policy_tags.yml, shortened" set:html={tag} />
+    </div>
+  </ProductHero>
+
+  <ItemRows id="govern" title="Hand the work to an agent and keep control" items={[...items]} />
+
+  <Faq items={faq} />
+
+  <Closing />
+</Page>

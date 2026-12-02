@@ -1,0 +1,92 @@
+import { Hono } from "hono";
+import { z } from "zod";
+import type { Context } from "hono";
+import { answer } from "../admin/routes.js";
+import type { Authenticate, Resource } from "../auth/authenticate.js";
+import { createNotifications, inboxAnswer } from "../services/alert-checks.js";
+import { describe, validate, type RestEnv } from "./validation.js";
+export function notificationRoutes(
+  authenticate: Authenticate,
+  resource: Resource,
+  notifications: ReturnType<typeof createNotifications>,
+  crossSite: (c: Context) => Response | null,
+) {
+  const routes = new Hono<RestEnv>();
+  routes.get(
+    "/me/notifications",
+    async (c, next) => {
+      c.set("principal", await authenticate(c, resource));
+      return next();
+    },
+    describe("list_notifications", inboxAnswer),
+    validate(
+      "query",
+      z.strictObject({
+        unread: z.enum(["true", "false"]).optional(),
+        cursor: z.uuid().optional(),
+      }),
+    ),
+    (c) =>
+      answer(c, async () =>
+        c.json(
+          await notifications.list(
+            c.get("principal"),
+            c.req.valid("query").unread === "true",
+            c.req.valid("query").cursor,
+            c.get("requestId"),
+          ),
+        ),
+      ),
+  );
+  routes.get(
+    "/me/notifications/count",
+    async (c, next) => {
+      c.set("principal", await authenticate(c, resource));
+      return next();
+    },
+    describe(
+      "count_notifications",
+      z.object({ unread_count: z.number().int().nonnegative() }),
+    ),
+    (c) =>
+      answer(c, async () =>
+        c.json(
+          await notifications.count(c.get("principal"), c.get("requestId")),
+        ),
+      ),
+  );
+  routes.post(
+    "/me/notifications/read",
+    async (c, next) => {
+      c.set("principal", await authenticate(c, resource));
+      return crossSite(c) ?? next();
+    },
+    describe("read_notifications", z.object({ read: z.boolean() })),
+    (c) =>
+      answer(c, async () =>
+        c.json(
+          await notifications.readAll(c.get("principal"), c.get("requestId")),
+        ),
+      ),
+  );
+  routes.post(
+    "/me/notifications/:id/read",
+    async (c, next) => {
+      c.set("principal", await authenticate(c, resource));
+      return crossSite(c) ?? next();
+    },
+    describe("read_notification", z.object({ read: z.boolean() })),
+    validate("param", z.object({ id: z.uuid() })),
+    (c) =>
+      answer(c, async () =>
+        c.json(
+          await notifications.read(
+            c.get("principal"),
+            c.req.valid("param").id,
+            c.get("requestId"),
+          ),
+        ),
+      ),
+  );
+  return routes;
+}

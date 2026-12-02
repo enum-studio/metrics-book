@@ -1,0 +1,227 @@
+---
+// Build > Standards. The standards a project carries and the checks that hold
+// a change to them, from real runs on core 0.1.0 in a project made by mb init
+// with the e-commerce template: `mb check --only semantic_rules --json` after
+// adding a metric named net_sales_yoy, and `mb conventions apply` with a good
+// and a bad conventions.yml. test_build_pages.py holds the quotes to the code.
+import CardGrid from "../../components/product/CardGrid.astro";
+import Closing from "../../components/Closing.astro";
+import Page from "../../components/Page.astro";
+import Faq from "../../components/product/Faq.astro";
+import FeatureRow from "../../components/product/FeatureRow.astro";
+import FeatureRows from "../../components/product/FeatureRows.astro";
+import Follow from "../../components/product/Follow.astro";
+import NameList from "../../components/product/NameList.astro";
+import ProductHero from "../../components/product/ProductHero.astro";
+import SecurityGrid from "../../components/product/SecurityGrid.astro";
+import SmallFeature from "../../components/product/SmallFeature.astro";
+import WorksWith from "../../components/product/WorksWith.astro";
+import { LINKS } from "../../links";
+
+const title = "Standards: the rules your agent follows | Metrics Book";
+const description =
+  "Naming, SQL, modelling and pipeline standards come with each project, and mb check holds every change to them.";
+
+const finding = `<span class="p">$</span> mb check --only semantic_rules --json
+{
+  <span class="k">"command"</span>: "check",
+  <span class="k">"ok"</span>: false,
+  <span class="k">"checks"</span>: [{
+    <span class="k">"name"</span>: "semantic_rules",
+    <span class="k">"passed"</span>: false,
+    <span class="k">"findings"</span>: [{
+      <span class="k">"file"</span>: "semantic/…/ecommerce_sales.dataset.aml",
+      <span class="k">"line"</span>: 78,
+      <span class="k">"code"</span>: "semantic_rule",
+      <span class="k">"field"</span>: "name",
+      <span class="k">"value"</span>: "net_sales_yoy",
+      <span class="k">"rule"</span>: "metric must follow the semantic naming standard",
+      <span class="k">"suggestion"</span>: "the name holds 'yoy', but a period comparison is not a metric; compare periods in the query"
+    }, <span class="p">…</span>]
+  }]
+}`;
+
+const standards: [string, string][] = [
+  ["naming.md", "any name: file, column, metric, term"],
+  ["sql.md", "dbt models and SQL"],
+  ["modeling.md", "which layer logic goes in"],
+  ["performance.md", "page speed, a query's cost"],
+  ["pipelines.md", "dlt sources"],
+  ["python.md", "Python"],
+  ["typescript.md", "TypeScript"],
+];
+
+const table = `### Standards
+
+Read the standard for the work before starting it. They are in
+\`.metrics_book/standards/\`, pinned to the core version.
+
+| Work                    | Read first                              |
+|-------------------------|-----------------------------------------|
+| any name                | \`.metrics_book/standards/naming.md\`     |
+| dbt models, SQL         | \`…/sql.md\`, \`…/modeling.md\`             |
+| page speed, query cost  | \`…/performance.md\`                      |
+| dlt sources             | \`…/pipelines.md\`                        |
+
+\`mb check\` enforces every rule it can.`;
+
+const conventions = `format: 1
+sql:
+  line_length: <b>100</b>
+models:
+  prefixes:
+    marts: <b>[fact_, dim_]</b>
+metrics:
+  required_tags: <b>[owner]</b>`;
+
+const applied = `<span class="p">$</span> mb conventions apply --dry-run --json
+{
+  <span class="k">"command"</span>: "conventions apply",
+  <span class="k">"ok"</span>: true,
+  <span class="k">"changed"</span>: [".metrics_book/conventions.md"],
+  <span class="k">"changed_rules"</span>: [
+    "metrics.required_tags",
+    "models.prefixes",
+    "sql.line_length"
+  ],
+  <span class="k">"now_failing"</span>: {
+    "metrics.required_tags": 0,
+    "models.prefixes": 0,
+    "sql.line_length": 0
+  },
+  <span class="k">"reformat_needed"</span>: 0,
+  <span class="p">…</span>
+}`;
+
+const refusal = `<span class="p">$</span> mb conventions apply --dry-run --json
+{
+  <span class="k">"command"</span>: "conventions apply",
+  <span class="k">"ok"</span>: false,
+  <span class="k">"changed"</span>: [],
+  <span class="k">"checks"</span>: [],
+  <span class="k">"refusals"</span>: [{
+    <span class="k">"code"</span>: "conventions.invalid",
+    <span class="k">"field"</span>: "conventions.yml:sql.line_length",
+    <span class="k">"value"</span>: 240,
+    <span class="k">"rule"</span>: "An integer from 60 to 200.",
+    <span class="k">"suggestion"</span>: "Use 88."
+  }]
+}`;
+
+const fixed: [string, string][] = [
+  ["names.snake_case", "names reach JSON, URLs and metric ids"],
+  ["money.decimal", "business amounts are decimal currency"],
+  ["models.contracts", "unit tests and enforced mart contracts"],
+  ["names.length", "Postgres truncates longer names"],
+  ["checks.required", "they guard security boundaries"],
+];
+
+const faq = [
+  {
+    q: "Can I change a standard?",
+    a: "The style rules, yes: line length, prefixes, suffixes and required tags, in <code>conventions.yml</code>. Rules that keep numbers right or data safe are fixed, and <code>mb conventions show --json</code> lists each with its reason.",
+  },
+  {
+    q: "What if an existing name has to stay?",
+    a: "Add an exception to <code>conventions.yml</code> with the rule, the name and the reason, such as a published report that uses it. <code>mb check --all</code> refuses an exception nothing needs any more.",
+  },
+  {
+    q: "Can a check be turned off?",
+    a: "By name only, in <code>stack.yml</code>, with the reason in the pull request. Checks that guard security boundaries cannot be turned off.",
+  },
+  {
+    q: "Does my agent need to know the standards by heart?",
+    a: "No. <code>AGENTS.md</code> names the standard to read for each kind of work, and the files sit in the project at the version it runs.",
+  },
+];
+---
+
+<Page title={title} description={description} path="/build/standards/">
+  <ProductHero
+    eyebrow="Standards"
+    title={["Written standards", "your agent follows on every change"]}
+    cta={{ label: "Read the quickstart", href: LINKS.quickstart }}
+    link={{ label: "The standards", href: LINKS.standards }}
+  >
+    Naming, SQL, modelling and pipeline standards come with each project, and mb check refuses a change that breaks
+    them.
+    <div class="term" slot="show">
+      <pre tabindex="0" aria-label="A naming finding from mb check, shortened" set:html={finding} />
+      <p><span class="tag">exit 1</span>The finding names the file, the line, the rule and what to do. Output shortened.</p>
+    </div>
+  </ProductHero>
+
+  <FeatureRows id="how" title="Every change lands the same way">
+    <Fragment slot="intro">
+      Without written rules an agent decides names, layers and tests again each session; here the checks read the
+      rules it reads.
+    </Fragment>
+    <FeatureRow id="pinned" title="Pin seven standards to your version">
+      <code>mb init</code> copies the core's standards into the project, and they change only when you upgrade.
+      <NameList slot="show" label=".metrics_book/standards/" rows={standards} />
+    </FeatureRow>
+    <FeatureRow id="read-first" title="Read the right standard first">
+      <code>AGENTS.md</code> names the standard for each kind of work, so a new model starts from the SQL standard.
+      <div class="card file" slot="show">
+        <p class="file-name">AGENTS.md, shortened</p>
+        <pre tabindex="0" aria-label="The standards table in AGENTS.md, shortened" set:html={table} />
+      </div>
+    </FeatureRow>
+    <FeatureRow id="names" title="Name metrics by what they count">
+      A money metric ends in <code>_excl_vat</code> or <code>_incl_vat</code>, a count starts with
+      <code>number_of_</code>, and a period comparison is never a metric.
+      <Fragment slot="show">
+        <Follow><code>total_net_sales_excl_vat</code> passes the naming standard; <code>net_sales_yoy</code> does not</Follow>
+        <NameList
+          label="Naming rules mb check applies"
+          rows={[
+            ["metrics.money_endings", "_excl_vat, _incl_vat"],
+            ["metrics.count_prefix", "number_of_"],
+            ["metrics.rate_suffix", "_rate"],
+            ["metrics.period_words", "ly, yoy, mom, ytd and more are refused"],
+            ["models.prefixes", "stg_, int_, then fct_ and dim_ for marts"],
+          ]}
+        />
+      </Fragment>
+    </FeatureRow>
+    <FeatureRow id="house-style" title="Set your house style in one file">
+      Put your line length, prefixes or required tags in <code>conventions.yml</code>, and mb shows what each change
+      would fail.
+      <Fragment slot="show">
+        <div class="card file">
+          <p class="file-name">conventions.yml</p>
+          <pre tabindex="0" aria-label="conventions.yml" set:html={conventions} />
+        </div>
+        <div class="term">
+          <pre tabindex="0" aria-label="mb conventions apply's answer, shortened" set:html={applied} />
+        </div>
+      </Fragment>
+    </FeatureRow>
+    <FeatureRow id="fixed" title="Keep correctness rules fixed">
+      A setting a rule does not allow is refused with a value that would pass, and rules that keep numbers right never
+      change.
+      <Fragment slot="show">
+        <div class="term">
+          <pre tabindex="0" aria-label="A refused conventions.yml" set:html={refusal} />
+          <p><span class="tag">exit 1</span>Nothing is written.</p>
+        </div>
+        <NameList label="Fixed rules, with their reasons, shortened" rows={fixed} />
+      </Fragment>
+    </FeatureRow>
+  </FeatureRows>
+
+  <CardGrid id="more" columns={4}>
+    <SmallFeature icon="book" title="Keep standards in the project">Standards sit in the project, not on a wiki.</SmallFeature>
+    <SmallFeature icon="check" title="Enforce every rule mb can"><code>mb check</code> enforces every rule it can.</SmallFeature>
+    <SmallFeature icon="code" title="Format with one command"><code>mb fmt</code> formats the SQL, the Python and the rest.</SmallFeature>
+    <SmallFeature icon="branch" title="Change the style in review">A new house style is a pull request like any other.</SmallFeature>
+  </CardGrid>
+
+  <WorksWith items={["dbt Core", "dlt", "anfra", "Claude Code", "Codex", "Cursor"]} />
+
+  <SecurityGrid />
+
+  <Faq items={faq} />
+
+  <Closing />
+</Page>

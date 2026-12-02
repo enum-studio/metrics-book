@@ -1,0 +1,232 @@
+# Who may do what: the default access policies
+
+**Every default rule allows, every "unless" is a `none` inside an allowing
+condition, and Cerbos evaluates strictly, so a condition that errors refuses.**
+The policies and their tests have one source,
+`apps/cli/src/metrics_book/assets/project/access/`. `mb init` copies it into a
+new project's `access/`, and the project owns the copy from then on.
+`apps/cli/scripts/sync_assets.py` keeps `examples/ecommerce/access/policies/`
+and `tests/` equal to it, and `test_assets.py` fails while they differ. `mb
+check` compiles and tests a project's copy (`cerbos_compile`,
+`apps/cli/src/metrics_book/checks/cerbos.py`).
+
+Found 2026-10-26 with Cerbos 0.57.0. Holds until the next Cerbos bump; the
+policy tests and `apps/cli/tests/check/test_cerbos_check.py` check it.
+
+## The roles
+
+| role | may |
+|---|---|
+| `viewer` | `describe` and `query` a dataset in a declared domain that is not restricted |
+| `<domain>_viewer` | `describe` and `query` every dataset in its declared domain, restricted or not, and `open` that domain |
+| any role | `view` a report whose `audience` is a list naming one of its roles; `open` a domain that is not restricted |
+| `ops_reader` | `ops` `read` |
+| `admin` | every action the kinds name, on every resource, and `open` every domain |
+
+**A dataset is decided by its declared domain.** Since phase 2 of access by
+domain (Martin, 29 November 2026), Cerbos reads three attributes the build
+baked into the api image, never a tag. `mb build` writes each dataset's one
+`domain:` tag into `catalog/datasets.json` with its domain's `restricted` flag
+from `access/domains.yml`, and the project's jobs image writes
+`catalog/model_domains.json`, the declared domains and their flags. The api
+reads both once at start and sends:
+
+- `R.attr.domain`, the dataset's domain, a string;
+- `R.attr.restricted`, that domain's flag, a boolean;
+- `R.attr.declared`, true when `access/domains.yml` declares the domain.
+
+`open_reader` gives `viewer` a dataset when `declared` is true and `restricted`
+is false. `domain_reader` gives `<domain>_viewer` every dataset whose
+`declared` is true and whose `domain` names its domain. Each rule checks
+presence and type first, under strict evaluation. So a restricted domain is
+closed to `viewer` and to every other domain's viewer, alone or together.
+
+**A dataset without a declared domain is admin's alone.** The api sends it
+with `declared: false`, and a report whose audience is missing, null, empty, a
+string or a map is admin's alone too. The api refuses to start when a dataset
+names a domain `model_domains.json` does not declare, when a dataset's flag
+differs from the declared one, or when either file is missing or does not
+parse. `mb check` refuses a misspelt or undeclared domain first
+(`domains.undeclared`, with the closest declared name), so a lookalike never
+reaches the image.
+
+**The substring rule is retired.** `viewer` used to read any tagged dataset
+unless a tag held `sensitiv` or `restricted`, or a character outside printable
+ASCII. That rule, `sensitivity:restricted` and the build's copy of the rule
+for the catalog's "who may see" text are gone. `mb check`, the api build and
+the api start refuse a `sensitivity:` tag (`access.sensitivity_tag_retired`) and
+suggest a restricted domain, since older policies closed on it and current ones
+ignore it. The match on a domain is exact: `finance.payroll_viewer`,
+`finance_payroll_viewer` and a label give `finance_viewer`'s datasets to no
+one, and a nested metric domain (`domain:finance.payroll` on a metric) grants
+nothing.
+
+**A domain is opened by its own viewers.** The `domain` resource
+(`access/policies/domain.yaml`) has one action, `open`: admin opens every
+domain, `<name>_viewer` opens its own, and any principal opens a domain that
+is not restricted. Phase 3 asks it for models. `domain.yaml` is where a
+project widens who opens a domain; keep `dataset_readers.yaml` in step, since
+a dataset in the domain is read through it.
+
+**A project's older copy keeps the old rules.** The project owns its copy of
+the policies, so a project from before phase 2 keeps reader rules that ignore
+`restricted`. `mb check` refuses a restricted domain such a copy cannot
+enforce (`domains.policies_outdated`). `mb access policies sync` writes the
+core's policies and their tests over the project's copy, all or none, and
+keeps files the core does not ship; read its `--dry-run` diff first, since a
+project's own edits to a shipped file are replaced.
+
+**A label never reaches Cerbos, and never opens or closes a dataset.** A label
+is a `label:<name>` tag, the name spelt as `labels.yml` declares it
+(`docs/decisions/labels.md`). The api leaves every label out of the `tags` it
+sends to Cerbos, in the authorizer itself, so no service can pass one through.
+`catalog/datasets.json` leaves them out at `mb build`, and the api's loader
+leaves them out again. No shipped rule reads a tag, so `label:restricted`
+closes nothing and `label:sales` gives `sales_viewer` nothing. A malformed
+spelling such as `label:Restricted` is not a label: it stays in `tags` for a
+project's own rules, and `mb check` refuses it. `labels_security_test.ts`
+(api) and `labels_security_test.py` (CLI) hold each case. A team that wants a
+grouping to decide access declares a domain.
+
+## Why the rules are written this way
+
+- **Strict evaluation, in the server and in every test run.** Without it, a
+  `none` whose expression errors counts as satisfied: with the list check
+  loosened to `type(R.attr.tags) != map`, `viewer` read a dataset whose tags were
+  a string. `stack/cerbos/config.yaml` sets `engine.strictEvaluation: true`
+  (Cerbos refuses a misspelt key there and does not start), and the check
+  passes `--strict-evaluation`. A suite option cannot turn it off: the check
+  refuses every suite option but `now`. `stack/tests/compose_security_test.py`
+  fails if the config loses it.
+- **Every condition checks an attribute's type (`type(...) == bool`) before it
+  reads it.** Both reader rules check presence (`has()`) too, so a `declared`
+  or `restricted` that is a string, or a `domain` that is a list or empty,
+  opens nothing. Under strict
+  evaluation an error in one rule refuses that action to everyone the rule
+  could match, even someone another rule allows: with the guard taken out of
+  `domain_reader`, whose parent role is `*`, `admin` lost `describe` and `query`
+  on an untagged dataset. The suite's admin cases fail when a guard is missing.
+- **The suite holds the shapes the guards exist for.** Null, string and map
+  tags, and the same for audiences. A missing guard that would let someone in
+  fails a test lenient too; the other missing guards fail strict, where the
+  error refuses admin. Tags in the fixtures are quoted: Cerbos's YAML reads an
+  unquoted `domain:sales` inside a flow mapping as a map.
+- **Reading is written once.** `open_reader` and `domain_reader` are derived
+  roles; `describe` and `query` go to either.
+- **A domain needs no policy.** `domain_reader` matches any role named
+  `<domain>_viewer` against the declared `domain`, so a new domain is an entry
+  in `access/domains.yml`, a `domain:` tag in AML and a database role
+  assignment managed through People or `mb access`.
+- **Admin's actions are listed, not `*`.** An action the api adds, or
+  misspells, is refused to everyone until a policy names it; the suite asks
+  `delete` of every kind and expects a refusal.
+
+## The check
+
+`cerbos_compile` runs when a project's `access/`, its
+`.metrics_book/stack/cerbos/config.yaml`, its `compose.yml` or a file that
+changes how compose resolves it (below) changes. It runs
+the image `x-base-images.cerbos` pins, and refuses one without `@sha256:`. It
+mounts `access/policies` and `access/tests` read-only under one folder and
+compiles that folder (`--tests` is deprecated in 0.57.0), with no network, no
+capabilities and a read-only root. It refuses an `access/` folder that is a
+symlink, and fails when Cerbos ran no test (`testsCount` in the JSON output),
+since a missing suite would otherwise pass, or skipped one (a suite or a test
+with `skip: true`).
+Inside the eval image, `cerbos_compile` instead uses the fixed Cerbos binary when both it and the hash manifest are root-owned and unwritable, and the binary matches the manifest; otherwise it uses Docker.
+
+The check refuses anything that is not what the core ships, so a project
+cannot pass it while the server it ships behaves differently:
+
+- **Files among the tests.** Cerbos compiles any file under the folder that is
+  not a suite or in `testdata/` as a policy, but the image ships
+  `access/policies/` alone. So every file in `access/tests/` outside
+  `testdata/` must end in `_test.yaml`, `_test.yml` or `_test.json`, in lower
+  case, and is never a symlink. A fix kept anywhere else would pass while the
+  image ships the hole.
+- **Suite options.** A suite or test that sets `defaultPolicyVersion`,
+  `globals`, `lenientScopeSearch` or `strictEvaluation` changes what the tests
+  evaluate, and the server never sees it. Only `now` is allowed. A suite that
+  repeats a key is refused too: tools disagree on which copy wins.
+- **Everything shipped must be compiled.** `cerbos.Dockerfile` copies all of
+  `access/policies/` into the image, but Cerbos skips `testdata/`, hidden
+  folders and hidden files when it compiles. So every file under
+  `access/policies/` must be a visible `.yaml`, `.yml` or `.json` file, in no
+  hidden folder and no `testdata/` folder, and not a symlink. Anything else is
+  refused, naming it: an allow-all policy kept there would be served and never
+  tested.
+- **The Cerbos server: `compose.yml` is exactly what mb generates.** A project's
+  `compose.yml`, parsed, must equal the core's compose file as `mb init` writes
+  it for the project: every service, `include`, `networks`, `volumes` and `x-*`
+  key. And `.metrics_book/stack/cerbos/config.yaml` must equal the shipped file
+  byte for byte. A project changes either only through `stack.yml` or an `mb
+  upgrade`. The reason is that the policies `mb check` tests must be the ones the
+  deployed Cerbos serves, and compose can change that from outside the cerbos
+  service: an `include` that merges an `entrypoint` into it, another service that
+  takes the `cerbos` alias, the api's `CERBOS_URL` pointed elsewhere. Comparing
+  only the cerbos service left all of those open, so the whole file is compared.
+  This is a constraint on projects, and it follows the file's own header and the
+  spec ("generated from the core's, at the pinned version"). Beside it, the check
+  refuses any compose override or shadow file (`compose.override.y(a)ml`,
+  `docker-compose.override.y(a)ml`, `compose.yaml`, `docker-compose.y(a)ml`),
+  whatever it names. A `.env` at the project root can add files to compose
+  (`COMPOSE_FILE`), and compose's dotenv grammar is not line-based, so the check
+  does not read it: it refuses a `.env`, or any `.env.*` but `.env.example`,
+  that git tracks, whatever it holds. A project never commits one; its
+  `.gitignore` ignores them, and an operator's own `.env` is not part of a PR.
+  Outside a git work tree it refuses any `.env` present, since nothing tells
+  committed from local. `compose.yml`, `.env` and the Cerbos config must not be
+  symlinks. Each refusal says what differs and that mb writes the file. These
+  files, and any `.env*` at the root, trigger the check when they change.
+
+A project path with a comma works: the mount is quoted as docker's CSV syntax
+allows.
+
+## Domains
+
+Martin approved access by domain on 29 November 2026
+([spec](../specs/2026-11-29-access-by-domain.md)). A project declares its
+domains in `access/domains.yml`, each with a required `owner` and a
+`restricted` flag that defaults to false. `mb check` refuses an undeclared
+domain, a dataset with no domain, a metric outside its dataset's domain, a
+dataset that exposes another domain's restricted model, a `_groups.yml` that
+`mb domains sync` would change, a retired `sensitivity:` tag and policies too
+old to enforce a restricted domain. `mb domains` lists and shows them.
+
+**Phase 2 decides datasets by domain** (the rules above). The build stops
+when a dataset exposes a model whose restricted domains include one other
+than its own (`domains.restricted_exposed`), so even a skipped `mb check`
+cannot serve a restricted model's data to another domain's readers. A
+reverse ETL field is restricted when its dataset's domain is restricted.
+Models and syncs reading a mart are decided in phases 3 and 4.
+
+**Raw table keys are lowercase.** `model_domains.json` keys a raw table by its
+lowercased id, the way the runner matches warehouse tables. Phase 3's api
+lowercases a raw table id before it looks the table up. A missed lookup
+hides the table, which fails closed but hides it from its own readers too.
+
+**The template restricts nothing.** The e-commerce template declares its nine
+dataset domains, none restricted, so the demo's anonymous visitor and every
+`viewer` read what they read under the retired rule, and `marketing_viewer`
+reads the marketing domain's datasets alone. `template-views_security_test.ts`
+proves both on the example project, on the real Cerbos. A domain is not a
+label: a label names a topic and never decides access.
+
+## A project's own roles
+
+People's provider-bound assignments live in Postgres and change through
+People or `mb access`. `access/assignments.yml` is refused, not a seed file.
+Service-account declarations remain in `access/service_accounts.yml`.
+The required `access_admin_guard` check reserves `admin/manage_access` for
+exactly `admin`, so the database's counted last admin can still administer
+access. It rejects conditional, wildcard and policy-overlay alternatives
+it cannot prove safe. Other admin actions may be delegated explicitly.
+
+Cerbos allows one resource policy per kind and version: a second
+`resource: dataset` file fails to compile ("duplicate definition of
+resource.dataset.vdefault"). A project adds a role by adding a rule to its
+copy of these files, or a derived role they import, with a test beside the
+others. They are not among the files mb manages (`managed_files` in
+`metrics_book/init`), so a later change to the defaults reaches an existing
+project only when someone applies it there, with `mb access policies sync`
+and its `--dry-run` diff.

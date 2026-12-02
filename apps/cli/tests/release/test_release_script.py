@@ -1,0 +1,429 @@
+import gzip
+import hashlib
+import importlib.util
+import io
+import json
+import subprocess
+import sys
+import tarfile
+from pathlib import Path
+
+import pytest
+
+SCRIPT = Path(__file__).resolve().parents[2] / "scripts/release.py"
+SPEC = importlib.util.spec_from_file_location("release", SCRIPT)
+assert SPEC and SPEC.loader
+release = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(release)
+SOURCES = (
+    "apps/cli/pyproject.toml",
+    "apps/cli/src/metrics_book/__init__.py",
+    "stack/runner/pyproject.toml",
+    "apps/api/package.json",
+    "examples/ecommerce/stack.yml",
+)
+
+
+class RecordingRunner:
+    def __init__(self, previous="", old_format=1, ancestor=True):
+        self.previous, self.old_format, self.ancestor = previous, old_format, ancestor
+        self.calls = []
+
+    def __call__(self, argv, cwd, *, env=None):
+        self.calls.append((argv, cwd, env))
+        if argv[1] == "describe":
+            if not self.previous:
+                raise subprocess.CalledProcessError(128, argv)
+            return self.previous
+        if argv[1] == "show":
+            return f"FORMAT = {self.old_format}\n"
+        if argv[1] == "merge-base" and not self.ancestor:
+            raise subprocess.CalledProcessError(1, argv)
+        if argv[1] == "log":
+            return "2026-11-01T00:00:00Z"
+        if argv[0] == "gh":
+            return (Path(__file__).parent / "fixtures/pull_requests.json").read_text()
+        return ""
+
+
+def checkout(root, version="1.2.3"):
+    for path in SOURCES:
+        content = f'version = "{version}"\n'
+        if path.endswith("package.json"):
+            content = json.dumps({"version": version}) + "\n"
+        elif path.endswith("stack.yml"):
+            content = f"core: {version}\n"
+        elif path.endswith("__init__.py"):
+            content = f'__version__ = "{version}"\n'
+        write(root, path, content)
+    write(root, release.FORMAT_FILE, "FORMAT = 1\n")
+    write(
+        root,
+        release.CHANGELOG,
+        "# Changes\n\n## Unreleased: next\n\nPending.\n\n"
+        "## 1.2.3 (2026-10-01)\n\nOld.\n",
+    )
+    write(root, release.MIGRATIONS, "")
+    write(root, release.DOCS_VERSIONS, "[]\n")
+    return root
+
+
+def write(root, path, content):
+    file = root / path
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text(content)
+
+
+def snapshot(root):
+    return {
+        str(p.relative_to(root)): p.read_bytes() for p in root.rglob("*") if p.is_file()
+    }
+
+
+@pytest.mark.parametrize("dry_run", [False, True])
+def test_no_unreleased_writes_nothing(tmp_path, capsys, dry_run):
+    root = checkout(tmp_path)
+    write(root, release.CHANGELOG, "# Changes\n")
+    before = snapshot(root)
+    assert (
+        release.main(
+            ["prepare", "2.0.0"] + (["--dry-run"] if dry_run else []),
+            root=root,
+            run=RecordingRunner(),
+        )
+        == 1
+    )
+    assert json.loads(capsys.readouterr().out) == dict(
+        ok=False,
+        code=release.NO_UNRELEASED_ENTRY,
+        field=release.CHANGELOG,
+        value=None,
+        rule="An Unreleased heading is required.",
+        suggestion="Add ## Unreleased.",
+    )
+    assert snapshot(root) == before
+
+
+@pytest.mark.parametrize(
+    "command,value",
+    [("prepare", "v2.0.0"), ("check-tag", "2.0.0"), ("prepare", "2.0.0\n")],
+)
+def test_invalid_version(tmp_path, command, value, capsys):
+    assert (
+        release.main([command, value], root=checkout(tmp_path), run=RecordingRunner())
+        == 1
+    )
+    assert json.loads(capsys.readouterr().out)["code"] == release.VERSION_INVALID
+
+
+@pytest.mark.parametrize("dry_run", [False, True])
+def test_prepare(tmp_path, dry_run):
+    root, runner = checkout(tmp_path), RecordingRunner()
+    before = snapshot(root)
+    prs = json.loads(
+        (Path(__file__).parent / "fixtures/pull_requests.json").read_text()
+    )
+    result = release.prepare(
+        root, "2.0.0", prs, "2026-11-03", run=runner, dry_run=dry_run
+    )
+    entry = (
+        "## 2.0.0 (2026-11-03)\n\nProject format 1. "
+        "To upgrade: `mb upgrade 2.0.0`.\n\n"
+        "- New ([#9](https://example.com/9))\n- Old ([#2](https://example.com/2))\n"
+    )
+    assert result["entry"] == entry
+    assert set(result["changed"]) == {*SOURCES, release.CHANGELOG}
+    if dry_run:
+        assert snapshot(root) == before and runner.calls == []
+    else:
+        assert [call[0] for call in runner.calls] == [
+            ["pnpm", "--filter", "@metrics-book/api", "openapi"],
+            ["pnpm", "--filter", "@metrics-book/web", "gen:api"],
+            ["uv", "lock"],
+            ["uv", "run", "python", "apps/cli/scripts/sync_assets.py"],
+        ]
+        assert all(call[1] == root for call in runner.calls)
+        assert all("2.0.0" in (root / path).read_text() for path in SOURCES)
+        assert (
+            (root / release.CHANGELOG).read_text()
+            == "# Changes\n\n## Unreleased\n\nNothing yet.\n\n"
+            + entry
+            + "\n## 1.2.3 (2026-10-01)\n\nOld.\n"
+        )
+
+
+@pytest.mark.parametrize("previous,expected", [("v1.2.3", [9]), ("", [9, 2])])
+def test_prepare_discovers_prs(tmp_path, capsys, previous, expected):
+    runner = RecordingRunner(previous)
+    assert (
+        release.main(
+            ["prepare", "2.0.0", "--dry-run"], root=checkout(tmp_path), run=runner
+        )
+        == 0
+    )
+    result = json.loads(capsys.readouterr().out)
+    assert (
+        result["ok"] and result["command"] == "prepare" and result["version"] == "2.0.0"
+    )
+    assert [p["number"] for p in result["pull_requests"]] == expected
+    assert result["entry"].startswith(
+        f"## 2.0.0 ({release.datetime.now(release.UTC).date()})"
+    )
+    assert runner.calls[0][0] == [
+        "gh",
+        "pr",
+        "list",
+        "--state",
+        "merged",
+        "--base",
+        "main",
+        "--limit",
+        "1000",
+        "--json",
+        "number,title,url,mergedAt",
+    ]
+    assert runner.calls[1][0][-1] == "HEAD"
+
+
+@pytest.mark.parametrize("path", SOURCES)
+def test_tag_version_mismatch(tmp_path, path):
+    root = checkout(tmp_path)
+    write(root, path, (root / path).read_text().replace("1.2.3", "1.2.2"))
+    with pytest.raises(release.RefusedError) as error:
+        release.check_tag(root, "v1.2.3", run=RecordingRunner())
+    assert error.value.result["code"] == release.VERSION_MISMATCH
+    assert error.value.result["field"] == path
+
+
+@pytest.mark.parametrize("path", SOURCES)
+def test_verify_refuses_mismatched_version_before_proofs(tmp_path, capsys, path):
+    root, runner = checkout(tmp_path), RecordingRunner()
+    write(root, path, (root / path).read_text().replace("1.2.3", "1.2.2"))
+    assert release.main(["verify", "1.2.3"], root=root, run=runner) == 1
+    result = json.loads(capsys.readouterr().out)
+    assert result["code"] == release.VERSION_MISMATCH
+    assert result["field"] == path
+    assert runner.calls == []
+
+
+@pytest.mark.parametrize(
+    "previous,old,ancestor,version,migration,code",
+    [
+        ("", 1, True, "1.2.3", "", None),
+        ("v1.2.2", 1, True, "1.2.3", "", None),
+        ("", 1, False, "1.2.3", "", release.NOT_ON_MAIN),
+        ("v1.2.2", 0, True, "1.2.3", "from_format=0", release.FORMAT_NEEDS_MAJOR),
+        ("v1.2.2", 0, True, "2.0.0", "", release.FORMAT_NEEDS_MIGRATION),
+        ("v1.2.2", 0, True, "2.0.0", "from_format=0", None),
+    ],
+)
+def test_tag_rules(tmp_path, previous, old, ancestor, version, migration, code):
+    root, runner = checkout(tmp_path, version), RecordingRunner(previous, old, ancestor)
+    write(root, release.CHANGELOG, f"## {version} (2026-11-03)\n\nNotes.\n")
+    write(root, release.MIGRATIONS, migration)
+    if code:
+        with pytest.raises(release.RefusedError) as error:
+            release.check_tag(root, f"v{version}", run=runner)
+        assert error.value.result["code"] == code
+    else:
+        assert release.check_tag(root, f"v{version}", run=runner)["ok"]
+    assert (
+        ["git", "merge-base", "--is-ancestor", "HEAD", "origin/main"],
+        root,
+        None,
+    ) in runner.calls
+    if previous and ancestor:
+        git_calls = [call for call in runner.calls if call[0][0] == "git"]
+        assert git_calls[-2][0][-1] == "HEAD^"
+    assert all("pytest" not in argv for argv, _, _ in runner.calls)
+
+
+@pytest.mark.parametrize("dry_run", [False, True])
+def test_verify_runs_heavy_proofs_locally(tmp_path, capsys, monkeypatch, dry_run):
+    runner = RecordingRunner()
+    if dry_run:
+        monkeypatch.syspath_prepend(str(SCRIPT.parent))
+        import release_dry_run
+
+        monkeypatch.setattr(release_dry_run, "run", runner)
+        release_dry_run.verify_heavy_proofs(tmp_path)
+    else:
+        checkout(tmp_path, "2.0.0")
+        assert release.main(["verify", "2.0.0"], root=tmp_path, run=runner) == 0
+        assert json.loads(capsys.readouterr().out)["command"] == "verify"
+    ((argv, directory, environment), (e2e, _, e2e_environment)) = runner.calls
+    assert argv[:4] == ["uv", "run", "--frozen", "mb"]
+    assert argv[4:] == ["check", "--all", "--json"]
+    assert e2e[:4] == ["uv", "run", "--frozen", "pytest"]
+    assert e2e[4:] == ["stack/e2e", "-q", "-n", "4", "--dist", "loadgroup"]
+    assert directory == tmp_path
+    program = "import os; print(os.environ.get('MB_TEST_ROTATION', 'absent'))"
+    assert [
+        subprocess.check_output(
+            [sys.executable, "-c", program], env=e, text=True
+        ).strip()
+        for e in (environment, e2e_environment)
+    ] == ["all", "all"]
+    assert environment["MB_WARNING_SWEEP"] == "full"
+    assert e2e_environment["MB_WARNING_SWEEP"] == "full"
+    assert environment["MB_E2E_UPGRADES"] == "full"
+
+
+@pytest.mark.parametrize("failure", [1, 2])
+def test_release_stops_at_the_first_failed_step(tmp_path, failure):
+    calls = []
+
+    def failed(argv, cwd, *, env=None):
+        calls.append(argv)
+        if len(calls) >= failure:
+            raise subprocess.CalledProcessError(1, argv)
+        return ""
+
+    with pytest.raises(subprocess.CalledProcessError):
+        release.verify_heavy_proofs(tmp_path, run=failed)
+    assert len(calls) == failure
+
+
+@pytest.mark.parametrize("command", ["check-tag", "notes"])
+def test_missing_changelog_entry(tmp_path, command):
+    root = checkout(tmp_path, "2.0.0")
+    with pytest.raises(release.RefusedError) as error:
+        release.check_tag(
+            root, "v2.0.0", run=RecordingRunner()
+        ) if command == "check-tag" else release.notes(root, "2.0.0")
+    assert error.value.result["code"] == release.CHANGELOG_MISSING
+
+
+def test_notes_and_pr_file(tmp_path, capsys):
+    root = checkout(tmp_path)
+    file = Path(__file__).parent / "fixtures/pull_requests.json"
+    assert (
+        release.main(
+            ["prepare", "2.0.0", "--pull-requests", str(file), "--date", "2026-11-03"],
+            root=root,
+            run=RecordingRunner(),
+        )
+        == 0
+    )
+    capsys.readouterr()
+    out = root / "notes.md"
+    assert release.main(["notes", "2.0.0", "--out", str(out)], root=root) == 0
+    assert out.read_text() == release.notes(root, "2.0.0")
+    assert (
+        out.read_text().startswith("Project format 1.") and "##" not in out.read_text()
+    )
+
+
+def test_docs_archive(tmp_path):
+    root, runner = checkout(tmp_path), RecordingRunner()
+    write(root, "apps/docs/dist/index.html", "Docs")
+    write(root, "apps/docs/dist/z/a.txt", "A")
+    write(root, "apps/docs/dist/z.txt", "Z")
+    (root / "apps/docs/dist/link").symlink_to("index.html")
+    (root / "apps/docs/dist/hard").hardlink_to(root / "apps/docs/dist/index.html")
+    result = release.docs_archive(root, "1.2.3", root / "out", run=runner)
+    data = Path(result["path"]).read_bytes()
+    (root / "apps/docs/dist/index.html").touch()
+    assert release.docs_archive(root, "1.2.3", root / "out", run=runner) == result
+    assert Path(result["path"]).read_bytes() == data
+    assert (
+        result["bytes"] == len(data)
+        and result["sha256"] == hashlib.sha256(data).hexdigest()
+    )
+    assert int.from_bytes(data[4:8], "little") == 0
+    with tarfile.open(fileobj=io.BytesIO(gzip.decompress(data))) as archive:
+        assert archive.getnames() == ["hard", "index.html", "z", "z.txt", "z/a.txt"]
+        assert all(
+            m.mtime == m.uid == m.gid == 0 and not (m.issym() or m.islnk())
+            for m in archive
+        )
+    assert runner.calls == 2 * [
+        (
+            ["pnpm", "--filter", "@metrics-book/docs", "build"],
+            root,
+            {"MB_DOCS_SITE": "1", "MB_DOCS_BASE": "/docs/1.2.3"},
+        )
+    ]
+
+
+def test_docs_missing_and_entry(tmp_path):
+    root = checkout(tmp_path)
+    with pytest.raises(release.RefusedError) as error:
+        release.docs_archive(root, "1.2.3", root / "out", run=RecordingRunner())
+    assert error.value.result["code"] == release.DOCS_BUILD_MISSING
+    release.docs_entry(root, "1.2.3", "a" * 64, "https://example.com/docs.tar.gz")
+    text = (root / release.DOCS_VERSIONS).read_text()
+    assert (
+        text
+        == json.dumps(
+            [
+                dict(
+                    version="1.2.3",
+                    url="https://example.com/docs.tar.gz",
+                    sha256="a" * 64,
+                )
+            ],
+            indent=2,
+        )
+        + "\n"
+    )
+    with pytest.raises(release.RefusedError) as error:
+        release.docs_entry(root, "1.2.3", "b" * 64, "url")
+    assert error.value.result["code"] == release.DUPLICATE_DOCS_ENTRY
+    assert (root / release.DOCS_VERSIONS).read_text() == text
+    (root / release.DOCS_VERSIONS).unlink()
+    with pytest.raises(release.RefusedError) as error:
+        release.docs_entry(root, "1.2.3", "a" * 64, "url")
+    assert error.value.result["field"] == release.DOCS_VERSIONS
+
+
+def test_usage(tmp_path, capsys):
+    assert release.main(["prepare"], root=tmp_path) == 2
+    assert json.loads(capsys.readouterr().out)["ok"] is False
+
+
+def test_prepare_preflights_every_source(tmp_path):
+    root = checkout(tmp_path)
+    write(root, SOURCES[-1], "format: 1\n")
+    before = snapshot(root)
+    with pytest.raises(release.RefusedError):
+        release.prepare(root, "2.0.0", [], "2026-11-03", run=RecordingRunner())
+    assert snapshot(root) == before
+
+
+def test_tool_failure_is_a_json_refusal(tmp_path, capsys):
+    def failed(argv, cwd, *, env=None):
+        raise subprocess.CalledProcessError(7, argv, output="tool diagnostics")
+
+    assert (
+        release.main(
+            ["docs-archive", "1.2.3", "--out", str(tmp_path / "out")],
+            root=tmp_path,
+            run=failed,
+        )
+        == 1
+    )
+    assert json.loads(capsys.readouterr().out) == dict(
+        ok=False,
+        code="release.tool_failed",
+        field="command",
+        value=dict(
+            argv=["pnpm", "--filter", "@metrics-book/docs", "build"], exit_code=7
+        ),
+        rule="Release tools must exit 0.",
+        suggestion="Fix the tool failure and rerun the release command.",
+    )
+
+
+def test_io_failure_is_a_json_refusal(tmp_path, capsys):
+    root = checkout(tmp_path)
+    out = root / "missing/notes.md"
+    assert release.main(["notes", "1.2.3", "--out", str(out)], root=root) == 1
+    assert json.loads(capsys.readouterr().out) == dict(
+        ok=False,
+        code="release.io_failed",
+        field=str(out),
+        value=2,
+        rule="Release files must be readable and writable.",
+        suggestion="Fix the file path or permissions and rerun the release command.",
+    )

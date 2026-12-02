@@ -1,0 +1,30 @@
+---
+// A planned month next to the month an agent gets stuck in a loop, for each option.
+import { runaway } from "../lib/costs";
+
+const usd = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
+---
+
+<table>
+  <thead>
+    <tr>
+      <th>Option</th>
+      <th>Planned month</th>
+      <th>Month with a stuck loop</th>
+    </tr>
+  </thead>
+  <tbody>
+    {
+      runaway.planned.options.map((o) => {
+        const stuck = runaway.stuck.options.find((x) => x.name === o.name);
+        return (
+          <tr>
+            <td>{o.name}</td>
+            <td>{usd(o.monthly_usd)}</td>
+            <td>{stuck ? usd(stuck.monthly_usd) : ""}</td>
+          </tr>
+        );
+      })
+    }
+  </tbody>
+</table>
