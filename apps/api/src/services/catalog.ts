@@ -132,24 +132,37 @@ const RELATED_LIMIT = 50;
 /** Most candidates an ambiguous_name refusal lists. */
 const CANDIDATES = 10;
 
-/** Every statement that reads catalog_node holds VISIBLE (catalog_security_test.ts checks it). */
-export const CATALOG_STATEMENTS = {
-  // $1 allowed datasets, $3 the name, $4 'metric' or 'term'. An exact id wins
-  // over a name or alias, which may match several visible nodes.
-  find: `select id, kind, layer, name, label, description, attrs, dataset, template
+/** find's test that a node's id is the name itself, which ranks it first. */
+const exactFirst = (id: string, name: string) =>
+  `(${id} = ${name} or ${id} = $4 || ':' || ${name} or ($4 = 'term' and ${id} = 'dimension:' || ${name}))`;
+
+/** find's statement for the name in `name`: a parameter or a column. */
+const findOne = (name: string) =>
+  `select id, kind, layer, name, label, description, attrs, dataset, template
       from catalog_node
      where ((datasets && $1::text[] or (kind = 'term' and datasets = '{}') or id like 'template:%') and (kind not in ('metric', 'dataset', 'relationship') or dataset = any($1::text[]) or id like 'template:%'))
        and not (kind = 'report' and id <> all($2::text[]))
        and (kind = $4 or ($4 = 'term' and kind = 'dimension' and attrs @> '{"term": true}'::jsonb))
-       and (id = $3 or id = $4 || ':' || $3 or ($4 = 'term' and id = 'dimension:' || $3)
-            or lower(name) = lower($3)
+       and (${exactFirst("id", name)}
+            or lower(name) = lower(${name})
             or exists (
               select 1 from jsonb_array_elements_text(
                 case when jsonb_typeof(attrs->'aliases') = 'array' then attrs->'aliases' else '[]'::jsonb end
-              ) as alias where lower(alias) = lower($3)))
-     order by (id = $3 or id = $4 || ':' || $3
-               or ($4 = 'term' and id = 'dimension:' || $3)) desc, id
-     limit 12`,
+              ) as alias where lower(alias) = lower(${name})))
+     order by ${exactFirst("id", name)} desc, id
+     limit 12`;
+
+/** Every statement that reads catalog_node holds VISIBLE (catalog_security_test.ts checks it). */
+export const CATALOG_STATEMENTS = {
+  // $1 allowed datasets, $3 the name, $4 'metric' or 'term'. An exact id wins
+  // over a name or alias, which may match several visible nodes.
+  find: findOne("$3"),
+  // find for each of $3's names in one statement, each row with the name it
+  // answers (`asked`), in find's own order within each name.
+  findMany: `select q.asked, n.*
+      from unnest($3::text[]) with ordinality as q(asked, pos)
+      cross join lateral (${findOne("q.asked")}) n
+     order by q.pos, ${exactFirst("n.id", "q.asked")} desc, n.id`,
   byId: `select id, kind, layer, name, label, description, attrs, dataset, template
       from catalog_node
      where ((datasets && $1::text[] or (kind = 'term' and datasets = '{}') or id like 'template:%') and (kind not in ('metric', 'dataset', 'relationship') or dataset = any($1::text[]) or id like 'template:%'))
@@ -170,6 +183,23 @@ export const CATALOG_STATEMENTS = {
        and not (kind = 'report' and id <> all($2::text[]))
      order by n.id
      limit $7`,
+  // neighbours of one node $3 for several lanes in one statement: lane i reads
+  // children when $4[i], over edge type $5[i] and kind $6[i], at most $7[i]
+  // nodes, as neighbours does. Each row names its lane, from 1.
+  neighbourLanes: `select l.lane, n.*
+      from unnest($4::boolean[], $5::text[], $6::text[], $7::int[]) with ordinality
+           as l(children, edge_type, node_kind, most, lane)
+      cross join lateral (
+        select n.id, n.kind, n.layer, n.name, n.label, n.description, n.attrs, n.dataset, n.template
+          from catalog_edge e
+          join catalog_node n on n.id = case when l.children then e.child_id else e.parent_id end
+         where (case when l.children then e.parent_id else e.child_id end) = $3
+           and e.edge_type = l.edge_type and kind = l.node_kind
+           and ((datasets && $1::text[] or (kind = 'term' and datasets = '{}') or id like 'template:%') and (kind not in ('metric', 'dataset', 'relationship') or dataset = any($1::text[]) or id like 'template:%'))
+           and not (kind = 'report' and id <> all($2::text[]))
+         order by n.id
+         limit l.most) n
+     order by l.lane, n.id`,
   // $3 a dataset, $4 a kind, $5 limit. A metric belongs to one dataset; a model
   // or dimension is listed in every dataset that reads it.
   ofDataset: `select id, kind, layer, name, label, description, attrs, dataset, template
@@ -718,6 +748,32 @@ function catalogService(
     };
   }
 
+  /**
+   * neighbours of one node for several lanes in one statement, each lane's
+   * nodes in its place: [children, edge type, kind, limit].
+   */
+  const neighbourLanes = async (
+    db: Queryable,
+    allowed: CatalogVisibility,
+    id: string,
+    lanes: readonly (readonly [boolean, string, string, number])[],
+  ) => {
+    const { rows } = await db.query<NodeRow & { lane: string }>(
+      CATALOG_STATEMENTS.neighbourLanes,
+      [
+        ...allowed,
+        id,
+        lanes.map(([children]) => children),
+        lanes.map(([, edge]) => edge),
+        lanes.map(([, , kind]) => kind),
+        lanes.map(([, , , limit]) => limit),
+      ],
+    );
+    const answer = lanes.map((): NodeRow[] => []);
+    for (const { lane, ...row } of rows) answer[Number(lane) - 1]?.push(row);
+    return answer;
+  };
+
   /** The one visible node a name means, or why there is not exactly one. */
   async function resolve(
     db: Queryable,
@@ -730,6 +786,36 @@ function catalogService(
       name,
       kind,
     ]);
+    return picked(rows, name, kind);
+  }
+
+  /** resolve for many names in one statement, by name. */
+  async function resolveMany(
+    db: Queryable,
+    allowed: CatalogVisibility,
+    names: readonly string[],
+    kind: "metric" | "term",
+  ): Promise<Map<string, { row: NodeRow } | { candidates: NodeRow[] }>> {
+    const asked = [...new Set(names)];
+    const found = new Map(asked.map((name): [string, NodeRow[]] => [name, []]));
+    if (asked.length > 0) {
+      const { rows } = await db.query<NodeRow & { asked: string }>(
+        CATALOG_STATEMENTS.findMany,
+        [...allowed, asked, kind],
+      );
+      for (const { asked: name, ...row } of rows) found.get(name)?.push(row);
+    }
+    return new Map(
+      [...found].map(([name, rows]) => [name, picked(rows, name, kind)]),
+    );
+  }
+
+  /** find's rows for one name as resolve answers them. */
+  function picked(
+    rows: NodeRow[],
+    name: string,
+    kind: "metric" | "term",
+  ): { row: NodeRow } | { candidates: NodeRow[] } {
     const exact = rows.find(
       (row) =>
         row.id === name ||
@@ -764,12 +850,20 @@ function catalogService(
           null,
       ) ?? own;
     const edges: MetricEdges["edges"] = [];
-    // One after another: a connection runs one statement at a time.
-    for (const edge of treeAttrs.parse(attrs).tree) {
+    const tree = treeAttrs.parse(attrs).tree;
+    const keyOf = (metric: string) => `${homeOf(metric)}.${metric}`;
+    // Every child of every edge in one statement.
+    const resolved = await resolveMany(
+      db,
+      allowed,
+      tree.flatMap((edge) => edge.children.map(({ metric }) => keyOf(metric))),
+      "metric",
+    );
+    for (const edge of tree) {
       const children: MetricEdgeTerm[] = [];
       for (const child of edge.children) {
-        const key = `${homeOf(child.metric)}.${child.metric}`;
-        const found = await resolve(db, allowed, key, "metric");
+        const key = keyOf(child.metric);
+        const found = resolved.get(key) ?? { candidates: [] };
         const term =
           "row" in found && found.row.id === `metric:${key}`
             ? found.row
@@ -1049,31 +1143,25 @@ function catalogService(
             if (!("row" in found)) return unresolved(found, "metric", fallback);
             const { row } = found;
             const attrs = metricNodeAttrs.parse(row.attrs);
-            // One after another: a connection runs one statement at a time.
-            const terms = await related(
-              db,
-              allowed,
-              row.id,
-              true,
-              ["related"],
-              ["term"],
-            );
-            const dimensions = await related(
-              db,
-              allowed,
-              row.id,
-              false,
-              ["uses"],
-              ["dimension"],
-            );
-            const reports = await related(
-              db,
-              allowed,
-              row.id,
-              true,
-              ["uses"],
-              ["report"],
-            );
+            // One after another: a connection runs one statement at a time,
+            // so reads that need nothing from each other share a statement.
+            const [
+              terms = [],
+              dimensions = [],
+              reports = [],
+              builtFrom = [],
+              usedBy = [],
+              mentions = [],
+              mentionedBy = [],
+            ] = await neighbourLanes(db, allowed, row.id, [
+              [true, "related", "term", RELATED_LIMIT],
+              [false, "uses", "dimension", RELATED_LIMIT],
+              [true, "uses", "report", RELATED_LIMIT],
+              [false, "built_from", "metric", RELATED_LIMIT + 1],
+              [true, "built_from", "metric", RELATED_LIMIT + 1],
+              [false, "mentions", "metric", RELATED_LIMIT + 1],
+              [true, "mentions", "metric", RELATED_LIMIT + 1],
+            ]);
             const summary = await lineageSummary(db, allowed, row.id);
             const served = await servedRun(db);
             const stamp = await catalogSync(db);
@@ -1089,16 +1177,7 @@ function catalogService(
                 (dimension) => nodeAttrs.parse(dimension.attrs).term,
               ),
             ].sort((a, b) => a.id.localeCompare(b.id));
-            const metricAnchors = async (reverse: boolean, edge: string) => {
-              const nodes = await related(
-                db,
-                allowed,
-                row.id,
-                reverse,
-                [edge],
-                ["metric"],
-                RELATED_LIMIT + 1,
-              );
+            const metricAnchors = (nodes: NodeRow[]) => {
               return {
                 anchors: nodes
                   .slice(0, RELATED_LIMIT)
@@ -1125,30 +1204,42 @@ function catalogService(
               principal,
               generated?.technical_owner,
             );
-            // Resolve references under the same visibility as the metric itself.
-            const visibleKey = async (key: string) =>
-              "row" in (await resolve(db, allowed, key, "metric"));
+            // Resolve references under the same visibility as the metric
+            // itself, all the documentation names in one statement.
             let position = generated?.where_it_sits ?? null;
+            const childKey = (child: { dataset?: string; metric: string }) =>
+              child.dataset ? `${child.dataset}.${child.metric}` : child.metric;
+            const moveKey = (move: { dataset: string; metric: string }) =>
+              `${move.dataset}.${move.metric}`;
+            const named = await resolveMany(
+              db,
+              allowed,
+              [
+                ...(position === null
+                  ? []
+                  : [
+                      ...position.children.map(childKey),
+                      ...position.siblings,
+                      ...(position.parent === null ? [] : [position.parent]),
+                    ]),
+                ...(generated?.moves_with ?? []).map(moveKey),
+              ],
+              "metric",
+            );
+            const visible = (key: string) => {
+              const found = named.get(key);
+              return found !== undefined && "row" in found;
+            };
             if (position !== null) {
-              const children = [];
-              for (const child of position.children)
-                if (
-                  await visibleKey(
-                    child.dataset
-                      ? `${child.dataset}.${child.metric}`
-                      : child.metric,
-                  )
-                )
-                  children.push(child);
-              const siblings = [];
-              for (const sibling of position.siblings)
-                if (await visibleKey(sibling)) siblings.push(sibling);
+              const children = position.children.filter((child) =>
+                visible(childKey(child)),
+              );
+              const siblings = position.siblings.filter(visible);
               position =
                 children.length === position.children.length
                   ? {
                       parent:
-                        position.parent !== null &&
-                        (await visibleKey(position.parent))
+                        position.parent !== null && visible(position.parent)
                           ? position.parent
                           : null,
                       siblings,
@@ -1179,15 +1270,15 @@ function catalogService(
             let pagesNamed: number | undefined;
             if (deps.pages !== undefined && row.dataset !== null) {
               try {
-                const named = await pagesNaming(
+                const naming = await pagesNaming(
                   { pages: deps.pages, authorizer, catalog: deps.catalog },
                   principal,
                   row.dataset,
                   row.name,
                 );
-                pagesNamed = named.length;
+                pagesNamed = naming.length;
                 explainedIn = {
-                  guides: named.flatMap(({ path, title, kind }) =>
+                  guides: naming.flatMap(({ path, title, kind }) =>
                     kind === "guide" ? [{ path, title }] : [],
                   ),
                   // An area the book hides from this reader is not named.
@@ -1195,11 +1286,17 @@ function catalogService(
                     deps.pages.areas,
                     row.attrs,
                     async (refs) => {
-                      let seen = 0;
-                      for (const ref of refs)
-                        if (await visibleKey(`${ref.dataset}.${ref.metric}`))
-                          seen += 1;
-                      return seen;
+                      const keys = refs.map(moveKey);
+                      const found = await resolveMany(
+                        db,
+                        allowed,
+                        keys,
+                        "metric",
+                      );
+                      return keys.filter((key) => {
+                        const one = found.get(key);
+                        return one !== undefined && "row" in one;
+                      }).length;
                     },
                   ),
                 };
@@ -1207,18 +1304,9 @@ function catalogService(
                 throw unavailable(cause);
               }
             }
-            const moves = [];
-            for (const move of generated?.moves_with ?? [])
-              if (
-                "row" in
-                (await resolve(
-                  db,
-                  allowed,
-                  `${move.dataset}.${move.metric}`,
-                  "metric",
-                ))
-              )
-                moves.push({ ...move, reason: text(move.reason, row.id) });
+            const moves = (generated?.moves_with ?? [])
+              .filter((move) => visible(moveKey(move)))
+              .map((move) => ({ ...move, reason: text(move.reason, row.id) }));
             // Public demo documentation may name a seeded example person. Ordinary
             // assignments and account profile fields stay behind the owner service.
             const demoOwner =
@@ -1300,10 +1388,10 @@ function catalogService(
               who_may_see: generated?.who_may_see ?? null,
               where_it_sits: position,
               moves_with: moves,
-              built_from: await metricAnchors(false, "built_from"),
-              used_by: await metricAnchors(true, "built_from"),
-              mentions: await metricAnchors(false, "mentions"),
-              mentioned_by: await metricAnchors(true, "mentions"),
+              built_from: metricAnchors(builtFrom),
+              used_by: metricAnchors(usedBy),
+              mentions: metricAnchors(mentions),
+              mentioned_by: metricAnchors(mentionedBy),
               id: row.id,
               name: row.name,
               label: row.label,

@@ -13,7 +13,9 @@ import {
 import { cerbosUrl, roleUrl } from "../../test/database.js";
 import { createAuditLog } from "../audit/audit-log.js";
 import { datasetAnswer, metricAnswer, termAnswer } from "./catalog-shapes.js";
-import { createCatalogService } from "./catalog.js";
+import { loadDatasetCatalog } from "../access/catalog.js";
+import { writeProjectCatalog } from "../../test/project-catalog.js";
+import { createCatalogService, type ReadPool } from "./catalog.js";
 import { servedRun } from "./freshness.js";
 import { ServiceError } from "./query.js";
 
@@ -101,6 +103,87 @@ const auditRows = async (id: string) =>
   ).rows as Record<string, unknown>[];
 
 describe("getMetric", () => {
+  it("resolves every metric its documentation names in one statement, however many", async () => {
+    const key = (id: string) => id.split(".").at(-1) ?? "";
+    const [own, revenue, margin] = [
+      key(fixture.id.netSales),
+      key(fixture.id.projectRevenue),
+      key(fixture.id.margin),
+    ];
+    const read = async (named: boolean) => {
+      writeProjectCatalog(fixture.project, {
+        datasets: [fixture.sales, fixture.eu, fixture.finance].map(
+          (dataset) => ({
+            name: dataset,
+            tags: [
+              dataset === fixture.finance ? "domain:finance" : "domain:sales",
+            ],
+            template: "ecommerce@1",
+          }),
+        ),
+        metrics: {
+          [own]: {
+            dataset: fixture.sales,
+            who_may_see: "People with the sales_viewer role",
+            documentation: {},
+            where_it_sits: named
+              ? {
+                  parent: revenue,
+                  siblings: [revenue, margin],
+                  children: [{ metric: revenue, sign: 1 }],
+                }
+              : null,
+            moves_with: (named ? [revenue, margin] : []).map((metric) => ({
+              metric,
+              dataset: metric === margin ? fixture.finance : fixture.sales,
+              label: metric,
+              importance: "critical",
+              direction: "same way",
+              reason: "They move together.",
+            })),
+          },
+        },
+      });
+      const statements: string[] = [];
+      const pool: ReadPool = {
+        async connect() {
+          const client = await fixture.pool.connect();
+          return {
+            query: (text: string, values?: unknown[]) => {
+              statements.push(text);
+              return client.query(text, values);
+            },
+            release: (error?: Error) => {
+              client.release(error);
+            },
+          };
+        },
+      };
+      const answer = await createCatalogService({
+        commit: "0000000000000000000000000000000000000000",
+        reports: reportsFor(),
+        pool,
+        authorizer: allowing(fixture.sales),
+        catalog: loadDatasetCatalog(fixture.project),
+        audit: createAuditLog(auditPool, accessPool),
+      }).getMetric(caller(), { name: fixture.ask.netSales });
+      return { answer, statements };
+    };
+    const plain = await read(false);
+    const named = await read(true);
+    // Six names, of which the finance margin is hidden from this reader.
+    expect(named.answer.where_it_sits).toEqual({
+      parent: revenue,
+      siblings: [revenue],
+      children: [{ metric: revenue, sign: 1 }],
+    });
+    expect((named.answer.moves_with ?? []).map(({ metric }) => metric)).toEqual(
+      [revenue],
+    );
+    // One statement more for all six, where each name was one of its own.
+    expect(named.statements.length).toBe(plain.statements.length + 1);
+  });
+
   it("marks each relation list truncated only after visible neighbours exceed 50", async () => {
     await fixture.db.query(
       `with made as (

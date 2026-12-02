@@ -53,6 +53,8 @@ import {
   VISIBLE_METRICS,
   VISIBLE_FIELDS,
   VISIBLE_MODELS,
+  METRIC_TEXT_PARTS,
+  METRIC_TEXT_STATEMENT,
 } from "./metric-text.js";
 import { z } from "zod";
 import { warmAnfraFixture } from "../../test/anfra-fixture.js";
@@ -1704,6 +1706,7 @@ describe("the visibility predicate", () => {
       visibleMetrics: VISIBLE_METRICS,
       visibleFields: VISIBLE_FIELDS,
       visibleModels: VISIBLE_MODELS,
+      metricText: METRIC_TEXT_STATEMENT,
       sources: SOURCES_STATEMENT,
       tree: TREE_STATEMENT,
       treeModels: TREE_MODELS_STATEMENT,
@@ -1718,6 +1721,30 @@ describe("the visibility predicate", () => {
         );
       }
     }
+  });
+
+  it("guards each part of metricText's statement, and only its two lookup parts go without", () => {
+    const { all, edges, ...guarded } = METRIC_TEXT_PARTS;
+    expect(guarded).toEqual({
+      metrics: VISIBLE_METRICS,
+      fields: VISIBLE_FIELDS,
+      models: VISIBLE_MODELS,
+    });
+    // Lookup data only: every node name and the uses and contains edges.
+    expect(all).toBe(
+      "select id, name, kind from catalog_node where kind in ('metric', 'dataset', 'model', 'dbt_model', 'raw_table', 'source', 'resource', 'dimension', 'dbt_column', 'raw_column')",
+    );
+    expect(edges).toBe(
+      "select child_id, parent_id from catalog_edge where edge_type in ('uses', 'contains')",
+    );
+    // The statement is its parts and nothing else.
+    let rest = METRIC_TEXT_STATEMENT;
+    for (const [name, part] of Object.entries(METRIC_TEXT_PARTS))
+      rest = rest.replace(
+        `(select coalesce(json_agg(r), '[]'::json) from (${part}) r) as "${name}"`,
+        "",
+      );
+    expect(rest.replace(/[\s,]/g, "")).toBe("select");
   });
 });
 
