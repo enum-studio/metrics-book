@@ -65,22 +65,15 @@ except where the row says otherwise; the marks stay their owners'.
 |---|---|---|---|---|
 | `dbt.svg` | dbt | the orange mark path of [`etc/dbt-core.svg`](https://github.com/dbt-labs/dbt/blob/3b5cec6cc6acdebe7ab9c2f2f2119e3aa368abeb/etc/dbt-core.svg) in dbt Labs' repository, lettering left out | dbt Labs' trademark; repository Apache-2.0 | [dbt brand guidelines](https://www.getdbt.com/brand-guidelines), read 2 December 2026: "All dbt logos can be shown in either black or white logotype." Shown in one colour, the ink. |
 | `anfra.svg` | anfra | the symbol of [`docs/images/logo-wordmark-light.svg`](https://github.com/holistics/anfra/blob/aece3b23cc639de046117bf1a2ab0babffd176c6/docs/images/logo-wordmark-light.svg) in Holistics' anfra repository, lettering left out | Holistics' trademark; repository Apache-2.0 | No brand page found. Kept in its own colours (`#AD6BFF`, `#8A51D4`); the symbol is the same in the light and dark wordmarks. |
+| `dlt.svg` | dlt | the four cyan letter paths "dlt" of dltHub's own site icon, [`https://dlthub.com/images/dlthub-logo-box.svg`](https://dlthub.com/images/dlthub-logo-box.svg) (the `rel="icon"` of dlthub.com), read 2 December 2026; the square, the "Hub" letters and the dot are left out and the viewBox cropped to the "dlt" letters, every path unchanged | dltHub's trademark; dlt is Apache-2.0, which grants no trademark licence. dltHub publishes no brand page or logo terms (`/brand` is a 404; `/terms` has none), so the mark is shown only to name dlt | none published. Shown in one colour, the ink. |
 
 ## Left as text
 
 Names the site shows with no logo, because no official SVG was found in a
 pinned public source, or the owner withdrew it from Simple Icons:
 
-- dlt: its one vector logo, dltHub's (Simple Icons `dlthub`, from dlt's own
-  docs), is the lettering "dltHub", which repeats the name and cannot be read
-  at 24 px. Its repository's `docs/website/static/img/logo.svg` is the
-  Docusaurus default, not dlt's.
-- Cerbos: its repository's only vector, the Safari pinned-tab mask
-  `docs/supplemental-ui/favicon/safari-pinned-tab.svg`, is a plain outline
-  that reads as a filled circle at 24 px; its logo is a PNG
-  (`docs/supplemental-ui/logo.png`), and Cerbos is not in Simple Icons.
-- Codex (OpenAI): OpenAI's marks are not in Simple Icons and Codex's
-  repository ships no logo file.
+- Cerbos: its logo (a dog in a yellow tile, `cerbos.dev/assets/features-benefits-use-cases/ai-security/v2/cerbos-logo.svg`) is official, but its trademark guidelines (https://cerbos.dev/trademark-guidelines, read 2 December 2026) say "You may use the word marks, but not the logos, to truthfully describe the relationship between your software and ours ... If you wish to use our logos, please contact us to discuss license terms." No logo is vendored until Cerbos agrees; the first-letter tile stays.
+- Codex (OpenAI): Codex has no mark of its own in a public source: openai/codex ships no logo file, and developers.openai.com/codex and openai.com/codex show only OpenAI's Blossom and wordmark. The OpenAI brand page (https://openai.com/brand, read 2 December 2026) says to use the logo only under OpenAI's marks usage terms, not "without permission", and forbids altering it; the Blossom is OpenAI's mark, not Codex's. The first-letter tile stays.
 - Freshdesk, Pipedrive, Salesforce, Slack, Workable, Mux, Microsoft Bing,
   Amazon Kinesis, Athena and Redshift, Microsoft Fabric, SQL Server and
   Synapse, Dremio, MotherDuck, Lance, LanceDB and Weaviate: not in Simple
