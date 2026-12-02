@@ -10,6 +10,7 @@ import {
 import { createContext, useContext } from "react";
 import { api, ApiError, failed, read } from "../api/client";
 import type { operations } from "../api/schema";
+import { rendererPagePath } from "./data";
 import type { FilterSearch } from "./filters";
 import type { PageViewer } from "./viewer";
 
@@ -194,6 +195,7 @@ export const pageReadQuery = (
   filters: FilterSearch,
   parameter: string | null,
   viewer: PageViewer | null,
+  caller: "interactive" | "renderer" = "interactive",
 ) =>
   queryOptions({
     queryKey: readKey(path, filters, parameter, viewer),
@@ -206,6 +208,11 @@ export const pageReadQuery = (
       const body = await read(
         api.POST("/api/v1/pages/{path}/read", {
           params: { path: { path } },
+          // The export credential checks the same literal separators as the router.
+          ...(caller === "renderer" && {
+            pathSerializer: (template: string) =>
+              template.replace("{path}", rendererPagePath(path)),
+          }),
           body: {
             ...(Object.keys(filters).length > 0 && { filters: { ...filters } }),
             ...(parameter !== null && { parameter }),
@@ -284,7 +291,7 @@ export type BlockRead = { read: ReadRef; block: string };
 /** A block's parts: the block, and the prefix its parts share, such as `tile:0`. */
 export type PartSource = BlockRead & { name: string };
 
-/** The read the open page's blocks take their data from; none for exports and previews. */
+/** The read the open page's blocks take their data from: the page's, Present's or the preview's. */
 export const PageReadContext = createContext<
   ReturnType<typeof pageReadQuery> | undefined
 >(undefined);
@@ -293,8 +300,7 @@ export const BlockIdContext = createContext<string | undefined>(undefined);
 
 /**
  * Where this block's data comes from: undefined where there is no page read
- * (an export, a preview, a block outside a page), so the block reads on its
- * own; null while the read has not started; otherwise the read's current
+ * (a block outside a page), so the block reads on its own; null while the read has not started; otherwise the read's current
  * generation and this block's id. Re-renders only when the generation does.
  */
 export function useBlockRead(): BlockRead | null | undefined {

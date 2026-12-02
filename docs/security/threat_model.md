@@ -3059,6 +3059,11 @@ the route in `apps/api/src/rest/pages.ts`.
   (`ANONYMOUS_ANSWER_BYTES`), its last line included. When the next line
   would pass it, the read stops the remaining queries and ends with one
   `demo_result_too_large` line and no done line.
+- **An export renderer reads its own page only.** The page export bearer
+  reaches this route for its own page alone, with its own filters and entity,
+  and its queries keep the bounds of its block queries: its datasets, its
+  filters and its pinned periods ("Page PDF and PowerPoint export render
+  credentials"). A query outside them is refused for its parts before it runs.
 - **Accepted: the plan shows the page's queries.** `"plan": true` and
   `mb pages plan` show each planned query's dataset, priority, the blocks it
   serves and its AQL. That is the page's datasets, metrics, date fields and
@@ -7767,6 +7772,12 @@ It also admits `GET /api/v1/alerts` for the alerts block. The datasets of the
 alert rules a page names join its declared datasets, and an alerts answer naming
 any other dataset is aborted with `preview_dataset_undeclared` before the
 browser sees it. Cerbos and audit still decide the read in the API.
+The page's own read, `POST /api/v1/pages/<that page>/read`, is admitted with
+its path matched literally and a body of only filters and an entity. Its
+lines do not name their datasets, so the runner first asks the same body
+for its plan, which runs no query, and aborts the read with
+`preview_dataset_undeclared` unless every planned dataset is declared; the
+read's answers then add their result IDs to that render's.
 Report hosts, assets and report reads are refused in page mode. Shell,
 preferences, administration and traversal stay blocked. Queries still require declared
 datasets; result IDs must come from that render. Account, network, identities
@@ -8410,6 +8421,27 @@ exports enforce that rule scope at the API. The existing dead proxy, disabled
 DNS, fixed asset pins, no redirects, and uid 1002 child with a deadline and bounded
 output remain in place. Native browser compromise retains the documented jobs-network risk;
 this change does not claim a new network sandbox.
+
+The bearer's allowlist (`exportReadPath`) gains one POST, its own page read
+(`POST /api/v1/pages/<the export's page>/read`, spec
+`docs/specs/2026-12-02-page-query-planner.md`, D5), so an export draws from
+one planned, merged read as the live page does. The path is matched
+literally, as the page's GET is: another page, another method, a suffix and
+an encoded or traversal spelling are refused before any service runs. The
+body must hold exactly the export's filters and at most its own entity, so
+the read cannot ask for other filter values. The read runs as the export's
+principal and keeps a block query's bounds (`exportScoped` in
+`apps/api/src/services/page-read-export.ts`): it plans only the blocks the
+export's format draws, at its pinned reference date; a planned query on a
+dataset outside the grant, or one without the export's dimension and entity
+filters, is refused for its parts and never runs; every other query gets the
+export's pinned periods as conditions, as `POST /api/v1/query` adds them.
+Each query is then decided, audited, masked and stored with the export's id
+like any query. `POST /api/v1/query` stays on the allowlist: the plan leaves
+some blocks to their own queries (trend tabs past the first, a table keyed
+to records) and interactions still use it. This stops being right if the
+read gained a body field that could reach data the export's own blocks
+cannot.
 
 ### Guarded delivery of declared actions
 

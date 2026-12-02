@@ -1,16 +1,23 @@
-import { useEffect, useRef, useState, type ComponentProps } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentProps,
+} from "react";
 import { queryOptions, useQuery } from "@tanstack/react-query";
 import { api, read } from "../api/client";
 import { Refused } from "../admin/ui";
 import { BLOCKS } from "./blocks";
 import { PageContent } from "./content";
 import type { Page } from "./data";
-import { exportSections } from "./export-formats";
+import { placedSections } from "./export-formats";
 import type { FilterSearch, PageFilters } from "./filters";
 import type { Theme } from "../shell/theme";
 
+/** Present's steps: a section each, or a block each on a phone, each block keeping its place in the page's file. */
 export function presentationSteps(page: Page, phone: boolean) {
-  const sections = exportSections(page, "present");
+  const sections = placedSections(page, "present");
   return phone
     ? sections.flatMap((section) =>
         section.blocks.map((block) => ({ ...section, blocks: [block] })),
@@ -177,6 +184,17 @@ function Presentation({
     };
   }, [current, steps.length, changeStep, leave]);
   const section = steps[current - 1];
+  // The step's blocks keep their place in the page, which names them in the
+  // page's one read, so stepping draws from the same read.
+  const only = useMemo(
+    () =>
+      new Set(
+        section?.blocks.map(
+          ({ index }) => `${String(section.index)}.${String(index)}`,
+        ),
+      ),
+    [section],
+  );
   return (
     <div
       ref={frame}
@@ -186,7 +204,8 @@ function Presentation({
     >
       <div className="min-h-0 flex-1 overflow-auto">
         <PageContent
-          page={{ ...page, sections: section === undefined ? [] : [section] }}
+          page={page}
+          only={only}
           blocks={BLOCKS}
           filters={filters}
           theme={theme}

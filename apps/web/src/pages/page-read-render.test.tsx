@@ -3,6 +3,7 @@ import { act } from "react";
 import { treeQuery, type Tree } from "../api/catalog";
 import { afterEach, expect, it, vi } from "vitest";
 import { pageQuery, type Page } from "./data";
+import { presentQuery } from "./present";
 import { close, openAt, PAGE } from "./test-open";
 
 const served = vi.hoisted(() => ({
@@ -321,4 +322,53 @@ it("shows a guide block's own refusal on its figures, not a plan mismatch", asyn
     mismatch.mock.calls.filter((call) => String(call[0]).includes("disagree")),
   ).toEqual([]);
   mismatch.mockRestore();
+});
+
+it("draws Present's step from the page's one read, each block by its place in the page", async () => {
+  const sections: Page["sections"] = [
+    {
+      blocks: [
+        { kpi_tiles: { metrics: [SALES] } },
+        { prose: { text: "Not presented.", exports: ["markdown"] } },
+      ],
+    },
+    {
+      blocks: [
+        { prose: { text: "Not presented either.", exports: ["markdown"] } },
+        { notice: { metric: ORDERS, text: "Orders so far: {value}." } },
+      ],
+    },
+  ];
+  vi.stubGlobal("matchMedia", () => ({ matches: false }));
+  const page = await openPage({
+    at: "/pages/sales/overview?export=present&step=2",
+    page: { exports: ["present", "markdown"], sections },
+    seed: (client) => {
+      // The export decision has answered; the read is the only data request.
+      client.setQueryData(
+        presentQuery(
+          { ...PAGE, exports: ["present", "markdown"], sections },
+          {},
+          "light",
+        ).queryKey,
+        { format: "present", page: PAGE.path },
+      );
+    },
+  });
+  await vi.waitFor(() => {
+    expect(page.requests).toHaveLength(1);
+  });
+  // The second step is the second section; its notice keeps its place, 1.1.
+  await page.write(
+    line({ block: "0.0", part: "tile:0:current", answer: answer(1200) }) +
+      line({ block: "0.0", part: "tile:0:comparison", answer: answer(1000) }) +
+      line({ block: "1.1", part: "notice:current", answer: answer(42) }) +
+      line({ done: true, queries: 2, timings: [] }),
+  );
+  await vi.waitFor(() => {
+    expect(notice()?.textContent).toBe("Orders so far: 42.");
+  });
+  expect(tile()).toBeUndefined();
+  expect(page.requests).toEqual([{ path: READ, body: {} }]);
+  vi.unstubAllGlobals();
 });

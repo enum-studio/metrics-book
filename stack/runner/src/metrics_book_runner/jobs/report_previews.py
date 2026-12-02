@@ -405,8 +405,11 @@ class BrowserRequests:
         datasets: tuple[str, ...] = (),
         kind: str = "report",
         alert_rules: tuple[str, ...] | None = None,
+        page: str = "",
     ) -> None:
         self.kind = kind
+        # The rendered page's own read, its path matched literally.
+        self.read_path = f"/api/v1/pages/{page}/read" if kind == "page" and page else ""
         self.alert_rules = None if alert_rules is None else frozenset(alert_rules)
         self.origin = origin
         self.token = token
@@ -434,7 +437,9 @@ class BrowserRequests:
         import re
 
         if method == "POST":
-            return path == "/api/v1/query"
+            return path == "/api/v1/query" or (
+                self.read_path != "" and path == self.read_path
+            )
         if method != "GET":
             return False
         if ".." in path or "\\" in path:
@@ -501,6 +506,9 @@ class BrowserRequests:
                     self.last_failure = "preview_dataset_undeclared"
                     route.abort()
                     return
+            if request.method == "POST" and path == self.read_path:
+                self.handle_read(route, request)
+                return
             if request.method == "POST":
                 try:
                     body = json.loads(request.post_data or "null")
@@ -523,26 +531,7 @@ class BrowserRequests:
                 self.last_failure = "preview_dataset_undeclared"
                 route.abort()
                 return
-            # continue(headers=...) would forward the credential across redirects.
-            response = route.fetch(
-                headers={
-                    **{
-                        name: value
-                        for name, value in request.headers.items()
-                        if name.lower()
-                        not in {
-                            "authorization",
-                            "cookie",
-                            "proxy-authorization",
-                            "origin",
-                            "referer",
-                        }
-                    },
-                    "authorization": "Bearer " + self.token,
-                },
-                max_redirects=0,
-                timeout=60000,
-            )
+            response = self.fetch(route, request)
             if 300 <= response.status < 400:
                 self.block(urljoin(request.url, response.headers.get("location", "")))
                 response.dispose()
@@ -583,6 +572,93 @@ class BrowserRequests:
             return
         self.block(request.url)
         route.abort()
+
+    def fetch(self, route: Route, request: Request, **overrides: Any) -> Any:
+        # continue(headers=...) would forward the credential across redirects.
+        return route.fetch(
+            headers={
+                **{
+                    name: value
+                    for name, value in request.headers.items()
+                    if name.lower()
+                    not in {
+                        "authorization",
+                        "cookie",
+                        "proxy-authorization",
+                        "origin",
+                        "referer",
+                    }
+                },
+                "authorization": "Bearer " + self.token,
+            },
+            max_redirects=0,
+            timeout=60000,
+            **overrides,
+        )
+
+    def handle_read(self, route: Route, request: Request) -> None:
+        """The page's one read: its plan's datasets are checked before it runs.
+
+        The read's lines do not name their datasets, so the same body is asked
+        for its plan first, which runs no query, and every planned dataset must
+        be declared, as a block's own query must. Each answer's result id is
+        then this render's, so a table may page through it.
+        """
+        try:
+            body = json.loads(request.post_data or "null")
+        except json.JSONDecodeError:
+            body = None
+        if not isinstance(body, dict) or not set(body) <= {"filters", "parameter"}:
+            self.last_failure = "preview_dataset_undeclared"
+            route.abort()
+            return
+        plan = self.fetch(route, request, post_data=json.dumps({**body, "plan": True}))
+        if plan.status != 200:
+            self.last_failure = query_failure_code(plan.status, api_error(plan.body()))
+            plan.dispose()
+            route.abort()
+            return
+        try:
+            document = plan.json()
+        except (ValueError, RecursionError):
+            document = None
+        plan.dispose()
+        queries = document.get("queries") if isinstance(document, dict) else None
+        datasets = [
+            query.get("dataset") if isinstance(query, dict) else None
+            for query in (queries if isinstance(queries, list) else [None])
+        ]
+        if not all(isinstance(dataset, str) for dataset in datasets):
+            self.last_failure = "preview_dataset_undeclared"
+            route.abort()
+            return
+        self.queried_datasets.update(str(dataset) for dataset in datasets)
+        if not self.queried_datasets <= self.datasets:
+            self.last_failure = "preview_dataset_undeclared"
+            route.abort()
+            return
+        response = self.fetch(route, request)
+        if 300 <= response.status < 400:
+            self.block(urljoin(request.url, response.headers.get("location", "")))
+            response.dispose()
+            route.abort()
+            return
+        if response.status >= 400:
+            self.last_failure = query_failure_code(
+                response.status, api_error(response.body())
+            )
+        else:
+            for line in response.body().splitlines():
+                try:
+                    each = json.loads(line)
+                except (ValueError, RecursionError):
+                    continue
+                answer = each.get("answer") if isinstance(each, dict) else None
+                result = answer.get("result_id") if isinstance(answer, dict) else None
+                if isinstance(result, str):
+                    self.result_ids.add(result)
+        route.fulfill(response=response)
+        response.dispose()
 
 
 def render(
@@ -746,7 +822,9 @@ def render_page(
     )
     shutting_down = False
     try:
-        policy = BrowserRequests(api, token, assets, datasets, kind, alert_rules)
+        policy = BrowserRequests(
+            api, token, assets, datasets, kind, alert_rules, page=path
+        )
 
         def guard(route: Route) -> None:
             try:

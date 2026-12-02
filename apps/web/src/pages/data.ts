@@ -40,7 +40,8 @@ export const shellQuery = queryOptions({
   staleTime: Infinity,
 });
 
-function rendererPagePath(path: string) {
+/** A page's path as the renderer's credential checks it: each segment encoded, its separators literal. */
+export function rendererPagePath(path: string) {
   const segments = path.split("/");
   if (
     segments.some(

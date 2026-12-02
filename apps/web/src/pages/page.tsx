@@ -63,11 +63,10 @@ export default function PageScreen() {
     [shared.search, pageFilters],
   );
   // One read of the page's data, planned and streamed by the server, top of
-  // the page first. An export, Present and a preview keep their own reads.
+  // the page first. Present draws from the same read; an export's file is
+  // drawn by the preview, which holds its own.
   const reading =
-    format === undefined &&
-    search.export !== "present" &&
-    page.data !== undefined;
+    (format === undefined || format === "present") && page.data !== undefined;
   // The read names who reads: another person, or viewing as one, never
   // shares a read. It waits for the account, so it starts once.
   const viewer = usePageViewer(true);
@@ -131,20 +130,22 @@ export default function PageScreen() {
   const exportFilters = ownFilters;
   if (search.export === "present" && page.data.exports.includes("present"))
     return (
-      <Present
-        page={page.data}
-        filters={values}
-        exportFilters={exportFilters}
-        theme={theme}
-        step={search.step}
-        leave={leave}
-        changeStep={(step) => {
-          void navigate({
-            search: (previous) => ({ ...previous, step: String(step) }),
-            replace: true,
-          });
-        }}
-      />
+      <PageReadContext.Provider value={reading ? readOptions : undefined}>
+        <Present
+          page={page.data}
+          filters={values}
+          exportFilters={exportFilters}
+          theme={theme}
+          step={search.step}
+          leave={leave}
+          changeStep={(step) => {
+            void navigate({
+              search: (previous) => ({ ...previous, step: String(step) }),
+              replace: true,
+            });
+          }}
+        />
+      </PageReadContext.Provider>
     );
   // Saved views and freshness belong to the live dashboard, never to an export.
   const live = format === undefined && page.data.kind === "dashboard";

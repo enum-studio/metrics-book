@@ -208,6 +208,15 @@ storage-layout change.
    planner. The read plans only what the first render reads (D1's three
    exceptions).
 4. Exports and previews read through it; goals streams.
+   Step 4a is built: Present and the page preview root hold the page's one
+   read, each block by its place in the page's file
+   (`apps/web/src/pages/preview-page.tsx`), and the preview counts the page
+   settled only once the read's last line or stop line has arrived. The
+   export renderer's credential reaches its own page's read
+   (`exportReadPath`), which keeps the export's datasets, filters and pinned
+   periods (`apps/api/src/services/page-read-export.ts`), and the jobs
+   renderer admits the same read after checking its plan's datasets. Step 4b,
+   goals, remains.
 
 ## When this stops being right
 

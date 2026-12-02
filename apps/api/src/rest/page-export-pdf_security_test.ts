@@ -35,6 +35,8 @@ import { createRateLimiter } from "../services/rate-limit.js";
 import type { Principal } from "../access/principal.js";
 import { createQueryResultStore } from "../services/query-results-store.js";
 import { createPageExportRender } from "../auth/page-export-render.js";
+import { createPageRead } from "../services/page-read.js";
+import type { QueryService } from "../services/query.js";
 
 let fixture: Awaited<ReturnType<typeof alertFixture>>;
 let closeFixture: (() => Promise<void>) | undefined;
@@ -78,6 +80,8 @@ function application(
     now?: () => Date;
     previews?: boolean;
     rowRules?: DatasetCatalog["rowRules"];
+    /** Sees each query the page read runs, as it runs it. */
+    onRead?: (input: Parameters<QueryService["queryDataset"]>[1]) => void;
   } = {},
 ) {
   const runtime = fixture.withAuthorizer(authorizer, pages.alert_rules);
@@ -104,9 +108,26 @@ function application(
     audit: fixture.audit,
     pageMarkdown: () => Promise.reject(new Error("PDF must not use Markdown")),
   });
+  const onRead = options.onRead;
   return createApp({
     pool,
     auth: options.auth ?? fixture.built.auth,
+    pageRead: createPageRead({
+      pages: pageService,
+      catalog: runtime.catalog,
+      queries:
+        onRead === undefined
+          ? runtime.queries
+          : {
+              weekStarts: runtime.queries.weekStarts,
+              queryDataset: (principal, input, context) => {
+                onRead(input);
+                return runtime.queries.queryDataset(principal, input, context);
+              },
+            },
+      datasets,
+      limiter: createRateLimiter(pool, { limit: 1000, windowSeconds: 86400 }),
+    }),
     ...(options.previews && {
       pagePreviews: createReportPreviews(
         {
@@ -161,11 +182,15 @@ function application(
   });
 }
 const queued = z.object({ export_id: z.uuid(), status: z.literal("pending") });
-async function queue(format = "pdf", app = application()) {
+async function queue(
+  format = "pdf",
+  app = application(),
+  filters: Record<string, string[]> = { channel: ["web"] },
+) {
   const response = await from(app, "/api/v1/pages/sales/overview/export", {
     method: "POST",
     headers: { cookie, origin: BASE, "content-type": "application/json" },
-    body: JSON.stringify({ format, filters: { channel: ["web"] } }),
+    body: JSON.stringify({ format, filters }),
   });
   expect(response.status).toBe(202);
   return { app, ...queued.parse(await response.json()) };
@@ -517,6 +542,143 @@ it("rechecks Cerbos when the narrowed bearer queries its declared dataset", asyn
     policy.close();
   }
 });
+
+it.each(["pdf", "pptx"])(
+  "lets the %s bearer read its own page's read, with its filters and pinned dates, and nothing else",
+  async (format) => {
+    const reads: Parameters<QueryService["queryDataset"]>[1][] = [];
+    const app = application(undefined, {
+      onRead: (input) => reads.push(input),
+    });
+    const { export_id } = await queue(format, app);
+    const render = createPageExportRender(fixture.built.auth);
+    const { access_token } = await render.exchange(await claim(export_id));
+    const headers = {
+      authorization: `Bearer ${access_token}`,
+      "content-type": "application/json",
+    };
+    const post = (path: string, body: unknown, method = "POST") =>
+      from(app, path, { method, headers, body: JSON.stringify(body) });
+    const own = { filters: { channel: ["web"] } };
+    // Another page, a different method, an encoded or traversal path, a
+    // suffix, and the export's own read with other filters or an entity.
+    // (A client normalises a literal or %2E dot segment before sending.)
+    const refused = [
+      ["/api/v1/pages/finance/private/read", own, "POST"],
+      ["/api/v1/pages/sales/overview/read", own, "PUT"],
+      ["/api/v1/pages/sales%2Foverview/read", own, "POST"],
+      ["/api/v1/pages/sales%252Foverview/read", own, "POST"],
+      ["/api/v1/pages/finance/..%2Fsales/overview/read", own, "POST"],
+      ["/api/v1/pages/finance/..%5Csales/overview/read", own, "POST"],
+      ["/api/v1/pages/sales/overview/read/plan", own, "POST"],
+      ["/api/v1/pages/sales/overview/read", {}, "POST"],
+      [
+        "/api/v1/pages/sales/overview/read",
+        { filters: { channel: ["shop"] } },
+        "POST",
+      ],
+      [
+        "/api/v1/pages/sales/overview/read",
+        { ...own, parameter: "web" },
+        "POST",
+      ],
+      ["/api/v1/pages/sales/overview/read", { ...own, extra: true }, "POST"],
+    ] as const;
+    const statuses = [];
+    for (const [path, body, method] of refused)
+      statuses.push([path, (await post(path, body, method)).status]);
+    expect(statuses).toEqual(refused.map(([path]) => [path, 401]));
+    expect(reads).toEqual([]);
+    const response = await post("/api/v1/pages/sales/overview/read", own);
+    expect(response.status).toBe(200);
+    const lines = (await response.text())
+      .split("\n")
+      .filter((line) => line !== "")
+      .map((line): unknown => JSON.parse(line));
+    expect(lines.at(-1)).toMatchObject({ done: true });
+    // Each query ran as the export ran a block's own query: with its filters
+    // and the dates the export pinned when it was asked for. (The fixture's
+    // shell filter names no field of the dataset, so the engine refuses it,
+    // as it refuses the block's own query.)
+    expect(reads.length).toBeGreaterThan(0);
+    const pinned = await pinnedConditions(export_id);
+    for (const input of reads) {
+      expect(input.input?.filters).toContainEqual({
+        field: "orders.channel",
+        operator: "is",
+        values: ["web"],
+      });
+      const own = pinned.filter((entry) => entry.dataset === input.dataset);
+      expect(own.length).toBeGreaterThan(0);
+      expect(input.input?.conditions).toEqual(
+        expect.arrayContaining(own.map((entry) => ({ expr: entry.condition }))),
+      );
+    }
+  },
+);
+
+it("answers an unfiltered export's own page read as its own results, pinned", async () => {
+  const reads: Parameters<QueryService["queryDataset"]>[1][] = [];
+  const app = application(undefined, { onRead: (input) => reads.push(input) });
+  const { export_id } = await queue("pdf", app, {});
+  const render = createPageExportRender(fixture.built.auth);
+  const { access_token } = await render.exchange(await claim(export_id));
+  const response = await from(app, "/api/v1/pages/sales/overview/read", {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${access_token}`,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({}),
+  });
+  expect(response.status).toBe(200);
+  const lines = (await response.text())
+    .split("\n")
+    .filter((line) => line !== "")
+    .map((line): unknown => JSON.parse(line));
+  expect(lines.at(-1)).toMatchObject({ done: true });
+  expect(lines.length).toBeGreaterThan(1);
+  for (const line of lines.slice(0, -1))
+    expect(
+      z
+        .object({
+          block: z.literal("0.0"),
+          answer: z.object({ result_id: z.string() }),
+        })
+        .safeParse(line).success,
+    ).toBe(true);
+  const pinned = await pinnedConditions(export_id);
+  for (const input of reads)
+    expect(input.input?.conditions).toEqual(
+      expect.arrayContaining(
+        pinned
+          .filter((entry) => entry.dataset === input.dataset)
+          .map((entry) => ({ expr: entry.condition })),
+      ),
+    );
+  // The answers are the export's own results, as a block's query's are.
+  const results = await pool.query(
+    "select 1 from query_result where page_export_id=$1",
+    [export_id],
+  );
+  expect(results.rows.length).toBe(reads.length);
+});
+
+async function pinnedConditions(exportId: string) {
+  const { rows } = await pool.query<{ required_filters: unknown }>(
+    "select required_filters from page_export where id=$1",
+    [exportId],
+  );
+  return z
+    .array(z.unknown())
+    .parse(rows[0]?.required_filters)
+    .flatMap((entry) => {
+      const parsed = z
+        .object({ dataset: z.string(), condition: z.string() })
+        .safeParse(entry);
+      return parsed.success ? [parsed.data] : [];
+    });
+}
 
 it("pins the current and comparison dates before a browser can send AQL", async () => {
   const { export_id } = await queue();

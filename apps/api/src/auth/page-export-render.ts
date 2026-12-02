@@ -16,6 +16,7 @@ import type { Auth } from "./auth.js";
 import { credentialPrincipal } from "./authenticate.js";
 import type { Principal } from "../access/principal.js";
 import { queryInput } from "../rest/validation.js";
+import { pageReadInput } from "../services/page-read.js";
 
 const digest = (token: string) => createHash("sha256").update(token).digest();
 const refused = () =>
@@ -127,6 +128,25 @@ export function createPageExportRender(auth: Auth) {
         )
           throw refused();
       }
+      if (path === `/api/v1/pages/${row.page}/read`) {
+        // The export's own read reads the export's filters and entity only:
+        // the page answers it with the export's own principal below, so
+        // Cerbos, the audit and the pinned periods apply as to a block's query.
+        let body: unknown;
+        try {
+          body = await c.req.json<unknown>();
+        } catch {
+          throw refused();
+        }
+        const input = pageReadInput.safeParse(body);
+        if (
+          !input.success ||
+          !isDeepStrictEqual(input.data.filters ?? {}, row.filters) ||
+          (input.data.parameter !== undefined &&
+            input.data.parameter !== row.parameter)
+        )
+          throw refused();
+      }
       if (path.startsWith("/api/v1/query-results/")) {
         const [result] = await database
           .select({ dataset: queryResult.dataset })
@@ -212,6 +232,7 @@ export function createPageExportRender(auth: Auth) {
         scopes: [],
         page_export: {
           id: row.id,
+          format: row.format,
           ...catalog,
           alert_rules: scopes.flatMap((scope) =>
             "alert_rules" in scope ? scope.alert_rules : [],
@@ -219,6 +240,7 @@ export function createPageExportRender(auth: Auth) {
           conditions: scopes.flatMap((entry) =>
             "condition" in entry ? [entry] : [],
           ),
+          filters: scopes.flatMap((entry) => ("field" in entry ? [entry] : [])),
         },
       };
     },

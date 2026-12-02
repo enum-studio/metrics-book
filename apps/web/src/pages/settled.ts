@@ -21,11 +21,28 @@ export function pageSettled(
     ) ||
     queries.some(
       (query) =>
-        query.state.fetchStatus !== "idle" || query.state.status === "pending",
+        query.state.fetchStatus !== "idle" ||
+        query.state.status === "pending" ||
+        readOpen(query.queryKey, query.state.data),
     )
   )
     return "pending";
   return "passed";
+}
+
+/**
+ * Whether this is the page's read with its stream not yet ended: the page is
+ * done only once the read's last line, or the line that stops it, has arrived.
+ */
+function readOpen(key: readonly unknown[], data: unknown) {
+  return (
+    key[0] === "pages" &&
+    key[1] === "read" &&
+    typeof data === "object" &&
+    data !== null &&
+    "phase" in data &&
+    data.phase === "reading"
+  );
 }
 
 /** Two paints let child blocks subscribe and charts draw before the marker appears. */

@@ -1,7 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { useContext, useMemo, useId, useState, type ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
-import { exportSections, type ExportFormat } from "./export-formats";
+import {
+  exportSections,
+  placedSections,
+  type ExportFormat,
+  type PlacedSection,
+} from "./export-formats";
 import { EmptyState } from "../shell/states";
 import { readable, sentence } from "../shell/text";
 import { accountQueryReference } from "../api/account-reference";
@@ -25,14 +30,7 @@ const SPAN = {
 const memberBlock = (block: Page["sections"][number]["blocks"][number]) =>
   "alerts" in block || "records" in block;
 
-type PageBlockEntry = Page["sections"][number]["blocks"][number];
 type SectionBlock = { name: string; inputs: unknown; index: number };
-/** A section as drawn: its blocks, each with its place in the page's file, which names it in the page read. */
-type PlacedSection = {
-  title?: string;
-  index: number;
-  blocks: { block: PageBlockEntry; index: number }[];
-};
 
 /** Adjacent native KPI blocks share the grid while retaining their own reads and order. */
 function sectionRows(section: PlacedSection, dashboard: boolean) {
@@ -180,8 +178,14 @@ export function PageContent({
   controls,
   tabs,
   exportFormat,
+  only,
 }: {
   page: Page;
+  /**
+   * Draws only these blocks, by their place in the page's file
+   * (`<section>.<block>`), as Present draws one step of the page.
+   */
+  only?: ReadonlySet<string>;
   actions?: ReactNode;
   controls?: ReactNode;
   /** The family's tabs: the header then names the family, the lede stays the page's own. */
@@ -219,15 +223,18 @@ export function PageContent({
   // page read, even where member blocks are left out.
   const sections = useMemo(
     () =>
-      selectedSections.flatMap((section, index): PlacedSection[] => {
-        const blocks = section.blocks.flatMap((block, at) =>
-          hideMemberBlocks && memberBlock(block) ? [] : [{ block, index: at }],
+      placedSections(page, exportFormat).flatMap((section): PlacedSection[] => {
+        const blocks = section.blocks.filter(
+          ({ block, index }) =>
+            !(hideMemberBlocks && memberBlock(block)) &&
+            (only === undefined ||
+              only.has(`${String(section.index)}.${String(index)}`)),
         );
-        return hideMemberBlocks && blocks.length === 0
+        return (hideMemberBlocks || only !== undefined) && blocks.length === 0
           ? []
-          : [{ title: section.title, index, blocks }];
+          : [{ ...section, blocks }];
       }),
-    [hideMemberBlocks, selectedSections],
+    [hideMemberBlocks, page, exportFormat, only],
   );
   const actions = useMemo(
     () => [
