@@ -176,8 +176,11 @@ try:
     png = render_child(payload["api"], payload["token"], payload["path"],
         payload["theme"], Path("/opt/preview-assets"),
         datasets=tuple(payload["datasets"]),
-        alert_rules=tuple(payload["alert_rules"]),
+        alert_rules=None if payload["alert_rules"] is None
+            else tuple(payload["alert_rules"]),
         kind=payload.get("kind", "report"),
+        output_format=payload["output_format"],
+        filters=payload["filters"],
         timeout_seconds=payload["timeout_seconds"])
 except BlockedRequestError as error:
     print(json.dumps({"blocked": error.url}))
@@ -213,9 +216,10 @@ def image_render_child(
     runner_image: str, tmp_path_factory: pytest.TempPathFactory
 ) -> Iterator[Callable[..., bytes]]:
     """report_previews.render_child run in the jobs image, for a test that runs
-    the preview job in-process: on Linux the renderer's identity path needs the
-    image's uid 1001 entry, which no host user can take. Each call keeps
-    render_child's signature, its PNG and its refusals."""
+    the preview or page export job in-process: on Linux the renderer's identity
+    path needs the image's uid 1001 entry, which no host user can take. Each
+    call keeps render_child's signature, its PNG, PDF or PowerPoint and its
+    refusals."""
     from testkit import runner
     from testkit.postgres import container_name
 
@@ -240,8 +244,10 @@ def image_render_child(
             assets: Path,
             *,
             datasets: tuple[str, ...] = (),
-            alert_rules: tuple[str, ...] = (),
+            alert_rules: tuple[str, ...] | None = None,
             kind: str = "report",
+            output_format: str = "png",
+            filters: dict[str, object] | None = None,
             timeout_seconds: float = TIMEOUT_SECONDS,
         ) -> bytes:
             served = re.sub(
@@ -261,8 +267,12 @@ def image_render_child(
                         "path": path,
                         "theme": theme,
                         "datasets": list(datasets),
-                        "alert_rules": list(alert_rules),
+                        "alert_rules": None
+                        if alert_rules is None
+                        else list(alert_rules),
                         "kind": kind,
+                        "output_format": output_format,
+                        "filters": filters,
                         "timeout_seconds": timeout_seconds,
                     }
                 ),
