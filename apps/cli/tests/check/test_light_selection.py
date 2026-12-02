@@ -714,7 +714,8 @@ def test_a_project_checks_as_before(
     assert any("<seconds>" in line for line in plain_lines)
 
 
-DURATION = re.compile(r"  \d+\.\ds(?=  |$)")
+# A result line's seconds, and the run's at the end of the closing table.
+DURATION = re.compile(r"(?:  |; )\d+\.\ds(?=  |$)")
 
 
 # The keys of a project's check --json before the light set: rule 16.

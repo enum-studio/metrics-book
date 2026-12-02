@@ -96,8 +96,8 @@ def test_json_is_the_only_thing_on_stdout_and_has_the_documented_shape(
     assert all(entry["started_ms"] >= 0 for entry in by_name.values())
     assert isinstance(document["duration_ms"], int) and document["duration_ms"] >= 0
     # The fake runner writes no junit, so no check counted tests.
-    assert document["tests"] is None
-    assert all("tests" not in entry for entry in by_name.values())
+    assert document["test_counts"] is None
+    assert all("test_counts" not in entry for entry in by_name.values())
     assert (result.exit_code, document["passed"], document["ok"]) == (1, False, False)
     assert all(
         set(entry)

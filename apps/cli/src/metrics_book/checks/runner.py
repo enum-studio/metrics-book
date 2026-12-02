@@ -342,7 +342,7 @@ class CheckResult:
     workers: int = 1
     # A test check's counts from its junit report; None for other checks and
     # when the suite wrote no report, such as a crash before it started.
-    tests: TestCounts | None = None
+    test_counts: TestCounts | None = None
 
 
 class _CPUProcess(subprocess.Popen[str]):
@@ -1221,7 +1221,7 @@ def _collect_check(
             else None
         ),
         container_cpu_reason=sampler.reason if sampler is not None else None,
-        tests=tests,
+        test_counts=tests,
     )
 
 
@@ -1235,8 +1235,8 @@ def format_result(result: CheckResult, *, prefix: bool = False) -> str:
         f"{'' if prefix else result.name + '  '}{result.area}  "
         f"{result.duration_ms / 1000:.1f}s"
     )
-    if result.tests is not None:
-        line += f"  tests: {result.tests.describe()}"
+    if result.test_counts is not None:
+        line += f"  tests: {result.test_counts.describe()}"
     partial_count = result.partial_dataflow
     if partial_count and partial_count["count"]:
         line += (

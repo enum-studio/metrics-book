@@ -279,7 +279,11 @@ def _progress_observers(
                 "duration_seconds": result.duration_ms / 1000,
             },
             f"[{ended:8.1f}s] end {result.name}: {status}"
-            + (f" ({result.tests.describe()})" if result.tests is not None else "")
+            + (
+                f" ({result.test_counts.describe()})"
+                if result.test_counts is not None
+                else ""
+            )
             + f" after {result.duration_ms / 1000:.1f}s{cpu}",
         )
 
@@ -411,7 +415,7 @@ def result_entry(result: CheckResult, check: Check) -> dict[str, object]:
             if key not in {"completed_at", "exit_code"}
             and (key != "findings" or value)
             and (
-                key not in {"partial_dataflow", "partial_parsing", "tests"}
+                key not in {"partial_dataflow", "partial_parsing", "test_counts"}
                 or value is not None
             )
         },
@@ -452,7 +456,7 @@ def progress_in_use(path: Path) -> bool:
 
 def total_tests(results: Iterable[CheckResult]) -> TestCounts | None:
     """The test counts of every test check added up; None when none ran."""
-    counted = [each.tests for each in results if each.tests is not None]
+    counted = [each.test_counts for each in results if each.test_counts is not None]
     if not counted:
         return None
     return TestCounts(
@@ -479,12 +483,12 @@ def summary_table(
             "pass" if each.passed else "FAIL",
             *(
                 (
-                    f"{each.tests.passed:,}",
-                    f"{each.tests.failed:,}",
-                    f"{each.tests.errors:,}",
-                    f"{each.tests.skipped:,}",
+                    f"{each.test_counts.passed:,}",
+                    f"{each.test_counts.failed:,}",
+                    f"{each.test_counts.errors:,}",
+                    f"{each.test_counts.skipped:,}",
                 )
-                if each.tests is not None
+                if each.test_counts is not None
                 else ("-",) * 4
             ),
             f"{each.duration_ms / 1000:.1f}s",

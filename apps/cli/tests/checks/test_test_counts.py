@@ -60,7 +60,7 @@ def test_a_test_check_counts_its_tests_from_its_junit_everywhere_it_reports(
     )
 
     counts = TestCounts(total=5, passed=2, failed=1, errors=1, skipped=1)
-    assert result.tests == counts
+    assert result.test_counts == counts
     assert "  tests: 1 failed, 1 error, 2 passed, 1 skipped" in format_result(result)
     end = capsys.readouterr().err.splitlines()[-1]
     assert re.fullmatch(
@@ -69,7 +69,7 @@ def test_a_test_check_counts_its_tests_from_its_junit_everywhere_it_reports(
         end,
     )
     recorded = json.loads(progress.read_text().splitlines()[-1])
-    assert recorded["tests"] == {
+    assert recorded["test_counts"] == {
         "total": 5,
         "passed": 2,
         "failed": 1,
@@ -77,8 +77,8 @@ def test_a_test_check_counts_its_tests_from_its_junit_everywhere_it_reports(
         "skipped": 1,
     }
     assert (
-        result_entry(result, result_check(result, codes.CHECK_RUN))["tests"]
-        == (recorded["tests"])
+        result_entry(result, result_check(result, codes.CHECK_RUN))["test_counts"]
+        == (recorded["test_counts"])
     )
 
 
@@ -117,7 +117,9 @@ def test_a_vitest_check_counts_its_tests_the_same_way(
     )
 
     assert not result.passed
-    assert result.tests == TestCounts(total=4, passed=2, failed=1, errors=0, skipped=1)
+    assert result.test_counts == TestCounts(
+        total=4, passed=2, failed=1, errors=0, skipped=1
+    )
 
 
 def test_a_suite_that_writes_no_junit_and_other_checks_count_no_tests(
@@ -140,8 +142,10 @@ def test_a_suite_that_writes_no_junit_and_other_checks_count_no_tests(
         run_id="run",
     )
 
-    assert (usage.tests, plain.tests) == (None, None)
-    assert "tests" not in result_entry(plain, result_check(plain, codes.CHECK_RUN))
+    assert (usage.test_counts, plain.test_counts) == (None, None)
+    assert "test_counts" not in result_entry(
+        plain, result_check(plain, codes.CHECK_RUN)
+    )
     assert "tests:" not in format_result(plain)
 
 
@@ -153,7 +157,7 @@ def check(name: str, ok: bool, seconds: float, **counts: int) -> CheckResult:
         round(seconds * 1000),
         "",
         0 if ok else 1,
-        tests=TestCounts(sum(counts.values()), **counts) if counts else None,
+        test_counts=TestCounts(sum(counts.values()), **counts) if counts else None,
     )
 
 
