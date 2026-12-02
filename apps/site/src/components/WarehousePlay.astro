@@ -3,6 +3,7 @@
 // Each warehouse and its status come from src/lib/stack.ts, which
 // /integrations/ reads too.
 import { WAREHOUSES } from "../lib/stack";
+import Logo from "./Logo.astro";
 
 const first = WAREHOUSES[0];
 ---
@@ -14,6 +15,7 @@ const first = WAREHOUSES[0];
       {
         WAREHOUSES.map((w) => (
           <button type="button" class="chip" aria-pressed={w.type === first.type ? "true" : "false"} data-type={w.type}>
+            <Logo name={w.name} size={16} />
             {w.type}
           </button>
         ))
@@ -77,6 +79,7 @@ warehouse:
     margin-top: 14px;
   }
   .row .chip {
+    gap: var(--space-2);
     font-family: var(--font-mono);
   }
   .note {

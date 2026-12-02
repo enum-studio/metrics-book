@@ -1,11 +1,11 @@
 ---
 // "Works with" on a product page: the projects and agents this part really
-// runs on, as name tiles in our own type with what each does here. No
-// third-party marks: none are in the repository, and none may be copied
-// without a licence. A page picks its names; a role overrides the default
-// line. test_product_kit.py checks no tile sits alone at any width. The link
+// runs on, as name tiles in our own type with what each does here, each name
+// with its logo where one is vendored (src/lib/logos.ts). A page picks its
+// names; a role overrides the default line. test_product_kit.py checks no tile sits alone at any width. The link
 // goes to /integrations/, which lists every one.
 import { LINKS } from "../../links";
+import Logo from "../Logo.astro";
 import { WORKS_WITH, type WorksWithName } from "./works-with";
 
 interface Props {
@@ -50,7 +50,10 @@ const grid = `--wide: ${String(columns(5))}; --mid: ${String(columns(3))}; --pho
       {
         tiles.map((tile) => (
           <li class="panel tile" data-works-with={tile.name}>
-            <b>{tile.name}</b>
+            <b>
+              <Logo name={tile.name} size={20} letter />
+              {tile.name}
+            </b>
             <span>{tile.role}</span>
           </li>
         ))
@@ -89,6 +92,9 @@ const grid = `--wide: ${String(columns(5))}; --mid: ${String(columns(3))}; --pho
     padding: var(--space-5) var(--space-6);
   }
   b {
+    display: flex;
+    align-items: center;
+    gap: 10px;
     color: var(--ink);
     font-size: var(--type-heading);
     font-weight: 600;

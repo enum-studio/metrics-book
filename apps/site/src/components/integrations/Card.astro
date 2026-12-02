@@ -1,11 +1,14 @@
 ---
-// One integration on /integrations/: a lettermark tile, the name, one line and
+// One integration on /integrations/: a logo or lettermark tile, the name, one line and
 // its status. The category is the heading above the card, so the card leaves
 // it out. The name's link covers the whole card, so the card is the touch
 // target; a second link (a licence) sits above it. `kind` ends the link's
 // accessible name, so DuckDB the warehouse and DuckDB the dlt destination read
-// apart. No third-party logos: the tile is the name's first letter.
+// apart. The tile holds the name's logo where one is vendored
+// (src/lib/logos.ts), and its first letter otherwise.
 import { haystack, letter } from "../../lib/integrations";
+import { logo } from "../../lib/logos";
+import Logo from "../Logo.astro";
 
 interface Props {
   group: string;
@@ -30,7 +33,7 @@ const { group, name, kind, category, line, href, status = "", quiet = false, cre
 ---
 
 <li class="i" data-card={group} data-text={haystack(name, category, line, status, group)}>
-  <span class="tile" aria-hidden="true">{letter(name)}</span>
+  <span class="tile" aria-hidden="true">{logo(name) ? <Logo name={name} size={22} /> : letter(name)}</span>
   <div class="body">
     <a class="name" href={href}>{name}<span class="visually-hidden">, {kind}</span></a>
     <p class="line">{line}</p>
