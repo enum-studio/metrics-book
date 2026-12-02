@@ -4,7 +4,7 @@ import { defineConfig } from "astro/config";
 import { GITHUB, repositoryLink } from "../site/src/links.ts";
 import { themeComponents, themeIntegrations } from "./src/light-by-default.mjs";
 import { rewriteDocsLinks } from "./src/rewrite-base.mjs";
-import { configuredBase } from "./src/base.mjs";
+import { configuredBase, docsBase } from "./src/base.mjs";
 import { SIDEBAR } from "./src/sidebar.mjs";
 import { unlinkRepository } from "./src/unlink-repository.mjs";
 
@@ -37,8 +37,26 @@ export default defineConfig({
       title: "Metrics Book",
       description:
         "Agent First BI: open-source BI that an AI agent builds, maintains and answers from, on one VM.",
-      // The tile, served by src/pages/favicon.svg.ts.
+      // The tile, served by src/pages/favicon.svg.ts, with the ICO and the
+      // touch icon apps/cli/scripts/site_icons.py draws from it in public/.
       favicon: "/favicon.svg",
+      head: [
+        {
+          tag: "link",
+          attrs: {
+            rel: "icon",
+            href: `${docsBase()}/favicon.ico`,
+            sizes: "32x32",
+          },
+        },
+        {
+          tag: "link",
+          attrs: {
+            rel: "apple-touch-icon",
+            href: `${docsBase()}/apple-touch-icon.png`,
+          },
+        },
+      ],
       customCss: ["./src/styles/theme.css", "./src/styles/docs.css"],
       ...(repository
         ? {

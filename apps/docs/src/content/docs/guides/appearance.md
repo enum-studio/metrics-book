@@ -47,7 +47,7 @@ mb brand logo artwork/full.svg --dark artwork/full-dark.svg
 mb brand mark artwork/square.svg --dark artwork/square-dark.svg
 ```
 
-The full logo and square mark go under `brand/`. The mark supplies the favicon and app icons at build time. Use SVG with outlined lettering or PNG. A PNG mark needs at least 512 by 512 pixels and a PNG logo needs at least 200 pixels of height. Dark variants are optional when the same artwork passes contrast on both surfaces. For a link-sharing image, add `social: artwork/share.png` to the apply document with a 1200 by 630 PNG. Asset paths are relative to that document. Set `sign_in_line` for the sign-in message and `support` for the help contact (an HTTPS URL or email address). Both default to empty.
+The full logo and square mark go under `brand/`. The mark supplies the favicon and app icons at build time. Each icon draws the mark's shape in the palette's accent ink on a filled square of its accent, so it reads on any browser tab; cut a detail out of the mark rather than painting it in another colour. Use SVG with outlined lettering or PNG. A PNG mark needs at least 512 by 512 pixels and a PNG logo needs at least 200 pixels of height. Dark variants are optional when the same artwork passes contrast on both surfaces. For a link-sharing image, add `social: artwork/share.png` to the apply document with a 1200 by 630 PNG. Asset paths are relative to that document. Set `sign_in_line` for the sign-in message and `support` for the help contact (an HTTPS URL or email address). Both default to empty.
 
 ## Set typography, shape and colour mode
 
