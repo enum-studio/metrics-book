@@ -5,9 +5,11 @@
 set -euo pipefail
 
 if [ "${1:-}" != --start-daemon ]; then
-  sudo --non-interactive "$0" --start-daemon
+  # sudo resets the environment, so the janitor's folders go as arguments.
+  sudo --non-interactive "$0" --start-daemon "${MB_TEST_TOOLS:-}" "${MB_TEST_CHECKOUTS:-}"
   exec "$@"
 fi
+export MB_TEST_TOOLS=${2:-} MB_TEST_CHECKOUTS=${3:-}
 
 # arm64 emulation for the security tests that run linux/arm64 on an amd64 host.
 # binfmt_misc is kernel-wide, so whichever entry is there, made by this image,
@@ -83,6 +85,11 @@ chmod 0700 /home/vscode/.cache
 setsid dockerd --config-file /etc/docker/daemon.json --group vscode --default-ulimit core=1:1 > /var/log/dockerd.log 2>&1 < /dev/null &
 for _ in $(seq 60); do
   if docker info > /dev/null 2>&1; then
+    # The hourly clean (stack/dev/test-janitor.sh), when stack/dev/test-vm.sh
+    # started this container with the folders it cleans.
+    if [ -n "$MB_TEST_TOOLS" ] && [ -n "$MB_TEST_CHECKOUTS" ]; then
+      setsid /usr/local/bin/mb-test-janitor > /dev/null 2>&1 < /dev/null &
+    fi
     exit 0
   fi
   sleep 1

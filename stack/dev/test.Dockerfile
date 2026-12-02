@@ -66,6 +66,7 @@ ENV PATH=/home/vscode/.local/bin:$PATH \
     COREPACK_ENABLE_DOWNLOAD_PROMPT=0 \
     pnpm_config_store_dir=/home/vscode/.cache/pnpm-store
 COPY --chmod=0755 stack/dev/test-entrypoint.sh /usr/local/bin/mb-test-entrypoint
+COPY --chmod=0755 stack/dev/test-janitor.sh /usr/local/bin/mb-test-janitor
 # The inner daemon's settings: BuildKit's cache cap (stack/dev/README.md).
 COPY --chmod=0644 stack/dev/test-daemon.json /etc/docker/daemon.json
 # vscode (1000:1000) owns the tools; the entrypoint starts dockerd through the

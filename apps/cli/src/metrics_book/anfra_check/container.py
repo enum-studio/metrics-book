@@ -167,8 +167,9 @@ def serving(image: str, repo: Path, volumes: Sequence[Path] = ()) -> Iterator[st
         _wait_until_healthy(container)
         yield container
     finally:
+        # --volumes: any volume the image declares goes with it, not left anonymous.
         subprocess.run(
-            ["docker", "rm", "--force", container],
+            ["docker", "rm", "--force", "--volumes", container],
             capture_output=True,
             check=False,
             stdin=subprocess.DEVNULL,

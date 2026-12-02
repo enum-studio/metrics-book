@@ -85,7 +85,7 @@ export async function startVictoriaMetrics(
     ...options.environment,
   };
   const close = () => {
-    docker(["rm", "--force", name]);
+    docker(["rm", "--force", "--volumes", name]);
   };
   try {
     docker([

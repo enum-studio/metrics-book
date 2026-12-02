@@ -64,7 +64,7 @@ export function startPolicyCerbos(options: {
   const runId = process.env.MB_API_RUN_ID;
   const close = () => {
     try {
-      docker(["rm", "--force", name]);
+      docker(["rm", "--force", "--volumes", name]);
     } finally {
       rmSync(config, { recursive: true, force: true });
     }

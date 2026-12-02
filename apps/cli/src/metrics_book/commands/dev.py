@@ -7,11 +7,12 @@ import typer
 
 from metrics_book.commands import JsonOption, project_unusable
 from metrics_book.dev import DevError, stack
+from metrics_book.dev import clean as clean_module
 from metrics_book.dev.images import CoreImageError
 from metrics_book.dev.process import Executor, SubprocessExecutor
 from metrics_book.dev.workspace import Workspace, locate
 from metrics_book.output import codes
-from metrics_book.output.refusal import RefusalError, refuse
+from metrics_book.output.refusal import Refusal, RefusalError, refuse
 from metrics_book.output.result import Result, emit, refusing
 
 executor: Executor = SubprocessExecutor()
@@ -300,6 +301,127 @@ def run(
                 f"Run {details['run_id'] or details['request_id']}: "
                 f"{details['outcome']}"
             )
+        ),
+    )
+
+
+@app.command()
+@refusing("dev clean", (codes.DEV_REFUSED,))
+def clean(
+    older_than: Annotated[
+        float,
+        typer.Option(
+            "--older-than",
+            min=0,
+            help="Hours a test object must have existed before it is removed.",
+        ),
+    ] = 6,
+    checkouts: Annotated[
+        Path | None,
+        typer.Option(
+            "--checkouts",
+            help=(
+                "A folder of per-commit clones, one named by each 40-character "
+                "commit. A clone whose results are written, or with no results "
+                "and untouched for --older-than hours, is removed with every "
+                "test object labelled with it once no run holds its lock."
+            ),
+        ),
+    ] = None,
+    build_cache_cap: Annotated[
+        int,
+        typer.Option(
+            "--build-cache-cap",
+            min=0,
+            help="GB of build cache to allow before cache idle that long is pruned.",
+        ),
+    ] = 50,
+    if_free_below: Annotated[
+        float | None,
+        typer.Option(
+            "--if-free-below",
+            min=0,
+            max=100,
+            help=(
+                "Do nothing unless Docker's disk has less than this percent free. "
+                "Refused where that disk cannot be measured, such as Docker Desktop."
+            ),
+        ),
+    ] = None,
+    dry_run: Annotated[
+        bool,
+        typer.Option(
+            "--dry-run", help="List what would go and its bytes; remove nothing."
+        ),
+    ] = False,
+    json_output: JsonOption = False,
+) -> None:
+    """Remove what test runs left behind in Docker and on disk.
+
+    It removes test containers, networks, volumes and images older than
+    --older-than hours that no remaining container uses, clones in --checkouts
+    whose results are written, and build cache idle that long once the cache
+    is over --build-cache-cap GB. A test object carries the label
+    org.metrics-book.test-checkout or metrics-book.api-run; anything else stays,
+    as does anything labelled docker-stack-reaper.keep, pulled base images such
+    as anfra's pins, and a running container unless its owner process or its
+    checkout is gone. On a daemon labelled org.metrics-book.test-host=true
+    (the test image's), anonymous volumes no container uses go too.
+
+    The JSON lists each object with its kind, id, bytes, age and reason, the
+    totals by kind, the build cache's size and the free disk before and after.
+    A removal Docker refuses stays in kept and the command exits 1.
+
+    Example: mb dev clean --dry-run --json
+    """
+    settings = clean_module.Settings(
+        older_than_hours=older_than,
+        build_cache_cap_bytes=build_cache_cap * clean_module.GB,
+        checkouts=checkouts.resolve() if checkouts else None,
+        if_free_below_percent=if_free_below,
+    )
+    if settings.checkouts is not None and not settings.checkouts.is_dir():
+        raise refuse(
+            codes.DEV_REFUSED,
+            "--checkouts names a folder that exists",
+            field="checkouts",
+            value=str(checkouts),
+            suggestion="Pass the folder that holds the per-commit clones",
+        )
+    try:
+        outcome = clean_module.clean(settings, dry_run=dry_run)
+    except DevError as error:
+        raise stack_refused(error) from error
+    details = outcome.document(dry_run=dry_run) | {
+        "older_than_hours": older_than,
+        "build_cache_cap_bytes": settings.build_cache_cap_bytes,
+    }
+    refusals = tuple(
+        Refusal(
+            codes.DEV_REFUSED,
+            f"kept.{each.kind}",
+            each.id,
+            f"Docker or the file system refused the removal: {each.error}",
+            "Read the error, stop what still uses it, then run mb dev clean again",
+        )
+        for each in outcome.kept
+    )
+    count, size = len(outcome.items), sum(item.bytes for item in outcome.items)
+    emit(
+        "dev clean",
+        Result(
+            changed=tuple(
+                f"{item.kind}:{item.id}" for item in outcome.items if not dry_run
+            ),
+            refusals=refusals,
+            details=details,
+        ),
+        json_output=json_output,
+        text=(
+            "Free disk is above the threshold; nothing to do."
+            if outcome.skipped
+            else f"{'Would remove' if dry_run else 'Removed'} {count} objects, "
+            f"{size / clean_module.GB:.1f} GB."
         ),
     )
 

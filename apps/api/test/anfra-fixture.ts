@@ -254,7 +254,7 @@ export async function warmAnfraFixture(): Promise<AnfraFixture> {
         );
       return { container: name, url };
     }
-    if (found.status === 0) run("docker", ["rm", "--force", name]);
+    if (found.status === 0) run("docker", ["rm", "--force", "--volumes", name]);
     prepareAnfraFixture();
     const repo = join(CHECKOUT, ".metrics_book/state/test/anfra-warm", name);
     rmSync(repo, { recursive: true, force: true });
@@ -282,7 +282,8 @@ export function removeWarmAnfra(runId: string): void {
   ])
     .split("\n")
     .filter((id) => id !== "");
-  if (containers.length > 0) run("docker", ["rm", "--force", ...containers]);
+  if (containers.length > 0)
+    run("docker", ["rm", "--force", "--volumes", ...containers]);
   const prefix = `mb_anfra_${checkoutName()}_warm_${runId.slice(0, 12)}_`;
   const root = join(CHECKOUT, ".metrics_book/state/test/anfra-warm");
   if (!existsSync(root)) return;
@@ -326,7 +327,7 @@ export async function startAnfraFixture(
     });
     return fixtureOver(container, url, () => {
       live.delete(container);
-      run("docker", ["rm", "--force", container]);
+      run("docker", ["rm", "--force", "--volumes", container]);
       if (volume !== undefined) run("docker", ["volume", "rm", volume]);
       rmSync(repo, { recursive: true, force: true });
     });
@@ -555,7 +556,7 @@ async function launch(options: {
     if (seed !== undefined) run("docker", ["rm", seed]);
     if (container !== undefined) {
       live.delete(container);
-      run("docker", ["rm", "--force", container]);
+      run("docker", ["rm", "--force", "--volumes", container]);
     }
     if (volume !== undefined) run("docker", ["volume", "rm", volume]);
     throw error;

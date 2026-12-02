@@ -2041,6 +2041,35 @@ mb dataset sales --url https://metrics.example.com --json
 
 ## dev
 
+### `mb dev clean`
+
+Remove what test runs left behind in Docker and on disk.
+
+**Usage**
+
+```text
+mb dev clean [OPTIONS]
+```
+
+**Options**
+
+- `--older-than VALUE`: Hours a test object must have existed before it is removed. Default: `6`.
+- `--checkouts VALUE`: A folder of per-commit clones, one named by each 40-character commit. A clone whose results are written, or with no results and untouched for --older-than hours, is removed with every test object labelled with it once no run holds its lock.
+- `--build-cache-cap VALUE`: GB of build cache to allow before cache idle that long is pruned. Default: `50`.
+- `--if-free-below VALUE`: Do nothing unless Docker's disk has less than this percent free. Refused where that disk cannot be measured, such as Docker Desktop.
+- `--dry-run`: List what would go and its bytes; remove nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb dev clean --dry-run --json
+```
+
+**Refusal codes**
+
+`dev.refused`, `usage`.
+
 ### `mb dev down`
 
 Stop the stack and remove its containers. The database and the data stay.
