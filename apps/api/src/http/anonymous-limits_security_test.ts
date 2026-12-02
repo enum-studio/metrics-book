@@ -622,11 +622,26 @@ it("charges every path that only looks like an asset to the request allowance", 
     ["/assets//app-12345678.js", {}],
     ["/assets/app.js", {}],
     ["/assets/app-12345678.html", {}],
+    ["/assets/app-12345678.JS", {}],
+    [`${ASSET}/`, {}],
+    [`${ASSET}%23x`, {}],
+    ["/assets/x.js/extra", { method: "HEAD" }],
     ["/ASSETS/app-12345678.js", {}],
     ["/api/v1/assets/app-12345678.js", {}],
     ["/report-preview/assets/app-12345678.js", {}],
     ["/brand/logo-12345678.svg", {}],
     ["/report-frame", {}],
+    [
+      ASSET,
+      {
+        method: "PUT",
+        body: "{}",
+        headers: {
+          "content-type": "application/json",
+          origin: auth.baseUrl.origin,
+        },
+      },
+    ],
     [
       ASSET,
       {
@@ -648,6 +663,27 @@ it("charges every path that only looks like an asset to the request allowance", 
       expect((await send("/", {}, address, app)).status, path).toBe(200);
     await limited(await send("/", {}, address, app));
   }
+});
+it("charges an asset request that carries no session cookie, whatever other cookie it sends", async () => {
+  // Only the session cookie lets the asset route check its own session; an
+  // unrelated cookie must not take the request out of the asset allowance.
+  const app = start({ ...ANONYMOUS_LIMITS, assets: 1 });
+  const headers = { cookie: "x=1" };
+  expect((await send(ASSET, { headers }, "203.0.113.34", app)).status).toBe(
+    200,
+  );
+  await limited(await send(ASSET, { headers }, "203.0.113.34", app));
+  const head = await send(
+    ASSET,
+    { method: "HEAD", headers },
+    "203.0.113.34",
+    app,
+  );
+  expect(head.status).toBe(429);
+  expect(Number(head.headers.get("retry-after"))).toBeGreaterThan(0);
+  expect((await send(ASSET, { headers }, "203.0.113.35", app)).status).toBe(
+    200,
+  );
 });
 it("keeps a signed-in person's assets outside both anonymous allowances", async () => {
   const app = start({ ...ANONYMOUS_LIMITS, assets: 1 });

@@ -440,10 +440,13 @@ export function createApp(
   const anonymous = deps.auth.anonymous;
   if (anonymous !== null)
     app.use(async (c, next) => {
-      // Static routes verify signed sessions themselves, including impersonation.
+      // Static routes verify signed sessions themselves, including
+      // impersonation. Any other cookie is no session, so its request is
+      // charged like every anonymous one.
       if (
         inStaticSessionLookup() &&
-        c.req.header("authorization") === undefined
+        c.req.header("authorization") === undefined &&
+        getCookie(c, sessionCookieName(deps.auth)) !== undefined
       )
         return next();
       c.res = await answer(c, async () => {
