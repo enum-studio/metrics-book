@@ -3018,7 +3018,9 @@ the route in `apps/api/src/rest/pages.ts`.
   structured `input` filters, never as AQL text, the same input a block's own
   `POST /query` sends. The AQL is built by the builders the browser uses
   (`packages/charts/src/page-queries.ts`) from the page's blocks and the
-  catalog's dates.
+  catalog's dates. The planner may leave a table out using the reader's own
+  `record_types` from `getPage`, and never adds an ask from them; the
+  browser then reads that table through `POST /api/v1/query`.
 - **Row-ruled datasets keep plain selects.** On a dataset with row rules,
   asks merge only when they share one date range, and the merged query is a
   plain filtered select with no filtered measures, which the row-plan proof
@@ -3070,7 +3072,10 @@ the route in `apps/api/src/rest/pages.ts`.
   reader that a dataset has a rule, the same for every reader, and nothing of
   what it keeps: the plan holds no row values and no attribute values. Which
   datasets carry row rules is set in the project's dataset catalog in git, a
-  definition rather than a secret, so it is accepted. It
+  definition rather than a secret, so it is accepted. A plan leaves out a
+  table whose record key changes its query, decided from the reader's own
+  `record_types`, which shows only what that reader's `getPage` already
+  shows. It
   would stop being acceptable if a page could hold a query its readers may
   not otherwise see, or if the plan carried a row rule's values.
 
