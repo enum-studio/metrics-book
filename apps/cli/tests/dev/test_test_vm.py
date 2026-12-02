@@ -46,6 +46,7 @@ esac
 # (no test label), a kept stack, a test object and api test objects made
 # before the labels. Settings:
 #   STUB_STATE                the container's State.Running, absent, or error
+#   STUB_STATE_WARNING        a CLI warning on inspect's stderr
 #   STUB_OLD*, STUB_YOUNG*    creation times in Docker's formats (stamp())
 #   STUB_DATA                 the volume at /var/lib/docker
 #   STUB_ADDRESS_BEFORE/AFTER the bridge address before and after docker run
@@ -64,6 +65,8 @@ case "$*" in
         echo 'Cannot connect to the Docker daemon. Is the docker daemon running?' >&2
         exit 1 ;;
     esac
+    [ -z "${STUB_STATE_WARNING:-}" ] ||
+      echo 'WARNING: Error loading config file: /root/.docker/config.json' >&2
     echo "${STUB_STATE:-true}" ;;
   *'.Destination "/var/lib/docker"'*) echo "${STUB_DATA-metrics-book-test-docker}" ;;
   *'.NetworkSettings.Networks "bridge"'*)
@@ -99,6 +102,8 @@ case "$*" in
   *'.Config.Labels "com.docker.compose.project"'*)
     row() { printf '%s\\t%s\\t%s\\t%s\\t%s\\t%s\\n' "$@"; }
     row /mb_api_test_kept-cerbos-1 "$STUB_OLD" '' '' mb_api_test_kept
+    row /mb_api_test_volkept-postgres-1 "$STUB_OLD" '' '' mb_api_test_volkept
+    row /mb_api_test_netkept-postgres-1 "$STUB_OLD" '' '' mb_api_test_netkept
     row /mb_api_test_kept-postgres-1 "$STUB_OLD" '' '' mb_api_test_kept true
     row /mb_e2e_kept-postgres-1 "$STUB_OLD" '' '' mb_e2e_kept true
     row /mb_api_test_old-postgres-1 "$STUB_OLD" '' '' mb_api_test_old
@@ -123,6 +128,11 @@ case "$*" in
     row /mb_018301f9-api-1 "$STUB_OLD" '' '' mb_018301f9
     row /scratch "$STUB_OLD" '' '' '' ;;
   *"docker volume ls --quiet --filter dangling=true") echo v1 ;;
+  # compose down --volumes would take these kept objects with their stacks.
+  *"docker volume ls --filter label=docker-stack-reaper.keep=true"*)
+    printf '%s\\n' mb_api_test_volkept '' ;;
+  *"docker network ls --filter label=docker-stack-reaper.keep=true"*)
+    echo mb_api_test_netkept ;;
   *"docker volume inspect"*)
     # CreatedAt carries the daemon's offset.
     row() { printf '%s\\t%s\\t%s\\t%s\\n' "$@"; }
@@ -802,5 +812,46 @@ def test_install_changes_nothing_when_docker_cannot_say_whether_it_exists(
     assert result.returncode == 1
     assert "cannot inspect metrics-book-test" in result.stderr
     assert "Cannot connect to the Docker daemon" in result.stderr
+    assert not [call for call in calls if call.startswith("docker build")]
+    assert not replaced(calls)
+
+
+@pytest.mark.parametrize("state", ["false", "absent"])
+def test_a_warning_from_docker_does_not_change_what_install_sees(
+    repo_root: Path, tmp_path: Path, state: str
+) -> None:
+    """A CLI warning on inspect's stderr must not hide a stopped container,
+    which needs --yes, nor turn a missing one into an error."""
+    result, _, calls = run_vm(
+        repo_root,
+        tmp_path,
+        "install",
+        docker=INSTALL_DOCKER,
+        extra={"STUB_STATE": state, "STUB_STATE_WARNING": "1"},
+    )
+
+    if state == "false":
+        assert result.returncode == 1
+        assert "exists but is stopped" in result.stderr
+        assert not replaced(calls)
+    else:
+        assert result.returncode == 0, result.stderr
+        assert [call for call in calls if call.startswith("docker run ")]
+
+
+def test_install_changes_nothing_when_docker_reports_an_unknown_state(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    result, _, calls = run_vm(
+        repo_root,
+        tmp_path,
+        "install",
+        "--yes",
+        docker=INSTALL_DOCKER,
+        extra={"STUB_STATE": "paused"},
+    )
+
+    assert result.returncode == 1
+    assert "said 'paused'" in result.stderr
     assert not [call for call in calls if call.startswith("docker build")]
     assert not replaced(calls)

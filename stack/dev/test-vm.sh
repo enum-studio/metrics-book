@@ -82,13 +82,22 @@ install() {
   local state running=no returning='' address='' pinned=''
   # Only Docker's "No such object" means there is no container; any other
   # failure, such as an unreachable daemon, stops install before it changes
-  # anything.
-  if ! state=$(docker inspect --format '{{.State.Running}}' "$container" 2>&1); then
-    case $state in
+  # anything. stderr stays apart: a CLI warning there must not change state.
+  local errors failure
+  errors=$(mktemp)
+  if ! state=$(docker inspect --format '{{.State.Running}}' "$container" 2> "$errors"); then
+    failure=$(cat "$errors")
+    rm -f "$errors"
+    case $failure in
       *[Nn]"o such object"* | *[Nn]"o such container"*) state=absent ;;
-      *) die "cannot inspect $container, so install changed nothing: $state" ;;
+      *) die "cannot inspect $container, so install changed nothing: $failure" ;;
     esac
   fi
+  rm -f "$errors"
+  case $state in
+    true | false | absent) ;;
+    *) die "docker inspect said '$state' for $container, not true or false, so install changed nothing" ;;
+  esac
   if [ "$state" != absent ]; then
     # docker inspect reads a stopped container too: its data must be on the
     # volume either way, or docker rm takes every inner image and volume.
@@ -246,8 +255,16 @@ migrate() {
     listing=$(inner inspect --format '{{.Name}}{{"\t"}}{{.Created}}{{"\t"}}{{index .Config.Labels "org.metrics-book.test-checkout"}}{{"\t"}}{{index .Config.Labels "metrics-book.api-run"}}{{"\t"}}{{index .Config.Labels "com.docker.compose.project"}}{{"\t"}}{{index .Config.Labels "docker-stack-reaper.keep"}}' $ids) ||
       die "cannot read the inner containers; nothing was migrated"
     # An api test stack goes whole, once its newest container is old enough
-    # and none of its containers is kept.
-    for name in $(printf '%s\n' "$listing" | awk -F '\t' -v cutoff="$cutoff" "$leftover_awk"'
+    # and none of its containers, volumes or networks is kept: compose down
+    # --volumes removes all three.
+    local kept kept_networks
+    kept=$(inner volume ls --filter label=docker-stack-reaper.keep=true --format '{{.Label "com.docker.compose.project"}}') ||
+      die "cannot list the kept inner volumes; nothing was migrated"
+    kept_networks=$(inner network ls --filter label=docker-stack-reaper.keep=true --format '{{.Label "com.docker.compose.project"}}') ||
+      die "cannot list the kept inner networks; nothing was migrated"
+    kept="$kept $kept_networks"
+    for name in $(printf '%s\n' "$listing" | awk -F '\t' -v cutoff="$cutoff" -v kept="${kept//$'\n'/ }" "$leftover_awk"'
+      BEGIN { split(kept, names, " "); for (each in names) young[names[each]] = 1 }
       $3 == "" && $5 ~ /^mb_api_test_/ {
         seen[$5] = 1
         if ($6 == "true" || !old($2)) young[$5] = 1
