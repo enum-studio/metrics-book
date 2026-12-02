@@ -1,6 +1,7 @@
 # App guides: how to use Metrics Book, in the Metrics Book
 
-Proposed 2 December 2026, for Martin's review. No code yet.
+Proposed 2 December 2026. Martin settled its open questions the same day
+("Decided", below). No code yet.
 
 The core ships guides on how to use the app. They sit in the Metrics Book
 beside the business guides, and the reader reads them the same way. A
@@ -196,8 +197,8 @@ The Metrics Book becomes the one place for guides. Inside it, a reader tells
 the two kinds apart by grouping, not by a second section.
 
 - **The groups.** The first is the business guides and areas, exactly as G1
-  to G3 define them. The second is "Using Metrics Book": the app guides in
-  `order:`, then the project's own app guides (A4).
+  to G3 define them. The second is "Using Metrics Book": the project's own
+  app guides first, then the core's app guides in `order:` (A4).
 - **Overview at `/book`.** The order is G1's, with one addition at the end:
   1. the start guide;
   2. "For <team>";
@@ -256,7 +257,8 @@ optional key on the book group:
 
 - **`using.pages`** lists the project's own app guides, which are pages of
   `kind: guide` like any other.
-  - A plain entry is added after the core app guides.
+  - A plain entry comes first in the group, before the core app guides, in
+    the order written.
   - `{ page, replaces: <slug> }` takes that core guide's place, both in the
     list and in its screen's help link.
 - **`using.hide`** lists core app guides the project does not show.
@@ -540,8 +542,8 @@ Its reading time does not change, because the words are the same.
 T and A can start at once. B needs A's compiler and guides, and C needs B's
 catalog entries. D's look needs T, and the rest of D builds on C's answer
 shape, which this spec fixes, so D can start against a stub.
-The 12 guides in A are the most work. The site's copy review applies to them
-as it does to the product pages.
+The 12 guides in A are the most work. They go through the site's copy review,
+the copywriting skill and the site's voice guide, before wave A merges.
 
 ## Not in this spec
 
@@ -554,18 +556,23 @@ as it does to the product pages.
 - **Guides for admins in the app.** Settings > Admin and the access screens
   stay documented on the docs site, for the people who run the project.
 - **Translating guides.** The app has one language today.
+- **The docs' look on metric and term pages.** A9 gives it to guide pages
+  only. Whether a metric's definition page and a term's page read in it too
+  is decided after the guides are in use (Martin, 2 December 2026).
 
-## Open questions for Martin
+## Decided
 
-1. **Where the project's own app guides go.** I put them after the core's in
-   "Using Metrics Book". A replacement keeps the core guide's place. Would
-   you rather have the project's first, as local knowledge?
-2. **The template's example app guide.** Should the template ship
-   `how-we-work-here.yml`, so maintainers see the pattern, or ship none?
-3. **The group's name.** "Using Metrics Book" on Overview, in the left
-   column and on the docs site. Or "How to use Metrics Book"?
-4. **Copy review.** The 12 guides are product copy for readers. Should they
-   go through the site's copy review before wave A merges?
-5. **The look beyond guides.** A9 gives the docs' look to guide pages only.
-   Should a metric's definition page and a term's page read in it too? Their
-   sections are prose, but they sit beside dense facts in the side column.
+Martin answered the draft's five open questions on 2 December 2026:
+
+1. **The project's own app guides come first** in "Using Metrics Book",
+   before the core's. A replacement still keeps the core guide's place (A3,
+   A4).
+2. **The template ships the example app guide** `how-we-work-here.yml`,
+   labelled as a template file like every other. Removing the template
+   leaves a project that passes `mb check --all` (rule 9, A4).
+3. **The group is named "Using Metrics Book"**, on Overview, in the left
+   column and on the docs site.
+4. **The 12 core guides go through the site's copy review**, the
+   copywriting skill and the site's voice guide, before wave A merges.
+5. **The docs' look stays on guide pages for now.** Metric and term pages
+   are a later decision, after the guides are in use.
