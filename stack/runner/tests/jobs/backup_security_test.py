@@ -792,6 +792,7 @@ def backup_worker(backup_image: str, server: Database) -> Iterator[str]:
             "--name=" + name,
             "--network=container:" + server.container,
             "--read-only",
+            "--ulimit=core=1",
             "--cap-drop=ALL",
             "--user=1001:1000",
             "--security-opt=no-new-privileges",
