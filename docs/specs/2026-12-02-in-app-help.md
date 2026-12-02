@@ -165,7 +165,8 @@ guides, because to a reader both are guides.
     as they are; A9 changes only its classes.
 
   The result is committed as `apps/cli/src/metrics_book/assets/app_guides/`,
-  with `screens`, `feature` and `order` in its `index.json`, so the CLI wheel
+  with `screens`, `feature`, `order` and a `digest` of each compiled page in
+  its `index.json`, so the CLI wheel
   carries it. `apps/cli/scripts/sync_assets.py` writes it, as it writes every
   other copy the core keeps of its own files, and its check fails when the
   folder differs from its source. Writers run that script after editing a
@@ -179,7 +180,12 @@ guides, because to a reader both are guides.
   - the same reading-time computation.
 - They are listed, not copied. A project holds no file for them, so bumping
   the core pin refreshes them with the next build, and `mb upgrade` has
-  nothing to migrate.
+  nothing to migrate. The core's app guides always match the core version
+  the project pins (decision 6).
+- **A project's own pages are never rewritten.** No upgrade, no build and no
+  `mb upgrade` writes a project's business guides, its own app guides or its
+  replacements of core guides. They stay byte for byte as the project wrote
+  them (decision 6).
 - A project page may not use the `metrics-book/` path. Today
   `apps/cli/src/metrics_book/semantic_rules/pages.py` refuses a page whose
   path is `book` or matches `BOOK_AREA_PATH`, with the code
@@ -261,6 +267,13 @@ optional key on the book group:
     the order written.
   - `{ page, replaces: <slug> }` takes that core guide's place, both in the
     list and in its screen's help link.
+  - `reviewed: <digest>` on a replacement records the core guide's `digest`
+    the maintainer last read. It is optional.
+- **A replaced core guide that changes upstream.** The replacement does not
+  change. `mb check` adds a note, `shell.app_guide_replaced_changed`, that
+  never fails the check. It names the core guide, says that its text changed
+  since the `reviewed:` digest, or that none is recorded, and gives the
+  current digest to record once the maintainer has read it.
 - **`using.hide`** lists core app guides the project does not show.
 - **A replacement the reader may not open.** When the reader's audience
   excludes a replacement, that place stays empty and the screen shows no
@@ -271,7 +284,7 @@ optional key on the book group:
   `using:` key. `pages: []` is already valid in the schema.
 
 **Project format.** One optional key, `using`, on the book group in
-`shell.schema.json`. Every existing project passes unchanged, so under rule
+`shell.schema.json`, with the optional `reviewed:` on a replacement. Every existing project passes unchanged, so under rule
 16 this is a minor version with no `mb upgrade` migration. It comes with the
 reserved `metrics-book/` path for pages, which refuses no project that
 passes today. A project that uses `using:`
@@ -327,6 +340,7 @@ their own (A3) and passes `mb check --all`.
 | `shell.app_guide_not_guide` | A `using.pages` entry that is not a `kind: guide` page, an `{ app: goals }` entry included | Set `kind: guide` on the named page |
 | `shell.app_guide_unknown` | A `hide:` or `replaces:` slug the pinned core does not ship | The nearest slug, from the list of valid ones |
 | `shell.app_guide_replaced_twice` | Two entries that replace one slug | Keep one |
+| `shell.app_guide_replaced_changed` (a note, never a failure) | A replaced core guide whose digest differs from `reviewed:`, or a replacement with no `reviewed:` | Read the named core guide, then set `reviewed:` to the digest given |
 | `shell.guide_listed_twice` | A page in both `pages` and `using.pages` | Keep it in one group |
 | `pages.reserved_path` | A project page under `pages/metrics-book/` | Move it, with a free path named |
 | `pages.app_guide_too_long` | A project app guide over 3 minutes | Split it by screen, with the minutes of each section |
@@ -338,6 +352,14 @@ their own (A3) and passes `mb check --all`.
 - The compiler refuses a page it cannot turn into a guide: an H1, an image,
   raw HTML, `[[...]]`, a link other than `use/` or `app:`, and wrong
   frontmatter.
+- **An upgrade leaves a project's guides alone.** A test builds a project
+  that holds a business guide, its own app guide and a replacement with
+  `reviewed:`. It records every file's bytes under `pages/` and `shell.yml`,
+  then runs `mb upgrade` to the current core and `mb build`, with a changed
+  core guide among the app guides. Every one of those files must be
+  byte-identical afterwards. The app guides in the built catalog must be the
+  new core's, and `mb check` must give the `shell.app_guide_replaced_changed`
+  note and still pass.
 
 **Docs (`apps/docs` vitest, beside `conventions.test.ts`):**
 
@@ -536,7 +558,7 @@ Its reading time does not change, because the words are the same.
 |---|---|---|
 | T | packages/tokens, apps/docs | `prose.css` moved out of `docs.css` and exported; the `MarkdownContent` override; the test that keeps reading rules out of `docs.css`; a tokens version bump |
 | A | apps/docs | The `use/` folder and its 12 guides, `readers.md` linking the group, the sidebar group, the `app:` remark plugin, the compiler in `app_guides.py` with its committed output and tests, the asset sync, and the frontmatter, Markdown and voice tests |
-| B | apps/cli, templates | `mb build` adding them under `metrics-book/`; the `using` key and the seven refusals; the template's example guide and its start guide's titles and callout; `mb pages --help` documenting `using` |
+| B | apps/cli, templates | `mb build` adding them under `metrics-book/`; the `using` key with `reviewed:`, the seven refusals and the `shell.app_guide_replaced_changed` note; the test that an upgrade leaves a project's guide files byte-identical; the template's example guide and its start guide's titles and callout; `mb pages --help` documenting `using` |
 | C | apps/api | `getShell`'s `using` list and the book group it adds when a project has none; the book answer's "Using Metrics Book" group; `get_page("book")`; the tool description line; the security test cases |
 | D | apps/web | The Overview group, `/book/using`, the left column's sub-link, the guide header's eyebrow, the Metrics Book in every project, each screen's help link, the guide look (A9: `prose.css` imported, `MarkdownContent`'s `look` prop, the header, section titles and `.panel` on the figure blocks, "On this page"), and the coverage and order tests |
 
@@ -563,7 +585,8 @@ the copywriting skill and the site's voice guide, before wave A merges.
 
 ## Decided
 
-Martin answered the draft's five open questions on 2 December 2026:
+Martin settled these on 2 December 2026, the draft's five open questions
+and one more:
 
 1. **The project's own app guides come first** in "Using Metrics Book",
    before the core's. A replacement still keeps the core guide's place (A3,
@@ -577,3 +600,16 @@ Martin answered the draft's five open questions on 2 December 2026:
    copywriting skill and the site's voice guide, before wave A merges.
 5. **The docs' look stays on guide pages for now.** Metric and term pages
    are a later decision, after the guides are in use.
+6. **The core's guides follow the core, and a project's own pages stay put.**
+   In Martin's words: "if we update the docs and the version is updated then
+   the content of their guides are updated to the latest version so they
+   stay in sync. Any custom guides like their metrics books or other custom
+   guide pages stay as they are". So:
+   - the core's app guides always match the core version a project pins;
+   - no upgrade, build or `mb upgrade` rewrites a project's own pages, which
+     are its business guides, its own app guides and its replacements of
+     core guides;
+   - when a core guide the project replaced changes, the replacement stays
+     as it is, and a `mb check` note that never fails names the core guide,
+     so the maintainer can review it (A4);
+   - a test proves an upgrade leaves those files byte-identical (A7).
