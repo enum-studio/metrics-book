@@ -170,6 +170,8 @@ the compile, so a hit still compiles; it saves only the run.
   the kept header.
 - **Per request.** Cerbos, `audit_event`, both proofs and the masking of every
   row run as on a run. Only anfra is skipped.
+- **No digest, nothing kept.** Without the served AML's digest, a definition
+  change could not change the key.
 - **Bounds.** 500 entries, 32 MiB charged at eight bytes a character of the
   rows' JSON, an hour each. The hour bounds memory, not freshness: the key
   already changes with a publish, a deploy and the UTC day.

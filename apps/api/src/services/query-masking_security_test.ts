@@ -2349,14 +2349,19 @@ describe("a query answer kept in memory", () => {
       ]);
       // Rule 5: the kept answer was decided and audited for the second
       // caller as a run would be.
-      expect(await audited(first)).toHaveLength(1);
-      expect(await audited(second)).toHaveLength(1);
+      expect(await audited(first)).toEqual(["decided", "ok"]);
+      expect(await audited(second)).toEqual(["decided", "ok"]);
       // A caller Cerbos refuses gets nothing from the kept answer.
       const nobody = caller([]);
       const refused = await refusal(
         queries.queryDataset(nobody, { dataset, aql: byCustomer, limit: 20 }),
       );
-      expect(refused).toMatchObject({ status: expect.any(Number) as number });
+      expect(refused).toMatchObject({ status: 404 });
+      const denied = await pool.query<{ decision: string }>(
+        "select decision from audit_event where principal_id = $1 and action = 'query'",
+        [nobody.id],
+      );
+      expect(denied.rows).toEqual([{ decision: "deny" }]);
       expect(asked).toEqual({ rows: 1, compiles: 1 });
     } finally {
       await served.drop();
@@ -2417,6 +2422,40 @@ describe("a query answer kept in memory", () => {
       // way out, with the same keyed hashes a run gives.
       expect(hashed(first.result.records)).toBe(true);
       expect(second.result.records).toEqual(first.result.records);
+    } finally {
+      await served.drop();
+    }
+  });
+
+  it("proves a kept answer's plan for each reader, and refuses it before any row leaves", async () => {
+    // A reviewed definition may filter on a tagged column: the caller's AQL
+    // names none, and anfra compiles and runs the definition's plan.
+    const definition = `explore { dimensions { k: ${orders}.shipping_country_code } measures { n: count(${orders}.order_id) } filters { ${orders}.customer_id != 'c_0' } }`;
+    const defined: SemanticEngine = {
+      ...engine,
+      compile: (input) => engine.compile({ ...input, aql: definition }),
+      queryRows: (principal, input, onBatch) =>
+        engine.queryRows(principal, { ...input, aql: definition }, onBatch),
+    };
+    const served = await serveFlaggedRun(migrator);
+    try {
+      const { queries, asked } = answering(defined);
+      const ask = (principal: Principal) =>
+        queries.queryDataset(principal, {
+          dataset,
+          aql: byCustomer,
+          limit: 20,
+        });
+      await ask(reader());
+      // The same reader again is a hit: the kept answer serves.
+      await ask(reader());
+      expect(asked).toEqual({ rows: 1, compiles: 1 });
+      // The viewer's own proof refuses the kept plan, and anfra runs nothing.
+      expect(await refusal(ask(viewer()))).toMatchObject({
+        status: 403,
+        code: "masked_field_filter",
+      });
+      expect(asked).toEqual({ rows: 1, compiles: 1 });
     } finally {
       await served.drop();
     }

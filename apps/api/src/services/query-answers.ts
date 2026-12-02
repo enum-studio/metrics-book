@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { MaskingAudit } from "../access/policy-tags.js";
-import type { QueryColumn } from "../semantic/types.js";
+import type { QueryColumn, QueryTimings } from "../semantic/types.js";
 import {
   boundedCache,
   compiledSqlKey,
@@ -38,6 +38,8 @@ export type KeptAnswer = {
   queryColumns: QueryColumn[];
   fields: string[];
   has_more: boolean;
+  /** The run's own timings, returned on every replay, so a body tells no hit. */
+  timings: QueryTimings;
   batches: AnswerRow[][];
   charge: number;
 };

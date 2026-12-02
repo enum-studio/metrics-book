@@ -2099,9 +2099,12 @@ export function createQueryService(
                     };
               // An answer is kept and served only while one generation is
               // served: a publish or rollback changes the runs in force, so
-              // its key, and a pending one keeps nothing.
+              // its key, and a pending one keeps nothing. Without the served
+              // AML's digest a definition change could not change the key,
+              // so nothing is kept.
               const answerKey =
                 compiledRequest !== undefined &&
+                compiledRequest.semanticSourceDigest !== null &&
                 servedGeneration(compiledRequest.runs)
                   ? queryAnswerKey({
                       ...compiledRequest,
@@ -2200,7 +2203,7 @@ export function createQueryService(
                     fields: [...keptAnswer.fields],
                     sql: keptAnswer.sql,
                     has_more: keptAnswer.has_more,
-                    timings: { steps: [], end_ms: 0 },
+                    timings: structuredClone(keptAnswer.timings),
                   };
                 }
               }
@@ -2338,6 +2341,7 @@ export function createQueryService(
                   queryColumns: structuredClone(streamed.queryColumns),
                   fields: [...streamed.fields],
                   has_more: streamed.has_more,
+                  timings: structuredClone(streamed.timings),
                 });
                 if (answer !== undefined) queryAnswers.set(answerKey, answer);
               }

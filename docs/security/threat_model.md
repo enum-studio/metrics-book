@@ -2918,9 +2918,16 @@ This is the first store of warehouse rows in the api's memory.
   from the run. No row is logged. The api's heap is the exposure: a process
   dump or a heap read is now a read of recent answers' rows, unmasked, as it
   already was of answers in flight.
+- **No digest, nothing kept.** Without the served semantic source digest, a
+  definition change could not change the key, so no answer is kept.
 - **Accepted: a hit is faster.** As for the compiled SQL below, a caller can
   tell from the time whether a query with the same input ran within the
-  hour. That is activity, never data.
+  hour. That is activity, never data. The body tells nothing more: a replay
+  returns the run's own `timings`.
+- **Kept rows sit beside answers in flight.** The cache's 32 MiB and each
+  run's recording (at most an eighth of it) are not counted in the answer
+  bytes held for answers in flight; together they stay within the api's
+  memory limit, which the memory probe measures.
 
 #### One compile for a governed query, 2 December 2026
 

@@ -25,6 +25,7 @@ const answer = {
   queryColumns: [],
   fields: ["n"],
   has_more: false,
+  timings: { steps: [], end_ms: 0 },
 };
 
 describe("queryAnswerKey", () => {
