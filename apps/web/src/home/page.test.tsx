@@ -1256,6 +1256,141 @@ describe("Key numbers", () => {
     expect(document.querySelector("[role=alert]")).toBeNull();
   });
 
+  describe("pacing the values reads", () => {
+    const VALUES = /^\/api\/v1\/metrics\/shop\.(n\d+)\/values$/u;
+    const keyValues = () =>
+      [
+        ...document.querySelectorAll(
+          "[data-home-section=key-numbers] [data-home-value]",
+        ),
+      ].map((value) => value.getAttribute("data-home-value"));
+    // The visitor's tiles, each with its definition read already.
+    const visitor =
+      (...names: string[]) =>
+      (cache: QueryClient) => {
+        cache.setQueryData(meQuery.queryKey, DEMO);
+        withLeads(cache);
+        if (names.length > 0)
+          named(...names.map((name) => `shop.${name}`))(cache);
+        for (const name of names.length > 0
+          ? names
+          : ["n0", "n1", "n2", "n3", "n4", "n5", "n6", "n7"])
+          cache.setQueryData(
+            metricQuery(`shop.${name}`).queryKey,
+            definition(name),
+          );
+      };
+    const busy = (retryAfter?: string) =>
+      Response.json(
+        { error: "demo_busy", message: "The demo is busy." },
+        {
+          status: 429,
+          headers:
+            retryAfter === undefined ? {} : { "Retry-After": retryAfter },
+        },
+      );
+    const advance = async (ms: number) => {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(ms);
+      });
+    };
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("runs at most 2 of the 8 tiles' reads at once, top-left first", async () => {
+      const started: string[] = [];
+      let running = 0;
+      let most = 0;
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+        const request = input instanceof Request ? input : new Request(input);
+        const name = VALUES.exec(new URL(request.url).pathname)?.[1];
+        if (name === undefined) return new Promise<Response>(() => undefined);
+        started.push(name);
+        running += 1;
+        most = Math.max(most, running);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        running -= 1;
+        return Response.json(answer("1", 0.1, ["1", "2"]));
+      });
+      await open(visitor(), "/", true);
+      for (let wait = 0; wait < 40 && keyValues().includes("none"); wait += 1)
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 25));
+        });
+      expect(keyValues()).toEqual(Array.from({ length: 8 }, () => "ready"));
+      expect(started).toEqual(["n0", "n1", "n2", "n3", "n4", "n5", "n6", "n7"]);
+      expect(most).toBe(2);
+    });
+
+    it("tries a read refused with 429 again after its Retry-After, and shows the number", async () => {
+      const calls: number[] = [];
+      let open429: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => {
+        open429 = resolve;
+      });
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+        const request = input instanceof Request ? input : new Request(input);
+        if (!VALUES.test(new URL(request.url).pathname))
+          return new Promise<Response>(() => undefined);
+        calls.push(Date.now());
+        if (calls.length > 1)
+          return Response.json(answer("1234", 0.125, ["1", "2"]));
+        await held;
+        return busy("3");
+      });
+      await open(visitor("n0"), "/", true);
+      expect(calls).toHaveLength(1);
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      open429();
+      await advance(2_999);
+      expect(calls).toHaveLength(1);
+      expect(keyValues()).toEqual(["none"]);
+      await advance(1);
+      expect(calls).toHaveLength(2);
+      await advance(50);
+      expect(keyValues()).toEqual(["ready"]);
+      expect(
+        document.querySelector("[data-key-number='shop.n0']")?.textContent,
+      ).toContain(formatValue("1234", "#,##0", BRAND));
+    });
+
+    it("leaves the tile empty after three retries that all answer 429, each after its capped Retry-After", async () => {
+      let calls = 0;
+      let open429: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => {
+        open429 = resolve;
+      });
+      // 60 s waits the 10 s cap, none waits 2 s, 1 waits 1 s.
+      const waits = ["60", undefined, "1", "1"];
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+        const request = input instanceof Request ? input : new Request(input);
+        if (!VALUES.test(new URL(request.url).pathname))
+          return new Promise<Response>(() => undefined);
+        calls += 1;
+        if (calls === 1) await held;
+        return busy(waits[calls - 1]);
+      });
+      await open(visitor("n0"), "/", true);
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      open429();
+      await advance(9_999);
+      expect(calls).toBe(1);
+      await advance(1);
+      expect(calls).toBe(2);
+      await advance(1_999);
+      expect(calls).toBe(2);
+      await advance(1);
+      expect(calls).toBe(3);
+      await advance(1_000);
+      expect(calls).toBe(4);
+      await advance(60_000);
+      expect(calls).toBe(4);
+      expect(keyValues()).toEqual(["none"]);
+      expect(document.querySelector("[role=alert]")).toBeNull();
+    });
+  });
+
   it("shows a person with no pins the key numbers between the line on pinning and the team", async () => {
     await open((cache) => {
       asPerson({ team: [TEAM] })(cache);

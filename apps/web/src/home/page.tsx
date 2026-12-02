@@ -502,7 +502,7 @@ function KeyNumbers() {
   return (
     <HomeSection id="key-numbers" title="Key numbers">
       <ul className={TILE_GRID}>
-        {leads.map((metric) => {
+        {leads.map((metric, place) => {
           const target = `${metric.dataset}.${metric.name}`;
           return (
             <li key={target} className="flex min-w-0" data-key-number={target}>
@@ -511,7 +511,7 @@ function KeyNumbers() {
                 target={target}
                 href={`/catalog/metrics/${encodeURIComponent(metric.dataset)}/${encodeURIComponent(metric.name)}`}
                 metric={metric}
-                value
+                value={place}
               />
             </li>
           );
@@ -548,10 +548,12 @@ function Pinned({
     (pin) => pin.state !== "ok" || pin.kind === "metric",
   );
   // The first metric tiles in pin order draw a number; the rest are plain.
-  const valued = new Set(
+  // Their reads queue after the key numbers', which stand above them.
+  const valued = new Map(
     tiles
       .filter((pin) => pin.state === "ok" && pin.href !== null)
-      .slice(0, VALUE_TILES),
+      .slice(0, VALUE_TILES)
+      .map((pin, index) => [pin, VALUE_TILES + index]),
   );
   const links = ordered.filter(
     (pin) => pin.state === "ok" && pin.kind !== "metric",
@@ -580,7 +582,7 @@ function Pinned({
                   target={pin.target}
                   href={pin.href}
                   metric={where?.get(pin.target)}
-                  value={valued.has(pin)}
+                  value={valued.get(pin) ?? null}
                   menu
                 />
               ) : (
@@ -639,7 +641,8 @@ function MetricTile({
   target: string;
   href: string;
   metric?: Located;
-  value: boolean;
+  /** The tile's place in the home's read order; null draws no number. */
+  value: number | null;
   menu?: boolean;
 }) {
   return (
@@ -654,10 +657,12 @@ function MetricTile({
       {metric !== undefined && (
         <span className="text-meta text-ink-muted">{metric.area}</span>
       )}
-      {value && <PinnedFigure target={target} label={label} />}
+      {value !== null && (
+        <PinnedFigure target={target} label={label} place={value} />
+      )}
       {metric?.summary != null && metric.summary !== "" && (
         <span
-          className={`line-clamp-2 text-meta text-ink-secondary ${value ? "max-md:hidden" : ""}`}
+          className={`line-clamp-2 text-meta text-ink-secondary ${value !== null ? "max-md:hidden" : ""}`}
         >
           {metric.summary}
         </span>

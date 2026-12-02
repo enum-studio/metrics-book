@@ -387,6 +387,8 @@ export function createPageService({
           const { filters, exports, csv } = pages.shell;
           // A key number shows only where the catalog tree shows its metric:
           // the same described datasets, so the shell names no hidden one.
+          // Only the dataset's describe decision: mb check and
+          // page_catalog_json refuse hidden and template metrics at build.
           const keyNumbers = pages.shell.home?.metrics ?? [];
           const home =
             keyNumbers.length === 0

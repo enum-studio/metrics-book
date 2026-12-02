@@ -45,11 +45,13 @@ export const metricQuery = (name: string) =>
 export const readValues = async (
   name: string,
   view: Partial<ReturnType<typeof resolveView>> & { member?: string },
+  signal?: AbortSignal,
 ) => {
   const answer = await read(
     api.GET("/api/v1/metrics/{name}/values", {
       params: { path: { name }, query: view },
       parseAs: "json",
+      signal,
     }),
   );
   if (typeof answer === "string")

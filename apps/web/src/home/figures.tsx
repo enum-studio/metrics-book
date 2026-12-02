@@ -5,8 +5,10 @@ import {
 } from "@metrics-book/charts";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
+import { queryRetryDelay, rateLimitRetry } from "../api/query-retry";
 import {
   metricQuery,
+  readValues,
   resolveView,
   valuesQuery,
   type Values,
@@ -14,6 +16,7 @@ import {
 import { comparisonLabel, periodLabel } from "../catalog/values/breakdown";
 import { LineView } from "../charts/line";
 import { brandQuery } from "../shell/brand";
+import { tileReads } from "./tile-reads";
 
 type Verdict = "better" | "worse" | "flat" | null;
 
@@ -52,11 +55,18 @@ function Change({
 export const VALUE_TILES = 8;
 
 /**
- * Each values read is one governed query from the person's 60 a minute, so a
- * tile keeps its answer for 5 minutes and does not read again when the tab
- * comes back into focus.
+ * Each values read is one governed query from the reader's per-minute quota,
+ * so a tile keeps its answer for 5 minutes and does not read again when the
+ * tab comes back into focus. A 429, which the demo's visitor meets when the
+ * query slots are full, is tried again after its Retry-After; any other
+ * failure leaves the tile empty.
  */
-const TILE_CACHE = { staleTime: 5 * 60_000, refetchOnWindowFocus: false };
+const TILE_CACHE = {
+  staleTime: 5 * 60_000,
+  refetchOnWindowFocus: false,
+  retry: rateLimitRetry,
+  retryDelay: queryRetryDelay,
+};
 
 /**
  * The value over the metric's default period and its change on last year.
@@ -64,14 +74,18 @@ const TILE_CACHE = { staleTime: 5 * 60_000, refetchOnWindowFocus: false };
  * reads, then that page's default view with compare set to last year: the two
  * share the values answer when the metric's own default compare is last year.
  * The tile keeps this space while it loads; a failed read leaves it empty. A
- * trend line is drawn from the same answer's current series.
+ * trend line is drawn from the same answer's current series. The values read
+ * waits its turn in the home's tile queue at `place`, two at a time.
  */
 export function PinnedFigure({
   target,
   label,
+  place,
 }: {
   target: string;
   label: string;
+  /** Where the tile stands on the home: lower places read first. */
+  place: number;
 }) {
   const brand = useQuery(brandQuery);
   const metric = useQuery({ ...metricQuery(target), ...TILE_CACHE });
@@ -82,6 +96,8 @@ export function PinnedFigure({
       : { ...resolveView(block, {}), compare: "last_year" as const };
   const values = useQuery({
     ...valuesQuery(target, view ?? {}),
+    queryFn: ({ signal }) =>
+      tileReads(place, () => readValues(target, view ?? {}, signal), signal),
     ...TILE_CACHE,
     enabled: view !== undefined,
   });
