@@ -29,3 +29,13 @@ groups:
 filters:
   - name: channel
     dimension: fct_orders_base__orders.channel
+home:
+  metrics:
+    - ecommerce_sales.total_net_sales_excl_vat
+    - ecommerce_profit.total_expected_contribution_profit_excl_vat
+    - ecommerce_sales.number_of_orders
+    - ecommerce_sales.average_order_value_excl_vat
+    - ecommerce_customers.number_of_new_customers
+    - ecommerce_marketing.customer_acquisition_cost_excl_vat
+    - ecommerce_site.conversion_rate
+    - ecommerce_returns.return_rate_value

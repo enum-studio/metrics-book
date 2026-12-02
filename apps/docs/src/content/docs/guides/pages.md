@@ -65,6 +65,19 @@ Groups without `teams` appear under every team selection. The team switcher filt
 
 Use `{app: goals}` as a group entry to link the Goals page, as the ecommerce template does after `management/overview`. It is an app screen, not a page file, so it has no `pages/` definition. The sidebar shows it only while a goal plan (`goals/<year>.yml`) is deployed and hides it otherwise.
 
+## Choose the home's key numbers
+
+The home leads with key numbers: one tile per metric, with its value, its change on last year and a trend. Name them under `home` in `shell.yml`, as `dataset.metric`, in the order they show, at most 8. The ecommerce template leads with net sales, expected contribution profit, orders and average order value.
+
+```yaml
+home:
+  metrics:
+    - ecommerce_sales.total_net_sales_excl_vat
+    - ecommerce_profit.total_expected_contribution_profit_excl_vat
+```
+
+A reader sees only the metrics their access lets them see, and a person who has pinned a metric sees their pins instead. Without `home`, the home shows the project's `tier:north_star` metrics. `mb check` refuses a metric the catalog does not list, a repeat and more than 8, and suggests the nearest metric name.
+
 ## Curate a team's home
 
 An admin can add a Page to a team's shortcuts as soon as it is deployed. Open **Team homes** in **Settings** or from **People**, select the team role and enter a **Heading**. Choose **Page** under **Item kind**, enter `sales/overview` in **Target**, then select **Add item**. Use **Up** and **Down** to order links and **Save** to apply the change. You can also pin areas, metrics and HTML reports. Link to an entity Page from its table using the row's key. If another admin saves first, use **Reload team** before saving.

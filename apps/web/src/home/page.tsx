@@ -21,6 +21,7 @@ import { type Tree, treeQuery } from "../api/catalog";
 import { ownHomeQuery } from "../api/curation";
 import { followsQuery } from "../catalog/metric/ownership";
 import { inboxCountQuery } from "../inbox/data";
+import { shellQuery } from "../pages/data";
 import { personalCountQuery } from "../questions/data";
 import {
   pinsQuery,
@@ -465,20 +466,38 @@ const TILE_GRID =
   "grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,15rem),1fr))] max-md:grid-cols-2";
 
 /**
- * Key numbers: what the project's areas lead with, its `tier:north_star`
- * metrics the reader may see, in catalog order, as tiles with a value, its
- * change on last year and a trend. It gives a home with no pinned metric
+ * The key numbers: the metrics the project names for its home, in its order,
+ * else its `tier:north_star` metrics in catalog order; at most VALUE_TILES,
+ * and only metrics the reader's catalog tree lists. A named metric the tree
+ * does not list is skipped.
+ */
+function keyNumbers(
+  where: ReturnType<typeof locate>,
+  named: readonly { dataset: string; metric: string }[] | undefined,
+) {
+  const leads =
+    named === undefined
+      ? [...where.values()].filter((metric) => metric.tier === "north_star")
+      : named.flatMap((each) => {
+          const metric = where.get(`${each.dataset}.${each.metric}`);
+          return metric === undefined ? [] : [metric];
+        });
+  return leads.slice(0, VALUE_TILES);
+}
+
+/**
+ * Key numbers: what the project leads its home with, as tiles with a value,
+ * its change on last year and a trend. It gives a home with no pinned metric
  * numbers at a glance: the demo's visitor, a service account, an admin
  * viewing as someone, and a person who has pinned no metric. Each number is
  * the values read a pinned tile makes; a refused read leaves its tile empty.
- * Absent when no metric leads an area.
+ * Absent when there is no key number to show.
  */
 function KeyNumbers() {
   const tree = useQuery(treeQuery);
-  if (tree.data === undefined) return null;
-  const leads = [...locate(tree.data).values()]
-    .filter((metric) => metric.tier === "north_star")
-    .slice(0, VALUE_TILES);
+  const shell = useQuery(shellQuery);
+  if (tree.data === undefined || shell.isPending) return null;
+  const leads = keyNumbers(locate(tree.data), shell.data?.home?.metrics);
   if (leads.length === 0) return null;
   return (
     <HomeSection id="key-numbers" title="Key numbers">

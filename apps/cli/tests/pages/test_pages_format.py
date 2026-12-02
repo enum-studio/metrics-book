@@ -960,3 +960,87 @@ def test_shell_refuses_unknown_or_mixed_app_entries(
     path.write_text(yaml.safe_dump(shell))
     with pytest.raises(ProjectError, match=r"shell\.yml"):
         load_shell(page_project)
+
+
+def home_findings(root: Path, metrics: list[str]) -> list[Problem]:
+    (root / "shell.yml").write_text(yaml.safe_dump({"home": {"metrics": metrics}}))
+    return [p for p in findings(root) if p.code.startswith("shell.home")]
+
+
+def test_home_metrics_list_the_catalogs_metrics_in_order(page_project: Path) -> None:
+    assert home_findings(page_project, ["sales.number_of_partners"]) == []
+    assert home_findings(page_project, []) == []
+    shell = load_shell(page_project)
+    assert shell["home"] == {"metrics": []}
+
+
+@pytest.mark.parametrize(
+    "name", ["sales.number_of_partner", "number_of_partners", "partners.partner"]
+)
+def test_home_metric_must_be_a_dataset_metric(page_project: Path, name: str) -> None:
+    (problem,) = home_findings(page_project, ["sales.number_of_partners", name])
+    assert problem.code == "shell.home_metric_unknown"
+    assert problem.field == "home.metrics.1"
+    assert problem.value == name
+    assert problem.rule and problem.line > 1
+    assert problem.suggestion == "sales.number_of_partners"
+
+
+def test_home_metric_never_names_a_hidden_metric(page_project: Path) -> None:
+    aml = page_project / "semantic/models/partners.aml"
+    aml.write_text(
+        aml.read_text().replace(
+            "metric number_of_partners { type: 'number' }",
+            "metric number_of_partners { type: 'number' } "
+            "metric partner_weight { type: 'number' hidden: true }",
+        )
+    )
+    (problem,) = home_findings(page_project, ["sales.partner_weight"])
+    assert problem.code == "shell.home_metric_unknown"
+    assert problem.suggestion == "sales.number_of_partners"
+
+
+def test_home_metric_shows_once(page_project: Path) -> None:
+    name = "sales.number_of_partners"
+    (problem,) = home_findings(page_project, [name, name])
+    assert problem.code == "shell.home_metric_repeated"
+    assert problem.field == "home.metrics.1"
+    assert problem.value == name
+    assert problem.rule and name in problem.suggestion
+
+
+def test_home_shows_at_most_eight_key_numbers(page_project: Path) -> None:
+    aml = page_project / "semantic/models/partners.aml"
+    extra = [f"partners_{n}" for n in range(8)]
+    aml.write_text(
+        aml.read_text().replace(
+            "metric number_of_partners { type: 'number' }",
+            "metric number_of_partners { type: 'number' } "
+            + " ".join(f"metric {name} {{ type: 'number' }}" for name in extra),
+        )
+    )
+    names = ["sales.number_of_partners", *(f"sales.{name}" for name in extra)]
+    (problem,) = home_findings(page_project, names)
+    assert problem.code == "shell.home_metrics_too_many"
+    assert problem.field == "home.metrics"
+    assert problem.value == 9
+    assert "sales.partners_7" in problem.suggestion
+    assert home_findings(page_project, names[:8]) == []
+
+
+def test_home_metrics_reach_the_page_catalog_and_a_bad_one_refuses_the_build(
+    page_project: Path,
+) -> None:
+    path = page_project / "shell.yml"
+    shell = yaml.safe_load(path.read_text())
+    shell["home"] = {"metrics": ["sales.number_of_partners"]}
+    path.write_text(yaml.safe_dump(shell))
+    assert json.loads(page_catalog_json(page_project))["shell"]["home"] == {
+        "metrics": [{"metric": "number_of_partners", "dataset": "sales"}]
+    }
+
+    shell["home"]["metrics"].append("sales.number_of_partners")
+    path.write_text(yaml.safe_dump(shell))
+    with pytest.raises(RefusalError) as refused:
+        page_catalog_json(page_project)
+    assert [r.code for r in refused.value.refusals] == ["shell.home_metric_repeated"]

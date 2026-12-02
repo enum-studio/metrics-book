@@ -1165,6 +1165,61 @@ describe("Key numbers", () => {
     expect(document.querySelector("button")).toBeNull();
   });
 
+  const named =
+    (...targets: string[]) =>
+    (cache: QueryClient) => {
+      cache.setQueryData(shellQuery.queryKey, {
+        ...SHELL,
+        home: {
+          metrics: targets.map((target) => {
+            const [dataset = "", metric = ""] = target.split(".");
+            return { dataset, metric };
+          }),
+        },
+      });
+    };
+
+  it("shows the metrics the project names for its home, in its order, over the north stars", async () => {
+    await open((cache) => {
+      cache.setQueryData(meQuery.queryKey, DEMO);
+      withLeads(cache);
+      named("shop.n7", "shop.d0", "shop.n2")(cache);
+    });
+    expect(keyHrefs()).toEqual(
+      ["n7", "d0", "n2"].map((name) => `/catalog/metrics/shop/${name}`),
+    );
+  });
+
+  it("skips a named metric the reader's catalog does not list", async () => {
+    await open((cache) => {
+      cache.setQueryData(meQuery.queryKey, DEMO);
+      withLeads(cache);
+      named("shop.n3", "other.n3", "shop.gone", "shop.n1")(cache);
+    });
+    expect(keyHrefs()).toEqual(
+      ["n3", "n1"].map((name) => `/catalog/metrics/shop/${name}`),
+    );
+  });
+
+  it("shows no north stars in place of named metrics the reader cannot see", async () => {
+    await open((cache) => {
+      cache.setQueryData(meQuery.queryKey, DEMO);
+      withLeads(cache);
+      named("shop.gone")(cache);
+    });
+    expect(sections()).toEqual(["team"]);
+  });
+
+  it("falls back to the north stars when the project names none", async () => {
+    await open((cache) => {
+      cache.setQueryData(meQuery.queryKey, DEMO);
+      withLeads(cache);
+    });
+    expect(SHELL.home).toBeUndefined();
+    expect(keyHrefs()).toHaveLength(8);
+    expect(keyHrefs()[0]).toBe("/catalog/metrics/shop/n0");
+  });
+
   it("leaves a tile empty when its values read is refused, and keeps the page", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
       const request = input instanceof Request ? input : new Request(input);
