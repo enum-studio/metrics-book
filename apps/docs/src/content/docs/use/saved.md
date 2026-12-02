@@ -7,7 +7,7 @@ order: 8
 
 ## Save a metric, a page or a dataset
 
-Press Save in its header, or `P`. Pin it to keep it on your home, in your order, or file it in a folder. Only you see what you save.
+Press Save in its header to pin it to your home, in your order, or to file it in a folder. `P` pins or unpins it at once. Only you see what you save.
 
 ## Find it again in Saved
 

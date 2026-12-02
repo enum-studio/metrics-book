@@ -23,7 +23,6 @@ PAGE_PREFIX = "metrics-book"
 FEATURES = frozenset({"goals"})
 SLUG = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*")
 FRONTMATTER = re.compile(r"\A---\n(?P<head>.*?)\n---\n(?P<body>.*)\Z", re.DOTALL)
-FENCE = re.compile(r"^(```|~~~)[^\n]*\n.*?^\1[^\n]*$", re.DOTALL | re.MULTILINE)
 LINK = re.compile(r"(?<!!)\[(?P<text>[^\]]+)\]\((?P<href>[^)\s]+)\)")
 GUIDE_LINK = re.compile(r"/docs/use/(?P<slug>[a-z0-9-]+)/")
 APP_LINK = re.compile(r"app:(?P<path>/[A-Za-z0-9/_-]*)")
@@ -35,10 +34,6 @@ HEADER = (
 
 class AppGuideError(ValueError):
     """A use/ page the compiler cannot turn into a guide page."""
-
-
-def _outside_code(text: str) -> str:
-    return FENCE.sub("", text)
 
 
 def _line(text: str, offset: int) -> int:
@@ -78,11 +73,7 @@ def _frontmatter(name: str, text: str) -> tuple[dict[str, Any], str]:
 
 
 def _rewrite_links(name: str, body: str, slugs: frozenset[str]) -> str:
-    code = [(m.start(), m.end()) for m in FENCE.finditer(body)]
-
     def rewrite(match: re.Match[str]) -> str:
-        if any(start <= match.start() < end for start, end in code):
-            return match[0]
         href = match["href"]
         if guide := GUIDE_LINK.fullmatch(href):
             if guide["slug"] not in slugs:
@@ -101,8 +92,18 @@ def _rewrite_links(name: str, body: str, slugs: frozenset[str]) -> str:
     return LINK.sub(rewrite, body)
 
 
-def _sections(name: str, body: str) -> list[dict[str, Any]]:
-    prose = _outside_code(body)
+def _refuse_what_a_guide_cannot_show(name: str, prose: str) -> None:
+    """A prose block shows text, lists, tables and quotes, and links that the
+    compiler can point inside the app. Anything else is refused here."""
+    if re.search(r"^\s*(```|~~~)", prose, re.MULTILINE):
+        raise AppGuideError(f"{name}: has a code block, which a guide cannot show")
+    if re.search(r"^\s*\[[^\]]+\]:", prose, re.MULTILINE):
+        raise AppGuideError(
+            f"{name}: has a reference-style link; write it inline as "
+            "[words](/docs/use/<slug>/) or [words](app:/<screen>)"
+        )
+    if re.search(r"(?<![(\w])(https?://|www\.)", prose):
+        raise AppGuideError(f"{name}: has a bare web address; a guide links no site")
     if re.search(r"^# ", prose, re.MULTILINE):
         raise AppGuideError(f"{name}: has an H1; the title comes from frontmatter")
     if re.search(r"!\[", prose):
@@ -111,6 +112,9 @@ def _sections(name: str, body: str) -> list[dict[str, Any]]:
         raise AppGuideError(f"{name}: has raw HTML")
     if "[[" in prose:
         raise AppGuideError(f"{name}: has a [[...]] link; the core knows no metric")
+
+
+def _sections(name: str, body: str) -> list[dict[str, Any]]:
     parts = re.split(r"^## (.+)$", body, flags=re.MULTILINE)
     if parts[0].strip():
         raise AppGuideError(f"{name}: has text before its first ## heading")
@@ -153,6 +157,7 @@ def compile_guides(sources: Iterable[tuple[str, str]]) -> dict[str, str]:
     for name, text in pages:
         slug = name[:-3]
         head, body = _frontmatter(name, text)
+        _refuse_what_a_guide_cannot_show(name, body)
         if (taken := orders.setdefault(head["order"], slug)) != slug:
             raise AppGuideError(f"{name}: order {head['order']} is also {taken}.md's")
         page = {

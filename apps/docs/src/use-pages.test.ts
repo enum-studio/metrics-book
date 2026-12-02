@@ -90,6 +90,9 @@ describe("the Using Metrics Book pages", () => {
         expect(text, where).not.toMatch(/!\[/);
         expect(text, where).not.toMatch(/<[A-Za-z/!]/);
         expect(text, where).not.toContain("[[");
+        expect(text, where).not.toMatch(/^\s*(```|~~~)/);
+        expect(text, where).not.toMatch(/^\s*\[[^\]]+\]:/);
+        expect(text, where).not.toMatch(/(?<![(\w])(https?:\/\/|www\.)/);
         for (const [, href] of text.matchAll(/\]\(([^)\s]+)\)/g)) {
           const guide = /^\/docs\/use\/([a-z0-9-]+)\/$/.exec(href);
           if (guide) expect(USE_PAGES, where).toContain(guide[1]);

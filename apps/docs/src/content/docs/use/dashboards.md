@@ -15,7 +15,7 @@ The Compare chip measures each change against the period before, the same days l
 
 ## Narrow every number with a filter
 
-Press "+ Filter", or `F`, to add one, such as a channel or a market, and tick as many values as you need. Each filter shows as a chip: press its × to remove it, or "Clear filters" to remove them all.
+Press "+ Filter", or `F`, to add one, such as a channel or a market, and tick as many values as you need. Each filter shows as a chip: press its × to remove it.
 
 A filter you set carries over to the next page that has the same filter, in this browser.
 

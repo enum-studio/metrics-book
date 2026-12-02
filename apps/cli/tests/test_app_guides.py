@@ -82,6 +82,13 @@ def test_a_page_becomes_a_guide_with_one_prose_block_per_section() -> None:
         ("Intro.\n\n## A\n\nText.\n", "before its first"),
         ("## A\n\n## B\n\nText.\n", "is empty"),
         ("Text only.\n", "before its first"),
+        ("## A\n\n```\n## B\n[x](/docs/features/cli/)\n```\n", "code block"),
+        (
+            "## A\n\nSee [the CLI][cli].\n\n[cli]: /docs/features/cli/\n",
+            "reference-style",
+        ),
+        ("## A\n\nSee https://example.com for more.\n", "bare web address"),
+        ("## A\n\nSee www.example.com for more.\n", "bare web address"),
     ],
 )
 def test_a_page_the_app_cannot_show_is_refused(body: str, message: str) -> None:
