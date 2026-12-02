@@ -224,7 +224,7 @@ class RunningLine:
         )
         line = (
             f"running {len(self.running)}, done {self.done} of {self.total},"
-            f" {now - self.run_started:.0f}s: {names or 'waiting'}"
+            f" {now - self.run_started:.0f}s" + (f": {names}" if names else "")
         )
         width = shutil.get_terminal_size().columns - 1
         if len(line) > width:
