@@ -68,6 +68,40 @@ const REFERENCE_STATEMENT = `with recursive visible as materialized (
     left join reached reached_input on reached_input.id = d.input_id
    group by n.id, n.kind, n.label, n.name, n.attrs`;
 
+// The membership check of DATA_FRESHNESS_STATEMENT, and the `not in` form it
+// replaced (#3), for the hash memory case below.
+const CLEARED = `), cleared as materialized (
+    select v.id
+      from visible v
+      cross join unnest(v.datasets) as membership(name)
+      left join visible policy on policy.id = 'dataset:' || membership.name
+     group by v.id
+    having bool_and(membership.name is not null
+                    and coalesce(membership.name = any($4::text[]), false)
+                    and policy.kind is not distinct from 'dataset'
+                    and policy.name is not distinct from membership.name
+                    and policy.attrs->'row_scoped' is not distinct from 'false'::jsonb)
+  ), eligible as materialized (
+    select v.* from visible v
+      join cleared using (id)
+     where exists (select 1 from visible where attrs->>'freshness_run_id' = $6)
+  ),`;
+const NOT_IN = `), blocked as materialized (
+    select v.id
+      from visible v
+      cross join unnest(v.datasets) as membership(name)
+      left join visible policy on policy.id = 'dataset:' || membership.name
+     where membership.name is null or membership.name <> all($4::text[])
+        or policy.kind is distinct from 'dataset'
+        or policy.name is distinct from membership.name
+        or policy.attrs->'row_scoped' is distinct from 'false'::jsonb
+  ), eligible as materialized (
+    select v.* from visible v
+     where cardinality(v.datasets) > 0
+       and exists (select 1 from visible where attrs->>'freshness_run_id' = $6)
+       and v.id not in (select id from blocked)
+  ),`;
+
 const RUN = "run-current";
 
 // One dataset's lineage per k, with the shapes the statement must judge:
@@ -339,8 +373,14 @@ describe("the data freshness statement", () => {
         (node["Rows Removed by Filter"] ?? 0) +
         (node["Rows Removed by Join Filter"] ?? 0)) +
     (node.Plans ?? []).reduce((sum, child) => sum + rowsTouched(child), 0);
-  async function work(statement: string, datasets: number) {
+  async function work(statement: string, datasets: number, lowMemory = false) {
     return withCatalog(datasets, 4, async () => {
+      // Postgres's smallest hash memory, for this transaction only: a hashed
+      // subplan is planned only while its estimate fits here.
+      if (lowMemory)
+        await client.query(
+          "set local work_mem = '64kB'; set local hash_mem_multiplier = 1",
+        );
       const { rows } = await client.query<{ "QUERY PLAN": unknown }>(
         `explain (analyze, format json) ${statement}`,
         [
@@ -371,5 +411,19 @@ describe("the data freshness statement", () => {
     const referenceSmall = await work(REFERENCE_STATEMENT, 25);
     const referenceLarge = await work(REFERENCE_STATEMENT, 25 * scale);
     expect(referenceLarge / referenceSmall).toBeGreaterThan(2 * scale);
+  });
+
+  it("stays near linear when the blocked memberships outgrow Postgres's hash memory", async () => {
+    const scale = 8;
+    const small = await work(DATA_FRESHNESS_STATEMENT, 25, true);
+    const large = await work(DATA_FRESHNESS_STATEMENT, 25 * scale, true);
+    expect(large / small).toBeLessThan(2 * scale);
+    // The `not in` form it replaced, in the same memory, rescans the blocked
+    // list for every node: the case reaches the plan it guards against.
+    const notIn = DATA_FRESHNESS_STATEMENT.replace(CLEARED, NOT_IN);
+    expect(notIn).not.toBe(DATA_FRESHNESS_STATEMENT);
+    const notInSmall = await work(notIn, 25, true);
+    const notInLarge = await work(notIn, 25 * scale, true);
+    expect(notInLarge / notInSmall).toBeGreaterThan(2 * scale);
   });
 });
