@@ -1,0 +1,559 @@
+# App guides: how to use Metrics Book, in the Metrics Book
+
+Proposed 2 December 2026, for Martin's review. No code yet.
+
+The core ships guides on how to use the app. They sit in the Metrics Book
+beside the business guides, and the reader reads them the same way. A
+maintainer adds, replaces or hides app guides with the files they already
+use for business guides. A reader never has to leave for our docs site to
+learn a screen.
+
+This extends `docs/specs/2026-11-30-metrics-book-guides.md` (G1 to G8). It
+adds no second system next to guides.
+
+## What Martin asked for
+
+On 2 December 2026, the idea:
+
+> what if the app ships with docs on how to use the app. Not for implementers
+> but users of the app where the maintainer can also extend with their own
+> guides. This way the end users don't have to go to our guide but it is easy
+> to explain as our main pages for end users comes as a docs point under
+> resources
+
+Later the same day, where it goes:
+
+> Actually I think it might fit under guides together with the metrics guide
+> so they are kind of the same custom guide experience as from an end user
+> perspective that is kind of the same thing
+
+And how they look:
+
+> the guides can adopt the look developed for the website guides as that is
+> super clean
+
+## What success means
+
+- A reader on any screen reaches that screen's guide in one click, inside the
+  app.
+- From the reader's side, a guide is a guide. "How the business works" and
+  "Using Metrics Book" are two groups in one Metrics Book, with the same
+  reading frame, header and metric sheet.
+- Every core app guide is written for a reader. None names a file, a command
+  or a tool only a maintainer uses, and a check refuses one that does (A7).
+- The app guides match the version the reader runs, and an upgrade refreshes
+  them without a change to the project.
+- An agent reads the same app guides through `get_page`.
+- The business guides still fit in 15 minutes, and the app guides do not
+  count against that (A6).
+- Every guide in the app, business or app, reads in the docs site's look,
+  and that look lives in one stylesheet both products import (A9).
+
+## What exists
+
+Most of the parts are built. What is missing is reader-facing material about
+the app, and a place for it in the book.
+
+- **Guides are pages.** A page with `kind: guide` is built from blocks. Its
+  `prose` block is Markdown with `[[metric]]` links. `shell.yml` marks one
+  group `book: true`, and that group is the Metrics Book
+  (`docs/specs/2026-11-30-metrics-book-guides.md`, G1). The guides spec
+  rejected guides written as Markdown files in a project: "a second format
+  would split the checks".
+- **The book is served as a whole.** `apps/api/src/services/book.ts` answers
+  with the book group's `guides` and the `areas`. `get_page("book")` renders
+  that answer as Markdown: the start guide, the areas, then the other guides
+  (`apps/api/src/services/page-markdown.ts`).
+- **The Metrics Book shows only when a project has a book group.**
+  `useBookPlace` in `apps/web/src/book/sidebar.tsx` reports it unavailable
+  otherwise.
+- **Reading time is computed from blocks.** `apps/cli/src/metrics_book/reading_time.py`
+  computes prose at 200 words a minute, plus a fixed time per block.
+  `pages.book_too_long` refuses a book over 11 minutes (G2).
+- **The docs have no reader material to ship.** `get-started/readers.md` is a
+  list of links. The pages it links to, under `features/`, speak to the person
+  who builds the project. "A dashboard is a Page, a YAML file in your project"
+  is the first line a reader would meet. That is right for the docs site and
+  wrong inside the app.
+- **The api image builds the docs.** It serves them at `/docs/` and writes a
+  Markdown copy of each page (`apps/api/Dockerfile`, `apps/api/src/spa/docs.ts`).
+
+## How Secoda splits it
+
+docs.secoda.co starts with one page per role: Admin, Editor and Viewer. The
+Viewer page is for "mainly business users". A customer's own process guides
+and KPI write-ups are Documents in their workspace, a feature of the product
+and apart from Secoda's docs. Secoda's public docs say nothing about help
+inside the app.
+
+We take the split. Reader material is one group, and admin and implementer
+material stays on the docs site. We go one step further than Secoda states:
+the reader group ships in the app. In the app it sits with the customer's own
+guides, because to a reader both are guides.
+
+## Decisions
+
+### A1. The core's app guides are written once, in the docs
+
+- A new docs folder, `apps/docs/src/content/docs/use/`, holds one Markdown
+  page per thing a reader does. The docs site shows it as the group "Using
+  Metrics Book", right after "Get started". `get-started/readers.md` stays a
+  docs-only role page at its URL, outside the app guides, and links to the
+  group. It keeps its links to `features/`, which the app never shows.
+- These pages are the single source. The docs site serves them, and the core
+  compiles the same files into guide pages for the app (A2). No copy sits in
+  `apps/web` or in a project to drift.
+- The `features/` pages stay as they are, for the people who build a project.
+  Writing them for readers too fails twice:
+  - their subject is files and commands;
+  - a reader would meet `mb`, YAML and AML on a screen, which the rule
+    against agent notes on screens forbids.
+- Each page's frontmatter adds three keys:
+  - `screens:`, the app routes the guide explains, such as
+    `["/goals", "/goals/*"]`, or `[]`;
+  - `feature:`, set only when a project can switch the screen off. Today
+    the only value is `goals`, whose state the api already knows: a plan is
+    deployed (`pages.goals` in `apps/api/src/services/pages.ts`). A new
+    value comes with the place its state is read from;
+  - `order:`, its place in the group.
+- The Markdown keeps to what a `prose` block carries:
+  - H2 headings become sections;
+  - links are either to another `use/` page or to an app screen, written
+    `app:/goals`;
+  - there is no raw HTML, no image and no `[[metric]]` link, since the core
+    knows no project's metrics.
+
+  The docs test refuses anything else (A7). On the docs site, which has no
+  app, an `app:` link shows as the screen's name in plain text, through a
+  small remark plugin.
+- The first set is about 12 guides, in the order a new reader meets them:
+  1. Find your way: the left column, the Team switcher, search, and the top
+     bar on a phone.
+  2. Read a dashboard: periods, comparisons and filters, opening a number,
+     and download.
+  3. Look up a metric: the catalog, a metric's page and its sections.
+  4. Read the Metrics Book: guides, area pages and the metric sheet.
+  5. Follow your goals: targets to date, and the levels.
+  6. Budgets, for a budget owner: setting a month, quarter or year.
+  7. Notes on a chart.
+  8. Save a view, and your saved list.
+  9. Ask a question, and the questions others asked.
+  10. Alerts: follow a metric, and choose how alerts reach you.
+  11. Ask your agent: connect Claude, Codex or Cursor in Settings, and what
+      the agent can see.
+  12. Why a number is hidden or masked: "Not visible to you", "hashed for
+      you", a refused filter, and whom to ask.
+- Each guide follows the site's voice guide: an H2 is a claim, and one short
+  sentence opens each section. Each guide stays within 3 minutes (A6).
+
+### A2. App guides reach a project with the core, never copied into it
+
+- A slug is the page's file stem, such as `goals` for `use/goals.md`. Slugs
+  are stable: once `hide:` and `replaces:` name them (A4) they are part of
+  the project format. Renaming or removing one is a major version under rule
+  16, with an `mb upgrade` migration that rewrites `hide:` and `replaces:`.
+- A dev command, `pnpm --filter @metrics-book/docs app-guides`, compiles
+  every `use/` page into a guide page:
+  - `page:` is the title and `subtitle:` the description;
+  - `kind: guide` and `audience: everyone`;
+  - one section per H2, holding one `prose` block;
+  - a link to another `use/` page becomes that guide's page address, and an
+    `app:/goals` link becomes the internal link `/goals`. The app's Markdown
+    component, which keeps only http, https and mailto links and drops
+    images, therefore receives nothing it would strip, and it does not
+    change.
+
+  The result is committed as `apps/cli/src/metrics_book/assets/app_guides/`,
+  with `screens`, `feature` and `order` kept beside each page, so the CLI
+  wheel carries it. A fast-suite test runs the compiler and fails when the
+  folder differs. Writers run the command after editing a `use/` page, as
+  they run `mb fmt`.
+- `mb build` adds the app guides to the project's page catalog under the
+  reserved path `metrics-book/<slug>`, such as `metrics-book/goals`. From
+  there on they are pages like any other:
+  - the same renderer and guide header;
+  - the same `get_page`;
+  - the same Cerbos page decision and audit read;
+  - the same reading-time computation.
+- They are listed, not copied. A project holds no file for them, so bumping
+  the core pin refreshes them with the next build, and `mb upgrade` has
+  nothing to migrate.
+- A project page may not use the `metrics-book/` path. `metrics-book` joins
+  `book` and `book/areas` in the existing reserved list
+  (`PAGES_RESERVED_PATH` in `apps/cli/src/metrics_book/semantic_rules/pages.py`),
+  and `pages.reserved_path` refuses a page under it.
+- Why compile instead of rendering Markdown in the app: compiled pages
+  reuse every part the guides spec built, including the frame, the sheet,
+  `get_page`, reading time and the decisions. Writers still work in plain
+  Markdown on the docs site, which the docs tests already guard. The guides
+  spec's objection was to Markdown files in a project, and none are added.
+
+### A3. One Metrics Book, two groups: the business, and using Metrics Book
+
+The Metrics Book becomes the one place for guides. Inside it, a reader tells
+the two kinds apart by grouping, not by a second section.
+
+- **The groups.** The first is the business guides and areas, exactly as G1
+  to G3 define them. The second is "Using Metrics Book": the app guides in
+  `order:`, then the project's own app guides (A4).
+- **Overview at `/book`.** The order is G1's, with one addition at the end:
+  1. the start guide;
+  2. "For <team>";
+  3. the other guides;
+  4. the other areas;
+  5. "Using Metrics Book", one list of rows, each a title with its one-line
+     description.
+- **The left column.** Under Metrics Book: Overview, the start guide, the
+  team's areas, the other guides, then "Using Metrics Book" as one sub-link.
+  - That sub-link opens `/book/using`, the group on its own.
+  - The sidebar does not list twelve app guides under the business ones.
+  - It is current when the reader is on any app guide.
+- **The guide header.** A business guide shows its minutes, as G2 says. An
+  app guide shows "Using Metrics Book" above its title, plus its minutes. That
+  eyebrow is the one visible difference.
+- **The Metrics Book is always there.** The core's app guides always exist,
+  so the Metrics Book shows in every project. With no book group, Overview
+  holds only "Using Metrics Book". This changes G1, where the section showed
+  only with a book group.
+- **Each screen's help link.** A screen with an app guide shows a "Help for
+  this page" icon button in its header actions. It opens that screen's guide:
+  the project's replacement if there is one, otherwise the core guide whose
+  `screens:` match the route. A screen with no guide shows no button.
+- **Hidden features.** An app guide whose `feature:` the project has off is
+  left out everywhere, its replacement too. For example, the Goals guide is
+  gone when no plan is deployed.
+- **The shell carries the group.** `getShell` copies only a group's `name`,
+  `teams` and `book` today, and it drops a group with no visible page. The
+  book group gains `using`: the app guides' paths after `hide:`,
+  `replaces:`, the feature rule and the reader's page decisions are applied.
+  A book group with `pages: []` and app guides is not dropped. `useBookPlace`
+  then marks "Using Metrics Book" current on any of those paths, as it marks
+  the book on a business guide.
+
+### A4. Maintainers add, replace or hide guides of either kind
+
+Business guides are already the project's: it lists them in the book group,
+and removing one removes it. App guides gain the same control through one
+optional key on the book group:
+
+```yaml
+  - name: Metrics Book
+    book: true
+    pages:
+      - guides/how-the-shop-makes-money
+      - guides/reading-a-metric-name
+    using:
+      hide: [budgets]
+      pages:
+        - guides/asking-for-access
+        - { page: guides/our-goals, replaces: goals }
+```
+
+- **`using.pages`** lists the project's own app guides, which are pages of
+  `kind: guide` like any other.
+  - A plain entry is added after the core app guides.
+  - `{ page, replaces: <slug> }` takes that core guide's place, both in the
+    list and in its screen's help link.
+- **`using.hide`** lists core app guides the project does not show.
+- **A replacement the reader may not open.** When the reader's audience
+  excludes a replacement, that place stays empty and the screen shows no
+  help link. The core guide does not come back: the project replaced it
+  because it was wrong for them.
+- **No book group.** A project that has no book group but wants only
+  `using:` writes a book group with `pages: []`.
+
+**Project format.** One optional key, `using`, on the book group in
+`shell.schema.json`. Every existing project passes unchanged, so under rule
+16 this is a minor version with no `mb upgrade` migration. Two changes come
+with it:
+
+- the reserved `metrics-book/` path for pages;
+- `pages: []` allowed on the book group.
+
+Neither refuses a project that passes today. A project that uses `using:`
+needs a core at least that new, which its pin already guarantees.
+
+**Template.** The e-commerce template ships one example app guide,
+`pages/guides/how-we-work-here.yml`, in `using.pages`. It takes about 2
+minutes: who to ask for access, which dashboards each of the shop's teams
+starts from, and where the Metrics Book is. It carries the template label
+(rule 9). Removing the template leaves `using.pages` empty, which is allowed,
+and the project passes `mb check --all`.
+
+### A5. Agents read the same guides
+
+- `GET /api/v1/book` and `get_page("book")` gain the "Using Metrics Book"
+  group, with hidden and replaced guides already applied. Each guide comes as
+  a path the agent fetches with `get_page`, such as `metrics-book/goals`.
+  The group comes last, after the other guides, so the business stays first
+  in what an agent reads.
+- The `get_page` tool description gains one line: before you explain to a
+  person how to do something in the app, read that screen's guide in "Using
+  Metrics Book".
+- No new route and no new tool. App guides are pages, so the existing page
+  routes serve them through the same Cerbos decision and audit read (rule 5).
+  Nothing writes a guide (rule 6).
+- The core app guides stay public at `/docs/use/` and in `llms.txt`, as all
+  docs are today. A project's own guides are never public.
+
+### A6. Reading time: the business stays in 15 minutes
+
+- `pages.book_too_long` (G2) keeps measuring only the book group's `pages`,
+  the business guides. App guides are not part of "understand the business
+  in 15 minutes", so they do not count against its 11 minutes.
+- Each app guide has its own limit of 3 minutes, computed by the same
+  `reading_time.py`:
+  - for a core guide, a fast-suite test over `assets/app_guides/` fails on
+    one over 3 minutes and names it;
+  - for a project guide in `using.pages`, `pages.app_guide_too_long`
+    refuses one over 3 minutes, with the measured minutes and a suggestion
+    to split it by screen.
+- There is no total for the "Using Metrics Book" group. A reader opens the
+  guide for the screen they are on, not the whole group.
+
+### A7. Checks that can fail
+
+**`mb check` (apps/cli):**
+
+| Code | Refuses | Suggestion |
+|---|---|---|
+| `shell.using_outside_book` | `using:` on a group without `book: true` | Move it to the book group, which is named |
+| `shell.app_guide_not_guide` | A `using.pages` entry that is not a `kind: guide` page, an `{ app: goals }` entry included | Set `kind: guide` on the named page |
+| `shell.app_guide_unknown` | A `hide:` or `replaces:` slug the pinned core does not ship | The nearest slug, from the list of valid ones |
+| `shell.app_guide_replaced_twice` | Two entries that replace one slug | Keep one |
+| `shell.guide_listed_twice` | A page in both `pages` and `using.pages` | Keep it in one group |
+| `pages.reserved_path` | A project page under `pages/metrics-book/` | Move it, with a free path named |
+| `pages.app_guide_too_long` | A project app guide over 3 minutes | Split it by screen, with the minutes of each section |
+
+**Fast suite:**
+
+- `assets/app_guides/` matches what the compiler makes of
+  `apps/docs/src/content/docs/use/`.
+- Every core app guide is 3 minutes or less.
+
+**Docs (`apps/docs` vitest, beside `conventions.test.ts`):**
+
+- **Frontmatter.** Every `use/` page has `title`, `description`, `screens` and
+  `order`, and its `feature` is a known value.
+- **Markdown.** A `use/` page has no H1 in its body, no raw HTML, no image
+  and no `[[...]]`, and links only to `use/` pages or `app:/...`. A link to
+  `features/`, `guides/`, `reference/` or the site fails, naming the line.
+- **Reader voice.** A `use/` page has none of these, and the test names the
+  line and the word:
+  - an `mb ` command;
+  - a path ending in `.yml`, `.yaml`, `.sql` or `.md`;
+  - the words "AML", "dbt", "Cerbos", "MCP server", "repository" or "pull
+    request".
+
+**App (`apps/web`):**
+
+- **Coverage.** Each section in `section.ts` has an app guide whose `screens`
+  match its route, or sits on an exemption list with a reason, such as
+  Settings > Admin, which is for admins and documented on the docs site. A
+  new screen fails the test until it gets a guide or a reason.
+- **Order.** On Overview, "Using Metrics Book" comes after every business
+  group.
+
+**Api:**
+
+- `get_page("book")` and `GET /api/v1/book` leave out a project app guide
+  whose audience excludes the caller. This goes in the book's existing
+  security test, which only gains cases.
+
+### A8. The screens
+
+Checked at 1920, 1280, 768 and 375, in light and dark. No screen carries a
+file path, an `mb` command or "agents read this" text. A9 shows the guide
+pages themselves.
+
+| Width | Overview and `/book/using` | An app guide | A screen's help link |
+|---|---|---|---|
+| 1920, 1280 | G1's Overview, with "Using Metrics Book" as the last group: rows of title and description at the reading measure. | The guide frame from the guides spec, with the "Using Metrics Book" eyebrow and minutes. | An icon button in the page header, beside its other actions, with the tooltip "Help for this page". |
+| 768 | The same, with the left column folded to the rail. | The same. | The same. |
+| 375 | The top bar says "Metrics Book". Each row is a card: title over description. | The top bar says "Metrics Book / Read a dashboard", with no repeated large heading. | The button keeps a 44 px tap target in the header row. |
+
+### A9. Guides read in the docs' look
+
+The docs site's reading look is already built from the shared tokens
+(`apps/docs/src/styles/docs.css`, "Reading text" and "Tables"). The app's
+guides have their own look today: `apps/web/src/pages/guide.css` and the
+utility classes in `apps/web/src/catalog/markdown/markdown-content.tsx`. The
+two differ in links, lists, tables and callouts. This decision makes the
+docs' look the only one, kept in one place.
+
+**One stylesheet, in the tokens package.**
+
+- `packages/tokens/prose.css`, exported as `@enum-studio/tokens/prose.css`,
+  holds the reading rules scoped to `.prose`. They move out of `docs.css`
+  unchanged in value:
+  - reading text at `--type-body`, line height 1.7, `--ink-2`;
+  - H2 at `--type-heading`, weight 600, with `2 x --space-6` above, and H3
+    at the body size;
+  - strong text in `--ink`;
+  - links in `--accent`, underlined at 40% of it;
+  - lists with `--ink-3` markers;
+  - inline code on `--raised`;
+  - a callout, which is a Markdown blockquote or `.callout`: the grey panel
+    at `--radius-sheet`, with no border;
+  - a table as a card on `--shadow-sheet` with a `--raised` header, which
+    scrolls inside itself on a phone;
+  - `.panel`, the docs' card, for a figure the app draws.
+- Every value is a token, so dark mode needs no rule of its own. `tokens.css`
+  already switches on `data-theme`, which the docs' theme switch and the
+  app's own theme setting each set.
+- The package's rule holds: a change to the look is one pull request in
+  `packages/tokens`, then a version bump in each product, never a patch in
+  one app's CSS. A draft of the file, and the mock pages below that use it,
+  are in the notes folder.
+
+**The docs wear it.** A Starlight `MarkdownContent` override adds `prose`
+to the content wrapper. `docs.css` keeps only Starlight's own parts: the
+sidebar, "On this page", code frames, tabs, steps, Starlight's asides, link
+cards and badges. A docs test refuses a rule in `docs.css` that styles a
+reading element (`p`, `h2` to `h4`, `a`, `ul`, `ol`, `li`, `code`,
+`blockquote`, `table`, `th`, `td`) inside the content, so the look cannot
+fork back.
+
+**The app wears it on guides.** `apps/web/src/styles.css` imports
+`prose.css`. On a `kind: guide` page:
+
+- **`prose`** renders inside `.prose`. `MarkdownContent` takes a
+  `look: "prose" | "compact"` prop and drops its own link, list and table
+  utilities for `prose`. Every other place keeps `compact`, such as a metric
+  card or the sheet.
+- **Section titles** become the prose H2, inside the reading column.
+- **The header** takes the docs' page head:
+  - an eyebrow, "Start guide" or "Using Metrics Book";
+  - the title at `--type-title`, weight 600;
+  - the subtitle as a lede at `--type-lede`;
+  - one meta line at `--type-meta` with the minutes and, on a business
+    guide, the values' period.
+
+  The rule under today's header goes, and space takes its place.
+- **`glossary` and `naming`** take the prose table.
+- **`equation`, `bridge`, `drivers`, `metric_card`, `areas`, `metrics` and
+  `metric_list`** stay the app's own components, because they draw values,
+  changes, sheet links and "Not visible to you". Each sits on `.panel`.
+  Cards inside it are `--surface`, and the result card is ringed in
+  `--accent` as the chosen thing.
+
+**The frame inside the app shell.**
+
+- The guide is one column at `--measure`, centred in the content area.
+- At 1280 and wider, "On this page" sits on the right and lists the section
+  titles, as on the docs site. Below 1280 it is a folded "On this page" bar
+  under the lede.
+- The metric sheet opens over that column.
+- The left column, the top bar, the metric sheet, value formatting and change
+  colours stay the app's own.
+
+**The screens.** A business guide (the template's start guide) and an app
+guide ("Read a dashboard"), drawn as static mock pages from `tokens.css` and
+the draft `prose.css`. The values are made up for the picture.
+
+| Width | Business guide | App guide |
+|---|---|---|
+| 1920 | [light](../assets/specs/2026-12-02-app-guides/business-guide-1920-light.png) | [light](../assets/specs/2026-12-02-app-guides/app-guide-1920-light.png) |
+| 1280 | [light](../assets/specs/2026-12-02-app-guides/business-guide-1280-light.png), [dark](../assets/specs/2026-12-02-app-guides/business-guide-1280-dark.png) | [light](../assets/specs/2026-12-02-app-guides/app-guide-1280-light.png), [dark](../assets/specs/2026-12-02-app-guides/app-guide-1280-dark.png) |
+| 768 | [light](../assets/specs/2026-12-02-app-guides/business-guide-768-light.png) | [light](../assets/specs/2026-12-02-app-guides/app-guide-768-light.png) |
+| 375 | [light](../assets/specs/2026-12-02-app-guides/business-guide-375-light.png), [dark](../assets/specs/2026-12-02-app-guides/business-guide-375-dark.png) | [light](../assets/specs/2026-12-02-app-guides/app-guide-375-light.png), [dark](../assets/specs/2026-12-02-app-guides/app-guide-375-dark.png) |
+
+None of them scrolls sideways. At 375 the top bar names the guide, with no
+repeated large heading, and the figures stack into one column.
+
+**What changes in the template's start guide.** The guide spec's G8 renamed
+`how-the-business-works.yml` to `how-the-shop-makes-money.yml`. It needs no
+new block or key. Two things change so it reads well in this look:
+
+- Its section titles become claims, per the voice guide:
+
+  | Now | Becomes |
+  |---|---|
+  | The one sum | Every number adds up to one sum |
+  | Where a euro goes | Each cost takes its share of a euro |
+  | What moves sales | Orders and order value move sales |
+  | The eight areas | Eight areas each answer one question |
+  | Read it with care | Read recent weeks with care |
+  | Where to go next | Read the metric names next |
+
+- The three cautions become one callout: the `prose` block's list turns into
+  a Markdown blockquote, so it reads as the docs' grey panel.
+
+Its reading time does not change, because the words are the same.
+`reading-a-metric-name.yml` gets the same pass on its titles.
+
+## What changes in the guides spec
+
+- **G1.** The Metrics Book shows in every project, and Overview ends with
+  "Using Metrics Book". The left column gains that one sub-link.
+- **G2.** Unchanged for the business guides. App guides get a 3-minute limit
+  each and stay out of the 11 minutes.
+- **G7.** `get_page("book")` lists the app guides last. The `onboarding` eval
+  is unchanged: it measures whether an agent learns the business, and its
+  eight questions are about the business. An app guide that crowded out a
+  business answer would show there as a lower score, which makes the eval
+  the guard. No new eval: how to use a screen is checked by the docs tests
+  and the coverage test, not by an agent's answer.
+- **G5, G6.** Unchanged. The metric sheet and the definition page keep the
+  app's own look.
+- **G8.** The template adds one app guide, `how-we-work-here.yml`, and its
+  start guide's titles and cautions change (A9).
+- **The guide frame.** `guide.css` keeps only the frame. The reading rules
+  come from `prose.css` (A9).
+
+## Security
+
+- App guides are pages. Each is decided by Cerbos through `audience`, as
+  every page is, and every read goes through the same audited service.
+- The core app guides are public already, through `/docs/`. Nothing new
+  becomes public, and the public-paths list does not change (rule 1).
+- `get_page`'s output and its tool description change, so the change gets a
+  security review (agents rule 3). No boundary moves, so
+  `docs/security/threat_model.md` is unchanged.
+- An app guide's Markdown goes through the `prose` block's renderer
+  unchanged, which `markdown_security_test.tsx` covers. The compiler turns
+  `app:` links into internal paths before that, and the docs test refuses
+  raw HTML and images at the source, so the component needs no new scheme
+  or element.
+
+## Waves
+
+| Wave | Area | Work |
+|---|---|---|
+| T | packages/tokens, apps/docs | `prose.css` moved out of `docs.css` and exported; the `MarkdownContent` override; the test that keeps reading rules out of `docs.css`; a tokens version bump |
+| A | apps/docs | The `use/` folder and its 12 guides, `readers.md` linking the group, the sidebar group, the `app:` remark plugin, the `app-guides` compile command, and the frontmatter, Markdown and voice tests |
+| B | apps/cli, templates | The committed `assets/app_guides/` and its sync and length tests; `mb build` adding them under `metrics-book/`; the `using` key and the seven refusals; the template's example guide and its start guide's titles and callout; `mb pages --help` documenting `using` |
+| C | apps/api | The book answer's "Using Metrics Book" group; `get_page("book")`; the tool description line; the security test cases |
+| D | apps/web | The Overview group, `/book/using`, the left column's sub-link, the guide header's eyebrow, the Metrics Book in every project, each screen's help link, the guide look (A9: `prose.css` imported, `MarkdownContent`'s `look` prop, the header, section titles and `.panel` on the figure blocks, "On this page"), and the coverage and order tests |
+
+T, A and B's compiler can start at once, and D's look needs T. C needs B's catalog entries. D builds
+on C's answer shape, which this spec fixes, so D can start against a stub.
+The 12 guides in A are the most work. The site's copy review applies to them
+as it does to the product pages.
+
+## Not in this spec
+
+- **A separate Help section.** Martin placed the app guides in the Metrics
+  Book on 2 December 2026.
+- **Searching app guides from the app's Search.** Overview and the help link
+  cover twelve guides. Search can index them when there are more.
+- **Editing a guide on screen.** Guides change in git (rule 6).
+- **A chat or support widget.** Agents already read the guides through MCP.
+- **Guides for admins in the app.** Settings > Admin and the access screens
+  stay documented on the docs site, for the people who run the project.
+- **Translating guides.** The app has one language today.
+
+## Open questions for Martin
+
+1. **Where the project's own app guides go.** I put them after the core's in
+   "Using Metrics Book". A replacement keeps the core guide's place. Would
+   you rather have the project's first, as local knowledge?
+2. **The template's example app guide.** Should the template ship
+   `how-we-work-here.yml`, so maintainers see the pattern, or ship none?
+3. **The group's name.** "Using Metrics Book" on Overview, in the left
+   column and on the docs site. Or "How to use Metrics Book"?
+4. **Copy review.** The 12 guides are product copy for readers. Should they
+   go through the site's copy review before wave A merges?
+5. **The look beyond guides.** A9 gives the docs' look to guide pages only.
+   Should a metric's definition page and a term's page read in it too? Their
+   sections are prose, but they sit beside dense facts in the side column.
