@@ -10,12 +10,16 @@ import type { SemanticEngine } from "./engine.js";
 import type { QueryTransforms } from "./query-input.js";
 
 // The probe for compiling each governed query once
-// (docs/specs/2026-12-02-compile-each-query-once.md). It answers two facts
-// about the pinned anfra before any cache is built:
+// (docs/specs/2026-12-02-compile-each-query-once.md). It records what the
+// pinned anfra does, as the cache's design depends on it:
 //   (a) /core.query.compile gives byte for byte the SQL that /core.query
-//       streams in its `compiled` event, for the same AQL and input, whatever
-//       the page size;
-//   (b) the compiled SQL holds no per-call value, such as today's date.
+//       streams in its `compiled` event, for the same AQL and input, at any
+//       read size. query.ts proves and runs governed queries this way. The
+//       JSON page (`page_size`) is not the same SQL: anfra orders it by every
+//       output column and adds a LIMIT, and nothing else differs.
+//   (b) a query with fixed dates compiles to the same SQL every time. A
+//       relative date compiles to that day's dates, in UTC as the API sends
+//       no time zone: the same SQL for every call within one day.
 // It only reads, so it uses its Vitest worker's warm anfra.
 
 const DATASET = "ecommerce_sales";
@@ -133,47 +137,64 @@ async function paged(
   return answer.sql;
 }
 
+/**
+ * The SQL without a trailing ORDER BY of output positions and a LIMIT: what
+ * the JSON page adds to, or extends in, the compiled SQL.
+ */
+function withoutPaging(sql: string) {
+  return sql
+    .trimEnd()
+    .replace(/\s+LIMIT \d+$/u, "")
+    .replace(/\s+ORDER BY(?:\s+\d+ (?:ASC|DESC),?)+$/u, "");
+}
+
 test.each(CASES)(
-  "(a) $name: compile gives the streamed and paged SQL byte for byte",
+  "(a) $name: compile gives the streamed SQL byte for byte, and the page differs only by its paging",
   async ({ aql, input }) => {
     const proved = (
       await engine.compile({ dataset: DATASET, aql, ...(input && { input }) })
     ).sql;
     // query.ts streams through queryRows, which sends no page_size and stops
-    // reading at its limit; the JSON page sends page_size to anfra.
-    const ran = {
-      "stream, 1 row": await streamed(aql, input, 1),
-      "stream, 1,000 rows": await streamed(aql, input, 1000),
-      "page, 1 row": await paged(aql, input, 1),
-      "page, 1,000 rows": await paged(aql, input, 1000),
-    };
-    for (const [path, sql] of Object.entries(ran))
-      expect(sql, `${path} differs from /core.query.compile`).toBe(proved);
+    // reading at its limit.
+    for (const limit of [1, 1000])
+      expect(
+        await streamed(aql, input, limit),
+        `the stream read at ${String(limit)} rows differs from /core.query.compile`,
+      ).toBe(proved);
+    // The JSON page sends page_size to anfra.
+    for (const limit of [1, 1000]) {
+      const page = await paged(aql, input, limit);
+      expect(page, `the page of ${String(limit)} rows`).not.toBe(proved);
+      expect(page.trimEnd(), `the page of ${String(limit)} rows`).toMatch(
+        /\sORDER BY(?:\s+\d+ (?:ASC|DESC),?)+\s+LIMIT \d+$/u,
+      );
+      expect(
+        withoutPaging(page),
+        `the page of ${String(limit)} rows without its paging`,
+      ).toBe(withoutPaging(proved));
+    }
   },
   120_000,
 );
 
-/** Every calendar day from `days` before today to tomorrow, as YYYY-MM-DD. */
-function recentDays(days: number) {
-  const today = Date.UTC(
-    new Date().getUTCFullYear(),
-    new Date().getUTCMonth(),
-    new Date().getUTCDate(),
-  );
-  return Array.from({ length: days + 2 }, (_, i) =>
-    new Date(today + (1 - i) * 86_400_000).toISOString().slice(0, 10),
-  );
-}
+/** A UTC calendar day `offset` days from today, as YYYY-MM-DD. */
+const utcDay = (offset = 0) =>
+  new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+
+/** Every UTC calendar day from `days` before today to tomorrow. */
+const recentDays = (days: number) =>
+  Array.from({ length: days + 2 }, (_, i) => utcDay(1 - i));
 
 test.each(CASES)(
-  "(b) $name: compiles to the same SQL twice, with no recent date in it",
+  "(b) $name: compiles to the same SQL twice, and holds no date of the last month",
   async ({ aql, input }) => {
     const request = { dataset: DATASET, aql, ...(input && { input }) };
     const first = (await engine.compile(request)).sql;
     await new Promise((resolve) => setTimeout(resolve, 1100));
     const second = (await engine.compile(request)).sql;
     expect(second, "a second compile differs from the first").toBe(first);
-    for (const day of recentDays(400))
+    // The shapes' own dates are of August and September 2026.
+    for (const day of recentDays(31))
       expect(first, `the SQL holds ${day}`).not.toContain(day);
   },
   60_000,
@@ -184,20 +205,28 @@ test.each([
   ["today", "@today"],
   ["this month", "@(this month)"],
 ])(
-  "(b) a relative date filter, %s, compiles to the same SQL twice, with no recent date in it",
+  "(b) a relative date filter, %s, compiles to the day's dates, the same for every call that day",
   async (_, literal) => {
     const aql = `explore {
   measures { ${METRIC} }
   filters { ${DATE} matches ${literal} }
 }`;
-    const first = (await engine.compile({ dataset: DATASET, aql })).sql;
-    await new Promise((resolve) => setTimeout(resolve, 1100));
-    const second = (await engine.compile({ dataset: DATASET, aql })).sql;
-    const stream = await streamed(aql, undefined, 1);
-    expect(second, "a second compile differs from the first").toBe(first);
-    expect(stream, "the streamed SQL differs from the compiled").toBe(first);
-    for (const day of recentDays(400))
-      expect(first, `the SQL holds ${day}`).not.toContain(day);
+    // Calls on both sides of UTC midnight compile different days: try again.
+    for (let attempt = 1; ; attempt += 1) {
+      const day = utcDay();
+      const first = (await engine.compile({ dataset: DATASET, aql })).sql;
+      await new Promise((resolve) => setTimeout(resolve, 1100));
+      const second = (await engine.compile({ dataset: DATASET, aql })).sql;
+      const stream = await streamed(aql, undefined, 1);
+      if (utcDay() !== day && attempt === 1) continue;
+      expect(second, "a second compile differs from the first").toBe(first);
+      expect(stream, "the streamed SQL differs from the compiled").toBe(first);
+      expect(
+        recentDays(31).filter((recent) => first.includes(recent)),
+        "the SQL holds no date of the last month",
+      ).not.toEqual([]);
+      return;
+    }
   },
   60_000,
 );

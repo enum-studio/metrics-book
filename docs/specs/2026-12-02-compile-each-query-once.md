@@ -1,7 +1,9 @@
 # Compile each governed query once
 
-Status: design note for #4, 2 December 2026. Proposed, not built. It needs a
-probe on the test VM before code: the probe is written and not yet run (below).
+Status: design note for #4, 2 December 2026. Proposed, not built. The probe
+ran on the test VM on 2 December: both premises hold on the path that governed
+queries take, with the key holding the day (below). What remains before code
+is the hit rate over a demo session.
 
 ## The cost
 
@@ -55,6 +57,9 @@ same request before.
 - **Key.** The SHA-256 of the dataset, the AQL and the full input, with the
   row rules' filters already joined (the input `query.ts` sends). Add the
   served semantic source digest, so a deploy changes every key.
+  - Add the UTC calendar day. anfra compiles a relative date such as
+    `last 7 days` to that day's literal dates, in UTC since the API sends no
+    time zone, so the same request compiles differently on the next day.
   - The key does not hold the principal. Two readers with the same rule values
     send the same input and get the same SQL.
   - Verification is per request, as now, so a cache hit never skips a proof.
@@ -67,6 +72,10 @@ same request before.
   - Today nothing checks that the two compiles agree. This check makes "the
     SQL proved before execution is the SQL that ran" a fact, cache or no
     cache.
+  - It compares with the stream only. The JSON page is another SQL (below),
+    and no governed query is proved or run through it.
+  - A relative date query whose two calls fall on both sides of UTC midnight
+    compiles two days, so it answers 503 once, where today it would run.
 - **Bounds.** Per process, in memory, at most 1,000 entries, least recently
   used out first. Each entry lives at most 10 minutes. The api is stateless,
   so a restart costs one compile per query and nothing else.
@@ -79,69 +88,56 @@ Saving: about 135 ms on every repeat of a query in the cache's lifetime, such
 as a dashboard opened twice, or two readers with the same rules. The first
 open of a page is unchanged.
 
-## What the probe on the VM must answer first
+## What the probe found
 
-1. **Do both compile paths give the same SQL?** For the same dataset, AQL and
-   input, compare `/core.query.compile` with the `compiled` event of
-   `/core.query`, byte for byte, for every example query and the values
-   service's views.
-   - `/core.query` also takes `page_size`, which the compile call does not.
-   - If they differ, the equality check above would refuse every query, and
-     the cache must key and compare on the streamed form.
-2. **Does compiled SQL depend on the time?** Compare an AQL query with a
-   relative date filter, compiled on two days or with the clock moved. If it
-   embeds today's date, the key must hold the date in the project's time zone,
-   or such queries must not be cached.
-3. **How often does a page repeat a query?** Count the cache's hit rate over
-   one demo session of the public pages, from the API's own query log. This
-   shows whether 1,000 entries and 10 minutes are the right bounds.
-
-### The probe for questions 1 and 2
-
-`apps/api/src/semantic/compile-once-probe.test.ts` runs against the warm
-anfra fixture, so it needs Docker:
+`apps/api/src/semantic/compile-once-probe.test.ts` runs against the warm anfra
+fixture, so it needs Docker:
 
 ```bash
 pnpm --dir apps/api exec vitest run src/semantic/compile-once-probe.test.ts
 ```
 
-- **(a)** For six query shapes, it compares `/core.query.compile` with the SQL
-  of four runs: the stream `query.ts` uses, read at 1 and at 1,000 rows, and
-  the JSON page, sent with `page_size` 1 and 1,000.
-  - The shapes: a bare measure, a measure by month, a fixed date range under
-    one row rule, the values view with a comparison, the values view with a
-    picked member, and the ruled values view under two row rule values.
-  - Row rules join the input as `query.ts` joins them.
-  - The stream sends no `page_size`: `queryRows` stops reading at its limit.
-- **(b)** It compiles each shape twice, more than a second apart, and requires
-  the same SQL and no date from the last 400 days.
-  - Three relative date filters do the same: `@(last 7 days)`, `@today` and
-    `@(this month)`. Each also compares its streamed SQL.
+It ran on the test VM on 2 December, against anfra 0.24.0. The first version
+asserted both premises as written and failed in 13 of its 15 cases. Every
+failure is explained below, and the probe now asserts what anfra does.
 
-What to expect. anfra's query input design (`docs/designs/query-input.md` at
-v0.24.0) says relative dates count from `input.seeds.referenceTime`, which
-anfra generates for each request when the caller sends none. So the relative
-date cases may well fail (b), and their two calls today may compile different
-SQL across midnight. The fixed shapes should pass.
+It reads six query shapes: a bare measure, a measure by month, a fixed date
+range under one row rule, the values view with a comparison, the values view
+with a picked member, and the ruled values view under two row rule values. Row
+rules join the input as `query.ts` joins them.
 
-What each outcome means:
-
-- **Both hold for every case.** Build the cache as proposed, with the
-  streamed-equals-proved check, and a security review.
-- **(a) fails.** The two paths compile differently, so the equality check
-  would refuse those queries. Stop, and record which shapes differ and how.
-- **(b) fails for relative dates only.** One option, not decided: the API
-  sends its own `seeds.referenceTime` to both calls, and keys the cache on the
-  day it resolves to. That puts a new input on the anfra allowlist, so it is a
-  design change of its own. Otherwise relative date queries are never cached.
-- **(b) fails for fixed shapes.** Stop, and record the per-call value.
+1. **The stream compiles the same SQL as `/core.query.compile`, byte for
+   byte.** This holds for all six shapes, read at 1 and at 1,000 rows. It is
+   the path every governed query takes: `query.ts` compiles, proves, then
+   streams with `queryRows`, which sends no `page_size` and stops reading at
+   its limit.
+   - **The JSON page is another SQL.** With `page_size`, anfra orders the
+     query by every output column, extending its own `ORDER BY` if it has
+     one, and adds a `LIMIT` one past the page (`LIMIT 2` for a page of 1).
+     Without that ordering and limit, the two are the same.
+   - Nothing proves a governed query on the page path, and the cache never
+     serves or compares it.
+2. **A query compiles to the same SQL every time within one UTC day.**
+   - **Fixed dates:** two compiles more than a second apart give the same SQL,
+     for all six shapes. The first version's failures here were the probe's
+     own: it refused any date of the last 400 days, and the shapes' own
+     filters are of August and September 2026.
+   - **Relative dates** (`last 7 days`, `today`, `this month`) compile to
+     literal dates of the day they run, in UTC. For example, `last 7 days`
+     compiled on 2 December reads `>= '2026-11-25'` and `< '2026-12-02'`.
+     Two compiles and the stream give the same SQL within the day.
+   - So the key holds the UTC day, and a relative query costs one compile a
+     day. Sending our own `seeds.referenceTime` is not needed.
+3. **How often does a page repeat a query?** Not measured yet. Count the
+   cache's hit rate over one demo session of the public pages, from the API's
+   own query log. It shows whether 1,000 entries and 10 minutes are the right
+   bounds. This is the last step before code.
 
 ## The smaller cost in #4
 
 `getMetric` in `catalog.ts` makes about 19 `catalog_node` lookups one after
-another for one definition read, about 47 ms. Batching them into one or two
-statements is independent of the compile cache, needs no security design, and
-can be its own PR.
+another for one definition read, about 47 ms. Batching them is independent of
+the compile cache. #10 does it.
 
 ## When this stops being right
 
