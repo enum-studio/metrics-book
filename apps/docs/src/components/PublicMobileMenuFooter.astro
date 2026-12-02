@@ -12,6 +12,17 @@ import { LINKS } from "../../../site/src/links.ts";
   .demo {
     margin-block: var(--space-2) var(--space-6);
   }
+  /* The menu's link colours (.sidebar-content a) outrank .btn-primary, which
+     left grey text on the green button. */
+  .btn.demo,
+  .btn.demo:hover,
+  .btn.demo:focus-visible {
+    color: var(--on-accent);
+  }
+  .btn.demo:hover,
+  .btn.demo:focus-visible {
+    background-color: var(--accent-hover);
+  }
   @media (min-width: 40rem) {
     .demo {
       display: none;
