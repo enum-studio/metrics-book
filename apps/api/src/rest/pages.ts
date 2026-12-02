@@ -1,11 +1,24 @@
 import { Hono, type MiddlewareHandler } from "hono";
+import { describeRoute, resolver } from "hono-openapi";
 import { z } from "zod";
 import { action, navigationTeams, recordType } from "../access/page-catalog.js";
 import { answer } from "../admin/routes.js";
 import type { Authenticate, Resource } from "../auth/authenticate.js";
+import type { Logger } from "../log.js";
 import { catalogArea } from "../access/page-catalog.js";
 import type { createPageService } from "../services/pages.js";
+import {
+  pagePlanAnswer,
+  pageReadInput,
+  type PageRead,
+} from "../services/page-read.js";
+import { holdAnonymousAdmission } from "../http/anonymous-limits.js";
+import {
+  streamedQueryResponse,
+  withQueryResponse,
+} from "../http/query-response.js";
 import { pageMetricDescriptor } from "../services/catalog-shapes.js";
+import { ServiceError } from "../services/service-error.js";
 import { pageDataFreshness } from "../services/page-freshness.js";
 import {
   describe,
@@ -116,10 +129,18 @@ const pageAnswer = z.object({
   ),
 });
 
+const NDJSON = {
+  "content-type": "application/x-ndjson; charset=utf-8",
+  "cache-control": "no-store",
+  "x-content-type-options": "nosniff",
+};
+
 export function pageRoutes(
   authenticate: Authenticate,
   resource: Resource,
   pages: ReturnType<typeof createPageService>,
+  read: PageRead | undefined,
+  logger: Logger,
 ) {
   const routes = new Hono<RestEnv>();
   const credential: MiddlewareHandler<RestEnv> = async (c, next) => {
@@ -155,5 +176,123 @@ export function pageRoutes(
         ),
       ),
   );
+  if (read !== undefined)
+    routes.post(
+      "/pages/:path{.+?}/read",
+      credential,
+      describe("read_page", pagePlanAnswer),
+      describeRoute({
+        operationId: "read_page",
+        responses: {
+          200: {
+            description:
+              'One read of the page\'s data: with "plan": true the planned queries, run nothing; otherwise NDJSON, one {block, part, answer} or {block, part, error} line per part as its query lands, then {done: true, queries, timings}. An anonymous read stops with an error line once its next line would pass the anonymous answer bytes.',
+            content: {
+              "application/json": { schema: resolver(pagePlanAnswer) },
+              "application/x-ndjson": { schema: resolver(z.string()) },
+            },
+          },
+        },
+      }),
+      validate("param", reportInput),
+      validate("query", emptyQuery),
+      validate("json", pageReadInput),
+      (c) => {
+        // The plan and every refusal keep the default send rule; only the
+        // streamed answer applies its own, to the client's reading alone.
+        let streaming = false;
+        return withQueryResponse(
+          c.env,
+          c.req.raw.signal,
+          (responseSignal) =>
+            answer(c, async () => {
+              const input = c.req.valid("json");
+              const requestId = c.get("requestId");
+              const started = await read.start(
+                c.get("principal"),
+                c.req.valid("param").path,
+                input,
+                requestId,
+              );
+              if (input.plan)
+                return c.json(started.plan, 200, {
+                  "cache-control": "no-store",
+                });
+              // Every caller's lines stream as their queries land, top of the
+              // page first. An anonymous visitor's admission and query lanes
+              // stay held until the stream ends: after the done line, on a
+              // client abort or on a failure. Nothing below can fail first.
+              const stream = streamedQueryResponse(
+                NDJSON,
+                responseSignal ?? c.req.raw.signal,
+              );
+              const release = holdAnonymousAdmission();
+              started
+                .run(
+                  (each) => stream.write(`${JSON.stringify(each)}\n`),
+                  stream.signal,
+                )
+                .then(
+                  () => {
+                    stream.close();
+                  },
+                  (error: unknown) => {
+                    try {
+                      logStreamFailure(logger, requestId, stream.signal, error);
+                    } finally {
+                      stream.abort(error);
+                    }
+                  },
+                )
+                .finally(release)
+                .catch(() => undefined);
+              streaming = true;
+              return stream.response;
+            }),
+          { shouldLimitSend: () => !streaming },
+        );
+      },
+    );
   return routes;
+}
+
+/**
+ * Logs a read that failed after its stream started, where no error answer
+ * can follow. A client that left or read too slowly is routine; anything
+ * else is an error. Only the error's kind, code and stack frames are logged:
+ * never its message, which could quote a value, and never a line.
+ */
+function logStreamFailure(
+  logger: Logger,
+  requestId: string,
+  signal: AbortSignal,
+  error: unknown,
+) {
+  const left = signal.aborted;
+  const fields = {
+    request_id: requestId,
+    error: error instanceof Error ? error.name : typeof error,
+    ...(error instanceof ServiceError && { code: error.code }),
+    ...(!left &&
+      error instanceof Error &&
+      error.stack !== undefined && {
+        stack: stackFrames(error.stack, String(error)),
+      }),
+  };
+  if (left) logger.info("page read stopped by its client", fields);
+  else logger.error("page read failed mid stream", fields);
+}
+
+/**
+ * The frames of a stack without its header, which repeats the error's name
+ * and message: the message could quote a value, even on a line that looks
+ * like a frame. A stack that does not start with its header gives nothing.
+ */
+function stackFrames(stack: string, header: string) {
+  if (!stack.startsWith(header)) return "";
+  return stack
+    .slice(header.length)
+    .split("\n")
+    .filter((line) => /^\s+at /.test(line))
+    .join("\n");
 }

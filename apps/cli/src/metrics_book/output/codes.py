@@ -861,6 +861,7 @@ AREAS_METRIC_DOMAIN: Final = "areas.metric_domain"
 
 PAGES_EXPORT_NOT_YET: Final = "pages.export_not_yet"
 PAGES_EXPORT_OFF: Final = "pages.export_off"
+PAGE_TOO_MANY_QUERIES: Final = "page.too_many_queries"
 
 NOTIFICATIONS_SECRET_MISSING: Final = "notifications.secret_missing"
 

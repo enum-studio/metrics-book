@@ -257,6 +257,7 @@ ops.external_check_missing
 ops.pending
 ops.request_failed
 ops.write_uncertain
+page.too_many_queries
 pages.area_too_long
 pages.block_export_off
 pages.book_group_repeated

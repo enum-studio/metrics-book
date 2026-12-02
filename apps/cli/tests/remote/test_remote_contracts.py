@@ -90,6 +90,15 @@ def test_every_phase_6_operation_has_a_response_contract() -> None:
     assert preview_operations <= operations
     export_operations = {"export_page", "get_page_export"}
     assert export_operations <= operations
+    # mb pages plan asks the page read for its plan (JSON) and, measured, reads
+    # its NDJSON stream.
+    page_read_operations = {"read_page"}
+    assert page_read_operations <= operations
+    page_read = wire.operation("read_page")
+    assert page_read.method == "POST"
+    assert set(
+        source["paths"][page_read.path]["post"]["responses"]["200"]["content"]
+    ) == {"application/json", "application/x-ndjson"}
     assert wire.operation("export_page").method == "POST"
     assert wire.operation("get_page_export").method == "GET"
     owners_operations = {
@@ -236,6 +245,7 @@ def test_every_phase_6_operation_has_a_response_contract() -> None:
         - page_operations
         - preview_operations
         - export_operations
+        - page_read_operations
         - record_operations
         - action_operations
         - ops_operations

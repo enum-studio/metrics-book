@@ -139,6 +139,7 @@ and add a line under Changes. Do not delete the row.
 | `notifications.secret_missing` | current |
 | `pages.export_off` | current |
 | `pages.export_not_yet` | current |
+| `page.too_many_queries` | current |
 | `policy_tags.column_unknown` | current |
 | `policy_tags.declassified` | current |
 | `policy_tags.declassify_not_inherited` | current |

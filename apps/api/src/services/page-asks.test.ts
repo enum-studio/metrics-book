@@ -1,0 +1,369 @@
+import { describe, expect, it } from "vitest";
+import {
+  scalarAql,
+  seriesAql,
+  statementQuery,
+} from "@metrics-book/charts/page-queries";
+import {
+  pageAsks,
+  type ListedMetric,
+  type PageLookups,
+  type PageReadContext,
+} from "./page-asks.js";
+import { ServiceError } from "./service-error.js";
+
+const DATE = "dates.calendar_date";
+const SALES = { dataset: "sales", metric: "net_sales" };
+const ORDERS = { dataset: "sales", metric: "orders" };
+const COST = { dataset: "profit", metric: "cost" };
+const HIDDEN = { dataset: "secret", metric: "margin" };
+const NODATE = { dataset: "stock", metric: "units" };
+const range = { start: "2026-10-01", end: "2026-10-31" };
+const comparison = { start: "2026-09-01", end: "2026-09-30" };
+const figureRange = { start: "2026-08-01", end: "2026-10-29" };
+const figureComparison = { start: "2025-08-01", end: "2025-10-29" };
+const filter = { field: "sales.country", operator: "is", values: ["DK"] };
+
+const listed = (
+  ref: { dataset: string; metric: string },
+  area: string,
+  tags: string[],
+  tier: string | null = "north_star",
+): ListedMetric => ({ ...ref, area, tier, tags });
+
+const lookups: PageLookups = {
+  date: (ref) => {
+    if (ref.dataset === HIDDEN.dataset)
+      return Promise.reject(new ServiceError(403, "forbidden", "Hidden."));
+    return Promise.resolve(ref.dataset === NODATE.dataset ? null : DATE);
+  },
+  terms: () => Promise.resolve([ORDERS, COST]),
+  datasets: () => Promise.resolve(["profit", "sales"]),
+  schema: (dataset) =>
+    Promise.resolve(
+      dataset === "sales"
+        ? {
+            models: [
+              {
+                name: "orders",
+                fields: [
+                  { name: "id", primary_key: true },
+                  { name: "channel" },
+                ],
+              },
+            ],
+            dimensions: [],
+          }
+        : { models: [], dimensions: [] },
+    ),
+  metrics: () =>
+    Promise.resolve([
+      listed(SALES, "sales", ["importance:critical"]),
+      listed(ORDERS, "sales", ["importance:high"]),
+      listed(COST, "profit", ["importance:critical", "role:building_block"]),
+    ]),
+};
+
+const context = (
+  blocks: PageReadContext["sections"][number]["blocks"],
+  overrides: Partial<PageReadContext> = {},
+): PageReadContext => ({
+  sections: [{ blocks }],
+  filters: {
+    range,
+    comparison,
+    input: { filters: [filter], conditions: [], sorts: [], dateDrills: [] },
+  },
+  figures: { range: figureRange, comparison: figureComparison },
+  parameter: null,
+  anonymous: false,
+  ...overrides,
+});
+const input = {
+  filters: [filter],
+  conditions: [],
+  sorts: [],
+  dateDrills: [],
+};
+
+describe("a page's blocks as asks", () => {
+  it("asks a tile's period and comparison as scalars and its sparklines as their own series", async () => {
+    const { asks } = await pageAsks(
+      context([{ kpi_tiles: { metrics: [SALES], sparkline: true } }]),
+      lookups,
+    );
+    expect(asks).toEqual([
+      {
+        kind: "scalar",
+        block: "0.0",
+        part: "tile:0:current",
+        priority: 0,
+        dataset: "sales",
+        date: DATE,
+        metric: "net_sales",
+        range,
+        input,
+      },
+      expect.objectContaining({ part: "tile:0:comparison", range: comparison }),
+      {
+        kind: "own",
+        block: "0.0",
+        part: "tile:0:spark",
+        priority: 0,
+        dataset: "sales",
+        aql: seriesAql("net_sales", DATE, range, "week"),
+        input,
+        limit: 1000,
+        page_size: 1000,
+      },
+      expect.objectContaining({
+        part: "tile:0:previous_spark",
+        aql: seriesAql("net_sales", DATE, comparison, "week"),
+      }),
+    ]);
+  });
+
+  it("asks a tile group's members as scalars, each its own part, and skips a metric without a date", async () => {
+    const { asks } = await pageAsks(
+      context([
+        {
+          kpi_tiles: { query_together: true, metrics: [SALES, NODATE, ORDERS] },
+        },
+      ]),
+      lookups,
+    );
+    expect(asks.map((ask) => [ask.kind, ask.part])).toEqual([
+      ["scalar", "tile:0:current"],
+      ["scalar", "tile:0:comparison"],
+      ["scalar", "tile:2:current"],
+      ["scalar", "tile:2:comparison"],
+    ]);
+  });
+
+  it("refuses the part of a metric the reader may not see and reads the rest", async () => {
+    const { asks, refused } = await pageAsks(
+      context([
+        { kpi_tiles: { metrics: [HIDDEN] } },
+        { notice: { metric: SALES, text: "{value}" } },
+      ]),
+      lookups,
+    );
+    expect(refused).toMatchObject([
+      {
+        block: "0.0",
+        part: "tile:0:current",
+        priority: 0,
+        error: { code: "forbidden" },
+      },
+    ]);
+    expect(asks).toMatchObject([
+      {
+        kind: "scalar",
+        block: "0.1",
+        part: "notice:current",
+        priority: 1,
+        range,
+      },
+    ]);
+  });
+
+  it("asks a trend's windows as their own series at its grain, without a comparison when told", async () => {
+    const { asks } = await pageAsks(
+      context([
+        { trend: { metrics: [SALES], grain: "month" } },
+        { trend: { metrics: [ORDERS], compare: false } },
+      ]),
+      lookups,
+    );
+    expect(
+      asks.map((ask) => [ask.block, ask.part, ask.kind === "own" && ask.aql]),
+    ).toEqual([
+      ["0.0", "trend:0:current", seriesAql("net_sales", DATE, range, "month")],
+      [
+        "0.0",
+        "trend:0:comparison",
+        seriesAql("net_sales", DATE, comparison, "month"),
+      ],
+      ["0.1", "trend:0:current", seriesAql("orders", DATE, range, "day")],
+    ]);
+  });
+
+  it("refuses a trend over a metric without a date as the browser does", async () => {
+    const { refused } = await pageAsks(
+      context([{ trend: { metrics: [NODATE] } }]),
+      lookups,
+    );
+    expect(refused).toMatchObject([
+      { part: "trend:0:current", error: { code: "metric_values.not_offered" } },
+    ]);
+  });
+
+  it("asks a table's own query on the dataset that holds its rows", async () => {
+    const { asks } = await pageAsks(
+      context(
+        [
+          {
+            table: {
+              rows: "orders.channel",
+              columns: [{ metric: "net_sales", dataset: "sales" }],
+            },
+          },
+        ],
+        { anonymous: true },
+      ),
+      lookups,
+    );
+    expect(asks).toEqual([
+      {
+        kind: "own",
+        block: "0.0",
+        part: "table",
+        priority: 0,
+        dataset: "sales",
+        aql: `explore { dimensions { channel: orders.channel } measures { net_sales: net_sales } filters { ${DATE} >= @2026-10-01, ${DATE} <= @2026-10-31 } sorts { channel desc } }`,
+        input,
+        limit: 2001,
+        page_size: 1000,
+      },
+    ]);
+  });
+
+  it("refuses a table whose rows no dataset holds", async () => {
+    const { refused } = await pageAsks(
+      context([{ table: { rows: "nowhere.thing" } }]),
+      lookups,
+    );
+    expect(refused).toMatchObject([
+      { part: "table", error: { code: "invalid_query" } },
+    ]);
+  });
+
+  it("asks a statement's label on an entity page only, scoped to the entity", async () => {
+    const statement = {
+      statement: { label: "orders.customer", dataset: "sales" },
+    };
+    expect((await pageAsks(context([statement]), lookups)).asks).toEqual([]);
+    const parameter = { dimension: "orders.id", value: "42" };
+    const { asks } = await pageAsks(
+      context([statement], { parameter }),
+      lookups,
+    );
+    expect(asks).toEqual([
+      {
+        kind: "own",
+        block: "0.0",
+        part: "statement",
+        priority: 0,
+        dataset: "sales",
+        ...statementQuery("orders.customer"),
+        input: {
+          ...input,
+          filters: [
+            filter,
+            { field: "orders.id", operator: "is", values: ["42"] },
+          ],
+        },
+      },
+    ]);
+    expect(
+      (
+        await pageAsks(
+          context([{ statement: { label: "bad label", dataset: "sales" } }], {
+            parameter,
+          }),
+          lookups,
+        )
+      ).refused,
+    ).toMatchObject([{ part: "statement", error: { code: "invalid_query" } }]);
+  });
+
+  it("asks an equation's terms and its sum as guide figures over the figure period", async () => {
+    const { asks } = await pageAsks(
+      context([{ equation: { metric: SALES } }]),
+      lookups,
+    );
+    expect(
+      asks.map((ask) => [ask.part, ask.kind === "scalar" && ask.range]),
+    ).toEqual([
+      ["figure:sales.orders:current", figureRange],
+      ["figure:sales.orders:comparison", figureComparison],
+      ["figure:profit.cost:current", figureRange],
+      ["figure:profit.cost:comparison", figureComparison],
+      ["figure:sales.net_sales:current", figureRange],
+      ["figure:sales.net_sales:comparison", figureComparison],
+    ]);
+  });
+
+  it("asks each area's critical north star metrics as guide figures, leaving building blocks out", async () => {
+    const { asks } = await pageAsks(context([{ areas: {} }]), lookups);
+    expect(asks.map((ask) => ask.part)).toEqual([
+      "figure:sales.net_sales:current",
+      "figure:sales.net_sales:comparison",
+    ]);
+    expect(
+      (await pageAsks(context([{ areas: { areas: ["profit"] } }]), lookups))
+        .asks,
+    ).toEqual([]);
+  });
+
+  it("asks every metric of a metrics block's area as guide figures", async () => {
+    const { asks } = await pageAsks(
+      context([{ metrics: { area: "sales", show: 1 } }]),
+      lookups,
+    );
+    expect(asks.map((ask) => ask.part)).toEqual([
+      "figure:sales.net_sales:current",
+      "figure:sales.net_sales:comparison",
+      "figure:sales.orders:current",
+      "figure:sales.orders:comparison",
+    ]);
+  });
+
+  it("asks nothing of blocks that read no query, and numbers blocks by their page position", async () => {
+    const { asks } = await pageAsks(
+      {
+        ...context([]),
+        sections: [
+          {
+            blocks: [
+              { prose: { text: "Hi" } },
+              { records: { type: "note" } },
+              { alerts: { rules: ["a"] } },
+              { bridge: { metric: SALES } },
+              { drivers: { metric: SALES } },
+              { custom: { code: "x" } },
+              { glossary: {} },
+              { naming: {} },
+              { metric_list: {} },
+              { metric_card: { metric: SALES } },
+            ],
+          },
+          { blocks: [{ notice: { metric: SALES } }] },
+        ],
+      },
+      lookups,
+    );
+    expect(asks).toEqual([
+      expect.objectContaining({
+        block: "1.0",
+        priority: 10,
+        part: "notice:current",
+      }),
+    ]);
+  });
+
+  it("asks a lone scalar in the exact text its block sends", async () => {
+    const { asks } = await pageAsks(
+      context([{ notice: { metric: SALES } }], {
+        filters: { range, comparison: null, input },
+      }),
+      lookups,
+    );
+    expect(asks).toHaveLength(1);
+    const [ask] = asks;
+    if (ask?.kind !== "scalar") throw new Error("Expected a scalar ask");
+    expect(scalarAql(ask.metric, ask.date, ask.range)).toBe(
+      scalarAql("net_sales", DATE, range),
+    );
+  });
+});

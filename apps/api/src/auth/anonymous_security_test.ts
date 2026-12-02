@@ -71,6 +71,7 @@ import { createModelTestsService } from "../services/model-tests.js";
 import { createCatalogService } from "../services/catalog.js";
 import { createSearchService } from "../services/search.js";
 import { createPageService } from "../services/pages.js";
+import { createPageRead } from "../services/page-read.js";
 import { createPageExports } from "../services/page-exports.js";
 import { createPageMarkdown } from "../services/page-markdown.js";
 import { createAlertService } from "../services/alerts.js";
@@ -258,6 +259,33 @@ function start(flag?: string, trustedProxies: string[] = []) {
     reports,
     projectRoot: root,
   });
+  // The page read's own pages: one only finance viewers open, so an
+  // anonymous visitor's read of it is refused as a missing page.
+  const readPages = {
+    ...pages,
+    shell: {
+      ...pages.shell,
+      groups: [{ name: "Finance", pages: ["finance/costs"] }],
+    },
+    pages: [
+      {
+        path: "finance/costs",
+        title: "Costs",
+        subtitle: "",
+        parent: null,
+        subpages: [],
+        tab: "Costs",
+        kind: "dashboard" as const,
+        audience: ["finance_viewer"],
+        parameter: null,
+        dimension: null,
+        filters: [],
+        exports: [],
+        csv: false,
+        sections: [],
+      },
+    ],
+  };
   // The demo's sample datasets and the fixture's restricted finance one.
   const served = loadDatasetCatalog(root);
   const seeded = fixture.datasetCatalog;
@@ -345,6 +373,18 @@ function start(flag?: string, trustedProxies: string[] = []) {
             ),
         },
         owners: createMetricOwnerReader({ pool }),
+      }),
+      pageRead: createPageRead({
+        pages: createPageService({
+          ...common,
+          pool,
+          catalogService: catalog,
+          pages: readPages,
+        }),
+        catalog,
+        queries,
+        datasets: common.catalog,
+        limiter: createRateLimiter(pool),
       }),
       pageExports: createPageExports({
         ...common,
@@ -1081,6 +1121,34 @@ it("opens MCP without a challenge and disables client registration and metadata 
     (await auth.$context).options.plugins.map((plugin) => plugin.id),
   ).not.toContain("cimd");
 });
+it("refuses an anonymous page read, plan or stream, of a page the visitor may not open as a missing page", async () => {
+  file(true);
+  const { app } = start("1", ["127.0.0.1"]);
+  let address = 0;
+  for (const path of ["finance/costs", "finance/no-such-page"])
+    for (const body of [{}, { plan: true }]) {
+      address++;
+      const response = await app.request(
+        `/api/v1/pages/${path}/read`,
+        {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "x-forwarded-for": `198.51.100.${String(address)}`,
+          },
+          body: JSON.stringify(body),
+        },
+        { incoming: { socket: { remoteAddress: "127.0.0.1" } } },
+      );
+      expect(response.status, `${path} ${JSON.stringify(body)}`).toBe(404);
+      expect(response.headers.get("content-type")).toContain(
+        "application/json",
+      );
+      expect(await response.json()).toMatchObject({
+        error: "page_not_found",
+      });
+    }
+});
 it("walks every registered route and refuses every non-allowlisted route before writes", async () => {
   file(true);
   const { app, auth } = start("1", ["127.0.0.1"]);
@@ -1186,6 +1254,7 @@ it("walks every registered route and refuses every non-allowlisted route before 
       "GET /api/v1/reports/:path{.+\\.html}/preview",
       "GET /api/v1/pages/:path{.+?}",
       "POST /api/v1/pages/:path{.+?}/export",
+      "POST /api/v1/pages/:path{.+?}/read",
       "GET /api/v1/search",
       "GET /api/v1/shell",
       "GET /api/v1/terms/:name",

@@ -14,6 +14,10 @@
     "./page-filters": {
       "types": "./src/page-filters.ts",
       "default": "./src/page-filters.ts"
+    },
+    "./page-queries": {
+      "types": "./src/page-queries.ts",
+      "default": "./src/page-queries.ts"
     }
   },
   "scripts": {

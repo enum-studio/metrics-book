@@ -36,6 +36,7 @@ const BARE = new Set([
   "pg-connection-string",
   "@metrics-book/charts",
   "@metrics-book/charts/page-filters",
+  "@metrics-book/charts/page-queries",
   "node:fs",
   "node:crypto",
   "node:os",

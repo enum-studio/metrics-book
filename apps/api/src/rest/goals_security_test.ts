@@ -2041,7 +2041,7 @@ it("refuses the 61st goals read of a window with 429 and the audit row a refusal
   ]);
 }, 180_000);
 
-it("lets only the goals service hold a prepaid receipt, and honours no forged one", async () => {
+it("lets only the goals and page read services hold a prepaid receipt, and honours no forged one", async () => {
   const { execFileSync } = await import("node:child_process");
   const files = execFileSync(
     "grep",
@@ -2057,6 +2057,7 @@ it("lets only the goals service hold a prepaid receipt, and honours no forged on
     .filter((file) => file !== "" && !/_test\.ts$|\.test\.ts$/.test(file));
   expect(files.sort()).toEqual([
     "src/services/goals.ts",
+    "src/services/page-read.ts",
     "src/services/query.ts",
   ]);
   const { queries } = application(
