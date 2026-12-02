@@ -2162,7 +2162,14 @@ export function createQueryService(
                 },
               );
               // anfra compiled the proved SQL again for this run: keep it.
-              if (executionVerified && stream.matched && proved?.key)
+              // Only a fresh compile is kept, so an entry lives at most its
+              // TTL from the compile, however often it is read.
+              if (
+                executionVerified &&
+                stream.matched &&
+                proved?.key &&
+                !proved.kept
+              )
                 compiledSql.set(proved.key, proved.sql);
               deadline.throwIfAborted();
               if (rowScope === null)
