@@ -18,6 +18,24 @@ const repository = repositoryLink();
 // site's address and the extras in src/site.ts. Unset, the build is the copy
 // the api serves inside every deployment.
 const PUBLIC_SITE = process.env.MB_DOCS_SITE === "1";
+const SITE = "https://metricsbook.io";
+
+// The public copy's shared links show metricsbook.io's preview image, drawn
+// by apps/cli/scripts/site_social.py; Starlight already sets the large card.
+// A deployment's copy names no address outside itself.
+const IMAGE = new URL("/og.png", SITE).href;
+const IMAGE_ALT = "Metrics Book: the open-source BI platform built for agents";
+/** @type {{ tag: "meta"; attrs: Record<string, string> }[]} */
+const socialImage = PUBLIC_SITE
+  ? [
+      { tag: "meta", attrs: { property: "og:image", content: IMAGE } },
+      { tag: "meta", attrs: { property: "og:image:width", content: "1200" } },
+      { tag: "meta", attrs: { property: "og:image:height", content: "630" } },
+      { tag: "meta", attrs: { property: "og:image:alt", content: IMAGE_ALT } },
+      { tag: "meta", attrs: { name: "twitter:image", content: IMAGE } },
+      { tag: "meta", attrs: { name: "twitter:image:alt", content: IMAGE_ALT } },
+    ]
+  : [];
 
 /** @type {NonNullable<NonNullable<import("astro").AstroUserConfig["markdown"]>["rehypePlugins"]>} */
 const rehypePlugins = [unlinkApp];
@@ -26,7 +44,7 @@ if (process.env.MB_DOCS_BASE !== undefined)
   rehypePlugins.push([rewriteDocsLinks, process.env.MB_DOCS_BASE]);
 
 export default defineConfig({
-  ...(PUBLIC_SITE ? { site: "https://metricsbook.io" } : {}),
+  ...(PUBLIC_SITE ? { site: SITE } : {}),
   // A running stack serves dist at /docs, as metricsbook.io does.
   base: configuredBase(),
   markdown: { rehypePlugins },
@@ -57,6 +75,7 @@ export default defineConfig({
             href: `${docsBase()}/apple-touch-icon.png`,
           },
         },
+        ...socialImage,
       ],
       customCss: ["./src/styles/theme.css", "./src/styles/docs.css"],
       ...(repository
