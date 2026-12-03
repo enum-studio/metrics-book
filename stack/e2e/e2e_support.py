@@ -32,7 +32,7 @@ from docker_test_support import (
     remove_image_tags,
     run_directory,
 )
-from e2e_selection import OPERATIONS_GROUPS, chain_scale, warehouses
+from e2e_selection import MAIN_GROUPS, OPERATIONS_GROUPS, chain_scale, warehouses
 from testkit.names import checkout_id, label
 from testkit.projects import IDENTITY
 from testkit.records import install_customer_notes
@@ -1697,21 +1697,17 @@ class Group:
 
 
 GROUPS = {
-    "main": Group(
-        (
-            "test_end_to_end",
-            "test_phase_eight_screens",
+    # Main's halves build the same project copy, each with its own stack and chain.
+    **{
+        name: Group(
+            modules,
             "template_previews_security_test",
-            "test_semantic_filters",
-            "preview_store_security_test",
-            "policy_tags_security_test",
-            "test_conventions",
-        ),
-        "template_previews_security_test",
-        with_monitoring=True,
-        record_notes=True,
-        only_warehouses=("duckdb",),
-    ),
+            with_monitoring=True,
+            record_notes=True,
+            only_warehouses=("duckdb",),
+        )
+        for name, modules in MAIN_GROUPS.items()
+    },
     "anfra_upgrade": Group(
         ("test_anfra_upgrade",),
         "template_previews_security_test",

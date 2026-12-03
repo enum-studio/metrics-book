@@ -17,6 +17,7 @@ from uuid import uuid4
 
 import yaml
 from docker_test_support import record_resource
+from e2e_selection import REVERSE_ETL_SYNC_GROUPS
 from e2e_support import (
     CORE_ROOT,
     MB,
@@ -58,7 +59,9 @@ OWNER = "* @owner\n"
 
 def recipient_subnet(group: str, warehouse: str, offset: int) -> str:
     identity = hashlib.sha256(os.environ["MB_E2E_RUN_ID"].encode()).digest()
-    index = ("reverse_etl_legacy", "reverse_etl_sync").index(group) * 2 + (
+    index = ("reverse_etl_legacy", "reverse_etl_sync", *REVERSE_ETL_SYNC_GROUPS).index(
+        group
+    ) * 2 + (
         "duckdb",
         "postgres",
     ).index(warehouse)
@@ -69,7 +72,13 @@ def git(root: Path, *args: str) -> str:
     return run(["git", *args], cwd=root, env=IDENTITY).strip()
 
 
-def prepare(root: Path, warehouse: str, *, tracked_lock: bool = False) -> None:
+def prepare(
+    root: Path,
+    warehouse: str,
+    *,
+    tracked_lock: bool = False,
+    group: str = "reverse_etl_sync",
+) -> None:
     if not tracked_lock:
         (root / "transform/package-lock.yml").unlink()
         ignore = root / ".gitignore"
@@ -225,9 +234,7 @@ from generate_series(1, 17) as numbers(value)
         compose["networks"][name] = {
             "internal": True,
             "ipam": {
-                "config": [
-                    {"subnet": recipient_subnet("reverse_etl_sync", warehouse, offset)}
-                ]
+                "config": [{"subnet": recipient_subnet(group, warehouse, offset)}]
             },
         }
         compose["services"][service]["networks"].append(name)
@@ -617,7 +624,9 @@ USER 1000:1000
 
 
 @contextmanager
-def enabled_stack(warehouse: str, *, tracked_lock: bool = False) -> Iterator[E2eStack]:
+def enabled_stack(
+    warehouse: str, *, group: str = "reverse_etl_sync", tracked_lock: bool = False
+) -> Iterator[E2eStack]:
     repository = label("mb-e2e", checkout_id(CORE_ROOT, "-"), separator="-")
     tag = f"{repository}:sync-{uuid4().hex}"
     # Every mb build --core in the session retags the checkout's shared core
@@ -627,8 +636,10 @@ def enabled_stack(warehouse: str, *, tracked_lock: bool = False) -> Iterator[E2e
     try:
         with running_stack(
             warehouse,
-            group="reverse_etl_sync",
-            prepare=lambda root: prepare(root, warehouse, tracked_lock=tracked_lock),
+            group=group,
+            prepare=lambda root: prepare(
+                root, warehouse, tracked_lock=tracked_lock, group=group
+            ),
             with_monitoring=True,
         ) as stack:
             try:

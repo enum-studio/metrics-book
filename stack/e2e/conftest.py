@@ -30,6 +30,7 @@ from e2e_selection import (
     case_group,
     group_seconds,
     operations_group,
+    reverse_etl_sync_group,
     warehouses,
 )
 from e2e_support import (
@@ -225,14 +226,16 @@ def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
                 [
                     pytest.param(
                         (
-                            operations_group(metafunc.function.__name__, warehouse),
+                            operations_group(metafunc.function.__name__, warehouse)
+                            if fixture == "phase_7"
+                            else reverse_etl_sync_group(metafunc.function.__name__),
                             warehouse,
                         ),
                         id=warehouse,
                     )
                     for warehouse in choices
                 ]
-                if fixture == "phase_7"
+                if fixture in {"phase_7", "sync_stack"}
                 else choices,
                 indirect=fixture != "warehouse",
                 scope="module",
@@ -314,12 +317,14 @@ def pytest_collection_modifyitems(
             item.add_marker(pytest.mark.xdist_group("_".join(key)))
         elif module_name(item) == "test_reverse_etl":
             assert isinstance(item, pytest.Function)
-            fixture = (
-                "legacy_stack" if "legacy_stack" in item.fixturenames else "sync_stack"
-            )
-            group = "legacy" if fixture == "legacy_stack" else "sync"
-            warehouse = item.callspec.params[fixture]
-            item.add_marker(pytest.mark.xdist_group(f"reverse_etl_{group}_{warehouse}"))
+            if "legacy_stack" in item.fixturenames:
+                group, warehouse = (
+                    "reverse_etl_legacy",
+                    item.callspec.params["legacy_stack"],
+                )
+            else:
+                group, warehouse = item.callspec.params["sync_stack"]
+            item.add_marker(pytest.mark.xdist_group(f"{group}_{warehouse}"))
         elif module_name(item) in OWN_MODULES:
             item.add_marker(pytest.mark.xdist_group(module_name(item)))
         elif module_name(item) in OWN_CASE_MODULES:

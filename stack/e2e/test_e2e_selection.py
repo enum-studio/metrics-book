@@ -348,15 +348,17 @@ def test_reverse_etl_subnets_are_distinct_public_and_run_scoped(
     import ipaddress
 
     import reverse_etl_support as support
+    from e2e_selection import REVERSE_ETL_SYNC_GROUPS
 
     monkeypatch.setenv("MB_E2E_RUN_ID", "subnet-proof")
+    groups = ("reverse_etl_legacy", "reverse_etl_sync", *REVERSE_ETL_SYNC_GROUPS)
     networks = [
         ipaddress.ip_network(support.recipient_subnet(group, warehouse, offset))
-        for group in ("reverse_etl_legacy", "reverse_etl_sync")
+        for group in groups
         for warehouse in ("duckdb", "postgres")
         for offset in (0, 16)
     ]
-    assert len(set(networks)) == 8
+    assert len(set(networks)) == 4 * len(groups)
     assert all(
         not a.overlaps(b) for i, a in enumerate(networks) for b in networks[i + 1 :]
     )
@@ -425,7 +427,12 @@ def test_reverse_etl_has_one_planned_group_per_stack() -> None:
 
 def test_each_group_declares_the_stack_it_keeps_up() -> None:
     """mb check weighs a group by GROUP_STACKS, so it must say what starts."""
-    from e2e_selection import GROUP_SECONDS, GROUP_STACKS, MONITORING
+    from e2e_selection import (
+        GROUP_SECONDS,
+        GROUP_STACKS,
+        MONITORING,
+        REVERSE_ETL_SYNC_GROUPS,
+    )
     from e2e_support import GROUPS
 
     assert GROUP_STACKS.keys() == GROUP_SECONDS.keys()
@@ -446,6 +453,12 @@ def test_each_group_declares_the_stack_it_keeps_up() -> None:
                     monitored.setdefault(
                         keywords["group"], keywords.get("with_monitoring") is True
                     )
+                elif path.name == "reverse_etl_support.py":
+                    # The enabled stack's group comes from the sync group table.
+                    for name in ("reverse_etl_sync", *REVERSE_ETL_SYNC_GROUPS):
+                        monitored.setdefault(
+                            name, keywords.get("with_monitoring") is True
+                        )
     for bucket, stack in GROUP_STACKS.items():
         group = next(
             (name for name in (bucket, bucket.rsplit("_", 1)[0]) if name in monitored),
@@ -894,12 +907,33 @@ def test_long_groups_are_scheduled_before_short_groups(tmp_path: Path) -> None:
     enabled = reverse.index("test_enabled_http_sync_delivers_exact_published_fields")
     assert enabled < reverse.index("test_grants_preflight_and_api_deadline")
     assert enabled < reverse.index("test_issued_grants_enforce_hard_caps")
-    assert sum(group == "reverse_etl_sync_postgres" for _, group in rows) == 5
+    from e2e_selection import REVERSE_ETL_SYNC_GROUPS
+
+    for warehouse, count in (("duckdb", 22), ("postgres", 5)):
+        assert (
+            sum(
+                group
+                in {
+                    f"{name}_{warehouse}"
+                    for name in ("reverse_etl_sync", *REVERSE_ETL_SYNC_GROUPS)
+                }
+                for _, group in rows
+            )
+            == count
+        )
     assert sum(group == "reverse_etl_legacy_duckdb" for _, group in rows) == 2
-    screens = [node for node, group in rows if group == "main_duckdb"]
-    assert screens
-    modules = list(dict.fromkeys(node.split("::")[0] for node in screens))
-    assert modules == [
+    from e2e_selection import MAIN_GROUPS
+
+    # Main's halves together run every main module once, in main's order.
+    main = {
+        name: list(
+            dict.fromkeys(
+                node.split("::")[0] for node, group in rows if group == f"{name}_duckdb"
+            )
+        )
+        for name in MAIN_GROUPS
+    }
+    assert [module for modules in main.values() for module in modules] == [
         "stack/e2e/test_end_to_end.py",
         "stack/e2e/test_phase_eight_screens.py",
         "stack/e2e/template_previews_security_test.py",
@@ -908,6 +942,7 @@ def test_long_groups_are_scheduled_before_short_groups(tmp_path: Path) -> None:
         "stack/e2e/policy_tags_security_test.py",
         "stack/e2e/test_conventions.py",
     ]
+    assert main["main"][0] == "stack/e2e/test_end_to_end.py"
     assert {node for node, group in rows if group == "anfra_upgrade_duckdb"} == {
         f"stack/e2e/test_anfra_upgrade.py::{name}"
         for name in (
@@ -939,7 +974,15 @@ def test_bootstrap_prebuild_disables_unread_previews(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    "group_name", ["main", "anfra_upgrade", "sample", "bootstrap_failure"]
+    "group_name",
+    [
+        "main",
+        "main_semantic",
+        "main_policy",
+        "anfra_upgrade",
+        "sample",
+        "bootstrap_failure",
+    ],
 )
 def test_published_customer_notes_are_only_in_the_groups_that_seed_them(
     tmp_path: Path, group_name: str

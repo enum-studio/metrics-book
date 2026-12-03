@@ -36,6 +36,33 @@ MODULE_WAREHOUSES = {
     "test_e2e_selection": ("duckdb",),
 }
 
+# Main's modules in the order they run, cut in three so each part fits the
+# check deadline: whole, main_duckdb ran past 1800 s twice in the full gate on
+# a Linux test VM (3 December 2026). Each part starts its own stack of the same
+# project copy and runs its own chain; test_end_to_end, which needs a fresh
+# stack, leads the first, and test_conventions, which commits, ends the last.
+MAIN_GROUPS = {
+    "main": (
+        "test_end_to_end",
+        "test_phase_eight_screens",
+        "template_previews_security_test",
+    ),
+    "main_semantic": ("test_semantic_filters",),
+    "main_policy": (
+        "preview_store_security_test",
+        "policy_tags_security_test",
+        "test_conventions",
+    ),
+}
+
+# Reverse ETL sync tests that run on a second enabled stack of their warehouse,
+# for the same deadline: the crash proof runs three chains and a prune of its
+# own. The rest stay on reverse_etl_sync. Within a stack the tests run in
+# source order, and a moved test publishes the generation it replays.
+REVERSE_ETL_SYNC_GROUPS = {
+    "reverse_etl_replay": ("test_crash_preserves_renderer_publish_and_replay",),
+}
+
 # Diagnostics supplies the deploy chain. Monitoring and ops have separate stacks.
 OPERATIONS_GROUPS = {
     "ops": (
@@ -63,6 +90,10 @@ GROUP_SECONDS = {
     "reverse_etl_sync_duckdb": 700,  # Planned.
     "reverse_etl_sync_postgres": 500,  # Planned.
     "main_duckdb": 985,  # +140 s: the policy tags module, 139 s measured.
+    "main_semantic_duckdb": 985,
+    "main_policy_duckdb": 985,
+    "reverse_etl_replay_duckdb": 700,
+    "reverse_etl_replay_postgres": 700,
     # On a Linux test VM: the four cases captured both engines on one publication in
     # 1,503 s at dd7801540, including setup and teardown.
     "anfra_upgrade_duckdb": 1500,
@@ -102,6 +133,10 @@ GROUP_STACKS: dict[str, tuple[str, tuple[str, ...]] | None] = {
     "reverse_etl_sync_duckdb": (PROJECT_COMPOSE, MONITORING),
     "reverse_etl_sync_postgres": (PROJECT_COMPOSE, MONITORING),
     "main_duckdb": (PROJECT_COMPOSE, MONITORING),
+    "main_semantic_duckdb": (PROJECT_COMPOSE, MONITORING),
+    "main_policy_duckdb": (PROJECT_COMPOSE, MONITORING),
+    "reverse_etl_replay_duckdb": (PROJECT_COMPOSE, MONITORING),
+    "reverse_etl_replay_postgres": (PROJECT_COMPOSE, MONITORING),
     "anfra_upgrade_duckdb": (PROJECT_COMPOSE, MONITORING),
     "ops_duckdb": (PROJECT_COMPOSE, MONITORING),
     "monitoring_duckdb": (PROJECT_COMPOSE, MONITORING),
@@ -138,6 +173,13 @@ def operations_group(test: str, warehouse: str) -> str:
         group
         for group, tests in OPERATIONS_GROUPS.items()
         if test in tests and (group in {"ops", "monitoring"}) == (warehouse == "duckdb")
+    )
+
+
+def reverse_etl_sync_group(test: str) -> str:
+    return next(
+        (group for group, tests in REVERSE_ETL_SYNC_GROUPS.items() if test in tests),
+        "reverse_etl_sync",
     )
 
 
