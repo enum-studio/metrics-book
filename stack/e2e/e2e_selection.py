@@ -95,9 +95,9 @@ GROUP_SECONDS = {
     # Unchanged; full gate at d01a6f9c9 on the same VM, 3 December 2026. Without
     # the crash proof it took 1202 s at 3dd8443d2.
     "reverse_etl_sync_postgres": 1744,
-    # Estimates until VM proofs of the split: each part pays its own stack
-    # and chain, about 750 s on DuckDB from the sync stack's figures above.
-    "main_duckdb": 1000,
+    # Measured like the sync groups: 852 s, 591 s of it the stack and chain.
+    "main_duckdb": 852,
+    # Estimates until VM proofs: each part pays its own stack and chain.
     "main_semantic_duckdb": 1100,
     # Over 1800 s with test_conventions at 3dd8443d2; the policy modules alone
     # are an estimate, and so is test_conventions on a stack of its own.

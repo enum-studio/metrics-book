@@ -122,7 +122,7 @@ def test_dry_run_exports_scheduler_fields_and_saved_plan_runs(
     assert entries["dbt_rules"]["resources"] == ["dbt-packages"]
     assert entries["e2e main_duckdb"]["after"] == []
     # stack/e2e/e2e_selection.py GROUP_SECONDS, main's first part.
-    assert entries["e2e main_duckdb"]["expected_seconds"] == 1000
+    assert entries["e2e main_duckdb"]["expected_seconds"] == 852
     # examples/ecommerce/compose.yml with the monitoring profile.
     assert entries["e2e main_duckdb"]["container_cpus"] == 9.5
     assert entries["dbt_rules"]["container_cpus"] == 0
