@@ -124,6 +124,9 @@ def up(
     kept privately under .metrics_book/state/dev and delivered only to jobs.
     A preview bootstrap refusal leaves previews off and reports how to enable them.
 
+    A cerbos container that still mounts /policies, from before 0.1, is removed
+    first so compose creates it afresh; changed then lists containers/cerbos.
+
     Needs Docker Engine 28 or newer. The secrets provider is `env`: the developer's
     own keys for a source go in .env.local, which Git ignores, and the database
     passwords are made for this checkout and kept under .metrics_book/state, which
@@ -173,6 +176,11 @@ def up(
             + (
                 "\nSample data is loading. Watch it with mb dev logs jobs."
                 if started.sample_data_request_id
+                else ""
+            )
+            + (
+                "\nCerbos was recreated without its old /policies mount."
+                if "containers/cerbos" in started.changed
                 else ""
             )
         ),

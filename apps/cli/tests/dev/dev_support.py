@@ -55,6 +55,8 @@ class FakeExecutor:
         self.sample_data_request_id = ""
         # A run fails when argv holds one of these words.
         self.failing: set[str] = set()
+        # The project's cerbos containers and each one's Mounts, as Docker lists them.
+        self.cerbos_mounts: dict[str, list[dict[str, str]]] = {}
 
     def run(self, argv: Sequence[str], cwd: Path, env: Mapping[str, str]) -> None:
         self.calls.append(Call("run", tuple(argv), cwd, dict(env)))
@@ -90,6 +92,13 @@ class FakeExecutor:
             return self.commit_by_directory.get(cwd, self.default_commit) + "\n"
         if argv[:2] == ["git", "log"]:
             return "".join(f"{each}\n" for each in self.answered_questions)
+        if argv[:3] == ["docker", "container", "ls"]:
+            return "".join(f"{each}\n" for each in self.cerbos_mounts)
+        if argv[:3] == ["docker", "container", "inspect"]:
+            return "".join(
+                json.dumps(self.cerbos_mounts[each]) + "\n"
+                for each in argv[argv.index("{{json .Mounts}}") + 1 :]
+            )
         if argv[:2] == ["docker", "version"]:
             return self.engine_version + "\n"
         if argv[:3] == ["docker", "image", "inspect"]:

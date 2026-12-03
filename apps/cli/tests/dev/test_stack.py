@@ -199,6 +199,64 @@ def test_up_checks_the_engine_then_builds_then_starts_and_waits(
     assert last.cwd == acme.resolve()
 
 
+CONFIG_BIND = {"Type": "bind", "Destination": "/config/config.yaml"}
+
+
+@pytest.mark.parametrize(
+    "mount",
+    [
+        {"Type": "image", "Destination": "/policies"},
+        {"Type": "volume", "Name": "a1b2", "Destination": "/policies"},
+    ],
+)
+def test_up_removes_a_cerbos_that_still_mounts_policies_before_starting(
+    acme: Path, executor: FakeExecutor, mount: dict[str, str]
+) -> None:
+    (acme / "access/assignments.yml").unlink()
+    executor.cerbos_mounts = {"c0ffee": [CONFIG_BIND, mount]}
+
+    started = stack.up(locate(acme), executor)
+
+    listed = next(
+        c for c in executor.calls if c.argv[:3] == ("docker", "container", "ls")
+    )
+    assert (
+        f"label=com.docker.compose.project={started.identity.project_name}"
+        in listed.argv
+    )
+    assert "label=com.docker.compose.service=cerbos" in listed.argv
+    composed = [c.argv for c in executor.runs() if c.argv[:2] == ("docker", "compose")]
+    assert composed[0][-5:] == ("rm", "--stop", "--force", "--volumes", "cerbos")
+    assert composed[1][-4:] == ("up", "--detach", "--wait", "api")
+    assert started.changed == ("containers/cerbos",)
+
+
+@pytest.mark.parametrize("containers", [{}, {"c0ffee": [CONFIG_BIND]}])
+def test_up_leaves_a_cerbos_without_a_policies_mount_to_compose(
+    acme: Path, executor: FakeExecutor, containers: dict[str, list[dict[str, str]]]
+) -> None:
+    (acme / "access/assignments.yml").unlink()
+    executor.cerbos_mounts = containers
+
+    started = stack.up(locate(acme), executor)
+
+    assert not [c for c in executor.runs() if "rm" in c.argv]
+    assert started.changed == ()
+
+
+def test_a_failed_start_after_removing_the_old_cerbos_still_reports_it(
+    acme: Path, executor: FakeExecutor
+) -> None:
+    (acme / "access/assignments.yml").unlink()
+    executor.cerbos_mounts = {"c0ffee": [{"Type": "image", "Destination": "/policies"}]}
+    executor.failing = {"--wait"}
+
+    with pytest.raises(DevError) as raised:
+        stack.up(locate(acme), executor)
+
+    assert raised.value.changed == ("containers/cerbos",)
+
+
 def test_an_old_engine_stops_up_before_anything_is_built(
     acme: Path, executor: FakeExecutor
 ) -> None:
