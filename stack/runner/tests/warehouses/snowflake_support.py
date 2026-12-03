@@ -15,6 +15,7 @@ import pytest
 import snowflake.connector
 import sqlglot
 from psycopg.sql import SQL, Identifier
+from warehouses.warehouses_support import recorded_run
 
 from metrics_book_runner.context import JobContext
 from metrics_book_runner.jobs.publish import publish_built, record_cleanup
@@ -325,7 +326,7 @@ def built(
     run: str | None = None,
     names: tuple[str, ...] = ("FCT", "DIM"),
 ) -> str:
-    run = run or str(uuid.uuid4())
+    run = run or recorded_run(adapter.context)
     schema = Identifier(run_schema(run).upper())
     adapter.driver.execute(
         SQL("create schema if not exists {}").format(schema).as_string()
