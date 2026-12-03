@@ -319,6 +319,9 @@ customer rows (2026-10-25 to 2026-10-31) and, for each variance, 68 daily rows
 same future days when read by the plan's own `target_date`. No total, golden,
 closed day, closed month, country or channel breakdown, or grouped August
 answer changes, on anfra 0.24.0 or 0.14.2. Two goldens pin the rule.
+`stack/e2e/anfra_answers.json` is renewed for exactly these removals and the
+two goldens; its grouped digest does not change, and the 0.14.2 to 0.24.0
+comparison keeps only the approved -1 days.
 
 Stops being right when a dataset's actual ends on another day than the orders,
 such as ad spend that loads on its own schedule: that variance then needs its
