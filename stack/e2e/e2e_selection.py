@@ -86,17 +86,21 @@ OPERATIONS_GROUPS = {
     "ops_prune": ("test_removed_template_prunes_only_proven_unused_objects",),
 }
 
-# Figures include setup. Main, previews and reverse ETL use planned
+# Figures include setup. Previews and reverse ETL legacy use planned
 # figures. Estimates for the remaining cuts await heavy-track timings;
 # other groups retain main's observations and plans.
 GROUP_SECONDS = {
     "reverse_etl_legacy_duckdb": 500,  # Planned.
-    "reverse_etl_sync_duckdb": 700,  # Planned.
-    "reverse_etl_sync_postgres": 500,  # Planned.
-    "main_duckdb": 985,  # +140 s: the policy tags module, 139 s measured.
-    "main_semantic_duckdb": 985,
-    "main_policy_duckdb": 985,
-    "reverse_etl_replay_duckdb": 700,
+    # Measured alone on a Linux test VM at 3dd8443d2, 3 December 2026, one
+    # worker, two other proofs beside it: pytest's own seconds.
+    "reverse_etl_sync_duckdb": 1200,
+    "reverse_etl_sync_postgres": 1202,
+    # Estimates until VM proofs of the split: each part pays its own stack
+    # and chain, about 750 s on DuckDB from the sync stack's figures above.
+    "main_duckdb": 1000,
+    "main_semantic_duckdb": 1100,
+    "main_policy_duckdb": 900,
+    "reverse_etl_replay_duckdb": 1150,
     # On a Linux test VM: the four cases captured both engines on one publication in
     # 1,503 s at dd7801540, including setup and teardown.
     "anfra_upgrade_duckdb": 1500,
