@@ -16,8 +16,10 @@ import GoalsPage, { GoalsContent } from "./page";
 import { goalsSearch, periods, type GoalsSearch, type Goals } from "./data";
 import { ANSWER, GOAL } from "./fixture";
 
+// A named type: semgrep cannot parse typeof import() as a type argument.
+type Client = typeof import("../api/client");
 vi.mock("../api/client", async (importOriginal) => {
-  const original = await importOriginal<typeof import("../api/client")>();
+  const original = await importOriginal<Client>();
   return {
     ...original,
     api: original.createApi({
