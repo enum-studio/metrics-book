@@ -30,11 +30,20 @@ def test_every_light_job_is_capped_at_two_minutes_and_read_only():
         assert job["permissions"] == {"contents": "read"}
 
 
+LIGHT_PYTEST = (
+    "uv run --frozen pytest -q"
+    " apps/cli/tests/agent_first/test_public_repository.py"
+    " apps/cli/tests/agent_first/atomic_security_test.py"
+)
+
+
 def test_the_light_gate_leaves_the_heavy_checks_to_the_release():
     runs = " ".join(step.get("run", "") for step in steps(CI))
+    # The one pytest the light gate runs: two security tests that take seconds.
+    assert runs.count("pytest") == 1
+    assert LIGHT_PYTEST in runs
     for heavy in (
         "mypy",
-        "pytest",
         "pnpm lint",
         "typecheck",
         "test:unit",
@@ -53,6 +62,21 @@ def test_the_light_gate_reads_file_names_nul_separated():
     runs = " ".join(step.get("run", "") for step in steps(CI))
     assert "git diff -z" in runs
     assert "xargs -0" in runs
+
+
+def test_no_changed_file_name_can_become_a_prettier_option():
+    prettier = [step["run"] for step in steps(CI) if "prettier" in step.get("run", "")]
+    assert prettier
+    for run in prettier:
+        assert run.rstrip().endswith(" --")
+
+
+def test_a_push_checks_every_commit_it_carries():
+    changed = next(step for step in steps(CI) if step.get("id") == "changed")
+    assert changed["env"]["BEFORE"] == "${{ github.event.before }}"
+    assert '"$BEFORE" HEAD' in changed["run"]
+    # Without the commit before the push, every matching file is checked.
+    assert "git ls-files -z" in changed["run"]
 
 
 def test_both_workflows_pin_every_action_and_drop_credentials():

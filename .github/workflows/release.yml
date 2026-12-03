@@ -21,7 +21,7 @@ on:
   workflow_dispatch:
     inputs:
       ref:
-        description: "Branch, tag or commit to build. Nothing is published."
+        description: "Commit SHA (safest: each job resolves the ref on its own), branch or tag to build. Nothing is published."
         required: true
         type: string
 
