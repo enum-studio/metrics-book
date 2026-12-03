@@ -94,7 +94,9 @@ GROUP_SECONDS = {
     # Measured alone on a Linux test VM at 3dd8443d2, 3 December 2026, one
     # worker, two other proofs beside it: pytest's own seconds.
     "reverse_etl_sync_duckdb": 1200,
-    "reverse_etl_sync_postgres": 1202,
+    # Unchanged; full gate at d01a6f9c9 on the same VM, 3 December 2026. Without
+    # the crash proof it took 1202 s at 3dd8443d2.
+    "reverse_etl_sync_postgres": 1744,
     # Estimates until VM proofs of the split: each part pays its own stack
     # and chain, about 750 s on DuckDB from the sync stack's figures above.
     "main_duckdb": 1000,
