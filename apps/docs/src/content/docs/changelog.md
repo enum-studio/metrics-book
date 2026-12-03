@@ -44,6 +44,13 @@ shows the command.
   Markdown. Notifications reach people by email and Slack.
 - **Syncs.** Send a published mart to another tool under the same access
   decisions and audit, with tagged columns masked unless the sync unmasks them.
+- **Fast pages.** A report page reads its data in one planned request, top of
+  the page first. A governed query compiles once, and a repeated query is
+  answered from memory, still decided by Cerbos, audited and masked for its
+  reader.
+- **Guides for readers.** The docs explain the app to the people who use it:
+  [finding your way](/docs/use/find-your-way/), dashboards, metrics, goals,
+  budgets, alerts, hidden values and asking your agent.
 - **Operating tools.** Monitoring and alerts, backups with a restore proof,
   `mb ops`, and read-only deployment checks with `mb verify-baseline` and
   `mb verify`.
