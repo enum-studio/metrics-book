@@ -528,6 +528,9 @@ print(json.dumps(results))
         # so there the peak is the emulator's too: 69,271,552 bytes on the VM,
         # against 16.22 MiB at most on native arm64. Emulated, the case still
         # proves every transport boundary and the 16 tunnels with their refusal.
+        # The kernel's OOM kill count is a bound under emulation too: a kill
+        # inside the cgroup fails the case whatever the emulator adds.
+        assert memory["events"]["oom_kill"] == 0, memory
         if not emulated:
             assert peak < 64 * 1024 * 1024, memory
         print(
