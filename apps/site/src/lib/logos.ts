@@ -16,7 +16,6 @@ const files: Record<string, string | undefined> = import.meta.glob<string>(
 export const LOGOS: Record<string, string | undefined> = {
   // What Metrics Book is built on, and its warehouses.
   "dbt Core": "dbt",
-  DuckDB: "duckdb",
   anfra: "anfra",
   dlt: "dlt",
   Postgres: "postgresql",
@@ -68,7 +67,7 @@ export function logo(name: string): string | undefined {
 
 /** Each one-colour logo's brand colour, by file: from the owner's own file
  * (dbt, dlt) or the hex Simple Icons records for it at the pinned commit
- * (SOURCES.md). A file not listed carries its own colours (anfra, duckdb). */
+ * (SOURCES.md). A file not listed carries its own colours (anfra). */
 export const BRAND: Record<string, string | undefined> = {
   airtable: "#18BFFF",
   asana: "#F06A6A",
