@@ -31,19 +31,27 @@ if (!restApi) throw new Error("integrations.json lists no rest_api source; run s
 // The dlt destinations that are also Metrics Book warehouses, by name.
 const warehouseNames = WAREHOUSES.map((warehouse) => warehouse.name);
 const alsoWarehouses = DLT.destinations.filter((item) => warehouseNames.includes(item.name)).map((item) => item.name);
+// dltHub Context: dltHub's agent context for writing a dlt source, browsable
+// by anyone. Its count is dltHub's own claim on that page, read on CONTEXT_READ.
+// The skills are dltHub's REST API and SQL toolkits that skills.lock.yml pins
+// for a project's pipelines area; test_integrations.py holds the two together.
+const CONTEXT = "https://dlthub.com/context";
+const CONTEXT_READ = "3 December 2026";
 const list = (names: string[]) => `${names.slice(0, -1).join(", ")} and ${names.at(-1) ?? ""}`;
 ---
 
 <Page title={title} description={description} path="/integrations/">
   <section class="hero" aria-labelledby="page-h">
     <div class="wrap">
-      <p class="eyebrow">Integrations</p>
-      <h1 id="page-h">Every source dlt can load</h1>
-      <p class="lede">
-        Metrics Book loads your data with <a href={DLT.source}>dlt</a>, so its {DLT.sources.length} sources are yours: shops,
-        ads, CRMs, databases and any REST API. Beside them: the warehouses your data lives in, the agents that read it and
-        every destination dlt writes to.
-      </p>
+      <div class="lead" data-glow="integrations">
+        <p class="eyebrow">Integrations</p>
+        <h1 id="page-h">Every source dlt can load</h1>
+        <p class="lede">
+          Metrics Book loads your data with <a href={DLT.source}>dlt</a>, so its {DLT.sources.length} sources are yours:
+          shops, ads, CRMs, databases and any REST API. Beside them: the warehouses your data lives in, the agents that read
+          it and every destination dlt writes to.
+        </p>
+      </div>
     </div>
   </section>
 
@@ -81,6 +89,17 @@ const list = (names: string[]) => `${names.slice(0, -1).join(", ")} and ${names.
             runs. A source dlt lacks is a REST API config or a few lines of Python, written like any other code.
           </p>
         </div>
+        <aside class="context panel" aria-labelledby="context-h" data-context>
+          <div>
+            <h3 id="context-h">Build any API's source with dltHub</h3>
+            <p>
+              <code>mb skills sync</code> installs dltHub's own pipeline skills, and dltHub Context covers over 10,000 sources,
+              by dltHub's count.
+            </p>
+          </div>
+          <a class="btn btn-secondary" href={CONTEXT}>Browse dltHub Context</a>
+          <p class="context-read">dltHub's count on its Context page, read {CONTEXT_READ}.</p>
+        </aside>
         {
           byCategory(DLT.sources).map(([category, items]) => (
             <div class="block" data-block>
@@ -235,7 +254,8 @@ const list = (names: string[]) => `${names.slice(0, -1).join(", ")} and ${names.
       </section>
 
       <p class="empty" data-empty hidden>
-        No integration matches. A source dlt lacks is a <a href={restApi.href}>REST API config</a> or plain Python in your project.
+        No integration matches. A source dlt lacks is a <a href={restApi.href}>REST API config</a> or plain Python in your project,
+        and <a href={CONTEXT}>dltHub Context</a> may already describe its API.
       </p>
     </div>
   </div>
@@ -249,8 +269,12 @@ const list = (names: string[]) => `${names.slice(0, -1).join(", ")} and ${names.
 
 <style>
   .hero {
-    padding-top: clamp(3.5rem, 8vw, 7rem);
+    padding-top: clamp(1.5rem, 4vw, 3rem);
     text-align: center;
+  }
+  /* The page's lead picture is its headline, on a glow panel (site.css). */
+  .lead {
+    padding: clamp(3rem, 7vw, 5.5rem) clamp(1.25rem, 4vw, 3rem);
   }
   .eyebrow {
     margin: 0 0 var(--space-4);
@@ -355,6 +379,42 @@ const list = (names: string[]) => `${names.slice(0, -1).join(", ")} and ${names.
   .group-head p {
     margin: var(--space-3) 0 0;
     text-wrap: pretty;
+  }
+  /* dltHub Context: how a source dlt lacks gets written, before the list. */
+  .context {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-4) var(--space-8);
+    margin-bottom: var(--space-8);
+    padding: var(--space-6) var(--space-8);
+  }
+  .context[hidden] {
+    display: none;
+  }
+  .context > div {
+    flex: 1 1 28rem;
+  }
+  .context h3 {
+    margin: 0;
+  }
+  .context p {
+    margin: 6px 0 0;
+    text-wrap: pretty;
+  }
+  .context .context-read {
+    flex-basis: 100%;
+    margin: 0;
+    font-size: var(--type-meta);
+  }
+  @media (max-width: 639px) {
+    .context {
+      padding: var(--space-6);
+    }
+    .context .btn {
+      flex: 1 1 100%;
+    }
   }
   .block + .block {
     margin-top: var(--space-8);

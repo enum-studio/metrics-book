@@ -2,10 +2,11 @@
 // the public docs build's, which scripts/build.mjs puts under /docs.
 export const GITHUB = "https://github.com/enum-studio/metrics-book";
 
-// The repository is private until Martin makes it public, the last step
-// before launch, so the site links to it nowhere yet. Making it public is
-// this one line; src/links.test.ts covers both states.
-export const REPOSITORY_PUBLIC = false;
+// The repository has been public since 2 December 2026, so the site and the
+// docs link to it: the header, the footer, the closing panel, and the docs'
+// GitHub icon and edit links. False unlinks it everywhere again;
+// src/links.test.ts covers both states.
+export const REPOSITORY_PUBLIC = true;
 
 /** The repository's address when it is public; otherwise none. */
 export function repositoryLink(
@@ -96,4 +97,9 @@ export const LINKS = {
   howItWorks: "/docs/concepts/how-it-works/",
   securityModel: "/docs/concepts/security/",
   openSource: "/docs/project/open-source/",
+  whyTheseTools: "/docs/project/why-these-tools/",
+  dltGettingStarted: "https://dlthub.com/docs/intro",
+  duckdbWhy: "https://duckdb.org/why_duckdb",
+  anfraReadme: "https://github.com/holistics/anfra#readme",
+  cerbosCompile: "https://docs.cerbos.dev/cerbos/latest/policies/compile",
 } as const;

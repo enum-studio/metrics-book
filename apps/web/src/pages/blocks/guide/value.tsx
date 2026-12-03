@@ -4,6 +4,7 @@ import {
   relativeChange,
   type NumberBrand,
 } from "@metrics-book/charts";
+import { figureRanges } from "@metrics-book/charts/page-queries";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { ApiError } from "../../../api/client";
@@ -23,7 +24,7 @@ const today = () => new Date().toISOString().slice(0, 10);
 
 /** The page's filters with a guide's period: a guide has no filter bar. */
 export function guideFilters(filters: PageFilters): PageFilters {
-  const { range, comparison } = guideRanges(today());
+  const { range, comparison } = figureRanges(filters, false, today());
   return { ...filters, compare: "prior_year", range, comparison };
 }
 

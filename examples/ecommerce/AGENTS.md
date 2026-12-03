@@ -803,10 +803,23 @@ the page URL keeps its stable entity key. The label is queried through the API
 with the page filters and entity key. Without a label the statement prints the key.
 The MCP tool `get_page` reads the same Markdown and page link. Call it without a path to list the pages your credential may view.
 Run `mb check` to validate shell filters, pages and every block reference.
-Set `query_together: true` on a built-in `kpi_tiles` block when its metrics
-can be queried together. Metrics sharing a dataset, date dimension and filters
-then use one multi-measure query per period on interactive Pages. Sparklines
-and headless exports keep their own reads.
+List the home's key numbers under `home: {metrics: [...]}` in `shell.yml`,
+as `dataset.metric` names in the order they show, at most 8. The home shows
+each as a tile with its value, change on last year and trend, skipping one
+the reader may not see. Without the list it shows the `tier:north_star`
+metrics. `mb check` refuses an unknown or hidden metric
+(`shell.home_metric_unknown`, with the nearest name), a repeat
+(`shell.home_metric_repeated`) and more than 8
+(`shell.home_metrics_too_many`).
+`query_together` on a `kpi_tiles` block is kept for compatibility: an
+existing page with it stays valid, and a new page leaves it out. The page read
+(`POST /api/v1/pages/{path}/read`) merges the numbers one query can answer on
+its own and runs the top of the page first. See its plan with
+`mb pages plan partners/overview --json`: each query's dataset, priority, the
+blocks and parts it serves and its AQL. Add `--measure` to run the read and add
+each query's compile and run time. Repeat `--filter period=last_30_days` and
+use `--parameter P-1` as for export. A page over 40 queries is refused with
+`page.too_many_queries`, whose suggestion names the blocks to move to a sub page.
 
 Add `draw: step_chart` to `kpi_tiles`, `trend`, `notice` or `alerts` to draw its shared data with
 `blocks/step_chart.js`. Use `custom: {script: step_chart, datasets: [sales]}`

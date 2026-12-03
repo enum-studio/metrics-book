@@ -3,6 +3,8 @@
   "agent_readonly_access": 0.816,
   "anfra_validate": 73.305,
   "assignments_retired": 0.765,
+  "astro_sync apps/docs": 5.21,
+  "astro_sync apps/site": 0.35,
   "brand": 0.714,
   "cerbos_compile": 5.201,
   "cli_reference": 1.223,

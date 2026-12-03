@@ -1,0 +1,37 @@
+---
+title: Read a dashboard
+description: Pick a period, compare it, filter it, and export or download what you see.
+screens: ["/pages/*"]
+order: 2
+---
+
+## Pick the period you want to read
+
+Every dashboard has a filter bar. The period chip sets the days every number covers. It runs from Today to Last year, with Month to date and Last 30 days in between. Your team chose the period a page opens on.
+
+## Compare it with the period before or last year
+
+The Compare chip measures each change against the period before, the same days last year, or nothing. Press `C` to turn the comparison on or off.
+
+## Narrow every number with a filter
+
+Press **+ Filter**, or `F`, to add one, such as a channel or a market, and tick as many values as you need. Each filter shows as a chip: press its × to remove it.
+
+A filter you set carries over to the next page that has the same filter, in this browser.
+
+> **"No data for these filters"** means nothing matches. Try other values, or clear the filters.
+
+## Keep a view you come back to
+
+"Save view" keeps the period, the comparison and every filter under a name, as a tab beside Default. [Save a view](/docs/use/saved/) says more.
+
+## Open a number to see what it means
+
+Select a headline number to open its metric's full page: what it measures, how it is computed and who owns it. [Look up a metric](/docs/use/metrics/) explains that page.
+
+## Export the page, or download a table
+
+- **Export** presents the page on screen, or makes it into Markdown, a PDF or PowerPoint.
+- **Download CSV** on a table gives you its rows, with the same filters and the same access as the page.
+
+"Set up alert" in the header tells you when one of the page's metrics moves. See [Get alerts](/docs/use/alerts/).

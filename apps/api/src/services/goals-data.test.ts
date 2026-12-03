@@ -3,6 +3,7 @@ import { definitionDigest } from "./definition-digest.js";
 import {
   GoalDecimal,
   MAX_GOAL_LOOKUPS,
+  allSettledOrFirstFailure,
   goalArithmetic,
   goalLookups,
   goalPeriod,
@@ -378,4 +379,27 @@ it("starts no waiting lookup once one has failed", async () => {
     "rejected",
   ]);
   await expect(visible("sales.e")).rejects.toThrow("catalog unavailable");
+});
+
+it("answers a failed read only after every started lookup has finished", async () => {
+  const finished: string[] = [];
+  const visible = goalLookups(async (key) => {
+    // sales.a fails at once; sales.b, already started, is still running.
+    if (key === "sales.a") throw new Error("catalog unavailable");
+    await new Promise<void>((resolve) => setTimeout(resolve, 20));
+    finished.push(key);
+    return true;
+  }, 2);
+  const read = allSettledOrFirstFailure(
+    ["sales.a", "sales.b", "sales.c"].map((key) => visible(key)),
+  );
+  await expect(read).rejects.toThrow("catalog unavailable");
+  // Promise.all would have answered before sales.b wrote its audit row.
+  expect(finished).toEqual(["sales.b"]);
+});
+
+it("answers every value in order when no lookup fails", async () => {
+  await expect(
+    allSettledOrFirstFailure([Promise.resolve(1), Promise.resolve(2)]),
+  ).resolves.toEqual([1, 2]);
 });

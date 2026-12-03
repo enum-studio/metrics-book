@@ -85,6 +85,8 @@ BACKUP_IN = frozenset(
         "team_alert_editor_set",
         "team_home",
         "team_home_item",
+        "home_preference",
+        "recent_visit",
         "access_assignment",
         "access_state",
         "audit_event",
@@ -451,22 +453,31 @@ def fresh_recovery_server() -> Iterator[Database]:
     commands = re.search(r"```bash create-target\n(.*?)```", procedure, re.S)
     assert commands is not None
     try:
-        subprocess.run(
-            ["/bin/bash", "-c", commands[1]],
-            check=True,
-            stdout=subprocess.DEVNULL,
-            env={
-                **os.environ,
-                "RECOVERY_SERVER": name,
-                "RECOVERY_DATA_NAME": container_name() + "_recovery_" + uuid4().hex[:8],
-                "RECOVERY_PORT": "0",
-                "POSTGRES_INIT_DIR": str(INIT_SCRIPTS),
-                **{
-                    role.upper() + "_PASSWORD": password
-                    for role, password in PASSWORDS.items()
+        # The runbook's docker run goes through the labelling wrapper; no
+        # argument equals the sentinel, so no cidfile is written.
+        with tempfile.TemporaryDirectory() as wrappers:
+            path = recovery_docker_path(Path(wrappers) / "docker", os.environ["PATH"])
+            subprocess.run(
+                ["/bin/bash", "-c", commands[1]],
+                check=True,
+                stdout=subprocess.DEVNULL,
+                env={
+                    **os.environ,
+                    "PATH": path,
+                    "RECOVERY_API": name + "-no-api",
+                    "RECOVERY_TEST_CIDFILE": os.devnull,
+                    "RECOVERY_SERVER": name,
+                    "RECOVERY_DATA_NAME": container_name()
+                    + "_recovery_"
+                    + uuid4().hex[:8],
+                    "RECOVERY_PORT": "0",
+                    "POSTGRES_INIT_DIR": str(INIT_SCRIPTS),
+                    **{
+                        role.upper() + "_PASSWORD": password
+                        for role, password in PASSWORDS.items()
+                    },
                 },
-            },
-        )
+            )
         target = Database(name, published_port(name))
         wait_for(target)
         local = ["psql", "-Upostgres", "-dmetrics_book", "-Atc"]
@@ -747,6 +758,8 @@ def backup_case(
         "--network",
         f"container:{database.container}",
         "--read-only",
+        # As stack/compose.yml runs the worker: it refuses a hard core limit of 0.
+        "--ulimit=core=1",
         "--cap-drop=ALL",
         "--user=1001:1000",
         "--security-opt=no-new-privileges",
@@ -788,6 +801,7 @@ def backup_worker(backup_image: str, server: Database) -> Iterator[str]:
             "--name=" + name,
             "--network=container:" + server.container,
             "--read-only",
+            "--ulimit=core=1",
             "--cap-drop=ALL",
             "--user=1001:1000",
             "--security-opt=no-new-privileges",

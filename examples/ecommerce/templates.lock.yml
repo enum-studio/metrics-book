@@ -106,7 +106,7 @@ templates:
       transform/macros/templates/ecommerce/currency_conversion/convert_currency_with_no_currency_column.sql: 2afd00dd35d81007797190d0e8b2c79aacd8e36822cfcc6a38ad7b56f359b01b
       transform/macros/templates/ecommerce/currency_conversion/convert_currency_with_to_and_from_currency_columns.sql: d9c06d5c9274075a1b40896d957eb8258c589201f7a8b7fdf6107f79bc2a3290
       transform/macros/templates/ecommerce/date_spine_without_queries.sql: 74be19ec50cc6381afc8222273eb57598d4290e2b83e516ae65d52dc21b30cd6
-      transform/macros/templates/ecommerce/planning_daily_share.sql: 2328fc690c639727c0504eb6f70e13ae83eb1e56931b4f665288b40eaf2fee04
+      transform/macros/templates/ecommerce/planning_daily_share.sql: 65ec720a4da4582dc25c3f339f5746a04d55f9dd82819520a5179a8b31ba3b18
       transform/macros/templates/ecommerce/portable_sql.sql: 8d103c37c9933273107abe98a857fb55c708812483998680a043fe3088bee46d
       transform/macros/templates/ecommerce/staging_contract.sql: 922f31efd11d61aa9b86c8c13b228a88f2d2c461e6cbf97de527cab7b44b8b5c
       ? transform/models/templates/ecommerce/base_packages/conversion_rates_base/intermediate/int_conversion_rates_base__fill_every_date.sql
@@ -291,10 +291,18 @@ templates:
     - labels:ecommerce:470ec4c302a4f351f598f55a0d3f7aaf4e6a90f7bed5ac1bde1e48c4c9ea93af
     - policy_tags:ecommerce:5f0ba965f74ddc7b2ccab3087525293ce70f62f15b073a147b0f5caa9e09ffa3
     - service_accounts:ecommerce:96813f2bb9d6f2bfb74eedd9c95d25bb87b6476e9a9bf5f7b6c646e412f965a1
-    - shell:ecommerce:40c7312e2fcb2a150b59b60b494fa118424616e61ade6828e491d5bdd68d07a4
+    - shell:ecommerce:0d8fa8a3d261626e102e26e6020c6a41ebc4d77de540c10a1776f97f1d28021f
     - shell_filters:ecommerce:channel
     - shell_groups:ecommerce:Finance
     - shell_groups:ecommerce:Marketing
     - shell_groups:ecommerce:Metrics Book
     - shell_groups:ecommerce:Operational
     - shell_groups:ecommerce:Overview
+    - shell_home:ecommerce:ecommerce_customers.number_of_new_customers
+    - shell_home:ecommerce:ecommerce_marketing.customer_acquisition_cost_excl_vat
+    - shell_home:ecommerce:ecommerce_profit.total_expected_contribution_profit_excl_vat
+    - shell_home:ecommerce:ecommerce_returns.return_rate_value
+    - shell_home:ecommerce:ecommerce_sales.average_order_value_excl_vat
+    - shell_home:ecommerce:ecommerce_sales.number_of_orders
+    - shell_home:ecommerce:ecommerce_sales.total_net_sales_excl_vat
+    - shell_home:ecommerce:ecommerce_site.conversion_rate

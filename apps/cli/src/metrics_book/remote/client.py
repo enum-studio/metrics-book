@@ -282,6 +282,9 @@ class ApiClient:
                 sink=sink,
                 byte_cap=5 * 1024 * 1024
                 if operation_id in {"get_report_preview", "get_page_preview"}
+                # A page read runs at most 40 queries, each one page of rows.
+                else 64 * 1024 * 1024
+                if operation_id == "read_page"
                 else 512 * 1024 * 1024,
                 accept_pending=operation_id in {"export_page", "get_page_export"},
                 accepted_media_type=(
@@ -292,6 +295,8 @@ class ApiClient:
                 if operation_id in {"export_page", "get_page_export"}
                 else "image/png"
                 if operation_id in {"get_report_preview", "get_page_preview"}
+                else "application/x-ndjson"
+                if operation_id == "read_page"
                 else "text/csv",
                 require_report_role=operation_id
                 in {"get_report_preview", "get_page_preview"},

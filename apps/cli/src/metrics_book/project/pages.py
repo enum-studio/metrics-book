@@ -26,6 +26,8 @@ PERIODS = (
     "last_year",
 )
 COMPARISONS = ("prior_period", "prior_year", "none")
+# The home shows at most this many key numbers (VALUE_TILES in apps/web).
+HOME_METRICS = 8
 
 
 @dataclass(frozen=True)

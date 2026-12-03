@@ -39031,6 +39031,322 @@
         }
       }
     },
+    "/api/v1/pages/{path}/read": {
+      "post": {
+        "operationId": "read_page",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "path",
+            "required": true,
+            "schema": {
+              "maxLength": 1024,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "filters": {
+                    "additionalProperties": {
+                      "anyOf": [
+                        {
+                          "maxLength": 8192,
+                          "type": "string"
+                        },
+                        {
+                          "items": {
+                            "maxLength": 8192,
+                            "type": "string"
+                          },
+                          "maxItems": 100,
+                          "type": "array"
+                        }
+                      ]
+                    },
+                    "propertyNames": {
+                      "maxLength": 1024,
+                      "type": "string"
+                    },
+                    "type": "object"
+                  },
+                  "parameter": {
+                    "maxLength": 1024,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "plan": {
+                    "default": false,
+                    "type": "boolean"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "queries": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "aql": {
+                            "type": "string"
+                          },
+                          "dataset": {
+                            "type": "string"
+                          },
+                          "parts": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "block": {
+                                  "type": "string"
+                                },
+                                "part": {
+                                  "type": "string"
+                                },
+                                "priority": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": -9007199254740991,
+                                  "type": "integer"
+                                }
+                              },
+                              "required": ["block", "part", "priority"],
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "priority": {
+                            "maximum": 9007199254740991,
+                            "minimum": -9007199254740991,
+                            "type": "integer"
+                          }
+                        },
+                        "required": ["dataset", "aql", "priority", "parts"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "refused": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "block": {
+                            "type": "string"
+                          },
+                          "error": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "code": {
+                                "type": "string"
+                              },
+                              "field": {
+                                "type": "string"
+                              },
+                              "message": {
+                                "type": "string"
+                              },
+                              "rule": {
+                                "type": "string"
+                              },
+                              "status": {
+                                "maximum": 9007199254740991,
+                                "minimum": -9007199254740991,
+                                "type": "integer"
+                              },
+                              "suggestion": {
+                                "type": "string"
+                              },
+                              "value": {
+                                "type": ["string", "number", "boolean"]
+                              }
+                            },
+                            "required": ["status", "code", "message"],
+                            "type": "object"
+                          },
+                          "part": {
+                            "type": "string"
+                          },
+                          "priority": {
+                            "maximum": 9007199254740991,
+                            "minimum": -9007199254740991,
+                            "type": "integer"
+                          }
+                        },
+                        "required": ["block", "part", "priority", "error"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": ["queries", "refused"],
+                  "type": "object"
+                }
+              },
+              "application/x-ndjson": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "One read of the page's data: with \"plan\": true the planned queries, run nothing; otherwise NDJSON, one {block, part, answer} or {block, part, error} line per part as its query lands, then {done: true, queries, timings}. An anonymous read stops with an error line once its next line would pass the anonymous answer bytes."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "Invalid input."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthRefusal"
+                }
+              }
+            },
+            "description": "A valid API credential is required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OriginRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The caller is not allowed."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "Missing or unavailable to this caller."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request conflicts with current state."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyTooLargeRefusal"
+                }
+              }
+            },
+            "description": "The request body is too large."
+          },
+          "414": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UriTooLongRefusal"
+                }
+              }
+            },
+            "description": "The request URL is too long."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request limit was reached."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request failed."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "A required service failed."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "A required service is unavailable."
+          }
+        }
+      }
+    },
     "/api/v1/quality": {
       "get": {
         "operationId": "get_quality",
@@ -45658,6 +45974,29 @@
                         "type": "object"
                       },
                       "type": "array"
+                    },
+                    "home": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "metrics": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "dataset": {
+                                "type": "string"
+                              },
+                              "metric": {
+                                "type": "string"
+                              }
+                            },
+                            "required": ["metric", "dataset"],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "required": ["metrics"],
+                      "type": "object"
                     }
                   },
                   "required": ["groups", "filters", "exports", "csv"],

@@ -169,7 +169,7 @@ def aml_tags(tags: Iterable[str]) -> tuple[str, ...]:
 
 # The catalog sync reads types with these too, so a mask fits alike there.
 TEXT = re.compile(r"(text|string|varchar|char|character|nvarchar|nchar|bpchar)\b")
-# Snowflake writes timestamp_ntz, _ltz and _tz; SQL Server datetime2 and
+# Some warehouses write timestamp_ntz, _ltz and _tz; SQL Server datetime2 and
 # datetimeoffset.
 TEMPORAL = re.compile(
     r"(date|datetime|datetime2|datetimeoffset|timestamp|timestamptz|"

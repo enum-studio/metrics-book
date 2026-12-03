@@ -723,3 +723,28 @@ it("serializes concurrent removals of different admins and refuses the second co
     await isolated.close();
   }
 });
+
+it("keeps the translate inlined in access_person the same as access_fold's", async () => {
+  const { rows } = await owner.query<{ name: string; src: string }>(
+    `select proname as name, prosrc as src from pg_proc
+     where pronamespace='public'::regnamespace and proname in ('access_fold','access_person')`,
+  );
+  const source = (name: string) =>
+    rows.filter((row) => row.name === name).map((row) => row.src);
+  const fold = source("access_fold");
+  expect(fold).toHaveLength(1);
+  const call = /translate\(\s*value,\s*('[^']*')\s*,\s*('[^']*')\s*\)/.exec(
+    fold[0] ?? "",
+  );
+  const from = call?.[1] ?? "";
+  const to = call?.[2] ?? "";
+  expect(to).toBe("'abcdefghijklmnopqrstuvwxyz'");
+  expect(from).toBe("'ABCDEFGHIJKLMNOPQRSTUVWXYZ'");
+  const person = source("access_person").find((src) =>
+    src.includes("access_assignment"),
+  );
+  expect(person).toBeDefined();
+  for (const operand of ["a.email", "address"]) {
+    expect(person).toContain(`pg_catalog.translate(${operand},${from},${to})`);
+  }
+});

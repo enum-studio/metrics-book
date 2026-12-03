@@ -3,7 +3,12 @@ import { api, read } from "../api/client";
 import type { operations } from "../api/schema";
 import { metricQuery, readMetric } from "../catalog/values/queries";
 import { accountQueryReference } from "../api/account-reference";
-import { rangeFilter, type PageFilters, type Range } from "./filters";
+import {
+  scalarAql,
+  scalarsAql,
+  seriesAql,
+} from "@metrics-book/charts/page-queries";
+import type { PageFilters, Range } from "./filters";
 import type { PageViewer } from "./viewer";
 
 export type Shell =
@@ -203,19 +208,16 @@ export async function metricScalars(
   range: Range,
   input: PageFilters["input"],
 ): Promise<(number | null)[] | null> {
-  const named = metrics.map((metric, index) => ({
-    metric,
-    alias: `value_${String(index)}`,
-  }));
-  const measures = named.map(({ alias, metric }) => `${alias}: ${metric}`);
   const answer = await runQuery(
     client,
     signal,
     dataset,
-    `explore { measures { ${measures.join(", ")} } filters { ${rangeFilter(date, range)} } }`,
+    scalarsAql(metrics, date, range),
     input,
   );
-  const columns = named.map(({ alias }) => answer.result.fields.indexOf(alias));
+  const columns = metrics.map((_, index) =>
+    answer.result.fields.indexOf(`value_${String(index)}`),
+  );
   const [row] = answer.result.records;
   if (
     answer.has_more ||
@@ -245,8 +247,8 @@ export async function metricRows(
   if (date === null) return null;
   const aql =
     grain === undefined
-      ? `explore { measures { value: ${ref.metric} } filters { ${rangeFilter(date, range)} } }`
-      : `explore { dimensions { bucket: ${date} | ${grain}() } measures { value: ${ref.metric} } filters { ${rangeFilter(date, range)} } sorts { bucket asc } }`;
+      ? scalarAql(ref.metric, date, range)
+      : seriesAql(ref.metric, date, range, grain);
   return runQuery(client, signal, ref.dataset, aql, input);
 }
 

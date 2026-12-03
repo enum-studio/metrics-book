@@ -356,7 +356,7 @@ def engine_versions(stack: E2eStack) -> Iterator[dict[str, str]]:
             timeout=30,
         ).splitlines()
         if containers:
-            run(["docker", "rm", "--force", *containers], timeout=30)
+            run(["docker", "rm", "--force", "--volumes", *containers], timeout=30)
 
     with (
         TemporaryDirectory(prefix="mb_anfra_upgrade_") as directory,
@@ -439,18 +439,24 @@ async function dispatch(queries, query, timeoutMs = 180000) {
   const records = [];
   let next = 0;
   let failed = null;
+  let reason = null;
   async function worker() {
     while (next < queries.length && failed === null) {
       const index = next++;
       try {
         records.push([index, await query(queries[index], request)]);
-      } catch {
-        failed = Math.min(failed ?? index, index);
+      } catch (error) {
+        // The lowest failed query is reported, with why it failed.
+        if (failed === null || index < failed) {
+          failed = index;
+          reason = String(error?.name === "TimeoutError" ? error.name : error)
+            .slice(0, 500);
+        }
       }
     }
   }
   await Promise.all(Array.from({ length: Math.min(4, queries.length) }, worker));
-  console.log(JSON.stringify({records, failed}));
+  console.log(JSON.stringify({records, failed, reason}));
 }
 """
 
@@ -486,7 +492,7 @@ def read_snapshot_batch(
         raise AssertionError("Invalid anfra snapshot response") from None
     assert (
         isinstance(reply, dict)
-        and reply.keys() == {"records", "failed"}
+        and reply.keys() - {"reason"} == {"records", "failed"}
         and isinstance(reply["records"], list)
     ), "Invalid anfra snapshot response"
     answers: dict[int, Any] = {}
@@ -572,7 +578,10 @@ def capture_snapshot(
                 raise TimeoutError("Anfra snapshot subprocess timed out") from None
             completed, failed = read_snapshot_batch(output, batch)
             answers.update(completed)
-            assert failed is None, f"anfra snapshot query failed: {failed}"
+            reason = json.loads(output).get("reason")
+            assert failed is None, f"anfra snapshot query failed: {failed}" + (
+                f" ({reason})" if reason else ""
+            )
         write_snapshot(path, answers)
         status = "complete"
         return answers

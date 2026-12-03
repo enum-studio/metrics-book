@@ -332,9 +332,18 @@ def test_pricing_is_free_and_sends_enquiries_to_the_contact_page() -> None:
     contact = re.findall(
         rf'<a\b[^>]*href="{re.escape(CONTACT)}"[^>]*>\s*([^<]+?)\s*</a>', html
     )
-    assert contact == ["Contact me"]
+    assert contact == ["Contact Enum Studio"]
+    # Each package has a name, a price and one button; the cost is a link in
+    # the bullet that names it, not a button.
+    card = html.split('id="open-source"', 1)[1].split('id="implementation"', 1)[0]
+    buttons = re.findall(r'<a\b[^>]*class="btn[^"]*"[^>]*href="([^"]+)"', card)
+    assert buttons == ["/docs/quickstart/"]
+    names = re.findall(r"<h2\b[^>]*>([^<]+)</h2>", html.split('class="plans"', 1)[1])
+    assert names[:2] == ["Open Source", "Implementation"]
+    assert "Everything in Open Source, plus:" in words
     assert re.findall(
-        r'<a\b[^>]*href="(/docs/cost/)"[^>]*>\s*What it costs\s*</a>', html
+        r'<li\b[^>]*>\s*<span\b[^>]*>[^<]*embeddings[^<]*<a\b[^>]*href="/docs/cost/"',
+        card,
     )
     # No email address on the page, as text or as a link.
     assert "mailto:" not in html

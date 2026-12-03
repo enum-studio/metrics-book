@@ -41,7 +41,7 @@ AGENT_CHECKS = (
     "pytest mypy vitest eslint prettier_check stack_tests tsc "
     "cli_reference domains policy_tags "
     "dbt_catalog dbt_project_evaluator dbt_dialect staging_contracts "
-    "template_semantics monitoring_tests monitoring_assets site_pages "
+    "template_semantics monitoring_tests monitoring_assets site_pages astro_sync "
     "python_package_assets"
 )
 FILE_CHECKS = (

@@ -17,6 +17,10 @@ interface Props {
 
 const { title, description, path } = Astro.props;
 const url = new URL(path, Astro.site);
+// The preview a shared link shows, on every page whatever its title, drawn by
+// apps/cli/scripts/site_social.py. The docs' head points at the same file.
+const image = new URL("/og.png", Astro.site);
+const imageAlt = "Metrics Book: the open-source BI platform built for agents";
 ---
 
 <!doctype html>
@@ -27,11 +31,23 @@ const url = new URL(path, Astro.site);
     <title>{title}</title>
     <meta name="description" content={description} />
     <link rel="canonical" href={url} />
+    <link rel="icon" href="/favicon.ico" sizes="32x32" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
     <meta property="og:url" content={url} />
     <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Metrics Book" />
+    <meta property="og:image" content={image} />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content={imageAlt} />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content={title} />
+    <meta name="twitter:description" content={description} />
+    <meta name="twitter:image" content={image} />
+    <meta name="twitter:image:alt" content={imageAlt} />
     <ThemeHead />
   </head>
   <body>

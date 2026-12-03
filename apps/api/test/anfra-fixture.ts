@@ -9,6 +9,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -166,6 +167,42 @@ export function checkoutName(): string {
 /** The label every warm container of one Vitest run carries. */
 export const RUN_LABEL = "metrics-book.api-run";
 
+/**
+ * The label mb dev clean reads: which checkout made a container, volume or
+ * network. A leaked object whose checkout is gone, or older than its limit,
+ * is removed; one without it never is.
+ */
+const CHECKOUT_LABEL = `org.metrics-book.test-checkout=${realpathSync(CHECKOUT)}`;
+
+/**
+ * The labels every test object of this checkout carries: the checkout, and
+ * the owner whose end lets mb dev clean remove a running one. Started from a
+ * Python test session (MB_TEST_DOCKER_*), as the report preview fixture is,
+ * an object carries that session's run, owner and check run, as its own
+ * objects do (test_resources.py), so the session's cleanup removes it.
+ * Under Vitest alone, the owner is the Vitest process (vitest.config.ts).
+ */
+export function testLabels(): string[] {
+  const session = process.env.MB_TEST_DOCKER_CHECKOUT
+    ? {
+        "org.metrics-book.test-run": process.env.MB_TEST_DOCKER_RUN_ID,
+        "org.metrics-book.test-owner": process.env.MB_TEST_DOCKER_OWNER,
+        "org.metrics-book.check-run": process.env.MB_CHECK_DOCKER_RUN_ID,
+      }
+    : { "org.metrics-book.test-owner": process.env.MB_API_RUN_OWNER };
+  return [
+    CHECKOUT_LABEL,
+    ...Object.entries(session)
+      .filter((entry): entry is [string, string] => Boolean(entry[1]))
+      .map(([key, value]) => `${key}=${value}`),
+  ];
+}
+
+/** testLabels() as docker --label arguments. */
+export function testLabelArguments(): string[] {
+  return testLabels().flatMap((label) => ["--label", label]);
+}
+
 function engineFor(url: URL): SemanticEngine {
   return createSemanticEngine({
     weekStarts: "monday",
@@ -254,7 +291,7 @@ export async function warmAnfraFixture(): Promise<AnfraFixture> {
         );
       return { container: name, url };
     }
-    if (found.status === 0) run("docker", ["rm", "--force", name]);
+    if (found.status === 0) run("docker", ["rm", "--force", "--volumes", name]);
     prepareAnfraFixture();
     const repo = join(CHECKOUT, ".metrics_book/state/test/anfra-warm", name);
     rmSync(repo, { recursive: true, force: true });
@@ -282,7 +319,8 @@ export function removeWarmAnfra(runId: string): void {
   ])
     .split("\n")
     .filter((id) => id !== "");
-  if (containers.length > 0) run("docker", ["rm", "--force", ...containers]);
+  if (containers.length > 0)
+    run("docker", ["rm", "--force", "--volumes", ...containers]);
   const prefix = `mb_anfra_${checkoutName()}_warm_${runId.slice(0, 12)}_`;
   const root = join(CHECKOUT, ".metrics_book/state/test/anfra-warm");
   if (!existsSync(root)) return;
@@ -326,7 +364,7 @@ export async function startAnfraFixture(
     });
     return fixtureOver(container, url, () => {
       live.delete(container);
-      run("docker", ["rm", "--force", container]);
+      run("docker", ["rm", "--force", "--volumes", container]);
       if (volume !== undefined) run("docker", ["volume", "rm", volume]);
       rmSync(repo, { recursive: true, force: true });
     });
@@ -444,9 +482,10 @@ async function launch(options: {
     if (options.repositoryVolume) {
       // Keep repeated compiler file checks inside Docker rather than the host mount.
       volume = name;
-      run("docker", ["volume", "create", volume]);
+      run("docker", ["volume", "create", ...testLabelArguments(), volume]);
       seed = run("docker", [
         "create",
+        ...testLabelArguments(),
         "--name",
         `${name}-seed`,
         "--network",
@@ -480,7 +519,10 @@ async function launch(options: {
       "--name",
       name,
       ...(options.network ? ["--network", options.network] : []),
-      ...(options.labels ?? []).flatMap((label) => ["--label", label]),
+      ...[...testLabels(), ...(options.labels ?? [])].flatMap((label) => [
+        "--label",
+        label,
+      ]),
       "--publish",
       "127.0.0.1::7878",
       "--read-only",
@@ -555,7 +597,7 @@ async function launch(options: {
     if (seed !== undefined) run("docker", ["rm", seed]);
     if (container !== undefined) {
       live.delete(container);
-      run("docker", ["rm", "--force", container]);
+      run("docker", ["rm", "--force", "--volumes", container]);
     }
     if (volume !== undefined) run("docker", ["volume", "rm", volume]);
     throw error;

@@ -393,6 +393,10 @@ function readTrustedProxies(environment: Environment): string[] {
 // One process serves the demo. These limits are admission controls, before any data work.
 export const ANONYMOUS_LIMITS = {
   requests: 120,
+  // The SPA's hashed build files (`/assets/:name`), counted apart from
+  // `requests`: a cold anonymous visit to a rich page loads 108 of them, so
+  // 1,200 is ten cold visits per address per minute.
+  assets: 1_200,
   // One goals read of the sample plan takes 7 (one per dataset); 180 leaves
   // room for a full browse per address per minute.
   queries: 180,

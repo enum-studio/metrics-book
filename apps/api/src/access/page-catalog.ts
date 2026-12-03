@@ -56,6 +56,8 @@ const shell = z.strictObject({
       "At most one shell group is the Metrics Book",
     ),
   filters: z.array(filter),
+  /** The home's key numbers in their order; mb check allows at most 8. */
+  home: z.strictObject({ metrics: z.array(metric).max(8) }).optional(),
   exports: exportsSchema,
   csv: z.boolean(),
 });

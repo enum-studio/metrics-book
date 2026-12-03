@@ -1,6 +1,8 @@
 import { ServiceError } from "../services/service-error.js";
 
 export const ANONYMOUS_ANSWER_BYTES = 1024 * 1024;
+/** How long one anonymous page export or page read may run in all. */
+export const ANONYMOUS_PAGE_DEADLINE_MS = 15_000;
 
 export function demoRefusal(
   code:

@@ -717,6 +717,46 @@ it("shows a pinned metric's value, change on last year and trend, sharing the va
   ).toBe("3");
 });
 
+describe("a pinned tile's value by width", () => {
+  const seed = (cache: QueryClient) => {
+    asPerson({ pins: [metricPin("m0", 0)] })(cache);
+    cache.setQueryData(metricQuery("shop.m0").queryKey, definition("m0"));
+    cache.setQueryData(
+      valuesQuery("shop.m0", resolveView(BLOCK, {})).queryKey,
+      answer("106713.81", 0.125),
+    );
+  };
+  const width = (wide: boolean) =>
+    vi.stubGlobal("matchMedia", () => ({
+      matches: wide,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }));
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("shows the compact value below 768 px, the full value in its title and name", async () => {
+    width(false);
+    await open(seed);
+    const value = tile("m0")?.querySelector("[data-home-headline]");
+    const full = formatValue("106713.81", "#,##0", BRAND);
+    const compact = value?.querySelector("[aria-hidden]")?.textContent;
+    expect(compact).not.toBe(full);
+    expect(compact?.length).toBeLessThan(full.length);
+    expect(value?.getAttribute("title")).toBe(full);
+    expect(value?.querySelector(".sr-only")?.textContent).toBe(full);
+  });
+
+  it("shows the full value from 768 px up", async () => {
+    width(true);
+    await open(seed);
+    const value = tile("m0")?.querySelector("[data-home-headline]");
+    expect(value?.textContent).toBe(formatValue("106713.81", "#,##0", BRAND));
+    expect(value?.getAttribute("title")).toBeNull();
+  });
+});
+
 it("says No value, and leaves a tile without a number while its read is pending or after it failed", async () => {
   await open((cache) => {
     asPerson({
@@ -1101,6 +1141,357 @@ it("reads definitions and values for the first 8 metric tiles only, and neither 
   focusManager.setFocused(undefined);
   expect(reads).toHaveLength(8);
   expect(definitions).toHaveLength(8);
+});
+
+describe("Key numbers", () => {
+  const leading = (name: string, tier: string | null) => ({
+    ...metric(name),
+    tier,
+  });
+  // Ten north stars between a driver and a guardrail, across two areas.
+  const LEADING: Tree = {
+    ...TREE,
+    domains: [
+      {
+        name: "sales",
+        metrics: [
+          leading("d0", "driver"),
+          ...["n0", "n1", "n2", "n3", "n4"].map((name) =>
+            leading(name, "north_star"),
+          ),
+          leading("g0", "guardrail"),
+        ],
+      },
+      {
+        name: "costs",
+        metrics: ["n5", "n6", "n7", "n8", "n9"].map((name) =>
+          leading(name, "north_star"),
+        ),
+      },
+    ],
+  };
+  const withLeads = (cache: QueryClient) => {
+    cache.setQueryData(treeQuery.queryKey, LEADING);
+  };
+  const keyHrefs = () => hrefs("[data-home-section=key-numbers] a");
+
+  it("leads the visitor's home with one tile per north star metric, in catalog order, at most 8", async () => {
+    await open((cache) => {
+      cache.setQueryData(meQuery.queryKey, DEMO);
+      withLeads(cache);
+      cache.setQueryData(metricQuery("shop.n0").queryKey, definition("n0"));
+      cache.setQueryData(
+        valuesQuery("shop.n0", resolveView(BLOCK, {})).queryKey,
+        answer("1234", 0.125, ["1", "2", "3"]),
+      );
+    });
+    expect(sections()).toEqual(["key-numbers", "team"]);
+    expect(document.querySelector("#home-key-numbers")?.textContent).toBe(
+      "Key numbers",
+    );
+    expect(keyHrefs()).toEqual(
+      ["n0", "n1", "n2", "n3", "n4", "n5", "n6", "n7"].map(
+        (name) => `/catalog/metrics/shop/${name}`,
+      ),
+    );
+    const first = document.querySelector("[data-key-number='shop.n0']");
+    expect(first?.textContent).toContain("Metric n0");
+    expect(first?.textContent).toContain(formatValue("1234", "#,##0", BRAND));
+    expect(
+      first?.querySelector("[data-home-change]")?.getAttribute("data-verdict"),
+    ).toBe("better");
+    expect(first?.querySelector("[data-line]")).not.toBeNull();
+    // The visitor cannot pin, so a tile has no menu.
+    expect(document.querySelector("button")).toBeNull();
+  });
+
+  const named =
+    (...targets: string[]) =>
+    (cache: QueryClient) => {
+      cache.setQueryData(shellQuery.queryKey, {
+        ...SHELL,
+        home: {
+          metrics: targets.map((target) => {
+            const [dataset = "", metric = ""] = target.split(".");
+            return { dataset, metric };
+          }),
+        },
+      });
+    };
+
+  it("shows the metrics the project names for its home, in its order, over the north stars", async () => {
+    await open((cache) => {
+      cache.setQueryData(meQuery.queryKey, DEMO);
+      withLeads(cache);
+      named("shop.n7", "shop.d0", "shop.n2")(cache);
+    });
+    expect(keyHrefs()).toEqual(
+      ["n7", "d0", "n2"].map((name) => `/catalog/metrics/shop/${name}`),
+    );
+  });
+
+  it("skips a named metric the reader's catalog does not list", async () => {
+    await open((cache) => {
+      cache.setQueryData(meQuery.queryKey, DEMO);
+      withLeads(cache);
+      named("shop.n3", "other.n3", "shop.gone", "shop.n1")(cache);
+    });
+    expect(keyHrefs()).toEqual(
+      ["n3", "n1"].map((name) => `/catalog/metrics/shop/${name}`),
+    );
+  });
+
+  it("shows no north stars in place of named metrics the reader cannot see", async () => {
+    await open((cache) => {
+      cache.setQueryData(meQuery.queryKey, DEMO);
+      withLeads(cache);
+      named("shop.gone")(cache);
+    });
+    expect(sections()).toEqual(["team"]);
+  });
+
+  it("falls back to the north stars when the project names none", async () => {
+    await open((cache) => {
+      cache.setQueryData(meQuery.queryKey, DEMO);
+      withLeads(cache);
+    });
+    expect(SHELL.home).toBeUndefined();
+    expect(keyHrefs()).toHaveLength(8);
+    expect(keyHrefs()[0]).toBe("/catalog/metrics/shop/n0");
+  });
+
+  it("leaves a tile empty when its values read is refused, and keeps the page", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+      const request = input instanceof Request ? input : new Request(input);
+      const path = new URL(request.url).pathname;
+      if (/^\/api\/v1\/metrics\/shop\.n\d+$/u.test(path))
+        return Promise.resolve(
+          Response.json(definition(path.split(".").at(-1) ?? "")),
+        );
+      return Promise.resolve(
+        Response.json(
+          { code: "access.denied", message: "Refused." },
+          { status: 403 },
+        ),
+      );
+    });
+    await open(
+      (cache) => {
+        cache.setQueryData(meQuery.queryKey, DEMO);
+        withLeads(cache);
+      },
+      "/",
+      true,
+    );
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(sections()).toEqual(["key-numbers", "team"]);
+    const values = [
+      ...document.querySelectorAll(
+        "[data-home-section=key-numbers] [data-home-value]",
+      ),
+    ].map((value) => value.getAttribute("data-home-value"));
+    expect(values).toEqual(Array.from({ length: 8 }, () => "none"));
+    expect(document.querySelector("[role=alert]")).toBeNull();
+  });
+
+  describe("pacing the values reads", () => {
+    const VALUES = /^\/api\/v1\/metrics\/shop\.(n\d+)\/values$/u;
+    const keyValues = () =>
+      [
+        ...document.querySelectorAll(
+          "[data-home-section=key-numbers] [data-home-value]",
+        ),
+      ].map((value) => value.getAttribute("data-home-value"));
+    // The visitor's tiles, each with its definition read already.
+    const visitor =
+      (...names: string[]) =>
+      (cache: QueryClient) => {
+        cache.setQueryData(meQuery.queryKey, DEMO);
+        withLeads(cache);
+        if (names.length > 0)
+          named(...names.map((name) => `shop.${name}`))(cache);
+        for (const name of names.length > 0
+          ? names
+          : ["n0", "n1", "n2", "n3", "n4", "n5", "n6", "n7"])
+          cache.setQueryData(
+            metricQuery(`shop.${name}`).queryKey,
+            definition(name),
+          );
+      };
+    const busy = (retryAfter?: string) =>
+      Response.json(
+        { error: "demo_busy", message: "The demo is busy." },
+        {
+          status: 429,
+          headers:
+            retryAfter === undefined ? {} : { "Retry-After": retryAfter },
+        },
+      );
+    const advance = async (ms: number) => {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(ms);
+      });
+    };
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("runs at most 2 of the 8 tiles' reads at once, top-left first", async () => {
+      const started: string[] = [];
+      let running = 0;
+      let most = 0;
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+        const request = input instanceof Request ? input : new Request(input);
+        const name = VALUES.exec(new URL(request.url).pathname)?.[1];
+        if (name === undefined) return new Promise<Response>(() => undefined);
+        started.push(name);
+        running += 1;
+        most = Math.max(most, running);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        running -= 1;
+        return Response.json(answer("1", 0.1, ["1", "2"]));
+      });
+      await open(visitor(), "/", true);
+      for (let wait = 0; wait < 40 && keyValues().includes("none"); wait += 1)
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 25));
+        });
+      expect(keyValues()).toEqual(Array.from({ length: 8 }, () => "ready"));
+      expect(started).toEqual(["n0", "n1", "n2", "n3", "n4", "n5", "n6", "n7"]);
+      expect(most).toBe(2);
+    });
+
+    it("tries a read refused with 429 again after its Retry-After, and shows the number", async () => {
+      const calls: number[] = [];
+      let open429: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => {
+        open429 = resolve;
+      });
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+        const request = input instanceof Request ? input : new Request(input);
+        if (!VALUES.test(new URL(request.url).pathname))
+          return new Promise<Response>(() => undefined);
+        calls.push(Date.now());
+        if (calls.length > 1)
+          return Response.json(answer("1234", 0.125, ["1", "2"]));
+        await held;
+        return busy("3");
+      });
+      await open(visitor("n0"), "/", true);
+      expect(calls).toHaveLength(1);
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      open429();
+      await advance(2_999);
+      expect(calls).toHaveLength(1);
+      expect(keyValues()).toEqual(["none"]);
+      await advance(1);
+      expect(calls).toHaveLength(2);
+      await advance(50);
+      expect(keyValues()).toEqual(["ready"]);
+      expect(
+        document.querySelector("[data-key-number='shop.n0']")?.textContent,
+      ).toContain(formatValue("1234", "#,##0", BRAND));
+    });
+
+    it("leaves the tile empty after three retries that all answer 429, each after its capped Retry-After", async () => {
+      let calls = 0;
+      let open429: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => {
+        open429 = resolve;
+      });
+      // 60 s waits the 10 s cap, none waits 2 s, 1 waits 1 s.
+      const waits = ["60", undefined, "1", "1"];
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+        const request = input instanceof Request ? input : new Request(input);
+        if (!VALUES.test(new URL(request.url).pathname))
+          return new Promise<Response>(() => undefined);
+        calls += 1;
+        if (calls === 1) await held;
+        return busy(waits[calls - 1]);
+      });
+      await open(visitor("n0"), "/", true);
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      open429();
+      await advance(9_999);
+      expect(calls).toBe(1);
+      await advance(1);
+      expect(calls).toBe(2);
+      await advance(1_999);
+      expect(calls).toBe(2);
+      await advance(1);
+      expect(calls).toBe(3);
+      await advance(1_000);
+      expect(calls).toBe(4);
+      await advance(60_000);
+      expect(calls).toBe(4);
+      expect(keyValues()).toEqual(["none"]);
+      expect(document.querySelector("[role=alert]")).toBeNull();
+    });
+  });
+
+  it("shows a person with no pins the key numbers between the line on pinning and the team", async () => {
+    await open((cache) => {
+      asPerson({ team: [TEAM] })(cache);
+      withLeads(cache);
+    });
+    expect(sections()).toEqual(["key-numbers", "team-finance"]);
+    expect(document.querySelector("[data-home-pin-hint]")).not.toBeNull();
+    expect(keyHrefs()).toHaveLength(8);
+    expect(
+      document.querySelector("[data-home-section=key-numbers] button"),
+    ).toBeNull();
+  });
+
+  it("shows a person whose pins hold no metric the key numbers above Pinned", async () => {
+    await open((cache) => {
+      asPerson({
+        pins: [
+          {
+            kind: "page",
+            target: "finance/profit",
+            position: 0,
+            label: "Profit",
+            href: "/pages/finance/profit",
+            state: "ok",
+          },
+        ],
+      })(cache);
+      withLeads(cache);
+    });
+    expect(sections()).toEqual(["key-numbers", "pins", "team"]);
+  });
+
+  it("leaves them out for a person with a pinned metric", async () => {
+    await open((cache) => {
+      asPerson({ pins: [metricPin("m0", 0)] })(cache);
+      withLeads(cache);
+    });
+    expect(sections()).not.toContain("key-numbers");
+    expect(sections()).toContain("pins");
+  });
+
+  it("leaves them out when no metric is a north star", async () => {
+    await open((cache) => {
+      cache.setQueryData(meQuery.queryKey, DEMO);
+      cache.setQueryData(treeQuery.queryKey, {
+        ...LEADING,
+        domains: LEADING.domains.map((domain) => ({
+          ...domain,
+          metrics: domain.metrics.map((each) => ({
+            ...each,
+            tier: "driver",
+          })),
+        })),
+      });
+    });
+    expect(sections()).toEqual(["team"]);
+    act(() => root?.unmount());
+    document.body.replaceChildren();
+    await open(asPerson());
+    expect(sections()).toEqual(["team"]);
+  });
 });
 
 const visited = (

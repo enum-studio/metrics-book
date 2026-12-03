@@ -3,20 +3,24 @@
 // repository is public (the docs until then). Green on paper; in dark the
 // panel is the soft green and the green goes to the button.
 import { LINKS, repositoryLink } from "../links";
+import Logo from "./Logo.astro";
 
 const repository = repositoryLink();
 ---
 
 <section class="sec" aria-labelledby="final-h">
   <div class="wrap">
-    <div class="cta">
+    <div class="cta" data-glow="closing">
       <h2 id="final-h" class="h2">See it running on sample data</h2>
       <p>Open to anyone, with no sign-in and nothing to install. The first release, 0.1, isn't out yet.</p>
       <div class="go">
         <a class="btn first" href={LINKS.demo}>Open the live demo</a>
         {
           repository ? (
-            <a class="btn second" href={repository}>See the code on GitHub</a>
+            <a class="btn second" href={repository}>
+              <Logo name="GitHub" size={18} />
+              See the code on GitHub
+            </a>
           ) : (
             <a class="btn second" href={LINKS.docs}>Read the docs</a>
           )
@@ -34,12 +38,16 @@ const repository = repositoryLink();
       color-mix(in oklab, var(--accent) 14%, var(--accent-soft))
     );
     --cta-ink: light-dark(var(--on-accent), var(--ink));
+    /* The glow panel (site.css) in the strong green: two glows in opposite
+       corners on the green, the third left out. */
+    --glow-1: var(--cta-glow);
+    --glow-2: var(--cta-glow);
+    --glow-3: transparent;
+    --glow-ground: var(--cta-ground);
+    --glow-1-shape: 70% 110% at 0% 0%;
+    --glow-2-shape: 60% 100% at 100% 100%;
+    --glow-fade: 62%;
     padding: clamp(4.5rem, 10vw, 8rem) var(--space-6);
-    border-radius: var(--radius-sheet);
-    background:
-      radial-gradient(70% 110% at 0% 0%, var(--cta-glow), transparent 62%),
-      radial-gradient(60% 100% at 100% 100%, var(--cta-glow), transparent 62%),
-      var(--cta-ground);
     color: color-mix(in srgb, var(--cta-ink) 82%, var(--cta-ground));
     text-align: center;
   }
@@ -62,6 +70,7 @@ const repository = repositoryLink();
     color: light-dark(var(--accent), var(--on-accent));
   }
   .second {
+    gap: 10px;
     color: var(--cta-ink);
     box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cta-ink) 45%, transparent);
   }

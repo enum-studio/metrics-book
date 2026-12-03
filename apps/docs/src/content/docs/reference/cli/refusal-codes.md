@@ -139,6 +139,7 @@ and add a line under Changes. Do not delete the row.
 | `notifications.secret_missing` | current |
 | `pages.export_off` | current |
 | `pages.export_not_yet` | current |
+| `page.too_many_queries` | current |
 | `policy_tags.column_unknown` | current |
 | `policy_tags.declassified` | current |
 | `policy_tags.declassify_not_inherited` | current |
@@ -317,6 +318,7 @@ and add a line under Changes. Do not delete the row.
 | `local_uri_invalid` | current |
 | `locale_invalid` | current |
 | `mark_not_square` | current |
+| `brand.icon_wide_logo` | current |
 | `marts.build_failed` | current |
 | `marts.date_unordered` | current |
 | `marts.differ` | current |
@@ -473,6 +475,9 @@ and add a line under Changes. Do not delete the row.
 | `serving_directory_unsafe` | current |
 | `serving_manifest_unsupported` | current |
 | `serving_retirement_unreadable` | current |
+| `shell.home_metric_repeated` | current |
+| `shell.home_metric_unknown` | current |
+| `shell.home_metrics_too_many` | current |
 | `shell.unknown_default` | current |
 | `sign_in_line_control_character` | current |
 | `sign_in_line_length` | current |

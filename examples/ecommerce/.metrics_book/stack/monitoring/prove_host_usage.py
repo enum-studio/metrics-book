@@ -329,7 +329,7 @@ def main(
                         "check the proof label; leave unrelated containers untouched",
                     )
                 try:
-                    docker("rm", "--force", identifier)
+                    docker("rm", "--force", "--volumes", identifier)
                 except (OSError, subprocess.SubprocessError):
                     continue  # the listing afterwards reports what is still there
 
@@ -587,7 +587,7 @@ def main(
                 finally:
                     # Retain the evidence command when cleanup follows a parse failure.
                     failed_argv = observed.argv[:]
-                    docker("rm", "--force", identifier)
+                    docker("rm", "--force", "--volumes", identifier)
                     observed.argv[:] = failed_argv
 
             def cpu_case(case: str, body: str, cpus: int = 1) -> tuple[object, bool]:
@@ -727,7 +727,7 @@ def main(
                     try:
                         observations.append(observe(fault, identifier))
                     finally:
-                        docker("rm", "--force", identifier)
+                        docker("rm", "--force", "--volumes", identifier)
                 return observations, all(item["passed"] for item in observations)
 
             previous = {

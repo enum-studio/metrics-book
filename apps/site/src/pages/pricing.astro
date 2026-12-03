@@ -1,27 +1,51 @@
 ---
 // The Pricing page: the project is open source under Apache 2.0 (LICENSE) and
-// free, with no paid tier; implementation is an engagement with Enum Studio,
-// reached through its contact page (no address on the page). Search runs
-// without embeddings unless a project names a provider in stack.yml, so the
-// embeddings are a choice. The line under the cards is the front page's.
+// free, with no paid tier and no hosted version; implementation is an
+// engagement with Enum Studio, reached through its contact page (no address on
+// the page). Search runs without embeddings unless a project names a provider
+// in stack.yml, so the embeddings are a choice. Each card follows the same
+// rows, as most pricing pages do: who runs it, the package's name, who it is
+// for, the price, one button, then what it includes. The release line is the closing panel's, shared with every
+// page. test_product_pages.py holds the page's links and wording.
+import Closing from "../components/Closing.astro";
 import Page from "../components/Page.astro";
-import { LINKS } from "../links";
+import Faq from "../components/product/Faq.astro";
+import { LINKS, repositoryLink } from "../links";
 
 const title = "Pricing | Metrics Book";
 const description =
-  "Metrics Book is open source under Apache 2.0 and free forever. Implementation on your data is an engagement with Enum Studio.";
+  "Metrics Book is open source under Apache 2.0 and free forever. Enum Studio sets it up on your data if you want help.";
 
-const free = [
-  "Everything included: no paid tier and no feature gates",
-  "Runs on your own server, with your data on it",
-  "You pay for the server and any embeddings you choose",
+const repository = repositoryLink();
+
+const implementation = [
+  "Your sources connected and loading on a schedule",
+  "Your first metrics defined with the people who own them",
+  "Your first dashboards and goals, built on those metrics",
+  "A project in your own git that your team and agent keep building",
 ];
 
-const help = [
-  "Connecting your sources",
-  "Defining your first metrics with your team",
-  "Building your first pages and goals",
-  "A project your agent can keep building",
+const faq = [
+  {
+    q: "Is there a paid version?",
+    a: "No. Metrics Book is open source under Apache 2.0, with no paid tier and no feature gates. Every feature is in the code you run.",
+  },
+  {
+    q: "Is there a hosted version?",
+    a: "No. Metrics Book runs on a server you own, with your data on it. The live demo is the one hosted copy, on sample data.",
+  },
+  {
+    q: "What does it cost to run?",
+    a: `The server, and embeddings if you turn them on; search works without them. <a href="${LINKS.cost}">What it costs</a> prices one server against BigQuery and Snowflake.`,
+  },
+  {
+    q: "Do I need Enum Studio to use it?",
+    a: "No. Your agent sets it up from the docs and the sample project. Enum Studio is for teams that want it set up for them.",
+  },
+  {
+    q: "What do we keep after an implementation?",
+    a: "The whole project, in your own git and on your own server. Your team and agent keep changing it, and <code>mb check</code> tests every change.",
+  },
 ];
 ---
 
@@ -33,36 +57,51 @@ const help = [
     </div>
   </section>
 
-  <section class="plans" aria-label="Two ways to start">
+  <section class="plans" aria-label="Packages">
     <div class="wrap">
       <div class="cards">
-        <div class="panel plan" id="open-source">
-          <p class="kind">Open source</p>
-          <h2>Free forever</h2>
-          <p class="price"><b>Free</b>, under Apache 2.0</p>
-          <ul class="steps">
-            {free.map((line) => <li>{line}</li>)}
-          </ul>
+        <div class="panel plan" id="open-source" data-glow="pricing">
+          <p class="kind">Run by you</p>
+          <h2>Open Source</h2>
+          <p class="for">For teams whose agent sets it up and runs it on their own server.</p>
+          <p class="price"><b>Free</b> forever, under Apache 2.0</p>
           <div class="go">
-            <a class="btn btn-primary" href={LINKS.demo}>Open the live demo</a>
-            <a class="btn btn-secondary" href={LINKS.cost}>What it costs</a>
+            <a class="btn btn-primary" href={LINKS.quickstart}>Read the quickstart</a>
+          </div>
+          <div class="includes">
+            <p class="list-head">Includes:</p>
+            <ul class="steps">
+              <li>Every feature, with no paid tier and no feature gates</li>
+              <li>Runs on a server you own, with your data on it</li>
+              <li>Your agent builds it, and mb check tests every change</li>
+              <li>
+                <span>Costs only the server, and embeddings if you turn them on. <a href={LINKS.cost}>See what it costs</a></span>
+              </li>
+              {repository && <li><span>Every line of code <a href={repository}>on GitHub</a></span></li>}
+            </ul>
           </div>
         </div>
-        <div class="panel plan" id="implementation">
-          <p class="kind">Implementation</p>
-          <h2>Set up on your data</h2>
-          <p class="price"><b>By Enum Studio</b>, as an engagement</p>
-          <ul class="steps">
-            {help.map((line) => <li>{line}</li>)}
-          </ul>
+
+        <div class="panel plan" id="implementation" data-glow="pricing">
+          <p class="kind">Set up by Enum Studio</p>
+          <h2>Implementation</h2>
+          <p class="for">For teams that want it running on their data, set up by the people who build it.</p>
+          <p class="price"><b>Custom</b> pricing</p>
           <div class="go">
-            <a class="btn btn-primary" href={LINKS.enumStudioContact}>Contact me</a>
+            <a class="btn btn-primary" href={LINKS.enumStudioContact}>Contact Enum Studio</a>
+          </div>
+          <div class="includes">
+            <p class="list-head">Everything in Open Source, plus:</p>
+            <ul class="steps">{implementation.map((step) => <li>{step}</li>)}</ul>
           </div>
         </div>
       </div>
-      <p class="later">The first release, 0.1, isn't out yet.</p>
     </div>
   </section>
+
+  <Faq items={faq} />
+
+  <Closing />
 </Page>
 
 <style>
@@ -87,8 +126,8 @@ const help = [
   }
   .plans {
     margin-top: clamp(3rem, 6vw, 5rem);
-    margin-bottom: var(--section-y);
   }
+  /* Each card spans the same six rows, so prices, buttons and lists line up. */
   .cards {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -97,8 +136,10 @@ const help = [
     margin: 0 auto;
   }
   .plan {
-    display: flex;
-    flex-direction: column;
+    display: grid;
+    grid-row: span 6;
+    grid-template-rows: subgrid;
+    row-gap: 0;
     padding: clamp(1.5rem, 3.5vw, 2.75rem);
   }
   .kind {
@@ -112,38 +153,43 @@ const help = [
     font-size: var(--type-section-small);
     line-height: 1.1;
   }
+  .for {
+    margin: var(--space-3) 0 0;
+    font-size: var(--type-body);
+    text-wrap: pretty;
+  }
   .price {
-    margin: var(--space-4) 0 var(--space-6);
-    padding-bottom: var(--space-6);
-    border-bottom: 1px solid var(--line);
+    margin: var(--space-6) 0 0;
     font-size: var(--type-body);
   }
   .price b {
+    margin-right: 0.25em;
     color: var(--ink);
+    font-size: var(--type-section-small);
     font-weight: 600;
-  }
-  .plan .steps {
-    margin-bottom: var(--space-8);
+    letter-spacing: -0.02em;
   }
   .go {
     display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-3);
-    margin-top: auto;
+    margin-top: var(--space-6);
   }
-  .later {
-    margin: var(--space-8) 0 0;
-    text-align: center;
+  .go .btn {
+    flex: 1 1 100%;
+  }
+  .includes {
+    margin-top: var(--space-6);
+    padding-top: var(--space-6);
+    border-top: 1px solid var(--line);
+  }
+  .list-head {
+    margin: 0 0 var(--space-4);
     font-size: var(--type-ui);
+    font-weight: 600;
+    color: var(--ink);
   }
   @media (max-width: 767px) {
     .cards {
       grid-template-columns: minmax(0, 1fr);
-    }
-  }
-  @media (max-width: 639px) {
-    .go .btn {
-      flex: 1 1 100%;
     }
   }
 </style>

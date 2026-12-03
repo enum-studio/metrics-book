@@ -19,6 +19,20 @@ Expect Docker's Server version to be at least 28; an older engine refuses the Ce
 Keep crash handlers away from every container's memory and secrets: run `sudo systemctl disable --now apport.service`, put `kernel.core_pattern = core` and `fs.suid_dumpable = 0` in `/etc/sysctl.d/90-metrics-book.conf`, then run `sudo sysctl --system`.
 Apport rewrites `kernel.core_pattern` at every boot while it is enabled. `mb verify` refuses a host whose pattern starts with `|` or `@` with `verify.host_crash_dumps`.
 
+Cap what Docker keeps between deploys. Every `mb build` leaves build cache, and without a cap Docker keeps it until the disk is nearly full.
+Put these settings in `/etc/docker/daemon.json`, beside any already there, then run `sudo systemctl restart docker`. If you already send logs elsewhere with another `log-driver`, keep yours and leave out the two log settings:
+
+```json
+{
+  "builder": { "gc": { "enabled": true, "defaultMaxUsedSpace": "20GB" } },
+  "log-driver": "json-file",
+  "log-opts": { "max-size": "10m", "max-file": "3" }
+}
+```
+
+The stack's own services already rotate their logs in `compose.yml`; the default covers any other container on the host.
+Monitoring alerts with `metrics_book_disk_free_low` when less than 10% of the disk is free.
+
 ## 2. <span id="step-2"></span> Operator: Select all four images
 
 In the project directory, set the non-secret deployment variables.

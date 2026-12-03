@@ -216,10 +216,18 @@ for 1.5, the version the core pins (1.5.6), checked 1 December 2026.
 
 Only after the four layers above are done:
 
-1. A pre-aggregated mart, such as daily sales by channel and country, that
+1. **A pre-aggregated mart**, such as daily sales by channel and country, that
    the semantic layer routes a question to when its grain is enough. It stays
    a mart, built and tested like any other, and the detailed fact stays the
-   source of truth. Use the aggregate routing and caching the pinned anfra
-   offers, checked against its docs, before writing any of your own.
-2. A cache of answers between page loads, keyed by the served run and the
-   reader's access. Every read still asks Cerbos and writes its audit row.
+   source of truth. `modeling.md` (An aggregate mart, only when measured) holds
+   the rules. It pays when a measured query's run is the cost, a coarser grain
+   answers the question, and the fact is large enough that the scan shows in the
+   timing. Today no aggregate is added: the pinned anfra, 0.24.0, does not
+   route to a `PreAggregate`, so the aggregate would have no reader.
+2. **A cache of answers between page loads.** The API keeps answers in memory,
+   keyed by the served run, the compiled query and the reader's mask set
+   (`docs/specs/2026-12-02-compile-each-query-once.md`, "Kept answers"). A
+   publish or rollback changes the run, so it empties the cache. Every read
+   still asks Cerbos and writes its audit row.
+3. **anfra's own query cache stays off** on 0.24.0: a hit downloads DuckDB
+   extensions, which the stack's network refuses.

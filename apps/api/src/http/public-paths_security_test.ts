@@ -259,7 +259,10 @@ const deps = {
     access: accessWith(),
   }),
 };
-const app = createApp(deps);
+// The page read's route mounts only with its service. Nothing here reaches
+// it: every request below has no credential, or a junk one the route's own
+// credential check refuses, before the service is called.
+const app = createApp({ ...deps, pageRead: { start: unreachable } });
 const FONT = "acme-400.woff2";
 const FONT_PATH = `/brand/fonts/${FONT}`;
 const brandedApp = createApp({
@@ -742,7 +745,7 @@ it("walks every REST endpoint and opens only the token download and render excha
       .filter((path) => path.startsWith("/api/v1/"))
       .sort(),
   );
-  expect(paths.size).toBe(131);
+  expect(paths.size).toBe(132);
   for (const path of [
     "/api/v1/alerts",
     "/api/v1/alerts/:rule/test",
@@ -784,6 +787,7 @@ it("walks every REST endpoint and opens only the token download and render excha
     "/api/v1/sync/:name/run",
     "/api/v1/sync/:name/discard",
     "/api/v1/verify/review",
+    "/api/v1/pages/:path{.+?}/read",
   ])
     expect(paths.has(path)).toBe(true);
   expect(paths.has("/api/v1/me")).toBe(true);

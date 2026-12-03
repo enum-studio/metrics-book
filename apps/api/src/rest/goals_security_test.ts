@@ -1,4 +1,5 @@
 import { z } from "zod";
+import pg from "pg";
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { alertFixture, NOW } from "../../test/alerts-fixture.js";
@@ -14,7 +15,8 @@ import {
 import { logger } from "../../test/log-sink.js";
 import { createApp } from "../app.js";
 import { apiKeyRuntime } from "../auth/api-keys.js";
-import { createAuthorizer } from "../access/authorize.js";
+import { createAuthorizer, type Authorizer } from "../access/authorize.js";
+import { createCatalogService } from "../services/catalog.js";
 import { cerbosUrl, roleUrl } from "../../test/database.js";
 import { deployRecordTypes } from "../db/migrate.js";
 import { GoalDecimal } from "../services/goals-data.js";
@@ -161,6 +163,51 @@ function application(
   });
   return { app, goals, reads: runtime.reads, queries: runtime.queries };
 }
+
+it("answers more concurrent metric reads than its pool holds, each catalog snapshot waiting its turn", async () => {
+  // A pool of three with a short connection timeout, and Cerbos slowed, so a
+  // snapshot holds its connection through each decision. Twelve reads at once
+  // would wait out the pool; two snapshots at a time wait their turn instead.
+  const small = new pg.Pool({
+    connectionString: roleUrl("api_rw"),
+    max: 3,
+    connectionTimeoutMillis: 500,
+  });
+  const slow: Authorizer = {
+    hasAdminPermission: authorizer.hasAdminPermission,
+    authorize: async (...args) => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      return authorizer.authorize(...args);
+    },
+  };
+  try {
+    const catalog = createCatalogService({
+      commit: "0000000000000000000000000000000000000000",
+      pool: small,
+      authorizer: slow,
+      audit: fixture.audit,
+      catalog: fixture.datasets,
+      reports: { visibleReportIds: () => Promise.resolve([]) },
+      snapshotLimit: 2,
+      snapshotWaitMs: 30_000,
+    });
+    const reader = person(["admin"]);
+    // Each read through its own forPrincipal service, as each goals read
+    // does: the limit is the process's, not one service's.
+    const answers = await Promise.all(
+      Array.from({ length: 12 }, () =>
+        catalog.forPrincipal(reader).getMetric(reader, { name: SALES }),
+      ),
+    );
+    expect(answers.map((answer) => answer.name)).toEqual(
+      Array.from({ length: 12 }, () => "total_net_sales_excl_vat"),
+    );
+    // No more connections were opened than snapshots may hold.
+    expect(small.totalCount).toBeLessThanOrEqual(2);
+  } finally {
+    await small.end();
+  }
+});
 
 it("checks its own credential", async () => {
   const { app } = application();
@@ -1960,14 +2007,17 @@ it("charges one query token per goals read, however many queries it runs", async
     const { goals, reads } = application(scoped, NOW, undefined, dayLimit(60));
     const caller = DENMARK();
     await goals(caller, { year: 2026 });
+    const ran = reads.length;
     await goals(caller, { year: 2026 });
-    // Each read still decided and audited every query it ran.
+    // Each read still decided and audited every query it asked, the second
+    // read's too, though kept answers spared anfra running them again.
     const decided = await migrator.query<{ count: string }>(
       "select count(*)::text as count from audit_event where principal_id=$1 and action='query' and status='decided'",
       [caller.id],
     );
-    expect(Number(decided.rows[0]?.count)).toBe(reads.length);
-    expect(reads.length).toBeGreaterThan(2);
+    expect(Number(decided.rows[0]?.count)).toBe(2 * ran);
+    expect(ran).toBeGreaterThan(2);
+    expect(reads.length).toBe(ran);
     expect(await counted(caller.id)).toBe(2);
   });
 }, 60_000);
@@ -1991,7 +2041,7 @@ it("refuses the 61st goals read of a window with 429 and the audit row a refusal
   ]);
 }, 180_000);
 
-it("lets only the goals service hold a prepaid receipt, and honours no forged one", async () => {
+it("lets only the goals and page read services hold a prepaid receipt, and honours no forged one", async () => {
   const { execFileSync } = await import("node:child_process");
   const files = execFileSync(
     "grep",
@@ -2007,6 +2057,7 @@ it("lets only the goals service hold a prepaid receipt, and honours no forged on
     .filter((file) => file !== "" && !/_test\.ts$|\.test\.ts$/.test(file));
   expect(files.sort()).toEqual([
     "src/services/goals.ts",
+    "src/services/page-read.ts",
     "src/services/query.ts",
   ]);
   const { queries } = application(

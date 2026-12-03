@@ -18,6 +18,7 @@ from typing import Any
 
 from metrics_book.dbt_packages import PACKAGE_LOCK as PACKAGE_LOCK
 from metrics_book.dbt_packages import PINS
+from metrics_book.dbt_profile import ADAPTER_PACKAGES
 
 Artifact = Mapping[str, Any]
 
@@ -55,9 +56,7 @@ def _revisions() -> dict[str, str]:
 
 
 # dbt's own macros and its adapters'. A hook may reach these.
-DBT_INTERNAL = frozenset(
-    {"dbt", "dbt_duckdb", "dbt_postgres", "dbt_bigquery", "dbt_snowflake"}
-)
+DBT_INTERNAL = ADAPTER_PACKAGES
 _DISPATCH = re.compile(r"""adapter\.dispatch\(\s*(?:macro_name\s*=\s*)?['"](\w+)['"]""")
 
 

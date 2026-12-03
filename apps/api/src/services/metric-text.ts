@@ -55,32 +55,38 @@ type Scope = {
   knownFields: Set<string>;
 };
 
-export async function metricText(db: Queryable, allowed: CatalogVisibility) {
-  const { rows: metrics } = await db.query<{ id: string; name: string }>(
-    VISIBLE_METRICS,
-    [...allowed],
-  );
-  const { rows: fields } = await db.query<{ id: string; name: string }>(
-    VISIBLE_FIELDS,
-    [...allowed],
-  );
-  const { rows: models } = await db.query<{ id: string }>(VISIBLE_MODELS, [
-    ...allowed,
-  ]);
-  // Unreadable names are lookup data only; none are returned to the caller.
-  const { rows: all } = await db.query<{
-    id: string;
-    name: string;
-    kind: string;
-  }>(
-    "select id, name, kind from catalog_node where kind in ('metric', 'dataset', 'model', 'dbt_model', 'raw_table', 'source', 'resource', 'dimension', 'dbt_column', 'raw_column')",
-  );
-  const { rows: edges } = await db.query<{
-    child_id: string;
-    parent_id: string;
-  }>(
+/**
+ * The five reads metricText needs, one statement of five JSON arrays. Three
+ * hold the visibility predicate; the other two read every node name and the
+ * uses and contains edges, which are lookup data only: none is returned to
+ * the caller. catalog_security_test.ts checks each part on its own.
+ */
+export const METRIC_TEXT_PARTS = {
+  metrics: VISIBLE_METRICS,
+  fields: VISIBLE_FIELDS,
+  models: VISIBLE_MODELS,
+  all: "select id, name, kind from catalog_node where kind in ('metric', 'dataset', 'model', 'dbt_model', 'raw_table', 'source', 'resource', 'dimension', 'dbt_column', 'raw_column')",
+  edges:
     "select child_id, parent_id from catalog_edge where edge_type in ('uses', 'contains')",
-  );
+} as const;
+export const METRIC_TEXT_STATEMENT = `select ${Object.entries(METRIC_TEXT_PARTS)
+  .map(
+    ([name, statement]) =>
+      `(select coalesce(json_agg(r), '[]'::json) from (${statement}) r) as "${name}"`,
+  )
+  .join(",\n  ")}`;
+
+export async function metricText(db: Queryable, allowed: CatalogVisibility) {
+  const { rows } = await db.query<{
+    metrics: { id: string; name: string }[];
+    fields: { id: string; name: string }[];
+    models: { id: string }[];
+    all: { id: string; name: string; kind: string }[];
+    edges: { child_id: string; parent_id: string }[];
+  }>(METRIC_TEXT_STATEMENT, [...allowed]);
+  const [read] = rows;
+  if (read === undefined) throw new Error("metricText read no row");
+  const { metrics, fields, models, all, edges } = read;
   const scopes = new Map<string, Scope>();
   const context = (scope: string) => {
     let value = scopes.get(scope);

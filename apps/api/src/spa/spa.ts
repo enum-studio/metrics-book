@@ -64,6 +64,26 @@ const ASSET_TYPES: Readonly<Record<string, string>> = {
   ".png": "image/png",
 };
 
+/**
+ * Whether a request names one of the build's hashed files as `/assets/:name`
+ * serves it: GET or HEAD, one segment of plain characters, no `..`, a content
+ * hash and a type the build writes. The public demo counts these against its
+ * asset allowance rather than its request allowance; anything else, a look-alike
+ * included, is an ordinary request.
+ */
+export function isAssetRequest(method: string, path: string): boolean {
+  if (method !== "GET" && method !== "HEAD") return false;
+  const prefix = `/${ASSETS}/`;
+  if (!path.startsWith(prefix)) return false;
+  const name = path.slice(prefix.length);
+  return (
+    /^[A-Za-z0-9_.-]+$/.test(name) &&
+    !name.includes("..") &&
+    HASHED.test(name) &&
+    Object.hasOwn(ASSET_TYPES, extname(name))
+  );
+}
+
 /** An SVG can carry script: opened on its own it loads nothing and runs sandboxed, as a brand SVG does. */
 const SVG_POLICY = "default-src 'none'; sandbox";
 
