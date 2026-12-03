@@ -103,7 +103,9 @@ GROUP_SECONDS = {
     # are an estimate, and so is test_conventions on a stack of its own.
     "main_policy_duckdb": 950,
     "main_conventions_duckdb": 1500,
-    "reverse_etl_replay_duckdb": 1150,
+    # Measured like the sync groups: 1173 s, stopping where the crash proof
+    # fails on main too, before its two later chains and prune.
+    "reverse_etl_replay_duckdb": 1173,
     # On a Linux test VM: the four cases captured both engines on one publication in
     # 1,503 s at dd7801540, including setup and teardown.
     "anfra_upgrade_duckdb": 1500,

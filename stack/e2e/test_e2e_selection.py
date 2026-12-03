@@ -422,7 +422,7 @@ def test_reverse_etl_has_one_planned_group_per_stack() -> None:
         "reverse_etl_legacy_duckdb": 500,
         "reverse_etl_sync_duckdb": 1200,
         "reverse_etl_sync_postgres": 1744,
-        "reverse_etl_replay_duckdb": 1150,
+        "reverse_etl_replay_duckdb": 1173,
     }
 
 
