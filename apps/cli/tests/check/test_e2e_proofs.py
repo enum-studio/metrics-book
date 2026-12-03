@@ -16,6 +16,7 @@ from metrics_book.checks.changes import all_files
 from metrics_book.checks.e2e_proofs import PROOFS, proof_decisions, proof_invocation
 from metrics_book.checks.registry import Invocation
 from metrics_book.checks.runner import run_checks, subprocess_runner
+from metrics_book.checks.shards import base_name
 from metrics_book.cli import app
 
 END_TO_END_CHECK = Invocation(
@@ -231,7 +232,8 @@ def test_release_rotation_reaches_every_suite_child(
     if not release:
         expected_suites.remove("pytest_agent_evals")
     assert ("pytest_agent_evals" in {i.name for i in planned}) is release
-    assert expected_suites <= {i.name for i in planned}
+    # A sharded suite is planned as its shards.
+    assert expected_suites <= {base_name(i.name) for i in planned}
     # Probe the scheduler's real child environment without running nested suites.
     program = (
         "import os, sys; print(os.environ.get('MB_TEST_ROTATION', 'absent')); "

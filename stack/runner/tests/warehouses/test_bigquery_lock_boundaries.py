@@ -9,6 +9,7 @@ from bigquery_support import CONFIG, EffectDriver, EmulatedWarehouse, build, man
 from bigquery_support import emulator as emulator
 from google.cloud.bigquery import Client
 from testkit.postgres import Database
+from warehouses_support import recorded_run
 
 from metrics_book_runner import records
 from metrics_book_runner.context import JobContext
@@ -28,7 +29,8 @@ def test_no_extra_view_cannot_hide_lost_lock_before_marker(
     stale = EmulatedWarehouse(CONFIG, emulator)
     context._warehouse = stale
     assert context.warehouse is stale
-    old, stale_run, next_run = [str(uuid.uuid4()) for _ in range(3)]
+    old = recorded_run(context)
+    stale_run, next_run = [str(uuid.uuid4()) for _ in range(2)]
     build(stale, old, 1, "fct")
     publish_built(context, old, empty=False, manifest=manifest("fct"))
     build(stale, stale_run, 2, "fct")
@@ -80,7 +82,7 @@ def test_no_extra_view_cannot_hide_lost_lock_before_marker(
         assert interleaved
         assert next_holder.current_run() == next_run
         assert [r.run_id for r in replay_publications(connection)] == [next_run, old]
-        later = str(uuid.uuid4())
+        later = recorded_run(next_context)
         build(next_holder, later, 4, "fct")
         publish_built(next_context, later, empty=False, manifest=manifest("fct"))
         assert next_holder.rollback_target() == (later, next_run)
@@ -145,7 +147,8 @@ def test_remaining_boundaries_refuse_a_stale_writer(
     warehouse = EmulatedWarehouse(CONFIG, emulator)
     context._warehouse = warehouse
     assert context.warehouse is warehouse
-    a, b, c, orphan = [str(uuid.uuid4()) for _ in range(4)]
+    a, b = [recorded_run(context) for _ in range(2)]
+    c, orphan = [str(uuid.uuid4()) for _ in range(2)]
     build(warehouse, a, 1, "fct")
     publish_built(context, a, empty=False, manifest=manifest("fct"))
     build(warehouse, b, 2, "fct", "extra")

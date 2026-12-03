@@ -152,8 +152,12 @@ def test_failed_publish_removes_staged_grants(
     b = built(serving, 2)
     if crash == "lost_lock":
         context.connection.execute("select pg_advisory_unlock_all()")
-        with pytest.raises(WarehouseError, match="prune_locks"):
+        # The job refuses before recording its intent; the warehouse's own
+        # check still refuses a direct publish after staging.
+        with pytest.raises(LockLost):
             publish(serving, b)
+        with pytest.raises(WarehouseError, match="prune_locks"):
+            serving.publish(b, export_models=(), manifest=manifest("fct", "dim"))
     elif crash == "history":
         record = context.record_step
 

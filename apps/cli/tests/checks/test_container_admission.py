@@ -27,6 +27,7 @@ from metrics_book.checks.containers import (
 from metrics_book.checks.e2e_proofs import e2e_checks
 from metrics_book.checks.registry import Invocation, Outcome
 from metrics_book.checks.runner import _admit, completed_checks
+from metrics_book.checks.shards import base_name
 from metrics_book.cli import app
 from metrics_book.output.refusal import RefusalError
 
@@ -331,18 +332,32 @@ def test_every_suite_that_starts_containers_carries_its_stack_cpus(
         "pytest stack/runner": 3.0,
     }
     assert SUITE_CPUS["vitest apps/web"] == API_TEST_CPUS + 2.0
-    assert {name: full_plan[name]["container_cpus"] for name in SUITE_CPUS} == {
-        name: cpus + WORKER_CPUS.get(name, 0.0) * int(str(full_plan[name]["weight"]))
-        for name, cpus in SUITE_CPUS.items()
+    # The four big suites are planned as their area shards; each counts the
+    # suite's stack, except the unit projects, which start no container.
+    suites = {
+        name: each for name, each in full_plan.items() if base_name(name) in SUITE_CPUS
+    }
+    assert {base_name(name) for name in suites} == set(SUITE_CPUS)
+    unit = {"vitest apps/api: unit", "vitest apps/web: unit"}
+    assert {name: each["container_cpus"] for name, each in suites.items()} == {
+        name: 0.0
+        if name in unit
+        else SUITE_CPUS[base_name(name)]
+        + WORKER_CPUS.get(base_name(name), 0.0) * int(str(each["weight"]))
+        for name, each in suites.items()
     }
     assert {
-        name: full_plan[name]["worker_container_cpus"]
-        for name in SUITE_CPUS
-        if full_plan[name]["worker_container_cpus"]
+        base_name(name): each["worker_container_cpus"]
+        for name, each in suites.items()
+        if each["worker_container_cpus"]
     } == WORKER_CPUS
     assert full_plan["pytest_agent_evals"]["container_cpus"] == API_TEST_CPUS
     # Every suite that reads a test image starts containers from it.
-    for name in registry.TEST_IMAGE_READERS:
+    readers = [
+        name for name, each in full_plan.items() if "test_images" in each["after"]
+    ]
+    assert {base_name(name) for name in readers} == registry.TEST_IMAGE_READERS
+    for name in readers:
         assert full_plan[name]["container_cpus"] > 0, name
 
 
@@ -371,6 +386,15 @@ def _ordered(
 
 
 E2E_PAIR = ("e2e main_duckdb", "e2e anfra_upgrade_duckdb")
+# One shard of each sharded suite, and the suites that run whole.
+HEAVY = (
+    "pytest apps/cli: check",
+    "pytest stack/runner: warehouses",
+    "vitest apps/api: services",
+    "vitest apps/web: stack_admin",
+    "stack_tests",
+    "monitoring_tests",
+)
 
 
 @pytest.mark.parametrize(
@@ -378,15 +402,15 @@ E2E_PAIR = ("e2e main_duckdb", "e2e anfra_upgrade_duckdb")
     [
         # The e2e groups come first: the heavy suites queue behind them.
         (
-            [*E2E_PAIR, *SUITE_CPUS, "ruff_check"],
+            [*E2E_PAIR, *HEAVY, "ruff_check"],
             [*E2E_PAIR, "ruff_check"],
         ),
         # The heavy suites come first: the runner's six workers, each with its
         # own Postgres and jobs container, do not fit beside apps/cli's, and
         # what follows queues behind them.
         (
-            [*SUITE_CPUS, *E2E_PAIR, "ruff_check"],
-            ["pytest apps/cli", "ruff_check"],
+            [*HEAVY, *E2E_PAIR, "ruff_check"],
+            ["pytest apps/cli: check", "ruff_check"],
         ),
     ],
 )
