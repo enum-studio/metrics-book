@@ -57,6 +57,12 @@ const SERIAL = [
   // November, 8 workers); alone they pass.
   "src/rest/query-memory_security_test.ts",
   "src/http/anonymous-limits_security_test.ts",
+  // 369 concurrent decisions through one authorizer queue behind its eight
+  // Cerbos slots, and the last of them must start within the queue's 10 s
+  // wait. Beside seven other files the Cerbos replicas slowed enough that
+  // they did not, on every full run on a 12-CPU test host (2 December, 8
+  // workers); alone the file passes in about 50 s there.
+  "src/services/visibility_security_test.ts",
   // These probes remove cluster roles, which cannot have clone dependencies.
   "src/db/sync-{roles,schema}_security_test.ts",
   // This probe asserts dependencies in its own isolateDatabase, which a
