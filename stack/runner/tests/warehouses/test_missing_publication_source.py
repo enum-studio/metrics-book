@@ -1,4 +1,3 @@
-import uuid
 from datetime import UTC, datetime
 
 import psycopg
@@ -11,6 +10,7 @@ from snowflake_support import PublishingWarehouse, built
 from snowflake_support import fakesnow as fakesnow
 from snowflake_support import serving as serving
 from testkit.postgres import Database
+from warehouses_support import recorded_run
 
 from metrics_book_runner import records
 from metrics_book_runner.context import JobContext
@@ -32,7 +32,7 @@ def test_reconcile_missing_marker_source_cannot_create_a_rollback_target(
         assert isinstance(warehouse, PublishingWarehouse)
     context._warehouse = warehouse
     assert context.warehouse is warehouse
-    old, missing, later = str(uuid.uuid4()), context.run_id, str(uuid.uuid4())
+    old, missing, later = recorded_run(context), context.run_id, recorded_run(context)
 
     def make(run: str, value: int) -> None:
         if isinstance(warehouse, EmulatedWarehouse):
@@ -104,6 +104,7 @@ def test_snowflake_stale_swap_cannot_report_success_or_poison_reconcile(
             args={},
             secret_values=(),
         )
+        next_holder.context = next_context
         assert next_context.warehouse is next_holder
         built(next_holder, 3, run=next_run, names=("FCT",))
 

@@ -1,6 +1,6 @@
 """Helpers the warehouse tests share: marts as dbt would write them, a dbt
-manifest naming them, a reader that keeps querying during a switch, and a
-comparison of two loads of the same rows."""
+manifest naming them, a build run in the run ledger, a reader that keeps
+querying during a switch, and a comparison of two loads of the same rows."""
 
 import json
 import os
@@ -20,6 +20,8 @@ from testkit.dbt import run_dbt
 from testkit.postgres import PASSWORDS, Database
 from warehouses.parquet_support import copy_to_parquet
 
+from metrics_book_runner import records
+from metrics_book_runner.context import JobContext
 from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
 from metrics_book_runner.warehouses.postgres import run_schema
 
@@ -37,6 +39,23 @@ def planning_query() -> str:
         for index in range(40)
     )
     return SQL("select 1 as result from {}").format(relations).as_string()
+
+
+def recorded_run(context: JobContext) -> str:
+    """A passed build run in the run ledger, as the chain that built a run
+    leaves it, for a test to build and publish. Publish records its intent only
+    for a run the ledger holds (publish_intent_record, migration 0100). The
+    run's lock is released, as its runner's session would be, while the
+    context's own locks stay held."""
+    run_id = records.start_run(
+        context.connection, job="chain", trigger="manual", git_sha=context.git_sha
+    )
+    records.finish_run(context.connection, run_id, "passed", None, release_locks=False)
+    context.connection.execute(
+        "select pg_advisory_unlock(hashtext(%s), hashtext(%s))",
+        (records.RUN_LOCK, run_id),
+    )
+    return run_id
 
 
 def served_path(warehouse: DuckdbWarehouse) -> Path:

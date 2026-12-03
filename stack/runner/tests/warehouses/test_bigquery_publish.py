@@ -18,6 +18,7 @@ from google.auth.credentials import AnonymousCredentials
 from google.cloud.bigquery import Client, SchemaField, Table
 from requests import PreparedRequest, Response
 from requests.adapters import HTTPAdapter
+from warehouses_support import recorded_run
 
 from metrics_book_runner.context import JobContext
 from metrics_book_runner.jobs.publish import publish_built
@@ -95,7 +96,7 @@ def test_publish_checks_built_marts(served: EmulatedWarehouse, shape: str) -> No
 def test_empty_retention_and_rollback(
     served: EmulatedWarehouse, context: JobContext
 ) -> None:
-    runs = [str(uuid.uuid4()) for _ in range(6)]
+    runs = [recorded_run(context) for _ in range(6)]
     build(served, runs[0], 1, "fct")
     publish_built(context, runs[0], empty=False, manifest=manifest("fct"))
     for run_id in runs[1:]:
@@ -124,7 +125,7 @@ def test_crash_is_repaired(
     boundary: str,
     operation: str,
 ) -> None:
-    a, b, c, d = [str(uuid.uuid4()) for _ in range(4)]
+    a, b, c, d = [recorded_run(context) for _ in range(4)]
     for run_id, value in ((a, 1), (b, 2), (c, 3)):
         build(served, run_id, value, "fct", "dim")
         publish_built(context, run_id, empty=False, manifest=manifest("fct", "dim"))
@@ -179,7 +180,8 @@ def test_failed_dataset_delete_is_logged_and_retried(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    orphan, current, empty = [str(uuid.uuid4()) for _ in range(3)]
+    orphan = str(uuid.uuid4())
+    current, empty = [recorded_run(context) for _ in range(2)]
     build(served, orphan, 1, "fct")
     build(served, current, 2, "fct")
     driver = served._driver(OWNER_VARIABLE)
