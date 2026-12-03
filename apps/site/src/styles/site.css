@@ -528,3 +528,10 @@ h3 {
     gap: 0;
   }
 }
+
+/* A product screenshot in the page's theme: each is drawn once per theme
+   (src/lib/shots.ts) and only the one that matches shows. */
+:root[data-theme="dark"] .for-light,
+:root:not([data-theme="dark"]) .for-dark {
+  display: none;
+}
