@@ -15,7 +15,7 @@ const first = WAREHOUSES[0];
       {
         WAREHOUSES.map((w) => (
           <button type="button" class="chip" aria-pressed={w.type === first.type ? "true" : "false"} data-type={w.type}>
-            <Logo name={w.name} size={16} />
+            <Logo name={w.name} size={16} letter />
             {w.type}
           </button>
         ))
@@ -81,6 +81,10 @@ warehouse:
   .row .chip {
     gap: var(--space-2);
     font-family: var(--font-mono);
+  }
+  /* On the pressed chip's accent fill a brand colour would clash: its ink instead. */
+  .row .chip[aria-pressed="true"] :global(.logo[data-brand]) {
+    color: inherit;
   }
   .note {
     display: flex;
