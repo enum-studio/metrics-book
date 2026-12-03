@@ -471,9 +471,74 @@ SUITE_SHARDS: dict[Path, tuple[Shard, ...]] = {
     ),
     Path("stack/runner"): (
         Shard("warehouses", ("tests/warehouses",), resources=RUNNER_POSTGRES),
+        # Backup, restore and rollback; the restore sandbox's tests alone hold
+        # a tenth of the runner's Docker tests.
+        Shard(
+            "recovery",
+            (
+                *(
+                    f"tests/jobs/{name}.py"
+                    for name in (
+                        "backup_security_test",
+                        "bigquery_rollback_test",
+                        "restore_page_previews_security_test",
+                        "restore_test_security_test",
+                        "rollback_test",
+                        "snowflake_rollback_test",
+                    )
+                ),
+                "tests/restore_*_test.py",
+                "tests/test_backup_*.py",
+            ),
+            resources=RUNNER_POSTGRES,
+        ),
+        # Reverse ETL: the sync worker, sender and lane, and their jobs.
+        Shard(
+            "syncs",
+            (
+                "tests/sync_*_test.py",
+                "tests/test_sync_*.py",
+                "tests/jobs/sync_*_test.py",
+            ),
+            resources=RUNNER_POSTGRES,
+        ),
+        # Publishing a generation and pruning old ones.
+        Shard(
+            "publish",
+            (
+                "tests/jobs/test_publish*.py",
+                "tests/jobs/publication_*_test.py",
+                "tests/jobs/*prune*_test.py",
+            ),
+            resources=RUNNER_POSTGRES,
+        ),
+        # The other jobs: the files above are carved out of the folder.
         Shard("jobs", ("tests/jobs",), resources=RUNNER_POSTGRES),
         Shard("catalog", ("tests/catalog",), resources=RUNNER_POSTGRES),
-        # Lanes, syncs, restore, serving and the runner's own process.
+        # What a lane may reach: its environment, its children, secrets and
+        # the uid boundary.
+        Shard(
+            "isolation",
+            tuple(
+                f"tests/{name}.py"
+                for name in (
+                    "action_lane_security_test",
+                    "child_spawn_security_test",
+                    "context_security_test",
+                    "crontab_security_test",
+                    "descendant_deadline_security_test",
+                    "lane_environment_security_test",
+                    "lane_process_security_test",
+                    "redaction_security_test",
+                    "startup_refusal_security_test",
+                    "test_network_security_test",
+                    "test_secret_reach_security_test",
+                    "uid_boundary_security_test",
+                )
+            ),
+            resources=RUNNER_POSTGRES,
+        ),
+        # The runner's own process: its CLI, schedule, records and serving.
         Shard("lanes", ("tests/*.py", "src"), rest=True, resources=RUNNER_POSTGRES),
     ),
     Path("apps/api"): (

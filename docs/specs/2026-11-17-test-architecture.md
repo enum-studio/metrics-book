@@ -178,12 +178,13 @@ It stops being right if a variant's verdict depends on the container, in which c
 `pytest apps/cli`, `pytest stack/runner`, `vitest apps/api` and `vitest apps/web` each run as one check per area of the code, named `<suite>: <area>`, such as `pytest apps/cli: check`.
 `SUITE_SHARDS` in `checks/builtin.py` names each shard's folders; `checks/shards.py` turns a package's whole run into one invocation per shard.
 One shard of each package, and of each Vitest project, is the rest: it runs the package without the other shards' folders, so a new folder still runs.
+A path inside another shard's folder carves that file out of it, such as the restore tests out of `stack/runner/tests/jobs`, and a pytest path may be a pattern such as `tests/sync_*_test.py`; the closest declaration wins.
 `apps/cli/tests/checks/test_suite_shards.py` fails when a test file sits in no shard's folders or in two, and when a planned command would run a file in none or two.
 
 | Suite | Shards |
 |---|---|
 | `pytest apps/cli` | `check` (mb check), `checks` (the checks and their rules), `dev` (dev, ops, remote, release, upgrade, verify), `templates` (the template library and mb init), `project` (the project format and its commands; the rest) |
-| `pytest stack/runner` | `warehouses`, `jobs`, `catalog`, `lanes` (lanes, syncs, restore, serving; the rest) |
+| `pytest stack/runner` | `warehouses`, `recovery` (backup, restore, rollback), `syncs` (reverse ETL), `publish` (publish and prune), `jobs` (the other jobs), `catalog`, `isolation` (what a lane may reach), `lanes` (the runner's own process; the rest) |
 | `vitest apps/api` | `unit`, `serial`, and the parallel project's `services`, `routes` (REST, MCP, http, SPA, the anfra proxy) and `access` (auth, access, db, ops; the rest) |
 | `vitest apps/web` | `unit`, and the stack project's `stack_admin`, `stack_catalog` and `stack_shell` (the rest) |
 
@@ -335,7 +336,7 @@ Reason: the 3 December 2026 release gate on the 12-CPU test VM ran two e2e group
 Load stayed between 15 and 38 while 3.4 CPUs were busy, `docker exec` timed out after 60 seconds, Cerbos could not decide, and eight checks hit their deadline.
 The simulator then put the run at 5,161 seconds on 8 slots; with the suites counted it puts it at 7,517, because the deadline figures the ledger holds for four suites are kills, not durations.
 With the per-worker containers counted it puts the run at 9,616 seconds on 8 slots and 24 CPUs, against 7,576 before, and 9,798 on 12 slots, against 7,517. Counting the API suite's Cerbos replicas and the web seed's anfra makes it 9,916 on 8 slots and 24 CPUs.
-With the four suites as area shards (D8 D) it puts the run at 11,167 seconds on 12 slots and 24 CPUs, against 9,798 before: the shards carry the time the suites need, measured or estimated, where the ledger held kills at 1,800 seconds. Split into shards with the same seconds as before, the run is 9,075 seconds.
+With the four suites as area shards (D8 D) it puts the run at 14,540 seconds on 12 slots and 24 CPUs, against 9,798 before: the shards carry the time the suites need, measured or estimated, where the ledger held kills at 1,800 seconds, and each shard borrowing the API test stack counts all of it. Split into shards with the same seconds as before, the run is 9,363 seconds.
 It stops being right when a VM run shows the queued suites leave the engine idle; then count the shared stack once across its borrowers instead.
 
 ## Recorded durations and targets

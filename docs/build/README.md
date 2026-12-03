@@ -204,13 +204,17 @@ out by its Docker tests and test count, and the next quiet run replaces it.
 |---|---|---|---|
 | `pytest apps/cli: check` | tests/check | 494 | measured: 1,036 passed, 1 error |
 | `pytest apps/cli: checks` | tests/checks and the rule folders | 500 | estimated |
-| `pytest apps/cli: dev` | dev, host_metrics, ops, release, remote, upgrade, verify | 600 | estimated |
+| `pytest apps/cli: dev` | dev, host_metrics, ops, release, remote, upgrade, verify | 679 | measured: 2,793 passed, 100 failed |
 | `pytest apps/cli: templates` | templates, init | 500 | estimated |
 | `pytest apps/cli: project` | the rest | 400 | estimated |
 | `pytest stack/runner: warehouses` | tests/warehouses | 933 | measured: 1,694 passed, 130 failed |
-| `pytest stack/runner: jobs` | tests/jobs | 720 | estimated |
-| `pytest stack/runner: catalog` | tests/catalog | 175 | estimated |
-| `pytest stack/runner: lanes` | the rest | 555 | estimated |
+| `pytest stack/runner: recovery` | backup, restore and rollback tests | 840 | estimated; all of tests/jobs passed 1,800 s at about 80% |
+| `pytest stack/runner: syncs` | sync tests, top level and in jobs | 800 | estimated |
+| `pytest stack/runner: publish` | publish and prune jobs | 315 | estimated |
+| `pytest stack/runner: jobs` | the other jobs | 865 | estimated |
+| `pytest stack/runner: catalog` | tests/catalog | 460 | estimated |
+| `pytest stack/runner: isolation` | lane, secret and uid boundary tests | 700 | estimated |
+| `pytest stack/runner: lanes` | the rest | 435 | estimated |
 | `vitest apps/api: unit` | the unit project | 30 | estimated |
 | `vitest apps/api: serial` | the serial project | 400 | estimated |
 | `vitest apps/api: services` | src/services/ | 700 | estimated |

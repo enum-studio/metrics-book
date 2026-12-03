@@ -245,7 +245,16 @@ def test_registered_checks_declare_their_shared_resources(
         },
         **{
             f"pytest stack/runner: {name}": frozenset({"runner-postgres"})
-            for name in ("warehouses", "jobs", "catalog", "lanes")
+            for name in (
+                "warehouses",
+                "recovery",
+                "syncs",
+                "publish",
+                "jobs",
+                "catalog",
+                "isolation",
+                "lanes",
+            )
         },
         "vitest apps/api: unit": frozenset(),
         # The serial project never shares the machine with a parallel file.

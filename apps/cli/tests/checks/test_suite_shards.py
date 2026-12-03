@@ -70,23 +70,40 @@ def _project(package: Path, file: str) -> str | None:
     return None
 
 
+def _closeness(path: str) -> tuple[int, int]:
+    """How closely a declared path names its files: deeper first, then the
+    longer literal part, so a file or a narrow pattern wins over `tests/*.py`."""
+    parts = path.rstrip("/").split("/")
+    return len(parts), len(parts[-1].replace("*", ""))
+
+
 def _owners(package: Path, shards: tuple[Shard, ...], file: str) -> list[str]:
-    """The shards whose declared paths hold file; a whole project holds its own."""
+    """The shards whose declared paths hold file most closely; a path inside
+    another shard's folder carves it out. A whole project holds its own."""
     project = _project(package, file)
-    return [
-        shard.name
+    closeness = {
+        shard.name: max(
+            [_closeness(path) for path in shard.paths if _declares(path, file)]
+            + ([(0, 0)] if shard.rest and not shard.paths else []),
+            default=None,
+        )
         for shard in shards
         if shard.project == project
-        and (
-            any(_declares(path, file) for path in shard.paths)
-            or (shard.rest and not shard.paths)
-        )
-    ]
+    }
+    found = [each for each in closeness.values() if each is not None]
+    return [name for name, each in closeness.items() if found and each == max(found)]
 
 
 @pytest.mark.parametrize("package", sorted(SUITE_SHARDS), ids=str)
 def test_every_test_file_is_declared_in_exactly_one_shard(package: Path) -> None:
     shards = SUITE_SHARDS[package]
+    stale = [
+        path
+        for shard in shards
+        for path in shard.paths
+        if "*" not in path and not (ROOT / package / path).exists()
+    ]
+    assert not stale, f"{package}: remove these from SUITE_SHARDS: {stale}"
     files = _tracked(package)
     assert files
     owners = {file: _owners(package, shards, file) for file in files}
