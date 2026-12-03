@@ -3,6 +3,7 @@
 // demo on sample data (public/shots/, made by scripts/encode-shots.sh); the
 // last is a data app the agent builds, beside the file that produces it.
 import { LINKS } from "../links";
+import { SHOT_THEMES } from "../lib/shots";
 import Thread from "./Thread.astro";
 import ReorderTool from "./ReorderTool.astro";
 
@@ -99,35 +100,39 @@ explore {
               aria-labelledby={`tour-tab-${tab.key}`}
               hidden={index !== 0}
             >
-              <picture>
-                <source
-                  media="(max-width: 639px)"
-                  type="image/avif"
-                  srcset={`/shots/${tab.shot}-phone-390.avif 390w, /shots/${tab.shot}-phone-780.avif 780w`}
-                  sizes="82vw"
-                />
-                <source
-                  media="(max-width: 639px)"
-                  type="image/webp"
-                  srcset={`/shots/${tab.shot}-phone-390.webp 390w, /shots/${tab.shot}-phone-780.webp 780w`}
-                  sizes="82vw"
-                />
-                <source
-                  type="image/avif"
-                  srcset={`/shots/${tab.shot}-1280.avif 1280w, /shots/${tab.shot}-2560.avif 2560w`}
-                  sizes="(min-width: 1200px) 1040px, 90vw"
-                />
-                <img
-                  src={`/shots/${tab.shot}-1280.webp`}
-                  srcset={`/shots/${tab.shot}-1280.webp 1280w, /shots/${tab.shot}-2560.webp 2560w`}
-                  sizes="(min-width: 1200px) 1040px, 90vw"
-                  width="1280"
-                  height="800"
-                  loading="lazy"
-                  decoding="async"
-                  alt={tab.alt}
-                />
-              </picture>
+              {
+                SHOT_THEMES.map((theme) => (
+                  <picture class={theme.class}>
+                    <source
+                      media="(max-width: 639px)"
+                      type="image/avif"
+                      srcset={`/shots/${tab.shot}-phone${theme.suffix}-390.avif 390w, /shots/${tab.shot}-phone${theme.suffix}-780.avif 780w`}
+                      sizes="82vw"
+                    />
+                    <source
+                      media="(max-width: 639px)"
+                      type="image/webp"
+                      srcset={`/shots/${tab.shot}-phone${theme.suffix}-390.webp 390w, /shots/${tab.shot}-phone${theme.suffix}-780.webp 780w`}
+                      sizes="82vw"
+                    />
+                    <source
+                      type="image/avif"
+                      srcset={`/shots/${tab.shot}${theme.suffix}-1280.avif 1280w, /shots/${tab.shot}${theme.suffix}-2560.avif 2560w`}
+                      sizes="(min-width: 1200px) 1040px, 90vw"
+                    />
+                    <img
+                      src={`/shots/${tab.shot}${theme.suffix}-1280.webp`}
+                      srcset={`/shots/${tab.shot}${theme.suffix}-1280.webp 1280w, /shots/${tab.shot}${theme.suffix}-2560.webp 2560w`}
+                      sizes="(min-width: 1200px) 1040px, 90vw"
+                      width="1280"
+                      height="800"
+                      loading="lazy"
+                      decoding="async"
+                      alt={tab.alt}
+                    />
+                  </picture>
+                ))
+              }
             </div>
           ))
         }

@@ -6,6 +6,7 @@
 // project (examples/ecommerce) that draws it, shortened. Every claim traces to
 // the code and the pages guide (test_product_pages.py holds files and wording).
 import Closing from "../../components/Closing.astro";
+import { SHOT_THEMES } from "../../lib/shots";
 import Page from "../../components/Page.astro";
 import CardGrid from "../../components/product/CardGrid.astro";
 import Faq from "../../components/product/Faq.astro";
@@ -115,19 +116,23 @@ const faq = [
         <pre tabindex="0" aria-label="pages/management/overview.yml, shortened" set:html={hangingLines(page)} />
       </div>
       <figure class="card chart">
-        <picture>
-          <source type="image/avif" srcset="/shots/stepchart-460.avif 460w, /shots/stepchart-920.avif 920w" sizes="(max-width: 959px) 90vw, 560px" />
-          <img
-            src="/shots/stepchart-460.webp"
-            srcset="/shots/stepchart-460.webp 460w, /shots/stepchart-920.webp 920w"
-            sizes="(max-width: 959px) 90vw, 560px"
-            width="920"
-            height="690"
-            loading="lazy"
-            decoding="async"
-            alt="The Monthly net sales chart in the live demo, drawn as steps, against the year before."
-          />
-        </picture>
+        {
+          SHOT_THEMES.map((theme) => (
+            <picture class={theme.class}>
+              <source type="image/avif" srcset={`/shots/stepchart${theme.suffix}-460.avif 460w, /shots/stepchart${theme.suffix}-920.avif 920w`} sizes="(max-width: 959px) 90vw, 560px" />
+              <img
+                src={`/shots/stepchart${theme.suffix}-460.webp`}
+                srcset={`/shots/stepchart${theme.suffix}-460.webp 460w, /shots/stepchart${theme.suffix}-920.webp 920w`}
+                sizes="(max-width: 959px) 90vw, 560px"
+                width="920"
+                height="690"
+                loading="lazy"
+                decoding="async"
+                alt="The Monthly net sales chart in the live demo, drawn as steps, against the year before."
+              />
+            </picture>
+          ))
+        }
         <figcaption>Drawn by <code>blocks/step_chart.js</code></figcaption>
       </figure>
     </div>
