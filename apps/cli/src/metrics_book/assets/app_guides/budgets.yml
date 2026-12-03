@@ -1,0 +1,34 @@
+# Compiled from apps/docs/src/content/docs/use/budgets.md by apps/cli/scripts/sync_assets.py: edit the
+# source and run that script, never this file.
+page: Set a budget
+subtitle: For a budget owner, setting a metric's budget by month, quarter or year.
+kind: guide
+audience: everyone
+filters: []
+sections:
+- title: A budget owner sets it on the metric's page
+  blocks:
+  - prose:
+      text: |
+        A metric with a budget has a Budget tab on its page. Its team's budget owners and the admins can set it. Everyone else reads it.
+- title: Pick the year, the grain and the split
+  blocks:
+  - prose:
+      text: |
+        - **Year** starts on the current year.
+        - **Grain** sets the budget by month, quarter or year, as the metric allows.
+        - **By** sets one total, or a budget for each value of a dimension, such as each market.
+
+        Each column shows the Budget, the Actual so far and the Variance between them. "Not yet" marks a period that has not started.
+- title: Review your changes before you save
+  blocks:
+  - prose:
+      text: |
+        Type the numbers with digits and a point, such as 120000.25. "Review changes" lists every change. "Save" writes them, and the plan updates after the next run.
+
+        > **A closed period cannot change.** A period that starts before the current month is closed. If the page says only budget owners and admins can set it, you need that role. Ask an admin.
+- title: The budget becomes the plan everywhere
+  blocks:
+  - prose:
+      text: |
+        Once saved, the budget is the target in [Goals](/pages/metrics-book/goals), on dashboards and for your agent.

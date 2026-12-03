@@ -230,8 +230,22 @@ share is 202.6330 where the old float gave 202.6329. Days 1 to 29 each rise by
 0.0029 (202.6359 to 202.6330). The June total stays 6078.9900 and every month
 total stays as it was. Postgres already divided exactly and does not change.
 Of the 24 months by 5 metrics in the sample (January 2025 to December 2026),
-this is the only (month, metric) pair whose days change; October 2026 is
-named above for its seven added days alone.
+two (month, metric) pairs have days that change; October 2026 is named above
+for its seven added days alone.
+
+The second pair, found later by the anfra upgrade e2e answers, has the same
+cause: the daily plan values of September 2026 (`2026-09-01` through
+`2026-09-30`) for `ecommerce_sales.plan_total_net_sales_excl_vat` and its
+variance `plan_variance_of_total_net_sales_excl_vat`, on DuckDB only. The
+share is 1055.2540 where the old float gave 1055.2539. Days 1 to 29 each rise
+by 0.0001 and day 30 falls by 0.0029 (1055.2569 to 1055.2540). The September
+total stays 31657.6200. The measurement below missed it: the dev build loads
+`testkit.budgets`' split records, which include a September 2026 net sales
+budget, so split records replaced that source total and the query, which
+keeps only rows without records, compared none of September's net sales days.
+The e2e sample loads no records, so the source total takes the new share.
+Applying both formulas to every plan month of the e2e answers reproduces
+every day before and after, and only these two pairs change.
 
 The measurement: `dev_build.sh --warehouse duckdb --budget-records --keep DIR
 "+fct_planning_base__daily_targets"` builds the new model. The old values are

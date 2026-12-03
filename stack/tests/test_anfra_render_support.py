@@ -275,6 +275,8 @@ def assert_bounded_subprocesses(source: str, *, allow_calls: bool = True) -> Non
         "uuid": {"uuid4"},
         "apps.cli.tests.cli_support": {"resource_prefix"},
         "docker_test_support": {"record_resource"},
+        # Builds the label arguments of a docker run; it starts no process.
+        "metrics_book.dev.test_resources": {"owned_arguments"},
         "anfra_render_support": {
             "run_process_group",
             "run_anfra",

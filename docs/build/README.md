@@ -160,10 +160,11 @@ including its weight, dependency and resource fields, and drives the real
 `completed_checks` scheduler with a virtual clock and executor. It prints each
 check's start, end, slot cost and wait reasons, then the total and a critical
 chain of checks whose completion releases the next check. Slot waits include
-the scheduler's hold for a larger check. `--plan FILE` reads saved dry-run JSON;
-without `--jobs`, its budget is used. Repeat `--seconds 'e2e main_duckdb=2400'`
-to replace deadline figures or supply missing durations. Each check takes the
-plan's expected seconds: the ledger's figure, or an e2e group's planned figure
+the scheduler's hold for a larger check, and a `containers` wait is a check
+whose stack would pass the container budget. `--plan FILE` reads saved dry-run
+JSON; without `--jobs`, its budget is used, and without `--container-cpus`, its
+`container_budget`. Repeat `--seconds 'e2e main_duckdb=2400'` to replace
+deadline figures or supply missing durations. Each check takes the plan's expected seconds: the ledger's figure, or an e2e group's planned figure
 from `stack/e2e/e2e_selection.py`. They stay unchanged across worker budgets and
 include time until termination, so predictions are scenarios rather than
 measurements of how long the suites need to finish.

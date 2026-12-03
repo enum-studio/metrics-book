@@ -1,0 +1,33 @@
+import { describe, expect, it } from "vitest";
+import { DEFAULT_BRAND } from "../brand/load.js";
+import { pageBrand } from "../brand/page.js";
+import { consentPage } from "./consent-page.js";
+import { deviceAnsweredPage } from "./device-page.js";
+
+// The sign-in pages send a person to the Settings screen where a connection is
+// listed and ended. Its label is "My connected apps"
+// (apps/web/src/settings/navigation.ts), so the pages name it that way.
+const brand = pageBrand(DEFAULT_BRAND, new URL("https://example.com"));
+
+describe("the pages that end in a connection", () => {
+  it("name the Settings screen that lists it", async () => {
+    const consent = String(
+      await consentPage(
+        {
+          person: { name: "Ana", email: "ana@example.com" },
+          client: { id: "client", name: "Claude", registeredBy: "self" },
+          redirectUri: "https://claude.example.com/callback",
+          scopes: ["openid"],
+          resources: [],
+          oauthQuery: "q=1",
+        },
+        brand,
+      ),
+    );
+    const device = String(await deviceAnsweredPage("approve", brand));
+    for (const page of [consent, device]) {
+      expect(page).toContain("Settings, My connected apps");
+      expect(page).not.toContain("Settings, Connections");
+    }
+  });
+});

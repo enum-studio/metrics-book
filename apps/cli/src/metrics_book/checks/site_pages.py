@@ -13,6 +13,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from metrics_book.checks.astro_types import ASTRO_TYPES
 from metrics_book.checks.registry import Check, register
 
 SOURCE_ROOT = Path(__file__).resolve().parents[5]
@@ -68,7 +69,8 @@ register(
         "site",
         (sys.executable, "-I", "-m", "metrics_book.checks.site_pages"),
         is_site_input,
-        resources=frozenset({DOCS_DIST}),
+        # Its build writes the .astro folders astro_sync writes.
+        resources=frozenset({DOCS_DIST, ASTRO_TYPES}),
         # Astro writes its generated types while it builds; tsc reads them.
         after=frozenset({"tsc apps/site", "tsc apps/docs"}),
     )

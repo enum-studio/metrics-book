@@ -722,6 +722,7 @@ def completed_checks(
     on_finish: FinishObserver | None = None,
     expected_seconds: Mapping[str, float] | None = None,
     expected_cpus: Mapping[str, float] | None = None,
+    container_budget: float | None = None,
 ) -> Iterator[tuple[int, CheckResult]]:
     """Yield each check's result as it completes.
 
@@ -735,6 +736,11 @@ def completed_checks(
 
     expected_cpus maps checks to busy CPUs per measured worker. Admission costs
     scale with granted workers, rounded up and capped at jobs.
+
+    container_budget caps the container CPUs of running checks: a check with
+    container_cpus waits while its own and the running ones pass the budget,
+    and starts alone when it is heavier. Later container checks queue behind
+    a waiting one; checks without containers keep starting.
 
     on_start gets (invocation, started_ms, start_order) just before a
     check starts. on_finish gets (result, stopped) in the worker thread
@@ -774,6 +780,7 @@ def completed_checks(
                 on_finish,
                 expected_seconds,
                 expected_cpus,
+                container_budget,
             )
         except BaseException:
             groups.stop()
@@ -826,6 +833,131 @@ def _slots_free_at(
     return None
 
 
+def check_cost(
+    invocation: Invocation, jobs: int, expected_cpus: Mapping[str, float] | None
+) -> int:
+    """The slots a check occupies: its workers, or its measured busy CPUs."""
+    expected = None if expected_cpus is None else expected_cpus.get(invocation.name)
+    return (
+        invocation.weight
+        if expected is None
+        else min(max(1, math.ceil(expected * invocation.weight)), jobs)
+    )
+
+
+@dataclass(frozen=True)
+class _Running:
+    """A running check as admission sees it."""
+
+    cost_slots: int
+    container_cpus: float
+    resources: frozenset[str]
+    expected_end: float | None
+
+
+@dataclass(frozen=True)
+class _Admission:
+    starts: list[tuple[int, Invocation]]
+    dropped: list[tuple[int, Invocation]]
+
+
+def _admit(
+    pending: Sequence[tuple[int, Invocation]],
+    running: Sequence[_Running],
+    completed: Mapping[str, bool],
+    *,
+    jobs: int,
+    cost: Callable[[Invocation], int],
+    container_budget: float | None,
+    expected_seconds: Mapping[str, float] | None,
+    now: float,
+) -> _Admission:
+    """Which pending checks start now, in order, and which are dropped.
+
+    A check whose dependency failed is dropped. A check that starts containers
+    waits while the running checks' container CPUs and its own pass the
+    container budget, unless no running check starts containers; once one
+    waits, later container checks wait behind it and checks without
+    containers keep starting. Slots, the hold and resources then apply as
+    completed_checks describes.
+    """
+    running = list(running)
+    done = dict(completed)
+    starts: list[tuple[int, Invocation]] = []
+    dropped: list[tuple[int, Invocation]] = []
+    occupied = sum(each.cost_slots for each in running)
+    held: frozenset[str] = frozenset().union(*(each.resources for each in running))
+    containers = sum(each.container_cpus for each in running)
+    holding = containers_held = False
+    hold_until: float | None = None
+    for entry in pending:
+        invocation = entry[1]
+        if any(done.get(name) is False for name in invocation.after):
+            dropped.append(entry)
+            done[invocation.name] = False
+            continue
+        if not invocation.after <= done.keys():
+            continue
+        if (
+            container_budget is not None
+            and invocation.container_cpus > 0
+            and (
+                containers_held
+                or (
+                    containers > 0
+                    and containers + invocation.container_cpus > container_budget
+                )
+            )
+        ):
+            containers_held = True
+            continue
+        seconds = (
+            None if expected_seconds is None else expected_seconds.get(invocation.name)
+        )
+        cost_slots = cost(invocation)
+        if running and occupied + cost_slots > jobs:
+            if expected_seconds is not None and not holding:
+                holding = True
+                hold_until = _slots_free_at(
+                    ((each.expected_end, each.cost_slots) for each in running),
+                    min(occupied + cost_slots - jobs, occupied),
+                )
+            continue
+        if holding and (
+            hold_until is None or seconds is None or now + seconds > hold_until
+        ):
+            continue
+        if not held.isdisjoint(invocation.resources):
+            continue
+        starts.append(entry)
+        running.append(
+            _Running(
+                cost_slots,
+                invocation.container_cpus,
+                invocation.resources,
+                None if seconds is None else now + seconds,
+            )
+        )
+        held |= invocation.resources
+        occupied += cost_slots
+        containers += invocation.container_cpus
+    return _Admission(starts, dropped)
+
+
+def _ordered(
+    invocations: Iterable[Invocation], expected_seconds: Mapping[str, float] | None
+) -> list[tuple[int, Invocation]]:
+    pending = sorted(
+        enumerate(with_soft_dependencies(list(invocations))),
+        key=partial(_start_rank, expected_seconds),
+    )
+    names = {each.name for _, each in pending}
+    for _, each in pending:
+        if missing := each.after - names:
+            raise ValueError(f"{each.name}: unplanned dependencies: {sorted(missing)}")
+    return pending
+
+
 def _schedule(
     invocations: Iterable[Invocation],
     runner: Runner,
@@ -840,23 +972,10 @@ def _schedule(
     on_finish: FinishObserver | None,
     expected_seconds: Mapping[str, float] | None,
     expected_cpus: Mapping[str, float] | None,
+    container_budget: float | None,
 ) -> Iterator[tuple[int, CheckResult]]:
-    def cost(invocation: Invocation) -> int:
-        expected = None if expected_cpus is None else expected_cpus.get(invocation.name)
-        return (
-            invocation.weight
-            if expected is None
-            else min(max(1, math.ceil(expected * invocation.weight)), jobs)
-        )
-
-    pending = sorted(
-        enumerate(with_soft_dependencies(list(invocations))),
-        key=partial(_start_rank, expected_seconds),
-    )
-    names = {each.name for _, each in pending}
-    for _, each in pending:
-        if missing := each.after - names:
-            raise ValueError(f"{each.name}: unplanned dependencies: {sorted(missing)}")
+    cost = partial(check_cost, jobs=jobs, expected_cpus=expected_cpus)
+    pending = _ordered(invocations, expected_seconds)
     completed: dict[str, bool] = {}
     if reap_created and runner is subprocess_runner:
         cleanup_started = time.perf_counter()
@@ -880,46 +999,37 @@ def _schedule(
     expected_ends: dict[Future[CheckResult], float | None] = {}
     start_order = 0
     while pending or running:
-        pending_count = len(pending)
-        occupied = sum(cost(item) for _, item in running.values())
-        held = frozenset().union(*(item.resources for _, item in running.values()))
-        holding = False
-        hold_until: float | None = None
         now = time.perf_counter()
-        for index, original in pending[:]:
-            invocation = original
-            if any(completed.get(name) is False for name in invocation.after):
-                pending.remove((index, original))
-                completed[invocation.name] = False
-                continue
-            if not invocation.after <= completed.keys():
-                continue
+        admission = _admit(
+            pending,
+            [
+                _Running(
+                    cost(item),
+                    item.container_cpus,
+                    item.resources,
+                    expected_ends[future],
+                )
+                for future, (_, item) in running.items()
+            ],
+            completed,
+            jobs=jobs,
+            cost=cost,
+            container_budget=container_budget,
+            expected_seconds=expected_seconds,
+            now=now,
+        )
+        for entry in admission.dropped:
+            pending.remove(entry)
+            completed[entry[1].name] = False
+        for entry in admission.starts:
+            pending.remove(entry)
+            index, invocation = entry
             seconds = (
                 None
                 if expected_seconds is None
                 else expected_seconds.get(invocation.name)
             )
             cost_slots = cost(invocation)
-            if running and occupied + cost_slots > jobs:
-                if expected_seconds is not None and not holding:
-                    holding = True
-                    hold_until = _slots_free_at(
-                        (
-                            (expected_ends[future], cost(item))
-                            for future, (_, item) in running.items()
-                        ),
-                        min(occupied + cost_slots - jobs, occupied),
-                    )
-                continue
-            if holding and (
-                hold_until is None or seconds is None or now + seconds > hold_until
-            ):
-                continue
-            if not held.isdisjoint(invocation.resources):
-                continue
-            pending.remove((index, original))
-            held |= invocation.resources
-            occupied += cost_slots
             if "pytest" in invocation.argv:
                 position = invocation.argv.index("pytest") + 1
                 invocation = replace(
@@ -959,7 +1069,7 @@ def _schedule(
             start_order += 1
         if not running:
             if pending:
-                if len(pending) < pending_count:
+                if admission.dropped:
                     continue
                 raise ValueError("check dependencies contain a cycle")
             break

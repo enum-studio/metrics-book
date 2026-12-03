@@ -3,7 +3,7 @@
  * query: `sql_text('COLUMNS', '^email$')` becomes DuckDB's `COLUMNS(...)`,
  * which reads a column no reference names. anfra 0.24.0 documents ten
  * (`sql_text`, `sql_number`, `sql_date`, `sql_datetime`, `sql_truefalse` and
- * the same five as `agg_*`), plus `ai_*` on Snowflake and Databricks. Every
+ * the same five as `agg_*`), plus `ai_*` where the warehouse has AI functions. Every
  * other AQL construct compiles to SQL anfra chooses from typed AQL.
  *
  * The match covers the raw text, string literals included, and any case: a

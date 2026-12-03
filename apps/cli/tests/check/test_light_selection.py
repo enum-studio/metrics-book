@@ -653,7 +653,8 @@ def test_end_to_end_runs_every_test_of_the_changed_area(core: Repository) -> Non
     core.write("stack/e2e/test_stack.py")
     core.write(
         "stack/e2e/e2e_selection.py",
-        "GROUP_SECONDS = {'main_duckdb': 845}\nOWN_CASE_MODULES = ()\n",
+        "GROUP_SECONDS = {'main_duckdb': 845}\nOWN_CASE_MODULES = ()\n"
+        "GROUP_STACKS = {'main_duckdb': None}\n",
     )
     core.write("apps/cli/src/metrics_book/checks/beside.py", "x = 2\n")
     core.commit("change")

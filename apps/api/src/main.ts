@@ -19,6 +19,7 @@ import { createNotificationDelivery } from "./services/notification-delivery.js"
 import { createDeliveryReconciliation } from "./services/delivery-reconciliation.js";
 import { createMyMetrics } from "./services/my-metrics.js";
 import { createGoalsService } from "./services/goals.js";
+import { createPageRead } from "./services/page-read.js";
 import { createMetricValuesService } from "./services/metric-values.js";
 import {
   createNotificationSettings,
@@ -589,6 +590,13 @@ const recents = createRecents({
   limiter,
 });
 const app = createApp({
+  pageRead: createPageRead({
+    pages: pageService,
+    catalog: catalogService,
+    queries,
+    datasets: catalog,
+    limiter,
+  }),
   goals: createGoalsService({
     pages,
     catalog: catalogService,

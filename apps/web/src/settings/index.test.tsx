@@ -3,6 +3,17 @@ import { act } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { chooseTheme, meQuery } from "../shell/theme";
 import { TODAY, close, openAt } from "../pages/test-open";
+import resourceMetadata from "../../../../stack/runner/src/metrics_book_runner/warehouses/resource_metadata.json";
+
+// The warehouse that budgets bytes, named by the runner's own metadata: only
+// warehouse code names warehouses (stack/tests/warehouse_names_security_test.py).
+const bytes = Object.entries(resourceMetadata.warehouses).find(
+  ([, metadata]) => metadata.unit === "bytes",
+);
+if (!bytes)
+  throw new Error("No warehouse in resource_metadata.json budgets bytes");
+const [name, bytesMetadata] = bytes;
+const bytesWarehouse = name as keyof typeof resourceMetadata.warehouses;
 
 vi.mock("../shell/nav", async (importOriginal) => ({
   ...(await importOriginal<typeof shellNavigation>()),
@@ -292,7 +303,7 @@ it("says what is true on each settings page, in amber when it needs action", asy
       configured: true,
       revision: "r1",
       unit: "bytes",
-      warehouse: "bigquery",
+      warehouse: bytesWarehouse,
       usage: { overall: 850, profiling: 0 },
       policy: {
         overall_daily_limit: 1000,
@@ -358,7 +369,7 @@ it("says what is true on each settings page, in amber when it needs action", asy
   expect(rows.Ops?.textContent).toBe("All 2 health checks pass.");
   expect(rows.Audit?.textContent).toBe("Latest event 12 min ago.");
   expect(rows.Warehouse?.textContent).toBe(
-    "BigQuery. 85% of today's budget used.",
+    `${bytesMetadata.name}. 85% of today's budget used.`,
   );
   expect(rows.Warehouse?.classList.contains("settings-destination-warn")).toBe(
     true,

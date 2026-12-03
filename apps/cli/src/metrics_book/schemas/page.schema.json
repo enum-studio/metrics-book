@@ -189,7 +189,7 @@
         "query_together": {
           "type": "boolean",
           "default": false,
-          "description": "Read scalar KPIs with the same dataset, date dimension and filters in one multi-measure query per period."
+          "description": "Kept for compatibility: a page with it stays valid. The page read merges scalar KPIs that share a dataset, date dimension and filters on its own, so a new page leaves it out."
         },
         "sparkline": {
           "type": "boolean"

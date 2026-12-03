@@ -504,7 +504,7 @@ def containers(
     finally:
         commands = []
         if created:
-            commands.append(["docker", "rm", "-f", *created])
+            commands.append(["docker", "rm", "--force", "--volumes", *created])
         if networks:
             commands.append(["docker", "network", "rm", *networks])
         cleanup_commands(commands, tree.parent)

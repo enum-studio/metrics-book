@@ -284,6 +284,60 @@ it("lists only the pages a person may view and drops an emptied group", async ()
   ]);
 });
 
+it("lists only the key numbers whose dataset the reader may describe, the demo's visitor included", async () => {
+  const built = build([]);
+  // One sales metric (orders) and one finance metric (margins, restricted).
+  const keyed: PageCatalog = {
+    ...catalog,
+    shell: { ...catalog.shell, home: { metrics: [metric, hiddenMetric] } },
+  };
+  const app = application(built.auth, real, keyed);
+  const keyNumbers = async (roles: string[]) =>
+    (await body(await get(app, "/shell", await signIn(built, roles)))).home;
+  expect(await keyNumbers(["viewer"])).toEqual({ metrics: [metric] });
+  // finance_viewer alone opens its own domain, not the open one.
+  expect(await keyNumbers(["finance_viewer"])).toEqual({
+    metrics: [hiddenMetric],
+  });
+  for (const roles of [["viewer", "finance_viewer"], ["admin"]])
+    expect(await keyNumbers(roles), roles.join(",")).toEqual({
+      metrics: [metric, hiddenMetric],
+    });
+  // The demo's visitor holds the roles access/anonymous.yml grants, and its
+  // schema allows viewer alone, so it sees exactly what viewer sees.
+  const anonymousRoles = z
+    .object({
+      properties: z.object({
+        roles: z.object({ items: z.object({ const: z.string() }) }),
+      }),
+    })
+    .parse(
+      JSON.parse(
+        readFileSync(
+          new URL("../access/schemas/anonymous.schema.json", import.meta.url),
+          "utf8",
+        ),
+      ),
+    ).properties.roles.items;
+  expect(anonymousRoles).toEqual({ const: "viewer" });
+  const visitor = await createPageService({
+    pages: keyed,
+    pool,
+    authorizer: real,
+    catalog: datasets,
+    catalogService: createCatalogService({
+      commit: "0000000000000000000000000000000000000000",
+      catalog: datasets,
+      pool,
+      authorizer: real,
+      audit,
+    }),
+    audit,
+  }).getShell(anonymousPrincipal({ version: 1, roles: ["viewer"] }, "browser"));
+  expect(visitor.home).toEqual({ metrics: [metric] });
+  expect(JSON.stringify(visitor)).not.toContain('"dataset":"margins"');
+});
+
 it("answers a hidden page, exact or by value, exactly like a missing one", async () => {
   const built = build([]);
   const app = application(built.auth);

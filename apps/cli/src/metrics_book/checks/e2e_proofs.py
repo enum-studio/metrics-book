@@ -9,6 +9,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import NotRequired, TypedDict
 
+from metrics_book.checks.containers import compose_cpus
 from metrics_book.checks.registry import Invocation, suite_invocation
 
 
@@ -20,6 +21,9 @@ def e2e_checks(
     checks = []
     expected = {}
     command = ("uv", "run", "--frozen", "pytest", "-q")
+    stacks = selection["GROUP_STACKS"]
+    if missing := selection["GROUP_SECONDS"].keys() - stacks.keys():
+        raise ValueError(f"e2e groups without GROUP_STACKS entries: {sorted(missing)}")
     for group, seconds in selection["GROUP_SECONDS"].items():
         name = f"e2e {group}"
         if group + ".py" in decisions and not decisions[group + ".py"]["ran"]:
@@ -45,6 +49,11 @@ def e2e_checks(
                 "MB_E2E_RUN_ID": run_id,
                 "MB_E2E_CHECK_GROUP": group,
             },
+            container_cpus=(
+                0.0
+                if stacks[group] is None
+                else compose_cpus(root / stacks[group][0], stacks[group][1])
+            ),
         )
         invocation = suite_invocation(invocation, budget)
         if seconds:

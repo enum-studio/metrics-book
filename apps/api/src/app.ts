@@ -30,6 +30,7 @@ import type { createNotificationSettings } from "./services/notification-setting
 import { myMetricsRoutes } from "./rest/my-metrics.js";
 import { goalsRoutes } from "./rest/goals.js";
 import type { GoalsService } from "./services/goals.js";
+import type { PageRead } from "./services/page-read.js";
 import type { MyMetrics } from "./services/my-metrics.js";
 import { notificationRoutes } from "./rest/notifications.js";
 import type {
@@ -50,7 +51,11 @@ import { demoRefusal } from "./http/anonymous-limits.js";
 import { deleteCookie, getCookie } from "hono/cookie";
 import { getCookies } from "better-auth/cookies";
 import { anonymousPrincipal } from "./access/anonymous.js";
-import { anonymousMayReach, isPageExportRequest } from "./access/anonymous.js";
+import {
+  anonymousMayReach,
+  isPageExportRequest,
+  isPageReadRequest,
+} from "./access/anonymous.js";
 import type { AccessManagement } from "./services/access-management.js";
 import type { TeamCuration } from "./services/team-curation.js";
 import { curationRoutes } from "./rest/curation.js";
@@ -157,7 +162,13 @@ import { reportRoutes } from "./rest/reports.js";
 import { reportPreviewRoutes } from "./rest/report-previews.js";
 import type { createReportPreviews } from "./services/report-previews.js";
 import { answer } from "./admin/routes.js";
-import { isScreenPath, NO_SPA, type Spa, spaRoutes } from "./spa/spa.js";
+import {
+  isAssetRequest,
+  isScreenPath,
+  NO_SPA,
+  type Spa,
+  spaRoutes,
+} from "./spa/spa.js";
 import type { CatalogService } from "./services/catalog.js";
 import type { createSearchService } from "./services/search.js";
 import type { createPageService } from "./services/pages.js";
@@ -222,6 +233,8 @@ export type AppDeps = {
   alertService?: Pick<ReturnType<typeof createAlertService>, "evaluate">;
   pageExports?: PageExports;
   pageService?: ReturnType<typeof createPageService>;
+  /** POST /api/v1/pages/{path}/read: a page's data, planned and streamed. */
+  pageRead?: PageRead;
   recordService?: RecordService;
   actionService?: ActionService;
   reportPreviews?: ReturnType<typeof createReportPreviews>;
@@ -427,10 +440,13 @@ export function createApp(
   const anonymous = deps.auth.anonymous;
   if (anonymous !== null)
     app.use(async (c, next) => {
-      // Static routes verify signed sessions themselves, including impersonation.
+      // Static routes verify signed sessions themselves, including
+      // impersonation. Any other cookie is no session, so its request is
+      // charged like every anonymous one.
       if (
         inStaticSessionLookup() &&
-        c.req.header("authorization") === undefined
+        c.req.header("authorization") === undefined &&
+        getCookie(c, sessionCookieName(deps.auth)) !== undefined
       )
         return next();
       c.res = await answer(c, async () => {
@@ -481,9 +497,11 @@ export function createApp(
           const limits = deps.auth.anonymousLimits;
           if (limits === null)
             throw new Error("Anonymous access needs its admission limits");
+          // The build's hashed files have their own allowance, so a rich
+          // page's assets leave the request allowance to screens and data.
           limits.take(
             failureBucket(clientAddress(c, (await deps.auth.$context).options)),
-            "requests",
+            isAssetRequest(c.req.method, c.req.path) ? "assets" : "requests",
           );
           if (!hasCredential && anonymousMayReach(c.req.method, c.req.path))
             c.set("principal", anonymousPrincipal(anonymous, "api"));
@@ -514,6 +532,7 @@ export function createApp(
       const query =
         c.req.path === "/api/v1/query" ||
         isPageExportRequest(c.req.method, c.req.path) ||
+        isPageReadRequest(c.req.method, c.req.path) ||
         /^\/api\/v1\/metrics\/[^/]+\/values$/.test(c.req.path) ||
         /^\/api\/v1\/metrics\/[^/]+\/[^/]+\/(?:bridge|drivers)$/.test(
           c.req.path,
@@ -969,7 +988,13 @@ export function createApp(
   if (deps.pageService !== undefined)
     app.route(
       "/api/v1",
-      pageRoutes(authenticate, resources.api, deps.pageService),
+      pageRoutes(
+        authenticate,
+        resources.api,
+        deps.pageService,
+        deps.pageRead,
+        deps.logger,
+      ),
     );
   if (deps.actionService !== undefined)
     app.route(

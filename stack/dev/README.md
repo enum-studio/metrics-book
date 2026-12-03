@@ -39,26 +39,39 @@ dependencies' venv in a layer of its own. The VM runs merge gates for
 several branches at once, so 50 GB keeps two or three branches' base layers
 warm without one evicting another. It still leaves over 100 GB of the 503 GB
 disk free beside the images. The cap applies when the container is next
-replaced.
+replaced. The same file rotates container logs at 10 MB, three files each,
+and labels the daemon `org.metrics-book.test-host=true`, which tells
+`mb dev clean` this daemon serves tests only.
 
 The cap cannot collect cache that an image still uses. With the containerd
 snapshotter, an image's layers count as build cache: on 1 December 2026, 46
-of the 72 GB of cache belonged to the 175 images the daemon held. `mb check`
-removes a checkout's older test images (the `metrics-book-test-*` tags
-labelled `org.metrics-book.test-checkout` with that checkout's path) but
-never another checkout's. Each commit here is its own clone, so when a clone
-is done, remove its images, then the cache older than three days:
+of the 72 GB of cache belonged to the 175 images the daemon held. So the
+images, containers, volumes and clones have to go too, and on 2 December
+2026 what test runs left had filled 87% of the 503 GB disk while the demo's
+own data was 0.4 GB. Nothing here needs a person to clean up:
 
-```bash
-docker exec metrics-book-test docker image prune --all --force --filter label=org.metrics-book.test-checkout=/srv/checkouts/$SHA
-```
+- Every container, network, volume and image the tests make carries
+  `org.metrics-book.test-checkout` with its checkout's path, and the
+  Python layer adds the run and its owner process
+  (`apps/cli/src/metrics_book/dev/test_resources.py`). The api's test stack
+  (`apps/api/test/compose.yml`) labels its services, network and volumes,
+  and names every volume, so no test leaves an anonymous one. A pytest
+  session removes its run's objects when it ends, also on failure and
+  interrupt, and `mb check` removes a checkout's older test images.
+- `mb dev clean` removes what a run could not: test objects older than six
+  hours that nothing uses, every object of a finished clone, the clone, and
+  build cache idle that long once the cache is over 50 GB. On this daemon it
+  also removes anonymous volumes nothing uses. It never touches an object
+  without the label, one labelled `docker-stack-reaper.keep`, a pulled base
+  image such as anfra's pins, or a running container whose owner and
+  checkout still exist. `--dry-run --json` lists each object, why and its
+  bytes.
+- The test container runs it every hour (`test-janitor.sh`, log in
+  `/var/log/mb-test-janitor.log`), and `test-vm.sh` runs it before a run
+  when less than 20% of the disk is free and after every run.
 
-```bash
-docker exec metrics-book-test docker builder prune --force --filter until=72h
-```
-
-Do not use `docker buildx prune --max-used-space` for this. When images hold
-more than the target, it deletes what it can and then never exits.
+Do not use `docker buildx prune --max-used-space`. When images hold more
+than the target, it deletes what it can and then never exits.
 
 On an amd64 host the test image emulates arm64. Its entrypoint registers
 qemu-aarch64 with binfmt_misc, which is kernel-wide, and refuses an existing
@@ -71,25 +84,127 @@ Inside it, as on any Linux engine, `host.docker.internal` resolves only in a
 container started with `--add-host host.docker.internal:host-gateway`, and
 then names the test container, where the tests listen.
 
-Build it from a checkout of `main`, and start it once:
+## Setting up a test VM
+
+A Linux VM needs Docker Engine and git, and a user with uid 1000 (the
+image's user) in the `docker` group. Then, once:
 
 ```bash
-docker build --file stack/dev/test.Dockerfile --tag metrics-book-test .
+sudo install -d -o 1000 -g 1000 /srv/checkouts /srv/mb.git
 ```
+
+```bash
+git clone --mirror https://github.com/enum-studio/metrics-book.git /srv/mb.git
+```
+
+```bash
+git clone /srv/mb.git /srv/checkouts/main && /srv/checkouts/main/stack/dev/test-vm.sh install
+```
+
+`/srv/mb.git` is where commits are cloned from; each run fetches it first.
+`/srv/checkouts/main` is the checkout the scripts run from, and the
+container runs `mb dev clean` from its environment, so it lives under the
+mounted folder. To take a newer `main`, pull it and run `install` again,
+which also rebuilds the image after a pin changed. `install` refuses while a
+run holds its lock. It builds the image and starts the container with:
 
 ```bash
 docker run --detach --init --privileged --restart unless-stopped \
   --cgroupns=private \
   --ulimit core=1:1 \
+  --log-opt max-size=10m --log-opt max-file=3 \
   --name metrics-book-test \
+  --env MB_TEST_TOOLS=/srv/checkouts/main \
+  --env MB_TEST_CHECKOUTS=/srv/checkouts \
   --volume metrics-book-test-docker:/var/lib/docker \
   --volume metrics-book-test-cache:/home/vscode/.cache \
   --volume /srv/checkouts:/srv/checkouts \
   metrics-book-test
 ```
 
-`/srv/checkouts` holds one clone per commit, owned by uid 1000, the image's
-user. A clone, not a worktree: a worktree's `.git` points outside the mount.
+`/srv/checkouts` holds one clone per commit, owned by uid 1000. A clone, not
+a worktree: a worktree's `.git` points outside the mount.
+
+A stack can run on the container's own daemon beside the tests, as the
+public demo does. Replacing the container keeps it: the inner daemon's images,
+containers and volumes live on the `metrics-book-test-docker` volume, which
+the new container mounts again. Before it stops anything, `install` refuses
+when the container, running or stopped, keeps its data elsewhere, since
+replacing it would lose every inner image, container and volume. It also
+refuses when an inner container that is not a test object bind-mounts a path
+outside `/var/lib/docker`, `/home/vscode/.cache` and the checkouts folder:
+such a path, for example a stack's `./cerbos/config.yaml`, `./postgres/init`
+or a `BACKUP_PATH`, lives in the old container's own file system, `docker rm`
+deletes it, and the stack would not come back. Move it under the checkouts
+folder first. Device files such as `/dev/null`, which `stack/compose.yml`
+binds for a key file that is not set, are fine; `/dev/shm` and `/dev/mqueue`
+are not.
+
+A stopped container cannot be looked inside, so `install` cannot check its
+stacks' bind mounts or addresses. It refuses one: start it with
+`docker start metrics-book-test` and run `install` again, or replace it
+unchecked with `install --yes`.
+
+Replacing the container takes such a stack down for about a minute. When one
+runs (an inner container with no test label, or one labelled
+`docker-stack-reaper.keep=true`), `install` names it and stops nothing;
+`install --yes` accepts the outage. It builds the image first and checks the
+run locks again, since a run may have started during the build. Then it stops
+the inner daemon as a host shutdown would, so every inner container gets
+SIGTERM and Postgres shuts down cleanly, waiting up to two minutes for it. It
+counts the daemon as stopped only when `pgrep` finds none; any other answer,
+such as a failed `docker exec`, stops `install` before it replaces anything.
+If the daemon does not stop, the inner stacks may already be down:
+`docker restart --time 60 metrics-book-test` starts the daemon again, and with
+it every container set to restart. Otherwise `install` stops the container
+with a 60 second grace and starts the new one, whose
+daemon starts again each container with the restart policy `always` or
+`unless-stopped`, as every service in `stack/compose.yml` has. `install`
+waits up to three minutes until each of those runs again, names them, and
+fails naming any that did not. A container without such a policy stays
+stopped, and `install` names it first.
+
+Something on the host may reach an inner stack through the container's
+address on Docker's bridge, as the demo's proxy does. A new container usually
+gets the same address, but not always, and `install` cannot keep it: it only
+detects a move. It reads the address before it stops anything, refuses when
+there is none, compares it right after the new container starts, and fails
+naming both when it moved, before waiting for the inner stacks: point the
+proxy at the new address. It also names the inner containers that publish
+ports on the old address, as the demo's proxies do: they cannot start until
+their stack publishes on the new one.
+
+The cleanup never touches such a stack: its objects carry no test label, and
+a clone a running container bind-mounts is never removed.
+
+### Once, on a VM set up before the test labels
+
+Test objects made before the labels carry none, so `mb dev clean` never
+removes them:
+
+- the api's Compose projects `mb_api_test_*`, whose fixed subnets make later
+  stacks fail with "Pool overlaps with other one on this address space";
+- the api fixtures: warm anfra, Cerbos and VictoriaMetrics carry only
+  `metrics-book.api-run`, and anfra's seed container and the connection
+  recovery test's container and network carry nothing;
+- the Python test layer's stacks: `mb_e2e_*`, `mb_runner_test_*`, the preview
+  stacks `preview_<32 hex>_gw*`, `mb_p12_*` and `mb-<commit>-gw<n>-*`.
+
+Remove them once:
+
+```bash
+/srv/checkouts/main/stack/dev/test-vm.sh migrate
+```
+
+A run on the older scripts takes no lock and makes the same names, so
+`migrate` removes only objects created more than six hours ago, and an
+`mb_api_test_*` project only when its newest container is. It downs each such
+project with its volumes, removes such containers with their anonymous
+volumes, and removes such unused volumes and networks. It touches nothing
+labelled, nothing labelled `docker-stack-reaper.keep=true` and nothing else,
+and stops at the first listing that fails. Creation times are compared in UTC,
+whatever offset Docker prints them with. Objects
+younger than six hours stay for a later `migrate`.
 
 The private cgroup namespace keeps controller setup inside the test container.
 On cgroup v2, the entrypoint refuses to move processes or enable controllers
@@ -102,20 +217,44 @@ nested test containers to the same limit. An explicit limit on an inner
 container overrides that default, so hard-zero refusal tests still reach the
 production guard. Recreate the outer container to apply its launch flags.
 
-```bash
-git clone --quiet /srv/mb.git /srv/checkouts/$SHA && git -C /srv/checkouts/$SHA checkout --quiet --detach $SHA
-```
+## Running a proof or a full run
 
-A full run, with its JSON written beside the clone:
+A full run of one commit:
 
 ```bash
-docker exec --workdir /srv/checkouts/$SHA metrics-book-test bash -c 'stack/dev/setup.sh && uv run mb check --all --e2e --json > /srv/checkouts/$SHA.check.json'
+/srv/checkouts/main/stack/dev/test-vm.sh full $SHA
 ```
 
 One test file:
 
 ```bash
-docker exec --workdir /srv/checkouts/$SHA metrics-book-test bash -c 'stack/dev/setup.sh > /dev/null && uv run pytest stack/e2e/demo_flood_test.py'
+/srv/checkouts/main/stack/dev/test-vm.sh proof $SHA -- uv run pytest stack/e2e/demo_flood_test.py
+```
+
+Each clones the commit to `/srv/checkouts/$SHA` with `main` and no other
+ref, since `/srv/mb.git` may hold history `gitleaks_history` must not scan.
+It runs `setup.sh` and the command in the container, and exits with the command's exit code. Ctrl-C
+stops the run in the container too. Two runs of one commit do not overlap:
+the second refuses while `/srv/checkouts/$SHA.lock` is held. The results
+stay in `/srv/checkouts/results/$SHA/<kind>-<time>/`:
+
+- `summary.txt` and `summary.json`: the exit code, the duration, and the
+  free disk before and after;
+- `log.txt`: the run's output, and for a full run `check.json`, the
+  `mb check --json` document;
+- `clean-before.json` and `clean-after.json`: what `mb dev clean` removed.
+
+When the run ends, however it ends, the clone goes with every Docker object
+labelled with it. A clone is finished once its results are written and no
+run holds its lock. A clone with no results, from a run a reboot cut off,
+goes once it has been untouched for six hours, and one from before these
+scripts goes once its `/srv/checkouts/$SHA.check.json` is that old. So the
+clones folder belongs to the scripts: keep a clone you want to look at
+elsewhere. To see what a clean would remove
+now, or to run one by hand:
+
+```bash
+/srv/checkouts/main/stack/dev/test-vm.sh clean --dry-run --json
 ```
 
 `setup.sh` in the clone installs only the dependencies and the browsers; the
@@ -126,6 +265,5 @@ from its own CDN without a checksum of its own; that is enough for a
 test-only Chromium that opens test pages. The runner image, which renders
 real reports, pins its Chromium archive by SHA-256 instead
 (`stack/runner/Dockerfile`). Tool versions are pinned in `setup.sh` and
-the package manifests named above. After updating a pin, rebuild and replace
-the container (`docker rm --force metrics-book-test` and the `docker run`
-above); the volumes keep the image cache and the uv and pnpm caches.
+the package manifests named above. After updating a pin, run `test-vm.sh
+install` again; the volumes keep the image cache and the uv and pnpm caches.

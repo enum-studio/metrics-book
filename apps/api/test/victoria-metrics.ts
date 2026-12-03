@@ -7,7 +7,11 @@ import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
 import { z } from "zod";
-import { checkoutName, RUN_LABEL } from "./anfra-fixture.js";
+import {
+  checkoutName,
+  RUN_LABEL,
+  testLabelArguments,
+} from "./anfra-fixture.js";
 
 const CHECKOUT = fileURLToPath(new URL("../../../", import.meta.url));
 
@@ -85,7 +89,7 @@ export async function startVictoriaMetrics(
     ...options.environment,
   };
   const close = () => {
-    docker(["rm", "--force", name]);
+    docker(["rm", "--force", "--volumes", name]);
   };
   try {
     docker([
@@ -93,6 +97,7 @@ export async function startVictoriaMetrics(
       "--detach",
       "--name",
       name,
+      ...testLabelArguments(),
       ...(runId ? ["--label", `${RUN_LABEL}=${runId}`] : []),
       "--read-only",
       "--user=65534:65534",

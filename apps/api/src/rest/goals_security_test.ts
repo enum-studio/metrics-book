@@ -2007,14 +2007,17 @@ it("charges one query token per goals read, however many queries it runs", async
     const { goals, reads } = application(scoped, NOW, undefined, dayLimit(60));
     const caller = DENMARK();
     await goals(caller, { year: 2026 });
+    const ran = reads.length;
     await goals(caller, { year: 2026 });
-    // Each read still decided and audited every query it ran.
+    // Each read still decided and audited every query it asked, the second
+    // read's too, though kept answers spared anfra running them again.
     const decided = await migrator.query<{ count: string }>(
       "select count(*)::text as count from audit_event where principal_id=$1 and action='query' and status='decided'",
       [caller.id],
     );
-    expect(Number(decided.rows[0]?.count)).toBe(reads.length);
-    expect(reads.length).toBeGreaterThan(2);
+    expect(Number(decided.rows[0]?.count)).toBe(2 * ran);
+    expect(ran).toBeGreaterThan(2);
+    expect(reads.length).toBe(ran);
     expect(await counted(caller.id)).toBe(2);
   });
 }, 60_000);
@@ -2038,7 +2041,7 @@ it("refuses the 61st goals read of a window with 429 and the audit row a refusal
   ]);
 }, 180_000);
 
-it("lets only the goals service hold a prepaid receipt, and honours no forged one", async () => {
+it("lets only the goals and page read services hold a prepaid receipt, and honours no forged one", async () => {
   const { execFileSync } = await import("node:child_process");
   const files = execFileSync(
     "grep",
@@ -2054,6 +2057,7 @@ it("lets only the goals service hold a prepaid receipt, and honours no forged on
     .filter((file) => file !== "" && !/_test\.ts$|\.test\.ts$/.test(file));
   expect(files.sort()).toEqual([
     "src/services/goals.ts",
+    "src/services/page-read.ts",
     "src/services/query.ts",
   ]);
   const { queries } = application(

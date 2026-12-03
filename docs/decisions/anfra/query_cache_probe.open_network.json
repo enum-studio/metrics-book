@@ -1,0 +1,421 @@
+{
+ "anfra_image": "ghcr.io/holistics/anfra:0.24.0@sha256:3069516e661de41df1a0f8a60bfbd71304e93e6ad5b3edbe4f9baf93dc3e8f41",
+ "measured_at": "2026-12-02",
+ "seconds": 17,
+ "answers": {
+  "without_writable_duckdb_home": {
+   "statuses": [
+    200,
+    500
+   ],
+   "errors": [
+    "{\"time\":\"2026-12-02T17:31:47.1839705Z\",\"level\":\"ERROR\",\"msg\":\"request failed\",\"scope\":\"Server\",\"type\":\"GenericError\",\"error\":\"access cache engine: connect to cache engine: IO Error: Failed to create directory \\\"/home/anfra/.duckdb\\\": Read-only file system\",\"trace_id\":\"ea8a928245ce3078da1648d2453769a7\"}"
+   ]
+  },
+  "status_with_cache_on": {
+   "cache": {
+    "query": {
+     "state": "ready",
+     "store": "/home/anfra/.anfra/repos/project-b7c7df67/cache/query/store.sqlite"
+    }
+   }
+  },
+  "files_before_a_query": {
+   "files": [
+    "0 /tmp/anfra-1241415017/canal-query.sock",
+    "0 /tmp/anfra-2757764544/anfra-node.sock",
+    "32768 /home/anfra/.anfra/repos/project-b7c7df67/cache/query/store.sqlite-shm",
+    "3291 /home/anfra/.anfra/repos/project-b7c7df67/logs/anfra.log",
+    "396 /home/anfra/.anfra/repos/project-b7c7df67/runtime/serve.json",
+    "4096 /home/anfra/.anfra/repos/project-b7c7df67/cache/query/store.sqlite",
+    "45352 /home/anfra/.anfra/repos/project-b7c7df67/cache/query/store.sqlite-wal"
+   ],
+   "processes": [
+    "/home/anfra/.anfra/sidecars/anfra-canal-6042fda89fd421f0 query",
+    "/home/anfra/.anfra/sidecars/anfra-node-2311b742a8522f79 --socket=/tmp/anfra-2757764544/anfra-node.sock",
+    "/sbin/docker-init --",
+    "/usr/bin/tini --",
+    "anfra serve",
+    "sh -c"
+   ]
+  },
+  "repeat_is_a_hit": {
+   "passed": true,
+   "gate": true,
+   "first": {
+    "key": "k1:48ae861bc4ea0d718dfc786db3a28736a59a0509aa73fd9a6ee4b1a02cf282c4",
+    "hit": false,
+    "cached_at": "2026-12-02T17:31:48.552Z",
+    "expires_at": "2026-12-02T18:31:48.552Z"
+   },
+   "second": {
+    "key": "k1:48ae861bc4ea0d718dfc786db3a28736a59a0509aa73fd9a6ee4b1a02cf282c4",
+    "hit": true,
+    "cached_at": "2026-12-02T17:31:48.552Z",
+    "expires_at": "2026-12-02T18:31:48.552Z"
+   },
+   "answer_keys": [
+    "aql",
+    "cache",
+    "columns",
+    "has_more",
+    "input",
+    "result",
+    "sql",
+    "timings"
+   ]
+  },
+  "hit_saves_time": {
+   "passed": true,
+   "gate": true,
+   "timings": {
+    "aql_daily_uncached": {
+     "median_ms": {
+      "compiling_query": 14,
+      "connecting_to_dw": 0,
+      "end_ms": 20,
+      "executing_query": 3,
+      "fetching_query_result": 3
+     },
+     "hits": 0,
+     "of": 15
+    },
+    "aql_daily_hit": {
+     "median_ms": {
+      "compiling_query": 12,
+      "connecting_to_dw": 0,
+      "end_ms": 15,
+      "executing_query": 1,
+      "fetching_query_result": 2
+     },
+     "hits": 15,
+     "of": 15
+    },
+    "sql_all_orders_uncached": {
+     "median_ms": {
+      "connecting_to_dw": 0,
+      "end_ms": 61,
+      "executing_query": 15,
+      "fetching_query_result": 44
+     },
+     "hits": 0,
+     "of": 15
+    },
+    "sql_all_orders_hit": {
+     "median_ms": {
+      "connecting_to_dw": 0,
+      "end_ms": 17,
+      "executing_query": 2,
+      "fetching_query_result": 15
+     },
+     "hits": 15,
+     "of": 15
+    }
+   }
+  },
+  "where_it_writes": {
+   "repo_id": "project-b7c7df67",
+   "files": [
+    "0 /tmp/anfra-1241415017/canal-query.sock",
+    "0 /tmp/anfra-2757764544/anfra-node.sock",
+    "0 /tmp/anfra-2981530022/canal-lake.sock",
+    "101261 /home/anfra/.anfra/repos/project-b7c7df67/cache/query/lake/2.parquet",
+    "135992 /home/anfra/.anfra/repos/project-b7c7df67/cache/query/store.sqlite-wal",
+    "156 /home/anfra/.duckdb/extensions/v1.5.6/linux_arm64/icu.duckdb_extension.info",
+    "159 /home/anfra/.duckdb/extensions/v1.5.6/linux_arm64/json.duckdb_extension.info",
+    "175818 /home/anfra/.anfra/repos/project-b7c7df67/cache/compile-cache/content-v2/sha512/cf/9b/a571ae1f8219112328310e9ac2bc2bdd9e9aa409b4bb229b4625db86f0833a9510bc4631385afa52e68ddc3e76e8d7677d0af3b515c00111340556d7125a",
+    "19681918 /home/anfra/.duckdb/extensions/v1.5.6/linux_arm64/icu.duckdb_extension",
+    "20437 /home/anfra/.anfra/repos/project-b7c7df67/cache/query/lake/1.parquet",
+    "29784254 /home/anfra/.duckdb/extensions/v1.5.6/linux_arm64/json.duckdb_extension",
+    "32768 /home/anfra/.anfra/repos/project-b7c7df67/cache/query/store.sqlite-shm",
+    "36855 /home/anfra/.anfra/repos/project-b7c7df67/logs/anfra.log",
+    "396 /home/anfra/.anfra/repos/project-b7c7df67/runtime/serve.json",
+    "4096 /home/anfra/.anfra/repos/project-b7c7df67/cache/query/store.sqlite",
+    "450 /home/anfra/.anfra/repos/project-b7c7df67/cache/compile-cache/index-v5/4e/77/f9f72a4bb7c92c95c99971e447683cee454b6ea1a9e513d5f8262460a4f7"
+   ],
+   "processes": [
+    "/home/anfra/.anfra/sidecars/anfra-canal-6042fda89fd421f0 lake",
+    "/home/anfra/.anfra/sidecars/anfra-canal-6042fda89fd421f0 query",
+    "/home/anfra/.anfra/sidecars/anfra-node-2311b742a8522f79 --socket=/tmp/anfra-2757764544/anfra-node.sock",
+    "/sbin/docker-init --",
+    "/usr/bin/tini --",
+    "anfra serve",
+    "sh -c"
+   ],
+   "mounts": [
+    "tmpfs /dev tmpfs rw,nosuid,size=65536k,mode=755 0 0",
+    "shm /dev/shm tmpfs rw,nosuid,nodev,noexec,relatime,size=65536k 0 0",
+    "tmpfs /tmp tmpfs rw,nosuid,nodev,noexec,relatime,size=65536k 0 0",
+    "tmpfs /home/anfra/.anfra tmpfs rw,nosuid,nodev,relatime,size=524288k,mode=700,uid=1000,gid=1000 0 0",
+    "tmpfs /home/anfra/.duckdb tmpfs rw,nosuid,nodev,noexec,relatime,size=65536k,mode=700,uid=1000,gid=1000 0 0",
+    "tmpfs /home/anfra/.anfra/repos tmpfs rw,nosuid,nodev,noexec,relatime,size=262144k,mode=700,uid=1000,gid=1000 0 0",
+    "tmpfs /proc/interrupts tmpfs rw,nosuid,size=65536k,mode=755 0 0",
+    "tmpfs /proc/kcore tmpfs rw,nosuid,size=65536k,mode=755 0 0",
+    "tmpfs /proc/keys tmpfs rw,nosuid,size=65536k,mode=755 0 0",
+    "tmpfs /proc/scsi tmpfs ro,relatime,size=4k,nr_inodes=1 0 0",
+    "tmpfs /proc/timer_list tmpfs rw,nosuid,size=65536k,mode=755 0 0",
+    "tmpfs /sys/firmware tmpfs ro,relatime,size=4k,nr_inodes=1 0 0"
+   ],
+   "writable_elsewhere": [
+    "/etc/resolv.conf",
+    "/etc/hosts"
+   ]
+  },
+  "writes_only_in_its_folder": {
+   "passed": false,
+   "gate": true,
+   "cache_dir": "/home/anfra/.anfra/repos/project-b7c7df67/cache/query",
+   "outside": [
+    "156 /home/anfra/.duckdb/extensions/v1.5.6/linux_arm64/icu.duckdb_extension.info",
+    "159 /home/anfra/.duckdb/extensions/v1.5.6/linux_arm64/json.duckdb_extension.info",
+    "19681918 /home/anfra/.duckdb/extensions/v1.5.6/linux_arm64/icu.duckdb_extension",
+    "29784254 /home/anfra/.duckdb/extensions/v1.5.6/linux_arm64/json.duckdb_extension"
+   ]
+  },
+  "bound_refuses_entry_from_before_switch": {
+   "passed": true,
+   "gate": true,
+   "before": [
+    "11664790.6085",
+    false,
+    "2026-12-02T17:31:52.092Z"
+   ],
+   "before_again": [
+    "11664790.6085",
+    true,
+    "2026-12-02T17:31:52.092Z"
+   ],
+   "switched_at": "2026-12-02T17:31:52.414838Z",
+   "bounded": [
+    "23329581.2170",
+    false,
+    "2026-12-02T17:31:52.443Z"
+   ],
+   "bounded_again": [
+    "23329581.2170",
+    true,
+    "2026-12-02T17:31:52.443Z"
+   ],
+   "uncached": [
+    "23329581.2170",
+    null,
+    null
+   ]
+  },
+  "without_a_bound_the_old_entry_serves": {
+   "unbounded": [
+    "11664790.6085",
+    true,
+    "2026-12-02T17:31:52.092Z"
+   ],
+   "stale": true
+  },
+  "bound_compares_write_start": {
+   "cached_at": "2026-12-02T17:31:52.443Z",
+   "switched_at": "2026-12-02T17:31:52.414838Z",
+   "bound_at_cached_at": [
+    "23329581.2170",
+    true,
+    "2026-12-02T17:31:52.443Z"
+   ],
+   "bound_a_millisecond_later": [
+    "23329581.2170",
+    false,
+    "2026-12-02T17:31:52.488Z"
+   ]
+  },
+  "full_tmpfs_answers_uncached": {
+   "passed": true,
+   "gate": true,
+   "fill": [
+    {
+     "status": 200,
+     "used_kib": [
+      "236",
+      "3860"
+     ],
+     "cache": {
+      "key": "k1:a0166a8b0266a7dae791c90ac31e7d6dc93c474649312b7cecd73245dc85aebe",
+      "hit": false,
+      "cached_at": "2026-12-02T17:31:53.481Z",
+      "expires_at": "2026-12-02T18:31:53.481Z"
+     }
+    },
+    {
+     "status": 200,
+     "used_kib": [
+      "384",
+      "3712"
+     ],
+     "cache": {
+      "key": "k1:a364a2b5f861c0e332738e16a40c40d470c75d35b459c402ef29fce1d4fcce40",
+      "hit": false,
+      "cached_at": "2026-12-02T17:31:53.639Z",
+      "expires_at": "2026-12-02T18:31:53.639Z"
+     }
+    },
+    {
+     "status": 200,
+     "used_kib": [
+      "528",
+      "3568"
+     ],
+     "cache": {
+      "key": "k1:50785c017d54a483bc9026842a1dc896c82952fd33c1c3514946d7bda2db2c8e",
+      "hit": false,
+      "cached_at": "2026-12-02T17:31:53.773Z",
+      "expires_at": "2026-12-02T18:31:53.773Z"
+     }
+    },
+    {
+     "status": 200,
+     "used_kib": [
+      "672",
+      "3424"
+     ],
+     "cache": {
+      "key": "k1:8dfd53ef4d870f74f8083cd5a0730975f09a301111d60e3b9a8d53368ad9aa0f",
+      "hit": false,
+      "cached_at": "2026-12-02T17:31:53.911Z",
+      "expires_at": "2026-12-02T18:31:53.911Z"
+     }
+    },
+    {
+     "status": 200,
+     "used_kib": [
+      "816",
+      "3280"
+     ],
+     "cache": {
+      "key": "k1:9ff4015dbbfccb830eb45b088c73858f62cf5a4e41e173454f0eb3539c134b97",
+      "hit": false,
+      "cached_at": "2026-12-02T17:31:54.047Z",
+      "expires_at": "2026-12-02T18:31:54.047Z"
+     }
+    },
+    {
+     "status": 200,
+     "used_kib": [
+      "972",
+      "3124"
+     ],
+     "cache": {
+      "key": "k1:b03b9f07fa74e859bbb046cd56de1ff9f8738700540bfcec59d67e86470c98cd",
+      "hit": false,
+      "cached_at": "2026-12-02T17:31:54.193Z",
+      "expires_at": "2026-12-02T18:31:54.193Z"
+     }
+    },
+    {
+     "status": 200,
+     "used_kib": [
+      "1116",
+      "2980"
+     ],
+     "cache": {
+      "key": "k1:3db614efc67b760c6835c9ebdb297bf7f42479a11590d5f72e6912b2beab7a5b",
+      "hit": false,
+      "cached_at": "2026-12-02T17:31:54.323Z",
+      "expires_at": "2026-12-02T18:31:54.323Z"
+     }
+    },
+    {
+     "status": 200,
+     "used_kib": [
+      "1260",
+      "2836"
+     ],
+     "cache": {
+      "key": "k1:91818d2c489ea9f34e84765b2ed6415810e24ba0b34279f4cd07c0c487f10210",
+      "hit": false,
+      "cached_at": "2026-12-02T17:31:54.449Z",
+      "expires_at": "2026-12-02T18:31:54.449Z"
+     }
+    },
+    {
+     "status": 200,
+     "used_kib": [
+      "1404",
+      "2692"
+     ],
+     "cache": {
+      "key": "k1:e1b77b8467b3f87a702fd49986da9862d151c80071e5e62b276f0814e85413a9",
+      "hit": false,
+      "cached_at": "2026-12-02T17:31:54.57Z",
+      "expires_at": "2026-12-02T18:31:54.57Z"
+     }
+    },
+    {
+     "status": 200,
+     "used_kib": [
+      "1548",
+      "2548"
+     ],
+     "cache": {
+      "key": "k1:565d6d715f4c632bd5fbe8abb87b52feb5b3e67e479f6cf416f1f87459240862",
+      "hit": false,
+      "cached_at": "2026-12-02T17:31:54.685Z",
+      "expires_at": "2026-12-02T18:31:54.685Z"
+     }
+    },
+    {
+     "status": 200,
+     "used_kib": [
+      "1704",
+      "2392"
+     ],
+     "cache": {
+      "key": "k1:014d8f008deabbd53e34330fbd4970adab1fbf5020ccce1a254d04aa5b9497dd",
+      "hit": false,
+      "cached_at": "2026-12-02T17:31:54.81Z",
+      "expires_at": "2026-12-02T18:31:54.81Z"
+     }
+    },
+    {
+     "status": 200,
+     "used_kib": [
+      "1848",
+      "2248"
+     ],
+     "cache": {
+      "key": "k1:558d2026d8c3afa1c4839fd340c5e8d48b96302e04f70c208c9e5b86833368cb",
+      "hit": false,
+      "cached_at": "2026-12-02T17:31:54.94Z",
+      "expires_at": "2026-12-02T18:31:54.94Z"
+     }
+    }
+   ],
+   "healthy_after": {
+    "state": "healthy",
+    "url": "http://[::]:7878",
+    "instance_id": "a8bea91b33925f6a",
+    "version": "0.24.0",
+    "sidecars": {
+     "node": "ok",
+     "canal-query": "ok"
+    }
+   },
+   "repeat_after": {
+    "key": "k1:a0166a8b0266a7dae791c90ac31e7d6dc93c474649312b7cecd73245dc85aebe",
+    "hit": true,
+    "cached_at": "2026-12-02T17:31:53.481Z",
+    "expires_at": "2026-12-02T18:31:53.481Z"
+   },
+   "log_tail": []
+  },
+  "nested_cache_tmpfs": {
+   "started": false,
+   "error": "docker port mb-anfra-query--296b2745-qcache-anfra-nested: no public port '7878/tcp' published for mb-anfra-query--296b2745-qcache-anfra-nested",
+   "log_tail": [
+    "Zombie processes will not be re-parented to Tini, so zombie reaping won't work.",
+    "To fix the problem, use the -s option or set the environment variable TINI_SUBREAPER to register Tini as a child subreaper, or run Tini as PID 1.",
+    "---",
+    "error:",
+    "  code: internal_server_error",
+    "  scope: server",
+    "  message: 'set up the repo''s log in anfra''s folder (ANFRA_HOME): mkdir /home/anfra/.anfra/repos/project-b7c7df67/logs: permission denied'",
+    "  request_id: \"\""
+   ]
+  }
+ }
+}

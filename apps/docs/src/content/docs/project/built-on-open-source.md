@@ -5,6 +5,8 @@ description: The open-source projects Metrics Book runs on, what each does here,
 
 Metrics Book is built on other people's open-source work, and we want everyone to know whose. Each project below does one job in the stack. Here is what it does, why we chose it, and its licence, read from its own repository on 27 October 2026. If Metrics Book is useful to you, support these projects too.
 
+[Why these tools](/docs/project/why-these-tools/) compares each part of the data stack with its main open-source alternatives, and says why we chose ours.
+
 ## The data stack
 
 ### dlt, by dltHub

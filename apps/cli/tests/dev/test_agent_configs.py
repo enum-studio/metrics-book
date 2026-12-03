@@ -607,11 +607,18 @@ def test_the_test_image_pins_both_core_limits_to_one_byte(repo_root: Path) -> No
 
 
 def test_the_test_image_caps_buildkit_cache_at_50_gb(repo_root: Path) -> None:
-    """Without a cap, Docker 29 keeps build cache until the disk is 90% full."""
+    """Without a cap, Docker 29 keeps build cache until the disk is 90% full.
+    Logs rotate, and the label marks a daemon that serves only tests, where
+    mb dev clean may remove anonymous volumes."""
     daemon = load_json(repo_root / "stack/dev/test-daemon.json")
     assert daemon == {
-        "builder": {"gc": {"enabled": True, "defaultMaxUsedSpace": "50GB"}}
+        "builder": {"gc": {"enabled": True, "defaultMaxUsedSpace": "50GB"}},
+        "log-driver": "json-file",
+        "log-opts": {"max-size": "10m", "max-file": "3"},
+        "labels": ["org.metrics-book.test-host=true"],
     }
+    setup = (repo_root / "stack/dev/setup.sh").read_text()
+    assert 'node - stack/dev/test-daemon.json "$daemon_json"' in setup
     dockerfile = (repo_root / "stack/dev/test.Dockerfile").read_text()
     assert (
         "COPY --chmod=0644 stack/dev/test-daemon.json /etc/docker/daemon.json\n"
@@ -624,6 +631,43 @@ def test_the_test_image_caps_buildkit_cache_at_50_gb(repo_root: Path) -> None:
     command = shlex.split(start)
     option = command.index("--config-file")
     assert command[option + 1] == "/etc/docker/daemon.json"
+
+
+def test_setup_adds_to_an_existing_daemon_json_without_dropping_settings(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    """A devcontainer's daemon.json may hold labels, builder or log settings
+    of its own: setup.sh adds the test host's and keeps the rest."""
+    setup = (repo_root / "stack/dev/setup.sh").read_text()
+    script = re.search(r"<< 'EOF'\n(const \{ existsSync.*?)\nEOF\n", setup, re.S)
+    assert script, "setup.sh no longer merges daemon.json with node"
+    current = tmp_path / "daemon.json"
+    current.write_text(
+        json.dumps(
+            {
+                "labels": ["team=data"],
+                "builder": {"gc": {"enabled": False, "policy": []}},
+                "log-opts": {"max-size": "5m", "compress": "true"},
+                "dns": ["192.0.2.1"],
+            }
+        )
+    )
+    merged = subprocess.run(
+        ["node", "-", str(repo_root / "stack/dev/test-daemon.json"), str(current)],
+        input=script.group(1),
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert json.loads(merged.stdout) == {
+        "labels": ["team=data", "org.metrics-book.test-host=true"],
+        "builder": {
+            "gc": {"enabled": True, "policy": [], "defaultMaxUsedSpace": "50GB"}
+        },
+        "log-driver": "json-file",
+        "log-opts": {"max-size": "10m", "max-file": "3", "compress": "true"},
+        "dns": ["192.0.2.1"],
+    }
 
 
 def test_the_devcontainer_has_docker_in_docker_node_24_and_python_3_13(
@@ -762,3 +806,42 @@ def test_dev_secret_denials_leave_semantic_builds_available(repo_root: Path) -> 
     assert (ASSETS / "agent_configs/cursor_ignore").read_text() == (
         repo_root / ".cursorignore"
     ).read_text()
+
+
+def test_test_vm_install_starts_the_container_the_readme_shows(
+    repo_root: Path,
+) -> None:
+    """The README documents the launch; test-vm.sh install is what runs it."""
+    readme = (repo_root / "stack/dev/README.md").read_text()
+    documented = next(block for block in readme.split("```") if "docker run " in block)
+    script = (repo_root / "stack/dev/test-vm.sh").read_text()
+    launched = script[script.index("  docker run ") :].split(
+        '"$container" > /dev/null'
+    )[0]
+
+    def options(command: str) -> list[str]:
+        words = shlex.split(command.replace("\\\n", " "))
+        return [word.split("=")[0] for word in words if word.startswith("--")]
+
+    assert options(launched) == options(documented)
+    assert "MB_TEST_TOOLS" in launched and "MB_TEST_CHECKOUTS" in launched
+
+
+def test_the_test_container_cleans_every_hour_beside_dockerd(repo_root: Path) -> None:
+    entrypoint = (repo_root / "stack/dev/test-entrypoint.sh").read_text()
+    assert "setsid /usr/local/bin/mb-test-janitor " in entrypoint
+    # sudo resets the environment, so the folders cross it as arguments.
+    assert (
+        'sudo --non-interactive "$0" --start-daemon "${MB_TEST_TOOLS:-}" '
+        '"${MB_TEST_CHECKOUTS:-}"\n' in entrypoint
+    )
+    assert "export MB_TEST_TOOLS=${2:-} MB_TEST_CHECKOUTS=${3:-}\n" in entrypoint
+    dockerfile = (repo_root / "stack/dev/test.Dockerfile").read_text()
+    assert (
+        "COPY --chmod=0755 stack/dev/test-janitor.sh /usr/local/bin/mb-test-janitor\n"
+        in dockerfile
+    )
+    ignore = (repo_root / "stack/dev/test.Dockerfile.dockerignore").read_text()
+    assert "!stack/dev/test-janitor.sh" in ignore.splitlines()
+    janitor = (repo_root / "stack/dev/test-janitor.sh").read_text()
+    assert 'dev clean \\\n        --checkouts "$MB_TEST_CHECKOUTS" --json' in janitor

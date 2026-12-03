@@ -2,19 +2,24 @@
 
 Checks the brand of the project each PATH sits in, once however many of its files
 changed: prints one line for each refusal, `field: value breaks rule (code); fix`,
-and exits 1 if there is any. A PATH outside a project, like the core's own default
-assets, is skipped: a test holds those to the same rules.
+and exits 1 if there is any. A warning, such as icons drawn from a wide logo, is
+a JSON finding line with `"severity": "warning"`: mb check lifts it into its
+findings, and it never fails the check. A PATH outside a project, like the core's
+own default assets, is skipped: a test holds those to the same rules.
 """
 
 import argparse
+import json
 import sys
 from collections.abc import Sequence
+from dataclasses import asdict
 from pathlib import Path
 
 from metrics_book.brand import BrandError
 from metrics_book.brand.assets import project_of
 from metrics_book.brand.check import check_brand
 from metrics_book.brand.edit import load
+from metrics_book.brand.icons import icon_warnings
 from metrics_book.brand.stamp_fonts import main as check_fonts
 from metrics_book.output.result import sentence
 from metrics_book.project import ProjectError
@@ -47,6 +52,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             if not check.passed:
                 failed = True
                 print(sentence(check.refusal()))
+        for warning in icon_warnings(brand.files):
+            refusal = warning.refusal()
+            where = {"file": warning.field, "line": 0, "what": sentence(refusal)}
+            print(json.dumps(where | asdict(refusal) | {"severity": "warning"}))
     return 1 if failed else 0
 
 

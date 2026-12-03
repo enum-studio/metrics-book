@@ -3,9 +3,10 @@
 Every number on the page names who measured it: the section it sits in ends
 in a closed fold, "Sources", that lists that section's sources only, each with
 publisher, linked title, date, sample and caveat, word for word from
-src/lib/sources.ts. The front page of 1 December 2026 cites four sources:
-dbt Labs' study under #trust, and anfra's own development guide, GitHub's star
-counts and the cost page under #oss.
+src/lib/sources.ts. The front page of 3 December 2026 cites nine sources:
+dbt Labs' study under #trust, and under #oss each project's own page for the
+reason it is the best at its job, anfra's own development guide, GitHub's star
+counts and the cost page.
 """
 
 import json
@@ -98,7 +99,8 @@ def test_no_note_markers_or_list_at_the_foot() -> None:
 
 def test_each_citing_section_folds_its_own_sources() -> None:
     assert len(folds(HTML)) == 2
-    for anchor, keys in (("trust", ["dbt"]), ("oss", ["closed", "stars", "cost"])):
+    oss = ["dlt", "dbtskills", "duckdb", "anfra", "cerbos", "closed", "stars", "cost"]
+    for anchor, keys in (("trust", ["dbt"]), ("oss", oss)):
         [(cited, fold)] = folds(section(anchor))
         assert cited == keys
         assert list(entries(fold)) == keys
@@ -150,6 +152,23 @@ def test_every_fold_lists_real_sources_word_for_word() -> None:
             r"dots show the share, not which answer was which\.",
             "trust",
             "dbt",
+        ),
+        (r"a pipeline is plain Python in your repository", "oss", "dlt"),
+        (
+            r"dbt Labs publishes skills that teach agents to write them",
+            "oss",
+            "dbtskills",
+        ),
+        (
+            r"it runs inside the process, so there is no database server",
+            "oss",
+            "duckdb",
+        ),
+        (r"its MCP server lets agents read the models", "oss", "anfra"),
+        (
+            r"policies are YAML files with tests beside them, mb check runs",
+            "oss",
+            "cerbos",
         ),
         (
             r"anfra's compiler and query runner are closed binaries from Holistics\.",
@@ -252,7 +271,6 @@ def test_nothing_says_it_installs_before_the_first_release() -> None:
 def test_open_source_names_the_closed_part() -> None:
     oss = text(section("oss"))
     assert (
-        "Each part is a tool picked for one job, open source apart from anfra's "
-        "compiler and query runner." in oss
+        "All of it is open source, apart from anfra's compiler and query runner." in oss
     )
     assert "Each part is an open tool" not in oss

@@ -210,6 +210,27 @@ def test_the_first_state_needs_no_script() -> None:
     assert "aria-current" not in nav, "the script alone marks the chosen chip"
 
 
+def test_dlthub_context_names_the_skills_a_project_installs() -> None:
+    """The panel says mb skills sync installs dltHub's own pipeline skills:
+    skills.lock.yml must pin dltHub's REST API and SQL toolkits for a
+    project's pipelines area, and the panel links dltHub Context."""
+    lock = (ROOT / "skills.lock.yml").read_text()
+    workbench = lock.split("repo: dlt-hub/dlthub-ai-workbench")[1].split("- repo:")[0]
+    for toolkit in ("rest-api-pipeline", "sql-database-pipeline"):
+        assert f"workbench/{toolkit}/skills/" in workbench, toolkit
+    assert set(re.findall(r"area: (\w+)", workbench)) == {"pipelines"}
+    html = page_html()
+    panel = html.split("data-context")[1].split("</aside>")[0]
+    assert re.search(r"<code[^>]*>mb skills sync</code>", panel)
+    assert 'href="https://dlthub.com/context"' in panel
+    assert "by dltHub's count" in text(panel)
+    # Before the first category, so it leads the list of sources.
+    sources = section(html, "sources")
+    assert sources.index("data-context") < sources.index("data-block")
+    empty = html.split("data-empty")[1].split("</p>")[0]
+    assert 'href="https://dlthub.com/context"' in empty
+
+
 def test_no_repository_link_while_private() -> None:
     html = page_html()
     if PUBLIC == "false":
@@ -361,6 +382,7 @@ def test_the_filter_works_from_the_keyboard(phone: Page) -> None:
     assert visible_groups(phone) == ["sources"]
     assert phone.locator("[data-card]:visible").count() == 1
     assert phone.locator("[data-count]").text_content() == "1 integration shown"
+    assert not phone.locator("[data-context]").is_visible()
 
     phone.locator("#integration-search").fill("nothing by this name")
     assert visible_groups(phone) == []
