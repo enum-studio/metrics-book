@@ -351,6 +351,10 @@ while time.monotonic()<deadline:
             arguments=(process/'cmdline').read_bytes().split(b'\0')
             if b'metrics_book_runner.action_lane' not in arguments:
                 continue
+            # setpriv carries the child's arguments as the worker's uid 1001
+            # until it switches to 1003 and executes Python; judge the child.
+            if arguments[0]==b'/usr/bin/setpriv':
+                continue
             status=(process/'status').read_text()
         except (FileNotFoundError, ProcessLookupError):
             continue

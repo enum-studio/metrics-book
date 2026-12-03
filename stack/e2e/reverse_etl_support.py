@@ -194,13 +194,20 @@ limit 4
 @tag('domain:sales')
 Dataset sync_contacts { models: [dim_sync_contacts] }
 """)
+    # Seventeen rows read from a project model, as dim_sync_contacts does. A
+    # table function such as generate_series is a relation outside the model's
+    # depends_on, so the policy tag lineage step gives every column every tag
+    # in the project and each data exit refuses it (policy_tags.lineage_untagged).
     (models / "dim_sync_payloads.sql").write_text("""
-select cast('payload-' || value as text) as contact_id,
-       repeat('x', 31744) as score,
-       cast('{{ env_var("MB_RUN_ID") }}' as text) as published_id,
-       cast('synthetic private note' as text) as private_note,
-       cast('unmapped value' as text) as internal_id
-from generate_series(1, 17) as numbers(value)
+select
+    cast('payload-' || row_number() over (order by order_id) as text) as contact_id,
+    repeat('x', 31744) as score,
+    cast('{{ env_var("MB_RUN_ID") }}' as text) as published_id,
+    cast('synthetic private note' as text) as private_note,
+    cast('unmapped value' as text) as internal_id
+from {{ ref('fct_orders_base__orders') }}
+order by order_id
+limit 17
 """)
     schema = yaml.safe_load((models / "marts.yml").read_text())
     payload_model = json.loads(json.dumps(schema["models"][0]))
