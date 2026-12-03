@@ -28,6 +28,9 @@ from testkit.postgres import docker
 
 PYTHON = "/app/.venv/bin/python3"
 OWNERSHIP = "org.metrics-book.test-runner-fixture"
+# The jobs container's CPU limit, as stack/compose.yml gives jobs. mb check reads
+# it to admit a suite by its workers' containers (architecture D13).
+CPUS = 2
 LAUNCHER = """
 import subprocess, sys
 status, command = sys.argv[1], sys.argv[2:]
@@ -332,7 +335,7 @@ def runner(
             "--ulimit=core=1",
             "--pids-limit=2048",
             "--memory=2560m",
-            "--cpus=2",
+            f"--cpus={CPUS}",
             "--tmpfs=/tmp:size=512m",
             *(
                 ["--tmpfs=/data/sync:size=16m,uid=1003,gid=1003,mode=0700"]

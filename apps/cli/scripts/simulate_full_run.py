@@ -233,6 +233,7 @@ def main() -> None:
                 after=frozenset(each["after"]),
                 resources=frozenset(each["resources"]),
                 container_cpus=float(each.get("container_cpus", 0.0)),
+                worker_container_cpus=float(each.get("worker_container_cpus", 0.0)),
             )
             for each in document["planned"]
         ]
@@ -241,8 +242,10 @@ def main() -> None:
             if args.container_cpus is not None
             else document.get("container_budget")
         )
-        if jobs != document["budget"]:
-            plan = [suite_invocation(each, jobs) for each in plan]
+        if jobs != document["budget"] or container_budget != document.get(
+            "container_budget"
+        ):
+            plan = [suite_invocation(each, jobs, container_budget) for each in plan]
         ledger = load_duration_ledger(root)
         cpus = load_cpu_ledger(root)
         if ledger is None or cpus is None:

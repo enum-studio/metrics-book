@@ -468,6 +468,11 @@ run() {
   [ "$run_kind" = full ] && stdout_file=$results/check.json
 
   sync_tools
+  # The arm64 entry is kernel-wide; put it back if the host lost it since the
+  # container started (stack/dev/README.md). An image older than this flag
+  # refuses, and install replaces it.
+  docker exec "$container" sudo --non-interactive /usr/local/bin/mb-test-entrypoint --binfmt ||
+    die "cannot check the arm64 emulation in $container; run test-vm.sh install to rebuild it"
   reaper --if-free-below "$free_percent" --json > "$results/clean-before.json" ||
     say "the reaper refused some removals before the run: $results/clean-before.json"
 

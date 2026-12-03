@@ -23,6 +23,10 @@ import {
   sampleQueryRequest,
 } from "./records-sample.ts";
 import { isObject } from "../../api/src/semantic/parse.ts";
+import {
+  CLEANUP_DEADLINE_MS,
+  closeWithinDeadline,
+} from "./stack-global-setup.ts";
 import { deadlinedPool } from "../../api/src/services/deadlined-pool.ts";
 import {
   cerbosUrl,
@@ -43,6 +47,11 @@ export async function runCleanup(...steps: (() => unknown)[]): Promise<void> {
     }
   }
   if (errors.length) throw errors[0];
+}
+
+/** The labels the seed's anfra container carries, so a killed seed's is found. */
+export function seedLabels(env: NodeJS.ProcessEnv): string[] {
+  return env.MB_WEB_SEED_LABEL ? [env.MB_WEB_SEED_LABEL] : [];
 }
 
 export function roleUrl(role: Role): string {
@@ -247,6 +256,8 @@ export async function startStack(
     ? undefined
     : await startAnfraFixture("ui", undefined, false, {
         semanticRoot: join(PROJECT, "semantic"),
+        // The global teardown removes what a killed seed leaves by this label.
+        labels: seedLabels(process.env),
       }).catch(async (error: unknown) => {
         await runCleanup(
           () => {
@@ -506,10 +517,19 @@ if (import.meta.main) {
       throw new Error(message);
     },
   );
-  await runCleanup(async () => {
-    await stack.closeApi();
-    if (process.connected) process.send?.(JSON.stringify(stack.seed));
-    await closing;
-  }, stack.close);
+  await runCleanup(
+    async () => {
+      await stack.closeApi();
+      if (process.connected) process.send?.(JSON.stringify(stack.seed));
+      await closing;
+    },
+    () =>
+      closeWithinDeadline(
+        stack.close,
+        CLEANUP_DEADLINE_MS,
+        process.env.MB_WEB_SEED_LABEL,
+        process.pid,
+      ),
+  );
   if (process.connected) process.disconnect();
 }

@@ -21,7 +21,8 @@ import {
   createUsageVisibility,
 } from "./resource-usage.js";
 import { createSearchService, normalizeMiss } from "./search.js";
-import { createUsageReport } from "./usage-report.js";
+import { VISIBLE } from "./lineage.js";
+import { createUsageReport, USAGE_REPORT_STATEMENTS } from "./usage-report.js";
 
 const tag = randomUUID().replaceAll("-", "").slice(0, 10);
 const OPEN = `ds_open_${tag}`;
@@ -85,8 +86,6 @@ const app = createApp({
   usageReport: createUsageReport({ pool, act, audit, visibility }),
 });
 
-const day = (back: number) =>
-  `(now() at time zone 'UTC')::date - ${String(back)}`;
 async function seedRead(
   key: string,
   who: string,
@@ -97,7 +96,7 @@ async function seedRead(
 ) {
   await migrator.query(
     `insert into usage_read (day, resource_kind, resource_key, principal_kind, principal_id, door, team, reads)
-     values (${day(1)}, $1, $2, $3, $4, $5, $6, 2)`,
+     values ((now() at time zone 'UTC')::date - 1, $1, $2, $3, $4, $5, $6, 2)`,
     [resource, key, kind, who, door, team],
   );
 }
@@ -110,8 +109,8 @@ async function seedDay(
 ) {
   await migrator.query(
     `insert into usage_day (day, resource_kind, resource_key, door, people, agents, reads)
-     values (${day(back)}, $1, $2, $3, 1, 0, $4)`,
-    [resource, key, door, reads],
+     values ((now() at time zone 'UTC')::date - $5::int, $1, $2, $3, 1, 0, $4)`,
+    [resource, key, door, reads, back],
   );
 }
 
@@ -164,8 +163,8 @@ function seed() {
       [`zz${tag}`, 1, "web", 2],
     ] as const)
       await migrator.query(
-        `insert into search_miss (day, query, door, count) values (${day(back)}, $1, $2, $3)`,
-        [query, door, count],
+        `insert into search_miss (day, query, door, count) values ((now() at time zone 'UTC')::date - $4::int, $1, $2, $3)`,
+        [query, door, count, back],
       );
     await migrator.query(
       `insert into audit_event (principal_kind, principal_id, via, request_id, action,
@@ -183,6 +182,11 @@ const request = (path: string, init: RequestInit = {}) =>
   send(`/api/v1${path}`, init, freshAddress(), app);
 const get = (cookie: string, path: string) =>
   request(path, { headers: { cookie } });
+
+it("holds the visibility predicate literally in each catalog statement of the usage report", () => {
+  for (const [name, statement] of Object.entries(USAGE_REPORT_STATEMENTS))
+    expect(statement, name).toContain(VISIBLE);
+});
 
 it("answers 401 without a credential on every usage route", async () => {
   for (const path of [
@@ -579,13 +583,13 @@ it("lists nothing as unused for 90 days while the kept history is shorter", asyn
   expect(await listed()).toBe(true);
   // Move the oldest history up so that it spans 49 days, then put it back.
   await migrator.query(
-    `update usage_day set day = day + 350 where day <= ${day(100)}`,
+    `update usage_day set day = day + 350 where day <= (now() at time zone 'UTC')::date - 100`,
   );
   try {
     expect(await listed()).toBe(false);
   } finally {
     await migrator.query(
-      `update usage_day set day = day - 350 where day >= ${day(60)} and day <= ${day(40)} and door = 'web' and resource_key = $1`,
+      `update usage_day set day = day - 350 where day >= (now() at time zone 'UTC')::date - 60 and day <= (now() at time zone 'UTC')::date - 40 and door = 'web' and resource_key = $1`,
       [SEEN],
     );
   }

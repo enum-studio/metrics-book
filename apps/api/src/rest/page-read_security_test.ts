@@ -56,9 +56,10 @@ import type { RowJoin, RowRule } from "../services/row-scope.js";
 const sendRules = vi.hoisted(
   () => [] as { status: number; limited: boolean }[],
 );
+// A named type: semgrep cannot parse typeof import() as a type argument.
+type QueryResponse = typeof import("../http/query-response.js");
 vi.mock("../http/query-response.js", async (importOriginal) => {
-  const real =
-    await importOriginal<typeof import("../http/query-response.js")>();
+  const real = await importOriginal<QueryResponse>();
   return {
     ...real,
     withQueryResponse: async (

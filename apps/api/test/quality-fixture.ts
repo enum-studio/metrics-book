@@ -89,7 +89,7 @@ export async function seedQuality(
 
 /** A day as weeks before the current week and the weekday in it (0 is Monday). */
 export type QualityDay = { week: number; weekday: number };
-export const DAY = `(date_trunc('week', current_date) - make_interval(weeks => $1::int) + make_interval(days => $2::int))::date`;
+// Each statement below writes the day out: $1 weeks back, then $2 days on.
 
 export async function seedProjectDays(
   fixture: Fixture,
@@ -102,7 +102,7 @@ export async function seedProjectDays(
   for (const day of days)
     await fixture.db.query(
       `insert into quality_project_day (day, score, documentation_score, type_scores, build_sha)
-       values (${DAY}, $3, $4, $5, $6)`,
+       values ((date_trunc('week', current_date) - make_interval(weeks => $1::int) + make_interval(days => $2::int))::date, $3, $4, $5, $6)`,
       [
         day.week,
         day.weekday,
@@ -123,7 +123,7 @@ export async function seedResourceDays(
   for (const day of days)
     await fixture.db.query(
       `insert into quality_score_day (day, resource_kind, resource_key, score, documentation_score, weight)
-       values (${DAY}, $3, $4, $5, $5, 1)`,
+       values ((date_trunc('week', current_date) - make_interval(weeks => $1::int) + make_interval(days => $2::int))::date, $3, $4, $5, $5, 1)`,
       [day.week, day.weekday, kind, key, day.score],
     );
 }
@@ -131,7 +131,7 @@ export async function seedResourceDays(
 /** The Monday of the week that many weeks before this one, as the API names it. */
 export async function weekOf(fixture: Fixture, week: number): Promise<string> {
   const { rows } = await fixture.db.query<{ week: string }>(
-    `select ${DAY}::text as week`,
+    `select (date_trunc('week', current_date) - make_interval(weeks => $1::int) + make_interval(days => $2::int))::date::text as week`,
     [week, 0],
   );
   return (rows[0] as { week: string }).week;

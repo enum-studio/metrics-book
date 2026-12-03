@@ -4,7 +4,6 @@ import type { Principal } from "../access/principal.js";
 import type { AuditLog } from "../audit/audit-log.js";
 import { type AdminActions, guarded } from "./admin-action.js";
 import { catalogTag } from "./catalog-tree.js";
-import { VISIBLE } from "./lineage.js";
 import { ServiceError, unavailable } from "./query.js";
 import { editDistance } from "./record-store.js";
 import {
@@ -171,16 +170,20 @@ export function closeNode(query: string, nodes: Node[]): Node | null {
   return null;
 }
 
-const TOOL_SQL = `case
-  when action = 'describe' and resource_kind = 'catalog' and resource_id = 'search' then 'search'
-  when action = 'describe' and resource_kind = 'catalog' and resource_id like 'metric:%' then 'get_metric'
-  when action = 'describe' and resource_kind = 'catalog' and (resource_id like 'term:%' or resource_id like 'dimension:%') then 'get_term'
-  when action = 'describe' and resource_kind = 'catalog' then 'catalog_read'
-  when action = 'describe' and resource_kind = 'dataset' then 'get_dataset'
-  when action = 'query' then 'query'
-  when action = 'view' and resource_kind = 'report' then 'get_report'
-  when action = 'view' and resource_kind = 'page' then 'get_page'
-  else action || ':' || resource_kind end`;
+/*
+ * The two statements that read catalog_node hold lineage.ts's VISIBLE, with $1
+ * the allowed datasets, written out: semgrep refuses SQL text built by
+ * interpolation, so each query is one literal. usage_security_test.ts checks
+ * that both still contain VISIBLE exactly.
+ */
+export const USAGE_REPORT_STATEMENTS = {
+  metrics: `select substr(id, 8) as key, attrs from catalog_node
+          where ((datasets && $1::text[] or (kind = 'term' and datasets = '{}') or id like 'template:%') and (kind not in ('metric', 'dataset', 'relationship') or dataset = any($1::text[]) or id like 'template:%')) and kind = 'metric' and id not like 'template:%'`,
+  nodes: `select id, kind, name, label from catalog_node
+          where ((datasets && $1::text[] or (kind = 'term' and datasets = '{}') or id like 'template:%') and (kind not in ('metric', 'dataset', 'relationship') or dataset = any($1::text[]) or id like 'template:%')) and id not like 'template:%'
+            and (kind in ('metric', 'dataset', 'term') or (kind = 'dimension' and attrs @> '{"term": true}'::jsonb))
+          order by kind, id limit 5000`,
+} as const;
 
 export function createUsageReport(deps: {
   pool: Pick<Pool, "query">;
@@ -307,20 +310,13 @@ export function createUsageReport(deps: {
         [now],
       ),
       pool.query<{ key: string; attrs: unknown }>(
-        `select substr(id, 8) as key, attrs from catalog_node
-          where ${VISIBLE} and kind = 'metric' and id not like 'template:%'`,
+        USAGE_REPORT_STATEMENTS.metrics,
         [allowedDatasets],
       ),
       pool.query<{ key: string; email: string }>(
         "select metric_key as key, email from metric_owner",
       ),
-      pool.query<Node>(
-        `select id, kind, name, label from catalog_node
-          where ${VISIBLE} and id not like 'template:%'
-            and (kind in ('metric', 'dataset', 'term') or (kind = 'dimension' and attrs @> '{"term": true}'::jsonb))
-          order by kind, id limit 5000`,
-        [allowedDatasets],
-      ),
+      pool.query<Node>(USAGE_REPORT_STATEMENTS.nodes, [allowedDatasets]),
       pool.query<{
         query: string;
         count: string;
@@ -329,11 +325,20 @@ export function createUsageReport(deps: {
       }>(
         `select query, sum(count) as count, max(day)::text as last_day, array_agg(distinct door order by door) as doors
            from search_miss where day >= $1::date
-          group by query order by sum(count) desc, query limit ${String(MISS_LIMIT)}`,
-        [from],
+          group by query order by sum(count) desc, query limit $2::int`,
+        [from, MISS_LIMIT],
       ),
       pool.query<{ tool: string; calls: string; refused: string }>(
-        `select ${TOOL_SQL} as tool, count(*) as calls,
+        `select case
+            when action = 'describe' and resource_kind = 'catalog' and resource_id = 'search' then 'search'
+            when action = 'describe' and resource_kind = 'catalog' and resource_id like 'metric:%' then 'get_metric'
+            when action = 'describe' and resource_kind = 'catalog' and (resource_id like 'term:%' or resource_id like 'dimension:%') then 'get_term'
+            when action = 'describe' and resource_kind = 'catalog' then 'catalog_read'
+            when action = 'describe' and resource_kind = 'dataset' then 'get_dataset'
+            when action = 'query' then 'query'
+            when action = 'view' and resource_kind = 'report' then 'get_report'
+            when action = 'view' and resource_kind = 'page' then 'get_page'
+            else action || ':' || resource_kind end as tool, count(*) as calls,
                 count(*) filter (where decision = 'deny') as refused
            from audit_event
           where via = 'mcp' and at >= $1::date
