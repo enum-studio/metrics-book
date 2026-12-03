@@ -103,7 +103,7 @@ export function createAnonymousLimits(
     );
   const take = (
     address: string,
-    kind: "requests" | "queries" | "csv",
+    kind: "requests" | "assets" | "queries" | "csv",
     maximum = settings[kind],
     what = `anonymous ${kind}`,
   ) => {

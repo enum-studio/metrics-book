@@ -6791,7 +6791,23 @@ No flood is run through Cloudflare. Agents hold no deployment write credential.
 
 The public sample demo protects server capacity, while Cerbos and the audit
 still decide and record data access. Anonymous requests allow 120 per minute
-per address, queries 180, CSVs five; IPv6 shares a /64. Each `/api/v1/query`
+per address, queries 180, CSVs five; IPv6 shares a /64. The SPA's hashed build
+files take from their own allowance instead, `ANONYMOUS_LIMITS.assets`, 1,200
+per minute per address: a cold visit to a rich page loads 108 of them, which
+spent the whole request allowance and refused the page's own `/report-frame`
+with 429. 1,200 is ten cold visits. A flood of asset requests is still capped
+per address and answers 429 `demo_rate_limited` past it; a request whose only
+cookies are not the session cookie is charged like any anonymous one, and only
+a request carrying the session cookie leaves admission to the asset route's own
+session check, and a session cookie that does not verify is answered 401
+without the file. Only a GET or HEAD of `/assets/<name>` takes from it, where the
+name is one plain segment with a content hash and a type the build writes, and
+holds no `..` (`isAssetRequest` in `spa/spa.ts`). Hono decodes the path with
+`decodeURI`, which keeps reserved escapes such as `%2F` and `%23` encoded, and
+`%` is not a plain character, so neither is ever an asset. A look-alike such as
+`/assets/..app-12345678.js`, `/assets/x.js/extra` or `/api/v1/assets/...`,
+screens, `/report-frame`, `/brand/*` and the API take from the request
+allowance. Each `/api/v1/query`
 call is also a request, so the request allowance (120) binds it first; MCP
 batches and goals reads run many queries in one request and can reach 180.
 Four data reads run at once, with 20 waiting for at most two seconds before
