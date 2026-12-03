@@ -1,5 +1,6 @@
 import json
 import textwrap
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -8,9 +9,11 @@ from cli_support import Repository
 from typer.testing import CliRunner
 
 from metrics_book.checks.registry import Check, register
+from metrics_book.checks.report import result_check, result_entry
 from metrics_book.checks.runner import CheckResult
 from metrics_book.cli import app
 from metrics_book.commands import check as check_command
+from metrics_book.output.codes import CHECK_RUN
 
 LEDGER = Path("docs/build/check-durations.json")
 
@@ -336,18 +339,30 @@ def test_the_documented_ledger_updates_skip_deadline_kills(
         for part in doc.split("uv run python - <<'PY'\n")[1:]
     ]
     assert len(snippets) == 2
+    readme = (Path(__file__).resolve().parents[4] / "docs/build/README.md").read_text()
+    snippets.append(readme.split("uv run python - <<'PY'\n")[1].split("\nPY\n")[0])
     monkeypatch.chdir(tmp_path)
     (tmp_path / "docs/build").mkdir(parents=True)
     (tmp_path / ".metrics_book/state").mkdir(parents=True)
     (tmp_path / LEDGER).write_text('{"slow": 600.0}')
     (tmp_path / "docs/build/check-cpu.json").write_text('{"slow": [1.0, 1]}')
-    measured = {"cpu_ms": 10, "container_cpu_ms": 0, "workers": 1}
+    deadline = {"code": "check.deadline", "value": 1800.0, "what": "check.deadline"}
     checks = [
-        {"name": "slow", "duration_ms": 1_800_000, "code": "check.deadline"},
-        {"name": "fast", "duration_ms": 2_000, "code": "check.run"},
+        CheckResult("slow", "python", False, 1_800_000, "", None, findings=(deadline,)),
+        CheckResult("fast", "python", True, 2_000, "", 0),
     ]
+    # Each entry as mb check --json writes it: the result's own keys, findings
+    # only where there are some, and its Check's code beside them.
+    entries = [
+        result_entry(each, result_check(each, CHECK_RUN))
+        for each in (
+            replace(c, cpu_ms=10, container_cpu_ms=0, workers=1) for c in checks
+        )
+    ]
+    assert [each.get("code") for each in entries] == ["check.deadline", CHECK_RUN]
+    assert "findings" not in entries[1]
     (tmp_path / ".metrics_book/state/check-result.json").write_text(
-        json.dumps({"checks": [each | measured for each in checks]})
+        json.dumps({"checks": entries})
     )
     for snippet in snippets:
         exec(compile(snippet, "mb check --help", "exec"), {})

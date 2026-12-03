@@ -2,19 +2,26 @@
 
 import json
 from collections.abc import Sequence
+from dataclasses import replace
 from pathlib import Path
 from threading import Event, Lock
 
 import pytest
+import yaml
+from testkit import anfra
+from testkit import runner as testkit_runner
 from typer.testing import CliRunner
 
 from metrics_book.checks import registry
 from metrics_book.checks.containers import (
     CONTAINER_CPUS_ENV,
     Stack,
+    WorkerContainer,
     compose_cpus,
     container_budget,
     stacks_cpus,
+    worker_cpus,
+    workers_within,
 )
 from metrics_book.checks.e2e_proofs import e2e_checks
 from metrics_book.checks.registry import Invocation, Outcome
@@ -274,6 +281,17 @@ SUITE_CPUS = {
     "monitoring_tests": compose_cpus(ROOT / "stack/compose.yml", ("restarts_only",))
     - compose_cpus(ROOT / "stack/compose.yml"),
 }
+# What each worker of a suite starts for itself, from where testkit starts it.
+# A runner worker's Postgres has no limit and counts as the stack's postgres.
+STACK_POSTGRES_CPUS = float(
+    yaml.safe_load((ROOT / "stack/compose.yml").read_text())["services"]["postgres"][
+        "deploy"
+    ]["resources"]["limits"]["cpus"]
+)
+WORKER_CPUS = {
+    "pytest apps/cli": float(anfra.TOOL_CPUS),
+    "pytest stack/runner": STACK_POSTGRES_CPUS + testkit_runner.CPUS,
+}
 
 
 @pytest.fixture(scope="module")
@@ -282,6 +300,8 @@ def full_plan() -> dict[str, dict[str, object]]:
     with pytest.MonkeyPatch.context() as patch:
         patch.chdir(ROOT)
         patch.setenv("MB_TEST_ROTATION", "all")
+        # The 12-CPU test VM's budget, whatever this machine has.
+        patch.setenv(CONTAINER_CPUS_ENV, "24")
         result = CliRunner().invoke(
             app, ["check", "--all", "--e2e", "--dry-run", "--jobs", "12", "--json"]
         )
@@ -294,9 +314,16 @@ def test_every_suite_that_starts_containers_carries_its_stack_cpus(
 ) -> None:
     assert API_TEST_CPUS == 5.75
     assert SUITE_CPUS["monitoring_tests"] == 2.0
-    assert {name: full_plan[name]["container_cpus"] for name in SUITE_CPUS} == (
-        SUITE_CPUS
-    )
+    assert WORKER_CPUS == {"pytest apps/cli": 1.0, "pytest stack/runner": 3.0}
+    assert {name: full_plan[name]["container_cpus"] for name in SUITE_CPUS} == {
+        name: cpus + WORKER_CPUS.get(name, 0.0) * int(str(full_plan[name]["weight"]))
+        for name, cpus in SUITE_CPUS.items()
+    }
+    assert {
+        name: full_plan[name]["worker_container_cpus"]
+        for name in SUITE_CPUS
+        if full_plan[name]["worker_container_cpus"]
+    } == WORKER_CPUS
     assert full_plan["pytest_agent_evals"]["container_cpus"] == API_TEST_CPUS
     # Every suite that reads a test image starts containers from it.
     for name in registry.TEST_IMAGE_READERS:
@@ -338,16 +365,12 @@ E2E_PAIR = ("e2e main_duckdb", "e2e anfra_upgrade_duckdb")
             [*E2E_PAIR, *SUITE_CPUS, "ruff_check"],
             [*E2E_PAIR, "ruff_check"],
         ),
-        # The heavy suites come first: the second e2e group queues.
+        # The heavy suites come first: the runner's six workers, each with its
+        # own Postgres and jobs container, do not fit beside apps/cli's, and
+        # what follows queues behind them.
         (
             [*SUITE_CPUS, *E2E_PAIR, "ruff_check"],
-            [
-                "pytest apps/cli",
-                "pytest stack/runner",
-                "vitest apps/api",
-                "vitest apps/web",
-                "ruff_check",
-            ],
+            ["pytest apps/cli", "ruff_check"],
         ),
     ],
 )
@@ -372,3 +395,92 @@ def test_two_e2e_groups_and_the_heavy_suites_no_longer_run_together(
     assert sum(each.container_cpus for _, each in admission.starts) <= 24.0
     # The 3 December gate ran both groups beside five suites: 49.5 CPUs.
     assert sum(each.container_cpus for _, each in pending) > 2 * 24.0
+
+
+def test_worker_cpus_reads_compose_services_and_testkit_constants(
+    tmp_path: Path,
+) -> None:
+    _compose(tmp_path, {"db": _limited("1.5"), "open": {}})
+    (tmp_path / "kit.py").write_text("OTHER = 9\nCPUS = 2\nTYPED: float = 0.5\n")
+    containers = [
+        WorkerContainer("compose.yml", "db"),
+        WorkerContainer("compose.yml", "open"),
+        WorkerContainer("kit.py", "CPUS"),
+        WorkerContainer("kit.py", "TYPED"),
+        WorkerContainer("missing.py", "CPUS"),
+    ]
+    assert worker_cpus(containers, tmp_path) == 4.0
+
+
+@pytest.mark.parametrize(
+    ("budget", "workers"),
+    [(24.0, 6), (16.0, 3), (12.0, 2), (8.0, 1), (4.0, 1)],
+)
+def test_a_suite_gets_the_workers_whose_containers_fit_the_budget(
+    monkeypatch: pytest.MonkeyPatch, budget: float, workers: int
+) -> None:
+    monkeypatch.delenv("MB_TEST_WORKERS_RUNNER", raising=False)
+    suite = Invocation(
+        "pytest stack/runner",
+        "python",
+        ("uv", "run", "pytest", "-q", "stack/runner"),
+        container_cpus=5.75 + 3.0,
+        worker_container_cpus=3.0,
+    )
+    planned = registry.suite_invocation(suite, 12, budget)
+    assert planned.weight == workers
+    assert planned.argv[planned.argv.index("-n") + 1] == str(workers)
+    assert planned.container_cpus == 5.75 + 3.0 * workers
+    # One that cannot fit with a single worker still runs, alone.
+    assert planned.container_cpus <= budget or workers == 1
+    # Planning twice, as mb check does, keeps the stack counted once.
+    assert registry.suite_invocation(planned, 12, budget) == planned
+
+
+def test_a_person_s_worker_count_wins_over_the_container_budget(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("MB_TEST_WORKERS_RUNNER", "8")
+    suite = Invocation(
+        "pytest stack/runner",
+        "python",
+        ("uv", "run", "pytest", "-q", "stack/runner"),
+        container_cpus=5.75 + 3.0,
+        worker_container_cpus=3.0,
+    )
+    planned = registry.suite_invocation(suite, 12, 24.0)
+    assert (planned.weight, planned.container_cpus) == (8, 5.75 + 24.0)
+
+
+@pytest.mark.parametrize(
+    ("workers", "stack", "per_worker", "budget", "granted"),
+    [(6, 5.75, 0.0, 1.0, 6), (6, 5.75, 3.0, 24.0, 6), (6, 30.0, 1.0, 24.0, 1)],
+)
+def test_workers_within_never_grants_none(
+    workers: int, stack: float, per_worker: float, budget: float, granted: int
+) -> None:
+    assert workers_within(workers, stack, per_worker, budget) == granted
+
+
+def test_a_suite_heavier_than_the_budget_with_one_worker_runs_alone(
+    tmp_path: Path,
+) -> None:
+    heavy = registry.suite_invocation(
+        Invocation(
+            "pytest stack/runner",
+            "python",
+            ("uv", "run", "pytest", "-q", "stack/runner"),
+            container_cpus=10.0 + 3.0,
+            worker_container_cpus=3.0,
+        ),
+        12,
+        12.0,
+    )
+    assert (heavy.weight, heavy.container_cpus) == (1, 13.0)
+    # The fake executor runs a check by its name.
+    plan = [replace(heavy, argv=(heavy.name,)), _check("e2e", 9.5), _check("ruff")]
+    recorder = _run(tmp_path, plan, budget=12, wait_for={"pytest stack/runner": "ruff"})
+    assert recorder.peak == 13.0
+    assert not any(
+        {"pytest stack/runner", "e2e"} <= running for running in recorder.together
+    )

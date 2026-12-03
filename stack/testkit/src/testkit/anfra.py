@@ -12,6 +12,9 @@ import httpx
 from testkit.postgres import docker
 
 READY_SECONDS = 60
+# The tool container's CPU limit. mb check reads it to admit a suite by its
+# workers' containers (architecture D13).
+TOOL_CPUS = 1
 
 
 def remove(name: str) -> None:
@@ -39,7 +42,7 @@ def tool(
         "--cap-drop=ALL",
         "--security-opt=no-new-privileges",
         "--memory=1g",
-        "--cpus=1",
+        f"--cpus={TOOL_CPUS}",
         "--tmpfs",
         "/tmp:exec,size=512m",
         "--tmpfs",

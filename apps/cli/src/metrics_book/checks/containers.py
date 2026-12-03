@@ -5,6 +5,7 @@ services that stay up, and keeps the sum over running checks within the
 container budget (architecture D13).
 """
 
+import ast
 import math
 import os
 from collections.abc import Iterable
@@ -100,6 +101,67 @@ def stacks_cpus(stacks: Iterable[Stack], root: Path = Path()) -> float:
         for each in stacks
         if (root / each.compose).is_file()
     )
+
+
+class WorkerContainer(NamedTuple):
+    """A container each test worker starts and keeps up for its session.
+
+    `source` is where its CPU limit is declared, relative to the checkout: a
+    compose file, whose service `name` it copies, or a testkit module, whose
+    constant `name` it passes to docker run --cpus.
+    """
+
+    source: str
+    name: str
+
+
+def worker_cpus(containers: Iterable[WorkerContainer], root: Path = Path()) -> float:
+    """The CPU limits one test worker's own containers hold, each counted once.
+
+    A checkout without a source, such as a project repository, starts none of
+    it, and a source without the limit counts nothing, as in stacks_cpus.
+    """
+    total = 0.0
+    for each in containers:
+        path = root / each.source
+        if not path.is_file():
+            continue
+        if path.suffix in {".yml", ".yaml"}:
+            services = yaml.safe_load(path.read_text())["services"] or {}
+            service = services.get(each.name) or {}
+            deploy = service.get("deploy") or {}
+            limits = (deploy.get("resources") or {}).get("limits") or {}
+            cpus = service.get("cpus", limits.get("cpus"))
+        else:
+            cpus = _module_constant(path, each.name)
+        if cpus is not None:
+            total += float(str(cpus))
+    return total
+
+
+def _module_constant(path: Path, name: str) -> object:
+    """A module-level literal, read without importing the module."""
+    for node in ast.parse(path.read_text()).body:
+        if isinstance(node, ast.Assign):
+            targets, value = node.targets, node.value
+        elif isinstance(node, ast.AnnAssign) and node.value is not None:
+            targets, value = [node.target], node.value
+        else:
+            continue
+        if any(isinstance(each, ast.Name) and each.id == name for each in targets):
+            return ast.literal_eval(value)
+    return None
+
+
+def workers_within(
+    workers: int, stack_cpus: float, per_worker: float, budget: float
+) -> int:
+    """The most of `workers` whose own containers and the shared stacks fit the
+    container budget, and at least one: a check that does not fit with one
+    worker runs alone, as admission allows (architecture D13)."""
+    if per_worker <= 0:
+        return workers
+    return max(1, min(workers, math.floor((budget - stack_cpus) / per_worker)))
 
 
 def _depends_on(service: dict[str, object]) -> dict[str, str | None]:

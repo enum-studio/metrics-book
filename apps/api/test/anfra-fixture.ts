@@ -344,6 +344,8 @@ export async function startAnfraFixture(
     anfraConfig?: string;
     semanticRoot?: string;
     network?: string;
+    /** Labels beside testLabels(), such as the web seed's own. */
+    labels?: string[];
   } = {},
 ): Promise<AnfraFixture> {
   const state = prepareAnfraFixture();
@@ -361,6 +363,7 @@ export async function startAnfraFixture(
       network: options.network,
       anfraConfig: options.anfraConfig,
       semanticRoot: options.semanticRoot,
+      labels: options.labels,
     });
     return fixtureOver(container, url, () => {
       live.delete(container);

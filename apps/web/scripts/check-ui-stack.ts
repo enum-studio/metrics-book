@@ -247,6 +247,10 @@ export async function startStack(
     ? undefined
     : await startAnfraFixture("ui", undefined, false, {
         semanticRoot: join(PROJECT, "semantic"),
+        // The global teardown removes what a killed seed leaves by this label.
+        labels: process.env.MB_WEB_SEED_LABEL
+          ? [process.env.MB_WEB_SEED_LABEL]
+          : [],
       }).catch(async (error: unknown) => {
         await runCleanup(
           () => {

@@ -62,6 +62,21 @@ container budget (test architecture D13). The e2e groups name theirs in
 `GROUP_STACKS`; the test suites in `TEST_STACKS` in `checks/builtin.py` and in
 `stacks` on `stack_tests` and `monitoring_tests`. `--dry-run --json` lists them.
 
+A suite whose workers each start their own containers also names them in
+`TEST_WORKER_CONTAINERS`, each read where testkit starts it, and counts them
+once per worker as `worker_container_cpus`: 3 CPUs for `stack/runner` (its
+jobs container at testkit's `runner.CPUS`, and its Postgres, which has no CPU
+limit, at the stack's `postgres` limit of 1) and 1 for `apps/cli` (testkit's
+`anfra.TOOL_CPUS`). Unless `MB_TEST_WORKERS_<SUITE>` is set, such a suite gets
+no more workers than fit the container budget beside its shared stack, and at
+least one; one that does not fit with one worker runs without other stacks.
+Left out on purpose, as small or short: containers one test starts and
+removes, session containers one test file starts (`testkit_cerbos`, the
+catalogue test's `testkit_postgres`, the cerbos and semgrep tool containers),
+and the checks `pytest stack/testkit`, `cerbos_compile`, `anfra_validate` and
+`metric_values`. Name one in `TEST_WORKER_CONTAINERS` once a run shows most
+workers hold it, or the engine overloads within the budget.
+
 ## Tests without Docker
 
 Run `mb check --no-docker` for the core light set while Docker is unavailable
@@ -158,9 +173,9 @@ worker counts stay unchanged. Progress and JSON results record `cost_slots`.
 entries record time until a deadline stopped the check, not the time it
 needs: `pytest apps/cli`, `pytest stack/runner`, `vitest apps/api` and
 `vitest apps/web` at about 1,800 seconds. The update commands below skip a
-check whose `code` is `check.deadline`, so a kill never replaces a figure, and
-a duration warning for a killed check says to keep the entry. Durations are
-observations, never proof that a check passed or failed.
+check whose `code` is `check.deadline`, as `mb check --json` reports a check
+stopped at its deadline, so a kill never replaces a figure, and a duration
+warning for a killed check says to keep the entry. Durations are observations, never proof that a check passed or failed.
 
 Read [check-durations.json](check-durations.json) as a mapping from each check name to its recorded seconds, including time until termination for checks that hit their deadline.
 

@@ -15,7 +15,7 @@ from pathlib import Path
 
 from metrics_book.assets import ASSETS
 from metrics_book.checks.astro_types import SYNCS as ASTRO_SYNCS
-from metrics_book.checks.containers import Stack
+from metrics_book.checks.containers import Stack, WorkerContainer
 from metrics_book.checks.files import (
     in_node_repository,
     is_dbt_sql,
@@ -361,6 +361,26 @@ TEST_STACKS = {package: (API_TEST_COMPOSE,) for package in TEST_SERVICES}
 # stack/tests start the services of the production compose file.
 STACK_TEST_STACKS = (Stack("stack/compose.yml"),)
 
+# The containers each pytest worker of a suite starts for its session and most
+# of its test files use, counted once per worker the scheduler grants
+# (architecture D13). Each limit is read where the container is started. A
+# runner worker's own Postgres (testkit_postgres) runs with no CPU limit; it
+# runs the image and migrations of the stack's postgres service, so it counts
+# at that service's limit, 1 CPU. Left out: containers one test starts and
+# removes (anfra.server, a test's own start_database), and session containers
+# that one test file starts (testkit_cerbos in backup_security_test and
+# test_cerbos_check, testkit_postgres in sql_runner_catalogue_security_test,
+# the cerbos and semgrep tool containers), which at most a few workers hold.
+TEST_WORKER_CONTAINERS = {
+    Path("stack/runner"): (
+        WorkerContainer("stack/compose.yml", "postgres"),
+        WorkerContainer("stack/testkit/src/testkit/runner.py", "CPUS"),
+    ),
+    Path("apps/cli"): (
+        WorkerContainer("stack/testkit/src/testkit/anfra.py", "TOOL_CPUS"),
+    ),
+}
+
 for name, area, command, applies_to in CHECKS:
     argv = words(command)
     if name == "vitest":
@@ -391,6 +411,9 @@ for name, area, command, applies_to in CHECKS:
             else {},
             package_stacks=TEST_STACKS if name in {"pytest", "vitest"} else {},
             stacks=STACK_TEST_STACKS if name == "stack_tests" else (),
+            package_worker_containers=TEST_WORKER_CONTAINERS
+            if name == "pytest"
+            else {},
         )
     )
 
