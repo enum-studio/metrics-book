@@ -231,7 +231,8 @@ fi
 docker_init=/usr/local/share/docker-init.sh
 daemon_json=/etc/docker/daemon.json
 if [ "$os" = Linux ] && [ -x "$docker_init" ]; then
-  wanted=$(node - stack/dev/test-daemon.json "$daemon_json" << 'EOF'
+  wanted=$(
+    node - stack/dev/test-daemon.json "$daemon_json" << 'EOF'
 const { existsSync, readFileSync } = require("node:fs");
 const [wanted, current] = process.argv.slice(2);
 const settings = existsSync(current) ? JSON.parse(readFileSync(current, "utf8")) : {};
