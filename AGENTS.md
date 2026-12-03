@@ -201,6 +201,10 @@ standards win. Skills are installed by `mb skills sync` at the SHAs in
 
 ## How to check
 
+`uv sync` installs `mb` into the checkout's `.venv`, not onto `PATH`: run it
+as `uv run mb <command>`, or activate `.venv` first. The commands below are
+written as `mb` for short.
+
 ```bash
 mb fmt               # every formatter; --check changes nothing
 mb check             # the light set: lint and types of changed files, changed tests,
