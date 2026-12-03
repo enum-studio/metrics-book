@@ -28,7 +28,8 @@ def test_agent_evals_are_explicitly_release_only(
     repository.write("stack/e2e/test_example.py", "")
     repository.write(
         "stack/e2e/e2e_selection.py",
-        "GROUP_SECONDS = {'main_duckdb': 845}\nOWN_CASE_MODULES = ()\n",
+        "GROUP_SECONDS = {'main_duckdb': 845}\nOWN_CASE_MODULES = ()\n"
+        "GROUP_STACKS = {'main_duckdb': None}\n",
     )
     flags = ["--e2e"] if end_to_end else []
     result = CliRunner().invoke(app, ["check", "--all", "--dry-run", "--json", *flags])
@@ -256,7 +257,8 @@ def test_stale_entries_warn_against_the_full_plan(
     repository.write("stack/e2e/test_example.py", "")
     repository.write(
         "stack/e2e/e2e_selection.py",
-        "GROUP_SECONDS = {'main_duckdb': 845}\nOWN_CASE_MODULES = ()\n",
+        "GROUP_SECONDS = {'main_duckdb': 845}\nOWN_CASE_MODULES = ()\n"
+        "GROUP_STACKS = {'main_duckdb': None}\n",
     )
     (repository.root / LEDGER).write_text(
         '{"known":10,"e2e main_duckdb":20,"retired":3}'

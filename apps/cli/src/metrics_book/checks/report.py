@@ -75,6 +75,7 @@ def run_planned(
     run_id: str = "",
     expected_seconds: Mapping[str, float] | None = None,
     expected_cpus: Mapping[str, float] | None = None,
+    container_budget: float | None = None,
 ) -> list[CheckResult]:
     """Show completions immediately, returning results in plan order.
 
@@ -101,6 +102,7 @@ def run_planned(
         on_finish=on_finish,
         expected_seconds=expected_seconds,
         expected_cpus=expected_cpus,
+        container_budget=container_budget,
     ):
         results[index] = outcome
         if not json_output:
@@ -129,11 +131,21 @@ def _progress_observers(
                 "name": invocation.name,
                 "area": invocation.area,
                 "weight": invocation.weight,
+                **(
+                    {"container_cpus": invocation.container_cpus}
+                    if invocation.container_cpus
+                    else {}
+                ),
                 "started_ms": started_ms,
                 "start_order": start_order,
             },
             f"[{started_ms / 1000:8.1f}s] start {invocation.name}"
-            f" (weight {invocation.weight})",
+            f" (weight {invocation.weight}"
+            + (
+                f", containers {invocation.container_cpus:g} CPUs)"
+                if invocation.container_cpus
+                else ")"
+            ),
         )
 
     def on_finish(result: CheckResult, stopped: bool) -> None:

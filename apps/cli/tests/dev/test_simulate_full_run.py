@@ -86,6 +86,25 @@ def test_lower_budget_serializes_suites(tmp_path: Path) -> None:
     assert serial.critical_path == ("longer", "shorter")
 
 
+def test_stacks_over_the_container_budget_wait_while_light_checks_run(
+    tmp_path: Path,
+) -> None:
+    plan = [
+        Invocation("stack_a", "stack", ("stack_a",), container_cpus=9.5),
+        Invocation("stack_b", "stack", ("stack_b",), container_cpus=9.5),
+        Invocation("light", "cli", ("light",)),
+    ]
+    seconds = {"stack_a": 300, "stack_b": 200, "light": 100}
+    report = simulate(plan, seconds, {}, 8, tmp_path, container_budget=12)
+    checks = {each.name: each for each in report.checks}
+    assert {
+        name: (each.start_seconds, each.end_seconds) for name, each in checks.items()
+    } == {"stack_a": (0, 300), "light": (0, 100), "stack_b": (300, 500)}
+    assert checks["stack_b"].waited_on == ("containers",)
+    assert report.container_budget == 12
+    assert simulate(plan, seconds, {}, 8, tmp_path).total_seconds == 300
+
+
 def test_dry_run_exports_scheduler_fields_and_saved_plan_runs(
     tmp_path: Path, repo_root: Path
 ) -> None:
@@ -101,6 +120,10 @@ def test_dry_run_exports_scheduler_fields_and_saved_plan_runs(
     assert entries["e2e main_duckdb"]["after"] == []
     # stack/e2e/e2e_selection.py GROUP_SECONDS, with the policy tags module.
     assert entries["e2e main_duckdb"]["expected_seconds"] == 985
+    # examples/ecommerce/compose.yml with the monitoring profile.
+    assert entries["e2e main_duckdb"]["container_cpus"] == 9.5
+    assert entries["dbt_rules"]["container_cpus"] == 0
+    assert document["container_budget"] > 0
     saved = tmp_path / "plan.json"
     saved.write_text(result.output)
     command = [
@@ -118,5 +141,6 @@ def test_dry_run_exports_scheduler_fields_and_saved_plan_runs(
     assert run.returncode == 0, run.stderr
     report = json.loads(run.stdout)
     assert report["jobs"] == 8
+    assert report["container_budget"] == document["container_budget"]
     e2e = next(each for each in report["checks"] if each["name"] == "e2e main_duckdb")
     assert e2e["end_seconds"] - e2e["start_seconds"] == 123
