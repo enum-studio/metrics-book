@@ -36,11 +36,12 @@ MODULE_WAREHOUSES = {
     "test_e2e_selection": ("duckdb",),
 }
 
-# Main's modules in the order they run, cut in three so each part fits the
+# Main's modules in the order they run, cut in four so each part fits the
 # check deadline: whole, main_duckdb ran past 1800 s twice in the full gate on
-# a Linux test VM (3 December 2026). Each part starts its own stack of the same
-# project copy and runs its own chain; test_end_to_end, which needs a fresh
-# stack, leads the first, and test_conventions, which commits, ends the last.
+# a Linux test VM (3 December 2026), and with test_conventions after the policy
+# modules the third part still did at 3dd8443d2. Each part starts its own stack
+# of the same project copy and runs its own chain; test_end_to_end, which needs
+# a fresh stack, leads the first, and test_conventions, which commits, runs alone.
 MAIN_GROUPS = {
     "main": (
         "test_end_to_end",
@@ -48,11 +49,8 @@ MAIN_GROUPS = {
         "template_previews_security_test",
     ),
     "main_semantic": ("test_semantic_filters",),
-    "main_policy": (
-        "preview_store_security_test",
-        "policy_tags_security_test",
-        "test_conventions",
-    ),
+    "main_policy": ("preview_store_security_test", "policy_tags_security_test"),
+    "main_conventions": ("test_conventions",),
 }
 
 # Reverse ETL sync cases that run on a second enabled stack of their warehouse,
@@ -101,7 +99,10 @@ GROUP_SECONDS = {
     # and chain, about 750 s on DuckDB from the sync stack's figures above.
     "main_duckdb": 1000,
     "main_semantic_duckdb": 1100,
-    "main_policy_duckdb": 900,
+    # Over 1800 s with test_conventions at 3dd8443d2; the policy modules alone
+    # are an estimate, and so is test_conventions on a stack of its own.
+    "main_policy_duckdb": 950,
+    "main_conventions_duckdb": 1500,
     "reverse_etl_replay_duckdb": 1150,
     # On a Linux test VM: the four cases captured both engines on one publication in
     # 1,503 s at dd7801540, including setup and teardown.
@@ -144,6 +145,7 @@ GROUP_STACKS: dict[str, tuple[str, tuple[str, ...]] | None] = {
     "main_duckdb": (PROJECT_COMPOSE, MONITORING),
     "main_semantic_duckdb": (PROJECT_COMPOSE, MONITORING),
     "main_policy_duckdb": (PROJECT_COMPOSE, MONITORING),
+    "main_conventions_duckdb": (PROJECT_COMPOSE, MONITORING),
     "reverse_etl_replay_duckdb": (PROJECT_COMPOSE, MONITORING),
     "anfra_upgrade_duckdb": (PROJECT_COMPOSE, MONITORING),
     "ops_duckdb": (PROJECT_COMPOSE, MONITORING),

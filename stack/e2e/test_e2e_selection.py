@@ -980,6 +980,7 @@ def test_bootstrap_prebuild_disables_unread_previews(tmp_path: Path) -> None:
         "main",
         "main_semantic",
         "main_policy",
+        "main_conventions",
         "anfra_upgrade",
         "sample",
         "bootstrap_failure",
@@ -1416,8 +1417,8 @@ def test_preview_readers_keep_volume_and_restart_order() -> None:
     assert GROUPS["main_policy"].modules == (
         "preview_store_security_test",
         "policy_tags_security_test",
-        "test_conventions",
     )
+    assert GROUPS["main_conventions"].modules == ("test_conventions",)
 
 
 FAKE_DOCKER = """\
