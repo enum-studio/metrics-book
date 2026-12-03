@@ -14,7 +14,7 @@ The operator runs every step on a production host or in a production account. Th
 Follow [Dokploy's installation guide](https://docs.dokploy.com/docs/core/installation) or [Coolify's installation guide](https://coolify.io/docs/get-started/installation).
 Require Docker Engine 28 or newer on its deployment server.
 Point your domain to that server and allow 80/443 for Traefik.
-Expect a reachable platform dashboard and a working Docker Server; an old engine cannot mount Cerbos policies from its image.
+Expect a reachable platform dashboard and a working Docker Server.
 
 ## 2. <span id="step-2"></span> Operator: Prepare and build the project
 

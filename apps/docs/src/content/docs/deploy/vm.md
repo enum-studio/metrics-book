@@ -15,7 +15,7 @@ Complete [the shared preparation](/docs/deploy/#prepare-a-project) on the VM, in
 Point your domain's DNS records at the VM.
 Allow inbound 80 and 443 for Caddy, and restrict SSH to your administration network.
 Leave the api bound to `127.0.0.1:3000`; publish no database, Cerbos or anfra port.
-Expect Docker's Server version to be at least 28; an older engine refuses the Cerbos image mount.
+Expect Docker's Server version to be at least 28.
 Keep crash handlers away from every container's memory and secrets: run `sudo systemctl disable --now apport.service`, put `kernel.core_pattern = core` and `fs.suid_dumpable = 0` in `/etc/sysctl.d/90-metrics-book.conf`, then run `sudo sysctl --system`.
 Apport rewrites `kernel.core_pattern` at every boot while it is enabled. `mb verify` refuses a host whose pattern starts with `|` or `@` with `verify.host_crash_dumps`.
 
@@ -352,7 +352,7 @@ Anfra status stays healthy. The relay healthcheck now dials the gateway directly
 with socat and fails when it is unreachable. Alerting and upstream retry
 cancellation still need separate work.
 Docker Engine 28 already exceeds the Engine 26 minimum for volume subpaths.
-Use Compose 2.35 or newer, which also supports the base stack's image mounts.
+Use Compose 2.35 or newer.
 
 Export the four MB_*_IMAGE values and COMPOSE_FILE printed by mb build before
 running docker compose up -d. In --json, compose_file is separate from images.

@@ -27,7 +27,7 @@ BigQuery and Snowflake are in [early access, not yet supported](/docs/deploy/war
 
 On a Linux build machine, install Git, [uv](https://docs.astral.sh/uv/getting-started/installation/), Node 24 and pnpm 11.
 Install [Docker Engine and its Compose and Buildx plugins](https://docs.docker.com/engine/install/ubuntu/).
-Use Docker Engine 28 or newer for the Cerbos image mount.
+Use Docker Engine 28 or newer.
 Size RAM and disk with [the sizing rules](/docs/cost/#how-the-server-is-sized).
 
 ```bash

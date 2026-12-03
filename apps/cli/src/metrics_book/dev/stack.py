@@ -39,8 +39,7 @@ from metrics_book.project.warehouse_traits import warehouse_gateway
 from metrics_book.secrets.errors import SecretsError
 from metrics_book.secrets.keys import generate_backup_identity
 
-# cerbos reads its policies through an image mount, which compose creates only
-# on this Docker Engine or a newer one.
+# The oldest Docker Engine the stack supports.
 ENGINE_MINIMUM = 28
 
 # The roles postgres and restore_sandbox make on their first start read these from
@@ -402,9 +401,8 @@ def require_engine(executor: Executor, cwd: Path) -> None:
     ).strip()
     if int(version.partition(".")[0]) < ENGINE_MINIMUM:
         raise DevError(
-            f"mb dev up needs Docker Engine {ENGINE_MINIMUM} or newer, for the "
-            f"image mount cerbos reads its policies from; this is Docker Engine "
-            f"{version}"
+            f"mb dev up needs Docker Engine {ENGINE_MINIMUM} or newer; "
+            f"this is Docker Engine {version}"
         )
 
 

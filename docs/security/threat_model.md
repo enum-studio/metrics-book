@@ -1759,7 +1759,13 @@ Crossing: authorization questions, the api's reads and writes.
   `access/domains.yml` and `_groups.yml`. Each of these is a deliberate edit
   to the project, which the reviewed pull request sees.
 - **The api will not start beside an older Cerbos.** Cerbos serves the
-  policies of its own image. At start the api asks it to decide a synthetic
+  policies of its own image: `stack/project/cerbos.Dockerfile` puts them in
+  `/config/policies` in the image's read-only root, and compose mounts nothing
+  there. A volume would be carried over to the recreated container with the old
+  policies, and an image mount does not start again after the Docker daemon
+  restarts, which leaves the api without decisions. The upstream image declares
+  `/policies` a volume, so compose covers it with an empty read-only tmpfs
+  instead of an anonymous volume. At start the api asks it to decide a synthetic
   dataset in a restricted domain (`mb_start_probe`) for `viewer` and, with
   anonymous access on, for the anonymous roles, and stops with
   `domains.policies_outdated` unless both are denied. A Cerbos image built

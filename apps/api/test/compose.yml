@@ -202,7 +202,7 @@ services:
       - "127.0.0.1:${MB_API_TEST_CERBOS_PORT:?run pnpm test}:3592"
     volumes:
       - ../../../stack/cerbos/config.yaml:/config/config.yaml:ro
-      - ../../../examples/ecommerce/access/policies:/policies:ro
+      - ../../../examples/ecommerce/access/policies:/config/policies:ro
     healthcheck:
       test:
         [CMD, /cerbos, healthcheck, --config=/config/config.yaml, --kind=http]

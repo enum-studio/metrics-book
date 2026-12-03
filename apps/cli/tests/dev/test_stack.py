@@ -153,7 +153,7 @@ def test_docker_engine_28_or_newer_is_accepted(
 
 
 @pytest.mark.parametrize("version", ["27.5.1", "20.10.24", "26.0.0"])
-def test_an_older_engine_is_refused_with_the_reason(
+def test_an_older_engine_is_refused_with_its_version(
     acme: Path, executor: FakeExecutor, version: str
 ) -> None:
     executor.engine_version = version
@@ -161,8 +161,8 @@ def test_an_older_engine_is_refused_with_the_reason(
     with pytest.raises(
         DevError,
         match=(
-            r"^mb dev up needs Docker Engine 28 or newer, for the image mount "
-            rf"cerbos reads its policies from; this is Docker Engine {version}$"
+            rf"^mb dev up needs Docker Engine 28 or newer; "
+            rf"this is Docker Engine {version}$"
         ),
     ):
         stack.require_engine(executor, acme)

@@ -131,7 +131,7 @@ COPIED = {
         ("secrets", "/project/secrets"),
     ],
     "cerbos": [
-        ("access/policies/", "/policies/"),
+        ("access/policies/", "/config/policies/"),
         (".metrics_book/stack/cerbos/config.yaml", "/config/config.yaml"),
     ],
 }
