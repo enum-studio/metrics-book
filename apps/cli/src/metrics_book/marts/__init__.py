@@ -15,6 +15,8 @@ from pathlib import Path
 
 import duckdb
 
+from metrics_book.marts import sql
+
 PARQUET = "*.parquet"
 
 
@@ -151,9 +153,6 @@ def column_names(directory: Path) -> set[str]:
     return names
 
 
-# Two doubles closer than this, relative to the larger, are the same number summed
-# in another order: DuckDB's parallel sums move a double's last digits.
-TOLERANCE = 1e-12
 DOUBLES = ("DOUBLE", "FLOAT")
 NUMERIC = ("TINYINT", "SMALLINT", "INTEGER", "BIGINT", "HUGEINT", *DOUBLES)
 # Characters DuckDB reads as a glob in a file path.
@@ -244,14 +243,10 @@ class MartDifference:
         }
 
 
-def _quoted(name: str) -> str:
-    return '"' + name.replace('"', '""') + '"'
-
-
 def _count(
-    connection: duckdb.DuckDBPyConnection, sql: str, files: Sequence[str]
+    connection: duckdb.DuckDBPyConnection, query: str, files: Sequence[str]
 ) -> int:
-    (value,) = connection.execute(sql, list(files)).fetchone() or (0,)
+    (value,) = connection.execute(query, list(files)).fetchone() or (0,)
     return int(value)
 
 
@@ -295,20 +290,17 @@ class _Pair:
             for file in self.files
         ]
 
-    def expression(self, column: str) -> str:
-        retyped = {name for name, _, _ in self.retyped}
-        quoted = _quoted(column)
-        return f"{quoted}::varchar" if column in retyped else quoted
+    def column(self, name: str) -> tuple[str, bool]:
+        """The column and whether it is compared as text: a changed type is."""
+        return name, name in {column for column, _, _ in self.retyped}
 
     def only(self, columns: Sequence[str], first: int) -> int:
         """Rows of one build, over these columns, missing from the other's."""
         if not columns:
             return self.rows[first]
-        listed = ", ".join(self.expression(column) for column in columns)
-        return _count(
+        return sql.rows_missing(
             self.connection,
-            f"select count(*) from (select {listed} from read_parquet(?) "
-            f"except all select {listed} from read_parquet(?))",
+            [self.column(column) for column in columns],
             [self.files[first], self.files[1 - first]],
         )
 
@@ -329,56 +321,18 @@ class _Pair:
             return False
         if keys and (self.only(keys, 0) or self.only(keys, 1)):
             return False
-        key_list = [
-            self.expression(column) + f" as k{i}" for i, column in enumerate(keys)
-        ]
-        double_list = [
-            _quoted(column) + f" as d{i}" for i, column in enumerate(doubles)
-        ]
-        partition = (
-            "partition by " + ", ".join(f"k{i}" for i in range(len(keys)))
-            if keys
-            else ""
-        )
-        order = ", ".join(f"d{i}" for i in range(len(doubles)))
-        numbered = (
-            f"select {', '.join(key_list + double_list)}, "
-            f"row_number() over ({partition} order by {order}) as row_in_key "
-            "from read_parquet(?)"
-        )
-        joined = " and ".join(
-            [f"a.k{i} is not distinct from b.k{i}" for i in range(len(keys))]
-            + ["a.row_in_key = b.row_in_key"]
-        )
-        # Close only when both are NULL, both are equal, or both are numbers,
-        # neither NaN, within TOLERANCE. A NULL or NaN on one side makes the
-        # comparison NULL or (in DuckDB, where NaN equals NaN) true, so each
-        # branch is coalesced and NaN is kept out of the tolerance.
-        close = " and ".join(
-            f"((a.d{i} is null and b.d{i} is null)"
-            f" or coalesce(a.d{i} = b.d{i}, false)"
-            f" or coalesce(not isnan(a.d{i}) and not isnan(b.d{i})"
-            f" and abs(a.d{i} - b.d{i}) <= "
-            f"{TOLERANCE} * greatest(abs(a.d{i}), abs(b.d{i})), false))"
-            for i in range(len(doubles))
-        )
-        paired, apart = self.connection.execute(
-            f"with a as ({numbered}), b as ({numbered}) "
-            f"select count(*), count(*) filter (where ({close}) is not true) "
-            f"from a inner join b on {joined}",
+        paired, apart = sql.pairs_apart(
+            self.connection,
+            [self.column(column) for column in keys],
+            doubles,
             self.files,
-        ).fetchone() or (0, 1)
+        )
         return bool(paired == self.rows[0] and apart == 0)
 
     def sums(self, column: str) -> float | None:
         if not all(_numeric(schema[column]) for schema in self.schema):
             return None
-        quoted = _quoted(column)
-        total_a, total_b = self.connection.execute(
-            f"select (select sum({quoted})::double from read_parquet(?)), "
-            f"(select sum({quoted})::double from read_parquet(?))",
-            self.files,
-        ).fetchone() or (None, None)
+        total_a, total_b = sql.sums(self.connection, column, self.files)
         if total_a is None or total_b is None:
             return None
         if total_a == total_b:

@@ -524,15 +524,17 @@ def write(
         kinds = [r["identity"][0] for r in written.rows]
         keys = [r["identity"][1] for r in written.rows]
         # Resources that are gone leave the current scores and today's history.
-        for table, day in (
-            ("quality_score", ""),
-            ("quality_score_day", "day = %s and "),
-        ):
-            connection.execute(
-                f"delete from {table} where {day}(resource_kind, resource_key) "
-                "not in (select * from unnest(%s::text[], %s::text[]))",
-                (*([today[0]] if day else []), kinds, keys),
-            )
+        connection.execute(
+            "delete from quality_score where (resource_kind, resource_key) "
+            "not in (select * from unnest(%s::text[], %s::text[]))",
+            (kinds, keys),
+        )
+        connection.execute(
+            "delete from quality_score_day where day = %s and "
+            "(resource_kind, resource_key) "
+            "not in (select * from unnest(%s::text[], %s::text[]))",
+            (today[0], kinds, keys),
+        )
         if written.rows:
             # rollup counts poor resources from the whole-number scores the
             # API stores, and rounds the project score once.
@@ -555,11 +557,11 @@ def write(
             connection.execute(
                 "delete from quality_project_day where day = %s", (today[0],)
             )
-        for table in ("quality_score_day", "quality_project_day"):
-            connection.execute(
-                f"delete from {table} where day <= %s::date - %s::integer",
-                (today[0], RETENTION_DAYS),
-            )
+        for statement in (
+            "delete from quality_score_day where day <= %s::date - %s::integer",
+            "delete from quality_project_day where day <= %s::date - %s::integer",
+        ):
+            connection.execute(statement, (today[0], RETENTION_DAYS))
     return written
 
 

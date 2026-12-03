@@ -243,6 +243,88 @@ def test_semgrep_exception_requires_complete_analysis(
     assert "could not prove" not in output
 
 
+def partial_parse(path: str) -> dict[str, object]:
+    location = {"path": path, "start": {"line": 3}, "end": {"line": 3}}
+    return {
+        "type": ["PartialParsing", [location]],
+        "level": "warn",
+        "path": path,
+        "rule_id": None,
+        "message": f"Syntax error at line {path}:3:\n `>()` was unexpected",
+    }
+
+
+def excepted_report(
+    repository: Repository,
+    monkeypatch: pytest.MonkeyPatch,
+    matches: int,
+    errors: list[dict[str, object]],
+) -> list[dict[str, object]]:
+    """process_report's findings for one excepted line of unsafe.py."""
+    package = repository.root / "apps/cli/src/metrics_book/__init__.py"
+    monkeypatch.setattr(metrics_book, "__file__", str(package))
+    repository.write("unsafe.py", "unsafe()\n")
+    exception = "- {rule: unsafe, file: unsafe.py, line: unsafe(), reason: Reviewed}\n"
+    repository.write(".semgrep-exceptions.yml", exception)
+    hit = dict(
+        check_id="mb.semgrep.unsafe",
+        path="unsafe.py",
+        start={"line": 1},
+        extra={"message": "Unsafe call"},
+    )
+    report = {"results": [hit] * matches, "errors": errors}
+    outcome = process_report(json.dumps(report), "", 1, repository.root)
+    assert outcome.exit_code == 1
+    return [json.loads(line) for line in outcome.output.splitlines()]
+
+
+def test_semgrep_exceptions_apply_beside_parse_errors_in_other_files(
+    repository: Repository, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    findings = excepted_report(
+        repository, monkeypatch, 1, [partial_parse("apps/web/other.test.tsx")]
+    )
+    # The reviewed line is excepted; the file semgrep could not parse fails.
+    assert [(each["code"], each["file"], each["line"]) for each in findings] == [
+        ("semgrep_partial_parse", "apps/web/other.test.tsx", 3)
+    ]
+    assert "PartialParsing" in findings[0]["what"]
+    assert findings[0]["suggestion"]
+
+
+def test_semgrep_parse_error_in_an_excepted_file_fails_as_itself(
+    repository: Repository, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    findings = excepted_report(repository, monkeypatch, 0, [partial_parse("unsafe.py")])
+    assert [(each["code"], each["file"]) for each in findings] == [
+        ("semgrep_partial_parse", "unsafe.py")
+    ]
+
+
+@pytest.mark.parametrize("matches", [0, 2])
+def test_semgrep_parse_errors_elsewhere_keep_stale_exceptions_failing(
+    repository: Repository, monkeypatch: pytest.MonkeyPatch, matches: int
+) -> None:
+    package = repository.root / "apps/cli/src/metrics_book/__init__.py"
+    monkeypatch.setattr(metrics_book, "__file__", str(package))
+    repository.write("unsafe.py", "unsafe()\nunsafe()\n")
+    exception = "- {rule: unsafe, file: unsafe.py, line: unsafe(), reason: Reviewed}\n"
+    repository.write(".semgrep-exceptions.yml", exception)
+    hits = [
+        dict(
+            check_id="mb.semgrep.unsafe",
+            path="unsafe.py",
+            start={"line": line},
+            extra={"message": "Unsafe call"},
+        )
+        for line in (1, 2)
+    ][:matches]
+    report = {"results": hits, "errors": [partial_parse("other.ts")]}
+    outcome = process_report(json.dumps(report), "", 1, repository.root)
+    assert outcome.exit_code == 1
+    assert f"matched {matches} findings" in outcome.output
+
+
 def test_semgrep_taint_rules_cannot_have_exceptions(
     repository: Repository,
     monkeypatch: pytest.MonkeyPatch,

@@ -339,53 +339,55 @@ describe("grants", () => {
     },
   );
 
-  const writes = (key: string) => [
+  // Each statement is a literal; only its values take the probe's key.
+  const WRITES: { sql: string; values: (key: string) => unknown[] }[] = [
     {
       sql: INSERT_QUALITY_SCORE,
-      values: qualityValues({ kind: "metric", key, weight: 1, score: 1 }),
+      values: (key) =>
+        qualityValues({ kind: "metric", key, weight: 1, score: 1 }),
     },
     {
       sql: "update quality_score set score = 2 where resource_key = $1",
-      values: [key],
+      values: (key) => [key],
     },
     {
       sql: "delete from quality_score where resource_key = $1",
-      values: [key],
+      values: (key) => [key],
     },
     {
       sql: `insert into quality_score_day (day, resource_kind, resource_key, score, documentation_score, weight)
             values (current_date, 'metric', $1, 1, 1, 1)`,
-      values: [key],
+      values: (key) => [key],
     },
     {
       sql: "update quality_score_day set score = 2 where resource_key = $1",
-      values: [key],
+      values: (key) => [key],
     },
     {
       sql: "delete from quality_score_day where resource_key = $1",
-      values: [key],
+      values: (key) => [key],
     },
     {
       sql: `insert into quality_project_day (day, score, documentation_score, type_scores, build_sha)
             values (current_date - 5000, 1, 1, '{}', $1)`,
-      values: [BUILD.a],
+      values: () => [BUILD.a],
     },
     {
       sql: "update quality_project_day set score = 2 where day = current_date - 5000",
-      values: [],
+      values: () => [],
     },
     {
       sql: "delete from quality_project_day where day = current_date - 5000",
-      values: [],
+      values: () => [],
     },
   ];
 
   it("refuses api_rw every insert, update and delete", async () => {
     const key = `probe.${randomUUID()}`;
-    for (const write of writes(key))
+    for (const write of WRITES)
       await asRole(api, async (client) => {
         await expect(
-          client.query(write.sql, write.values),
+          client.query(write.sql, write.values(key)),
           write.sql,
         ).rejects.toMatchObject({ code: "42501" });
       });
@@ -395,8 +397,10 @@ describe("grants", () => {
     const key = `probe.${randomUUID()}`;
     await asRole(jobs, async (client) => {
       const counts: (number | null)[] = [];
-      for (const write of writes(key))
-        counts.push((await client.query(write.sql, write.values)).rowCount);
+      for (const write of WRITES)
+        counts.push(
+          (await client.query(write.sql, write.values(key))).rowCount,
+        );
       expect(counts).toEqual([1, 1, 1, 1, 1, 1, 1, 1, 1]);
     });
   });

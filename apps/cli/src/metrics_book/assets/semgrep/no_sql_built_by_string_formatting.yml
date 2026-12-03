@@ -70,6 +70,18 @@ rules:
         # outside its identifier pattern before quoting or changing their case.
         # warehouses/cloud_sql_security_test.py guards this exception.
         - "stack/runner/src/metrics_book_runner/warehouses/cloud_sql.py"
+        # mb marts compare reads two local builds' Parquet marts and names their
+        # columns, which the project's dbt models chose; DuckDB binds no
+        # identifier. This one module quotes each name, doubling its quotes, and
+        # takes no SQL from a caller; files are parameters.
+        # apps/cli/tests/marts/marts_sql_security_test.py guards this exception.
+        - "apps/cli/src/metrics_book/marts/sql.py"
+        # Two tests whose DuckDB SQL names what DuckDB cannot bind: a COPY
+        # target and fixed row-group size (test_marts.py), and columns read from
+        # information_schema for a fixture table (test_portable_sql.py). Test
+        # code only, with no input from outside the test; never copy it.
+        - "apps/cli/tests/marts/test_marts.py"
+        - "apps/cli/tests/templates/test_portable_sql.py"
     metadata:
       spec: "docs/specs/2026-10-25-open-data-stack.md, Security: Checks that run"
 
@@ -103,5 +115,16 @@ rules:
         # client.escapeIdentifier. Test code only; never copy it for input.
         # Martin approved on 16 November 2026.
         - "apps/api/test/database.ts"
+        # This security test probes the database grants of every usage and
+        # question table, so it names tables and columns from its own constant
+        # lists, and the test's random suffix, in SQL text. Postgres binds no
+        # identifier. Test code only, with no input from outside the test.
+        - "apps/api/src/db/saved-usage-questions_security_test.ts"
+        # The Drizzle schema runs no query and takes no input: drizzle-kit and
+        # the migration checker read it. Its jsonpath CHECK constraints are
+        # composed from module constants in sql.raw, since Postgres binds no
+        # parameter in DDL; the migration checker compares each constraint's
+        # text with its reviewed migration.
+        - "apps/api/src/db/schema.ts"
     metadata:
       spec: "docs/specs/2026-10-25-open-data-stack.md, Security: Checks that run"
