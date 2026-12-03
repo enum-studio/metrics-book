@@ -203,6 +203,7 @@ class Api:
             ],
             "breakdown": None,
             "aql": "aql",
+            "aql_exact": True,
             "csv_url": "/values",
         }
         return WireReply(200, answer, None, None)
