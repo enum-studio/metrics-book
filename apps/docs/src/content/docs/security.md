@@ -33,7 +33,7 @@ The core: the api, the CLI, the runner and its warehouse modules, the stack defi
 
 Out of scope: an organisation's own project (its pipelines, models, metrics, access policy and deployment belong to it), flaws in dlt, dbt, DuckDB, anfra, Better Auth, Cerbos or another dependency (report those to their makers, and tell us if our configuration makes one reachable), findings that need access an attacker already has, and scanner output with no demonstration.
 
-Only the latest minor release gets security fixes. Until 0.1 is released, only `main` does.
+Only the latest minor release gets security fixes.
 
 ## How the stack protects your data
 

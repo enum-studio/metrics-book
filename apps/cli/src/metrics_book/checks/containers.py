@@ -1,0 +1,94 @@
+"""What a check's containers can draw, read from the compose files it starts.
+
+The scheduler admits a check that starts a stack by the CPU limits of the
+services that stay up, and keeps the sum over running checks within the
+container budget (architecture D13).
+"""
+
+import math
+import os
+from collections.abc import Iterable
+from pathlib import Path
+
+import yaml
+
+from metrics_book.output import codes
+from metrics_book.output.refusal import refuse
+
+# Limits are ceilings. On the 12-CPU test VM, 25 November 2026, four own-source
+# workers drew 2.8 busy CPUs; on 1 December eight stacks, 64 CPUs of limits,
+# drew 7 to 10 container CPUs while the host ran at load 40 to 48 with 3 to 5%
+# idle. Twice the CPUs admits two stacks with monitoring or three without.
+CONTAINER_OVERCOMMIT = 2
+CONTAINER_CPUS_ENV = "MB_CHECK_CONTAINER_CPUS"
+
+
+def compose_cpus(path: Path, profiles: Iterable[str] = ()) -> float:
+    """The CPU limits of the services `docker compose up` keeps running.
+
+    A service runs when it has no profiles or one of them is turned on. A
+    service another one waits for with service_completed_successfully is a
+    one-shot step that exits before the stack serves, so it does not count.
+    Replicas multiply. Every running service must declare a CPU limit.
+    """
+    services: dict[str, dict[str, object]] = (
+        yaml.safe_load(path.read_text())["services"] or {}
+    )
+    active = set(profiles)
+    one_shot = {
+        name
+        for service in services.values()
+        for name, condition in _depends_on(service).items()
+        if condition == "service_completed_successfully"
+    }
+    total = 0.0
+    for name, service in services.items():
+        wanted = service.get("profiles")
+        if name in one_shot or (
+            isinstance(wanted, list) and not active.intersection(wanted)
+        ):
+            continue
+        deploy = service.get("deploy")
+        deploy = deploy if isinstance(deploy, dict) else {}
+        resources = deploy.get("resources")
+        limits = resources.get("limits") if isinstance(resources, dict) else None
+        cpus = (limits or {}).get("cpus") if isinstance(limits, dict) else None
+        cpus = service.get("cpus", cpus)
+        if cpus is None:
+            raise ValueError(f"{path}: service {name} declares no CPU limit")
+        replicas = deploy.get("replicas", 1)
+        total += float(str(cpus)) * int(str(replicas))
+    return total
+
+
+def _depends_on(service: dict[str, object]) -> dict[str, str | None]:
+    depends = service.get("depends_on")
+    if isinstance(depends, dict):
+        return {
+            name: entry.get("condition") if isinstance(entry, dict) else None
+            for name, entry in depends.items()
+        }
+    if isinstance(depends, list):
+        return dict.fromkeys(map(str, depends))
+    return {}
+
+
+def container_budget(cpus: int) -> float:
+    """The CPU limits running checks' containers may hold at once."""
+    value = os.environ.get(CONTAINER_CPUS_ENV)
+    if value is None:
+        return float(CONTAINER_OVERCOMMIT * cpus)
+    try:
+        budget = float(value)
+    except ValueError:
+        budget = 0
+    if not (math.isfinite(budget) and budget > 0):
+        raise refuse(
+            codes.USAGE,
+            f"{CONTAINER_CPUS_ENV} must be a positive number of CPUs",
+            field=CONTAINER_CPUS_ENV,
+            value=value,
+            suggestion=f"Set {CONTAINER_CPUS_ENV}={CONTAINER_OVERCOMMIT * cpus}",
+            exit_code=2,
+        )
+    return budget

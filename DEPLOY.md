@@ -1,8 +1,7 @@
 # Deploy Metrics Book
 
 Choose a target below, then follow its guide from machine setup through the first query.
-The CLI and images are not published yet.
-Release packaging, `mb upgrade`, `mb verify-baseline` and `mb verify` are implemented. The first public release has not shipped; see [Upgrading versions](apps/docs/src/content/docs/guides/upgrading.md) for the release artifacts.
+The guides build the images from a reviewed core checkout. Each release also publishes signed images and the CLI; see [Upgrading versions](apps/docs/src/content/docs/guides/upgrading.md) for the release artifacts.
 The [changelog](apps/docs/src/content/docs/changelog.md) tracks what is built.
 
 | Target                                                                                | How                                                                                                      | What holds of the security model                                                                         |
@@ -19,7 +18,7 @@ Railway needs service-specific variables and images in a registry it can pull.
 The Railway build makes five self-contained images; it has not yet been run on a live Railway account.
 
 The VM path has end-to-end coverage on DuckDB and Postgres.
-The Dokploy and Railway guides have not yet been tested on live accounts; that happens before the first release.
+The Dokploy and Railway guides have not yet been tested on live accounts.
 
-The shared guide covers operator-run `mb secrets provision`, read-only deployment verification and image signatures from the first release.
+The shared guide covers operator-run `mb secrets provision`, read-only deployment verification and verifying a release's image signatures.
 For the public sample demo, follow [the operator runbook](docs/operations/public-demo.md).

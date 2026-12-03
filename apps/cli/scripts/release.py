@@ -35,6 +35,8 @@ CHANGELOG = "apps/docs/src/content/docs/changelog.md"
 FORMAT_FILE = "apps/cli/src/metrics_book/project/__init__.py"
 MIGRATIONS = "apps/cli/src/metrics_book/upgrade/migrations.py"
 DOCS_VERSIONS = "apps/site/docs-versions.json"
+# The changelog links the docs by path; the GitHub release needs the full address.
+DOCS_URL = "https://metricsbook.io/docs/"
 VERSION_SOURCES = {
     "apps/cli/pyproject.toml": r'^version = "([^"]+)"',
     "apps/cli/src/metrics_book/__init__.py": r'^__version__ = "([^"]+)"',
@@ -272,7 +274,7 @@ def notes(root: Path, version: str) -> str:
     )
     if not match:
         raise RefusedError(CHANGELOG_MISSING, CHANGELOG, version)
-    return match[1].strip() + "\n"
+    return re.sub(r"\]\(/docs/", f"]({DOCS_URL}", match[1].strip()) + "\n"
 
 
 def docs_archive(

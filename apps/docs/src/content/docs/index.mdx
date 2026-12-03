@@ -12,10 +12,6 @@ import DocsHome from "../../components/DocsHome.astro";
 
 dlt loads your data, dbt transforms it, DuckDB stores it, and anfra holds the governed metrics. One API with an MCP connector sits in front, so a person using Claude, or any MCP client, gets the numbers the team agreed on.
 
-:::caution[Not released yet]
-Version 0.1 is being built in phases. The package is not on PyPI and the images are not published. [The changelog](/docs/changelog/) lists what is built today.
-:::
-
 ## Every definition is a file in git
 
 Pipelines, dbt models, metrics, terms, reports, access policy and budgets are files in your project. An agent changes them through pull requests, and a person reviews and merges them. People ask through Claude, and every query is checked against the access policy and written to an audit log.

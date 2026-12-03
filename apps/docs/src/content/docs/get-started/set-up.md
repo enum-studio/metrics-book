@@ -3,10 +3,6 @@ title: Set up Metrics Book
 description: For the person who installs Metrics Book and runs it. Make a project, run it on one server, connect your data and give your team access.
 ---
 
-:::caution[Not released yet]
-The first release, 0.1, is not out. The [changelog](/docs/changelog/) lists what is built today.
-:::
-
 ## Start from a working project
 
 `mb init` makes a project repository, and the e-commerce template fills it with sample data, models, metrics and pages. The [quickstart](/docs/quickstart/) runs the whole stack on your machine.
