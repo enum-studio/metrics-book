@@ -7,6 +7,7 @@ from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
 
+from metrics_book.checks.containers import Stack
 from metrics_book.checks.files import project_root
 from metrics_book.checks.registry import Check, register
 from metrics_book.checks.tools import words
@@ -60,6 +61,8 @@ register(
         is_core_monitoring_source,
         needs_all=True,
         required=True,
+        # Its compose proof keeps up the restarts_only services alone.
+        stacks=(Stack("stack/compose.yml", ("restarts_only",), profiled_only=True),),
     )
 )
 

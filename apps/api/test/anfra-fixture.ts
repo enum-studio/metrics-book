@@ -34,6 +34,9 @@ export let STATE = join(CHECKOUT, ".metrics_book/state/test/semantic");
 const BUILD_SCRIPT = join(SEMANTIC, "scripts/dev_anfra.py");
 const LOGS = join(CHECKOUT, ".metrics_book/state/test/anfra-logs");
 // Running fixture containers, so a failed test can keep why anfra answered as it did.
+/** The anfra container's CPU limit; the check scheduler reads it from here. */
+export const ANFRA_SERVER_CPUS = "2.0";
+
 const live = new Set<string>();
 const SIDECARS =
   "/home/anfra/.anfra:size=512m,uid=1000,gid=1000,mode=0700,exec";
@@ -344,6 +347,8 @@ export async function startAnfraFixture(
     anfraConfig?: string;
     semanticRoot?: string;
     network?: string;
+    /** Labels beside testLabels(), such as the web seed's own. */
+    labels?: string[];
   } = {},
 ): Promise<AnfraFixture> {
   const state = prepareAnfraFixture();
@@ -361,6 +366,7 @@ export async function startAnfraFixture(
       network: options.network,
       anfraConfig: options.anfraConfig,
       semanticRoot: options.semanticRoot,
+      labels: options.labels,
     });
     return fixtureOver(container, url, () => {
       live.delete(container);
@@ -535,7 +541,7 @@ async function launch(options: {
       "--memory",
       "2g",
       "--cpus",
-      "2.0",
+      ANFRA_SERVER_CPUS,
       "--tmpfs",
       "/tmp:size=64m",
       "--tmpfs",
