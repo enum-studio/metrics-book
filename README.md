@@ -95,9 +95,9 @@ Agents ask far more often than people: on MotherDuck, agents ran 29 times more q
 
 A cloud warehouse bills the demand side: every query it answers. Agents ask far more questions than people do, so that bill grows with them, while a server is sized for your busiest hour and costs the same however many questions fit in it. At public list prices read on 27 October 2026, on 1 TB of data, BigQuery and Snowflake cost 5 to 37 times as much as one server sized for the work at 300 questions a day, and 12 to 37 times as much at 3,000. A mistake costs time instead of money: an agent stuck in a loop for a month takes BigQuery on-demand from $853 to $37,522 on the same data, while on a server things get slow and the bill stays the same. The cases, the method and every source are on [What it costs](https://metricsbook.io/docs/cost/), and `pnpm --filter @metrics-book/docs costs` reruns the figures.[^cost]
 
-## Built on open source you already trust
+## Built on the best open-source tool for each job
 
-Each part is a tool picked for one job, open source apart from anfra's compiler and query runner. Metrics Book connects them, secures them and makes them work for an agent. These projects deserve the credit:
+We chose each part because it does its job best in a stack an agent runs from files in git, on one server. All of it is open source, apart from anfra's compiler and query runner. These projects deserve the credit:
 
 - **[dlt](https://github.com/dlt-hub/dlt)** by dltHub (Apache-2.0) loads your sources. A pipeline is plain Python, its sources are maintained, Shopify among them, and you can write your own. Every source dlt can load is on [Integrations](https://metricsbook.io/integrations/).
 - **[dbt Core](https://github.com/dbt-labs/dbt)** by dbt Labs (Apache-2.0) turns raw data into the tables your metrics read. Models are SQL files with tests of their own, in a form agents write well.
@@ -108,7 +108,7 @@ Each part is a tool picked for one job, open source apart from anfra's compiler 
 - **[Hono](https://hono.dev)** (MIT), **[Better Auth](https://better-auth.com)** (MIT) and **[Cerbos](https://www.cerbos.dev)** (Apache-2.0) are the API, sign-in for people and agents, and access per dataset.
 - **[Astro](https://astro.build)** and **[Starlight](https://starlight.astro.build)** (MIT) build the website and the docs.
 
-DuckDB is the default warehouse, and Postgres is supported: the warehouse end-to-end tests run on both. BigQuery and Snowflake are early access: built, and not yet run against a real account. The full list, with the reasons in more detail, is on [Built on open source](https://metricsbook.io/docs/project/built-on-open-source/).
+DuckDB is the default warehouse, and Postgres is supported: the warehouse end-to-end tests run on both. BigQuery and Snowflake are early access: built, and not yet run against a real account. The full list, with the reasons in more detail, is on [Built on open source](https://metricsbook.io/docs/project/built-on-open-source/), and [Why these tools](https://metricsbook.io/docs/project/why-these-tools/) compares each one with its open-source alternatives.
 
 ## Run the whole stack on one server
 
