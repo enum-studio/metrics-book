@@ -97,4 +97,9 @@ export const LINKS = {
   howItWorks: "/docs/concepts/how-it-works/",
   securityModel: "/docs/concepts/security/",
   openSource: "/docs/project/open-source/",
+  whyTheseTools: "/docs/project/why-these-tools/",
+  dltGettingStarted: "https://dlthub.com/docs/intro",
+  duckdbWhy: "https://duckdb.org/why_duckdb",
+  anfraReadme: "https://github.com/holistics/anfra#readme",
+  cerbosCompile: "https://docs.cerbos.dev/cerbos/latest/policies/compile",
 } as const;

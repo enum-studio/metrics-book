@@ -139,6 +139,7 @@ export const SIDEBAR = [
       "cost",
       "project/open-source",
       "project/built-on-open-source",
+      "project/why-these-tools",
       "project/contributing",
       "changelog",
     ],

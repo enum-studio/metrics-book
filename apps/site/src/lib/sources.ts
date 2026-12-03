@@ -80,6 +80,51 @@ export const SOURCES = [
     detail: "Documentation: a 60-second minimum each time a warehouse starts.",
   },
   {
+    key: "dlt",
+    publisher: "dltHub",
+    title: "Getting started",
+    href: LINKS.dltGettingStarted,
+    date: "Read 3 December 2026",
+    detail:
+      "dltHub's own docs: dlt is an open-source Python library that runs wherever Python runs. Shopify is one of dltHub's verified sources. There is no connector server because Metrics Book runs each pipeline as a step of a job.",
+  },
+  {
+    key: "dbtskills",
+    publisher: "dbt Labs",
+    title: "dbt-agent-skills",
+    href: LINKS.dbtAgentSkills,
+    date: "Read 3 December 2026",
+    detail:
+      "dbt Labs' own agent skills for dbt, under Apache-2.0. Metrics Book installs six of them at the commit pinned in skills.lock.yml. That this makes dbt the best equipped is our judgement.",
+  },
+  {
+    key: "duckdb",
+    publisher: "DuckDB",
+    title: "Why DuckDB",
+    href: LINKS.duckdbWhy,
+    date: "Read 3 December 2026",
+    detail:
+      "DuckDB's own description: it runs embedded in the host process, with no database server to install, update or maintain. The server it runs on still costs money; the cost page has the numbers.",
+  },
+  {
+    key: "anfra",
+    publisher: "Holistics",
+    title: "anfra README",
+    href: LINKS.anfraReadme,
+    date: "Read 3 December 2026",
+    detail:
+      "Holistics' own description: models, datasets and metrics live as code, apps use the same definitions through anfra's SDK, and an MCP server lets an agent read the models and metrics.",
+  },
+  {
+    key: "cerbos",
+    publisher: "Cerbos",
+    title: "Validating and testing policies",
+    href: LINKS.cerbosCompile,
+    date: "Read 3 December 2026",
+    detail:
+      "Cerbos' docs: `cerbos compile` checks the policies and runs the test suites beside them. Metrics Book runs it in `mb check` whenever a project's access rules change.",
+  },
+  {
     key: "closed",
     publisher: "Holistics",
     title: "anfra DEVELOPMENT.md",
