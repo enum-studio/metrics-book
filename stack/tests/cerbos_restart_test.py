@@ -166,6 +166,8 @@ def healthy(daemon: Daemon) -> None:
         )
         if state.get("Health", {}).get("Status") == "healthy":
             return
+        # An image mount ends here: exited, "cannot access path .../policies".
+        assert not state["Error"], state["Error"]
         assert time.monotonic() < deadline, state
         time.sleep(1)
 
