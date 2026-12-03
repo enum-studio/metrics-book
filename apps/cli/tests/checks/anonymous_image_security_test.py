@@ -63,11 +63,26 @@ def images(
     )
     # The access guard checks the complete project before this dbt-free build.
     (sample_project / "transform/dbt_project.yml").unlink()
-    for command in commands[:1]:
-        run(command, sample_project)
-    tags = [commands[0][commands[0].index("--tag") + 1]]
+    # The api image bakes the jobs image's catalog, so the jobs image is built first.
+    jobs = service_command(commands, "jobs")
+    run(jobs, sample_project)
+    tags = [tag_of(jobs)]
     request.addfinalizer(lambda: run(["docker", "image", "rm", *tags], repo_root))
     return commands, core.api
+
+
+def service_command(commands: list[list[str]], service: str) -> list[str]:
+    """The build of one service's image, whatever order the commands come in."""
+    (command,) = (
+        command
+        for command in commands
+        if Path(command[command.index("--file") + 1]).stem == service
+    )
+    return command
+
+
+def tag_of(command: list[str]) -> str:
+    return command[command.index("--tag") + 1]
 
 
 def run_image(root: Path, image: str, program: str, *arguments: str) -> str:
@@ -102,10 +117,15 @@ def run_image(root: Path, image: str, program: str, *arguments: str) -> str:
 
 
 def test_checked_file_is_baked_into_api(
-    sample_project: Path, images: tuple[list[list[str]], str]
+    sample_project: Path,
+    images: tuple[list[list[str]], str],
+    request: pytest.FixtureRequest,
 ) -> None:
     commands, _ = images
-    image = commands[0][commands[0].index("--tag") + 1]
+    api = service_command(commands, "api")
+    run(api, sample_project)
+    image = tag_of(api)
+    request.addfinalizer(lambda: run(["docker", "image", "rm", image], sample_project))
     script = (
         "const fs=require('node:fs'),assert=require('node:assert/strict'); "
         "assert.equal(fs.readFileSync('/project/access/anonymous.yml','utf8').trim(),"
@@ -116,14 +136,10 @@ def test_checked_file_is_baked_into_api(
 
 
 def test_jobs_reads_the_checked_project_without_search(
-    sample_project: Path,
-    images: tuple[list[list[str]], str],
-    request: pytest.FixtureRequest,
+    sample_project: Path, images: tuple[list[list[str]], str]
 ) -> None:
     commands, _ = images
-    run(commands[1], sample_project)
-    image = commands[1][commands[1].index("--tag") + 1]
-    request.addfinalizer(lambda: run(["docker", "image", "rm", image], sample_project))
+    image = tag_of(service_command(commands, "jobs"))
     run_image(
         sample_project,
         image,
@@ -144,9 +160,9 @@ def test_closed_jobs_image_has_no_empty_access_file(
     commands, _ = images
     command = [
         "ANONYMOUS_ACCESS=" if part.startswith("ANONYMOUS_ACCESS=") else part
-        for part in commands[1]
+        for part in service_command(commands, "jobs")
     ]
-    image = command[command.index("--tag") + 1] + "-closed"
+    image = tag_of(command) + "-closed"
     command[command.index("--tag") + 1] = image
     run(command, sample_project)
     request.addfinalizer(lambda: run(["docker", "image", "rm", image], sample_project))
