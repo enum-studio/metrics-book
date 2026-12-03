@@ -312,8 +312,8 @@ it. Tell a maintainer, who decides whether the history must be rewritten.
    paths. Agents propose; people merge.
 5. Migrations apply themselves when the api starts.
 6. A release is a tag `v<version>`, pushed by a person.
-   `.github/workflows/release.yml` builds and publishes the images, the
-   wheel and the docs; why it is built that way: `docs/decisions/release.md`.
+   `.github/workflows/release.yml` runs the release check set, then builds
+   and publishes the images, the wheel and the docs; why it is built that way: `docs/decisions/release.md`.
    Agents never push a tag.
 
 Docs, commits and pull requests: the point first, one idea per sentence,

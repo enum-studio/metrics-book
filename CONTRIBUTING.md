@@ -40,6 +40,8 @@ mb check --no-docker       # the light set when Docker is unavailable or in use
 
 Install the pre-commit hook with `pnpm exec lefthook install`. It runs `mb fmt --check` and `mb check --staged` before each commit. Run the light set on your branch. If `mb check --no-docker` left tests out, say which in the pull request. Add the area's checks for changes to dbt models, API routes or security tests. You do not need a full run before review: maintainers run it before merging.
 
+On GitHub, a pull request gets a light gate that finishes in under a minute: zizmor on the workflows, ruff, and Prettier on the files you changed. The heavier set (mypy, the fast suite, ESLint, type checks and the API unit tests) runs only before a release, so run `mb check` yourself.
+
 ### Test tiers
 
 Run the light set on your laptop: the smallest tier that catches your change. The full suite, tier 3, runs once on a test VM before a merge to main, and maintainers run it. [Test architecture, D9](docs/specs/2026-11-17-test-architecture.md#d9-agents-run-the-light-set-the-full-suite-runs-once-at-the-merge-to-main-martin-19-november-2026) says who runs which tier and why. The times below are targets.

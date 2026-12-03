@@ -13,6 +13,7 @@ DOCUMENT = yaml.safe_load(TEXT) or {}
 JOBS = DOCUMENT.get("jobs", {})
 PUSH_ONLY = "github.event_name == 'push'"
 PERMISSIONS = {
+    "checks": {"contents": "read"},
     "check": {"contents": "read"},
     "images": {"contents": "read", "packages": "write"},
     "manifests": {"packages": "write", "id-token": "write"},
@@ -193,7 +194,21 @@ def test_release_authenticates_after_scanning_and_records_the_pushed_digest() ->
 MAX_TIMEOUT_MINUTES = 90
 
 
-@pytest.mark.parametrize("job", JOBS)
+def reaches_checks(job: str, seen: frozenset[str] = frozenset()) -> bool:
+    needs = JOBS[job].get("needs", [])
+    needs = [needs] if isinstance(needs, str) else needs
+    return "checks" in needs or any(
+        reaches_checks(n, seen | {job}) for n in needs if n not in seen
+    )
+
+
+def test_the_release_check_set_is_the_first_job_and_gates_every_other():
+    assert JOBS["checks"]["uses"] == "$/.github/workflows/release-checks.yml"
+    assert "needs" not in JOBS["checks"]
+    assert [j for j in JOBS if j != "checks" and not reaches_checks(j)] == []
+
+
+@pytest.mark.parametrize("job", [j for j in JOBS if "uses" not in JOBS[j]])
 def test_every_job_has_a_bounded_timeout(job):
     timeout = JOBS[job].get("timeout-minutes")
     assert isinstance(timeout, int) and not isinstance(timeout, bool)
