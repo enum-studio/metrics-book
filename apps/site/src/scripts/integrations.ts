@@ -14,6 +14,7 @@ if (root) {
   const groups = [...root.querySelectorAll<HTMLElement>("[data-group]")];
   const count = root.querySelector<HTMLElement>("[data-count]");
   const empty = root.querySelector<HTMLElement>("[data-empty]");
+  const context = root.querySelector<HTMLElement>("[data-context]");
   const ids = new Set(groups.map((group) => group.id));
   let group = ids.has(location.hash.slice(1)) ? location.hash.slice(1) : "all";
 
@@ -37,6 +38,8 @@ if (root) {
         chip.setAttribute("aria-current", "true");
       else chip.removeAttribute("aria-current");
     }
+    // dltHub Context leads the full list; a search is after one card.
+    if (context) context.hidden = query.trim() !== "";
     if (empty) empty.hidden = shown > 0;
     if (count)
       count.textContent = `${String(shown)} ${shown === 1 ? "integration" : "integrations"} shown`;
