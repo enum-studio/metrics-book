@@ -7787,6 +7787,21 @@ It also admits `GET /api/v1/alerts` for the alerts block. The datasets of the
 alert rules a page names join its declared datasets, and an alerts answer naming
 any other dataset is aborted with `preview_dataset_undeclared` before the
 browser sees it. Cerbos and audit still decide the read in the API.
+A guide's bridge and drivers blocks add the exact
+`GET /api/v1/metrics/{dataset}/{metric}/bridge` and `/drivers` reads. The
+asked metric's dataset must be declared, or the request is aborted before it
+reaches the API. An answer whose metric or any visible line, term or influence
+comes from another dataset is aborted with `preview_dataset_undeclared`
+before the browser sees it. Only an entry that is exactly `{"visible": false}`
+counts as hidden; any other entry needs a declared dataset. Every 2xx answer is
+checked, not only 200, and a bridge or drivers answer with a key outside the
+answer schema is refused. A page's declared datasets include what its
+equation, bridge, drivers and areas blocks read beyond the metric each names,
+taken from the project's own definitions: the metrics they show through
+`metric_tree.yml`, as `mb book coverage` expands them, and for an areas block
+every metric tagged `tier:north_star` and `importance:critical`. The
+explanation reads the tree through the catalog service, so the token's catalog
+scope, and with it the stored PNG's download check, covers those datasets.
 Report hosts, assets and report reads are refused in page mode. Shell,
 preferences, administration and traversal stay blocked. Queries still require declared
 datasets; result IDs must come from that render. Account, network, identities
