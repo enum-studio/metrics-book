@@ -79,6 +79,12 @@ entry that is unsafe or another image's. The entry lasts while the container
 restarts with the host, so the first container's qemu keeps serving after a
 rebuild: to take a newer qemu pin, write `-1` to
 `/proc/sys/fs/binfmt_misc/qemu-aarch64`, then replace the container.
+Because the kernel can lose the entry while the container lives, `test-vm.sh`
+runs `mb-test-entrypoint --binfmt` in the container before every run, which
+registers it again under the same checks. A container built before that flag
+exists fails the run with a message to run `install`, which rebuilds it. If a
+VM's `/proc/sys/fs/binfmt_misc` lacks `qemu-aarch64` with the container up,
+`install` is the fix; nothing is installed on the host by hand.
 
 Inside it, as on any Linux engine, `host.docker.internal` resolves only in a
 container started with `--add-host host.docker.internal:host-gateway`, and
