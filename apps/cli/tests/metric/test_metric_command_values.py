@@ -45,6 +45,7 @@ ANSWER = {
         ],
     },
     "aql": "explore { measures { value: average_order_value_excl_vat } }",
+    "aql_exact": True,
     "csv_url": "https://metrics.example.com/api/v1/metrics/x/values?format=csv",
 }
 PNG = b"\x89PNG\r\n\x1a\n" + b"chart" * 100
