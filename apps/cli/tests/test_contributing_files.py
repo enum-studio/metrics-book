@@ -19,7 +19,7 @@ STEPS = {
         "major",
         "one minor version",
         "implemented",
-        "first public release has not shipped",
+        "A maintainer tags each release",
     ),
     "Who decides": ("Enum Studio", "Martin", "good first issue", "help wanted"),
 }

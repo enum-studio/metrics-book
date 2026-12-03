@@ -11,7 +11,7 @@ Database roles, per-container secrets, Cerbos authorization, api authentication 
 The Railway build packages anfra's password-free data source, Cerbos's policies and server configuration, and Postgres role initialization.
 Anfra starts with `--no-apps --no-mcp` and `ANFRA_HIDE_ERROR_CAUSES=1`.
 Its `/repo` and baked data source are root-owned and read-only; the rest of the root filesystem remains writable.
-The CLI and core images are not published yet; build from the reviewed core checkout.
+Build these images from the reviewed core checkout.
 
 The operator runs every step on a production host or in a production account. The agent prepares the project and its pull request, then checks production read-only.
 

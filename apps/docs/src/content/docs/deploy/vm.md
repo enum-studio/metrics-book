@@ -6,7 +6,7 @@ description: Build from source, supply secrets, start the stack and put Caddy in
 Run the full stack on one Linux VM with Docker Engine 28 or newer and Caddy for TLS.
 Compose preserves the internal networks, database roles, read-only roots and dropped capabilities in the security model.
 Use persistent local storage and keep backups off the VM.
-This guide uses source builds until the first public release. The release workflow already builds the images, CLI wheel and versioned docs; see [Upgrading versions](/docs/guides/upgrading/).
+This guide builds the images from a reviewed core checkout. Each release also publishes signed images, the CLI and versioned docs; see [Upgrading versions](/docs/guides/upgrading/).
 The operator runs every step on a production host or in a production account. The agent prepares the project and its pull request, then checks production read-only.
 
 ## 1. <span id="step-1"></span> Operator: Prepare the VM and project

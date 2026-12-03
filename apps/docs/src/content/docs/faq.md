@@ -7,7 +7,7 @@ description: Short answers to what people ask most about Metrics Book, each link
 
 ### Can I install it today?
 
-Not yet: the first release, 0.1, is not out. The [live demo](https://demo.metricsbook.io/) runs the sample project on sample data, open to anyone.
+Yes. Install the CLI with `uv tool install metrics-book` and follow the [quickstart](/docs/quickstart/). The [live demo](https://demo.metricsbook.io/) runs the sample project on sample data, open to anyone.
 
 ### What do I need to run it?
 
