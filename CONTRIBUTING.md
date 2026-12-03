@@ -43,6 +43,8 @@ uv run mb check --no-docker       # the light set when Docker is unavailable or 
 
 Install the pre-commit hook with `pnpm exec lefthook install`. It runs `mb fmt --check` and `mb check --staged` before each commit. Run the light set on your branch. If `mb check --no-docker` left tests out, say which in the pull request. Add the area's checks for changes to dbt models, API routes or security tests. You do not need a full run before review: maintainers run it before merging.
 
+On GitHub, a pull request gets a light gate that finishes in under a minute: zizmor on the workflows, ruff, and Prettier on the files you changed. The heavier set (mypy, the fast suite, ESLint, type checks and the API unit tests) runs only before a release, so run `mb check` yourself.
+
 ### Test tiers
 
 Run the light set on your laptop: the smallest tier that catches your change. The full suite, tier 3, runs once on a test VM before a merge to main, and maintainers run it. [Test architecture, D9](docs/specs/2026-11-17-test-architecture.md#d9-agents-run-the-light-set-the-full-suite-runs-once-at-the-merge-to-main-martin-19-november-2026) says who runs which tier and why. The times below are targets.
@@ -65,7 +67,7 @@ The agent reads the root `AGENTS.md` and each area's `AGENTS.md` before starting
 
 Make one branch per change, cut from `main`, and open one pull request for it. Write each commit subject as an instruction that names the change: "Exclude test orders from net sales". Open a pull request from [the template](.github/pull_request_template.md). It asks for what changed in business words, the layers touched, the checks you ran and their result, `expected_changes`, and whether a security review was done.
 
-A pull request to `main` merges once the Sign-off, Python, TypeScript and Workflows checks are green, and only as a squash. No approval is required; a maintainer merges it. [CODEOWNERS](.github/CODEOWNERS) names the maintainer who looks after the sensitive paths, Martin Brummerstedt. Agents propose; people merge.
+A pull request to `main` merges once the Sign-off, Python, Format and Workflows checks are green, and only as a squash. No approval is required; a maintainer merges it. [CODEOWNERS](.github/CODEOWNERS) names the maintainer who looks after the sensitive paths, Martin Brummerstedt. Agents propose; people merge.
 
 A change that would make a closed period's number differ lists that metric under `expected_changes`. After a change is deployed, `mb verify` fails any other closed-period number that moved.
 

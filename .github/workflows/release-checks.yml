@@ -1,0 +1,80 @@
+# The release check set: lint, types and the fast suite for Python, then lint,
+# type checks and the API unit tests for TypeScript. It costs 2.5 to 4 minutes,
+# so it runs only before a release: `release.yml` calls it as its first job and
+# every job that builds or publishes needs it. A maintainer can also run it by
+# hand before tagging (Actions, "release-checks", Run workflow). Pull requests
+# and pushes to main get the light gate in `ci.yml` instead. The maintainers'
+# full suite, `mb check --all --e2e`, runs on their own test VM, not here.
+name: release-checks
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: "Branch, tag or commit to check. Empty checks the ref that started the run."
+        required: false
+        type: string
+        default: ""
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Branch, tag or commit to check. Empty checks the selected ref."
+        required: false
+        type: string
+        default: ""
+
+permissions: {}
+
+jobs:
+  python:
+    name: Python
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          enable-cache: false
+      - run: uv sync --frozen
+      - name: Lint and format
+        run: |
+          uv run --frozen ruff check .
+          uv run --frozen ruff format --check .
+      - name: Types
+        run: uv run --frozen mypy
+      - name: Fast suite
+        run: >-
+          uv run --frozen pytest -m "not docker"
+          apps/cli/tests/agent_first
+          apps/cli/tests/dev/test_shipped_files.py
+          apps/cli/tests/test_help.py
+
+  typescript:
+    name: TypeScript
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      # Node 24 ships corepack, which installs the pnpm that package.json pins.
+      - run: corepack enable && pnpm install --frozen-lockfile
+      # astro:content's types are generated, not committed; without them ESLint
+      # reads the docs collection as `any`.
+      - run: pnpm --dir apps/docs exec astro sync
+      - run: pnpm lint
+      - run: pnpm --dir apps/api typecheck
+      - run: pnpm --dir apps/web typecheck
+      - run: pnpm --dir apps/api test:unit
