@@ -6,7 +6,7 @@ An all-in-one BI platform your coding agent sets up and runs. Standards, templat
 
 **[Open the live demo](https://demo.metricsbook.io/)** · [Website](https://metricsbook.io/) · [Docs](https://metricsbook.io/docs/) · [Pricing](https://metricsbook.io/pricing/)
 
-**Status: the first release, 0.1, isn't out yet.** The live demo runs the sample project on sample data, open to anyone with no sign-in. A clone of this repository runs the same stack on your machine: see [Run it from a clone](#run-it-from-a-clone).
+**Status: 0.1.0, the first release.** The [changelog](apps/docs/src/content/docs/changelog.md) lists what it includes and its known limits. The live demo runs the sample project on sample data, open to anyone with no sign-in. A clone of this repository runs the same stack on your machine: see [Run it from a clone](#run-it-from-a-clone).
 
 <a href="https://demo.metricsbook.io/"><img src="apps/site/public/shots/overview-1280.webp" width="800" alt="The Management overview page in the live demo: four headline numbers, period and comparison filters, and monthly net sales against the prior year."></a>
 
@@ -151,7 +151,7 @@ anfra's compiler and query runner are closed binaries from Holistics.[^closed] E
 
 ## Run it from a clone
 
-This works today. You need [uv](https://docs.astral.sh/uv/), git and Docker Engine 28 or newer.
+You need [uv](https://docs.astral.sh/uv/), git and Docker Engine 28 or newer.
 
 ```bash
 git clone https://github.com/enum-studio/metrics-book.git
@@ -164,7 +164,7 @@ uv run mb dev up
 
 ## Start your own project
 
-**Not released yet.** `metrics-book` is not on PyPI and the images are not published. These are the commands as they will work at 0.1. You need [uv](https://docs.astral.sh/uv/) and Docker.
+You need [uv](https://docs.astral.sh/uv/) and Docker Engine 28 or newer.
 
 ```bash
 uv tool install metrics-book        # the CLI, command mb

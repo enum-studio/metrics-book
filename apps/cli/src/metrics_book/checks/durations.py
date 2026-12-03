@@ -76,6 +76,11 @@ def _load_ledger(root: Path, path: Path) -> dict[str, float] | None:
     return expected
 
 
+def hit_deadline(result: CheckResult) -> bool:
+    """Whether the check was killed at its deadline, so its time is no duration."""
+    return any(each.get("code") == codes.CHECK_DEADLINE for each in result.findings)
+
+
 def duration_warnings(
     results: list[CheckResult], expected: dict[str, float], planned_names: set[str]
 ) -> list[dict[str, object]]:
@@ -110,14 +115,21 @@ def duration_warnings(
             )
         else:
             continue
+        killed = hit_deadline(result)
         warnings.append(
             {
                 "code": code,
                 "name": result.name,
                 "measured_seconds": seconds,
                 "expected_seconds": baseline,
-                "message": message,
+                "message": message
+                + ("; it was stopped at its deadline" if killed else ""),
                 "suggestion": (
+                    f"Keep the {result.name} entry in {LEDGER}: a deadline kill is "
+                    "not a duration. Record one from a run where it finishes"
+                )
+                if killed
+                else (
                     f"Update the {result.name} entry in {LEDGER} from a quiet Mac "
                     "mb check --all --json run: checks[].name and duration_ms / 1000"
                 ),

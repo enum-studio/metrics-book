@@ -11,9 +11,8 @@ HEADER = """\
 #
 # Only api publishes a port. mb build builds the images from one commit of
 # this project and sets the four MB_*_IMAGE variables, which have no default.
-# Needs Docker Engine 28 or newer, for the image mount cerbos reads its
-# policies from. The files it binds are the core's too, which mb writes under
-# .metrics_book/stack/.
+# Needs Docker Engine 28 or newer. The files it binds are the core's too,
+# which mb writes under .metrics_book/stack/.
 """
 
 IMAGE_VARIABLE = re.compile(r"\$\{(MB_(API|JOBS|ANFRA|CERBOS)_IMAGE):\?[^}]*\}")

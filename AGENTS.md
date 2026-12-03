@@ -201,6 +201,10 @@ standards win. Skills are installed by `mb skills sync` at the SHAs in
 
 ## How to check
 
+`uv sync` installs `mb` into the checkout's `.venv`, not onto `PATH`: run it
+as `uv run mb <command>`, or activate `.venv` first. The commands below are
+written as `mb` for short.
+
 ```bash
 mb fmt               # every formatter; --check changes nothing
 mb check             # the light set: lint and types of changed files, changed tests,
@@ -312,8 +316,8 @@ it. Tell a maintainer, who decides whether the history must be rewritten.
    paths. Agents propose; people merge.
 5. Migrations apply themselves when the api starts.
 6. A release is a tag `v<version>`, pushed by a person.
-   `.github/workflows/release.yml` builds and publishes the images, the
-   wheel and the docs; why it is built that way: `docs/decisions/release.md`.
+   `.github/workflows/release.yml` runs the release check set, then builds
+   and publishes the images, the wheel and the docs; why it is built that way: `docs/decisions/release.md`.
    Agents never push a tag.
 
 Docs, commits and pull requests: the point first, one idea per sentence,

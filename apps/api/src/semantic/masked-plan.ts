@@ -906,8 +906,8 @@ function fromItem(c: Checker, raw: unknown, scope: Scope, depth: number): void {
     fromItem(c, join.larg, scope, depth + 1);
     fromItem(c, join.rarg, scope, depth + 1);
     if (join.quals) condition(c, join.quals, scope, "join", depth + 1);
-    for (const using of list(join.usingClause ?? [])) {
-      const column = fold(word(object(object(using).String).sval));
+    for (const shared of list(join.usingClause ?? [])) {
+      const column = fold(word(object(object(shared).String).sval));
       const value = merge(
         [...scope.relations.values()].map((relation) =>
           columnOf(c, relation, column),

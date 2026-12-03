@@ -56,6 +56,29 @@ The e2e prebuild pool uses one thread per four usable CPUs, with at least one,
 whatever MB_CHECK_CPUS says: builds run in the Docker daemon, outside the
 CPU the ledger measures for e2e.
 
+Checks that start containers also hold `container_cpus`, the CPU limits of the
+compose stacks they keep up, and running checks keep their sum within the
+container budget (test architecture D13). The e2e groups name theirs in
+`GROUP_STACKS`; the test suites in `TEST_STACKS` in `checks/builtin.py` and in
+`stacks` on `stack_tests` and `monitoring_tests`. `--dry-run --json` lists them.
+
+A suite whose workers each start their own containers also names them in
+`TEST_WORKER_CONTAINERS`, each read where testkit starts it, and counts them
+once per worker as `worker_container_cpus`: 3 CPUs for `stack/runner` (its
+jobs container at testkit's `runner.CPUS`, and its Postgres, which has no CPU
+limit, at the stack's `postgres` limit of 1) and 1 for `apps/cli` (testkit's
+`anfra.TOOL_CPUS`); `vitest apps/api` adds `cerbos_worker`'s 0.5 per worker
+(`VITEST_WORKER_CONTAINERS`), and `vitest apps/web` counts its seed's one anfra, 2
+CPUs, once (`VITEST_RUN_CONTAINERS`). Unless `MB_TEST_WORKERS_<SUITE>` is set, such a suite gets
+no more workers than fit the container budget beside its shared stack, and at
+least one; one that does not fit with one worker runs without other stacks.
+Left out on purpose, as small or short: containers one test starts and
+removes, session containers one test file starts (`testkit_cerbos`, the
+catalogue test's `testkit_postgres`, the cerbos and semgrep tool containers),
+and the checks `pytest stack/testkit`, `cerbos_compile`, `anfra_validate` and
+`metric_values`. Name one in `TEST_WORKER_CONTAINERS` once a run shows most
+workers hold it, or the engine overloads within the budget.
+
 ## Tests without Docker
 
 Run `mb check --no-docker` for the core light set while Docker is unavailable
@@ -150,7 +173,11 @@ worker counts stay unchanged. Progress and JSON results record `cost_slots`.
 `check-durations.json` records expected seconds per check name, exactly as
 `mb check --json` reports it, measured on a quiet developer machine. Some
 entries record time until a deadline stopped the check, not the time it
-needs. Durations are observations, never proof that a check passed or failed.
+needs: `pytest apps/cli`, `pytest stack/runner`, `vitest apps/api` and
+`vitest apps/web` at about 1,800 seconds. The update commands below skip a
+check whose `code` is `check.deadline`, as `mb check --json` reports a check
+stopped at its deadline, so a kill never replaces a figure, and a duration
+warning for a killed check says to keep the entry. Durations are observations, never proof that a check passed or failed.
 
 Read [check-durations.json](check-durations.json) as a mapping from each check name to its recorded seconds, including time until termination for checks that hit their deadline.
 
@@ -209,7 +236,8 @@ End lines show the sum of the known CPU values in seconds.
 On a quiet Mac, save `mb check --all --json` output to
 `.metrics_book/state/check-result.json`. Convert `checks[].name` and
 `duration_ms` to seconds with this command. It keeps entries for checks
-absent from this run, such as e2e. Review the diff before committing it.
+absent from this run, such as e2e, and for checks stopped at their deadline.
+Review the diff before committing it.
 
 ```bash
 uv run python - <<'PY'
@@ -218,7 +246,8 @@ from pathlib import Path
 ledger = Path("docs/build/check-durations.json")
 entries = json.loads(Path(".metrics_book/state/check-result.json").read_text())
 expected = json.loads(ledger.read_text())
-expected.update({c["name"]: c["duration_ms"] / 1000 for c in entries["checks"]})
+expected.update({c["name"]: c["duration_ms"] / 1000 for c in entries["checks"]
+                 if c.get("code") != "check.deadline"})
 ledger.write_text(json.dumps(expected, indent=2, sort_keys=True) + "\n")
 PY
 ```

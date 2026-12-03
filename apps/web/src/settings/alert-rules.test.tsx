@@ -581,8 +581,10 @@ it.each(["empty", "loading", "error", "refusal"])(
   },
 );
 
+// A named type: semgrep cannot parse typeof import() as a type argument.
+type Client = typeof import("../api/client");
 vi.mock("../api/client", async (original) => {
-  const module = await original<typeof import("../api/client")>();
+  const module = await original<Client>();
   return {
     ...module,
     api: module.createApi({

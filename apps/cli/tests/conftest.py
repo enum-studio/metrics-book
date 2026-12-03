@@ -405,7 +405,7 @@ def tool_container(
                         "--volume",
                         f"{repo_root / 'stack/cerbos/config.yaml'}:/config.yaml:ro",
                         "--volume",
-                        f"{policies}:/policies:ro",
+                        f"{policies}:/config/policies:ro",
                         image,
                         "server",
                         "--config=/config.yaml",

@@ -294,6 +294,20 @@ def test_missing_changelog_entry(tmp_path, command):
     assert error.value.result["code"] == release.CHANGELOG_MISSING
 
 
+def test_notes_link_the_public_docs(tmp_path):
+    root = checkout(tmp_path)
+    write(
+        root,
+        release.CHANGELOG,
+        "## 2.0.0 (2026-11-03)\n\nSee [the quickstart](/docs/quickstart/) and "
+        "[the design](https://github.com/enum-studio/metrics-book).\n",
+    )
+    assert release.notes(root, "2.0.0") == (
+        "See [the quickstart](https://metricsbook.io/docs/quickstart/) and "
+        "[the design](https://github.com/enum-studio/metrics-book).\n"
+    )
+
+
 def test_notes_and_pr_file(tmp_path, capsys):
     root = checkout(tmp_path)
     file = Path(__file__).parent / "fixtures/pull_requests.json"

@@ -299,10 +299,13 @@ def command(
     too; MB_TEST_WORKERS_<SUITE> overrides that.
     MB_CHECK_CPUS caps the available CPUs at a positive integer for nested runs.
     A check that starts containers, such as an e2e group, carries
-    container_cpus: the CPU limits of the services its compose files keep up.
+    container_cpus: the CPU limits of the services its compose files keep up,
+    plus worker_container_cpus for each worker when each worker starts its own.
     Running checks' container_cpus stay within container_budget, twice the
     CPUs, or MB_CHECK_CONTAINER_CPUS; a check that does not fit waits while
-    checks without containers keep starting. --json reports both.
+    checks without containers keep starting. Such a suite gets no more workers
+    than fit the budget; one that does not fit with one worker runs alone.
+    --json reports both.
     Failed checks retain findings in full, including Semgrep file, line, rule
     and what (message), and test_failed entries naming tests even at a deadline.
 
@@ -324,7 +327,8 @@ def command(
     ledger = Path("docs/build/check-durations.json")
     entries = json.loads(Path(".metrics_book/state/check-result.json").read_text())
     expected = json.loads(ledger.read_text())
-    expected.update({c["name"]: c["duration_ms"] / 1000 for c in entries["checks"]})
+    expected.update({c["name"]: c["duration_ms"] / 1000 for c in entries["checks"]
+                 if c.get("code") != "check.deadline"})
     ledger.write_text(json.dumps(expected, indent=2, sort_keys=True) + "\\n")
     PY
 
@@ -342,7 +346,8 @@ def command(
     expected.update({c["name"]: [(c["cpu_ms"] + c["container_cpu_ms"])
                                  / c["duration_ms"], c["workers"]]
                      for c in entries["checks"]
-                     if c["cpu_ms"] is not None and c["container_cpu_ms"] is not None})
+                     if c["cpu_ms"] is not None and c["container_cpu_ms"] is not None
+                     and c.get("code") != "check.deadline"})
     ledger.write_text(json.dumps(expected, indent=2, sort_keys=True) + "\\n")
     PY
 
@@ -664,7 +669,7 @@ def command(
         ]
     planned = [
         replace(
-            suite_invocation(each, parsed_jobs),
+            suite_invocation(each, parsed_jobs, containers_budget),
             deadline_seconds=deadline_seconds,
         )
         for each in planned
@@ -772,6 +777,7 @@ def command(
                             "after": sorted(each.after),
                             "resources": sorted(each.resources),
                             "container_cpus": each.container_cpus,
+                            "worker_container_cpus": each.worker_container_cpus,
                         }
                         for each in shown
                     ],

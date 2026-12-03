@@ -463,7 +463,7 @@ def test_usage_sweeps_only_its_own_leftovers(
     mine = Commands()
     mine.leftovers = [CONTAINER]
     assert run_usage(capsys, mine)[1]["checks"]["preflight"]["passed"]
-    assert mine.calls.index(["docker", "rm", "--force", CONTAINER]) < next(
+    assert mine.calls.index(["docker", "rm", "--force", "--volumes", CONTAINER]) < next(
         i for i, call in enumerate(mine.calls) if call[1:2] == ["create"]
     )
     foreign = Commands()

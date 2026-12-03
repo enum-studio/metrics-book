@@ -7,18 +7,43 @@ import base64
 import hashlib
 import re
 import threading
-from collections.abc import Iterator
-from functools import partial
+from collections.abc import Callable, Iterator
+from functools import partial, wraps
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import Any
 
 import pytest
-from playwright.sync_api import Browser, sync_playwright
+from playwright.sync_api import Browser, Error, Page, sync_playwright
 
 DIST = Path(__file__).parents[2] / "dist"
 # The same rule as apps/api/src/spa/docs.ts: every <script> without a src.
 SCRIPT = re.compile(r"<script\b([^>]*)>([\s\S]*?)</script\s*>", re.I)
 SRC = re.compile(r"(?:^|\s)src\s*=", re.I)
+NETWORK_CHANGED = "net::ERR_NETWORK_CHANGED"
+LOAD_ATTEMPTS = 3
+
+
+def retry_when_network_changed(goto: Callable[..., Any]) -> Callable[..., Any]:
+    """Chromium aborts a load when the host gains or loses a network
+    interface, as Docker does all the time during a full run. Load again;
+    any other error, and the last attempt's, is raised unchanged.
+    """
+
+    @wraps(goto)
+    def load(self: Page, *arguments: Any, **options: Any) -> Any:
+        for attempt in range(LOAD_ATTEMPTS):
+            try:
+                return goto(self, *arguments, **options)
+            except Error as error:
+                if NETWORK_CHANGED not in str(error) or attempt == LOAD_ATTEMPTS - 1:
+                    raise
+
+    return load
+
+
+# Every test navigates with page.goto, so the retry sits on the class.
+Page.goto = retry_when_network_changed(Page.goto)  # type: ignore[method-assign]
 
 
 def docs_policy(html: str) -> str:

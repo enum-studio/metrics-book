@@ -1,7 +1,8 @@
 # metrics-book
 
 `mb` manages local projects and reads a deployment's governed catalog and data.
-Run it from the core with `uv run mb`. The CLI is not published on PyPI yet.
+Install it with `uv tool install metrics-book`, or run it from a core checkout
+with `uv run mb`. The docs are at https://metricsbook.io/docs/.
 `mb --help --json` is the command reference: actual leaves, flags, examples and
 known refusal codes. Options follow the leaf, for example
 `mb search 'net sales' --url https://metrics.example.com --json`.

@@ -12,8 +12,7 @@
 # the environment compose runs in. Infisical native services use mb secrets start.
 # Other providers use reviewed host mappings for monitoring credentials.
 #
-# Needs Docker Engine 28 or newer, for the image mount cerbos reads its
-# policies from.
+# Needs Docker Engine 28 or newer.
 
 # The upstream images `mb build` layers a project's files onto
 # (stack/project/anfra.Dockerfile and cerbos.Dockerfile). Pinned here by
@@ -275,12 +274,19 @@ services:
     ulimits:
       core: 1
     <<: *hardened
-    image: &cerbos_image ${MB_CERBOS_IMAGE:?MB_CERBOS_IMAGE is not set; mb build sets it}
+    image: ${MB_CERBOS_IMAGE:?MB_CERBOS_IMAGE is not set; mb build sets it}
     # The upstream image runs as root; Cerbos needs no user of its own.
     user: "10001:10001"
     command: [server, --config=/config/config.yaml]
     networks: [app]
-    tmpfs: [/tmp:size=16m, /.cache:size=16m]
+    # Cerbos reads its policies from /config/policies in its own image's
+    # read-only root (stack/project/cerbos.Dockerfile), so a recreated
+    # container serves exactly its image's policies. Nothing is mounted there:
+    # compose would carry a volume over to the new container, and an image
+    # mount fails to start again after the Docker daemon restarts. The upstream
+    # image declares /policies a volume; an empty read-only tmpfs keeps Docker
+    # from making an anonymous volume for it.
+    tmpfs: [/tmp:size=16m, /.cache:size=16m, "/policies:ro,size=4k"]
     volumes:
       - type: bind
         source: ./cerbos/config.yaml
@@ -288,16 +294,6 @@ services:
         read_only: true
         bind:
           create_host_path: false
-      # The upstream image declares /policies a volume. Compose keeps an
-      # anonymous volume across a recreate, so a new policy image would go on
-      # serving the old policies. An image mount is read-only and follows the
-      # image. It needs Docker Engine 28 or newer; on an older engine compose
-      # refuses to create cerbos.
-      - type: image
-        source: *cerbos_image
-        target: /policies
-        image:
-          subpath: policies
     healthcheck:
       test:
         [CMD, /cerbos, healthcheck, --config=/config/config.yaml, --kind=http]

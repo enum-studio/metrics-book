@@ -9,7 +9,7 @@ Both use `release_proof_environment()` with `MB_TEST_ROTATION=all`,
 stack, api, web and e2e suites inherit that environment. JSON reports
 `full_test_rotation: true`. `release_dry_run.py` calls the same gate before packaging.
 `release_proof_environment` has one caller, `release.py`'s `verify_heavy_proofs`.
-GitHub Actions runs `check-tag`, builds and publishes; it has no test jobs.
+GitHub Actions runs the release check set first (`release-checks.yml`: ruff, mypy and the fast suite for Python, then ESLint, the type checks and the API unit tests), then `check-tag`, builds and publishes. Every job that builds or publishes needs it, so a red check set publishes nothing. A maintainer can run it by hand before tagging. The full suite stays on the test VM. Pull requests and pushes to main get only the light gate in `ci.yml`, which finishes in under a minute because the owner pays for Actions minutes.
 E2e runs outside `mb check` because the full release proof can exceed its deliberate 1,800 second deadline. The ordinary check deadline stays unchanged.
 
 ## Changelog before the tag

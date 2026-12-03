@@ -373,10 +373,10 @@ def test_alert_list_combines_scopes_and_groups_text(serve: Serve) -> None:
         "withheld": True,
         "can_edit": False,
     }
-    requests = []
+    paths = []
 
     def respond(request: BaseHTTPRequestHandler) -> None:
-        requests.append(request.path)
+        paths.append(request.path)
         payload = (
             {
                 "alerts": [personal],
@@ -439,7 +439,7 @@ def test_alert_list_combines_scopes_and_groups_text(serve: Serve) -> None:
                 )
                 assert "An alert on a metric you can't see" in result.stdout
                 assert "team_x" not in result.stdout
-    assert requests == ["/api/v1/me/alerts", "/api/v1/me/notification-settings"] * 2
+    assert paths == ["/api/v1/me/alerts", "/api/v1/me/notification-settings"] * 2
 
 
 def test_team_editor_refusal_keeps_code_and_suggestion(serve: Serve) -> None:

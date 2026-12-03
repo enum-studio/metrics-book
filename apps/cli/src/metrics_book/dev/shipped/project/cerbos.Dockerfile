@@ -2,9 +2,10 @@
 # check=skip=InvalidDefaultArgInFrom
 #
 # A project's Cerbos image: the pinned upstream Cerbos with the project's
-# policies in /policies. compose mounts that folder from this image
-# (an image mount, so a new policy image is a new set of policies), which needs
-# Docker Engine 28 or newer. `mb build` reads the base from
+# policies in /config/policies, which the config names. They are part of the
+# image's own root, so a new policy image is a new set of policies. Not in
+# /policies: the upstream image declares that a volume, and compose would carry
+# a volume's old policies over to the new container. `mb build` reads the base from
 # x-base-images.cerbos in the project's compose.yml and builds with the
 # project as the build context:
 #
@@ -21,6 +22,6 @@ FROM ${BASE_IMAGE}
 # The upstream image runs as root. This is the user compose runs it as, stated
 # here too so a scan sees a non-root image.
 USER 10001:10001
-COPY access/policies/ /policies/
+COPY access/policies/ /config/policies/
 COPY .metrics_book/stack/cerbos/config.yaml /config/config.yaml
 CMD ["server", "--config=/config/config.yaml"]

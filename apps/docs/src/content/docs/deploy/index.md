@@ -6,8 +6,8 @@ description: Choose a deployment target and prepare a project, its secrets and i
 Deploy a separate project repository with the core version it pins.
 Start with the shared steps below, then follow your target's guide.
 The operator runs every step on a production host or in a production account. The agent prepares the project and its pull request, then checks production read-only.
-The CLI and images are not published yet; these steps build from source.
-Release packaging, `mb upgrade`, `mb verify-baseline` and `mb verify` are implemented. The first public release has not shipped; see [Upgrading versions](/docs/guides/upgrading/) for the release artifacts.
+These steps build the images from a reviewed core checkout at the version the project pins.
+Each release also publishes signed images and the CLI; see [Upgrading versions](/docs/guides/upgrading/) for the release artifacts.
 See [the changelog](/docs/changelog/) for what is built.
 For an open sample instance, follow the [public demo runbook](https://github.com/enum-studio/metrics-book/blob/main/docs/operations/public-demo.md).
 Its flood, enrollment and origin checks remain go-live gates.
@@ -27,7 +27,7 @@ BigQuery and Snowflake are in [early access, not yet supported](/docs/deploy/war
 
 On a Linux build machine, install Git, [uv](https://docs.astral.sh/uv/getting-started/installation/), Node 24 and pnpm 11.
 Install [Docker Engine and its Compose and Buildx plugins](https://docs.docker.com/engine/install/ubuntu/).
-Use Docker Engine 28 or newer for the Cerbos image mount.
+Use Docker Engine 28 or newer.
 Size RAM and disk with [the sizing rules](/docs/cost/#how-the-server-is-sized).
 
 ```bash
@@ -172,6 +172,7 @@ Merge a reviewed change in the project, build its new images from that commit, a
 If using sops, rebuild after changing encrypted secrets because the images carry those files.
 Keep the previous tags and backups for recovery.
 Use `mb upgrade` to change the core pin and managed files in a reviewed pull request.
+Moving a stack from before 0.1, run `docker compose up -d --force-recreate --renew-anon-volumes cerbos` once before `docker compose up -d`: compose otherwise carries the old Cerbos's `/policies` mount over, stops with `invalid reference format` and leaves the old policies serving. `mb dev up` does this by itself.
 A person declares and creates [agent_readonly](/docs/guides/service-accounts/#read-only-deployment-checks).
 The agent receives only that key as `MB_API_KEY`, bound to `MB_URL`, never an operator or deployment credential.
 Before merging, capture the preceding deployment and save the pull request body:
@@ -192,7 +193,7 @@ The [operating guide](/docs/guides/operating/) covers operational evidence and m
 
 ## Verify a released core image
 
-This command works starting with the first public release; no signed release image is available yet.
+Every release from 0.1.0 signs its api and jobs images.
 Replace VERSION with that release and repeat for the jobs image.
 `mb build` does not verify signatures for you.
 
