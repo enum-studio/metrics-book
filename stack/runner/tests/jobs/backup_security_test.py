@@ -1680,7 +1680,7 @@ def test_encrypted_backup_round_trips_without_plaintext_files(
     shutil.copy(REPOSITORY / "stack/cerbos/config.yaml", cerbos_context / "config.yaml")
     cerbos_image = testkit.image(
         f"FROM {testkit_cerbos.image}\nUSER 10001:10001\n"
-        "COPY policies/ /policies/\nCOPY config.yaml /config/config.yaml\n"
+        "COPY policies/ /config/policies/\nCOPY config.yaml /config/config.yaml\n"
         'CMD ["server", "--config=/config/config.yaml"]\n',
         context=cerbos_context,
         base=testkit_cerbos.image,

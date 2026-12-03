@@ -6,8 +6,7 @@ so it sees what `docker compose up` would run rather than the YAML as typed.
 A failure here means a boundary opened: fix the compose file, never the test
 (rule 13 in the spec).
 
-The stack needs Docker Engine 28 or newer: cerbos reads its policies through an
-image mount (`type: image`), and compose refuses to create it on an older one.
+The stack needs Docker Engine 28 or newer.
 """
 
 import json
@@ -16,7 +15,7 @@ import re
 import subprocess
 from collections.abc import Mapping, Sequence
 from contextlib import ExitStack
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from types import ModuleType
 from typing import Any
 from uuid import uuid4
@@ -491,11 +490,31 @@ def test_the_api_restarts_when_cerbos_is_recreated(
 def test_cerbos_reads_its_policies_from_its_own_image(
     services: dict[str, dict[str, Any]],
 ) -> None:
-    (policies,) = [
-        m for m in services["cerbos"]["volumes"] if m["target"] == "/policies"
+    """A recreated Cerbos serves its new image's policies, never the old ones,
+    and starts again after the Docker daemon restarts. So the policies are in
+    the image's read-only root, where the image puts them, and nothing a
+    container could carry over or lose is mounted over them
+    (stack/tests/cerbos_restart_test.py starts it both ways)."""
+    cerbos = services["cerbos"]
+    assert cerbos["image"] == MB_BUILT_IMAGES["MB_CERBOS_IMAGE"]
+    assert cerbos["read_only"] is True
+    directory = PurePosixPath(
+        yaml.safe_load(CERBOS_CONFIG.read_text())["storage"]["disk"]["directory"]
+    )
+    dockerfile = (COMPOSE_FILE.parent / "project/cerbos.Dockerfile").read_text()
+    assert re.search(rf"^COPY access/policies/ {directory}/$", dockerfile, re.M)
+
+    tmpfs = [entry.partition(":") for entry in cerbos.get("tmpfs", [])]
+    mounted = [PurePosixPath(m["target"]) for m in cerbos.get("volumes", [])] + [
+        PurePosixPath(target) for target, _, _ in tmpfs
     ]
-    assert policies["type"] == "image"
-    assert policies["source"] == MB_BUILT_IMAGES["MB_CERBOS_IMAGE"]
+    for target in mounted:
+        assert not (target == directory or directory.is_relative_to(target)), target
+        assert not target.is_relative_to(directory), target
+
+    # The upstream image declares /policies a volume. An anonymous volume there
+    # would be carried over to the next container; an empty read-only tmpfs is not.
+    assert ("/policies", ":", "ro,size=4k") in tmpfs
 
 
 def test_cerbos_runs_this_config_with_its_admin_api_off(

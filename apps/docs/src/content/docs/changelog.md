@@ -71,3 +71,14 @@ shows the command.
 - `mb build` does not verify image signatures. Run `cosign verify` yourself.
 - anfra's compiler and query runner are closed binaries from Holistics. The
   stack reaches anfra through one module.
+
+### From a project made before 0.1.0
+
+Cerbos now starts again by itself after the Docker daemon restarts, on a host
+reboot or a Docker update. Its image keeps the project's policies in
+`/config/policies` in its own read-only root instead of a mount. A project made
+from an unreleased core needs `mb upgrade` and `mb build`, then once `docker
+compose up -d --force-recreate --renew-anon-volumes cerbos`, then `docker
+compose up -d`. Without that one step, compose carries the old container's
+`/policies` mount over and stops with `invalid reference format`. `mb dev up`
+takes the step by itself and lists `containers/cerbos` under `changed`.

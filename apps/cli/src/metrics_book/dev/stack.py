@@ -39,8 +39,7 @@ from metrics_book.project.warehouse_traits import warehouse_gateway
 from metrics_book.secrets.errors import SecretsError
 from metrics_book.secrets.keys import generate_backup_identity
 
-# cerbos reads its policies through an image mount, which compose creates only
-# on this Docker Engine or a newer one.
+# The oldest Docker Engine the stack supports.
 ENGINE_MINIMUM = 28
 
 # The roles postgres and restore_sandbox make on their first start read these from
@@ -402,10 +401,61 @@ def require_engine(executor: Executor, cwd: Path) -> None:
     ).strip()
     if int(version.partition(".")[0]) < ENGINE_MINIMUM:
         raise DevError(
-            f"mb dev up needs Docker Engine {ENGINE_MINIMUM} or newer, for the "
-            f"image mount cerbos reads its policies from; this is Docker Engine "
-            f"{version}"
+            f"mb dev up needs Docker Engine {ENGINE_MINIMUM} or newer; "
+            f"this is Docker Engine {version}"
         )
+
+
+# Until 0.1, cerbos read its policies from a mount at /policies: an image mount,
+# or an anonymous volume before that. compose carries such a mount over to the
+# container it recreates, so `up` stops with "invalid reference format" and the
+# old cerbos goes on serving the old policies. Removing the old container and
+# its anonymous volumes first lets `up` create cerbos afresh.
+OLD_POLICY_MOUNT = "/policies"
+RETIRE_OLD_CERBOS = ("rm", "--stop", "--force", "--volumes", "cerbos")
+
+
+def old_cerbos(executor: Executor, cwd: Path, project_name: str) -> bool:
+    """Whether the compose project's cerbos container still mounts /policies.
+
+    The new layout covers /policies with a tmpfs, which Docker lists under
+    HostConfig.Tmpfs, not Mounts; any mount there is the old layout's.
+    """
+    found = executor.capture(
+        [
+            "docker",
+            "container",
+            "ls",
+            "--all",
+            "--quiet",
+            "--no-trunc",
+            "--filter",
+            f"label=com.docker.compose.project={project_name}",
+            "--filter",
+            "label=com.docker.compose.service=cerbos",
+        ],
+        cwd,
+    ).split()
+    if not found:
+        return False
+    mounts = executor.capture(
+        ["docker", "container", "inspect", "--format", "{{json .Mounts}}", *found],
+        cwd,
+    )
+    return any(
+        mount.get("Destination") == OLD_POLICY_MOUNT and mount.get("Type") != "tmpfs"
+        for line in mounts.splitlines()
+        if line.strip()
+        for mount in json.loads(line) or ()
+    )
+
+
+def retire_old_cerbos(stack: Stack, executor: Executor) -> tuple[str, ...]:
+    """Removes the project's cerbos container when it is in the old layout."""
+    if not old_cerbos(executor, stack.root, stack.identity.project_name):
+        return ()
+    executor.run(stack.compose(*RETIRE_OLD_CERBOS), stack.root, stack.environment())
+    return ("containers/cerbos",)
 
 
 def up(
@@ -462,7 +512,9 @@ def _up(
     root = workspace.project.root
     require_engine(executor, root)
     stack = open_stack(workspace, build_images(workspace, executor))
+    retired: tuple[str, ...] = ()
     try:
+        retired = retire_old_cerbos(stack, executor)
         executor.run(
             stack.compose("up", "--detach", "--wait", "api"), root, stack.environment()
         )
@@ -560,13 +612,15 @@ def _up(
             ).strip()
             stack = replace(stack, sample_data_request_id=request_id or None)
     except (DevError, OSError, ProjectError) as error:
-        raise DevError(
+        failure = DevError(
             f"{error}. mb dev logs <service> shows why a service failed.",
             field=error.field if isinstance(error, DevError) else "stack",
             value=error.value if isinstance(error, DevError) else None,
             suggestion=error.suggestion if isinstance(error, DevError) else None,
-        ) from error
-    return replace(stack, changed=changed)
+        )
+        failure.changed = retired
+        raise failure from error
+    return replace(stack, changed=changed + retired)
 
 
 def down(workspace: Workspace, executor: Executor, *, volumes: bool) -> Stack:

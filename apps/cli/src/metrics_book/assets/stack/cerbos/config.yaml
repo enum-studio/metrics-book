@@ -6,7 +6,7 @@ server:
 storage:
   driver: disk
   disk:
-    directory: /policies
+    directory: /config/policies
     watchForChanges: false
 # A condition that errors refuses, even inside a `none`, and refuses that
 # action for every rule it could match (docs/decisions/access.md).

@@ -91,7 +91,7 @@ export function startPolicyCerbos(options: {
       `--cpus=${String(options.cpus ?? 0.25)}`,
       "--network=bridge",
       "--publish=127.0.0.1::3592",
-      `--volume=${options.policies}:/policies:ro`,
+      `--volume=${options.policies}:/config/policies:ro`,
       `--volume=${config}/config.yaml:/config/config.yaml:ro`,
       image(),
       "server",

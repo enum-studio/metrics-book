@@ -27,7 +27,7 @@ BigQuery and Snowflake are in [early access, not yet supported](/docs/deploy/war
 
 On a Linux build machine, install Git, [uv](https://docs.astral.sh/uv/getting-started/installation/), Node 24 and pnpm 11.
 Install [Docker Engine and its Compose and Buildx plugins](https://docs.docker.com/engine/install/ubuntu/).
-Use Docker Engine 28 or newer for the Cerbos image mount.
+Use Docker Engine 28 or newer.
 Size RAM and disk with [the sizing rules](/docs/cost/#how-the-server-is-sized).
 
 ```bash
@@ -172,6 +172,7 @@ Merge a reviewed change in the project, build its new images from that commit, a
 If using sops, rebuild after changing encrypted secrets because the images carry those files.
 Keep the previous tags and backups for recovery.
 Use `mb upgrade` to change the core pin and managed files in a reviewed pull request.
+Moving a stack from before 0.1, run `docker compose up -d --force-recreate --renew-anon-volumes cerbos` once before `docker compose up -d`: compose otherwise carries the old Cerbos's `/policies` mount over, stops with `invalid reference format` and leaves the old policies serving. `mb dev up` does this by itself.
 A person declares and creates [agent_readonly](/docs/guides/service-accounts/#read-only-deployment-checks).
 The agent receives only that key as `MB_API_KEY`, bound to `MB_URL`, never an operator or deployment credential.
 Before merging, capture the preceding deployment and save the pull request body:
