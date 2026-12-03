@@ -564,7 +564,9 @@ def test_the_area_flag_runs_every_test_of_the_changed_area(core: Repository) -> 
     assert document["mode"] == "area"
     assert document["tests"] == []
     by_name = {each["name"]: each["argv"] for each in document["planned"]}
-    assert by_name["pytest apps/cli"][-1] == "apps/cli"
+    # The area runs as shards: the rest runs the package without the others.
+    assert by_name["pytest apps/cli: project"][-1] == "apps/cli"
+    assert by_name["pytest apps/cli: check"][-1] == "apps/cli/tests/check"
 
 
 def test_plain_check_runs_the_light_set_it_planned(
@@ -653,7 +655,8 @@ def test_end_to_end_runs_every_test_of_the_changed_area(core: Repository) -> Non
     core.write("stack/e2e/test_stack.py")
     core.write(
         "stack/e2e/e2e_selection.py",
-        "GROUP_SECONDS = {'main_duckdb': 845}\nOWN_CASE_MODULES = ()\n",
+        "GROUP_SECONDS = {'main_duckdb': 845}\nOWN_CASE_MODULES = ()\n"
+        "GROUP_STACKS = {'main_duckdb': None}\n",
     )
     core.write("apps/cli/src/metrics_book/checks/beside.py", "x = 2\n")
     core.commit("change")
@@ -662,7 +665,7 @@ def test_end_to_end_runs_every_test_of_the_changed_area(core: Repository) -> Non
 
     assert document["mode"] == "area"
     by_name = {each["name"]: each["argv"] for each in document["planned"]}
-    assert by_name["pytest apps/cli"][-1] == "apps/cli"
+    assert by_name["pytest apps/cli: project"][-1] == "apps/cli"
 
 
 def test_a_project_checks_as_before(

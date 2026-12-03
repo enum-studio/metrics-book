@@ -222,6 +222,48 @@ EOF
   fi
 fi
 
+# A devcontainer's Docker daemon (the docker-in-docker feature) serves only
+# development and tests, so it gets the test image's daemon settings: build
+# cache capped, container logs rotated, and the label that lets mb dev clean
+# remove anonymous volumes (stack/dev/README.md). Settings already in the file
+# stay unless these name them. dockerd reads the file when the container next
+# starts.
+docker_init=/usr/local/share/docker-init.sh
+daemon_json=/etc/docker/daemon.json
+if [ "$os" = Linux ] && [ -x "$docker_init" ]; then
+  wanted=$(
+    node - stack/dev/test-daemon.json "$daemon_json" << 'EOF'
+const { existsSync, readFileSync } = require("node:fs");
+const [wanted, current] = process.argv.slice(2);
+const settings = existsSync(current) ? JSON.parse(readFileSync(current, "utf8")) : {};
+// Objects such as builder and log-opts merge key by key; lists such as labels
+// keep what is there and add what is missing.
+const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+const merge = (have, add) => {
+  if (Array.isArray(have) && Array.isArray(add))
+    return [...have, ...add.filter((item) => !have.includes(item))];
+  if (!isObject(have) || !isObject(add)) return add;
+  const merged = { ...have };
+  for (const [key, value] of Object.entries(add)) merged[key] = merge(have[key], value);
+  return merged;
+};
+process.stdout.write(JSON.stringify(merge(settings, JSON.parse(readFileSync(wanted, "utf8"))), null, 2));
+EOF
+  )
+  if [ "$wanted" != "$(cat "$daemon_json" 2> /dev/null)" ]; then
+    if [ "$(id -u)" = 0 ]; then
+      daemon_root=()
+    else
+      daemon_root=(sudo --non-interactive)
+    fi
+    if printf '%s' "$wanted" | "${daemon_root[@]}" install -D -m 0644 /dev/stdin "$daemon_json"; then
+      say "wrote $daemon_json from stack/dev/test-daemon.json; it applies when the devcontainer restarts"
+    else
+      say "cannot write $daemon_json: copy stack/dev/test-daemon.json there as root, then restart the devcontainer"
+    fi
+  fi
+fi
+
 if [ "$tools_only" = yes ]; then
   say "tools ready: uv, sops, age, node, pnpm and Chromium's system libraries"
   exit 0

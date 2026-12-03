@@ -25,12 +25,14 @@ class Prediction:
     start_seconds: float
     end_seconds: float
     cost_slots: int
+    container_cpus: float = 0.0
     waited_on: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
 class Report:
     jobs: int
+    container_budget: float | None
     checks: tuple[Prediction, ...]
     total_seconds: float
     critical_path: tuple[str, ...]
@@ -84,6 +86,7 @@ def simulate(
     cpus: Mapping[str, float],
     jobs: int,
     root: Path,
+    container_budget: float | None = None,
 ) -> Report:
     missing = {each.name for each in plan} - seconds.keys()
     if missing:
@@ -125,18 +128,20 @@ def simulate(
                 on_start=start,
                 expected_seconds=seconds,
                 expected_cpus=cpus,
+                container_budget=container_budget,
             )
         ]
+    by_name = {each.name: each for each in plan}
     rows = [
         Prediction(
             result.name,
             starts[result.name],
             starts[result.name] + seconds[result.name],
             result.cost_slots,
+            by_name[result.name].container_cpus,
         )
         for result in sorted(results, key=lambda each: each.start_order)
     ]
-    by_name = {each.name: each for each in plan}
     for index, row in enumerate(rows):
         reasons: set[str] = set()
         for moment in {0.0, *(each.end_seconds for each in rows)}:
@@ -155,6 +160,14 @@ def simulate(
                 for each in active
             ):
                 reasons.add("resource")
+            elif (
+                container_budget is not None
+                and row.container_cpus > 0
+                and any(each.container_cpus for each in active)
+                and sum(each.container_cpus for each in active) + row.container_cpus
+                > container_budget
+            ):
+                reasons.add("containers")
             else:
                 reasons.add("slots")
         rows[index] = replace(row, waited_on=tuple(sorted(reasons)))
@@ -171,7 +184,7 @@ def simulate(
             or by_name[each.name].resources & by_name[last.name].resources
         ]
         last = next(iter(blockers or predecessors), None)
-    return Report(jobs, tuple(rows), total, tuple(chain))
+    return Report(jobs, container_budget, tuple(rows), total, tuple(chain))
 
 
 def main() -> None:
@@ -179,10 +192,17 @@ def main() -> None:
     parser.add_argument("--plan", type=Path, help="Read saved dry-run JSON")
     parser.add_argument("--jobs", type=int, help="Slot budget (default: plan budget)")
     parser.add_argument("--seconds", action="append", default=[], metavar="NAME=S")
+    parser.add_argument(
+        "--container-cpus",
+        type=float,
+        help="Container budget in CPUs (default: the plan's container_budget)",
+    )
     parser.add_argument("--json", action="store_true", help="Print one JSON document")
     args = parser.parse_args()
     if args.jobs is not None and args.jobs < 1:
         parser.error("--jobs must be positive")
+    if args.container_cpus is not None and not 0 < args.container_cpus < math.inf:
+        parser.error("--container-cpus must be positive")
     root = Path(__file__).resolve().parents[3]
     try:
         if args.plan:
@@ -212,11 +232,21 @@ def main() -> None:
                 weight=each["weight"],
                 after=frozenset(each["after"]),
                 resources=frozenset(each["resources"]),
+                container_cpus=float(each.get("container_cpus", 0.0)),
+                worker_container_cpus=float(each.get("worker_container_cpus", 0.0)),
+                most_workers=each.get("most_workers"),
             )
             for each in document["planned"]
         ]
-        if jobs != document["budget"]:
-            plan = [suite_invocation(each, jobs) for each in plan]
+        container_budget = (
+            args.container_cpus
+            if args.container_cpus is not None
+            else document.get("container_budget")
+        )
+        if jobs != document["budget"] or container_budget != document.get(
+            "container_budget"
+        ):
+            plan = [suite_invocation(each, jobs, container_budget) for each in plan]
         ledger = load_duration_ledger(root)
         cpus = load_cpu_ledger(root)
         if ledger is None or cpus is None:
@@ -250,18 +280,22 @@ def main() -> None:
     ) as error:
         parser.exit(1, f"{error}\n")
     try:
-        report = simulate(plan, seconds, cpus, jobs, root)
+        report = simulate(plan, seconds, cpus, jobs, root, container_budget)
     except ValueError as error:
         parser.exit(1, f"{error}\n")
     if args.json:
         print(json.dumps(asdict(report), indent=2))
     else:
-        print(f"{'Check':40} {'Start':>9} {'End':>9} {'Slots':>5}  Waited on")
+        print(
+            f"{'Check':40} {'Start':>9} {'End':>9} {'Slots':>5} {'CPUs':>5}  Waited on"
+        )
         for each in report.checks:
             print(
                 f"{each.name:40} {each.start_seconds:9.3f} {each.end_seconds:9.3f} "
-                f"{each.cost_slots:5}  {', '.join(each.waited_on) or '-'}"
+                f"{each.cost_slots:5} {each.container_cpus:5g}  "
+                f"{', '.join(each.waited_on) or '-'}"
             )
+        print(f"Container budget: {report.container_budget} CPUs")
         print(f"Total: {report.total_seconds:.3f}s")
         print("Critical path: " + " -> ".join(report.critical_path))
 

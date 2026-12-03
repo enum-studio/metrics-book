@@ -18,6 +18,7 @@ import psycopg
 import pytest
 from testkit.postgres import TEST_WAIT_SECONDS
 
+from metrics_book.dev.test_resources import owned_arguments
 from metrics_book.remote.key_material import generate_key
 
 ROOT = Path(__file__).resolve().parents[4]
@@ -336,6 +337,14 @@ def image_render_child(
             yield render
 
 
+OWNERSHIP = (
+    "MB_TEST_DOCKER_CHECKOUT",
+    "MB_TEST_DOCKER_RUN_ID",
+    "MB_TEST_DOCKER_OWNER",
+    "MB_CHECK_DOCKER_RUN_ID",
+)
+
+
 def warm_render(image: str, origin: str, token: str, name: str) -> None:
     """One real render in the jobs image, as production renders: on Linux the
     renderer's identity path needs the image's uid 1001 entry, which no host
@@ -346,10 +355,13 @@ def warm_render(image: str, origin: str, token: str, name: str) -> None:
     volume = name + "-marts"
     capabilities = ("SETUID", "SETGID", "KILL", "SETPCAP", "CHOWN")
     try:
+        # Made here, not by the mount, so it carries the labels.
+        docker("volume", "create", volume)
         result = subprocess.run(
             [
                 "docker",
                 "run",
+                *owned_arguments(("run",))[1:],
                 "--rm",
                 "--interactive",
                 f"--name={name}",
@@ -424,6 +436,11 @@ def preview_server(
         + os.environ.get("PATH", ""),
     }
     environment["PYTEST_XDIST_WORKER"] = os.environ.get("PYTEST_XDIST_WORKER", "main")
+    # The anfra the child starts carries this session's labels, so the
+    # session's cleanup and mb dev clean can remove it (anfra-fixture.ts).
+    for variable in OWNERSHIP:
+        if variable in os.environ:
+            environment[variable] = os.environ[variable]
     serving = prepare_preview_assets(environment)
     semantic = folder / "semantic"
     if semantic.exists():

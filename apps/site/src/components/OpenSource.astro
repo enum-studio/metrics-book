@@ -3,8 +3,9 @@
 // repository with its star count. The counts and the date they were read are
 // in src/data/stars.json, which scripts/stars.mjs refreshes; a visitor's
 // browser never asks GitHub. The projects themselves are in src/lib/stack.ts,
-// which /integrations/ reads too. Then the warehouse switch, the cost panel
-// and the section's sources, folded.
+// which /integrations/ reads too, with the reason each is the best at its job
+// here; the docs page why-these-tools compares each with its alternatives.
+// Then the warehouse switch, the cost panel and the section's sources, folded.
 import stars from "../data/stars.json";
 import { LINKS } from "../links";
 import { TOOLS } from "../lib/stack";
@@ -26,10 +27,10 @@ const star =
 <section class="sec" id="oss" aria-labelledby="oss-h">
   <div class="wrap">
     <div class="head">
-      <h2 id="oss-h" class="h2">Built on open source you already trust</h2>
+      <h2 id="oss-h" class="h2">Built on the best <span class="keep">open-source</span> tool for each job</h2>
       <p>
-        Each part is a tool picked for one job, open source apart from anfra's compiler and query runner. Metrics Book
-        connects them, secures them and makes them work for an agent.
+        We chose each part because it does its job best in a stack an agent runs from files in git, on one server.
+        All of it is open source, apart from anfra's compiler and query runner.
       </p>
     </div>
     <div class="tools">
@@ -72,7 +73,10 @@ const star =
       }
     </div>
     <div class="after">
-      <a class="more" href={LINKS.integrations}>See every integration, from dlt's sources to your agents</a>
+      <div class="links">
+        <a class="more" href={LINKS.whyTheseTools}>Compare each one with its open-source alternatives</a>
+        <a class="more" href={LINKS.integrations}>See every integration, from dlt's sources to your agents</a>
+      </div>
       <p class="stars-note">Stars as GitHub showed them on {longDate(stars.read)}.</p>
     </div>
     <div class="panel cost">
@@ -82,11 +86,15 @@ const star =
       </div>
       <a class="btn btn-secondary" href={LINKS.cost}>See what it costs</a>
     </div>
-    <SourceFold cites={["closed", "stars", "cost"]} />
+    <SourceFold cites={["dlt", "dbtskills", "duckdb", "anfra", "cerbos", "closed", "stars", "cost"]} />
   </div>
 </section>
 
 <style>
+  /* The heading never breaks at the hyphen in open-source. */
+  .keep {
+    white-space: nowrap;
+  }
   .tools {
     border-bottom: 1px solid var(--line);
   }
@@ -177,6 +185,11 @@ const star =
     justify-content: space-between;
     gap: 0 var(--space-6);
     margin-top: var(--space-1);
+  }
+  .links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 var(--space-6);
   }
   .more {
     display: inline-flex;

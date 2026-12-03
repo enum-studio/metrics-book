@@ -414,9 +414,10 @@ it.
 **A project's access files are read once, when a process starts, and are baked
 into its image.** `stack/project/api.Dockerfile` copies `access/` into
 `/project/access`, and `stack/project/cerbos.Dockerfile` copies
-`access/policies/` into `/policies`. Compose mounts those policies from the
-Cerbos image (an image mount, read-only), and `stack/cerbos/config.yaml` sets
-`watchForChanges: false`. So a changed policy or service-account declaration
+`access/policies/` into `/config/policies`, where `stack/cerbos/config.yaml`
+reads them with `watchForChanges: false`. They stay in the image's read-only
+root, with nothing mounted over them, so a recreated container serves its own
+image's policies and starts again after the Docker daemon restarts. So a changed policy or service-account declaration
 is a new image and a deploy. No running process reloads a file, and an edit on
 the VM does not take effect.
 

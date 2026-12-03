@@ -453,22 +453,31 @@ def fresh_recovery_server() -> Iterator[Database]:
     commands = re.search(r"```bash create-target\n(.*?)```", procedure, re.S)
     assert commands is not None
     try:
-        subprocess.run(
-            ["/bin/bash", "-c", commands[1]],
-            check=True,
-            stdout=subprocess.DEVNULL,
-            env={
-                **os.environ,
-                "RECOVERY_SERVER": name,
-                "RECOVERY_DATA_NAME": container_name() + "_recovery_" + uuid4().hex[:8],
-                "RECOVERY_PORT": "0",
-                "POSTGRES_INIT_DIR": str(INIT_SCRIPTS),
-                **{
-                    role.upper() + "_PASSWORD": password
-                    for role, password in PASSWORDS.items()
+        # The runbook's docker run goes through the labelling wrapper; no
+        # argument equals the sentinel, so no cidfile is written.
+        with tempfile.TemporaryDirectory() as wrappers:
+            path = recovery_docker_path(Path(wrappers) / "docker", os.environ["PATH"])
+            subprocess.run(
+                ["/bin/bash", "-c", commands[1]],
+                check=True,
+                stdout=subprocess.DEVNULL,
+                env={
+                    **os.environ,
+                    "PATH": path,
+                    "RECOVERY_API": name + "-no-api",
+                    "RECOVERY_TEST_CIDFILE": os.devnull,
+                    "RECOVERY_SERVER": name,
+                    "RECOVERY_DATA_NAME": container_name()
+                    + "_recovery_"
+                    + uuid4().hex[:8],
+                    "RECOVERY_PORT": "0",
+                    "POSTGRES_INIT_DIR": str(INIT_SCRIPTS),
+                    **{
+                        role.upper() + "_PASSWORD": password
+                        for role, password in PASSWORDS.items()
+                    },
                 },
-            },
-        )
+            )
         target = Database(name, published_port(name))
         wait_for(target)
         local = ["psql", "-Upostgres", "-dmetrics_book", "-Atc"]
@@ -1671,7 +1680,7 @@ def test_encrypted_backup_round_trips_without_plaintext_files(
     shutil.copy(REPOSITORY / "stack/cerbos/config.yaml", cerbos_context / "config.yaml")
     cerbos_image = testkit.image(
         f"FROM {testkit_cerbos.image}\nUSER 10001:10001\n"
-        "COPY policies/ /policies/\nCOPY config.yaml /config/config.yaml\n"
+        "COPY policies/ /config/policies/\nCOPY config.yaml /config/config.yaml\n"
         'CMD ["server", "--config=/config/config.yaml"]\n',
         context=cerbos_context,
         base=testkit_cerbos.image,

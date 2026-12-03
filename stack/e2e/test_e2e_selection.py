@@ -423,6 +423,40 @@ def test_reverse_etl_has_one_planned_group_per_stack() -> None:
     }
 
 
+def test_each_group_declares_the_stack_it_keeps_up() -> None:
+    """mb check weighs a group by GROUP_STACKS, so it must say what starts."""
+    from e2e_selection import GROUP_SECONDS, GROUP_STACKS, MONITORING
+    from e2e_support import GROUPS
+
+    assert GROUP_STACKS.keys() == GROUP_SECONDS.keys()
+    monitored = {name: group.with_monitoring for name, group in GROUPS.items()}
+    for path in sorted(Path(__file__).parent.glob("*.py")):
+        for node in ast.walk(ast.parse(path.read_text())):
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Name)
+                and node.func.id == "running_stack"
+            ):
+                keywords = {
+                    keyword.arg: keyword.value.value
+                    for keyword in node.keywords
+                    if isinstance(keyword.value, ast.Constant)
+                }
+                if isinstance(keywords.get("group"), str):
+                    monitored.setdefault(
+                        keywords["group"], keywords.get("with_monitoring") is True
+                    )
+    for bucket, stack in GROUP_STACKS.items():
+        group = next(
+            (name for name in (bucket, bucket.rsplit("_", 1)[0]) if name in monitored),
+            None,
+        )
+        if group is not None:
+            assert stack is not None, bucket
+            assert (stack[1] == MONITORING) == monitored[group], bucket
+        assert stack is None or (Path(__file__).parents[2] / stack[0]).is_file(), bucket
+
+
 def test_every_running_stack_call_names_its_group() -> None:
     missing = [
         f"{path.name}:{node.lineno}"

@@ -3,7 +3,7 @@ title: Start on one VM
 description: Make a project with sample data, then take it to a Linux VM.
 ---
 
-Start with a project and the e-commerce template, then deploy its containers on one Linux VM. The CLI and images are not published yet. Use a locally built CLI package and a core checkout for now; the [VM deployment guide](/docs/deploy/vm/) owns the server setup.
+Start with a project and the e-commerce template, then deploy its containers on one Linux VM. This guide builds the CLI and images from a checkout of the core version you intend to run; the [quickstart](/docs/quickstart/) uses the released CLI instead. The [VM deployment guide](/docs/deploy/vm/) owns the server setup.
 
 You need Python 3.13, uv, Docker Engine 28 or newer with Compose, and a checkout of the core version you intend to run. Project checks also need Node 24 and pnpm 11.
 
@@ -51,4 +51,4 @@ Use the [VM guide](/docs/deploy/vm/) for Docker, TLS, the domain, credentials an
 
 Before building a deployment, run `mb check --all --json` in the project and commit the reviewed definitions. `mb build --core /absolute/path/to/metrics-book --json` builds the project's four images from that checkout and returns the image settings Compose needs. It builds uncommitted files too, so a commit tag alone does not prove the build was clean.
 
-The release workflow builds signed images, SBOM attestations, a CLI wheel and versioned docs. The first public release has not shipped. See [Upgrading versions](/docs/guides/upgrading/) for the version pin and [CLI commands](/docs/reference/cli/commands/) for the current interface.
+The release workflow builds signed images, SBOM attestations, a CLI wheel and versioned docs. See [Upgrading versions](/docs/guides/upgrading/) for the version pin and [CLI commands](/docs/reference/cli/commands/) for the current interface.

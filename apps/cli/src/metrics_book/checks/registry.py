@@ -17,7 +17,15 @@ from pathlib import Path
 import yaml
 
 import metrics_book.checks as checks_package
+from metrics_book.checks.containers import (
+    Stack,
+    WorkerContainer,
+    stacks_cpus,
+    worker_cpus,
+    workers_within,
+)
 from metrics_book.checks.files import package_of
+from metrics_book.checks.shards import Shard, base_name, present, shard_argv, shard_name
 from metrics_book.output import codes
 from metrics_book.output.refusal import refuse
 from metrics_book.project import STACK_FILE, ProjectError, StackConfig, parse_stack
@@ -68,7 +76,12 @@ class Check:
     the shared services a package's tests borrow, which `mb check` stops at
     the end of a run that started them; `services` names them for a check that
     is not per package. `package_ignores` are the paths a package's whole run
-    leaves out because another check runs them.
+    leaves out because another check runs them. `stacks`, or `package_stacks`
+    per package, are the compose stacks the check's tests keep up; their CPU
+    limits become the invocation's `container_cpus`. `package_worker_containers`
+    are the containers each of a package's test workers starts for itself; their
+    limits count once per worker the scheduler grants. `package_shards` split a
+    package's whole run into one check per area (checks/shards.py).
     """
 
     name: str
@@ -89,6 +102,16 @@ class Check:
     weight: int = 1
     after: frozenset[str] = frozenset()
     """Checks this one waits for when planned; one not planned is not waited for."""
+    stacks: tuple[Stack, ...] = ()
+    package_stacks: Mapping[Path, tuple[Stack, ...]] = field(default_factory=dict)
+    package_worker_containers: Mapping[Path, tuple[WorkerContainer, ...]] = field(
+        default_factory=dict
+    )
+    package_run_containers: Mapping[Path, tuple[WorkerContainer, ...]] = field(
+        default_factory=dict
+    )
+    """Containers one run of the suite starts, however many workers it has."""
+    package_shards: Mapping[Path, tuple[Shard, ...]] = field(default_factory=dict)
 
     @property
     def switches(self) -> frozenset[str]:
@@ -113,6 +136,16 @@ class Invocation:
     after: frozenset[str] = frozenset()
     soft_after: frozenset[str] = frozenset()
     """Like `after`, but only for the checks that are planned."""
+    container_cpus: float = 0.0
+    """The CPU limits of the containers the check keeps running at once, read
+    from the compose files it starts; the scheduler keeps their sum over running
+    checks within the container budget. A suite counts its shared stacks once and
+    worker_container_cpus once per worker: one per unit of weight."""
+    worker_container_cpus: float = 0.0
+    """The CPU limits of the containers each test worker starts for itself."""
+    most_workers: int | None = None
+    """The most workers the suite can use here, such as 1 for a project that
+    runs one file at a time; None leaves the suite's count."""
 
 
 def with_soft_dependencies(planned: Sequence[Invocation]) -> list[Invocation]:
@@ -170,13 +203,23 @@ TEST_IMAGE_READERS = frozenset(
 )
 
 
+def reads_test_images(invocation: Invocation) -> bool:
+    """Whether the suite starts containers from the test images; a shard that
+    starts none, such as a Vitest unit project, does not wait for them."""
+    shard_without_containers = ": " in invocation.name and not invocation.container_cpus
+    return (
+        base_name(invocation.name) in TEST_IMAGE_READERS
+        and not shard_without_containers
+    )
+
+
 def test_image_plan(suites: Sequence[Invocation]) -> list[Invocation]:
     """The image stage first and its readers after it, without hashing a context."""
     return [
         TEST_IMAGE_CHECK,
         *(
             replace(suite, after=suite.after | {TEST_IMAGE_CHECK.name})
-            if suite.name in TEST_IMAGE_READERS
+            if reads_test_images(suite)
             else suite
             for suite in suites
         ),
@@ -191,7 +234,7 @@ def with_test_image_tags(root: Path, planned: Sequence[Invocation]) -> list[Invo
     }
     return [
         replace(each, environment={**each.environment, **tags})
-        if each.name == TEST_IMAGE_CHECK.name or each.name in TEST_IMAGE_READERS
+        if each.name == TEST_IMAGE_CHECK.name or reads_test_images(each)
         else each
         for each in planned
     ]
@@ -211,6 +254,7 @@ SUITE_WORKERS = {
     "cli_agent_evals": 8,
     "monitoring": 4,
     "api": 8,
+    "web": 8,
     "e2e": 8,
     "stack": 4,
 }
@@ -221,7 +265,10 @@ SUITE_NAMES = {
     "pytest_agent_evals": "cli_agent_evals",
     "monitoring_tests": "monitoring",
     "vitest apps/api": "api",
+    "vitest apps/web": "web",
 }
+# The Vitest suites take --maxWorkers; the pytest suites take xdist's -n.
+VITEST_SUITES = frozenset({"api", "web"})
 
 
 def check_deadline() -> float:
@@ -242,16 +289,29 @@ def check_deadline() -> float:
     return seconds
 
 
-def suite_invocation(invocation: Invocation, budget: int = 16) -> Invocation:
-    suite = SUITE_NAMES.get(invocation.name.removeprefix("light "))
+def suite_invocation(
+    invocation: Invocation, budget: int = 16, container_budget: float | None = None
+) -> Invocation:
+    """The invocation with its suite's worker count, and container_cpus for it.
+
+    Without MB_TEST_WORKERS_<SUITE>, a suite whose workers start containers of
+    their own gets no more workers than fit `container_budget` beside its
+    shared stacks (architecture D13).
+    """
+    suite = SUITE_NAMES.get(base_name(invocation.name))
     if invocation.name.startswith("e2e ") and "--dist" in invocation.argv:
         suite = "e2e"
     if suite is None:
         return invocation
     field_name = f"MB_TEST_WORKERS_{suite.upper()}"
-    value = os.environ.get(
-        field_name, str(min(SUITE_WORKERS[suite], max(1, budget // 2)))
-    )
+    per_worker = invocation.worker_container_cpus
+    stack_cpus = invocation.container_cpus - per_worker * invocation.weight
+    default = min(SUITE_WORKERS[suite], max(1, budget // 2))
+    if invocation.most_workers is not None:
+        default = min(default, invocation.most_workers)
+    if container_budget is not None:
+        default = workers_within(default, stack_cpus, per_worker, container_budget)
+    value = os.environ.get(field_name, str(default))
     try:
         workers = int(value)
     except ValueError:
@@ -265,9 +325,11 @@ def suite_invocation(invocation: Invocation, budget: int = 16) -> Invocation:
             suggestion=f"Set {field_name}={SUITE_WORKERS[suite]}",
             exit_code=2,
         )
+    invocation = replace(invocation, container_cpus=stack_cpus + per_worker * workers)
     # Keep the suite path last for existing command consumers and diagnostics.
     argv = invocation.argv
-    flag = "--maxWorkers" if suite == "api" else "-n"
+    vitest = suite in VITEST_SUITES
+    flag = "--maxWorkers" if vitest else "-n"
     if flag in argv:
         position = argv.index(flag) + 1
         return replace(
@@ -275,10 +337,10 @@ def suite_invocation(invocation: Invocation, budget: int = 16) -> Invocation:
             argv=(*argv[:position], str(workers), *argv[position + 1 :]),
             weight=workers,
         )
-    position = argv.index("run") + 1 if suite == "api" else argv.index("pytest") + 2
+    position = argv.index("run") + 1 if vitest else argv.index("pytest") + 2
     options = (
         ("--maxWorkers", str(workers))
-        if suite == "api"
+        if vitest
         else ("-n", str(workers), "--dist", "loadgroup")
     )
     return replace(
@@ -406,6 +468,7 @@ def invocations(
                 weight=check.weight,
                 needs_docker=check.needs_docker,
                 soft_after=check.after,
+                container_cpus=stacks_cpus(check.stacks),
             )
         ]
     for placeholder, marker in PACKAGE_MARKERS.items():
@@ -417,39 +480,18 @@ def invocations(
                 members = workspace_members()
                 packages = {package: None for package in packages if package in members}
             return [
-                suite_invocation(
-                    Invocation(
-                        f"{check.name} {package.as_posix()}",
-                        check.area,
-                        _filled(
-                            argv,
-                            placeholder,
-                            package,
-                            [
-                                path
-                                for path in files
-                                if package_of(path, marker, root_counts=True) == package
-                            ]
-                            if only_tests
-                            else None,
-                            check.package_ignores.get(package, ()),
-                        ),
-                        check.postprocess,
-                        check.resources
-                        | check.package_resources.get(package, frozenset()),
-                        needs_docker=check.needs_docker,
-                        soft_after=check.after,
-                        services=check.package_services.get(package, frozenset()),
-                        tests=tuple(
-                            path
-                            for path in files
-                            if only_tests
-                            and package_of(path, marker, root_counts=True) == package
-                        ),
-                    )
-                )
+                each
                 for package in packages
                 if package is not None
+                for each in _package_invocations(
+                    check,
+                    argv,
+                    placeholder,
+                    marker,
+                    package,
+                    files,
+                    only_tests=only_tests,
+                )
             ]
     return [
         suite_invocation(
@@ -463,8 +505,73 @@ def invocations(
                 services=check.services,
                 needs_docker=check.needs_docker,
                 soft_after=check.after,
+                container_cpus=stacks_cpus(check.stacks),
             )
         )
+    ]
+
+
+def _package_invocations(
+    check: Check,
+    argv: tuple[str, ...],
+    placeholder: str,
+    marker: str,
+    package: Path,
+    files: list[Path],
+    *,
+    only_tests: bool,
+) -> list[Invocation]:
+    """The package's run; a whole run of a sharded package is one per shard."""
+    tests = (
+        [
+            path
+            for path in files
+            if package_of(path, marker, root_counts=True) == package
+        ]
+        if only_tests
+        else None
+    )
+    whole = Invocation(
+        f"{check.name} {package.as_posix()}",
+        check.area,
+        _filled(
+            argv, placeholder, package, tests, check.package_ignores.get(package, ())
+        ),
+        check.postprocess,
+        check.resources | check.package_resources.get(package, frozenset()),
+        needs_docker=check.needs_docker,
+        soft_after=check.after,
+        services=check.package_services.get(package, frozenset()),
+        # One process holds one worker's containers until
+        # suite_invocation grants it workers.
+        container_cpus=stacks_cpus(check.package_stacks.get(package, ()))
+        + worker_cpus(check.package_worker_containers.get(package, ()))
+        + worker_cpus(check.package_run_containers.get(package, ())),
+        worker_container_cpus=worker_cpus(
+            check.package_worker_containers.get(package, ())
+        ),
+        tests=tuple(tests or ()),
+    )
+    shards = (
+        () if only_tests else present(package, check.package_shards.get(package, ()))
+    )
+    if not shards:
+        return [suite_invocation(whole)]
+    # A shard without the stack, such as a Vitest unit project, borrows nothing.
+    alone = replace(
+        whole, services=frozenset(), container_cpus=0.0, worker_container_cpus=0.0
+    )
+    return [
+        suite_invocation(
+            replace(
+                whole if shard.stack else alone,
+                name=shard_name(check.name, package, shard),
+                argv=shard_argv(whole.argv, package, shard, shards),
+                resources=check.resources | shard.resources,
+                most_workers=shard.most_workers,
+            )
+        )
+        for shard in shards
     ]
 
 

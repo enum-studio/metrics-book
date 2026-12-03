@@ -1,0 +1,615 @@
+#!/usr/bin/env bash
+# A test VM's whole flow, from a host with only Docker and git: start the test
+# container, run a proof or a full run of one commit in it, keep the results
+# and remove what the run left. stack/dev/README.md says how to set a VM up.
+#
+#   stack/dev/test-vm.sh install [--yes]      build the test image, start it
+#   stack/dev/test-vm.sh proof SHA -- CMD...  run CMD in a clone of SHA
+#   stack/dev/test-vm.sh full SHA             mb check --all --e2e --json
+#   stack/dev/test-vm.sh clean [OPTIONS]      mb dev clean, e.g. --dry-run --json
+#   stack/dev/test-vm.sh migrate              once: remove pre-label test objects
+#
+# Every run keeps results/<sha>/<kind>-<time>/ under the checkouts folder:
+# summary.json and summary.txt (exit code, duration, free disk before and
+# after), log.txt, check.json for a full run, and the reaper's clean-*.json.
+# The clone goes once the run ends, however it ends, with every Docker object
+# labelled with it. Before a run, when Docker's disk has less than
+# MB_TEST_FREE_PERCENT free, the reaper removes stale test objects first.
+#
+# Settings, all optional:
+#   MB_TEST_CHECKOUTS     the clones' folder, mounted at the same path (/srv/checkouts)
+#   MB_TEST_SOURCE        the repository commits are cloned from (/srv/mb.git)
+#   MB_TEST_CONTAINER     the test container's name (metrics-book-test)
+#   MB_TEST_FREE_PERCENT  clean first below this much free disk (20)
+set -euo pipefail
+
+checkouts=${MB_TEST_CHECKOUTS:-/srv/checkouts}
+source_repository=${MB_TEST_SOURCE:-/srv/mb.git}
+container=${MB_TEST_CONTAINER:-metrics-book-test}
+free_percent=${MB_TEST_FREE_PERCENT:-20}
+# The checkout this script is in. The container runs mb dev clean from it, so
+# it lives under the checkouts folder, where the container sees it.
+tools=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)
+
+# Never fails: a hung-up terminal must not stop the cleanup after a run.
+say() {
+  printf 'test-vm: %s\n' "$*" >&2 || true
+}
+
+die() {
+  say "$*"
+  exit 1
+}
+
+usage() {
+  sed -n '6,10p' "${BASH_SOURCE[0]}" | sed 's/^# *//' >&2
+  exit 2
+}
+
+check_layout() {
+  case "$tools/" in
+    "$checkouts"/*) ;;
+    *) die "this checkout ($tools) must be under $checkouts, where the test container sees it; clone it there (stack/dev/README.md)" ;;
+  esac
+}
+
+# Free disk where Docker keeps images, volumes and build cache, as
+# "<total bytes> <free bytes> <free percent>".
+disk() {
+  local root
+  root=$(docker info --format '{{.DockerRootDir}}')
+  df -P -k "$root" | awk 'NR == 2 { printf "%d %d %d\n", $2 * 1024, $4 * 1024, $4 * 100 / $2 }'
+}
+
+# mb dev clean as root in the container, from this checkout's environment:
+# root, so it can remove what containers wrote into a clone as another uid.
+# PYTHONDONTWRITEBYTECODE keeps root's files out of the vscode-owned venv.
+reaper() {
+  docker exec --user 0 --env PYTHONDONTWRITEBYTECODE=1 --workdir "$tools" "$container" \
+    "$tools/.venv/bin/mb" dev clean --checkouts "$checkouts" "$@"
+}
+
+sync_tools() {
+  docker exec --workdir "$tools" "$container" uv sync --frozen --quiet
+}
+
+install() {
+  local confirmed=no
+  [ "${1:-}" = --yes ] && confirmed=yes
+  check_layout
+  [ -d "$source_repository" ] || die "$source_repository does not exist: git clone --mirror the repository there (stack/dev/README.md)"
+  refuse_while_running "replacing the container would stop it"
+  local state running=no returning='' address='' pinned=''
+  # Only Docker's "No such object" means there is no container; any other
+  # failure, such as an unreachable daemon, stops install before it changes
+  # anything. stderr stays apart: a CLI warning there must not change state.
+  local errors failure
+  errors=$(mktemp)
+  if ! state=$(docker inspect --format '{{.State.Running}}' "$container" 2> "$errors"); then
+    failure=$(cat "$errors")
+    rm -f "$errors"
+    case $failure in
+      *[Nn]"o such object"* | *[Nn]"o such container"*) state=absent ;;
+      *) die "cannot inspect $container, so install changed nothing: $failure" ;;
+    esac
+  fi
+  rm -f "$errors"
+  case $state in
+    true | false | absent) ;;
+    *) die "docker inspect said '$state' for $container, not true or false, so install changed nothing" ;;
+  esac
+  if [ "$state" != absent ]; then
+    # docker inspect reads a stopped container too: its data must be on the
+    # volume either way, or docker rm takes every inner image and volume.
+    local data
+    data=$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/var/lib/docker"}}{{.Name}}{{end}}{{end}}' "$container")
+    [ "$data" = metrics-book-test-docker ] ||
+      die "$container keeps its Docker data on '${data:-no volume}', not metrics-book-test-docker; replacing it would lose every inner image, container and volume. Move the data to that volume first"
+  fi
+  if [ "$state" = false ] && [ "$confirmed" = no ]; then
+    die "$container exists but is stopped, so install cannot look inside it: it cannot check the inner stacks' bind mounts or which of them publish on its address. Start it with docker start $container and run install again, or run install --yes to replace it unchecked"
+  fi
+  if [ "$state" = true ]; then
+    running=yes
+    local lost
+    lost=$(lost_binds) || die "cannot list the inner containers' bind mounts; nothing was stopped"
+    # shellcheck disable=SC2086 # one container:path a word
+    [ -z "$lost" ] ||
+      die "these inner containers bind-mount paths that live only in $container's own file system, which docker rm deletes:$(printf ' %s' $lost). Move each under $checkouts, /var/lib/docker or /home/vscode/.cache, which the new container mounts again, then retry; nothing was stopped"
+    address=$(bridge_address)
+    [ -n "$address" ] ||
+      die "$container has no address on Docker's bridge network; install compares it before and after to catch a move, so it stops nothing without one"
+    pinned=$(published_on "$address") || die "cannot list the inner containers' published ports; nothing was stopped"
+    local stacks
+    stacks=$(inner_stacks) || die "cannot list the inner containers; nothing was stopped"
+    if [ -n "$stacks" ] && [ "$confirmed" = no ]; then
+      # shellcheck disable=SC2086 # one name a word
+      die "these inner containers are not test objects, and install stops them until the new container starts them again, about a minute:$(printf ' %s' $stacks). Run install --yes when that outage is fine"
+    fi
+    say "$container is at $address on Docker's bridge. install tells you if the new container gets another address; it cannot keep the old one"
+  fi
+  docker build --file "$tools/stack/dev/test.Dockerfile" --tag "$container" "$tools"
+  if [ "$running" = yes ]; then
+    # The build can take minutes, and a run may have started meanwhile.
+    refuse_while_running "it started during the build, and replacing the container would stop it"
+    returning=$(inner_restarting)
+    stop_inner_daemon
+    docker stop --time 60 "$container" > /dev/null
+  fi
+  docker rm "$container" > /dev/null 2>&1 || true
+  docker run --detach --init --privileged --restart unless-stopped \
+    --cgroupns=private \
+    --ulimit core=1:1 \
+    --log-opt max-size=10m --log-opt max-file=3 \
+    --name "$container" \
+    --env "MB_TEST_TOOLS=$tools" \
+    --env "MB_TEST_CHECKOUTS=$checkouts" \
+    --volume metrics-book-test-docker:/var/lib/docker \
+    --volume metrics-book-test-cache:/home/vscode/.cache \
+    --volume "$checkouts:$checkouts" \
+    "$container" > /dev/null
+  if [ -n "$address" ]; then
+    local now
+    now=$(bridge_address)
+    if [ "$now" != "$address" ]; then
+      local stay=''
+      # shellcheck disable=SC2086 # one name a word
+      [ -z "$pinned" ] || stay=" These inner containers publish ports on $address and stay down until their stack publishes on the new address:$(printf ' %s' $pinned)."
+      say "$container was at $address on Docker's bridge and is now at ${now:-no address}: point whatever on the host reaches the inner stacks, such as the demo's proxy, at the new address.$stay The other inner containers start again by themselves"
+      sync_tools || say "uv sync in $tools failed too; run install again once the address is settled"
+      exit 1
+    fi
+  fi
+  sync_tools
+  say "$container is up; it runs mb dev clean every hour from $tools"
+  # shellcheck disable=SC2086 # one argument per name
+  [ -z "$returning" ] || wait_for_inner $returning
+}
+
+# The container's address on Docker's default bridge, or nothing.
+bridge_address() {
+  docker inspect --format '{{with index .NetworkSettings.Networks "bridge"}}{{.IPAddress}}{{end}}' "$container"
+}
+
+# Inner containers that publish a port on ADDRESS, the test container's own
+# address: they cannot start on a container that has another one.
+published_on() {
+  local ids
+  ids=$(docker exec "$container" docker ps --all --quiet) || return 1
+  [ -n "$ids" ] || return 0
+  # shellcheck disable=SC2086 # one argument per id
+  docker exec "$container" docker inspect --format \
+    '{{.Name}}{{range $port, $bindings := .HostConfig.PortBindings}}{{range $bindings}} {{.HostIp}}{{end}}{{end}}' \
+    $ids |
+    awk -v address="$1" '{
+      for (field = 2; field <= NF; field++)
+        if ($field == address) { name = $1; sub("^/", "", name); print name; next }
+    }'
+}
+
+# Bind mounts of inner containers that read a path the new container does not
+# get back, as "<container>:<path>". Paths under /var/lib/docker, the cache and
+# the checkouts folder survive, and so do device files such as /dev/null, which
+# stack/compose.yml binds for a key file that is not set; /dev/shm and
+# /dev/mqueue are the container's own. Anything else lives in the old
+# container's own file system and goes with docker rm. Test objects are left
+# out: the reaper removes them anyway.
+lost_binds() {
+  local ids
+  ids=$(docker exec "$container" docker ps --all --quiet) || return 1
+  [ -n "$ids" ] || return 0
+  # shellcheck disable=SC2086 # one argument per id
+  docker exec "$container" docker inspect --format \
+    '{{.Name}}{{"\t"}}{{index .Config.Labels "org.metrics-book.test-checkout"}}{{index .Config.Labels "metrics-book.api-run"}}{{"\t"}}{{index .Config.Labels "docker-stack-reaper.keep"}}{{range .Mounts}}{{if eq .Type "bind"}}{{"\t"}}{{.Source}}{{end}}{{end}}' \
+    $ids |
+    awk -F '\t' -v checkouts="$checkouts" '
+      BEGIN {
+        count = 3
+        roots[1] = "/var/lib/docker"
+        roots[2] = "/home/vscode/.cache"
+        roots[3] = checkouts
+      }
+      $2 != "" && $3 != "true" { next }
+      {
+        name = $1
+        sub("^/", "", name)
+        for (field = 4; field <= NF; field++) {
+          safe = index($field, "/dev/") == 1 && $field !~ /^\/dev\/(shm|mqueue)(\/|$)/
+          for (root = 1; root <= count; root++)
+            if ($field == roots[root] || index($field, roots[root] "/") == 1) safe = 1
+          if (!safe) print name ":" $field
+        }
+      }'
+}
+
+refuse_while_running() {
+  local lock
+  for lock in "$checkouts"/*.lock; do
+    [ -e "$lock" ] || continue
+    if ! flock --nonblock "$lock" true; then
+      die "a run holds $lock; $1. Wait for it to end, then retry"
+    fi
+  done
+}
+
+# Once, on a VM set up before the test labels: test objects made then carry
+# no test label, so mb dev clean never removes them. Among them:
+# - the api's Compose projects mb_api_test_*, whose fixed subnets make later
+#   stacks fail with "Pool overlaps with other one on this address space";
+# - the api fixtures: warm anfra, Cerbos and VictoriaMetrics carry only
+#   metrics-book.api-run, and anfra's seed container and the connection
+#   recovery test's container and network carry nothing;
+# - the Python test layer's stacks: mb_e2e_*, mb_runner_test_*, the preview
+#   stacks preview_<32 hex>_gw*, mb_p12_* and mb-<commit>-gw<n>-*.
+# A run on the older scripts takes no lock and makes the same names today,
+# so only objects created more than six hours ago go.
+migrate() {
+  check_layout
+  refuse_while_running "a run may be using an api test object"
+  local cutoff ids listing name
+  # Seconds since the epoch; every creation time is converted to the same.
+  cutoff=$(($(date +%s) - 6 * 3600))
+  ids=$(inner ps --all --quiet) || die "cannot list the inner containers; nothing was migrated"
+  if [ -n "$ids" ]; then
+    # shellcheck disable=SC2086 # one argument per id
+    listing=$(inner inspect --format '{{.Name}}{{"\t"}}{{.Created}}{{"\t"}}{{index .Config.Labels "org.metrics-book.test-checkout"}}{{"\t"}}{{index .Config.Labels "metrics-book.api-run"}}{{"\t"}}{{index .Config.Labels "com.docker.compose.project"}}{{"\t"}}{{index .Config.Labels "docker-stack-reaper.keep"}}' $ids) ||
+      die "cannot read the inner containers; nothing was migrated"
+    # An api test stack goes whole, once its newest container is old enough
+    # and none of its containers, volumes or networks is kept: compose down
+    # --volumes removes all three.
+    local kept kept_networks
+    kept=$(inner volume ls --filter label=docker-stack-reaper.keep=true --format '{{.Label "com.docker.compose.project"}}') ||
+      die "cannot list the kept inner volumes; nothing was migrated"
+    kept_networks=$(inner network ls --filter label=docker-stack-reaper.keep=true --format '{{.Label "com.docker.compose.project"}}') ||
+      die "cannot list the kept inner networks; nothing was migrated"
+    kept="$kept $kept_networks"
+    for name in $(printf '%s\n' "$listing" | awk -F '\t' -v cutoff="$cutoff" -v kept="${kept//$'\n'/ }" "$leftover_awk"'
+      BEGIN { split(kept, names, " "); for (each in names) young[names[each]] = 1 }
+      $3 == "" && $5 ~ /^mb_api_test_/ {
+        seen[$5] = 1
+        if ($6 == "true" || !old($2)) young[$5] = 1
+      }
+      END { for (project in seen) if (!(project in young)) print project }' | sort); do
+      say "removing the unlabelled api test stack $name"
+      inner compose --project-name "$name" down --volumes --remove-orphans
+    done
+    for name in $(printf '%s\n' "$listing" | awk -F '\t' -v cutoff="$cutoff" "$leftover_awk"'
+      $3 == "" && $6 != "true" && $5 !~ /^mb_api_test_/ && old($2) && ($4 != "" || leftover(name($1)) || name($1) ~ /^mb_anfra_.*-seed$/) { print name($1) }'); do
+      say "removing the unlabelled test container $name"
+      inner rm --force --volumes "$name" > /dev/null
+    done
+  fi
+  ids=$(inner volume ls --quiet --filter dangling=true) ||
+    die "cannot list the inner volumes; nothing more was migrated"
+  if [ -n "$ids" ]; then
+    # CreatedAt carries the daemon's own offset, such as +01:00; old() reads it.
+    # shellcheck disable=SC2086 # one argument per name
+    listing=$(inner volume inspect --format '{{.Name}}{{"\t"}}{{.CreatedAt}}{{"\t"}}{{index .Labels "org.metrics-book.test-checkout"}}{{"\t"}}{{index .Labels "docker-stack-reaper.keep"}}' $ids) ||
+      die "cannot read the inner volumes; nothing more was migrated"
+    for name in $(printf '%s\n' "$listing" | awk -F '\t' -v cutoff="$cutoff" "$leftover_awk"'
+      $3 == "" && $4 != "true" && old($2) && ($1 ~ /^(mb_api_test_|mb_anfra_)/ || leftover($1)) { print $1 }'); do
+      inner volume rm "$name" > /dev/null || say "kept the volume $name: a container still uses it"
+    done
+  fi
+  ids=$(inner network ls --quiet) || die "cannot list the inner networks; nothing more was migrated"
+  # A network's .Created prints as Go's time.Time ("2006-01-02 15:04:05 +0000
+  # UTC"), not RFC 3339, so it is formatted here.
+  # shellcheck disable=SC2086 # one argument per id
+  listing=$(inner network inspect --format '{{.Name}}{{"\t"}}{{.Created.UTC.Format "2006-01-02T15:04:05Z"}}{{"\t"}}{{index .Labels "org.metrics-book.test-checkout"}}{{"\t"}}{{index .Labels "docker-stack-reaper.keep"}}' $ids) ||
+    die "cannot read the inner networks; nothing more was migrated"
+  for name in $(printf '%s\n' "$listing" | awk -F '\t' -v cutoff="$cutoff" "$leftover_awk"'
+    $3 == "" && $4 != "true" && old($2) && ($1 ~ /^(mb_api_test_|mb-.*-connection-)/ || leftover($1)) { print $1 }'); do
+    inner network rm "$name" > /dev/null || say "kept the network $name: a container still uses it"
+  done
+  say "migrated; test-vm.sh clean removes the rest"
+}
+
+# awk functions for migrate. old(created) converts an RFC 3339 time with
+# any offset (Z, +01:00) to seconds since the epoch and compares it with the
+# cutoff; a time it cannot read counts as young, so its object stays.
+# leftover(name) matches the pre-label test stacks' names. Hex runs are
+# spelled out, and no gawk function is used: older mawk has neither.
+leftover_awk='
+  function old(created,  seconds) { seconds = epoch(created); return seconds >= 0 && seconds < cutoff }
+  function epoch(time,  year, month, rest, offset, era, years, days) {
+    if (time !~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]/) return -1
+    year = substr(time, 1, 4) + 0
+    month = substr(time, 6, 2) + 0
+    rest = substr(time, 20)
+    sub(/^[.][0-9]+/, "", rest)
+    if (rest == "Z") offset = 0
+    else if (rest ~ /^[+-][0-9][0-9]:[0-9][0-9]$/) {
+      offset = substr(rest, 2, 2) * 3600 + substr(rest, 5, 2) * 60
+      if (substr(rest, 1, 1) == "-") offset = -offset
+    } else return -1
+    # Days since 1970-01-01, from the civil date (Howard Hinnant).
+    if (month <= 2) year--
+    era = int(year / 400)
+    years = year - era * 400
+    days = years * 365 + int(years / 4) - int(years / 100) + int((153 * (month > 2 ? month - 3 : month + 9) + 2) / 5) + substr(time, 9, 2) - 1
+    days = era * 146097 + days - 719468
+    return days * 86400 + substr(time, 12, 2) * 3600 + substr(time, 15, 2) * 60 + substr(time, 18, 2) - offset
+  }
+  function name(raw) { sub("^/", "", raw); return raw }
+  function hex(count,  pattern) { while (count-- > 0) pattern = pattern "[0-9a-f]"; return pattern }
+  function leftover(object) {
+    return object ~ /^(mb_e2e_|mb_runner_test_|mb_p12_|mb-.*-connection-)/ ||
+      object ~ /^mb_cerbos_.*_policy_/ ||
+      object ~ ("^preview_" hex(32) "_gw") ||
+      object ~ ("^mb-" hex(40) "-gw[0-9]+-")
+  }
+'
+
+# docker on the test container's own daemon.
+inner() {
+  docker exec "$container" docker "$@"
+}
+
+# Running inner containers that are not test objects, or that are kept:
+# stacks such as the demo, which install takes down for a minute.
+inner_stacks() {
+  docker exec "$container" docker ps \
+    --format '{{.Names}} {{.Label "org.metrics-book.test-checkout"}}{{.Label "metrics-book.api-run"}} {{.Label "docker-stack-reaper.keep"}}' |
+    awk 'NF == 1 || $NF == "true" { print $1 }'
+}
+
+# The inner containers running now that the new daemon starts again by
+# itself: those whose restart policy is always or unless-stopped, such as
+# every service of a stack started from stack/compose.yml.
+inner_restarting() {
+  local ids
+  ids=$(docker exec "$container" docker ps --quiet)
+  [ -n "$ids" ] || return 0
+  # shellcheck disable=SC2086 # one argument per id
+  docker exec "$container" docker inspect \
+    --format '{{.Name}} {{.HostConfig.RestartPolicy.Name}}' $ids |
+    awk '$2 == "always" || $2 == "unless-stopped" { sub("^/", "", $1); print $1 }'
+  # shellcheck disable=SC2086
+  docker exec "$container" docker inspect \
+    --format '{{.Name}} {{.HostConfig.RestartPolicy.Name}}' $ids |
+    awk '$2 != "always" && $2 != "unless-stopped" { sub("^/", "", $1); print $1 }' |
+    while read -r name; do say "$name has no restart policy and stays stopped"; done
+}
+
+# Stops the inner daemon the way a host shutdown would: dockerd stops each
+# container with SIGTERM, so databases shut down cleanly, and a daemon
+# shutdown is not a person's stop, so unless-stopped containers start again.
+# Only pgrep's exit 1, no dockerd left, counts as stopped: a missing pgrep or
+# a failed exec would otherwise let docker stop SIGKILL a running daemon.
+stop_inner_daemon() {
+  say "stopping the inner Docker daemon and its containers"
+  local status=0
+  docker exec --user 0 "$container" pkill -TERM -x dockerd || status=$?
+  # pkill: 0 signalled, 1 no dockerd to signal.
+  case $status in
+    0 | 1) ;;
+    *) die "cannot signal the inner Docker daemon (exit $status); nothing was stopped or replaced" ;;
+  esac
+  local waited
+  for waited in $(seq 120); do
+    status=0
+    docker exec --user 0 "$container" pgrep -x dockerd > /dev/null || status=$?
+    case $status in
+      1) return 0 ;;
+      0) sleep 1 ;;
+      *) die "cannot tell whether the inner Docker daemon stopped (pgrep exit $status). Nothing was replaced, but the inner stacks may be down. $(restart_hint)" ;;
+    esac
+  done
+  die "the inner Docker daemon did not stop within $waited seconds. Nothing was replaced, but the inner stacks are stopping or down. $(restart_hint)"
+}
+
+restart_hint() {
+  printf '%s' "Read docker exec $container tail /var/log/dockerd.log, then bring them back with docker restart --time 60 $container: its entrypoint starts the daemon, which starts every container set to restart"
+}
+
+# Waits until every named inner container runs again on the new daemon.
+wait_for_inner() {
+  local name missing waited
+  for waited in $(seq 180); do
+    missing=
+    for name in "$@"; do
+      [ "$(docker exec "$container" docker inspect --format '{{.State.Running}}' "$name" 2> /dev/null)" = true ] ||
+        missing="$missing $name"
+    done
+    if [ -z "$missing" ]; then
+      say "back up after $waited seconds: $*"
+      return 0
+    fi
+    sleep 1
+  done
+  die "not running again after $waited seconds:$missing; read docker exec $container docker logs <name>"
+}
+
+json_string() {
+  local text=${1//\\/\\\\} code char
+  text=${text//\"/\\\"}
+  text=${text//$'\n'/\\n}
+  text=${text//$'\r'/\\r}
+  text=${text//$'\t'/\\t}
+  # Every other control character is invalid in a JSON string as it is.
+  for code in {1..31}; do
+    printf -v char '%b' "\\0$(printf '%03o' "$code")"
+    [[ $text == *"$char"* ]] || continue
+    text=${text//"$char"/$(printf '\\u%04x' "$code")}
+  done
+  printf '"%s"' "$text"
+}
+
+# run KIND SHA COMMAND...: the run's stdout goes to check.json for a full run
+# and to log.txt otherwise; its stderr goes to log.txt.
+run() {
+  run_kind=$1 run_sha=$2
+  shift 2
+  run_command="$*"
+  check_layout
+  [[ $run_sha =~ ^[0-9a-f]{40}$ ]] || die "$run_sha is not a full 40-character commit"
+  local clone=$checkouts/$run_sha
+  local lock=$checkouts/$run_sha.lock
+  exec 9> "$lock"
+  flock --nonblock 9 || die "another run of $run_sha, or mb dev clean removing its clone, holds $lock"
+
+  run_started=$(date +%s)
+  results=$checkouts/results/$run_sha/$run_kind-$(date -u +%Y%m%dT%H%M%SZ)
+  mkdir -p "$results"
+  run_status=1
+  pid_file=$results/pid
+  exec_pid=
+  disk_before="0 0 0"
+  disk_after="0 0 0"
+  # From here on, however the run ends (an error, Ctrl-C, a lost ssh
+  # session), finish writes the summary and the reaper removes the clone.
+  trap finish EXIT
+  trap 'stop_run; exit 130' INT
+  trap 'stop_run; exit 143' TERM
+  trap 'stop_run; exit 129' HUP
+  read -r disk_before < <(disk) || disk_before="0 0 0"
+
+  local stdout_file=$results/log.txt
+  [ "$run_kind" = full ] && stdout_file=$results/check.json
+
+  sync_tools
+  # The arm64 entry is kernel-wide; put it back if the host lost it since the
+  # container started (stack/dev/README.md). An image older than this flag
+  # refuses, and install replaces it.
+  docker exec "$container" sudo --non-interactive /usr/local/bin/mb-test-entrypoint --binfmt ||
+    die "cannot check the arm64 emulation in $container; run test-vm.sh install to rebuild it"
+  reaper --if-free-below "$free_percent" --json > "$results/clean-before.json" ||
+    say "the reaper refused some removals before the run: $results/clean-before.json"
+
+  if [ ! -d "$clone" ]; then
+    if git -C "$source_repository" remote get-url origin > /dev/null 2>&1; then
+      git -C "$source_repository" fetch --quiet origin || say "could not fetch $source_repository; using what it has"
+    fi
+    git -C "$source_repository" cat-file -e "$run_sha^{commit}" 2> /dev/null ||
+      die "$run_sha is not in $source_repository; push the branch, then retry"
+    if ! clone_commit "$clone"; then
+      rm -rf "$clone"
+      die "could not clone $run_sha from $source_repository"
+    fi
+  fi
+
+  # The command writes its pid, so an interrupt here stops it in the
+  # container too: docker exec does not pass a signal on.
+  docker exec --workdir "$clone" "$container" bash -c \
+    'echo $$ > "$1"; shift; stack/dev/setup.sh > /dev/null && exec "$@"' \
+    run "$pid_file" "$@" > "$stdout_file" 2>> "$results/log.txt" &
+  exec_pid=$!
+  run_status=0
+  wait "$exec_pid" || run_status=$?
+  exec_pid=
+}
+
+# The clone holds the commit under test and main, and no other ref: the
+# source may keep history that is not public, and gitleaks_history scans
+# every ref a clone has. mb check measures a change from the local main.
+# Protocol v2 fetches a commit no ref points at; v0 and v1 refuse it unless
+# the source sets uploadpack.allowAnySHA1InWant.
+clone_commit() {
+  local clone=$1
+  git init --quiet "$clone" &&
+    git -C "$clone" config remote.origin.url "$source_repository" &&
+    git -C "$clone" config remote.origin.fetch +refs/heads/main:refs/remotes/origin/main &&
+    git -C "$clone" -c protocol.version=2 fetch --quiet --no-tags origin \
+      +refs/heads/main:refs/remotes/origin/main "$run_sha" &&
+    git -C "$clone" branch --quiet main refs/remotes/origin/main &&
+    git -C "$clone" checkout --quiet --detach "$run_sha"
+}
+
+# Stops the run in the container and waits for its docker exec to return.
+stop_run() {
+  # The kill comes first and nothing here may end the script: a lost ssh
+  # session fails every write to the terminal.
+  trap '' PIPE
+  trap - INT TERM HUP
+  if [ -n "$exec_pid" ]; then
+    docker exec "$container" bash -c 'kill -TERM "$(cat "$1")"' stop "$pid_file" 2> /dev/null || true
+    wait "$exec_pid" || run_status=$?
+    exec_pid=
+  fi
+  say "stopped the run"
+}
+
+finish() {
+  local exit_code=$?
+  # Every step below runs even when one before it fails.
+  set +e
+  trap '' PIPE
+  trap - EXIT INT TERM HUP
+  # A run that stopped before the command started counts as failed.
+  [ "$run_status" = 0 ] && [ "$exit_code" != 0 ] && run_status=$exit_code
+  rm -f "$pid_file"
+  run_finished=$(date +%s)
+  # The lock goes first: the reaper removes only clones no run holds.
+  flock --unlock 9
+  read -r disk_after < <(disk) || disk_after="0 0 0"
+  write_summary
+  reaper --json > "$results/clean-after.json" ||
+    say "the reaper kept some objects after the run: $results/clean-after.json"
+  read -r disk_after < <(disk) || disk_after="0 0 0"
+  write_summary
+  cat "$results/summary.txt" >&2 || true
+  exit "$run_status"
+}
+
+write_summary() {
+  local total_before free_before percent_before total_after free_after percent_after
+  read -r total_before free_before percent_before <<< "$disk_before"
+  read -r total_after free_after percent_after <<< "$disk_after"
+  local seconds=$((run_finished - run_started))
+  {
+    printf '{\n'
+    printf '  "sha": "%s",\n  "kind": "%s",\n  "command": %s,\n' "$run_sha" "$run_kind" "$(json_string "$run_command")"
+    printf '  "exit_code": %d,\n  "started": "%s",\n  "finished": "%s",\n' \
+      "$run_status" "$(utc "$run_started")" "$(utc "$run_finished")"
+    printf '  "duration_seconds": %d,\n  "results": "%s",\n' "$seconds" "$results"
+    printf '  "free_disk_before": {"total_bytes": %d, "free_bytes": %d, "free_percent": %d},\n' \
+      "$total_before" "$free_before" "$percent_before"
+    printf '  "free_disk_after": {"total_bytes": %d, "free_bytes": %d, "free_percent": %d}\n' \
+      "$total_after" "$free_after" "$percent_after"
+    printf '}\n'
+  } > "$results/summary.json"
+  {
+    printf '%s %s: exit %d after %ds\n' "$run_kind" "$run_sha" "$run_status" "$seconds"
+    printf 'free disk: %d%% before, %d%% after (%d GB free of %d GB)\n' \
+      "$percent_before" "$percent_after" $((free_after / 1000000000)) $((total_after / 1000000000))
+    printf 'results: %s\n' "$results"
+  } > "$results/summary.txt"
+}
+
+# Seconds since the epoch as UTC text, on GNU and BSD date alike.
+utc() {
+  date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ 2> /dev/null || date -u -r "$1" +%Y-%m-%dT%H:%M:%SZ
+}
+
+case "${1:-}" in
+  install)
+    case "$#:${2:-}" in
+      1: | 2:--yes) ;;
+      *) usage ;;
+    esac
+    install "${2:-}"
+    ;;
+  migrate)
+    [ $# -eq 1 ] || usage
+    migrate
+    ;;
+  proof)
+    [ $# -ge 4 ] && [ "$3" = -- ] || usage
+    sha=$2
+    shift 3
+    run proof "$sha" "$@"
+    ;;
+  full)
+    [ $# -eq 2 ] || usage
+    run full "$2" uv run mb check --all --e2e --json
+    ;;
+  clean)
+    shift
+    check_layout
+    sync_tools
+    reaper "$@"
+    ;;
+  *)
+    usage
+    ;;
+esac

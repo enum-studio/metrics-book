@@ -1,7 +1,9 @@
 # Release: images, a signed manifest per image, the wheel, the docs archive,
 # PyPI and the GitHub release. Why it is built this way: docs/decisions/release.md.
 #
-# A tag v<version> runs it. A manual run takes a ref, builds everything and
+# A tag v<version> runs it, and its first job is the release check set
+# (`release-checks.yml`): every job that builds or publishes needs `check`,
+# which needs `checks`, so a red check set publishes nothing. A manual run takes a ref, builds everything and
 # publishes nothing: every step that writes outside the runner has
 # `if: github.event_name == 'push'`. PyPI comes after images and docs because a
 # PyPI version can never be reused; if an image build fails, nothing
@@ -19,7 +21,7 @@ on:
   workflow_dispatch:
     inputs:
       ref:
-        description: "Branch, tag or commit to build. Nothing is published."
+        description: "Commit SHA (safest: each job resolves the ref on its own), branch or tag to build. Nothing is published."
         required: true
         type: string
 
@@ -33,7 +35,17 @@ env:
   REGISTRY: ghcr.io/enum-studio
 
 jobs:
+  # The release check set. A called workflow cannot take a timeout here; each of
+  # its jobs sets its own. `contents: read` is the most its jobs may use.
+  checks:
+    permissions:
+      contents: read
+    uses: $/.github/workflows/release-checks.yml
+    with:
+      ref: ${{ inputs.ref }}
+
   check:
+    needs: [checks]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

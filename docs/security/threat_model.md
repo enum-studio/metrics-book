@@ -1759,7 +1759,16 @@ Crossing: authorization questions, the api's reads and writes.
   `access/domains.yml` and `_groups.yml`. Each of these is a deliberate edit
   to the project, which the reviewed pull request sees.
 - **The api will not start beside an older Cerbos.** Cerbos serves the
-  policies of its own image. At start the api asks it to decide a synthetic
+  policies of its own image: `stack/project/cerbos.Dockerfile` puts them in
+  `/config/policies` in the image's read-only root, and compose mounts nothing
+  there. A volume would be carried over to the recreated container with the old
+  policies, and an image mount does not start again after the Docker daemon
+  restarts, which leaves the api without decisions. The upstream image declares
+  `/policies` a volume, so compose covers it with an empty read-only tmpfs
+  instead of an anonymous volume. A container from before 0.1 still mounts
+  `/policies`, which compose would carry over: `mb dev up` removes it with its
+  anonymous volumes first (`stack/tests/cerbos_restart_test.py`), and the
+  deploy guides tell operators to remove or recreate it once by hand. At start the api asks it to decide a synthetic
   dataset in a restricted domain (`mb_start_probe`) for `viewer` and, with
   anonymous access on, for the anonymous roles, and stops with
   `domains.policies_outdated` unless both are denied. A Cerbos image built
@@ -5692,7 +5701,7 @@ core design approval supplies no project recipient approval.
   tree scans omit untracked gitignored paths through mb's immutable configuration.
   Zizmor receives every tracked input plus untracked inputs Git does not ignore,
   with strict collection and scanner ignores disabled.
-  Semgrep inline suppressions are disabled. Each rule has a 600 second wall clock ceiling; one timeout stops scanning that file and fails with the file and rule named. Scanner containers have a 3 GiB memory limit with swap disabled and a 512 process limit. The check deadline fails the scan. After an interrupted client, cleanup waits up to 30 seconds for its owned container to appear and removes it. When Docker is available, check startup also removes containers with this checkout's path fingerprint still in state created after 10 minutes; it never removes another name or forces removal of a running container. Its engine stops dataflow analysis of a function after 0.2 CPU seconds; the check reports how many partial-dataflow entries hit that limit and which files they affect in JSON and text, and no flag can raise it. The pinned image includes `time.fixpoint_timeouts` with the check's normal arguments; a real scanner test requires that key. A dataflow finding can be missing when its function hits this limit. The check retries affected files with one worker, unions findings from both passes, and names sensitive auth, MCP, semantic and service files that still hit the limit. Retry failures refuse the check. A persistent limit remains a warning, so a green check can still miss a taint finding. Both passes share the check deadline. Retry duration is reported as data and never changes the verdict. The requested quiet-machine overhead limit is not enforced by a timer. Stale and ambiguous exceptions always fail. Taint rules cannot have exceptions; remaining exception matches use direct syntax and literal values, independent of dataflow.
+  Semgrep inline suppressions are disabled. Each rule has a 600 second wall clock ceiling; one timeout stops scanning that file and fails with the file and rule named. Scanner containers have a 3 GiB memory limit with swap disabled and a 512 process limit. The check deadline fails the scan. After an interrupted client, cleanup waits up to 30 seconds for its owned container to appear and removes it. When Docker is available, check startup also removes containers with this checkout's path fingerprint still in state created after 10 minutes; it never removes another name or forces removal of a running container. Its engine stops dataflow analysis of a function after 0.2 CPU seconds; the check reports how many partial-dataflow entries hit that limit and which files they affect in JSON and text, and no flag can raise it. The pinned image includes `time.fixpoint_timeouts` with the check's normal arguments; a real scanner test requires that key. A dataflow finding can be missing when its function hits this limit. The check retries affected files with one worker, unions findings from both passes, and names sensitive auth, MCP, semantic and service files that still hit the limit. Retry failures refuse the check. A persistent limit remains a warning, so a green check can still miss a taint finding. Both passes share the check deadline. Retry duration is reported as data and never changes the verdict. The requested quiet-machine overhead limit is not enforced by a timer. Stale and ambiguous exceptions always fail. Exceptions apply even when semgrep reports an error, and each error fails the check as a finding of its own (`semgrep_partial_parse`, `semgrep_parse_error`, `semgrep_timeout` or `semgrep_error`) naming the file, line and a suggestion; an exception whose own file failed is not called stale, since that failure already fails the run. Taint rules cannot have exceptions; remaining exception matches use direct syntax and literal values, independent of dataflow.
   Check-started test resources carry an additional random check-run label.
   After the child exits or its deadline kills its process group, the surviving
   runner removes only resources with matching check-run and checkout labels,
@@ -6803,7 +6812,23 @@ No flood is run through Cloudflare. Agents hold no deployment write credential.
 
 The public sample demo protects server capacity, while Cerbos and the audit
 still decide and record data access. Anonymous requests allow 120 per minute
-per address, queries 180, CSVs five; IPv6 shares a /64. Each `/api/v1/query`
+per address, queries 180, CSVs five; IPv6 shares a /64. The SPA's hashed build
+files take from their own allowance instead, `ANONYMOUS_LIMITS.assets`, 1,200
+per minute per address: a cold visit to a rich page loads 108 of them, which
+spent the whole request allowance and refused the page's own `/report-frame`
+with 429. 1,200 is ten cold visits. A flood of asset requests is still capped
+per address and answers 429 `demo_rate_limited` past it; a request whose only
+cookies are not the session cookie is charged like any anonymous one, and only
+a request carrying the session cookie leaves admission to the asset route's own
+session check, and a session cookie that does not verify is answered 401
+without the file. Only a GET or HEAD of `/assets/<name>` takes from it, where the
+name is one plain segment with a content hash and a type the build writes, and
+holds no `..` (`isAssetRequest` in `spa/spa.ts`). Hono decodes the path with
+`decodeURI`, which keeps reserved escapes such as `%2F` and `%23` encoded, and
+`%` is not a plain character, so neither is ever an asset. A look-alike such as
+`/assets/..app-12345678.js`, `/assets/x.js/extra` or `/api/v1/assets/...`,
+screens, `/report-frame`, `/brand/*` and the API take from the request
+allowance. Each `/api/v1/query`
 call is also a request, so the request allowance (120) binds it first; MCP
 batches and goals reads run many queries in one request and can reach 180.
 Four data reads run at once, with 20 waiting for at most two seconds before
@@ -7774,6 +7799,21 @@ It also admits `GET /api/v1/alerts` for the alerts block. The datasets of the
 alert rules a page names join its declared datasets, and an alerts answer naming
 any other dataset is aborted with `preview_dataset_undeclared` before the
 browser sees it. Cerbos and audit still decide the read in the API.
+A guide's bridge and drivers blocks add the exact
+`GET /api/v1/metrics/{dataset}/{metric}/bridge` and `/drivers` reads. The
+asked metric's dataset must be declared, or the request is aborted before it
+reaches the API. An answer whose metric or any visible line, term or influence
+comes from another dataset is aborted with `preview_dataset_undeclared`
+before the browser sees it. Only an entry that is exactly `{"visible": false}`
+counts as hidden; any other entry needs a declared dataset. Every 2xx answer is
+checked, not only 200, and a bridge or drivers answer with a key outside the
+answer schema is refused. A page's declared datasets include what its
+equation, bridge, drivers and areas blocks read beyond the metric each names,
+taken from the project's own definitions: the metrics they show through
+`metric_tree.yml`, as `mb book coverage` expands them, and for an areas block
+every metric tagged `tier:north_star` and `importance:critical`. The
+explanation reads the tree through the catalog service, so the token's catalog
+scope, and with it the stored PNG's download check, covers those datasets.
 The page's own read, `POST /api/v1/pages/<that page>/read`, is admitted with
 its path matched literally and a body of only filters and an entity. Its
 lines do not name their datasets, so the runner first asks the same body

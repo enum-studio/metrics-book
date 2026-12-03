@@ -8,6 +8,14 @@
 # The stack's own first-start scripts are mounted, so tests run against the
 # real roles, databases and grants. The passwords are for this throwaway
 # server only, which listens on 127.0.0.1.
+#
+# Every container, network and volume carries the checkout's label, so
+# `mb dev clean` can remove the stack once its checkout is gone or done. Every
+# volume is named: Postgres's image declares a data volume, which would
+# otherwise be an anonymous one that `down` without --volumes leaves behind.
+x-test-labels: &test-labels
+  org.metrics-book.test-checkout: ${MB_API_TEST_CHECKOUT:?run pnpm test}
+
 services:
   postgres:
     image: pgvector/pgvector:pg18@sha256:38681dc6eaf55308e2a4c6de392d131652dcfac70e1263e35cd9b5ea3fe39782
@@ -29,8 +37,10 @@ services:
       POSTGRES_EXPORTER_PASSWORD: ${POSTGRES_EXPORTER_PASSWORD:?run pnpm test}
     ports:
       - "127.0.0.1:${MB_API_TEST_PG_PORT:?run pnpm test instead of docker compose directly}:5432"
+    labels: *test-labels
     volumes:
       - ../../../stack/postgres/init:/docker-entrypoint-initdb.d:ro
+      - postgres_data:/var/lib/postgresql
     # Disk-backed data matches production and avoids charging retained results
     # and WAL to the test container's memory limit. The harness owns cleanup.
     # This disposable volume needs no crash durability; data still lives on disk.
@@ -105,8 +115,10 @@ services:
       RESTORE_OWNER_PASSWORD: ${RESTORE_OWNER_PASSWORD:?run pnpm test}
       POSTGRES_INITDB_ARGS: --allow-group-access
     ports: ["127.0.0.1::5432"]
+    labels: *test-labels
     volumes:
       - ../../../stack/postgres/sandbox:/docker-entrypoint-initdb.d:ro
+      - restore_sandbox_data:/var/lib/postgresql
     entrypoint:
       - sh
       - -c
@@ -153,6 +165,7 @@ services:
     cap_drop: [ALL]
     restart: unless-stopped
     command: [--no-collector.stat_statements]
+    labels: *test-labels
     environment:
       DATA_SOURCE_NAME: postgresql://postgres_exporter:${POSTGRES_EXPORTER_PASSWORD:?run pnpm test}@postgres:5432/metrics_book?sslmode=disable
     ports:
@@ -184,11 +197,12 @@ services:
     image: ghcr.io/cerbos/cerbos:0.57.0@sha256:e5e3b150b3cb0090975605254f255164567d67e233634199fb20972e3eaff300
     network_mode: bridge
     command: [server, --config=/config/config.yaml]
+    labels: *test-labels
     ports:
       - "127.0.0.1:${MB_API_TEST_CERBOS_PORT:?run pnpm test}:3592"
     volumes:
       - ../../../stack/cerbos/config.yaml:/config/config.yaml:ro
-      - ../../../examples/ecommerce/access/policies:/policies:ro
+      - ../../../examples/ecommerce/access/policies:/config/policies:ro
     healthcheck:
       test:
         [CMD, /cerbos, healthcheck, --config=/config/config.yaml, --kind=http]
@@ -209,7 +223,14 @@ services:
 
 networks:
   database:
+    labels: *test-labels
     # Leave the daemon's default address pools available to other stacks.
     ipam:
       config:
         - subnet: ${MB_API_TEST_DB_SUBNET:?run pnpm test}
+
+volumes:
+  postgres_data:
+    labels: *test-labels
+  restore_sandbox_data:
+    labels: *test-labels

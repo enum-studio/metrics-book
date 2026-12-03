@@ -237,7 +237,7 @@ def test_the_switch_shows_a_dark_pick_before_any_module_script_runs(
 ) -> None:
     with dark_os(browser, site, STORE.format(key=KEY, value="dark")) as context:
         page = context.new_page()
-        page.route("**/_astro/*.js", lambda route: route.abort())
+        page.route("**/_astro/*.js", lambda route: route.abort("blockedbyclient"))
         page.goto(path)
         assert switch(page).is_visible()
         assert switch(page).get_attribute("aria-pressed") == "true"

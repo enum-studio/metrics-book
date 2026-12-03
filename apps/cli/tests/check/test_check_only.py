@@ -49,6 +49,36 @@ def test_only_unknown_name_refuses_with_suggestion(named_plan: None, name: str) 
     )
 
 
+def test_only_a_suite_name_selects_every_shard(named_plan: None) -> None:
+    for shard in ("a", "b", "c", "d", "e"):
+        register(Check(f"suite x: {shard}", "test", ("true",), lambda _: True))
+    result = CliRunner().invoke(
+        app, ["check", "--jobs", "1", "--only", "suite x", "--json", "--dry-run"]
+    )
+    assert result.exit_code == 0, result.output
+    document = json.loads(result.stdout)
+    assert [item["name"] for item in document["planned"]] == [
+        f"suite x: {shard}" for shard in "abcde"
+    ]
+    assert document["added_for_dependencies"] == []
+    assert document["expanded_suites"] == {
+        "suite x": [f"suite x: {shard}" for shard in "abcde"]
+    }
+
+
+def test_only_unknown_suite_suggests_quoted_shard_names(named_plan: None) -> None:
+    for shard in ("a", "b", "c", "d", "e"):
+        register(Check(f"suite x: {shard}", "test", ("true",), lambda _: True))
+    result = CliRunner().invoke(
+        app, ["check", "--jobs", "1", "--only", "suite y: a", "--json"]
+    )
+    assert result.exit_code == 1, result.output
+    refusal = json.loads(result.stdout)["refusals"][0]
+    assert refusal["code"] == "check.unknown_name"
+    assert "--only 'suite x: a'" in refusal["suggestion"]
+    assert refusal["suggestion"].count("--only") == 5
+
+
 @pytest.mark.parametrize("release", [False, True])
 def test_only_names_a_release_only_check(
     named_plan: None, monkeypatch: pytest.MonkeyPatch, release: bool

@@ -4,12 +4,13 @@ import hashlib
 import io
 import json
 import os
+import re
 import selectors
 import struct
 import subprocess
 import sys
 import time
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from contextlib import ExitStack, closing, contextmanager, nullcontext
 from datetime import UTC, datetime
 from html.parser import HTMLParser
@@ -238,7 +239,57 @@ def token_for(api: str, public: str, key: SigningKey, role: str) -> str:
     return str(response.json()["access_token"])
 
 
-def page_targets(catalog: dict[str, Any], roles: list[str]) -> list[dict[str, Any]]:
+def guide_reads(root: Path) -> Callable[[Any], set[str]]:
+    """The datasets a page's equation, bridge, drivers and areas blocks read
+    beyond the metric each names, from the project's own definitions: the
+    metrics those blocks show through the metric tree, as mb book coverage
+    expands them, and for an areas block every metric tagged tier:north_star
+    and importance:critical, the headlines its cards read."""
+    from metrics_book.commands.book import shown_metrics, tree_edges
+    from metrics_book.semantic_rules.aml import read_repo
+
+    semantic = root / "semantic"
+    edges = tree_edges(semantic)
+    owners: dict[str, set[str]] = {}
+    headlines: set[str] = set()
+    for block in read_repo(semantic) if semantic.is_dir() else ():
+        if block.kind != "dataset":
+            continue
+        for field in block.fields:
+            if field.kind == "metric":
+                owners.setdefault(field.name, set()).add(block.name)
+                if {"tier:north_star", "importance:critical"} <= set(field.tags):
+                    headlines.add(block.name)
+
+    def reads(value: Any) -> set[str]:
+        found: set[str] = set()
+        if isinstance(value, list):
+            for item in value:
+                found |= reads(item)
+        elif isinstance(value, dict):
+            for kind, inputs in value.items():
+                metric = inputs.get("metric") if isinstance(inputs, dict) else None
+                if isinstance(metric, dict):
+                    metric = metric.get("metric")
+                if kind in {"equation", "bridge", "drivers"} and isinstance(
+                    metric, str
+                ):
+                    for name in shown_metrics({kind: {"metric": metric}}, edges):
+                        found |= owners.get(name, set())
+                elif kind == "areas" and isinstance(inputs, dict):
+                    found |= headlines
+                else:
+                    found |= reads(inputs)
+        return found
+
+    return reads
+
+
+def page_targets(
+    catalog: dict[str, Any],
+    roles: list[str],
+    reads: Callable[[Any], set[str]] = lambda sections: set(),
+) -> list[dict[str, Any]]:
     alert_datasets = {
         rule["name"]: rule["metric"]["dataset"]
         for rule in catalog.get("alert_rules", [])
@@ -277,7 +328,7 @@ def page_targets(catalog: dict[str, Any], roles: list[str]) -> list[dict[str, An
         {
             **page,
             "kind": "page",
-            "datasets": sorted(datasets(page["sections"])),
+            "datasets": sorted(datasets(page["sections"]) | reads(page["sections"])),
             "alert_rules": sorted(
                 {
                     name
@@ -396,6 +447,52 @@ class ReportAssets(HTMLParser):
             self.urls.append(url)
 
 
+EXPLAIN_PATH = (
+    r"/api/v1/metrics/(?P<dataset>[a-z][a-z0-9_]*)/[a-z][a-z0-9_]*/(?:bridge|drivers)"
+)
+
+
+EXPLAIN_KEYS = frozenset(
+    {
+        "dataset",
+        "metric",
+        "label",
+        "period",
+        "truncated",
+        "lines",
+        "current",
+        "prior",
+        "change",
+        "sentence",
+        "terms",
+        "influences",
+    }
+)
+
+
+def explanation_datasets(answer: Any) -> set[str]:
+    """The datasets a bridge or drivers answer shows: its metric's, and each
+    line's, term's and influence's. Only an entry that is exactly
+    {"visible": false} carries none. A key outside the answer schema, or an
+    entry without a dataset name, counts as undeclared (the empty name)."""
+    if not isinstance(answer, dict):
+        return {""}
+    found = {""} if not set(answer) <= EXPLAIN_KEYS else set()
+    entries = [answer]
+    for key in ("lines", "terms", "influences"):
+        listed = answer.get(key) or []
+        if not isinstance(listed, list):
+            return found | {""}
+        entries += [entry for entry in listed if entry != {"visible": False}]
+    # An entry without a dataset name is refused as undeclared too.
+    return found | {
+        entry["dataset"]
+        if isinstance(entry, dict) and isinstance(entry.get("dataset"), str)
+        else ""
+        for entry in entries
+    }
+
+
 class BrowserRequests:
     def __init__(
         self,
@@ -434,8 +531,6 @@ class BrowserRequests:
         self.blocked.append(safe.replace(self.token, "[redacted]"))
 
     def allowed(self, method: str, path: str) -> bool:
-        import re
-
         if method == "POST":
             return path == "/api/v1/query" or (
                 self.read_path != "" and path == self.read_path
@@ -471,6 +566,9 @@ class BrowserRequests:
                     # Equation and metric card blocks read the same metric by id.
                     r"/api/v1/metrics/metric:[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*",
                     r"/api/v1/records/[a-z][a-z0-9_]*(?:/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/history)?",
+                    # A guide's bridge and drivers blocks; handle binds both
+                    # the asked metric and every line to declared datasets.
+                    EXPLAIN_PATH,
                     r"/brand/fonts/[a-z0-9]+(?:-[a-z0-9]+)*-(?:[1-9]00|regular|bold)(?:-italic)?\.(?:woff2|woff|ttf|otf)",
                 )
             )
@@ -506,6 +604,11 @@ class BrowserRequests:
                     self.last_failure = "preview_dataset_undeclared"
                     route.abort()
                     return
+            explained = re.fullmatch(EXPLAIN_PATH, path)
+            if explained is not None and explained["dataset"] not in self.datasets:
+                self.last_failure = "preview_dataset_undeclared"
+                route.abort()
+                return
             if request.method == "POST" and path == self.read_path:
                 self.handle_read(route, request)
                 return
@@ -543,10 +646,25 @@ class BrowserRequests:
                 )
             elif path == "/api/v1/query" and response.status == 200:
                 self.result_ids.add(response.json()["result_id"])
-            if path == "/api/v1/alerts" and response.status == 200:
-                self.queried_datasets.update(
-                    alert["metric"]["dataset"] for alert in response.json()["alerts"]
-                )
+            if path == "/api/v1/alerts" and 200 <= response.status < 300:
+                try:
+                    self.queried_datasets.update(
+                        alert["metric"]["dataset"]
+                        for alert in response.json()["alerts"]
+                    )
+                except (ValueError, KeyError, TypeError):
+                    self.queried_datasets.add("")
+                if not self.queried_datasets <= self.datasets:
+                    self.last_failure = "preview_dataset_undeclared"
+                    response.dispose()
+                    route.abort()
+                    return
+            if explained is not None and 200 <= response.status < 300:
+                try:
+                    answer = response.json()
+                except ValueError:
+                    answer = None
+                self.queried_datasets.update(explanation_datasets(answer))
                 if not self.queried_datasets <= self.datasets:
                     self.last_failure = "preview_dataset_undeclared"
                     response.dispose()
@@ -1314,7 +1432,9 @@ def run(context: JobContext) -> None:
                 account["roles"] for account in accounts if account["name"] == ACCOUNT
             )
             reports += page_targets(
-                json.loads(page_catalog_json(context.project.root)), roles
+                json.loads(page_catalog_json(context.project.root)),
+                roles,
+                guide_reads(context.project.root),
             )
         if not reports:
             with context.connection.transaction():

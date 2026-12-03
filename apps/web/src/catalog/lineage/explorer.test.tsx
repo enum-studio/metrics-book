@@ -23,8 +23,10 @@ useDialogs();
 
 /** How often a card read the board: once per card render. */
 const boardReads = vi.hoisted(() => ({ count: 0 }));
+// A named type: semgrep cannot parse typeof import() as a type argument.
+type Board = typeof import("./board");
 vi.mock("./board", async (original) => {
-  const actual = await original<typeof import("./board")>();
+  const actual = await original<Board>();
   return {
     ...actual,
     useBoard: () => {

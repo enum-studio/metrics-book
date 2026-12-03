@@ -194,6 +194,48 @@ def retry_dataflow(
         )
 
 
+PARSE_SUGGESTION = (
+    "Rewrite the construct semgrep's parser rejects at this line, such as a "
+    "typeof import() type argument (name it with a type alias) or a variable "
+    "named using, so semgrep reads the whole file."
+)
+ERROR_CODES = {
+    "PartialParsing": ("semgrep_partial_parse", PARSE_SUGGESTION),
+    "ParseError": ("semgrep_parse_error", PARSE_SUGGESTION),
+    "Syntax error": ("semgrep_parse_error", PARSE_SUGGESTION),
+    "Lexical error": ("semgrep_parse_error", PARSE_SUGGESTION),
+    "Other syntax error": ("semgrep_parse_error", PARSE_SUGGESTION),
+    "Timeout": (
+        "semgrep_timeout",
+        "Split the function or file the rule timed out on; a timed-out rule "
+        "did not scan the file.",
+    ),
+}
+
+
+def _scan_error(error: dict[str, Any]) -> dict[str, object]:
+    """A semgrep error as a finding: it fails the run, with what semgrep said."""
+    kind = error["type"]
+    locations = kind[1] if isinstance(kind, list) and len(kind) > 1 else []
+    kind = kind[0] if isinstance(kind, list) else kind
+    if not isinstance(kind, str):
+        raise TypeError("error type must be a string")
+    code, suggestion = ERROR_CODES.get(
+        kind,
+        ("semgrep_error", "Fix what semgrep names, then run the check again."),
+    )
+    start = locations[0].get("start", {}) if locations else {}
+    message = " ".join(str(error.get("message") or "").split())
+    return {
+        "file": error.get("path") or ".",
+        "line": start.get("line"),
+        "what": f"Semgrep {kind}: {message}" if message else f"Semgrep {kind}",
+        "code": code,
+        "rule": error.get("rule_id") or "semgrep",
+        "suggestion": suggestion,
+    }
+
+
 def process_report(output: str, stderr: str, exit_code: int, root: Path) -> Outcome:
     try:
         report = json.loads(output)
@@ -225,20 +267,22 @@ def process_report(output: str, stderr: str, exit_code: int, root: Path) -> Outc
             partial_dataflow["functions"] = [
                 {"file": file, "function": function} for file, function in functions
             ]
-        errors = [stderr] if exit_code not in (0, 1) else []
-        partial_parsing = 0
-        for error in report["errors"]:
-            kind = error["type"]
-            kind = kind[0] if isinstance(kind, list) else kind
-            errors.append(
-                f"Semgrep {kind}: {error.get('path')}; rule {error.get('rule_id')}"
-            )
-            partial_parsing += kind == "PartialParsing"
+        complete = exit_code in (0, 1)
+        errors = [] if complete else [stderr]
+        # Every error fails the run, as a finding of its own. Exceptions still
+        # apply: they match direct syntax on lines semgrep did report, so a
+        # file it could not read fully never hides a finding elsewhere.
+        scan_errors = [_scan_error(error) for error in report["errors"]]
+        errored = {error["file"] for error in scan_errors}
+        partial_parsing = sum(
+            error["code"] == "semgrep_partial_parse" for error in scan_errors
+        )
+        stale: list[dict[str, object]] = []
         path = root / EXCEPTIONS
         trusted = is_trusted_core(root)
         if trusted and path.is_symlink():
             raise ValueError(f"{EXCEPTIONS}: remove the symlink")
-        if trusted and path.is_file() and not errors:
+        if trusted and path.is_file():
             entries = yaml.safe_load(path.read_text())
             if not isinstance(entries, list):
                 raise ValueError(f"{EXCEPTIONS}: expected a list")
@@ -275,28 +319,43 @@ def process_report(output: str, stderr: str, exit_code: int, root: Path) -> Outc
                     .decode()
                     == entry["line"]
                 ]
+                if not matches and (not complete or entry["file"] in errored):
+                    # Not stale: the scan did not finish or the file failed,
+                    # and that failure is already a finding of this run.
+                    continue
                 if len(matches) != 1:
-                    raise ValueError(
-                        f"{EXCEPTIONS}: stale or ambiguous entry for {entry['rule']} "
-                        f"in {entry['file']}; matched {len(matches)} findings"
+                    stale.append(
+                        {
+                            "file": EXCEPTIONS,
+                            "line": None,
+                            "what": f"Stale or ambiguous entry for {entry['rule']} "
+                            f"in {entry['file']}; matched {len(matches)} findings",
+                            "code": "semgrep_stale_exception",
+                            "rule": "An exception matches exactly one finding",
+                            "suggestion": "Remove the entry, or set its line to "
+                            "the exact text of the one line it excepts.",
+                        }
                     )
+                    continue
                 findings.remove(matches[0])
         lines = [
             json.dumps(
                 {
                     "file": hit["path"],
                     "line": hit["start"]["line"],
-                    "what": hit["extra"]["message"],
+                    # A finding without semgrep's extra still fails, by its rule.
+                    "what": hit.get("extra", {}).get("message", hit["check_id"]),
                     "code": "semgrep_finding",
                     "rule": hit["check_id"],
-                    "suggestion": hit["extra"].get(
+                    "suggestion": hit.get("extra", {}).get(
                         "fix", "Fix the source to satisfy this rule."
                     ),
                 }
             )
             for hit in findings
-        ]
-        code = int(bool(findings or errors)) if exit_code in (0, 1) else exit_code
+        ] + [json.dumps(problem) for problem in [*scan_errors, *stale]]
+        failed = findings or scan_errors or stale or errors
+        code = int(bool(failed)) if complete else exit_code
         if "retry" in partial_dataflow:
             errors.append(
                 "Semgrep dataflow retry: " + json.dumps(partial_dataflow["retry"])

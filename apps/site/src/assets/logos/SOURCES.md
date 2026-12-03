@@ -2,7 +2,7 @@
 
 The logos of the outside projects, products and companies the site names.
 Each is a trademark of its owner, shown only to name that project; using it
-implies no endorsement. Read 2 December 2026.
+implies no endorsement. Read 2 December 2026; colours added 3 December 2026.
 
 How each file was made: downloaded from the source below, then rebuilt from
 its path data alone into a fresh `<svg>` (no metadata, title, DTD or style),
@@ -10,11 +10,18 @@ so nothing in a download can run or fetch. `src/lib/logos_security_test.ts`
 refuses a file with a `<script>`, an `on*` handler, a `<foreignObject>`, an
 outside `href` or `url()`, and refuses a file missing from this list.
 
-Colour: every logo is one colour, `currentColor`, so it takes the ink of the
-text beside it in light and dark, as the owners' one-colour versions and
-Simple Icons' drawings are meant to be used. One exception: `anfra.svg`
-keeps its own two purples, because anfra publishes no one-colour version and
-recolouring it is not ours to do.
+Colour: each logo is shown in its owner's colours, as a visitor knows it.
+A one-colour file keeps `fill="currentColor"` and takes its brand colour from
+`BRAND` in `src/lib/logos.ts`: the owner's own colour for dbt and dlt, and the
+hex Simple Icons records for its icon at the pinned commit for the rest. Where
+that colour stands less than 2:1 off the page (`--surface`, `#ffffff` light and
+`#191e22` dark), the logo takes the ink instead, as the owners' one-colour
+versions are meant to be used: ClickHouse's yellow on the light page, and
+GitHub's, Cursor's, Notion's, Personio's, MCP's, Kafka's and Zendesk's black or
+near black on the dark one. `src/lib/logos.test.ts` holds the table and the
+rule. One file carries its own colours: `anfra.svg`, its two purples. On a
+pressed warehouse chip, whose fill is the accent, a one-colour
+logo takes the chip's ink.
 
 Nothing was redrawn or reshaped. Where a mark comes from a lockup (dbt, anfra)
 the mark's own paths are kept unchanged and the lettering left out.
@@ -35,7 +42,6 @@ except where the row says otherwise; the marks stay their owners'.
 | `clickhouse.svg` | ClickHouse | [simple-icons `icons/clickhouse.svg`](https://github.com/simple-icons/simple-icons/blob/94f1d4f0b5290f62551268b1283b5a120c135763/icons/clickhouse.svg); Simple Icons' source: https://github.com/ClickHouse/ClickHouse/blob/12bd453a43819176d25ecf247033f6cb1af54beb/website/images/logo-clickhouse.svg | drawing CC0-1.0 (Simple Icons); the mark is its owner's trademark | none recorded by Simple Icons |
 | `cursor.svg` | Cursor | [simple-icons `icons/cursor.svg`](https://github.com/simple-icons/simple-icons/blob/94f1d4f0b5290f62551268b1283b5a120c135763/icons/cursor.svg); Simple Icons' source: https://cursor.com/brand | drawing CC0-1.0 (Simple Icons); the mark is its owner's trademark | none recorded by Simple Icons |
 | `databricks.svg` | Databricks | [simple-icons `icons/databricks.svg`](https://github.com/simple-icons/simple-icons/blob/94f1d4f0b5290f62551268b1283b5a120c135763/icons/databricks.svg); Simple Icons' source: https://www.databricks.com | drawing CC0-1.0 (Simple Icons); the mark is its owner's trademark | [owner guidelines](https://brand.databricks.com/Styleguide/Guide/) |
-| `duckdb.svg` | DuckDB | [simple-icons `icons/duckdb.svg`](https://github.com/simple-icons/simple-icons/blob/94f1d4f0b5290f62551268b1283b5a120c135763/icons/duckdb.svg); Simple Icons' source: https://duckdb.org | drawing CC0-1.0 (Simple Icons); the mark is its owner's trademark | none recorded by Simple Icons |
 | `facebook.svg` | Facebook | [simple-icons `icons/facebook.svg`](https://github.com/simple-icons/simple-icons/blob/94f1d4f0b5290f62551268b1283b5a120c135763/icons/facebook.svg); Simple Icons' source: https://about.meta.com/brand/resources/facebook/logo | drawing CC0-1.0 (Simple Icons); the mark is its owner's trademark | [owner guidelines](https://about.meta.com/brand/resources/facebook/logo) |
 | `github.svg` | GitHub | [simple-icons `icons/github.svg`](https://github.com/simple-icons/simple-icons/blob/94f1d4f0b5290f62551268b1283b5a120c135763/icons/github.svg); Simple Icons' source: https://github.com/logos | drawing CC0-1.0 (Simple Icons); the mark is its owner's trademark | [owner guidelines](https://github.com/logos) |
 | `google-ads.svg` | Google Ads | [simple-icons `icons/googleads.svg`](https://github.com/simple-icons/simple-icons/blob/94f1d4f0b5290f62551268b1283b5a120c135763/icons/googleads.svg); Simple Icons' source: https://ads.google.com/home/ | drawing CC0-1.0 (Simple Icons); the mark is its owner's trademark | none recorded by Simple Icons |
@@ -63,9 +69,9 @@ except where the row says otherwise; the marks stay their owners'.
 
 | File | Mark | Source | Licence and terms | Guideline followed |
 |---|---|---|---|---|
-| `dbt.svg` | dbt | the orange mark path of [`etc/dbt-core.svg`](https://github.com/dbt-labs/dbt/blob/3b5cec6cc6acdebe7ab9c2f2f2119e3aa368abeb/etc/dbt-core.svg) in dbt Labs' repository, lettering left out | dbt Labs' trademark; repository Apache-2.0 | [dbt brand guidelines](https://www.getdbt.com/brand-guidelines), read 2 December 2026: "All dbt logos can be shown in either black or white logotype." Shown in one colour, the ink. |
+| `dbt.svg` | dbt | the orange mark path of [`etc/dbt-core.svg`](https://github.com/dbt-labs/dbt/blob/3b5cec6cc6acdebe7ab9c2f2f2119e3aa368abeb/etc/dbt-core.svg) in dbt Labs' repository, lettering left out | dbt Labs' trademark; repository Apache-2.0 | [dbt brand guidelines](https://www.getdbt.com/brand-guidelines), read 2 December 2026: "All dbt logos can be shown in either black or white logotype." Shown in its orange, `#FF694A`, the mark's fill in that file. |
 | `anfra.svg` | anfra | the symbol of [`docs/images/logo-wordmark-light.svg`](https://github.com/holistics/anfra/blob/aece3b23cc639de046117bf1a2ab0babffd176c6/docs/images/logo-wordmark-light.svg) in Holistics' anfra repository, lettering left out | Holistics' trademark; repository Apache-2.0 | No brand page found. Kept in its own colours (`#AD6BFF`, `#8A51D4`); the symbol is the same in the light and dark wordmarks. |
-| `dlt.svg` | dlt | the four cyan letter paths "dlt" of dltHub's own site icon, [`https://dlthub.com/images/dlthub-logo-box.svg`](https://dlthub.com/images/dlthub-logo-box.svg) (the `rel="icon"` of dlthub.com), read 2 December 2026; the square, the "Hub" letters and the dot are left out and the viewBox cropped to the "dlt" letters, every path unchanged | dltHub's trademark; dlt is Apache-2.0, which grants no trademark licence. dltHub publishes no brand page or logo terms (`/brand` is a 404; `/terms` has none), so the mark is shown only to name dlt | none published. Shown in one colour, the ink. |
+| `dlt.svg` | dlt | the four cyan letter paths "dlt" of dltHub's own site icon, [`https://dlthub.com/images/dlthub-logo-box.svg`](https://dlthub.com/images/dlthub-logo-box.svg) (the `rel="icon"` of dlthub.com), read 2 December 2026; the square, the "Hub" letters and the dot are left out and the viewBox cropped to the "dlt" letters, every path unchanged | dltHub's trademark; dlt is Apache-2.0, which grants no trademark licence. dltHub publishes no brand page or logo terms (`/brand` is a 404; `/terms` has none), so the mark is shown only to name dlt | none published. Shown in the letters' own cyan, `#59C1D5`, from the same file. |
 
 ## Left as text
 
@@ -73,6 +79,7 @@ Names the site shows with no logo, because no official SVG was found in a
 pinned public source, or the owner withdrew it from Simple Icons:
 
 - Cerbos: its logo (a dog in a yellow tile, `cerbos.dev/assets/features-benefits-use-cases/ai-security/v2/cerbos-logo.svg`) is official, but its trademark guidelines (https://cerbos.dev/trademark-guidelines, read 2 December 2026) say "You may use the word marks, but not the logos, to truthfully describe the relationship between your software and ours ... If you wish to use our logos, please contact us to discuss license terms." No logo is vendored until Cerbos agrees; the first-letter tile stays.
+- DuckDB: its logo is official (`logo/` in duckdb/duckdb), but its trademark guidelines (https://duckdb.org/trademark_guidelines, read 3 December 2026) say approval is required for "any marketing or advertising campaign involving the DuckDB name or logo". No logo is vendored until the DuckDB Foundation approves; the first-letter tile stays. The name itself is a factual reference, which the guidelines allow.
 - Codex (OpenAI): Codex has no mark of its own in a public source: openai/codex ships no logo file, and developers.openai.com/codex and openai.com/codex show only OpenAI's Blossom and wordmark. The OpenAI brand page (https://openai.com/brand, read 2 December 2026) says to use the logo only under OpenAI's marks usage terms, not "without permission", and forbids altering it; the Blossom is OpenAI's mark, not Codex's. The first-letter tile stays.
 - Freshdesk, Pipedrive, Salesforce, Slack, Workable, Mux, Microsoft Bing,
   Amazon Kinesis, Athena and Redshift, Microsoft Fabric, SQL Server and

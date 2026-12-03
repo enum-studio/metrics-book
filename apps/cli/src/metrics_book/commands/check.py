@@ -1,6 +1,7 @@
 """mb check: run the checks the change calls for."""
 
 import os
+import shlex
 import time
 from dataclasses import asdict, replace
 from datetime import UTC, datetime
@@ -18,6 +19,7 @@ from metrics_book.checks.changes import (
     staged_files,
 )
 from metrics_book.checks.container_cpu import progress_status
+from metrics_book.checks.containers import container_budget
 from metrics_book.checks.durations import (
     duration_warnings,
     load_cpu_ledger,
@@ -59,6 +61,7 @@ from metrics_book.checks.runner import (
     format_result,
     inherited_cpus,
     subprocess_runner,
+    usable_cpus,
 )
 from metrics_book.checks.services import borrowed
 from metrics_book.commands import JsonOption, project_unusable
@@ -291,8 +294,19 @@ def command(
     Without --jobs it adds budget_basis: the CPUs and host and engine memory
     the budget was chosen from, and limited_by, the one that set it. A suite
     gets the smaller of its default workers and half the slots, with --jobs
-    too; MB_TEST_WORKERS_<SUITE> overrides that.
+    too; MB_TEST_WORKERS_<SUITE> overrides that. A suite too long for one
+    deadline runs as one check per area, such as "pytest apps/cli: check";
+    most_workers caps a shard that runs one file at a time. Run one shard with
+    mb check --only "pytest apps/cli: check".
     MB_CHECK_CPUS caps the available CPUs at a positive integer for nested runs.
+    A check that starts containers, such as an e2e group, carries
+    container_cpus: the CPU limits of the services its compose files keep up,
+    plus worker_container_cpus for each worker when each worker starts its own.
+    Running checks' container_cpus stay within container_budget, twice the
+    CPUs, or MB_CHECK_CONTAINER_CPUS; a check that does not fit waits while
+    checks without containers keep starting. Such a suite gets no more workers
+    than fit the budget; one that does not fit with one worker runs alone.
+    --json reports both.
     Failed checks retain findings in full, including Semgrep file, line, rule
     and what (message), and test_failed entries naming tests even at a deadline.
 
@@ -314,7 +328,8 @@ def command(
     ledger = Path("docs/build/check-durations.json")
     entries = json.loads(Path(".metrics_book/state/check-result.json").read_text())
     expected = json.loads(ledger.read_text())
-    expected.update({c["name"]: c["duration_ms"] / 1000 for c in entries["checks"]})
+    expected.update({c["name"]: c["duration_ms"] / 1000 for c in entries["checks"]
+                 if c.get("code") != "check.deadline"})
     ledger.write_text(json.dumps(expected, indent=2, sort_keys=True) + "\\n")
     PY
 
@@ -332,7 +347,8 @@ def command(
     expected.update({c["name"]: [(c["cpu_ms"] + c["container_cpu_ms"])
                                  / c["duration_ms"], c["workers"]]
                      for c in entries["checks"]
-                     if c["cpu_ms"] is not None and c["container_cpu_ms"] is not None})
+                     if c["cpu_ms"] is not None and c["container_cpu_ms"] is not None
+                     and c.get("code") != "check.deadline"})
     ledger.write_text(json.dumps(expected, indent=2, sort_keys=True) + "\\n")
     PY
 
@@ -399,6 +415,12 @@ def command(
             suggestion="Use --jobs 4, or --jobs 1 to run serially",
             exit_code=2,
         )
+    if budget is not None:
+        machine_cpus = budget.cpus
+    else:
+        usable = usable_cpus()[0]
+        machine_cpus = min(usable, inherited_cpus() or usable)
+    containers_budget = container_budget(machine_cpus)
     if staged and everything:
         raise refuse(
             codes.USAGE_CONFLICT,
@@ -641,7 +663,7 @@ def command(
         ]
     planned = [
         replace(
-            suite_invocation(each, parsed_jobs),
+            suite_invocation(each, parsed_jobs, containers_budget),
             deadline_seconds=deadline_seconds,
         )
         for each in planned
@@ -669,6 +691,17 @@ def command(
     if only:
         by_name = {each.name: each for each in planned}
         release_only = release_only_left_out()
+        # A suite name such as "pytest apps/cli" selects every shard of it.
+        expanded: dict[str, list[str]] = {}
+        requested = list(only)
+        only = []
+        for name in requested:
+            shards = sorted(each for each in by_name if each.startswith(f"{name}: "))
+            if name not in by_name and shards:
+                expanded[name] = shards
+                only.extend(shards)
+            else:
+                only.append(name)
         for name in only:
             if name in release_only:
                 raise refuse(
@@ -679,14 +712,17 @@ def command(
                     suggestion=f"MB_TEST_ROTATION=all mb check --only {name}",
                 )
             if name not in by_name:
-                closest = get_close_matches(name, sorted(by_name.keys() | release_only))
+                closest = get_close_matches(
+                    name, sorted(by_name.keys() | release_only), n=5
+                )
                 raise refuse(
                     codes.CHECK_UNKNOWN_NAME,
                     "--only takes names from mb check --all --dry-run --json",
                     field="--only",
                     value=name,
                     suggestion=(
-                        "Use " + " ".join(f"--only {each}" for each in closest)
+                        "Use "
+                        + " ".join(f"--only {shlex.quote(each)}" for each in closest)
                         if closest
                         else "List names with mb check --all --dry-run --json"
                     ),
@@ -701,6 +737,8 @@ def command(
                 pending.extend(dependencies)
         planned = [each for each in planned if each.name in kept]
         only_details = {"added_for_dependencies": sorted(kept - set(only))}
+        if expanded:
+            only_details["expanded_suites"] = expanded
     warnings = (
         duration_warnings([], expected_durations, full_plan_names)
         if expected_durations is not None
@@ -724,6 +762,7 @@ def command(
                 details={
                     "dry_run": True,
                     "budget": parsed_jobs,
+                    **({} if project else {"container_budget": containers_budget}),
                     **({"budget_basis": asdict(budget)} if budget is not None else {}),
                     **light_details,
                     **convention_details,
@@ -747,6 +786,9 @@ def command(
                             ),
                             "after": sorted(each.after),
                             "resources": sorted(each.resources),
+                            "container_cpus": each.container_cpus,
+                            "worker_container_cpus": each.worker_container_cpus,
+                            "most_workers": each.most_workers,
                         }
                         for each in shown
                     ],
@@ -833,6 +875,7 @@ def command(
             run_id=run_id,
             expected_seconds=scheduling_seconds,
             expected_cpus=expected_cpus,
+            container_budget=containers_budget,
         )
     completed_names = {each.name for each in results}
     not_run = [each.name for each in planned if each.name not in completed_names]
@@ -923,6 +966,8 @@ def command(
             "triggered": triggered,
             "not_run": not_run,
             "budget": parsed_jobs,
+            # A project's output keeps its keys (rule 16); it starts no stacks.
+            **({} if project else {"container_budget": containers_budget}),
             **({"budget_basis": asdict(budget)} if budget is not None else {}),
             "duration_ms": duration_ms,
             "load": load,

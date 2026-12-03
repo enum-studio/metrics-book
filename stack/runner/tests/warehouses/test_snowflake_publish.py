@@ -8,6 +8,7 @@ from psycopg.sql import SQL, Identifier
 from snowflake_support import PublishingWarehouse, built, manifest, publish, rollback
 from snowflake_support import fakesnow as fakesnow
 from snowflake_support import serving as serving
+from warehouses_support import recorded_run
 
 from metrics_book_runner.warehouses import WarehouseError, WarehouseRefusal
 from metrics_book_runner.warehouses.run_schemas import replay_publications, run_schema
@@ -202,7 +203,7 @@ def test_empty_retention_and_grant_statements(serving: PublishingWarehouse) -> N
     a = built(serving)
     publish(serving, a)
     for _ in range(4):
-        publish(serving, str(uuid.uuid4()), empty=True)
+        publish(serving, recorded_run(serving.context), empty=True)
     assert len(replay_publications(serving.context.connection)) == 5
     assert serving.rollback_target()[1] == a
     assert rollback(serving) == a
@@ -274,12 +275,13 @@ def test_serving_checks_guards_then_selects_configured_compute(
 def test_retention_pins_served_run_when_clock_goes_backwards(
     serving: PublishingWarehouse,
 ) -> None:
-
+    # Earlier publishes sit in the past: publish_intent_record refuses an
+    # intent not later than the newest passed publish.
     for value in range(4):
         publish(serving, built(serving, value))
         serving.context.connection.execute(
             "update run_step set started_at=%s where name='publish'",
-            (datetime(2030, 1, value + 1, tzinfo=UTC),),
+            (datetime(2000, 1, value + 1, tzinfo=UTC),),
         )
     run = built(serving, 9)
     publish(serving, run)

@@ -6,7 +6,7 @@ An all-in-one BI platform your coding agent sets up and runs. Standards, templat
 
 **[Open the live demo](https://demo.metricsbook.io/)** · [Website](https://metricsbook.io/) · [Docs](https://metricsbook.io/docs/) · [Pricing](https://metricsbook.io/pricing/)
 
-**Status: the first release, 0.1, isn't out yet.** The live demo runs the sample project on sample data, open to anyone with no sign-in. A clone of this repository runs the same stack on your machine: see [Run it from a clone](#run-it-from-a-clone).
+**Status: 0.1.0, the first release.** The [changelog](apps/docs/src/content/docs/changelog.md) lists what it includes and its known limits. The live demo runs the sample project on sample data, open to anyone with no sign-in. A clone of this repository runs the same stack on your machine: see [Run it from a clone](#run-it-from-a-clone).
 
 <a href="https://demo.metricsbook.io/"><img src="apps/site/public/shots/overview-1280.webp" width="800" alt="The Management overview page in the live demo: four headline numbers, period and comparison filters, and monthly net sales against the prior year."></a>
 
@@ -95,9 +95,9 @@ Agents ask far more often than people: on MotherDuck, agents ran 29 times more q
 
 A cloud warehouse bills the demand side: every query it answers. Agents ask far more questions than people do, so that bill grows with them, while a server is sized for your busiest hour and costs the same however many questions fit in it. At public list prices read on 27 October 2026, on 1 TB of data, BigQuery and Snowflake cost 5 to 37 times as much as one server sized for the work at 300 questions a day, and 12 to 37 times as much at 3,000. A mistake costs time instead of money: an agent stuck in a loop for a month takes BigQuery on-demand from $853 to $37,522 on the same data, while on a server things get slow and the bill stays the same. The cases, the method and every source are on [What it costs](https://metricsbook.io/docs/cost/), and `pnpm --filter @metrics-book/docs costs` reruns the figures.[^cost]
 
-## Built on open source you already trust
+## Built on the best open-source tool for each job
 
-Each part is a tool picked for one job, open source apart from anfra's compiler and query runner. Metrics Book connects them, secures them and makes them work for an agent. These projects deserve the credit:
+We chose each part because it does its job best in a stack an agent runs from files in git, on one server. All of it is open source, apart from anfra's compiler and query runner. These projects deserve the credit:
 
 - **[dlt](https://github.com/dlt-hub/dlt)** by dltHub (Apache-2.0) loads your sources. A pipeline is plain Python, its sources are maintained, Shopify among them, and you can write your own. Every source dlt can load is on [Integrations](https://metricsbook.io/integrations/).
 - **[dbt Core](https://github.com/dbt-labs/dbt)** by dbt Labs (Apache-2.0) turns raw data into the tables your metrics read. Models are SQL files with tests of their own, in a form agents write well.
@@ -108,7 +108,7 @@ Each part is a tool picked for one job, open source apart from anfra's compiler 
 - **[Hono](https://hono.dev)** (MIT), **[Better Auth](https://better-auth.com)** (MIT) and **[Cerbos](https://www.cerbos.dev)** (Apache-2.0) are the API, sign-in for people and agents, and access per dataset.
 - **[Astro](https://astro.build)** and **[Starlight](https://starlight.astro.build)** (MIT) build the website and the docs.
 
-DuckDB is the default warehouse, and Postgres is supported: the warehouse end-to-end tests run on both. BigQuery and Snowflake are early access: built, and not yet run against a real account. The full list, with the reasons in more detail, is on [Built on open source](https://metricsbook.io/docs/project/built-on-open-source/).
+DuckDB is the default warehouse, and Postgres is supported: the warehouse end-to-end tests run on both. BigQuery and Snowflake are early access: built, and not yet run against a real account. The full list, with the reasons in more detail, is on [Built on open source](https://metricsbook.io/docs/project/built-on-open-source/), and [Why these tools](https://metricsbook.io/docs/project/why-these-tools/) compares each one with its open-source alternatives.
 
 ## Run the whole stack on one server
 
@@ -151,7 +151,7 @@ anfra's compiler and query runner are closed binaries from Holistics.[^closed] E
 
 ## Run it from a clone
 
-This works today. You need [uv](https://docs.astral.sh/uv/), git and Docker Engine 28 or newer.
+You need [uv](https://docs.astral.sh/uv/), git and Docker Engine 28 or newer.
 
 ```bash
 git clone https://github.com/enum-studio/metrics-book.git
@@ -164,7 +164,7 @@ uv run mb dev up
 
 ## Start your own project
 
-**Not released yet.** `metrics-book` is not on PyPI and the images are not published. These are the commands as they will work at 0.1. You need [uv](https://docs.astral.sh/uv/) and Docker.
+You need [uv](https://docs.astral.sh/uv/) and Docker Engine 28 or newer.
 
 ```bash
 uv tool install metrics-book        # the CLI, command mb

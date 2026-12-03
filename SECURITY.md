@@ -50,7 +50,7 @@ The core, which is this repository and what it releases:
 
 ## Supported versions
 
-Only the latest minor release gets security fixes. Until 0.1 is released, only `main` does.
+Only the latest minor release gets security fixes.
 
 | Version | Supported |
 |---|---|

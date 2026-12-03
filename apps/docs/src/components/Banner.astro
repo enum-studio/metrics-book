@@ -1,21 +1,16 @@
 ---
-// Starlight's banner, plus one line on every page of the public site until
-// 0.1 ships. A deployment runs a release, so its own copy never shows it.
+// Starlight's banner, plus one line on every page of a versioned docs build
+// that points to the latest docs.
 import Default from "@astrojs/starlight/components/Banner.astro";
 import { docsBase } from "../base.mjs";
-import { PUBLIC_SITE } from "../site";
 const base = docsBase();
 const version = base === "/docs" ? undefined : base.split("/").filter(Boolean).at(-1);
 ---
 
 {
-  version ? (
+  version && (
     <div class="sl-banner" data-pagefind-ignore>
       These docs are for version {version}. <a href="/docs/">Read the latest docs</a>.
-    </div>
-  ) : PUBLIC_SITE && (
-    <div class="sl-banner" data-pagefind-ignore>
-      Not released yet: version 0.1 is being built. <a href="/docs/changelog/">See what works today</a>.
     </div>
   )
 }

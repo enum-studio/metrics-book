@@ -78,6 +78,7 @@ import { createServiceAccountKeys } from "../../src/services/service-account-key
 import {
   warmAnfraFixture,
   RUN_LABEL,
+  testLabelArguments,
   type AnfraFixture,
 } from "../anfra-fixture.js";
 import { seedCatalog, type Fixture } from "../catalog-fixture.js";
@@ -249,6 +250,7 @@ export async function startOpsRecoveryWorker(root: string, gitSha: string) {
         "run",
         "--detach",
         "--rm",
+        ...testLabelArguments(),
         ...(runId ? ["--label", `${RUN_LABEL}=${runId}`] : []),
         "--name",
         name,

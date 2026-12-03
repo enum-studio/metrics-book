@@ -21,6 +21,13 @@ on their import path. pytest's `pythonpath` setting does not set their
   (`MB_TEST_CACHE` moves it). The key covers every input the build reads, so
   a changed input builds again and nothing is ever stale.
 - A test gets a copy. Nothing it does can change another test's input.
+- Every Docker object made here carries `org.metrics-book.test-checkout`:
+  `testkit.postgres.docker` adds it with the run and owner labels, and a
+  compose file derived here sets them on its services. Name every volume,
+  and remove a container with `--volumes`, so nothing is left anonymous.
+  The session hook removes a run's objects; `mb dev clean`
+  (`apps/cli/src/metrics_book/dev/clean.py`) removes what a stopped run
+  left. Build no second cleanup.
 - A test whose subject is the setup itself keeps calling the product code:
   the `mb init` tests call `init_project`, the template install tests call
   `mb templates install`.

@@ -153,7 +153,7 @@ def test_docker_engine_28_or_newer_is_accepted(
 
 
 @pytest.mark.parametrize("version", ["27.5.1", "20.10.24", "26.0.0"])
-def test_an_older_engine_is_refused_with_the_reason(
+def test_an_older_engine_is_refused_with_its_version(
     acme: Path, executor: FakeExecutor, version: str
 ) -> None:
     executor.engine_version = version
@@ -161,8 +161,8 @@ def test_an_older_engine_is_refused_with_the_reason(
     with pytest.raises(
         DevError,
         match=(
-            r"^mb dev up needs Docker Engine 28 or newer, for the image mount "
-            rf"cerbos reads its policies from; this is Docker Engine {version}$"
+            rf"^mb dev up needs Docker Engine 28 or newer; "
+            rf"this is Docker Engine {version}$"
         ),
     ):
         stack.require_engine(executor, acme)
@@ -197,6 +197,64 @@ def test_up_checks_the_engine_then_builds_then_starts_and_waits(
     assert last.env["MB_API_PORT"] == str(started.identity.port)
     assert last.env["MB_API_IMAGE"] == f"acme-api:{COMMIT}"
     assert last.cwd == acme.resolve()
+
+
+CONFIG_BIND = {"Type": "bind", "Destination": "/config/config.yaml"}
+
+
+@pytest.mark.parametrize(
+    "mount",
+    [
+        {"Type": "image", "Destination": "/policies"},
+        {"Type": "volume", "Name": "a1b2", "Destination": "/policies"},
+    ],
+)
+def test_up_removes_a_cerbos_that_still_mounts_policies_before_starting(
+    acme: Path, executor: FakeExecutor, mount: dict[str, str]
+) -> None:
+    (acme / "access/assignments.yml").unlink()
+    executor.cerbos_mounts = {"c0ffee": [CONFIG_BIND, mount]}
+
+    started = stack.up(locate(acme), executor)
+
+    listed = next(
+        c for c in executor.calls if c.argv[:3] == ("docker", "container", "ls")
+    )
+    assert (
+        f"label=com.docker.compose.project={started.identity.project_name}"
+        in listed.argv
+    )
+    assert "label=com.docker.compose.service=cerbos" in listed.argv
+    composed = [c.argv for c in executor.runs() if c.argv[:2] == ("docker", "compose")]
+    assert composed[0][-5:] == ("rm", "--stop", "--force", "--volumes", "cerbos")
+    assert composed[1][-4:] == ("up", "--detach", "--wait", "api")
+    assert started.changed == ("containers/cerbos",)
+
+
+@pytest.mark.parametrize("containers", [{}, {"c0ffee": [CONFIG_BIND]}])
+def test_up_leaves_a_cerbos_without_a_policies_mount_to_compose(
+    acme: Path, executor: FakeExecutor, containers: dict[str, list[dict[str, str]]]
+) -> None:
+    (acme / "access/assignments.yml").unlink()
+    executor.cerbos_mounts = containers
+
+    started = stack.up(locate(acme), executor)
+
+    assert not [c for c in executor.runs() if "rm" in c.argv]
+    assert started.changed == ()
+
+
+def test_a_failed_start_after_removing_the_old_cerbos_still_reports_it(
+    acme: Path, executor: FakeExecutor
+) -> None:
+    (acme / "access/assignments.yml").unlink()
+    executor.cerbos_mounts = {"c0ffee": [{"Type": "image", "Destination": "/policies"}]}
+    executor.failing = {"--wait"}
+
+    with pytest.raises(DevError) as raised:
+        stack.up(locate(acme), executor)
+
+    assert raised.value.changed == ("containers/cerbos",)
 
 
 def test_an_old_engine_stops_up_before_anything_is_built(

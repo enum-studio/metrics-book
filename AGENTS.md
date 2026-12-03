@@ -201,6 +201,10 @@ standards win. Skills are installed by `mb skills sync` at the SHAs in
 
 ## How to check
 
+`uv sync` installs `mb` into the checkout's `.venv`, not onto `PATH`: run it
+as `uv run mb <command>`, or activate `.venv` first. The commands below are
+written as `mb` for short.
+
 ```bash
 mb fmt               # every formatter; --check changes nothing
 mb check             # the light set: lint and types of changed files, changed tests,
@@ -215,6 +219,42 @@ shows the selected tests, why each was picked, and `area_tests_not_run`: what
 only `--area` runs. The diff is taken from the merge base with `main`.
 `mb check --only <name> --json` reruns one named check and what it depends
 on. Use `--area` for a change that reaches across its area.
+
+The four big suites run as area shards, one check each: `pytest apps/cli`,
+`pytest stack/runner`, `vitest apps/api` and `vitest apps/web`. A shard is
+named for its area, such as `pytest apps/cli: check` or
+`vitest apps/api: routes`, and `SUITE_SHARDS` in
+`apps/cli/src/metrics_book/checks/builtin.py` lists each one's folders.
+To run the shard of the area you touched, quote its name:
+`mb check --only "pytest apps/cli: check"`. A bare suite name, such as
+`--only "pytest apps/cli"`, runs all of that suite's shards.
+`area_tests_not_run` names the shards. A new test folder goes in one shard's
+list; the shard test fails until it does.
+
+| Folder you changed | Shard |
+|---|---|
+| `apps/cli/tests/check` | `pytest apps/cli: check` |
+| `apps/cli/tests/checks`, `anfra_check`, `brand`, `conventions`, `dbt_rules`, `labels`, `marts`, `metric_values`, `palettes`, `perf`, `project_check`, `quality`, `semantic_rules`, `tags`, `template_semantics` | `pytest apps/cli: checks` |
+| `apps/cli/tests/dev`, `host_metrics`, `ops`, `release`, `remote`, `upgrade`, `verify` | `pytest apps/cli: dev` |
+| `apps/cli/tests/templates`, `init` | `pytest apps/cli: templates` |
+| any other `apps/cli` folder | `pytest apps/cli: project` |
+| `stack/runner` warehouses, catalog | `pytest stack/runner: warehouses`, `catalog` |
+| backup, restore and rollback jobs | `pytest stack/runner: recovery` |
+| sync and publish jobs | `pytest stack/runner: syncs`, `publish` |
+| other `stack/runner/tests/jobs` | `pytest stack/runner: jobs` |
+| lane and secret boundary security tests | `pytest stack/runner: isolation` |
+| any other `stack/runner` file | `pytest stack/runner: lanes` |
+| `apps/api/src/services` | `vitest apps/api: services` |
+| `apps/api/src/services/query-warning-decisions-*.test.ts` | `vitest apps/api: warnings` |
+| the Vitest `serial` project of `apps/api` | `vitest apps/api: serial` |
+| `apps/api/src` rest, mcp, http, spa, semantic | `vitest apps/api: routes` |
+| `apps/api` access, admin, auth, db, ops, sync, `test/` | `vitest apps/api: access` |
+| `apps/web/src` admin, goals, home, search, settings | `vitest apps/web: stack_admin` |
+| `apps/web/src` catalog, pages, reports | `vitest apps/web: stack_catalog` |
+| any other `apps/web/src` folder | `vitest apps/web: stack_shell` |
+
+The `unit` shards of the API and web run the files of the Vitest `unit`
+project. `SUITE_SHARDS` is the exact list.
 
 `mb check --no-docker` runs the light set without Docker: it applies
 `-m "not docker"` and names the excluded files under `area_tests_not_run`.
@@ -312,8 +352,8 @@ it. Tell a maintainer, who decides whether the history must be rewritten.
    paths. Agents propose; people merge.
 5. Migrations apply themselves when the api starts.
 6. A release is a tag `v<version>`, pushed by a person.
-   `.github/workflows/release.yml` builds and publishes the images, the
-   wheel and the docs; why it is built that way: `docs/decisions/release.md`.
+   `.github/workflows/release.yml` runs the release check set, then builds
+   and publishes the images, the wheel and the docs; why it is built that way: `docs/decisions/release.md`.
    Agents never push a tag.
 
 Docs, commits and pull requests: the point first, one idea per sentence,

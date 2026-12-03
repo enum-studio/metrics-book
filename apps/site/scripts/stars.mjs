@@ -22,6 +22,9 @@ if (process.env.GITHUB_TOKEN)
 
 const repos = {};
 for (const repo of Object.keys(current.repos)) {
+  // Only owner/name reaches the URL, so the token goes to that one API path.
+  if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo) || repo.includes(".."))
+    throw new Error(`${repo} in src/data/stars.json is not owner/name.`);
   const response = await fetch(`https://api.github.com/repos/${repo}`, {
     headers,
   });

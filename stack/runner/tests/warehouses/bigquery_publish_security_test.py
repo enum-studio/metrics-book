@@ -16,6 +16,7 @@ from bigquery_support import CONFIG, EmulatedWarehouse, build, manifest
 from bigquery_support import emulator as emulator
 from google.cloud.bigquery import AccessEntry, Client, Dataset, DatasetReference
 from requests import Response
+from warehouses_support import recorded_run
 
 from metrics_book_runner.context import JobContext
 from metrics_book_runner.jobs.publish import publish_built
@@ -220,7 +221,7 @@ def test_legacy_control_acl_and_history_cannot_affect_publication(
     driver = warehouse._driver(OWNER_VARIABLE)
     driver.query("create table `serving`.`served_run` as select 'garbage' as run_id")
     driver.query("create table `serving`.`switching` as select 'garbage' as run_id")
-    runs = [str(uuid.uuid4()) for _ in range(3)]
+    runs = [recorded_run(context) for _ in range(3)]
     for value, run_id in enumerate(runs):
         build(warehouse, run_id, value, "fct")
         publish_built(context, run_id, empty=False, manifest=manifest("fct"))
@@ -276,7 +277,7 @@ def test_labels_without_the_configured_owner_cannot_authorize_retention(
     warehouse = EmulatedWarehouse(CONFIG, emulator)
     context._warehouse = warehouse
     assert context.warehouse is warehouse
-    foreign_run, current = str(uuid.uuid4()), str(uuid.uuid4())
+    foreign_run, current = str(uuid.uuid4()), recorded_run(context)
     dataset = run_schema(foreign_run)
     target = Dataset(f"test.{dataset}")
     target.location, target.labels = (
@@ -349,7 +350,7 @@ def test_retention_requires_true_label_dataset_match_and_full_recorded_uuid(
     )
     assert emulator.insert_rows_json(table, [{"value": 99}]) == []
     for value in range(3):
-        current = str(uuid.uuid4())
+        current = recorded_run(context)
         build(warehouse, current, value, "fct")
         publish_built(context, current, empty=False, manifest=manifest("fct"))
     driver = warehouse._driver(OWNER_VARIABLE)

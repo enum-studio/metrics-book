@@ -97,4 +97,8 @@ def test_it_never_builds_the_docs_beside_the_api_suite(
         for invocation in invocations(check, paths)
     }
     assert DOCS_DIST in held["site_pages"]
-    assert DOCS_DIST in held["vitest apps/api"]
+    # Only the shard that runs docs_security_test.ts (src/http) builds them.
+    assert {name for name, resources in held.items() if DOCS_DIST in resources} == {
+        "site_pages",
+        "vitest apps/api: routes",
+    }

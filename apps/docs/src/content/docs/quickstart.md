@@ -3,10 +3,6 @@ title: Quickstart
 description: Make a project, install the e-commerce template and run the whole stack on your machine.
 ---
 
-:::caution[Not released yet]
-These are the commands as they will work at 0.1. The `metrics-book` package is not on PyPI yet, and the images `mb dev up` runs are not published.
-:::
-
 You need [uv](https://docs.astral.sh/uv/) and Docker Engine 28 or newer.
 
 ## 1. Install the CLI

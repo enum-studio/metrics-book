@@ -14,7 +14,7 @@ The operator runs every step on a production host or in a production account. Th
 Follow [Dokploy's installation guide](https://docs.dokploy.com/docs/core/installation) or [Coolify's installation guide](https://coolify.io/docs/get-started/installation).
 Require Docker Engine 28 or newer on its deployment server.
 Point your domain to that server and allow 80/443 for Traefik.
-Expect a reachable platform dashboard and a working Docker Server; an old engine cannot mount Cerbos policies from its image.
+Expect a reachable platform dashboard and a working Docker Server.
 
 ## 2. <span id="step-2"></span> Operator: Prepare and build the project
 
@@ -83,9 +83,11 @@ Expect only api to have a public domain; a 502 means the proxy cannot reach api 
 
 ## 6. <span id="step-6"></span> Operator: Deploy and check the data
 
+Upgrading a deployment made before 0.1, remove the old Cerbos on the server once, right before this deploy, with the application's actual Compose project name: `docker rm --force --volumes $(docker ps -aq --filter label=com.docker.compose.project=<app> --filter label=com.docker.compose.service=cerbos)`.
+Otherwise compose carries the old Cerbos's `/policies` mount over, stops with `invalid reference format` and leaves the old policies serving.
+Until the deploy starts the new Cerbos, the api gets no decisions and refuses every data request.
 Deploy the reviewed commit in the platform.
 Expect Postgres, Cerbos, api and anfra healthy, jobs running, and serve_init exited 0.
-An image-mount error means the Docker version or Compose support is insufficient; preserve the mount rather than replacing it with stale policy storage.
 In the jobs service terminal run `with_secrets.sh jobs -- mbr run chain --trigger deploy` so the new process receives its secrets.
 Expect exit 0; exit 1 is a failed chain and exit 75 means retry after the build lock is released.
 Follow [the VM TLS and health step](/docs/deploy/vm/#step-7) and [the governed-query step](/docs/deploy/vm/#step-8) against your domain.

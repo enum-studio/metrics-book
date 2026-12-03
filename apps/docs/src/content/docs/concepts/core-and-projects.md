@@ -14,8 +14,8 @@ The core is the software. A project is your organisation's setup on top of it. T
 | Released as | versioned images (`ghcr.io/enum-studio/metrics-book-{api,jobs}:<version>`), the `metrics-book` package, the docs at a versioned path | your own deployment                                                                                                              |
 | Licence     | Apache-2.0                                                                                                                           | yours                                                                                                                            |
 
-Starting with the first release, versioned docs live at `https://metricsbook.io/docs/<version>/`; `/docs/` follows main.
-The release workflow builds these artifacts and publishes them on a version tag. The first public release has not shipped. See [Upgrading versions](/docs/guides/upgrading/) for the artifacts and current limits.
+Versioned docs live at `https://metricsbook.io/docs/<version>/`; `/docs/` follows main.
+The release workflow builds these artifacts and publishes them on a version tag. See [Upgrading versions](/docs/guides/upgrading/) for the artifacts.
 
 ## Making a project
 
