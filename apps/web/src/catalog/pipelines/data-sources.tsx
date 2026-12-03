@@ -108,7 +108,7 @@ function SourcesOverview({
                     to="/catalog/data-sources/$source"
                     params={{ source: source.id }}
                     search={{ tab: "history", only: "failed" }}
-                    className="link wrap-anywhere font-medium"
+                    className="link wrap-anywhere font-medium pointer-coarse:inline-flex pointer-coarse:min-h-(--tap) pointer-coarse:items-center"
                   >
                     {source.label ?? readable(source.name)}
                   </Link>

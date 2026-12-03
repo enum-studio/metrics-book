@@ -18,6 +18,9 @@ DOCS = DIST / "docs"
 CONTENT = SITE.parent / "docs/src/content/docs"
 GROUPS = [
     "Get started",
+    # The app's guides for readers, right after the role pages
+    # (docs/specs/2026-12-02-in-app-help.md, A1).
+    "Using Metrics Book",
     "Concepts",
     "Best practices",
     "Workspace",

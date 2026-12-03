@@ -1,0 +1,144 @@
+[
+  {
+    "slug": "find-your-way",
+    "path": "metrics-book/find-your-way",
+    "title": "Find your way around",
+    "description": "The left column, the Team switcher, search and the bar at the top on a phone.",
+    "screens": [
+      "/",
+      "/search"
+    ],
+    "feature": null,
+    "order": 1,
+    "digest": "f190ae8a14bd2be3"
+  },
+  {
+    "slug": "dashboards",
+    "path": "metrics-book/dashboards",
+    "title": "Read a dashboard",
+    "description": "Pick a period, compare it, filter it, and export or download what you see.",
+    "screens": [
+      "/pages/*"
+    ],
+    "feature": null,
+    "order": 2,
+    "digest": "4a1a3f6aed13c9a5"
+  },
+  {
+    "slug": "metrics",
+    "path": "metrics-book/metrics",
+    "title": "Look up a metric",
+    "description": "The catalog, a metric's page, its values and where it comes from.",
+    "screens": [
+      "/catalog",
+      "/catalog/*"
+    ],
+    "feature": null,
+    "order": 3,
+    "digest": "6750b3116d12f8c3"
+  },
+  {
+    "slug": "metrics-book",
+    "path": "metrics-book/metrics-book",
+    "title": "Read the Metrics Book",
+    "description": "Guides that explain how the numbers fit together, with each metric one click away.",
+    "screens": [
+      "/book",
+      "/book/*"
+    ],
+    "feature": null,
+    "order": 4,
+    "digest": "42f934c356a43a66"
+  },
+  {
+    "slug": "goals",
+    "path": "metrics-book/goals",
+    "title": "Follow your goals",
+    "description": "Where each goal stands against its target to date, and what must not break on the way.",
+    "screens": [
+      "/goals",
+      "/goals/*"
+    ],
+    "feature": "goals",
+    "order": 5,
+    "digest": "362acb61383574fb"
+  },
+  {
+    "slug": "budgets",
+    "path": "metrics-book/budgets",
+    "title": "Set a budget",
+    "description": "For a budget owner, setting a metric's budget by month, quarter or year.",
+    "screens": [],
+    "feature": null,
+    "order": 6,
+    "digest": "dbda042158973107"
+  },
+  {
+    "slug": "notes",
+    "path": "metrics-book/notes",
+    "title": "Read the notes on a chart",
+    "description": "A note explains a day on a metric's trend, on every page that shows it.",
+    "screens": [],
+    "feature": null,
+    "order": 7,
+    "digest": "faeee6875c64052f"
+  },
+  {
+    "slug": "saved",
+    "path": "metrics-book/saved",
+    "title": "Save what you come back to",
+    "description": "Save metrics, pages and datasets, pin them to your home, and keep views of a dashboard.",
+    "screens": [
+      "/saved",
+      "/saved/*"
+    ],
+    "feature": null,
+    "order": 8,
+    "digest": "56872335905d7993"
+  },
+  {
+    "slug": "questions",
+    "path": "metrics-book/questions",
+    "title": "Ask a question",
+    "description": "Ask the people who own a number, and find answers others already got.",
+    "screens": [
+      "/questions",
+      "/questions/*"
+    ],
+    "feature": null,
+    "order": 9,
+    "digest": "a69f42dc8a48bad3"
+  },
+  {
+    "slug": "alerts",
+    "path": "metrics-book/alerts",
+    "title": "Get alerts when a number moves",
+    "description": "Follow a metric, read your alerts, and choose how and when they reach you.",
+    "screens": [
+      "/inbox"
+    ],
+    "feature": null,
+    "order": 10,
+    "digest": "bf4b2450fea5d0f4"
+  },
+  {
+    "slug": "your-agent",
+    "path": "metrics-book/your-agent",
+    "title": "Ask your agent",
+    "description": "Connect Claude, ChatGPT or Cursor once, then ask about the numbers in your own words.",
+    "screens": [],
+    "feature": null,
+    "order": 11,
+    "digest": "c98e414f102b432d"
+  },
+  {
+    "slug": "hidden-values",
+    "path": "metrics-book/hidden-values",
+    "title": "Why a number is hidden",
+    "description": "What \"Not visible to you\", a masked value and a refused filter mean, and whom to ask.",
+    "screens": [],
+    "feature": null,
+    "order": 12,
+    "digest": "3e416a14236ce4bd"
+  }
+]

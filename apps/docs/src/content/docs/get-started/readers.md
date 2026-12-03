@@ -7,26 +7,31 @@ description: For the people who read the numbers. Sign in, open your team's page
 
 Sign in with your own account. Your home shows the pages your team works from, and every number on them is the governed metric your team agreed on.
 
-- [Dashboards](/docs/features/dashboards/)
-- [Goals](/docs/features/goals/)
-- [Guides](/docs/features/guides/)
+- [Find your way around](/docs/use/find-your-way/)
+- [Read a dashboard](/docs/use/dashboards/)
+- [Follow your goals](/docs/use/goals/)
 
 ## Look up what a metric means
 
 Every metric has one catalog entry: what it measures, when to use it and how it is computed.
 
-- [Metric catalog](/docs/features/metric-catalog/)
-- [Notes](/docs/features/notes/)
+- [Look up a metric](/docs/use/metrics/)
+- [Read the Metrics Book](/docs/use/metrics-book/)
+- [Read the notes on a chart](/docs/use/notes/)
 
 ## Hear when a number moves
 
-Follow a metric from its catalog page, and choose how alerts reach you.
+Follow a metric, and choose how alerts reach you.
 
-- [Alerts and notifications](/docs/guides/notifications/)
+- [Get alerts when a number moves](/docs/use/alerts/)
 
 ## Ask your agent
 
 Connect Claude, Codex or Cursor once, and ask in your own words. Your agent sees only what you may see.
 
-- [MCP](/docs/features/mcp/)
-- [Connect through MCP](/docs/guides/connecting-mcp/)
+- [Ask your agent](/docs/use/your-agent/)
+- [Why a number is hidden](/docs/use/hidden-values/)
+
+## For the people who build it
+
+The features behind these screens, and how a project sets them up: [Dashboards](/docs/features/dashboards/), [Metric catalog](/docs/features/metric-catalog/), [Alerts and notifications](/docs/guides/notifications/) and [Connect through MCP](/docs/guides/connecting-mcp/).

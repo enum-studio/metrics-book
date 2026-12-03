@@ -14,6 +14,8 @@ const request = new AsyncLocalStorage<{
   account: { credit: boolean };
   querying: boolean;
   exporting: boolean;
+  /** The admission slot; `held` once a streamed answer takes over releasing it. */
+  slot: { held: boolean; release: () => void };
 }>();
 export function hasAnonymousAdmission(): boolean {
   return request.getStore() !== undefined;
@@ -101,7 +103,7 @@ export function createAnonymousLimits(
     );
   const take = (
     address: string,
-    kind: "requests" | "queries" | "csv",
+    kind: "requests" | "assets" | "queries" | "csv",
     maximum = settings[kind],
     what = `anonymous ${kind}`,
   ) => {
@@ -358,7 +360,21 @@ export function createAnonymousLimits(
           freeRatio,
           `Free disk must be at least ${String(settings.minimumFreeRatio * 100)}%.`,
         );
-      const done = await acquire(address, signal);
+      const acquired = await acquire(address, signal);
+      let open = true;
+      const done = () => {
+        if (!open) return;
+        open = false;
+        acquired();
+      };
+      const context = {
+        limits,
+        address,
+        account: { credit: query },
+        querying: false,
+        exporting: false,
+        slot: { held: false, release: done },
+      };
       try {
         // Admission can hand over a slot before this continuation runs. Return
         // that slot if cancellation arrived in between, without starting work.
@@ -368,18 +384,13 @@ export function createAnonymousLimits(
             waiting.size,
             "The request ended while waiting.",
           );
-        return await request.run(
-          {
-            limits,
-            address,
-            account: { credit: query },
-            querying: false,
-            exporting: false,
-          },
-          work,
-        );
-      } finally {
+        const result = await request.run(context, work);
+        // A streamed answer holds the slot until its stream closes.
+        if (!context.slot.held) done();
+        return result;
+      } catch (error) {
         done();
+        throw error;
       }
     },
     close() {
@@ -389,6 +400,21 @@ export function createAnonymousLimits(
   return limits;
 }
 export type AnonymousLimits = ReturnType<typeof createAnonymousLimits>;
+
+/**
+ * Keeps this request's admission slot after its handler returns, for an answer
+ * that streams. The slot comes back when the returned function first runs,
+ * which the caller does once its stream has closed: after its last line, on a
+ * client abort or on a failure. Later calls do nothing. Take it only once
+ * nothing before the stream can fail; a request that fails after it would
+ * keep its slot. Outside anonymous admission it holds nothing.
+ */
+export function holdAnonymousAdmission(): () => void {
+  const context = request.getStore();
+  if (context === undefined) return () => {};
+  context.slot.held = true;
+  return context.slot.release;
+}
 
 export function enterAnonymousQuery(): () => void {
   const context = request.getStore();

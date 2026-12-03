@@ -1,11 +1,26 @@
+import json
 import struct
 from pathlib import Path
 
-from brand_support import HARBOR, png, svg
+import pytest
+from brand_support import HARBOR, make_project, png, svg
 
-from metrics_book.brand.assets import effective
-from metrics_book.brand.icons import generate_icons, render_icons
+from metrics_book.brand.__main__ import main as brand_main
+from metrics_book.brand.assets import effective, project_files
+from metrics_book.brand.icons import (
+    TILE_CONTRAST,
+    TILE_RADIUS,
+    generate_icons,
+    icon_source,
+    icon_warnings,
+    render_icons,
+    tile_colours,
+    tile_files,
+)
 from metrics_book.brand.png import read
+from metrics_book.output import codes
+from metrics_book.palettes.colour import contrast
+from metrics_book.palettes.resolve import resolve
 
 SIZES = {
     "apple-touch-icon.png": (180, 180),
@@ -39,17 +54,133 @@ def test_the_ico_holds_a_png_at_16_32_and_48() -> None:
         assert read(data[offset : offset + size]).width == entry[0]
 
 
-def test_the_dark_favicon_has_its_media_query() -> None:
+def test_the_favicon_is_one_tile_for_light_and_dark_tabs() -> None:
     favicon = render_icons(effective({}), HARBOR)["favicon.svg"].decode()
+    accent, ink = HARBOR["light"]["accent"], HARBOR["light"]["accent-ink"]
 
-    assert "prefers-color-scheme:dark" in favicon
-    assert favicon.count("<image") == 2
+    # A tab's colour follows the browser, not the page's scheme: no swap.
+    assert "prefers-color-scheme" not in favicon
+    assert favicon.count("<image") == 1
+    assert f'rx="12" fill="{accent}"' in favicon
+    assert f'fill="{ink}" mask="url(#mark)"' in favicon
 
 
-def test_a_mark_with_no_dark_variant_gives_a_favicon_without_a_media_query() -> None:
-    favicon = render_icons(effective({"mark.svg": svg()}), HARBOR)["favicon.svg"]
+def pixel(data: bytes, x: int, y: int) -> bytes:
+    icon = read(data)
+    n = 4 * (y * icon.width + x)
+    return icon.rgba()[n : n + 4]
 
-    assert b"prefers-color-scheme" not in favicon
+
+BLUE = bytes((42, 120, 214, 255))
+WHITE = bytes((255, 255, 255, 255))
+
+
+def logo(width: int, colour: str = "#2a78d6") -> bytes:
+    return svg(width, 10, f'<rect width="{width}" height="10" fill="{colour}"/>')
+
+
+def test_no_files_give_the_core_tile() -> None:
+    assert icon_source(effective({}, HARBOR), HARBOR)[0] == "core"
+
+
+def test_a_project_mark_keeps_its_own_colours_on_the_surface() -> None:
+    files = effective({"mark.svg": svg(), "logo.svg": logo(40)}, HARBOR)
+    icon = render_icons(files, HARBOR)["icon-192.png"]
+
+    assert icon_source(files, HARBOR) == ("mark", ("mark.svg", svg()))
+    # The blue square stays blue, on the white surface, not an ink silhouette.
+    assert pixel(icon, 96, 96) == BLUE
+    assert pixel(icon, 10, 96) == WHITE
+    assert "mask" not in render_icons(files, HARBOR)["favicon.svg"].decode()
+
+
+def test_a_project_with_only_a_logo_gets_icons_drawn_from_it() -> None:
+    files = effective({"logo.svg": logo(20)}, HARBOR)
+    icons = render_icons(files, HARBOR)
+    other = render_icons(effective({"logo.svg": logo(20, "#1f9e6e")}, HARBOR), HARBOR)
+
+    assert icon_source(files, HARBOR)[0] == "logo"
+    assert pixel(icons["icon-192.png"], 96, 96) == BLUE
+    # A changed logo changes every tab.
+    assert icons["favicon.svg"] != other["favicon.svg"]
+    assert icons["favicon.ico"] != other["favicon.ico"]
+
+
+def test_a_logo_wider_than_2_to_1_warns_and_a_mark_silences_it() -> None:
+    (warning,) = icon_warnings({"logo.svg": logo(40)})
+
+    assert warning.code == codes.BRAND_ICON_WIDE_LOGO
+    assert warning.value == "4.0:1"
+    assert "mb brand mark" in (warning.suggestion or "")
+    assert icon_warnings({"logo.svg": logo(20)}) == []
+    assert icon_warnings({"logo.svg": logo(40), "mark.svg": svg()}) == []
+    assert icon_warnings({}) == []
+
+
+def test_mb_check_shows_the_wide_logo_as_a_warning_that_passes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = make_project(tmp_path, {"logo.svg": logo(40)})
+
+    assert brand_main([str(root / "brand/logo.svg")]) == 0
+    (line,) = capsys.readouterr().out.splitlines()
+    finding = json.loads(line)
+    assert finding["severity"] == "warning"
+    assert finding["code"] == codes.BRAND_ICON_WIDE_LOGO
+    assert finding["file"] == "brand/logo.svg"
+    # mb build reads the same files and reports the same warning in its details.
+    assert icon_warnings(project_files(root))[0].code == codes.BRAND_ICON_WIDE_LOGO
+
+
+def test_the_tile_keeps_the_mark_3_to_1_from_its_ground() -> None:
+    for name in ("harbor", "bottle", "graphite", "fjord", "iris"):
+        for colours in resolve(name).values():
+            assert contrast(*tile_colours(colours)) >= TILE_CONTRAST, name
+    pale = {"accent": "#256abf", "accent-ink": "#2a6fc4"}
+
+    assert tile_colours(pale) == ("#256abf", "#ffffff")
+
+
+def solid(rgba: bytes, n: int) -> str:
+    return "#" + rgba[4 * n : 4 * n + 3].hex()
+
+
+def test_the_16px_icon_shows_the_mark_at_full_contrast() -> None:
+    data = render_icons(effective({}), HARBOR)["favicon.ico"]
+    size, offset = struct.unpack("<II", data[14:22])
+    icon = read(data[offset : offset + size])
+    rgba = icon.rgba()
+    accent = HARBOR["light"]["accent"]
+    strong = [
+        n
+        for n in range(16 * 16)
+        if rgba[4 * n + 3] == 255 and contrast(solid(rgba, n), accent) >= TILE_CONTRAST
+    ]
+
+    # The frame's four sides and both rules: dozens of pixels, not a blur.
+    assert icon.width == 16
+    assert len(strong) >= 30, len(strong)
+
+
+def test_the_site_and_docs_icons_are_drawn_from_the_tokens_tile() -> None:
+    root = Path(__file__).resolve().parents[4]
+    drawn = tile_files((root / "packages/tokens/tile.svg").read_bytes())
+
+    for folder in ("apps/site/public", "apps/docs/public"):
+        for name, data in drawn.items():
+            path = root / folder / name
+            assert path.read_bytes() == data, (
+                f"{path} is stale: uv run python apps/cli/scripts/site_icons.py"
+            )
+
+
+def test_the_projects_tile_has_the_tokens_tiles_corner_and_green() -> None:
+    root = Path(__file__).resolve().parents[4]
+    tokens = (root / "packages/tokens/tile.svg").read_text()
+    bottle = resolve("bottle")["light"]["accent"]
+
+    assert TILE_RADIUS * 32 == 6
+    assert f'<rect width="32" height="32" rx="6" fill="{bottle}" />' in tokens
 
 
 def marked_pixels(data: bytes) -> list[tuple[int, int]]:
@@ -74,10 +205,12 @@ def test_the_maskable_mark_sits_inside_the_80_percent_safe_zone() -> None:
     assert all(((x - 256) ** 2 + (y - 256) ** 2) ** 0.5 <= 0.4 * 512 for x, y in marked)
 
 
-def test_the_apple_touch_icon_sits_on_the_palettes_surface() -> None:
+def test_the_apple_touch_icon_fills_its_square_with_the_accent() -> None:
     icon = read(render_icons(effective({}), HARBOR)["apple-touch-icon.png"])
 
-    assert icon.rgba()[:4] == bytes((255, 255, 255, 255))
+    # iOS cuts its own corners, so the corner is the accent, never transparent.
+    assert solid(icon.rgba(), 0) == HARBOR["light"]["accent"]
+    assert icon.rgba()[3] == 255
 
 
 def test_a_png_mark_makes_the_same_icons() -> None:

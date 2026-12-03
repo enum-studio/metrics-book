@@ -4,6 +4,7 @@
 // from the right so the app's sidebar falls outside and the screen itself
 // reads larger; the phone capture of the same screen below 640px, as the front
 // page's tour does.
+import { SHOT_THEMES } from "../../lib/shots";
 interface Props {
   /** The capture's name in public/shots/, such as "overview". */
   shot: string;
@@ -18,35 +19,39 @@ const { shot, alt, whole = false, eager = false } = Astro.props;
 ---
 
 <figure class:list={["card", "shot", { whole }]}>
-  <picture>
-    <source
-      media="(max-width: 639px)"
-      type="image/avif"
-      srcset={`/shots/${shot}-phone-390.avif 390w, /shots/${shot}-phone-780.avif 780w`}
-      sizes="86vw"
-    />
-    <source
-      media="(max-width: 639px)"
-      type="image/webp"
-      srcset={`/shots/${shot}-phone-390.webp 390w, /shots/${shot}-phone-780.webp 780w`}
-      sizes="86vw"
-    />
-    <source
-      type="image/avif"
-      srcset={`/shots/${shot}-1280.avif 1280w, /shots/${shot}-2560.avif 2560w`}
-      sizes={whole ? "(min-width: 1200px) 1100px, 92vw" : "(min-width: 1200px) 720px, 90vw"}
-    />
-    <img
-      src={`/shots/${shot}-1280.webp`}
-      srcset={`/shots/${shot}-1280.webp 1280w, /shots/${shot}-2560.webp 2560w`}
-      sizes={whole ? "(min-width: 1200px) 1100px, 92vw" : "(min-width: 1200px) 720px, 90vw"}
-      width="1280"
-      height="800"
-      loading={eager ? "eager" : "lazy"}
-      decoding="async"
-      alt={alt}
-    />
-  </picture>
+  {
+    SHOT_THEMES.map((theme) => (
+      <picture class={theme.class}>
+        <source
+          media="(max-width: 639px)"
+          type="image/avif"
+          srcset={`/shots/${shot}-phone${theme.suffix}-390.avif 390w, /shots/${shot}-phone${theme.suffix}-780.avif 780w`}
+          sizes="86vw"
+        />
+        <source
+          media="(max-width: 639px)"
+          type="image/webp"
+          srcset={`/shots/${shot}-phone${theme.suffix}-390.webp 390w, /shots/${shot}-phone${theme.suffix}-780.webp 780w`}
+          sizes="86vw"
+        />
+        <source
+          type="image/avif"
+          srcset={`/shots/${shot}${theme.suffix}-1280.avif 1280w, /shots/${shot}${theme.suffix}-2560.avif 2560w`}
+          sizes={whole ? "(min-width: 1200px) 1100px, 92vw" : "(min-width: 1200px) 720px, 90vw"}
+        />
+        <img
+          src={`/shots/${shot}${theme.suffix}-1280.webp`}
+          srcset={`/shots/${shot}${theme.suffix}-1280.webp 1280w, /shots/${shot}${theme.suffix}-2560.webp 2560w`}
+          sizes={whole ? "(min-width: 1200px) 1100px, 92vw" : "(min-width: 1200px) 720px, 90vw"}
+          width="1280"
+          height="800"
+          loading={eager ? "eager" : "lazy"}
+          decoding="async"
+          alt={alt}
+        />
+      </picture>
+    ))
+  }
 </figure>
 
 <style>

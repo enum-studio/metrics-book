@@ -4,5 +4,11 @@
       "enabled": true,
       "defaultMaxUsedSpace": "50GB"
     }
-  }
+  },
+  "log-driver": "json-file",
+  "log-opts": {
+    "max-size": "10m",
+    "max-file": "3"
+  },
+  "labels": ["org.metrics-book.test-host=true"]
 }

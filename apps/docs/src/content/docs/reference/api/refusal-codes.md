@@ -33,6 +33,8 @@ An ambiguous name lists only visible candidates.
 | `api_key_not_allowed` | 400 | Declare `api_key` in the account's `credential_kinds` in git and deploy. |
 | `api_key_not_found` | 404 | Use the API key id returned when it was created. |
 | `busy` | 409 | Retry after the concurrent key operation finishes. |
+| `compiled_plan_changed` | 503 | Retry after `Retry-After`: the definitions or published data changed while the query ran. |
+| `page.too_many_queries` | 400 | Move the blocks the suggestion names to a sub page: a page read runs at most 40 queries. |
 | `connection_not_found` | 404 | List admin connections and use a returned id. |
 | `dataset_not_found` | 404 | Search for datasets you can use, then use a returned name. |
 | `demo_auth_limited` | 429 | Wait for `Retry-After`; stop sending failed credentials from this address. |

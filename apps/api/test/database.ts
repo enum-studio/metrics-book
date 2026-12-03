@@ -4,6 +4,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
   writeFileSync,
@@ -392,6 +393,8 @@ function compose(stdio: "inherit" | "pipe", ...subcommand: string[]): string {
         ...process.env,
         ...OPS_PASSWORDS,
         COMPOSE_PROJECT_NAME: local.project,
+        // The label mb dev clean finds this stack by, as the Python tests'.
+        MB_API_TEST_CHECKOUT: realpathSync(CHECKOUT_ROOT),
         MB_API_TEST_DB_SUBNET: local.subnet,
         MB_API_TEST_PG_PORT: String(local.port),
         MB_API_TEST_CERBOS_PORT: String(local.port + 10_000),

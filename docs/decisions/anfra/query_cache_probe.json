@@ -1,0 +1,73 @@
+{
+ "anfra_image": "ghcr.io/holistics/anfra:0.24.0@sha256:3069516e661de41df1a0f8a60bfbd71304e93e6ad5b3edbe4f9baf93dc3e8f41",
+ "measured_at": "2026-12-02",
+ "seconds": 10,
+ "answers": {
+  "without_writable_duckdb_home": {
+   "statuses": [
+    200,
+    500
+   ],
+   "errors": [
+    "{\"time\":\"2026-12-02T17:31:36.218307092Z\",\"level\":\"ERROR\",\"msg\":\"request failed\",\"scope\":\"Server\",\"type\":\"GenericError\",\"error\":\"access cache engine: connect to cache engine: IO Error: Failed to create directory \\\"/home/anfra/.duckdb\\\": Read-only file system\",\"trace_id\":\"150bac1434d20c424396cee5e603997c\"}"
+   ]
+  },
+  "status_with_cache_on": {
+   "cache": {
+    "query": {
+     "state": "ready",
+     "store": "/home/anfra/.anfra/repos/project-26fc5c51/cache/query/store.sqlite"
+    }
+   }
+  },
+  "files_before_a_query": {
+   "files": [
+    "0 /tmp/anfra-3146517798/canal-query.sock",
+    "0 /tmp/anfra-720045514/anfra-node.sock",
+    "32768 /home/anfra/.anfra/repos/project-26fc5c51/cache/query/store.sqlite-shm",
+    "3289 /home/anfra/.anfra/repos/project-26fc5c51/logs/anfra.log",
+    "396 /home/anfra/.anfra/repos/project-26fc5c51/runtime/serve.json",
+    "4096 /home/anfra/.anfra/repos/project-26fc5c51/cache/query/store.sqlite",
+    "45352 /home/anfra/.anfra/repos/project-26fc5c51/cache/query/store.sqlite-wal"
+   ],
+   "processes": [
+    "/home/anfra/.anfra/sidecars/anfra-canal-6042fda89fd421f0 query",
+    "/home/anfra/.anfra/sidecars/anfra-node-2311b742a8522f79 --socket=/tmp/anfra-720045514/anfra-node.sock",
+    "/sbin/docker-init --",
+    "/usr/bin/tini --",
+    "anfra serve",
+    "sh -c"
+   ]
+  },
+  "repeat_is_a_hit": {
+   "passed": false,
+   "gate": true,
+   "first": {
+    "key": "k1:f2e89c3a585ace1f976414da47bcac391c2884dadd21f17e57de5b8874eaf431",
+    "hit": false,
+    "cached_at": "2026-12-02T17:31:37.641Z",
+    "expires_at": "2026-12-02T18:31:37.641Z"
+   },
+   "second": [
+    500,
+    {
+     "error": {
+      "code": "internal_server_error",
+      "scope": "server",
+      "status": 500,
+      "message": "execute query on data source \"the query cache\": canal query error (Server, GenericError): submit query: access cache engine: internal error",
+      "request_id": "req_xrj537wnphbijhlc2o6wufuw24"
+     }
+    }
+   ],
+   "answer_keys": null
+  },
+  "stopped": {
+   "error": "a repeated query was not answered from the cache",
+   "anfra_errors": [
+    "{\"time\":\"2026-12-02T17:31:38.285003968Z\",\"level\":\"ERROR\",\"msg\":\"request failed\",\"scope\":\"Server\",\"type\":\"GenericError\",\"error\":\"access cache engine: connect to cache engine: IO Error: Failed to download extension \\\"json\\\" at URL \\\"http://extensions.duckdb.org/v1.5.6/linux_arm64/json.duckdb_extension.gz\\\"\\nExtension \\\"json\\\" is an existing extension.\\n\\nFor more info, visit https://duckdb.org/docs/stable/extensions/troubleshooting?version=v1.5.6&platform=linux_arm64&extension=json (ERROR Could not establish connection)\",\"trace_id\":\"c73a0139b5065643c8fcdf546cdc7b5a\"}",
+    "{\"time\":\"2026-12-02T17:31:38.285354177Z\",\"level\":\"ERROR\",\"msg\":\"request failed\",\"scope\":\"Server\",\"type\":\"GenericError\",\"error\":\"submit query: access cache engine: internal error\",\"trace_id\":\"c73a0139b5065643c8fcdf546cdc7b5a\"}"
+   ]
+  }
+ }
+}

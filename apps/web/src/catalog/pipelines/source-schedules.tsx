@@ -328,7 +328,7 @@ export function TodaysRefreshes({ sources }: { sources: readonly Source[] }) {
                 <Link
                   to="/catalog/data-sources/$source"
                   params={{ source: source.id }}
-                  className="link wrap-anywhere font-medium"
+                  className="link wrap-anywhere font-medium pointer-coarse:inline-flex pointer-coarse:min-h-(--tap) pointer-coarse:items-center"
                 >
                   {name}
                 </Link>

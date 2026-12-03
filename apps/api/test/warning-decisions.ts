@@ -142,8 +142,14 @@ print(json.dumps(dict(
         ).not.toBeNull();
       }
     }
-    // Keep each compiler supplied without an unbounded request queue.
-    const workers = Array.from({ length: 16 }, () => fixtures).flat();
+    // Keep each compiler supplied without a queue that ages requests past the
+    // engine's 30 s timeout. One anfra-node compiles one query at a time
+    // (holistics/anfra#199), 70 to 300 ms each, so a second request in flight
+    // keeps it busy and more only wait. At 16 a process, both halves beside
+    // the rest of the parallel project timed out or got 503
+    // sidecar_unavailable on two of three full runs on a 12-CPU test host
+    // (2 December, 8 workers).
+    const workers = Array.from({ length: 2 }, () => fixtures).flat();
     const completed = await Promise.allSettled(
       workers.map(async ({ engine }, worker) => {
         const definitions = new Map<string, ShowDataset>();

@@ -1,0 +1,25 @@
+# Compiled from apps/docs/src/content/docs/use/notes.md by apps/cli/scripts/sync_assets.py: edit the
+# source and run that script, never this file.
+page: Read the notes on a chart
+subtitle: A note explains a day on a metric's trend, on every page that shows it.
+kind: guide
+audience: everyone
+filters: []
+sections:
+- title: A dot on a trend line is a note
+  blocks:
+  - prose:
+      text: |
+        A dot on a trend chart marks a day someone explained. Point at it to read why the number moved, such as a campaign or an outage. You see notes when you are signed in.
+
+        The same note shows on every trend of that metric, on any page.
+- title: A note comes from an alert follow-up
+  blocks:
+  - prose:
+      text: |
+        When an alert fires, its follow-up can be assigned to someone. In [Alerts](/inbox), the person assigned opens "Follow-up" and writes what happened in Explanation. That explanation becomes the note on the trend chart.
+- title: Your agent reads the notes too
+  blocks:
+  - prose:
+      text: |
+        Ask your agent why a number moved, and it reads the same notes with the values. See [Ask your agent](/pages/metrics-book/your-agent).

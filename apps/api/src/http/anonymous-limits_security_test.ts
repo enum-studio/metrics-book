@@ -562,6 +562,146 @@ it("keeps a signed-in person outside an exhausted anonymous address allowance", 
       .status,
   ).toBe(200);
 });
+const ASSET = "/assets/app-12345678.js";
+it("leaves the whole request allowance to screens after a cold visit's assets", async () => {
+  const app = start();
+  // A cold visit to a rich page loads 108 assets; more than the request
+  // allowance shows none of them is charged to it.
+  for (let index = 0; index < ANONYMOUS_LIMITS.requests + 30; index++)
+    expect(
+      (
+        await send(
+          ASSET,
+          { method: index % 2 === 0 ? "GET" : "HEAD" },
+          "203.0.113.30",
+          app,
+        )
+      ).status,
+    ).toBe(200);
+  for (let index = 0; index < ANONYMOUS_LIMITS.requests; index++)
+    expect((await send("/", {}, "203.0.113.30", app)).status).toBe(200);
+  await limited(await send("/report-frame", {}, "203.0.113.30", app));
+  expect((await send(ASSET, {}, "203.0.113.30", app)).status).toBe(200);
+});
+it("caps assets per address at their own allowance and leaves another address untouched", async () => {
+  expect(ANONYMOUS_LIMITS.assets).toBe(1200);
+  const app = start();
+  for (let index = 0; index < ANONYMOUS_LIMITS.assets; index++)
+    expect((await send(ASSET, {}, "203.0.113.31", app)).status).toBe(200);
+  const refused = await send(ASSET, {}, "203.0.113.31", app);
+  expect(refused.headers.get("cache-control") ?? "").not.toMatch(
+    /public|immutable/,
+  );
+  const body: unknown = await refused.clone().json();
+  expect(body).toMatchObject({
+    value: ANONYMOUS_LIMITS.assets + 1,
+    rule: expect.stringContaining(
+      `At most ${String(ANONYMOUS_LIMITS.assets)} anonymous assets per address`,
+    ) as unknown,
+  });
+  await limited(refused);
+  const head = await send(ASSET, { method: "HEAD" }, "203.0.113.31", app);
+  expect(head.status).toBe(429);
+  expect(Number(head.headers.get("retry-after"))).toBeGreaterThan(0);
+  expect((await send(ASSET, {}, "203.0.113.32", app)).status).toBe(200);
+  expect((await send("/", {}, "203.0.113.31", app)).status).toBe(200);
+});
+it("charges every path that only looks like an asset to the request allowance", async () => {
+  // One asset spends the whole asset allowance, so a look-alike charged to it
+  // would be refused; instead it takes exactly one request.
+  const app = start({ ...ANONYMOUS_LIMITS, assets: 1 });
+  const lookAlikes: [string, RequestInit][] = [
+    ["/assets/../api/v1/me", {}],
+    ["/assets/..%2Fapi%2Fv1%2Fme", {}],
+    ["/assets/%2e%2e/api/v1/me", {}],
+    ["/assets/app-12345678.js%2F..%2Findex.html", {}],
+    ["/assets/..app-12345678.js", {}],
+    ["/assets/app..-12345678.js", {}],
+    ["/assets/x.js/extra", {}],
+    [`${ASSET}/extra`, {}],
+    ["/assets//app-12345678.js", {}],
+    ["/assets/app.js", {}],
+    ["/assets/app-12345678.html", {}],
+    ["/assets/app-12345678.JS", {}],
+    [`${ASSET}/`, {}],
+    [`${ASSET}%23x`, {}],
+    ["/assets/x.js/extra", { method: "HEAD" }],
+    ["/ASSETS/app-12345678.js", {}],
+    ["/api/v1/assets/app-12345678.js", {}],
+    ["/report-preview/assets/app-12345678.js", {}],
+    ["/brand/logo-12345678.svg", {}],
+    ["/report-frame", {}],
+    [
+      ASSET,
+      {
+        method: "PUT",
+        body: "{}",
+        headers: {
+          "content-type": "application/json",
+          origin: auth.baseUrl.origin,
+        },
+      },
+    ],
+    [
+      ASSET,
+      {
+        method: "POST",
+        body: "{}",
+        headers: {
+          "content-type": "application/json",
+          origin: auth.baseUrl.origin,
+        },
+      },
+    ],
+  ];
+  for (const [index, [path, init]] of lookAlikes.entries()) {
+    const address = `198.51.100.${String(index + 100)}`;
+    expect((await send(ASSET, {}, address, app)).status, path).toBe(200);
+    await limited(await send(ASSET, {}, address, app));
+    expect((await send(path, init, address, app)).status, path).not.toBe(429);
+    for (let count = 1; count < ANONYMOUS_LIMITS.requests; count++)
+      expect((await send("/", {}, address, app)).status, path).toBe(200);
+    await limited(await send("/", {}, address, app));
+  }
+});
+it("charges an asset request that carries no session cookie, whatever other cookie it sends", async () => {
+  // Only the session cookie lets the asset route check its own session; an
+  // unrelated cookie must not take the request out of the asset allowance.
+  const app = start({ ...ANONYMOUS_LIMITS, assets: 1 });
+  const headers = { cookie: "x=1" };
+  expect((await send(ASSET, { headers }, "203.0.113.34", app)).status).toBe(
+    200,
+  );
+  await limited(await send(ASSET, { headers }, "203.0.113.34", app));
+  const head = await send(
+    ASSET,
+    { method: "HEAD", headers },
+    "203.0.113.34",
+    app,
+  );
+  expect(head.status).toBe(429);
+  expect(Number(head.headers.get("retry-after"))).toBeGreaterThan(0);
+  expect((await send(ASSET, { headers }, "203.0.113.35", app)).status).toBe(
+    200,
+  );
+});
+it("keeps a signed-in person's assets outside both anonymous allowances", async () => {
+  const app = start({ ...ANONYMOUS_LIMITS, assets: 1 });
+  const { cookie } = await signIn();
+  expect((await send(ASSET, {}, "203.0.113.33", app)).status).toBe(200);
+  await limited(await send(ASSET, {}, "203.0.113.33", app));
+  for (let index = 0; index < ANONYMOUS_LIMITS.requests; index++)
+    await send("/", {}, "203.0.113.33", app);
+  await limited(await send("/", {}, "203.0.113.33", app));
+  for (let index = 0; index < 3; index++)
+    expect(
+      (await send(ASSET, { headers: { cookie } }, "203.0.113.33", app)).status,
+    ).toBe(200);
+  expect(
+    (await send("/api/v1/me", { headers: { cookie } }, "203.0.113.33", app))
+      .status,
+  ).toBe(200);
+});
 it("searches without an outbound request or a spend row", async () => {
   expect(() =>
     loadConfig({

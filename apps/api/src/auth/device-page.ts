@@ -155,7 +155,7 @@ export function deviceAnsweredPage(
   return decision === "approve"
     ? done(
         "The command line is signed in",
-        "Go back to your terminal: mb carries on there. The connection now shows under Settings, Connections. You can close this tab.",
+        "Go back to your terminal: mb carries on there. The connection now shows under Settings, My connected apps. You can close this tab.",
       )
     : done(
         "You denied the sign-in",

@@ -14,7 +14,7 @@ Include:
 - the steps to reproduce it, and what an attacker gains
 - whether you plan to publish, and when
 
-Test against your own local stack (`mb dev up`) with sample data. Never test against a deployment you do not run.
+Test against your own local stack with sample data: `uv run mb dev up` in a clone of this repository starts it, as the [README](README.md#run-it-from-a-clone) shows. Never test against a deployment you do not run.
 
 ## What happens next
 
@@ -39,7 +39,7 @@ The core, which is this repository and what it releases:
 - the stack definition: `stack/compose.yml`, the Postgres roles and the container hardening
 - the published images `ghcr.io/enum-studio/metrics-book-api` and `ghcr.io/enum-studio/metrics-book-jobs`, and the `metrics-book` package on PyPI
 
-[docs/security/threat_model.md](docs/security/threat_model.md) lists who attacks the stack and what each control is for.
+[docs/security/threat_model.md](docs/security/threat_model.md) lists who attacks the stack and what each control is for. The [security model](https://metricsbook.io/docs/concepts/security/) in the docs explains how data and access are kept.
 
 ## What is not in scope
 

@@ -23,6 +23,9 @@ const STATE = "../../.metrics_book/state";
 mkdirSync(STATE, { recursive: true });
 // Nested Vitest invocations must not tear down their parent's databases.
 process.env.MB_API_RUN_ID = randomUUID().replaceAll("-", "");
+// The run's containers carry this process as their owner: mb dev clean
+// removes a running one only once the process that would remove it is gone.
+process.env.MB_API_RUN_OWNER = String(process.pid);
 // The scheduler sets --maxWorkers. Each worker gets its own database and its
 // own Cerbos replica, so the test stack scales with this number.
 const { values } = parseArgs({
@@ -54,6 +57,12 @@ const SERIAL = [
   // November, 8 workers); alone they pass.
   "src/rest/query-memory_security_test.ts",
   "src/http/anonymous-limits_security_test.ts",
+  // 369 concurrent decisions through one authorizer queue behind its eight
+  // Cerbos slots, and the last of them must start within the queue's 10 s
+  // wait. Beside seven other files the Cerbos replicas slowed enough that
+  // they did not, on every full run on a 12-CPU test host (2 December, 8
+  // workers); alone the file passes in about 50 s there.
+  "src/services/visibility_security_test.ts",
   // These probes remove cluster roles, which cannot have clone dependencies.
   "src/db/sync-{roles,schema}_security_test.ts",
   // This probe asserts dependencies in its own isolateDatabase, which a

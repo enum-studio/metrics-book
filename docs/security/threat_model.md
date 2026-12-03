@@ -412,10 +412,22 @@ file and grants no read or write operation.
   replaces it, but that person's pages never read it. Sign-out and the start
   or end of a view remove the entry. A badge or
   block naming a dataset the person may not describe is left out, and a
-  section it empties. The public demo's anonymous caller reaches both routes
+  section it empties. The home's key numbers (shell.yml `home.metrics`) are
+  filtered by the same describe decision as the catalog tree, so the shell
+  names no metric of a hidden dataset. Each home tile with a number makes
+  one read through the values route, the anonymous visitor's included, and
+  is decided and audited there like any values read; the browser paces
+  them two at a time and retries a 429 after its `Retry-After`, at most
+  three times. The public demo's anonymous caller reaches both routes
   and sees `everyone` pages and pages whose audience lists a role in the
   project's `access/anonymous.yml`, as with reports. Test:
   `pages_security_test.ts`.
+- `POST /api/v1/pages/{path}/read` (page read, 2 December 2026) checks its own
+  credential before validation, decides the page as `GET /pages/{path}` does
+  and runs each planned query through the query service. The public demo's
+  anonymous caller reaches it through `isPageReadRequest` on the door list
+  (`apps/api/src/access/anonymous.ts`). "The page read, 2 December 2026"
+  below holds the rest. Test: `page-read_security_test.ts`.
 - `GET /api/v1/metrics/{name}/values`, including CSV, SVG and PNG, checks
   its own API-resource token, API key or browser session before validation.
   An MCP-audience token gets 401; a removed person's session gets 403.
@@ -496,7 +508,8 @@ file and grants no read or write operation.
   takes one demo query token per read; once the allowance refuses, the
   answer stops reading and the rest read null instead of a 429. The
   template's book overview reads its guide and area headlines, which span
-  at most 8 datasets: 16 tokens of the default 60 a minute. `get_page`'s
+  at most 8 datasets: 16 tokens of the default 180 a minute
+  (`ANONYMOUS_LIMITS.queries`). `get_page`'s
   book and area Markdown shows the same values.
   Tests: `book.test.ts` and `metric-explain_security_test.ts`.
 - A metric's formula and AQL are withheld together, as `null` with
@@ -719,13 +732,21 @@ file and grants no read or write operation.
   than one such key and says to start again from an empty one (`db:test:down`,
   `mb dev reset`); it retires nothing. Key rotation, when added, replaces that
   index (the plan owed in `docs/decisions/auth.md`). Queries are limited per
-  principal in the service layer (`query_rate`). One goals read takes one
-  token, not one per query: `prepayRead` in `services/query.ts` takes it and
-  returns a receipt that `queryDataset` honours only for the principal it was
-  minted for, kept in a module-private WeakMap, so a forged receipt pays its
-  own token. Only `services/goals.ts` imports it; no route or MCP tool does, and
-  `goals_security_test.ts` fails if another file mentions it. Every query of the
-  read still gets its Cerbos decision, row rules, masking and `audit_event`.
+  principal in the service layer (`query_rate`). A goals read and a page
+  read pay by batch, not by query: `openPrepaidRead` in `services/query.ts`
+  takes the opening token and returns a receipt that `queryDataset` honours
+  only for the principal it was minted for, kept in a module-private WeakMap,
+  so a forged receipt pays its own token; `payPrepaidBatch` draws one more
+  token for each batch after the first. Two services import them, each under
+  its own cap on queries: `services/goals.ts`, at most 120 queries a read
+  (`MAX_GOAL_QUERIES`), a batch per dataset and date, and
+  `services/page-read.ts`, at most 40 (`MAX_PAGE_QUERIES`), a batch per
+  dataset. So a signed-in principal pays one limiter token for each distinct
+  dataset a page read queries. An anonymous caller's limiter tokens are taken
+  by admission instead. No route or MCP tool imports them, and
+  `goals_security_test.ts` fails if any other file mentions them. Every query
+  of either read still gets its Cerbos decision, row rules, masking and
+  `audit_event`.
 - People: sign-in through Google, Microsoft or a generic OIDC provider; a
   person without a current database grant is refused at the
   callback, before an account exists. The dev sign-in exists only when
@@ -2884,6 +2905,174 @@ from runtime resolution to the merge.
 - **The tool writes what the check asks.** `mb tags apply <tag> <column>
   --downstream` and `--upstream` write the tag along the lineage, all or none,
   and list what they cannot trace under `needs_review` instead of writing it.
+
+#### Kept answers, 2 December 2026
+
+Spec: `docs/specs/2026-12-02-compile-each-query-once.md`, "Kept answers".
+The api keeps a query's answer as anfra sent it, before masking
+(`apps/api/src/services/query-answers.ts`), so a repeated query skips anfra.
+This is the first store of warehouse rows in the api's memory.
+- **What is kept.** The SQL anfra ran, its column header and its rows,
+  unmasked. The key is the compiled SQL's key (dataset, AQL, the input with
+  the row rules' filters joined, the served semantic source digest, the runs
+  in force, the UTC day) and the row limit and byte cap the answer was read
+  under. Each entry also names the mask set of the reader whose run filled
+  it: the tags decided clear and masked, and the tag catalog's digest.
+- **Every request is decided, audited and proved.** Cerbos decides the query
+  and `audit_event` records it before the cache is read (rule 5). The
+  row-plan and masking proofs run on the kept SQL for this reader, and the
+  masking is decided on the kept header, as on a run.
+- **Only the same mask set is served.** A kept answer serves a reader only
+  when the mask set its own decisions produced equals the entry's.
+  Otherwise anfra runs the query, and its answer replaces the entry. Rows
+  are still masked for each reader on the way out, so a fault in the mask
+  set comparison would still mask the rows the reader's own decisions mask.
+- **A publish invalidates every entry.** The runs in force are in the key,
+  so a publish or rollback changes it, and while a switch is pending nothing
+  is kept. Each answer still reads the runs in force again after its header
+  and before it is stored, as a run does.
+- **What may be kept.** Only a run's answer, after its streamed SQL was
+  proved and, for a governed query, equalled the SQL proved before it ran;
+  and only one under an eighth of the budget, whole.
+- **Bounds.** Per api process, in memory only, never on disk: 500 entries,
+  32 MiB charged at eight bytes a character of the rows' JSON, and an hour
+  from the run. No row is logged. The api's heap is the exposure: a process
+  dump or a heap read is now a read of recent answers' rows, unmasked, as it
+  already was of answers in flight.
+- **No digest, nothing kept.** Without the served semantic source digest, a
+  definition change could not change the key, so no answer is kept.
+- **Accepted: a hit is faster.** As for the compiled SQL below, a caller can
+  tell from the time whether a query with the same input ran within the
+  hour. That is activity, never data. The body tells nothing more: a replay
+  returns the run's own `timings`.
+- **Kept rows sit beside answers in flight.** The cache's 32 MiB and each
+  run's recording (at most an eighth of it) are not counted in the answer
+  bytes held for answers in flight; together they stay within the api's
+  memory limit, which the memory probe measures.
+
+#### One compile for a governed query, 2 December 2026
+
+Spec: `docs/specs/2026-12-02-compile-each-query-once.md`. A query with row
+rules or policy tags is proved on its compiled SQL before anfra runs it, and
+anfra compiles it again to run it. The api keeps the first compile's SQL
+(`apps/api/src/services/compiled-sql.ts`), so a repeated query costs anfra one
+compile instead of two.
+- **What is kept.** SQL only: never a decision, a mask or a row. The key is a
+  SHA-256 of the dataset, the AQL, the input with the row rules' filters
+  joined, the served semantic source digest, the runs in force and the UTC
+  day. It holds no principal: two readers with the same rule values send the
+  same input and get the same SQL.
+- **Every request proves it.** The row-plan check and the masking plan check
+  run on the kept SQL before anfra runs anything, for each request, as on a
+  fresh compile. A reader whose proof refuses a kept plan is refused before
+  anfra runs it, whoever's run kept it.
+- **What may be kept.** SQL is kept only after a run that proved it and
+  whose streamed `compiled` SQL equalled it. A plan a proof refused on its
+  first compile is never kept.
+- **anfra runs the kept SQL.** On a hit, the streamed `compiled` SQL must
+  equal the kept SQL, or the answer is refused with 503
+  `compiled_plan_changed`, no row is kept and the kept SQL is dropped. anfra
+  starts the run as it announces the SQL, so such a mismatch costs one run on
+  the warehouse before the stream's own proof refuses or admits its rows.
+- **A fresh compile is as before.** When anfra compiles the run differently
+  from a fresh compile (a deploy or UTC midnight between the two calls, or a
+  shape anfra compiles differently each time), the streamed SQL is proved
+  before any row is kept, as before this change, and nothing is kept.
+- **Bounds.** Per api process, in memory: 1,000 entries, 16 MiB and 10
+  minutes each at most. A caller who may query can fill it with distinct
+  queries, no faster than their rate limit and admission lanes let them run
+  queries, and the oldest entries go first.
+- **Accepted: a hit is faster.** A hit skips about 135 ms of compile, so a
+  caller who may query a governed dataset can tell from the time whether the
+  same dataset, AQL and input ran in the last 10 minutes. The input holds the
+  row rules' filters, so a caller without row rules can probe whether a
+  reader with given rule values asked a given query. That is activity, never
+  data, as with the embeddings cache (B6); it stops being acceptable if a
+  query's text or input itself becomes secret.
+
+#### The page read, 2 December 2026
+
+Spec: `docs/specs/2026-12-02-page-query-planner.md`. `POST
+/api/v1/pages/{path}/read` reads a page's data in one request: the api turns
+its blocks into queries, merges the numbers one query can answer, and streams
+one NDJSON line per block part as each query lands, top of the page first.
+Code: `apps/api/src/services/page-read.ts`, `page-asks.ts`, `page-plan.ts` and
+the route in `apps/api/src/rest/pages.ts`.
+- **A new door for the demo.** The route is a POST an anonymous visitor may
+  reach (`isPageReadRequest` in `anonymousMayReach`). Admission counts it as a
+  query request: it takes the address's query token, passes the capacity
+  check and reads its body under the body readers' caps, as `POST /query`
+  does. It reads; it changes no definition, access or curation (rule 6).
+- **Every query is an ordinary query.** The page is decided as reading it
+  is, then each planned query goes through `queryDataset` with the read's
+  request id: its own Cerbos decision, its own `audit_event` pair and a
+  `link_query` row tying it to the read, the row-plan proof and the masking
+  plan check on its compiled SQL, the per-reader masking of its answer, and
+  whatever the query service keeps for any query (the kept compile of a
+  governed query, the stored result). A part refused by its query carries
+  that refusal; the rest of the page still reads.
+- **AQL comes from page definitions only.** The body holds the page's filter
+  values, an entity value and `plan`. Filters the page does not declare are
+  ignored; period and comparison come from fixed lists and become computed
+  dates. Dimension filter values and the entity value reach the query only as
+  structured `input` filters, never as AQL text, the same input a block's own
+  `POST /query` sends. The AQL is built by the builders the browser uses
+  (`packages/charts/src/page-queries.ts`) from the page's blocks and the
+  catalog's dates.
+- **Row-ruled datasets keep plain selects.** On a dataset with row rules,
+  asks merge only when they share one date range, and the merged query is a
+  plain filtered select with no filtered measures, which the row-plan proof
+  accepts as before. The planner never emits a filtered measure there.
+- **Bounds.** A read runs at most 40 queries and refuses a page that needs
+  more with `page.too_many_queries` before any query runs. It pays rate-limit
+  tokens by batch (`openPrepaidRead`): the opening token pays the first
+  dataset and each further dataset draws one more, as a goals read does.
+  `"plan": true` runs nothing and draws no limiter token for a signed-in
+  caller. An anonymous caller's plan is still a page read to admission: it
+  takes the address's query token like any other read of the route.
+- **Admission is held for the stream's life.** An anonymous read's queries run
+  on its admission lanes (`anonymousLanes`), one query a lane under the
+  one-query rule. The request's own slot stays held after the handler returns,
+  until the stream ends: after the done line, on a client abort or on a
+  failure, and it comes back exactly once (`holdAnonymousAdmission`). A client
+  that leaves aborts the running queries, so the slot returns when they
+  settle. The stream applies the query send rule to the client's reading:
+  after the 5-second grace a client must take 256 KiB a second of what waits
+  for it, or the read aborts. Time spent waiting for queries does not count,
+  so a slow query cannot be mistaken for a slow reader. The plan and every
+  refusal are ordinary JSON answers and keep the default query send rule.
+- **An anonymous read ends within 15 seconds.** Its whole run, refused parts
+  and queries included, has one deadline (`ANONYMOUS_PAGE_DEADLINE_MS`, the
+  page export's too). When it passes, the running queries stop, and once they
+  settle the read ends with one `demo_busy` line and no done line, and its
+  admission comes back. A signed-in read has no such deadline: each of its
+  queries keeps the engine's own.
+- **A failure after the stream starts is logged.** No error answer can follow
+  the 200, so the route logs it, with the request id, the error's kind, its
+  `code` when it is a refusal and its stack frames for an unexpected one,
+  then cuts the body short. It logs neither the error's message, which could
+  quote a value, nor any line. A client that left or read too slowly is
+  logged at info.
+- **The byte cap is on the stream.** An anonymous read sends at most 1 MiB
+  (`ANONYMOUS_ANSWER_BYTES`), its last line included. When the next line
+  would pass it, the read stops the remaining queries and ends with one
+  `demo_result_too_large` line and no done line.
+- **Accepted: the plan shows the page's queries.** `"plan": true` and
+  `mb pages plan` show each planned query's dataset, priority, the blocks it
+  serves and its AQL. That is the page's datasets, metrics, date fields and
+  AQL shapes, which the same caller already reads: the page's blocks through
+  `GET /pages/{path}`, the metrics and datasets through the catalog routes,
+  and the same AQL a block's own query sends from the browser. The plan is
+  decided and audited as the read is, so a caller who may not open the page
+  gets its refusal instead. The plan's shape also shows whether a dataset
+  carries row rules: there, asks merge only when they share a date range, so
+  a page's scalars for different periods stay separate queries. That tells a
+  reader that a dataset has a rule, the same for every reader, and nothing of
+  what it keeps: the plan holds no row values and no attribute values. Which
+  datasets carry row rules is set in the project's dataset catalog in git, a
+  definition rather than a secret, so it is accepted. It
+  would stop being acceptable if a page could hold a query its readers may
+  not otherwise see, or if the plan carried a row rule's values.
 
 #### Column policy tags on the query path, 28 November 2026
 
@@ -6602,7 +6791,23 @@ No flood is run through Cloudflare. Agents hold no deployment write credential.
 
 The public sample demo protects server capacity, while Cerbos and the audit
 still decide and record data access. Anonymous requests allow 120 per minute
-per address, queries 180, CSVs five; IPv6 shares a /64. Each `/api/v1/query`
+per address, queries 180, CSVs five; IPv6 shares a /64. The SPA's hashed build
+files take from their own allowance instead, `ANONYMOUS_LIMITS.assets`, 1,200
+per minute per address: a cold visit to a rich page loads 108 of them, which
+spent the whole request allowance and refused the page's own `/report-frame`
+with 429. 1,200 is ten cold visits. A flood of asset requests is still capped
+per address and answers 429 `demo_rate_limited` past it; a request whose only
+cookies are not the session cookie is charged like any anonymous one, and only
+a request carrying the session cookie leaves admission to the asset route's own
+session check, and a session cookie that does not verify is answered 401
+without the file. Only a GET or HEAD of `/assets/<name>` takes from it, where the
+name is one plain segment with a content hash and a type the build writes, and
+holds no `..` (`isAssetRequest` in `spa/spa.ts`). Hono decodes the path with
+`decodeURI`, which keeps reserved escapes such as `%2F` and `%23` encoded, and
+`%` is not a plain character, so neither is ever an asset. A look-alike such as
+`/assets/..app-12345678.js`, `/assets/x.js/extra` or `/api/v1/assets/...`,
+screens, `/report-frame`, `/brand/*` and the API take from the request
+allowance. Each `/api/v1/query`
 call is also a request, so the request allowance (120) binds it first; MCP
 batches and goals reads run many queries in one request and can reach 180.
 Four data reads run at once, with 20 waiting for at most two seconds before
@@ -6649,8 +6854,8 @@ admission, so it frees its slot after its current query. Another request
 from that address arriving meanwhile waits as at its share. Each lane keeps
 the one-query rule, every query takes its token, and the query the
 admission paid for is shared by all lanes. An anonymous read outside
-admission runs one query at a time, and the goals service is the only caller
-of `anonymousLanes`. MCP `get_goals` uses the same service and so uses lanes
+admission runs one query at a time, and the goals and page read services are
+the only callers of `anonymousLanes`. MCP `get_goals` uses the same service and so uses lanes
 too: its first lane is the request's own context, so concurrent items of an
 anonymous MCP batch still share that context's fanout refusal, and its extra
 lanes stay under the address cap. The cases live in

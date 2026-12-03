@@ -722,6 +722,16 @@ site-search button[data-close-modal] {
   nav[aria-label="Footer"] a {
     justify-content: center;
   }
+  /* Shown once the repository is public: its icon in the phone drawer and
+     each page's edit link. */
+  .social-icons a,
+  footer .meta a {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: var(--tap);
+    min-height: var(--tap);
+  }
   .sl-banner a {
     display: inline-flex;
     align-items: center;

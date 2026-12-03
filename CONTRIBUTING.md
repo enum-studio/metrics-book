@@ -42,7 +42,7 @@ Install the pre-commit hook with `pnpm exec lefthook install`. It runs `mb fmt -
 
 ### Test tiers
 
-Run the smallest tier that catches your change. Maintainers run tier 3 before a merge to main. [Test architecture, D9](docs/specs/2026-11-17-test-architecture.md#d9-agents-run-the-light-set-the-full-suite-runs-once-at-the-merge-to-main-martin-19-november-2026) says who runs which tier and why. The times below are targets.
+Run the light set on your laptop: the smallest tier that catches your change. The full suite, tier 3, runs once on a test VM before a merge to main, and maintainers run it. [Test architecture, D9](docs/specs/2026-11-17-test-architecture.md#d9-agents-run-the-light-set-the-full-suite-runs-once-at-the-merge-to-main-martin-19-november-2026) says who runs which tier and why. The times below are targets.
 
 | Tier | Time | Runs |
 |---|---|---|
@@ -60,7 +60,7 @@ The agent reads the root `AGENTS.md` and each area's `AGENTS.md` before starting
 
 ## The pull request
 
-Write each commit subject as an instruction that names the change: "Exclude test orders from net sales". Open a pull request from [the template](.github/pull_request_template.md). It asks for what changed in business words, the layers touched, the checks you ran and their result, `expected_changes`, and whether a security review was done.
+Make one branch per change, cut from `main`, and open one pull request for it. Write each commit subject as an instruction that names the change: "Exclude test orders from net sales". Open a pull request from [the template](.github/pull_request_template.md). It asks for what changed in business words, the layers touched, the checks you ran and their result, `expected_changes`, and whether a security review was done.
 
 All checks must be green, including the sign-off gate, and one maintainer must approve. [CODEOWNERS](.github/CODEOWNERS) paths need the review of the maintainer it names, Martin Brummerstedt. Agents propose; people merge.
 

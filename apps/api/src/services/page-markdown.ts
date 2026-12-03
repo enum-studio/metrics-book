@@ -7,6 +7,7 @@ import {
 } from "@metrics-book/charts/page-filters";
 import {
   ANONYMOUS_ANSWER_BYTES,
+  ANONYMOUS_PAGE_DEADLINE_MS,
   demoRefusal,
   demoResultTooLarge,
 } from "../http/anonymous-refusals.js";
@@ -217,7 +218,6 @@ const refs = (value: unknown): { dataset: string; metric: string }[] => {
     : Object.values(entry).flatMap(refs);
 };
 
-const ANONYMOUS_EXPORT_DEADLINE_MS = 15_000;
 const ANONYMOUS_EXPORT_WORK = 256;
 
 /** The page's readers all keep the caller's principal, including record and alert reads. */
@@ -232,7 +232,7 @@ export function createPageMarkdown(deps: Deps) {
     const anonymous = principal.kind === "anonymous";
     const deadline = anonymous
       ? AbortSignal.any([
-          AbortSignal.timeout(ANONYMOUS_EXPORT_DEADLINE_MS),
+          AbortSignal.timeout(ANONYMOUS_PAGE_DEADLINE_MS),
           ...(context?.responseSignal ? [context.responseSignal] : []),
         ])
       : undefined;

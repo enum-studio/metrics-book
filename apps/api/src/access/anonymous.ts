@@ -52,10 +52,16 @@ export function isPageExportRequest(method: string, path: string): boolean {
   return method === "POST" && /^\/api\/v1\/pages\/.+\/export$/u.test(path);
 }
 
+/** A page's data read (POST /api/v1/pages/{path}/read): its queries, decided by Cerbos each. */
+export function isPageReadRequest(method: string, path: string): boolean {
+  return method === "POST" && /^\/api\/v1\/pages\/.+\/read$/u.test(path);
+}
+
 export function anonymousMayReach(method: string, path: string): boolean {
   if (path === "/api/mcp") return ["GET", "POST", "DELETE"].includes(method);
   if (path === "/api/v1/query") return method === "POST";
   if (isPageExportRequest(method, path)) return true;
+  if (isPageReadRequest(method, path)) return true;
   return (
     ["GET", "HEAD"].includes(method) &&
     READ_PATHS.some((pattern) => pattern.test(path))

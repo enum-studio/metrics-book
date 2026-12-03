@@ -1,0 +1,40 @@
+# Compiled from apps/docs/src/content/docs/use/goals.md by apps/cli/scripts/sync_assets.py: edit the
+# source and run that script, never this file.
+page: Follow your goals
+subtitle: Where each goal stands against its target to date, and what must not break on the way.
+kind: guide
+audience: everyone
+filters: []
+sections:
+- title: Goals shows where each goal stands today
+  blocks:
+  - prose:
+      text: |
+        [Goals](/goals) compares each goal with its target to date, not with the full-year number. So a goal that is on pace reads on track in March. The line at the top counts the goals on track, at risk and off track.
+- title: Pick a plan and a period
+  blocks:
+  - prose:
+      text: |
+        - **Plan** picks the company's goals or a team's.
+        - **Period** reads This month, This quarter or This year.
+        - **View** switches between the list and a map of how the goals connect, on a wide screen.
+- title: Read a goal's row from left to right
+  blocks:
+  - prose:
+      text: |
+        | Column | What it says |
+        |---|---|
+        | So far | the number to date |
+        | Target to date | the budget, the level or last year to date |
+        | Progress | so far against the target to date |
+        | Landing | where it ends at this pace |
+        | Status | On track, At risk or Off track |
+
+        A level goal reads "At least" or "At most" a number.
+- title: Guardrails say what must not break
+  blocks:
+  - prose:
+      text: |
+        Below the tree, Guardrails lists the numbers that must hold while the goals move, such as a rate that must not climb.
+
+        > **A goal you cannot read** says "Not available to you", and the page counts the goals left out. Ask the owner of its metric for access.

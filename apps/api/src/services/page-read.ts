@@ -1,0 +1,511 @@
+import { z } from "zod";
+import { pageFilters } from "@metrics-book/charts/page-filters";
+import { figureRanges } from "@metrics-book/charts/page-queries";
+import type { Principal } from "../access/principal.js";
+import { anonymousLanes } from "../http/anonymous-limits.js";
+import {
+  ANONYMOUS_ANSWER_BYTES,
+  ANONYMOUS_PAGE_DEADLINE_MS,
+  demoRefusal,
+  demoResultTooLarge,
+} from "../http/anonymous-refusals.js";
+import { ANFRA_QUERIES_IN_FLIGHT } from "../semantic/engine.js";
+import type { QueryTimings } from "../semantic/types.js";
+import type { TableSchema } from "@metrics-book/charts/page-queries";
+import type { PageMetricDescriptor } from "./catalog-shapes.js";
+import type { CatalogTreeWithDates } from "./catalog-tree.js";
+import { descriptorMetricNames } from "./page-metric-names.js";
+import {
+  pageAsks,
+  type ListedMetric,
+  type MetricRef,
+  type PageLookups,
+  type RefusedPart,
+} from "./page-asks.js";
+import { partAnswer, planPage, type PlannedQuery } from "./page-plan.js";
+import type { PageAnswer } from "./pages.js";
+import {
+  openPrepaidRead,
+  payPrepaidBatch,
+  type DatasetCatalog,
+  type PrepaidRead,
+  type QueryAnswer,
+  type QueryService,
+} from "./query.js";
+import type { RateLimiter } from "./rate-limit.js";
+import { ServiceError } from "./service-error.js";
+
+// POST /api/v1/pages/{path}/read (docs/specs/2026-12-02-page-query-planner.md,
+// D1, D3, D4 and D7): one read per page. The page is decided as reading it is,
+// its blocks become asks, the planner merges them, and each planned query runs
+// through queryDataset, so Cerbos decides it, the audit records it linked to
+// this read, and it is masked for each reader like every other query.
+
+export const pageReadInput = z.strictObject({
+  /** The page's filter bar, as the page's address holds it. */
+  filters: z
+    .record(
+      z.string().max(1024),
+      z.union([z.string().max(8192), z.array(z.string().max(8192)).max(100)]),
+    )
+    .optional(),
+  /** The entity an entity page is for; its address's value without it. */
+  parameter: z.string().min(1).max(1024).optional(),
+  /** Answer the plan, run nothing. */
+  plan: z.boolean().default(false),
+});
+export type PageReadInput = z.input<typeof pageReadInput>;
+
+const planPart = z.object({
+  block: z.string(),
+  part: z.string(),
+  priority: z.number().int(),
+});
+const refusal = z.object({
+  status: z.number().int(),
+  code: z.string(),
+  message: z.string(),
+  field: z.string().optional(),
+  value: z.union([z.string(), z.number(), z.boolean()]).optional(),
+  rule: z.string().optional(),
+  suggestion: z.string().optional(),
+});
+export const pagePlanAnswer = z.object({
+  /** The queries the read runs, top of the page first. */
+  queries: z.array(
+    z.object({
+      dataset: z.string(),
+      aql: z.string(),
+      priority: z.number().int(),
+      parts: z.array(planPart),
+    }),
+  ),
+  /** The parts refused before any query, such as a metric the reader may not see. */
+  refused: z.array(planPart.extend({ error: refusal })),
+});
+export type PagePlanAnswer = z.infer<typeof pagePlanAnswer>;
+
+/** One NDJSON line of a read. */
+export type PageReadLine =
+  | { block: string; part: string; answer: QueryAnswer }
+  | { block: string; part: string; error: z.infer<typeof refusal> }
+  /**
+   * The read stopped here: an anonymous read's next line would pass its
+   * bytes, or its deadline ended.
+   */
+  | { error: z.infer<typeof refusal> }
+  | {
+      done: true;
+      queries: number;
+      timings: {
+        query: number;
+        dataset: string;
+        priority: number;
+        timings: QueryTimings;
+      }[];
+    };
+
+/** A line about one block's part: its answer or its refusal. */
+export type PagePartLine = Extract<PageReadLine, { block: string }>;
+
+/** The line an anonymous read stops with once its next line would pass its bytes. */
+const stopLine = (bytes: number): PageReadLine => ({
+  error: refusalOf(demoResultTooLarge(bytes)),
+});
+
+/** The line an anonymous read stops with once its deadline ends. */
+const deadlineLine = (ms: number): PageReadLine => ({
+  error: refusalOf(
+    demoRefusal(
+      "demo_busy",
+      ms,
+      `An anonymous page read ends within ${String(ms)} ms.`,
+    ),
+  ),
+});
+
+/** A refusal as a part's line carries it: its status, code and why. */
+export const refusalOf = (error: ServiceError): z.infer<typeof refusal> => ({
+  status: error.status,
+  code: error.code,
+  message: error.message,
+  ...(error.field !== null && { field: error.field }),
+  ...(error.value !== null && { value: error.value }),
+  ...(error.rule !== null && { rule: error.rule }),
+  ...(error.suggestion !== null && { suggestion: error.suggestion }),
+});
+
+/** What the read needs of the page and catalog services, each as the reader may see it. */
+export type PageReadCatalog = {
+  getMetric(
+    principal: Principal,
+    input: { name: string },
+  ): Promise<{
+    values?: { date: string | null } | null;
+    where_it_sits?: {
+      children: readonly { dataset?: string; metric: string }[];
+    } | null;
+  }>;
+  pageMetricDescriptors(
+    principal: Principal,
+    names: readonly string[],
+  ): Promise<Record<string, Pick<PageMetricDescriptor, "values">>>;
+  catalogTree(
+    principal: Principal,
+    input: { value_dates: true },
+  ): Promise<
+    Pick<CatalogTreeWithDates, "value_dates"> & {
+      datasets: readonly { name: string }[];
+      domains: readonly {
+        name: string | null;
+        metrics: readonly {
+          name: string;
+          dataset: string;
+          tier: string | null;
+          tags?: string[];
+        }[];
+      }[];
+    }
+  >;
+  getDataset(
+    principal: Principal,
+    input: { name: string },
+  ): Promise<TableSchema>;
+};
+
+type Deps = {
+  pages: {
+    getPage(
+      principal: Principal,
+      path: string,
+      requestId?: string,
+    ): Promise<
+      Pick<
+        PageAnswer,
+        "sections" | "filter_definitions" | "filters" | "parameter" | "areas"
+      >
+    >;
+  };
+  catalog: PageReadCatalog;
+  queries: Pick<QueryService, "queryDataset" | "weekStarts">;
+  datasets: Pick<DatasetCatalog, "rowRules">;
+  limiter: RateLimiter;
+  now?: () => Date;
+  /** The bytes an anonymous read may send, its stop line included. */
+  anonymousAnswerBytes?: number;
+  /** How long an anonymous read may run before it stops; tests shorten it. */
+  anonymousDeadlineMs?: number;
+};
+
+export function createPageRead(deps: Deps) {
+  /** Decides the page as reading it does, then plans its queries. */
+  async function prepare(
+    principal: Principal,
+    path: string,
+    raw: PageReadInput,
+    requestId: string,
+  ) {
+    const input = pageReadInput.parse(raw);
+    const page = await deps.pages.getPage(principal, path, requestId);
+    const today = (deps.now?.() ?? new Date()).toISOString().slice(0, 10);
+    const filters = pageFilters(
+      page.filter_definitions ?? [],
+      input.filters ?? {},
+      { today, weekStarts: deps.queries.weekStarts, shown: page.filters },
+    );
+    const entity = page.parameter;
+    const lookups = catalogLookups(principal, page.sections);
+    const { asks, refused } = await pageAsks(
+      {
+        sections: page.sections,
+        filters,
+        figures: figureRanges(filters, page.filters.length > 0, today),
+        parameter:
+          entity === null
+            ? null
+            : {
+                dimension: entity.dimension,
+                value: input.parameter ?? entity.value,
+              },
+        anonymous: principal.kind === "anonymous",
+        areas: page.areas,
+      },
+      lookups,
+    );
+    const planned = planPage(asks, {
+      ruled: (dataset) => (deps.datasets.rowRules?.(dataset) ?? []).length > 0,
+    });
+    return { input, asks, planned, refused };
+  }
+
+  /** The catalog reads the asks need, each as this principal may see it, each once. */
+  function catalogLookups(
+    principal: Principal,
+    sections: Parameters<typeof descriptorMetricNames>[0],
+  ): PageLookups {
+    let descriptors:
+      ReturnType<PageReadCatalog["pageMetricDescriptors"]> | undefined;
+    const metrics = new Map<string, ReturnType<PageReadCatalog["getMetric"]>>();
+    const metric = (ref: MetricRef) => {
+      const name = `${ref.dataset}.${ref.metric}`;
+      let answer = metrics.get(name);
+      if (answer === undefined) {
+        answer = deps.catalog.getMetric(principal, { name });
+        metrics.set(name, answer);
+      }
+      return answer;
+    };
+    let tree: ReturnType<PageReadCatalog["catalogTree"]> | undefined;
+    const catalogTree = () =>
+      (tree ??= deps.catalog.catalogTree(principal, { value_dates: true }));
+    return {
+      async date(ref) {
+        const name = `${ref.dataset}.${ref.metric}`;
+        // The page's own metrics in one catalog read, as the page's
+        // descriptors are built; any other metric reads its definition.
+        const names = descriptorMetricNames(sections);
+        if (names.includes(name)) {
+          descriptors ??= deps.catalog.pageMetricDescriptors(principal, names);
+          const descriptor = (await descriptors)[name];
+          if (descriptor !== undefined) return descriptor.values?.date ?? null;
+        }
+        if (tree !== undefined) {
+          const dates = (await tree).value_dates;
+          if (dates !== undefined && Object.hasOwn(dates, name))
+            return dates[name] ?? null;
+        }
+        return (await metric(ref)).values?.date ?? null;
+      },
+      async terms(ref) {
+        const answer = await metric(ref);
+        return (answer.where_it_sits?.children ?? []).map((child) => ({
+          dataset: child.dataset ?? ref.dataset,
+          metric: child.metric,
+        }));
+      },
+      async datasets() {
+        return (await catalogTree()).datasets.map((dataset) => dataset.name);
+      },
+      schema: (name) => deps.catalog.getDataset(principal, { name }),
+      async metrics() {
+        const answer = await catalogTree();
+        return answer.domains.flatMap(({ name, metrics: listed }) =>
+          listed.map((each): ListedMetric => ({
+            dataset: each.dataset,
+            metric: each.name,
+            area: (name ?? "").split(".").find(Boolean) ?? "",
+            tier: each.tier,
+            tags: each.tags ?? [],
+          })),
+        );
+      },
+    };
+  }
+
+  return {
+    /**
+     * Decides the page and plans its queries, so a refusal of the whole read
+     * answers before any line is sent. `plan` is the plan; `run` runs it top
+     * of the page first, hands each part's line to `emit` as its query lands,
+     * then the totals. A refused query refuses its parts; the rest still reads.
+     */
+    async start(
+      principal: Principal,
+      path: string,
+      raw: PageReadInput,
+      requestId: string,
+    ) {
+      const { input, asks, planned, refused } = await prepare(
+        principal,
+        path,
+        raw,
+        requestId,
+      );
+      const plan: PagePlanAnswer = {
+        queries: planned.map((query) => ({
+          dataset: query.dataset,
+          aql: query.aql,
+          priority: query.priority,
+          parts: query.parts.map(({ block, part, priority }) => ({
+            block,
+            part,
+            priority,
+          })),
+        })),
+        refused: refused.map(({ block, part, priority, error }) => ({
+          block,
+          part,
+          priority,
+          error: refusalOf(error),
+        })),
+      };
+      // The opening token pays the first dataset's batch; each further
+      // dataset draws one more, as a goals read does. A plan runs nothing.
+      const prepaid = input.plan
+        ? undefined
+        : await openPrepaidRead(deps.limiter, principal);
+      return {
+        plan,
+        /** The asks the plan answers, each with the query its block runs on its own. */
+        asks,
+        run: (
+          emit: (line: PageReadLine) => Promise<void> | void,
+          responseSignal?: AbortSignal,
+        ) => {
+          if (prepaid === undefined)
+            throw new Error("A plan-only read runs nothing");
+          return run(
+            principal,
+            planned,
+            refused,
+            requestId,
+            prepaid,
+            emit,
+            responseSignal,
+          );
+        },
+      };
+    },
+  };
+
+  async function run(
+    principal: Principal,
+    planned: readonly PlannedQuery[],
+    refused: readonly RefusedPart[],
+    requestId: string,
+    prepaid: PrepaidRead,
+    emit: (line: PageReadLine) => Promise<void> | void,
+    responseSignal?: AbortSignal,
+  ) {
+    const anonymous = principal.kind === "anonymous";
+    const cap = deps.anonymousAnswerBytes ?? ANONYMOUS_ANSWER_BYTES;
+    const deadlineMs = deps.anonymousDeadlineMs ?? ANONYMOUS_PAGE_DEADLINE_MS;
+    // Room for the line that stops the read, whatever stops it.
+    const stopBytes =
+      Math.max(
+        Buffer.byteLength(JSON.stringify(stopLine(Number.MAX_SAFE_INTEGER))),
+        Buffer.byteLength(JSON.stringify(deadlineLine(deadlineMs))),
+      ) + 1;
+    const sent = { bytes: 0, overflow: false, late: false };
+    // Stops the queries still running once the read stops.
+    const stopped = new AbortController();
+    const signal = responseSignal
+      ? AbortSignal.any([responseSignal, stopped.signal])
+      : stopped.signal;
+    // An anonymous read runs at most `deadlineMs`: then its queries stop
+    // and, once they settle, it ends with the deadline's line.
+    const deadline = anonymous
+      ? setTimeout(() => {
+          if (sent.overflow) return;
+          sent.overflow = true;
+          sent.late = true;
+          stopped.abort();
+        }, deadlineMs)
+      : undefined;
+    const send = async (line: PageReadLine) => {
+      if (sent.overflow) return;
+      if (anonymous) {
+        const bytes = Buffer.byteLength(JSON.stringify(line)) + 1;
+        if (sent.bytes + bytes + stopBytes > cap) {
+          sent.overflow = true;
+          stopped.abort();
+          await emit(stopLine(sent.bytes + bytes));
+          return;
+        }
+        sent.bytes += bytes;
+      }
+      await emit(line);
+    };
+    const timings: Extract<PageReadLine, { done: true }>["timings"] = [];
+    const run = (query: PlannedQuery, index: number) => async () => {
+      if (sent.overflow) return;
+      signal.throwIfAborted();
+      try {
+        await payPrepaidBatch(prepaid, principal, query.dataset);
+        // Each answer's lease ends once its parts are sent.
+        const child = new AbortController();
+        try {
+          const answer = await deps.queries.queryDataset(
+            principal,
+            {
+              dataset: query.dataset,
+              aql: query.aql,
+              input: query.input,
+              ...(query.limit !== undefined && { limit: query.limit }),
+              ...(query.page_size !== undefined && {
+                page_size: query.page_size,
+              }),
+            },
+            {
+              requestId,
+              responseSignal: AbortSignal.any([child.signal, signal]),
+              prepaid,
+            },
+          );
+          timings.push({
+            query: index,
+            dataset: query.dataset,
+            priority: query.priority,
+            timings: answer.timings,
+          });
+          for (const part of query.parts)
+            await send({
+              block: part.block,
+              part: part.part,
+              answer: partAnswer(answer, part),
+            });
+        } finally {
+          child.abort();
+        }
+      } catch (error) {
+        // A query the stop cut short has nothing left to send.
+        if (stopped.signal.aborted) return;
+        if (!(error instanceof ServiceError)) throw error;
+        for (const part of query.parts)
+          await send({
+            block: part.block,
+            part: part.part,
+            error: refusalOf(error),
+          });
+      }
+    };
+    try {
+      for (const { block, part, error } of refused)
+        await send({ block, part, error: refusalOf(error) });
+      const work = planned.map(run);
+      if (anonymous) await anonymousLanes(principal, work);
+      else await inPool(work, ANFRA_QUERIES_IN_FLIGHT + 1);
+    } finally {
+      clearTimeout(deadline);
+    }
+    if (sent.late) await emit(deadlineLine(deadlineMs));
+    if (sent.overflow) return;
+    timings.sort((left, right) => left.query - right.query);
+    await send({ done: true, queries: planned.length, timings });
+  }
+}
+export type PageRead = ReturnType<typeof createPageRead>;
+
+/**
+ * Runs work in its order on `size` lanes: each lane takes the next item as
+ * its last one settles. Every item settles before the pool answers or fails.
+ */
+async function inPool(work: readonly (() => Promise<void>)[], size: number) {
+  let next = 0;
+  const errors: unknown[] = [];
+  const lane = async () => {
+    while (next < work.length) {
+      const item = work.at(next++);
+      if (item === undefined) return;
+      try {
+        await item();
+      } catch (error) {
+        errors.push(error);
+      }
+    }
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(size, work.length) }, () => lane()),
+  );
+  if (errors.length > 0) throw errors[0];
+}

@@ -57,6 +57,12 @@ layout: a page head on every page, the front page's ways in, token code
 colours, and no edit link while the repository is private. The content cache
 in `node_modules/.astro` misses a change to `ec.config.mjs`; remove it once.
 
+`astro:content` is declared in `.astro/types.d.ts`, which Astro generates and
+git ignores. On a fresh checkout, run `pnpm --dir apps/docs exec astro sync`
+before `tsc` or ESLint reads the docs. `mb check` runs it as the check
+`astro_sync apps/docs` (and `astro_sync apps/site`), and tsc and eslint wait
+for it.
+
 ## Rules
 
 - The look is `packages/tokens`, shared with Power BI Metrics Book. A colour,

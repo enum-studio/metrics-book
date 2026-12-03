@@ -12,7 +12,11 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
 import { z } from "zod";
-import { checkoutName, RUN_LABEL } from "./anfra-fixture.js";
+import {
+  checkoutName,
+  RUN_LABEL,
+  testLabelArguments,
+} from "./anfra-fixture.js";
 
 const CHECKOUT = fileURLToPath(new URL("../../../", import.meta.url));
 const CONFIG = join(CHECKOUT, "stack/cerbos/config.yaml");
@@ -64,7 +68,7 @@ export function startPolicyCerbos(options: {
   const runId = process.env.MB_API_RUN_ID;
   const close = () => {
     try {
-      docker(["rm", "--force", name]);
+      docker(["rm", "--force", "--volumes", name]);
     } finally {
       rmSync(config, { recursive: true, force: true });
     }
@@ -77,6 +81,7 @@ export function startPolicyCerbos(options: {
       "--init",
       "--name",
       name,
+      ...testLabelArguments(),
       ...(runId ? ["--label", `${RUN_LABEL}=${runId}`] : []),
       "--read-only",
       "--user=10001:10001",

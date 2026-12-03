@@ -181,6 +181,7 @@ export const openApiApp = createApp({
     readAll: notCalled,
   },
   pageExports: { list: notCalled, export: notCalled, get: notCalled },
+  pageRead: { start: notCalled },
   pageService: {
     resolvePage: notCalled,
     allows: notCalled,
@@ -375,6 +376,7 @@ export const contractDependencies = {
     readAll: invalidInput,
   },
   pageExports: { list: invalidInput, export: invalidInput, get: invalidInput },
+  pageRead: { start: invalidInput },
   pageService: {
     resolvePage: invalidInput,
     allows: invalidInput,

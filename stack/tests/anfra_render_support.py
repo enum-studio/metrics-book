@@ -12,6 +12,8 @@ import yaml
 from apps.cli.tests.cli_support import resource_prefix
 from docker_test_support import record_resource
 
+from metrics_book.dev.test_resources import owned_arguments
+
 # A TLS attempt proves Snowflake parsed the key. Waiting for that event avoids
 # spending a load-dependent deadline on startup or the driver's offline retries.
 QUERY_PROBE = """use strict;
@@ -162,6 +164,7 @@ def run_anfra(
     arguments = [
         "docker",
         "run",
+        *owned_arguments(("run",))[1:],
         "--rm",
         "--pids-limit=512",
         "--init",

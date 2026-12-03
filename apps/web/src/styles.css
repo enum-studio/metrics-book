@@ -249,6 +249,16 @@
     text-decoration-line: underline;
   }
 
+  /* On touch each link in a list is a full 44 px row to tap. */
+  @media (pointer: coarse) {
+    .row-link {
+      display: inline-flex;
+      align-items: center;
+      min-block-size: var(--tap);
+      min-inline-size: var(--tap);
+    }
+  }
+
   .button {
     padding-inline: calc(var(--density-pad) * 0.75);
     border-color: var(--control-edge);
@@ -318,7 +328,7 @@
   }
 
   .segmented > * {
-    @apply inline-flex h-7 items-center rounded px-2.5 whitespace-nowrap text-ink-secondary hover:text-ink pointer-coarse:h-(--tap);
+    @apply inline-flex h-7 items-center justify-center rounded px-2.5 whitespace-nowrap text-ink-secondary hover:text-ink pointer-coarse:h-(--tap) pointer-coarse:min-w-(--tap);
   }
 
   .segmented > [aria-current="page"],
@@ -509,7 +519,7 @@
   }
 
   .tab {
-    @apply -mb-px cursor-pointer border-b-2 border-transparent py-2 text-ink-secondary hover:text-ink;
+    @apply -mb-px cursor-pointer border-b-2 border-transparent py-2 text-ink-secondary hover:text-ink pointer-coarse:inline-flex pointer-coarse:min-h-(--tap) pointer-coarse:min-w-(--tap) pointer-coarse:items-center pointer-coarse:justify-center;
   }
 
   .tab[aria-current="page"] {
