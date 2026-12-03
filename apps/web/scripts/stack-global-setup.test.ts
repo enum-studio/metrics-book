@@ -1,8 +1,12 @@
 // @vitest-environment node
+import type { spawn } from "node:child_process";
 import { expect, it, vi } from "vitest";
+import { seedLabels } from "./check-ui-stack";
 import {
   awaitCleanup,
+  closeWithinDeadline,
   seedFailure,
+  spawnSeed,
   stopSeed,
   withinDeadline,
 } from "./stack-global-setup";
@@ -103,4 +107,53 @@ it("still removes the containers when the kill fails, and reports both failures"
     "docker: rm failed",
   ]);
   expect(docker).toHaveBeenCalledTimes(2);
+});
+
+it("removes the labelled containers, then kills its own group, when a close outlives the deadline", async () => {
+  const kill = vi.fn();
+  const docker = vi.fn((args: string[]) => (args[0] === "ps" ? "a1b2\n" : ""));
+  const never = new Promise<void>(() => undefined);
+
+  await closeWithinDeadline(() => never, 10, LABEL, 4242, { kill, docker });
+
+  expect(docker.mock.calls.at(-1)).toEqual([
+    ["rm", "--force", "--volumes", "a1b2"],
+  ]);
+  expect(kill).toHaveBeenCalledWith(-4242, "SIGKILL");
+  expect(docker.mock.invocationCallOrder.at(-1)).toBeLessThan(
+    kill.mock.invocationCallOrder[0] ?? 0,
+  );
+});
+
+it("leaves the group alone when the close finishes before the deadline", async () => {
+  const kill = vi.fn();
+  const docker = vi.fn(() => "");
+
+  await closeWithinDeadline(() => Promise.resolve(), 10_000, LABEL, 4242, {
+    kill,
+    docker,
+  });
+
+  expect(kill).not.toHaveBeenCalled();
+  expect(docker).not.toHaveBeenCalled();
+});
+
+it("starts the seed detached with its label in the environment", () => {
+  const start = vi.fn(() => ({})) as unknown as typeof spawn;
+
+  spawnSeed("/checkout", LABEL, start);
+
+  const [, , options] = vi.mocked(start).mock.calls[0] as unknown as [
+    string,
+    string[],
+    { detached: boolean; env: Record<string, string>; stdio: unknown[] },
+  ];
+  expect(options.detached).toBe(true);
+  expect(options.env.MB_WEB_SEED_LABEL).toBe(LABEL);
+  expect(options.stdio).toContain("ipc");
+});
+
+it("passes the seed's label to the anfra container's labels", () => {
+  expect(seedLabels({ MB_WEB_SEED_LABEL: LABEL })).toEqual([LABEL]);
+  expect(seedLabels({})).toEqual([]);
 });

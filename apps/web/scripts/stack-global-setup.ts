@@ -1,4 +1,4 @@
-import { execFileSync, spawn } from "node:child_process";
+import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { fileURLToPath } from "node:url";
@@ -32,6 +32,54 @@ const system: StopDependencies = {
   docker: (args) => execFileSync("docker", args, { encoding: "utf8" }),
 };
 
+/** Removes the containers labelled as one seed's; returns what failed. */
+export function removeSeedContainers(
+  label: string,
+  dependencies: StopDependencies = system,
+): string[] {
+  try {
+    const ids = dependencies
+      .docker(["ps", "--all", "--quiet", "--filter", `label=${label}`])
+      .split("\n")
+      .filter(Boolean);
+    if (ids.length > 0)
+      dependencies.docker(["rm", "--force", "--volumes", ...ids]);
+    return [];
+  } catch (error) {
+    return [`docker: ${(error as Error).message}`];
+  }
+}
+
+/**
+ * Runs the seed's own close, bounded. The seed leads its own process group, so
+ * the check's deadline kill does not reach it; when its parent dies and the
+ * close then hangs, it removes its labelled containers and kills its own group
+ * so nothing outlives the check.
+ */
+export async function closeWithinDeadline(
+  close: () => unknown,
+  deadlineMs: number,
+  label: string | undefined,
+  pid: number,
+  dependencies: StopDependencies = system,
+): Promise<void> {
+  let timer: NodeJS.Timeout | undefined;
+  const expired = new Promise<true>((resolve) => {
+    timer = setTimeout(() => {
+      resolve(true);
+    }, deadlineMs);
+  });
+  const outcome = await Promise.race([
+    Promise.resolve().then(close),
+    expired,
+  ]).finally(() => {
+    clearTimeout(timer);
+  });
+  if (outcome !== true) return;
+  if (label !== undefined) removeSeedContainers(label, dependencies);
+  dependencies.kill(-pid, "SIGKILL");
+}
+
 /**
  * Kills the seed's process group, so its docker calls and stack.close stop
  * with it, then removes the containers labelled as this seed's. Returns what
@@ -52,16 +100,7 @@ export function stopSeed(
         problems.push(`kill: ${(error as Error).message}`);
     }
   }
-  try {
-    const ids = dependencies
-      .docker(["ps", "--all", "--quiet", "--filter", `label=${label}`])
-      .split("\n")
-      .filter(Boolean);
-    if (ids.length > 0)
-      dependencies.docker(["rm", "--force", "--volumes", ...ids]);
-  } catch (error) {
-    problems.push(`docker: ${(error as Error).message}`);
-  }
+  problems.push(...removeSeedContainers(label, dependencies));
   return problems;
 }
 
@@ -111,19 +150,16 @@ export async function awaitCleanup(
     throw seedFailure(`Web seed cleanup exited with ${String(code)}`);
 }
 
-export default async function buildWebApp() {
-  const root = fileURLToPath(new URL("../../..", import.meta.url));
-  execFileSync("pnpm", ["--filter", "@metrics-book/web", "build"], {
-    cwd: root,
-    env: { ...process.env, NODE_ENV: "production" },
-    stdio: "inherit",
-  });
-  const label = `${SEED_LABEL_KEY}=${randomUUID()}`;
-  // Playwright's setup runs under Node rather than Vite's main module loader.
-  // Detached, the seed leads its own process group, which a deadline kills
-  // whole. If this process dies first, the seed's IPC channel disconnects and
-  // the seed closes its stack itself.
-  const child = spawn(
+/**
+ * Starts the seed detached, so it leads its own process group, with the label
+ * its containers carry in its environment: stopSeed relies on both.
+ */
+export function spawnSeed(
+  root: string,
+  label: string,
+  start: typeof spawn = spawn,
+): ChildProcess {
+  return start(
     process.execPath,
     [
       "--import",
@@ -138,6 +174,21 @@ export default async function buildWebApp() {
       detached: true,
     },
   );
+}
+
+export default async function buildWebApp() {
+  const root = fileURLToPath(new URL("../../..", import.meta.url));
+  execFileSync("pnpm", ["--filter", "@metrics-book/web", "build"], {
+    cwd: root,
+    env: { ...process.env, NODE_ENV: "production" },
+    stdio: "inherit",
+  });
+  const label = `${SEED_LABEL_KEY}=${randomUUID()}`;
+  // Playwright's setup runs under Node rather than Vite's main module loader.
+  // Detached, the seed leads its own process group, which a deadline kills
+  // whole. If this process dies first, the seed's IPC channel disconnects and
+  // the seed closes its stack itself.
+  const child = spawnSeed(root, label);
   const stop = () => stopSeed(child.pid, label);
   const exited = once(child, "exit");
   const started = new Promise<string>((resolve, reject) => {

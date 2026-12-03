@@ -298,7 +298,8 @@ A suite that borrows the API test stack counts all of it, 5.75 CPUs: `pytest app
 `stack_tests` counts the production stack, 7.5 CPUs, and `monitoring_tests` the 2 CPUs its `restarts_only` services add.
 The shared stack is one stack, so its sum over borrowers overstates its limits.
 Counting the shared stack alone under-counts a suite whose workers each start containers of their own with `docker run`: `pytest stack/runner` with eight workers kept eight Postgres servers and eight jobs containers up, 2 CPUs of limits each, and was still admitted as 5.75 (review of 3 December 2026).
-So each such suite also names its per-worker containers, `TEST_WORKER_CONTAINERS` in `checks/builtin.py`, each read where it is started: `stack/runner` counts its jobs container at testkit's `runner.CPUS`, 2, and its Postgres at 1; `apps/cli` counts its anfra tool container at testkit's `anfra.TOOL_CPUS`, 1.
+So each such suite also names its per-worker containers, `TEST_WORKER_CONTAINERS` in `checks/builtin.py`, each read where it is started: `stack/runner` counts its jobs container at testkit's `runner.CPUS`, 2, and its Postgres at 1; `apps/cli` counts its anfra tool container at testkit's `anfra.TOOL_CPUS`, 1; `vitest apps/api` counts `cerbos_worker` at its compose limit, 0.5, per worker (it scales that service to workers minus one, so the count errs high by one replica).
+`vitest apps/web` also counts the one anfra container its seed starts for the whole run, once, at `ANFRA_SERVER_CPUS` in `apps/api/test/anfra-fixture.ts`, 2 (`VITEST_RUN_CONTAINERS`).
 A worker's Postgres (`testkit_postgres`) runs with no CPU limit; it runs the image and migrations of the stack's `postgres` service, so it counts at that service's compose limit, 1 CPU, not at the machine's CPUs it could take.
 A suite's `container_cpus` is its shared stacks once plus `worker_container_cpus` times the workers the scheduler grants.
 Without `MB_TEST_WORKERS_<SUITE>`, the scheduler grants no more workers than fit the container budget beside the shared stacks, and at least one; a suite that does not fit with one worker runs without other container holders, as any check heavier than the budget does, so admission cannot deadlock.
@@ -309,7 +310,7 @@ Two e2e groups leave no room for a suite beside them on 24 CPUs, and the runner 
 Reason: the 3 December 2026 release gate on the 12-CPU test VM ran two e2e groups beside five such suites, about 50 CPUs of limits against a budget of 24, because only e2e groups counted.
 Load stayed between 15 and 38 while 3.4 CPUs were busy, `docker exec` timed out after 60 seconds, Cerbos could not decide, and eight checks hit their deadline.
 The simulator then put the run at 5,161 seconds on 8 slots; with the suites counted it puts it at 7,517, because the deadline figures the ledger holds for four suites are kills, not durations.
-With the per-worker containers counted it puts the run at 9,616 seconds on 8 slots and 24 CPUs, against 7,576 before, and 9,798 on 12 slots, against 7,517.
+With the per-worker containers counted it puts the run at 9,616 seconds on 8 slots and 24 CPUs, against 7,576 before, and 9,798 on 12 slots, against 7,517. Counting the API suite's Cerbos replicas and the web seed's anfra makes it 9,916 on 8 slots and 24 CPUs.
 It stops being right when a VM run shows the queued suites leave the engine idle; then count the shared stack once across its borrowers instead.
 
 ## Recorded durations and targets

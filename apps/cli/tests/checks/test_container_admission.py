@@ -1,6 +1,7 @@
 """The scheduler admits checks that start stacks by their compose CPU limits."""
 
 import json
+import re
 from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
@@ -271,12 +272,16 @@ def test_an_e2e_group_without_a_stack_entry_is_refused(tmp_path: Path) -> None:
 
 
 API_TEST_CPUS = compose_cpus(ROOT / "apps/api/test/compose.yml")
+ANFRA_SERVER_CPUS = worker_cpus(
+    [WorkerContainer("apps/api/test/anfra-fixture.ts", "ANFRA_SERVER_CPUS")], ROOT
+)
 # The suites that start containers, each with the stack its tests keep up.
 SUITE_CPUS = {
     "pytest apps/cli": API_TEST_CPUS,
     "pytest stack/runner": API_TEST_CPUS,
     "vitest apps/api": API_TEST_CPUS,
-    "vitest apps/web": API_TEST_CPUS,
+    # The web seed starts one anfra for the whole run.
+    "vitest apps/web": API_TEST_CPUS + ANFRA_SERVER_CPUS,
     "stack_tests": compose_cpus(ROOT / "stack/compose.yml"),
     "monitoring_tests": compose_cpus(ROOT / "stack/compose.yml", ("restarts_only",))
     - compose_cpus(ROOT / "stack/compose.yml"),
@@ -288,8 +293,14 @@ STACK_POSTGRES_CPUS = float(
         "deploy"
     ]["resources"]["limits"]["cpus"]
 )
+CERBOS_WORKER_CPUS = float(
+    yaml.safe_load((ROOT / "apps/api/test/compose.yml").read_text())["services"][
+        "cerbos_worker"
+    ]["deploy"]["resources"]["limits"]["cpus"]
+)
 WORKER_CPUS = {
     "pytest apps/cli": float(anfra.TOOL_CPUS),
+    "vitest apps/api": CERBOS_WORKER_CPUS,
     "pytest stack/runner": STACK_POSTGRES_CPUS + testkit_runner.CPUS,
 }
 
@@ -314,7 +325,12 @@ def test_every_suite_that_starts_containers_carries_its_stack_cpus(
 ) -> None:
     assert API_TEST_CPUS == 5.75
     assert SUITE_CPUS["monitoring_tests"] == 2.0
-    assert WORKER_CPUS == {"pytest apps/cli": 1.0, "pytest stack/runner": 3.0}
+    assert WORKER_CPUS == {
+        "pytest apps/cli": 1.0,
+        "vitest apps/api": 0.5,
+        "pytest stack/runner": 3.0,
+    }
+    assert SUITE_CPUS["vitest apps/web"] == API_TEST_CPUS + 2.0
     assert {name: full_plan[name]["container_cpus"] for name in SUITE_CPUS} == {
         name: cpus + WORKER_CPUS.get(name, 0.0) * int(str(full_plan[name]["weight"]))
         for name, cpus in SUITE_CPUS.items()
@@ -410,6 +426,20 @@ def test_worker_cpus_reads_compose_services_and_testkit_constants(
         WorkerContainer("missing.py", "CPUS"),
     ]
     assert worker_cpus(containers, tmp_path) == 4.0
+
+
+def test_worker_cpus_reads_a_typescript_constant(tmp_path: Path) -> None:
+    (tmp_path / "fixture.ts").write_text(
+        'const OTHER = "9";\nexport const SERVER_CPUS = "2.0";\n'
+    )
+    assert worker_cpus([WorkerContainer("fixture.ts", "SERVER_CPUS")], tmp_path) == 2.0
+    assert worker_cpus([WorkerContainer("fixture.ts", "MISSING")], tmp_path) == 0.0
+
+
+def test_the_anfra_fixture_passes_its_declared_cpu_limit_to_docker() -> None:
+    source = (ROOT / "apps/api/test/anfra-fixture.ts").read_text()
+    assert re.search(r'"--cpus",\s*ANFRA_SERVER_CPUS,', source)
+    assert ANFRA_SERVER_CPUS == 2.0
 
 
 @pytest.mark.parametrize(

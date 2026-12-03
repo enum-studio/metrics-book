@@ -8,6 +8,7 @@ container budget (architecture D13).
 import ast
 import math
 import os
+import re
 from collections.abc import Iterable
 from pathlib import Path
 from typing import NamedTuple
@@ -107,8 +108,8 @@ class WorkerContainer(NamedTuple):
     """A container each test worker starts and keeps up for its session.
 
     `source` is where its CPU limit is declared, relative to the checkout: a
-    compose file, whose service `name` it copies, or a testkit module, whose
-    constant `name` it passes to docker run --cpus.
+    compose file, whose service `name` it copies, or a testkit module (Python
+    or TypeScript), whose constant `name` it passes to docker run --cpus.
     """
 
     source: str
@@ -132,6 +133,14 @@ def worker_cpus(containers: Iterable[WorkerContainer], root: Path = Path()) -> f
             deploy = service.get("deploy") or {}
             limits = (deploy.get("resources") or {}).get("limits") or {}
             cpus = service.get("cpus", limits.get("cpus"))
+        elif path.suffix == ".ts":
+            match = re.search(
+                rf"^(?:export )?const {re.escape(each.name)}(?::\s*\w+)?\s*=\s*"
+                r'"?([0-9.]+)"?\s*;',
+                path.read_text(),
+                re.MULTILINE,
+            )
+            cpus = match.group(1) if match else None
         else:
             cpus = _module_constant(path, each.name)
         if cpus is not None:

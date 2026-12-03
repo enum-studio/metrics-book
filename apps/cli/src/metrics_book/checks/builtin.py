@@ -381,6 +381,18 @@ TEST_WORKER_CONTAINERS = {
     ),
 }
 
+# vitest apps/api scales cerbos_worker to its workers minus one
+# (apps/api/test/database.ts); counting one per worker errs high by one. The web
+# suite's seed starts one anfra for the whole run.
+VITEST_WORKER_CONTAINERS = {
+    Path("apps/api"): (WorkerContainer("apps/api/test/compose.yml", "cerbos_worker"),),
+}
+VITEST_RUN_CONTAINERS = {
+    Path("apps/web"): (
+        WorkerContainer("apps/api/test/anfra-fixture.ts", "ANFRA_SERVER_CPUS"),
+    ),
+}
+
 for name, area, command, applies_to in CHECKS:
     argv = words(command)
     if name == "vitest":
@@ -413,7 +425,10 @@ for name, area, command, applies_to in CHECKS:
             stacks=STACK_TEST_STACKS if name == "stack_tests" else (),
             package_worker_containers=TEST_WORKER_CONTAINERS
             if name == "pytest"
+            else VITEST_WORKER_CONTAINERS
+            if name == "vitest"
             else {},
+            package_run_containers=VITEST_RUN_CONTAINERS if name == "vitest" else {},
         )
     )
 

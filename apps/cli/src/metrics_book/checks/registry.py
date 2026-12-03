@@ -105,6 +105,10 @@ class Check:
     package_worker_containers: Mapping[Path, tuple[WorkerContainer, ...]] = field(
         default_factory=dict
     )
+    package_run_containers: Mapping[Path, tuple[WorkerContainer, ...]] = field(
+        default_factory=dict
+    )
+    """Containers one run of the suite starts, however many workers it has."""
 
     @property
     def switches(self) -> frozenset[str]:
@@ -486,7 +490,8 @@ def invocations(
                         container_cpus=stacks_cpus(
                             check.package_stacks.get(package, ())
                         )
-                        + worker_cpus(check.package_worker_containers.get(package, ())),
+                        + worker_cpus(check.package_worker_containers.get(package, ()))
+                        + worker_cpus(check.package_run_containers.get(package, ())),
                         worker_container_cpus=worker_cpus(
                             check.package_worker_containers.get(package, ())
                         ),

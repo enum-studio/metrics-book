@@ -67,7 +67,9 @@ A suite whose workers each start their own containers also names them in
 once per worker as `worker_container_cpus`: 3 CPUs for `stack/runner` (its
 jobs container at testkit's `runner.CPUS`, and its Postgres, which has no CPU
 limit, at the stack's `postgres` limit of 1) and 1 for `apps/cli` (testkit's
-`anfra.TOOL_CPUS`). Unless `MB_TEST_WORKERS_<SUITE>` is set, such a suite gets
+`anfra.TOOL_CPUS`); `vitest apps/api` adds `cerbos_worker`'s 0.5 per worker
+(`VITEST_WORKER_CONTAINERS`), and `vitest apps/web` counts its seed's one anfra, 2
+CPUs, once (`VITEST_RUN_CONTAINERS`). Unless `MB_TEST_WORKERS_<SUITE>` is set, such a suite gets
 no more workers than fit the container budget beside its shared stack, and at
 least one; one that does not fit with one worker runs without other stacks.
 Left out on purpose, as small or short: containers one test starts and
