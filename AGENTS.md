@@ -220,6 +220,16 @@ only `--area` runs. The diff is taken from the merge base with `main`.
 `mb check --only <name> --json` reruns one named check and what it depends
 on. Use `--area` for a change that reaches across its area.
 
+The four big suites run as area shards, one check each: `pytest apps/cli`,
+`pytest stack/runner`, `vitest apps/api` and `vitest apps/web`. A shard is
+named for its area, such as `pytest apps/cli: check` or
+`vitest apps/api: routes`, and `SUITE_SHARDS` in
+`apps/cli/src/metrics_book/checks/builtin.py` lists each one's folders.
+To run the shard of the area you touched, quote its name:
+`mb check --only "pytest apps/cli: check"`. `area_tests_not_run` names the
+shards. A new test folder goes in one shard's list; the shard test fails
+until it does.
+
 `mb check --no-docker` runs the light set without Docker: it applies
 `-m "not docker"` and names the excluded files under `area_tests_not_run`.
 The same works by hand: `uv run pytest <paths> -m "not docker"`. The API's

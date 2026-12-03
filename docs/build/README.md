@@ -79,6 +79,18 @@ and the checks `pytest stack/testkit`, `cerbos_compile`, `anfra_validate` and
 `metric_values`. Name one in `TEST_WORKER_CONTAINERS` once a run shows most
 workers hold it, or the engine overloads within the budget.
 
+`pytest apps/cli`, `pytest stack/runner`, `vitest apps/api` and `vitest apps/web`
+run as area shards, one check each, named `<suite>: <area>` (test architecture
+D8 D). `SUITE_SHARDS` in `checks/builtin.py` lists each shard's folders; one
+shard per package, and per Vitest project, is the rest and runs what no other
+shard names. Each shard has its own deadline, ledger entries and admission: it
+borrows its package's stacks and per-worker containers, except the API and web
+unit projects, which start none, and a shard that runs one file at a time gets
+one worker (`most_workers`). Run one with
+`mb check --only "pytest stack/runner: jobs"`;
+`apps/cli/tests/checks/test_suite_shards.py` fails when a test file is in no
+shard or in two.
+
 ## Tests without Docker
 
 Run `mb check --no-docker` for the core light set while Docker is unavailable
@@ -171,15 +183,43 @@ the CPU count used to choose the budget. They govern admission only; suite
 worker counts stay unchanged. Progress and JSON results record `cost_slots`.
 
 `check-durations.json` records expected seconds per check name, exactly as
-`mb check --json` reports it, measured on a quiet developer machine. Some
-entries record time until a deadline stopped the check, not the time it
-needs: `pytest apps/cli`, `pytest stack/runner`, `vitest apps/api` and
-`vitest apps/web` at about 1,800 seconds. The update commands below skip a
+`mb check --json` reports it, measured on a quiet developer machine. The four
+suites' figures were time until a deadline stopped them, about 1,800 seconds,
+so since 3 December 2026 they run as area shards; each shard's entry is
+measured on the test VM or, until a run measures it, estimated
+(the table below). The update commands below skip a
 check whose `code` is `check.deadline`, as `mb check --json` reports a check
 stopped at its deadline, so a kill never replaces a figure, and a duration
 warning for a killed check says to keep the entry. Durations are observations, never proof that a check passed or failed.
 
 Read [check-durations.json](check-durations.json) as a mapping from each check name to its recorded seconds, including time until termination for checks that hit their deadline.
+
+The shards' first entries, with where each came from (3 December 2026). A
+measured figure is the wall time of the shard's folders run alone with
+`pytest -n 4 --dist loadgroup` or `vitest --maxWorkers 4` on the 12-CPU test
+VM beside one other such run; an estimate shares the suite's unmeasured time
+out by its Docker tests and test count, and the next quiet run replaces it.
+
+| Check | Folders | Seconds | Source |
+|---|---|---|---|
+| `pytest apps/cli: check` | tests/check | 494 | measured: 1,036 passed, 1 error |
+| `pytest apps/cli: checks` | tests/checks and the rule folders | 500 | estimated |
+| `pytest apps/cli: dev` | dev, host_metrics, ops, release, remote, upgrade, verify | 600 | estimated |
+| `pytest apps/cli: templates` | templates, init | 500 | estimated |
+| `pytest apps/cli: project` | the rest | 400 | estimated |
+| `pytest stack/runner: warehouses` | tests/warehouses | 933 | measured: 1,694 passed, 130 failed |
+| `pytest stack/runner: jobs` | tests/jobs | 720 | estimated |
+| `pytest stack/runner: catalog` | tests/catalog | 175 | estimated |
+| `pytest stack/runner: lanes` | the rest | 555 | estimated |
+| `vitest apps/api: unit` | the unit project | 30 | estimated |
+| `vitest apps/api: serial` | the serial project | 400 | estimated |
+| `vitest apps/api: services` | src/services/ | 700 | estimated |
+| `vitest apps/api: routes` | rest, mcp, http, spa, semantic | 700 | estimated |
+| `vitest apps/api: access` | the rest | 700 | estimated |
+| `vitest apps/web: unit` | the unit project | 120 | estimated |
+| `vitest apps/web: stack_admin` | admin, goals, home, search, settings | 540 | estimated |
+| `vitest apps/web: stack_catalog` | catalog, pages, reports | 540 | estimated |
+| `vitest apps/web: stack_shell` | the rest | 420 | estimated |
 
 Predict the full run with `uv run python apps/cli/scripts/simulate_full_run.py
 --jobs 8` (add `--json` for one document). It obtains the full dry-run plan,

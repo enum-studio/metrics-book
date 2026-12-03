@@ -293,7 +293,10 @@ def command(
     Without --jobs it adds budget_basis: the CPUs and host and engine memory
     the budget was chosen from, and limited_by, the one that set it. A suite
     gets the smaller of its default workers and half the slots, with --jobs
-    too; MB_TEST_WORKERS_<SUITE> overrides that.
+    too; MB_TEST_WORKERS_<SUITE> overrides that. A suite too long for one
+    deadline runs as one check per area, such as "pytest apps/cli: check";
+    most_workers caps a shard that runs one file at a time. Run one shard with
+    mb check --only "pytest apps/cli: check".
     MB_CHECK_CPUS caps the available CPUs at a positive integer for nested runs.
     A check that starts containers, such as an e2e group, carries
     container_cpus: the CPU limits of the services its compose files keep up,
@@ -768,6 +771,7 @@ def command(
                             "resources": sorted(each.resources),
                             "container_cpus": each.container_cpus,
                             "worker_container_cpus": each.worker_container_cpus,
+                            "most_workers": each.most_workers,
                         }
                         for each in shown
                     ],
