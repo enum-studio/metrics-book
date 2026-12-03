@@ -321,7 +321,8 @@ def command(
     ledger = Path("docs/build/check-durations.json")
     entries = json.loads(Path(".metrics_book/state/check-result.json").read_text())
     expected = json.loads(ledger.read_text())
-    expected.update({c["name"]: c["duration_ms"] / 1000 for c in entries["checks"]})
+    expected.update({c["name"]: c["duration_ms"] / 1000 for c in entries["checks"]
+                 if c.get("code") != "check.deadline"})
     ledger.write_text(json.dumps(expected, indent=2, sort_keys=True) + "\\n")
     PY
 
@@ -339,7 +340,8 @@ def command(
     expected.update({c["name"]: [(c["cpu_ms"] + c["container_cpu_ms"])
                                  / c["duration_ms"], c["workers"]]
                      for c in entries["checks"]
-                     if c["cpu_ms"] is not None and c["container_cpu_ms"] is not None})
+                     if c["cpu_ms"] is not None and c["container_cpu_ms"] is not None
+                     and c.get("code") != "check.deadline"})
     ledger.write_text(json.dumps(expected, indent=2, sort_keys=True) + "\\n")
     PY
 

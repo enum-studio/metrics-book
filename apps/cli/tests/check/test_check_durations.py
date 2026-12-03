@@ -1,4 +1,5 @@
 import json
+import textwrap
 from pathlib import Path
 
 import pytest
@@ -294,3 +295,62 @@ def test_help_explains_the_core_scope_and_ledger_update() -> None:
     assert "checks[].name" in result.stdout
     assert "duration_ms" in result.stdout
     assert "1000" in result.stdout
+
+
+def test_a_check_killed_at_its_deadline_does_not_ask_to_update_the_ledger() -> None:
+    from metrics_book.checks.durations import duration_warnings
+
+    killed = CheckResult(
+        "pytest stack/runner",
+        "python",
+        False,
+        1_800_217,
+        "",
+        exit_code=None,
+        findings=({"code": "check.deadline", "value": 1800.217},),
+    )
+    finished = CheckResult("pytest apps/cli", "python", True, 1_000_000, "", 0)
+    expected = {"pytest stack/runner": 600.0, "pytest apps/cli": 600.0}
+
+    by_name = {
+        each["name"]: each
+        for each in duration_warnings([killed, finished], expected, set(expected))
+    }
+
+    assert "stopped at its deadline" in str(by_name["pytest stack/runner"]["message"])
+    assert str(by_name["pytest stack/runner"]["suggestion"]).startswith(
+        "Keep the pytest stack/runner entry"
+    )
+    assert str(by_name["pytest apps/cli"]["suggestion"]).startswith(
+        "Update the pytest apps/cli entry"
+    )
+
+
+def test_the_documented_ledger_updates_skip_deadline_kills(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Run both --help update commands on a result with one kill."""
+    doc = check_command.command.__doc__ or ""
+    snippets = [
+        textwrap.dedent(part.split("\nPY\n")[0])
+        for part in doc.split("uv run python - <<'PY'\n")[1:]
+    ]
+    assert len(snippets) == 2
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "docs/build").mkdir(parents=True)
+    (tmp_path / ".metrics_book/state").mkdir(parents=True)
+    (tmp_path / LEDGER).write_text('{"slow": 600.0}')
+    (tmp_path / "docs/build/check-cpu.json").write_text('{"slow": [1.0, 1]}')
+    measured = {"cpu_ms": 10, "container_cpu_ms": 0, "workers": 1}
+    checks = [
+        {"name": "slow", "duration_ms": 1_800_000, "code": "check.deadline"},
+        {"name": "fast", "duration_ms": 2_000, "code": "check.run"},
+    ]
+    (tmp_path / ".metrics_book/state/check-result.json").write_text(
+        json.dumps({"checks": [each | measured for each in checks]})
+    )
+    for snippet in snippets:
+        exec(compile(snippet, "mb check --help", "exec"), {})
+    assert json.loads((tmp_path / LEDGER).read_text()) == {"fast": 2.0, "slow": 600.0}
+    cpu = json.loads((tmp_path / "docs/build/check-cpu.json").read_text())
+    assert cpu == {"fast": [0.005, 1], "slow": [1.0, 1]}

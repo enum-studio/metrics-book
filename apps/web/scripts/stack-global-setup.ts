@@ -1,4 +1,4 @@
-import { execFileSync, spawn } from "node:child_process";
+import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import { fileURLToPath } from "node:url";
 import { isObject } from "../../api/src/semantic/parse.ts";
@@ -8,6 +8,37 @@ export function seedFailure(message: string): Error {
   // Vite cannot map the startup module's source; preserve the child's message.
   error.stack = `Error: ${message}`;
   return error;
+}
+
+// The seed's cleanup stops the api, anfra and the database clone. Under a
+// loaded Docker engine it once outlived the check's own deadline, so the
+// teardown gives it this long and then kills the seed.
+export const CLEANUP_DEADLINE_MS = 120_000;
+
+/** Waits for the seed to exit, killing it at the deadline. */
+export async function awaitCleanup(
+  child: Pick<ChildProcess, "kill">,
+  exited: Promise<unknown[]>,
+  deadlineMs = CLEANUP_DEADLINE_MS,
+): Promise<void> {
+  let timer: NodeJS.Timeout | undefined;
+  const deadline = new Promise<"deadline">((resolve) => {
+    timer = setTimeout(() => {
+      resolve("deadline");
+    }, deadlineMs);
+  });
+  const outcome = await Promise.race([exited, deadline]).finally(() => {
+    clearTimeout(timer);
+  });
+  if (outcome === "deadline") {
+    child.kill("SIGKILL");
+    throw seedFailure(
+      `Web seed cleanup did not exit within ${String(deadlineMs / 1000)} s`,
+    );
+  }
+  const code: unknown = outcome[0];
+  if (code !== 0)
+    throw seedFailure(`Web seed cleanup exited with ${String(code)}`);
 }
 
 export default async function buildWebApp() {
@@ -52,9 +83,7 @@ export default async function buildWebApp() {
   );
   return async () => {
     delete process.env.MB_WEB_SEEDED_STACK;
-    child.send("close");
-    const code: unknown = (await exited)[0];
-    if (code !== 0)
-      throw seedFailure(`Web seed cleanup exited with ${String(code)}`);
+    if (child.connected) child.send("close");
+    await awaitCleanup(child, exited);
   };
 }

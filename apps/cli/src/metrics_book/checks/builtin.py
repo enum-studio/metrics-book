@@ -15,6 +15,7 @@ from pathlib import Path
 
 from metrics_book.assets import ASSETS
 from metrics_book.checks.astro_types import SYNCS as ASTRO_SYNCS
+from metrics_book.checks.containers import Stack
 from metrics_book.checks.files import (
     in_node_repository,
     is_dbt_sql,
@@ -350,6 +351,16 @@ TEST_SERVICES = {
     )
 }
 
+# The compose stacks a suite keeps up, so the scheduler admits it by their CPU
+# limits beside the e2e groups (architecture D13). A suite that borrows the API
+# test stack counts all of it: the stack serves that suite's workers, and on 3
+# December 2026 two e2e groups beside five such suites drove the 12-CPU test VM
+# to load 38 while docker exec calls timed out.
+API_TEST_COMPOSE = Stack("apps/api/test/compose.yml")
+TEST_STACKS = {package: (API_TEST_COMPOSE,) for package in TEST_SERVICES}
+# stack/tests start the services of the production compose file.
+STACK_TEST_STACKS = (Stack("stack/compose.yml"),)
+
 for name, area, command, applies_to in CHECKS:
     argv = words(command)
     if name == "vitest":
@@ -378,6 +389,8 @@ for name, area, command, applies_to in CHECKS:
             package_ignores={Path("apps/cli"): (AGENT_EVALS,)}
             if name == "pytest"
             else {},
+            package_stacks=TEST_STACKS if name in {"pytest", "vitest"} else {},
+            stacks=STACK_TEST_STACKS if name == "stack_tests" else (),
         )
     )
 
@@ -388,6 +401,7 @@ register(
         words(f"uv run --frozen pytest -q {AGENT_EVALS.as_posix()}"),
         is_agent_evals_input,
         services=frozenset({API_TEST_STACK}),
+        stacks=(API_TEST_COMPOSE,),
     )
 )
 

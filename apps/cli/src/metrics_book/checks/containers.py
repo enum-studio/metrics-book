@@ -9,6 +9,7 @@ import math
 import os
 from collections.abc import Iterable
 from pathlib import Path
+from typing import NamedTuple
 
 import yaml
 
@@ -23,13 +24,21 @@ CONTAINER_OVERCOMMIT = 2
 CONTAINER_CPUS_ENV = "MB_CHECK_CONTAINER_CPUS"
 
 
-def compose_cpus(path: Path, profiles: Iterable[str] = ()) -> float:
+def compose_cpus(
+    path: Path,
+    profiles: Iterable[str] = (),
+    *,
+    profiled_only: bool = False,
+    require_limits: bool = True,
+) -> float:
     """The CPU limits of the services `docker compose up` keeps running.
 
     A service runs when it has no profiles or one of them is turned on. A
     service another one waits for with service_completed_successfully is a
     one-shot step that exits before the stack serves, so it does not count.
     Replicas multiply. Every running service must declare a CPU limit.
+    profiled_only counts just the services a turned-on profile adds. Without
+    require_limits, a service with no CPU limit counts nothing.
     """
     services: dict[str, dict[str, object]] = (
         yaml.safe_load(path.read_text())["services"] or {}
@@ -44,8 +53,10 @@ def compose_cpus(path: Path, profiles: Iterable[str] = ()) -> float:
     total = 0.0
     for name, service in services.items():
         wanted = service.get("profiles")
-        if name in one_shot or (
-            isinstance(wanted, list) and not active.intersection(wanted)
+        if (
+            name in one_shot
+            or (isinstance(wanted, list) and not active.intersection(wanted))
+            or (profiled_only and not isinstance(wanted, list))
         ):
             continue
         deploy = service.get("deploy")
@@ -55,10 +66,40 @@ def compose_cpus(path: Path, profiles: Iterable[str] = ()) -> float:
         cpus = (limits or {}).get("cpus") if isinstance(limits, dict) else None
         cpus = service.get("cpus", cpus)
         if cpus is None:
+            if not require_limits:
+                continue
             raise ValueError(f"{path}: service {name} declares no CPU limit")
         replicas = deploy.get("replicas", 1)
         total += float(str(cpus)) * int(str(replicas))
     return total
+
+
+class Stack(NamedTuple):
+    """A compose file a check's tests keep up, relative to the checkout."""
+
+    compose: str
+    profiles: tuple[str, ...] = ()
+    profiled_only: bool = False
+
+
+def stacks_cpus(stacks: Iterable[Stack], root: Path = Path()) -> float:
+    """The CPU limits of the stacks a check keeps up, each counted once.
+
+    A checkout without a stack's compose file, such as a project repository,
+    starts none of it. A service without a CPU limit counts nothing here, so a
+    half-edited compose file never stops planning; stack/tests'
+    compose_security_test refuses one in the core.
+    """
+    return sum(
+        compose_cpus(
+            root / each.compose,
+            each.profiles,
+            profiled_only=each.profiled_only,
+            require_limits=False,
+        )
+        for each in stacks
+        if (root / each.compose).is_file()
+    )
 
 
 def _depends_on(service: dict[str, object]) -> dict[str, str | None]:

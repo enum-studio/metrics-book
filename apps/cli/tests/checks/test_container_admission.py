@@ -6,15 +6,20 @@ from pathlib import Path
 from threading import Event, Lock
 
 import pytest
+from typer.testing import CliRunner
 
+from metrics_book.checks import registry
 from metrics_book.checks.containers import (
     CONTAINER_CPUS_ENV,
+    Stack,
     compose_cpus,
     container_budget,
+    stacks_cpus,
 )
 from metrics_book.checks.e2e_proofs import e2e_checks
 from metrics_book.checks.registry import Invocation, Outcome
-from metrics_book.checks.runner import completed_checks
+from metrics_book.checks.runner import _admit, completed_checks
+from metrics_book.cli import app
 from metrics_book.output.refusal import RefusalError
 
 ROOT = Path(__file__).resolve().parents[4]
@@ -52,6 +57,29 @@ def test_compose_cpus_counts_what_stays_up(tmp_path: Path) -> None:
     assert compose_cpus(path) == 1.0 + 2.0 + 1.5 + 0.25
     assert compose_cpus(path, ("restarts_only",)) == 1.0 + 2.0 + 1.5 + 0.25 + 0.5
     assert compose_cpus(path, ("other",)) == compose_cpus(path)
+
+
+def test_compose_cpus_can_count_only_what_a_profile_adds(tmp_path: Path) -> None:
+    path = _compose(
+        tmp_path,
+        {
+            "api": _limited("1.0"),
+            "exporter": _limited("0.5", profiles=["restarts_only"]),
+            "probe": _limited("0.25", profiles=["restarts_only"]),
+            "debug": _limited("4", profiles=["debug"]),
+        },
+    )
+    assert compose_cpus(path, ("restarts_only",), profiled_only=True) == 0.75
+
+
+def test_stacks_count_once_each_and_a_missing_file_starts_nothing(
+    tmp_path: Path,
+) -> None:
+    # A service being written without its limit yet does not stop planning.
+    _compose(tmp_path, {"api": _limited("1.5"), "new": {}})
+    stacks = (Stack("compose.yml"), Stack("compose.yml"), Stack("absent.yml"))
+    assert stacks_cpus(stacks, tmp_path) == 3.0
+    assert stacks_cpus((), tmp_path) == 0.0
 
 
 def test_compose_cpus_refuses_a_running_service_without_a_limit(
@@ -233,3 +261,114 @@ def test_an_e2e_group_without_a_stack_entry_is_refused(tmp_path: Path) -> None:
     )
     with pytest.raises(ValueError, match="new_group"):
         e2e_checks(tmp_path, {}, 12)
+
+
+API_TEST_CPUS = compose_cpus(ROOT / "apps/api/test/compose.yml")
+# The suites that start containers, each with the stack its tests keep up.
+SUITE_CPUS = {
+    "pytest apps/cli": API_TEST_CPUS,
+    "pytest stack/runner": API_TEST_CPUS,
+    "vitest apps/api": API_TEST_CPUS,
+    "vitest apps/web": API_TEST_CPUS,
+    "stack_tests": compose_cpus(ROOT / "stack/compose.yml"),
+    "monitoring_tests": compose_cpus(ROOT / "stack/compose.yml", ("restarts_only",))
+    - compose_cpus(ROOT / "stack/compose.yml"),
+}
+
+
+@pytest.fixture(scope="module")
+def full_plan() -> dict[str, dict[str, object]]:
+    """The release gate's plan, as mb check --all --e2e --dry-run gives it."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.chdir(ROOT)
+        patch.setenv("MB_TEST_ROTATION", "all")
+        result = CliRunner().invoke(
+            app, ["check", "--all", "--e2e", "--dry-run", "--jobs", "12", "--json"]
+        )
+    assert result.exit_code == 0, result.output
+    return {each["name"]: each for each in json.loads(result.stdout)["planned"]}
+
+
+def test_every_suite_that_starts_containers_carries_its_stack_cpus(
+    full_plan: dict[str, dict[str, object]],
+) -> None:
+    assert API_TEST_CPUS == 5.75
+    assert SUITE_CPUS["monitoring_tests"] == 2.0
+    assert {name: full_plan[name]["container_cpus"] for name in SUITE_CPUS} == (
+        SUITE_CPUS
+    )
+    assert full_plan["pytest_agent_evals"]["container_cpus"] == API_TEST_CPUS
+    # Every suite that reads a test image starts containers from it.
+    for name in registry.TEST_IMAGE_READERS:
+        assert full_plan[name]["container_cpus"] > 0, name
+
+
+def test_every_borrower_of_a_shared_stack_declares_that_stack() -> None:
+    registry.load_checks()
+    for check in registry._checks:
+        assert check.package_services.keys() <= check.package_stacks.keys(), check.name
+        assert not check.services or check.stacks, check.name
+
+
+def _ordered(
+    plan: dict[str, dict[str, object]], names: Sequence[str]
+) -> list[tuple[int, Invocation]]:
+    return [
+        (
+            index,
+            Invocation(
+                name,
+                "test",
+                (name,),
+                container_cpus=float(plan[name]["container_cpus"]),
+            ),
+        )
+        for index, name in enumerate(names)
+    ]
+
+
+E2E_PAIR = ("e2e main_duckdb", "e2e anfra_upgrade_duckdb")
+
+
+@pytest.mark.parametrize(
+    ("names", "started"),
+    [
+        # The e2e groups come first: the heavy suites queue behind them.
+        (
+            [*E2E_PAIR, *SUITE_CPUS, "ruff_check"],
+            [*E2E_PAIR, "ruff_check"],
+        ),
+        # The heavy suites come first: the second e2e group queues.
+        (
+            [*SUITE_CPUS, *E2E_PAIR, "ruff_check"],
+            [
+                "pytest apps/cli",
+                "pytest stack/runner",
+                "vitest apps/api",
+                "vitest apps/web",
+                "ruff_check",
+            ],
+        ),
+    ],
+)
+def test_two_e2e_groups_and_the_heavy_suites_no_longer_run_together(
+    full_plan: dict[str, dict[str, object]],
+    names: list[str],
+    started: list[str],
+) -> None:
+    pending = _ordered(full_plan, names)
+    admission = _admit(
+        pending,
+        [],
+        {},
+        jobs=12,
+        cost=lambda _: 1,
+        container_budget=24.0,
+        expected_seconds=None,
+        now=0.0,
+    )
+    admitted = [each.name for _, each in admission.starts]
+    assert admitted == started
+    assert sum(each.container_cpus for _, each in admission.starts) <= 24.0
+    # The 3 December gate ran both groups beside five suites: 49.5 CPUs.
+    assert sum(each.container_cpus for _, each in pending) > 2 * 24.0

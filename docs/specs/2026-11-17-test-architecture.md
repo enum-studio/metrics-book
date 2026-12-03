@@ -68,10 +68,10 @@ It stops being right if checks move to several machines.
 
 ### D2. Suites use workers and named groups
 
-`checks/registry.py` sets defaults of eight workers for runner, CLI, API and e2e, and four for monitoring and `stack/tests`.
+`checks/registry.py` sets defaults of eight workers for runner, CLI, API, web and e2e, and four for monitoring and `stack/tests`.
 `MB_TEST_WORKERS_<SUITE>` overrides a suite's count.
 The scheduler accounts for that count as the invocation's weight.
-Python suites use xdist with `--dist loadgroup`; API Vitest uses `--maxWorkers`.
+Python suites use xdist with `--dist loadgroup`; the API and web Vitest suites use `--maxWorkers`, so neither picks its own count from the machine's CPUs.
 Tests sharing state that cannot be split use an `xdist_group` for that state.
 `stack/tests` is one group per file, because its image tags and container names carry the checkout but not the worker, and no two files share a tag.
 Fixture names and state paths distinguish checkouts and workers.
@@ -291,6 +291,17 @@ Limits are ceilings: on 25 November four own-source workers drew 2.8 busy CPUs.
 Twice the CPUs admits two monitored stacks or three plain ones on that VM.
 The simulator puts the full run at about 83 minutes on 9 slots with the planned group seconds; the planned work does not fit 30 minutes on 12 CPUs by scheduling alone, and the scheduler's job is that every check finishes within its deadline.
 It stops being right when a quiet VM run, load logged, shows the stacks leave CPUs idle or still drive load past the CPU count; then the budget's factor follows that run.
+
+Test suites that start containers are admitted the same way (3 December 2026).
+Each names the compose stacks its tests keep up: `TEST_STACKS` beside `TEST_SERVICES` in `checks/builtin.py`, and `stacks` on `stack_tests` and `monitoring_tests`.
+A suite that borrows the API test stack counts all of it, 5.75 CPUs: `pytest apps/cli`, `pytest stack/runner`, `pytest_agent_evals`, `vitest apps/api` and `vitest apps/web`.
+`stack_tests` counts the production stack, 7.5 CPUs, and `monitoring_tests` the 2 CPUs its `restarts_only` services add.
+The shared stack is one stack, so its sum over borrowers overstates its limits; it stands in for each suite's private per-worker Postgres, Cerbos and anfra containers, which `docker run` starts without a compose file.
+Two e2e groups now leave no room for a suite beside them on 24 CPUs, and four API-stack suites leave none for an e2e group.
+Reason: the 3 December 2026 release gate on the 12-CPU test VM ran two e2e groups beside five such suites, about 50 CPUs of limits against a budget of 24, because only e2e groups counted.
+Load stayed between 15 and 38 while 3.4 CPUs were busy, `docker exec` timed out after 60 seconds, Cerbos could not decide, and eight checks hit their deadline.
+The simulator then put the run at 5,161 seconds on 8 slots; with the suites counted it puts it at 7,517, because the deadline figures the ledger holds for four suites are kills, not durations.
+It stops being right when a VM run shows the queued suites leave the engine idle; then count the shared stack once and each suite's per-worker containers instead.
 
 ## Recorded durations and targets
 

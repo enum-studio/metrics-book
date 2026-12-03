@@ -56,6 +56,12 @@ The e2e prebuild pool uses one thread per four usable CPUs, with at least one,
 whatever MB_CHECK_CPUS says: builds run in the Docker daemon, outside the
 CPU the ledger measures for e2e.
 
+Checks that start containers also hold `container_cpus`, the CPU limits of the
+compose stacks they keep up, and running checks keep their sum within the
+container budget (test architecture D13). The e2e groups name theirs in
+`GROUP_STACKS`; the test suites in `TEST_STACKS` in `checks/builtin.py` and in
+`stacks` on `stack_tests` and `monitoring_tests`. `--dry-run --json` lists them.
+
 ## Tests without Docker
 
 Run `mb check --no-docker` for the core light set while Docker is unavailable
@@ -150,7 +156,11 @@ worker counts stay unchanged. Progress and JSON results record `cost_slots`.
 `check-durations.json` records expected seconds per check name, exactly as
 `mb check --json` reports it, measured on a quiet developer machine. Some
 entries record time until a deadline stopped the check, not the time it
-needs. Durations are observations, never proof that a check passed or failed.
+needs: `pytest apps/cli`, `pytest stack/runner`, `vitest apps/api` and
+`vitest apps/web` at about 1,800 seconds. The update commands below skip a
+check whose `code` is `check.deadline`, so a kill never replaces a figure, and
+a duration warning for a killed check says to keep the entry. Durations are
+observations, never proof that a check passed or failed.
 
 Read [check-durations.json](check-durations.json) as a mapping from each check name to its recorded seconds, including time until termination for checks that hit their deadline.
 
@@ -209,7 +219,8 @@ End lines show the sum of the known CPU values in seconds.
 On a quiet Mac, save `mb check --all --json` output to
 `.metrics_book/state/check-result.json`. Convert `checks[].name` and
 `duration_ms` to seconds with this command. It keeps entries for checks
-absent from this run, such as e2e. Review the diff before committing it.
+absent from this run, such as e2e, and for checks stopped at their deadline.
+Review the diff before committing it.
 
 ```bash
 uv run python - <<'PY'
@@ -218,7 +229,8 @@ from pathlib import Path
 ledger = Path("docs/build/check-durations.json")
 entries = json.loads(Path(".metrics_book/state/check-result.json").read_text())
 expected = json.loads(ledger.read_text())
-expected.update({c["name"]: c["duration_ms"] / 1000 for c in entries["checks"]})
+expected.update({c["name"]: c["duration_ms"] / 1000 for c in entries["checks"]
+                 if c.get("code") != "check.deadline"})
 ledger.write_text(json.dumps(expected, indent=2, sort_keys=True) + "\n")
 PY
 ```
