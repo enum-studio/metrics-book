@@ -1,6 +1,7 @@
 """mb check: run the checks the change calls for."""
 
 import os
+import shlex
 import time
 from dataclasses import asdict, replace
 from datetime import UTC, datetime
@@ -690,6 +691,17 @@ def command(
     if only:
         by_name = {each.name: each for each in planned}
         release_only = release_only_left_out()
+        # A suite name such as "pytest apps/cli" selects every shard of it.
+        expanded: dict[str, list[str]] = {}
+        requested = list(only)
+        only = []
+        for name in requested:
+            shards = sorted(each for each in by_name if each.startswith(f"{name}: "))
+            if name not in by_name and shards:
+                expanded[name] = shards
+                only.extend(shards)
+            else:
+                only.append(name)
         for name in only:
             if name in release_only:
                 raise refuse(
@@ -700,14 +712,17 @@ def command(
                     suggestion=f"MB_TEST_ROTATION=all mb check --only {name}",
                 )
             if name not in by_name:
-                closest = get_close_matches(name, sorted(by_name.keys() | release_only))
+                closest = get_close_matches(
+                    name, sorted(by_name.keys() | release_only), n=5
+                )
                 raise refuse(
                     codes.CHECK_UNKNOWN_NAME,
                     "--only takes names from mb check --all --dry-run --json",
                     field="--only",
                     value=name,
                     suggestion=(
-                        "Use " + " ".join(f"--only {each}" for each in closest)
+                        "Use "
+                        + " ".join(f"--only {shlex.quote(each)}" for each in closest)
                         if closest
                         else "List names with mb check --all --dry-run --json"
                     ),
@@ -722,6 +737,8 @@ def command(
                 pending.extend(dependencies)
         planned = [each for each in planned if each.name in kept]
         only_details = {"added_for_dependencies": sorted(kept - set(only))}
+        if expanded:
+            only_details["expanded_suites"] = expanded
     warnings = (
         duration_warnings([], expected_durations, full_plan_names)
         if expected_durations is not None

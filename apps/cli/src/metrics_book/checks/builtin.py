@@ -333,10 +333,9 @@ SCANNERS: tuple[tuple[str, str, Callable[[Path], bool]], ...] = (
 )
 
 
-# The runner suite's workers own their Postgres servers; apps/api shares the
-# docs build output with site_pages.
+# apps/api shares the docs build output with site_pages. The runner suite holds
+# nothing: each pytest session names its Postgres servers after its own run id.
 TEST_RESOURCES = {
-    Path("stack/runner"): frozenset({"runner-postgres"}),
     # docs_security_test.ts builds apps/docs/dist, as site_pages does.
     Path("apps/api"): frozenset({DOCS_DIST}),
 }
@@ -396,9 +395,7 @@ VITEST_RUN_CONTAINERS = {
 
 # The four suites that outgrew one deadline run as one check per area, each
 # with its own deadline, ledger entries and admission (architecture D1, D13).
-# Shards replace a package's resources: the runner's shards keep its Postgres
-# servers apart, as the whole suite did.
-RUNNER_POSTGRES = frozenset({"runner-postgres"})
+# Shards replace a package's resources.
 # apps/api's serial project must not share the machine with its parallel files,
 # as it never did in one run: it holds each parallel shard's resource, and the
 # parallel shards hold only their own, so they still run beside each other.
@@ -471,7 +468,7 @@ SUITE_SHARDS: dict[Path, tuple[Shard, ...]] = {
         ),
     ),
     Path("stack/runner"): (
-        Shard("warehouses", ("tests/warehouses",), resources=RUNNER_POSTGRES),
+        Shard("warehouses", ("tests/warehouses",)),
         # Backup, restore and rollback; the restore sandbox's tests alone hold
         # a tenth of the runner's Docker tests.
         Shard(
@@ -491,7 +488,6 @@ SUITE_SHARDS: dict[Path, tuple[Shard, ...]] = {
                 "tests/restore_*_test.py",
                 "tests/test_backup_*.py",
             ),
-            resources=RUNNER_POSTGRES,
         ),
         # Reverse ETL: the sync worker, sender and lane, and their jobs.
         Shard(
@@ -501,7 +497,6 @@ SUITE_SHARDS: dict[Path, tuple[Shard, ...]] = {
                 "tests/test_sync_*.py",
                 "tests/jobs/sync_*_test.py",
             ),
-            resources=RUNNER_POSTGRES,
         ),
         # Publishing a generation and pruning old ones.
         Shard(
@@ -511,11 +506,10 @@ SUITE_SHARDS: dict[Path, tuple[Shard, ...]] = {
                 "tests/jobs/publication_*_test.py",
                 "tests/jobs/*prune*_test.py",
             ),
-            resources=RUNNER_POSTGRES,
         ),
         # The other jobs: the files above are carved out of the folder.
-        Shard("jobs", ("tests/jobs",), resources=RUNNER_POSTGRES),
-        Shard("catalog", ("tests/catalog",), resources=RUNNER_POSTGRES),
+        Shard("jobs", ("tests/jobs",)),
+        Shard("catalog", ("tests/catalog",)),
         # What a lane may reach: its environment, its children, secrets and
         # the uid boundary.
         Shard(
@@ -537,10 +531,9 @@ SUITE_SHARDS: dict[Path, tuple[Shard, ...]] = {
                     "uid_boundary_security_test",
                 )
             ),
-            resources=RUNNER_POSTGRES,
         ),
         # The runner's own process: its CLI, schedule, records and serving.
-        Shard("lanes", ("tests/*.py", "src"), rest=True, resources=RUNNER_POSTGRES),
+        Shard("lanes", ("tests/*.py", "src"), rest=True),
     ),
     Path("apps/api"): (
         Shard("unit", (), project="unit", rest=True, stack=False),

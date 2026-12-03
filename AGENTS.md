@@ -226,9 +226,33 @@ named for its area, such as `pytest apps/cli: check` or
 `vitest apps/api: routes`, and `SUITE_SHARDS` in
 `apps/cli/src/metrics_book/checks/builtin.py` lists each one's folders.
 To run the shard of the area you touched, quote its name:
-`mb check --only "pytest apps/cli: check"`. `area_tests_not_run` names the
-shards. A new test folder goes in one shard's list; the shard test fails
-until it does.
+`mb check --only "pytest apps/cli: check"`. A bare suite name, such as
+`--only "pytest apps/cli"`, runs all of that suite's shards.
+`area_tests_not_run` names the shards. A new test folder goes in one shard's
+list; the shard test fails until it does.
+
+| Folder you changed | Shard |
+|---|---|
+| `apps/cli/tests/check` | `pytest apps/cli: check` |
+| `apps/cli/tests/checks` and the rule folders (`brand`, `dbt_rules`, `marts`, `perf`, `quality`, `tags` and similar) | `pytest apps/cli: checks` |
+| `apps/cli/tests/dev`, `ops`, `release`, `remote`, `upgrade`, `verify` | `pytest apps/cli: dev` |
+| `apps/cli/tests/templates`, `init` | `pytest apps/cli: templates` |
+| any other `apps/cli` folder | `pytest apps/cli: project` |
+| `stack/runner` warehouses, catalog | `pytest stack/runner: warehouses`, `catalog` |
+| backup, restore and rollback jobs | `pytest stack/runner: recovery` |
+| sync and publish jobs | `pytest stack/runner: syncs`, `publish` |
+| other `stack/runner/tests/jobs` | `pytest stack/runner: jobs` |
+| lane and secret boundary security tests | `pytest stack/runner: isolation` |
+| any other `stack/runner` file | `pytest stack/runner: lanes` |
+| `apps/api/src/services` | `vitest apps/api: services` |
+| `apps/api/src` rest, mcp, http, spa, semantic | `vitest apps/api: routes` |
+| `apps/api` access, admin, auth, db, ops, sync, `test/` | `vitest apps/api: access` |
+| `apps/web/src` admin, goals, home, search, settings | `vitest apps/web: stack_admin` |
+| `apps/web/src` catalog, pages, reports | `vitest apps/web: stack_catalog` |
+| any other `apps/web/src` folder | `vitest apps/web: stack_shell` |
+
+The `unit` shards of the API and web run the files of the Vitest `unit`
+project. `SUITE_SHARDS` is the exact list.
 
 `mb check --no-docker` runs the light set without Docker: it applies
 `-m "not docker"` and names the excluded files under `area_tests_not_run`.

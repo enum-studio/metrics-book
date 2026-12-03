@@ -226,6 +226,14 @@ out by its Docker tests and test count, and the next quiet run replaces it.
 | `vitest apps/web: stack_catalog` | catalog, pages, reports | 540 | estimated |
 | `vitest apps/web: stack_shell` | the rest | 420 | estimated |
 
+Shard CPU figures in `check-cpu.json` (3 December 2026): every shard of
+`pytest apps/cli`, `pytest stack/runner` and the Vitest API's `access`,
+`routes`, `serial`, `services` and `warnings` and the web `stack_*` shards
+inherits the whole suite's figure, not a shard measurement. `vitest apps/api:
+unit` (8 workers) and `vitest apps/web: unit` (4 workers, 152 files, 1,683
+tests, no stack) are measured on a developer Mac as user plus system CPU over
+wall time. The next quiet full run replaces the inherited figures.
+
 Predict the full run with `uv run python apps/cli/scripts/simulate_full_run.py
 --jobs 8` (add `--json` for one document). It obtains the full dry-run plan,
 including its weight, dependency and resource fields, and drives the real

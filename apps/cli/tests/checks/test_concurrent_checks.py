@@ -244,7 +244,7 @@ def test_registered_checks_declare_their_shared_resources(
             for name in ("check", "checks", "dev", "templates", "project")
         },
         **{
-            f"pytest stack/runner: {name}": frozenset({"runner-postgres"})
+            f"pytest stack/runner: {name}": frozenset()
             for name in (
                 "warehouses",
                 "recovery",
@@ -1152,7 +1152,7 @@ def test_monitoring_inventory_runs_in_the_ordinary_monitoring_suite() -> None:
     assert "stack/monitoring/tests" in main.argv
 
 
-def test_restore_security_runs_in_the_ordinary_runner_suite(
+def test_restore_security_runs_unfiltered_in_the_recovery_shard(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.delenv("MB_TEST_WORKERS_RUNNER", raising=False)
@@ -1162,11 +1162,17 @@ def test_restore_security_runs_in_the_ordinary_runner_suite(
         for check in checks_for(changed, all=False)
         for invocation in invocations(check, changed)
     }
-    # The top-level restore security tests run in the rest of the runner suite.
-    main = planned["pytest stack/runner: lanes"]
-    assert "-m" not in main.argv
-    assert main.argv[-1] == "stack/runner"
-    assert main.argv[5:9] == ("-n", "8", "--dist", "loadgroup")
+    # The restore security tests are the recovery shard's; a marker filter added
+    # there would skip them, and the lanes shard no longer runs them.
+    recovery = planned["pytest stack/runner: recovery"]
+    assert "-m" not in recovery.argv
+    assert recovery.argv[5:9] == ("-n", "8", "--dist", "loadgroup")
+    assert "stack/runner/tests/restore_delivery_security_test.py" in recovery.argv
+    assert "stack/runner/tests/jobs/restore_test_security_test.py" in recovery.argv
+    assert (
+        "stack/runner/tests/jobs/restore_page_previews_security_test.py"
+        in recovery.argv
+    )
 
 
 def test_stopping_a_group_of_only_zombies_does_not_end_the_run(
