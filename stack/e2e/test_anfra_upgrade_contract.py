@@ -301,6 +301,82 @@ globalThis.fetch = async (url, options) => {
     assert first[1] == second[1]
 
 
+def grouped_matrix(metrics: list[str], refused: list[str], fail_once: str) -> Any:
+    """Run the grouped script against an engine that refuses `refused` in any
+    batch with 500 and fails the batch `fail_once` once with 500."""
+    transport = """
+const batches = [];
+globalThis.setTimeout = (callback) => queueMicrotask(callback);
+globalThis.fetch = async (url, options) => {
+  const query = JSON.parse(options.body).query;
+  const metrics = query.match(/measures \\{([^}]*)\\}/)[1].split(', ');
+  const batch = metrics.join(',');
+  const seen = batches.includes(batch);
+  batches.push(batch);
+  if (metrics.some(metric => refused.includes(metric))
+      || (batch === failOnce && !seen))
+    return Response.json({error: 'refused'}, {status: 500});
+  return Response.json({result: {fields: ['c', ...metrics],
+    records: [['x', ...metrics.map(metric => `${metric}1`)]]}});
+};
+"""
+    script = GROUPED_SCRIPT.replace(
+        "import {parseQueryResult} from '/app/apps/api/dist/semantic/parse.js';",
+        "const parseQueryResult = value => value;",
+    )
+    fixture = (
+        f"const refused = {json.dumps(refused)};\n"
+        f"const failOnce = {json.dumps(fail_once)};\n"
+    )
+    output = subprocess.check_output(
+        [
+            "node",
+            "--input-type=module",
+            "-e",
+            fixture
+            + transport
+            + DISPATCH_SCRIPT
+            + script
+            + "console.log(JSON.stringify(batches));",
+        ],
+        input=json.dumps(
+            {
+                "endpoint": "anfra",
+                "queries": [{"dataset": "synthetic", "field": "d", "metrics": metrics}],
+                "period": "2026-08",
+            }
+        ),
+        text=True,
+        timeout=10,
+    )
+    results, batches = output.splitlines()
+    answers, failure = read_snapshot_batch(results, ["d"])
+    assert failure is None
+    return answers["d"], json.loads(batches)
+
+
+def test_grouped_split_retries_a_refusal_only_for_one_metric() -> None:
+    answers, batches = grouped_matrix(["a", "b", "c", "d"], ["c"], "")
+    # The batches, and so every answer's scope, are the ones the pin approves.
+    assert answers == {
+        "a": {"status": 200, "scope": ["a", "b"], "records": [["x", "a1"]]},
+        "b": {"status": 200, "scope": ["a", "b"], "records": [["x", "b1"]]},
+        "c": {"status": 500},
+        "d": {"status": 200, "scope": ["d"], "records": [["x", "d1"]]},
+    }
+    # A refused batch splits at once; the refused metric alone is asked twice.
+    assert batches == ["a,b,c,d", "a,b", "c,d", "c", "c", "d"]
+
+
+def test_grouped_batch_failing_without_a_refusal_answers_as_one_batch() -> None:
+    answers, batches = grouped_matrix(["a", "b"], [], "a,b")
+    assert answers == {
+        "a": {"status": 200, "scope": ["a", "b"], "records": [["x", "a1"]]},
+        "b": {"status": 200, "scope": ["a", "b"], "records": [["x", "b1"]]},
+    }
+    assert batches == ["a,b", "a", "b", "a,b"]
+
+
 def test_completed_snapshot_preserves_cells_and_reports_expected_count(
     tmp_path: Path,
 ) -> None:
