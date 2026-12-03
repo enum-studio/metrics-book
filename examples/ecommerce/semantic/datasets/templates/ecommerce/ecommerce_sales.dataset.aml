@@ -934,6 +934,7 @@ Dataset ecommerce_sales {
 
       **Formula:** [[total_net_sales_excl_vat]] less [[plan_total_net_sales_excl_vat]], divided by the plan.
       - Actual covers all selected days; plan only planned days within Dates.
+      - Periods wholly after the last order day are blank.
       - Actual days meet daily target shares.
       - Zero plan gives blank.
       - EUR, VAT excluded.
@@ -948,7 +949,12 @@ Dataset ecommerce_sales {
       **Moves with:** [[plan_variance_of_number_of_orders]]: either way, order volume can explain a sales gap, but basket value, refunds and the two plans can change separately.
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date
     '''
-    definition: @aql safe_divide(total_net_sales_excl_vat - plan_total_net_sales_excl_vat, plan_total_net_sales_excl_vat) ;;
+    definition: @aql
+      safe_divide(
+        total_net_sales_excl_vat - case(when: (plan_total_net_sales_excl_vat | where(dim_ecommerce_high_level__dates.is_within_order_history == true)) is not null, then: plan_total_net_sales_excl_vat),
+        case(when: (plan_total_net_sales_excl_vat | where(dim_ecommerce_high_level__dates.is_within_order_history == true)) is not null, then: plan_total_net_sales_excl_vat)
+      )
+    ;;
   }
 
   @tag('label:sales')
@@ -1017,6 +1023,7 @@ Dataset ecommerce_sales {
 
       **Formula:** [[number_of_orders]] less [[plan_number_of_orders]], divided by the plan.
       - Actual covers all selected days; plan only planned days within Dates.
+      - Periods wholly after the last order day are blank.
       - Actual days meet daily target shares.
       - Zero plan gives blank.
       - Other-table fields repeat plan and give wrong rates.
@@ -1029,6 +1036,11 @@ Dataset ecommerce_sales {
       **When it moves:** Commercial checks planned-day coverage first, then reads [[number_of_orders]] by date to find where the volume gap opened.
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date
     '''
-    definition: @aql safe_divide(number_of_orders - plan_number_of_orders, plan_number_of_orders) ;;
+    definition: @aql
+      safe_divide(
+        number_of_orders - case(when: (plan_number_of_orders | where(dim_ecommerce_high_level__dates.is_within_order_history == true)) is not null, then: plan_number_of_orders),
+        case(when: (plan_number_of_orders | where(dim_ecommerce_high_level__dates.is_within_order_history == true)) is not null, then: plan_number_of_orders)
+      )
+    ;;
   }
 }

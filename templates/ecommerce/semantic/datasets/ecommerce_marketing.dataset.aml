@@ -632,6 +632,7 @@ Dataset ecommerce_marketing {
 
       **Formula:** [[total_marketing_spend_excl_vat]] less [[plan_total_marketing_spend_excl_vat]], divided by the plan.
       - Actual covers all selected days; plan only planned days within Dates.
+      - Periods wholly after the last order day are blank.
       - Actual days meet daily target shares.
       - Zero plan gives blank.
       - EUR, VAT excluded.
@@ -646,6 +647,11 @@ Dataset ecommerce_marketing {
       **Moves with:** [[total_marketing_spend_excl_vat]]: same way, more actual spend raises variance when the plan holds.
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, channel
     '''
-    definition: @aql safe_divide(total_marketing_spend_excl_vat - plan_total_marketing_spend_excl_vat, plan_total_marketing_spend_excl_vat) ;;
+    definition: @aql
+      safe_divide(
+        total_marketing_spend_excl_vat - case(when: (plan_total_marketing_spend_excl_vat | where(dim_ecommerce_high_level__dates.is_within_order_history == true)) is not null, then: plan_total_marketing_spend_excl_vat),
+        case(when: (plan_total_marketing_spend_excl_vat | where(dim_ecommerce_high_level__dates.is_within_order_history == true)) is not null, then: plan_total_marketing_spend_excl_vat)
+      )
+    ;;
   }
 }

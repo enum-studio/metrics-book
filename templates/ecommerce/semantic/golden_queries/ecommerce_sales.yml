@@ -146,3 +146,12 @@
   aql: "explore { measures { plan_total_net_sales_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date >= @2026-01-01 and dim_ecommerce_high_level__dates.calendar_date <= @2026-10-24 } }"
   expected: [["302417.9792"]]
   tolerance: 0.005
+- question: "What did we plan for net sales, and how far were we from it, on each day from 23 to 26 October 2026, past the last order day?"
+  dataset: ecommerce_sales
+  aql: "explore { dimensions { day: dim_ecommerce_high_level__dates.calendar_date } measures { plan_total_net_sales_excl_vat, plan_variance_of_total_net_sales_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date >= @2026-10-23 and dim_ecommerce_high_level__dates.calendar_date <= @2026-10-26 } sorts { day asc } }"
+  expected:
+    - ["2026-10-23", "1239.1458", "-0.66212039"]
+    - ["2026-10-24", "1239.1458", "-0.79662764"]
+    - ["2026-10-25", "1239.1458", null]
+    - ["2026-10-26", "1239.1458", null]
+  tolerance: 0.000001

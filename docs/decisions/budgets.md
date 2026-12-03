@@ -287,3 +287,39 @@ days of 30, delta from -0.0029 to 0.0001, old and new total 6078.9900.
 These amounts were compared directly on the DuckDB dev-build Parquet using
 the old order-history bounds against the full calendar. Actual-history models
 retain their order-history filter; a maintainer also proves semantic outputs.
+
+## Actuals stop at the last order day
+
+**An actual answers no period that lies wholly after the last order day, and
+neither does a variance; plans keep their future days.** Issue 44 found two
+leaks once the calendar ran over future plan days:
+
+- `ecommerce_customers.number_of_active_customers` joins its customer months
+  to the calendar by month, so every day of the last order month repeated that
+  month's count, also after the last order. It now keeps calendar days with
+  `is_within_order_history`.
+- The five `plan_variance_of_*` metrics answered -1 on every future plan day
+  and month, an actual of nothing against a plan. In each, the plan reads null
+  unless the same plan has a day within order history:
+  `case(when: (plan | where(dim_ecommerce_high_level__dates.is_within_order_history == true)) is not null, then: plan)`.
+
+A period that holds the last order day still compares its actuals so far with
+its whole plan, as the October 2026 entries above record. A past day without
+orders still reads -1, as the anfra 0.18.0 approval in
+`docs/decisions/anfra.md` records. Three other guards were tried on anfra
+0.24.0 and refused: the whole variance inside the `case` drops the gift card
+rows of the profit variance by product category; a count of the calendar's
+actual days cannot be sliced by channel or country, so `mb check`'s metric
+values check refuses it; and a count of all planned days adds every plan
+metric's name as a row to a grouped profit query.
+
+On the e2e sample (last order day 2026-10-24) this removes 7 daily active
+customer rows (2026-10-25 to 2026-10-31) and, for each variance, 68 daily rows
+(2026-10-25 to 2026-12-31), the November and December 2026 months, and the
+same future days when read by the plan's own `target_date`. No total, golden,
+closed day, closed month, country or channel breakdown, or grouped August
+answer changes, on anfra 0.24.0 or 0.14.2. Two goldens pin the rule.
+
+Stops being right when a dataset's actual ends on another day than the orders,
+such as ad spend that loads on its own schedule: that variance then needs its
+own fact's last day.

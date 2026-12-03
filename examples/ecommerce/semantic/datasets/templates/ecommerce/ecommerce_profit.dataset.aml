@@ -820,6 +820,7 @@ Dataset ecommerce_profit {
 
       **Formula:** [[total_expected_contribution_profit_excl_vat]] less [[plan_total_expected_contribution_profit_excl_vat]], divided by the absolute plan.
       - Actual covers all selected days; plan only planned days within Dates.
+      - Periods wholly after the last order day are blank.
       - Actual days meet daily target shares.
       - Zero plan gives blank.
       - EUR, VAT excluded.
@@ -834,6 +835,11 @@ Dataset ecommerce_profit {
       **When it moves:** Finance checks [[total_gross_profit_excl_vat]] first, then order, return and marketing costs, and splits the period by date to find where the gap opened.
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date
     '''
-    definition: @aql safe_divide(total_expected_contribution_profit_excl_vat - plan_total_expected_contribution_profit_excl_vat, abs(plan_total_expected_contribution_profit_excl_vat)) ;;
+    definition: @aql
+      safe_divide(
+        total_expected_contribution_profit_excl_vat - case(when: (plan_total_expected_contribution_profit_excl_vat | where(dim_ecommerce_high_level__dates.is_within_order_history == true)) is not null, then: plan_total_expected_contribution_profit_excl_vat),
+        abs(case(when: (plan_total_expected_contribution_profit_excl_vat | where(dim_ecommerce_high_level__dates.is_within_order_history == true)) is not null, then: plan_total_expected_contribution_profit_excl_vat))
+      )
+    ;;
   }
 }
