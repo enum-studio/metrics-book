@@ -142,6 +142,7 @@ docker network inspect acme_metrics_edge --format '{{(index .IPAM.Config 0).Gate
 ```
 
 Expect Postgres and Cerbos to become healthy.
+On a VM that ran a stack from before 0.1, start Cerbos once with `prep up -d --force-recreate --renew-anon-volumes cerbos` instead, as [Changes after the first deployment](/docs/deploy/#changes-after-the-first-deployment) explains.
 A bind error means `.metrics_book/stack/` is missing; deploy the complete project checkout, including managed files.
 The gateway output is a candidate source address for host Caddy's connection through Docker's published port.
 Set `TRUSTED_PROXIES` to the actual proxy peer IP or narrow CIDR seen by the api, using the gateway only if it is that peer.

@@ -12,8 +12,13 @@ reboot or a Docker update. It used to stay stopped with `cannot access path
 .../policies`, and the api restarted without it. Its image keeps the project's
 policies in `/config/policies` in its own read-only root instead of a mount.
 `mb upgrade` rewrites `compose.yml` and `.metrics_book/stack/cerbos/config.yaml`;
-then run `mb build` and `docker compose up -d`. The project's own files are
-unchanged, so this needs no `mb upgrade` migration.
+then run `mb build`, once `docker compose up -d --force-recreate
+--renew-anon-volumes cerbos`, and `docker compose up -d`. Without that one step,
+compose carries the old container's `/policies` mount over, stops with `invalid
+reference format` and leaves the old Cerbos serving the old policies.
+`mb dev up` takes the step by itself and lists `containers/cerbos` under
+`changed`. The project's own files are unchanged, so this needs no `mb upgrade`
+migration.
 
 Review digests, project readers and images now select the same supported
 definition files. Project checks refuse page and write definitions that would

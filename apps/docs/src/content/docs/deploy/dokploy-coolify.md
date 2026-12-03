@@ -85,7 +85,7 @@ Expect only api to have a public domain; a 502 means the proxy cannot reach api 
 
 Deploy the reviewed commit in the platform.
 Expect Postgres, Cerbos, api and anfra healthy, jobs running, and serve_init exited 0.
-An image-mount error means the Docker version or Compose support is insufficient; preserve the mount rather than replacing it with stale policy storage.
+Upgrading a deployment made before 0.1, run `docker compose -p <app> up -d --force-recreate --renew-anon-volumes cerbos` once on the server before this deploy: compose otherwise carries the old Cerbos's `/policies` mount over, stops with `invalid reference format` and leaves the old policies serving.
 In the jobs service terminal run `with_secrets.sh jobs -- mbr run chain --trigger deploy` so the new process receives its secrets.
 Expect exit 0; exit 1 is a failed chain and exit 75 means retry after the build lock is released.
 Follow [the VM TLS and health step](/docs/deploy/vm/#step-7) and [the governed-query step](/docs/deploy/vm/#step-8) against your domain.

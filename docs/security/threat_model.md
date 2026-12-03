@@ -1765,7 +1765,10 @@ Crossing: authorization questions, the api's reads and writes.
   policies, and an image mount does not start again after the Docker daemon
   restarts, which leaves the api without decisions. The upstream image declares
   `/policies` a volume, so compose covers it with an empty read-only tmpfs
-  instead of an anonymous volume. At start the api asks it to decide a synthetic
+  instead of an anonymous volume. A container from before 0.1 still mounts
+  `/policies`, which compose would carry over: `mb dev up` removes it with its
+  anonymous volumes first, and operators recreate it once with
+  `--renew-anon-volumes` (`stack/tests/cerbos_restart_test.py`). At start the api asks it to decide a synthetic
   dataset in a restricted domain (`mb_start_probe`) for `viewer` and, with
   anonymous access on, for the anonymous roles, and stops with
   `domains.policies_outdated` unless both are denied. A Cerbos image built
