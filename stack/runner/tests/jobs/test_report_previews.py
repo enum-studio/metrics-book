@@ -134,6 +134,9 @@ def test_page_preview_allowlist_is_exact(tmp_path: Path) -> None:
         "/api/v1/metrics/metric:orders.net_sales",
         "/api/v1/records/annotation",
         "/api/v1/alerts",
+        # A guide's bridge and drivers blocks read their metric's explanation.
+        "/api/v1/metrics/orders/net_sales/bridge",
+        "/api/v1/metrics/orders/net_sales/drivers",
     ):
         assert policy.allowed("GET", path), path
         assert not policy.allowed("POST", path), path
@@ -161,6 +164,12 @@ def test_page_preview_allowlist_is_exact(tmp_path: Path) -> None:
         "/api/v1/pages/.",
         "/api/v1/pages/a//b",
         "/api/v1/metrics/a/values",
+        "/api/v1/metrics/orders/net_sales/values",
+        "/api/v1/metrics/orders/net_sales/bridge/extra",
+        "/api/v1/metrics/orders.net_sales/bridge",
+        "/api/v1/metrics/metric:orders.net_sales/bridge",
+        "/api/v1/metrics/Orders/net_sales/drivers",
+        "/api/v1/metrics/orders/net_sales/../drivers",
         "/api/v1/metrics/metric:orders.net_sales/values",
         "/api/v1/metrics/metric:orders.net_sales/owners",
         "/api/v1/metrics/metric:metric:orders.net_sales",
@@ -210,6 +219,157 @@ def test_page_preview_aborts_an_alerts_answer_naming_an_undeclared_dataset(
     else:
         assert calls == ["fulfill", "dispose"]
         assert policy.last_failure is None
+
+
+@pytest.mark.parametrize(
+    ("path", "named", "aborted"),
+    [
+        ("orders/net_sales/bridge", ["orders", "margins"], False),
+        ("orders/net_sales/drivers", ["orders"], False),
+        # The asked metric's own dataset must be one the page declares.
+        ("refunds/count/bridge", ["refunds"], True),
+        # Every line the answer shows must come from a declared dataset.
+        ("orders/net_sales/bridge", ["orders", "costs"], True),
+        ("orders/net_sales/drivers", ["orders", "costs"], True),
+    ],
+)
+def test_page_preview_binds_a_guide_explanation_to_declared_datasets(
+    tmp_path: Path, path: str, named: list[str], aborted: bool
+) -> None:
+    from metrics_book_runner.jobs.report_previews import BrowserRequests
+
+    (tmp_path / "lock.json").write_text("[]")
+    policy = BrowserRequests(
+        "http://api", "test-token", tmp_path, ("orders", "margins"), kind="page"
+    )
+    calls: list[str] = []
+    dataset = path.split("/")[0]
+    shown = [{"visible": True, "dataset": d, "metric": "m"} for d in named]
+    answer = (
+        {"dataset": dataset, "metric": "m", "lines": [*shown, {"visible": False}]}
+        if path.endswith("/bridge")
+        else {
+            "dataset": dataset,
+            "metric": "m",
+            "terms": shown[:1],
+            "influences": [*shown[1:], {"visible": False}],
+        }
+    )
+    fetched: list[str] = []
+    response = SimpleNamespace(
+        status=200,
+        headers={},
+        json=lambda: answer,
+        dispose=lambda: calls.append("dispose"),
+    )
+    route = SimpleNamespace(
+        request=SimpleNamespace(
+            url="http://api/api/v1/metrics/" + path + "?from=2026-01-01",
+            method="GET",
+            headers={},
+            post_data=None,
+        ),
+        fetch=lambda **_: fetched.append(path) or response,
+        abort=lambda: calls.append("abort"),
+        fulfill=lambda **_: calls.append("fulfill"),
+    )
+    policy.handle(route)
+    if aborted:
+        assert calls[-1] == "abort"
+        assert "fulfill" not in calls
+        assert policy.last_failure == "preview_dataset_undeclared"
+        # An undeclared asked dataset never reaches the api.
+        assert fetched == ([] if dataset not in policy.datasets else [path])
+    else:
+        assert calls == ["fulfill", "dispose"]
+        assert policy.last_failure is None
+
+
+def test_page_targets_add_what_guide_blocks_read_through_the_tree(
+    tmp_path: Path,
+) -> None:
+    from metrics_book_runner.jobs.report_previews import guide_reads, page_targets
+
+    semantic = tmp_path / "semantic"
+    (semantic / "datasets").mkdir(parents=True)
+    (semantic / "metric_tree").mkdir()
+    (semantic / "metric_tree/metric_tree.yml").write_text(
+        "edges:\n"
+        "  - parent: profit\n"
+        "    operator: sum\n"
+        "    children: [{ metric: gross }, { metric: spend, sign: -1 }]\n"
+        "  - parent: gross\n"
+        "    operator: sum\n"
+        "    children: [{ metric: sales }, { metric: cogs, sign: -1 }]\n"
+        "  - parent: sales\n"
+        "    operator: product\n"
+        "    children: [{ metric: orders }]\n"
+        "  - parent: sales\n"
+        "    operator: influences\n"
+        "    children: [{ metric: sessions }]\n"
+    )
+    for name, metrics in {
+        "finance": ["profit", "gross", "cogs"],
+        "marketing": ["spend"],
+        "shop": ["sales", "orders"],
+        "site": ["sessions"],
+        "stock": ["stock_value"],
+        "people": ["headcount"],
+    }.items():
+        fields = "".join(
+            (
+                "  @tag('tier:north_star')\n  @tag('importance:critical')\n"
+                if metric in {"stock_value"}
+                else "  @tag('tier:north_star')\n"
+                if metric == "headcount"
+                else ""
+            )
+            + f"  metric {metric} {{ definition: @aql sum(x) ;; }}\n"
+            for metric in metrics
+        )
+        (semantic / f"datasets/{name}.dataset.aml").write_text(
+            f"Dataset {name} {{\n  label: '{name}'\n  owner: 'a@example.com'\n"
+            f"  data_source_name: 'mart'\n  models: []\n{fields}}}\n"
+        )
+    reads = guide_reads(tmp_path)
+
+    def page(path: str, *blocks: object) -> dict[str, object]:
+        return {
+            "path": path,
+            "parameter": None,
+            "audience": "everyone",
+            "sections": [{"blocks": list(blocks)}],
+        }
+
+    metric = {"metric": "profit", "dataset": "finance"}
+    catalog = {
+        "pages": [
+            page("equation", {"equation": {"metric": metric}}),
+            page("bridge", {"bridge": {"metric": metric}}),
+            page(
+                "drivers",
+                {"drivers": {"metric": {"metric": "sales", "dataset": "shop"}}},
+            ),
+            page("areas", {"areas": {}}),
+            page("plain", {"notice": {"metric": metric}}),
+        ]
+    }
+    targets = {
+        target["path"]: target["datasets"]
+        for target in page_targets(catalog, ["viewer"], reads)
+    }
+    assert targets == {
+        # An equation shows its metric and the terms of its sum.
+        "equation": ["finance", "marketing"],
+        # A bridge opens its first positive term down the tree.
+        "bridge": ["finance", "marketing", "shop"],
+        # Drivers show the product terms and influences.
+        "drivers": ["shop", "site"],
+        # Areas show each area's north star marked critical.
+        "areas": ["stock"],
+        "plain": ["finance"],
+    }
+    assert page_targets(catalog, ["viewer"])[0]["datasets"] == ["finance"]
 
 
 def test_page_targets_keep_all_pages_and_only_the_accounts_roles() -> None:
