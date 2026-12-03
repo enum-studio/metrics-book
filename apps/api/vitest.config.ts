@@ -33,9 +33,15 @@ const { values } = parseArgs({
   options: {
     maxWorkers: { type: "string" },
     "max-workers": { type: "string" },
+    exclude: { type: "string", multiple: true },
   },
   strict: false,
 });
+// A project's own exclude replaces --exclude, which mb check gives the rest
+// shard of a project (apps/cli/src/metrics_book/checks/shards.py); keep both.
+const CLI_EXCLUDE = (values.exclude ?? []).filter(
+  (each): each is string => typeof each === "string",
+);
 const requested = values.maxWorkers ?? values["max-workers"] ?? "8";
 const WORKERS = Number(requested);
 if (typeof requested !== "string" || !Number.isInteger(WORKERS) || WORKERS < 1)
@@ -96,7 +102,7 @@ export default defineConfig({
           name: "serial",
           globalSetup: ["test/global-setup.ts"],
           include: SERIAL,
-          exclude: UNIT,
+          exclude: [...UNIT, ...CLI_EXCLUDE],
           fileParallelism: false,
           maxWorkers: 1,
           sequence: { groupOrder: 1 },
@@ -117,7 +123,7 @@ export default defineConfig({
             "test/worker-{a,b}.test.ts",
             "test/cli-database-access.test.ts",
           ],
-          exclude: [...SERIAL, ...UNIT],
+          exclude: [...SERIAL, ...UNIT, ...CLI_EXCLUDE],
           env: {
             MB_API_PARALLEL: "1",
             MB_ISOLATION_REPORTS: mkdtempSync(`${STATE}/workers-`),
