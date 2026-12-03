@@ -1036,6 +1036,11 @@ tasks per process. The 64-task budget itself is measured on each host's own
 architecture: amd64 on the VM, arm64 on a Mac.
 Across repeated runs of 16 tunnels blocked both ways, peaks reached
 16.22 MiB on native arm64 and 30.63 MiB on emulated amd64.
+The memory cap, like the task budget, is asserted on each host's own
+architecture. qemu-user translates every relay process inside the relay's
+cgroup, so an emulated peak is the emulator's too: arm64 on the amd64 VM
+reached 69,271,552 bytes on 3 December 2026. The emulated case records its
+peak and still proves every transport boundary.
 Two routes remain, each needing a bug reachable by bytes: the relay's forwarding,
 from the gateway or any listed host; and canal-query's proxy, HTTP or TLS client,
 from a compromised gateway. Both forwarding paths copy bytes unchanged.
