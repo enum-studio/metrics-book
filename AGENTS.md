@@ -234,8 +234,8 @@ list; the shard test fails until it does.
 | Folder you changed | Shard |
 |---|---|
 | `apps/cli/tests/check` | `pytest apps/cli: check` |
-| `apps/cli/tests/checks` and the rule folders (`brand`, `dbt_rules`, `marts`, `perf`, `quality`, `tags` and similar) | `pytest apps/cli: checks` |
-| `apps/cli/tests/dev`, `ops`, `release`, `remote`, `upgrade`, `verify` | `pytest apps/cli: dev` |
+| `apps/cli/tests/checks`, `anfra_check`, `brand`, `conventions`, `dbt_rules`, `labels`, `marts`, `metric_values`, `palettes`, `perf`, `project_check`, `quality`, `semantic_rules`, `tags`, `template_semantics` | `pytest apps/cli: checks` |
+| `apps/cli/tests/dev`, `host_metrics`, `ops`, `release`, `remote`, `upgrade`, `verify` | `pytest apps/cli: dev` |
 | `apps/cli/tests/templates`, `init` | `pytest apps/cli: templates` |
 | any other `apps/cli` folder | `pytest apps/cli: project` |
 | `stack/runner` warehouses, catalog | `pytest stack/runner: warehouses`, `catalog` |
@@ -245,6 +245,8 @@ list; the shard test fails until it does.
 | lane and secret boundary security tests | `pytest stack/runner: isolation` |
 | any other `stack/runner` file | `pytest stack/runner: lanes` |
 | `apps/api/src/services` | `vitest apps/api: services` |
+| `apps/api/src/services/query-warning-decisions-*.test.ts` | `vitest apps/api: warnings` |
+| the Vitest `serial` project of `apps/api` | `vitest apps/api: serial` |
 | `apps/api/src` rest, mcp, http, spa, semantic | `vitest apps/api: routes` |
 | `apps/api` access, admin, auth, db, ops, sync, `test/` | `vitest apps/api: access` |
 | `apps/web/src` admin, goals, home, search, settings | `vitest apps/web: stack_admin` |
