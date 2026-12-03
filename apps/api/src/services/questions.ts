@@ -691,7 +691,9 @@ export function createQuestions(deps: {
     const role = row.assignee_kind === "team" ? row.assignee : "admin";
     if (role === null) return [];
     const { rows } = await db.query<{ id: string }>(
-      `select s.id from (select u.id,access_person(u.id) as grant from "user" u where not coalesce(u.banned,false)) s
+      // offset 0 keeps the subquery whole, so each person's grant is read
+      // once rather than once for each condition that names it.
+      `select s.id from (select u.id,access_person(u.id) as grant from "user" u where not coalesce(u.banned,false) offset 0) s
         where jsonb_typeof(s.grant->'roles')='array' and s.grant->'roles' ? $1 order by s.id limit 500`,
       [role],
     );
