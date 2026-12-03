@@ -82,6 +82,10 @@ warehouse:
     gap: var(--space-2);
     font-family: var(--font-mono);
   }
+  /* On the pressed chip's accent fill a brand colour would clash: its ink instead. */
+  .row .chip[aria-pressed="true"] :global(.logo[data-brand]) {
+    color: inherit;
+  }
   .note {
     display: flex;
     flex-wrap: wrap;

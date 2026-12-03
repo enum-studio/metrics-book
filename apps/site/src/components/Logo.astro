@@ -1,11 +1,14 @@
 ---
-// A vendored logo, inline so it takes the text colour (currentColor) in both
-// themes; anfra's keeps its own two colours. Beside its visible name a logo is
+// A vendored logo, inline, in its owner's colours: a one-colour logo in its
+// brand colour where that stands out from the page and the text colour where it
+// would vanish (src/lib/logos.ts, logoColour); anfra's and DuckDB's carry their
+// own. A context that must keep a logo in its ink, such as a pressed chip, sets
+// `color: inherit` on `.logo[data-brand]`. Beside its visible name a logo is
 // decorative and hidden from screen readers; give `alt` only when it stands
 // alone. A name without a logo (src/lib/logos.ts) gets its first letter in a
 // ring of the same size with `letter`, as on /integrations/, or nothing.
 import { letter as first } from "../lib/integrations";
-import { logo } from "../lib/logos";
+import { logo, logoColour } from "../lib/logos";
 
 interface Props {
   name: string;
@@ -19,14 +22,16 @@ interface Props {
 
 const { name, size = 20, alt, letter = false } = Astro.props;
 const svg = logo(name);
+const colour = logoColour(name);
+const style = `--logo: ${String(size)}px${colour ? `; --brand: ${colour}` : ""}`;
 ---
 
 {
   svg &&
     (alt ? (
-      <span class="logo" style={`--logo: ${String(size)}px`} role="img" aria-label={alt} set:html={svg} />
+      <span class="logo" style={style} data-brand={colour && ""} role="img" aria-label={alt} set:html={svg} />
     ) : (
-      <span class="logo" style={`--logo: ${String(size)}px`} aria-hidden="true" set:html={svg} />
+      <span class="logo" style={style} data-brand={colour && ""} aria-hidden="true" set:html={svg} />
     ))
 }
 {
@@ -43,6 +48,9 @@ const svg = logo(name);
     flex: none;
     width: var(--logo);
     height: var(--logo);
+  }
+  .logo[data-brand] {
+    color: var(--brand);
   }
   .letter {
     align-items: center;
