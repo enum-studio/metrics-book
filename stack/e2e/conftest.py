@@ -228,7 +228,9 @@ def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
                         (
                             operations_group(metafunc.function.__name__, warehouse)
                             if fixture == "phase_7"
-                            else reverse_etl_sync_group(metafunc.function.__name__),
+                            else reverse_etl_sync_group(
+                                metafunc.function.__name__, warehouse
+                            ),
                             warehouse,
                         ),
                         id=warehouse,

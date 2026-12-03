@@ -1266,16 +1266,22 @@ def test_semantic_reductions_restore_release_smoke_cases(
 
 
 def test_main_and_postgres_sample_share_their_chains() -> None:
-    from e2e_selection import GROUP_SECONDS, chain_scale
+    from dataclasses import replace
+
+    from e2e_selection import GROUP_SECONDS, MAIN_GROUPS, chain_scale
     from e2e_support import GROUPS, stack_group
 
+    for name, modules in MAIN_GROUPS.items():
+        # Each part of main builds the same project copy as the whole did.
+        assert GROUPS[name] == replace(GROUPS["main"], modules=modules)
+        assert GROUP_SECONDS[f"{name}_duckdb"] < 1800
+        assert chain_scale(name) == "0.1"
+        for module in modules:
+            assert stack_group(module, "duckdb") == name
     assert GROUPS["main"].only_warehouses == ("duckdb",)
     assert GROUPS["main"].with_monitoring
+    assert GROUPS["main"].record_notes
     assert GROUPS["main"].prepare == "template_previews_security_test"
-    assert GROUP_SECONDS["main_duckdb"] == 985
-    assert chain_scale("main") == "0.1"
-    for module in GROUPS["main"].modules:
-        assert stack_group(module, "duckdb") == "main"
     assert stack_group("test_dbt_memory_bound", "duckdb") == "scale_1"
     assert stack_group("test_end_to_end", "postgres") == "sample"
     assert stack_group("test_semantic_filters", "postgres") == "sample"
@@ -1406,7 +1412,7 @@ def test_preview_readers_keep_volume_and_restart_order() -> None:
         "volume_previews_security_test",
     )
     assert warehouses("volume_previews_security_test") == ("duckdb", "postgres")
-    assert GROUPS["main"].modules[-3:] == (
+    assert GROUPS["main_policy"].modules == (
         "preview_store_security_test",
         "policy_tags_security_test",
         "test_conventions",

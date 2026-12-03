@@ -55,12 +55,16 @@ MAIN_GROUPS = {
     ),
 }
 
-# Reverse ETL sync tests that run on a second enabled stack of their warehouse,
-# for the same deadline: the crash proof runs three chains and a prune of its
-# own. The rest stay on reverse_etl_sync. Within a stack the tests run in
-# source order, and a moved test publishes the generation it replays.
+# Reverse ETL sync cases that run on a second enabled stack of their warehouse,
+# for the same deadline; the rest stay on reverse_etl_sync. Within a stack the
+# tests run in source order, and a moved test publishes the generation it
+# replays. The crash proof moves on DuckDB only: on Postgres a sample chain
+# took 681 s on the test VM (3 December 2026), so a stack of its own would pay
+# one more chain than the shared stack and still not fit.
 REVERSE_ETL_SYNC_GROUPS = {
-    "reverse_etl_replay": ("test_crash_preserves_renderer_publish_and_replay",),
+    "reverse_etl_replay": (
+        ("test_crash_preserves_renderer_publish_and_replay", "duckdb"),
+    ),
 }
 
 # Diagnostics supplies the deploy chain. Monitoring and ops have separate stacks.
@@ -93,7 +97,6 @@ GROUP_SECONDS = {
     "main_semantic_duckdb": 985,
     "main_policy_duckdb": 985,
     "reverse_etl_replay_duckdb": 700,
-    "reverse_etl_replay_postgres": 700,
     # On a Linux test VM: the four cases captured both engines on one publication in
     # 1,503 s at dd7801540, including setup and teardown.
     "anfra_upgrade_duckdb": 1500,
@@ -136,7 +139,6 @@ GROUP_STACKS: dict[str, tuple[str, tuple[str, ...]] | None] = {
     "main_semantic_duckdb": (PROJECT_COMPOSE, MONITORING),
     "main_policy_duckdb": (PROJECT_COMPOSE, MONITORING),
     "reverse_etl_replay_duckdb": (PROJECT_COMPOSE, MONITORING),
-    "reverse_etl_replay_postgres": (PROJECT_COMPOSE, MONITORING),
     "anfra_upgrade_duckdb": (PROJECT_COMPOSE, MONITORING),
     "ops_duckdb": (PROJECT_COMPOSE, MONITORING),
     "monitoring_duckdb": (PROJECT_COMPOSE, MONITORING),
@@ -176,9 +178,13 @@ def operations_group(test: str, warehouse: str) -> str:
     )
 
 
-def reverse_etl_sync_group(test: str) -> str:
+def reverse_etl_sync_group(test: str, warehouse: str) -> str:
     return next(
-        (group for group, tests in REVERSE_ETL_SYNC_GROUPS.items() if test in tests),
+        (
+            group
+            for group, cases in REVERSE_ETL_SYNC_GROUPS.items()
+            if (test, warehouse) in cases
+        ),
         "reverse_etl_sync",
     )
 
