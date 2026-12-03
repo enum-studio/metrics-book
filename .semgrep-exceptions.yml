@@ -57,4 +57,4 @@
 - rule: "no-fetch-outside-guarded-fetcher"
   file: apps/site/scripts/stars.mjs
   line: "  const response = await fetch(`https://api.github.com/repos/${repo}`, {"
-  reason: "A maintainer-run script that reads star counts from api.github.com for the repositories named in the checked-in stars.json; it never runs in the API or in a visitor's browser. Added in the semgrep gate fix pull request, for its security review."
+  reason: "A maintainer runs this script by hand to refresh the site's star counts; no build, test, API route or browser runs it. It fetches only https://api.github.com/repos/<owner>/<name> for keys of the checked-in src/data/stars.json, refuses a key that is not owner/name, and sends GITHUB_TOKEN, when set, only there. Awaiting approval in the security review of the semgrep gate pull request."
