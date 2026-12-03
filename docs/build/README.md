@@ -217,9 +217,10 @@ out by its Docker tests and test count, and the next quiet run replaces it.
 | `pytest stack/runner: lanes` | the rest | 435 | estimated |
 | `vitest apps/api: unit` | the unit project | 30 | estimated |
 | `vitest apps/api: serial` | the serial project | 400 | estimated |
-| `vitest apps/api: services` | src/services/ | 700 | estimated |
-| `vitest apps/api: routes` | rest, mcp, http, spa, semantic | 700 | estimated |
-| `vitest apps/api: access` | the rest | 700 | estimated |
+| `vitest apps/api: services` | src/services/ without the sweep | 520 | from a measured run: 78 files, 1,641 file-seconds at 4 workers |
+| `vitest apps/api: warnings` | the two warning decision halves | 1000 | from a measured run: 951 s and 960 s, both passed |
+| `vitest apps/api: routes` | rest, mcp, http, spa, semantic | 600 | estimated from the services files' rate |
+| `vitest apps/api: access` | the rest | 600 | estimated from the services files' rate |
 | `vitest apps/web: unit` | the unit project | 120 | estimated |
 | `vitest apps/web: stack_admin` | admin, goals, home, search, settings | 540 | estimated |
 | `vitest apps/web: stack_catalog` | catalog, pages, reports | 540 | estimated |

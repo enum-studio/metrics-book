@@ -403,6 +403,7 @@ RUNNER_POSTGRES = frozenset({"runner-postgres"})
 # as it never did in one run: it holds each parallel shard's resource, and the
 # parallel shards hold only their own, so they still run beside each other.
 API_SERVICES, API_ROUTES, API_ACCESS = "api-services", "api-routes", "api-access"
+API_WARNINGS = "api-warnings"
 # The web stack project builds apps/web/dist and serves the seed from it, so its
 # shards take turns; it runs one file at a time, so each needs one worker.
 WEB_DIST = "web-dist"
@@ -550,13 +551,26 @@ SUITE_SHARDS: dict[Path, tuple[Shard, ...]] = {
             rest=True,
             # The project runs one file at a time.
             most_workers=1,
-            resources=frozenset({API_SERVICES, API_ROUTES, API_ACCESS}),
+            resources=frozenset({API_SERVICES, API_WARNINGS, API_ROUTES, API_ACCESS}),
         ),
         Shard(
             "services",
             ("src/services/",),
             project="parallel",
             resources=frozenset({API_SERVICES}),
+        ),
+        # The two halves of the warning decision sweep, carved out of
+        # src/services/: each compiles 5,500 queries, about 960 s on the test
+        # VM, and as the smallest files Vitest started them last.
+        Shard(
+            "warnings",
+            tuple(
+                f"src/services/query-warning-decisions-{half}.test.ts"
+                for half in (1, 2)
+            ),
+            project="parallel",
+            resources=frozenset({API_WARNINGS}),
+            most_workers=2,
         ),
         # The HTTP surfaces: REST, MCP, the SPA and the anfra proxy.
         Shard(

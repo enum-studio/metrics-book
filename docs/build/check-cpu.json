@@ -70,6 +70,7 @@
   "vitest apps/api: routes": [1.34402461463288, 8],
   "vitest apps/api: serial": [1.34402461463288, 8],
   "vitest apps/api: services": [1.34402461463288, 8],
+  "vitest apps/api: warnings": [1.34402461463288, 8],
   "vitest apps/docs": [1.2887892376681613, 1],
   "vitest apps/site": [1.85212033345415, 1],
   "vitest apps/web: stack_admin": [0.5874908882329745, 1],

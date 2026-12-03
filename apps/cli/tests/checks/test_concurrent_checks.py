@@ -237,7 +237,7 @@ def test_registered_checks_declare_their_shared_resources(
         if check.name in {"pytest", "vitest"} | dbt_checks
         for invocation in invocations(check, paths)
     ]
-    parallel = {"services", "routes", "access"}
+    parallel = {"services", "warnings", "routes", "access"}
     assert {each.name: each.resources for each in planned} == {
         **{
             f"pytest apps/cli: {name}": frozenset()
@@ -260,6 +260,7 @@ def test_registered_checks_declare_their_shared_resources(
         # The serial project never shares the machine with a parallel file.
         "vitest apps/api: serial": frozenset(f"api-{name}" for name in parallel),
         "vitest apps/api: services": frozenset({"api-services"}),
+        "vitest apps/api: warnings": frozenset({"api-warnings"}),
         # docs_security_test.ts builds apps/docs/dist, as site_pages does.
         "vitest apps/api: routes": frozenset({"api-routes", "docs-dist"}),
         "vitest apps/api: access": frozenset({"api-access"}),
