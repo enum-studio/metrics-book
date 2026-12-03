@@ -1,6 +1,8 @@
 import contextlib
+import json
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -497,7 +499,6 @@ def test_entity_preview_refuses_values_that_are_not_one_path_segment(
 def test_page_entity_uses_declared_dataset_and_requests_first_value_ascending(
     uses_blocks: bool,
 ) -> None:
-    import json
     import threading
     import time
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -615,7 +616,6 @@ def test_batch_frame_refuses_invalid_child_results(
 
 def test_batch_frames_decode_each_png_and_redact_blocked_tokens(tmp_path: Path) -> None:
     import io
-    import json
 
     from PIL import Image
 
@@ -970,3 +970,92 @@ def test_powerpoint_refuses_unreviewed_member_metadata(metadata: str) -> None:
         archive.writestr(member, "presentation")
     with pytest.raises(ValueError, match="preview_render_failed"):
         checked_output(buffer.getvalue(), "pptx")
+
+
+def explain_route(url: str, status: int, answer: Any, calls: list[str]) -> Any:
+    response = SimpleNamespace(
+        status=status,
+        headers={},
+        json=lambda: answer,
+        dispose=lambda: calls.append("dispose"),
+    )
+    return SimpleNamespace(
+        request=SimpleNamespace(
+            url="http://api" + url, method="GET", headers={}, post_data=None
+        ),
+        fetch=lambda **_: response,
+        abort=lambda: calls.append("abort"),
+        fulfill=lambda **_: calls.append("fulfill"),
+    )
+
+
+@pytest.mark.parametrize(
+    ("answer", "status", "aborted"),
+    [
+        (
+            {"dataset": "orders", "metric": "m", "lines": [{"visible": False}]},
+            200,
+            False,
+        ),
+        # A hidden entry that carries data is not hidden.
+        (
+            {
+                "dataset": "orders",
+                "metric": "m",
+                "lines": [{"visible": False, "dataset": "costs", "value": "1"}],
+            },
+            200,
+            True,
+        ),
+        (
+            {
+                "dataset": "orders",
+                "metric": "m",
+                "terms": [{"visible": False, "value": "1"}],
+            },
+            200,
+            True,
+        ),
+        # A key outside the answer schema is refused.
+        ({"dataset": "orders", "metric": "m", "extra": "x"}, 200, True),
+        # Every 2xx answer is checked, not only 200.
+        (
+            {"dataset": "orders", "metric": "m", "lines": [{"dataset": "costs"}]},
+            203,
+            True,
+        ),
+        (
+            {"dataset": "orders", "metric": "m", "lines": [{"dataset": "orders"}]},
+            203,
+            False,
+        ),
+    ],
+)
+def test_page_preview_refuses_an_explanation_answer_that_is_not_the_schema(
+    tmp_path: Path, answer: dict[str, Any], status: int, aborted: bool
+) -> None:
+    from metrics_book_runner.jobs.report_previews import BrowserRequests
+
+    (tmp_path / "lock.json").write_text("[]")
+    policy = BrowserRequests(
+        "http://api", "test-token", tmp_path, ("orders",), kind="page"
+    )
+    calls: list[str] = []
+    policy.handle(
+        explain_route("/api/v1/metrics/orders/m/bridge", status, answer, calls)
+    )
+    assert (calls[-1] == "abort") is aborted
+    assert (policy.last_failure == "preview_dataset_undeclared") is aborted
+
+
+def test_page_preview_alerts_answer_is_checked_on_any_2xx(tmp_path: Path) -> None:
+    from metrics_book_runner.jobs.report_previews import BrowserRequests
+
+    (tmp_path / "lock.json").write_text("[]")
+    policy = BrowserRequests(
+        "http://api", "test-token", tmp_path, ("orders",), kind="page"
+    )
+    calls: list[str] = []
+    answer = {"alerts": [{"metric": {"metric": "n", "dataset": "margins"}}]}
+    policy.handle(explain_route("/api/v1/alerts?rules=a", 203, answer, calls))
+    assert calls == ["dispose", "abort"]

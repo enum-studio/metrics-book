@@ -7792,7 +7792,10 @@ A guide's bridge and drivers blocks add the exact
 asked metric's dataset must be declared, or the request is aborted before it
 reaches the API. An answer whose metric or any visible line, term or influence
 comes from another dataset is aborted with `preview_dataset_undeclared`
-before the browser sees it. A page's declared datasets include what its
+before the browser sees it. Only an entry that is exactly `{"visible": false}`
+counts as hidden; any other entry needs a declared dataset. Every 2xx answer is
+checked, not only 200, and a bridge or drivers answer with a key outside the
+answer schema is refused. A page's declared datasets include what its
 equation, bridge, drivers and areas blocks read beyond the metric each names,
 taken from the project's own definitions: the metrics they show through
 `metric_tree.yml`, as `mb book coverage` expands them, and for an areas block
