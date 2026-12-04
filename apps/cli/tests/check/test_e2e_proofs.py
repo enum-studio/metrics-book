@@ -231,8 +231,8 @@ def test_release_rotation_reaches_every_suite_child(
     expected_suites = set(registry.SUITE_NAMES) | {"stack_tests", "vitest apps/web"}
     if not release:
         expected_suites.remove("pytest_agent_evals")
-    assert ("pytest_agent_evals" in {i.name for i in planned}) is release
     # A sharded suite is planned as its shards.
+    assert ("pytest_agent_evals" in {base_name(i.name) for i in planned}) is release
     assert expected_suites <= {base_name(i.name) for i in planned}
     # Probe the scheduler's real child environment without running nested suites.
     program = (

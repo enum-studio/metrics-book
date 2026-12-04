@@ -15,6 +15,9 @@ from metrics_book.commands import check as check_command
 @pytest.fixture(autouse=True)
 def fake_in_place(fake_runner: FakeRunner, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(check_command, "runner", fake_runner)
+    # A release run sets MB_E2E_UPGRADES=full for every suite it starts, which
+    # turns on every proof; a test that wants that sets it itself.
+    monkeypatch.delenv("MB_E2E_UPGRADES", raising=False)
 
 
 @pytest.fixture
