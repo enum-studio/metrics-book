@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import pg from "pg";
 import { createGuardedFetch } from "../http/guarded-fetch.js";
+import { deadlinedPool } from "./deadlined-pool.js";
 import { decideSync } from "../db/sync-grants.js";
 import { randomUUID } from "node:crypto";
 import { roleUrl } from "../../test/database.js";
@@ -199,6 +200,123 @@ it("reuses git objects across refreshes of one verifier", async () => {
   expect((await readSyncReview(database.api, host.deployment)).verified).toBe(
     true,
   );
+});
+async function holdSyncLock(milliseconds: number) {
+  const holder = new pg.Client({ connectionString: roleUrl("migrator") });
+  await holder.connect();
+  await holder.query("begin");
+  await holder.query(
+    "select pg_advisory_xact_lock(hashtextextended('metrics_book.sync',0))",
+  );
+  // Wrapped, so awaiting the hold does not also wait for its release.
+  return {
+    released: (async () => {
+      await new Promise((resolve) => setTimeout(resolve, milliseconds));
+      await holder.query("rollback");
+      await holder.end();
+    })(),
+  };
+}
+it("keeps evidence when a refresh meets a brief sync transaction or review read", async () => {
+  const service = verifier();
+  await service.refresh();
+  const request = await database.request(
+    "preview",
+    host.deployment.definition_digest,
+  );
+  const grant = await decideSync(database.api, {
+    ...database.decision(request.request_id),
+    ...host.deployment,
+  });
+  // A sync admission, grant or result holds the sync lock for one statement.
+  const { released } = await holdSyncLock(300);
+  await service.refresh();
+  await released;
+  // Admission reads evidence through the verifier's one-connection pool.
+  const pool = deadlinedPool(roleUrl("api_rw"));
+  pool.options.max = 1;
+  pool.maxWaiting = 0;
+  const shared = createSyncReviewVerifier({
+    pool,
+    deployment: host.deployment,
+    token: "synthetic",
+    transport: createGuardedFetch(host.fetchOptions),
+  });
+  try {
+    const reader = await pool.connect();
+    setTimeout(() => {
+      reader.release();
+    }, 300);
+    await shared.refresh();
+  } finally {
+    await pool.end();
+  }
+  expect((await readSyncReview(database.api, host.deployment)).verified).toBe(
+    true,
+  );
+  expect(
+    (
+      await database.admin.query(
+        "select decision from audit_event where action='sync_verification' order by id",
+      )
+    ).rows,
+  ).toEqual([
+    { decision: "allow" },
+    { decision: "allow" },
+    { decision: "allow" },
+  ]);
+  expect(
+    (
+      await database.admin.query(
+        "select revoked_at is null as current from sync_grant where id=$1",
+        [grant],
+      )
+    ).rows,
+  ).toEqual([{ current: true }]);
+});
+it("invalidates on lasting contention, then the next refresh restores admission", async () => {
+  const service = verifier();
+  const failures: unknown[] = [];
+  try {
+    await service.start((error) => {
+      failures.push(error);
+    });
+    const { released } = await holdSyncLock(3000);
+    await service.refresh();
+    await released;
+    // The invalidation was recorded, so authority is gone without a restart.
+    expect((await readSyncReview(database.api, host.deployment)).verified).toBe(
+      false,
+    );
+    expect(
+      (
+        await database.admin.query(
+          "select decision from audit_event where action='sync_verification' order by id",
+        )
+      ).rows,
+    ).toEqual([{ decision: "allow" }, { decision: "deny" }]);
+    await service.refresh();
+    expect((await readSyncReview(database.api, host.deployment)).verified).toBe(
+      true,
+    );
+  } finally {
+    await service.stop();
+  }
+  expect(failures).toEqual([]);
+});
+it("fails a refresh whose invalidation cannot be recorded", async () => {
+  const service = verifier();
+  await service.refresh();
+  await database.admin.query(
+    "alter table sync_verification rename to sync_verification_hidden",
+  );
+  try {
+    await expect(service.refresh()).rejects.toThrow();
+  } finally {
+    await database.admin.query(
+      "alter table sync_verification_hidden rename to sync_verification",
+    );
+  }
 });
 it("verifies on startup and coalesces concurrent refreshes", async () => {
   const service = verifier();
