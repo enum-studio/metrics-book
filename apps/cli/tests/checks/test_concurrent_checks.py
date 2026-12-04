@@ -715,11 +715,11 @@ def test_invalid_deadline_is_a_structured_usage_refusal(
     [
         ("runner", "pytest stack/runner: jobs", 8),
         ("cli", "pytest apps/cli: check", 8),
-        ("cli_agent_evals", "pytest_agent_evals", 8),
+        ("cli_agent_evals", "pytest_agent_evals: tasks", 8),
         ("monitoring", "monitoring_tests", 4),
         ("api", "vitest apps/api: services", 8),
         ("e2e", "e2e test_own_source", 8),
-        ("stack", "stack_tests", 4),
+        ("stack", "stack_tests: images", 4),
     ],
 )
 @pytest.mark.parametrize("workers", [None, 2])

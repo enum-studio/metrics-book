@@ -351,7 +351,7 @@ def test_every_suite_that_starts_containers_carries_its_stack_cpus(
         for name, each in suites.items()
         if each["worker_container_cpus"]
     } == WORKER_CPUS
-    assert full_plan["pytest_agent_evals"]["container_cpus"] == API_TEST_CPUS
+    assert full_plan["pytest_agent_evals: tasks"]["container_cpus"] == API_TEST_CPUS
     # Every suite that reads a test image starts containers from it.
     readers = [
         name for name, each in full_plan.items() if "test_images" in each["after"]
@@ -392,7 +392,7 @@ HEAVY = (
     "pytest stack/runner: warehouses",
     "vitest apps/api: services",
     "vitest apps/web: stack_admin",
-    "stack_tests",
+    "stack_tests: images",
     "monitoring_tests",
 )
 
