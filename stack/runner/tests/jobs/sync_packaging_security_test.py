@@ -299,13 +299,18 @@ def packaging_project(root: Path) -> Path:
         {"actions": ["send"], "effect": "EFFECT_ALLOW", "roles": ["contacts_exporter"]}
     )
     policy.write_text(yaml.safe_dump(document))
+    # The contacts dataset is tagged domain:sales; the api starts only on a
+    # declared domain, and the account reads it as sales_viewer.
+    (root / "access/domains.yml").write_text(
+        yaml.safe_dump({"domains": {"sales": {"owner": "data@example.com"}}})
+    )
     (root / "access/service_accounts.yml").write_text(
         yaml.safe_dump(
             [
                 {
                     "name": "sync_contacts",
                     "owner": "data@example.com",
-                    "roles": ["contacts_exporter"],
+                    "roles": ["contacts_exporter", "sales_viewer"],
                     "attributes": {},
                     "credential_kinds": ["key_pair"],
                     "max_key_age_days": 90,

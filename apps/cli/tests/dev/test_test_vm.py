@@ -320,6 +320,29 @@ def test_a_full_run_writes_check_json(repo_root: Path, tmp_path: Path) -> None:
     assert any("uv run mb check --all --e2e --json" in call for call in calls)
 
 
+def test_a_full_run_passes_a_lower_cpu_budget_on_to_mb_check(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    result, _, calls = run_vm(
+        repo_root,
+        tmp_path,
+        "full",
+        SHA,
+        extra={"MB_CHECK_CONTAINER_CPUS": "12", "MB_CHECK_CPUS": "12"},
+    )
+    assert result.returncode == 0, result.stderr
+    [run] = [call for call in calls if "uv run mb check --all --e2e --json" in call]
+    assert "--env MB_CHECK_CPUS=12 --env MB_CHECK_CONTAINER_CPUS=12" in run
+
+
+def test_a_full_run_passes_no_budget_unless_one_is_set(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    _, _, calls = run_vm(repo_root, tmp_path, "full", SHA)
+    [run] = [call for call in calls if "uv run mb check --all --e2e --json" in call]
+    assert "MB_CHECK_" not in run
+
+
 def test_a_run_that_fails_before_its_command_still_writes_a_summary(
     repo_root: Path, tmp_path: Path
 ) -> None:

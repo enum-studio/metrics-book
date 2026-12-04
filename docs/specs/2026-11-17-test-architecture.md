@@ -47,6 +47,7 @@ The per-slot figures are estimated from that run; they stop being right when a r
 The apps/cli tests are two checks, `pytest apps/cli` (everything except `apps/cli/tests/agent_evals`) and `pytest_agent_evals`, each with its own deadline and 8 workers.
 Together they were one check that stopped at its deadline after 4,486 of about 11,000 tests, because `agent_evals` took 8,867 of the 13,648 test-seconds in Docker graders, and a slow `agent_evals` hid whether the other tests passed.
 A changed file under `agent_evals` selects the second in the light set; any other apps/cli test selects the first.
+The first, with `pytest stack/runner`, `vitest apps/api` and `vitest apps/web`, now runs as area shards, each its own check ([D8 D](#d8-prove-each-thing-where-it-can-change-martin-17-november-2026)).
 Without expected seconds, test_images is considered first, then heavier ready checks.
 Expected seconds come from the duration ledger (`--all` in the core) and, under `--e2e`, from each end-to-end group's planned figure.
 With them, test_images is first, then checks expected under 120 seconds, then the rest longest first, so short checks do not wait behind the long suites; a check without expected seconds follows the known ones.
@@ -173,6 +174,29 @@ Sandbox behavior stays in hardened containers.
 Each moved security assertion is named in the pull request that moves it and receives a security review.
 It stops being right if a variant's verdict depends on the container, in which case that variant keeps its container.
 
+**D. A suite too long for one deadline runs as area shards (3 December 2026).**
+`pytest apps/cli`, `pytest stack/runner`, `vitest apps/api` and `vitest apps/web` each run as one check per area of the code, named `<suite>: <area>`, such as `pytest apps/cli: check`.
+`SUITE_SHARDS` in `checks/builtin.py` names each shard's folders; `checks/shards.py` turns a package's whole run into one invocation per shard.
+One shard of each package, and of each Vitest project, is the rest: it runs the package without the other shards' folders, so a new folder still runs.
+A path inside another shard's folder carves that file out of it, such as the restore tests out of `stack/runner/tests/jobs`, and a pytest path may be a pattern such as `tests/sync_*_test.py`; the closest declaration wins.
+`apps/cli/tests/checks/test_suite_shards.py` fails when a test file sits in no shard's folders or in two, and when a planned command would run a file in none or two.
+
+| Suite | Shards |
+|---|---|
+| `pytest apps/cli` | `check` (mb check), `checks` (the checks and their rules), `dev` (dev, ops, remote, release, upgrade, verify), `templates` (the template library and mb init), `project` (the project format and its commands; the rest) |
+| `pytest stack/runner` | `warehouses`, `recovery` (backup, restore, rollback), `syncs` (reverse ETL), `publish` (publish and prune), `jobs` (the other jobs), `catalog`, `isolation` (what a lane may reach), `lanes` (the runner's own process; the rest) |
+| `vitest apps/api` | `unit`, `serial`, and the parallel project's `services`, `warnings` (the two halves of the warning decision sweep), `routes` (REST, MCP, http, SPA, the anfra proxy) and `access` (auth, access, db, ops; the rest) |
+| `vitest apps/web` | `unit`, and the stack project's `stack_admin`, `stack_catalog` and `stack_shell` (the rest) |
+
+Each shard gets its own deadline, duration and CPU ledger entries and container admission (D13); a shard that runs one file at a time, the API's serial project and the web stack project, gets one worker (`most_workers`).
+A shard borrows the package's stacks and per-worker containers, except the two unit projects, which start none.
+Shards replace a package's resources: the runner's shards hold nothing, because each pytest session names its Postgres servers after its own run id (`testkit.postgres.container_name`), so shards never clash and the old `runner-postgres` resource only queued them; the API's serial shard holds the resource of each parallel shard, so it never runs beside an API parallel file, as in one run, while the parallel shards run beside each other; the web stack shards hold `web-dist`, since each builds `apps/web/dist` and seeds from it.
+The serial project ran before the parallel one inside one run; as checks they only never overlap, and the stack they share was already reused across runs.
+The light set still runs selected tests per package; `mb check --area` and `area_tests_not_run` name the shards, and `mb check --only "pytest apps/cli: check"` runs one.
+Reason: on the 12-CPU test VM all four hit the 1,800 second deadline at four workers in both release gates of 3 December 2026, and the ledger had recorded about 1,800 seconds for days, so no full run proved them.
+The target is about 1,200 seconds per shard at four workers, which leaves headroom under the deadline.
+It stops being right when a shard passes 1,500 seconds in the ledger: split it by folder again, never by hash.
+
 ### D9. Agents run the light set; the full suite runs once, at the merge to main (Martin, 19 November 2026)
 
 Reason: Many agents work at once. When each ran every test of the areas it changed, `apps/cli` alone was 15 minutes per agent on a busy machine. So `mb check` has three modes, and each has one owner.
@@ -240,7 +264,7 @@ Reason: on the 12-CPU reference VM the suite's CPU work does not fit in 30 minut
 
 High tests stay exactly as they are:
 - every `*_security_test` file, wherever it sits (rule 13);
-- the e2e groups `main_duckdb`, `anfra_upgrade_duckdb`, `reverse_etl_sync_duckdb`, `reverse_etl_sync_postgres`, `test_upgrade_from_wheel` and `template_removal`;
+- the e2e groups `main_duckdb`, `main_semantic_duckdb`, `main_semantic_oracles_duckdb`, `main_policy_duckdb`, `main_conventions_duckdb`, `anfra_upgrade_duckdb`, `anfra_upgrade_grouped_duckdb`, `reverse_etl_sync_duckdb`, `reverse_etl_sync_postgres`, `reverse_etl_replay_duckdb`, `test_upgrade_from_wheel` and `template_removal` (main and reverse_etl_sync were split on 3 December 2026, and main_semantic and anfra_upgrade on 4 December, to fit the deadline, measuring the same);
 - the D8 warning sweep;
 - semgrep, gitleaks and the other scanners.
 
@@ -295,6 +319,7 @@ It stops being right when a quiet VM run, load logged, shows the stacks leave CP
 Test suites that start containers are admitted the same way (3 December 2026).
 Each names the compose stacks its tests keep up: `TEST_STACKS` beside `TEST_SERVICES` in `checks/builtin.py`, and `stacks` on `stack_tests` and `monitoring_tests`.
 A suite that borrows the API test stack counts all of it, 5.75 CPUs: `pytest apps/cli`, `pytest stack/runner`, `pytest_agent_evals`, `vitest apps/api` and `vitest apps/web`.
+Each of their area shards (D8 D) counts it too, except the two unit projects, which borrow nothing; so the shared stack's overstatement grows with the shards.
 `stack_tests` counts the production stack, 7.5 CPUs, and `monitoring_tests` the 2 CPUs its `restarts_only` services add.
 The shared stack is one stack, so its sum over borrowers overstates its limits.
 Counting the shared stack alone under-counts a suite whose workers each start containers of their own with `docker run`: `pytest stack/runner` with eight workers kept eight Postgres servers and eight jobs containers up, 2 CPUs of limits each, and was still admitted as 5.75 (review of 3 December 2026).
@@ -311,6 +336,7 @@ Reason: the 3 December 2026 release gate on the 12-CPU test VM ran two e2e group
 Load stayed between 15 and 38 while 3.4 CPUs were busy, `docker exec` timed out after 60 seconds, Cerbos could not decide, and eight checks hit their deadline.
 The simulator then put the run at 5,161 seconds on 8 slots; with the suites counted it puts it at 7,517, because the deadline figures the ledger holds for four suites are kills, not durations.
 With the per-worker containers counted it puts the run at 9,616 seconds on 8 slots and 24 CPUs, against 7,576 before, and 9,798 on 12 slots, against 7,517. Counting the API suite's Cerbos replicas and the web seed's anfra makes it 9,916 on 8 slots and 24 CPUs.
+With the four suites as area shards (D8 D) it puts the run at 14,811 seconds on 12 slots and 24 CPUs, against 9,798 before: the shards carry the time the suites need, measured or estimated, where the ledger held kills at 1,800 seconds, and each shard borrowing the API test stack counts all of it. Split into shards with the same seconds as before, the run is 9,243 seconds.
 It stops being right when a VM run shows the queued suites leave the engine idle; then count the shared stack once across its borrowers instead.
 
 ## Recorded durations and targets

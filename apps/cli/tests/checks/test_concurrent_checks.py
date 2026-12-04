@@ -237,14 +237,49 @@ def test_registered_checks_declare_their_shared_resources(
         if check.name in {"pytest", "vitest"} | dbt_checks
         for invocation in invocations(check, paths)
     ]
+    parallel = {"services", "warnings", "routes", "access"}
     assert {each.name: each.resources for each in planned} == {
-        "pytest apps/cli": frozenset(),
-        "pytest stack/runner": frozenset({"runner-postgres"}),
+        **{
+            f"pytest apps/cli: {name}": frozenset()
+            for name in ("check", "checks", "dev", "templates", "project")
+        },
+        **{
+            f"pytest stack/runner: {name}": frozenset()
+            for name in (
+                "warehouses",
+                "recovery",
+                "syncs",
+                "publish",
+                "jobs",
+                "catalog",
+                "isolation",
+                "lanes",
+            )
+        },
+        "vitest apps/api: unit": frozenset(),
+        # The serial project never shares the machine with a parallel file.
+        "vitest apps/api: serial": frozenset(f"api-{name}" for name in parallel),
+        "vitest apps/api: services": frozenset({"api-services"}),
+        "vitest apps/api: warnings": frozenset({"api-warnings"}),
         # docs_security_test.ts builds apps/docs/dist, as site_pages does.
-        "vitest apps/api": frozenset({"docs-dist"}),
-        "vitest apps/web": frozenset(),
+        "vitest apps/api: routes": frozenset({"api-routes", "docs-dist"}),
+        "vitest apps/api: access": frozenset({"api-access"}),
+        "vitest apps/web: unit": frozenset(),
+        # Each builds apps/web/dist and seeds from it.
+        **{
+            f"vitest apps/web: {name}": frozenset({"web-dist"})
+            for name in ("stack_admin", "stack_catalog", "stack_shell")
+        },
         **{name: frozenset({"dbt-packages"}) for name in dbt_checks},
     }
+    # One shard of each suite, whose resources leave the others free.
+    together = {
+        "pytest apps/cli: check",
+        "pytest stack/runner: warehouses",
+        "vitest apps/api: routes",
+        "vitest apps/web: stack_admin",
+    }
+    planned = [each for each in planned if each.name in together | dbt_checks]
     assert all(
         not check.resources
         for check in e2e_checks(Path(__file__).resolve().parents[4], {}, 16)[0]
@@ -261,7 +296,7 @@ def test_registered_checks_declare_their_shared_resources(
         if group == "dbt":
             time.sleep(0.02)
         else:
-            # All four real registered suite invocations must enter together.
+            # One real registered shard of each suite must enter together.
             suites.wait()
         with lock:
             active.remove(group)
@@ -677,11 +712,11 @@ def test_invalid_deadline_is_a_structured_usage_refusal(
 @pytest.mark.parametrize(
     "suite,name,default",
     [
-        ("runner", "pytest stack/runner", 8),
-        ("cli", "pytest apps/cli", 8),
+        ("runner", "pytest stack/runner: jobs", 8),
+        ("cli", "pytest apps/cli: check", 8),
         ("cli_agent_evals", "pytest_agent_evals", 8),
         ("monitoring", "monitoring_tests", 4),
-        ("api", "vitest apps/api", 8),
+        ("api", "vitest apps/api: services", 8),
         ("e2e", "e2e test_own_source", 8),
         ("stack", "stack_tests", 4),
     ],
@@ -910,7 +945,7 @@ def test_a_small_default_budget_starts_no_more_suite_workers_than_slots(
     planned = {
         each["name"]: each["argv"] for each in json.loads(result.stdout)["planned"]
     }
-    cli, api = planned["pytest apps/cli"], planned["vitest apps/api"]
+    cli, api = planned["pytest apps/cli: check"], planned["vitest apps/api: services"]
     workers = "1"
     assert cli[cli.index("-n") + 1] == workers
     assert api[api.index("--maxWorkers") + 1] == workers
@@ -1117,7 +1152,7 @@ def test_monitoring_inventory_runs_in_the_ordinary_monitoring_suite() -> None:
     assert "stack/monitoring/tests" in main.argv
 
 
-def test_restore_security_runs_in_the_ordinary_runner_suite(
+def test_restore_security_runs_unfiltered_in_the_recovery_shard(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.delenv("MB_TEST_WORKERS_RUNNER", raising=False)
@@ -1127,10 +1162,17 @@ def test_restore_security_runs_in_the_ordinary_runner_suite(
         for check in checks_for(changed, all=False)
         for invocation in invocations(check, changed)
     }
-    main = planned["pytest stack/runner"]
-    assert "-m" not in main.argv
-    assert main.argv[-1] == "stack/runner"
-    assert main.argv[5:9] == ("-n", "8", "--dist", "loadgroup")
+    # The restore security tests are the recovery shard's; a marker filter added
+    # there would skip them, and the lanes shard no longer runs them.
+    recovery = planned["pytest stack/runner: recovery"]
+    assert "-m" not in recovery.argv
+    assert recovery.argv[5:9] == ("-n", "8", "--dist", "loadgroup")
+    assert "stack/runner/tests/restore_delivery_security_test.py" in recovery.argv
+    assert "stack/runner/tests/jobs/restore_test_security_test.py" in recovery.argv
+    assert (
+        "stack/runner/tests/jobs/restore_page_previews_security_test.py"
+        in recovery.argv
+    )
 
 
 def test_stopping_a_group_of_only_zombies_does_not_end_the_run(

@@ -11,6 +11,7 @@ from decimal import Decimal
 from pathlib import Path
 from types import FrameType, SimpleNamespace
 
+import duckdb
 import psycopg
 import pytest
 from jobs import jobs_support
@@ -29,6 +30,7 @@ from metrics_book_runner.context import JobContext, LockLost, StepResult
 from metrics_book_runner.jobs import bench, transform
 from metrics_book_runner.lock import BUILD_LOCK, take_build_lock
 from metrics_book_runner.ops.results import record_result
+from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
 
 
 @pytest.fixture
@@ -859,17 +861,34 @@ def test_benchmark_accepts_an_initialized_project_with_package_sources(
     (sources / "bench.yml").write_text("sources:\n  - name: package_source\n")
     monkeypatch.setenv("MARTS_URI", (tmp_path / "marts").as_uri())
     monkeypatch.setenv("GIT_SHA", GIT_SHA)
-    # The proof is the real source scan over a fresh project with package sources.
-    # The stages after it are stubbed: stack/e2e/test_phase_7.py's
-    # test_bench_preserves_catalog_and_serving runs a real bench of the
-    # ecommerce stack on both warehouses.
+    # The proof is the real source scan over a fresh project with package sources
+    # and the template's published records, and the real load of those record
+    # types typed and empty. The other stages are stubbed:
+    # test_benchmark_preserves_live_numbers_catalog_and_artifacts runs a real
+    # bench on both warehouses.
     stages: list[str] = []
+    budget: list[tuple[str, object]] = []
+
+    def build(scratch: JobContext) -> None:
+        stages.append("dbt build")
+        assert isinstance(scratch.warehouse, DuckdbWarehouse)
+        path = scratch.warehouse.build_path
+        with duckdb.connect(str(path), read_only=True) as connection:
+            budget.extend(
+                connection.execute(
+                    "select column_name, (select count(*) from raw_records.budget) "
+                    "from information_schema.columns where table_schema='raw_records' "
+                    "and table_name='budget' and column_name='value'"
+                ).fetchall()
+            )
+
     monkeypatch.setattr(bench, "load_sample", lambda _: stages.append("load"))
     monkeypatch.setattr(bench, "check_capacity", lambda _: None)
-    monkeypatch.setattr(transform, "run", lambda _: stages.append("dbt build"))
+    monkeypatch.setattr(transform, "run", build)
     monkeypatch.setattr(bench, "measured", lambda _, name, *rest: stages.append(name))
     outcome = cli.execute(
         load_project(root), "bench", trigger="manual", arguments={"scale": 0.05}
     )
     assert outcome.status == "passed", outcome.error
     assert stages == ["load", "dbt build", "publish", "catalog"]
+    assert budget == [("value", 0)]

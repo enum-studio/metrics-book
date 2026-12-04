@@ -17,7 +17,9 @@ def prepare(root: Path) -> None:
 def test_production_volume_previews(
     request: pytest.FixtureRequest, stack: E2eStack, first_run: JobRun
 ) -> None:
-    budget = assert_previews(stack, first_run, 0, page_count=26, allow_budget=True)
+    # Every page of the example for the viewer role in light and dark: 15 pages
+    # since a sub page (management/profit/by-market) and the two guides arrived.
+    budget = assert_previews(stack, first_run, 0, page_count=30, allow_budget=True)
     request.config.stash[SUMMARY].append(
         f"{stack.warehouse} scale_1 preview_budget_exhausted: {budget}"
     )

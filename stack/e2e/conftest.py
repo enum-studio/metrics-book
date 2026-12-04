@@ -30,6 +30,7 @@ from e2e_selection import (
     case_group,
     group_seconds,
     operations_group,
+    reverse_etl_sync_group,
     warehouses,
 )
 from e2e_support import (
@@ -56,6 +57,8 @@ from e2e_support import (
     remove_prebuilt,
     selected_groups,
     shared_chain,
+    splits_cases,
+    stack_group,
     sweep_finished_runs,
     write_timing,
 )
@@ -219,21 +222,37 @@ def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
         "sync_stack",
     ):
         if fixture in metafunc.fixturenames:
-            choices = warehouses(metafunc.module.__name__, metafunc.function.__name__)
-            metafunc.parametrize(
-                fixture,
-                [
+            module, test = metafunc.module.__name__, metafunc.function.__name__
+            choices = warehouses(module, test)
+            params: list[Any] = list(choices)
+            if fixture in {"phase_7", "sync_stack"}:
+                params = [
                     pytest.param(
                         (
-                            operations_group(metafunc.function.__name__, warehouse),
+                            operations_group(test, warehouse)
+                            if fixture == "phase_7"
+                            else reverse_etl_sync_group(test, warehouse),
                             warehouse,
                         ),
                         id=warehouse,
                     )
                     for warehouse in choices
                 ]
-                if fixture == "phase_7"
-                else choices,
+            elif fixture == "stack" and any(
+                splits_cases(module, warehouse) for warehouse in choices
+            ):
+                # A module-scoped stack is shared by every case with the same
+                # parameter, so where cases leave the group the group is in it.
+                params = [
+                    pytest.param(
+                        (stack_group(module, warehouse, test), warehouse),
+                        id=warehouse,
+                    )
+                    for warehouse in choices
+                ]
+            metafunc.parametrize(
+                fixture,
+                params,
                 indirect=fixture != "warehouse",
                 scope="module",
             )
@@ -314,12 +333,14 @@ def pytest_collection_modifyitems(
             item.add_marker(pytest.mark.xdist_group("_".join(key)))
         elif module_name(item) == "test_reverse_etl":
             assert isinstance(item, pytest.Function)
-            fixture = (
-                "legacy_stack" if "legacy_stack" in item.fixturenames else "sync_stack"
-            )
-            group = "legacy" if fixture == "legacy_stack" else "sync"
-            warehouse = item.callspec.params[fixture]
-            item.add_marker(pytest.mark.xdist_group(f"reverse_etl_{group}_{warehouse}"))
+            if "legacy_stack" in item.fixturenames:
+                group, warehouse = (
+                    "reverse_etl_legacy",
+                    item.callspec.params["legacy_stack"],
+                )
+            else:
+                group, warehouse = item.callspec.params["sync_stack"]
+            item.add_marker(pytest.mark.xdist_group(f"{group}_{warehouse}"))
         elif module_name(item) in OWN_MODULES:
             item.add_marker(pytest.mark.xdist_group(module_name(item)))
         elif module_name(item) in OWN_CASE_MODULES:

@@ -324,6 +324,17 @@ sidecar socket: if `scale_1_postgres` passes 4 of 4 runs alone on the Linux
 test VM with the retry and the confirming health probe turned off, remove
 both, with their tests, in one reviewed change.
 
+The end-to-end numeric snapshot asks anfra directly, so it retries the same
+blips itself. On 4 December 2026 the release gate, at load 36 to 50 on the
+12-CPU test VM, failed a template golden that answers correctly at rest, and
+an earlier loaded run failed a plain metric total, both as a bare "Invalid
+numeric snapshot" that hid the status. The snapshot now asks again after a
+dropped connection, a 429, 500, 502, 503 or 504, three times in all, and names
+the status and code when it gives up. No numeric query is a pinned refusal and
+every retried answer is still compared with the pin; a 4xx, an unreadable or a
+truncated answer fails at once. This stops being right with the API retry
+above, or if a numeric snapshot query ever becomes a pinned refusal.
+
 The inherited anonymous compose security failure from `build/phase-8` at
 `405cf7bb` is fixed in code by `b35de189`, now merged here. Only API receives
 the anonymous flag, while daily pruning continues after access is closed.

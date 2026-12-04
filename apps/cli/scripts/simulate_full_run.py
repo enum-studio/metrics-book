@@ -234,6 +234,7 @@ def main() -> None:
                 resources=frozenset(each["resources"]),
                 container_cpus=float(each.get("container_cpus", 0.0)),
                 worker_container_cpus=float(each.get("worker_container_cpus", 0.0)),
+                most_workers=each.get("most_workers"),
             )
             for each in document["planned"]
         ]
