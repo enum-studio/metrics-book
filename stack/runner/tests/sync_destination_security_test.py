@@ -62,6 +62,7 @@ import { createRequire } from 'node:module';
 import { createInterface } from 'node:readline';
 import { createSyncService } from ROOT/apps/api/src/services/sync.ts';
 import { createSyncRequests } from ROOT/apps/api/src/services/sync-requests.ts';
+import { parseSyncCatalog } from ROOT/apps/api/src/services/sync-project.ts';
 import { createAuditLog } from ROOT/apps/api/src/audit/audit-log.ts';
 import { createOpsAction } from ROOT/apps/api/src/services/ops-action.ts';
 import { createRateLimiter } from ROOT/apps/api/src/services/rate-limit.ts';
@@ -89,11 +90,12 @@ const dependencies = {pool,
     ['orders','customers'].map(name=>['sync_'+name,{
       name:'sync_'+name,owner:'data@example.com',roles:['exporter','sales_viewer'],
       attributes:{},credential_kinds:[],max_key_age_days:90}]))},
-  datasets:{names:()=>['orders'],attributes:async()=>({tags:['domain:sales'],template:null})},
-  catalog:{git_sha:c.sha,definition_digest:c.digest,
-    syncs:new Map([
-      [c.entry.name,c.entry],
-      ['customers',{...c.entry,name:'customers',principal:'sync_customers'}]])},
+  datasets:{names:()=>['orders'],attributes:async()=>({tags:['domain:sales'],template:null,
+    domain:'sales',restricted:false,declared:true})},
+  // Parsed as the api parses its baked catalog, so a fixture that drifts
+  // from the catalog format stops here instead of refusing every admission.
+  catalog:parseSyncCatalog({git_sha:c.sha,definition_digest:c.digest,
+    syncs:[c.entry,{...c.entry,name:'customers',principal:'sync_customers'}]}),
   deployment:{repository:'example/repository',branch:'main',git_sha:c.sha,definition_digest:c.digest,ownership_digest:c.digest},
   revalidate:async caller=>({id:caller.principal_id,kind:'person',roles:['admin'],
     attributes:{},via:caller.via,client_id:null})};
@@ -765,9 +767,13 @@ def harness(
                         "column": c,
                         "field": "orders." + c,
                         "restricted": False,
+                        "policy_tags": [],
+                        "unfit": [],
                     }
                     for c in columns
                 ],
+                "unmask": [],
+                "policy_tags": {},
                 "lease_seconds": lease_seconds,
                 **(
                     {
