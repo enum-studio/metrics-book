@@ -16,10 +16,11 @@ import duckdb
 from metrics_book_runner.warehouses import ServingRefusalError, WarehouseError
 
 IDENTIFIER = re.compile(r"[a-z_][a-z0-9_]*")
-# A type as a dbt contract writes it: varchar, double precision, decimal(18, 4).
+# A type as a dbt contract writes it: varchar, double precision, decimal(18, 4),
+# or one of those as a list, varchar[].
 COLUMN_TYPE = re.compile(
     r"[a-z][a-z0-9_]*( ?\(\d+( ?, ?\d+)?\))?"
-    r"( [a-z][a-z0-9_]*( ?\(\d+( ?, ?\d+)?\))?)*"
+    r"( [a-z][a-z0-9_]*( ?\(\d+( ?, ?\d+)?\))?)*(\[\])?"
 )
 
 
@@ -36,7 +37,7 @@ def column_type(text: str) -> str:
     if not COLUMN_TYPE.fullmatch(text):
         raise WarehouseError(
             f"{text!r} is not a column type DuckDB SQL may use here, such as "
-            "varchar, bigint or decimal(18, 4)"
+            "varchar, bigint, decimal(18, 4) or varchar[]"
         )
     return text
 
