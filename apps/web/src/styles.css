@@ -781,6 +781,7 @@
   }
 
   /* The sheet's padding is a pair of variables, so a bar that runs edge to edge can bleed by the same amount. */
+  /* The sheet owns the section count. A nested element must not reset it, or the numbers restart inside every stack. */
   .page-sheet {
     --sheet-pad-x: var(--space-4);
     --sheet-pad-top: var(--space-5);
@@ -801,9 +802,9 @@
     }
   }
 
+  /* No counter-reset here: .page-sheet owns the section count, and a reset in a stack restarts the numbers. */
   .block-stack {
     gap: var(--density-gap);
-    counter-reset: section;
   }
 
   .kpi-tiles {
