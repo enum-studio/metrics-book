@@ -382,9 +382,21 @@ def run_arm64_registration(
 ) -> subprocess.CompletedProcess[str]:
     """Run the entrypoint's arm64 block against a stand-in binfmt_misc folder."""
     entrypoint = (repo_root / "stack/dev/test-entrypoint.sh").read_text()
-    start = entrypoint.index("binfmt=/proc/sys/fs/binfmt_misc\n")
-    block = entrypoint[start : entrypoint.index("\nfi\n", start) + 4]
-    assert entrypoint.index('exec "$@"') < start < entrypoint.index("setsid dockerd")
+    start = entrypoint.index("register_binfmt() {\n")
+    block = entrypoint[start : entrypoint.index("\n}\n", start) + 3]
+    # The daemon path registers arm64 before dockerd starts; --binfmt runs it
+    # alone, as test-vm.sh does before each run.
+    daemon = entrypoint.index('if [ "${1:-}" != --start-daemon ]; then')
+    assert (
+        start
+        < entrypoint.index("\nregister_binfmt\n", daemon)
+        < entrypoint.index("setsid dockerd")
+    )
+    assert (
+        'if [ "${1:-}" = --binfmt ]; then\n  register_binfmt\n  exit 0\nfi'
+        in entrypoint
+    )
+    block += "register_binfmt\n"
     binfmt = tmp_path / "binfmt_misc"
     binfmt.mkdir()
     (binfmt / "register").write_text("")
