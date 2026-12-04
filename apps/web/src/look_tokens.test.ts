@@ -286,7 +286,17 @@ describe("look tokens", () => {
     expect(numbered.map((rule) => rule[1]?.trim())).toEqual([
       ':root[data-section-numbers="true"] .section-title::before',
     ]);
-    expect(styles).toContain("counter-reset: section;");
+    // Only the roots reset the count, the app's sheet and the export
+    // preview's root: a reset in a stack restarts the numbers.
+    const resets = [
+      ...styles.matchAll(/([^{}]+)\{[^{}]*counter-reset: section;/gu),
+    ];
+    expect(resets).toHaveLength(1);
+    const selectors = (resets[0]?.[1] ?? "")
+      .replace(/\/\*[\s\S]*?\*\//gu, "")
+      .split(",")
+      .map((selector) => selector.trim());
+    expect(selectors).toEqual([".page-sheet", ".preview-sheet"]);
   });
 
   it("allows colour names in data while refusing them in style values", () => {
