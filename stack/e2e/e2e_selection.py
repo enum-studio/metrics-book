@@ -101,9 +101,8 @@ GROUP_SECONDS = {
     "main_policy_duckdb": 869,
     # Measured like main at 3dd8443d2: 1628 s, its chain 452 s.
     "main_semantic_duckdb": 1628,
-    # Estimate until a VM proof. With the policy modules, test_conventions ran
-    # past 1800 s at 3dd8443d2.
-    "main_conventions_duckdb": 1700,
+    # Measured like main at 4cc7c75c9: 1711 s, the house style proof 1058 s of it.
+    "main_conventions_duckdb": 1711,
     # Measured like the sync groups: 1173 s, stopping where the crash proof
     # fails on main too, before its two later chains and prune.
     "reverse_etl_replay_duckdb": 1173,
