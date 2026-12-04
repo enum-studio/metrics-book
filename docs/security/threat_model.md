@@ -665,7 +665,9 @@ file and grants no read or write operation.
   nested document, with exactly `sandbox="allow-scripts"`, no added origins
   and no copied credential. Provisioned datasets come from the viewer's
   authorized catalog. Queries and exports cross the bridge through the query
-  service, Cerbos and audit. A report names its download, and the host forces
+  service, Cerbos and audit. A refused query crosses back as a `DataAppError`
+  with a status-derived code, the status and the api's message; the refusal's
+  field, value, rule and suggestion stay in the host. A report names its download, and the host forces
   the name to a clean `.csv`. Structured filters, conditions, sorts and date
   drills are shape-checked and included in `aql_hash`. Filtered queries have
   no rerun link that could omit their filters. `mb check` requires valid
