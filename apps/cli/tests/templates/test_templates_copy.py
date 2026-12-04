@@ -282,6 +282,27 @@ def test_into_inserts_the_metric_before_the_closing_brace_of_the_dataset(
     assert INTO in output
 
 
+def test_into_reads_a_relationship_another_file_declares(
+    project: Path, dataset: Path
+) -> None:
+    (project / "semantic/order_rate.relationship.aml").write_text(
+        "Relationship order_rate {\n  type: 'many_to_one'\n"
+        "  from: r(fct_orders.rate_id)\n  to: r(rates.rate_id)\n}\n"
+    )
+    dataset.write_text(
+        PROJECT_DATASET.replace(
+            "  models: [fct_orders]\n",
+            "  models: [fct_orders, rates]\n"
+            "  relationships: [relationship(order_rate, true)]\n",
+        )
+    )
+
+    code, output = copy(project, "total_net_sales_excl_vat", "--into", INTO)
+
+    assert code == 0, output
+    assert "metric total_net_sales_excl_vat" in dataset.read_text()
+
+
 def _block(text: str, name: str) -> str:
     """The lines of the metric in text that starts with name, tags included."""
     lines = text.splitlines()

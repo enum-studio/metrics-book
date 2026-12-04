@@ -736,6 +736,76 @@ Model countries {
             catalog_json(root)
 
 
+def test_row_joins_hold_only_single_column_equality_joins(tmp_path: Path) -> None:
+    """The row rule plan checker accepts declared many-to-one equality joins
+    (docs/decisions/row_permissions.md). An interval-overlap join and a composite
+    key are valid AML but not that, so the catalog never lists them: a plan that
+    reaches a table only through one is refused as an unproved join."""
+    root = project_with(
+        tmp_path,
+        {
+            "models.aml": """Model orders {
+  table_name: 'marts.orders'
+  dimension country { type: 'text' }
+  dimension order_id { type: 'text' }
+  dimension warehouse_id { type: 'text' }
+  dimension order_date { type: 'date' }
+}
+Model countries {
+  table_name: 'marts.countries'
+  dimension country { type: 'text' primary_key: true }
+}
+Model rates {
+  table_name: 'marts.rates'
+  dimension rate_id { type: 'text' primary_key: true }
+  dimension valid_from { type: 'date' }
+}
+Model shipments {
+  table_name: 'marts.shipments'
+  dimension order_id { type: 'text' }
+  dimension warehouse_id { type: 'text' }
+}
+Relationship order_rate {
+  type: 'many_to_many'
+  from: r(orders.order_id)
+  to: r(rates.rate_id)
+  match: @aql orders.order_date >= rates.valid_from ;;
+}
+Relationship order_shipment {
+  type: 'many_to_one'
+  from: r(orders.order_id)
+  to: r(shipments.order_id)
+  on { from: r(orders.warehouse_id) to: r(shipments.warehouse_id) }
+}
+""",
+            "sales.dataset.aml": """Dataset sales {
+  models: [orders, countries, rates, shipments]
+  relationships: [
+    relationship(orders.country > countries.country, true, 'one_way'),
+    relationship(order_rate, true),
+    relationship(order_shipment, true),
+  ]
+  permission markets {
+    field: r(countries.country)
+    operator: 'matches_user_attribute'
+    value: 'markets'
+  }
+  metric total { definition: @aql count(orders.country);; }
+}
+""",
+        },
+    )
+    (declaration,) = dataset_catalog(root)
+    assert declaration["row_joins"] == [
+        {
+            "from_table": "marts.orders",
+            "from_column": "country",
+            "to_table": "marts.countries",
+            "to_column": "country",
+        }
+    ]
+
+
 def test_a_metric_names_its_datasets_domain_owner(tmp_path: Path) -> None:
     project = project_with(
         tmp_path,

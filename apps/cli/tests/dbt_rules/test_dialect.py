@@ -7,7 +7,12 @@ from pathlib import Path
 import pytest
 from dbt_rules_support import write_project
 
-from metrics_book.dbt_rules.dialect import main, project_refusals, sql_refusals
+from metrics_book.dbt_rules.dialect import (
+    main,
+    project_refusals,
+    sql_refusals,
+    table_name_refusals,
+)
 from metrics_book.output.refusal import Refusal
 
 DIALECTS = ("bigquery", "snowflake")
@@ -198,6 +203,30 @@ def test_json_and_table_names(compiled: tuple[str, list[Refusal]]) -> None:
     assert len(found) == 1
     assert found[0].value == "other.orders"
     assert found[0].field.endswith("probe.aml:probe_bad")
+
+
+def test_table_names_read_relationships_across_the_semantic_folder(
+    tmp_path: Path,
+) -> None:
+    semantic = tmp_path / "semantic"
+    semantic.mkdir()
+    (semantic / "order_rate.relationship.aml").write_text(
+        "Relationship order_rate {\n  type: 'many_to_one'\n"
+        "  from: r(orders.rate_id)\n  to: r(rates.rate_id)\n}\n"
+    )
+    (semantic / "orders.model.aml").write_text(
+        "Model orders {\n  type: 'table'\n  table_name: 'raw.orders'\n}\n"
+    )
+    (semantic / "sales.dataset.aml").write_text(
+        "Dataset sales {\n  models: [orders, rates]\n"
+        "  relationships: [relationship(order_rate, true)]\n}\n"
+    )
+
+    [refusal] = table_name_refusals(semantic, "duckdb")
+
+    assert refusal.code == "dialect_table_name"
+    assert refusal.field == f"{semantic / 'orders.model.aml'}:orders"
+    assert refusal.value == "raw.orders"
 
 
 def test_missing_adapter(tmp_path: Path) -> None:

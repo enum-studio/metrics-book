@@ -8,7 +8,12 @@ from typing import Any
 
 from metrics_book.semantic_rules.aml import AmlBlock, AmlField, read_repo
 
-from .semantic_rules_support import DATA_SOURCES, anfra_show, write_files
+from .semantic_rules_support import (
+    DATA_SOURCES,
+    anfra_answer,
+    anfra_show,
+    write_files,
+)
 
 ORDERS = r"""// Placed orders; a { here and a 'quote there are comments.
 @tag('template:ecommerce@1')
@@ -171,3 +176,89 @@ def test_the_reader_and_anfra_agree_on_every_dataset(
     for dataset in datasets:
         shown = anfra_show(repo, dataset.name, anfra_tool)
         assert as_reader(dataset, models) == as_anfra(shown), dataset.name
+
+
+def joinable_model(name: str, *columns: str) -> str:
+    dimensions = "".join(
+        f"  dimension {column} {{ label: '{column}' type: 'text'"
+        f" definition: @sql {{{{ #SOURCE.{column} }}}};; }}\n"
+        for column in columns
+    )
+    return (
+        f"Model {name} {{\n  type: 'table'\n  data_source_name: 'serve'\n"
+        f'  table_name: \'"marts"."{name}"\'\n{dimensions}}}\n'
+    )
+
+
+JOINS = """\
+Relationship order_rate {
+  type: 'many_to_many'
+  from: r(orders.order_id)
+  to: r(rates.rate_id)
+  match: @aql
+    orders.order_date >= rates.valid_from and orders.order_date < rates.valid_to
+  ;;
+}
+Relationship order_shipment {
+  type: 'many_to_one'
+  from: r(orders.order_id)
+  to: r(shipments.order_id)
+  on { from: r(orders.warehouse_id) to: r(shipments.warehouse_id) }
+}
+"""
+JOINED = """\
+Dataset joined {
+  data_source_name: 'serve'
+  models: [orders, rates, shipments]
+  relationships: [relationship(order_rate, true), relationship(order_shipment, true)]
+}
+"""
+
+
+def test_anfra_compiles_an_interval_overlap_and_a_composite_key_join(
+    tmp_path: Path, anfra_tool: str
+) -> None:
+    """The pinned anfra reads both standalone forms, so the reader may too."""
+    repo = write_files(
+        tmp_path / "repo",
+        {
+            ".anfra/config.yml": "{}\n",
+            ".anfra/data_sources.yml": DATA_SOURCES,
+            "models/orders.model.aml": joinable_model(
+                "orders", "order_id", "warehouse_id", "order_date"
+            ),
+            "models/rates.model.aml": joinable_model(
+                "rates", "rate_id", "valid_from", "valid_to", "rate"
+            ),
+            "models/shipments.model.aml": joinable_model(
+                "shipments", "order_id", "warehouse_id", "carrier"
+            ),
+            "datasets/joins.relationship.aml": JOINS,
+            "datasets/joined.dataset.aml": JOINED,
+        },
+    )
+    assert anfra_answer(repo, anfra_tool, "validate")["valid"] is True
+    (joined,) = [b for b in read_repo(repo) if b.name == "joined"]
+    assert [row[6] for row in joined.relationships] == ["many_to_many", ">"]
+
+    def compiled(query: str) -> str:
+        answer = anfra_answer(
+            repo, anfra_tool, "query", "compile", "--dataset", "joined", query
+        )
+        return " ".join(str(answer["sql"]).split())
+
+    overlap = compiled(
+        "explore { dimensions { rates.rate } measures { n: count(orders.order_id) } }"
+    )
+    assert (
+        '"orders"."order_date" >= "rates"."valid_from") AND '
+        '("orders"."order_date" < "rates"."valid_to"' in overlap
+    )
+    composite = compiled(
+        "explore { dimensions { shipments.carrier } "
+        "measures { n: count(orders.order_id) } }"
+    )
+    assert (
+        '"orders"."order_id" = "shipments"."order_id") AND '
+        '("orders"."warehouse_id" = "shipments"."warehouse_id"' in composite
+    )

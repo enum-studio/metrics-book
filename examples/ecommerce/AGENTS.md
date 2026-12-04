@@ -307,6 +307,14 @@ For the semantic layer:
   before changing its pin; name every closed-period change in `expected_changes`.
 - Use plain Model and Dataset blocks. `aml_form_unsupported` refuses other
   forms and `RelationshipConfig`; use `relationship(...)`.
+- A join that is not one column equal to one column is a standalone
+  `Relationship <name> { ... }` block, listed in the dataset as
+  `relationship(<name>, true)`. An interval overlap is `type: 'many_to_many'`
+  with a `match:` condition. A composite key is a `many_to_one` join with one
+  more `on { from: r(a.x) to: r(b.y) }` pair per extra column. Both are early
+  preview AML that anfra compiles. A dataset with row rules cannot reach a table
+  through either: the row rule plan checker accepts only declared many-to-one
+  single-column equality joins, and refuses the plan.
 - A metric goes in the dataset of its domain (`semantic/datasets/`), over a
   hidden measure on the mart's model (`semantic/models/`). Its `domain:` tag may
   nest, `domain:sales.orders`, and the catalog's tree shows each part as a level.

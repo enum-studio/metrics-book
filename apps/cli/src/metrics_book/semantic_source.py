@@ -8,7 +8,14 @@ from collections import defaultdict
 from collections.abc import Callable
 from pathlib import Path
 
-from metrics_book.semantic_rules.aml import AmlBlock, Parser, files_under, tokenize
+from metrics_book.semantic_rules.aml import (
+    AmlBlock,
+    Parsed,
+    Parser,
+    files_under,
+    resolve_files,
+    tokenize,
+)
 
 PREFIX = "mb_source_"
 MAX_AML_BYTES = 32 * 1024 * 1024
@@ -31,7 +38,7 @@ def read_semantic_source(
     root: Path, read_file: Callable[[Path], bytes] = _read
 ) -> tuple[str, tuple[AmlBlock, ...]]:
     digest = hashlib.sha256()
-    blocks: list[AmlBlock] = []
+    files: list[Parsed] = []
     for path in files_under(root, missing_ok=True):
         parts = path.relative_to(root).parts
         if path.suffix.lower() != ".aml" or any(
@@ -52,10 +59,10 @@ def read_semantic_source(
                     f"{path}: {PREFIX} is reserved for alert source checks"
                 )
             continue
-        parsed = Parser(path, tokenize(data.decode(), path)).blocks()
+        parsed = Parser(path, tokenize(data.decode(), path)).read()
         for name in (
             name
-            for block in parsed
+            for block, _ in parsed.blocks
             for name in (block.name, *(field.name for field in block.fields))
         ):
             if PREFIX in name.casefold():
@@ -63,8 +70,8 @@ def read_semantic_source(
                     f"{path}: {name} contains {PREFIX}, which is reserved for "
                     "alert source checks. Rename it without that prefix."
                 )
-        blocks.extend(parsed)
-    return digest.hexdigest(), tuple(blocks)
+        files.append(parsed)
+    return digest.hexdigest(), resolve_files(files)
 
 
 def prepare_serving_source(root: Path) -> str:

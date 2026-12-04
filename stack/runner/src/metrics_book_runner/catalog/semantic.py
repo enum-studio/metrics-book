@@ -286,7 +286,8 @@ def read_semantic(
                             "mentions",
                         )
                     )
-        for (
+        details = {detail.index: detail for detail in block.join_details}
+        for index, (
             left,
             from_field,
             right,
@@ -294,8 +295,30 @@ def read_semantic(
             active,
             direction,
             operator,
-        ) in block.relationships:
-            name = f"{block.name}/{left}.{from_field}>{right}.{key}"
+        ) in enumerate(block.relationships):
+            detail = details.get(index)
+            columns = [(left, from_field), (right, key)]
+            if detail:
+                for pair in detail.pairs:
+                    columns += [pair[:2], pair[2:]]
+                columns += match_columns(detail.match, block.models)
+            for model, column in dict.fromkeys(columns):
+                if model not in block.models or (
+                    f"dimension:{model}.{column}" not in graph.nodes
+                ):
+                    raise GraphError(
+                        f"{block.path}: dataset {block.name}: "
+                        f"unknown join field {model}.{column}"
+                    )
+            if operator == "many_to_many":
+                # The API's relationship contract names no many_to_many
+                # cardinality, so the join is checked above and left out.
+                continue
+            name = (
+                f"{block.name}/{detail.name}"
+                if detail
+                else f"{block.name}/{left}.{from_field}>{right}.{key}"
+            )
             node = Node(
                 f"relationship:{name}",
                 "relationship",
@@ -311,16 +334,23 @@ def read_semantic(
                 },
             )
             graph.add_node(node)
+            # The graph allows two joined fields per relationship: the first pair.
             for model, column in ((left, from_field), (right, key)):
                 parent = f"dimension:{model}.{column}"
-                if model not in block.models or parent not in graph.nodes:
-                    raise GraphError(
-                        f"{block.path}: dataset {block.name}: "
-                        f"unknown join field {model}.{column}"
-                    )
                 graph.add_edge(Edge(node.id, parent, "column", "joins"))
     read_tree(folder, graph, warnings)
     return graph
+
+
+def match_columns(match: str | None, models: tuple[str, ...]) -> list[tuple[str, str]]:
+    """The model.field words of a many_to_many join's match condition that name a
+    model the dataset lists."""
+    found = []
+    for word in TOKEN.finditer(match or ""):
+        model, _, field = word[0].partition(".")
+        if word.lastgroup == "word" and field and "." not in field and model in models:
+            found.append((model, field))
+    return found
 
 
 def _template(block: AmlBlock) -> str | None:

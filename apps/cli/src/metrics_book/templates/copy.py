@@ -25,7 +25,7 @@ from metrics_book.semantic_rules.aml import (
     AmlBlock,
     AmlField,
     AmlReadError,
-    read_aml,
+    read_blocks,
     read_repo,
 )
 from metrics_book.semantic_rules.rules import is_term, item_sentences, words_of
@@ -426,7 +426,7 @@ def _insert(
     if not target.is_file():
         raise TemplateError(f"{into} is not a file")
     try:
-        datasets = [block for block in read_aml(target) if block.kind == "dataset"]
+        datasets = [block for block in read_blocks(target) if block.kind == "dataset"]
     except AmlReadError as error:
         raise TemplateError(str(error)) from error
     if len(datasets) != 1:

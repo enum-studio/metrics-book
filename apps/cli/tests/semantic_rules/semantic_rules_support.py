@@ -41,7 +41,8 @@ def write_files(root: Path, files: Mapping[str, str]) -> Path:
     return root
 
 
-def anfra_show(repo: Path, dataset: str, container: str) -> dict[str, Any]:
+def anfra_answer(repo: Path, container: str, *words: str) -> dict[str, Any]:
+    """What `anfra <words>` answers in the repo, which must exit 0."""
     command = [
         "docker",
         "exec",
@@ -49,13 +50,16 @@ def anfra_show(repo: Path, dataset: str, container: str) -> dict[str, Any]:
         str(repo.resolve()),
         container,
         "anfra",
-        "show",
-        dataset,
+        *words,
     ]
     run = subprocess.run(
         command, stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False
     )
-    assert run.returncode == 0, run.stderr
-    shown = yaml.safe_load(run.stdout)
-    assert isinstance(shown, dict)
-    return dict(shown["object"])
+    assert run.returncode == 0, run.stdout + run.stderr
+    answer = yaml.safe_load(run.stdout)
+    assert isinstance(answer, dict)
+    return answer
+
+
+def anfra_show(repo: Path, dataset: str, container: str) -> dict[str, Any]:
+    return dict(anfra_answer(repo, container, "show", dataset)["object"])

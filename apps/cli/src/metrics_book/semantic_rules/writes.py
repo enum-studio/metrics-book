@@ -47,7 +47,8 @@ def split_plan_column(
     """The plan contract dimension a breakdown's members join to, if the dataset
     has an active relationship from one to the breakdown's dimension."""
     target, _, target_field = breakdown.rpartition(".")
-    for source, source_field, to_model, to_field, active, _, _ in dataset.relationships:
+    for join in dataset.equality_joins():
+        source, source_field, to_model, to_field, active = join[:5]
         if (
             active
             and source == PLAN_MODEL

@@ -98,3 +98,106 @@ def test_every_example_relationship_matches_the_api_attrs_contract() -> None:
         assert attrs["cardinality"] in {"many_to_one", "one_to_one"}
         assert isinstance(attrs["active"], bool)
         assert attrs["direction"] in {"two_way", "one_way"}
+
+
+MODELS = (
+    "Model orders { dimension order_id {} dimension warehouse_id {} "
+    "dimension order_date {} } "
+    "Model rates { dimension rate_id {} dimension valid_from {} "
+    "dimension valid_to {} } "
+    "Model shipments { dimension order_id {} dimension warehouse_id {} } "
+)
+OVERLAP = (
+    "Relationship order_rate { type: 'many_to_many' from: r(orders.order_id) "
+    "to: r(rates.rate_id) match: @aql orders.order_date >= rates.valid_from "
+    "and orders.order_date < rates.valid_to ;; } "
+)
+COMPOSITE = (
+    "Relationship order_shipment { type: 'many_to_one' from: r(orders.order_id) "
+    "to: r(shipments.order_id) "
+    "on { from: r(orders.warehouse_id) to: r(shipments.warehouse_id) } } "
+)
+BOTH = "relationship(order_rate, true), relationship(order_shipment, true)"
+
+
+def standalone(tmp_path: Path, use: str) -> Path:
+    (tmp_path / "semantic").mkdir()
+    path = tmp_path / "semantic/test.dataset.aml"
+    path.write_text(
+        MODELS
+        + OVERLAP
+        + COMPOSITE
+        + "Dataset sales { models: [orders, rates, shipments] relationships: ["
+        + use
+        + "] }"
+    )
+    return path
+
+
+def test_a_composite_key_join_is_one_relationship_on_its_first_pair(
+    tmp_path: Path,
+) -> None:
+    standalone(tmp_path, "relationship(order_shipment, true, 'one_way')")
+    graph = downstream_datasets(read_semantic(tmp_path))
+    node = graph.nodes["relationship:sales/order_shipment"]
+    assert node.attrs == {
+        "from": {"model": "orders", "field": "order_id"},
+        "to": {"model": "shipments", "field": "order_id"},
+        "active": True,
+        "direction": "one_way",
+        "cardinality": "many_to_one",
+    }
+    # The graph joins two fields per relationship: the first pair; the extra
+    # pair's columns are checked (below) but carry no edge.
+    for key in ("orders.order_id", "shipments.order_id"):
+        assert Edge(node.id, f"dimension:{key}", "column", "joins") in graph.edges
+
+
+def test_an_interval_join_is_checked_but_is_no_catalog_relationship(
+    tmp_path: Path,
+) -> None:
+    """The API's relationship contract has no many_to_many cardinality, so the
+    join's columns are checked and the join is left out of the catalog."""
+    standalone(tmp_path, "relationship(order_rate, true)")
+    graph = downstream_datasets(read_semantic(tmp_path))
+    assert [n for n in graph.nodes.values() if n.kind == "relationship"] == []
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "unknown"),
+    [
+        ("to: r(rates.rate_id)", "to: r(rates.absent)", "rates.absent"),
+        (
+            "from: r(orders.order_id) to: r(rates",
+            "from: r(gone.id) to: r(rates",
+            "gone",
+        ),
+        ("< rates.valid_to", "< rates.nope", "rates.nope"),
+        (
+            "rates.valid_from and",
+            "rates.valid_from and orders.nope = 1 and",
+            "orders.nope",
+        ),
+        ("to: r(shipments.warehouse_id)", "to: r(shipments.nope)", "shipments.nope"),
+    ],
+)
+def test_a_join_naming_a_column_that_is_not_there_is_refused(
+    tmp_path: Path, old: str, new: str, unknown: str
+) -> None:
+    path = standalone(tmp_path, BOTH)
+    assert old in path.read_text()
+    path.write_text(path.read_text().replace(old, new, 1))
+    with pytest.raises(GraphError, match=f"sales.*{unknown}"):
+        read_semantic(tmp_path)
+
+
+def test_a_join_to_a_model_the_dataset_does_not_list_is_refused(
+    tmp_path: Path,
+) -> None:
+    path = standalone(tmp_path, "relationship(order_shipment, true)")
+    text = path.read_text()
+    path.write_text(
+        text.replace("models: [orders, rates, shipments]", "models: [orders]")
+    )
+    with pytest.raises(GraphError, match=r"sales.*shipments"):
+        read_semantic(tmp_path)
