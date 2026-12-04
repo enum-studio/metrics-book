@@ -280,7 +280,12 @@ describe("a page export principal's query", () => {
         dataset: "ecommerce_profit",
         aql: count,
       }),
-    ).rejects.toMatchObject({ status: 403, code: "forbidden" });
+    ).rejects.toMatchObject({
+      status: 403,
+      code: "forbidden",
+      field: "dataset",
+      value: "ecommerce_profit",
+    });
   });
 
   it("lifts the pinned periods only for a row-scope check visibleEntityKeys mints", async () => {
@@ -436,7 +441,10 @@ describe("a page export principal's query", () => {
         };
         const reader = await exporter(
           requester,
-          [{ dataset, condition: empty }],
+          [
+            { dataset, condition: empty },
+            { dataset: "ecommerce_profit", condition: empty },
+          ],
           {
             query_datasets: [dataset, "ecommerce_profit"],
             row_scopes: {
@@ -513,21 +521,14 @@ describe("a page export principal's query", () => {
     });
 
     it("keeps the pinned periods on for another dataset", async () => {
-      await withReceipt(async ({ queries, reader, receipt }) => {
-        if (!reader.page_export) throw new Error("Missing the export scope");
-        const profit = {
-          ...reader,
-          page_export: {
-            ...reader.page_export,
-            conditions: [{ dataset: "ecommerce_profit", condition: empty }],
-          },
-        };
+      await withReceipt(async ({ queries, reader, key, receipt }) => {
+        // The same principal and the same query text, so only the dataset differs.
         const answer = await queries.queryDataset(
-          profit,
-          { dataset: "ecommerce_profit", aql: count },
+          reader,
+          { dataset: "ecommerce_profit", aql: entity, input: byKey(key) },
           { rowScopeCheck: receipt },
         );
-        expect(counted(answer)).toBe(0);
+        expect(answer.result.records).toEqual([]);
       });
     });
 

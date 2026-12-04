@@ -125,7 +125,16 @@ def test_allow_only_directory_shuts_out_every_other_file(tmp_path: Path) -> None
             connection.execute("set enable_external_access = true")
 
 
-@pytest.mark.parametrize("kind", ["var\u212aar", "\u212aarchar", "varchar\u212a"])
+@pytest.mark.parametrize(
+    "kind",
+    [
+        "var\u212aar",
+        "\u212aarchar",
+        "varchar\u212a",
+        "\u017ftring",
+        "\u017fTRING",
+    ],
+)
 def test_postgres_refuses_a_type_that_only_lowercases_to_ascii(
     postgres_warehouse: PostgresWarehouse,
     tmp_path: Path,

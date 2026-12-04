@@ -247,6 +247,8 @@ def test_no_xdist_group_spans_parts_of_a_split_check(
             group_parts.setdefault(group, set()).update(
                 each.name for each in planned if _runs(root, each, file)
             )
+    if name == "pytest_agent_evals":
+        assert "eval-image-properties" in group_parts
     assert not {g: sorted(n) for g, n in group_parts.items() if len(n) > 1}
 
 
