@@ -49,7 +49,8 @@ function catalog(rules: RowRule[] = []) {
   return {
     ...fixture.datasets,
     semanticSourceDigest: fixtureSemanticDigest(),
-    rowRules: () => rules,
+    // The rules guard the sales dataset only, as the receipt's dataset does.
+    rowRules: (name: string) => (name === dataset ? rules : []),
     rowJoins: () => [],
   };
 }
@@ -85,6 +86,19 @@ async function person(): Promise<Principal> {
     roles: ["viewer"],
     attributes: {},
   };
+}
+
+// A person with the finance role in the stored assignment, which is where
+// access is decided, so a query on the restricted profit dataset reaches the
+// receipt check instead of being refused as unavailable.
+async function financePerson(): Promise<Principal> {
+  const requester = await person();
+  await migrator.query(
+    `insert into access_assignment(email,provider,roles,created_by,accepted_user_id,accepted_at)
+     values($1 || '@example.com','dev',array['viewer','finance_viewer'],'test',$1,now())`,
+    [requester.id],
+  );
+  return { ...requester, roles: ["viewer", "finance_viewer"] };
 }
 
 async function exporter(
@@ -417,7 +431,7 @@ describe("a page export principal's query", () => {
       try {
         const queries = await services([channel]);
         const requester = {
-          ...(await person()),
+          ...(await financePerson()),
           attributes: { channels: [first[0]] },
         };
         const reader = await exporter(
