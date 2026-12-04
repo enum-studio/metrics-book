@@ -677,7 +677,18 @@ def test_crash_preserves_renderer_publish_and_replay(
         discard = stack.signed_in_client("dev@metrics-book.test").post(
             "/api/v1/sync/failed_publish/discard", json={"expect": rejected["id"]}
         )
-        assert discard.status_code == 202, discard.text
+        assert discard.status_code == 202, json.dumps(
+            {
+                "response": discard.text,
+                "review": stack.sql(
+                    "migrator",
+                    "metrics_book",
+                    "select at,decision,status from audit_event "
+                    "where action='sync_verification' order by id desc limit 5",
+                ),
+            },
+            default=str,
+        )
         assert wait_sync(stack, discard.json()["request_id"])["status"] == "passed"
         count = len(puts(stack))
         deadline = time.monotonic() + 1800

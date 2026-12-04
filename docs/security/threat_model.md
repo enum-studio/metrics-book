@@ -5370,7 +5370,12 @@ The API issues no read/preview/send grant without a current deployment-
 verification record for the exact deployed SHA and checked digests. The trusted
 API verifier alone writes this authorization evidence at startup and every
 60 seconds through an API-only operation and audit; it expires within 300
-seconds. A failed refresh invalidates evidence and unconsumed grants. Its
+seconds. A failed refresh invalidates evidence and unconsumed grants. A
+refresh that proved the review waits at most two seconds for the sync lock or a
+review read before it counts as failed, so one sync statement cannot revoke a
+healthy deployment. A recorded invalidation lets the next refresh restore
+evidence; only an invalidation that cannot be recorded stops sync admission
+until the API restarts. Its
 repository-scoped read token, supplied only to API, needs GitHub
 `Administration: read` for branch protection and contents/pull-request reads.
 Jobs cannot write evidence, and read-only `mb verify` cannot refresh it.
