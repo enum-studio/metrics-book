@@ -234,6 +234,8 @@ async function syncAttempt<T>(
   }
 }
 
+/** Bounds a positive review write's retries; docs/decisions/reverse_etl.md. */
+export const CONFIRM_RETRY_MS = 2_000;
 export async function syncQuery<T>(
   pool: DeadlinedPool,
   statement: (typeof SYNC_SQL)[keyof typeof SYNC_SQL],
@@ -241,16 +243,22 @@ export async function syncQuery<T>(
   schema: z.ZodType<T>,
   options: SyncOptions = {},
 ): Promise<T> {
-  const budget = Math.min(options.retryDeadlineMs ?? 30_000, 30_000);
+  const invalidating =
+    statement === SYNC_SQL.revoke ||
+    (statement === SYNC_SQL.verify && parameters[0] === false);
+  // A refresh that just proved the review waits out one statement's sync lock or
+  // a review read, never long enough to date its evidence much past the proof.
+  const confirming = statement === SYNC_SQL.verify && parameters[0] === true;
+  const budget = Math.min(
+    options.retryDeadlineMs ?? 30_000,
+    confirming ? CONFIRM_RETRY_MS : 30_000,
+  );
   const deadline = performance.now() + (budget > 0 ? budget : 0);
   let wait = 100;
   for (;;) {
     try {
       return await syncAttempt(pool, statement, parameters, schema, options);
     } catch (error) {
-      const invalidating =
-        statement === SYNC_SQL.revoke ||
-        (statement === SYNC_SQL.verify && parameters[0] === false);
       const remaining = deadline - performance.now();
       if (
         !(error instanceof SyncOperationError) ||
@@ -259,7 +267,7 @@ export async function syncQuery<T>(
           (error.code === "sync.unavailable" &&
             error instanceof SyncAdmissionError)
         ) ||
-        !invalidating ||
+        !(invalidating || confirming) ||
         options.signal?.aborted ||
         remaining <= 0
       )

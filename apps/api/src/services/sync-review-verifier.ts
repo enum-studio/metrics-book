@@ -98,10 +98,11 @@ export function createSyncReviewVerifier(deps: {
         objects,
       );
       await write(result.verified);
-    } catch (error) {
+    } catch {
       // A failed or uncertain successful refresh must not preserve outstanding authority.
+      // Once that invalidation is recorded the database refuses every grant, so the
+      // next refresh may restore evidence; only a failed invalidation throws.
       await write(false);
-      throw error;
     }
   }
   const refresh = (): Promise<void> => {
