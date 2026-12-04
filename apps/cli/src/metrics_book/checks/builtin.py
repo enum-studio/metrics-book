@@ -468,6 +468,18 @@ SUITE_SHARDS: dict[Path, tuple[Shard, ...]] = {
         ),
     ),
     Path("stack/runner"): (
+        # Serving a published generation to anfra and exporting from it: half
+        # the warehouse tests' time when every case runs at release.
+        Shard(
+            "serving",
+            (
+                "tests/warehouses/*serving*_test.py",
+                "tests/warehouses/test_serving_*.py",
+                "tests/warehouses/served_generation_security_test.py",
+                "tests/warehouses/published_export_security_test.py",
+            ),
+        ),
+        # The other warehouse tests: the files above are carved out of the folder.
         Shard("warehouses", ("tests/warehouses",)),
         # Backup, restore and rollback; the restore sandbox's tests alone hold
         # a tenth of the runner's Docker tests.
