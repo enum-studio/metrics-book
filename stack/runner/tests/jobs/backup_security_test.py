@@ -1,5 +1,6 @@
 """Exercise the shipped backup tools and producer against the real app roles."""
 
+import hashlib
 import io
 import json
 import re
@@ -179,8 +180,20 @@ def test_existing_phase_8_volume_migrates_and_serves(subprocess: ModuleType) -> 
     (drizzle / "meta").mkdir(parents=True)
     journal = PHASE_8 / "_journal.json"
     shutil.copy2(journal, drizzle / "meta/_journal.json")
+    pinned = dict(
+        line.split("  ", 1)[::-1]
+        for line in (PHASE_8 / "migrations.sha256").read_text().splitlines()
+    )
     for entry in json.loads(journal.read_text())["entries"]:
-        shutil.copy2(REPOSITORY / f"apps/api/drizzle/{entry['tag']}.sql", drizzle)
+        name = f"{entry['tag']}.sql"
+        source = REPOSITORY / "apps/api/drizzle" / name
+        actual = hashlib.sha256(source.read_bytes()).hexdigest()
+        assert actual == pinned.get(name), (
+            f"{name} changed in place (sha256 {actual}, baseline "
+            f"{pinned.get(name)}). A migration a Phase 8 volume already ran "
+            "must never be edited; add a new migration instead."
+        )
+        shutil.copy2(source, drizzle)
     current = yaml.safe_load((REPOSITORY / "stack/compose.yml").read_text())[
         "services"
     ]["postgres"]
