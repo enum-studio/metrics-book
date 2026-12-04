@@ -201,6 +201,34 @@ def test_trivy_does_not_parse_other_configs(
     assert "no tracked Dockerfiles" in result.output
 
 
+@pytest.mark.parametrize(
+    "report",
+    [
+        "",
+        "{",
+        '{"SchemaVersion": 1, "ArtifactType": "filesystem"}',
+        '{"SchemaVersion": 2, "ArtifactType": "container_image"}',
+        '{"SchemaVersion": 2, "ArtifactType": "filesystem", "Results": [{}]}',
+        '{"SchemaVersion": 2, "ArtifactType": "filesystem", "Results": 1}',
+    ],
+)
+def test_trivy_refuses_a_report_it_cannot_read_and_shows_why(
+    repository: Repository, report: str
+) -> None:
+    from metrics_book.checks.verdict import trivy_report
+
+    # What a scan aborted by a file deleted mid-walk leaves: no report.
+    fatal = "FATAL\tFatal error\trun error: lstat cache/x.pyc: no such file\n"
+    outcome = trivy_report(
+        report, fatal + 'MB_TRIVY_CANARY\n{"Results": []}', 1, repository.root
+    )
+    assert outcome.exit_code == 1
+    refusal = json.loads(outcome.output)
+    assert refusal["code"] == "trivy_report_invalid"
+    assert refusal["value"] is None
+    assert outcome.stderr == fatal
+
+
 @pytest.mark.parametrize("fault", ["missing", "passing", "artifact", "target", "class"])
 def test_trivy_refuses_a_missing_or_passing_canary(
     run_container: ContainerRunner, repository: Repository, fault: str

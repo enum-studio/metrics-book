@@ -11,12 +11,15 @@ uv workspace, checks the same as the core.
 import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
 from re import escape
+from tempfile import TemporaryDirectory
 
 from metrics_book.assets import ASSETS
 from metrics_book.checks.changes import (
@@ -150,16 +153,70 @@ SUPPRESSION_CONTROLS: Mapping[
 }
 
 
+# Where `trivy config` scans a still copy of the checkout, out of its own walk.
+CONFIG_SNAPSHOTS = Path(".metrics_book/state/trivy_config")
+
+
+@contextmanager
+def config_snapshot(root: Path) -> Iterator[Path]:
+    """A still copy of the files `trivy config .` reads in the checkout.
+
+    Trivy stops its whole scan, with no report, when a file it listed is gone
+    before it reads the file's metadata. In `mb check --all` other checks write
+    and delete files in the checkout while it scans, such as Python's bytecode
+    temp files, so it scans this copy instead. The copy holds every regular file
+    the live scan reads: everything but `.git`, symlinks, which Trivy skips, and
+    Git's ignored build paths, which mb skips. Files are hard links where the
+    file system allows, else copies. A file deleted while the copy is taken is
+    left out, as it would be from a scan that started a moment later. The copy
+    is private to the caller and removed afterwards.
+    """
+    skipped = {path.rstrip("/") for path in ignored_build_paths(root)}
+    skipped.add(CONFIG_SNAPSHOTS.as_posix())
+    parent = root / CONFIG_SNAPSHOTS
+    with open_private_dir(parent / "_", create=True, refuse_projects=False, root=root):
+        pass
+    with TemporaryDirectory(dir=parent) as temporary:
+        snapshot = Path(temporary)
+        for directory, folders, files in os.walk(root):
+            relative = Path(directory).relative_to(root)
+            folders[:] = [
+                name
+                for name in folders
+                if name != ".git" and (relative / name).as_posix() not in skipped
+            ]
+            for name in files:
+                path = relative / name
+                if name == ".git" or path.as_posix() in skipped:
+                    continue
+                source, target = root / path, snapshot / path
+                try:
+                    if not stat.S_ISREG(source.lstat().st_mode):
+                        continue
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    os.link(source, target, follow_symlinks=False)
+                except FileNotFoundError:
+                    continue
+                except OSError:
+                    # Another file system, or a file Linux will not link for us.
+                    with suppress(FileNotFoundError):
+                        shutil.copyfile(source, target, follow_symlinks=False)
+        yield snapshot
+
+
 def resolve(
     argv: Sequence[str],
     root: Path,
     *,
     which: Callable[[str], str | None] = shutil.which,
     common_dir: Callable[[Path], Path] = git_common_directory,
+    source: Path | None = None,
 ) -> list[str]:
     """Run every scanner in its pinned image.
 
     In the image, an argument naming a file mb ships names its mount instead.
+    The checkout is mounted from `source` when given, a copy of root taken by
+    `config_snapshot`; Git still reads root.
     """
     tool = TOOLS.get(argv[0])
     if tool is None:
@@ -462,7 +519,7 @@ def resolve(
         *("--tmpfs", f"/home/mb:rw,nosuid,nodev,size=64m,mode=0700,uid={os.getuid()}"),
         *("--env", "HOME=/home/mb"),
         *(
-            ("--volume", f"{root}:{MOUNT}:{'rw' if writes else 'ro'}")
+            ("--volume", f"{source or root}:{MOUNT}:{'rw' if writes else 'ro'}")
             if checkout
             else ()
         ),

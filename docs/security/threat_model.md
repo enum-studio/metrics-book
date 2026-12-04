@@ -5674,6 +5674,7 @@ core design approval supplies no project recipient approval.
   Trivy parser errors fail with `trivy_parse_failed` and name the affected files,
   even when the scanner exits 0 without findings.
   Trivy reports JSON including clean Dockerfile targets.
+  The config scan mounts a private still copy of the checkout, taken under `.metrics_book/state/trivy_config` and removed after: hard links, or copies, of every regular file outside `.git` and Git's ignored build paths, the files the live scan read. A file another check deletes mid-scan can no longer abort Trivy's walk and leave no report.
   Every tracked Dockerfile, including tracked ignored paths and working-tree deletions, must appear as a config target of type dockerfile.
   Naming follows the pinned analyzer; Docker ignore policy files are not Dockerfile inputs.
   Missing targets refuse with `trivy_scan_incomplete`, measured counts, missing paths and a suggestion.

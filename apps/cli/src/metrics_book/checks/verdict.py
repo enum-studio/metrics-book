@@ -49,6 +49,7 @@ def trivy_report(
     }
     code, field = "trivy_report_invalid", "report"
     value: object = None
+    logs, marker, evidence = stderr.partition("MB_TRIVY_CANARY\n")
     try:
         report = json.loads(output)
         if report["SchemaVersion"] != 2 or report["ArtifactType"] not in {
@@ -80,7 +81,6 @@ def trivy_report(
             if hit["Status"] == "FAIL"
         ]
         code, field = "trivy_canary_failed", "canary"
-        logs, marker, evidence = stderr.partition("MB_TRIVY_CANARY\n")
         value = {"state": "invalid" if marker else "missing"}
         canary = json.loads(evidence)
         failed = {
@@ -103,7 +103,8 @@ def trivy_report(
             value,
             "Trivy needs a schema 2 report and a shipped canary failing DS-0002",
             "Run the registered Trivy check with its shipped canary and JSON output",
-            stderr,
+            # Without a report, Trivy's own log says why; the canary's comes after.
+            logs if code == "trivy_report_invalid" else stderr,
         )
     stderr = logs
     unread_modules = re.findall(
