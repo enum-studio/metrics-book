@@ -410,7 +410,11 @@ def build_packages(version: str, work: Path) -> dict[str, Any]:
 
 def docs_archive(version: str, work: Path) -> dict[str, Any]:
     def runner(
-        argv: list[str], cwd: Path, *, env: Mapping[str, str] | None = None
+        argv: list[str],
+        cwd: Path,
+        *,
+        env: Mapping[str, str] | None = None,
+        stream: bool = False,
     ) -> str:
         return run(argv, cwd=cwd, env=None if env is None else dict(env))
 
@@ -459,7 +463,11 @@ def cleanup(registry: bool, builder: bool, paths: list[Path]) -> list[dict[str, 
 
 def verify_heavy_proofs(root: Path) -> None:
     def runner(
-        argv: list[str], cwd: Path, *, env: Mapping[str, str] | None = None
+        argv: list[str],
+        cwd: Path,
+        *,
+        env: Mapping[str, str] | None = None,
+        stream: bool = False,
     ) -> str:
         return run(argv, cwd=cwd, env=None if env is None else dict(env))
 

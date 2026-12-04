@@ -29,7 +29,7 @@ class RecordingRunner:
         self.previous, self.old_format, self.ancestor = previous, old_format, ancestor
         self.calls = []
 
-    def __call__(self, argv, cwd, *, env=None):
+    def __call__(self, argv, cwd, *, env=None, stream=False):
         self.calls.append((argv, cwd, env))
         if argv[1] == "describe":
             if not self.previous:
@@ -273,7 +273,7 @@ def test_verify_runs_heavy_proofs_locally(tmp_path, capsys, monkeypatch, dry_run
 def test_release_stops_at_the_first_failed_step(tmp_path, failure):
     calls = []
 
-    def failed(argv, cwd, *, env=None):
+    def failed(argv, cwd, *, env=None, stream=False):
         calls.append(argv)
         if len(calls) >= failure:
             raise subprocess.CalledProcessError(1, argv)
@@ -406,7 +406,7 @@ def test_prepare_preflights_every_source(tmp_path):
 
 
 def test_tool_failure_is_a_json_refusal(tmp_path, capsys):
-    def failed(argv, cwd, *, env=None):
+    def failed(argv, cwd, *, env=None, stream=False):
         raise subprocess.CalledProcessError(7, argv, output="tool diagnostics")
 
     assert (
@@ -441,3 +441,40 @@ def test_io_failure_is_a_json_refusal(tmp_path, capsys):
         rule="Release files must be readable and writable.",
         suggestion="Fix the file path or permissions and rerun the release command.",
     )
+
+
+def test_execute_returns_stdout_and_passes_stderr_through(tmp_path, capfd):
+    # A release proof runs for hours; its progress on stderr must reach the log.
+    argv = [
+        sys.executable,
+        "-c",
+        "import sys; print('answer'); print('progress', file=sys.stderr)",
+    ]
+    assert release.execute(argv, tmp_path) == "answer\n"
+    assert capfd.readouterr().err == "progress\n"
+
+
+def test_streamed_proof_output_reaches_stderr_and_stdout_stays_json(
+    tmp_path, capfd, monkeypatch
+):
+    # pytest writes its progress and failure summary to stdout; a streamed
+    # proof must show it on stderr and leave stdout to release.py's JSON.
+    child = [
+        sys.executable,
+        "-c",
+        "import sys; print('pytest progress'); print('diagnostic', file=sys.stderr)",
+    ]
+    monkeypatch.setattr(release, "release_proof_environment", lambda: {})
+    monkeypatch.setattr(
+        release,
+        "execute",
+        lambda argv, cwd, *, env=None, stream=False, _real=release.execute: _real(
+            child, cwd, env=env, stream=stream
+        ),
+    )
+    root = checkout(tmp_path, "2.0.0")
+    assert release.main(["verify", "2.0.0"], root=root, run=release.execute) == 0
+    captured = capfd.readouterr()
+    assert json.loads(captured.out)["command"] == "verify"
+    assert captured.err.count("pytest progress") == 2
+    assert captured.err.count("diagnostic") == 2
