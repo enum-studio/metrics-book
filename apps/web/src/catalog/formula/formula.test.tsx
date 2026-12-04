@@ -193,6 +193,14 @@ it.each([
     "A where channel = 'paid_social' and amount ≥ 2",
   ],
   ["a | where(fct.amount != 2)", "A where amount ≠ 2"],
+  [
+    "a - case(when: (b | where(fct.is_open == true)) is not null, then: b)",
+    "A − (B when (B where is open = true) has a value)",
+  ],
+  [
+    "case(when: a is null, then: b, else: c)",
+    "B when A has no value, otherwise C",
+  ],
 ])("preserves the meaning of %s", async (aql, text) => {
   expect(
     (await show([{ name: "meaning", dataset: "shop", aql }])).textContent,
@@ -212,6 +220,9 @@ it.each([
   "abs()",
   "safe_divide(a)",
   "safe_divide()",
+  "case(then: a)",
+  "case(when: a is null, then: b, then: c)",
+  "case(when: a is null, then: b, unknown: c)",
 ])("falls back safely for a form it cannot fully explain: %s", async (aql) => {
   const container = await show([{ name: "fallback", dataset: "shop", aql }]);
   expect(container.textContent).toBe(
