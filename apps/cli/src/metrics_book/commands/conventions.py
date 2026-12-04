@@ -27,7 +27,9 @@ CODES = (
     codes.PROJECT_UNUSABLE,
     codes.SYMLINK,
     codes.OUTSIDE_PROJECT,
+    codes.TRANSACTION_BUSY,
     codes.TRANSACTION_ROLLBACK_FAILED,
+    codes.FILESYSTEM,
 )
 
 

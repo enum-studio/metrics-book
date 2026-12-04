@@ -8,7 +8,7 @@ import typer
 from metrics_book.brand.assets import ensure_inside, safe_write
 from metrics_book.commands import DryRunOption, JsonOption, project_unusable
 from metrics_book.output import codes
-from metrics_book.output.dry_run import atomic_applied, preview
+from metrics_book.output.dry_run import RollbackError, atomic_applied, preview
 from metrics_book.output.refusal import refuse
 from metrics_book.output.result import Result, emit, refusing
 from metrics_book.project import ProjectError, find_root
@@ -32,7 +32,9 @@ CODES = (
     codes.PROJECT_UNUSABLE,
     codes.SYMLINK,
     codes.OUTSIDE_PROJECT,
+    codes.TRANSACTION_BUSY,
     codes.TRANSACTION_ROLLBACK_FAILED,
+    codes.FILESYSTEM,
 )
 ResourceArgument = Annotated[
     list[str],
@@ -348,16 +350,20 @@ def _change(
         _verify(label_uses(base), targets, label, add=add, before=before_uses)
 
     try:
-        if dry_run:
+        if not changed:
+            # Nothing to write: no copy, no lock, only the read-back check.
+            _verify(label_uses(root), targets, label, add=add, before=before_uses)
+        elif dry_run:
             preview(root, write)
         else:
             atomic_applied(root, write)
+    except RollbackError as error:
+        error.relative()
+        raise
     except UnsafeEditError as error:
         raise refuse(
             codes.LABELS_EDIT_UNSAFE,
-            f"the change would not read back: {error}"
-            if dry_run
-            else f"the change was undone: {error}",
+            f"the change would not read back, so nothing was written: {error}",
             field=",".join(changed),
             value=label,
             suggestion="Edit the labels key by hand, then run mb check.",

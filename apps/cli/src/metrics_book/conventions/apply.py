@@ -28,8 +28,8 @@ from metrics_book.conventions.load import (
 from metrics_book.conventions.model import DEFAULTS, FIXED_RULES, RULES, VALUE_FORMATS
 from metrics_book.conventions.render import render
 from metrics_book.output import codes
-from metrics_book.output.dry_run import atomic_applied, preview
-from metrics_book.output.refusal import RefusalError, refuse
+from metrics_book.output.dry_run import RollbackError, atomic_applied, preview
+from metrics_book.output.refusal import refuse
 from metrics_book.output.result import Check, Result
 from metrics_book.project import ProjectError, parse_yaml
 from metrics_book.templates import TemplateError
@@ -477,22 +477,16 @@ def _write(
     if dry_run:
         preview(root, lambda base: land(base, after))
         return Result(changed=changed, details={"dry_run": True, "diff": diff})
-    atomic_applied(root, lambda base: land(base, after))
-    if verify is not None:
-        # The checks need the real project (a dbt project is found by its
-        # stack.yml, its packages are not copied), so they run after landing,
-        # and a failure puts every file back the same way.
-        try:
+    # The checks need the real project (a dbt project is found by its stack.yml,
+    # its packages are not copied), so they run after landing, under the lock,
+    # and a failure puts every file back from the backups.
+    if not changed:
+        if verify is not None:
             verify()
-        except BaseException:
-            try:
-                atomic_applied(root, lambda base: land(base, before))
-            except (OSError, RefusalError) as rollback:
-                raise refuse(
-                    codes.TRANSACTION_ROLLBACK_FAILED,
-                    "Could not restore conventions files.",
-                    field=",".join(changed),
-                    suggestion="Restore these files from Git before retrying.",
-                ) from rollback
-            raise
+        return Result(changed=(), details={"dry_run": dry_run, "diff": diff})
+    try:
+        atomic_applied(root, lambda base: land(base, after), check=verify)
+    except RollbackError as error:
+        error.relative()
+        raise
     return Result(changed=changed, details={"dry_run": dry_run, "diff": diff})

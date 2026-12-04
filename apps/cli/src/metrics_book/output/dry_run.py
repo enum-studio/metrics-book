@@ -13,6 +13,7 @@ import signal
 import tempfile
 import time
 from collections.abc import Callable
+from dataclasses import replace
 from itertools import chain
 from pathlib import Path
 from types import FrameType
@@ -98,6 +99,16 @@ class RollbackError(RefusalError):
             details={"backup_directory": str(backup) if backup.is_dir() else None},
             changed=tuple(failures),
         )
+        self.root = root
+
+    def relative(self) -> None:
+        """Writes each refusal's field relative to the project."""
+        self.refusals = [
+            replace(each, field=Path(each.field).relative_to(self.root).as_posix())
+            if Path(each.field).is_relative_to(self.root)
+            else each
+            for each in self.refusals
+        ]
 
 
 def atomic_applied[Outcome](
@@ -106,8 +117,13 @@ def atomic_applied[Outcome](
     *,
     first: tuple[str, ...] = (),
     last: tuple[str, ...] = (),
+    check: Callable[[], None] | None = None,
 ) -> tuple[Outcome, tuple[str, ...]]:
     """Stage inside the project and roll back only within this process.
+
+    check, when given, runs on the project after every file has landed, with the
+    lock still held and the backups still on disk. Anything it raises, an
+    interrupt included, restores every landed file byte for byte, modes too.
 
     SIGKILL can leave a partial landing. Git records the earlier state; a later
     command discards old staging without reading or restoring its contents.
@@ -228,6 +244,8 @@ def atomic_applied[Outcome](
             if landing["held"] and interruptible.pop("first", False):
                 raise SystemExit(128 + landing["held"])
             signal.pthread_sigmask(signal.SIG_SETMASK, original_mask)
+            if check is not None:
+                check()
             signal.pthread_sigmask(signal.SIG_BLOCK, signals)
         except BaseException as error:
             interruptible.clear()

@@ -3,6 +3,7 @@
 import fcntl
 import json
 import os
+import shutil
 from pathlib import Path
 from typing import Any
 
@@ -405,7 +406,50 @@ def test_a_write_that_changes_another_resources_labels_is_undone(
 
     assert code == 1
     assert answer["refusals"][0]["code"] == "labels.edit_unsafe"
+    assert "nothing was written" in answer["refusals"][0]["rule"]
     assert snapshot(project) == before
+
+
+def test_a_failed_restore_names_each_file_relative_to_the_project(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = os.replace
+    landed: list[Path] = []
+
+    def replace(source: Any, target: Any, *args: Any, **kwargs: Any) -> None:
+        if "/previous/" in str(source):
+            raise PermissionError(13, "read-only", str(target))
+        if Path(target).is_relative_to(project) and ".metrics_book" not in str(target):
+            landed.append(Path(target))
+            if len(landed) == 2:
+                raise PermissionError(13, "disk full", str(target))
+        real(source, target, *args, **kwargs)
+
+    monkeypatch.setattr(os, "replace", replace)
+
+    code, answer = run("apply", "shopify", "dbt_model:orders", "page:sales")
+
+    assert code == 1
+    [refusal] = answer["refusals"]
+    assert refusal["code"] == "transaction.rollback_failed"
+    assert refusal["field"] == landed[0].relative_to(project).as_posix()
+
+
+def test_an_apply_that_changes_nothing_takes_no_lock_and_stages_nothing(
+    project: Path,
+) -> None:
+    run("apply", "shopify", "page:sales")
+    shutil.rmtree(project / ".metrics_book/state", ignore_errors=True)
+    descriptor = os.open(project, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        code, again = run("apply", "shopify", "page:sales")
+    finally:
+        os.close(descriptor)
+
+    assert code == 0, again
+    assert again["changed"] == []
+    assert not (project / ".metrics_book/state").exists()
 
 
 def test_a_landing_that_fails_partway_leaves_every_file_as_it_was(
