@@ -630,6 +630,287 @@ def test_page_overview_preview_uses_the_same_isolated_renderer(
         assert re.search(r'["`]' + re.escape(route) + r'(?:["`/])', bundle) is None
 
 
+def pdf_objects(pdf: bytes) -> int:
+    """Parses a PDF's cross-reference table: every object it lists starts where
+    the table says, every compressed stream inflates to its end, and the
+    trailer names a root. Returns the number of pages."""
+    import zlib
+
+    end = re.search(rb"startxref\s+(\d+)\s+%%EOF\s*$", pdf)
+    assert end is not None, pdf[-200:]
+    start = int(end.group(1))
+    table = re.match(rb"xref\s+0 (\d+)\s+", pdf[start:])
+    assert table is not None, pdf[start : start + 80]
+    count = int(table.group(1))
+    body = start + table.end()
+    entries = re.findall(rb"(\d{10}) (\d{5}) ([nf])", pdf[body : body + 20 * count])
+    assert len(entries) == count
+    trailer = pdf[body + 20 * count : end.start()].lstrip()
+    assert trailer.startswith(b"trailer") and b"/Root" in trailer, trailer[:200]
+    offsets = sorted(
+        (int(offset), number)
+        for number, (offset, _, kind) in enumerate(entries)
+        if kind == b"n"
+    )
+    assert offsets
+    for index, (offset, number) in enumerate(offsets):
+        following = offsets[index + 1][0] if index + 1 < len(offsets) else start
+        item = pdf[offset:following]
+        assert re.match(rb"%d 0 obj\b" % number, item), item[:40]
+        assert b"endobj" in item
+        stream = re.search(rb"stream\r?\n", item)
+        if stream is not None and b"/FlateDecode" in item[: stream.start()]:
+            inflate = zlib.decompressobj()
+            inflate.decompress(item[stream.end() :])
+            assert inflate.eof, number
+    return len(re.findall(rb"/Type\s*/Page\b", pdf))
+
+
+def test_pdf_export_reads_its_page_through_the_planned_read_under_its_credential(
+    preview_stack, monkeypatch, image_render_child
+) -> None:
+    """A PDF export, queued as `mb page export <path> --pdf` queues it and
+    rendered by the export job in Chromium under the export's narrowed
+    credential, reads its page through the planned page read: each planned
+    query is decided and audited under the requester and linked to the read,
+    no block queries on its own, and a planned query outside the export's
+    datasets is refused and fails the export."""
+    import time
+    from types import SimpleNamespace
+
+    import httpx
+    import psycopg
+    import pytest
+    from psycopg.types.json import Jsonb
+
+    from metrics_book_runner.jobs import page_exports
+    from metrics_book_runner.jobs.report_previews import checked_pdf
+
+    origin = str(preview_stack["origin"])
+    page = "management/overview"
+    database = (
+        f"127.0.0.1:{preview_stack['database_port']}/{preview_stack['database_name']}"
+    )
+    api_log = Path(str(preview_stack["api_log"]))
+    monkeypatch.setenv("REPORT_PREVIEW_API_URL", origin)
+    monkeypatch.setenv(
+        "REPORT_PREVIEW_ASSETS_URI",
+        (ROOT / ".metrics_book/state/preview-assets").as_uri(),
+    )
+    outcomes: list[str] = []
+    plans: list[dict[str, object]] = []
+    reads: list[list[dict[str, object]]] = []
+    probe = {"read": False}
+
+    def render(
+        api: str, token: str, path: str, theme: str, assets: Path, **options: object
+    ) -> bytes:
+        # The export's own plan, which runs nothing, and on request its read,
+        # sent with its own bearer as the renderer's browser sends them.
+        filters = options.get("filters")
+        body = {"filters": filters} if filters else {}
+        address = f"{api}/api/v1/pages/{path}/read"
+        bearer = {"authorization": "Bearer " + token}
+        with httpx.Client(trust_env=False, timeout=120) as client:
+            plan = client.post(address, headers=bearer, json={**body, "plan": True})
+            assert plan.status_code == 200, plan.text
+            plans.append(plan.json())
+            if probe["read"]:
+                read = client.post(address, headers=bearer, json=body)
+                assert read.status_code == 200, read.text
+                reads.append([json.loads(line) for line in read.text.splitlines()])
+        try:
+            output = image_render_child(api, token, path, theme, assets, **options)
+        except ValueError as error:
+            outcomes.append(str(error))
+            raise
+        outcomes.append("rendered")
+        return output
+
+    monkeypatch.setattr(page_exports, "render_child", render)
+
+    def run(export_id: str) -> list[dict[str, object]]:
+        steps: list[dict[str, object]] = []
+        with psycopg.connect(
+            f"postgresql://jobs_rw:jobs_rw_test@{database}", autocommit=True
+        ) as worker:
+            page_exports.run(
+                SimpleNamespace(
+                    args={"export_id": export_id},
+                    connection=worker,
+                    git_sha=str(preview_stack["git_sha"]),
+                    record_step=lambda *_, **fields: steps.append(fields),
+                )
+            )
+        return steps
+
+    def requests(offset: int, request_id: str) -> list[tuple[str, str, int, str]]:
+        """The API's request log from offset, once it holds request_id."""
+        deadline = time.monotonic() + 30
+        while True:
+            logged = [
+                json.loads(line)
+                for line in api_log.read_bytes()[offset:].decode().splitlines()
+                if line.startswith("{")
+            ]
+            answered = [
+                (entry["method"], entry["route"], entry["status"], entry["request_id"])
+                for entry in logged
+                if entry.get("msg") == "request"
+            ]
+            if any(entry[3] == request_id for entry in answered):
+                return answered
+            assert time.monotonic() < deadline, answered
+            time.sleep(0.2)
+
+    with (
+        httpx.Client(
+            base_url=origin, trust_env=False, timeout=60, headers={"origin": origin}
+        ) as person,
+        psycopg.connect(
+            f"postgresql://migrator:migrator_test@{database}", autocommit=True
+        ) as owner,
+    ):
+        # The person the preview stack bootstraps and signs in (check-ui-stack.ts).
+        signed = person.post(
+            "/api/auth/dev/sign-in", json={"email": "dev@metrics-book.test"}
+        )
+        assert signed.status_code == 200, signed.text
+
+        def queue() -> tuple[str, int, int]:
+            queued = person.post(
+                f"/api/v1/pages/{page}/export", json={"format": "pdf", "filters": {}}
+            )
+            assert queued.status_code == 202, queued.text
+            row = owner.execute(
+                "select coalesce(max(id),0) from audit_event"
+            ).fetchone()
+            assert row is not None
+            return (
+                str(queued.json()["export_id"]),
+                int(row[0]),
+                len(api_log.read_bytes()),
+            )
+
+        def audit(after: int, requester: str) -> list[tuple[object, ...]]:
+            return owner.execute(
+                "select request_id::text,action,resource_id,status,dataset,metrics,"
+                "principal_kind,via from audit_event "
+                "where id>%s and principal_id=%s order by id",
+                (after, requester),
+            ).fetchall()
+
+        # 1. The export job renders the page in Chromium under its credential.
+        first, after, offset = queue()
+        steps = run(first)
+        assert outcomes == ["rendered"]
+        assert steps[0]["status"] == "passed"
+        exported = owner.execute(
+            "select status,reason,file,requested_by,datasets "
+            "from page_export where id=%s",
+            (first,),
+        ).fetchone()
+        assert exported is not None
+        status, reason, file, requester, datasets = exported
+        assert (status, reason) == ("done", None)
+        # 2. A valid PDF: the runner's own check, then its cross-references parse.
+        pdf = bytes(file)
+        checked_pdf(pdf)
+        assert pdf_objects(pdf) >= 1
+        # Every block drew: render_child returns only once the page's settled
+        # marker says passed, and the runner fails a render on any part's error.
+        (plan,) = plans
+        assert plan["refused"] == [], plan
+        assert len({query["dataset"] for query in plan["queries"]}) >= 2, plan
+        rows = audit(after, requester)
+        links = [row for row in rows if row[1] == "link_query"]
+        (read,) = {row[0] for row in links}
+        assert (read, "view", "page:" + page) in {row[:3] for row in rows}
+        # The browser read the page through its read and sent no block's query.
+        logged = requests(offset, read)
+        assert ("POST", "/api/v1/pages/:path{.+?}/read", 200, read) in logged
+        assert [entry for entry in logged if entry[1] == "/api/v1/query"] == []
+        # 3. Each planned query is decided, then answered, under the requester,
+        # and linked to the read by link_query.
+        linked = {str(row[2]) for row in links}
+        assert len(linked) == len(links) == len(plan["queries"])
+        queries = [row for row in rows if row[1] == "query"]
+        for query in linked:
+            assert [row[3] for row in queries if row[0] == query] == ["decided", "ok"]
+        assert sorted(
+            str(row[4]) for row in queries if row[0] in linked and row[3] == "ok"
+        ) == sorted(str(query["dataset"]) for query in plan["queries"])
+        assert {(row[6], row[7]) for row in links + queries} == {("person", "api")}
+        # The other queries are the alerts block's current and comparison
+        # values, which /api/v1/alerts reads for its declared rule.
+        assert any(entry[1] == "/api/v1/alerts" for entry in logged)
+        assert (
+            sorted(
+                (row[3], row[4], tuple(row[5] or ()))
+                for row in queries
+                if row[0] not in linked
+            )
+            == [("decided", "ecommerce_sales", ())] * 2
+            + [("ok", "ecommerce_sales", ("total_net_sales_excl_vat",))] * 2
+        )
+        assert {str(row[4]) for row in queries} <= set(datasets)
+
+        # 4. A planned query outside the export's datasets is refused.
+        refused = sorted({str(query["dataset"]) for query in plan["queries"]})[0]
+        second, after, offset = queue()
+        scopes = owner.execute(
+            "select required_filters from page_export where id=%s", (second,)
+        ).fetchone()
+        assert scopes is not None
+        narrowed = [
+            {
+                **scope,
+                "query_datasets": [
+                    name for name in scope["query_datasets"] if name != refused
+                ],
+            }
+            if "query_datasets" in scope
+            else scope
+            for scope in scopes[0]
+        ]
+        assert narrowed != scopes[0]
+        owner.execute(
+            "update page_export set required_filters=%s where id=%s",
+            (Jsonb(narrowed), second),
+        )
+        probe["read"] = True
+        with pytest.raises(ValueError, match=r"^page_export_failed$"):
+            run(second)
+        # A refused part fails the render with its own code.
+        assert outcomes[1:] == ["preview_query_failed"]
+        _, plan = plans
+        assert refused not in {query["dataset"] for query in plan["queries"]}
+        assert plan["refused"], plan
+        (lines,) = reads
+        assert lines[-1].get("done") is True, lines[-1]
+        errors = [line for line in lines[:-1] if "error" in line]
+        assert {(line["block"], line.get("part")) for line in errors} == {
+            (part["block"], part.get("part")) for part in plan["refused"]
+        }
+        for line in errors:
+            assert {
+                key: line["error"].get(key) for key in ("status", "code", "field")
+            } == {"status": 403, "code": "forbidden", "field": "dataset"}, line
+        assert any("answer" in line for line in lines[:-1])
+        assert [
+            row
+            for row in audit(after, requester)
+            if row[1] == "query" and row[4] == refused
+        ] == []
+        assert owner.execute(
+            "select count(*) from query_result where page_export_id=%s and dataset=%s",
+            (second, refused),
+        ).fetchone() == (0,)
+        assert owner.execute(
+            "select status,reason,file from page_export where id=%s", (second,)
+        ).fetchone() == ("failed", "render_failed", None)
+
+
 def test_page_job_keeps_failed_previews_and_prunes_only_after_success(
     preview_stack, tmp_path: Path, monkeypatch, image_render_child
 ) -> None:

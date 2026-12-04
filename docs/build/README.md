@@ -305,6 +305,27 @@ ledger.write_text(json.dumps(expected, indent=2, sort_keys=True) + "\n")
 PY
 ```
 
+## Test output
+
+Every suite ends with the same picture in a terminal and in a log. pytest
+runs end with a block of files and tests by outcome, start time and duration
+(`stack/testkit/src/testkit/summary.py`), before pytest's own last line; each
+test counts once, by its worst phase. On a terminal, pytest-sugar shows each
+file's progress live, under xdist too; without one it is off and pytest prints
+its plain dots. `-p no:sugar` turns it off on a terminal.
+
+A test check in `mb check` (pytest or Vitest) carries `test_counts`:
+`total`, `passed`, `failed`, `errors` and `skipped`, counted from its junit
+report. It is in `checks[]` with `--json` and in the progress file, and the
+run's `test_counts` adds them up; a project's output leaves the run's total
+out (rule 16). A check that is not a test check, or a suite that wrote no
+report, has none. Result lines and stderr end lines show the counts, as in
+`end pytest stack/runner: passed (412 passed, 3 skipped) after 96.1s`. Without
+`--json`, a terminal shows the running checks on one redrawn line; other
+output gets a plain start line on stderr, with no colour or redrawing. Every
+run ends with one table of every check, its status, counts and seconds, and
+a line adding up the run: on stdout, or on stderr beside `--json`.
+
 ## Toolchain
 
 - Python 3.13 through uv. Run everything as `uv run <tool>` from the

@@ -75,7 +75,7 @@ Kept exceptions decided from the dispatch rules:
 The remaining callers in this dispatch are kept exceptions listed above.
 
 Martin, 23 November 2026: every Medium and Low importance test area gets 3x faster by measuring less. High importance stays exactly as it is.
-High: every `*_security_test` file, the warning decision sweep (D8), the e2e groups main_duckdb, main_semantic_duckdb, main_semantic_oracles_duckdb, main_policy_duckdb and main_conventions_duckdb (main, split in four on 3 December 2026, and its semantic part in two on 4 December), anfra_upgrade_duckdb and anfra_upgrade_grouped_duckdb (anfra_upgrade_duckdb, split in two on 4 December), reverse_etl_sync on both warehouses and reverse_etl_replay_duckdb (reverse_etl_sync_duckdb, split in two on 3 December), test_upgrade_from_wheel and template_removal, and the scanners.
+High: every `*_security_test` file, the warning decision sweep (D8), the e2e groups main_duckdb, main_semantic_duckdb, main_semantic_oracles_duckdb, main_policy_duckdb and main_conventions_duckdb (main, split in four on 3 December 2026, and its semantic part in two on 4 December), anfra_upgrade_duckdb and anfra_upgrade_grouped_duckdb (anfra_upgrade_duckdb, split in two on 4 December), reverse_etl_sync and reverse_etl_replay on both warehouses (reverse_etl_sync_duckdb split in two on 3 December, reverse_etl_sync_postgres on 4 December 2026), test_upgrade_from_wheel and template_removal, and the scanners.
 The baseline is the Mac night run of 710186e9.
 
 Each row names the file, its seconds before and after, what it no longer measures, and which test still covers that.

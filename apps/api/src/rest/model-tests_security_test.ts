@@ -1246,6 +1246,8 @@ it("answers not found to every principal that is not a person acting as themselv
           alert_rules: [],
           reference_date: "2100-01-01",
           conditions: [],
+          format: "pdf",
+          filters: [],
         },
       },
     ],

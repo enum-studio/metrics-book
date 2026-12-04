@@ -50,7 +50,18 @@ export type Principal = {
     attachment_sources?: Record<string, Record<string, string[]>>;
     alert_rules: string[];
     reference_date: string;
+    /** The export's format; its page read plans only the blocks the format draws. */
+    format: string;
     conditions: { dataset: string; condition: string }[];
+    /**
+     * The dimension and entity filters each query of the export's page read
+     * must carry; the renderer's credential always sets them.
+     */
+    filters: {
+      field: string;
+      operator: string;
+      values: (string | boolean)[];
+    }[];
   };
   /** Internal alert preview context; credentials never populate it. */
   alert_test?: { actor: Principal; request_id: string };

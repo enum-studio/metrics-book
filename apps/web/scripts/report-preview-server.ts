@@ -71,6 +71,7 @@ writeFileSync(
   JSON.stringify({
     origin: stack.baseURL,
     project,
+    api_log: stack.apiLog,
     server_pid: process.pid,
     database_port: new URL(roleUrl("jobs_rw")).port,
     database_name: new URL(roleUrl("jobs_rw")).pathname.slice(1),

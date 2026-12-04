@@ -277,7 +277,7 @@ def test_discard_retries_only_the_busy_host_observer(
     )
     monkeypatch.setattr(reverse_etl, "sync_cli", invoke)
 
-    assert reverse_etl._status_after_discard(stack) == (
+    assert reverse_etl._observed_status(stack, "failed") == (
         (0, observed) if case == "busy_then_ready" else (code, refused)
     )
     assert len(timeouts) == expected_calls
@@ -423,6 +423,7 @@ def test_reverse_etl_has_one_planned_group_per_stack() -> None:
         "reverse_etl_sync_duckdb": 1200,
         "reverse_etl_sync_postgres": 1744,
         "reverse_etl_replay_duckdb": 1173,
+        "reverse_etl_replay_postgres": 1744,
     }
 
 
@@ -922,6 +923,12 @@ def test_long_groups_are_scheduled_before_short_groups(tmp_path: Path) -> None:
             )
             == count
         )
+        # The crash proof runs alone on a replay stack of each warehouse.
+        assert [
+            node.split("::")[1]
+            for node, group in rows
+            if group == f"reverse_etl_replay_{warehouse}"
+        ] == [f"test_crash_preserves_renderer_publish_and_replay[{warehouse}]"]
     assert sum(group == "reverse_etl_legacy_duckdb" for _, group in rows) == 2
     from e2e_selection import MAIN_GROUPS
 

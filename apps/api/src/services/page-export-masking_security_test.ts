@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { z } from "zod";
 import { alertFixture, NOW, RULE } from "../../test/alerts-fixture.js";
 import {
   serveFlaggedRun,
@@ -22,8 +21,10 @@ import type { Principal } from "../access/principal.js";
 import type { SemanticEngine } from "../semantic/engine.js";
 import { createAlertService } from "./alerts.js";
 import { maskingKey, tagPolicy } from "./masking.js";
+import { exportFilters } from "./page-export-scope.js";
 import { createPageExports } from "./page-exports.js";
 import { createPageMarkdown } from "./page-markdown.js";
+import { createPageRead, type PageReadLine } from "./page-read.js";
 import { createPageService } from "./pages.js";
 import { createQueryService } from "./query.js";
 import { createQueryResultStore } from "./query-results-store.js";
@@ -234,39 +235,47 @@ function exports(
       now: () => NOW,
     }),
   });
-  return { pageExports, queries, alerts };
+  const pageRead = createPageRead({
+    pages: pageService,
+    catalog: fixture.catalog,
+    queries,
+    datasets: { rowRules: () => [] },
+    limiter: createRateLimiter(pool, { limit: 1000, windowSeconds: 86400 }),
+    now: () => NOW,
+  });
+  return { pageExports, queries, alerts, pageRead };
 }
 
-// The renderer's principal: the requester, narrowed to what the export pinned.
-const pinnedScope = z.object({
-  catalog_datasets: z.array(z.string()),
-  query_datasets: z.array(z.string()),
-  row_scopes: z.record(z.string(), z.string().nullable()),
-  alert_sources: z.record(z.string(), z.string()),
-  alert_receipts: z.record(z.string(), z.string()),
-  record_sources: z.record(z.string(), z.array(z.string())),
-  reference_date: z.string(),
-});
+// The renderer's principal: the requester, narrowed to what the export
+// pinned, built as the render credential builds it.
 async function renderer(
   requester: Principal,
   exportId: string,
 ): Promise<Principal> {
-  const { rows } = await migrator.query<{ required_filters: unknown[] }>(
-    "select required_filters from page_export where id = $1",
-    [exportId],
-  );
-  const scope = (rows[0]?.required_filters ?? []).find(
-    (each) =>
-      typeof each === "object" && each !== null && "catalog_datasets" in each,
-  );
-  const pinned = pinnedScope.parse(scope);
+  const { rows } = await migrator.query<{
+    required_filters: unknown;
+    format: string;
+  }>("select required_filters, format from page_export where id = $1", [
+    exportId,
+  ]);
+  const row = rows[0];
+  if (row === undefined) throw new Error("No export");
+  const scopes = exportFilters.parse(row.required_filters);
+  const catalog = scopes.find((scope) => "catalog_datasets" in scope);
+  if (catalog === undefined) throw new Error("No pinned catalog");
   return {
     ...requester,
     page_export: {
       id: exportId,
-      ...pinned,
-      alert_rules: Object.keys(pinned.alert_sources),
-      conditions: [],
+      format: row.format,
+      ...catalog,
+      alert_rules: scopes.flatMap((scope) =>
+        "alert_rules" in scope ? scope.alert_rules : [],
+      ),
+      conditions: scopes.flatMap((entry) =>
+        "condition" in entry ? [entry] : [],
+      ),
+      filters: scopes.flatMap((entry) => ("field" in entry ? [entry] : [])),
     },
   };
 }
@@ -364,20 +373,7 @@ describe("a page export", () => {
     if (exportId === undefined) throw new Error("Expected a queued export");
     // The renderer queries as the requester, narrowed to this export.
     const rendered = await queries.queryDataset(
-      {
-        ...reader,
-        page_export: {
-          id: exportId,
-          catalog_datasets: [dataset],
-          query_datasets: [dataset],
-          row_scopes: { [dataset]: null },
-          alert_sources: {},
-          record_sources: {},
-          alert_rules: [],
-          reference_date: "2026-10-20",
-          conditions: [],
-        },
-      },
+      await renderer(reader, exportId),
       {
         dataset,
         aql: `explore { dimensions { column_0: ${customer} } }`,
@@ -454,6 +450,38 @@ describe("a page export", () => {
     // The file shows pii masked, as the requester sees it: released.
     const released = await pageExports.get(viewer, exportId);
     expect(released.file).not.toBeNull();
+  });
+
+  it("keeps a masked requester's export masked when it reads through the page read", async () => {
+    const { pageExports, pageRead } = exports();
+    const viewer = await exporter(["viewer"]);
+    const exportId = await queued(pageExports, viewer, "sales/customers");
+    const started = await pageRead.start(
+      await renderer(viewer, exportId),
+      "sales/customers",
+      {},
+      randomUUID(),
+    );
+    const lines: PageReadLine[] = [];
+    await started.run((line) => {
+      lines.push(line);
+    });
+    expect(lines.at(-1)).toMatchObject({ done: true });
+    const answers = lines.flatMap((line) =>
+      "answer" in line ? [line.answer] : [],
+    );
+    expect(answers.length).toBeGreaterThan(0);
+    for (const answer of answers) {
+      expect(answer.masked_fields?.map((each) => each.tag)).toEqual(["pii"]);
+      const column = answer.result.fields.indexOf(
+        answer.masked_fields?.[0]?.field ?? "",
+      );
+      // Every value is a keyed hash; a missing customer stays missing.
+      const values = answer.result.records.map((row) => row[column]);
+      expect(values.some((value) => typeof value === "string")).toBe(true);
+      for (const value of values)
+        if (value !== null) expect(value).toMatch(/^h_[0-9a-f]{16}$/u);
+    }
   });
 
   it("never releases the file of a row that was not done when the poll began", async () => {

@@ -1,4 +1,5 @@
-import { useQuery } from "@tanstack/react-query";
+import { hashKey, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useMemo } from "react";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { ApiError } from "../api/client";
 import { MetricAlertAction } from "../settings/metric-alert-action";
@@ -20,6 +21,8 @@ import { ExportMenu } from "./export-menu";
 import { exportFormat } from "./export-formats";
 import { pageAlertChoices } from "./metric-alert-choices";
 import { ClearFilters, usePageFilters, useSharedFilters } from "./use-filters";
+import { PageReadContext, pageReadQuery, refreshRead } from "./page-read";
+import { usePageViewer } from "./viewer";
 import { ViewTabs } from "./views";
 
 const route = getRouteApi("/shell/wide/pages/$");
@@ -48,6 +51,54 @@ export default function PageScreen() {
   const me = useQuery(meQuery);
   const navigate = route.useNavigate();
   const sheet = useMetricSheetSearch();
+  // The open page's own filters, as its address and exports hold them.
+  const pageFilters = page.data?.filters;
+  const ownFilters = useMemo(
+    () =>
+      Object.fromEntries(
+        Object.entries(shared.search).filter(([name]) =>
+          (pageFilters ?? []).includes(name),
+        ),
+      ),
+    [shared.search, pageFilters],
+  );
+  // One read of the page's data, planned and streamed by the server, top of
+  // the page first. Present draws from the same read; an export's file is
+  // drawn by the preview, which holds its own.
+  const reading =
+    (format === undefined || format === "present") && page.data !== undefined;
+  // The read names who reads: another person, or viewing as one, never
+  // shares a read. It waits for the account, so it starts once.
+  const viewer = usePageViewer(true);
+  const readOptions = pageReadQuery(
+    path,
+    ownFilters,
+    page.data?.parameter?.value ?? null,
+    viewer ?? null,
+  );
+  useQuery({
+    ...readOptions,
+    // Blocks listen to the read themselves; the page only starts it.
+    notifyOnChangeProps: [],
+    ...(!(
+      reading &&
+      shared.settled &&
+      values !== undefined &&
+      viewer !== undefined
+    ) && {
+      enabled: false,
+    }),
+  });
+  // Present opens on the live page's read: a failed or stale one reads again.
+  const client = useQueryClient();
+  const presenting = search.export === "present";
+  const readKey = readOptions.queryKey;
+  const readHash = hashKey(readKey);
+  useEffect(() => {
+    if (presenting) refreshRead(client, readKey);
+    // Only on opening Present or a new key, which the hash names; a new
+    // key's read starts on its own and is left to run.
+  }, [presenting, client, readHash]);
   const error = page.error ?? shell.error;
   if (error instanceof ApiError && error.status === 403)
     return <RefusalState error={error} />;
@@ -86,27 +137,25 @@ export default function PageScreen() {
       replace: true,
     });
   };
-  const exportFilters = Object.fromEntries(
-    Object.entries(shared.search).filter(([name]) =>
-      page.data.filters.includes(name),
-    ),
-  );
+  const exportFilters = ownFilters;
   if (search.export === "present" && page.data.exports.includes("present"))
     return (
-      <Present
-        page={page.data}
-        filters={values}
-        exportFilters={exportFilters}
-        theme={theme}
-        step={search.step}
-        leave={leave}
-        changeStep={(step) => {
-          void navigate({
-            search: (previous) => ({ ...previous, step: String(step) }),
-            replace: true,
-          });
-        }}
-      />
+      <PageReadContext.Provider value={reading ? readOptions : undefined}>
+        <Present
+          page={page.data}
+          filters={values}
+          exportFilters={exportFilters}
+          theme={theme}
+          step={search.step}
+          leave={leave}
+          changeStep={(step) => {
+            void navigate({
+              search: (previous) => ({ ...previous, step: String(step) }),
+              replace: true,
+            });
+          }}
+        />
+      </PageReadContext.Provider>
     );
   // Saved views and freshness belong to the live dashboard, never to an export.
   const live = format === undefined && page.data.kind === "dashboard";
@@ -139,82 +188,91 @@ export default function PageScreen() {
       bar
     );
   const body = (
-    <ClearFilters.Provider value={clear}>
-      {format !== undefined && controls}
-      <PageContent
-        key={path}
-        blocks={BLOCKS}
-        prioritizeViewport={page.data.kind === "dashboard"}
-        exportFormat={format}
-        controls={format === undefined ? controls : undefined}
-        tabs={
-          format === undefined && page.data.family !== null ? (
-            <PageTabs family={page.data.family} open={page.data.path} />
-          ) : undefined
-        }
-        actions={
-          <div className="flex flex-wrap items-center gap-2">
-            {resource && (
-              <ResourceMeta kind="page" target={path} label={page.data.title} />
-            )}
-            {format === undefined && (
-              <MetricAlertAction
-                key={path}
-                context="page"
-                {...pageAlertChoices(page.data)}
+    <PageReadContext.Provider value={reading ? readOptions : undefined}>
+      <ClearFilters.Provider value={clear}>
+        {format !== undefined && controls}
+        <PageContent
+          key={path}
+          blocks={BLOCKS}
+          exportFormat={format}
+          controls={format === undefined ? controls : undefined}
+          tabs={
+            format === undefined && page.data.family !== null ? (
+              <PageTabs family={page.data.family} open={page.data.path} />
+            ) : undefined
+          }
+          actions={
+            <div className="flex flex-wrap items-center gap-2">
+              {resource && (
+                <ResourceMeta
+                  kind="page"
+                  target={path}
+                  label={page.data.title}
+                />
+              )}
+              {format === undefined && (
+                <MetricAlertAction
+                  key={path}
+                  context="page"
+                  {...pageAlertChoices(page.data)}
+                />
+              )}
+              <ExportMenu
+                signedIn={me.data?.kind === "person"}
+                page={page.data}
+                filters={exportFilters}
+                theme={theme}
+                present={() => {
+                  if (document.fullscreenEnabled)
+                    void document.documentElement.requestFullscreen().then(
+                      () => true,
+                      () => false,
+                    );
+                  void navigate({
+                    search: (previous) => ({
+                      ...previous,
+                      export: "present",
+                      step: "1",
+                    }),
+                  });
+                }}
               />
-            )}
-            <ExportMenu
-              signedIn={me.data?.kind === "person"}
-              page={page.data}
-              filters={exportFilters}
-              theme={theme}
-              present={() => {
-                if (document.fullscreenEnabled)
-                  void document.documentElement.requestFullscreen().then(
-                    () => true,
-                    () => false,
-                  );
-                void navigate({
-                  search: (previous) => ({
-                    ...previous,
-                    export: "present",
-                    step: "1",
-                  }),
-                });
-              }}
+            </div>
+          }
+          page={page.data}
+          filters={values}
+          theme={theme}
+          metricSearch={{
+            value:
+              typeof search.metric_search === "string"
+                ? search.metric_search
+                : "",
+            change: (value) => {
+              void navigate({
+                search: (previous) => ({
+                  ...previous,
+                  metric_search: value,
+                }),
+                replace: true,
+              });
+            },
+          }}
+        />
+        {resource && (
+          <div
+            className={
+              page.data.kind === "guide" ? "guide-reading mt-12" : "mt-8"
+            }
+          >
+            <QuestionsSection
+              kind="page"
+              target={path}
+              label={page.data.title}
             />
           </div>
-        }
-        page={page.data}
-        filters={values}
-        theme={theme}
-        metricSearch={{
-          value:
-            typeof search.metric_search === "string"
-              ? search.metric_search
-              : "",
-          change: (value) => {
-            void navigate({
-              search: (previous) => ({
-                ...previous,
-                metric_search: value,
-              }),
-              replace: true,
-            });
-          },
-        }}
-      />
-      {resource && (
-        <div
-          className={
-            page.data.kind === "guide" ? "guide-reading mt-12" : "mt-8"
-          }
-        >
-          <QuestionsSection kind="page" target={path} label={page.data.title} />
-        </div>
-      )}
-    </ClearFilters.Provider>
+        )}
+      </ClearFilters.Provider>
+    </PageReadContext.Provider>
   );
   // A dashboard has no sheet context: its metric links keep the metric's page.
   return isGuidePage(shell.data, path) ? (

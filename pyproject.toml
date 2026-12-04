@@ -27,6 +27,8 @@ dev = [
   "psutil==7.2.2",
   "pytest==9.1.1",
   "pytest-xdist==3.8.0",
+  # Live progress per file on a terminal, under xdist too; off without one.
+  "pytest-sugar==1.1.1",
   "mypy==2.4.0",
   "types-PyYAML==6.0.12.20260906",
   "zstandard==0.25.0",

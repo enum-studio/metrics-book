@@ -7,7 +7,7 @@ import { meQuery } from "../../../shell/theme";
 import { pageQuery, type Page } from "../../data";
 import { pageFilters } from "../../filters";
 import { useDialogs } from "../../../shell/dialog-test";
-import { close, openAt, SHELL, TODAY } from "../../test-open";
+import { close, openAt, seedRead, SHELL, TODAY } from "../../test-open";
 import { tileQuery } from "../data";
 import { barsOf } from "../bridge";
 import { pointsText } from "../drivers";
@@ -745,6 +745,8 @@ it("settles an equation whose reads are rate limited instead of refetching them 
         { metric: "returns", sign: -1, dataset: "shop" },
       ],
     });
+    // The page read has answered; each card reads its metric's definition.
+    seedRead(client, { path: GUIDE.path });
     // Only the cards' own reads run; the catalog answers above are seeded.
     client.setQueryDefaults(["pages", "tile"], { enabled: true });
     client.setQueryDefaults(["catalog", "metric"], { enabled: true });

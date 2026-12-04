@@ -352,6 +352,10 @@ while time.monotonic()<deadline:
             arguments=(process/'cmdline').read_bytes().split(b'\0')
             if b'metrics_book_runner.action_lane' not in arguments:
                 continue
+            # setpriv carries the child's arguments as the worker's uid 1001
+            # until it switches to 1003 and executes Python; judge the child.
+            if arguments[0]==b'/usr/bin/setpriv':
+                continue
             status=(process/'status').read_text()
         except (FileNotFoundError, ProcessLookupError):
             continue
@@ -561,14 +565,15 @@ def _status_observer_busy(code: int, status: object) -> bool:
     )
 
 
-def _status_after_discard(stack: E2eStack) -> tuple[int, Any]:
+def _observed_status(stack: E2eStack, name: str) -> tuple[int, Any]:
+    # A busy lane refusal says to wait and rerun; an agent does, for 30 s.
     deadline = time.monotonic() + 30
     code = 1
     status: Any = None
     while time.monotonic() < deadline:
         try:
             code, status = sync_cli(
-                stack, "status", "failed", observe=True, deadline=deadline
+                stack, "status", name, observe=True, deadline=deadline
             )
         except subprocess.TimeoutExpired:
             return 1, {"cause": "sync_status_observation_timeout"}
@@ -610,7 +615,7 @@ def test_discard_preview_and_discard_send_nothing(sync_stack: E2eStack) -> None:
     discarded = wait_sync(stack, queued["data"]["request_id"])
     assert discarded["status"] == "passed", discarded
     assert puts(stack) == before
-    code, status = _status_after_discard(stack)
+    code, status = _observed_status(stack, "failed")
     data = status.get("data") if isinstance(status, dict) else None
     assert (
         code == 0
@@ -635,7 +640,6 @@ def test_crash_preserves_renderer_publish_and_replay(
         puts,
         queue,
         resume_renderer,
-        sync_cli,
         wait_alert,
         wait_puts,
     )
@@ -673,7 +677,18 @@ def test_crash_preserves_renderer_publish_and_replay(
         discard = stack.signed_in_client("dev@metrics-book.test").post(
             "/api/v1/sync/failed_publish/discard", json={"expect": rejected["id"]}
         )
-        assert discard.status_code == 202, discard.text
+        assert discard.status_code == 202, json.dumps(
+            {
+                "response": discard.text,
+                "review": stack.sql(
+                    "migrator",
+                    "metrics_book",
+                    "select at,decision,status from audit_event "
+                    "where action='sync_verification' order by id desc limit 5",
+                ),
+            },
+            default=str,
+        )
         assert wait_sync(stack, discard.json()["request_id"])["status"] == "passed"
         count = len(puts(stack))
         deadline = time.monotonic() + 1800
@@ -745,13 +760,13 @@ def test_crash_preserves_renderer_publish_and_replay(
     )
     assert stack.jobs_restarts() == restarts
     assert len(puts(stack)) == count + 1
-    _, observation = sync_cli(stack, "status", "replay", observe=True)
+    _, observation = _observed_status(stack, "replay")
     assert observation.get("data", {}).get("observed") is True, json.dumps(observation)
     assert observation["data"]["pending"] is True
     assert observation["data"]["possible_ambiguity"] is True
     stack.compose("restart", "jobs")
     stack.compose("up", "--detach", "--wait", "jobs")
-    _, rebuilt = sync_cli(stack, "status", "replay", observe=True)
+    _, rebuilt = _observed_status(stack, "replay")
     for field in ("pending", "possible_ambiguity", "observed"):
         assert rebuilt["data"][field] == observation["data"][field]
     stack.wait_metric(

@@ -341,6 +341,8 @@ it("refuses a page export renderer and an MCP token of a real person", async () 
       alert_rules: [],
       reference_date: "2026-11-30",
       conditions: [],
+      format: "pdf",
+      filters: [],
     },
   };
   const mcp: Principal = {

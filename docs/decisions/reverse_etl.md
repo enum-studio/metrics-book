@@ -54,7 +54,10 @@ The approved choices are:
   jobs cannot write it. Its repository-scoped read token requires GitHub
   `Administration: read`, plus contents/pull-request reads. `mb verify` remains
   read-only. Evidence expires within 300 seconds and refreshes every 60 seconds;
-  a failed refresh invalidates evidence and unconsumed grants.
+  a failed refresh invalidates evidence and unconsumed grants. A proved refresh
+  waits up to two seconds for the sync lock or a review read; a recorded
+  invalidation lets the next refresh restore evidence, and only one that cannot
+  be recorded stops admission until restart.
 - Use Postgres `LISTEN/NOTIFY`, a 250 ms recovery scan, one accepted request
   slot with no backlog, at most four requests/second and 16 KiB of metadata.
   Budget 1,000 ms for Cerbos and 500 ms for the commit within the two-second

@@ -1,3 +1,4 @@
+import { partNames, tableRecordKey } from "@metrics-book/charts/page-queries";
 import { queryOptions } from "@tanstack/react-query";
 import { reportDataset } from "../../../reports/data";
 import { datasetQuery } from "../../../catalog/dataset/queries";
@@ -20,6 +21,12 @@ import { accountQueryReference } from "../../../api/account-reference";
 import { statementQuery } from "../statement/data";
 import { trendAnnotations } from "../data";
 import type { PreviewViewer } from "../../preview-context";
+import {
+  partSource,
+  queryPart,
+  readKeyed,
+  type BlockRead,
+} from "../../page-read";
 import { metricRef, metricRefs, type BlockProps } from "../types";
 
 function requireViewer(viewer: PageViewer | null) {
@@ -43,23 +50,28 @@ export const customDataQuery = (
   previewIdentity?: PreviewViewer,
   viewer: PageViewer | null = null,
   descriptors?: PageMetricDescriptors,
+  /** The block's place in the page read, whose parts a built-in block's data comes from. */
+  read?: BlockRead,
 ) =>
   queryOptions({
-    queryKey: [
-      "pages",
-      "custom-data",
-      props.inputs,
-      props.filters,
-      props.parameter,
-      props.recordTypes,
-      props.areas,
-      props.hasNaming,
-      previewIdentity,
-      descriptors,
-      viewer,
-    ],
+    ...readKeyed(
+      [
+        "pages",
+        "custom-data",
+        props.inputs,
+        props.filters,
+        props.parameter,
+        props.recordTypes,
+        props.areas,
+        props.hasNaming,
+        previewIdentity,
+        descriptors,
+        viewer,
+      ],
+      partSource(read, "custom"),
+    ),
     retry: false,
-    queryFn: async ({ client }) => {
+    queryFn: async ({ client, signal }) => {
       const { inputs } = props;
       if (inputs.block === "custom") {
         if (!Array.isArray(inputs.datasets))
@@ -130,7 +142,12 @@ export const customDataQuery = (
         case "statement":
           return {
             datasets: {},
-            data: await client.query(statementQuery(props)),
+            data: await queryPart(
+              client,
+              statementQuery(props, partSource(read, partNames.statement)),
+              read,
+              signal,
+            ),
           };
         case "prose":
         case "areas":
@@ -204,12 +221,13 @@ export const customDataQuery = (
         case "table": {
           const privateViewer =
             viewer === null || viewer === "anonymous" ? null : viewer;
-          const key =
-            privateViewer === null
-              ? undefined
-              : props.recordTypes?.find((type) => type.entity === inputs.rows)
-                  ?.key;
-          const result = await client.query(
+          const key = tableRecordKey(
+            inputs,
+            props.recordTypes,
+            privateViewer === null,
+          );
+          const result = await queryPart(
+            client,
             tableQuery(
               inputs,
               props.filters,
@@ -217,7 +235,10 @@ export const customDataQuery = (
               key,
               viewer ?? undefined,
               descriptors,
+              partSource(read, partNames.table),
             ),
+            read,
+            signal,
           );
           const columns = columnsOf(inputs).filter(
             (column) => privateViewer !== null || column.kind !== "record",
@@ -287,9 +308,17 @@ export const customDataQuery = (
           return {
             datasets: {},
             data: await Promise.all(
-              metricRefs(inputs.metrics).map((ref) =>
-                client.query(
-                  tileData(ref, props, metricScope(viewer, ref, descriptors)),
+              metricRefs(inputs.metrics).map((ref, index) =>
+                queryPart(
+                  client,
+                  tileData(
+                    ref,
+                    props,
+                    metricScope(viewer, ref, descriptors),
+                    partSource(read, partNames.tile(index)),
+                  ),
+                  read,
+                  signal,
                 ),
               ),
             ),
@@ -300,14 +329,18 @@ export const customDataQuery = (
           return {
             datasets: {},
             data: await Promise.all(
-              metricRefs(inputs.metrics).map(async (ref) => {
-                const trend = await client.query(
+              metricRefs(inputs.metrics).map(async (ref, index) => {
+                const trend = await queryPart(
+                  client,
                   trendData(
                     ref,
                     props,
                     undefined,
                     metricScope(viewer, ref, descriptors),
+                    partSource(read, partNames.trend(index)),
                   ),
+                  read,
+                  signal,
                 );
                 if (
                   viewer === null ||
@@ -336,8 +369,16 @@ export const customDataQuery = (
           return {
             datasets: {},
             data: [
-              await client.query(
-                noticeData(ref, props, metricScope(viewer, ref, descriptors)),
+              await queryPart(
+                client,
+                noticeData(
+                  ref,
+                  props,
+                  metricScope(viewer, ref, descriptors),
+                  partSource(read, partNames.notice),
+                ),
+                read,
+                signal,
               ),
             ],
           };

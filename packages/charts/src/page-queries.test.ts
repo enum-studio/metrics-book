@@ -4,6 +4,7 @@ import {
   columnsOf,
   figureRanges,
   readableAliases,
+  readPlansTable,
   scalarAql,
   scalarsAql,
   segmentDimension,
@@ -11,6 +12,8 @@ import {
   statementLabel,
   statementQuery,
   tableQuery,
+  tableRecordKey,
+  trendTabPlanned,
 } from "./page-queries.js";
 
 // Each text below is what apps/web built inline before the builders moved
@@ -60,6 +63,23 @@ describe("page block queries", () => {
       range: { start: "2026-09-02", end: "2026-11-30" },
       comparison: { start: "2025-09-02", end: "2025-11-30" },
     });
+  });
+});
+
+describe("trend tabs", () => {
+  it("plans a trend's first tab, and every tab of a trend a script draws", () => {
+    const trend = { metrics: ["a", "b", "c"] };
+    expect([0, 1, 2].map((index) => trendTabPlanned(trend, index))).toEqual([
+      true,
+      false,
+      false,
+    ]);
+    const drawn = { ...trend, draw: "step_chart" };
+    expect([0, 1, 2].map((index) => trendTabPlanned(drawn, index))).toEqual([
+      true,
+      true,
+      true,
+    ]);
   });
 });
 
@@ -134,6 +154,40 @@ describe("table queries", () => {
     expect(built?.aql).toBe(
       "dimension orders.page_segment_country = coalesce(orders.country, '');\nexplore { dimensions { channel: orders.channel, country: orders.page_segment_country }   }",
     );
+  });
+
+  it("finds a signed-in reader's record key for the rows' entity, and none for a visitor", () => {
+    const types = [
+      { entity: "orders.order", key: "orders.order_id" },
+      { entity: inputs.rows, key: "dim_products_base__products.product_id" },
+    ];
+    expect(tableRecordKey(inputs, types, false)).toBe(
+      "dim_products_base__products.product_id",
+    );
+    expect(tableRecordKey(inputs, types, true)).toBeUndefined();
+    expect(tableRecordKey(inputs, undefined, false)).toBeUndefined();
+  });
+
+  it("leaves the page read a table only while its record key does not change the query", () => {
+    const options = {
+      entity: false,
+      anonymous: false,
+      date: DATE,
+      range: RANGE,
+    };
+    expect(readPlansTable(inputs, schema, options)).toBe(true);
+    expect(
+      readPlansTable(inputs, schema, {
+        ...options,
+        recordKey: "dim_products_base__products.product",
+      }),
+    ).toBe(true);
+    expect(
+      readPlansTable(inputs, schema, {
+        ...options,
+        recordKey: "dim_products_base__products.product_id",
+      }),
+    ).toBe(false);
   });
 
   it("answers null for a dataset without the rows dimension", () => {

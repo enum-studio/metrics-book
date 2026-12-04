@@ -1,8 +1,10 @@
 import { formatValue } from "@metrics-book/charts";
+import { partNames } from "@metrics-book/charts/page-queries";
 import { useQuery } from "@tanstack/react-query";
 import { brandQuery } from "../../shell/brand";
 import { Loading } from "../../shell/states";
 import type { MetricRef } from "../data";
+import { partSource, useBlockRead, type PartSource } from "../page-read";
 import {
   usePageMetricRead,
   usePageViewer,
@@ -17,7 +19,8 @@ export const noticeData = (
   metric: MetricRef,
   props: Pick<BlockProps, "filters" | "parameter">,
   descriptor?: PageMetricRead,
-) => noticeQuery(metric, props.filters, props.parameter, descriptor);
+  source?: PartSource,
+) => noticeQuery(metric, props.filters, props.parameter, descriptor, source);
 
 function Sentence({
   metric,
@@ -32,13 +35,15 @@ function Sentence({
   const viewer = usePageViewer(true);
   const viewerFailure = usePageViewerFailure();
   const descriptor = usePageMetricRead(viewer, metric);
+  const read = useBlockRead();
   const query = noticeData(
     metric,
     { filters, parameter },
     descriptor ?? undefined,
+    partSource(read ?? undefined, partNames.notice),
   );
   const notice = useQuery(
-    descriptor === null ? { ...query, enabled: false } : query,
+    descriptor === null || read === null ? { ...query, enabled: false } : query,
   );
   if (notice.error !== null) return <BlockFailure error={notice.error} />;
   if (brandError !== null) return <BlockFailure error={brandError} />;

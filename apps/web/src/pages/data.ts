@@ -9,6 +9,7 @@ import {
   seriesAql,
 } from "@metrics-book/charts/page-queries";
 import type { PageFilters, Range } from "./filters";
+import type { QueryAnswer } from "./page-read";
 import type { PageViewer } from "./viewer";
 
 export type Shell =
@@ -39,7 +40,8 @@ export const shellQuery = queryOptions({
   staleTime: Infinity,
 });
 
-function rendererPagePath(path: string) {
+/** A page's path as the renderer's credential checks it: each segment encoded, its separators literal. */
+export function rendererPagePath(path: string) {
   const segments = path.split("/");
   if (
     segments.some(
@@ -181,15 +183,21 @@ export async function metricValueData(
   input: PageFilters["input"],
   reviewedDate?: string | null,
 ) {
-  const answer = await metricRows(
-    client,
-    signal,
-    ref,
-    range,
-    input,
-    undefined,
-    reviewedDate,
+  return valueData(
+    await metricRows(
+      client,
+      signal,
+      ref,
+      range,
+      input,
+      undefined,
+      reviewedDate,
+    ),
   );
+}
+
+/** A scalar answer as a block reads it: its number, columns and rows; no answer when the metric has no date field. */
+export function valueData(answer: QueryAnswer | null) {
   const at = answer?.result.fields.indexOf("value") ?? -1;
   return {
     value: answer === null ? null : numberCell(answer.result.records[0]?.[at]),

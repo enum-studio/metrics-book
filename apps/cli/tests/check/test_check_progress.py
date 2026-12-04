@@ -97,8 +97,9 @@ def test_progress_matches_the_report_and_preserves_the_previous_run(
         previous[progress] = progress.read_bytes()
         lines = [json.loads(line) for line in progress.read_text().splitlines()]
         assert [line["status"] for line in lines[:-1:2]] == ["started"] * 2
-        assert result.stderr.splitlines()[0] == f"progress: {progress}"
-        assert [line.split("] ", 1)[1] for line in result.stderr.splitlines()[1:]] == [
+        log, table = result.stderr.split("\n\n")
+        assert log.splitlines()[0] == f"progress: {progress}"
+        assert [line.split("] ", 1)[1] for line in log.splitlines()[1:]] == [
             "start first (weight 1)",
             "end first: passed after "
             f"{document['checks'][0]['duration_ms'] / 1000:.1f}s, cpu "
@@ -107,6 +108,13 @@ def test_progress_matches_the_report_and_preserves_the_previous_run(
             f"end second: {'failed' if exit_code else 'passed'} after "
             f"{document['checks'][1]['duration_ms'] / 1000:.1f}s, cpu "
             f"{document['checks'][1]['cpu_ms'] / 1000:.1f}s",
+        ]
+        # Beside --json, the closing table goes to stderr with the log.
+        header, *rows, total = table.splitlines()
+        assert header.startswith("check  ") and total.startswith("2 checks: ")
+        assert [row.split()[:2] for row in rows] == [
+            ["first", "pass"],
+            ["second", "FAIL" if exit_code else "pass"],
         ]
         run_id = progress.stem.removeprefix("progress-")
         for started, entry in zip(lines[:-1:2], document["checks"], strict=True):

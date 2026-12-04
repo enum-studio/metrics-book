@@ -47,3 +47,24 @@ it("waits for custom frame drawing and carries its failure", () => {
     client.clear();
   }
 });
+
+it("waits for the page read's last line, a stop line included", () => {
+  const client = new QueryClient();
+  client.setQueryData(["pages", "page", "overview"], { sections: [] });
+  const key = ["pages", "read", "overview", {}, null, null];
+  const snapshot = {
+    generation: 1,
+    phase: "reading",
+    parts: new Map(),
+    stop: null,
+    queries: null,
+  };
+  // A read whose stream is not fetching but has not ended is not done.
+  client.setQueryData(key, snapshot);
+  expect(pageSettled(client)).toBe("pending");
+  client.setQueryData(key, { ...snapshot, phase: "done", queries: 3 });
+  expect(pageSettled(client)).toBe("passed");
+  client.setQueryData(key, { ...snapshot, phase: "stopped" });
+  expect(pageSettled(client)).toBe("passed");
+  client.clear();
+});
