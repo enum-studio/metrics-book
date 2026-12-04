@@ -54,7 +54,10 @@ def catalog_failures_after_build(
     with dev_harness(project) as harness:
         harness.load_sample_rows()
         harness.dbt("parse")
-        harness.create_empty_sources(_read(harness.target / "manifest.json"))
+        parsed = _read(harness.target / "manifest.json")
+        harness.create_empty_sources(parsed)
+        if _has_seeds(parsed):
+            harness.dbt("seed", *leave_out)
         harness.dbt("run", *leave_out)
         harness.dbt("docs", "generate", "--no-compile", *leave_out)
         manifest = _read(harness.target / "manifest.json")
@@ -92,6 +95,15 @@ def catalog_failures_after_build(
             )
         )
         return sorted(found, key=lambda failure: (failure.file, failure.subject))
+
+
+def _has_seeds(manifest: Document) -> bool:
+    """Whether the project, the evaluator package left out, declares a seed."""
+    return any(
+        node.get("resource_type") == "seed"
+        and node.get("package_name") != EVALUATOR_PACKAGE
+        for node in manifest.get("nodes", {}).values()
+    )
 
 
 def evaluator_findings(

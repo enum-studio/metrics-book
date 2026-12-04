@@ -2,11 +2,12 @@
 checked too. The project is built for real, on a throwaway DuckDB."""
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 from dbt_rules_support import write_project
 
-from metrics_book.dbt_rules.harness import HarnessError, dev_harness
+from metrics_book.dbt_rules.harness import Harness, HarnessError, dev_harness
 from metrics_book.dbt_rules.modes import _read, catalog_failures_after_build
 from metrics_book.dbt_rules.rules import Failure
 
@@ -139,3 +140,34 @@ def test_missing_sources_need_declared_column_types(
     assert "own_source.events" in str(error.value)
     assert ("event_id" if columns != "[]" else "columns") in str(error.value)
     assert "declare the column with data_type in sources.yml" in str(error.value)
+
+
+@pytest.mark.parametrize("seeded", [True, False])
+def test_dbt_seed_runs_only_for_a_project_with_seeds_of_its_own(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, seeded: bool
+) -> None:
+    files = (
+        {
+            "seeds/country_codes.csv": "code,name\nDK,Denmark\nSE,Sweden\n",
+            "models/stg_acme__countries.sql": (
+                "select code, name from {{ ref('country_codes') }}\n"
+            ),
+        }
+        if seeded
+        else {"models/stg_acme__countries.sql": "select 'DK' as code\n"}
+    )
+    project = write_project(tmp_path / "acme", files)
+    commands: list[str] = []
+    real = Harness.dbt
+
+    def dbt(self: Harness, *arguments: str, **options: Any) -> Any:
+        commands.append(arguments[0])
+        return real(self, *arguments, **options)
+
+    monkeypatch.setattr(Harness, "dbt", dbt)
+
+    failures = catalog_failures_after_build(project)
+
+    assert ("seed" in commands) is seeded
+    assert "run" in commands
+    assert not [f for f in failures if f.subject.startswith("stg_acme__countries.")]
