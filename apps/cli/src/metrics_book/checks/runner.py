@@ -265,6 +265,58 @@ _cleanup_after_result: ContextVar[Callable[[], object] | None] = ContextVar(
 
 
 @dataclass(frozen=True)
+class TestCounts:
+    """A test check's cases by outcome, read from its junit report.
+
+    An xfail counts as skipped, as junit records it. A case that failed and
+    then errored in teardown counts once, as failed.
+    """
+
+    __test__ = False  # pytest: not a test class.
+
+    total: int
+    passed: int
+    failed: int
+    errors: int
+    skipped: int
+
+    def describe(self) -> str:
+        """`2 failed, 410 passed, 3 skipped`: nonzero outcomes, problems first."""
+        parts = [
+            f"{count:,} {label}"
+            for count, label in (
+                (self.failed, "failed"),
+                (self.errors, "errors" if self.errors != 1 else "error"),
+                (self.passed, "passed"),
+                (self.skipped, "skipped"),
+            )
+            if count
+        ]
+        return ", ".join(parts) or "no tests"
+
+
+def count_tests(cases: Iterable[ElementTree.Element]) -> TestCounts:
+    """Counts a junit report's test cases by outcome.
+
+    pytest and Vitest both write one testcase element per test, with a
+    failure, error or skipped child when it did not pass.
+    """
+    passed = failed = errors = skipped = 0
+    for case in cases:
+        outcomes = {child.tag for child in case}
+        if "failure" in outcomes:
+            failed += 1
+        elif "error" in outcomes:
+            errors += 1
+        elif "skipped" in outcomes:
+            skipped += 1
+        else:
+            passed += 1
+    total = passed + failed + errors + skipped
+    return TestCounts(total, passed, failed, errors, skipped)
+
+
+@dataclass(frozen=True)
 class CheckResult:
     name: str
     area: str
@@ -288,6 +340,9 @@ class CheckResult:
     container_cpu_reason: str | None = None
     cost_slots: int = 1
     workers: int = 1
+    # A test check's counts from its junit report; None for other checks and
+    # when the suite wrote no report, such as a crash before it started.
+    test_counts: TestCounts | None = None
 
 
 class _CPUProcess(subprocess.Popen[str]):
@@ -1228,9 +1283,11 @@ def _collect_check(
         output = "\n".join([output, *map(render_finding, findings)])
     if reason is not None:
         output = f"{output.rstrip()}\n{reason}"
+    tests = None
     if invocation.junit_xml and raw_report is not None:
         try:
             tree = defusedxml.ElementTree.parse(raw_report)
+            written = True
         except (
             FileNotFoundError,
             ElementTree.ParseError,
@@ -1245,6 +1302,8 @@ def _collect_check(
                         each["traceback"]
                     )
             tree = ElementTree.ElementTree(suite)
+            # A stand-in for a missing report counts no tests.
+            written = False
         for suite in tree.iter("testsuite"):
             for case in suite.findall("testcase"):
                 # pytest writes the test a stop interrupted as a bare, nameless
@@ -1257,6 +1316,8 @@ def _collect_check(
                     ).text = "The check was stopped before this test finished"
                     for count in ("tests", "errors"):
                         suite.set(count, str(int(suite.get(count, "0")) + 1))
+        if written:
+            tests = count_tests(tree.iter("testcase"))
         for node in tree.iter():
             node.text = redact(node.text or "", values)
             node.tail = redact(node.tail or "", values)
@@ -1294,6 +1355,7 @@ def _collect_check(
             else None
         ),
         container_cpu_reason=sampler.reason if sampler is not None else None,
+        test_counts=tests,
     )
 
 
@@ -1307,6 +1369,8 @@ def format_result(result: CheckResult, *, prefix: bool = False) -> str:
         f"{'' if prefix else result.name + '  '}{result.area}  "
         f"{result.duration_ms / 1000:.1f}s"
     )
+    if result.test_counts is not None:
+        line += f"  tests: {result.test_counts.describe()}"
     partial_count = result.partial_dataflow
     if partial_count and partial_count["count"]:
         line += (
