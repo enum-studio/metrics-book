@@ -231,6 +231,9 @@ def test_sealed_compile_keeps_the_memory_limit(tmp_path: Path) -> None:
     assert "'1.5 GiB' as memory_limit" in compiled, compiled
 
 
+UNTAGGED = re.compile(r"(meta: \{ )?policy_tags: \[pii\]( \})?")
+
+
 def tagged(tree: Path) -> bool:
     """Whether the policy_tags check compiles the project to trace its tags:
     the condition guarded_lineage tests before it compiles."""
@@ -247,9 +250,6 @@ def untag(tree: Path) -> None:
         kept = [line for line in lines if not UNTAGGED.fullmatch(line.strip())]
         if kept != lines:
             path.write_text("".join(kept))
-
-
-UNTAGGED = re.compile(r"(meta: \{ )?policy_tags: \[pii\]( \})?")
 
 
 def probe_verdict(tmp_path: Path, eval_image: str, tags: bool) -> dict[str, object]:

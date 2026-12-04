@@ -411,9 +411,9 @@ def prepare_check_settings(root: Path, seed: Path, copy: Path) -> None:
             original = parse_yaml(
                 "dbt_project.yml", (seed / "transform/dbt_project.yml").read_text()
             )
-            if not isinstance(original, dict):
-                raise TypeError("dbt_project.yml")
-        except (OSError, ProjectError, TypeError):
+        except (OSError, ProjectError):
+            original = None
+        if not isinstance(original, dict):
             # The seed has no dbt project, so the one the agent added is refused,
             # and there are no seeded model or seed folders to compare with.
             (copy / ".mb-eval-checks").write_text(json.dumps("dbt_project.yml"))
