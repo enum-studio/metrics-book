@@ -1,10 +1,11 @@
 import shutil
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
 from pathlib import Path
 from typing import Any
 
 import httpx
-from e2e_support import E2eStack, check_clean_copy, commit_project, local, run
+from e2e_support import E2eStack, clean_copy, commit_project, local, run
 from testkit.records import remove_customer_notes
 
 FIXTURE = Path(__file__).with_name("fixtures") / "house_style"
@@ -35,18 +36,22 @@ def test_house_style_published_catalog_reaches_consumers(
     commit_project(stack.root)
     change = run(["git", "rev-parse", "HEAD"], cwd=stack.root).strip()
     # The checks read clones of this commit, so they run while the stack
-    # refreshes and publishes it, and each still checks the change alone.
-    with ThreadPoolExecutor(1) as pool:
-        checks = pool.submit(
-            lambda: [
-                check_clean_copy(stack.root, *flags, base=base, head=change)
-                for flags in (("--dry-run",), ())
-            ]
-        )
+    # refreshes and publishes it, and each still checks the change alone. The
+    # clones are made first: a clone of a repository that is being committed to
+    # can fail when a temporary object file vanishes mid-copy.
+    with ExitStack() as clones, ThreadPoolExecutor(2) as pool:
+        copies = [
+            clones.enter_context(clean_copy(stack.root, base=base, head=change))
+            for _ in range(2)
+        ]
+        checks = [
+            pool.submit(local, c, "check", *f)
+            for c, f in zip(copies, (("--dry-run",), ()), strict=True)
+        ]
         stack.refresh()
         published = stack.run_job("chain", trigger="deploy")
         observed = stack.settled()
-        planned, checked = checks.result()
+        planned, checked = [check.result() for check in checks]
     assert planned["ok"]
     assert checked["ok"]
     # The house style's own files were checked, not an empty diff.
