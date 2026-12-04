@@ -3,10 +3,19 @@ import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
-import { chromium, expect, type Browser } from "@playwright/test";
+import {
+  chromium,
+  expect as playwrightExpect,
+  type Browser,
+} from "@playwright/test";
 import { it } from "vitest";
 import { startStack } from "../../../scripts/check-ui-stack";
 import { seedLineageGraph } from "../../../../api/test/catalog-fixture";
+
+// Waits get the page's own 60 s, not Playwright's 5 s default: after drawing
+// 80 cards the page's main thread is busy for about 3 s on a quiet machine,
+// so one read of the viewport alone can outlast 5 s on a busy one.
+const expect = playwrightExpect.configure({ timeout: 60_000 });
 
 it("renders fresh lineage, counts its reads and keeps the canvas corners visible", async () => {
   if (process.env.DATABASE_URL !== undefined)

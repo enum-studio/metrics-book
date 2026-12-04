@@ -64,6 +64,21 @@ export async function retryQuery<T>(
   }
 }
 
+/**
+ * The api's refusal as the SDK's own error. The SDK sends any other error into
+ * the frame as "The call failed.", which would hide the api's message.
+ */
+async function refusal<T>(call: Promise<T>): Promise<T> {
+  try {
+    return await call;
+  } catch (error) {
+    if (!(error instanceof ApiError)) throw error;
+    throw fromHttpStatus(error.status, error.message, {
+      refused: "query_failed",
+    });
+  }
+}
+
 const run = (
   request: Pick<Request, "dataset" | "aql" | "input">,
   signal: AbortSignal,
@@ -156,14 +171,14 @@ async function downloadCsv(id: string, signal: AbortSignal): Promise<Blob> {
   }
 }
 
-function createBackend(
+export function createBackend(
   scope?: (dataset: string) => QueryInput,
 ): CoreBackend & Parameters<typeof exportPlugin>[0] {
   const scoped = (
     request: Pick<Request, "dataset" | "aql" | "input">,
     signal: AbortSignal,
   ) => {
-    return run(request, signal, scope?.(request.dataset));
+    return refusal(run(request, signal, scope?.(request.dataset)));
   };
   return {
     async submitQuery(request, signal) {
@@ -180,14 +195,16 @@ function createBackend(
       });
       const values = [...answer.result.records];
       while (answer.next_cursor !== null) {
-        const page = await read(
-          api.GET("/api/v1/query-results/{id}", {
-            signal,
-            params: {
-              path: { id: answer.result_id },
-              query: { cursor: answer.next_cursor, page_size: 1000 },
-            },
-          }),
+        const page = await refusal(
+          read(
+            api.GET("/api/v1/query-results/{id}", {
+              signal,
+              params: {
+                path: { id: answer.result_id },
+                query: { cursor: answer.next_cursor, page_size: 1000 },
+              },
+            }),
+          ),
         );
         values.push(...page.result.records);
         answer = { ...answer, ...page };

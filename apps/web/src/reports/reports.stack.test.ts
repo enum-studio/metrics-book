@@ -107,6 +107,12 @@ it("mounts a fixture report and preserves its frame across theme changes", async
     await browserExpect(frame.locator(".tile .value").first()).not.toHaveText(
       /^[\s\u2013\u2014-]*$/,
     );
+    // The api runs two anfra queries at a time and queues the rest until the
+    // request's deadline. The extra query below waits for the report's own
+    // queries to finish, so on a busy machine it does not queue behind them.
+    await browserExpect(frame.locator(".status.visible")).toHaveCount(0, {
+      timeout: 60_000,
+    });
     const inner = page.frames().find((frame) => frame.url() === "about:srcdoc");
     if (!inner) throw new Error("No report frame");
     await inner.evaluate(() => {
@@ -911,12 +917,29 @@ it("keeps report legends, numbers and desktop tables inside their space", async 
           const menu = page.getByRole("button", {
             name: "Open the navigation",
           });
-          if (await menu.isVisible()) await menu.click();
-          const toggle = page.getByRole("button", {
-            name: `Switch to ${theme} mode`,
-          });
-          if (await toggle.isVisible()) await toggle.click();
-          if (await menu.isVisible()) await page.keyboard.press("Escape");
+          const shown = await page.evaluate(() =>
+            document.documentElement.getAttribute("data-theme"),
+          );
+          // Decide from the shown theme, never from whether the toggle is
+          // visible yet: a busy browser can still be opening the drawer.
+          if (shown !== theme) {
+            const phone = await menu.isVisible();
+            if (phone) await menu.click();
+            const [saved] = await Promise.all([
+              page.waitForResponse(
+                (response) =>
+                  new URL(response.url()).pathname ===
+                    "/api/v1/me/preferences" &&
+                  response.request().method() === "PUT",
+                { timeout: 120_000 },
+              ),
+              page
+                .getByRole("button", { name: `Switch to ${theme} mode` })
+                .click(),
+            ]);
+            expect(saved.status(), `saving the ${theme} theme`).toBe(200);
+            if (phone) await page.keyboard.press("Escape");
+          }
           await browserExpect
             .poll(() => inner.evaluate(() => window.Anfra.theme.scheme))
             .toBe(theme);
