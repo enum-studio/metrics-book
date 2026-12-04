@@ -1,6 +1,4 @@
 import difflib
-import shutil
-import tempfile
 from collections import Counter
 from pathlib import Path
 from typing import Annotated, NoReturn
@@ -10,19 +8,13 @@ import typer
 from metrics_book.brand.assets import ensure_inside, safe_write
 from metrics_book.commands import DryRunOption, JsonOption, project_unusable
 from metrics_book.output import codes
-from metrics_book.output.refusal import Refusal, RefusalError, refuse
+from metrics_book.output.dry_run import atomic_applied, preview
+from metrics_book.output.refusal import refuse
 from metrics_book.output.result import Result, emit, refusing
-from metrics_book.project import TERMS, ProjectError, find_root
+from metrics_book.project import ProjectError, find_root
 from metrics_book.project.label_edit import UnsafeEditError, edit_labels
-from metrics_book.project.label_uses import (
-    DBT_FOLDER,
-    TOP_LEVEL,
-    LabelUse,
-    Uses,
-    label_uses,
-)
+from metrics_book.project.label_uses import LabelUse, Uses, label_uses
 from metrics_book.project.labels import FILE, NAME, Label, load_labels
-from metrics_book.semantic_roots import SEMANTIC_FOLDER
 
 app = typer.Typer(
     invoke_without_command=True,
@@ -349,23 +341,27 @@ def _change(
             tofile=file,
         )
     )
-    if dry_run:
-        try:
-            _dry_read_back(
-                root, texts, changed, targets, label, add=add, before=before_uses
-            )
-        except UnsafeEditError as error:
-            raise refuse(
-                codes.LABELS_EDIT_UNSAFE,
-                f"the change would not read back: {error}",
-                field=",".join(changed),
-                value=label,
-                suggestion="Edit the labels key by hand, then run mb check.",
-            ) from error
-    else:
-        _write(
-            root, changed, texts, original, targets, label, add=add, before=before_uses
-        )
+
+    def write(base: Path) -> None:
+        for file in changed:
+            safe_write(base, base / file, texts[file].encode())
+        _verify(label_uses(base), targets, label, add=add, before=before_uses)
+
+    try:
+        if dry_run:
+            preview(root, write)
+        else:
+            atomic_applied(root, write)
+    except UnsafeEditError as error:
+        raise refuse(
+            codes.LABELS_EDIT_UNSAFE,
+            f"the change would not read back: {error}"
+            if dry_run
+            else f"the change was undone: {error}",
+            field=",".join(changed),
+            value=label,
+            suggestion="Edit the labels key by hand, then run mb check.",
+        ) from error
     _emit(
         command,
         Result(
@@ -404,104 +400,6 @@ def _verify(
         before.unreadable
     ):
         raise UnsafeEditError("a file no longer reads as before")
-
-
-READ_BY_LABELS = (
-    "stack.yml",
-    FILE,
-    "syncs.yml",
-    DBT_FOLDER,
-    SEMANTIC_FOLDER,
-    "pipelines",
-    TERMS,
-    *TOP_LEVEL,
-)
-HEAVY = shutil.ignore_patterns(
-    "target", "dbt_packages", "logs", "node_modules", ".git", ".venv", "__pycache__"
-)
-
-
-def _dry_read_back(
-    root: Path,
-    texts: dict[str, str],
-    changed: tuple[str, ...],
-    targets: list[LabelUse],
-    label: str,
-    *,
-    add: bool,
-    before: Uses,
-) -> None:
-    """The read-back of --dry-run: the changed files in a scratch copy of what
-    labels read, so the diff shown is one a real run would keep."""
-    with tempfile.TemporaryDirectory(prefix="mb-labels-") as scratch:
-        copy = Path(scratch)
-        for name in READ_BY_LABELS:
-            source = root / name
-            if source.is_symlink() or not source.exists():
-                continue
-            if source.is_dir():
-                shutil.copytree(source, copy / name, symlinks=True, ignore=HEAVY)
-            else:
-                shutil.copy2(source, copy / name)
-        for file in changed:
-            path = copy / file
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(texts[file].encode())
-        _verify(label_uses(copy), targets, label, add=add, before=before)
-
-
-def _write(
-    root: Path,
-    changed: tuple[str, ...],
-    texts: dict[str, str],
-    original: dict[str, str | None],
-    targets: list[LabelUse],
-    label: str,
-    *,
-    add: bool,
-    before: Uses,
-) -> None:
-    done: list[str] = []
-    try:
-        for file in changed:
-            safe_write(root, root / file, texts[file].encode())
-            done.append(file)
-        _verify(label_uses(root), targets, label, add=add, before=before)
-    except (UnsafeEditError, OSError, RefusalError) as error:
-        stuck: list[Refusal] = []
-        for file in reversed(done):
-            value = original[file]
-            try:
-                if value is None:
-                    (root / file).unlink(missing_ok=True)
-                else:
-                    safe_write(root, root / file, value.encode())
-            except (OSError, RefusalError):
-                stuck.append(
-                    Refusal(
-                        codes.TRANSACTION_ROLLBACK_FAILED,
-                        file,
-                        None,
-                        "Could not restore a label file.",
-                        "Restore this file from Git before retrying.",
-                    )
-                )
-        if stuck:
-            raise RefusalError(
-                stuck,
-                "Could not restore " + ", ".join(each.field for each in stuck),
-            ) from error
-        if isinstance(error, RefusalError):
-            raise
-        if isinstance(error, OSError):
-            raise
-        raise refuse(
-            codes.LABELS_EDIT_UNSAFE,
-            f"the change was undone: {error}",
-            field=",".join(changed),
-            value=label,
-            suggestion="Edit the labels key by hand, then run mb check.",
-        ) from error
 
 
 @app.command()

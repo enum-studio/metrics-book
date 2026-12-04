@@ -28,6 +28,7 @@ from metrics_book.conventions.load import (
 from metrics_book.conventions.model import DEFAULTS, FIXED_RULES, RULES, VALUE_FORMATS
 from metrics_book.conventions.render import render
 from metrics_book.output import codes
+from metrics_book.output.dry_run import atomic_applied, preview
 from metrics_book.output.refusal import RefusalError, refuse
 from metrics_book.output.result import Check, Result
 from metrics_book.project import ProjectError, parse_yaml
@@ -309,7 +310,10 @@ def apply(
     if dry_run or not baseline:
         affected()
     written = _write(
-        root, after, dry_run=dry_run, verify=affected if baseline else None
+        root,
+        after,
+        dry_run=dry_run,
+        verify=affected if baseline and not dry_run else None,
     )
     return Result(
         changed=written.changed,
@@ -460,32 +464,35 @@ def _write(
             tofile=name,
         )
     )
-    completed = []
-    try:
-        if not dry_run:
-            for name in changed:
-                value = after[name]
-                if value is None:
-                    safe_remove(root, root / name)
-                else:
-                    safe_write(root, root / name, value.encode())
-                completed.append(name)
-            if verify is not None:
-                verify()
-    except BaseException:
-        for name in reversed(completed):
-            value = before[name]
+
+    def land(base: Path, values: Mapping[str, str | None]) -> None:
+        for name in changed:
+            value = values[name]
+            if value is None:
+                safe_remove(base, base / name)
+            else:
+                safe_write(base, base / name, value.encode())
+
+    # All of it or none, under the project lock. A dry run writes a copy.
+    if dry_run:
+        preview(root, lambda base: land(base, after))
+        return Result(changed=changed, details={"dry_run": True, "diff": diff})
+    atomic_applied(root, lambda base: land(base, after))
+    if verify is not None:
+        # The checks need the real project (a dbt project is found by its
+        # stack.yml, its packages are not copied), so they run after landing,
+        # and a failure puts every file back the same way.
+        try:
+            verify()
+        except BaseException:
             try:
-                if value is None:
-                    safe_remove(root, root / name)
-                else:
-                    safe_write(root, root / name, value.encode())
+                atomic_applied(root, lambda base: land(base, before))
             except (OSError, RefusalError) as rollback:
                 raise refuse(
                     codes.TRANSACTION_ROLLBACK_FAILED,
                     "Could not restore conventions files.",
-                    field=name,
-                    suggestion="Restore this file from Git before retrying.",
+                    field=",".join(changed),
+                    suggestion="Restore these files from Git before retrying.",
                 ) from rollback
-        raise
+            raise
     return Result(changed=changed, details={"dry_run": dry_run, "diff": diff})

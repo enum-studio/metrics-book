@@ -1,4 +1,6 @@
+import fcntl
 import json
+import os
 import subprocess
 import sys
 from collections.abc import Sequence
@@ -185,26 +187,57 @@ def test_reset_one_then_all_and_noop(project: Path, dry: bool) -> None:
 def test_reset_rolls_back_first_write_when_second_fails(
     project: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from metrics_book.conventions import apply
-
     write(project, "sql: {line_length: 100}\noff: [metrics.period_words]\n")
     generated = project / ".metrics_book/conventions.md"
     generated.parent.mkdir(exist_ok=True)
     generated.write_text("Old guidance\n")
-    from metrics_book.brand.assets import safe_write
+    real = os.replace
+    landed: list[Path] = []
 
-    original = safe_write
+    def replace(source: Any, target: Any, *args: Any, **kwargs: Any) -> None:
+        if Path(target) in (project / "conventions.yml", generated):
+            landed.append(Path(target))
+            if len(landed) == 2:
+                raise PermissionError(13, "Injected write failure", str(target))
+        real(source, target, *args, **kwargs)
 
-    def fail(root: Path, path: Path, data: bytes) -> None:
-        if path == generated:
-            raise OSError("Injected write failure")
-        original(root, path, data)
-
-    monkeypatch.setattr(apply, "safe_write", fail)
+    monkeypatch.setattr(os, "replace", replace)
     before = (project / "conventions.yml").read_bytes()
     assert run("reset", "sql.line_length")[0] == 1
+    monkeypatch.setattr(os, "replace", real)
+    assert len(landed) >= 2
     assert (project / "conventions.yml").read_bytes() == before
     assert generated.read_text() == "Old guidance\n"
+
+
+def test_apply_and_reset_dry_run_write_nothing_and_show_the_diff(
+    project: Path, isolated_registry: None
+) -> None:
+    write(project, "sql: {line_length: 100}\n")
+    before = (project / "conventions.yml").read_bytes()
+    for command in (("apply",), ("reset", "sql.line_length")):
+        code, body = run(*command, "--dry-run")
+        assert code == 0 and body["dry_run"] is True and body["diff"]
+        assert (project / "conventions.yml").read_bytes() == before
+        assert not (project / ".metrics_book/conventions.md").exists()
+
+
+@pytest.mark.parametrize("command", [("apply",), ("reset", "sql.line_length")])
+def test_a_second_command_cannot_write_while_the_project_lock_is_held(
+    project: Path, isolated_registry: None, command: tuple[str, ...]
+) -> None:
+    write(project, "sql: {line_length: 100}\n")
+    before = (project / "conventions.yml").read_bytes()
+    descriptor = os.open(project, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        code, body = run(*command)
+    finally:
+        os.close(descriptor)
+    assert code == 1
+    assert body["refusals"][0]["code"] == "transaction.busy"
+    assert (project / "conventions.yml").read_bytes() == before
+    assert not (project / ".metrics_book/conventions.md").exists()
 
 
 def test_reset_keeps_standards_and_unchanged_yaml(project: Path) -> None:
