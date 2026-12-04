@@ -55,6 +55,7 @@ def catalog_failures_after_build(
         harness.load_sample_rows()
         harness.dbt("parse")
         harness.create_empty_sources(_read(harness.target / "manifest.json"))
+        harness.dbt("seed", *leave_out)
         harness.dbt("run", *leave_out)
         harness.dbt("docs", "generate", "--no-compile", *leave_out)
         manifest = _read(harness.target / "manifest.json")

@@ -139,3 +139,19 @@ def test_missing_sources_need_declared_column_types(
     assert "own_source.events" in str(error.value)
     assert ("event_id" if columns != "[]" else "columns") in str(error.value)
     assert "declare the column with data_type in sources.yml" in str(error.value)
+
+
+def test_a_seed_a_model_reads_is_loaded_before_the_build(tmp_path: Path) -> None:
+    project = write_project(
+        tmp_path / "acme",
+        {
+            "seeds/country_codes.csv": "code,name\nDK,Denmark\nSE,Sweden\n",
+            "models/stg_acme__countries.sql": (
+                "select code, name from {{ ref('country_codes') }}\n"
+            ),
+        },
+    )
+
+    failures = catalog_failures_after_build(project)
+
+    assert not [f for f in failures if f.subject.startswith("stg_acme__countries.")]
