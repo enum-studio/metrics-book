@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  partNames,
   scalarAql,
   seriesAql,
   statementQuery,
@@ -198,6 +199,68 @@ describe("a page's blocks as asks", () => {
     ]);
   });
 
+  it("asks only the tab a trend opens on, since the chosen tab never reaches the read", async () => {
+    const dates: string[] = [];
+    const { asks, refused } = await pageAsks(
+      context([{ trend: { metrics: [SALES, ORDERS, NODATE] } }]),
+      {
+        ...lookups,
+        date: (ref) => {
+          dates.push(ref.metric);
+          return lookups.date(ref);
+        },
+      },
+    );
+    expect(asks.map((ask) => ask.part)).toEqual([
+      "trend:0:current",
+      "trend:0:comparison",
+    ]);
+    expect(refused).toEqual([]);
+    // A tab the read does not plan is not even looked up.
+    expect(dates).toEqual(["net_sales"]);
+  });
+
+  it("asks every tab of a trend a script draws, since the script gets every series", async () => {
+    const { asks } = await pageAsks(
+      context([
+        { trend: { metrics: [SALES, ORDERS], compare: false, draw: "steps" } },
+      ]),
+      lookups,
+    );
+    expect(asks.map((ask) => ask.part)).toEqual([
+      "trend:0:current",
+      "trend:1:current",
+    ]);
+  });
+
+  it("refuses only the tab of a metric without a date and still asks the trend's other tabs", async () => {
+    const { asks, refused } = await pageAsks(
+      context([
+        { trend: { metrics: [SALES, NODATE, ORDERS], draw: "steps" } },
+        { trend: { metrics: [NODATE, SALES] } },
+      ]),
+      lookups,
+    );
+    expect(refused).toMatchObject([
+      {
+        block: "0.0",
+        part: "trend:1:current",
+        error: { code: "metric_values.not_offered" },
+      },
+      {
+        block: "0.1",
+        part: "trend:0:current",
+        error: { code: "metric_values.not_offered" },
+      },
+    ]);
+    expect(asks.map((ask) => `${ask.block} ${ask.part}`)).toEqual([
+      "0.0 trend:0:current",
+      "0.0 trend:0:comparison",
+      "0.0 trend:2:current",
+      "0.0 trend:2:comparison",
+    ]);
+  });
+
   it("asks a table's own query on the dataset that holds its rows", async () => {
     const { asks } = await pageAsks(
       context(
@@ -226,6 +289,37 @@ describe("a page's blocks as asks", () => {
         page_size: 1000,
       },
     ]);
+  });
+
+  it("asks nothing for a table whose record key changes its query, which the browser reads itself", async () => {
+    const table = {
+      table: {
+        rows: "orders.id",
+        columns: [{ metric: "net_sales", dataset: "sales" }],
+      },
+    };
+    const recordTypes = [{ entity: "orders.id", key: "orders.order_ref" }];
+    const keyed = await pageAsks(context([table], { recordTypes }), lookups);
+    expect(keyed).toEqual({ asks: [], refused: [] });
+    // A visitor has no record key, and a key equal to the rows' own changes nothing.
+    expect(
+      (
+        await pageAsks(
+          context([table], { recordTypes, anonymous: true }),
+          lookups,
+        )
+      ).asks,
+    ).toMatchObject([{ part: "table" }]);
+    expect(
+      (
+        await pageAsks(
+          context([table], {
+            recordTypes: [{ entity: "orders.id", key: "orders.id" }],
+          }),
+          lookups,
+        )
+      ).asks,
+    ).toMatchObject([{ part: "table" }]);
   });
 
   it("refuses a table whose rows no dataset holds", async () => {
@@ -319,6 +413,18 @@ describe("a page's blocks as asks", () => {
     ]);
   });
 
+  it("asks no figures for a guide block a script draws, since its script gets none", async () => {
+    const { asks } = await pageAsks(
+      context([
+        { equation: { metric: SALES, draw: "sum" } },
+        { areas: { draw: "map" } },
+        { metrics: { area: "sales", draw: "list" } },
+      ]),
+      lookups,
+    );
+    expect(asks).toEqual([]);
+  });
+
   it("asks nothing of blocks that read no query, and numbers blocks by their page position", async () => {
     const { asks } = await pageAsks(
       {
@@ -365,5 +471,99 @@ describe("a page's blocks as asks", () => {
     expect(scalarAql(ask.metric, ask.date, ask.range)).toBe(
       scalarAql("net_sales", DATE, range),
     );
+  });
+});
+
+describe("the part names the browser asks for", () => {
+  // The browser builds every part name it waits for with `partNames`. This
+  // pins what the planner sends for a page of every block kind against those
+  // names, so a rename on either side fails here instead of leaving a block
+  // waiting at runtime.
+  it("names every part of a page of every block kind as the browser asks for it", async () => {
+    const parameter = { dimension: "orders.id", value: "42" };
+    const { asks, refused } = await pageAsks(
+      context(
+        [
+          { kpi_tiles: { metrics: [SALES], sparkline: true } },
+          { trend: { metrics: [SALES, ORDERS] } },
+          { notice: { metric: ORDERS } },
+          {
+            table: {
+              rows: "orders.channel",
+              columns: [{ metric: "net_sales", dataset: "sales" }],
+            },
+          },
+          { statement: { label: "orders.customer", dataset: "sales" } },
+          { equation: { metric: SALES } },
+          { metrics: { area: "sales" } },
+        ],
+        { parameter },
+      ),
+      lookups,
+    );
+    const named = asks.map((ask) => `${ask.block} ${ask.part}`);
+    const tile = partNames.tile(0);
+    const trend = partNames.trend(0);
+    const figure = (ref: { dataset: string; metric: string }) =>
+      partNames.figure(ref);
+    expect(named).toEqual([
+      `0.0 ${partNames.period(tile, "current")}`,
+      `0.0 ${partNames.period(tile, "comparison")}`,
+      `0.0 ${partNames.period(tile, "spark")}`,
+      `0.0 ${partNames.period(tile, "previous_spark")}`,
+      `0.1 ${partNames.period(trend, "current")}`,
+      `0.1 ${partNames.period(trend, "comparison")}`,
+      `0.2 ${partNames.period(partNames.notice, "current")}`,
+      `0.3 ${partNames.table}`,
+      `0.4 ${partNames.statement}`,
+      ...[ORDERS, COST, SALES].flatMap((ref) => [
+        `0.5 ${partNames.period(figure(ref), "current")}`,
+        `0.5 ${partNames.period(figure(ref), "comparison")}`,
+      ]),
+      ...[SALES, ORDERS].flatMap((ref) => [
+        `0.6 ${partNames.period(figure(ref), "current")}`,
+        `0.6 ${partNames.period(figure(ref), "comparison")}`,
+      ]),
+    ]);
+    // The names themselves are the wire contract with the browser.
+    expect(named).toEqual([
+      "0.0 tile:0:current",
+      "0.0 tile:0:comparison",
+      "0.0 tile:0:spark",
+      "0.0 tile:0:previous_spark",
+      "0.1 trend:0:current",
+      "0.1 trend:0:comparison",
+      "0.2 notice:current",
+      "0.3 table",
+      "0.4 statement",
+      "0.5 figure:sales.orders:current",
+      "0.5 figure:sales.orders:comparison",
+      "0.5 figure:profit.cost:current",
+      "0.5 figure:profit.cost:comparison",
+      "0.5 figure:sales.net_sales:current",
+      "0.5 figure:sales.net_sales:comparison",
+      "0.6 figure:sales.net_sales:current",
+      "0.6 figure:sales.net_sales:comparison",
+      "0.6 figure:sales.orders:current",
+      "0.6 figure:sales.orders:comparison",
+    ]);
+    expect(refused).toEqual([]);
+  });
+
+  it("names a guide block's refused metric list for the block, which each of its figures takes", async () => {
+    const { asks, refused } = await pageAsks(
+      context([{ metrics: { area: "sales" } }, { areas: {} }]),
+      {
+        ...lookups,
+        metrics: () =>
+          Promise.reject(new ServiceError(403, "forbidden", "Hidden.")),
+      },
+    );
+    expect(asks).toEqual([]);
+    expect(refused.map((part) => `${part.block} ${part.part}`)).toEqual([
+      `0.0 ${partNames.figures}`,
+      `0.1 ${partNames.figures}`,
+    ]);
+    expect(partNames.figures).toBe("figures");
   });
 });

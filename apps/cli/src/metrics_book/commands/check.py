@@ -3,6 +3,7 @@
 import os
 import shlex
 import time
+from contextlib import suppress
 from dataclasses import asdict, replace
 from datetime import UTC, datetime
 from difflib import get_close_matches
@@ -53,6 +54,8 @@ from metrics_book.checks.report import (
     report,
     run_planned,
     sample_load,
+    summary_table,
+    total_tests,
 )
 from metrics_book.checks.runner import (
     CheckResult,
@@ -363,7 +366,14 @@ def command(
     check with a started line and no result was still running. Each test
     suite's junit lands beside the file as <run_id>-<index>.xml when it ends.
     With --json, stderr names the progress file first and then each check's
-    start and end, in seconds since the run began. At start, the run keeps
+    start and end, in seconds since the run began. A test check (pytest,
+    Vitest) carries test_counts from its junit: total, passed, failed,
+    errors and skipped; its end line and result line show them, and the
+    run's test_counts adds them up (not in a project's output). Without
+    --json, a terminal shows the running checks on one redrawn line, and
+    other output gets a plain start line on stderr. Every run ends with one
+    table of every check: status, test counts and seconds; on stdout, or on
+    stderr beside --json. At start, the run keeps
     the 10 newest progress files and unfinished files owned by live processes.
     PIDs in file names and run_id are zero-padded to 10 digits.
     --dry-run leaves progress files alone.
@@ -912,6 +922,11 @@ def command(
             typer.echo(
                 f"warning: {warning['message']}; {warning['suggestion']}", err=True
             )
+    duration_ms = round((time.perf_counter() - started) * 1000)
+    # The closing table goes where the run's log goes, stderr beside --json,
+    # before the line naming what the light set left out, which stays last.
+    with suppress(BrokenPipeError):
+        typer.echo("\n" + summary_table(results, not_run, duration_ms), err=json_output)
     if left_out and not json_output:
         typer.echo(left_out_line(left_out))
     append_progress(
@@ -933,7 +948,6 @@ def command(
             "exit_code": 0 if all(each.passed for each in results) else 1,
         },
     )
-    duration_ms = round((time.perf_counter() - started) * 1000)
     busy_cpus = round(
         sum((each.cpu_ms or 0) + (each.container_cpu_ms or 0) for each in results)
         / max(1, duration_ms),
@@ -945,6 +959,7 @@ def command(
             f"busy {busy_cpus} CPUs, load max {max(load)}",
             err=True,
         )
+    totals = total_tests(results)
     report(
         "check",
         results,
@@ -973,6 +988,12 @@ def command(
             "load": load,
             "busy_cpus": busy_cpus,
             "services": services.services,
+            # A project's output keeps its keys (rule 16).
+            **(
+                {}
+                if project
+                else {"test_counts": asdict(totals) if totals is not None else None}
+            ),
         },
     )
 

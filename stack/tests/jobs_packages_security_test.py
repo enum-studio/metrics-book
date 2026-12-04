@@ -1,5 +1,6 @@
 import subprocess
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import ModuleType
 
@@ -73,14 +74,14 @@ def build(project: Path, base: str, tag: str) -> subprocess.CompletedProcess[str
     )
 
 
-def run(image: str, program: str, uid: int = 1000) -> str:
+def run(image: str, program: str, uid: int = 1000, name: str = PREFIX) -> str:
     return successful(
         "run",
         "--rm",
         "--init",
         "--pids-limit=64",
         "--name",
-        PREFIX,
+        name,
         "--memory=512m",
         "--network=none",
         "--read-only",
@@ -389,7 +390,8 @@ def test_documented_lock_installs_on_both_jobs_architectures(
         "    print('complete Linux dependency closure')\n"
         "    raise SystemExit(0)\n"
     )
-    for architecture in ("arm64", "amd64"):
+
+    def install(architecture: str) -> str:
         core, image = f"{PREFIX}:{architecture}-core", f"{PREFIX}:{architecture}"
         platform = f"linux/{architecture}"
         try:
@@ -417,16 +419,27 @@ def test_documented_lock_installs_on_both_jobs_architectures(
                 image,
                 str(project),
             )
-            assert "complete Linux dependency closure" in run(
+            return run(
                 image,
                 "from pathlib import Path; "
                 "from metrics_book_runner.jobs.load import load_in_child; "
                 "load_in_child('probe', Path('/project'), Path('/tmp/report.json'))",
+                name=f"{PREFIX}-{architecture}",
             )
         finally:
             for tag in (image, core):
                 if docker("image", "inspect", tag).returncode == 0:
                     successful("image", "rm", tag)
+
+    # The two architectures build side by side: an emulated arm64 build on an
+    # amd64 host takes minutes, and the native one fits inside it.
+    architectures = ("arm64", "amd64")
+    with ThreadPoolExecutor(max_workers=len(architectures)) as pool:
+        outputs = dict(
+            zip(architectures, pool.map(install, architectures), strict=True)
+        )
+    for architecture, output in outputs.items():
+        assert "complete Linux dependency closure" in output, (architecture, output)
 
 
 def test_pip_receives_a_private_canonical_file(project: Path, traced_base: str) -> None:

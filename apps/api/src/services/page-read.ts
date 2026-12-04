@@ -23,6 +23,7 @@ import {
   type RefusedPart,
 } from "./page-asks.js";
 import { partAnswer, planPage, type PlannedQuery } from "./page-plan.js";
+import { exportedSections, exportScoped } from "./page-read-export.js";
 import type { PageAnswer } from "./pages.js";
 import {
   openPrepaidRead,
@@ -183,7 +184,8 @@ type Deps = {
       Pick<
         PageAnswer,
         "sections" | "filter_definitions" | "filters" | "parameter" | "areas"
-      >
+      > &
+        Partial<Pick<PageAnswer, "record_types" | "exports">>
     >;
   };
   catalog: PageReadCatalog;
@@ -207,17 +209,22 @@ export function createPageRead(deps: Deps) {
   ) {
     const input = pageReadInput.parse(raw);
     const page = await deps.pages.getPage(principal, path, requestId);
-    const today = (deps.now?.() ?? new Date()).toISOString().slice(0, 10);
+    // An export reads its page as of the day it was asked for, as its
+    // renderer draws it (docs/specs/2026-12-02-page-query-planner.md, D5).
+    const today =
+      principal.page_export?.reference_date ??
+      (deps.now?.() ?? new Date()).toISOString().slice(0, 10);
     const filters = pageFilters(
       page.filter_definitions ?? [],
       input.filters ?? {},
       { today, weekStarts: deps.queries.weekStarts, shown: page.filters },
     );
     const entity = page.parameter;
-    const lookups = catalogLookups(principal, page.sections);
+    const sections = exportedSections(page, principal.page_export?.format);
+    const lookups = catalogLookups(principal, sections);
     const { asks, refused } = await pageAsks(
       {
-        sections: page.sections,
+        sections,
         filters,
         figures: figureRanges(filters, page.filters.length > 0, today),
         parameter:
@@ -229,13 +236,17 @@ export function createPageRead(deps: Deps) {
               },
         anonymous: principal.kind === "anonymous",
         areas: page.areas,
+        recordTypes: page.record_types,
       },
       lookups,
     );
-    const planned = planPage(asks, {
+    const plan = planPage(asks, {
       ruled: (dataset) => (deps.datasets.rowRules?.(dataset) ?? []).length > 0,
     });
-    return { input, asks, planned, refused };
+    const scope = principal.page_export;
+    if (scope === undefined) return { input, asks, planned: plan, refused };
+    const { planned, outside } = exportScoped(scope, plan);
+    return { input, asks, planned, refused: [...refused, ...outside] };
   }
 
   /** The catalog reads the asks need, each as this principal may see it, each once. */

@@ -1,0 +1,528 @@
+import { partNames } from "@metrics-book/charts/page-queries";
+import {
+  queryOptions,
+  useQuery,
+  type QueryClient,
+  type QueryExecuteOptions,
+  type QueryKey,
+  type QueryState,
+} from "@tanstack/react-query";
+import { createContext, useContext } from "react";
+import { api, ApiError, failed, read } from "../api/client";
+import type { operations } from "../api/schema";
+import { rendererPagePath } from "./data";
+import type { FilterSearch } from "./filters";
+import type { PageViewer } from "./viewer";
+
+// The page's data in one read (docs/specs/2026-12-02-page-query-planner.md,
+// D1 and D4): `POST /api/v1/pages/{path}/read` plans the page's queries on
+// the server, runs the top of the page first and streams each block's part
+// as its query lands. Every block of the open page takes its first data from
+// its parts instead of its own `/api/v1/query` calls.
+
+/** A part's answer: exactly what the block's own query would answer. */
+export type QueryAnswer =
+  operations["query"]["responses"][200]["content"]["application/json"];
+
+/** One NDJSON line of a read, parsed. */
+export type PageReadLine =
+  | { kind: "answer"; block: string; part: string; answer: QueryAnswer }
+  | { kind: "refused"; block: string; part: string; error: ApiError }
+  /** The read stopped: every part still pending fails with this refusal. */
+  | { kind: "stop"; error: ApiError }
+  | { kind: "done"; queries: number };
+
+type Landed =
+  | { status: "answer"; answer: QueryAnswer }
+  | { status: "error"; error: ApiError };
+
+/** What a read has answered so far, kept as the read query's data. */
+export type PageReadSnapshot = {
+  /** Each fetch of a read is a new generation; a block's own cache is keyed by it. */
+  generation: number;
+  phase: "reading" | "done" | "stopped";
+  /** The parts landed so far, by `partKey`. */
+  parts: ReadonlyMap<string, Landed>;
+  /** Why the read stopped, when it did. */
+  stop: ApiError | null;
+  /** The queries the read ran, from its done line. */
+  queries: number | null;
+};
+
+export const partKey = (block: string, part: string) => `${block} ${part}`;
+
+/**
+ * Splits text that arrives in chunks into whole lines: a line split across
+ * chunks is held until its end arrives. Blank lines are dropped.
+ */
+export function lineSplitter() {
+  let rest = "";
+  return {
+    push(chunk: string): string[] {
+      const lines = (rest + chunk).split("\n");
+      rest = lines.pop() ?? "";
+      return lines.filter((line) => line.trim() !== "");
+    },
+    /** The last line, when the text did not end with a newline. */
+    end(): string[] {
+      const last = rest;
+      rest = "";
+      return last.trim() === "" ? [] : [last];
+    },
+  };
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** The fields every query answer carries that a block reads. */
+function isQueryAnswer(value: unknown): value is QueryAnswer {
+  if (!isRecord(value) || !isRecord(value.result)) return false;
+  const { result, columns } = value;
+  return (
+    Array.isArray(result.fields) &&
+    Array.isArray(result.records) &&
+    Array.isArray(columns) &&
+    typeof value.result_id === "string"
+  );
+}
+
+/** A line's refusal as the ApiError a block's own query would have thrown. */
+function refusalOf(value: unknown): ApiError | undefined {
+  if (
+    !isRecord(value) ||
+    typeof value.status !== "number" ||
+    typeof value.code !== "string" ||
+    typeof value.message !== "string"
+  )
+    return undefined;
+  return failed(value.status, value);
+}
+
+const unreadable = () =>
+  new ApiError(
+    0,
+    "page_read.unreadable",
+    "The page's data arrived in a form this page cannot read. Reload the page.",
+  );
+
+/** One line of the read's body, or a failure that names it unreadable. */
+export function parseLine(text: string): PageReadLine {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch (error) {
+    throw new ApiError(0, "page_read.unreadable", unreadable().message, {
+      cause: error,
+    });
+  }
+  if (!isRecord(value)) throw unreadable();
+  if (value.done === true && typeof value.queries === "number")
+    return { kind: "done", queries: value.queries };
+  const error = value.error === undefined ? undefined : refusalOf(value.error);
+  if (typeof value.block === "string" && typeof value.part === "string") {
+    const { block, part } = value;
+    if (isQueryAnswer(value.answer))
+      return { kind: "answer", block, part, answer: value.answer };
+    if (error !== undefined) return { kind: "refused", block, part, error };
+  } else if (error !== undefined) return { kind: "stop", error };
+  throw unreadable();
+}
+
+/** The snapshot after one more line. */
+export function applyLine(
+  snapshot: PageReadSnapshot,
+  line: PageReadLine,
+): PageReadSnapshot {
+  switch (line.kind) {
+    case "answer":
+    case "refused": {
+      const parts = new Map(snapshot.parts);
+      parts.set(
+        partKey(line.block, line.part),
+        line.kind === "answer"
+          ? { status: "answer", answer: line.answer }
+          : { status: "error", error: line.error },
+      );
+      return { ...snapshot, parts };
+    }
+    case "stop":
+      return { ...snapshot, phase: "stopped", stop: line.error };
+    case "done":
+      return { ...snapshot, phase: "done", queries: line.queries };
+  }
+}
+
+let generations = 0;
+
+/** A read that has not answered anything yet. */
+export const startSnapshot = (): PageReadSnapshot => ({
+  generation: ++generations,
+  phase: "reading",
+  parts: new Map(),
+  stop: null,
+  queries: null,
+});
+
+/** How long a finished read stays fresh, as every other query in the app. */
+const FRESH_MS = 30_000;
+
+export type PageReadKey = readonly [
+  "pages",
+  "read",
+  string,
+  FilterSearch,
+  string | null,
+  PageViewer | null,
+];
+
+const readKey = (
+  path: string,
+  filters: FilterSearch,
+  parameter: string | null,
+  viewer: PageViewer | null,
+): PageReadKey => ["pages", "read", path, filters, parameter, viewer];
+
+/**
+ * The open page's one read, keyed by its path, its own filters, its entity
+ * and who reads it (null when the account could not be read): a change of
+ * any starts a new read, and the last read's query loses its observers,
+ * which aborts it. A read cut short before its last line is stale at once,
+ * so a return to the page reads again.
+ */
+export const pageReadQuery = (
+  path: string,
+  filters: FilterSearch,
+  parameter: string | null,
+  viewer: PageViewer | null,
+  caller: "interactive" | "renderer" = "interactive",
+) =>
+  queryOptions({
+    queryKey: readKey(path, filters, parameter, viewer),
+    retry: false,
+    // The snapshot holds Maps; nothing in it is worth comparing deeply.
+    structuralSharing: false,
+    queryFn: async ({ client, signal, queryKey }) => {
+      let snapshot = startSnapshot();
+      client.setQueryData(queryKey, snapshot);
+      const body = await read(
+        api.POST("/api/v1/pages/{path}/read", {
+          params: { path: { path } },
+          // The export credential checks the same literal separators as the router.
+          ...(caller === "renderer" && {
+            pathSerializer: (template: string) =>
+              template.replace("{path}", rendererPagePath(path)),
+          }),
+          body: {
+            ...(Object.keys(filters).length > 0 && { filters: { ...filters } }),
+            ...(parameter !== null && { parameter }),
+          },
+          parseAs: "stream",
+          signal,
+        }),
+      );
+      if (body === null) throw unreadable();
+      await readLines(body, signal, (line) => {
+        // A cancelled read writes nothing more: a newer fetch of the same
+        // key may already hold the cache, and this line would overwrite it.
+        signal.throwIfAborted();
+        snapshot = applyLine(snapshot, line);
+        client.setQueryData(queryKey, snapshot);
+      });
+      if (snapshot.phase === "reading")
+        throw new ApiError(
+          0,
+          "page_read.incomplete",
+          "The page's data stopped arriving before it was complete. Try again.",
+        );
+      return snapshot;
+    },
+    staleTime: (query) => readStaleTime(query.state.data),
+  });
+
+const readStaleTime = (snapshot: PageReadSnapshot | undefined) =>
+  snapshot?.phase === "reading" ? 0 : FRESH_MS;
+
+/**
+ * Reads the page again when its read failed or went stale and nothing is
+ * reading it now. Present keeps the live page's read, whose observer is
+ * already open, so opening Present would otherwise show it as it is.
+ */
+export function refreshRead(client: QueryClient, key: PageReadKey) {
+  const query = client
+    .getQueryCache()
+    .find<PageReadSnapshot>({ queryKey: key, exact: true });
+  if (query === undefined || query.state.fetchStatus !== "idle") return;
+  if (
+    query.state.status === "error" ||
+    query.isStaleByTime(readStaleTime(query.state.data))
+  )
+    void client.invalidateQueries({ queryKey: key, exact: true });
+}
+
+/** Reads an NDJSON body line by line, handing each parsed line on as it arrives. */
+export async function readLines(
+  body: ReadableStream<Uint8Array>,
+  signal: AbortSignal,
+  onLine: (line: PageReadLine) => void,
+) {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  const lines = lineSplitter();
+  const hand = async (texts: readonly string[]) => {
+    for (const text of texts) {
+      let line: PageReadLine;
+      try {
+        line = parseLine(text);
+      } catch (error) {
+        // Nothing after a line this page cannot read is read: the body stops.
+        await reader.cancel();
+        throw error;
+      }
+      onLine(line);
+    }
+  };
+  for (;;) {
+    let chunk: ReadableStreamReadResult<Uint8Array>;
+    try {
+      chunk = await reader.read();
+    } catch (error) {
+      signal.throwIfAborted();
+      throw new ApiError(
+        0,
+        "unreachable",
+        "The connection broke while the page's data was arriving. Check your connection, then try again.",
+        { cause: error },
+      );
+    }
+    if (chunk.done) break;
+    await hand(lines.push(decoder.decode(chunk.value, { stream: true })));
+  }
+  await hand([...lines.push(decoder.decode()), ...lines.end()]);
+}
+
+/** Which fetch of which read a block's data comes from. */
+export type ReadRef = { key: PageReadKey; generation: number };
+
+/** One block's place in the open page's read. */
+export type BlockRead = { read: ReadRef; block: string };
+
+/** A block's parts: the block, and the prefix its parts share, such as `tile:0`. */
+export type PartSource = BlockRead & { name: string };
+
+/** The read the open page's blocks take their data from: the page's, Present's or the preview's. */
+export const PageReadContext = createContext<
+  ReturnType<typeof pageReadQuery> | undefined
+>(undefined);
+/** The id of the block being drawn, `<section>.<block>`, as the read names it. */
+export const BlockIdContext = createContext<string | undefined>(undefined);
+
+/**
+ * Where this block's data comes from: undefined where there is no page read
+ * (a block outside a page), so the block reads on its own; null while the read has not started; otherwise the read's current
+ * generation and this block's id. Re-renders only when the generation does.
+ */
+export function useBlockRead(): BlockRead | null | undefined {
+  const options = useContext(PageReadContext);
+  const block = useContext(BlockIdContext);
+  const generation = useQuery({
+    ...(options ?? NO_READ),
+    // This observer only listens: the page's own observer starts the read.
+    enabled: false,
+    select: (snapshot) => snapshot.generation,
+  }).data;
+  if (options === undefined || block === undefined) return undefined;
+  if (generation === undefined) return null;
+  return { read: { key: options.queryKey, generation }, block };
+}
+const NO_READ = pageReadQuery("", {}, null, null);
+
+/** The source for one of the block's parts. */
+export const partSource = (
+  read: BlockRead | undefined,
+  name: string,
+): PartSource | undefined =>
+  read === undefined ? undefined : { ...read, name };
+
+type Outcome =
+  | { answer: QueryAnswer }
+  | { error: Error }
+  /** A later fetch of the read replaced this one. */
+  | { superseded: true }
+  | undefined;
+
+/**
+ * A part's outcome in the read's current state, or undefined while it may
+ * still land.
+ */
+export function partOutcome(
+  state: QueryState<PageReadSnapshot> | undefined,
+  generation: number,
+  block: string,
+  part: string,
+): Outcome {
+  const snapshot = state?.data;
+  if (snapshot === undefined || snapshot.generation < generation)
+    return undefined;
+  if (snapshot.generation > generation) return { superseded: true };
+  const landed = snapshot.parts.get(partKey(block, part));
+  if (landed?.status === "answer") return { answer: landed.answer };
+  if (landed?.status === "error") return { error: landed.error };
+  // A guide block whose figure list the catalog refused has no figures
+  // planned at all: each figure fails with the block's own refusal.
+  const whole = snapshot.parts.get(partKey(block, partNames.figures));
+  if (whole?.status === "error") return { error: whole.error };
+  if (snapshot.phase === "stopped" && snapshot.stop !== null)
+    return { error: snapshot.stop };
+  if (snapshot.phase === "done")
+    return {
+      error: new Error(
+        `The page read has no part ${part} for block ${block}: the plan and the block disagree.`,
+      ),
+    };
+  if (state?.status === "error" && state.fetchStatus === "idle")
+    return { error: state.error ?? unreadable() };
+  // A read cancelled mid-stream is put back to its last snapshot, still
+  // reading but no longer fetching: nothing more lands in it.
+  if (state?.fetchStatus === "idle") return { superseded: true };
+  return undefined;
+}
+
+/**
+ * The answer of one of a block's parts, once it lands. It fails with the
+ * part's refusal, the read's stop or the read's own failure, as the block's
+ * own query would have failed.
+ */
+export function pagePart(
+  client: QueryClient,
+  source: BlockRead,
+  part: string,
+  signal: AbortSignal,
+): Promise<QueryAnswer> {
+  const cache = client.getQueryCache();
+  // Looked up once: each line notifies every listener, and a scan of the
+  // whole cache per line, part and observer grows with all three.
+  const query = cache.find<PageReadSnapshot>({
+    queryKey: source.read.key,
+    exact: true,
+  });
+  return new Promise((resolve, reject) => {
+    if (query === undefined) {
+      reject(
+        new Error(
+          `The page read for block ${source.block} is not in the cache, so its part ${part} can never land.`,
+        ),
+      );
+      return;
+    }
+    const settle = (state: QueryState<PageReadSnapshot>) => {
+      const outcome = partOutcome(
+        state,
+        source.read.generation,
+        source.block,
+        part,
+      );
+      if (outcome === undefined) return;
+      stop();
+      if ("answer" in outcome) resolve(outcome.answer);
+      else if ("error" in outcome) {
+        if (import.meta.env.DEV && !(outcome.error instanceof ApiError))
+          console.error(outcome.error.message);
+        reject(outcome.error);
+      } else
+        reject(
+          new DOMException("A newer page read replaced this one", "AbortError"),
+        );
+    };
+    const unsubscribe = cache.subscribe((event) => {
+      if (event.query !== query) return;
+      if (event.type === "updated") settle(query.state);
+      else if (event.type === "removed") {
+        stop();
+        reject(new DOMException("The page read was dropped", "AbortError"));
+      }
+    });
+    const abort = () => {
+      stop();
+      reject(
+        signal.reason instanceof Error
+          ? signal.reason
+          : new DOMException("The block's read was left", "AbortError"),
+      );
+    };
+    function stop() {
+      unsubscribe();
+      signal.removeEventListener("abort", abort);
+    }
+    if (signal.aborted) abort();
+    else {
+      signal.addEventListener("abort", abort, { once: true });
+      settle(query.state);
+    }
+  });
+}
+
+/**
+ * A block's part query run from inside another block's query, such as a
+ * built-in block a script draws: when the outer query is cancelled, so is
+ * this one, so its part stops waiting and nothing is left fetching. Outside
+ * a page read it is a plain `client.query`; a query no read keys may be
+ * shared, and is never cancelled from here.
+ */
+export async function queryPart<
+  TQueryFnData,
+  TError,
+  TData,
+  TQueryData,
+  TQueryKey extends QueryKey,
+>(
+  client: QueryClient,
+  options: QueryExecuteOptions<
+    TQueryFnData,
+    TError,
+    TData,
+    TQueryData,
+    TQueryKey
+  >,
+  read: BlockRead | undefined,
+  signal: AbortSignal,
+): Promise<TData> {
+  signal.throwIfAborted();
+  if (read === undefined) return client.query(options);
+  const cancel = () => {
+    void client.cancelQueries({ queryKey: options.queryKey, exact: true });
+  };
+  signal.addEventListener("abort", cancel, { once: true });
+  try {
+    return await client.query(options);
+  } finally {
+    signal.removeEventListener("abort", cancel);
+  }
+}
+
+/**
+ * What a block's query adds for a part read: its key names the read and its
+ * generation last, it never goes stale on its own (the read decides when to
+ * read again), and while a newer generation lands it keeps the last one's
+ * data rather than flashing back to loading.
+ */
+export function readKeyed<Key extends readonly unknown[]>(
+  key: Key,
+  source: PartSource | undefined,
+) {
+  if (source === undefined) return { queryKey: key };
+  const place = [...key, "read", source.read.key, source.block, source.name];
+  return {
+    queryKey: [...place, source.read.generation] as const,
+    staleTime: Number.POSITIVE_INFINITY,
+    placeholderData: <T>(
+      previous: T | undefined,
+      previousQuery: { queryKey: readonly unknown[] } | undefined,
+    ) =>
+      previousQuery !== undefined &&
+      JSON.stringify(previousQuery.queryKey.slice(0, -1)) ===
+        JSON.stringify(place)
+        ? previous
+        : undefined,
+  };
+}

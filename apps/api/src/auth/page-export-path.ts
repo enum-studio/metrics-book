@@ -20,7 +20,10 @@ export function exportReadPath(
     /[\x00-\x1f\x7f]/u.test(path)
   )
     return false;
-  if (method === "POST") return path === "/api/v1/query";
+  // A block's own query, and the export's own page read: its page matched
+  // literally, as the page's GET is (docs/specs/2026-12-02-page-query-planner.md, D5).
+  if (method === "POST")
+    return path === "/api/v1/query" || path === `/api/v1/pages/${page}/read`;
   if (method !== "GET") return false;
   if (path === `/api/v1/pages/${page}`) return true;
   // `path` arrives percent-decoded once (page-export-render.ts), so the

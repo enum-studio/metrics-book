@@ -52,7 +52,12 @@ The browser asks for a page's data once: `POST /api/v1/pages/{path}/read`
 with the page's filters (period, comparison, dimension filters, entity
 parameter). The api plans the page's queries, runs them, and streams each
 block's answer as it lands. Blocks render from that stream instead of
-calling `/api/v1/query`.
+calling `/api/v1/query`, with three exceptions the read leaves to the
+block's own query: a trend's tabs past the first, since the chosen tab
+lives only in the browser; a guide block a script draws (`draw:`), whose
+script gets no figure values; and a table whose rows carry a record key
+that changes the table's query. The planner and the browser decide all
+three with the same rules in `packages/charts/src/page-queries.ts`.
 
 The api reads the page definition from the page catalog it already serves.
 A block's data is described by what it shows (metrics, grain, dimensions,
@@ -196,8 +201,23 @@ storage-layout change.
    the byte cap on the stream, `mb pages plan`
    (`apps/cli/src/metrics_book/commands/pages.py`) and the threat model
    entry. The security review remains.
-3. The web blocks read from the stream.
+3. The web blocks read from the stream. Built: the page holds one read
+   (`apps/web/src/pages/page-read.ts`), keyed by its path, filters, entity
+   and viewer, and each block waits for its own parts. Part names come from
+   `partNames` in `packages/charts/src/page-queries.ts`, shared with the
+   planner. The read plans only what the first render reads (D1's three
+   exceptions).
 4. Exports and previews read through it; goals streams.
+   Step 4a is built: Present and the page preview root hold the page's one
+   read, each block by its place in the page's file
+   (`apps/web/src/pages/preview-page.tsx`), and the preview counts the page
+   settled only once the read's last line or stop line has arrived. The
+   export renderer's credential reaches its own page's read
+   (`exportReadPath`), which keeps the export's datasets, filters and pinned
+   periods (`apps/api/src/services/page-read-export.ts`), and the jobs
+   renderer admits the same read after checking its plan's datasets. The
+   Markdown export and MCP `get_page` still run each block's own queries;
+   moving them onto the read is a later step. Step 4b, goals, remains.
 
 ## When this stops being right
 

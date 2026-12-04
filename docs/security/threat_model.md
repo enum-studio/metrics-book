@@ -3027,7 +3027,9 @@ the route in `apps/api/src/rest/pages.ts`.
   structured `input` filters, never as AQL text, the same input a block's own
   `POST /query` sends. The AQL is built by the builders the browser uses
   (`packages/charts/src/page-queries.ts`) from the page's blocks and the
-  catalog's dates.
+  catalog's dates. The planner may leave a table out using the reader's own
+  `record_types` from `getPage`, and never adds an ask from them; the
+  browser then reads that table through `POST /api/v1/query`.
 - **Row-ruled datasets keep plain selects.** On a dataset with row rules,
   asks merge only when they share one date range, and the merged query is a
   plain filtered select with no filtered measures, which the row-plan proof
@@ -3066,6 +3068,13 @@ the route in `apps/api/src/rest/pages.ts`.
   (`ANONYMOUS_ANSWER_BYTES`), its last line included. When the next line
   would pass it, the read stops the remaining queries and ends with one
   `demo_result_too_large` line and no done line.
+- **An export renderer reads its own page only.** The page export bearer
+  reaches this route for its own page alone, with its own filters and entity,
+  and its queries keep the bounds of its block queries: its datasets, its
+  filters and its pinned periods ("Page PDF and PowerPoint export render
+  credentials"). A query outside them is refused for its parts before it runs.
+  The body is checked only under a JSON Content-Type, the one the route
+  reads; any other is refused, since the route would read it as no filters.
 - **Accepted: the plan shows the page's queries.** `"plan": true` and
   `mb pages plan` show each planned query's dataset, priority, the blocks it
   serves and its AQL. That is the page's datasets, metrics, date fields and
@@ -3079,7 +3088,10 @@ the route in `apps/api/src/rest/pages.ts`.
   reader that a dataset has a rule, the same for every reader, and nothing of
   what it keeps: the plan holds no row values and no attribute values. Which
   datasets carry row rules is set in the project's dataset catalog in git, a
-  definition rather than a secret, so it is accepted. It
+  definition rather than a secret, so it is accepted. A plan leaves out a
+  table whose record key changes its query, decided from the reader's own
+  `record_types`, which shows only what that reader's `getPage` already
+  shows. It
   would stop being acceptable if a page could hold a query its readers may
   not otherwise see, or if the plan carried a row rule's values.
 
@@ -5370,7 +5382,12 @@ The API issues no read/preview/send grant without a current deployment-
 verification record for the exact deployed SHA and checked digests. The trusted
 API verifier alone writes this authorization evidence at startup and every
 60 seconds through an API-only operation and audit; it expires within 300
-seconds. A failed refresh invalidates evidence and unconsumed grants. Its
+seconds. A failed refresh invalidates evidence and unconsumed grants. A
+refresh that proved the review waits at most two seconds for the sync lock or a
+review read before it counts as failed, so one sync statement cannot revoke a
+healthy deployment. A recorded invalidation lets the next refresh restore
+evidence; only an invalidation that cannot be recorded stops sync admission
+until the API restarts. Its
 repository-scoped read token, supplied only to API, needs GitHub
 `Administration: read` for branch protection and contents/pull-request reads.
 Jobs cannot write evidence, and read-only `mb verify` cannot refresh it.
@@ -7803,6 +7820,12 @@ taken from the project's own definitions: the metrics they show through
 every metric tagged `tier:north_star` and `importance:critical`. The
 explanation reads the tree through the catalog service, so the token's catalog
 scope, and with it the stored PNG's download check, covers those datasets.
+The page's own read, `POST /api/v1/pages/<that page>/read`, is admitted with
+its path matched literally and a body of only filters and an entity. Its
+lines do not name their datasets, so the runner first asks the same body
+for its plan, which runs no query, and aborts the read with
+`preview_dataset_undeclared` unless every planned dataset is declared; the
+read's answers then add their result IDs to that render's.
 Report hosts, assets and report reads are refused in page mode. Shell,
 preferences, administration and traversal stay blocked. Queries still require declared
 datasets; result IDs must come from that render. Account, network, identities
@@ -8446,6 +8469,42 @@ exports enforce that rule scope at the API. The existing dead proxy, disabled
 DNS, fixed asset pins, no redirects, and uid 1002 child with a deadline and bounded
 output remain in place. Native browser compromise retains the documented jobs-network risk;
 this change does not claim a new network sandbox.
+
+The bearer's allowlist (`exportReadPath`) gains one POST, its own page read
+(`POST /api/v1/pages/<the export's page>/read`, spec
+`docs/specs/2026-12-02-page-query-planner.md`, D5), so an export draws from
+one planned, merged read as the live page does. The path is matched
+literally, as the page's GET is: another page, another method, a suffix and
+an encoded or traversal spelling are refused before any service runs. The
+body must hold exactly the export's filters and at most its own entity, so
+the read cannot ask for other filter values. The read runs as the export's
+principal and keeps a block query's bounds (`exportScoped` in
+`apps/api/src/services/page-read-export.ts`): it plans only the blocks the
+export's format draws, at its pinned reference date; a planned query on a
+dataset outside the grant, or one without the export's dimension and entity
+filters, is refused for its parts and never runs; every other query gets the
+export's pinned periods as conditions, as `POST /api/v1/query` adds them.
+Each query is then decided, audited, masked and stored with the export's id
+like any query. `POST /api/v1/query` stays on the allowlist: the plan leaves
+some blocks to their own queries (trend tabs past the first, a table keyed
+to records) and interactions still use it. This stops being right if the
+read gained a body field that could reach data the export's own blocks
+cannot.
+
+The credential checks the body only when its Content-Type matches the
+route's JSON validator exactly (`application/json`, or a `+json` type, with
+parameters). The route reads a body under any other type as empty, which
+is the page's default filters, so the credential refuses it rather than
+judge a body the route will not read. Accepted: the bearer may send `"plan": true`. That
+answer runs no query and shows the export page's planned queries, each with
+its dataset, the blocks it serves and its AQL, only for queries inside the
+export's bounds; a query outside them is listed as refused, without its AQL.
+It is the same page the export already renders, with the same filters, so it
+shows nothing the bearer's block queries do not already send. Accepted: each
+render writes two page-view audit rows, one for the runner's plan check and
+one for the read. Both are decided by Cerbos as the requester, so the audit
+shows two views of the page for one export. This stops being right if the
+audit is used to count page views.
 
 ### Guarded delivery of declared actions
 

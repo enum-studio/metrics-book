@@ -415,6 +415,8 @@ it("refuses impersonation, other clients, service accounts and demo visitors, an
       alert_rules: [],
       reference_date: "2026-12-01",
       conditions: [],
+      format: "pdf",
+      filters: [],
     },
   };
   for (const principal of [

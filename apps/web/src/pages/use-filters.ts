@@ -125,7 +125,13 @@ export function useSharedFilters({
   shell: Shell | undefined;
   page: Page | undefined;
   sharing: boolean;
-}): { search: FilterSearch; filtered: boolean; clear: () => void } {
+}): {
+  search: FilterSearch;
+  filtered: boolean;
+  clear: () => void;
+  /** The search will not change on its own: a shared value it gains on arrival is in it. */
+  settled: boolean;
+} {
   // The address as the page's own route match holds it, not the router's
   // location. The location moves to the next page before the match does, so
   // for a moment `path` would still be this page while the location's search
@@ -194,6 +200,7 @@ export function useSharedFilters({
   const search = fill ?? address;
   return {
     search,
+    settled: !sharing || settled,
     filtered: declared !== undefined && filtersSet(search, declared),
     clear: () => {
       if (declared === undefined) return;

@@ -37,8 +37,9 @@ DOCKER_DESELECTED = "MB_TEST_DOCKER_DESELECTED"
 # The shared Postgres and Cerbos fixtures belong to this checkout's suites, which
 # import testkit through pyproject's pythonpath. Nested runs copy this file into a
 # folder outside the checkout, where neither exists.
+# testkit.summary ends each run with its files and tests, as Vitest does.
 pytest_plugins = ("metrics_book.checks.pytest_term",) + (
-    ("testkit.fixtures",)
+    ("testkit.fixtures", "testkit.summary")
     if (Path(__file__).parent / "stack/testkit/src/testkit").is_dir()
     else ()
 )

@@ -58,6 +58,48 @@ export function figureRanges(
   return guideRanges(today);
 }
 
+/** A period of a metric's part in a page read. */
+export type PartPeriod = "current" | "comparison" | "spark" | "previous_spark";
+
+/**
+ * The names a page read gives a block's parts. The planner names its asks
+ * with these and the browser asks for its parts with them, so the two sides
+ * cannot drift apart. A metric's part is its prefix and a period:
+ * `tile:0:current`, `figure:shop.orders:comparison`.
+ */
+export const partNames = {
+  tile: (index: number) => `tile:${String(index)}`,
+  trend: (index: number) => `trend:${String(index)}`,
+  figure: (ref: { dataset: string; metric: string }) =>
+    `figure:${ref.dataset}.${ref.metric}`,
+  notice: "notice",
+  table: "table",
+  statement: "statement",
+  /**
+   * A guide block's own refusal, when the catalog refuses the list its
+   * figures come from: every figure of that block fails with it.
+   */
+  figures: "figures",
+  /** One period of a metric's part. */
+  period: (prefix: string, period: PartPeriod) => `${prefix}:${period}`,
+} as const;
+
+/** A block a project's script draws (`draw:`) instead of the built-in drawing. */
+export const drawnByScript = (inputs: Readonly<Record<string, unknown>>) =>
+  inputs.draw !== undefined;
+
+/**
+ * Whether the page read answers a trend's metric at `index`. The trend shows
+ * its first metric when the page opens, and its chosen metric lives only in
+ * the browser, so the read plans that tab alone; any other tab reads on its
+ * own once opened. A script gets every metric's series, so a drawn trend has
+ * every tab planned.
+ */
+export const trendTabPlanned = (
+  inputs: Readonly<Record<string, unknown>>,
+  index: number,
+) => index === 0 || drawnByScript(inputs);
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 const inputsOf = (value: unknown): Record<string, unknown> =>
@@ -274,4 +316,38 @@ export function tableQuery(
     limit: options.anonymous ? ANONYMOUS_TABLE_ROWS + 1 : 50_000,
     page_size: 1000,
   };
+}
+
+/**
+ * The record key a table's rows carry for a reader: the key of the page's
+ * record type for the rows' entity, for a signed-in reader only.
+ */
+export const tableRecordKey = (
+  inputs: Readonly<Record<string, unknown>>,
+  recordTypes:
+    | readonly { entity?: string | undefined; key?: string | undefined }[]
+    | undefined,
+  anonymous: boolean,
+): string | undefined =>
+  anonymous
+    ? undefined
+    : recordTypes?.find((type) => type.entity === inputs.rows)?.key;
+
+/**
+ * Whether the page read answers a table's first page. The read plans the
+ * table without a record key, so a record key that changes the query leaves
+ * the table to read its own, and the read plans nothing for it.
+ */
+export function readPlansTable(
+  inputs: Readonly<Record<string, unknown>>,
+  schema: TableSchema,
+  options: Parameters<typeof tableQuery>[2],
+): boolean {
+  if (options.recordKey === undefined) return true;
+  const keyed = tableQuery(inputs, schema, options);
+  const plain = tableQuery(inputs, schema, {
+    ...options,
+    recordKey: undefined,
+  });
+  return keyed?.aql === plain?.aql;
 }

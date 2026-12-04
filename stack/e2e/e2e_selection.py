@@ -56,12 +56,12 @@ MAIN_GROUPS = {
 # Reverse ETL sync cases that run on a second enabled stack of their warehouse,
 # for the same deadline; the rest stay on reverse_etl_sync. Within a stack the
 # tests run in source order, and a moved test publishes the generation it
-# replays. The crash proof moves on DuckDB only: on Postgres a sample chain
-# took 681 s on the test VM (3 December 2026), so a stack of its own would pay
-# one more chain than the shared stack and still not fit.
+# replays. On Postgres the crash proof shared the sync stack until 4 December
+# 2026, when that stack ran past 1800 s with it.
 REVERSE_ETL_SYNC_GROUPS = {
     "reverse_etl_replay": (
         ("test_crash_preserves_renderer_publish_and_replay", "duckdb"),
+        ("test_crash_preserves_renderer_publish_and_replay", "postgres"),
     ),
 }
 
@@ -146,6 +146,8 @@ GROUP_SECONDS = {
     # Measured like the sync groups: 1173 s, stopping where the crash proof
     # fails on main too, before its two later chains and prune.
     "reverse_etl_replay_duckdb": 1173,
+    # Planned: the crash proof's own stack, before a VM measurement.
+    "reverse_etl_replay_postgres": 1744,
     # On a Linux test VM: the four cases captured both engines on one publication in
     # 1,503 s at dd7801540, including setup and teardown. Split, each alone on
     # the test VM on 4 December 2026, both engines: the numbers at fd3553bda in
@@ -194,6 +196,7 @@ GROUP_STACKS: dict[str, tuple[str, tuple[str, ...]] | None] = {
     "main_policy_duckdb": (PROJECT_COMPOSE, MONITORING),
     "main_conventions_duckdb": (PROJECT_COMPOSE, MONITORING),
     "reverse_etl_replay_duckdb": (PROJECT_COMPOSE, MONITORING),
+    "reverse_etl_replay_postgres": (PROJECT_COMPOSE, MONITORING),
     "anfra_upgrade_duckdb": (PROJECT_COMPOSE, MONITORING),
     "anfra_upgrade_grouped_duckdb": (PROJECT_COMPOSE, MONITORING),
     "ops_duckdb": (PROJECT_COMPOSE, MONITORING),
