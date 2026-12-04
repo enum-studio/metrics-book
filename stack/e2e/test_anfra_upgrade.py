@@ -68,21 +68,55 @@ QUERIES = """
 import { readFileSync } from "node:fs";
 import { parseQueryResult } from "/app/apps/api/dist/semantic/parse.js";
 const {endpoint, queries, timeoutMs} = JSON.parse(readFileSync(0, "utf8"));
-await dispatch(queries, async (body, request) => {
-  const response = await request(`http://${endpoint}:7878/api/core.query`, {
-    method: 'POST', headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({...body, lang: 'aql', page_size: 10000}),
-  });
-  const raw = await response.json();
-  const answer = response.ok ? parseQueryResult(raw, "core.query") : raw;
-  if (!response.ok || answer.has_more) throw new Error("Invalid numeric snapshot");
-  return {
-    fields: answer.result.fields,
-    columns: answer.columns,
-    records: answer.result.records.sort((a, b) =>
-      JSON.stringify(a).localeCompare(JSON.stringify(b))),
-  };
-}, timeoutMs);
+// No numeric query is a pinned refusal, so a dropped connection, a 429, 502,
+// 503 or 504, or a 500 (anfra's sidecar resets under load,
+// docs/decisions/anfra.md) is asked again, three times in all. A retried
+// answer is still compared with the pin. A 4xx, an unreadable or a truncated
+// answer fails at once, and every failure says which it was.
+async function numbers(body, request) {
+  for (let attempt = 0; ; attempt++) {
+    let response;
+    try {
+      response = await request(`http://${endpoint}:7878/api/core.query`, {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({...body, lang: 'aql', page_size: 10000}),
+      });
+    } catch (error) {
+      if (["TimeoutError", "AbortError"].includes(error?.name)) throw error;
+      if (attempt === 2)
+        throw new Error(`Numeric snapshot transport failure: ${error}`);
+      await new Promise(resolve => setTimeout(resolve, 250));
+      continue;
+    }
+    const text = await response.text();
+    if (response.ok) {
+      let answer;
+      try {
+        answer = parseQueryResult(JSON.parse(text), "core.query");
+      } catch (error) {
+        throw new Error(`Unreadable numeric snapshot: ${response.status} ${error}`);
+      }
+      if (answer.has_more) throw new Error("Truncated numeric snapshot");
+      return {
+        fields: answer.result.fields,
+        columns: answer.columns,
+        records: answer.result.records.sort((a, b) =>
+          JSON.stringify(a).localeCompare(JSON.stringify(b))),
+      };
+    }
+    if (![429, 500, 502, 503, 504].includes(response.status) || attempt === 2) {
+      let code = null;
+      try {
+        const raw = JSON.parse(text);
+        const detail = raw?.error && typeof raw.error === "object" ? raw.error : raw;
+        if (typeof detail?.code === "string") code = detail.code.slice(0, 64);
+      } catch {}
+      throw new Error(`Numeric snapshot refused: ${response.status} ${code}`);
+    }
+    await new Promise(resolve => setTimeout(resolve, 250));
+  }
+}
+await dispatch(queries, numbers, timeoutMs);
 """
 
 
