@@ -44,6 +44,8 @@ from metrics_book.dev.test_resources import owned_arguments, resource_labels
 from metrics_book.page_catalog import page_catalog_json
 from metrics_book.project import Project
 
+PHASE_8 = Path(__file__).parent / "fixtures/phase_8_volume"
+
 # Every new app table needs an explicit backup decision here. report_preview
 # is classified ahead of Phase 8 so rendered restricted results never persist.
 BACKUP_IN = frozenset(
@@ -168,14 +170,17 @@ def test_existing_phase_8_volume_migrates_and_serves(subprocess: ModuleType) -> 
         )
     )
     baseline = temporary / "before_access"
-    baseline.mkdir()
-    archive = subprocess.run(
-        ["git", "archive", "16561220", "stack/postgres/init", "apps/api/drizzle"],
-        cwd=REPOSITORY,
-        capture_output=True,
-        check=True,
-    ).stdout
-    subprocess.run(["tar", "-xf", "-", "-C", str(baseline)], input=archive, check=True)
+    # A Phase 8 volume, before access ownership: that version's init script and
+    # migration journal. Its migrations are the first ones of today's, unchanged.
+    init = baseline / "stack/postgres/init"
+    init.mkdir(parents=True)
+    shutil.copy2(PHASE_8 / "01_roles_and_databases.sh", init)
+    drizzle = baseline / "apps/api/drizzle"
+    (drizzle / "meta").mkdir(parents=True)
+    journal = PHASE_8 / "_journal.json"
+    shutil.copy2(journal, drizzle / "meta/_journal.json")
+    for entry in json.loads(journal.read_text())["entries"]:
+        shutil.copy2(REPOSITORY / f"apps/api/drizzle/{entry['tag']}.sql", drizzle)
     current = yaml.safe_load((REPOSITORY / "stack/compose.yml").read_text())[
         "services"
     ]["postgres"]
