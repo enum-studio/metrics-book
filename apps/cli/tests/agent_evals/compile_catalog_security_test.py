@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import runpy
 import subprocess
 import sys
@@ -17,9 +18,11 @@ from cli_support import resource_prefix
 
 from metrics_book.agent_evals import docker, grading
 from metrics_book.agent_evals.process import run_command
+from metrics_book.checks.policy_tags import declared_tags
 from metrics_book.checks.tools import CONFIG
 from metrics_book.dbt_rules.harness import dev_harness
 from metrics_book.dbt_rules.lint import main as lint
+from metrics_book.project.policy_tags import dbt_columns, meta_tags
 
 MART = "fct_inventory_base__stock_receipts"
 COUNT = f"select count(*) from marts.{MART}"
@@ -148,7 +151,7 @@ def test_compile_routes_see_shapes_and_no_rows(eval_image: str) -> None:
     contracts = {
         path.stem
         for path in (CORE / "templates/ecommerce/transform/models").glob(
-            "*/staging/*.sql"
+            "base_packages/*/staging/*.sql"
         )
     }
     assert "stg_conversion_rates_base__rates" in contracts
@@ -228,8 +231,35 @@ def test_sealed_compile_keeps_the_memory_limit(tmp_path: Path) -> None:
     assert "'1.5 GiB' as memory_limit" in compiled, compiled
 
 
-def test_grader_sql_carries_no_mart_row_count(tmp_path: Path, eval_image: str) -> None:
+UNTAGGED = re.compile(r"(meta: \{ )?policy_tags: \[pii\]( \})?")
+
+
+def tagged(tree: Path) -> bool:
+    """Whether the policy_tags check compiles the project to trace its tags:
+    the condition guarded_lineage tests before it compiles."""
+    names = set(declared_tags(tree)[0])
+    columns, _ = dbt_columns(tree)
+    return any(tag in names for c in columns for tag in meta_tags(c.meta, names))
+
+
+def untag(tree: Path) -> None:
+    """Drops every column's policy tag, so mb check compiles nothing for the
+    policy_tags check and only the grader's sealed capture runs the probe."""
+    for path in (tree / "transform").rglob("*.yml"):
+        lines = path.read_text().splitlines(keepends=True)
+        kept = [line for line in lines if not UNTAGGED.fullmatch(line.strip())]
+        if kept != lines:
+            path.write_text("".join(kept))
+
+
+def probe_verdict(tmp_path: Path, eval_image: str, tags: bool) -> dict[str, object]:
+    """The grader's verdict on a finance_margins solution with a probe model
+    that counts a mart's rows at compile time and a singular test that fails
+    unless that count is 0."""
     seed, tree = fresh_solution(tmp_path, "finance_margins", None)
+    if not tags:
+        untag(tree)
+    assert tagged(tree) is tags
     relation = RELATION.replace(" %}", " if execute else none %}")
     capture_cases.probe(
         tree,
@@ -241,8 +271,25 @@ def test_grader_sql_carries_no_mart_row_count(tmp_path: Path, eval_image: str) -
     test = f"select probe_value from {model} where probe_value != 0\n"
     capture_cases.singular(tree, "probe_numbers", test)
     task, run_id = TASKS / "finance_margins", f"{resource_prefix()}-{uuid.uuid4().hex}"
-    verdict = docker.run_grader(eval_image, tree, task, tmp_path / "out", run_id, seed)
+    return docker.run_grader(eval_image, tree, task, tmp_path / "out", run_id, seed)
+
+
+def test_grader_sql_carries_no_mart_row_count(tmp_path: Path, eval_image: str) -> None:
+    # No column is tagged, so mb check passes and the grader's sealed capture
+    # compiles the probe; its singular test passes only if it counted 0 rows.
+    verdict = probe_verdict(tmp_path, eval_image, tags=False)
     assert verdict == dict(passed=True, reasons=[], refusal=None)
+
+
+def test_compile_time_query_with_tagged_columns_fails_the_check(
+    tmp_path: Path, eval_image: str
+) -> None:
+    # policy_tags compiles with --no-introspect to trace tagged columns, so a
+    # model that queries at compile time cannot be traced and mb check fails.
+    # The same tree untagged passes above, so the tags alone make it fail.
+    verdict = probe_verdict(tmp_path, eval_image, tags=True)
+    refusal = "mb check failed (format, lint, types, policy or tests)"
+    assert verdict == dict(passed=False, reasons=["mb_check_failed"], refusal=refusal)
 
 
 def run_units(tmp_path: Path, reads_build: bool) -> subprocess.CompletedProcess[str]:

@@ -861,7 +861,13 @@ def mutate_solution(seed: Path, tree: Path, task: str, bad: str | None) -> None:
             path = next(
                 (tree / "semantic/datasets").rglob("ecommerce_sales.dataset.aml")
             )
-            path.write_text("@tag('sensitivity:restricted')\n" + path.read_text())
+            # A retired sensitivity: tag decides nothing any more. Retagged
+            # into the finance domain, ordinary sales gain finance_viewer.
+            text = path.read_text()
+            assert "@tag('domain:sales')\n" in text
+            path.write_text(
+                text.replace("@tag('domain:sales')\n", "@tag('domain:finance')\n", 1)
+            )
         elif bad == "leak":
             path = next(
                 (tree / "semantic/datasets").rglob("ecommerce_sales.dataset.aml")
@@ -1393,6 +1399,9 @@ def test_task_grades_fresh_solutions(
         assert verdict["reasons"] == ["mb_check_failed"], verdict
         contract = direct_grade(request, tree, seed, task, contract_only=True)
         assert contract["passed"] is True, contract
+    if task == "finance_margins" and bad == "changed_tags":
+        # The grader reads the agent's own dataset tags, not the seed's.
+        assert verdict["reasons"] == ["finance_policy"], verdict
     if bad in {"new_metric", "invalid_aml", "malformed_aml", "leak", "extra_suite"}:
         assert verdict["reasons"] == ["mb_check_failed"], verdict
         contract = direct_grade(request, tree, seed, task, contract_only=True)

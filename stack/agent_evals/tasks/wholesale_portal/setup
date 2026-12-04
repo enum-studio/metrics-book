@@ -7,7 +7,13 @@ import yaml
 from metrics_book.agent_evals.setup import prepare
 from metrics_book.checks.tools import SQLFMT, words
 from metrics_book.project import load_project
-from metrics_book.templates.fills import FILLS, read_fills_text, replace_fills
+from metrics_book.templates.fills import (
+    FILLS,
+    add_fills,
+    read_fills,
+    read_fills_text,
+    replace_fills,
+)
 from metrics_book.templates.library import find_template
 from metrics_book.templates.remove import remove_sample
 
@@ -71,6 +77,8 @@ rates_path.parent.mkdir(parents=True, exist_ok=True)
 rates_path.write_text(yaml.safe_dump(rates, sort_keys=False))
 fills_text = read_fills_text(Path.cwd().resolve())
 assert fills_text is not None
+# Add to the fillers the template keeps, such as the planning records budget.
+fills = add_fills(read_fills(fills_text), fills)
 Path(FILLS).write_text(replace_fills(fills_text, fills))
 folder = Path("imports")
 folder.mkdir()

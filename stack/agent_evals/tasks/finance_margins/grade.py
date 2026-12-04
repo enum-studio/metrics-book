@@ -10,15 +10,26 @@ import yaml
 
 from metrics_book.agent_evals.harness import same_metrics, task_verdict
 from metrics_book.checks.cerbos import _actions
-from metrics_book.semantic_rules.aml import read_repo
+from metrics_book.dataset_catalog import dataset_catalog
 
 
 def dataset_resources(root: Path) -> dict[str, object]:
-    return {
-        block.name: dict(kind="dataset", id=block.name, attr={"tags": list(block.tags)})
-        for block in read_repo(root)
-        if block.kind == "dataset"
-    }
+    """Each dataset of the project with the attributes the api sends Cerbos
+    (apps/api/src/access/catalog.ts), so a changed domain tag or flag changes
+    the decisions here as it does there. A dataset without one domain is not
+    declared and counts as restricted."""
+    resources: dict[str, object] = {}
+    for dataset in dataset_catalog(root):
+        name, domain = str(dataset["name"]), dataset["domain"]
+        attributes = dict(
+            tags=dataset["tags"],
+            template=dataset["template"],
+            domain=domain or "",
+            restricted=domain is None or dataset["restricted"],
+            declared=domain is not None,
+        )
+        resources[name] = dict(kind="dataset", id=name, attr=attributes)
+    return resources
 
 
 def check(
@@ -50,7 +61,7 @@ def check(
         data = folder / "tests/testdata"
         data.mkdir(parents=True)
         (data / "principals.yaml").write_text(yaml.safe_dump({"principals": roles}))
-        resources = dataset_resources(seed / "semantic")
+        resources = dataset_resources(seed)
         resources.update(
             yaml.safe_load((seed / "access/tests/testdata/resources.yaml").read_text())[
                 "resources"
@@ -112,7 +123,7 @@ def check(
         (folder / "tests/margins_test.yaml").write_text(
             yaml.safe_dump({"name": "FinanceMargins", "tests": tests})
         )
-        resources.update(dataset_resources(root / "semantic"))
+        resources.update(dataset_resources(root))
         (data / "resources.yaml").write_text(yaml.safe_dump(dict(resources=resources)))
         shutil.rmtree(folder / "policies")
         shutil.copytree((root / "access/policies"), folder / "policies")
