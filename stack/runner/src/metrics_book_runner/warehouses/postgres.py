@@ -700,12 +700,17 @@ class PostgresWarehouse(PruningWarehouse):
                         column_name = value
                         ddl.identifier(column_name.lower())
                         field, value = "columns.data_type", column["data_type"]
-                        # Guard SQL syntax, while PostgreSQL validates the actual
-                        # type. One list level, as on DuckDB.
-                        ddl.column_type(value.lower())
+                        # Guard the SQL that is written, while PostgreSQL
+                        # validates the actual type. One list level, as on
+                        # DuckDB. A non-ASCII letter whose lowercase is ASCII,
+                        # the Kelvin sign, is not folded into passing.
+                        written = PostgresColumn.translate_type(value)
+                        ddl.column_type(
+                            written.lower() if written.isascii() else written
+                        )
                         columns.append(
                             SQL("cast(null as {}) as {}").format(
-                                SQL(PostgresColumn.translate_type(value)),
+                                SQL(written),
                                 Identifier(column_name),
                             )
                         )

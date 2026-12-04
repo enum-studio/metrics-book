@@ -93,7 +93,11 @@ async function exporter(
   sources: Partial<
     Pick<
       NonNullable<Principal["page_export"]>,
-      "query_datasets" | "record_sources" | "alert_sources" | "row_scopes"
+      | "query_datasets"
+      | "record_sources"
+      | "alert_sources"
+      | "attachment_sources"
+      | "row_scopes"
     >
   > = {},
 ): Promise<Principal> {
@@ -243,6 +247,28 @@ describe("a page export principal's query", () => {
     }
   });
 
+  it("admits a dataset named only by the export's attachment sources, with its pinned periods", async () => {
+    const queries = await services();
+    const requester = await person();
+    const attached = await exporter(
+      requester,
+      [{ dataset, condition: empty }],
+      {
+        query_datasets: [],
+        attachment_sources: { annotation: { "sales.revenue": [dataset] } },
+      },
+    );
+    expect(
+      counted(await queries.queryDataset(attached, { dataset, aql: count })),
+    ).toBe(0);
+    await expect(
+      queries.queryDataset(attached, {
+        dataset: "ecommerce_profit",
+        aql: count,
+      }),
+    ).rejects.toMatchObject({ status: 403, code: "forbidden" });
+  });
+
   it("lifts the pinned periods only for a row-scope check visibleEntityKeys mints", async () => {
     const channel: RowRule = {
       field: `${orders}.channel`,
@@ -346,5 +372,160 @@ describe("a page export principal's query", () => {
     });
     expect(await auditedHash(answer.request_id)).toBe(queryHash(count));
     expect(answer.link).not.toBeNull();
+  });
+
+  describe("a row-scope receipt", () => {
+    const entity = `explore { dimensions { entity_key: ${orders}.order_id } }`;
+
+    // Runs visibleEntityKeys for a real row-scoped principal and hands the
+    // receipt it minted to the test unspent: the wrapper strips it from the call.
+    async function withReceipt(
+      run: (context: {
+        queries: Awaited<ReturnType<typeof services>>;
+        reader: Principal;
+        key: string;
+        receipt: { readonly kind: "row_scope_check" };
+      }) => Promise<void>,
+    ) {
+      const channel: RowRule = {
+        field: `${orders}.channel`,
+        attribute: "channels",
+        table: `marts.${orders}`,
+        column: "channel",
+      };
+      const all = await (
+        await services()
+      ).queryDataset(await person(), {
+        dataset,
+        aql: `explore { dimensions { channel: ${channel.field}, id: ${orders}.order_id } }`,
+        limit: 1000,
+        page_size: 1000,
+      });
+      const first = all.result.records[0];
+      const id: unknown = first?.[1];
+      if (
+        !first ||
+        typeof first[0] !== "string" ||
+        !(typeof id === "string" || typeof id === "number")
+      )
+        throw new Error("Missing a fixture order");
+      const key = typeof id === "number" ? id.toString() : id;
+      await migrator.query(
+        "update catalog_node set attrs=jsonb_set(attrs,'{row_scoped}','true'::jsonb) where id=$1",
+        [`dataset:${dataset}`],
+      );
+      try {
+        const queries = await services([channel]);
+        const requester = {
+          ...(await person()),
+          attributes: { channels: [first[0]] },
+        };
+        const reader = await exporter(
+          requester,
+          [{ dataset, condition: empty }],
+          {
+            query_datasets: [dataset, "ecommerce_profit"],
+            row_scopes: {
+              [dataset]: rowScopeFingerprint(
+                catalog([channel]),
+                requester,
+                dataset,
+              ),
+            },
+          },
+        );
+        let receipt: { readonly kind: "row_scope_check" } | undefined;
+        await visibleEntityKeys(
+          {
+            queryDataset: (principal, request, options) => {
+              receipt = options?.rowScopeCheck;
+              return queries.queryDataset(principal, request, {
+                ...options,
+                rowScopeCheck: undefined,
+              });
+            },
+          },
+          catalog([channel]),
+          reader,
+          [dataset],
+          `${orders}.order_id`,
+          [key],
+        );
+        if (!receipt) throw new Error("visibleEntityKeys minted no receipt");
+        await run({ queries, reader, key, receipt });
+      } finally {
+        await migrator.query(
+          "update catalog_node set attrs=jsonb_set(attrs,'{row_scoped}','false'::jsonb) where id=$1",
+          [`dataset:${dataset}`],
+        );
+      }
+    }
+
+    const byKey = (key: string) => ({
+      filters: [{ field: `${orders}.order_id`, operator: "is", values: [key] }],
+      conditions: [],
+      sorts: [],
+      dateDrills: [],
+    });
+
+    it("lifts the pinned periods once, and is refused on a second use", async () => {
+      await withReceipt(async ({ queries, reader, key, receipt }) => {
+        const request = { dataset, aql: entity, input: byKey(key) };
+        const first = await queries.queryDataset(reader, request, {
+          rowScopeCheck: receipt,
+        });
+        expect(
+          first.result.records.map(([id]) =>
+            typeof id === "string" ? id : JSON.stringify(id),
+          ),
+        ).toEqual([key]);
+        const second = await queries.queryDataset(reader, request, {
+          rowScopeCheck: receipt,
+        });
+        expect(second.result.records).toEqual([]);
+      });
+    });
+
+    it("keeps the pinned periods on for another principal", async () => {
+      await withReceipt(async ({ queries, reader, key, receipt }) => {
+        const other = { ...reader };
+        const answer = await queries.queryDataset(
+          other,
+          { dataset, aql: entity, input: byKey(key) },
+          { rowScopeCheck: receipt },
+        );
+        expect(answer.result.records).toEqual([]);
+      });
+    });
+
+    it("keeps the pinned periods on for another dataset", async () => {
+      await withReceipt(async ({ queries, reader, receipt }) => {
+        if (!reader.page_export) throw new Error("Missing the export scope");
+        const profit = {
+          ...reader,
+          page_export: {
+            ...reader.page_export,
+            conditions: [{ dataset: "ecommerce_profit", condition: empty }],
+          },
+        };
+        const answer = await queries.queryDataset(
+          profit,
+          { dataset: "ecommerce_profit", aql: count },
+          { rowScopeCheck: receipt },
+        );
+        expect(counted(answer)).toBe(0);
+      });
+    });
+
+    it("keeps the pinned periods on for another query", async () => {
+      await withReceipt(async ({ queries, reader, receipt }) => {
+        const answer = await queries.queryDataset(
+          reader,
+          { dataset, aql: count },
+          { rowScopeCheck: receipt },
+        );
+        expect(counted(answer)).toBe(0);
+      });
+    });
   });
 });

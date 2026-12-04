@@ -4,12 +4,12 @@ from pathlib import Path
 
 import pytest
 import yaml
+from cli_support import read_aml
 from jsonschema import Draft202012Validator
 
 from metrics_book.conventions.load import load_conventions
 from metrics_book.output.refusal import RefusalError
 from metrics_book.quality.templates import CORE_SECTIONS, Documentation, split_points
-from metrics_book.semantic_rules.aml import read_aml
 from metrics_book.semantic_rules.rules import metric_description_sentences
 
 

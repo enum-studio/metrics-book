@@ -153,15 +153,6 @@ class Token(NamedTuple):
     offset: int
 
 
-def read_aml(
-    path: Path, *, read_text: Callable[[Path], str] = Path.read_text
-) -> tuple[AmlBlock, ...]:
-    """One file read alone: its datasets' `relationship(...)` entries resolve only
-    against the Relationship blocks in that file. A project's semantic folder is
-    read with read_repo, which resolves them across every file."""
-    return resolve_files([Parser(path, tokenize(read_text(path), path)).read()])
-
-
 def read_blocks(
     path: Path, *, read_text: Callable[[Path], str] = Path.read_text
 ) -> tuple[AmlBlock, ...]:

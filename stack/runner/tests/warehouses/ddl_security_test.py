@@ -1,13 +1,17 @@
 """ddl.py writes names and paths into DuckDB SQL text, so it must refuse any
 name that is not a plain identifier, and keep any path inside its literal."""
 
+import json
 from pathlib import Path
 
 import duckdb
+import psycopg
 import pytest
 from warehouses.parquet_support import copy_to_parquet
+from warehouses_support import orders_manifest
 
-from metrics_book_runner.warehouses import WarehouseError, ddl
+from metrics_book_runner.warehouses import ServingRefusalError, WarehouseError, ddl
+from metrics_book_runner.warehouses.postgres import PostgresWarehouse
 
 HOSTILE_NAMES = [
     'fct_orders"',
@@ -119,3 +123,37 @@ def test_allow_only_directory_shuts_out_every_other_file(tmp_path: Path) -> None
             connection.execute("from read_csv($path)", {"path": str(outside)})
         with pytest.raises(duckdb.InvalidInputException, match="locked"):
             connection.execute("set enable_external_access = true")
+
+
+@pytest.mark.parametrize("kind", ["var\u212aar", "\u212aarchar", "varchar\u212a"])
+def test_postgres_refuses_a_type_that_only_lowercases_to_ascii(
+    postgres_warehouse: PostgresWarehouse,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    kind: str,
+) -> None:
+    """A Kelvin sign lowercases to k, so a guard on the lowercased text would
+    pass a value whose original case is the one written into the view."""
+    assert postgres_warehouse.url is not None
+    guarded: list[str] = []
+    guard = ddl.column_type
+
+    def spy(text: str) -> str:
+        guarded.append(text)
+        return guard(text)
+
+    monkeypatch.setattr(ddl, "column_type", spy)
+    manifest = orders_manifest(tmp_path / "manifest.json")
+    data = json.loads(manifest.read_text())
+    data["nodes"]["model.acme.fct_orders"]["columns"]["order_id"]["data_type"] = kind
+    manifest.write_text(json.dumps(data))
+    with pytest.raises(ServingRefusalError) as refused:
+        postgres_warehouse.create_unpublished_views(manifest)
+    refusal = json.loads(str(refused.value))
+    assert refusal["code"] == "serving_contract_invalid"
+    # The guard saw the text that would be written, not a lowercased copy.
+    assert guarded == [kind]
+    with psycopg.connect(postgres_warehouse.url) as connection:
+        assert connection.execute(
+            "select to_regclass('marts.fct_orders')"
+        ).fetchone() == (None,)

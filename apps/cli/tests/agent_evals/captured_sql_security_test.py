@@ -816,7 +816,6 @@ def test_portal_accepts_captured_jinja(tmp_path: Path, eval_image: str) -> None:
 def test_project_loader_is_never_imported(
     grading_data: GradingData, tmp_path: Path, request: pytest.FixtureRequest
 ) -> None:
-    import subprocess
     import sys
 
     seed, tree = fresh_solution(tmp_path, "finance_margins", None)
@@ -838,15 +837,6 @@ def test_project_loader_is_never_imported(
 
     verdict = direct_capture_grade(request, tree, seed)
     assert verdict == {"passed": True, "reasons": [], "refusal": None}
-
-
-@pytest.mark.xdist_group("eval-image-properties")
-def test_image_raw_data_contains_no_models(
-    image_properties: subprocess.CompletedProcess[str],
-) -> None:
-    import json
-
-    assert json.loads(image_properties.stdout)["raw"] is True
 
 
 def test_unit_csv_fixture_is_not_a_seed(

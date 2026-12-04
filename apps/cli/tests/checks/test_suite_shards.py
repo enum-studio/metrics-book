@@ -232,6 +232,24 @@ def test_every_file_of_a_split_check_runs_in_exactly_one_part(
     }
 
 
+@pytest.mark.parametrize("name", sorted(CHECK_PARTS))
+def test_no_xdist_group_spans_parts_of_a_split_check(
+    name: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(ROOT)
+    root = CHECK_PARTS[name][0]
+    [check] = [each for each in registry._checks if each.name == name]
+    planned = invocations(check, [root])
+    group_parts: dict[str, set[str]] = {}
+    for file in _tracked_python(root):
+        text = (ROOT / root / file).read_text()
+        for group in re.findall(r"xdist_group\(\s*[\"']([^\"']+)[\"']", text):
+            group_parts.setdefault(group, set()).update(
+                each.name for each in planned if _runs(root, each, file)
+            )
+    assert not {g: sorted(n) for g, n in group_parts.items() if len(n) > 1}
+
+
 def test_a_package_without_its_shard_folders_runs_whole(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

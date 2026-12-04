@@ -6,13 +6,14 @@ from pathlib import Path
 
 import pytest
 import yaml
+from cli_support import read_aml
 from typer.testing import CliRunner
 
 from metrics_book import reading_time
 from metrics_book.cli import app
 from metrics_book.page_catalog import page_catalog_json
 from metrics_book.project import ProjectError, load_project
-from metrics_book.semantic_rules.aml import AmlBlock, read_aml, read_repo
+from metrics_book.semantic_rules.aml import AmlBlock, read_repo
 from metrics_book.semantic_rules.pages import check_pages
 from metrics_book.semantic_rules.rules import Problem
 
