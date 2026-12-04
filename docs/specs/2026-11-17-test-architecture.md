@@ -264,7 +264,7 @@ Reason: on the 12-CPU reference VM the suite's CPU work does not fit in 30 minut
 
 High tests stay exactly as they are:
 - every `*_security_test` file, wherever it sits (rule 13);
-- the e2e groups `main_duckdb`, `anfra_upgrade_duckdb`, `reverse_etl_sync_duckdb`, `reverse_etl_sync_postgres`, `test_upgrade_from_wheel` and `template_removal`;
+- the e2e groups `main_duckdb`, `main_semantic_duckdb`, `main_policy_duckdb`, `main_conventions_duckdb`, `anfra_upgrade_duckdb`, `reverse_etl_sync_duckdb`, `reverse_etl_sync_postgres`, `reverse_etl_replay_duckdb`, `test_upgrade_from_wheel` and `template_removal` (main and reverse_etl_sync were split on 3 December 2026 to fit the deadline, measuring the same);
 - the D8 warning sweep;
 - semgrep, gitleaks and the other scanners.
 
