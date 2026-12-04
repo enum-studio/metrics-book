@@ -155,6 +155,8 @@ it("reads an export's page in one read and runs no block query of its own", asyn
       "1,200",
     );
   });
+  // The root resets the section count, so exported sections number 01..N.
+  expect(document.querySelector("main")?.classList).toContain("preview-sheet");
   // One read with the export's filters, and no block's own query.
   expect(requests).toEqual([
     {

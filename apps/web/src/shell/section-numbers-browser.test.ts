@@ -41,7 +41,11 @@ const stacked = renderToStaticMarkup(
   }),
 );
 
-const body = `<section class="page-sheet"><div class="mx-auto w-full max-w-(--page-max)">${section("First")}${stacked}${section("Fifth")}</div></section>`;
+const sheet = `<section class="page-sheet"><div class="mx-auto w-full max-w-(--page-max)">${section("First")}${stacked}${section("Fifth")}</div></section>`;
+
+// The PDF and PPTX preview draws the page's sections in a block stack inside
+// its own root, with no page sheet around it (pages/preview-page.tsx).
+const preview = `<main class="preview-sheet min-h-screen bg-surface p-6 text-ink"><div class="block-stack flex flex-col">${section("First")}${section("Second")}<div class="block-stack flex flex-col">${section("Third")}${section("Fourth")}</div>${section("Fifth")}</div></main>`;
 
 let out = "";
 let browser: Browser | undefined;
@@ -58,7 +62,7 @@ beforeAll(async () => {
   shell = (await readFile(join(out, "index.html"), "utf8"))
     .replace(/<script[\s\S]*?<\/script>/g, "")
     .replace(/<link rel="modulepreload"[^>]*>/g, "")
-    .replace(/<body[^>]*>[\s\S]*<\/body>/, `<body>${body}</body>`);
+    .replace(/<body[^>]*>[\s\S]*<\/body>/, "<body>__BODY__</body>");
   browser = await chromium.launch();
 }, 120_000);
 
@@ -67,14 +71,21 @@ afterAll(async () => {
   if (out) await rm(out, { recursive: true, force: true });
 });
 
-async function numbers(width: number, shot: string): Promise<string[]> {
+async function numbers(
+  body: string,
+  width: number,
+  shot: string,
+): Promise<string[]> {
   if (!browser) throw new Error("No browser");
   const tab = await browser.newPage({ viewport: { width, height: 900 } });
   try {
     await tab.route(`${origin}/**`, async (route) => {
       const path = new URL(route.request().url()).pathname;
       if (path === "/") {
-        await route.fulfill({ contentType: "text/html", body: shell });
+        await route.fulfill({
+          contentType: "text/html",
+          body: shell.replace("__BODY__", body),
+        });
       } else if (path.startsWith("/assets/") && path.endsWith(".css")) {
         await route.fulfill({
           contentType: "text/css",
@@ -119,14 +130,18 @@ async function numbers(width: number, shot: string): Promise<string[]> {
   }
 }
 
+const COUNTED = ["01 First", "02 Second", "03 Third", "04 Fourth", "05 Fifth"];
+
 describe("section numbers in the built app", () => {
   it.each([1280, 375])("count 01 to 05 down the sheet at %i", async (width) => {
-    expect(await numbers(width, `sections-${String(width)}.png`)).toEqual([
-      "01 First",
-      "02 Second",
-      "03 Third",
-      "04 Fourth",
-      "05 Fifth",
-    ]);
+    expect(
+      await numbers(sheet, width, `sections-${String(width)}.png`),
+    ).toEqual(COUNTED);
+  });
+
+  it("count 01 to 05 down an export preview", async () => {
+    expect(await numbers(preview, 1280, "sections-preview.png")).toEqual(
+      COUNTED,
+    );
   });
 });

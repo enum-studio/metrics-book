@@ -780,15 +780,19 @@
     @apply flex flex-1 outline-none lg:p-2 lg:pl-0;
   }
 
+  /* The app's sheet and the export preview's root own the section count. A nested element must not reset it, or the numbers restart inside every stack. */
+  .page-sheet,
+  .preview-sheet {
+    counter-reset: section;
+  }
+
   /* The sheet's padding is a pair of variables, so a bar that runs edge to edge can bleed by the same amount. */
-  /* The sheet owns the section count. A nested element must not reset it, or the numbers restart inside every stack. */
   .page-sheet {
     --sheet-pad-x: var(--space-4);
     --sheet-pad-top: var(--space-5);
     @apply min-w-0 flex-1 bg-surface lg:rounded-sheet lg:shadow-sheet;
     padding: var(--sheet-pad-top) var(--sheet-pad-x)
       calc(var(--space-8) + var(--space-2));
-    counter-reset: section;
     @variant sm {
       --sheet-pad-x: var(--space-6);
     }
@@ -802,7 +806,7 @@
     }
   }
 
-  /* No counter-reset here: .page-sheet owns the section count, and a reset in a stack restarts the numbers. */
+  /* No counter-reset here: the sheet owns the section count, and a reset in a stack restarts the numbers. */
   .block-stack {
     gap: var(--density-gap);
   }

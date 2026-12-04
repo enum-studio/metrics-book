@@ -104,7 +104,7 @@ export function PagePreview({
         }
       >
         <PreviewProse.Provider value={names}>
-          <main className="min-h-screen bg-surface p-6 text-ink">
+          <main className="preview-sheet min-h-screen bg-surface p-6 text-ink">
             <PageReadContext.Provider value={readOptions}>
               <PageContent
                 blocks={blocks}
