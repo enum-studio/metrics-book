@@ -925,7 +925,7 @@ def test_long_groups_are_scheduled_before_short_groups(tmp_path: Path) -> None:
     assert sum(group == "reverse_etl_legacy_duckdb" for _, group in rows) == 2
     from e2e_selection import MAIN_GROUPS
 
-    # Main's halves together run every main module once, in main's order.
+    # Main's parts together run every main module once, in main's order.
     main = {
         name: list(
             dict.fromkeys(

@@ -1697,7 +1697,7 @@ class Group:
 
 
 GROUPS = {
-    # Main's halves build the same project copy, each with its own stack and chain.
+    # Main's parts build the same project copy, each with its own stack and chain.
     **{
         name: Group(
             modules,
