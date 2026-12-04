@@ -121,6 +121,7 @@ import { brandRoutes, publicFontPaths } from "./brand/routes.js";
 import { bodyLimit } from "./http/body-limit.js";
 import { createGate, asksForPage, signInRedirect } from "./http/gate.js";
 import { originCheck } from "./http/origin-check.js";
+import { isCrossSite } from "./http/same-origin.js";
 import {
   AUTHORIZATION_SERVER_METADATA_PATH,
   MCP_PATH,
@@ -1346,12 +1347,11 @@ function seeOther(location: string, answered: Response): Response {
 
 /**
  * A page on another site, or a sibling subdomain, could post a form for a
- * visitor and act as them. A browser says where a request comes from; a
- * client that sends nothing is no browser.
+ * visitor and act as them. The rule is `isCrossSite` (http/same-origin.ts),
+ * here without navigation; the global Origin guard checks a write's Origin.
  */
 export function crossSiteRefusal(c: Context, what: string): Response | null {
-  const site = c.req.header("sec-fetch-site");
-  if (site === undefined || site.toLowerCase() === "same-origin") return null;
+  if (!isCrossSite(c)) return null;
   return c.json({ error: `${what} from this site's own page.` }, 403);
 }
 

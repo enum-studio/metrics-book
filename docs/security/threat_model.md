@@ -353,7 +353,8 @@ file and grants no read or write operation.
   resource before validating input: search, metrics, datasets, terms, lineage,
   query, report listing, report details and report definitions. Every response
   has `Cache-Control: no-store`. Query POST also refuses a sent
-  `Sec-Fetch-Site` other than `same-origin`, alongside the Origin guard.
+  `Sec-Fetch-Site` other than `same-origin` or a foreign `Origin`, alongside
+  the Origin guard, through the shared `sameOrigin` middleware.
 - `GET /api/v1/catalog/sources` uses the same dataset visibility and metadata
   redaction as lineage for dlt packages, resources and loaded raw tables. Each
   returned node and each traversed parent must be visible. Reverse ETL
@@ -432,7 +433,8 @@ file and grants no read or write operation.
   its own API-resource token, API key or browser session before validation.
   An MCP-audience token gets 401; a removed person's session gets 403.
   After authentication every credential refuses a sent `Sec-Fetch-Site`
-  other than `same-origin` or `none` with 403, before catalog or query work.
+  other than `same-origin` or `none`, or a foreign `Origin`, with 403, before
+  catalog or query work, through the shared `sameOrigin` middleware.
   `none` permits a pasted CSV link. An absent header permits machine clients.
   Tests: `metric-values_security_test.ts` and the REST authorization matrix.
   A bounded lookup of the configured date and all breakdown members precedes
@@ -648,6 +650,18 @@ file and grants no read or write operation.
   (`same-origin` or the api's default), because `no-referrer` makes it
   `null`, which is refused. A provider that answers by form POST to a
   callback names its own origin and is refused too; none is configured.
+- The cross-site refusal lives in one place, `apps/api/src/http/same-origin.ts`.
+  `isCrossSite` is the rule: a sent `Sec-Fetch-Site` other than `same-origin`
+  is cross-site, an empty or unknown value included. `none`, a person's own
+  navigation, passes only on GET and HEAD of a read that allows it. With the
+  api's origin given, a sent `Origin` other than it, compared as the exact
+  string, is cross-site too. A request with neither header is no browser and
+  passes. The `sameOrigin` middleware applies the rule after the route's
+  credential and answers with the route's own 403. The query, values, explain,
+  book, report preview and ops routes mount it; `crossSiteRefusal` in
+  `apps/api/src/app.ts` applies the same rule without navigation or Origin
+  for the admin, curation, preference and sign-in routes, whose writes pass
+  the global origin check. Test: `apps/api/src/http/same-origin_security_test.ts`.
 - A strict CSP and the browser's headers on every response, errors and 404s
   included, from the first middleware (`apps/api/src/http/security-headers.ts`):
   `default-src 'self'`, scripts from self only, `frame-ancestors 'none'`,
@@ -1828,54 +1842,54 @@ Crossing: authorization questions, the api's reads and writes.
   contribute only to lineage's documented `hidden_count`. A failed decision
   refuses the whole request with 503.
 - `GET /api/v1/reports/{path}/preview?theme=light|dark` charges the principal's
-  query quota before reading. Verified input, cross-site and other early refusals
-  pay that quota before their audit write too. The first overflow in a database
-  window writes `rate_limited` (429); later overflows return 429 without a row.
-  The counter identifies that first overflow atomically, including concurrent calls.
-  It checks report `view` and dataset `query` for every declared dataset using
-  the caller's full principal before any preview lookup, outside a transaction.
-  Any dataset refusal returns `preview_not_found`. It serves only the first
-  audience role the caller currently holds, even for an admin, and writes
-  `role:<name>` in audit `reason`.
-  The row's run must name the api's current git SHA. A missing role, report,
-  row or matching SHA returns the same `preview_not_found` 404. A PNG signature
-  or SHA-256 mismatch also returns that refusal and logs only report, role and
-  theme. A separate two-connection pool with statement, client and connection
-  deadlines reads PNGs without queuing behind credential checks or rate counts.
-  Each process budgets 64 MiB for retained PNGs, an eighth of its 512 MiB memory
-  limit. Before a read it reserves the column's 5 MiB limit, then shrinks to the
-  actual PNG size; refusals retain nothing. Reservations last until response
-  finish, socket close or request abort. Excess reservations return 503 with
-  `Retry-After`. PNGs stream in 64 KiB chunks without a full response
-  copy. Each admitted response has a ten-second deadline that destroys only its
-  own socket. A cancelled request retains its reservation until pending database
-  work settles, so its PNG cannot overlap a newly admitted response. No
-  server-wide socket timeout affects MCP streams.
-  Responses carry `X-Request-Id`, `image/png`, `private, no-store` and `nosniff`.
-  Person requests refuse a sent `Sec-Fetch-Site` other than `same-origin` or
-  `none`. GET and HEAD write `audit_event`, including credential and input
-  refusals; other methods write no preview view event. Unknown paths are kept
-  only as digests. A removed person's refusal keeps their real id and browser
-  channel. Unverified refusals use `unverified-preview`, including junk credentials, with
-  at most 60 rows per trusted address (IPv6 /64) and 300 across all addresses
-  per rolling minute. Over either limit no row is written and the existing
-  response is preserved, including an API-key failure limit's 429. Only a
-  verified principal or refusal identity is exempt from those anonymous limits;
-  verified refusals pay the principal quota. Failed counts or audit
-  writes refuse the answer with 503.
-  A preview is rendered for one role; the API's Cerbos `query` check on every
-  declared dataset is the authorization guarantee when serving it. `mb check`
-  is a second layer that refuses principal-dependent resourcePolicy and rolePolicy
+  query quota before reading. Verified input, cross-site and other early
+  refusals pay that quota before their audit write too. The first overflow in a
+  database window writes `rate_limited` (429); later overflows return 429
+  without a row. The counter identifies that first overflow atomically,
+  including concurrent calls. It checks report `view` and dataset `query` for
+  every declared dataset using the caller's full principal before any preview
+  lookup, outside a transaction. Any dataset refusal returns
+  `preview_not_found`. It serves only the first audience role the caller
+  currently holds, even for an admin, and writes `role:<name>` in audit
+  `reason`. The row's run must name the api's current git SHA. A missing role,
+  report, row or matching SHA returns the same `preview_not_found` 404. A PNG
+  signature or SHA-256 mismatch also returns that refusal and logs only report,
+  role and theme. A separate two-connection pool with statement, client and
+  connection deadlines reads PNGs without queuing behind credential checks or
+  rate counts. Each process budgets 64 MiB for retained PNGs, an eighth of its
+  512 MiB memory limit. Before a read it reserves the column's 5 MiB limit, then
+  shrinks to the actual PNG size; refusals retain nothing. Reservations last
+  until response finish, socket close or request abort. Excess reservations
+  return 503 with `Retry-After`. PNGs stream in 64 KiB chunks without a full
+  response copy. Each admitted response has a ten-second deadline that destroys
+  only its own socket. A cancelled request retains its reservation until pending
+  database work settles, so its PNG cannot overlap a newly admitted response. No
+  server-wide socket timeout affects MCP streams. Responses carry
+  `X-Request-Id`, `image/png`, `private, no-store` and `nosniff`. Person
+  requests refuse a sent `Sec-Fetch-Site` other than `same-origin` or `none`, or
+  a foreign `Origin`, through the shared `sameOrigin` middleware. GET and HEAD
+  write `audit_event`, including credential and input refusals; other methods
+  write no preview view event. Unknown paths are kept only as digests. A removed
+  person's refusal keeps their real id and browser channel. Unverified refusals
+  use `unverified-preview`, including junk credentials, with at most 60 rows per
+  trusted address (IPv6 /64) and 300 across all addresses per rolling minute.
+  Over either limit no row is written and the existing response is preserved,
+  including an API-key failure limit's 429. Only a verified principal or refusal
+  identity is exempt from those anonymous limits; verified refusals pay the
+  principal quota. Failed counts or audit writes refuse the answer with 503. A
+  preview is rendered for one role; the API's Cerbos `query` check on every
+  declared dataset is the authorization guarantee when serving it. `mb check` is
+  a second layer that refuses principal-dependent resourcePolicy and rolePolicy
   dataset conditions, including wildcard rules and imported roles and variables,
   deny rules, role conditions it cannot classify as monotonic, and dataset
   principalPolicy rules, unless `reports.previews` is false in stack.yml.
   Positive role membership and existential predicates are compatible with
   previews, including the shipped dynamic `domain_reader`. Adding a role cannot
-  remove an allow from these conditions.
-  Git-based policy changes invalidate old renders through the SHA check. A passed render
-  batch removes previews for reports and roles that are gone. The endpoint
-  never renders or queries warehouse data; the rendering job's queries must use the
-  query service and its audit path.
+  remove an allow from these conditions. Git-based policy changes invalidate old
+  renders through the SHA check. A passed render batch removes previews for
+  reports and roles that are gone. The endpoint never renders or queries
+  warehouse data; the rendering job's queries must use the query service and its
+  audit path.
 - Report definitions return JSON `{path, html}`, never executable HTML at
   the api origin. Only snapshot paths enter the file map under `semantic/apps`;
   a request never constructs a filename. Traversal and backslashes are refused.
