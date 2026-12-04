@@ -423,6 +423,8 @@ def engine_versions(stack: E2eStack) -> Iterator[dict[str, str]]:
         assert canonical == compose("ps", "--quiet", "anfra").splitlines()
 
 
+# The current engine's answers of the last capture, one file a bucket.
+PINNED_ANSWERS = CORE_ROOT / ".metrics_book/state/anfra-pinned-answers"
 SNAPSHOT_BATCH = 64
 # Each grouped field can require repeated bisection of its measure list.
 GROUPED_BATCH = 8
@@ -723,9 +725,11 @@ def compare_grouped(stack: E2eStack, snapshots: dict[str, dict[str, Any]]) -> No
 
 
 if __name__ == "__main__":
-    state = CORE_ROOT / ".metrics_book/state/anfra-pinned-answers.json"
-    answers = json.loads(state.read_text())
-    digests = {name: answer_digest(answer) for name, answer in answers.items()}
+    # Each upgrade group writes the answers of its bucket; the pins need both.
+    digests = {
+        name: answer_digest(json.loads((PINNED_ANSWERS / f"{name}.json").read_text()))
+        for name in ("numbers", "grouped")
+    }
     (CORE_ROOT / "stack/e2e/anfra_answers.json").write_text(
         json.dumps(digests, indent=2, sort_keys=True) + "\n"
     )

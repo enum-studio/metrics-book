@@ -944,15 +944,26 @@ def test_long_groups_are_scheduled_before_short_groups(tmp_path: Path) -> None:
         "stack/e2e/test_conventions.py",
     ]
     assert main["main"][0] == "stack/e2e/test_end_to_end.py"
-    assert {node for node, group in rows if group == "anfra_upgrade_duckdb"} == {
-        f"stack/e2e/test_anfra_upgrade.py::{name}"
-        for name in (
-            "test_template_numbers_and_dates_survive_upgrade[duckdb]",
-            "test_grouped_answers_match_approved_upgrade[duckdb]",
-            "test_changed_pinned_answer_is_refused[duckdb-numbers]",
-            "test_changed_pinned_answer_is_refused[duckdb-grouped]",
-        )
-    }
+    # The upgrade's numbers and grouped answers each run on a stack of their own.
+    for group, names in (
+        (
+            "anfra_upgrade_duckdb",
+            (
+                "test_template_numbers_and_dates_survive_upgrade",
+                "test_changed_pinned_number_is_refused",
+            ),
+        ),
+        (
+            "anfra_upgrade_grouped_duckdb",
+            (
+                "test_grouped_answers_match_approved_upgrade",
+                "test_changed_pinned_grouped_answer_is_refused",
+            ),
+        ),
+    ):
+        assert {node for node, name in rows if name == group} == {
+            f"stack/e2e/test_anfra_upgrade.py::{name}[duckdb]" for name in names
+        }
     assert "previews_duckdb" not in starts
     assert [node for node, group in rows if group == "previews_postgres"] == [
         "stack/e2e/full_template_previews_security_test.py::test_one_postgres_report_preview[postgres]"
@@ -982,6 +993,7 @@ def test_bootstrap_prebuild_disables_unread_previews(tmp_path: Path) -> None:
         "main_policy",
         "main_conventions",
         "anfra_upgrade",
+        "anfra_upgrade_grouped",
         "sample",
         "bootstrap_failure",
     ],
@@ -1305,8 +1317,18 @@ def test_anfra_upgrade_keeps_main_sample_preparation_and_has_its_own_stack() -> 
 
     upgrade = GROUPS["anfra_upgrade"]
     assert upgrade == replace(GROUPS["main"], modules=("test_anfra_upgrade",))
+    # The grouped captures run on a second stack of the same project copy.
+    assert GROUPS["anfra_upgrade_grouped"] == upgrade
     assert chain_scale("anfra_upgrade") == chain_scale("main") == "0.1"
+    assert chain_scale("anfra_upgrade_grouped") == "0.1"
     assert stack_group("test_anfra_upgrade", "duckdb") == "anfra_upgrade"
+    for test, group in (
+        ("test_template_numbers_and_dates_survive_upgrade", "anfra_upgrade"),
+        ("test_changed_pinned_number_is_refused", "anfra_upgrade"),
+        ("test_grouped_answers_match_approved_upgrade", "anfra_upgrade_grouped"),
+        ("test_changed_pinned_grouped_answer_is_refused", "anfra_upgrade_grouped"),
+    ):
+        assert stack_group("test_anfra_upgrade", "duckdb", test) == group
 
 
 @pytest.mark.parametrize("interrupt", (False, True))
@@ -1402,6 +1424,30 @@ def test_explicit_operation_nodes_build_only_their_group(
         check=True,
     )
     assert json.loads(output.read_text()) == [[group, selected_warehouse]]
+
+
+def test_case_groups_move_real_cases_to_a_copy_of_their_group() -> None:
+    import importlib
+
+    from e2e_selection import CASE_GROUPS, GROUP_SECONDS, GROUP_STACKS
+    from e2e_support import GROUPS, module_group
+
+    for name, (origin, tests) in CASE_GROUPS.items():
+        # The further stack builds and publishes what the origin's stack does.
+        assert GROUPS[name] == GROUPS[origin]
+        (module,) = GROUPS[origin].modules
+        (warehouse,) = GROUPS[origin].only_warehouses or ()
+        assert module_group(module, warehouse) == origin
+        cases = importlib.import_module(module)
+        assert all(callable(getattr(cases, test, None)) for test in tests), name
+        assert (
+            GROUP_STACKS[f"{name}_{warehouse}"] == GROUP_STACKS[f"{origin}_{warehouse}"]
+        )
+        assert GROUP_SECONDS[f"{name}_{warehouse}"] < 1800
+        assert GROUP_SECONDS[f"{origin}_{warehouse}"] < 1800
+    from test_anfra_upgrade import BUCKETS
+
+    assert BUCKETS == {"anfra_upgrade": "numbers", "anfra_upgrade_grouped": "grouped"}
 
 
 def test_preview_readers_keep_volume_and_restart_order() -> None:

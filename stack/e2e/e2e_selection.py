@@ -65,6 +65,32 @@ REVERSE_ETL_SYNC_GROUPS = {
     ),
 }
 
+# Cases that leave their module's group for a further stack, for the same
+# deadline: each name maps to the group the cases leave and the cases it runs.
+# The further group builds the same project copy and runs its own chain, and
+# its cases keep their module's order. Whole, main_semantic_duckdb ran out of
+# the 1800 s at 98b943306 on the test VM (4 December 2026, load 17), four cases
+# short: the three warning oracles wait on the warning queue and move. The
+# anfra upgrade captures its numbers on one stack and its grouped answers on
+# another; each compares its captures with the same pins.
+CASE_GROUPS: dict[str, tuple[str, tuple[str, ...]]] = {
+    "main_semantic_oracles": (
+        "main_semantic",
+        (
+            "test_warning_oracle",
+            "test_parent_copy_oracle",
+            "test_warning_shapes_oracle",
+        ),
+    ),
+    "anfra_upgrade_grouped": (
+        "anfra_upgrade",
+        (
+            "test_grouped_answers_match_approved_upgrade",
+            "test_changed_pinned_grouped_answer_is_refused",
+        ),
+    ),
+}
+
 # Diagnostics supplies the deploy chain. Monitoring and ops have separate stacks.
 OPERATIONS_GROUPS = {
     "ops": (
@@ -99,16 +125,30 @@ GROUP_SECONDS = {
     "main_duckdb": 852,
     # Measured like main at 4cc7c75c9: 869 s, 799 s of it the stack and chain.
     "main_policy_duckdb": 869,
-    # Measured like main at 3dd8443d2: 1628 s, its chain 452 s.
-    "main_semantic_duckdb": 1628,
-    # Measured like main at 4cc7c75c9: 1711 s, the house style proof 1058 s of it.
-    "main_conventions_duckdb": 1711,
+    # Measured like main at 3dd8443d2: 1628 s, its chain 452 s, with the oracles.
+    # Without them, alone at a558b111e on the test VM, 4 December 2026, load
+    # 12.2: 977 s, of which 563 s the stack and the chain; its images were
+    # already built for the oracles (59 s, against 236 s cold there).
+    "main_semantic_duckdb": 977,
+    # Measured alone at a558b111e on the test VM, 4 December 2026, load 14.7:
+    # 1353 s, of which 745 s waiting for images, the stack and the chain, and
+    # the warning oracle 460 s.
+    "main_semantic_oracles_duckdb": 1353,
+    # Measured like main at 4cc7c75c9: 1711 s, the house style proof 1058 s of
+    # it. With its mb check runs beside the refresh and publish, alone at
+    # 83a9858e9 on the test VM, 4 December 2026, load 12.9: 1763 s, of which
+    # 823 s waiting for images, the stack and the chain, and the proof 908 s.
+    "main_conventions_duckdb": 1763,
     # Measured like the sync groups: 1173 s, stopping where the crash proof
     # fails on main too, before its two later chains and prune.
     "reverse_etl_replay_duckdb": 1173,
     # On a Linux test VM: the four cases captured both engines on one publication in
-    # 1,503 s at dd7801540, including setup and teardown.
-    "anfra_upgrade_duckdb": 1500,
+    # 1,503 s at dd7801540, including setup and teardown. Split, each alone on
+    # the test VM on 4 December 2026, both engines: the numbers at fd3553bda in
+    # 954 s at load 10.1, the stack and chain 797 s of it; the grouped answers
+    # at 83a9858e9 in 1581 s at load 11.9, their two captures about 930 s of it.
+    "anfra_upgrade_duckdb": 954,
+    "anfra_upgrade_grouped_duckdb": 1581,
     # Main planned 724 s from VM runs (3ca8ba69b), before removing the
     # republish, bench and failed-catalog rounds. Refresh and diff stay.
     "ops_duckdb": 590,  # Estimate: reduced rounds, not a measurement.
@@ -146,10 +186,12 @@ GROUP_STACKS: dict[str, tuple[str, tuple[str, ...]] | None] = {
     "reverse_etl_sync_postgres": (PROJECT_COMPOSE, MONITORING),
     "main_duckdb": (PROJECT_COMPOSE, MONITORING),
     "main_semantic_duckdb": (PROJECT_COMPOSE, MONITORING),
+    "main_semantic_oracles_duckdb": (PROJECT_COMPOSE, MONITORING),
     "main_policy_duckdb": (PROJECT_COMPOSE, MONITORING),
     "main_conventions_duckdb": (PROJECT_COMPOSE, MONITORING),
     "reverse_etl_replay_duckdb": (PROJECT_COMPOSE, MONITORING),
     "anfra_upgrade_duckdb": (PROJECT_COMPOSE, MONITORING),
+    "anfra_upgrade_grouped_duckdb": (PROJECT_COMPOSE, MONITORING),
     "ops_duckdb": (PROJECT_COMPOSE, MONITORING),
     "monitoring_duckdb": (PROJECT_COMPOSE, MONITORING),
     "ops_diagnostics_postgres": (PROJECT_COMPOSE, MONITORING),
@@ -173,6 +215,18 @@ GROUP_STACKS: dict[str, tuple[str, tuple[str, ...]] | None] = {
 def case_group(module: str, test: str) -> str:
     """One case's xdist group. xdist reads a name ending in "]" as no group."""
     return f"{module}::{test.replace('[', '_').replace(']', '')}"
+
+
+def split_case_group(group: str, test: str) -> str:
+    """The group a case runs in: its module's group, or the one it moved to."""
+    return next(
+        (
+            name
+            for name, (origin, tests) in CASE_GROUPS.items()
+            if origin == group and test in tests
+        ),
+        group,
+    )
 
 
 def group_seconds(group: str) -> int:
