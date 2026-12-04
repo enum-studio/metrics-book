@@ -19,7 +19,7 @@ from anfra_upgrade_support import (
     read_snapshot_batch,
     snapshot_batch_timeout,
 )
-from test_anfra_upgrade import matches_expected_changes
+from test_anfra_upgrade import QUERIES, matches_expected_changes
 
 from metrics_book.semantic_rules.golden import read_golden
 
@@ -299,6 +299,184 @@ globalThis.fetch = async (url, options) => {
     first, second = measured["calls"]
     assert [first[0], second[0]] == statuses
     assert first[1] == second[1]
+
+
+def numeric_snapshot(replies: list[Any]) -> tuple[str, Any]:
+    """Run the numeric snapshot script against an engine that answers each
+    attempt with the next reply: a status and body, or 0 for a dropped
+    connection."""
+    transport = """
+const calls = [];
+const delays = [];
+globalThis.setTimeout = (callback, delay) => {
+  delays.push(delay);
+  queueMicrotask(callback);
+};
+globalThis.fetch = async (url, options) => {
+  if (url !== 'http://anfra:7878/api/core.query') throw new Error('wrong target');
+  const [status, body] = replies[calls.length];
+  calls.push([status, options.body]);
+  if (status === 0) throw new Error('socket hang up');
+  return typeof body === 'string'
+    ? new Response(body, {status}) : Response.json(body, {status});
+};
+"""
+    script = QUERIES.replace(
+        'import { parseQueryResult } from "/app/apps/api/dist/semantic/parse.js";',
+        "const parseQueryResult = value => value;",
+    )
+    output = subprocess.check_output(
+        [
+            "node",
+            "--input-type=module",
+            "-e",
+            f"const replies = {json.dumps(replies)};\n"
+            + transport
+            + DISPATCH_SCRIPT
+            + script
+            + "console.log(JSON.stringify({calls, delays}));",
+        ],
+        input=json.dumps(
+            {"endpoint": "anfra", "queries": [{"dataset": "d", "query": "q"}]}
+        ),
+        text=True,
+        timeout=10,
+    )
+    results, trace = output.splitlines()
+    measured = json.loads(trace)
+    assert len({body for _, body in measured["calls"]}) == 1
+    return results, measured
+
+
+NUMBERS = {"result": {"fields": ["m"], "records": [["7"]]}, "columns": []}
+SIDECAR_RESET = {"error": {"code": "internal_server_error", "message": "reset"}}
+
+
+@pytest.mark.parametrize(
+    "first",
+    [
+        [0, None],
+        [429, {"error": {"code": "rate_limited"}}],
+        [500, SIDECAR_RESET],
+        [502, "<html>bad gateway</html>"],
+        [503, {"error": {"code": "sidecar_unavailable"}}],
+        [504, "gateway timeout"],
+    ],
+)
+def test_numeric_snapshot_asks_again_after_a_transient_failure(first: Any) -> None:
+    results, measured = numeric_snapshot([first, [200, NUMBERS]])
+    answers, failure = read_snapshot_batch(results, ["n"])
+    assert failure is None
+    assert answers == {"n": {"fields": ["m"], "columns": [], "records": [["7"]]}}
+    assert [status for status, _ in measured["calls"]] == [first[0], 200]
+    assert measured["delays"] == [250]
+
+
+@pytest.mark.parametrize(
+    ("replies", "reason"),
+    [
+        (
+            [[500, SIDECAR_RESET]] * 3,
+            "Error: Numeric snapshot refused: 500 internal_server_error",
+        ),
+        ([[0, None]] * 3, "Error: Numeric snapshot transport failure: "),
+        (
+            [[400, {"error": {"code": "query_invalid"}}]],
+            "Error: Numeric snapshot refused: 400 query_invalid",
+        ),
+        (
+            [[422, {"error": {"code": "query_failed"}}]],
+            "Error: Numeric snapshot refused: 422 query_failed",
+        ),
+        ([[200, {**NUMBERS, "has_more": True}]], "Error: Truncated numeric snapshot"),
+        ([[200, "{not json"]], "Error: Unreadable numeric snapshot: 200"),
+    ],
+)
+def test_numeric_snapshot_names_why_it_has_no_answer(
+    replies: list[Any], reason: str
+) -> None:
+    results, measured = numeric_snapshot(replies)
+    assert read_snapshot_batch(results, ["n"]) == ({}, "n")
+    assert json.loads(results)["reason"].startswith(reason)
+    # A refusal or a truncated answer is never asked again; only a transient
+    # failure is, at most three times in all.
+    assert len(measured["calls"]) == len(replies)
+
+
+def grouped_matrix(metrics: list[str], refused: list[str], fail_once: str) -> Any:
+    """Run the grouped script against an engine that refuses `refused` in any
+    batch with 500 and fails the batch `fail_once` once with 500."""
+    transport = """
+const batches = [];
+globalThis.setTimeout = (callback) => queueMicrotask(callback);
+globalThis.fetch = async (url, options) => {
+  const query = JSON.parse(options.body).query;
+  const metrics = query.match(/measures \\{([^}]*)\\}/)[1].split(', ');
+  const batch = metrics.join(',');
+  const seen = batches.includes(batch);
+  batches.push(batch);
+  if (metrics.some(metric => refused.includes(metric))
+      || (batch === failOnce && !seen))
+    return Response.json({error: 'refused'}, {status: 500});
+  return Response.json({result: {fields: ['c', ...metrics],
+    records: [['x', ...metrics.map(metric => `${metric}1`)]]}});
+};
+"""
+    script = GROUPED_SCRIPT.replace(
+        "import {parseQueryResult} from '/app/apps/api/dist/semantic/parse.js';",
+        "const parseQueryResult = value => value;",
+    )
+    fixture = (
+        f"const refused = {json.dumps(refused)};\n"
+        f"const failOnce = {json.dumps(fail_once)};\n"
+    )
+    output = subprocess.check_output(
+        [
+            "node",
+            "--input-type=module",
+            "-e",
+            fixture
+            + transport
+            + DISPATCH_SCRIPT
+            + script
+            + "console.log(JSON.stringify(batches));",
+        ],
+        input=json.dumps(
+            {
+                "endpoint": "anfra",
+                "queries": [{"dataset": "synthetic", "field": "d", "metrics": metrics}],
+                "period": "2026-08",
+            }
+        ),
+        text=True,
+        timeout=10,
+    )
+    results, batches = output.splitlines()
+    answers, failure = read_snapshot_batch(results, ["d"])
+    assert failure is None
+    return answers["d"], json.loads(batches)
+
+
+def test_grouped_split_retries_a_refusal_only_for_one_metric() -> None:
+    answers, batches = grouped_matrix(["a", "b", "c", "d"], ["c"], "")
+    # The batches, and so every answer's scope, are the ones the pin approves.
+    assert answers == {
+        "a": {"status": 200, "scope": ["a", "b"], "records": [["x", "a1"]]},
+        "b": {"status": 200, "scope": ["a", "b"], "records": [["x", "b1"]]},
+        "c": {"status": 500},
+        "d": {"status": 200, "scope": ["d"], "records": [["x", "d1"]]},
+    }
+    # A refused batch splits at once; the refused metric alone is asked twice.
+    assert batches == ["a,b,c,d", "a,b", "c,d", "c", "c", "d"]
+
+
+def test_grouped_batch_failing_without_a_refusal_answers_as_one_batch() -> None:
+    answers, batches = grouped_matrix(["a", "b"], [], "a,b")
+    assert answers == {
+        "a": {"status": 200, "scope": ["a", "b"], "records": [["x", "a1"]]},
+        "b": {"status": 200, "scope": ["a", "b"], "records": [["x", "b1"]]},
+    }
+    assert batches == ["a,b", "a", "b", "a,b"]
 
 
 def test_completed_snapshot_preserves_cells_and_reports_expected_count(

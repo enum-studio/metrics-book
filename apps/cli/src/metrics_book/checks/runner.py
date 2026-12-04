@@ -46,11 +46,11 @@ from metrics_book.checks.registry import (
     with_soft_dependencies,
 )
 from metrics_book.checks.registry import Outcome as Outcome
-from metrics_book.checks.tools import ToolUnavailableError, resolve
+from metrics_book.checks.tools import ToolUnavailableError, config_snapshot, resolve
 from metrics_book.checks.verdict import failure_reason
 from metrics_book.dev.test_resources import cleanup_resources
 from metrics_book.output import codes
-from metrics_book.output.refusal import refuse
+from metrics_book.output.refusal import RefusalError, refuse
 from metrics_book.secrets.manifest import CORE_MANIFEST, read_entries
 from metrics_book.secrets.redact import redact
 
@@ -311,6 +311,28 @@ def subprocess_runner(argv: Sequence[str], cwd: Path) -> Outcome:
         refusal = refuse_source_bytes(cwd)
         if refusal is not None:
             return refusal
+    if (
+        tuple(argv[:2]) == ("trivy", "config")
+        and "--help" not in argv
+        and shutil.which("docker") is not None
+    ):
+        # Other checks write and delete files in the checkout meanwhile.
+        try:
+            with config_snapshot(cwd) as snapshot:
+                return _subprocess_runner(argv, cwd, source=snapshot)
+        except RefusalError as error:
+            why = error.refusals[0]
+            return Outcome(
+                1,
+                f"{why.code}: {why.rule}; {why.suggestion}",
+                started=False,
+            )
+        except OSError as error:
+            return Outcome(
+                1,
+                f"Trivy could not copy the checkout to scan it: {error}",
+                started=False,
+            )
     first = _subprocess_runner(argv, cwd)
     return (
         retry_dataflow(first, argv, cwd, _subprocess_runner)
@@ -319,14 +341,16 @@ def subprocess_runner(argv: Sequence[str], cwd: Path) -> Outcome:
     )
 
 
-def _subprocess_runner(argv: Sequence[str], cwd: Path) -> Outcome:
-    """Run argv in cwd.
+def _subprocess_runner(
+    argv: Sequence[str], cwd: Path, *, source: Path | None = None
+) -> Outcome:
+    """Run argv in cwd; a scanner sees source in place of cwd when given.
 
     A command that cannot start fails with its reason.
     """
     deadline = _deadline_at.get() or time.perf_counter() + CHECK_DEADLINE_SECONDS
     try:
-        command = resolve(argv, cwd)
+        command = resolve(argv, cwd, source=source)
     except (ToolUnavailableError, ChangesError) as unavailable:
         return Outcome(1, str(unavailable), started=False)
     if time.perf_counter() >= deadline:

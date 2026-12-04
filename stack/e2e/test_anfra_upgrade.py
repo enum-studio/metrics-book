@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 from anfra_upgrade_support import (
+    PINNED_ANSWERS,
     answer_digest,
     capture_snapshot,
     compare_grouped,
@@ -68,21 +69,55 @@ QUERIES = """
 import { readFileSync } from "node:fs";
 import { parseQueryResult } from "/app/apps/api/dist/semantic/parse.js";
 const {endpoint, queries, timeoutMs} = JSON.parse(readFileSync(0, "utf8"));
-await dispatch(queries, async (body, request) => {
-  const response = await request(`http://${endpoint}:7878/api/core.query`, {
-    method: 'POST', headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({...body, lang: 'aql', page_size: 10000}),
-  });
-  const raw = await response.json();
-  const answer = response.ok ? parseQueryResult(raw, "core.query") : raw;
-  if (!response.ok || answer.has_more) throw new Error("Invalid numeric snapshot");
-  return {
-    fields: answer.result.fields,
-    columns: answer.columns,
-    records: answer.result.records.sort((a, b) =>
-      JSON.stringify(a).localeCompare(JSON.stringify(b))),
-  };
-}, timeoutMs);
+// No numeric query is a pinned refusal, so a dropped connection, a 429, 502,
+// 503 or 504, or a 500 (anfra's sidecar resets under load,
+// docs/decisions/anfra.md) is asked again, three times in all. A retried
+// answer is still compared with the pin. A 4xx, an unreadable or a truncated
+// answer fails at once, and every failure says which it was.
+async function numbers(body, request) {
+  for (let attempt = 0; ; attempt++) {
+    let response;
+    try {
+      response = await request(`http://${endpoint}:7878/api/core.query`, {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({...body, lang: 'aql', page_size: 10000}),
+      });
+    } catch (error) {
+      if (["TimeoutError", "AbortError"].includes(error?.name)) throw error;
+      if (attempt === 2)
+        throw new Error(`Numeric snapshot transport failure: ${error}`);
+      await new Promise(resolve => setTimeout(resolve, 250));
+      continue;
+    }
+    const text = await response.text();
+    if (response.ok) {
+      let answer;
+      try {
+        answer = parseQueryResult(JSON.parse(text), "core.query");
+      } catch (error) {
+        throw new Error(`Unreadable numeric snapshot: ${response.status} ${error}`);
+      }
+      if (answer.has_more) throw new Error("Truncated numeric snapshot");
+      return {
+        fields: answer.result.fields,
+        columns: answer.columns,
+        records: answer.result.records.sort((a, b) =>
+          JSON.stringify(a).localeCompare(JSON.stringify(b))),
+      };
+    }
+    if (![429, 500, 502, 503, 504].includes(response.status) || attempt === 2) {
+      let code = null;
+      try {
+        const raw = JSON.parse(text);
+        const detail = raw?.error && typeof raw.error === "object" ? raw.error : raw;
+        if (typeof detail?.code === "string") code = detail.code.slice(0, 64);
+      } catch {}
+      throw new Error(`Numeric snapshot refused: ${response.status} ${code}`);
+    }
+    await new Promise(resolve => setTimeout(resolve, 250));
+  }
+}
+await dispatch(queries, numbers, timeoutMs);
 """
 
 
@@ -111,8 +146,16 @@ def snapshot(stack: E2eStack, endpoint: str, path: Path) -> dict[str, Any]:
     return capture_snapshot(stack, path, endpoint, QUERIES, queries)
 
 
+# Each bucket is captured on a stack of its own group, so each group fits the
+# check deadline (e2e_selection.CASE_GROUPS). Both groups build the same project
+# copy and publish it with the same chain, and each compares its captures with
+# the same pins in anfra_answers.json.
+BUCKETS = {"anfra_upgrade": "numbers", "anfra_upgrade_grouped": "grouped"}
+
+
 @pytest.fixture(scope="module")
 def upgrade(request: pytest.FixtureRequest, stack: E2eStack) -> dict[str, Any]:
+    bucket = BUCKETS[stack.group]
     chain = shared_chain(request, stack)
     assert (chain.status, chain.error) == ("passed", None)
     assert stack.served_run() == chain.id
@@ -125,14 +168,13 @@ def upgrade(request: pytest.FixtureRequest, stack: E2eStack) -> dict[str, Any]:
         / os.environ["MB_E2E_RUN_ID"]
         / stack.warehouse
     )
-    write_snapshot(state / "publication.json", {"served_run": chain.id})
+    write_snapshot(state / f"publication_{bucket}.json", {"served_run": chain.id})
 
     def capture(version: str, endpoint: str) -> dict[str, Any]:
-        directory = state / version
-        return {
-            "numbers": snapshot(stack, endpoint, directory / "numbers.json"),
-            "grouped": grouped_snapshot(stack, endpoint, directory / "grouped.json"),
-        }
+        path = state / version / f"{bucket}.json"
+        if bucket == "numbers":
+            return {bucket: snapshot(stack, endpoint, path)}
+        return {bucket: grouped_snapshot(stack, endpoint, path)}
 
     full = os.environ.get("MB_E2E_UPGRADES") == "full" or full_test(ANFRA_INPUTS)
     results: dict[str, Any] = {}
@@ -148,9 +190,7 @@ def upgrade(request: pytest.FixtureRequest, stack: E2eStack) -> dict[str, Any]:
     else:
         results["after"] = capture("after", "anfra")
     assert stack.served_run() == chain.id
-    write_snapshot(
-        CORE_ROOT / ".metrics_book/state/anfra-pinned-answers.json", results["after"]
-    )
+    write_snapshot(PINNED_ANSWERS / f"{bucket}.json", results["after"][bucket])
     results["version"] = stack.anfra("version", {})
     return results
 
@@ -195,6 +235,8 @@ def test_template_numbers_and_dates_survive_upgrade(
 def test_grouped_answers_match_approved_upgrade(
     stack: E2eStack, upgrade: dict[str, Any]
 ) -> None:
+    engine = upgrade["version"]
+    assert engine["answer"]["version"] == "0.24.0", engine
     assert (
         answer_digest(upgrade["after"]["grouped"])
         == json.loads((CORE_ROOT / "stack/e2e/anfra_answers.json").read_text())[
@@ -208,8 +250,19 @@ def test_grouped_answers_match_approved_upgrade(
     )
 
 
-@pytest.mark.parametrize("bucket", ["numbers", "grouped"])
-def test_changed_pinned_answer_is_refused(
+def test_changed_pinned_number_is_refused(
+    stack: E2eStack, upgrade: dict[str, Any]
+) -> None:
+    refuses_a_changed_answer(stack, upgrade, "numbers")
+
+
+def test_changed_pinned_grouped_answer_is_refused(
+    stack: E2eStack, upgrade: dict[str, Any]
+) -> None:
+    refuses_a_changed_answer(stack, upgrade, "grouped")
+
+
+def refuses_a_changed_answer(
     stack: E2eStack, upgrade: dict[str, Any], bucket: str
 ) -> None:
     answers = deepcopy(upgrade["after"][bucket])

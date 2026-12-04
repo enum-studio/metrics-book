@@ -198,9 +198,10 @@ def test_tracked_dbt_lock_keeps_review_compatible(sync_stack: E2eStack) -> None:
 
 @pytest.fixture(scope="module")
 def sync_stack(request: pytest.FixtureRequest, stack_lifecycle: ExitStack) -> E2eStack:
+    group, warehouse = request.param
     stack_lifecycle.close()
     return stack_lifecycle.enter_context(
-        enabled_stack(request.param, tracked_lock=True)
+        enabled_stack(warehouse, group=group, tracked_lock=True)
     )
 
 
@@ -640,6 +641,15 @@ def test_crash_preserves_renderer_publish_and_replay(
     )
 
     stack = sync_stack
+    # On its own stack no earlier sync test has published the generation it
+    # replays, so it publishes one first, as a targeted invocation would.
+    if not stack.sql(
+        "migrator",
+        "metrics_book",
+        "select id from catalog_node where id='dimension:dim_sync_contacts.contact_id'",
+    ):
+        first = stack.run_job("chain")
+        assert (first.status, first.error) == ("passed", None), first
     since = len(recipient(stack))
     original = stack.served_run()
     restarts = stack.jobs_restarts()

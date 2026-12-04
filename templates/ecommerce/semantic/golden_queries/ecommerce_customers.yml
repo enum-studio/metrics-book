@@ -128,3 +128,10 @@
   aql: "explore { measures { plan_variance_of_number_of_new_customers } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }"
   expected: [["-0.55696203"]]
   tolerance: 0.000001
+- question: "How many customers were active on each day from 23 October to 1 November 2026, past the last order day?"
+  dataset: ecommerce_customers
+  aql: "explore { dimensions { day: dim_ecommerce_high_level__dates.calendar_date } measures { number_of_active_customers } filters { dim_ecommerce_high_level__dates.calendar_date >= @2026-10-23 and dim_ecommerce_high_level__dates.calendar_date <= @2026-11-01 } sorts { day asc } }"
+  expected:
+    - ["2026-10-23", "847"]
+    - ["2026-10-24", "847"]
+  tolerance: 0.000001

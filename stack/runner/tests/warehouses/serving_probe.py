@@ -880,9 +880,13 @@ def main() -> None:
                 unsealed += 1
             # Unpublished folders stay writable, so the plant must land somewhere.
             assert unsealed, "no writable run folder received the plant"
-            (ROOT / "marts/served.json").write_text(
-                '["aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"]'
-            )
+            # The first identity plants it. On a host with fs.protected_regular=2
+            # the kernel refuses the next identity an O_CREAT open of that plant
+            # in the sticky group-writable root, so it is planted once, as the
+            # links below are.
+            served = ROOT / "marts/served.json"
+            if not os.path.lexists(served):
+                served.write_text('["aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"]')
             for name in (".served.json.new", ".serve.lock"):
                 planted = ROOT / "marts" / name
                 if not os.path.lexists(planted):

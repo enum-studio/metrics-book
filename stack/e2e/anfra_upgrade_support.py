@@ -423,6 +423,8 @@ def engine_versions(stack: E2eStack) -> Iterator[dict[str, str]]:
         assert canonical == compose("ps", "--quiet", "anfra").splitlines()
 
 
+# The current engine's answers of the last capture, one file a bucket.
+PINNED_ANSWERS = CORE_ROOT / ".metrics_book/state/anfra-pinned-answers"
 SNAPSHOT_BATCH = 64
 # Each grouped field can require repeated bisection of its measure list.
 GROUPED_BATCH = 8
@@ -593,7 +595,7 @@ GROUPED_SCRIPT = """
 import {readFileSync} from 'node:fs';
 import {parseQueryResult} from '/app/apps/api/dist/semantic/parse.js';
 const {endpoint, queries, period, timeoutMs}=JSON.parse(readFileSync(0,'utf8'));
-async function matrix(dataset, metrics, field, request) {
+async function ask(dataset, metrics, field, request, retryInternal) {
   let response;
   for(let attempt=0; attempt<3; attempt++) {
     try {
@@ -612,21 +614,36 @@ async function matrix(dataset, metrics, field, request) {
       continue;
     }
     const transient=[429,502,503,504].includes(response.status);
-    // Retry internal failures once too, before interpreting a metric refusal.
-    if(!transient && !(response.status===500 && attempt===0)) break;
+    if(!transient && !(retryInternal && response.status===500 && attempt===0))
+      break;
     if(attempt===2) throw new Error(
       `Grouped transient failure ${dataset}|${field}: ${response.status}`);
     await response.arrayBuffer();
     if(transient) await new Promise(resolve=>setTimeout(resolve,250));
   }
   const raw=await response.json();
-  const answer=response.ok ? parseQueryResult(raw, "core.query") : raw;
+  return {response, answer: response.ok ? parseQueryResult(raw, "core.query") : raw};
+}
+// A refused batch splits in halves at once. A refusal is recorded only for one
+// metric, so only there is an internal failure retried before it counts. A
+// batch whose halves refuse nothing is asked once more: a passing failure still
+// answers as one batch, so every answer keeps the scope the pin approves.
+async function matrix(dataset, metrics, field, request) {
+  const single=metrics.length===1;
+  const {response, answer}=await ask(dataset, metrics, field, request, single);
   if(!response.ok) {
-    if(metrics.length===1) return {[metrics[0]]:{status:response.status}};
+    if(single) return {[metrics[0]]:{status:response.status}};
     const middle=Math.floor(metrics.length/2);
-    return {...await matrix(dataset, metrics.slice(0,middle), field, request),
+    const halves={...await matrix(dataset, metrics.slice(0,middle), field, request),
       ...await matrix(dataset, metrics.slice(middle), field, request)};
+    if(response.status!==500
+      || Object.values(halves).some(value=>value.status!==200)) return halves;
+    const again=await ask(dataset, metrics, field, request, false);
+    return again.response.ok ? read(again.answer, metrics) : halves;
   }
+  return read(answer, metrics);
+}
+function read(answer, metrics) {
   if(answer.has_more) throw new Error('Truncated grouped answer');
   return Object.fromEntries(metrics.map(metric=> {
     const position=answer.result.fields.indexOf(metric);
@@ -708,9 +725,11 @@ def compare_grouped(stack: E2eStack, snapshots: dict[str, dict[str, Any]]) -> No
 
 
 if __name__ == "__main__":
-    state = CORE_ROOT / ".metrics_book/state/anfra-pinned-answers.json"
-    answers = json.loads(state.read_text())
-    digests = {name: answer_digest(answer) for name, answer in answers.items()}
+    # Each upgrade group writes the answers of its bucket; the pins need both.
+    digests = {
+        name: answer_digest(json.loads((PINNED_ANSWERS / f"{name}.json").read_text()))
+        for name in ("numbers", "grouped")
+    }
     (CORE_ROOT / "stack/e2e/anfra_answers.json").write_text(
         json.dumps(digests, indent=2, sort_keys=True) + "\n"
     )

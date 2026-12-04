@@ -549,6 +549,10 @@ The shared calendar covers every order and target period, including future
 budget days. `is_within_order_history` marks the original order bounds;
 customer maturity, cohort completion, return windows, stock history and ABC
 grades filter to those days, so a future budget cannot change actual-history calculations.
+An actual stops at the last order day: the active customer count and every
+variance answer no day, week or month that lies wholly after it, while the plan
+keeps its future days. A period that holds the last order day compares its
+actuals so far with its whole plan.
 With no dates chosen, the plan includes its whole published
 period. A day with no plan reads blank. Shared country and channel columns
 align actuals and plans; unrelated fact columns do not allocate the plan.

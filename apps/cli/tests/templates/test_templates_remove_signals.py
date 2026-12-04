@@ -33,6 +33,23 @@ LANDINGS = (
 DRIVER = (
     SIGNALS
     + r"""
+import threading
+# The command starts native worker threads that leave these signals unblocked.
+# While a landing blocks them on the main thread, the kernel hands the signal to
+# one of those threads, whose handler can run only after the last landing. A
+# thread of our own guarantees a taker. Python writes the wakeup byte once it
+# has recorded the signal, so the landing goes on only after the signal arrived.
+taker = threading.Thread(target=threading.Event().wait, daemon=True)
+taker.start()
+woken, wakeup = os.pipe()
+os.set_blocking(wakeup, False)
+signal.set_wakeup_fd(wakeup)
+
+def send(number):
+    os.kill(os.getpid(), number)
+    if number != signal.SIGKILL:
+        os.read(woken, 1)
+
 from metrics_book.templates import library
 library.PACKAGED = root.parent / "library"
 os.chdir(root.parent / "elsewhere")

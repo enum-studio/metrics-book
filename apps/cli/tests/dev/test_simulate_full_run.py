@@ -121,8 +121,8 @@ def test_dry_run_exports_scheduler_fields_and_saved_plan_runs(
     assert entries["vitest apps/web: stack_admin"]["most_workers"] == 1
     assert entries["dbt_rules"]["resources"] == ["dbt-packages"]
     assert entries["e2e main_duckdb"]["after"] == []
-    # stack/e2e/e2e_selection.py GROUP_SECONDS, with the policy tags module.
-    assert entries["e2e main_duckdb"]["expected_seconds"] == 985
+    # stack/e2e/e2e_selection.py GROUP_SECONDS, main's first part.
+    assert entries["e2e main_duckdb"]["expected_seconds"] == 852
     # examples/ecommerce/compose.yml with the monitoring profile.
     assert entries["e2e main_duckdb"]["container_cpus"] == 9.5
     assert entries["dbt_rules"]["container_cpus"] == 0

@@ -1,4 +1,5 @@
 import shutil
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -31,16 +32,27 @@ def test_house_style_published_catalog_reaches_consumers(
         + "  - metrics.money_endings\n"
     )
     assert local(stack.root, "conventions", "apply")["ok"]
-    assert check_clean_copy(stack.root, "--dry-run", base=base)["ok"]
-    checked = check_clean_copy(stack.root, base=base)
+    commit_project(stack.root)
+    change = run(["git", "rev-parse", "HEAD"], cwd=stack.root).strip()
+    # The checks read clones of this commit, so they run while the stack
+    # refreshes and publishes it, and each still checks the change alone.
+    with ThreadPoolExecutor(1) as pool:
+        checks = pool.submit(
+            lambda: [
+                check_clean_copy(stack.root, *flags, base=base, head=change)
+                for flags in (("--dry-run",), ())
+            ]
+        )
+        stack.refresh()
+        published = stack.run_job("chain", trigger="deploy")
+        observed = stack.settled()
+        planned, checked = checks.result()
+    assert planned["ok"]
     assert checked["ok"]
     # The house style's own files were checked, not an empty diff.
     names = {check["name"] for check in checked["checks"]}
     assert {"conventions", "anfra_validate", "semantic_rules", "dbt_rules"} <= names
-    stack.refresh()
-    published = stack.run_job("chain", trigger="deploy")
     assert published.status == "passed", published.error
-    observed = stack.settled()
     assert observed.served == published.id
     assert observed.catalog_sha == observed.head == observed.sha
     client = connector[1]

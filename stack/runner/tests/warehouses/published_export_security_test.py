@@ -3218,6 +3218,9 @@ print('sealed-generation-pass')
             script.replace("MANIFEST", repr(json.dumps(manifest)))
             .replace("BUNDLE", repr(json.dumps(bundle)))
             .replace("MODEL_ID", repr(MODEL)),
+            # The container runs a dozen publishes, rollbacks and prunes: 17 s
+            # on a quiet laptop, past the 60 s CLI deadline on a loaded VM.
+            timeout=300,
         )
         assert output == "sealed-generation-pass"
     finally:

@@ -87,7 +87,14 @@ const syncRequests = createSyncRequests({
   catalog,
   datasets: {
     names: () => ["contacts"],
-    attributes: async () => ({ tags: [], template: null }),
+    // What the api image bakes for a dataset tagged with the declared domain sales.
+    attributes: async () => ({
+      tags: ["domain:sales"],
+      template: null,
+      domain: "sales",
+      restricted: false,
+      declared: true,
+    }),
   },
   act: createOpsAction({ authorizer, audit, limiter: createRateLimiter(pool) }),
 });
