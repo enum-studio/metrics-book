@@ -61,7 +61,12 @@ class PullRequest(TypedDict):
 
 class Runner(Protocol):
     def __call__(
-        self, argv: list[str], cwd: Path, *, env: Mapping[str, str] | None = None
+        self,
+        argv: list[str],
+        cwd: Path,
+        *,
+        env: Mapping[str, str] | None = None,
+        stream: bool = False,
     ) -> str: ...
 
 
@@ -214,12 +219,14 @@ def verify_heavy_proofs(root: Path, *, run: Runner) -> None:
         ["uv", "run", "--frozen", "mb", "check", "--all", "--json"],
         root,
         env=release_proof_environment(),
+        stream=True,
     )
     e2e = ["uv", "run", "--frozen", "pytest", "stack/e2e"]
     run(
         [*e2e, "-q", "-n", "4", "--dist", "loadgroup"],
         root,
         env=release_proof_environment(),
+        stream=True,
     )
 
 
@@ -334,17 +341,29 @@ def docs_entry(root: Path, version: str, sha256: str, url: str) -> dict[str, obj
     return success("docs-entry", version, [DOCS_VERSIONS])
 
 
-def execute(argv: list[str], cwd: Path, *, env: Mapping[str, str] | None = None) -> str:
+def execute(
+    argv: list[str],
+    cwd: Path,
+    *,
+    env: Mapping[str, str] | None = None,
+    stream: bool = False,
+) -> str:
     """Run argv and return its stdout. Its stderr passes through, so the hours
-    of `mb check --all` and the end-to-end suite show their progress."""
-    return subprocess.run(
-        argv,
-        cwd=cwd,
-        env=None if env is None else {**os.environ, **env},
-        check=True,
-        stdout=subprocess.PIPE,
-        text=True,
-    ).stdout
+    of `mb check --all` and the end-to-end suite show their progress. With
+    `stream`, its stdout goes to this script's stderr too (pytest writes its
+    progress and failure summary to stdout) and nothing is returned, so this
+    script's own stdout stays one JSON object."""
+    return (
+        subprocess.run(
+            argv,
+            cwd=cwd,
+            env=None if env is None else {**os.environ, **env},
+            check=True,
+            stdout=sys.stderr if stream else subprocess.PIPE,
+            text=True,
+        ).stdout
+        or ""
+    )
 
 
 class UsageError(Exception):
