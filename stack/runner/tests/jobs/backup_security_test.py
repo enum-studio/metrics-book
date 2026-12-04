@@ -1,5 +1,6 @@
 """Exercise the shipped backup tools and producer against the real app roles."""
 
+import hashlib
 import io
 import json
 import re
@@ -43,6 +44,8 @@ from metrics_book.dev.brand_image import stage_brand
 from metrics_book.dev.test_resources import owned_arguments, resource_labels
 from metrics_book.page_catalog import page_catalog_json
 from metrics_book.project import Project
+
+PHASE_8 = Path(__file__).parent / "fixtures/phase_8_volume"
 
 # Every new app table needs an explicit backup decision here. report_preview
 # is classified ahead of Phase 8 so rendered restricted results never persist.
@@ -168,14 +171,29 @@ def test_existing_phase_8_volume_migrates_and_serves(subprocess: ModuleType) -> 
         )
     )
     baseline = temporary / "before_access"
-    baseline.mkdir()
-    archive = subprocess.run(
-        ["git", "archive", "16561220", "stack/postgres/init", "apps/api/drizzle"],
-        cwd=REPOSITORY,
-        capture_output=True,
-        check=True,
-    ).stdout
-    subprocess.run(["tar", "-xf", "-", "-C", str(baseline)], input=archive, check=True)
+    # A Phase 8 volume, before access ownership: that version's init script and
+    # migration journal. Its migrations are the first ones of today's, unchanged.
+    init = baseline / "stack/postgres/init"
+    init.mkdir(parents=True)
+    shutil.copy2(PHASE_8 / "01_roles_and_databases.sh", init)
+    drizzle = baseline / "apps/api/drizzle"
+    (drizzle / "meta").mkdir(parents=True)
+    journal = PHASE_8 / "_journal.json"
+    shutil.copy2(journal, drizzle / "meta/_journal.json")
+    pinned = dict(
+        line.split("  ", 1)[::-1]
+        for line in (PHASE_8 / "migrations.sha256").read_text().splitlines()
+    )
+    for entry in json.loads(journal.read_text())["entries"]:
+        name = f"{entry['tag']}.sql"
+        source = REPOSITORY / "apps/api/drizzle" / name
+        actual = hashlib.sha256(source.read_bytes()).hexdigest()
+        assert actual == pinned.get(name), (
+            f"{name} changed in place (sha256 {actual}, baseline "
+            f"{pinned.get(name)}). A migration a Phase 8 volume already ran "
+            "must never be edited; add a new migration instead."
+        )
+        shutil.copy2(source, drizzle)
     current = yaml.safe_load((REPOSITORY / "stack/compose.yml").read_text())[
         "services"
     ]["postgres"]
