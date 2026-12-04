@@ -89,7 +89,7 @@ const syncRequests = createSyncRequests({
     names: () => ["contacts"],
     // What the api image bakes for a dataset tagged with the declared domain sales.
     attributes: async () => ({
-      tags: [],
+      tags: ["domain:sales"],
       template: null,
       domain: "sales",
       restricted: false,
