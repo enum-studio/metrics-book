@@ -18,6 +18,7 @@ from types import FrameType
 import yaml
 
 from metrics_book.project import load_project, parse_yaml
+from metrics_book.record_publish import published_types
 from metrics_book.templates.library import library_root
 from metrics_book_runner.catalog.dbt import generate_artifacts, read_artifacts, read_dbt
 from metrics_book_runner.catalog.graph import downstream_datasets
@@ -43,6 +44,9 @@ from metrics_book_runner.warehouses import (
 )
 
 WALL_CAP_SECONDS = 900.0
+# The schema the chain's load job publishes declared record types into. A
+# benchmark loads each one typed and empty, never the live records.
+RECORDS_SCHEMA = "raw_records"
 MAX_BENCHMARK_BYTES = 8 * 1024**3
 
 
@@ -113,6 +117,41 @@ def load_sample(context: JobContext) -> None:
         )
 
 
+def load_records(context: JobContext) -> None:
+    """Loads every published record type typed and empty, as the chain's load
+    job does before the first record, so models over `raw_records` build. The
+    child gets empty inputs: a benchmark never reads the live records."""
+    definitions = published_types(context.project.root)
+    if not definitions:
+        return
+    inputs = context.project.root / "records_input"
+    inputs.mkdir()
+    for name in definitions:
+        (inputs / f"{name}.jsonl").touch()
+    result = context.project.root / "records.json"
+    context.run_step(
+        "records",
+        "dlt_pipeline",
+        [
+            sys.executable,
+            "-m",
+            load.MODULE,
+            "--child",
+            "records",
+            "--project-root",
+            str(context.project.root),
+            "--result",
+            str(result),
+            "--records-input",
+            str(inputs),
+        ],
+        env={
+            "DLT_DATA_DIR": str(local_file_uri("MARTS_URI") / ".dlt"),
+            "RUNTIME__DLTHUB_TELEMETRY": "false",
+        },
+    )
+
+
 def catalog(context: JobContext) -> None:
     out = context.project.root / "catalog"
     generate_artifacts(context, out)
@@ -180,7 +219,7 @@ def run(context: JobContext) -> None:
         ):
             root = Path(directory)
             share_directory(root)
-            for folder in ("transform", "semantic", "terms"):
+            for folder in ("transform", "semantic", "terms", "records"):
                 if (context.project.root / folder).is_dir():
                     shutil.copytree(
                         context.project.root / folder,
@@ -203,7 +242,7 @@ def run(context: JobContext) -> None:
                 if isinstance(document, dict):
                     for source in document.get("sources", []):
                         source_schemas.add(source.get("schema", source["name"]))
-            if source_schemas != {"raw_sample_ecommerce"}:
+            if source_schemas - {RECORDS_SCHEMA} != {"raw_sample_ecommerce"}:
                 raise ValueError("benchmark requires only sample model sources")
             source = library_root() / "ecommerce/sample_data/sample_ecommerce"
             shutil.copytree(
@@ -257,6 +296,7 @@ def run(context: JobContext) -> None:
             scratch.live_build_artifacts_uri = context.live_build_artifacts_uri
             with deadline_guard(work_deadline):
                 load_sample(scratch)
+                load_records(scratch)
                 check_capacity(scratch)
                 transform.run(scratch)
                 check_capacity(scratch)

@@ -401,10 +401,19 @@ def test_rollback_refusals_preserve_current(
             "for each row execute function lose_rollback_locks()"
         )
     try:
-        _, status, error = queued(runs, database)
+        run_id, status, error = queued(runs, database)
         assert status == "failed" and error is not None
-        assert "before step rollback" in error
+        # The publish intent is recorded before the switch (migration 0100),
+        # so the first lock check after rollback_target is publish_intent's.
+        assert "before step publish_intent" in error
         assert served_run(warehouse) == current
+        with psycopg.connect(database.url("migrator")) as connection:
+            written = connection.execute(
+                "select (select count(*) from publish_intent where requested_by=%s),"
+                "(select count(*) from run_step where run_id=%s and kind='rollback')",
+                (run_id, run_id),
+            ).fetchone()
+        assert written == (0, 0)
     finally:
         with psycopg.connect(database.url("migrator")) as connection:
             connection.execute("drop trigger lose_rollback_locks on run_step")

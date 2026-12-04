@@ -28,6 +28,9 @@ def test_anfra_reads_empty_typed_views(
     shutil.copytree(REPOSITORY / "stack/probe/project", project)
     config = project / ".anfra"
     config.mkdir(exist_ok=True)
+    # copytree keeps the checkout's mode, which follows the cloning umask: 0775
+    # under umask 002. Start from the worker's old 0755, which serving repairs.
+    config.chmod(0o755)
     marts = project / "marts"
     marts.mkdir()
     warehouse = DuckdbWarehouse(

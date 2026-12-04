@@ -52,15 +52,18 @@ DOCKER_TIMEOUT_SECONDS = 60.0
 DOCKER_BUILD_TIMEOUT_SECONDS = 600.0
 
 
-def docker(*arguments: str) -> str:
+def docker(*arguments: str, timeout: float | None = None) -> str:
+    """Runs one docker command. `timeout` is for a `docker run` whose container
+    does a test's whole workload, which the CLI deadline does not cover."""
     from docker_test_support import record_resource
 
     record_resource("namespace", container_name().rsplit("_", 1)[0])
-    timeout = (
-        DOCKER_BUILD_TIMEOUT_SECONDS
-        if arguments[0] == "build"
-        else DOCKER_TIMEOUT_SECONDS
-    )
+    if timeout is None:
+        timeout = (
+            DOCKER_BUILD_TIMEOUT_SECONDS
+            if arguments[0] == "build"
+            else DOCKER_TIMEOUT_SECONDS
+        )
     try:
         completed = subprocess.run(
             ["docker", *owned_arguments(arguments)],
