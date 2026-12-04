@@ -80,8 +80,7 @@ RUN apt-get update \
   && strip --strip-unneeded /app/.venv/lib/python3.13/site-packages/playwright/driver/node \
   && rm -rf /var/lib/apt/lists/*
 
-# The workspace packages, installed into a copy of the dependencies' venv. Only
-# what they changed leaves this stage, in /delta.
+# The workspace packages, installed into a copy of the dependencies' venv.
 FROM deps AS build
 COPY apps/cli/src apps/cli/src
 # The CLI's build hook adds the public documents and template library to its wheel.
@@ -94,8 +93,14 @@ RUN --mount=type=cache,id=uv-cache,target=/root/.cache/uv \
   set --; if [ -n "$WAREHOUSE_EXTRA" ]; then set -- --extra "$WAREHOUSE_EXTRA"; fi; \
   uv sync --frozen --no-dev --package metrics-book-runner --no-editable \
     --reinstall-package metrics-book --reinstall-package metrics-book-runner "$@"
+
+# Only what the workspace packages changed leaves the build, in /delta. The
+# comparison reads bytes and runs no target code, so it runs on the build
+# platform: under emulation an arm64 build spent 680 s here.
+FROM --platform=$BUILDPLATFORM python:3.13-slim@sha256:e48f59cdba69a3cbd9ed2cf0f348d90d45a8d350d98134cf1070bc106ee9ed90 AS delta
 COPY stack/runner/venv_delta.py /opt/venv_delta.py
 RUN --mount=from=deps,source=/app/.venv,target=/opt/deps-venv \
+  --mount=from=build,source=/app,target=/app \
   python /opt/venv_delta.py /opt/deps-venv /app/.venv /delta
 
 FROM scratch AS chromium_archive_arm64
@@ -212,7 +217,7 @@ RUN /app/.venv/bin/python /opt/fetch_preview_assets.py /opt/preview-assets/lock.
   && chmod -R a+rX /opt/chromium /opt/preview-assets \
   && rm /opt/fetch_preview_assets.py
 # The workspace packages last, so a code change adds only this small layer.
-COPY --from=build /delta/ /
+COPY --from=delta /delta/ /
 
 COPY --chmod=755 stack/secrets/with_secrets.sh /usr/local/bin/with_secrets.sh
 # The worker's ambient capabilities must not be altered by set-ID executables.

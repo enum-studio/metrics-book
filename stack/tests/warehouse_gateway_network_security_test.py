@@ -267,6 +267,10 @@ def test_real_main_and_relay_isolate_every_transport(
         overlay["networks"][name]["internal"]
         for name in services["warehouse_relay"]["networks"]
     )
+    raw = docker("info", "--format", "{{.Architecture}}").strip()
+    hosts = {"x86_64": "amd64", "aarch64": "arm64"}
+    assert raw in hosts, f"Docker reports architecture {raw!r}; map it in hosts"
+    emulated = hosts[raw] != architecture
     try:
         docker(
             "run",
@@ -506,21 +510,38 @@ print(json.dumps(results))
         )
         wait_log(target, "ready")
         load = json.loads(probe([frontend], LOAD))
-        peak = int(
+        memory = json.loads(
             probe(
                 [],
-                "print(open('/proc/1/root/sys/fs/cgroup/memory.peak').read())",
+                "import json; cgroup = '/proc/1/root/sys/fs/cgroup/'; "
+                "print(json.dumps({'peak': int(open(cgroup + 'memory.peak').read()), "
+                "'events': dict((key, int(value)) for key, value in "
+                "(line.split() for line in open(cgroup + 'memory.events')))}))",
                 pid=relay,
             )
         )
-        assert 0 < peak < 64 * 1024 * 1024
+        peak = memory["peak"]
+        assert peak > 0
+        # The relay's 64 MiB cap is measured on each host's own architecture:
+        # amd64 on the VM, arm64 on a Mac. qemu-user, which emulates arm64 on an
+        # amd64 host, translates every relay process inside the relay's cgroup,
+        # so there the peak is the emulator's too: 69,271,552 bytes on the VM,
+        # against 16.22 MiB at most on native arm64. Emulated, the case still
+        # proves every transport boundary and the 16 tunnels with their refusal.
+        # The kernel's OOM kill count is a bound under emulation too: a kill
+        # inside the cgroup fails the case whatever the emulator adds.
+        assert memory["events"]["oom_kill"] == 0, memory
+        if not emulated:
+            assert peak < 64 * 1024 * 1024, memory
         print(
             json.dumps(
                 {
                     "architecture": architecture,
                     "reachable": positive,
                     "blocked": negative,
+                    "emulated": emulated,
                     "relay_peak_bytes": peak,
+                    "relay_memory_events": memory["events"],
                     "egress_to_gateway": egress_boundary,
                     **load,
                 }
