@@ -99,9 +99,10 @@ GROUP_SECONDS = {
     "main_duckdb": 852,
     # Measured like main at 4cc7c75c9: 869 s, 799 s of it the stack and chain.
     "main_policy_duckdb": 869,
-    # Estimates until VM proofs: each part pays its own stack and chain. With
-    # the policy modules, test_conventions ran past 1800 s at 3dd8443d2.
-    "main_semantic_duckdb": 1100,
+    # Measured like main at 3dd8443d2: 1628 s, its chain 452 s.
+    "main_semantic_duckdb": 1628,
+    # Estimate until a VM proof. With the policy modules, test_conventions ran
+    # past 1800 s at 3dd8443d2.
     "main_conventions_duckdb": 1700,
     # Measured like the sync groups: 1173 s, stopping where the crash proof
     # fails on main too, before its two later chains and prune.
