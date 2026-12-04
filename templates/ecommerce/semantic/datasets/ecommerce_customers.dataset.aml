@@ -655,12 +655,12 @@ Dataset ecommerce_customers {
       - One identified customer and month per row.
       - Cancelled and test orders left out.
       - Any partial month selects that month.
-      - Daily rows show their month's count.
+      - Daily rows show their month's count, up to the last order day.
 
       **Why it matters:** The active base sets the scale of customers available for repeat sales.
       **Also called:** customer base, active buyers
       **Not the same as:** [[number_of_ordering_customers]] counts buyers in the selected period, while this takes the final month's rolling 365-day count.
-      **Caveats:** A partial month still selects that month's result. Daily rows repeat the monthly snapshot.
+      **Caveats:** A partial month still selects that month's result. Daily rows repeat the monthly snapshot and stop at the last order day.
       **Decisions:** Customer uses the month-end trend to review growth or loss of the active buyer base.
       **When it moves:** Customer checks the final selected month first, then reviews new buyers and customers whose last order aged out of the activity window.
       **Moves with:** [[number_of_new_customers]]: either way, new buyers add to the base while older buyers can age out.
@@ -669,6 +669,7 @@ Dataset ecommerce_customers {
     definition: @aql
       fct_orders_base__customer_months.number_of_active_customers
       | with_relationships(fct_orders_base__customer_months.month_start_date > dim_ecommerce_high_level__dates.calendar_month_start_date)
+      | where(dim_ecommerce_high_level__dates.is_within_order_history == true)
     ;;
   }
 
@@ -775,6 +776,7 @@ Dataset ecommerce_customers {
 
       **Formula:** [[number_of_new_customers]] less [[plan_number_of_new_customers]], divided by the plan.
       - Actual covers all selected days; plan only planned days within Dates.
+      - Periods wholly after the last order day are blank.
       - Actual days meet daily target shares.
       - Zero plan gives blank.
       - Other-table fields repeat plan and give wrong rates.
@@ -788,6 +790,11 @@ Dataset ecommerce_customers {
       **Moves with:** [[number_of_new_customers]]: same way, more new buyers improve variance if the plan holds.
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date
     '''
-    definition: @aql safe_divide(number_of_new_customers - plan_number_of_new_customers, plan_number_of_new_customers) ;;
+    definition: @aql
+      safe_divide(
+        number_of_new_customers - case(when: (plan_number_of_new_customers | where(dim_ecommerce_high_level__dates.is_within_order_history == true)) is not null, then: plan_number_of_new_customers),
+        case(when: (plan_number_of_new_customers | where(dim_ecommerce_high_level__dates.is_within_order_history == true)) is not null, then: plan_number_of_new_customers)
+      )
+    ;;
   }
 }
