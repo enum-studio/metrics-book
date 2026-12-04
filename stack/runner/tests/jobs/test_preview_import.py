@@ -36,11 +36,19 @@ def test_preview_import_failure_is_recorded_after_publish(
     (library / "metrics_book_runner/jobs/report_previews.py").write_text(
         "raise ImportError('synthetic missing preview dependency')\n"
     )
+    # The run is in a child process, so conftest's in_process_build_lane patch
+    # does not reach it: the child applies the same one. Without it a Linux test
+    # host running as uid 1000 reads as a busy build lane, and the child fails
+    # build_lane_not_quiescent and parks the lane until it is killed.
     script = """
-import sys
+import os, sys
 sys.path.insert(0,sys.argv[1])
 from metrics_book.project import load_project
+from metrics_book_runner import cli
 from metrics_book_runner.cli import execute
+from metrics_book_runner.descendants import LANE_UIDS
+if sys.platform == 'linux' and os.geteuid() in LANE_UIDS['build']:
+    cli.build_lane_quiet = lambda *, wait=0: True
 project=load_project(__import__('pathlib').Path(sys.argv[2]))
 outcome=execute(project, 'chain', trigger='manual', arguments={})
 assert outcome.status == 'passed', outcome.error
@@ -51,6 +59,7 @@ print('IMPORT_PROBE_RUN='+outcome.run_id)
         capture_output=True,
         check=False,
         text=True,
+        timeout=300,
     )
     assert result.returncode == 0, result.stdout + result.stderr
     run_id = result.stdout.split("IMPORT_PROBE_RUN=")[-1].strip()
