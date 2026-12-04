@@ -26,6 +26,8 @@ if TYPE_CHECKING:
     from metrics_book_runner.jobs.report_previews import BlockedRequestError
 
 ROOT = Path(__file__).resolve().parents[4]
+# The host's copy of the image's asset lock, written by prepare_preview_assets.
+HOST_ASSETS = ROOT / ".metrics_book/state/preview-assets"
 
 
 def prepare_preview_assets(environment: dict[str, str]) -> Path:
@@ -88,7 +90,7 @@ def prepare_preview_assets(environment: dict[str, str]) -> Path:
                 digest.update((ROOT / name).read_bytes())
         fingerprint = digest.hexdigest()
         stamp = state / "built.sha256"
-        assets = ROOT / ".metrics_book/state/preview-assets"
+        assets = HOST_ASSETS
         if (
             stamp.exists()
             and stamp.read_text() == fingerprint
@@ -163,8 +165,24 @@ def prepare_preview_assets(environment: dict[str, str]) -> Path:
 
 
 IMAGE_ASSETS = Path("/opt/preview-assets")
-# The host's copy of the image's asset lock, written by prepare_preview_assets.
-HOST_ASSETS = ROOT / ".metrics_book/state/preview-assets"
+
+
+def node_environment() -> dict[str, str]:
+    """The environment the host's node tooling and anfra fixture run in."""
+    environment = {
+        "HOME": os.environ["HOME"],
+        "PATH": "/opt/homebrew/opt/node@24/bin:"
+        + os.defpath
+        + ":"
+        + os.environ.get("PATH", ""),
+    }
+    environment["PYTEST_XDIST_WORKER"] = os.environ.get("PYTEST_XDIST_WORKER", "main")
+    # The anfra the child starts carries this session's labels, so the
+    # session's cleanup and mb dev clean can remove it (anfra-fixture.ts).
+    for variable in OWNERSHIP:
+        if variable in os.environ:
+            environment[variable] = os.environ[variable]
+    return environment
 
 
 def blocked_request(
@@ -172,14 +190,15 @@ def blocked_request(
 ) -> "BlockedRequestError":
     """The image renderer's blocked answer, digested on the host as the job
     digests it. The image's asset folder exists only in the image, so its
-    trusted origins are read from the host's copy of the same lock."""
+    trusted origins are read from the host's copy of the same lock, which
+    prepare_preview_assets writes."""
     from metrics_book_runner.jobs.report_previews import BlockedRequestError
 
-    return BlockedRequestError(
-        url.replace(served, api),
-        api,
-        HOST_ASSETS if assets == IMAGE_ASSETS else assets,
-    )
+    if assets == IMAGE_ASSETS:
+        assets = HOST_ASSETS
+        if not (assets / "lock.json").exists():
+            prepare_preview_assets(node_environment())
+    return BlockedRequestError(url.replace(served, api), api, assets)
 
 
 WARM_RENDER = """
@@ -445,19 +464,7 @@ def preview_server(
     public = folder / "public.json"
     public.write_text(json.dumps(key.public_jwk))
     ready = folder / "ready.json"
-    environment = {
-        "HOME": os.environ["HOME"],
-        "PATH": "/opt/homebrew/opt/node@24/bin:"
-        + os.defpath
-        + ":"
-        + os.environ.get("PATH", ""),
-    }
-    environment["PYTEST_XDIST_WORKER"] = os.environ.get("PYTEST_XDIST_WORKER", "main")
-    # The anfra the child starts carries this session's labels, so the
-    # session's cleanup and mb dev clean can remove it (anfra-fixture.ts).
-    for variable in OWNERSHIP:
-        if variable in os.environ:
-            environment[variable] = os.environ[variable]
+    environment = node_environment()
     serving = prepare_preview_assets(environment)
     semantic = folder / "semantic"
     if semantic.exists():

@@ -7964,7 +7964,7 @@ and other callers retain the ordinary 60-read allowance. Other principals keep
 60 reads; Operations and anonymous limits are unchanged. Preview hosts serialize query submissions
 and skip superseded requests before admission. People's hosts retain their
 existing scheduling. A cancelled superseded request does not close a preview:
-a query, or the page's own read on its exact read path, that the page aborts
+a POST query, or a POST to the page's own read on its exact read path, that the page aborts
 (net::ERR_ABORTED) on the API origin. Explicit routed refusals fail it as
 net::ERR_FAILED, a replacement read passes every check again, and the settled
 marker decides live queries and reads.
