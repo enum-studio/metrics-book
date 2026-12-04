@@ -35,7 +35,7 @@ from metrics_book.output import codes
 from metrics_book.output.refusal import Refusal, RefusalError
 from metrics_book.output.result import Result, sentence
 from metrics_book.project import ProjectError, as_refusal
-from metrics_book.semantic_rules.aml import AmlReadError, files_under, read_aml
+from metrics_book.semantic_rules.aml import AmlReadError, read_repo
 
 FUNCTIONS = Path(__file__).with_name("dialect_functions")
 SQL_NAMES = {
@@ -283,28 +283,31 @@ def project_refusals(
         return [error.refusal]
     except HarnessError as error:
         return [finding("dialect_parse", str(project), str(error), dialect)]
-    semantic = project.parent / "semantic"
+    return failures + table_name_refusals(project.parent / "semantic", dialect)
+
+
+def table_name_refusals(semantic: Path, dialect: str) -> list[Refusal]:
+    """A refusal for each semantic table that names something other than a served
+    mart. The folder is read whole, so a dataset may name a Relationship block
+    another file declares."""
+    failures = []
     try:
-        for path in files_under(semantic, missing_ok=True):
-            if path.suffix != ".aml":
-                continue
-            for block in read_aml(path):
-                if block.table_name is not None and not re.fullmatch(
-                    r"marts\.[a-z0-9_]+", block.table_name
-                ):
-                    failures.append(
-                        Refusal(
-                            codes.DIALECT_TABLE_NAME,
-                            f"{path}:{block.name}",
-                            block.table_name,
-                            "Semantic tables must name a served mart",
-                            "Use marts.<model_name>",
-                        )
-                    )
+        blocks = read_repo(semantic) if semantic.is_dir() else ()
     except (AmlReadError, OSError) as error:
-        failures.append(
-            finding("dialect_table_name", str(semantic), str(error), dialect)
-        )
+        return [finding("dialect_table_name", str(semantic), str(error), dialect)]
+    for block in blocks:
+        if block.table_name is not None and not re.fullmatch(
+            r"marts\.[a-z0-9_]+", block.table_name
+        ):
+            failures.append(
+                Refusal(
+                    codes.DIALECT_TABLE_NAME,
+                    f"{block.path}:{block.name}",
+                    block.table_name,
+                    "Semantic tables must name a served mart",
+                    "Use marts.<model_name>",
+                )
+            )
     return failures
 
 

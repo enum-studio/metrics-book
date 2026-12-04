@@ -2,6 +2,7 @@ from pathlib import Path
 
 import pytest
 
+from metrics_book.semantic_rules.aml import AmlReadError
 from metrics_book.semantic_source import prepare_serving_source, read_semantic_source
 
 
@@ -46,4 +47,21 @@ def test_a_name_that_contains_the_prefix_is_refused_as_the_api_refuses_it(
 def test_unparsed_aml_with_the_prefix_in_any_case_is_refused(tmp_path: Path):
     (tmp_path / "sales.AML").write_text("Dataset s { metric n_MB_Source_x {} }")
     with pytest.raises(ValueError, match="reserved"):
+        read_semantic_source(tmp_path)
+
+
+def test_a_relationship_declared_in_two_files_is_refused_as_the_check_refuses_it(
+    tmp_path: Path,
+) -> None:
+    relationship = (
+        "Relationship order_rate {\n  type: 'many_to_one'\n"
+        "  from: r(orders.rate_id)\n  to: r(rates.rate_id)\n}\n"
+    )
+    (tmp_path / "a.relationship.aml").write_text(relationship)
+    (tmp_path / "b.relationship.aml").write_text(relationship)
+    (tmp_path / "sales.dataset.aml").write_text(
+        "Dataset sales {\n  models: [orders, rates]\n"
+        "  relationships: [relationship(order_rate, true)]\n}\n"
+    )
+    with pytest.raises(AmlReadError, match="order_rate is declared twice"):
         read_semantic_source(tmp_path)

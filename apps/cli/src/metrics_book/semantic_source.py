@@ -13,7 +13,7 @@ from metrics_book.semantic_rules.aml import (
     Parsed,
     Parser,
     files_under,
-    resolve,
+    resolve_files,
     tokenize,
 )
 
@@ -71,11 +71,7 @@ def read_semantic_source(
                     "alert source checks. Rename it without that prefix."
                 )
         files.append(parsed)
-    declared = {
-        name: item for file in files for name, item in file.relationships.items()
-    }
-    blocks = [block for file in files for block in resolve(file, declared)]
-    return digest.hexdigest(), tuple(blocks)
+    return digest.hexdigest(), resolve_files(files)
 
 
 def prepare_serving_source(root: Path) -> str:

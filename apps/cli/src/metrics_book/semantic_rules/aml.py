@@ -8,7 +8,7 @@ AmlReadError: a check that cannot read a file must fail, never skip it.
 import os
 import re
 from bisect import bisect_left
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Literal, NamedTuple, NoReturn, get_args
@@ -156,8 +156,19 @@ class Token(NamedTuple):
 def read_aml(
     path: Path, *, read_text: Callable[[Path], str] = Path.read_text
 ) -> tuple[AmlBlock, ...]:
+    """One file read alone: its datasets' `relationship(...)` entries resolve only
+    against the Relationship blocks in that file. A project's semantic folder is
+    read with read_repo, which resolves them across every file."""
+    return resolve_files([Parser(path, tokenize(read_text(path), path)).read()])
+
+
+def read_blocks(
+    path: Path, *, read_text: Callable[[Path], str] = Path.read_text
+) -> tuple[AmlBlock, ...]:
+    """One file's blocks as written, their `relationship(...)` entries left
+    unresolved: what an edit to that one file needs."""
     parsed = Parser(path, tokenize(read_text(path), path)).read()
-    return resolve(parsed, parsed.relationships)
+    return tuple(block for block, _ in parsed.blocks)
 
 
 class Parsed(NamedTuple):
@@ -175,6 +186,18 @@ def twice(
         f"{second.path}:{second.line}: relationship {second.name} is declared twice, "
         f"first at {first.path}:{first.line}"
     )
+
+
+def resolve_files(files: Sequence[Parsed]) -> tuple[AmlBlock, ...]:
+    """Every file's blocks, in order, each dataset's `relationship(...)` entries
+    read against the Relationship blocks all the files declare. A name declared
+    twice raises AmlReadError."""
+    declared: dict[str, StandaloneRelationship] = {}
+    for file in files:
+        for name, relationship in file.relationships.items():
+            if (first := declared.setdefault(name, relationship)) is not relationship:
+                raise twice(relationship, first)
+    return tuple(block for file in files for block in resolve(file, declared))
 
 
 def resolve(
@@ -220,13 +243,9 @@ def read_repo(
     """Every *.aml under root, in path order, from the
     folders files_under reads. A root or folder it cannot list raises AmlReadError."""
     paths = [path for path in files_under(root) if path.suffix == ".aml"]
-    files = [Parser(path, tokenize(read_text(path), path)).read() for path in paths]
-    declared: dict[str, StandaloneRelationship] = {}
-    for file in files:
-        for name, relationship in file.relationships.items():
-            if (first := declared.setdefault(name, relationship)) is not relationship:
-                raise twice(relationship, first)
-    return tuple(block for file in files for block in resolve(file, declared))
+    return resolve_files(
+        [Parser(path, tokenize(read_text(path), path)).read() for path in paths]
+    )
 
 
 def tokenize(text: str, path: Path = Path("<text>")) -> list[Token]:
