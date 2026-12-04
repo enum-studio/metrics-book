@@ -97,12 +97,12 @@ GROUP_SECONDS = {
     "reverse_etl_sync_postgres": 1744,
     # Measured like the sync groups: 852 s, 591 s of it the stack and chain.
     "main_duckdb": 852,
-    # Estimates until VM proofs: each part pays its own stack and chain.
+    # Measured like main at 4cc7c75c9: 869 s, 799 s of it the stack and chain.
+    "main_policy_duckdb": 869,
+    # Estimates until VM proofs: each part pays its own stack and chain. With
+    # the policy modules, test_conventions ran past 1800 s at 3dd8443d2.
     "main_semantic_duckdb": 1100,
-    # Over 1800 s with test_conventions at 3dd8443d2; the policy modules alone
-    # are an estimate, and so is test_conventions on a stack of its own.
-    "main_policy_duckdb": 950,
-    "main_conventions_duckdb": 1500,
+    "main_conventions_duckdb": 1700,
     # Measured like the sync groups: 1173 s, stopping where the crash proof
     # fails on main too, before its two later chains and prune.
     "reverse_etl_replay_duckdb": 1173,
