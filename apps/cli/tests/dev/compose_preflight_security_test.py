@@ -12,7 +12,7 @@ import pytest
 import testkit
 import typer
 import yaml
-from cli_support import resource_prefix
+from cli_support import project_name, resource_prefix
 
 from metrics_book.commands.dev import DEV_CODES, stack_refused
 from metrics_book.dev import DevError
@@ -278,7 +278,7 @@ def test_real_up_preserves_preflight_metadata(
     project = load_project(
         testkit.project(
             tmp_path / "up",
-            resource_prefix().replace("-", "_"),
+            project_name(),
             code_owner="@test-operator",
         )
     )
