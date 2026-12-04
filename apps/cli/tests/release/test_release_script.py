@@ -441,3 +441,14 @@ def test_io_failure_is_a_json_refusal(tmp_path, capsys):
         rule="Release files must be readable and writable.",
         suggestion="Fix the file path or permissions and rerun the release command.",
     )
+
+
+def test_execute_returns_stdout_and_passes_stderr_through(tmp_path, capfd):
+    # A release proof runs for hours; its progress on stderr must reach the log.
+    argv = [
+        sys.executable,
+        "-c",
+        "import sys; print('answer'); print('progress', file=sys.stderr)",
+    ]
+    assert release.execute(argv, tmp_path) == "answer\n"
+    assert capfd.readouterr().err == "progress\n"

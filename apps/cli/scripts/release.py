@@ -335,12 +335,14 @@ def docs_entry(root: Path, version: str, sha256: str, url: str) -> dict[str, obj
 
 
 def execute(argv: list[str], cwd: Path, *, env: Mapping[str, str] | None = None) -> str:
+    """Run argv and return its stdout. Its stderr passes through, so the hours
+    of `mb check --all` and the end-to-end suite show their progress."""
     return subprocess.run(
         argv,
         cwd=cwd,
         env=None if env is None else {**os.environ, **env},
         check=True,
-        capture_output=True,
+        stdout=subprocess.PIPE,
         text=True,
     ).stdout
 
