@@ -138,6 +138,10 @@ GROUP_SECONDS = {
     # it. With its mb check runs beside the refresh and publish, alone at
     # 83a9858e9 on the test VM, 4 December 2026, load 12.9: 1763 s, of which
     # 823 s waiting for images, the stack and the chain, and the proof 908 s.
+    # In a second run at 11c3b65c0 the two checks ran side by side: the dry-run
+    # took 8 s and the real check 258 s, both done before the refresh and
+    # publish, which are the long part (refresh 182 s, the chain after it);
+    # that run passed the 1800 s limit before the chain finished.
     "main_conventions_duckdb": 1763,
     # Measured like the sync groups: 1173 s, stopping where the crash proof
     # fails on main too, before its two later chains and prune.
