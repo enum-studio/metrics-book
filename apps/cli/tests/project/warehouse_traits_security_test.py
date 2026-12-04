@@ -8,7 +8,8 @@ from metrics_book.project import ProjectError
 from metrics_book.project import warehouse_traits as module
 
 VALID = (
-    "postgres: {gateway: false, fixed_environment_names: [], dbt_secret_names: [NAME]}"
+    "postgres: {gateway: false, sync_reader_role: false, "
+    "fixed_environment_names: [], dbt_secret_names: [NAME]}"
 )
 
 
@@ -62,3 +63,9 @@ def test_traits_are_read_only() -> None:
         operator.setitem(traits, name, traits[name])
     with pytest.raises(TypeError):
         operator.delitem(traits, name)
+
+
+def test_only_postgres_gives_syncs_a_reader_role_of_their_own() -> None:
+    assert module.warehouse_has_sync_reader_role("postgres")
+    assert not module.warehouse_has_sync_reader_role("duckdb")
+    assert not module.warehouse_has_sync_reader_role("unknown")
