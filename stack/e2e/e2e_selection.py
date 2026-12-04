@@ -126,7 +126,10 @@ GROUP_SECONDS = {
     # Measured like main at 4cc7c75c9: 869 s, 799 s of it the stack and chain.
     "main_policy_duckdb": 869,
     # Measured like main at 3dd8443d2: 1628 s, its chain 452 s, with the oracles.
-    "main_semantic_duckdb": 1628,
+    # Without them, alone at a558b111e on the test VM, 4 December 2026, load
+    # 12.2: 977 s, of which 563 s the stack and the chain; its images were
+    # already built for the oracles (59 s, against 236 s cold there).
+    "main_semantic_duckdb": 977,
     # Measured alone at a558b111e on the test VM, 4 December 2026, load 14.7:
     # 1353 s, of which 745 s waiting for images, the stack and the chain, and
     # the warning oracle 460 s.
@@ -140,9 +143,12 @@ GROUP_SECONDS = {
     # fails on main too, before its two later chains and prune.
     "reverse_etl_replay_duckdb": 1173,
     # On a Linux test VM: the four cases captured both engines on one publication in
-    # 1,503 s at dd7801540, including setup and teardown.
-    "anfra_upgrade_duckdb": 1500,
-    "anfra_upgrade_grouped_duckdb": 1500,  # PLACEHOLDER: measure.
+    # 1,503 s at dd7801540, including setup and teardown. Split, each alone on
+    # the test VM on 4 December 2026, both engines: the numbers at fd3553bda in
+    # 954 s at load 10.1, the stack and chain 797 s of it; the grouped answers
+    # at 83a9858e9 in 1581 s at load 11.9, their two captures about 930 s of it.
+    "anfra_upgrade_duckdb": 954,
+    "anfra_upgrade_grouped_duckdb": 1581,
     # Main planned 724 s from VM runs (3ca8ba69b), before removing the
     # republish, bench and failed-catalog rounds. Refresh and diff stay.
     "ops_duckdb": 590,  # Estimate: reduced rounds, not a measurement.

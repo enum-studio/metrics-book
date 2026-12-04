@@ -147,7 +147,7 @@ def test_anfra_e2e_group_runs_with_or_without_the_historical_engine(
     assert upgrade.environment["MB_E2E_UPGRADES"] == ("full" if release else "")
     assert upgrade.weight == 1
     assert upgrade.deadline_seconds == 1800
-    assert expected[name] == 1500
+    assert expected[name] == 954
 
 
 def test_e2e_ranking_uses_expected_seconds() -> None:
