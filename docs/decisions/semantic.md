@@ -85,6 +85,19 @@ the same refusal; use `relationship(...)` inside a plain Dataset block.
 The reader preserves both the third positional direction and the named
 `direction` argument from the [relationship reference](https://amql.org/docs/reference/aml/objects/dataset/relationship).
 
+A standalone `Relationship <name> { ... }` block is read, in any `.aml` file of
+the project, when a dataset lists it as `relationship(<name>, true)`. It is the
+AML form of an interval-overlap join (`type: 'many_to_many'` with `match:`) and
+of a composite-key join (extra `on { from: ... to: ... }` pairs); anfra 0.24.0
+compiles both. The catalog lists a composite join as one relationship on its
+first pair and does not list a many-to-many join, because the API's
+relationship contract has no such cardinality; every column of both is still
+checked. Neither reaches `row_joins`: the row rule plan checker
+(`docs/decisions/row_permissions.md`) accepts only single-column many-to-one
+equality joins, so a row-scoped plan that needs either is refused. This stops
+being right when the API contract and the plan checker gain many-to-many and
+composite joins by a reviewed change.
+
 This policy stops being right when the catalog reads every served definition
 and its tags from compiled output. `anfra show` emits YAML and `core.show` emits
 JSON for datasets, their models and metrics, without field tags or SQL.

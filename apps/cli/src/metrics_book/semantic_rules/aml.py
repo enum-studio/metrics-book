@@ -9,7 +9,7 @@ import os
 import re
 from bisect import bisect_left
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Literal, NamedTuple, NoReturn, get_args
 
@@ -54,6 +54,47 @@ class AmlField:
     model: str | None = None  # a dimension declared by a dataset
 
 
+# The type: values of a standalone Relationship block, and the `relationship` entry
+# of AmlBlock.relationships each one reads as. many_to_many is no equality join.
+RELATIONSHIP_TYPES = {
+    "many_to_one": ">",
+    "one_to_one": "-",
+    "many_to_many": "many_to_many",
+}
+KeyPair = tuple[str, str, str, str]  # from model, from field, to model, to field
+
+
+@dataclass(frozen=True)
+class StandaloneRelationship:
+    """A `Relationship <name> { ... }` block, which a dataset lists as
+    `relationship(<name>, true)`."""
+
+    name: str
+    relation: str  # a value of RELATIONSHIP_TYPES
+    key: KeyPair  # the `from` and `to` columns
+    pairs: tuple[KeyPair, ...]  # one more per `on { from: to: }`
+    match: str | None  # a many_to_many join's condition, as AQL
+    path: Path
+    line: int
+
+
+@dataclass(frozen=True)
+class JoinDetail:
+    """What a dataset's entry of AmlBlock.relationships takes from its standalone
+    Relationship block: the entries without one are plain a.x > b.y joins."""
+
+    index: int  # the entry's position in AmlBlock.relationships
+    name: str
+    pairs: tuple[KeyPair, ...]
+    match: str | None
+
+    @property
+    def equality(self) -> bool:
+        """Whether the join is one column equal to one column, the only join the
+        row rule plan checker accepts."""
+        return not self.pairs and self.match is None
+
+
 @dataclass(frozen=True)
 class AmlBlock:
     kind: Literal["model", "dataset"]
@@ -71,6 +112,19 @@ class AmlBlock:
     end_line: int
     closing_offset: int
     row_rules: tuple[tuple[str, str], ...] = ()
+    join_details: tuple[JoinDetail, ...] = ()
+
+    def equality_joins(
+        self,
+    ) -> tuple[tuple[str, str, str, str, bool, str, str], ...]:
+        """The relationships that are one column equal to one column: not an
+        interval or other many_to_many match, and not a composite key."""
+        beyond = {d.index for d in self.join_details if not d.equality}
+        return tuple(
+            join
+            for index, join in enumerate(self.relationships)
+            if index not in beyond and join[6] in (">", "-")
+        )
 
 
 class AmlReadError(Exception):
@@ -102,7 +156,37 @@ class Token(NamedTuple):
 def read_aml(
     path: Path, *, read_text: Callable[[Path], str] = Path.read_text
 ) -> tuple[AmlBlock, ...]:
-    return Parser(path, tokenize(read_text(path), path)).blocks()
+    parsed = Parser(path, tokenize(read_text(path), path)).read()
+    return resolve(parsed, parsed.relationships)
+
+
+class Parsed(NamedTuple):
+    """One file as read: its datasets and models with their `relationships:` still
+    to resolve, and the Relationship blocks it declares."""
+
+    blocks: list[tuple[AmlBlock, list[Token]]]
+    relationships: dict[str, StandaloneRelationship]
+
+
+def twice(
+    second: StandaloneRelationship, first: StandaloneRelationship
+) -> AmlReadError:
+    return AmlReadError(
+        f"{second.path}:{second.line}: relationship {second.name} is declared twice, "
+        f"first at {first.path}:{first.line}"
+    )
+
+
+def resolve(
+    parsed: Parsed, declared: dict[str, StandaloneRelationship]
+) -> tuple[AmlBlock, ...]:
+    """The file's blocks, each dataset's `relationship(...)` entries read against
+    the Relationship blocks declared."""
+    found = []
+    for block, tokens in parsed.blocks:
+        joins, details = relationships(tokens, block.path, declared)
+        found.append(replace(block, relationships=joins, join_details=details))
+    return tuple(found)
 
 
 def refuse_folder(error: OSError) -> NoReturn:
@@ -136,9 +220,13 @@ def read_repo(
     """Every *.aml under root, in path order, from the
     folders files_under reads. A root or folder it cannot list raises AmlReadError."""
     paths = [path for path in files_under(root) if path.suffix == ".aml"]
-    return tuple(
-        block for path in paths for block in read_aml(path, read_text=read_text)
-    )
+    files = [Parser(path, tokenize(read_text(path), path)).read() for path in paths]
+    declared: dict[str, StandaloneRelationship] = {}
+    for file in files:
+        for name, relationship in file.relationships.items():
+            if (first := declared.setdefault(name, relationship)) is not relationship:
+                raise twice(relationship, first)
+    return tuple(block for file in files for block in resolve(file, declared))
 
 
 def tokenize(text: str, path: Path = Path("<text>")) -> list[Token]:
@@ -363,10 +451,98 @@ class Parser:
             model=self.scalar(properties, "model", "word"),
         )
 
-    def blocks(self) -> tuple[AmlBlock, ...]:
-        found = []
+    def end(self, properties: dict[str, list[Token]], key: str) -> tuple[str, str]:
+        """The model and field of `from: r(model.field)`."""
+        value = properties[key]
+        if (
+            [token.kind for token in value] != ["word", "(", "word", ")"]
+            or value[0].text != "r"
+            or value[2].text.count(".") != 1
+            or not all(value[2].text.split("."))
+        ):
+            raise self.fail(value[0], f"{key} must be r(model.field)")
+        model, field = value[2].text.split(".")
+        return model, field
+
+    def pair(self, on: Token) -> KeyPair:
+        self.expect("{")
+        properties: dict[str, list[Token]] = {}
+        while self.peek().kind != "}":
+            name = self.expect("word")
+            self.expect(":")
+            if name.text not in ("from", "to") or name.text in properties:
+                raise self.fail(
+                    name, f"on takes one from and one to, found {name.text}"
+                )
+            properties[name.text] = self.value()
+        self.expect("}")
+        if set(properties) != {"from", "to"}:
+            raise self.fail(on, "on needs from and to")
+        return (*self.end(properties, "from"), *self.end(properties, "to"))
+
+    def relationship(self, keyword: Token) -> StandaloneRelationship:
+        """A `Relationship name { type from to match on }` block, its keyword taken."""
+        name = self.expect("word").text
+        self.expect("{")
+        properties: dict[str, list[Token]] = {}
+        pairs: list[KeyPair] = []
+        while self.peek().kind != "}":
+            word = self.expect("word")
+            if word.text == "on" and self.peek().kind == "{":
+                pairs.append(self.pair(word))
+                continue
+            self.expect(":")
+            if word.text not in ("type", "from", "to", "match"):
+                raise self.fail(word, f"unknown property {word.text} of a Relationship")
+            if word.text in properties:
+                raise self.fail(word, f"duplicate Relationship property {word.text}")
+            properties[word.text] = self.value()
+        close = self.expect("}")
+        kind = self.scalar(properties, "type", "string")
+        if kind is None:
+            raise self.fail(close, f"relationship {name} needs a type")
+        if kind not in RELATIONSHIP_TYPES:
+            raise self.fail(
+                properties["type"][0],
+                "type must be one of " + ", ".join(RELATIONSHIP_TYPES),
+            )
+        if not {"from", "to"} <= set(properties):
+            raise self.fail(close, f"relationship {name} needs from and to")
+        match = self.scalar(properties, "match", "heredoc")
+        if kind == "many_to_many" and match is None:
+            raise self.fail(close, "many_to_many needs a match condition")
+        if kind != "many_to_many" and "match" in properties:
+            raise self.fail(properties["match"][0], "match belongs to many_to_many")
+        if kind == "many_to_many" and pairs:
+            raise self.fail(
+                close, "on pairs belong to many_to_one and one_to_one joins"
+            )
+        return StandaloneRelationship(
+            name=name,
+            relation=RELATIONSHIP_TYPES[kind],
+            key=(*self.end(properties, "from"), *self.end(properties, "to")),
+            pairs=tuple(pairs),
+            match=match,
+            path=self.path,
+            line=keyword.line,
+        )
+
+    def read(self) -> Parsed:
+        found: list[tuple[AmlBlock, list[Token]]] = []
+        declared: dict[str, StandaloneRelationship] = {}
         while self.peek().kind != "eof":
             first, tags, keyword = self.peek(), self.tags(), self.next()
+            if keyword.kind == "word" and keyword.text == "Relationship":
+                if tags:
+                    raise self.fail(
+                        first, "tags go before a model, dataset or field only"
+                    )
+                standalone = self.relationship(keyword)
+                if (
+                    earlier := declared.setdefault(standalone.name, standalone)
+                ) is not (standalone):
+                    raise twice(standalone, earlier)
+                continue
             if keyword.kind != "word" or keyword.text not in ("Model", "Dataset"):
                 raise AmlFormUnsupportedError(
                     self.path, keyword.line, self.peek().text, keyword.text
@@ -385,47 +561,79 @@ class Parser:
                 "model" if keyword.text == "Model" else "dataset"
             )
             listed = properties.get("models", []) if kind == "dataset" else []
-            found.append(
-                AmlBlock(
-                    kind=kind,
-                    name=name,
-                    label=self.scalar(properties, "label", "string"),
-                    description=self.scalar(properties, "description", "string"),
-                    tags=tuple(tags),
-                    models=tuple(
-                        token.text for token in listed if token.kind == "word"
-                    ),
-                    table_name=self.scalar(properties, "table_name", "string"),
-                    data_source_name=self.scalar(
-                        properties, "data_source_name", "string"
-                    ),
-                    relationships=relationships(
-                        properties.get("relationships", []), self.path
-                    ),
-                    fields=tuple(fields),
-                    path=self.path,
-                    start_line=first.line,
-                    end_line=close.line,
-                    closing_offset=close.offset,
-                    row_rules=tuple(row_rules),
-                )
+            block = AmlBlock(
+                kind=kind,
+                name=name,
+                label=self.scalar(properties, "label", "string"),
+                description=self.scalar(properties, "description", "string"),
+                tags=tuple(tags),
+                models=tuple(token.text for token in listed if token.kind == "word"),
+                table_name=self.scalar(properties, "table_name", "string"),
+                data_source_name=self.scalar(properties, "data_source_name", "string"),
+                relationships=(),
+                fields=tuple(fields),
+                path=self.path,
+                start_line=first.line,
+                end_line=close.line,
+                closing_offset=close.offset,
+                row_rules=tuple(row_rules),
             )
-        return tuple(found)
+            found.append((block, properties.get("relationships", [])))
+        return Parsed(found, declared)
 
 
 def relationships(
     tokens: list[Token],
     path: Path,
-) -> tuple[tuple[str, str, str, str, bool, str, str], ...]:
-    """The dataset joins the catalog needs, in AML declaration order."""
-    found = []
+    declared: dict[str, StandaloneRelationship] | None = None,
+) -> tuple[
+    tuple[tuple[str, str, str, str, bool, str, str], ...], tuple[JoinDetail, ...]
+]:
+    """The dataset joins the catalog needs, in AML declaration order, and what the
+    ones named after a Relationship block take from it."""
+    found: list[tuple[str, str, str, str, bool, str, str]] = []
+    details: list[JoinDetail] = []
     for index, token in enumerate(tokens):
         if token.text == "RelationshipConfig":
             raise AmlFormUnsupportedError(path, token.line, "relationships", token.text)
         if token.kind != "word" or token.text != "relationship":
             continue
         call = tokens[index + 1 :]
-        if len(call) < 7 or call[0].kind != "(":
+        if len(call) < 5 or call[0].kind != "(":
+            continue
+        if call[1].kind == "word" and "." not in call[1].text and call[2].kind == ",":
+            # relationship(<name>, true), and a direction as the other form has it.
+            standalone = (declared or {}).get(call[1].text)
+            if standalone is None:
+                raise AmlReadError(
+                    f"{path}:{call[1].line}: relationship {call[1].text} has no "
+                    f"Relationship block; declare Relationship {call[1].text} "
+                    "{ ... } or write relationship(a.x > b.y, true)"
+                )
+            direction = "two_way"
+            if len(call) > 7 and call[4].kind == "," and call[5].kind == "string":
+                direction = call[5].text
+            elif len(call) > 7 and [t.text for t in call[4:7]] == [
+                ",",
+                "direction",
+                ":",
+            ]:
+                direction = call[7].text
+            details.append(
+                JoinDetail(
+                    len(found), standalone.name, standalone.pairs, standalone.match
+                )
+            )
+            found.append(
+                (
+                    *standalone.key,
+                    call[3].text == "true",
+                    direction,
+                    standalone.relation,
+                )
+            )
+            continue
+        if len(call) < 7:
             continue
         source, operator, target = call[1], call[2], call[3]
         active = call[5]
@@ -456,4 +664,4 @@ def relationships(
                 operator.kind,
             )
         )
-    return tuple(found)
+    return tuple(found), tuple(details)

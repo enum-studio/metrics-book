@@ -105,6 +105,8 @@ def dataset_catalog(project_root: Path) -> list[dict[str, object]]:
                     }
                 )
             joins = []
+            # Only one column equal to one column: the plan checker proves nothing
+            # else, so an interval or composite join leaves a plan unproved.
             for (
                 source,
                 source_field,
@@ -113,7 +115,7 @@ def dataset_catalog(project_root: Path) -> list[dict[str, object]]:
                 active,
                 _direction,
                 relation,
-            ) in block.relationships:
+            ) in block.equality_joins():
                 left = physical_field(models, source, source_field)
                 right = physical_field(models, target, target_field)
                 if (
