@@ -1,14 +1,19 @@
 # Decides reserved secret names for secrets/manifest.py. Changes need security review.
+# sync_reader_role: the warehouse database itself is where syncs read from, so
+# it needs a database role of its own for them.
 postgres:
   gateway: false
+  sync_reader_role: true
   fixed_environment_names: []
   dbt_secret_names: [DBT_ENV_SECRET_WAREHOUSE_PASSWORD]
 snowflake:
   gateway: true
+  sync_reader_role: false
   fixed_environment_names: [SNOWFLAKE_DISABLE_PLATFORM_DETECTION]
   dbt_secret_names: [DBT_ENV_SECRET_SNOWFLAKE_PRIVATE_KEY]
 bigquery:
   gateway: true
+  sync_reader_role: false
   fixed_environment_names: []
   dbt_secret_names:
     - DBT_ENV_SECRET_BIGQUERY_PRIVATE_KEY

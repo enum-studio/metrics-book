@@ -29,6 +29,23 @@ ALLOWLIST = (
     # dbt_project.yml must set; vars cannot call dbt's type macros.
     "apps/cli/src/metrics_book/assets/project/transform_dbt_project.yml",
 )
+# Narrow exceptions for comparisons against "duckdb" or "postgres". Each is a
+# real rule 11 gap reported for follow-up, kept to one file and one reason.
+TYPE_COMPARISON_ALLOWLIST = {
+    # The dbt profile writer's own --warehouse choice picks which profile to write.
+    "apps/cli/src/metrics_book/dbt_profile.py": "profile writer chooses a target",
+    # Railway deploys cannot share a DuckDB volume.
+    "apps/cli/src/metrics_book/dev/images.py": "build target needs a shared database",
+    # A dbt pre-hook macro that runs only where dbt's adapter is DuckDB.
+    "apps/cli/src/metrics_book/assets/project/profiling.sql": "dbt adapter macro",
+    # The agent eval harness ships only a DuckDB fixture.
+    "apps/cli/src/metrics_book/agent_evals/grading.py": "eval fixture is DuckDB",
+}
+TYPE_COMPARISON = re.compile(
+    rb"""(?:type|warehouse|kind)\w*\s*(?:==|!=|\bnot\s+in\b|\bin\b)\s*[(\[{]?\s*["'](?:duckdb|postgres)["']"""
+    rb"""|["'](?:duckdb|postgres)["']\s*(?:==|!=)""",
+    re.IGNORECASE,
+)
 # A generated copy of warehouses/publish_materialization.json, kept equal by
 # sync_assets.py --check and the test below, read generically by the CLI. It is exempt
 # only while its bytes equal that source. The second check is
@@ -143,7 +160,11 @@ def warehouse_name_hits(root: Path) -> list[str]:
                 )
             ):
                 continue
-            if re.search(rb"bigquery|snowflake", path.read_bytes(), re.IGNORECASE):
+            content = path.read_bytes()
+            if re.search(rb"bigquery|snowflake", content, re.IGNORECASE) or (
+                relative not in TYPE_COMPARISON_ALLOWLIST
+                and TYPE_COMPARISON.search(content)
+            ):
                 hits.append(relative)
     return hits
 
@@ -223,3 +244,20 @@ def test_generated_copy_is_exempt_only_while_equal_to_its_source(
         sibling.relative_to(tmp_path).as_posix(),
         COPY,
     ]
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        'if warehouse.type == "postgres":',
+        "if project.stack.warehouse.type != 'duckdb':",
+        'if kind in ("duckdb", "x"):',
+        'if "postgres" == name:',
+    ],
+)
+def test_guard_finds_type_comparisons(tmp_path: Path, payload: str) -> None:
+    for area in ("stack/runner/src", "apps/api/src", "apps/web/src", "apps/cli/src"):
+        (tmp_path / area).mkdir(parents=True)
+    leak = tmp_path / "apps/cli/src/leak.py"
+    leak.write_text(payload)
+    assert warehouse_name_hits(tmp_path) == ["apps/cli/src/leak.py"]
