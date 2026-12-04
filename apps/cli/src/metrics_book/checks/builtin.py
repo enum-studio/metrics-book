@@ -490,13 +490,12 @@ SUITE_SHARDS: dict[Path, tuple[Shard, ...]] = {
                     f"tests/jobs/{name}.py"
                     for name in (
                         "backup_security_test",
-                        "bigquery_rollback_test",
                         "restore_page_previews_security_test",
                         "restore_test_security_test",
-                        "rollback_test",
-                        "snowflake_rollback_test",
                     )
                 ),
+                # Every warehouse's rollback test, named here by no warehouse.
+                "tests/jobs/*rollback_test.py",
                 "tests/restore_*_test.py",
                 "tests/test_backup_*.py",
             ),
