@@ -4,8 +4,9 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from cli_support import read_aml
 
-from metrics_book.semantic_rules.aml import AmlBlock, read_aml
+from metrics_book.semantic_rules.aml import AmlBlock
 
 
 @pytest.fixture

@@ -3,8 +3,9 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from cli_support import read_aml
 
-from metrics_book.semantic_rules.aml import read_aml, read_repo
+from metrics_book.semantic_rules.aml import read_repo
 from metrics_book.semantic_rules.rules import METRIC_LINES, OLD_LINES, check_aml
 
 

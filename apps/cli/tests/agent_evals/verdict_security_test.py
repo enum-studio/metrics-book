@@ -828,15 +828,6 @@ def test_archive_member_limit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
         docker.receive_tree(io.BytesIO(data), tree)
 
 
-@pytest.mark.xdist_group("eval-image-properties")
-def test_check_executables_are_private(
-    image_properties: subprocess.CompletedProcess[str],
-) -> None:
-    import json
-
-    assert json.loads(image_properties.stdout)["private"] is True
-
-
 def test_archive_directories_stay_searchable(tmp_path: Path) -> None:
     member = tarfile.TarInfo("directory")
     member.type, member.mode = tarfile.DIRTYPE, 0

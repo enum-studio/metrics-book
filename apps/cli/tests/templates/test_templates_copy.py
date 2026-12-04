@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 import testkit
 import yaml
+from cli_support import read_aml
 from templates_support import (
     install,
     lock_files,
@@ -17,7 +18,6 @@ from templates_support import (
 )
 
 from metrics_book.conventions.model import DEFAULTS
-from metrics_book.semantic_rules.aml import read_aml
 from metrics_book.templates.copy import suggested_name
 
 ORDERS_MODEL = """\

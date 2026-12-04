@@ -20,6 +20,7 @@ from testkit import names
 from metrics_book.checks.runner import Outcome
 from metrics_book.dbt_packages import package_git_environment
 from metrics_book.dev.test_resources import owned_arguments
+from metrics_book.semantic_rules.aml import AmlBlock, Parser, resolve_files, tokenize
 
 remove_images = remove_image_tags
 
@@ -99,22 +100,37 @@ def resource_prefix() -> str:
     return f"mb-{checkout}-{worker}"
 
 
-def dev_namespace() -> str:
-    """This checkout and worker as an MB_DEV_NAMESPACE, which allows 40
-    characters, so a VM checkout named by a 40-character sha fits."""
-    root = Path(__file__).resolve().parents[3]
-    worker = os.environ.get("PYTEST_XDIST_WORKER", "main")
+def checkout_label(
+    separator: str, root: Path | None = None, worker: str | None = None
+) -> str:
+    """This checkout and worker as one name of at most 40 characters, so a VM
+    checkout named by a 40-character sha fits."""
+    root = root or Path(__file__).resolve().parents[3]
+    worker = worker or os.environ.get("PYTEST_XDIST_WORKER", "main")
     return names.label(
-        "mb", names.checkout_id(root, "-"), worker, separator="-", limit=40
+        "mb",
+        names.checkout_id(root, separator),
+        worker,
+        separator=separator,
+        limit=40,
     )
 
 
+def dev_namespace() -> str:
+    """This checkout and worker as an MB_DEV_NAMESPACE."""
+    return checkout_label("-")
+
+
 def project_name(root: Path | None = None, worker: str | None = None) -> str:
-    """This checkout and worker as a project name, which allows 40 characters,
-    so a VM checkout named by a 40-character sha fits."""
-    root = root or Path(__file__).resolve().parents[3]
-    worker = worker or os.environ.get("PYTEST_XDIST_WORKER", "main")
-    return names.label("mb", names.checkout_id(root), worker, limit=40)
+    """This checkout and worker as a project name."""
+    return checkout_label("_", root, worker)
+
+
+def read_aml(path: Path) -> tuple[AmlBlock, ...]:
+    """One AML file read alone: its datasets' `relationship(...)` entries resolve
+    only against the Relationship blocks in that file. A project's semantic
+    folder is read with read_repo, which resolves them across every file."""
+    return resolve_files([Parser(path, tokenize(path.read_text(), path)).read()])
 
 
 def copy_core_checkout(source: Path, destination: Path) -> Path:

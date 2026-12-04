@@ -9,8 +9,9 @@ dataset lists as `relationship(<name>, true)`. anfra 0.24.0 compiles both
 from pathlib import Path
 
 import pytest
+from cli_support import read_aml
 
-from metrics_book.semantic_rules.aml import AmlBlock, AmlReadError, read_aml, read_repo
+from metrics_book.semantic_rules.aml import AmlBlock, AmlReadError, read_repo
 
 from .semantic_rules_support import write_files
 

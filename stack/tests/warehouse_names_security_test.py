@@ -14,7 +14,6 @@ ALLOWLIST = (
     "apps/cli/src/metrics_book/schemas/stack.schema.json",
     "apps/cli/src/metrics_book/secrets/core.yml",
     "apps/cli/src/metrics_book/project/warehouse_traits.yml",
-    "apps/cli/src/metrics_book/dbt_profile.py",
     "apps/cli/src/metrics_book/dbt_rules/dialect.py",
     "apps/cli/src/metrics_book/dbt_rules/dialect_functions/bigquery.txt",
     "apps/cli/src/metrics_book/dbt_rules/dialect_functions/snowflake.txt",
@@ -29,6 +28,9 @@ ALLOWLIST = (
     # dbt_project.yml must set; vars cannot call dbt's type macros.
     "apps/cli/src/metrics_book/assets/project/transform_dbt_project.yml",
 )
+# Files exempt from the bigquery and snowflake name search only. The
+# type-comparison scan still reads them, so their pinned lines below bite.
+NAME_SEARCH_ALLOWLIST = ("apps/cli/src/metrics_book/dbt_profile.py",)
 # Narrow exceptions for comparisons against "duckdb" or "postgres", each pinned
 # to the exact text of the one line it may match, so a new switch in the same
 # file is still caught. Each is a real rule 11 gap reported for follow-up.
@@ -164,7 +166,10 @@ def warehouse_name_hits(root: Path) -> list[str]:
             ):
                 continue
             content = path.read_bytes()
-            if re.search(rb"bigquery|snowflake", content, re.IGNORECASE) or any(
+            names_found = relative not in NAME_SEARCH_ALLOWLIST and re.search(
+                rb"bigquery|snowflake", content, re.IGNORECASE
+            )
+            if names_found or any(
                 line_of(content, match.start())
                 != TYPE_COMPARISON_ALLOWLIST.get(relative)
                 for match in TYPE_COMPARISON.finditer(content)
@@ -291,3 +296,18 @@ def test_an_exempt_file_is_exempt_only_on_its_pinned_line(tmp_path: Path) -> Non
 def test_each_pinned_exemption_still_names_a_line_of_its_file(relative: str) -> None:
     lines = (ROOT / relative).read_text().splitlines()
     assert TYPE_COMPARISON_ALLOWLIST[relative] in (line.strip() for line in lines)
+
+
+def test_a_name_search_exempt_file_still_gets_the_type_comparison_scan(
+    tmp_path: Path,
+) -> None:
+    for area in ("stack/runner/src", "apps/api/src", "apps/web/src", "apps/cli/src"):
+        (tmp_path / area).mkdir(parents=True)
+    relative = NAME_SEARCH_ALLOWLIST[0]
+    line = TYPE_COMPARISON_ALLOWLIST[relative]
+    path = tmp_path / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"    {line}\n    kind = 'bigquery'\n")
+    assert warehouse_name_hits(tmp_path) == []
+    path.write_text(f"    {line}\n    if warehouse.type == 'postgres':\n")
+    assert warehouse_name_hits(tmp_path) == [relative]

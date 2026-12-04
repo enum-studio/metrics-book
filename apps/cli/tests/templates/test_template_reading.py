@@ -3,9 +3,9 @@ from pathlib import Path
 import pytest
 import testkit
 import yaml
+from cli_support import read_aml
 from templates_support import install, lock_files, run_templates
 
-from metrics_book.semantic_rules.aml import read_aml
 from metrics_book.semantic_rules.rules import metric_sections, tags_of
 
 

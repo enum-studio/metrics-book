@@ -407,8 +407,10 @@ WEB_DIST = "web-dist"
 # stack_tests and pytest_agent_evals are single checks that outgrew one deadline
 # at the 4 December 2026 release gate (1,833 and 1,841 seconds). Each runs as
 # parts named `<check>: <part>`, with the paths of the same Shard type, relative
-# to the folder the check runs. A file's tests keep their xdist groups in one
-# part, and the part that is the rest runs every file no other part names.
+# to the folder the check runs. A file is in one part and each xdist group
+# stays in one file or in files of one part (test_suite_shards.py checks it),
+# so a session fixture starts once per part. The part that is the rest runs
+# every file no other part names.
 STACK_TESTS = Path("stack/tests")
 STACK_TEST_SHARDS = (
     # The API image's file cases and the Cerbos restart proof, the two longest.

@@ -1,13 +1,14 @@
 from dataclasses import fields, replace
 from pathlib import Path
 
+from cli_support import read_aml
+
 from metrics_book.conventions.model import DEFAULTS, FIXED_RULES, RULES, Conventions
 from metrics_book.dbt_rules.rules import (
     catalog_failures,
     column_problem,
     manifest_failures,
 )
-from metrics_book.semantic_rules.aml import read_aml
 from metrics_book.semantic_rules.rules import check_aml, metric_sentences
 from metrics_book.semantic_rules.terms import check_terms
 
