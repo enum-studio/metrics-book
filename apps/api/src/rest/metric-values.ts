@@ -4,6 +4,7 @@ import { describeRoute, resolver } from "hono-openapi";
 import { z } from "zod";
 import { answer } from "../admin/routes.js";
 import type { Authenticate, Resource } from "../auth/authenticate.js";
+import { sameOrigin } from "../http/same-origin.js";
 import {
   bufferedQueryResponse,
   withQueryResponse,
@@ -28,6 +29,23 @@ const valuesQuery = z.strictObject({
   format: z.enum(["json", "csv", "svg", "png"]).default("json"),
 });
 
+/**
+ * The cross-site refusal of every route whose answer carries metric values:
+ * the values, the explain routes and the book. A person may open one by
+ * hand, so their own navigation passes.
+ */
+export function valuesReadOrigin(resource: Resource) {
+  return sameOrigin<RestEnv>({
+    origin: new URL(resource.url).origin,
+    navigation: true,
+    refuse: (c) =>
+      c.json(
+        { error: "Values can only be read from this site's own page." },
+        403,
+      ),
+  });
+}
+
 export function metricValuesRoutes(
   authenticate: Authenticate,
   resource: Resource,
@@ -36,15 +54,10 @@ export function metricValuesRoutes(
   brand: NumberBrand,
 ) {
   const routes = new Hono<RestEnv>();
+  const sameSite = valuesReadOrigin(resource);
   const credential: MiddlewareHandler<RestEnv> = async (c, next) => {
     c.set("principal", await authenticate(c, resource));
-    const site = c.req.header("sec-fetch-site")?.toLowerCase();
-    if (site !== undefined && site !== "same-origin" && site !== "none")
-      return c.json(
-        { error: "Values can only be read from this site's own page." },
-        403,
-      );
-    return next();
+    return sameSite(c, next);
   };
   routes.get(
     "/metrics/:name/values",

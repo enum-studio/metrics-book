@@ -353,7 +353,8 @@ file and grants no read or write operation.
   resource before validating input: search, metrics, datasets, terms, lineage,
   query, report listing, report details and report definitions. Every response
   has `Cache-Control: no-store`. Query POST also refuses a sent
-  `Sec-Fetch-Site` other than `same-origin`, alongside the Origin guard.
+  `Sec-Fetch-Site` other than `same-origin` or a foreign `Origin`, alongside
+  the Origin guard, through the shared `sameOrigin` middleware.
 - `GET /api/v1/catalog/sources` uses the same dataset visibility and metadata
   redaction as lineage for dlt packages, resources and loaded raw tables. Each
   returned node and each traversed parent must be visible. Reverse ETL
@@ -432,7 +433,8 @@ file and grants no read or write operation.
   its own API-resource token, API key or browser session before validation.
   An MCP-audience token gets 401; a removed person's session gets 403.
   After authentication every credential refuses a sent `Sec-Fetch-Site`
-  other than `same-origin` or `none` with 403, before catalog or query work.
+  other than `same-origin` or `none`, or a foreign `Origin`, with 403, before
+  catalog or query work, through the shared `sameOrigin` middleware.
   `none` permits a pasted CSV link. An absent header permits machine clients.
   Tests: `metric-values_security_test.ts` and the REST authorization matrix.
   A bounded lookup of the configured date and all breakdown members precedes
@@ -648,6 +650,18 @@ file and grants no read or write operation.
   (`same-origin` or the api's default), because `no-referrer` makes it
   `null`, which is refused. A provider that answers by form POST to a
   callback names its own origin and is refused too; none is configured.
+- The cross-site refusal lives in one place, `apps/api/src/http/same-origin.ts`.
+  `isCrossSite` is the rule: a sent `Sec-Fetch-Site` other than `same-origin`
+  is cross-site, an empty or unknown value included. `none`, a person's own
+  navigation, passes only on GET and HEAD of a read that allows it. With the
+  api's origin given, a sent `Origin` other than it, compared as the exact
+  string, is cross-site too. A request with neither header is no browser and
+  passes. The `sameOrigin` middleware applies the rule after the route's
+  credential and answers with the route's own 403. The query, values, explain,
+  book, report preview and ops routes mount it; `crossSiteRefusal` in
+  `apps/api/src/app.ts` applies the same rule without navigation or Origin
+  for the admin, curation, preference and sign-in routes, whose writes pass
+  the global origin check. Test: `apps/api/src/http/same-origin_security_test.ts`.
 - A strict CSP and the browser's headers on every response, errors and 404s
   included, from the first middleware (`apps/api/src/http/security-headers.ts`):
   `default-src 'self'`, scripts from self only, `frame-ancestors 'none'`,
@@ -1853,7 +1867,7 @@ Crossing: authorization questions, the api's reads and writes.
   server-wide socket timeout affects MCP streams.
   Responses carry `X-Request-Id`, `image/png`, `private, no-store` and `nosniff`.
   Person requests refuse a sent `Sec-Fetch-Site` other than `same-origin` or
-  `none`. GET and HEAD write `audit_event`, including credential and input
+  `none`, or a foreign `Origin`, through the shared `sameOrigin` middleware. GET and HEAD write `audit_event`, including credential and input
   refusals; other methods write no preview view event. Unknown paths are kept
   only as digests. A removed person's refusal keeps their real id and browser
   channel. Unverified refusals use `unverified-preview`, including junk credentials, with

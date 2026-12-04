@@ -1,8 +1,9 @@
-import { Hono, type Context } from "hono";
+import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { describeRoute, resolver } from "hono-openapi";
 import { answer } from "../admin/routes.js";
 import type { AppEnv } from "../app.js";
 import type { Authenticate, Resource } from "../auth/authenticate.js";
+import { sameOrigin } from "../http/same-origin.js";
 import {
   authMessageRefusal,
   authRefusal,
@@ -152,6 +153,25 @@ function describeRead(
   });
 }
 
+/**
+ * The cross-site refusal of the ops reports, `mb ops` and the ops screen
+ * alike. A person may open one by hand, so their own navigation passes.
+ */
+export function opsReadOrigin(resource: Resource) {
+  return sameOrigin<AppEnv>({
+    origin: new URL(resource.url).origin,
+    navigation: true,
+    refuse: (c) =>
+      c.json(
+        {
+          error: "origin_refused",
+          message: "Read ops reports from this site's own page.",
+        },
+        403,
+      ),
+  });
+}
+
 export function opsReadRoutes(
   authenticate: Authenticate,
   resource: Resource,
@@ -187,25 +207,11 @@ export function opsReadRoutes(
       },
     }),
   });
-  const credential = async (c: Context<AppEnv>, next: () => Promise<void>) => {
+  const sameSite = opsReadOrigin(resource);
+  const credential: MiddlewareHandler<AppEnv> = async (c, next) => {
     c.header("cache-control", "no-store");
     c.set("principal", await authenticate(c, resource));
-    const site = c.req.header("sec-fetch-site");
-    const origin = c.req.header("origin");
-    if (
-      (site !== undefined &&
-        !["same-origin", "none"].includes(site.toLowerCase())) ||
-      (origin !== undefined && origin !== new URL(resource.url).origin)
-    ) {
-      return c.json(
-        {
-          error: "origin_refused",
-          message: "Read ops reports from this site's own page.",
-        },
-        403,
-      );
-    }
-    await next();
+    return sameSite(c, next);
   };
   const result = async <T extends object>(
     c: Context<AppEnv>,

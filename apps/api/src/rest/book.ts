@@ -8,6 +8,7 @@ import {
 } from "../http/query-response.js";
 import { type BookService, DIRECTIONS } from "../services/book.js";
 import type { MetricExplain } from "../services/metric-explain.js";
+import { valuesReadOrigin } from "./metric-values.js";
 import { describe, type RestEnv, validate } from "./validation.js";
 
 const hidden = z.object({ visible: z.literal(false) });
@@ -263,15 +264,10 @@ export function metricExplainRoutes(
   explain: MetricExplain,
 ) {
   const routes = new Hono<RestEnv>();
+  const sameSite = valuesReadOrigin(resource);
   const credential: MiddlewareHandler<RestEnv> = async (c, next) => {
     c.set("principal", await authenticate(c, resource));
-    const site = c.req.header("sec-fetch-site")?.toLowerCase();
-    if (site !== undefined && site !== "same-origin" && site !== "none")
-      return c.json(
-        { error: "Values can only be read from this site's own page." },
-        403,
-      );
-    return next();
+    return sameSite(c, next);
   };
   for (const [kind, schema] of [
     ["bridge", bridgeAnswer],
@@ -328,15 +324,10 @@ export function bookRoutes(
   const routes = new Hono<RestEnv>();
   // The answers carry metric values, so they refuse a cross-site page as the
   // values routes do.
+  const sameSite = valuesReadOrigin(resource);
   const credential: MiddlewareHandler<RestEnv> = async (c, next) => {
     c.set("principal", await authenticate(c, resource));
-    const site = c.req.header("sec-fetch-site")?.toLowerCase();
-    if (site !== undefined && site !== "same-origin" && site !== "none")
-      return c.json(
-        { error: "Values can only be read from this site's own page." },
-        403,
-      );
-    return next();
+    return sameSite(c, next);
   };
   routes.get(
     "/book",

@@ -9,6 +9,7 @@ import {
 import { z } from "zod";
 import { answer } from "../admin/routes.js";
 import type { Authenticate, Resource } from "../auth/authenticate.js";
+import { sameOrigin } from "../http/same-origin.js";
 import type { QueryValue } from "../semantic/types.js";
 import { MASKS } from "../services/masking.js";
 import {
@@ -155,14 +156,16 @@ export function queryRoutes(
     "/query",
     async (c, next) => {
       c.set("principal", await authenticate(c, resource));
-      const site = c.req.header("sec-fetch-site");
-      if (site !== undefined && site.toLowerCase() !== "same-origin")
-        return c.json(
-          { error: "A query can only be made from this site's own page." },
-          403,
-        );
       return next();
     },
+    sameOrigin<RestEnv>({
+      origin: new URL(resource.url).origin,
+      refuse: (c) =>
+        c.json(
+          { error: "A query can only be made from this site's own page." },
+          403,
+        ),
+    }),
     jsonBody("Send a valid JSON object with dataset, aql and optional limit."),
     describe("query", queryAnswer),
     validate("query", emptyQuery),

@@ -3,6 +3,7 @@ import { describeRoute, resolver } from "hono-openapi";
 import { z } from "zod";
 import { answer } from "../admin/routes.js";
 import type { Authenticate, Resource } from "../auth/authenticate.js";
+import { sameOrigin } from "../http/same-origin.js";
 import { withPreviewResponse } from "../http/report-preview-response.js";
 import { bufferedQueryResponse } from "../http/query-response.js";
 import { ServiceError } from "../services/query.js";
@@ -27,15 +28,17 @@ export function reportPreviewRoutes(
   routes.get(
     route.path,
     async (c, next) => {
-      const principal = await authenticate(c, resource);
-      c.set("principal", principal);
-      const site = c.req.header("sec-fetch-site");
-      if (
-        principal.kind === "person" &&
-        site !== undefined &&
-        !["same-origin", "none"].includes(site.toLowerCase())
-      )
-        return answer(c, () =>
+      c.set("principal", await authenticate(c, resource));
+      return next();
+    },
+    sameOrigin<RestEnv>({
+      origin: new URL(resource.url).origin,
+      navigation: true,
+      // People only, as the route has always checked: a service account's
+      // key or an anonymous visitor gives another site no cookie to borrow.
+      applies: (c) => c.get("principal").kind === "person",
+      refuse: (c) =>
+        answer(c, () =>
           Promise.reject(
             new ServiceError(
               403,
@@ -43,9 +46,8 @@ export function reportPreviewRoutes(
               "A preview request must come from this site's own page.",
             ),
           ),
-        );
-      return next();
-    },
+        ),
+    }),
     describe(route.operationId, z.string()),
     describeRoute({
       responses: {

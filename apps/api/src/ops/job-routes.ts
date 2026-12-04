@@ -9,6 +9,7 @@ import { MAX_BODY_BYTES, type AppEnv } from "../app.js";
 import type { Authenticate, Resource } from "../auth/authenticate.js";
 import { bodyLimit } from "../http/body-limit.js";
 import { originCheck } from "../http/origin-check.js";
+import { sameOrigin } from "../http/same-origin.js";
 import {
   authMessageRefusal,
   authRefusal,
@@ -167,18 +168,19 @@ export function opsJobRoutes(
         throw invalid("query", "No query parameters are accepted.");
     },
   });
-  routes.post("/jobs/:job", credential, describeJob(true), (c) =>
+  const refuseWith = (rule: string) => (c: Context<AppEnv>) =>
+    answer(c, () => Promise.reject(invalid("origin", rule, 403)));
+  const queueRule =
+    "Use a same-origin browser request or an API bearer without a session cookie.";
+  const queueSite = sameOrigin<AppEnv>({
+    origin: new URL(resource.url).origin,
+    refuse: refuseWith(queueRule),
+  });
+  routes.post("/jobs/:job", credential, describeJob(true), queueSite, (c) =>
     answer(c, async () => {
-      const site = c.req.header("sec-fetch-site");
-      if (
-        (site !== undefined && site.toLowerCase() !== "same-origin") ||
-        (await origin(c, async () => {}))
-      )
-        throw invalid(
-          "origin",
-          "Use a same-origin browser request or an API bearer without a session cookie.",
-          403,
-        );
+      // A session cookie with no Origin, which the global guard refuses too.
+      if (await origin(c, async () => {}))
+        throw invalid("origin", queueRule, 403);
       try {
         await boundBody(c, async () => {});
       } catch (error) {
@@ -212,31 +214,22 @@ export function opsJobRoutes(
       return c.json(await jobs.enqueue(context(c), job.data, input), 202);
     }),
   );
-  const readOrigin = (c: Context<AppEnv>) => {
-    const site = c.req.header("sec-fetch-site");
-    const sentOrigin = c.req.header("origin");
-    if (
-      (site !== undefined &&
-        !["same-origin", "none"].includes(site.toLowerCase())) ||
-      (sentOrigin !== undefined && sentOrigin !== new URL(resource.url).origin)
-    )
-      throw invalid(
-        "origin",
-        "Read ops reports from this site's own page.",
-        403,
-      );
-  };
-  routes.get("/rollback/current", credential, describeJob(false, true), (c) =>
-    answer(c, async () => {
-      readOrigin(c);
-      return c.json(await jobs.current(context(c)), 200);
-    }),
+  const readSite = sameOrigin<AppEnv>({
+    origin: new URL(resource.url).origin,
+    navigation: true,
+    refuse: refuseWith("Read ops reports from this site's own page."),
+  });
+  routes.get(
+    "/rollback/current",
+    credential,
+    describeJob(false, true),
+    readSite,
+    (c) => answer(c, async () => c.json(await jobs.current(context(c)), 200)),
   );
-  routes.get("/requests/:id", credential, describeJob(false), (c) =>
-    answer(c, async () => {
-      readOrigin(c);
-      return c.json(await jobs.request(context(c), c.req.param("id")), 200);
-    }),
+  routes.get("/requests/:id", credential, describeJob(false), readSite, (c) =>
+    answer(c, async () =>
+      c.json(await jobs.request(context(c), c.req.param("id")), 200),
+    ),
   );
   return routes;
 }
