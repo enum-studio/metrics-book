@@ -8452,37 +8452,46 @@ connection and current database roles.
 
 The API independently enforces the preview read allowlist, exact page, theme and
 filter URL, declared datasets, and required dimension/entity query filters.
-The query service adds the pinned current/comparison date conditions for the
-dataset to every query it runs for a page export principal
-(`exportScopedInput` in `apps/api/src/services/page-export-conditions.ts`),
-after public query validation, so no route, MCP tool or service read can leave
-them out; a condition the input already carries is not added twice. Two reads
-the export bounds another way name that with `boundByExport`: an alert's read
-under its pinned source receipt and reference date, honoured only with the
-alert's own source check, and a row-scope check that answers which entity keys
-the requester may see. Another opt-out needs a security review. SDK-only custom datasets derive that date from authorized catalog
-metadata; truncated metadata or conflicting date settings refuse the export.
-The allowed range includes both current and comparison periods, and datasets
-without a configured date remain nontemporal. Custom blocks use the same restricted blank frame host. Paged query
-results carry their originating export id in Postgres. The API's column-scoped
-INSERT grant includes that provenance field; it cannot update result metadata
-or supply the database-owned creation clock. The bearer may read only
-results from that export, owned by its requester, in its declared datasets. It
-cannot read another result belonging to the same person or mint CSV credentials.
-Blocks omitted from the requested format add no datasets to the render grant.
-The per-metric owner read is bound to those datasets; profile reads and owner
-writes remain unavailable to the render bearer.
-Record reads are restricted to the page's types and entity key. History routes
-also require a declared history block and a record of that exact entity.
-Downloads recheck those record-type permissions as well as their datasets.
-The bearer cannot reach normal screens, auth, MCP, writes, downloads or another
-page. Query authorization and audit continue through the ordinary service as
-the requester. Its query answers never mint download-link credentials. Browser
-routing binds scheduled page previews to their declared alert rule names too;
-exports enforce that rule scope at the API. The existing dead proxy, disabled
-DNS, fixed asset pins, no redirects, and uid 1002 child with a deadline and bounded
-output remain in place. Native browser compromise retains the documented jobs-network risk;
-this change does not claim a new network sandbox.
+The query service enforces the export's bounds on every query it runs for a
+page export principal (`apps/api/src/services/page-export-conditions.ts`), so
+no route, MCP tool or service read can leave them out. It refuses a dataset
+outside the export's query datasets, record sources, alert sources and record
+attachment sources with the page read's 403 `forbidden` on `dataset`, before
+Cerbos or anfra. It adds the pinned current/comparison date conditions for the
+dataset (`exportScopedInput`) after public query validation; a condition the
+input already carries is not added twice, and the page read adds them with the
+same function. Two reads the export bounds another way run without the pinned
+periods, still inside the export's datasets. An alert's read under its pinned
+source receipt and reference date passes `boundByExport: "alert_receipt"`,
+honoured only with the alert's own source check. A row-scope check of which
+entity keys the requester may see passes a `RowScopeCheck` receipt that only
+`visibleEntityKeys` in `apps/api/src/services/row-scope.ts` mints, for one
+principal, dataset and entity-key query; the query service honours it once
+and ignores a forged one. Another opt-out needs a security review. SDK-only
+custom datasets derive that date from authorized catalog metadata; truncated
+metadata or conflicting date settings refuse the export. The allowed range
+includes both current and comparison periods, and datasets without a
+configured date remain nontemporal. Custom blocks use the same restricted
+blank frame host. Paged query results carry their originating export id in
+Postgres. The API's column-scoped INSERT grant includes that provenance field;
+it cannot update result metadata or supply the database-owned creation clock.
+The bearer may read only results from that export, owned by its requester, in
+its declared datasets. It cannot read another result belonging to the same
+person or mint CSV credentials. Blocks omitted from the requested format add
+no datasets to the render grant. The per-metric owner read is bound to those
+datasets; profile reads and owner writes remain unavailable to the render
+bearer. Record reads are restricted to the page's types and entity key.
+History routes also require a declared history block and a record of that
+exact entity. Downloads recheck those record-type permissions as well as their
+datasets. The bearer cannot reach normal screens, auth, MCP, writes, downloads
+or another page. Query authorization and audit continue through the ordinary
+service as the requester. Its query answers never mint download-link
+credentials. Browser routing binds scheduled page previews to their declared
+alert rule names too; exports enforce that rule scope at the API. The existing
+dead proxy, disabled DNS, fixed asset pins, no redirects, and uid 1002 child
+with a deadline and bounded output remain in place. Native browser compromise
+retains the documented jobs-network risk; this change does not claim a new
+network sandbox.
 
 The bearer's allowlist (`exportReadPath`) gains one POST, its own page read
 (`POST /api/v1/pages/<the export's page>/read`, spec

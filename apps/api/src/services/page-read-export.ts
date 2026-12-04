@@ -2,7 +2,7 @@ import type { Principal } from "../access/principal.js";
 import type { RefusedPart } from "./page-asks.js";
 import type { PlannedQuery } from "./page-plan.js";
 import type { PageAnswer } from "./pages.js";
-import { ServiceError } from "./service-error.js";
+import { outsideExport, withPinnedPeriods } from "./page-export-conditions.js";
 
 /**
  * An export renderer's read keeps the bounds its block queries have on
@@ -24,39 +24,17 @@ export function exportScoped(
         filters.some((actual) => sameFilter(actual, required)),
       );
     if (!carried) {
-      const error = new ServiceError(
-        403,
-        "forbidden",
-        "This export may read only its own datasets, with its own filters.",
-        undefined,
-        {
-          field: "dataset",
-          value: query.dataset,
-          rule: "An export's page read runs only the queries its blocks may send on their own.",
-          suggestion: "Export the page again from the page itself.",
-        },
+      const error = outsideExport(
+        query.dataset,
+        "An export's page read runs only the queries its blocks may send on their own.",
       );
       for (const { block, part, priority } of query.parts)
         outside.push({ block, part, priority, error });
       continue;
     }
-    const transforms = query.input ?? {
-      filters: [],
-      conditions: [],
-      sorts: [],
-      dateDrills: [],
-    };
     planned.push({
       ...query,
-      input: {
-        ...transforms,
-        conditions: [
-          ...transforms.conditions,
-          ...scope.conditions
-            .filter((entry) => entry.dataset === query.dataset)
-            .map((entry) => ({ expr: entry.condition })),
-        ],
-      },
+      input: withPinnedPeriods(scope, query.dataset, query.input),
     });
   }
   return { planned, outside };

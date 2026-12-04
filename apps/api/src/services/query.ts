@@ -15,8 +15,9 @@ import {
   publishedRowPolicies,
   resolvedRowRules,
   rowScopeFingerprint,
+  spendRowScopeCheck,
 } from "./row-scope.js";
-import type { RowRule, RowJoin } from "./row-scope.js";
+import type { RowRule, RowJoin, RowScopeCheck } from "./row-scope.js";
 import type { MetricDocumentation } from "./catalog-shapes.js";
 import { validateQueryRows } from "../semantic/parse.js";
 import type { CalendarGrain } from "@metrics-book/charts";
@@ -27,7 +28,11 @@ import {
   demoResultTooLarge,
 } from "../http/anonymous-limits.js";
 import type { QueryTransforms } from "../semantic/query-input.js";
-import { exportScopedInput } from "./page-export-conditions.js";
+import {
+  exportDatasets,
+  exportScopedInput,
+  outsideExport,
+} from "./page-export-conditions.js";
 import { createHash, randomUUID } from "node:crypto";
 import type { Pool } from "pg";
 import { z } from "zod";
@@ -279,13 +284,18 @@ export interface QueryService {
       /** From prepayRead: the caller already paid this query's token. */
       prepaid?: PrepaidRead;
       /**
-       * A page export's read that the export bounds another way, so its
-       * pinned periods are not added: an alert's read under its pinned
-       * source receipt (honoured only with `sourceCheck`), or a row-scope
-       * check that answers which entity keys a principal may see. Every other
-       * read of a page export principal carries the export's pinned periods.
+       * A page export's alert read, under the alert's pinned source receipt
+       * and reference date rather than the page's pinned periods. Honoured
+       * only with `sourceCheck`. Every other read of a page export principal
+       * carries the export's pinned periods.
        */
-      boundByExport?: "alert_receipt" | "row_scope_check";
+      boundByExport?: "alert_receipt";
+      /**
+       * From visibleEntityKeys only: a row-scope check of which entity keys a
+       * principal may see, in any period. Honoured once, for the principal,
+       * dataset and query it was minted for.
+       */
+      rowScopeCheck?: RowScopeCheck;
     },
   ): Promise<QueryAnswer>;
 }
@@ -1861,14 +1871,22 @@ export function createQueryService(
         onMasking,
         prepaid,
         boundByExport,
+        rowScopeCheck,
       } = {},
     ) =>
       guardAudit(async () => {
-        if (!(
-          boundByExport === "row_scope_check" ||
-          (boundByExport === "alert_receipt" && sourceCheck !== undefined)
-        ))
-          input = exportScopedInput(principal, dataset, input);
+        // A page export reads only its own datasets, and in them only the
+        // periods its page shows (docs/security/threat_model.md, page exports).
+        const scope = principal.page_export;
+        if (scope !== undefined && !exportDatasets(scope).has(dataset))
+          throw outsideExport(
+            dataset,
+            "A page export queries only its blocks', records' and alerts' own datasets.",
+          );
+        const unpinned =
+          spendRowScopeCheck(rowScopeCheck, principal, dataset, aql) ||
+          (boundByExport === "alert_receipt" && sourceCheck !== undefined);
+        if (!unpinned) input = exportScopedInput(principal, dataset, input);
         const requestId = randomUUID();
         // SQL evidence keys each execution by its own ID. Link aggregate reads
         // without collapsing their queries onto that unique key.

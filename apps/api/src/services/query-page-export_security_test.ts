@@ -18,6 +18,11 @@ import { createQueryService, queryHash } from "./query.js";
 import { queryAnswerCache } from "./query-answers.js";
 import { createQueryResultStore } from "./query-results-store.js";
 import { createRateLimiter } from "./rate-limit.js";
+import {
+  rowScopeFingerprint,
+  visibleEntityKeys,
+  type RowRule,
+} from "./row-scope.js";
 
 // A page export principal reads only what its page shows. The query service
 // adds the export's pinned periods to every query it runs for that principal,
@@ -40,17 +45,21 @@ afterAll(async () => {
   await fixture.close();
 });
 
-async function services() {
+function catalog(rules: RowRule[] = []) {
+  return {
+    ...fixture.datasets,
+    semanticSourceDigest: fixtureSemanticDigest(),
+    rowRules: () => rules,
+    rowJoins: () => [],
+  };
+}
+
+async function services(rules: RowRule[] = []) {
   const { engine } = await warmAnfraFixture();
   return createQueryService({
     pool,
     results: createQueryResultStore(pool),
-    catalog: {
-      ...fixture.datasets,
-      semanticSourceDigest: fixtureSemanticDigest(),
-      rowRules: () => [],
-      rowJoins: () => [],
-    },
+    catalog: catalog(rules),
     authorizer,
     audit: fixture.audit,
     engine,
@@ -81,6 +90,12 @@ async function person(): Promise<Principal> {
 async function exporter(
   requester: Principal,
   conditions: { dataset: string; condition: string }[],
+  sources: Partial<
+    Pick<
+      NonNullable<Principal["page_export"]>,
+      "query_datasets" | "record_sources" | "alert_sources" | "row_scopes"
+    >
+  > = {},
 ): Promise<Principal> {
   const exportId = (
     await migrator.query<{ id: string }>(
@@ -103,6 +118,7 @@ async function exporter(
       conditions,
       format: "pdf",
       filters: [],
+      ...sources,
     },
   };
 }
@@ -195,14 +211,121 @@ describe("a page export principal's query", () => {
     expect(scoped.link).toBeNull();
   });
 
-  it("leaves a row-scope check to the export's own record bounds", async () => {
+  it("refuses a dataset outside the export's query, record and alert datasets", async () => {
     const queries = await services();
-    const answer = await queries.queryDataset(
-      await exporter(await person(), [{ dataset, condition: empty }]),
-      { dataset, aql: count },
-      { boundByExport: "row_scope_check" },
+    const requester = await person();
+    const outside = await exporter(requester, [], {
+      query_datasets: ["ecommerce_profit"],
+      record_sources: { order_note: ["ecommerce_profit"] },
+      alert_sources: { margin_drop: "ecommerce_profit" },
+    });
+    // Refused with no pinned periods for it, and under the alert opt-out too.
+    for (const options of [{}, { boundByExport: "alert_receipt" as const }])
+      await expect(
+        queries.queryDataset(outside, { dataset, aql: count }, options),
+      ).rejects.toMatchObject({
+        status: 403,
+        code: "forbidden",
+        field: "dataset",
+        value: dataset,
+      });
+    // Each of the three lists admits its dataset, with its pinned periods.
+    for (const sources of [
+      { query_datasets: [dataset] },
+      { query_datasets: [], record_sources: { order_note: [dataset] } },
+      { query_datasets: [], alert_sources: { margin_drop: dataset } },
+    ]) {
+      const answer = await queries.queryDataset(
+        await exporter(requester, [{ dataset, condition: empty }], sources),
+        { dataset, aql: count },
+      );
+      expect(counted(answer)).toBe(0);
+    }
+  });
+
+  it("lifts the pinned periods only for a row-scope check visibleEntityKeys mints", async () => {
+    const channel: RowRule = {
+      field: `${orders}.channel`,
+      attribute: "channels",
+      table: `marts.${orders}`,
+      column: "channel",
+    };
+    const all = await (
+      await services()
+    ).queryDataset(await person(), {
+      dataset,
+      aql: `explore { dimensions { channel: ${channel.field}, id: ${orders}.order_id } }`,
+      limit: 1000,
+      page_size: 1000,
+    });
+    const first = all.result.records[0];
+    const id: unknown = first?.[1];
+    if (
+      !first ||
+      typeof first[0] !== "string" ||
+      !(typeof id === "string" || typeof id === "number")
+    )
+      throw new Error("Missing a fixture order");
+    const key = typeof id === "number" ? id.toString() : id;
+    await migrator.query(
+      "update catalog_node set attrs=jsonb_set(attrs,'{row_scoped}','true'::jsonb) where id=$1",
+      [`dataset:${dataset}`],
     );
-    expect(counted(answer)).toBeGreaterThan(0);
+    try {
+      const queries = await services([channel]);
+      const requester = {
+        ...(await person()),
+        attributes: { channels: [first[0]] },
+      };
+      const reader = await exporter(
+        requester,
+        [{ dataset, condition: empty }],
+        {
+          row_scopes: {
+            [dataset]: rowScopeFingerprint(
+              catalog([channel]),
+              requester,
+              dataset,
+            ),
+          },
+        },
+      );
+      // The order has no rows in the export's empty period, yet the check
+      // sees it: the row rules decide which entities a record may show.
+      expect([
+        ...(await visibleEntityKeys(
+          queries,
+          catalog([channel]),
+          reader,
+          [dataset],
+          `${orders}.order_id`,
+          [key],
+        )),
+      ]).toEqual([key]);
+      // A caller that forges the receipt still reads only the pinned periods.
+      const forged = await queries.queryDataset(
+        reader,
+        {
+          dataset,
+          aql: `explore { dimensions { entity_key: ${orders}.order_id } }`,
+          input: {
+            filters: [
+              { field: `${orders}.order_id`, operator: "is", values: [key] },
+            ],
+            conditions: [],
+            sorts: [],
+            dateDrills: [],
+          },
+        },
+        { rowScopeCheck: Object.freeze({ kind: "row_scope_check" as const }) },
+      );
+      expect(forged.result.records).toEqual([]);
+    } finally {
+      await migrator.query(
+        "update catalog_node set attrs=jsonb_set(attrs,'{row_scoped}','false'::jsonb) where id=$1",
+        [`dataset:${dataset}`],
+      );
+    }
   });
 
   it("scopes an alert-bound read that carries no alert source check", async () => {
