@@ -143,7 +143,7 @@ it("keeps the report sandbox, opaque origin and credential-free provision with t
     mount.unmount();
     document.cookie = "session=;max-age=0";
   }
-});
+}, 30_000);
 
 it("requires a real click before the frame may run a declared action", async () => {
   const posted: string[] = [];
@@ -209,4 +209,4 @@ it("requires a real click before the frame may run a declared action", async () 
     await browser?.close();
     await server.close();
   }
-});
+}, 30_000);

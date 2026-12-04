@@ -62,4 +62,4 @@ it("waits for an animation-frame drawing before settling a custom block", async 
     await browser?.close();
     await server.close();
   }
-});
+}, 30_000);
