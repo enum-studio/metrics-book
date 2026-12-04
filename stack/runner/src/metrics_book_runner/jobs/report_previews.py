@@ -530,6 +530,26 @@ class BrowserRequests:
             safe += "#" + url.fragment
         self.blocked.append(safe.replace(self.token, "[redacted]"))
 
+    def superseded(self, method: str, value: str, failure: str | None) -> bool:
+        """Whether a failed request is the page cancelling one it replaces.
+
+        A query, or a page's own read, that the page aborts before it lands
+        (net::ERR_ABORTED) is read again; the routed refusals fail as
+        net::ERR_FAILED. The replacement passes every check again, and the
+        page settles only once a read's last line has arrived.
+        """
+        url = urlsplit(value)
+        path = unquote(url.path)
+        return (
+            url.scheme + "://" + url.netloc == self.origin
+            and method == "POST"
+            and (
+                path == "/api/v1/query"
+                or (self.read_path != "" and path == self.read_path)
+            )
+            and failure == "net::ERR_ABORTED"
+        )
+
     def allowed(self, method: str, path: str) -> bool:
         if method == "POST":
             return path == "/api/v1/query" or (
@@ -988,17 +1008,12 @@ def render_page(
         def request_failed(request: Request) -> None:
             if shutting_down:
                 return
-            # Reports execute again while their initial filters are applied.
-            # An intentionally aborted query can be replaced; other failed
-            # resources and routed refusals must not leave a usable preview.
-            url = urlsplit(request.url)
-            superseded = (
-                url.scheme + "://" + url.netloc == api
-                and request.method == "POST"
-                and unquote(url.path) == "/api/v1/query"
-                and request.failure == "net::ERR_ABORTED"
-            )
-            if not superseded:
+            # Reports execute again while their initial filters are applied,
+            # and a page reads again when its read loses its last observer.
+            # An intentionally aborted query or read can be replaced; other
+            # failed resources and routed refusals must not leave a usable
+            # preview.
+            if not policy.superseded(request.method, request.url, request.failure):
                 policy.block(request.url)
             if policy.blocked or policy.last_failure:
                 stop_page()

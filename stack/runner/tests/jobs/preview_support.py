@@ -12,6 +12,7 @@ import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from subprocess import Popen
+from typing import TYPE_CHECKING
 
 import httpx
 import psycopg
@@ -20,6 +21,9 @@ from testkit.postgres import TEST_WAIT_SECONDS
 
 from metrics_book.dev.test_resources import owned_arguments
 from metrics_book.remote.key_material import generate_key
+
+if TYPE_CHECKING:
+    from metrics_book_runner.jobs.report_previews import BlockedRequestError
 
 ROOT = Path(__file__).resolve().parents[4]
 
@@ -158,6 +162,26 @@ def prepare_preview_assets(environment: dict[str, str]) -> Path:
         return semantic
 
 
+IMAGE_ASSETS = Path("/opt/preview-assets")
+# The host's copy of the image's asset lock, written by prepare_preview_assets.
+HOST_ASSETS = ROOT / ".metrics_book/state/preview-assets"
+
+
+def blocked_request(
+    url: str, served: str, api: str, assets: Path
+) -> "BlockedRequestError":
+    """The image renderer's blocked answer, digested on the host as the job
+    digests it. The image's asset folder exists only in the image, so its
+    trusted origins are read from the host's copy of the same lock."""
+    from metrics_book_runner.jobs.report_previews import BlockedRequestError
+
+    return BlockedRequestError(
+        url.replace(served, api),
+        api,
+        HOST_ASSETS if assets == IMAGE_ASSETS else assets,
+    )
+
+
 WARM_RENDER = """
 import json, sys
 from pathlib import Path
@@ -224,10 +248,7 @@ def image_render_child(
     from testkit import runner
     from testkit.postgres import container_name
 
-    from metrics_book_runner.jobs.report_previews import (
-        TIMEOUT_SECONDS,
-        BlockedRequestError,
-    )
+    from metrics_book_runner.jobs.report_previews import TIMEOUT_SECONDS
 
     with runner.runner(
         runner_image,
@@ -282,9 +303,7 @@ def image_render_child(
             assert done.returncode == 0, done.stderr[-3000:]
             answer = json.loads(done.stdout)
             if "blocked" in answer:
-                raise BlockedRequestError(
-                    answer["blocked"].replace(served, api), api, assets
-                )
+                raise blocked_request(answer["blocked"], served, api, assets)
             if "error" in answer:
                 raise ValueError(answer["error"])
             return base64.b64decode(answer["png"])
@@ -320,9 +339,7 @@ def image_render_child(
             assert done.returncode == 0, done.stderr[-3000:]
             for answer in json.loads(done.stdout):
                 if "blocked" in answer:
-                    yield BlockedRequestError(
-                        answer["blocked"].replace(served, api), api, assets
-                    )
+                    yield blocked_request(answer["blocked"], served, api, assets)
                 elif "error" in answer:
                     yield ValueError(answer["error"])
                 else:
