@@ -14,6 +14,7 @@ from typing import Literal
 # The fixed inode of the kernel's first PID namespace. Outside a container,
 # kill(-1) would reach every process this user owns.
 INITIAL_PID_NAMESPACE = "pid:[4026531836]"
+PROC = Path("/proc")
 
 # Append-only, which is safe from any thread: two first failures at once just
 # leave two entries, and the first entry never changes.
@@ -84,6 +85,37 @@ def descendant_ids(excluded: set[int], deadline: float | None = None) -> set[int
     return found
 
 
+def pid_namespace_is_own(proc: Path = PROC) -> bool:
+    """Whether kill(-1) here can reach only this container's own processes.
+
+    A shared PID namespace need not be the kernel's first: under Docker in
+    Docker, --pid=host is the nested daemon's. So every process the namespace
+    holds, its init included, must share this process's cgroup, which no
+    process in a capability-free container can leave. Any failed read refuses.
+    """
+    try:
+        if os.readlink(proc / "self/ns/pid") == INITIAL_PID_NAMESPACE:
+            return False
+        # Another namespace's procfs would list someone else's processes.
+        if os.readlink(proc / "self") != str(os.getpid()):
+            return False
+        own = (proc / "self/cgroup").read_bytes()
+        if not own or (proc / "1/cgroup").read_bytes() != own:
+            return False
+        with os.scandir(proc) as entries:
+            pids = [entry.name for entry in entries if entry.name.isdecimal()]
+        for pid in pids:
+            try:
+                if (proc / pid / "cgroup").read_bytes() != own:
+                    return False
+            except (FileNotFoundError, ProcessLookupError):
+                # It ended after the listing.
+                continue
+    except OSError:
+        return False
+    return True
+
+
 Lane = Literal["build", "sync"]
 LANE_UIDS = {"build": frozenset({1000, 1002}), "sync": frozenset({1003})}
 
@@ -148,12 +180,11 @@ def stop_other_processes(*, lane: Lane = "build") -> LaneCleanup:
     """
     from metrics_book_runner.identity import lane_command
 
-    if platform.system() != "Linux" or lane not in LANE_UIDS:
-        return LaneCleanup(lane, False, (), "lane_cleanup_namespace")
-    try:
-        if os.readlink("/proc/self/ns/pid") == INITIAL_PID_NAMESPACE:
-            return LaneCleanup(lane, False, (), "lane_cleanup_namespace")
-    except OSError:
+    if (
+        platform.system() != "Linux"
+        or lane not in LANE_UIDS
+        or not pid_namespace_is_own()
+    ):
         return LaneCleanup(lane, False, (), "lane_cleanup_namespace")
     reaped: list[tuple[int, int]] = []
 

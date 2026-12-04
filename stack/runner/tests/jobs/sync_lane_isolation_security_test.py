@@ -377,8 +377,9 @@ for module in ('pipelines.shop', 'os', '-c'):
 
 
 GUARD = r"""
-from metrics_book_runner.descendants import INITIAL_PID_NAMESPACE
-assert os.readlink('/proc/self/ns/pid') == INITIAL_PID_NAMESPACE
+from metrics_book_runner.descendants import INITIAL_PID_NAMESPACE, pid_namespace_is_own
+assert NESTED or os.readlink('/proc/self/ns/pid') == INITIAL_PID_NAMESPACE
+assert not pid_namespace_is_own()
 result = stop_other_processes()
 assert not result.quiescent and result.error == 'lane_cleanup_namespace'
 # A privileged supervisor cannot use the broadcast entrypoint.
@@ -459,7 +460,7 @@ def test_sync_boundary_in_core_image(
         if vector == "isolation"
         else UNSAFE
         if vector == "unsafe"
-        else GUARD
+        else f"NESTED = {reach.HOST_MAY_BE_NESTED!r}\n" + GUARD
         if vector == "guard"
         else FAILURE
         if "_" in vector
