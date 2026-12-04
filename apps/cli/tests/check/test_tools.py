@@ -21,6 +21,7 @@ from metrics_book.checks.tools import (
     config_snapshot,
     resolve,
 )
+from metrics_book.monitoring_paths import MONITORING, check_bind_directories
 
 ROOT = Path("/work/project")
 
@@ -283,6 +284,22 @@ def test_trivy_config_snapshot_leaves_out_a_file_deleted_while_it_is_taken(
     with config_snapshot(repository.root) as snapshot:
         assert "untracked.Dockerfile" not in snapshot_files(snapshot)
         assert "Dockerfile" in snapshot_files(snapshot)
+
+
+def test_trivy_config_snapshot_leaves_the_monitoring_binds_unlinked(
+    repository: Repository,
+) -> None:
+    # cerbos_compile refuses a bind entry with a second link, and in
+    # mb check --all it reads the binds while trivy_config holds its copy.
+    trivy_tree(repository)
+    for name in ("filesystem", "textfiles"):
+        repository.write(f"{MONITORING}/{name}/.gitkeep", "")
+
+    with config_snapshot(repository.root) as snapshot:
+        assert check_bind_directories(repository.root) == ()
+        assert (snapshot / MONITORING / "filesystem/.gitkeep").read_bytes() == b""
+        assert "Dockerfile" in snapshot_files(snapshot)
+        assert (repository.root / "Dockerfile").stat().st_nlink == 2
 
 
 def test_trivy_config_mounts_the_snapshot_not_the_checkout(

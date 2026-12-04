@@ -15,6 +15,8 @@ COMPOSE_PROJECT = re.compile(r"[a-z][a-z0-9_-]{0,39}")
 
 MONITORING = Path(".metrics_book/stack/monitoring")
 RUNTIME = MONITORING / "runtime"
+# Folders the stack bind-mounts; every entry in them must have one link.
+BINDS = (MONITORING / "filesystem", MONITORING / "textfiles")
 RUNTIME_FILES = (
     "scrape.yml",
     "alerts.yml",
@@ -200,8 +202,9 @@ def _check_bind_directories(
     create_textfiles: bool = False,
     host_root: Path = Path("/"),
 ) -> tuple[str, ...]:
-    for name in ("filesystem", "textfiles"):
-        path = root / MONITORING / name
+    for bind in BINDS:
+        name = bind.name
+        path = root / bind
         allowed = {".gitkeep"}
         if name == "textfiles":
             if create_textfiles:

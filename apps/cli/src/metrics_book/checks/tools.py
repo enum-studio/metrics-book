@@ -30,6 +30,7 @@ from metrics_book.checks.changes import (
     ignored_paths,
 )
 from metrics_book.dev.workspace import is_trusted_core
+from metrics_book.monitoring_paths import BINDS
 from metrics_book.output.refusal import RefusalError, refuse
 from metrics_book.remote.private_dir import open_private_dir
 
@@ -186,7 +187,9 @@ def config_snapshot(root: Path) -> Iterator[Path]:
     temp files, so it scans this copy instead. The copy holds every regular file
     the live scan reads: everything but `.git`, symlinks, which Trivy skips, and
     Git's ignored build paths, which mb skips. Files are hard links where the
-    file system allows, else copies. A file deleted while the copy is taken is
+    file system allows, else copies. Files in the monitoring binds are always
+    copies: cerbos_compile refuses a bind entry with a second link, and it
+    reads them while this copy exists. A file deleted while the copy is taken is
     left out, as it would be from a scan that started a moment later. The copy
     is private to the caller and removed afterwards.
     """
@@ -233,6 +236,9 @@ def config_snapshot(root: Path) -> Iterator[Path]:
                     if not stat.S_ISREG(source.lstat().st_mode):
                         continue
                     target.parent.mkdir(parents=True, exist_ok=True)
+                    if relative in BINDS:
+                        shutil.copyfile(source, target, follow_symlinks=False)
+                        continue
                     os.link(source, target, follow_symlinks=False)
                 except FileNotFoundError:
                     continue

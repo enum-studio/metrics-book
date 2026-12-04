@@ -22,6 +22,12 @@ from metrics_book.dataset_catalog import dataset_catalog
 from metrics_book.semantic_rules.__main__ import run_rules
 
 FIXTURE = CHECKOUT / "stack/e2e/fixtures/house_style"
+# A rule tool runs as mb check runs it, and dbt_catalog does the most: it
+# installs the packages, loads the template's sample rows and builds every
+# model. That took 40 s on a developer Mac at load 11 and over 120 s on a test
+# VM under a release gate's parallel load. The bound catches a hang, not a slow
+# machine; mb check itself gives each check 1800 s.
+RULE_TOOL_SECONDS = 600
 
 
 def cli(root: Path, *args: str) -> dict[str, Any]:
@@ -73,7 +79,7 @@ def rule_tools(root: Path) -> None:
                                 cwd=root,
                                 capture_output=True,
                                 text=True,
-                                timeout=120,
+                                timeout=RULE_TOOL_SECONDS,
                                 check=False,
                             )
                             assert result.returncode == 0, result.stdout + result.stderr
@@ -86,7 +92,7 @@ def rule_tools(root: Path) -> None:
                     cwd=root,
                     capture_output=True,
                     text=True,
-                    timeout=120,
+                    timeout=RULE_TOOL_SECONDS,
                     check=False,
                 )
                 assert result.returncode == 0, result.stdout + result.stderr
