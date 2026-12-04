@@ -246,6 +246,7 @@ def test_registered_checks_declare_their_shared_resources(
         **{
             f"pytest stack/runner: {name}": frozenset()
             for name in (
+                "serving",
                 "warehouses",
                 "recovery",
                 "syncs",

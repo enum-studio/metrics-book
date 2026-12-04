@@ -39,6 +39,7 @@
   "pytest stack/runner: lanes": [2.700298619182196, 8],
   "pytest stack/runner: publish": [2.700298619182196, 8],
   "pytest stack/runner: recovery": [2.700298619182196, 8],
+  "pytest stack/runner: serving": [2.700298619182196, 8],
   "pytest stack/runner: syncs": [2.700298619182196, 8],
   "pytest stack/runner: warehouses": [2.700298619182196, 8],
   "pytest stack/testkit": [0.6638529518165688, 1],

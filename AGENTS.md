@@ -238,7 +238,8 @@ list; the shard test fails until it does.
 | `apps/cli/tests/dev`, `host_metrics`, `ops`, `release`, `remote`, `upgrade`, `verify` | `pytest apps/cli: dev` |
 | `apps/cli/tests/templates`, `init` | `pytest apps/cli: templates` |
 | any other `apps/cli` folder | `pytest apps/cli: project` |
-| `stack/runner` warehouses, catalog | `pytest stack/runner: warehouses`, `catalog` |
+| `stack/runner` serving, served generation and published export tests | `pytest stack/runner: serving` |
+| other `stack/runner` warehouses, catalog | `pytest stack/runner: warehouses`, `catalog` |
 | backup, restore and rollback jobs | `pytest stack/runner: recovery` |
 | sync and publish jobs | `pytest stack/runner: syncs`, `publish` |
 | other `stack/runner/tests/jobs` | `pytest stack/runner: jobs` |

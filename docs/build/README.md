@@ -207,7 +207,8 @@ out by its Docker tests and test count, and the next quiet run replaces it.
 | `pytest apps/cli: dev` | dev, host_metrics, ops, release, remote, upgrade, verify | 679 | measured: 2,793 passed, 100 failed |
 | `pytest apps/cli: templates` | templates, init | 500 | estimated |
 | `pytest apps/cli: project` | the rest | 400 | estimated |
-| `pytest stack/runner: warehouses` | tests/warehouses | 933 | measured: 1,694 passed, 130 failed |
+| `pytest stack/runner: serving` | serving, served generation and published export tests in tests/warehouses | 410 | split from the warehouses figure by the 4 December release gate's per-file time (44%) |
+| `pytest stack/runner: warehouses` | the rest of tests/warehouses | 523 | measured 933 as one shard: 1,694 passed, 130 failed; the rest after the serving split |
 | `pytest stack/runner: recovery` | backup, restore and rollback tests | 840 | estimated; all of tests/jobs passed 1,800 s at about 80% |
 | `pytest stack/runner: syncs` | sync tests, top level and in jobs | 800 | estimated |
 | `pytest stack/runner: publish` | publish and prune jobs | 315 | estimated |
