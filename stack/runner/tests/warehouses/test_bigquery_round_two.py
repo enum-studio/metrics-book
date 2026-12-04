@@ -7,6 +7,7 @@ from bigquery_support import CONFIG, EmulatedWarehouse, FailingDriver, build, ma
 from bigquery_support import emulator as emulator
 from google.api_core.exceptions import ServiceUnavailable
 from google.cloud.bigquery import Client, SchemaField, Table
+from warehouses_support import recorded_run
 
 from metrics_book_runner.context import JobContext
 from metrics_book_runner.jobs.publish import publish_built
@@ -26,7 +27,7 @@ def test_retention_read_failure_does_not_fail_a_landed_publish(
     warehouse = EmulatedWarehouse(CONFIG, emulator)
     context._warehouse = warehouse
     assert context.warehouse is warehouse
-    orphan, run = str(uuid.uuid4()), str(uuid.uuid4())
+    orphan, run = str(uuid.uuid4()), recorded_run(context)
     build(warehouse, orphan, 0, "fct")
     build(warehouse, run, 1, "fct")
     retain = warehouse.retain
@@ -62,7 +63,7 @@ def test_complete_publish_recovers_a_crash_with_a_lost_old_mart(
     warehouse = EmulatedWarehouse(CONFIG, emulator)
     context._warehouse = warehouse
     assert context.warehouse is warehouse
-    a, b, c = [str(uuid.uuid4()) for _ in range(3)]
+    a, b, c = [recorded_run(context) for _ in range(3)]
     for value, run in enumerate((a, b)):
         build(warehouse, run, value, "fct", "dim")
         publish_built(context, run, empty=False, manifest=manifest("fct", "dim"))

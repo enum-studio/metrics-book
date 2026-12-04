@@ -18,7 +18,7 @@ from typing import Any, Literal
 import httpx
 import pytest
 import yaml
-from e2e_selection import chain_scale, full_warning_sweep
+from e2e_selection import MAIN_GROUPS, chain_scale, full_warning_sweep
 from e2e_support import CORE_ROOT, E2eStack, group_stack, shared_chain
 from test_end_to_end import SERVED_CATALOG
 from warning_sweep import (
@@ -297,7 +297,7 @@ with connection:
 @pytest.fixture(scope="module")
 def stack(request: pytest.FixtureRequest) -> E2eStack:
     stack = group_stack(request)
-    if stack.group in {"main", "sample"}:
+    if stack.group in {*MAIN_GROUPS, "sample"}:
         chain = shared_chain(request, stack)
         assert (chain.status, chain.error) == ("passed", None)
     return stack

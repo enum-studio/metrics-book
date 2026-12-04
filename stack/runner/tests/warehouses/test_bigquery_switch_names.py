@@ -1,9 +1,8 @@
-import uuid
-
 import pytest
 from bigquery_support import CONFIG, EmulatedWarehouse, build, manifest
 from bigquery_support import emulator as emulator
 from google.cloud.bigquery import Client
+from warehouses_support import recorded_run
 
 from metrics_book_runner.context import JobContext
 from metrics_book_runner.jobs.publish import publish_built
@@ -19,7 +18,7 @@ def test_switch_checks_every_name_before_flipping(
     warehouse = EmulatedWarehouse(CONFIG, emulator)
     context._warehouse = warehouse
     assert context.warehouse is warehouse
-    a, b, c = [str(uuid.uuid4()) for _ in range(3)]
+    a, b, c = [recorded_run(context) for _ in range(3)]
     build(warehouse, a, 1, "fct", "Bad")
     publish_built(context, a, empty=False, manifest=manifest("fct"))
     build(warehouse, b, 2, "fct")

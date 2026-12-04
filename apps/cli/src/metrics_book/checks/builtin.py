@@ -33,6 +33,7 @@ from metrics_book.checks.files import (
 from metrics_book.checks.registry import AGENT_EVALS_CHECK, Check, register
 from metrics_book.checks.semgrep import process_report
 from metrics_book.checks.services import API_TEST_STACK
+from metrics_book.checks.shards import Shard
 from metrics_book.checks.site_pages import DOCS_DIST
 from metrics_book.checks.tools import PRETTIER, RUFF_FORMAT, TRIVY_CANARY, words
 from metrics_book.checks.verdict import trivy_report
@@ -332,10 +333,9 @@ SCANNERS: tuple[tuple[str, str, Callable[[Path], bool]], ...] = (
 )
 
 
-# The runner suite's workers own their Postgres servers; apps/api shares the
-# docs build output with site_pages.
+# apps/api shares the docs build output with site_pages. The runner suite holds
+# nothing: each pytest session names its Postgres servers after its own run id.
 TEST_RESOURCES = {
-    Path("stack/runner"): frozenset({"runner-postgres"}),
     # docs_security_test.ts builds apps/docs/dist, as site_pages does.
     Path("apps/api"): frozenset({DOCS_DIST}),
 }
@@ -393,6 +393,236 @@ VITEST_RUN_CONTAINERS = {
     ),
 }
 
+# The four suites that outgrew one deadline run as one check per area, each
+# with its own deadline, ledger entries and admission (architecture D1, D13).
+# Shards replace a package's resources.
+# apps/api's serial project must not share the machine with its parallel files,
+# as it never did in one run: it holds each parallel shard's resource, and the
+# parallel shards hold only their own, so they still run beside each other.
+API_SERVICES, API_ROUTES, API_ACCESS = "api-services", "api-routes", "api-access"
+API_WARNINGS = "api-warnings"
+# The web stack project builds apps/web/dist and serves the seed from it, so its
+# shards take turns; it runs one file at a time, so each needs one worker.
+WEB_DIST = "web-dist"
+SUITE_SHARDS: dict[Path, tuple[Shard, ...]] = {
+    Path("apps/cli"): (
+        # mb check itself: planning, light selection, scheduling and e2e proofs.
+        Shard("check", ("tests/check",)),
+        # The checks mb check runs, and the rules they apply.
+        Shard(
+            "checks",
+            (
+                "tests/checks",
+                "tests/anfra_check",
+                "tests/brand",
+                "tests/conventions",
+                "tests/dbt_rules",
+                "tests/labels",
+                "tests/marts",
+                "tests/metric_values",
+                "tests/palettes",
+                "tests/perf",
+                "tests/project_check",
+                "tests/quality",
+                "tests/semantic_rules",
+                "tests/tags",
+                "tests/template_semantics",
+            ),
+        ),
+        # Running a stack: mb dev, ops, remote hosts, releases, upgrades and
+        # verify. The tests/dev files that share one compose namespace per
+        # worker stay in this one shard.
+        Shard(
+            "dev",
+            (
+                "tests/dev",
+                "tests/host_metrics",
+                "tests/ops",
+                "tests/release",
+                "tests/remote",
+                "tests/upgrade",
+                "tests/verify",
+            ),
+        ),
+        # The template library: install, remove, copy and mb init, each
+        # building the template's dbt project.
+        Shard("templates", ("tests/templates", "tests/init")),
+        # The project format and the commands that write it; the rest.
+        Shard(
+            "project",
+            (
+                "tests/agent_first",
+                "tests/goals",
+                "tests/metric",
+                "tests/page_catalog",
+                "tests/pages",
+                "tests/project",
+                "tests/reports",
+                "tests/secrets",
+                "tests/skills",
+                "tests/writes",
+                "tests/*.py",
+                "src",
+            ),
+            rest=True,
+        ),
+    ),
+    Path("stack/runner"): (
+        Shard("warehouses", ("tests/warehouses",)),
+        # Backup, restore and rollback; the restore sandbox's tests alone hold
+        # a tenth of the runner's Docker tests.
+        Shard(
+            "recovery",
+            (
+                *(
+                    f"tests/jobs/{name}.py"
+                    for name in (
+                        "backup_security_test",
+                        "bigquery_rollback_test",
+                        "restore_page_previews_security_test",
+                        "restore_test_security_test",
+                        "rollback_test",
+                        "snowflake_rollback_test",
+                    )
+                ),
+                "tests/restore_*_test.py",
+                "tests/test_backup_*.py",
+            ),
+        ),
+        # Reverse ETL: the sync worker, sender and lane, and their jobs.
+        Shard(
+            "syncs",
+            (
+                "tests/sync_*_test.py",
+                "tests/test_sync_*.py",
+                "tests/jobs/sync_*_test.py",
+            ),
+        ),
+        # Publishing a generation and pruning old ones.
+        Shard(
+            "publish",
+            (
+                "tests/jobs/test_publish*.py",
+                "tests/jobs/publication_*_test.py",
+                "tests/jobs/*prune*_test.py",
+            ),
+        ),
+        # The other jobs: the files above are carved out of the folder.
+        Shard("jobs", ("tests/jobs",)),
+        Shard("catalog", ("tests/catalog",)),
+        # What a lane may reach: its environment, its children, secrets and
+        # the uid boundary.
+        Shard(
+            "isolation",
+            tuple(
+                f"tests/{name}.py"
+                for name in (
+                    "action_lane_security_test",
+                    "child_spawn_security_test",
+                    "context_security_test",
+                    "crontab_security_test",
+                    "descendant_deadline_security_test",
+                    "lane_environment_security_test",
+                    "lane_process_security_test",
+                    "redaction_security_test",
+                    "startup_refusal_security_test",
+                    "test_network_security_test",
+                    "test_secret_reach_security_test",
+                    "uid_boundary_security_test",
+                )
+            ),
+        ),
+        # The runner's own process: its CLI, schedule, records and serving.
+        Shard("lanes", ("tests/*.py", "src"), rest=True),
+    ),
+    Path("apps/api"): (
+        Shard("unit", (), project="unit", rest=True, stack=False),
+        Shard(
+            "serial",
+            (),
+            project="serial",
+            rest=True,
+            # The project runs one file at a time.
+            most_workers=1,
+            resources=frozenset({API_SERVICES, API_WARNINGS, API_ROUTES, API_ACCESS}),
+        ),
+        Shard(
+            "services",
+            ("src/services/",),
+            project="parallel",
+            resources=frozenset({API_SERVICES}),
+        ),
+        # The two halves of the warning decision sweep, carved out of
+        # src/services/: each compiles 5,500 queries, about 960 s on the test
+        # VM, and as the smallest files Vitest started them last.
+        Shard(
+            "warnings",
+            tuple(
+                f"src/services/query-warning-decisions-{half}.test.ts"
+                for half in (1, 2)
+            ),
+            project="parallel",
+            resources=frozenset({API_WARNINGS}),
+            most_workers=2,
+        ),
+        # The HTTP surfaces: REST, MCP, the SPA and the anfra proxy.
+        Shard(
+            "routes",
+            ("src/rest/", "src/mcp/", "src/http/", "src/spa/", "src/semantic/"),
+            project="parallel",
+            # docs_security_test.ts builds apps/docs/dist, as site_pages does.
+            resources=frozenset({API_ROUTES, DOCS_DIST}),
+        ),
+        # Sign-in, access, the database and ops; the rest.
+        Shard(
+            "access",
+            (
+                "src/access/",
+                "src/admin/",
+                "src/audit/",
+                "src/auth/",
+                "src/brand/",
+                "src/db/",
+                "src/embedding/",
+                "src/ops/",
+                "src/sync/",
+                "src/*.ts",
+                "test/",
+                "scripts/",
+            ),
+            project="parallel",
+            rest=True,
+            resources=frozenset({API_ACCESS}),
+        ),
+    ),
+    Path("apps/web"): (
+        Shard("unit", (), project="unit", rest=True, stack=False),
+        Shard(
+            "stack_admin",
+            ("src/admin/", "src/goals/", "src/home/", "src/search/", "src/settings/"),
+            project="stack",
+            resources=frozenset({WEB_DIST}),
+            most_workers=1,
+        ),
+        Shard(
+            "stack_catalog",
+            ("src/catalog/", "src/pages/", "src/reports/"),
+            project="stack",
+            resources=frozenset({WEB_DIST}),
+            most_workers=1,
+        ),
+        # The shell and the seed's own scripts; the rest.
+        Shard(
+            "stack_shell",
+            ("src/shell/", "src/*", "scripts/"),
+            project="stack",
+            rest=True,
+            resources=frozenset({WEB_DIST}),
+            most_workers=1,
+        ),
+    ),
+}
+
 for name, area, command, applies_to in CHECKS:
     argv = words(command)
     if name == "vitest":
@@ -429,6 +659,7 @@ for name, area, command, applies_to in CHECKS:
             if name == "vitest"
             else {},
             package_run_containers=VITEST_RUN_CONTAINERS if name == "vitest" else {},
+            package_shards=SUITE_SHARDS if name in {"pytest", "vitest"} else {},
         )
     )
 

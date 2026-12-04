@@ -452,19 +452,40 @@ EXPLAIN_PATH = (
 )
 
 
+EXPLAIN_KEYS = frozenset(
+    {
+        "dataset",
+        "metric",
+        "label",
+        "period",
+        "truncated",
+        "lines",
+        "current",
+        "prior",
+        "change",
+        "sentence",
+        "terms",
+        "influences",
+    }
+)
+
+
 def explanation_datasets(answer: Any) -> set[str]:
     """The datasets a bridge or drivers answer shows: its metric's, and each
-    visible line's, term's and influence's."""
+    line's, term's and influence's. Only an entry that is exactly
+    {"visible": false} carries none. A key outside the answer schema, or an
+    entry without a dataset name, counts as undeclared (the empty name)."""
     if not isinstance(answer, dict):
         return {""}
-    entries = [answer] + [
-        entry
-        for key in ("lines", "terms", "influences")
-        for entry in (answer.get(key) or [])
-        if not isinstance(entry, dict) or entry.get("visible") is not False
-    ]
+    found = {""} if not set(answer) <= EXPLAIN_KEYS else set()
+    entries = [answer]
+    for key in ("lines", "terms", "influences"):
+        listed = answer.get(key) or []
+        if not isinstance(listed, list):
+            return found | {""}
+        entries += [entry for entry in listed if entry != {"visible": False}]
     # An entry without a dataset name is refused as undeclared too.
-    return {
+    return found | {
         entry["dataset"]
         if isinstance(entry, dict) and isinstance(entry.get("dataset"), str)
         else ""
@@ -636,17 +657,25 @@ class BrowserRequests:
                 )
             elif path == "/api/v1/query" and response.status == 200:
                 self.result_ids.add(response.json()["result_id"])
-            if path == "/api/v1/alerts" and response.status == 200:
-                self.queried_datasets.update(
-                    alert["metric"]["dataset"] for alert in response.json()["alerts"]
-                )
+            if path == "/api/v1/alerts" and 200 <= response.status < 300:
+                try:
+                    self.queried_datasets.update(
+                        alert["metric"]["dataset"]
+                        for alert in response.json()["alerts"]
+                    )
+                except (ValueError, KeyError, TypeError):
+                    self.queried_datasets.add("")
                 if not self.queried_datasets <= self.datasets:
                     self.last_failure = "preview_dataset_undeclared"
                     response.dispose()
                     route.abort()
                     return
-            if explained is not None and response.status == 200:
-                self.queried_datasets.update(explanation_datasets(response.json()))
+            if explained is not None and 200 <= response.status < 300:
+                try:
+                    answer = response.json()
+                except ValueError:
+                    answer = None
+                self.queried_datasets.update(explanation_datasets(answer))
                 if not self.queried_datasets <= self.datasets:
                     self.last_failure = "preview_dataset_undeclared"
                     response.dispose()

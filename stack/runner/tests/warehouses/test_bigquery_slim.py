@@ -5,6 +5,7 @@ from bigquery_support import CONFIG, EmulatedWarehouse, build, manifest
 from bigquery_support import emulator as emulator
 from google.cloud.bigquery import Client
 from snowflake_support import SETTINGS
+from warehouses_support import recorded_run
 
 from metrics_book_runner.context import JobContext
 from metrics_book_runner.jobs.publish import publish_built
@@ -34,7 +35,7 @@ def test_publish_job_reconciles_then_retains(
     warehouse = EmulatedWarehouse(CONFIG, emulator)
     context._warehouse = warehouse
     assert context.warehouse is warehouse
-    values = [str(uuid.uuid4()) for _ in range(4)]
+    values = [recorded_run(context) for _ in range(4)]
     a, b, c, d = values
     orphan = str(uuid.uuid4())
     build(warehouse, orphan, 0, "fct")
@@ -114,7 +115,7 @@ def test_first_flip_crash_is_replaced_without_a_marker(
     warehouse = EmulatedWarehouse(CONFIG, emulator)
     context._warehouse = warehouse
     assert context.warehouse is warehouse
-    a, b = str(uuid.uuid4()), str(uuid.uuid4())
+    a, b = str(uuid.uuid4()), recorded_run(context)
     build(warehouse, a, 1, "fct", "dim")
     driver = warehouse._driver(OWNER_VARIABLE)
     failure = FailingDriver(driver, "query", 2, "create or replace view")

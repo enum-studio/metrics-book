@@ -36,6 +36,35 @@ MODULE_WAREHOUSES = {
     "test_e2e_selection": ("duckdb",),
 }
 
+# Main's modules in the order they run, cut in four so each part fits the
+# check deadline: whole, main_duckdb ran past 1800 s twice in the full gate on
+# a Linux test VM (3 December 2026), and with test_conventions after the policy
+# modules the third part still did at 3dd8443d2. Each part starts its own stack
+# of the same project copy and runs its own chain; test_end_to_end, which needs
+# a fresh stack, leads the first, and test_conventions, which commits, runs alone.
+MAIN_GROUPS = {
+    "main": (
+        "test_end_to_end",
+        "test_phase_eight_screens",
+        "template_previews_security_test",
+    ),
+    "main_semantic": ("test_semantic_filters",),
+    "main_policy": ("preview_store_security_test", "policy_tags_security_test"),
+    "main_conventions": ("test_conventions",),
+}
+
+# Reverse ETL sync cases that run on a second enabled stack of their warehouse,
+# for the same deadline; the rest stay on reverse_etl_sync. Within a stack the
+# tests run in source order, and a moved test publishes the generation it
+# replays. The crash proof moves on DuckDB only: on Postgres a sample chain
+# took 681 s on the test VM (3 December 2026), so a stack of its own would pay
+# one more chain than the shared stack and still not fit.
+REVERSE_ETL_SYNC_GROUPS = {
+    "reverse_etl_replay": (
+        ("test_crash_preserves_renderer_publish_and_replay", "duckdb"),
+    ),
+}
+
 # Diagnostics supplies the deploy chain. Monitoring and ops have separate stacks.
 OPERATIONS_GROUPS = {
     "ops": (
@@ -55,14 +84,28 @@ OPERATIONS_GROUPS = {
     "ops_prune": ("test_removed_template_prunes_only_proven_unused_objects",),
 }
 
-# Figures include setup. Main, previews and reverse ETL use planned
+# Figures include setup. Previews and reverse ETL legacy use planned
 # figures. Estimates for the remaining cuts await heavy-track timings;
 # other groups retain main's observations and plans.
 GROUP_SECONDS = {
     "reverse_etl_legacy_duckdb": 500,  # Planned.
-    "reverse_etl_sync_duckdb": 700,  # Planned.
-    "reverse_etl_sync_postgres": 500,  # Planned.
-    "main_duckdb": 985,  # +140 s: the policy tags module, 139 s measured.
+    # Measured alone on a Linux test VM at 3dd8443d2, 3 December 2026, one
+    # worker, two other proofs beside it: pytest's own seconds.
+    "reverse_etl_sync_duckdb": 1200,
+    # Unchanged; full gate at d01a6f9c9 on the same VM, 3 December 2026. Without
+    # the crash proof it took 1202 s at 3dd8443d2.
+    "reverse_etl_sync_postgres": 1744,
+    # Measured like the sync groups: 852 s, 591 s of it the stack and chain.
+    "main_duckdb": 852,
+    # Measured like main at 4cc7c75c9: 869 s, 799 s of it the stack and chain.
+    "main_policy_duckdb": 869,
+    # Measured like main at 3dd8443d2: 1628 s, its chain 452 s.
+    "main_semantic_duckdb": 1628,
+    # Measured like main at 4cc7c75c9: 1711 s, the house style proof 1058 s of it.
+    "main_conventions_duckdb": 1711,
+    # Measured like the sync groups: 1173 s, stopping where the crash proof
+    # fails on main too, before its two later chains and prune.
+    "reverse_etl_replay_duckdb": 1173,
     # On a Linux test VM: the four cases captured both engines on one publication in
     # 1,503 s at dd7801540, including setup and teardown.
     "anfra_upgrade_duckdb": 1500,
@@ -102,6 +145,10 @@ GROUP_STACKS: dict[str, tuple[str, tuple[str, ...]] | None] = {
     "reverse_etl_sync_duckdb": (PROJECT_COMPOSE, MONITORING),
     "reverse_etl_sync_postgres": (PROJECT_COMPOSE, MONITORING),
     "main_duckdb": (PROJECT_COMPOSE, MONITORING),
+    "main_semantic_duckdb": (PROJECT_COMPOSE, MONITORING),
+    "main_policy_duckdb": (PROJECT_COMPOSE, MONITORING),
+    "main_conventions_duckdb": (PROJECT_COMPOSE, MONITORING),
+    "reverse_etl_replay_duckdb": (PROJECT_COMPOSE, MONITORING),
     "anfra_upgrade_duckdb": (PROJECT_COMPOSE, MONITORING),
     "ops_duckdb": (PROJECT_COMPOSE, MONITORING),
     "monitoring_duckdb": (PROJECT_COMPOSE, MONITORING),
@@ -138,6 +185,17 @@ def operations_group(test: str, warehouse: str) -> str:
         group
         for group, tests in OPERATIONS_GROUPS.items()
         if test in tests and (group in {"ops", "monitoring"}) == (warehouse == "duckdb")
+    )
+
+
+def reverse_etl_sync_group(test: str, warehouse: str) -> str:
+    return next(
+        (
+            group
+            for group, cases in REVERSE_ETL_SYNC_GROUPS.items()
+            if (test, warehouse) in cases
+        ),
+        "reverse_etl_sync",
     )
 
 
