@@ -572,13 +572,19 @@ def test_bare_check_preserves_reviewed_package_lock_and_allows_upgrade(
     before = (root / "transform/package-lock.yml").read_bytes()
     packages = root / "transform/packages.yml"
     packages.write_text(packages.read_text() + "\n# Check these packages.\n")
+    # A changed packages.yml selects every check that loads dbt: sqlfluff_lint,
+    # dbt_rules, staging_contracts and domains. They share dbt_packages, so they
+    # run one after another, each starting dbt: about 50 s on a loaded Mac and
+    # past 120 s on a busy test VM. mb check stops each check at its own
+    # deadline; this timeout only catches a hang, so it allows the same work
+    # ten times slower.
     result = subprocess.run(
         [sys.executable, "-m", "metrics_book", "check", "--json"],
         cwd=root,
         capture_output=True,
         text=True,
         check=False,
-        timeout=120,
+        timeout=600,
     )
     assert result.returncode == 0, (result.stdout, result.stderr)
     assert (root / "transform/package-lock.yml").exists()

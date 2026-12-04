@@ -109,6 +109,14 @@ def dev_namespace() -> str:
     )
 
 
+def project_name(root: Path | None = None, worker: str | None = None) -> str:
+    """This checkout and worker as a project name, which allows 40 characters,
+    so a VM checkout named by a 40-character sha fits."""
+    root = root or Path(__file__).resolve().parents[3]
+    worker = worker or os.environ.get("PYTEST_XDIST_WORKER", "main")
+    return names.label("mb", names.checkout_id(root), worker, limit=40)
+
+
 def copy_core_checkout(source: Path, destination: Path) -> Path:
     """Give a real CLI build its own checkout identity without changing product tags."""
     tracked = subprocess.check_output(

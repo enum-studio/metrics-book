@@ -1,3 +1,4 @@
+import json
 import os
 import subprocess
 import sys
@@ -7,11 +8,13 @@ from types import ModuleType
 
 import pytest
 import testkit
-from cli_support import Repository, docker, resource_prefix
+from cli_support import Repository, docker, project_name, resource_prefix
 
+from metrics_book import __version__
 from metrics_book.anfra_check.container import serving
 from metrics_book.dev.images import base_images
-from metrics_book.project import load_project
+from metrics_book.init import stack_yml
+from metrics_book.project import load_project, parse_stack
 
 
 def test_expensive_module_fixture_closures_are_grouped(repo_root: Path) -> None:
@@ -67,6 +70,16 @@ raise SystemExit(pytest.main([
         check=False,
     )
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("worker", ["main", "gw0", "gw31"])
+def test_a_commit_named_checkout_gives_a_valid_project_name(worker: str) -> None:
+    # The test VM names each checkout by its full 40-character commit.
+    checkout = Path("/srv/checkouts/b0acdcd071eee71297dc50c5eb1e4e12b4637ce1")
+    name = project_name(checkout, worker)
+    parse_stack(stack_yml(json.dumps(name), __version__))
+    other = checkout.with_name("b0acdcd071eeffffffffffffffffffffffffffff")
+    assert project_name(other, worker) != name
 
 
 def test_project_copies_have_independent_git_state(tmp_path: Path) -> None:
