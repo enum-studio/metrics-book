@@ -1,13 +1,23 @@
 import shutil
+import sys
+import time
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
 from pathlib import Path
 from typing import Any
 
 import httpx
-from e2e_support import E2eStack, check_clean_copy, commit_project, local, run
+from e2e_support import E2eStack, clean_copy, commit_project, local, run
 from testkit.records import remove_customer_notes
 
 FIXTURE = Path(__file__).with_name("fixtures") / "house_style"
+
+
+def timed(label: str, clone: Path, flags: tuple[str, ...]) -> Any:
+    start = time.monotonic()
+    result = local(clone, "check", *flags)
+    sys.stderr.write(f"DIAG {label} {time.monotonic() - start:.0f}s\n")
+    return result
 
 
 def get(client: httpx.Client, path: str, **params: str) -> dict[str, Any]:
@@ -35,18 +45,27 @@ def test_house_style_published_catalog_reaches_consumers(
     commit_project(stack.root)
     change = run(["git", "rev-parse", "HEAD"], cwd=stack.root).strip()
     # The checks read clones of this commit, so they run while the stack
-    # refreshes and publishes it, and each still checks the change alone.
-    with ThreadPoolExecutor(1) as pool:
-        checks = pool.submit(
-            lambda: [
-                check_clean_copy(stack.root, *flags, base=base, head=change)
-                for flags in (("--dry-run",), ())
-            ]
-        )
+    # refreshes and publishes it, and each still checks the change alone. The
+    # clones are made first: a clone of a repository that is being committed to
+    # can fail when a temporary object file vanishes mid-copy.
+    with ExitStack() as clones, ThreadPoolExecutor(2) as pool:
+        copies = [
+            clones.enter_context(clean_copy(stack.root, base=base, head=change))
+            for _ in range(2)
+        ]
+        t0 = time.monotonic()
+        checks = [
+            pool.submit(lambda c=c, f=f: timed("mb check" + "".join(f), c, f))
+            for c, f in zip(copies, (("--dry-run",), ()), strict=True)
+        ]
         stack.refresh()
+        sys.stderr.write(f"DIAG refresh {time.monotonic() - t0:.0f}s\n")
         published = stack.run_job("chain", trigger="deploy")
+        sys.stderr.write(f"DIAG chain {time.monotonic() - t0:.0f}s\n")
         observed = stack.settled()
-        planned, checked = checks.result()
+        sys.stderr.write(f"DIAG settled {time.monotonic() - t0:.0f}s\n")
+        planned, checked = [check.result() for check in checks]
+        sys.stderr.write(f"DIAG all {time.monotonic() - t0:.0f}s\n")
     assert planned["ok"]
     assert checked["ok"]
     # The house style's own files were checked, not an empty diff.

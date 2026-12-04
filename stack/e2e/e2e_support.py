@@ -727,10 +727,11 @@ def set_container_names(
     compose_file.write_text(yaml.safe_dump(compose, sort_keys=False))
 
 
-def check_clean_copy(
-    root: Path, *flags: str, base: str | None = None, head: str | None = None
-) -> Any:
-    """mb check on a clone of root's last commit with the compose.yml mb writes.
+@contextmanager
+def clean_copy(
+    root: Path, *, base: str | None = None, head: str | None = None
+) -> Iterator[Path]:
+    """A clone of root's last commit with the compose.yml mb writes.
 
     A running stack's compose.yml names its containers after the test group,
     and cerbos_compile and anfra_validate refuse a compose mb did not write.
@@ -738,8 +739,10 @@ def check_clean_copy(
     A project's plain mb check checks what changed since main, so with base
     the clone's main is base and the changes since it sit on a branch, as in
     a pull request; without base, only flags such as --all check anything.
-    With head, root is not committed and the clone checks that commit, so the
-    check can run while root moves on.
+    With head, root is not committed and the clone is that commit. The clone
+    is complete when this yields, so root may move on, but a caller that
+    commits to root meanwhile must clone before it does: git clone --local
+    fails when a temporary object file vanishes mid-copy.
     """
     if head is None:
         commit_project(root)
@@ -758,6 +761,14 @@ def check_clean_copy(
             )
         )
         commit_project(clean)
+        yield clean
+
+
+def check_clean_copy(
+    root: Path, *flags: str, base: str | None = None, head: str | None = None
+) -> Any:
+    """mb check on a clean_copy of root."""
+    with clean_copy(root, base=base, head=head) as clean:
         return local(clean, "check", *flags)
 
 
