@@ -10,7 +10,7 @@ from typing import Any
 
 import httpx
 import pytest
-from e2e_support import CORE_ROOT, MB, E2eStack, run, running_stack
+from e2e_support import CORE_ROOT, MB, E2eStack, phase, run, running_stack
 from reverse_etl_support import (
     enabled_stack,
     lane_holders,
@@ -645,6 +645,7 @@ def test_crash_preserves_renderer_publish_and_replay(
     )
 
     stack = sync_stack
+    phase("crash: start")
     # On its own stack no earlier sync test has published the generation it
     # replays, so it publishes one first, as a targeted invocation would.
     if not stack.sql(
@@ -654,6 +655,7 @@ def test_crash_preserves_renderer_publish_and_replay(
     ):
         first = stack.run_job("chain")
         assert (first.status, first.error) == ("passed", None), first
+    phase("crash: first publication done")
     since = len(recipient(stack))
     original = stack.served_run()
     restarts = stack.jobs_restarts()
@@ -674,6 +676,7 @@ def test_crash_preserves_renderer_publish_and_replay(
             assert not build.done()
         finally:
             mode(stack, "ok")
+        phase("crash: failed_publish refused")
         discard = stack.signed_in_client("dev@metrics-book.test").post(
             "/api/v1/sync/failed_publish/discard", json={"expect": rejected["id"]}
         )
@@ -690,6 +693,7 @@ def test_crash_preserves_renderer_publish_and_replay(
             default=str,
         )
         assert wait_sync(stack, discard.json()["request_id"])["status"] == "passed"
+        phase("crash: discard passed")
         count = len(puts(stack))
         deadline = time.monotonic() + 1800
         while time.monotonic() < deadline and not build.done():
@@ -700,6 +704,7 @@ def test_crash_preserves_renderer_publish_and_replay(
             raise AssertionError("The live renderer was not observed")
         # Cleanup must overlap the live renderer, so its supervisor is held
         # before the replay starts, however quickly Chromium finishes.
+        phase("crash: renderer observed")
         peer = lane_pids(stack, "hold")["held_renderer"][0]
         try:
             mode(stack, "hold")
@@ -733,7 +738,9 @@ def test_crash_preserves_renderer_publish_and_replay(
                 mode(stack, "ok")
             finally:
                 resume_renderer(stack, peer)
+        phase("crash: replay killed, renderer resumed")
         published = build.result(timeout=1800)
+    phase("crash: crash chain finished")
     assert published.status == "passed", published
     assert stack.served_run() == published.id != original
     previews = [step for step in stack.steps(published.id) if step["kind"] == "preview"]
@@ -764,16 +771,19 @@ def test_crash_preserves_renderer_publish_and_replay(
     assert observation.get("data", {}).get("observed") is True, json.dumps(observation)
     assert observation["data"]["pending"] is True
     assert observation["data"]["possible_ambiguity"] is True
+    phase("crash: status observed")
     stack.compose("restart", "jobs")
     stack.compose("up", "--detach", "--wait", "jobs")
     _, rebuilt = _observed_status(stack, "replay")
     for field in ("pending", "possible_ambiguity", "observed"):
         assert rebuilt["data"][field] == observation["data"][field]
+    phase("crash: jobs restarted, status rebuilt")
     stack.wait_metric(
         'ALERTS{alertname="metrics_book_job_exit_failed",job="sync",alertstate="firing"}',
         1,
     )
     wait_alert(stack, "firing", since)
+    phase("crash: alert fired")
     (window,) = stack.sql(
         "migrator",
         "metrics_book",
@@ -816,6 +826,7 @@ def test_crash_preserves_renderer_publish_and_replay(
             )
             == []
         )
+    phase("crash: quota retries refused")
     # Prove the failed sync does not pin a generation retired by real publications.
     removed: set[str] = set()
     for _ in range(2):
@@ -827,6 +838,7 @@ def test_crash_preserves_renderer_publish_and_replay(
             if step["kind"] == "prune"
             for run_id in step["detail"].get("run_ids", [])
         )
+    phase("crash: later chains done")
     from datetime import datetime
     from math import ceil
 
@@ -835,6 +847,7 @@ def test_crash_preserves_renderer_publish_and_replay(
     for _ in range(ceil(READER_GRACE_SECONDS / 10) + 3):
         if original in removed:
             break
+        phase(f"crash: prune round, removed so far {sorted(removed)}")
         pruned = stack.run_job("prune")
         assert pruned.status == "passed", pruned
         removed.update(
@@ -873,6 +886,7 @@ print(json.dumps(json.loads(retired.read_text())[sys.argv[1]]))
         time.sleep(10)
     else:
         raise AssertionError("Prune did not remove the retired generation")
+    phase("crash: prune removed original")
     summary.append(
         f"{stack.warehouse} crash with publish and alerts "
         f"{time.monotonic() - started:.2f} s"

@@ -159,6 +159,11 @@ def pytest_sessionstart(session: pytest.Session) -> None:
             )
             with builds.lock:
                 builds.running.discard(key)
+            print(
+                f"[phase prebuild {key} {time.monotonic() - started:.0f}s]",
+                file=sys.stderr,
+                flush=True,
+            )
             write_timing(
                 {
                     "kind": "prebuild",

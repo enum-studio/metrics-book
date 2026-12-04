@@ -27,6 +27,7 @@ from e2e_support import (
     commit_project,
     docker_endpoint,
     e2e_name,
+    phase,
     run,
     running_stack,
 )
@@ -667,6 +668,7 @@ def enabled_stack(
             with_monitoring=True,
         ) as stack:
             try:
+                phase("enabled: running stack up")
                 assert_private_timing(stack)
                 original_tags = list(stack._stack.images.environment().values())
                 fixture_image(stack, tag)
@@ -768,8 +770,10 @@ print(json.dumps(project_build_commands(locate(Path(root),Path(core)),sha,
                         env={"PYTHONPATH": str(planner_root)},
                     )
                 )
+                phase("enabled: fixture image and manifest done")
                 for command in commands:
                     run(command, cwd=root)
+                phase("enabled: project images built")
                 images = project_images(load_project(root).stack.name, sha)
                 stack._stack = replace(
                     stack._stack,
@@ -851,6 +855,7 @@ print(json.dumps(project_build_commands(locate(Path(root),Path(core)),sha,
                 stack.wait_api()
                 assert_shipped_sender_rules(stack)
                 stack.login("dev@metrics-book.test", "sync", write=True)
+                phase("enabled: stack ready")
                 yield stack
             finally:
                 # Invalid synthetic declarations must not prevent teardown.

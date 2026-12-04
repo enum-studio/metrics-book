@@ -63,6 +63,19 @@ MB = Path(sys.executable).with_name("mb")
 # says nothing more.
 RUN_TIMEOUT_SECONDS = 1800
 POLL_SECONDS = 0.5
+_PHASE_STARTED = time.monotonic()
+
+
+def phase(label: str) -> None:
+    """Diagnostic: one timestamped line per phase, printed as it happens."""
+    print(
+        f"[phase {time.strftime('%H:%M:%S')} "
+        f"+{time.monotonic() - _PHASE_STARTED:.0f}s] {label}",
+        file=sys.stderr,
+        flush=True,
+    )
+
+
 # Publish refuses while any uid 1000 process is alive in jobs, so reads that can
 # overlap a run (run_job and settled poll through them) run as the worker's uid.
 OUTSIDE_BUILD_LANE = "1001:1000"
@@ -1314,6 +1327,7 @@ with urllib.request.urlopen(request, timeout=300) as response:
                 self.chain_runs.add(row["id"])
             if row["status"] not in (None, "running"):
                 self.started.add(row["id"])
+                phase(f"job {job} {row['status']} wall {row['wall_seconds']}")
                 self.job_timings.append(
                     {
                         "name": row["job"],
@@ -1598,6 +1612,7 @@ def running_stack(
             wait_for_images(group, warehouse)
         finally:
             timing["image_wait_seconds"] = time.monotonic() - waiting
+            phase(f"{group} {warehouse}: images ready")
         if project_factory is not None:
             root = (
                 project_factory(parent, warehouse)
@@ -1625,6 +1640,7 @@ def running_stack(
             dev_up(root, with_monitoring=with_monitoring)
         finally:
             timing["up_seconds"] = time.monotonic() - started
+            phase(f"{group} {warehouse}: dev up done")
         # The credential store refuses every git ancestor, including the core.
         with tempfile.TemporaryDirectory(prefix=e2e_name(group, "auth") + "_") as home:
             stack = E2eStack(root, warehouse, Path(home).resolve(), group)
@@ -1644,6 +1660,7 @@ def running_stack(
                     tear_down(root)
             finally:
                 timing["teardown_seconds"] = time.monotonic() - teardown_started
+                phase(f"{group} {warehouse}: torn down")
                 shutil.rmtree(parent)
                 if chosen_scale is None:
                     del os.environ[scale_name]
