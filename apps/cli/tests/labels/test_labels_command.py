@@ -1,6 +1,9 @@
 """mb labels: list, show, apply and remove edit each resource's own file."""
 
+import fcntl
 import json
+import os
+import shutil
 from pathlib import Path
 from typing import Any
 
@@ -403,30 +406,67 @@ def test_a_write_that_changes_another_resources_labels_is_undone(
 
     assert code == 1
     assert answer["refusals"][0]["code"] == "labels.edit_unsafe"
+    assert "nothing was written" in answer["refusals"][0]["rule"]
     assert snapshot(project) == before
 
 
-def test_a_failed_rollback_restores_every_other_file_and_reports_each_failure(
+def test_a_failed_restore_names_each_file_relative_to_the_project(
     project: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import metrics_book.commands.labels as command
+    real = os.replace
+    landed: list[Path] = []
 
-    real = command.safe_write
-    order: list[Path] = []
-    failing: list[Path] = []
-    first = list(snapshot(project).items())  # the files as they were
+    def replace(source: Any, target: Any, *args: Any, **kwargs: Any) -> None:
+        if "/previous/" in str(source):
+            raise PermissionError(13, "read-only", str(target))
+        if Path(target).is_relative_to(project) and ".metrics_book" not in str(target):
+            landed.append(Path(target))
+            if len(landed) == 2:
+                raise PermissionError(13, "disk full", str(target))
+        real(source, target, *args, **kwargs)
 
-    def write(root: Path, path: Path, data: bytes) -> None:
-        if len(order) < 3:
-            order.append(path)
-            if len(order) == 3:
-                raise OSError("disk full")
-        elif path in failing or path == order[1]:
-            failing.append(path)
-            raise OSError("read only")
-        real(root, path, data)
+    monkeypatch.setattr(os, "replace", replace)
 
-    monkeypatch.setattr(command, "safe_write", write)
+    code, answer = run("apply", "shopify", "dbt_model:orders", "page:sales")
+
+    assert code == 1
+    [refusal] = answer["refusals"]
+    assert refusal["code"] == "transaction.rollback_failed"
+    assert refusal["field"] == landed[0].relative_to(project).as_posix()
+
+
+def test_an_apply_that_changes_nothing_takes_no_lock_and_stages_nothing(
+    project: Path,
+) -> None:
+    run("apply", "shopify", "page:sales")
+    shutil.rmtree(project / ".metrics_book/state", ignore_errors=True)
+    descriptor = os.open(project, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        code, again = run("apply", "shopify", "page:sales")
+    finally:
+        os.close(descriptor)
+
+    assert code == 0, again
+    assert again["changed"] == []
+    assert not (project / ".metrics_book/state").exists()
+
+
+def test_a_landing_that_fails_partway_leaves_every_file_as_it_was(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = os.replace
+    landed: list[Path] = []
+
+    def replace(source: Any, target: Any, *args: Any, **kwargs: Any) -> None:
+        if Path(target).is_relative_to(project) and ".metrics_book" not in str(target):
+            landed.append(Path(target))
+            if len(landed) == 3:
+                raise PermissionError(13, "disk full", str(target))
+        real(source, target, *args, **kwargs)
+
+    monkeypatch.setattr(os, "replace", replace)
+    before = snapshot(project)
 
     code, answer = run(
         "apply",
@@ -437,15 +477,27 @@ def test_a_failed_rollback_restores_every_other_file_and_reports_each_failure(
         "sync:daily",
     )
 
+    assert code != 0 and "shopify" not in json.dumps(answer.get("changed", []))
+    assert len(landed) >= 3
+    monkeypatch.setattr(os, "replace", real)
+    now = {k: v for k, v in snapshot(project).items() if ".metrics_book" not in k}
+    assert now == {k: v for k, v in before.items() if ".metrics_book" not in k}
+
+
+def test_a_second_command_cannot_write_while_the_project_lock_is_held(
+    project: Path,
+) -> None:
+    before = snapshot(project)
+    descriptor = os.open(project, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        code, answer = run("apply", "shopify", "page:sales")
+    finally:
+        os.close(descriptor)
+
     assert code == 1
-    stuck = [each["field"] for each in answer["refusals"]]
-    assert stuck == [order[1].relative_to(project).as_posix()]
-    assert answer["refusals"][0]["code"] == "transaction.rollback_failed"
-    # Every file whose restore did not fail is back as it was.
-    now = snapshot(project)
-    for name, text in first:
-        if name != stuck[0]:
-            assert now[name] == text
+    assert answer["refusals"][0]["code"] == "transaction.busy"
+    assert snapshot(project) == before
 
 
 def test_a_dry_run_reads_the_change_back_and_refuses_one_that_would_spread(

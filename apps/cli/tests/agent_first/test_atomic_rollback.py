@@ -1,3 +1,4 @@
+import fcntl
 import json
 import os
 import shutil
@@ -323,3 +324,58 @@ print(json.dumps(codes))
     )
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout) == [128 + signal.SIGTERM, 128 + signal.SIGHUP]
+
+
+def _change_everything(pending: Path) -> None:
+    (pending / "a.txt").write_text("new a\n")
+    (pending / "a.txt").chmod(0o600)
+    (pending / "b/file.txt").unlink()
+    (pending / "new/nested").mkdir(parents=True)
+    (pending / "new/nested/file").write_text("created\n")
+
+
+@pytest.mark.parametrize("failure", ["raise", "interrupt"])
+def test_a_failing_check_after_landing_restores_bytes_and_modes_under_the_lock(
+    tmp_path: Path, failure: str
+) -> None:
+    root = make_project(tmp_path / "project")
+    before = snapshot(root)
+    seen: dict[str, object] = {}
+
+    def check() -> None:
+        seen["a"] = (root / "a.txt").read_text()
+        seen["new"] = (root / "new/nested/file").is_file()
+        other = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            with pytest.raises(BlockingIOError):
+                fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        finally:
+            os.close(other)
+        if failure == "interrupt":
+            os.kill(os.getpid(), signal.SIGINT)
+            time.sleep(1)
+        raise RuntimeError("check failed")
+
+    expected = SystemExit if failure == "interrupt" else RuntimeError
+    with pytest.raises(expected):
+        atomic_applied(root, _change_everything, check=check)
+
+    assert seen == {"a": "new a\n", "new": True}
+    assert snapshot(root) == before
+    assert (root / "b").stat().st_mode & 0o777 == 0o750
+    assert not (root / "new").exists()
+    assert not tuple((root / ".metrics_book/state").glob("atomic-*"))
+
+
+def test_a_passing_check_keeps_the_landing(tmp_path: Path) -> None:
+    root = make_project(tmp_path / "project")
+    calls = []
+
+    _, changed = atomic_applied(
+        root, _change_everything, check=lambda: calls.append("checked")
+    )
+
+    assert calls == ["checked"]
+    assert set(changed) == {"a.txt", "b/file.txt", "new/nested/file"}
+    assert (root / "a.txt").read_text() == "new a\n"
+    assert (root / "a.txt").stat().st_mode & 0o777 == 0o600
