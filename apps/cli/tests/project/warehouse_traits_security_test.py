@@ -8,7 +8,7 @@ from metrics_book.project import ProjectError
 from metrics_book.project import warehouse_traits as module
 
 VALID = (
-    "postgres: {gateway: false, sync_reader_role: false, "
+    "postgres: {gateway: false, sync_reader_role: false, railway_target: false, "
     "fixed_environment_names: [], dbt_secret_names: [NAME]}"
 )
 
@@ -32,6 +32,8 @@ def traits_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Pat
         "{}",
         "postgres: []",
         VALID.replace("false", "1"),
+        VALID.replace("railway_target: false", "railway_target: 1"),
+        VALID.replace("railway_target: false, ", ""),
         VALID.replace("[NAME]", "NAME"),
         VALID.replace("[NAME]", "[]"),
         VALID.replace("[NAME]", "[1]"),
@@ -69,3 +71,9 @@ def test_only_postgres_gives_syncs_a_reader_role_of_their_own() -> None:
     assert module.warehouse_has_sync_reader_role("postgres")
     assert not module.warehouse_has_sync_reader_role("duckdb")
     assert not module.warehouse_has_sync_reader_role("unknown")
+
+
+def test_only_postgres_is_a_railway_target() -> None:
+    assert module.warehouse_railway_target("postgres")
+    for warehouse in ("duckdb", "bigquery", "snowflake", "unknown"):
+        assert not module.warehouse_railway_target(warehouse)

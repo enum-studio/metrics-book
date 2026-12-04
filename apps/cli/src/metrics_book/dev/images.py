@@ -31,6 +31,7 @@ from metrics_book.page_catalog import page_catalog_json
 from metrics_book.project import Project
 from metrics_book.project.connection_operations import has_connection_actions
 from metrics_book.project.notification_operations import has_notifications
+from metrics_book.project.warehouse_traits import warehouse_railway_target
 from metrics_book.report_catalog import report_catalog_json
 from metrics_book.secrets import load_manifest
 from metrics_book.secrets.providers import infisical_provider
@@ -500,7 +501,7 @@ def build_images(
     """Build the checkout's core images, then the project's deployment images."""
     project = workspace.project
     if target == "railway":
-        if project.stack.warehouse.type != "postgres":
+        if not warehouse_railway_target(project.stack.warehouse.type):
             raise refuse(
                 codes.BUILD_TARGET_REQUIRES_POSTGRES,
                 "Railway requires warehouse.type: postgres",
