@@ -277,7 +277,7 @@ def test_discard_retries_only_the_busy_host_observer(
     )
     monkeypatch.setattr(reverse_etl, "sync_cli", invoke)
 
-    assert reverse_etl._status_after_discard(stack) == (
+    assert reverse_etl._observed_status(stack, "failed") == (
         (0, observed) if case == "busy_then_ready" else (code, refused)
     )
     assert len(timeouts) == expected_calls

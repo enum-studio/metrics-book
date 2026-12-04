@@ -565,14 +565,15 @@ def _status_observer_busy(code: int, status: object) -> bool:
     )
 
 
-def _status_after_discard(stack: E2eStack) -> tuple[int, Any]:
+def _observed_status(stack: E2eStack, name: str) -> tuple[int, Any]:
+    # A busy lane refusal says to wait and rerun; an agent does, for 30 s.
     deadline = time.monotonic() + 30
     code = 1
     status: Any = None
     while time.monotonic() < deadline:
         try:
             code, status = sync_cli(
-                stack, "status", "failed", observe=True, deadline=deadline
+                stack, "status", name, observe=True, deadline=deadline
             )
         except subprocess.TimeoutExpired:
             return 1, {"cause": "sync_status_observation_timeout"}
@@ -614,7 +615,7 @@ def test_discard_preview_and_discard_send_nothing(sync_stack: E2eStack) -> None:
     discarded = wait_sync(stack, queued["data"]["request_id"])
     assert discarded["status"] == "passed", discarded
     assert puts(stack) == before
-    code, status = _status_after_discard(stack)
+    code, status = _observed_status(stack, "failed")
     data = status.get("data") if isinstance(status, dict) else None
     assert (
         code == 0
@@ -639,7 +640,6 @@ def test_crash_preserves_renderer_publish_and_replay(
         puts,
         queue,
         resume_renderer,
-        sync_cli,
         wait_alert,
         wait_puts,
     )
@@ -760,13 +760,13 @@ def test_crash_preserves_renderer_publish_and_replay(
     )
     assert stack.jobs_restarts() == restarts
     assert len(puts(stack)) == count + 1
-    _, observation = sync_cli(stack, "status", "replay", observe=True)
+    _, observation = _observed_status(stack, "replay")
     assert observation.get("data", {}).get("observed") is True, json.dumps(observation)
     assert observation["data"]["pending"] is True
     assert observation["data"]["possible_ambiguity"] is True
     stack.compose("restart", "jobs")
     stack.compose("up", "--detach", "--wait", "jobs")
-    _, rebuilt = sync_cli(stack, "status", "replay", observe=True)
+    _, rebuilt = _observed_status(stack, "replay")
     for field in ("pending", "possible_ambiguity", "observed"):
         assert rebuilt["data"][field] == observation["data"][field]
     stack.wait_metric(
