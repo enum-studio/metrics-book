@@ -32,6 +32,9 @@ def fire(path, moment):
         raise PermissionError(13, "injected landing failure", str(path))
     number = {"int": signal.SIGINT, "kill": signal.SIGKILL, "term": signal.SIGTERM,
               "sigint": signal.SIGINT, "hup": signal.SIGHUP}[kind]
+    send(number)
+
+def send(number):
     os.kill(os.getpid(), number)
 
 replace, unlink = os.replace, os.unlink
