@@ -21,6 +21,9 @@
 #   MB_TEST_SOURCE        the repository commits are cloned from (/srv/mb.git)
 #   MB_TEST_CONTAINER     the test container's name (metrics-book-test)
 #   MB_TEST_FREE_PERCENT  clean first below this much free disk (20)
+#   MB_CHECK_CPUS, MB_CHECK_CONTAINER_CPUS
+#                         passed on to mb check in the container when set, to
+#                         run a full gate below the host's default budget
 set -euo pipefail
 
 checkouts=${MB_TEST_CHECKOUTS:-/srv/checkouts}
@@ -490,7 +493,11 @@ run() {
 
   # The command writes its pid, so an interrupt here stops it in the
   # container too: docker exec does not pass a signal on.
-  docker exec --workdir "$clone" "$container" bash -c \
+  local passed=()
+  for name in MB_CHECK_CPUS MB_CHECK_CONTAINER_CPUS; do
+    if [ -n "${!name:-}" ]; then passed+=(--env "$name=${!name}"); fi
+  done
+  docker exec "${passed[@]}" --workdir "$clone" "$container" bash -c \
     'echo $$ > "$1"; shift; stack/dev/setup.sh > /dev/null && exec "$@"' \
     run "$pid_file" "$@" > "$stdout_file" 2>> "$results/log.txt" &
   exec_pid=$!
