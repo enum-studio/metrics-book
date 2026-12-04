@@ -19,7 +19,7 @@ from anfra_upgrade_support import (
     read_snapshot_batch,
     snapshot_batch_timeout,
 )
-from test_anfra_upgrade import matches_expected_changes
+from test_anfra_upgrade import QUERIES, matches_expected_changes
 
 from metrics_book.semantic_rules.golden import read_golden
 
@@ -299,6 +299,108 @@ globalThis.fetch = async (url, options) => {
     first, second = measured["calls"]
     assert [first[0], second[0]] == statuses
     assert first[1] == second[1]
+
+
+def numeric_snapshot(replies: list[Any]) -> tuple[str, Any]:
+    """Run the numeric snapshot script against an engine that answers each
+    attempt with the next reply: a status and body, or 0 for a dropped
+    connection."""
+    transport = """
+const calls = [];
+const delays = [];
+globalThis.setTimeout = (callback, delay) => {
+  delays.push(delay);
+  queueMicrotask(callback);
+};
+globalThis.fetch = async (url, options) => {
+  if (url !== 'http://anfra:7878/api/core.query') throw new Error('wrong target');
+  const [status, body] = replies[calls.length];
+  calls.push([status, options.body]);
+  if (status === 0) throw new Error('socket hang up');
+  return typeof body === 'string'
+    ? new Response(body, {status}) : Response.json(body, {status});
+};
+"""
+    script = QUERIES.replace(
+        'import { parseQueryResult } from "/app/apps/api/dist/semantic/parse.js";',
+        "const parseQueryResult = value => value;",
+    )
+    output = subprocess.check_output(
+        [
+            "node",
+            "--input-type=module",
+            "-e",
+            f"const replies = {json.dumps(replies)};\n"
+            + transport
+            + DISPATCH_SCRIPT
+            + script
+            + "console.log(JSON.stringify({calls, delays}));",
+        ],
+        input=json.dumps(
+            {"endpoint": "anfra", "queries": [{"dataset": "d", "query": "q"}]}
+        ),
+        text=True,
+        timeout=10,
+    )
+    results, trace = output.splitlines()
+    measured = json.loads(trace)
+    assert len({body for _, body in measured["calls"]}) == 1
+    return results, measured
+
+
+NUMBERS = {"result": {"fields": ["m"], "records": [["7"]]}, "columns": []}
+SIDECAR_RESET = {"error": {"code": "internal_server_error", "message": "reset"}}
+
+
+@pytest.mark.parametrize(
+    "first",
+    [
+        [0, None],
+        [429, {"error": {"code": "rate_limited"}}],
+        [500, SIDECAR_RESET],
+        [502, "<html>bad gateway</html>"],
+        [503, {"error": {"code": "sidecar_unavailable"}}],
+        [504, "gateway timeout"],
+    ],
+)
+def test_numeric_snapshot_asks_again_after_a_transient_failure(first: Any) -> None:
+    results, measured = numeric_snapshot([first, [200, NUMBERS]])
+    answers, failure = read_snapshot_batch(results, ["n"])
+    assert failure is None
+    assert answers == {"n": {"fields": ["m"], "columns": [], "records": [["7"]]}}
+    assert [status for status, _ in measured["calls"]] == [first[0], 200]
+    assert measured["delays"] == [250]
+
+
+@pytest.mark.parametrize(
+    ("replies", "reason"),
+    [
+        (
+            [[500, SIDECAR_RESET]] * 3,
+            "Error: Numeric snapshot refused: 500 internal_server_error",
+        ),
+        ([[0, None]] * 3, "Error: Numeric snapshot transport failure: "),
+        (
+            [[400, {"error": {"code": "query_invalid"}}]],
+            "Error: Numeric snapshot refused: 400 query_invalid",
+        ),
+        (
+            [[422, {"error": {"code": "query_failed"}}]],
+            "Error: Numeric snapshot refused: 422 query_failed",
+        ),
+        ([[200, {**NUMBERS, "has_more": True}]], "Error: Truncated numeric snapshot"),
+        ([[200, "{not json"]], "Error: Unreadable numeric snapshot: 200"),
+    ],
+)
+def test_numeric_snapshot_names_why_it_has_no_answer(
+    replies: list[Any], reason: str
+) -> None:
+    results, measured = numeric_snapshot(replies)
+    assert read_snapshot_batch(results, ["n"]) == ({}, "n")
+    assert json.loads(results)["reason"].startswith(reason)
+    # A refusal or a truncated answer is never asked again; only a transient
+    # failure is, at most three times in all.
+    assert len(measured["calls"]) == len(replies)
 
 
 def grouped_matrix(metrics: list[str], refused: list[str], fail_once: str) -> Any:
