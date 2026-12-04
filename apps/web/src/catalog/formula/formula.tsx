@@ -62,6 +62,7 @@ export function parse(aql: string): Expression {
         if (
           ![
             "safe_divide",
+            "case",
             "coalesce",
             "sum",
             "abs",
@@ -178,6 +179,33 @@ function prepare(node: Expression): Expression {
       args: [prepare(left), { ...right, args: right.args.map(prepare) }],
     };
   }
+  if (value === "case") {
+    // case(when: condition, then: value), with an optional else: value.
+    const names = args.map((argument) =>
+      argument.value === ":" &&
+      argument.args.length === 2 &&
+      argument.args[0]?.args.length === 0
+        ? argument.args[0].value
+        : undefined,
+    );
+    if (
+      !names.includes("when") ||
+      !names.includes("then") ||
+      new Set(names).size !== names.length ||
+      names.some((name) => !["when", "then", "else"].includes(name ?? ""))
+    )
+      return unsupported();
+    return {
+      ...node,
+      args: args.map((argument) => ({
+        ...argument,
+        args: [
+          argument.args[0] as Expression,
+          prepare(argument.args[1] as Expression),
+        ],
+      })),
+    };
+  }
   if (value === "percent_of_total") {
     if (args.length !== 2 || args[1]?.value !== "'grand_total'")
       return unsupported();
@@ -283,6 +311,34 @@ export function Formula({
         </>
       );
       return minimum > 1 ? <>({content})</> : content;
+    }
+    if (value === "case") {
+      const named = (name: string) =>
+        args.find((argument) => argument.args[0]?.value === name)?.args[1];
+      const when = named("when"),
+        then = named("then"),
+        otherwise = named("else");
+      if (!when || !then)
+        throw new UnsupportedAql("Unsupported AQL: case needs when and then");
+      const content = (
+        <>
+          {render(then, 3)} when {render(when, 3)}
+          {otherwise && <>, otherwise {render(otherwise, 3)}</>}
+        </>
+      );
+      return minimum > 0 ? <>({content})</> : content;
+    }
+    const leaf = (argument: Expression | undefined, word: string) =>
+      argument !== undefined &&
+      argument.args.length === 0 &&
+      argument.value.toLowerCase() === word;
+    if ((value === "is" || value === "is not") && left && leaf(right, "null")) {
+      const content = (
+        <>
+          {render(left, 5)} {value === "is" ? "has no value" : "has a value"}
+        </>
+      );
+      return minimum > 5 ? <>({content})</> : content;
     }
     if (value === "percent_of_total" && left)
       return render({
