@@ -1,19 +1,40 @@
 import io
 import json
+import os
 import subprocess
 from pathlib import Path
 
 import pytest
 from check_support import ContainerRunner
+from check_support import run_container as start_container
 from cli_support import Repository
 
 from metrics_book.checks.registry import Outcome, checks_for, invocations
 from metrics_book.checks.runner import CheckResult, format_result, run_checks
-from metrics_book.checks.tools import TRIVY_CANARY, resolve
+from metrics_book.checks.tools import TRIVY_CANARY, config_snapshot, resolve
 
 PATHS = [Path("README.md")]
 CHECK = next(c for c in checks_for(PATHS, all=True) if c.name == "trivy_config")
 INVOCATION = invocations(CHECK, PATHS)[0]
+
+
+@pytest.fixture
+def run_container(docker_engine: None) -> ContainerRunner:
+    """Run each scan the way the gate does: on a private snapshot of the checkout."""
+
+    def run(
+        repository: Repository, command: list[str]
+    ) -> subprocess.CompletedProcess[str]:
+        live = f"{repository.root}:/src:ro"
+        assert live in command
+        with config_snapshot(repository.root) as snapshot:
+            shipped = [
+                f"{snapshot}:/src:ro" if part == live else part for part in command
+            ]
+            assert not any(part.startswith(f"{repository.root}:") for part in shipped)
+            return start_container(repository, shipped)
+
+    return run
 
 
 def test_other_config_types_cannot_prove_dockerfile_coverage(
@@ -201,6 +222,34 @@ def test_trivy_does_not_parse_other_configs(
     assert "no tracked Dockerfiles" in result.output
 
 
+@pytest.mark.parametrize(
+    "report",
+    [
+        "",
+        "{",
+        '{"SchemaVersion": 1, "ArtifactType": "filesystem"}',
+        '{"SchemaVersion": 2, "ArtifactType": "container_image"}',
+        '{"SchemaVersion": 2, "ArtifactType": "filesystem", "Results": [{}]}',
+        '{"SchemaVersion": 2, "ArtifactType": "filesystem", "Results": 1}',
+    ],
+)
+def test_trivy_refuses_a_report_it_cannot_read_and_shows_why(
+    repository: Repository, report: str
+) -> None:
+    from metrics_book.checks.verdict import trivy_report
+
+    # What a scan aborted by a file deleted mid-walk leaves: no report.
+    fatal = "FATAL\tFatal error\trun error: lstat cache/x.pyc: no such file\n"
+    outcome = trivy_report(
+        report, fatal + 'MB_TRIVY_CANARY\n{"Results": []}', 1, repository.root
+    )
+    assert outcome.exit_code == 1
+    refusal = json.loads(outcome.output)
+    assert refusal["code"] == "trivy_report_invalid"
+    assert refusal["value"] is None
+    assert outcome.stderr == fatal
+
+
 @pytest.mark.parametrize("fault", ["missing", "passing", "artifact", "target", "class"])
 def test_trivy_refuses_a_missing_or_passing_canary(
     run_container: ContainerRunner, repository: Repository, fault: str
@@ -262,3 +311,44 @@ def test_unscanned_lowercase_dockerfiles_need_a_rename(
     assert not verdict.passed
     assert verdict.findings[0]["code"] == "trivy_scan_incomplete"
     assert "Rename" in str(verdict.findings[0]["suggestion"])
+
+
+def test_a_symlinked_folder_pointing_outside_the_checkout_is_not_scanned(
+    run_container: ContainerRunner, repository: Repository, tmp_path: Path
+) -> None:
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "Dockerfile").write_text("FROM scratch\n")
+    repository.write("Dockerfile", "FROM scratch\nUSER 65532\n")
+    (repository.root / "linked").symlink_to(outside, target_is_directory=True)
+    repository.commit()
+    with config_snapshot(repository.root) as snapshot:
+        assert not (snapshot / "linked").exists()
+    result = run_container(repository, resolve(INVOCATION.argv, repository.root))
+    assert "linked" not in result.stdout
+    assert str(outside) not in result.stdout + result.stderr
+
+
+@pytest.mark.parametrize(
+    "link", [".metrics_book/state", ".metrics_book/state/trivy_config"]
+)
+def test_a_symlinked_snapshot_parent_refuses_and_writes_nothing_through_it(
+    repository: Repository, tmp_path: Path, link: str
+) -> None:
+    from metrics_book.checks.runner import subprocess_runner
+
+    target = tmp_path / "target"
+    target.mkdir()
+    (repository.root / link).parent.mkdir(parents=True, exist_ok=True)
+    (repository.root / link).symlink_to(target, target_is_directory=True)
+    repository.write("Dockerfile", "FROM scratch\nUSER 65532\n")
+    repository.commit()
+    outcome = subprocess_runner(resolve_argv(), repository.root)
+    assert outcome.exit_code == 1 and not outcome.started
+    assert outcome.output.startswith("trivy_snapshot_unsafe: ")
+    assert list(target.rglob("*")) == []
+    assert os.path.islink(repository.root / link)
+
+
+def resolve_argv() -> list[str]:
+    return ["trivy", "config", "--exit-code", "1", "."]
