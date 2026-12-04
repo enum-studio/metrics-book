@@ -43,7 +43,7 @@ def test_e2e_runs_the_end_to_end_test_from_the_repository_root(
     assert (result.exit_code, by_name["e2e main_duckdb"]["area"]) == (0, "stack")
     assert by_name["e2e anfra_upgrade_duckdb"]["area"] == "stack"
     calls = [call for call in fake_runner.calls if "stack/e2e" in call]
-    assert len(calls) == 23
+    assert len(calls) == 24
     assert all("--e2e-group" in call for call in calls)
     assert {arg for arg in calls[0] if arg.startswith("--ignore=")} == {
         "--ignore=stack/e2e/test_anfra_upgrade_contract.py",

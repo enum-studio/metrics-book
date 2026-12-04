@@ -140,15 +140,24 @@ def prepare(
     )
     models = root / "transform/models/marts"
     models.mkdir(parents=True, exist_ok=True)
+    # The run id comes from a model of its own. A model whose SQL reads
+    # env_var cannot be traced, so a pii column in it would flag every column
+    # of fct_orders_base__orders it reads (policy_tags.upstream_untagged), and
+    # every query naming one, previews included, would be refused.
+    (models / "dim_sync_runs.sql").write_text("""
+select cast('{{ env_var("MB_RUN_ID") }}' as text) as published_id
+""")
     (models / "dim_sync_contacts.sql").write_text("""
 select
-    cast('contact-' || row_number() over (order by order_id) as text) as contact_id,
+    cast('contact-' || row_number() over (order by orders.order_id) as text)
+        as contact_id,
     cast('1.2345' as decimal(18, 4)) as score,
-    cast('{{ env_var("MB_RUN_ID") }}' as text) as published_id,
+    runs.published_id,
     cast('synthetic private note' as text) as private_note,
     cast('unmapped value' as text) as internal_id
-from {{ ref('fct_orders_base__orders') }}
-order by order_id
+from {{ ref('fct_orders_base__orders') }} as orders
+cross join {{ ref('dim_sync_runs') }} as runs
+order by orders.order_id
 limit 4
 """)
     columns = [
@@ -209,13 +218,15 @@ Dataset sync_contacts { models: [dim_sync_contacts] }
     # in the project and each data exit refuses it (policy_tags.lineage_untagged).
     (models / "dim_sync_payloads.sql").write_text("""
 select
-    cast('payload-' || row_number() over (order by order_id) as text) as contact_id,
+    cast('payload-' || row_number() over (order by orders.order_id) as text)
+        as contact_id,
     repeat('x', 31744) as score,
-    cast('{{ env_var("MB_RUN_ID") }}' as text) as published_id,
+    runs.published_id,
     cast('synthetic private note' as text) as private_note,
     cast('unmapped value' as text) as internal_id
-from {{ ref('fct_orders_base__orders') }}
-order by order_id
+from {{ ref('fct_orders_base__orders') }} as orders
+cross join {{ ref('dim_sync_runs') }} as runs
+order by orders.order_id
 limit 17
 """)
     schema = yaml.safe_load((models / "marts.yml").read_text())
@@ -223,6 +234,12 @@ limit 17
     payload_model["name"] = "dim_sync_payloads"
     payload_model["columns"][1]["data_type"] = "text"
     schema["models"].append(payload_model)
+    run_model = json.loads(json.dumps(schema["models"][0]))
+    run_model["name"] = "dim_sync_runs"
+    run_model["columns"] = [
+        column for column in run_model["columns"] if column["name"] == "published_id"
+    ]
+    schema["models"].append(run_model)
     (models / "marts.yml").write_text(yaml.safe_dump(schema))
     semantic = (root / "semantic/sync_contacts.aml").read_text()
     (root / "semantic/sync_payloads.aml").write_text(
