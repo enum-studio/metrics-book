@@ -8452,8 +8452,15 @@ connection and current database roles.
 
 The API independently enforces the preview read allowlist, exact page, theme and
 filter URL, declared datasets, and required dimension/entity query filters.
-The API adds pinned current/comparison date conditions after public query
-validation. SDK-only custom datasets derive that date from authorized catalog
+The query service adds the pinned current/comparison date conditions for the
+dataset to every query it runs for a page export principal
+(`exportScopedInput` in `apps/api/src/services/page-export-conditions.ts`),
+after public query validation, so no route, MCP tool or service read can leave
+them out; a condition the input already carries is not added twice. Two reads
+the export bounds another way name that with `boundByExport`: an alert's read
+under its pinned source receipt and reference date, honoured only with the
+alert's own source check, and a row-scope check that answers which entity keys
+the requester may see. Another opt-out needs a security review. SDK-only custom datasets derive that date from authorized catalog
 metadata; truncated metadata or conflicting date settings refuse the export.
 The allowed range includes both current and comparison periods, and datasets
 without a configured date remain nontemporal. Custom blocks use the same restricted blank frame host. Paged query
@@ -8490,7 +8497,8 @@ principal and keeps a block query's bounds (`exportScoped` in
 export's format draws, at its pinned reference date; a planned query on a
 dataset outside the grant, or one without the export's dimension and entity
 filters, is refused for its parts and never runs; every other query gets the
-export's pinned periods as conditions, as `POST /api/v1/query` adds them.
+export's pinned periods as conditions, as the query service adds them to
+every query of a page export principal.
 Each query is then decided, audited, masked and stored with the export's id
 like any query. `POST /api/v1/query` stays on the allowlist: the plan leaves
 some blocks to their own queries (trend tabs past the first, a table keyed

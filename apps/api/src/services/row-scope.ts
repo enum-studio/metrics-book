@@ -213,18 +213,24 @@ export async function visibleEntityKeys(
     if (!rules.length) continue;
     if (rules.some(({ values }) => !values.length)) return new Set();
     if (visible.size > 200) throw notFound("not_found");
-    const response = await queries.queryDataset(principal, {
-      dataset,
-      aql: `explore { dimensions { entity_key: ${dimension} } }`,
-      input: {
-        filters: [{ field: dimension, operator: "is", values: [...visible] }],
-        conditions: [],
-        sorts: [],
-        dateDrills: [],
+    // Which keys the row rules let this principal see, in any period: a page
+    // export's pinned periods would hide a record whose entity has no rows in them.
+    const response = await queries.queryDataset(
+      principal,
+      {
+        dataset,
+        aql: `explore { dimensions { entity_key: ${dimension} } }`,
+        input: {
+          filters: [{ field: dimension, operator: "is", values: [...visible] }],
+          conditions: [],
+          sorts: [],
+          dateDrills: [],
+        },
+        limit: 201,
+        page_size: 201,
       },
-      limit: 201,
-      page_size: 201,
-    });
+      { boundByExport: "row_scope_check" },
+    );
     if (
       response.has_more ||
       response.next_cursor !== null ||

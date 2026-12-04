@@ -27,6 +27,7 @@ import {
   demoResultTooLarge,
 } from "../http/anonymous-limits.js";
 import type { QueryTransforms } from "../semantic/query-input.js";
+import { exportScopedInput } from "./page-export-conditions.js";
 import { createHash, randomUUID } from "node:crypto";
 import type { Pool } from "pg";
 import { z } from "zod";
@@ -277,6 +278,14 @@ export interface QueryService {
       onMasking?: (decision: StoredMasking | null) => void;
       /** From prepayRead: the caller already paid this query's token. */
       prepaid?: PrepaidRead;
+      /**
+       * A page export's read that the export bounds another way, so its
+       * pinned periods are not added: an alert's read under its pinned
+       * source receipt (honoured only with `sourceCheck`), or a row-scope
+       * check that answers which entity keys a principal may see. Every other
+       * read of a page export principal carries the export's pinned periods.
+       */
+      boundByExport?: "alert_receipt" | "row_scope_check";
     },
   ): Promise<QueryAnswer>;
 }
@@ -1851,9 +1860,15 @@ export function createQueryService(
         sourceCheck,
         onMasking,
         prepaid,
+        boundByExport,
       } = {},
     ) =>
       guardAudit(async () => {
+        if (!(
+          boundByExport === "row_scope_check" ||
+          (boundByExport === "alert_receipt" && sourceCheck !== undefined)
+        ))
+          input = exportScopedInput(principal, dataset, input);
         const requestId = randomUUID();
         // SQL evidence keys each execution by its own ID. Link aggregate reads
         // without collapsing their queries onto that unique key.

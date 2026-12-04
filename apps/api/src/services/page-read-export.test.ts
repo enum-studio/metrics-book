@@ -2,6 +2,7 @@ import { expect, it } from "vitest";
 import type { Principal } from "../access/principal.js";
 import type { PlannedQuery } from "./page-plan.js";
 import { exportedSections, exportScoped } from "./page-read-export.js";
+import { exportScopedInput } from "./page-export-conditions.js";
 
 const scope: NonNullable<Principal["page_export"]> = {
   id: "00000000-0000-4000-8000-000000000001",
@@ -40,6 +41,49 @@ it("runs an export's queries with its pinned periods added", () => {
   expect(planned[0]?.input?.conditions).toEqual([
     { expr: "orders.ordered_at >= @date(2026-11-01)" },
   ]);
+});
+
+it("adds the export's pinned periods for the dataset to every query input", () => {
+  const principal: Principal = {
+    kind: "person",
+    id: "exporter",
+    client_id: null,
+    via: "api",
+    roles: ["viewer"],
+    attributes: {},
+    page_export: scope,
+  };
+  expect(exportScopedInput(principal, "sales", undefined)).toEqual({
+    filters: [],
+    conditions: [{ expr: "orders.ordered_at >= @date(2026-11-01)" }],
+    sorts: [],
+    dateDrills: [],
+  });
+  expect(
+    exportScopedInput(principal, "sales", {
+      filters: [],
+      conditions: [{ expr: "true" }],
+      sorts: [],
+      dateDrills: [],
+    })?.conditions,
+  ).toEqual([
+    { expr: "true" },
+    { expr: "orders.ordered_at >= @date(2026-11-01)" },
+  ]);
+  // The page read already carries them: the query service adds none twice.
+  const planned = exportScoped(scope, [
+    query("sales", [
+      { field: "orders.country", operator: "is", values: ["DK"] },
+    ]),
+  ]).planned[0]?.input;
+  expect(exportScopedInput(principal, "sales", planned)).toEqual(planned);
+  expect(
+    exportScopedInput(
+      { ...principal, page_export: undefined },
+      "sales",
+      undefined,
+    ),
+  ).toBeUndefined();
 });
 
 it("refuses a query on a dataset the export may not query, before it runs", () => {
