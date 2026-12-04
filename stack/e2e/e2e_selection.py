@@ -125,11 +125,17 @@ GROUP_SECONDS = {
     "main_duckdb": 852,
     # Measured like main at 4cc7c75c9: 869 s, 799 s of it the stack and chain.
     "main_policy_duckdb": 869,
-    # Measured like main at 3dd8443d2: 1628 s, its chain 452 s.
+    # Measured like main at 3dd8443d2: 1628 s, its chain 452 s, with the oracles.
     "main_semantic_duckdb": 1628,
-    "main_semantic_oracles_duckdb": 1200,  # PLACEHOLDER: measure.
-    # Measured like main at 4cc7c75c9: 1711 s, the house style proof 1058 s of it.
-    "main_conventions_duckdb": 1711,
+    # Measured alone at a558b111e on the test VM, 4 December 2026, load 14.7:
+    # 1353 s, of which 745 s waiting for images, the stack and the chain, and
+    # the warning oracle 460 s.
+    "main_semantic_oracles_duckdb": 1353,
+    # Measured like main at 4cc7c75c9: 1711 s, the house style proof 1058 s of
+    # it. With its mb check runs beside the refresh and publish, alone at
+    # 83a9858e9 on the test VM, 4 December 2026, load 12.9: 1763 s, of which
+    # 823 s waiting for images, the stack and the chain, and the proof 908 s.
+    "main_conventions_duckdb": 1763,
     # Measured like the sync groups: 1173 s, stopping where the crash proof
     # fails on main too, before its two later chains and prune.
     "reverse_etl_replay_duckdb": 1173,
