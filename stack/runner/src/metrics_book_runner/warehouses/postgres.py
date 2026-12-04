@@ -700,8 +700,9 @@ class PostgresWarehouse(PruningWarehouse):
                         column_name = value
                         ddl.identifier(column_name.lower())
                         field, value = "columns.data_type", column["data_type"]
-                        # Guard SQL syntax, while PostgreSQL validates the actual type.
-                        ddl.column_type(value.lower().removesuffix("[]"))
+                        # Guard SQL syntax, while PostgreSQL validates the actual
+                        # type. One list level, as on DuckDB.
+                        ddl.column_type(value.lower())
                         columns.append(
                             SQL("cast(null as {}) as {}").format(
                                 SQL(PostgresColumn.translate_type(value)),

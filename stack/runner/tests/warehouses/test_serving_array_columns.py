@@ -7,6 +7,7 @@ import psycopg
 import pytest
 from warehouses_support import mart_node, write_manifest
 
+from metrics_book_runner.warehouses import WarehouseError
 from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
 from metrics_book_runner.warehouses.postgres import PostgresWarehouse
 
@@ -57,3 +58,22 @@ def test_a_mart_with_array_columns_is_served_empty_before_its_first_run(
         ["VARCHAR[]", "INTEGER[]"],
         ["_varchar", "_int4"],
     )
+
+
+def test_a_list_of_lists_is_refused_on_both_warehouses(
+    warehouse: DuckdbWarehouse | PostgresWarehouse, tmp_path: Path
+) -> None:
+    manifest = write_manifest(
+        tmp_path / "manifest.json",
+        {
+            "model.acme.fct_orders": mart_node(
+                "fct_orders", (("order_id", "varchar"), ("tags", "varchar[][]"))
+            )
+        },
+    )
+
+    with pytest.raises(WarehouseError, match="varchar"):
+        if isinstance(warehouse, DuckdbWarehouse):
+            warehouse.prepare_serving(manifest, tmp_path / "anfra")
+        else:
+            warehouse.create_unpublished_views(manifest)

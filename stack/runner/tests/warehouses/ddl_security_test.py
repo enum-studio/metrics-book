@@ -58,7 +58,14 @@ def test_a_name_that_is_not_a_plain_identifier_is_refused(
 
 
 @pytest.mark.parametrize(
-    "kind", ["varchar); create table pwned (a int", "varchar --", "varchar'"]
+    "kind",
+    [
+        "varchar); create table pwned (a int",
+        "varchar --",
+        "varchar'",
+        # Arabic-Indic digits: \d matches them unless the pattern is ASCII.
+        "decimal(\u0661\u0668)",
+    ],
 )
 def test_a_column_type_that_is_not_a_plain_type_is_refused(
     kind: str, tmp_path: Path
