@@ -1,5 +1,9 @@
+// @vitest-environment-options {"url":"http://127.0.0.1:9/"}
+// Nothing answers on port 9, so a query a test forgot to seed fails on every
+// machine, not only where no local server happens to listen.
 import { DEFAULT_NUMBER_BRAND } from "@metrics-book/charts";
 import { brandQuery, parseBrand } from "../../shell/brand";
+import { meQuery } from "../../shell/theme";
 import { DEFAULT_LOOK } from "../../shell/brand-look.fixture";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
@@ -295,6 +299,15 @@ it("shows loading and an empty range without drawing a chart", async () => {
     defaultOptions: {
       queries: { enabled: false, retry: false, staleTime: Infinity },
     },
+  });
+  // The ownership line asks for the account even when queries default off.
+  client.setQueryData(meQuery.queryKey, {
+    kind: "anonymous",
+    id: "anonymous",
+    name: "",
+    email: "",
+    may_admin: false,
+    theme: "system",
   });
   client.setQueryData(
     brandQuery.queryKey,
