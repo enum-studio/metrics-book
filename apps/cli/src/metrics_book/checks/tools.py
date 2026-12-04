@@ -14,6 +14,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
@@ -29,7 +30,7 @@ from metrics_book.checks.changes import (
     ignored_paths,
 )
 from metrics_book.dev.workspace import is_trusted_core
-from metrics_book.output.refusal import RefusalError
+from metrics_book.output.refusal import RefusalError, refuse
 from metrics_book.remote.private_dir import open_private_dir
 
 
@@ -157,6 +158,24 @@ SUPPRESSION_CONTROLS: Mapping[
 CONFIG_SNAPSHOTS = Path(".metrics_book/state/trivy_config")
 
 
+STALE_SNAPSHOT_SECONDS = 1800
+
+
+def _remove_stale_snapshots(parent: Path) -> None:
+    """Remove snapshots a killed run left, which hold links to ignored files."""
+    now = time.time()
+    with suppress(OSError):
+        for entry in os.scandir(parent):
+            if not entry.name.startswith("tmp"):
+                continue
+            with suppress(OSError):
+                info = entry.stat(follow_symlinks=False)
+                if stat.S_ISDIR(info.st_mode) and (
+                    now - info.st_mtime > STALE_SNAPSHOT_SECONDS
+                ):
+                    shutil.rmtree(entry.path)
+
+
 @contextmanager
 def config_snapshot(root: Path) -> Iterator[Path]:
     """A still copy of the files `trivy config .` reads in the checkout.
@@ -174,8 +193,28 @@ def config_snapshot(root: Path) -> Iterator[Path]:
     skipped = {path.rstrip("/") for path in ignored_build_paths(root)}
     skipped.add(CONFIG_SNAPSHOTS.as_posix())
     parent = root / CONFIG_SNAPSHOTS
-    with open_private_dir(parent / "_", create=True, refuse_projects=False, root=root):
-        pass
+    try:
+        with open_private_dir(
+            parent / "_", create=True, refuse_projects=False, root=root
+        ):
+            pass
+    except RefusalError as error:
+        parts = CONFIG_SNAPSHOTS.parts
+        link = next(
+            (
+                Path(*parts[: index + 1])
+                for index in range(len(parts))
+                if (root / Path(*parts[: index + 1])).is_symlink()
+            ),
+            CONFIG_SNAPSHOTS,
+        )
+        raise refuse(
+            "trivy_snapshot_unsafe",
+            f"{link.as_posix()} cannot hold the scan's copy of the checkout",
+            field=link.as_posix(),
+            suggestion=f"Remove the symlink or folder at {link.as_posix()}",
+        ) from error
+    _remove_stale_snapshots(parent)
     with TemporaryDirectory(dir=parent) as temporary:
         snapshot = Path(temporary)
         for directory, folders, files in os.walk(root):

@@ -320,7 +320,14 @@ def subprocess_runner(argv: Sequence[str], cwd: Path) -> Outcome:
         try:
             with config_snapshot(cwd) as snapshot:
                 return _subprocess_runner(argv, cwd, source=snapshot)
-        except (RefusalError, OSError) as error:
+        except RefusalError as error:
+            why = error.refusals[0]
+            return Outcome(
+                1,
+                f"{why.code}: {why.rule}; {why.suggestion}",
+                started=False,
+            )
+        except OSError as error:
             return Outcome(
                 1,
                 f"Trivy could not copy the checkout to scan it: {error}",

@@ -436,3 +436,45 @@ runpy.run_module('sqlfmt', run_name='__main__')
         finally:
             _, error = writer.communicate("resume\n", timeout=300)
         assert writer.returncode == 0, error
+
+
+def test_trivy_config_snapshot_removes_stale_snapshots_without_following_links(
+    repository: Repository, tmp_path: Path
+) -> None:
+    import time
+
+    trivy_tree(repository)
+    parent = repository.root / ".metrics_book/state/trivy_config"
+    parent.mkdir(parents=True)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "keep.txt").write_text("keep")
+    old, fresh = parent / "tmpold", parent / "tmpfresh"
+    for folder in (old, fresh):
+        folder.mkdir()
+        os.link(repository.root / "Dockerfile", folder / "Dockerfile")
+    (old / "out").symlink_to(outside, target_is_directory=True)
+    (parent / "tmplink").symlink_to(outside, target_is_directory=True)
+    stale = time.time() - 1801
+    os.utime(old, (stale, stale))
+    os.utime(parent / "tmplink", (stale, stale), follow_symlinks=False)
+
+    with config_snapshot(repository.root):
+        assert not old.exists()
+        assert fresh.exists()
+        assert os.path.islink(parent / "tmplink")
+    assert (outside / "keep.txt").read_text() == "keep"
+
+
+def test_a_bad_snapshot_parent_is_refused_with_a_trivy_code(
+    repository: Repository, tmp_path: Path
+) -> None:
+    from metrics_book.checks.runner import subprocess_runner
+
+    (repository.root / ".metrics_book").mkdir()
+    (repository.root / ".metrics_book/state").symlink_to(tmp_path)
+    outcome = subprocess_runner(argv("trivy config --exit-code 1 ."), repository.root)
+
+    assert outcome.output.startswith("trivy_snapshot_unsafe: ")
+    assert "Remove the symlink or folder at .metrics_book/state" in outcome.output
+    assert "config/mb" not in outcome.output
