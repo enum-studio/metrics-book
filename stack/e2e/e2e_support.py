@@ -1328,6 +1328,17 @@ with urllib.request.urlopen(request, timeout=300) as response:
             if row["status"] not in (None, "running"):
                 self.started.add(row["id"])
                 phase(f"job {job} {row['status']} wall {row['wall_seconds']}")
+                kinds: dict[str, int] = {}
+                steps = self.steps(row["id"])
+                for step in steps:
+                    kinds[step["kind"]] = kinds.get(step["kind"], 0) + (
+                        step["wall_ms"] or 0
+                    )
+                slowest = sorted(steps, key=lambda step: -(step["wall_ms"] or 0))[:8]
+                phase(
+                    f"  kinds {kinds} slowest "
+                    f"{[(step['name'], step['wall_ms']) for step in slowest]}"
+                )
                 self.job_timings.append(
                     {
                         "name": row["job"],
