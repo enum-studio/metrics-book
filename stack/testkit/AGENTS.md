@@ -104,7 +104,7 @@ on their import path. pytest's `pythonpath` setting does not set their
   for code production runs as the worker, such as the preview renderer. The
   runner tests' `jobs_runner` fixture starts one per module, and
   `image_render_child` (jobs/preview_support.py) one per module for a preview
-  job test that runs the job in-process. `sync_state=True` adds a private
+  or page export job test that runs the job in-process. `sync_state=True` adds a private
   uid-1003 tmpfs at `/data/sync`, outside the step-writable build volume.
 - `testkit.postgres.postgres_image()`: the Postgres image pinned by the stack.
 - `testkit.postgres.container_name()`: the existing runner namespace for one

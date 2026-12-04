@@ -1,25 +1,13 @@
-import {
-  useIsFetching,
-  useQuery,
-  useQueryClient,
-  type QueryFilters,
-} from "@tanstack/react-query";
-import {
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useId,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useContext, useMemo, useId, useState, type ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
-import { flushSync } from "react-dom";
-import { needsCatalogLinks } from "./blocks/prose";
-import { treeQuery } from "../api/catalog";
-import { exportSections, type ExportFormat } from "./export-formats";
-import { EmptyState, Loading } from "../shell/states";
+import {
+  exportSections,
+  placedSections,
+  type ExportFormat,
+  type PlacedSection,
+} from "./export-formats";
+import { EmptyState } from "../shell/states";
 import { readable, sentence } from "../shell/text";
 import { accountQueryReference } from "../api/account-reference";
 import { readingTime } from "../book/data";
@@ -30,6 +18,7 @@ import type { Page } from "./data";
 import type { PageFilters } from "./filters";
 import { PageDefinition } from "./definition-context";
 import { PreviewIdentity } from "./preview-context";
+import { BlockIdContext } from "./page-read";
 import "./dashboard.css";
 import "./guide.css";
 
@@ -38,23 +27,15 @@ const SPAN = {
   half: "lg:col-span-3",
   third: "lg:col-span-2",
 } as const;
-const DASHBOARD_READS: QueryFilters = {
-  predicate: ({ queryKey }) =>
-    queryKey[0] === "pages" &&
-    (queryKey[1] === "tile" ||
-      queryKey[1] === "tile-group" ||
-      queryKey[1] === "trend" ||
-      queryKey[1] === "custom-data"),
-};
 const memberBlock = (block: Page["sections"][number]["blocks"][number]) =>
   "alerts" in block || "records" in block;
 
 type SectionBlock = { name: string; inputs: unknown; index: number };
 
 /** Adjacent native KPI blocks share the grid while retaining their own reads and order. */
-function sectionRows(section: Page["sections"][number], dashboard: boolean) {
+function sectionRows(section: PlacedSection, dashboard: boolean) {
   const rows: { key: string; metrics: number; blocks: SectionBlock[] }[] = [];
-  for (const [index, block] of section.blocks.entries()) {
+  for (const { block, index } of section.blocks) {
     for (const [name, inputs] of Object.entries<unknown>(block)) {
       const definition = inputsOf(inputs);
       const metrics =
@@ -77,55 +58,16 @@ function sectionRows(section: Page["sections"][number], dashboard: boolean) {
   return rows;
 }
 
-function useViewportPriority(enabled: boolean) {
-  const client = useQueryClient();
-  const fetching = useIsFetching(
-    enabled ? DASHBOARD_READS : { predicate: () => false },
-  );
-  const [started, setStarted] = useState(false);
-  const [background, setBackground] = useState(false);
-  const firstBlock = useCallback(() => {
-    setStarted(true);
-  }, []);
-  useEffect(() => {
-    if (!enabled || !started || background || fetching > 0) return;
-    // Recheck after the newly mounted blocks have subscribed to their reads.
-    const timer = window.setTimeout(() => {
-      if (client.isFetching(DASHBOARD_READS) === 0) setBackground(true);
-    }, 0);
-    return () => {
-      window.clearTimeout(timer);
-    };
-  }, [background, client, enabled, fetching, started]);
-  useEffect(() => {
-    if (!enabled || background) return;
-    const print = () => {
-      flushSync(() => {
-        setBackground(true);
-      });
-    };
-    window.addEventListener("beforeprint", print);
-    return () => {
-      window.removeEventListener("beforeprint", print);
-    };
-  }, [background, enabled]);
-  return { defer: enabled && !background, firstBlock };
-}
-
 /** One block of a section: its component from the map, or a quiet panel for a block no issue has drawn yet. Every block is full width below 1024 px. */
 function PageBlock({
   name,
   inputs,
   blocks,
-  priority,
-  onVisible,
   ...shared
 }: Omit<BlockProps, "inputs" | "width"> & {
   name: string;
   inputs: unknown;
   blocks: Readonly<Record<string, Block>>;
-  priority: "eager" | "layout" | "viewport";
-  onVisible: () => void;
 }) {
   const Block = blocks[inputsOf(inputs).draw !== undefined ? "custom" : name];
   const blockInputs = useMemo(
@@ -136,40 +78,11 @@ function PageBlock({
     [inputs, name],
   );
   const width = widthOf(inputs);
-  const element = useRef<HTMLDivElement>(null);
-  const [visible, setVisible] = useState(false);
-  const activate = useCallback(() => {
-    if (element.current?.contains(document.activeElement))
-      element.current.focus({ preventScroll: true });
-    setVisible(true);
-    onVisible();
-  }, [onVisible]);
-  const deferred =
-    (name === "kpi_tiles" || name === "trend") &&
-    priority !== "eager" &&
-    !visible;
-  useEffect(() => {
-    if (!deferred || priority !== "viewport" || !element.current) return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          observer.disconnect();
-          activate();
-        }
-      },
-      { rootMargin: "0px 0px 120px 0px" },
-    );
-    observer.observe(element.current);
-    return () => {
-      observer.disconnect();
-    };
-  }, [activate, deferred, priority]);
+  const { place } = shared;
   return (
     <div
-      ref={element}
       data-block={name}
       data-width={width}
-      data-awaiting-viewport={deferred ? "" : undefined}
       tabIndex={-1}
       data-statement-size={
         name === "statement"
@@ -187,21 +100,16 @@ function PageBlock({
         >
           The {readable(name)} block is not drawn yet.
         </p>
-      ) : deferred ? (
-        <div className={name === "trend" ? "min-h-80" : "min-h-24"}>
-          <Loading what={name === "trend" ? "the trend" : "the metrics"} />
-          {priority === "viewport" && (
-            <button
-              type="button"
-              className="button sr-only focus:not-sr-only"
-              onClick={activate}
-            >
-              {name === "trend" ? "Load trend" : "Load metrics"}
-            </button>
-          )}
-        </div>
       ) : (
-        <Block {...shared} inputs={blockInputs} width={width} />
+        <BlockIdContext.Provider
+          value={
+            place === undefined
+              ? undefined
+              : `${String(place.section)}.${String(place.block)}`
+          }
+        >
+          <Block {...shared} inputs={blockInputs} width={width} />
+        </BlockIdContext.Provider>
       )}
     </div>
   );
@@ -270,9 +178,14 @@ export function PageContent({
   controls,
   tabs,
   exportFormat,
-  prioritizeViewport = false,
+  only,
 }: {
   page: Page;
+  /**
+   * Draws only these blocks, by their place in the page's file
+   * (`<section>.<block>`), as Present draws one step of the page.
+   */
+  only?: ReadonlySet<string>;
   actions?: ReactNode;
   controls?: ReactNode;
   /** The family's tabs: the header then names the family, the lede stays the page's own. */
@@ -282,7 +195,6 @@ export function PageContent({
   filters: PageFilters;
   theme: Theme;
   blocks: Readonly<Record<string, Block>>;
-  prioritizeViewport?: boolean;
 }) {
   const { parameter } = page;
   const dashboard =
@@ -299,59 +211,36 @@ export function PageContent({
   const hasMemberBlocks = selectedSections.some((section) =>
     section.blocks.some(memberBlock),
   );
-  const canPrioritize =
-    prioritizeViewport &&
-    exportFormat === undefined &&
-    previewIdentity === undefined &&
-    typeof IntersectionObserver !== "undefined";
-  const { data: viewer, isPending: viewerPending } = useQuery({
+  const { data: viewer } = useQuery({
     ...accountQueryReference,
-    enabled:
-      (hasMemberBlocks || canPrioritize) && previewIdentity === undefined,
+    enabled: hasMemberBlocks && previewIdentity === undefined,
   });
-  const usesProse =
-    canPrioritize &&
-    viewer?.kind === "anonymous" &&
-    selectedSections.some((section) =>
-      section.blocks.some(
-        (block) =>
-          "prose" in block && needsCatalogLinks(inputsOf(block.prose).text),
-      ),
-    );
-  const { isPending: proseCatalogPending } = useQuery({
-    ...treeQuery,
-    enabled: usesProse,
-  });
-  const viewport = useViewportPriority(
-    canPrioritize && viewer?.kind === "anonymous",
-  );
-  const priority =
-    canPrioritize && (viewerPending || (usesProse && proseCatalogPending))
-      ? "layout"
-      : viewport.defer
-        ? "viewport"
-        : "eager";
   const hideMemberBlocks =
     hasMemberBlocks &&
     previewIdentity === undefined &&
     viewer?.kind !== "person";
+  // Each block keeps its place in the page's file, which names it in the
+  // page read, even where member blocks are left out.
   const sections = useMemo(
     () =>
-      hideMemberBlocks
-        ? selectedSections.flatMap((section) => {
-            const blocks = section.blocks.filter(
-              (block) => !memberBlock(block),
-            );
-            return blocks.length ? [{ ...section, blocks }] : [];
-          })
-        : selectedSections,
-    [hideMemberBlocks, selectedSections],
+      placedSections(page, exportFormat).flatMap((section): PlacedSection[] => {
+        const blocks = section.blocks.filter(
+          ({ block, index }) =>
+            !(hideMemberBlocks && memberBlock(block)) &&
+            (only === undefined ||
+              only.has(`${String(section.index)}.${String(index)}`)),
+        );
+        return (hideMemberBlocks || only !== undefined) && blocks.length === 0
+          ? []
+          : [{ ...section, blocks }];
+      }),
+    [hideMemberBlocks, page, exportFormat, only],
   );
   const actions = useMemo(
     () => [
       ...new Set([
         ...sections.flatMap((section) =>
-          section.blocks.flatMap((block) =>
+          section.blocks.flatMap(({ block }) =>
             Object.values(block).flatMap((inputs) => {
               const value = inputsOf(inputs).actions;
               return Array.isArray(value)
@@ -369,7 +258,8 @@ export function PageContent({
               "records" in target &&
               sections.some((section) =>
                 section.blocks.some(
-                  (block) => inputsOf(block.records).type === target.records,
+                  ({ block }) =>
+                    inputsOf(block.records).type === target.records,
                 ),
               )
             );
@@ -380,7 +270,7 @@ export function PageContent({
     [sections, page.actions],
   );
   const hasNaming = sections.some((section) =>
-    section.blocks.some((block) => "naming" in block),
+    section.blocks.some(({ block }) => "naming" in block),
   );
   const title = (
     <>
@@ -444,9 +334,9 @@ export function PageContent({
         )}
         {sections.length > 0 && (
           <div className="block-stack flex flex-col">
-            {sections.map((section, sectionIndex) => (
+            {sections.map((section) => (
               <ReportSection
-                key={JSON.stringify([page.path, section.title, sectionIndex])}
+                key={JSON.stringify([page.path, section.title, section.index])}
                 title={section.title}
                 dashboard={dashboard}
                 interactive={
@@ -460,7 +350,7 @@ export function PageContent({
                       blocks={blocks}
                       name={name}
                       inputs={inputs}
-                      place={{ section: sectionIndex, block: index }}
+                      place={{ section: section.index, block: index }}
                       metricSearch={metricSearch}
                       areas={page.areas}
                       recordTypes={page.record_types}
@@ -470,8 +360,6 @@ export function PageContent({
                       parameter={parameter}
                       theme={theme}
                       actions={actions}
-                      priority={priority}
-                      onVisible={viewport.firstBlock}
                     />
                   ));
                   return row.metrics > 0 ? (

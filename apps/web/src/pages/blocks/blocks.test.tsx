@@ -7,11 +7,10 @@ import { treeQuery } from "../../api/catalog";
 import { meQuery } from "../../shell/theme";
 import { pageQuery, type Page } from "../data";
 import { pageFilters } from "../filters";
-import { close, openAt, PAGE, SHELL, TODAY } from "../test-open";
+import { close, openAt, PAGE, seedRead, SHELL, TODAY } from "../test-open";
 import {
   annotationsQuery,
   noticeQuery,
-  tileGroupQuery,
   tileQuery,
   trendQuery,
   type Annotation,
@@ -130,58 +129,26 @@ it("colours a change by the metric's direction tag, and gives a metric with none
   expect(verdict(0, "higher")).toBe("flat");
 });
 
-it("uses grouped data for an opted-in tile block in declared order", async () => {
+it("reads each tile of an opted-in block from its own part of the page read, in declared order", async () => {
   const metrics = [SALES, ORDERS];
-  const { client } = await show(
-    [{ kpi_tiles: { metrics, query_together: true } }],
-    (client) => {
-      client.setQueryData(
-        tileGroupQuery(metrics, FILTERS, null, false, "person:viewer").queryKey,
-        [
-          {
-            data: { ...TILE, label: "Sales from the group", value: 10 },
-            error: null,
-          },
-          {
-            data: { ...TILE, label: "Orders from the group", value: 11 },
-            error: null,
-          },
-        ],
-      );
-    },
-  );
+  await show([{ kpi_tiles: { metrics, query_together: true } }], (client) => {
+    const part = seedRead(client);
+    client.setQueryData(
+      tileQuery(SALES, FILTERS, null, false, undefined, part("0.0", "tile:0"))
+        .queryKey,
+      { ...TILE, label: "Sales from the read", value: 10 },
+    );
+    client.setQueryData(
+      tileQuery(ORDERS, FILTERS, null, false, undefined, part("0.0", "tile:1"))
+        .queryKey,
+      { ...TILE, label: "Orders from the read", value: 11 },
+    );
+  });
   const tiles = [...block("kpi_tiles").querySelectorAll("[data-kpi-tile]")];
   expect(tiles.map((tile) => tile.querySelector("p")?.textContent)).toEqual([
-    "Sales from the group",
-    "Orders from the group",
+    "Sales from the read",
+    "Orders from the read",
   ]);
-  const viewer = client.getQueryData(meQuery.queryKey);
-  if (viewer === undefined) throw new Error("The test needs a viewer");
-  act(() => {
-    client.setQueryData(
-      tileGroupQuery(metrics, FILTERS, null, false, "person:next-person")
-        .queryKey,
-      [
-        {
-          data: { ...TILE, label: "Next person's Sales", value: 30 },
-          error: null,
-        },
-        {
-          data: { ...TILE, label: "Next person's Orders", value: 31 },
-          error: null,
-        },
-      ],
-    );
-    client.setQueryData(meQuery.queryKey, { ...viewer, id: "next-person" });
-  });
-  await vi.waitFor(() => {
-    const nextTiles = [
-      ...block("kpi_tiles").querySelectorAll("[data-kpi-tile]"),
-    ];
-    expect(
-      nextTiles.map((tile) => tile.querySelector("p")?.textContent),
-    ).toEqual(["Next person's Sales", "Next person's Orders"]);
-  });
 });
 
 it("shows a tile's value, its absolute and percent change with a verdict, and a sparkline when asked", async () => {

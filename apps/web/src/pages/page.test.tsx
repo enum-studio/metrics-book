@@ -6,7 +6,7 @@ import { ApiError } from "../api/client";
 import { tileQuery } from "./blocks/data";
 import { pageQuery, type Page } from "./data";
 import { pageFilters } from "./filters";
-import { close, openAt, PAGE, SHELL, TODAY } from "./test-open";
+import { close, openAt, PAGE, seedRead, SHELL, TODAY } from "./test-open";
 
 afterEach(close);
 
@@ -312,7 +312,7 @@ it("names an entity page's value under its title", async () => {
   ).toBe(true);
 });
 
-it("passes the entity to the blocks as a filter: a tile reads the answer held for that entity", async () => {
+it("reads the page for its entity: a tile reads its part of that entity's read", async () => {
   const ref = { metric: "orders", dataset: "shop" };
   const filters = pageFilters(
     SHELL.filters,
@@ -323,19 +323,24 @@ it("passes the entity to the blocks as a filter: a tile reads the answer held fo
     seedPage(
       withSections([{ blocks: [{ kpi_tiles: { metrics: [ref] } }] }], PARTNER),
     )(client);
-    client.setQueryData(tileQuery(ref, filters, PARTNER, false).queryKey, {
-      label: "Orders",
-      format: null,
-      direction: null,
-      value: 7,
-      data: {
-        current: { value: 7, columns: [], rows: [["7"]] },
+    const part = seedRead(client, { parameter: PARTNER.value });
+    client.setQueryData(
+      tileQuery(ref, filters, PARTNER, false, undefined, part("0.0", "tile:0"))
+        .queryKey,
+      {
+        label: "Orders",
+        format: null,
+        direction: null,
+        value: 7,
+        data: {
+          current: { value: 7, columns: [], rows: [["7"]] },
+          comparison: null,
+          spark: null,
+        },
         comparison: null,
-        spark: null,
+        spark: [],
       },
-      comparison: null,
-      spark: [],
-    });
+    );
   });
   expect(document.querySelector("[data-kpi-value]")?.textContent).toBe("7");
 });

@@ -2034,6 +2034,8 @@ describe("the audit row of every caller (G3a-L6)", () => {
           alert_rules: [],
           reference_date: "2026-11-28",
           conditions: [],
+          format: "pdf",
+          filters: [],
         },
       },
       { dataset, aql: byCustomer },

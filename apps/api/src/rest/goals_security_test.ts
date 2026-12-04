@@ -1868,6 +1868,8 @@ it("refuses a page export renderer, whose path guard never admits goals", async 
       alert_rules: [],
       reference_date: "2026-10-20",
       conditions: [],
+      format: "pdf",
+      filters: [],
     },
   };
   const { goals, reads } = application();

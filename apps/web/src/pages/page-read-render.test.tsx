@@ -1,0 +1,452 @@
+import type { QueryClient } from "@tanstack/react-query";
+import { act } from "react";
+import { treeQuery, type Tree } from "../api/catalog";
+import { afterEach, expect, it, vi } from "vitest";
+import { pageQuery, type Page } from "./data";
+import { presentQuery } from "./present";
+import { close, openAt, PAGE } from "./test-open";
+
+const served = vi.hoisted(() => ({
+  answer: undefined as ((request: Request) => Promise<Response>) | undefined,
+}));
+vi.mock("../api/client", async (importOriginal) => {
+  type ClientModule = typeof import("../api/client");
+  const original = await importOriginal<ClientModule>();
+  return {
+    ...original,
+    api: original.createApi({
+      baseUrl: "http://api.test",
+      fetch: (request) => {
+        if (served.answer === undefined) throw new Error("no answer set");
+        return served.answer(request);
+      },
+    }),
+  };
+});
+afterEach(() => {
+  close();
+  served.answer = undefined;
+});
+
+const SALES = { dataset: "shop", metric: "net_sales" };
+const ORDERS = { dataset: "shop", metric: "orders" };
+const DESCRIBED = {
+  format: "#,##0",
+  tags: [],
+  values: { date: "orders.ordered_at" },
+};
+
+const answer = (value: number) => ({
+  columns: [
+    {
+      name: "value",
+      adhoc: true,
+      fieldName: "value",
+      isMeasure: true,
+      label: "value",
+    },
+  ],
+  result: { fields: ["value"], records: [[value]] },
+  result_id: `result-${String(value)}`,
+  next_cursor: null,
+  has_more: false,
+  total_rows: 1,
+});
+/** The page's read, its path encoded as one parameter like the page's own address. */
+const READ = "/api/v1/pages/sales%2Foverview/read";
+const line = (value: unknown) => `${JSON.stringify(value)}\n`;
+
+/** A series answer: one point per bucket. */
+const series = (points: readonly (readonly [string, number])[]) => ({
+  ...answer(0),
+  columns: [],
+  result: { fields: ["bucket", "value"], records: points.map((p) => [...p]) },
+});
+
+/**
+ * Opens a page of a tile block above a notice block, or of the blocks given.
+ * Its read answers from a body the test writes to; any other data request
+ * fails the test unless `query` answers `/api/v1/query`.
+ */
+async function openPage({
+  at = "/pages/sales/overview",
+  blocks = [
+    { kpi_tiles: { metrics: [SALES] } },
+    { notice: { metric: ORDERS, text: "Orders so far: {value}." } },
+  ],
+  query,
+  page: extra = {},
+  seed,
+}: {
+  at?: string;
+  blocks?: Page["sections"][number]["blocks"];
+  query?: (body: unknown) => unknown;
+  page?: Partial<Page>;
+  /** Seeds what the blocks read besides the page read, such as the catalog tree. */
+  seed?: (client: QueryClient) => void;
+} = {}) {
+  const encoder = new TextEncoder();
+  let control!: ReadableStreamDefaultController<Uint8Array>;
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      control = controller;
+    },
+  });
+  const requests: { path: string; body: unknown }[] = [];
+  served.answer = async (request) => {
+    const path = new URL(request.url).pathname;
+    // Recording the visit is no data read.
+    if (path === "/api/v1/me/recents")
+      return new Response(null, { status: 204 });
+    const sent: unknown = await request.json();
+    requests.push({ path, body: sent });
+    if (path === "/api/v1/query" && query !== undefined)
+      return Response.json(query(sent));
+    if (path !== READ) throw new Error(`The page asked for ${path}`);
+    return new Response(body, {
+      headers: { "content-type": "application/x-ndjson" },
+    });
+  };
+  const page: Page = {
+    ...PAGE,
+    metric_descriptors: {
+      viewer: "person:viewer",
+      items: {
+        "shop.net_sales": { ...DESCRIBED, label: "Net sales" },
+        "shop.orders": { ...DESCRIBED, label: "Orders" },
+      },
+    },
+    sections: [{ blocks }],
+    ...extra,
+  };
+  await openAt(at, (client) => {
+    client.setQueryData(pageQuery(PAGE.path).queryKey, page);
+    // The page's read and the blocks' own queries run; the rest is seeded.
+    for (const name of ["read", "tile", "notice", "trend"])
+      client.setQueryDefaults(["pages", name], { enabled: true });
+    seed?.(client);
+  });
+  return {
+    requests,
+    async write(text: string) {
+      await act(async () => {
+        control.enqueue(encoder.encode(text));
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+    },
+  };
+}
+
+const tile = () => document.querySelector("[data-kpi-value]")?.textContent;
+const notice = () => document.querySelector("[data-block=notice]");
+
+it("draws a block as soon as its parts land, while a block lower down still waits for its own", async () => {
+  const page = await openPage();
+  await vi.waitFor(() => {
+    expect(page.requests).toHaveLength(1);
+  });
+  expect(notice()?.querySelector("[data-loading]")).not.toBeNull();
+  // A line split across chunks is read once its end arrives.
+  const first = line({
+    block: "0.0",
+    part: "tile:0:current",
+    answer: answer(1200),
+  });
+  await page.write(first.slice(0, 20));
+  expect(tile()).toBeUndefined();
+  await page.write(
+    first.slice(20) +
+      line({ block: "0.0", part: "tile:0:comparison", answer: answer(1000) }),
+  );
+  await vi.waitFor(() => {
+    expect(tile()).toBe("1,200");
+  });
+  // No done line yet: the notice is still waiting for its part.
+  expect(notice()?.querySelector("[data-loading]")).not.toBeNull();
+  await page.write(
+    line({ block: "0.1", part: "notice:current", answer: answer(42) }) +
+      line({ done: true, queries: 2, timings: [] }),
+  );
+  await vi.waitFor(() => {
+    expect(notice()?.textContent).toBe("Orders so far: 42.");
+  });
+  // One read for the whole page, and no block asked for its own query.
+  expect(page.requests).toEqual([{ path: READ, body: {} }]);
+});
+
+it("fails the blocks still waiting with the read's stop, and keeps the blocks that landed", async () => {
+  const page = await openPage();
+  await vi.waitFor(() => {
+    expect(page.requests).toHaveLength(1);
+  });
+  await page.write(
+    line({ block: "0.0", part: "tile:0:current", answer: answer(1200) }) +
+      line({ block: "0.0", part: "tile:0:comparison", answer: answer(1000) }) +
+      line({
+        error: {
+          status: 429,
+          code: "demo_busy",
+          message: "The demo is busy.",
+        },
+      }),
+  );
+  await vi.waitFor(() => {
+    expect(notice()?.querySelector("[role=alert]")?.textContent).toContain(
+      "Demo temporarily busy",
+    );
+  });
+  expect(tile()).toBe("1,200");
+  expect(page.requests).toHaveLength(1);
+});
+
+it("draws a trend's first tab from the read, and reads another tab on its own once opened", async () => {
+  const queried: unknown[] = [];
+  const page = await openPage({
+    at: "/pages/sales/overview?trend.0.0.view=table",
+    blocks: [
+      {
+        trend: {
+          metrics: [SALES, ORDERS],
+          compare: false,
+          annotations: false,
+        },
+      },
+    ],
+    query: (body) => {
+      queried.push(body);
+      return series([["2026-10-01", 77]]);
+    },
+  });
+  await vi.waitFor(() => {
+    expect(page.requests).toHaveLength(1);
+  });
+  const rows = () =>
+    [...document.querySelectorAll("[data-block=trend] tbody tr")].map(
+      (row) => row.textContent,
+    );
+  await page.write(
+    line({
+      block: "0.0",
+      part: "trend:0:current",
+      answer: series([
+        ["2026-10-01", 1200],
+        ["2026-10-02", 1300],
+      ]),
+    }) + line({ done: true, queries: 1, timings: [] }),
+  );
+  await vi.waitFor(() => {
+    expect(rows().join(" ")).toContain("1,300");
+  });
+  // The first tab came from the read alone.
+  expect(page.requests.map((request) => request.path)).toEqual([READ]);
+  const tab = [...document.querySelectorAll("[role=tab]")].find(
+    (each) => each.getAttribute("title") === "orders",
+  );
+  if (!(tab instanceof HTMLElement)) throw new Error("No orders tab");
+  act(() => {
+    tab.click();
+  });
+  await vi.waitFor(() => {
+    expect(rows().join(" ")).toContain("77");
+  });
+  // One query of its own for the tab the read did not plan, and no second read.
+  expect(page.requests.map((request) => request.path)).toEqual([
+    READ,
+    "/api/v1/query",
+  ]);
+  expect(queried).toHaveLength(1);
+  expect(queried[0]).toHaveProperty("dataset", "shop");
+  expect(JSON.stringify(queried[0])).toContain("value: orders");
+});
+
+it("shows a guide block's own refusal on its figures, not a plan mismatch", async () => {
+  const mismatch = vi
+    .spyOn(console, "error")
+    .mockImplementation(() => undefined);
+  const tree: Tree = {
+    bridge: null,
+    domains: [
+      {
+        name: "sales",
+        metrics: [
+          {
+            dataset: "shop",
+            name: "net_sales",
+            label: "Net sales",
+            tier: "north_star",
+            tags: ["tier:north_star", "importance:critical"],
+            summary: "About net sales",
+          },
+        ],
+      },
+    ],
+    datasets: [],
+    terms: [],
+    truncated: false,
+    catalog: { git_sha: "abc", synced_at: "2026-11-24T00:00:00Z" },
+  };
+  const page = await openPage({
+    blocks: [{ metrics: { area: "sales", show: 10 } }],
+    page: {
+      areas: [
+        {
+          name: "sales",
+          label: "Sales",
+          line: "Orders in",
+          question: "What do customers buy?",
+          order: 1,
+        },
+      ],
+    },
+    seed: (client) => {
+      client.setQueryData(treeQuery.queryKey, tree);
+    },
+  });
+  // The catalog refused the block's metric list, so no figure was planned.
+  await page.write(
+    line({
+      block: "0.0",
+      part: "figures",
+      error: { status: 403, code: "forbidden", message: "Not yours" },
+    }),
+  );
+  await page.write(line({ done: true, queries: 0, timings: [] }));
+  await vi.waitFor(() => {
+    expect(
+      document.querySelector("[data-block=metrics] [data-not-visible]")
+        ?.textContent,
+    ).toBe("Not visible to you");
+  });
+  expect(document.body.textContent).not.toContain("Could not load this value");
+  expect(
+    mismatch.mock.calls.filter((call) => String(call[0]).includes("disagree")),
+  ).toEqual([]);
+  mismatch.mockRestore();
+});
+
+it("draws Present's step from the page's one read, each block by its place in the page", async () => {
+  const sections: Page["sections"] = [
+    {
+      blocks: [
+        { kpi_tiles: { metrics: [SALES] } },
+        { prose: { text: "Not presented.", exports: ["markdown"] } },
+      ],
+    },
+    {
+      blocks: [
+        { prose: { text: "Not presented either.", exports: ["markdown"] } },
+        { notice: { metric: ORDERS, text: "Orders so far: {value}." } },
+      ],
+    },
+  ];
+  vi.stubGlobal("matchMedia", () => ({ matches: false }));
+  const page = await openPage({
+    at: "/pages/sales/overview?export=present&step=2",
+    page: { exports: ["present", "markdown"], sections },
+    seed: (client) => {
+      // The export decision has answered; the read is the only data request.
+      client.setQueryData(
+        presentQuery(
+          { ...PAGE, exports: ["present", "markdown"], sections },
+          {},
+          "light",
+        ).queryKey,
+        { format: "present", page: PAGE.path },
+      );
+    },
+  });
+  await vi.waitFor(() => {
+    expect(page.requests).toHaveLength(1);
+  });
+  // The second step is the second section; its notice keeps its place, 1.1.
+  await page.write(
+    line({ block: "0.0", part: "tile:0:current", answer: answer(1200) }) +
+      line({ block: "0.0", part: "tile:0:comparison", answer: answer(1000) }) +
+      line({ block: "1.1", part: "notice:current", answer: answer(42) }) +
+      line({ done: true, queries: 2, timings: [] }),
+  );
+  await vi.waitFor(() => {
+    expect(notice()?.textContent).toBe("Orders so far: 42.");
+  });
+  expect(tile()).toBeUndefined();
+  expect(page.requests).toEqual([{ path: READ, body: {} }]);
+  vi.unstubAllGlobals();
+});
+
+it.each([
+  ["failed", 2],
+  ["stale", 2],
+  ["fresh", 1],
+] as const)(
+  "reads the page again when Present opens on a %s live read only if it failed or went stale",
+  async (state, reads) => {
+    const sections: Page["sections"] = [
+      { blocks: [{ kpi_tiles: { metrics: [SALES] } }] },
+    ];
+    const done =
+      line({ block: "0.0", part: "tile:0:current", answer: answer(1200) }) +
+      line({ block: "0.0", part: "tile:0:comparison", answer: answer(1000) }) +
+      line({ done: true, queries: 1, timings: [] });
+    const requests: string[] = [];
+    served.answer = (request) => {
+      const path = new URL(request.url).pathname;
+      if (path === "/api/v1/me/recents")
+        return Promise.resolve(new Response(null, { status: 204 }));
+      if (path !== READ) throw new Error(`The page asked for ${path}`);
+      requests.push(path);
+      // The first read stops before its last line when it is to fail.
+      const text =
+        requests.length === 1 && state === "failed"
+          ? line({ block: "0.0", part: "tile:0:current", answer: answer(1) })
+          : done;
+      return Promise.resolve(
+        new Response(text, {
+          headers: { "content-type": "application/x-ndjson" },
+        }),
+      );
+    };
+    vi.stubGlobal("matchMedia", () => ({ matches: false }));
+    const page: Page = {
+      ...PAGE,
+      exports: ["present"],
+      metric_descriptors: {
+        viewer: "person:viewer",
+        items: { "shop.net_sales": { ...DESCRIBED, label: "Net sales" } },
+      },
+      sections,
+    };
+    const { router, client } = await openAt("/pages/sales/overview", (seed) => {
+      seed.setQueryData(pageQuery(PAGE.path).queryKey, page);
+      for (const name of ["read", "tile"])
+        seed.setQueryDefaults(["pages", name], { enabled: true });
+      seed.setQueryData(presentQuery(page, {}, "light").queryKey, {
+        format: "present",
+        page: PAGE.path,
+      });
+    });
+    const read = () =>
+      client
+        .getQueryCache()
+        .findAll({ queryKey: ["pages", "read"] })
+        .at(0)?.state;
+    await vi.waitFor(() => {
+      expect(read()?.fetchStatus).toBe("idle");
+    });
+    expect(read()?.status).toBe(state === "failed" ? "error" : "success");
+    if (state === "stale") vi.setSystemTime(new Date(Date.now() + 31_000));
+    await act(async () => {
+      await router.navigate({
+        to: "/pages/$",
+        params: { _splat: PAGE.path },
+        search: { export: "present" },
+      });
+    });
+    await vi.waitFor(() => {
+      expect(requests).toHaveLength(reads);
+      expect(read()?.fetchStatus).toBe("idle");
+      expect(tile()).toBe("1,200");
+    });
+    expect(read()?.status).toBe("success");
+    vi.unstubAllGlobals();
+  },
+);

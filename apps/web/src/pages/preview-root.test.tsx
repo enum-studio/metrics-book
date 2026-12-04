@@ -1,8 +1,8 @@
 import { DEFAULT_NUMBER_BRAND } from "@metrics-book/charts";
-import { QueryClient, useQuery } from "@tanstack/react-query";
+import { QueryClient } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it } from "vitest";
 import { brandQuery, parseBrand } from "../shell/brand";
 import { DEFAULT_LOOK } from "../shell/brand-look.fixture";
 import { meQuery } from "../shell/theme";
@@ -13,111 +13,12 @@ import { PreviewIdentity } from "./preview-context";
 import { previewRoot } from "./preview-root";
 import { PageContent } from "./content";
 import { usePageDefinition } from "./blocks/records/data";
-import type { BlockProps } from "./blocks/types";
 import { PAGE } from "./test-open";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 let root: Root | undefined;
 afterEach(() => {
   act(() => root?.unmount());
-});
-
-it("finishes the visible anonymous KPI before starting a deferred block", async () => {
-  const observed = new Map<Element, () => void>();
-  class ViewportObserver {
-    constructor(
-      private readonly callback: (
-        entries: { isIntersecting: boolean }[],
-      ) => void,
-    ) {}
-    observe(element: Element) {
-      observed.set(element, () => {
-        this.callback([{ isIntersecting: true }]);
-      });
-    }
-    disconnect() {}
-  }
-  vi.stubGlobal("IntersectionObserver", ViewportObserver);
-  const client = new QueryClient();
-  const gate = Promise.withResolvers<number>();
-  const requests: string[] = [];
-  client.setQueryData(meQuery.queryKey, {
-    kind: "anonymous",
-    id: "anonymous",
-    name: "Public demo",
-    email: "",
-    may_admin: false,
-    theme: "system",
-  });
-  function Tile({ inputs }: BlockProps) {
-    const id = String(inputs.id);
-    const value = useQuery({
-      queryKey: ["pages", "tile", id],
-      queryFn: () => {
-        requests.push(id);
-        return id === "visible" ? gate.promise : Promise.resolve(22);
-      },
-    });
-    return <p data-cell={id}>{value.data}</p>;
-  }
-  const preview = previewRoot(client, () => (
-    <PageContent
-      page={{
-        ...PAGE,
-        sections: [
-          {
-            blocks: [
-              { kpi_tiles: { id: "visible" } },
-              { kpi_tiles: { id: "below" } },
-            ],
-          },
-        ],
-      }}
-      blocks={{ kpi_tiles: Tile }}
-      filters={pageFilters(
-        [],
-        {},
-        { today: "2026-11-24", weekStarts: "monday" },
-      )}
-      theme="light"
-      prioritizeViewport
-    />
-  ));
-  try {
-    await act(async () => {
-      root = createRoot(
-        document.body.appendChild(document.createElement("div")),
-      );
-      root.render(preview.element);
-      await preview.router.load();
-    });
-    expect(requests).toEqual([]);
-    const activate = [...observed.values()][0];
-    if (!activate) throw new Error("The visible tile was not observed");
-    act(activate);
-    await vi.waitFor(() => {
-      expect(requests).toEqual(["visible"]);
-    });
-    expect(document.querySelector("[data-cell=below]")).toBeNull();
-    await act(async () => {
-      gate.resolve(71);
-      await gate.promise;
-    });
-    await vi.waitFor(() => {
-      expect(requests).toEqual(["visible", "below"]);
-      expect(document.querySelector("[data-cell=visible]")?.textContent).toBe(
-        "71",
-      );
-      expect(document.querySelector("[data-cell=below]")?.textContent).toBe(
-        "22",
-      );
-    });
-  } finally {
-    act(() => root?.unmount());
-    root = undefined;
-    client.clear();
-    vi.unstubAllGlobals();
-  }
 });
 
 it("provides the resolved page definition to blocks outside a page route", async () => {

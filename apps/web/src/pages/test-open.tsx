@@ -16,6 +16,9 @@ import { meQuery } from "../shell/theme";
 import { viewingQuery } from "../shell/viewing";
 import { treeQuery } from "../api/catalog";
 import { pageQuery, shellQuery, type Page, type Shell } from "./data";
+import type { FilterSearch } from "./filters";
+import { pageReadQuery, startSnapshot, type PartSource } from "./page-read";
+import type { PageViewer } from "./viewer";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 beforeEach(() => {
@@ -151,4 +154,33 @@ export async function openAt(
     await router.load();
   });
   return { router, client };
+}
+
+/**
+ * Seeds the open page's read as finished, and returns where a block's parts
+ * sit in it, for a test that seeds a block's data under its read key.
+ */
+export function seedRead(
+  client: QueryClient,
+  {
+    filters = {},
+    parameter = null,
+    path = PAGE.path,
+    viewer = "person:viewer",
+  }: {
+    filters?: FilterSearch;
+    parameter?: string | null;
+    path?: string;
+    /** Who reads: the account `openAt` signs in as, unless a test changes it. */
+    viewer?: PageViewer | null;
+  } = {},
+) {
+  const key = pageReadQuery(path, filters, parameter, viewer).queryKey;
+  const snapshot = { ...startSnapshot(), phase: "done" as const, queries: 0 };
+  client.setQueryData(key, snapshot);
+  return (block: string, name: string): PartSource => ({
+    read: { key, generation: snapshot.generation },
+    block,
+    name,
+  });
 }

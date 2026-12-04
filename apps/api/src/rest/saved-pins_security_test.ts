@@ -725,6 +725,8 @@ it("refuses impersonation, other clients, service accounts and demo visitors", a
       alert_rules: [],
       reference_date: "2026-11-30",
       conditions: [],
+      format: "pdf",
+      filters: [],
     },
   };
   const impersonated: Principal = {

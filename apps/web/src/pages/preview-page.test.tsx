@@ -1,0 +1,166 @@
+import { DEFAULT_NUMBER_BRAND } from "@metrics-book/charts";
+import { QueryClient } from "@tanstack/react-query";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, expect, it, vi } from "vitest";
+import { treeQuery } from "../api/catalog";
+import { metricQuery } from "../catalog/values/queries";
+import { brandQuery, parseBrand } from "../shell/brand";
+import { DEFAULT_LOOK } from "../shell/brand-look.fixture";
+import { pageQuery, type Page } from "./data";
+import { PagePreview } from "./preview-page";
+import { previewRoot } from "./preview-root";
+import { PAGE } from "./test-open";
+
+const served = vi.hoisted(() => ({
+  answer: undefined as ((request: Request) => Promise<Response>) | undefined,
+}));
+vi.mock("../api/client", async (importOriginal) => {
+  type ClientModule = typeof import("../api/client");
+  const original = await importOriginal<ClientModule>();
+  return {
+    ...original,
+    api: original.createApi({
+      baseUrl: "http://api.test",
+      fetch: (request) => {
+        if (served.answer === undefined) throw new Error("no answer set");
+        return served.answer(request);
+      },
+    }),
+  };
+});
+// jsdom draws no fonts; the settled marker is tested in settled.test.ts.
+vi.mock("./settled", () => ({ watchPageSettled: () => () => undefined }));
+
+Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+let root: Root | undefined;
+afterEach(() => {
+  act(() => root?.unmount());
+  document.body.replaceChildren();
+  served.answer = undefined;
+});
+
+const SALES = { dataset: "shop", metric: "net_sales" };
+const DESCRIBED = {
+  format: "#,##0",
+  tags: [],
+  values: { date: "orders.ordered_at" },
+};
+const answer = (value: number) => ({
+  columns: [
+    {
+      name: "value",
+      adhoc: true,
+      fieldName: "value",
+      isMeasure: true,
+      label: "value",
+    },
+  ],
+  result: { fields: ["value"], records: [[value]] },
+  result_id: `result-${String(value)}`,
+  next_cursor: null,
+  has_more: false,
+  total_rows: 1,
+});
+const line = (value: unknown) => `${JSON.stringify(value)}\n`;
+/** The renderer's read keeps the page's separators literal, as its credential checks them. */
+const READ = "/api/v1/pages/sales/overview/read";
+
+it("reads an export's page in one read and runs no block query of its own", async () => {
+  const requests: { method: string; path: string; body: unknown }[] = [];
+  served.answer = async (request) => {
+    const path = new URL(request.url).pathname;
+    requests.push({
+      method: request.method,
+      path,
+      body: request.method === "POST" ? await request.json() : null,
+    });
+    if (path !== READ) throw new Error(`The preview asked for ${path}`);
+    return new Response(
+      // The tile keeps its place in the page's file, 0.1, though the PDF
+      // leaves out the block before it, as the server's plan names it.
+      line({ block: "0.1", part: "tile:0:current", answer: answer(1200) }) +
+        line({
+          block: "0.1",
+          part: "tile:0:comparison",
+          answer: answer(1000),
+        }) +
+        line({ done: true, queries: 1, timings: [] }),
+      { headers: { "content-type": "application/x-ndjson" } },
+    );
+  };
+  const page: Page = {
+    ...PAGE,
+    exports: ["pdf"],
+    reference_date: "2026-11-24",
+    metric_descriptors: {
+      viewer: "person:viewer",
+      items: { "shop.net_sales": { ...DESCRIBED, label: "Net sales" } },
+    },
+    sections: [
+      {
+        blocks: [
+          { prose: { text: "Markdown only.", exports: ["markdown"] } },
+          { kpi_tiles: { metrics: [SALES] } },
+        ],
+      },
+    ],
+  };
+  const client = new QueryClient({
+    defaultOptions: {
+      queries: { retry: false, staleTime: Number.POSITIVE_INFINITY },
+    },
+  });
+  client.setQueryData(pageQuery(PAGE.path, "renderer").queryKey, page);
+  client.setQueryData(
+    brandQuery.queryKey,
+    parseBrand({
+      name: "Acme",
+      paths: {},
+      ...DEFAULT_NUMBER_BRAND,
+      ...DEFAULT_LOOK,
+    }),
+  );
+  client.setQueryData(treeQuery.queryKey, {
+    bridge: null,
+    domains: [],
+    datasets: [],
+    terms: [],
+    truncated: false,
+    catalog: { git_sha: "abc1234", synced_at: "2026-10-30T10:00:00Z" },
+  });
+  // The renderer reads the tile's metric itself; that is metadata, no data.
+  client.setQueryData(
+    [...metricQuery("shop.net_sales").queryKey, "preview:person"],
+    { ...DESCRIBED, name: "shop.net_sales", label: "Net sales" },
+  );
+  const preview = previewRoot(client, () => (
+    <PagePreview
+      client={client}
+      parameters={{
+        path: PAGE.path,
+        theme: "light",
+        filters: { period: "month_to_date" },
+        exportFormat: "pdf",
+      }}
+    />
+  ));
+  await act(async () => {
+    root = createRoot(document.body.appendChild(document.createElement("div")));
+    root.render(preview.element);
+    await preview.router.load();
+  });
+  await vi.waitFor(() => {
+    expect(document.querySelector("[data-kpi-value]")?.textContent).toBe(
+      "1,200",
+    );
+  });
+  // One read with the export's filters, and no block's own query.
+  expect(requests).toEqual([
+    {
+      method: "POST",
+      path: READ,
+      body: { filters: { period: "month_to_date" } },
+    },
+  ]);
+});

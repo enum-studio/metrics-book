@@ -377,6 +377,8 @@ it("counts only visible attachments omitted by the result limit", async () => {
       alert_rules: [],
       reference_date: period.from,
       conditions: [],
+      format: "pdf",
+      filters: [],
     },
   };
   expect(

@@ -91,3 +91,39 @@ it("admits the project font formats for read-only page rendering", () => {
     exportReadPath("GET", "/brand/fonts/acme-regular.svg", "sales", []),
   ).toBe(false);
 });
+
+it("admits the export's own page read and no other", () => {
+  const allowed = (method: string, path: string) =>
+    exportReadPath(method, path, "sales/overview", ["sales"]);
+  expect(allowed("POST", "/api/v1/pages/sales/overview/read")).toBe(true);
+  // Another page, a different method, and a path with a suffix.
+  for (const [method, path] of [
+    ["POST", "/api/v1/pages/finance/overview/read"],
+    ["POST", "/api/v1/pages/sales/read"],
+    ["POST", "/api/v1/pages/sales/overview/other/read"],
+    ["POST", "/api/v1/pages/sales/overview/read/plan"],
+    ["POST", "/api/v1/pages/sales/overview/read/"],
+    ["POST", "/api/v1/pages/sales/overview/reads"],
+    ["POST", "/api/v1/pages/sales/overview/export"],
+    ["GET", "/api/v1/pages/sales/overview/read"],
+    ["PUT", "/api/v1/pages/sales/overview/read"],
+    ["DELETE", "/api/v1/pages/sales/overview/read"],
+    ["HEAD", "/api/v1/pages/sales/overview/read"],
+  ] as const)
+    expect(allowed(method, path)).toBe(false);
+  // Encoded and traversal spellings of the same read: the guard sees the
+  // path decoded once, so an encoded slash stays encoded and matches nothing.
+  for (const path of [
+    "/api/v1/pages/sales%2Foverview/read",
+    "/api/v1/pages/sales%252Foverview/read",
+    "/api/v1/pages/sales/overview%2Fread",
+    "/api/v1/pages/finance/../sales/overview/read",
+    "/api/v1/pages/sales/overview/../overview/read",
+    "/api/v1/pages/sales/./overview/read",
+    "/api/v1/pages/sales//overview/read",
+    "/api/v1/pages/sales\\overview/read",
+    "/api/v1/pages/sales/overview/read\u0000",
+    "/api/v1/pages/SALES/overview/read",
+  ])
+    expect(allowed("POST", path)).toBe(false);
+});

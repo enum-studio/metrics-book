@@ -4,6 +4,7 @@ import {
   relativeChange,
   type NumberBrand,
 } from "@metrics-book/charts";
+import { partNames, trendTabPlanned } from "@metrics-book/charts/page-queries";
 import { useQuery } from "@tanstack/react-query";
 import { ChartLine, Table } from "lucide-react";
 import { useNavigate, useLocation } from "@tanstack/react-router";
@@ -19,6 +20,7 @@ import { Select } from "../../shell/page";
 import { Loading } from "../../shell/states";
 import { readable } from "../../shell/text";
 import type { MetricRef } from "../data";
+import { partSource, useBlockRead, type PartSource } from "../page-read";
 import { trendGrain, type PageFilters } from "../filters";
 import {
   usePageMetricRead,
@@ -44,6 +46,7 @@ export const trendData = (
   props: BlockProps,
   grain = trendGrain(props.inputs.grain, props.filters.range),
   descriptor?: PageMetricRead,
+  source?: PartSource,
 ) =>
   trendQuery(
     metric,
@@ -52,6 +55,7 @@ export const trendData = (
     grain,
     props.inputs.compare !== false,
     descriptor,
+    source,
   );
 
 export function trendNotesQuery(
@@ -153,12 +157,15 @@ export function markersOn(
 
 function TrendLine({
   metric,
+  index,
   props,
   grain,
   annotate,
   view,
 }: {
   metric: MetricRef;
+  /** The metric's place in the block's list, which names its parts in the page read. */
+  index: number;
   props: BlockProps;
   grain: Grain;
   annotate: boolean;
@@ -169,9 +176,21 @@ function TrendLine({
   const scope = usePageViewer(true);
   const viewerFailure = usePageViewerFailure();
   const descriptor = usePageMetricRead(scope, metric);
-  const query = trendData(metric, props, grain, descriptor ?? undefined);
+  const read = useBlockRead();
+  // The page read answers the tab the trend opens on. Another tab reads on
+  // its own once the reader opens it, as a table's next page does.
+  const planned = trendTabPlanned(props.inputs, index);
+  const query = trendData(
+    metric,
+    props,
+    grain,
+    descriptor ?? undefined,
+    planned ? partSource(read ?? undefined, partNames.trend(index)) : undefined,
+  );
   const trend = useQuery(
-    descriptor === null ? { ...query, enabled: false } : query,
+    descriptor === null || (planned && read === null)
+      ? { ...query, enabled: false }
+      : query,
   );
   const viewer = !annotate || scope === "anonymous" ? null : scope;
   const notes = useQuery({
@@ -278,7 +297,8 @@ export default function Trend(props: BlockProps) {
         }),
     });
   };
-  const metric = metrics[chosen] ?? metrics[0];
+  const index = metrics[chosen] === undefined ? 0 : chosen;
+  const metric = metrics[index];
   const { inputs } = props;
   const grain = trendGrain(inputs.grain, props.filters.range);
   if (metric === undefined)
@@ -354,6 +374,7 @@ export default function Trend(props: BlockProps) {
       <TrendLine
         key={`${metric.dataset}.${metric.metric}`}
         metric={metric}
+        index={index}
         props={props}
         grain={grain}
         annotate={trendAnnotations(metric, inputs)}
