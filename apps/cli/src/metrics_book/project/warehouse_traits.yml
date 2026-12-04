@@ -1,14 +1,24 @@
 # Decides reserved secret names for secrets/manifest.py. Changes need security review.
+# sync_reader_role: the warehouse database itself is where syncs read from, so
+# it needs a database role of its own for them.
+# railway_target: the Railway build target can deploy it; Railway services share
+# no volume, so the warehouse must be a database every service reaches.
 postgres:
   gateway: false
+  sync_reader_role: true
+  railway_target: true
   fixed_environment_names: []
   dbt_secret_names: [DBT_ENV_SECRET_WAREHOUSE_PASSWORD]
 snowflake:
   gateway: true
+  sync_reader_role: false
+  railway_target: false
   fixed_environment_names: [SNOWFLAKE_DISABLE_PLATFORM_DETECTION]
   dbt_secret_names: [DBT_ENV_SECRET_SNOWFLAKE_PRIVATE_KEY]
 bigquery:
   gateway: true
+  sync_reader_role: false
+  railway_target: false
   fixed_environment_names: []
   dbt_secret_names:
     - DBT_ENV_SECRET_BIGQUERY_PRIVATE_KEY

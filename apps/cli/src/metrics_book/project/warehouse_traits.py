@@ -10,6 +10,8 @@ from metrics_book.project import ProjectError, parse_yaml
 @dataclass(frozen=True)
 class WarehouseTraits:
     gateway: bool = False
+    sync_reader_role: bool = False
+    railway_target: bool = False
     fixed_environment_names: tuple[str, ...] = ()
     dbt_secret_names: tuple[str, ...] = ()
 
@@ -18,15 +20,23 @@ class WarehouseTraits:
 def warehouse_traits() -> Mapping[str, WarehouseTraits]:
     name = "warehouse_traits.yml"
     traits = parse_yaml(name, (files(__package__) / name).read_text())
-    keys = {"gateway", "fixed_environment_names", "dbt_secret_names"}
+    keys = {
+        "gateway",
+        "sync_reader_role",
+        "railway_target",
+        "fixed_environment_names",
+        "dbt_secret_names",
+    }
     if not isinstance(traits, dict) or not traits:
         raise ProjectError(f"{name}: expected a nonempty mapping")
     for warehouse, entry in traits.items():
         if not isinstance(entry, dict) or set(entry) != keys:
             raise ProjectError(f"{name}: {warehouse}: expected exactly {sorted(keys)}")
-        if not isinstance(entry["gateway"], bool):
-            raise ProjectError(f"{name}: {warehouse}.gateway: expected a bool")
-        for key in keys - {"gateway"}:
+        flags = ("gateway", "sync_reader_role", "railway_target")
+        for flag in flags:
+            if not isinstance(entry[flag], bool):
+                raise ProjectError(f"{name}: {warehouse}.{flag}: expected a bool")
+        for key in keys - set(flags):
             names = entry[key]
             if (
                 not isinstance(names, list)
@@ -38,6 +48,8 @@ def warehouse_traits() -> Mapping[str, WarehouseTraits]:
         {
             warehouse: WarehouseTraits(
                 gateway=entry["gateway"],
+                sync_reader_role=entry["sync_reader_role"],
+                railway_target=entry["railway_target"],
                 fixed_environment_names=tuple(entry["fixed_environment_names"]),
                 dbt_secret_names=tuple(entry["dbt_secret_names"]),
             )
@@ -48,3 +60,14 @@ def warehouse_traits() -> Mapping[str, WarehouseTraits]:
 
 def warehouse_gateway(warehouse_type: str) -> bool:
     return warehouse_traits().get(warehouse_type, WarehouseTraits()).gateway
+
+
+def warehouse_has_sync_reader_role(warehouse_type: str) -> bool:
+    """Whether syncs read from the warehouse database itself, through a role of
+    its own."""
+    return warehouse_traits().get(warehouse_type, WarehouseTraits()).sync_reader_role
+
+
+def warehouse_railway_target(warehouse_type: str) -> bool:
+    """Whether the Railway build target can deploy this warehouse."""
+    return warehouse_traits().get(warehouse_type, WarehouseTraits()).railway_target

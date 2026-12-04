@@ -25,6 +25,7 @@ from metrics_book.output.refusal import Refusal, RefusalError, refuse
 from metrics_book.output.result import filesystem
 from metrics_book.project import Project
 from metrics_book.project.connection_operations import has_connection_actions
+from metrics_book.project.warehouse_traits import warehouse_has_sync_reader_role
 from metrics_book.secrets.errors import SecretsError
 from metrics_book.secrets.keys import (
     age_keygen,
@@ -145,7 +146,7 @@ DELIVERY_ROLE_URLS = (
 def delivery_logins(project: Project) -> tuple[RoleUrl, ...]:
     if project.syncs:
         return DELIVERY_ROLE_URLS[
-            : 3 if project.stack.warehouse.type == "postgres" else 2
+            : 3 if warehouse_has_sync_reader_role(project.stack.warehouse.type) else 2
         ]
     if has_connection_actions(project.root) or any(
         project.stack.notifications.get(channel) is True

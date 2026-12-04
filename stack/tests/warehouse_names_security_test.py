@@ -29,6 +29,26 @@ ALLOWLIST = (
     # dbt_project.yml must set; vars cannot call dbt's type macros.
     "apps/cli/src/metrics_book/assets/project/transform_dbt_project.yml",
 )
+# Narrow exceptions for comparisons against "duckdb" or "postgres", each pinned
+# to the exact text of the one line it may match, so a new switch in the same
+# file is still caught. Each is a real rule 11 gap reported for follow-up.
+TYPE_COMPARISON_ALLOWLIST = {
+    # The dbt profile writer's own --warehouse choice picks which profile to write.
+    "apps/cli/src/metrics_book/dbt_profile.py": 'if arguments.warehouse == "duckdb":',
+    # A dbt pre-hook macro that runs only where dbt's adapter is DuckDB.
+    "apps/cli/src/metrics_book/assets/project/profiling.sql": (
+        '{%- if target.type == "duckdb"'
+    ),
+    # The agent eval harness ships only a DuckDB fixture.
+    "apps/cli/src/metrics_book/agent_evals/grading.py": (
+        'if stack.warehouse.type != "duckdb":'
+    ),
+}
+TYPE_COMPARISON = re.compile(
+    rb"""(?:type|warehouse|kind)\w*\s*(?:==|!=|\bnot\s+in\b|\bin\b)\s*[(\[{]?\s*["'](?:duckdb|postgres)["']"""
+    rb"""|["'](?:duckdb|postgres)["']\s*(?:==|!=)""",
+    re.IGNORECASE,
+)
 # A generated copy of warehouses/publish_materialization.json, kept equal by
 # sync_assets.py --check and the test below, read generically by the CLI. It is exempt
 # only while its bytes equal that source. The second check is
@@ -143,9 +163,21 @@ def warehouse_name_hits(root: Path) -> list[str]:
                 )
             ):
                 continue
-            if re.search(rb"bigquery|snowflake", path.read_bytes(), re.IGNORECASE):
+            content = path.read_bytes()
+            if re.search(rb"bigquery|snowflake", content, re.IGNORECASE) or any(
+                line_of(content, match.start())
+                != TYPE_COMPARISON_ALLOWLIST.get(relative)
+                for match in TYPE_COMPARISON.finditer(content)
+            ):
                 hits.append(relative)
     return hits
+
+
+def line_of(content: bytes, offset: int) -> str:
+    """The stripped text of the line holding offset."""
+    start = content.rfind(b"\n", 0, offset) + 1
+    end = content.find(b"\n", offset)
+    return content[start : None if end < 0 else end].decode(errors="replace").strip()
 
 
 def test_warehouse_names_stay_inside_the_boundary() -> None:
@@ -223,3 +255,39 @@ def test_generated_copy_is_exempt_only_while_equal_to_its_source(
         sibling.relative_to(tmp_path).as_posix(),
         COPY,
     ]
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        'if warehouse.type == "postgres":',
+        "if project.stack.warehouse.type != 'duckdb':",
+        'if kind in ("duckdb", "x"):',
+        'if "postgres" == name:',
+    ],
+)
+def test_guard_finds_type_comparisons(tmp_path: Path, payload: str) -> None:
+    for area in ("stack/runner/src", "apps/api/src", "apps/web/src", "apps/cli/src"):
+        (tmp_path / area).mkdir(parents=True)
+    leak = tmp_path / "apps/cli/src/leak.py"
+    leak.write_text(payload)
+    assert warehouse_name_hits(tmp_path) == ["apps/cli/src/leak.py"]
+
+
+def test_an_exempt_file_is_exempt_only_on_its_pinned_line(tmp_path: Path) -> None:
+    for area in ("stack/runner/src", "apps/api/src", "apps/web/src", "apps/cli/src"):
+        (tmp_path / area).mkdir(parents=True)
+    relative = "apps/cli/src/metrics_book/agent_evals/grading.py"
+    line = TYPE_COMPARISON_ALLOWLIST[relative]
+    path = tmp_path / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"    {line}\n        pass\n")
+    assert warehouse_name_hits(tmp_path) == []
+    path.write_text(f"    {line}\n    if warehouse.type == 'postgres':\n")
+    assert warehouse_name_hits(tmp_path) == [relative]
+
+
+@pytest.mark.parametrize("relative", sorted(TYPE_COMPARISON_ALLOWLIST))
+def test_each_pinned_exemption_still_names_a_line_of_its_file(relative: str) -> None:
+    lines = (ROOT / relative).read_text().splitlines()
+    assert TYPE_COMPARISON_ALLOWLIST[relative] in (line.strip() for line in lines)
