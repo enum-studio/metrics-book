@@ -57,6 +57,8 @@ from e2e_support import (
     remove_prebuilt,
     selected_groups,
     shared_chain,
+    splits_cases,
+    stack_group,
     sweep_finished_runs,
     write_timing,
 )
@@ -220,25 +222,37 @@ def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
         "sync_stack",
     ):
         if fixture in metafunc.fixturenames:
-            choices = warehouses(metafunc.module.__name__, metafunc.function.__name__)
-            metafunc.parametrize(
-                fixture,
-                [
+            module, test = metafunc.module.__name__, metafunc.function.__name__
+            choices = warehouses(module, test)
+            params: list[Any] = list(choices)
+            if fixture in {"phase_7", "sync_stack"}:
+                params = [
                     pytest.param(
                         (
-                            operations_group(metafunc.function.__name__, warehouse)
+                            operations_group(test, warehouse)
                             if fixture == "phase_7"
-                            else reverse_etl_sync_group(
-                                metafunc.function.__name__, warehouse
-                            ),
+                            else reverse_etl_sync_group(test, warehouse),
                             warehouse,
                         ),
                         id=warehouse,
                     )
                     for warehouse in choices
                 ]
-                if fixture in {"phase_7", "sync_stack"}
-                else choices,
+            elif fixture == "stack" and any(
+                splits_cases(module, warehouse) for warehouse in choices
+            ):
+                # A module-scoped stack is shared by every case with the same
+                # parameter, so where cases leave the group the group is in it.
+                params = [
+                    pytest.param(
+                        (stack_group(module, warehouse, test), warehouse),
+                        id=warehouse,
+                    )
+                    for warehouse in choices
+                ]
+            metafunc.parametrize(
+                fixture,
+                params,
                 indirect=fixture != "warehouse",
                 scope="module",
             )

@@ -32,7 +32,14 @@ from docker_test_support import (
     remove_image_tags,
     run_directory,
 )
-from e2e_selection import MAIN_GROUPS, OPERATIONS_GROUPS, chain_scale, warehouses
+from e2e_selection import (
+    CASE_GROUPS,
+    MAIN_GROUPS,
+    OPERATIONS_GROUPS,
+    chain_scale,
+    split_case_group,
+    warehouses,
+)
 from testkit.names import checkout_id, label
 from testkit.projects import IDENTITY
 from testkit.records import install_customer_notes
@@ -720,7 +727,9 @@ def set_container_names(
     compose_file.write_text(yaml.safe_dump(compose, sort_keys=False))
 
 
-def check_clean_copy(root: Path, *flags: str, base: str | None = None) -> Any:
+def check_clean_copy(
+    root: Path, *flags: str, base: str | None = None, head: str | None = None
+) -> Any:
     """mb check on a clone of root's last commit with the compose.yml mb writes.
 
     A running stack's compose.yml names its containers after the test group,
@@ -729,11 +738,16 @@ def check_clean_copy(root: Path, *flags: str, base: str | None = None) -> Any:
     A project's plain mb check checks what changed since main, so with base
     the clone's main is base and the changes since it sit on a branch, as in
     a pull request; without base, only flags such as --all check anything.
+    With head, root is not committed and the clone checks that commit, so the
+    check can run while root moves on.
     """
-    commit_project(root)
+    if head is None:
+        commit_project(root)
     with tempfile.TemporaryDirectory(dir=CORE_ROOT / ".metrics_book/state/e2e") as path:
         clean = Path(path) / "project"
         run(["git", "clone", "--quiet", "--local", str(root), str(clean)])
+        if head is not None:
+            run(["git", "reset", "--quiet", "--hard", head], cwd=clean)
         if base is not None:
             run(["git", "switch", "--quiet", "--create", "change"], cwd=clean)
             run(["git", "branch", "--force", "main", base], cwd=clean)
@@ -1746,6 +1760,8 @@ GROUPS = {
         for name in OPERATIONS_GROUPS
     },
 }
+# A case group builds what the group its cases left builds.
+GROUPS.update({name: GROUPS[origin] for name, (origin, _) in CASE_GROUPS.items()})
 # The fixture through which each group module's tests reach their stack.
 FIXTURES = {
     "test_end_to_end": "stack",
@@ -1790,13 +1806,32 @@ def module_name(item: pytest.Item) -> str:
     return item.module.__name__ if isinstance(item, pytest.Function) else ""
 
 
-def stack_group(module: str, warehouse: str) -> str:
+def module_group(module: str, warehouse: str) -> str | None:
+    """The group of a module's stack on a warehouse, before any case leaves it."""
     return next(
-        name
-        for name, group in GROUPS.items()
-        if module in group.modules
-        and (group.only_warehouses is None or warehouse in group.only_warehouses)
+        (
+            name
+            for name, group in GROUPS.items()
+            if name not in CASE_GROUPS
+            and module in group.modules
+            and (group.only_warehouses is None or warehouse in group.only_warehouses)
+        ),
+        None,
     )
+
+
+def stack_group(module: str, warehouse: str, test: str | None = None) -> str:
+    """The group of a module's stack on a warehouse, or of one of its cases."""
+    group = module_group(module, warehouse)
+    if group is None:
+        raise ValueError(f"no group runs {module} on {warehouse}")
+    return group if test is None else split_case_group(group, test)
+
+
+def splits_cases(module: str, warehouse: str) -> bool:
+    """Whether some case of the module leaves its group on this warehouse."""
+    group = module_group(module, warehouse)
+    return any(origin == group for origin, _ in CASE_GROUPS.values())
 
 
 def group_key(item: pytest.Item) -> tuple[str, str] | None:
@@ -1908,7 +1943,7 @@ def selected_groups(config: pytest.Config) -> list[tuple[str, str]]:
         if name in OPERATIONS_GROUPS
         or name == "bootstrap_failure"
         or any(
-            stack_group(module, warehouse) == name
+            stack_group(module, warehouse) == CASE_GROUPS.get(name, (name,))[0]
             for module in group.modules
             if warehouse in warehouses(module)
             and any(here.is_relative_to(path) or path.stem == module for path in paths)

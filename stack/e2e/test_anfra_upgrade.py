@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 from anfra_upgrade_support import (
+    PINNED_ANSWERS,
     answer_digest,
     capture_snapshot,
     compare_grouped,
@@ -145,8 +146,16 @@ def snapshot(stack: E2eStack, endpoint: str, path: Path) -> dict[str, Any]:
     return capture_snapshot(stack, path, endpoint, QUERIES, queries)
 
 
+# Each bucket is captured on a stack of its own group, so each group fits the
+# check deadline (e2e_selection.CASE_GROUPS). Both groups build the same project
+# copy and publish it with the same chain, and each compares its captures with
+# the same pins in anfra_answers.json.
+BUCKETS = {"anfra_upgrade": "numbers", "anfra_upgrade_grouped": "grouped"}
+
+
 @pytest.fixture(scope="module")
 def upgrade(request: pytest.FixtureRequest, stack: E2eStack) -> dict[str, Any]:
+    bucket = BUCKETS[stack.group]
     chain = shared_chain(request, stack)
     assert (chain.status, chain.error) == ("passed", None)
     assert stack.served_run() == chain.id
@@ -159,14 +168,13 @@ def upgrade(request: pytest.FixtureRequest, stack: E2eStack) -> dict[str, Any]:
         / os.environ["MB_E2E_RUN_ID"]
         / stack.warehouse
     )
-    write_snapshot(state / "publication.json", {"served_run": chain.id})
+    write_snapshot(state / f"publication_{bucket}.json", {"served_run": chain.id})
 
     def capture(version: str, endpoint: str) -> dict[str, Any]:
-        directory = state / version
-        return {
-            "numbers": snapshot(stack, endpoint, directory / "numbers.json"),
-            "grouped": grouped_snapshot(stack, endpoint, directory / "grouped.json"),
-        }
+        path = state / version / f"{bucket}.json"
+        if bucket == "numbers":
+            return {bucket: snapshot(stack, endpoint, path)}
+        return {bucket: grouped_snapshot(stack, endpoint, path)}
 
     full = os.environ.get("MB_E2E_UPGRADES") == "full" or full_test(ANFRA_INPUTS)
     results: dict[str, Any] = {}
@@ -182,9 +190,7 @@ def upgrade(request: pytest.FixtureRequest, stack: E2eStack) -> dict[str, Any]:
     else:
         results["after"] = capture("after", "anfra")
     assert stack.served_run() == chain.id
-    write_snapshot(
-        CORE_ROOT / ".metrics_book/state/anfra-pinned-answers.json", results["after"]
-    )
+    write_snapshot(PINNED_ANSWERS / f"{bucket}.json", results["after"][bucket])
     results["version"] = stack.anfra("version", {})
     return results
 
@@ -229,6 +235,8 @@ def test_template_numbers_and_dates_survive_upgrade(
 def test_grouped_answers_match_approved_upgrade(
     stack: E2eStack, upgrade: dict[str, Any]
 ) -> None:
+    engine = upgrade["version"]
+    assert engine["answer"]["version"] == "0.24.0", engine
     assert (
         answer_digest(upgrade["after"]["grouped"])
         == json.loads((CORE_ROOT / "stack/e2e/anfra_answers.json").read_text())[
@@ -242,8 +250,19 @@ def test_grouped_answers_match_approved_upgrade(
     )
 
 
-@pytest.mark.parametrize("bucket", ["numbers", "grouped"])
-def test_changed_pinned_answer_is_refused(
+def test_changed_pinned_number_is_refused(
+    stack: E2eStack, upgrade: dict[str, Any]
+) -> None:
+    refuses_a_changed_answer(stack, upgrade, "numbers")
+
+
+def test_changed_pinned_grouped_answer_is_refused(
+    stack: E2eStack, upgrade: dict[str, Any]
+) -> None:
+    refuses_a_changed_answer(stack, upgrade, "grouped")
+
+
+def refuses_a_changed_answer(
     stack: E2eStack, upgrade: dict[str, Any], bucket: str
 ) -> None:
     answers = deepcopy(upgrade["after"][bucket])
