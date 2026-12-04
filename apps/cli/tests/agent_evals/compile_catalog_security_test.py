@@ -148,7 +148,7 @@ def test_compile_routes_see_shapes_and_no_rows(eval_image: str) -> None:
     contracts = {
         path.stem
         for path in (CORE / "templates/ecommerce/transform/models").glob(
-            "*/staging/*.sql"
+            "base_packages/*/staging/*.sql"
         )
     }
     assert "stg_conversion_rates_base__rates" in contracts
