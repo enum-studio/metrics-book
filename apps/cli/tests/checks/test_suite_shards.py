@@ -9,7 +9,11 @@ from pathlib import Path, PurePosixPath
 import pytest
 
 from metrics_book.checks import registry
-from metrics_book.checks.builtin import SUITE_SHARDS
+from metrics_book.checks.builtin import (
+    AGENT_EVAL_SHARDS,
+    STACK_TEST_SHARDS,
+    SUITE_SHARDS,
+)
 from metrics_book.checks.registry import Invocation, checks_for, invocations
 from metrics_book.checks.shards import Shard, base_name
 
@@ -172,6 +176,55 @@ def test_every_test_file_runs_in_exactly_one_planned_shard(
     files = _tracked(package)
     runs = {
         file: [each.name for each in planned if _runs(package, each, file)]
+        for file in files
+    }
+    assert not [file for file, names in runs.items() if len(names) != 1], {
+        file: names for file, names in runs.items() if len(names) != 1
+    }
+
+
+def _tracked_python(folder: Path) -> list[str]:
+    """The Python test files tracked directly in folder, relative to it."""
+    listed = subprocess.run(
+        ["git", "ls-files", "-z", "--", folder.as_posix()],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.split("\0")
+    return sorted(
+        Path(each).relative_to(folder).as_posix()
+        for each in listed
+        if each and PYTHON_TEST.fullmatch(Path(each).name)
+    )
+
+
+CHECK_PARTS = {
+    "stack_tests": (Path("stack/tests"), STACK_TEST_SHARDS),
+    "pytest_agent_evals": (Path("apps/cli/tests/agent_evals"), AGENT_EVAL_SHARDS),
+}
+
+
+@pytest.mark.parametrize("name", sorted(CHECK_PARTS))
+def test_every_file_of_a_split_check_runs_in_exactly_one_part(
+    name: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(ROOT)
+    root, parts = CHECK_PARTS[name]
+    [check] = [each for each in registry._checks if each.name == name]
+    planned = invocations(check, [root])
+    assert {each.name for each in planned} == {f"{name}: {part.name}" for part in parts}
+    stale = [
+        path
+        for part in parts
+        for path in part.paths
+        if "*" not in path and not (ROOT / root / path).exists()
+    ]
+    assert not stale, f"remove these from the parts of {name}: {stale}"
+    files = _tracked_python(root)
+    assert files
+    runs = {
+        file: [each.name for each in planned if _runs(root, each, file)]
         for file in files
     }
     assert not [file for file, names in runs.items() if len(names) != 1], {

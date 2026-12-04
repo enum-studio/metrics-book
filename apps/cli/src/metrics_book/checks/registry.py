@@ -112,6 +112,10 @@ class Check:
     )
     """Containers one run of the suite starts, however many workers it has."""
     package_shards: Mapping[Path, tuple[Shard, ...]] = field(default_factory=dict)
+    shard_root: Path | None = None
+    shards: tuple[Shard, ...] = ()
+    """For a check that is not per package: its whole run as one check per part,
+    each part's paths relative to `shard_root`, the folder its argv names last."""
 
     @property
     def switches(self) -> frozenset[str]:
@@ -493,21 +497,31 @@ def invocations(
                     only_tests=only_tests,
                 )
             ]
+    whole = Invocation(
+        check.name,
+        check.area,
+        argv,
+        check.postprocess,
+        check.resources,
+        weight=check.weight,
+        services=check.services,
+        needs_docker=check.needs_docker,
+        soft_after=check.after,
+        container_cpus=stacks_cpus(check.stacks),
+    )
+    root = check.shard_root
+    parts = () if only_tests or root is None else present(root, check.shards)
+    if root is None or not parts:
+        return [suite_invocation(whole)]
     return [
         suite_invocation(
-            Invocation(
-                check.name,
-                check.area,
-                argv,
-                check.postprocess,
-                check.resources,
-                weight=check.weight,
-                services=check.services,
-                needs_docker=check.needs_docker,
-                soft_after=check.after,
-                container_cpus=stacks_cpus(check.stacks),
+            replace(
+                whole,
+                name=f"{check.name}: {part.name}",
+                argv=shard_argv(argv, root, part, parts),
             )
         )
+        for part in parts
     ]
 
 

@@ -300,7 +300,7 @@ def _test_runs(
             ),
             tests=tuple(Path(each) for test in tests for each in ids(test)),
         )
-        for invocation in invocations(check, tests)
+        for invocation in invocations(check, tests, only_tests=True)
         if tests
     ]
 

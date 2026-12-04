@@ -230,6 +230,8 @@ To run the shard of the area you touched, quote its name:
 `--only "pytest apps/cli"`, runs all of that suite's shards.
 `area_tests_not_run` names the shards. A new test folder goes in one shard's
 list; the shard test fails until it does.
+`stack_tests` and `pytest_agent_evals` split the same way into parts, listed by
+`STACK_TEST_SHARDS` and `AGENT_EVAL_SHARDS`.
 
 | Folder you changed | Shard |
 |---|---|
@@ -238,6 +240,8 @@ list; the shard test fails until it does.
 | `apps/cli/tests/dev`, `host_metrics`, `ops`, `release`, `remote`, `upgrade`, `verify` | `pytest apps/cli: dev` |
 | `apps/cli/tests/templates`, `init` | `pytest apps/cli: templates` |
 | any other `apps/cli` folder | `pytest apps/cli: project` |
+| `stack/tests` | `stack_tests: images`, `gateways`, `other` |
+| `apps/cli/tests/agent_evals` | `pytest_agent_evals: tasks`, `sql`, `other` |
 | `stack/runner` serving, served generation and published export tests | `pytest stack/runner: serving` |
 | other `stack/runner` warehouses, catalog | `pytest stack/runner: warehouses`, `catalog` |
 | backup, restore and rollback jobs | `pytest stack/runner: recovery` |

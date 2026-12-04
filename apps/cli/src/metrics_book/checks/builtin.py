@@ -404,6 +404,70 @@ API_WARNINGS = "api-warnings"
 # The web stack project builds apps/web/dist and serves the seed from it, so its
 # shards take turns; it runs one file at a time, so each needs one worker.
 WEB_DIST = "web-dist"
+# stack_tests and pytest_agent_evals are single checks that outgrew one deadline
+# at the 4 December 2026 release gate (1,833 and 1,841 seconds). Each runs as
+# parts named `<check>: <part>`, with the paths of the same Shard type, relative
+# to the folder the check runs. A file's tests keep their xdist groups in one
+# part, and the part that is the rest runs every file no other part names.
+STACK_TESTS = Path("stack/tests")
+STACK_TEST_SHARDS = (
+    # The API image's file cases and the Cerbos restart proof, the two longest.
+    Shard("images", ("api_image_files_security_test.py", "cerbos_restart_test.py")),
+    # The cloud images and the warehouse gateway and relay stacks.
+    Shard(
+        "gateways",
+        (
+            "test_railway_cloud_images.py",
+            "warehouse_gateway_*_test.py",
+            "warehouse_relay_security_test.py",
+        ),
+    ),
+    # The static compose, pin and render checks, and the jobs image packages.
+    Shard(
+        "other",
+        (
+            "age_key_mount_security_test.py",
+            "anfra_render_security_test.py",
+            "compose_security_test.py",
+            "dockerfile_syntax_pin_security_test.py",
+            "image_pins_security_test.py",
+            "image_tools_pin_security_test.py",
+            "jobs_packages_security_test.py",
+            "named_build_contexts_security_test.py",
+            "step_identity_security_test.py",
+            "sync_networks_security_test.py",
+            "test_anfra_render_support.py",
+            "test_warehouse_gateway_support.py",
+            "warehouse_names_security_test.py",
+            "worker_startup_security_test.py",
+        ),
+        rest=True,
+    ),
+)
+AGENT_EVAL_SHARDS = (
+    # The task graders' verdicts and capture routes: the longest file.
+    Shard("tasks", ("test_tasks.py",)),
+    # The captured SQL graders.
+    Shard("sql", ("captured_sql_security_test.py",)),
+    # The agent evals' own security tests, the verdicts, and the rest.
+    Shard(
+        "other",
+        (
+            "agent_evals_security_test.py",
+            "compile_catalog_security_test.py",
+            "offline_packages_security_test.py",
+            "test_eval_cache_project.py",
+            "test_eval_failures.py",
+            "test_grading.py",
+            "test_onboarding_grader.py",
+            "test_process_cleanup.py",
+            "test_proxy_mutants.py",
+            "usage_security_test.py",
+            "verdict_security_test.py",
+        ),
+        rest=True,
+    ),
+)
 SUITE_SHARDS: dict[Path, tuple[Shard, ...]] = {
     Path("apps/cli"): (
         # mb check itself: planning, light selection, scheduling and e2e proofs.
@@ -671,6 +735,8 @@ for name, area, command, applies_to in CHECKS:
             else {},
             package_run_containers=VITEST_RUN_CONTAINERS if name == "vitest" else {},
             package_shards=SUITE_SHARDS if name in {"pytest", "vitest"} else {},
+            shard_root=STACK_TESTS if name == "stack_tests" else None,
+            shards=STACK_TEST_SHARDS if name == "stack_tests" else (),
         )
     )
 
@@ -682,6 +748,8 @@ register(
         is_agent_evals_input,
         services=frozenset({API_TEST_STACK}),
         stacks=(API_TEST_COMPOSE,),
+        shard_root=AGENT_EVALS,
+        shards=AGENT_EVAL_SHARDS,
     )
 )
 
