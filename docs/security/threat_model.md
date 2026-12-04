@@ -1842,54 +1842,54 @@ Crossing: authorization questions, the api's reads and writes.
   contribute only to lineage's documented `hidden_count`. A failed decision
   refuses the whole request with 503.
 - `GET /api/v1/reports/{path}/preview?theme=light|dark` charges the principal's
-  query quota before reading. Verified input, cross-site and other early refusals
-  pay that quota before their audit write too. The first overflow in a database
-  window writes `rate_limited` (429); later overflows return 429 without a row.
-  The counter identifies that first overflow atomically, including concurrent calls.
-  It checks report `view` and dataset `query` for every declared dataset using
-  the caller's full principal before any preview lookup, outside a transaction.
-  Any dataset refusal returns `preview_not_found`. It serves only the first
-  audience role the caller currently holds, even for an admin, and writes
-  `role:<name>` in audit `reason`.
-  The row's run must name the api's current git SHA. A missing role, report,
-  row or matching SHA returns the same `preview_not_found` 404. A PNG signature
-  or SHA-256 mismatch also returns that refusal and logs only report, role and
-  theme. A separate two-connection pool with statement, client and connection
-  deadlines reads PNGs without queuing behind credential checks or rate counts.
-  Each process budgets 64 MiB for retained PNGs, an eighth of its 512 MiB memory
-  limit. Before a read it reserves the column's 5 MiB limit, then shrinks to the
-  actual PNG size; refusals retain nothing. Reservations last until response
-  finish, socket close or request abort. Excess reservations return 503 with
-  `Retry-After`. PNGs stream in 64 KiB chunks without a full response
-  copy. Each admitted response has a ten-second deadline that destroys only its
-  own socket. A cancelled request retains its reservation until pending database
-  work settles, so its PNG cannot overlap a newly admitted response. No
-  server-wide socket timeout affects MCP streams.
-  Responses carry `X-Request-Id`, `image/png`, `private, no-store` and `nosniff`.
-  Person requests refuse a sent `Sec-Fetch-Site` other than `same-origin` or
-  `none`, or a foreign `Origin`, through the shared `sameOrigin` middleware. GET and HEAD write `audit_event`, including credential and input
-  refusals; other methods write no preview view event. Unknown paths are kept
-  only as digests. A removed person's refusal keeps their real id and browser
-  channel. Unverified refusals use `unverified-preview`, including junk credentials, with
-  at most 60 rows per trusted address (IPv6 /64) and 300 across all addresses
-  per rolling minute. Over either limit no row is written and the existing
-  response is preserved, including an API-key failure limit's 429. Only a
-  verified principal or refusal identity is exempt from those anonymous limits;
-  verified refusals pay the principal quota. Failed counts or audit
-  writes refuse the answer with 503.
-  A preview is rendered for one role; the API's Cerbos `query` check on every
-  declared dataset is the authorization guarantee when serving it. `mb check`
-  is a second layer that refuses principal-dependent resourcePolicy and rolePolicy
+  query quota before reading. Verified input, cross-site and other early
+  refusals pay that quota before their audit write too. The first overflow in a
+  database window writes `rate_limited` (429); later overflows return 429
+  without a row. The counter identifies that first overflow atomically,
+  including concurrent calls. It checks report `view` and dataset `query` for
+  every declared dataset using the caller's full principal before any preview
+  lookup, outside a transaction. Any dataset refusal returns
+  `preview_not_found`. It serves only the first audience role the caller
+  currently holds, even for an admin, and writes `role:<name>` in audit
+  `reason`. The row's run must name the api's current git SHA. A missing role,
+  report, row or matching SHA returns the same `preview_not_found` 404. A PNG
+  signature or SHA-256 mismatch also returns that refusal and logs only report,
+  role and theme. A separate two-connection pool with statement, client and
+  connection deadlines reads PNGs without queuing behind credential checks or
+  rate counts. Each process budgets 64 MiB for retained PNGs, an eighth of its
+  512 MiB memory limit. Before a read it reserves the column's 5 MiB limit, then
+  shrinks to the actual PNG size; refusals retain nothing. Reservations last
+  until response finish, socket close or request abort. Excess reservations
+  return 503 with `Retry-After`. PNGs stream in 64 KiB chunks without a full
+  response copy. Each admitted response has a ten-second deadline that destroys
+  only its own socket. A cancelled request retains its reservation until pending
+  database work settles, so its PNG cannot overlap a newly admitted response. No
+  server-wide socket timeout affects MCP streams. Responses carry
+  `X-Request-Id`, `image/png`, `private, no-store` and `nosniff`. Person
+  requests refuse a sent `Sec-Fetch-Site` other than `same-origin` or `none`, or
+  a foreign `Origin`, through the shared `sameOrigin` middleware. GET and HEAD
+  write `audit_event`, including credential and input refusals; other methods
+  write no preview view event. Unknown paths are kept only as digests. A removed
+  person's refusal keeps their real id and browser channel. Unverified refusals
+  use `unverified-preview`, including junk credentials, with at most 60 rows per
+  trusted address (IPv6 /64) and 300 across all addresses per rolling minute.
+  Over either limit no row is written and the existing response is preserved,
+  including an API-key failure limit's 429. Only a verified principal or refusal
+  identity is exempt from those anonymous limits; verified refusals pay the
+  principal quota. Failed counts or audit writes refuse the answer with 503. A
+  preview is rendered for one role; the API's Cerbos `query` check on every
+  declared dataset is the authorization guarantee when serving it. `mb check` is
+  a second layer that refuses principal-dependent resourcePolicy and rolePolicy
   dataset conditions, including wildcard rules and imported roles and variables,
   deny rules, role conditions it cannot classify as monotonic, and dataset
   principalPolicy rules, unless `reports.previews` is false in stack.yml.
   Positive role membership and existential predicates are compatible with
   previews, including the shipped dynamic `domain_reader`. Adding a role cannot
-  remove an allow from these conditions.
-  Git-based policy changes invalidate old renders through the SHA check. A passed render
-  batch removes previews for reports and roles that are gone. The endpoint
-  never renders or queries warehouse data; the rendering job's queries must use the
-  query service and its audit path.
+  remove an allow from these conditions. Git-based policy changes invalidate old
+  renders through the SHA check. A passed render batch removes previews for
+  reports and roles that are gone. The endpoint never renders or queries
+  warehouse data; the rendering job's queries must use the query service and its
+  audit path.
 - Report definitions return JSON `{path, html}`, never executable HTML at
   the api origin. Only snapshot paths enter the file map under `semantic/apps`;
   a request never constructs a filename. Traversal and backslashes are refused.
