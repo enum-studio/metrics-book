@@ -23,6 +23,9 @@ vi.stubGlobal("matchMedia", () => ({
   addEventListener: () => undefined,
 }));
 const BASE = "http://localhost:3000";
+// The shell's account link: the person's address, opening their settings.
+const account = (email: string) =>
+  `a[href="/settings"][title="Settings for ${email}"]`;
 let server: Awaited<ReturnType<typeof startTestApi>>;
 let origin: string;
 let cookie: string;
@@ -94,6 +97,22 @@ async function open(
     context: { queryClient },
     history: createMemoryHistory({ initialEntries: ["/settings/connections"] }),
   });
+  const me = await read(api.GET("/api/v1/me", { baseUrl: origin }));
+  // The shell asks the API for /me itself, and the account link renders from
+  // that answer. Wait for the answer rather than a time budget: on a busy test
+  // machine it came later than vi.waitFor's 1 s default. A demo visitor's /me
+  // is already cached, so the shell asks nothing.
+  let answered: () => void = () => undefined;
+  const shellAnswer = new Promise<void>((resolve) => {
+    answered = resolve;
+  });
+  const watch = {
+    onResponse({ request }: { request: Request }) {
+      if (new URL(request.url).pathname === "/api/v1/me") answered();
+    },
+  };
+  if (demo === undefined) api.use(watch);
+  else answered();
   await act(async () => {
     root = createRoot(document.body.appendChild(document.createElement("div")));
     root.render(
@@ -103,20 +122,22 @@ async function open(
     );
     await router.load();
   });
-  const me = await read(api.GET("/api/v1/me", { baseUrl: origin }));
+  try {
+    await shellAnswer;
+  } finally {
+    api.eject(watch);
+  }
   await vi.waitFor(() => {
     expect(
       document.querySelector(
-        demo === undefined
-          ? `a[href="/settings/connections"][title="${me.email}"]`
-          : '[aria-label^="Switch to"]',
+        demo === undefined ? account(me.email) : '[aria-label^="Switch to"]',
       ),
     ).not.toBeNull();
   });
   return me;
 }
 
-it("uses the API's admin decision and links the person's address to their connections", async () => {
+it("uses the API's admin decision and links the person's address to their settings", async () => {
   for (const [roles, allowed] of [
     [[], false],
     [["admin"], true],
@@ -126,9 +147,7 @@ it("uses the API's admin decision and links the person's address to their connec
       allowed,
     );
     expect(
-      document.querySelector(
-        `a[href="/settings/connections"][title="${me.email}"]`,
-      )?.textContent,
+      document.querySelector(`${account(me.email)} span.truncate`)?.textContent,
     ).toBe(me.email);
     act(() => root?.unmount());
     root = undefined;
@@ -219,10 +238,8 @@ it("names the browser tab after the page's heading and the brand", async () => {
 
 it("truncates a long address and preserves its full title", async () => {
   const me = await open(["viewer"]);
-  const address = document.querySelector(
-    `a[href="/settings/connections"][title="${me.email}"]`,
-  );
-  expect(address?.getAttribute("title")).toBe(me.email);
+  const address = document.querySelector(account(me.email));
+  expect(address?.getAttribute("title")).toBe(`Settings for ${me.email}`);
   expect(address?.classList.contains("min-w-0")).toBe(true);
   expect(address?.querySelector("span.truncate")?.textContent).toBe(me.email);
 });

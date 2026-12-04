@@ -98,13 +98,15 @@ it.each([
       await mkdir(path, { recursive: true });
       await shell.screenshot({ path: `${path}/${theme}-${os}.png` });
       release();
-      // On a phone the address is in the drawer.
+      // On a phone the address is in the drawer, on the link to settings.
       await shell.getByRole("button", { name: "Open the navigation" }).click();
-      const address = shell.locator('dialog a[href="/settings/connections"]');
+      const link = shell.locator('dialog a[href="/settings"]');
+      const address = link.locator("span.truncate").first();
       await address.waitFor();
-      expect((await address.textContent())?.length).toBeGreaterThanOrEqual(60);
-      expect(await address.getAttribute("title")).toBe(
-        await address.textContent(),
+      const shownAddress = await address.textContent();
+      expect(shownAddress?.length).toBeGreaterThanOrEqual(60);
+      expect(await link.getAttribute("title")).toBe(
+        `Settings for ${String(shownAddress)}`,
       );
       expect(
         await shell.evaluate(
@@ -112,9 +114,9 @@ it.each([
         ),
       ).toBe(true);
       expect(
-        await address
-          .locator("span.truncate")
-          .evaluate((element) => getComputedStyle(element).textOverflow),
+        await address.evaluate(
+          (element) => getComputedStyle(element).textOverflow,
+        ),
       ).toBe("ellipsis");
     } finally {
       release();

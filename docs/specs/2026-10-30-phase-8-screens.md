@@ -63,7 +63,7 @@ doing. A company puts its own name, logo and colours on all of it with
   (for admins). Below them the navigation of the section the reader is in and
   of no other: the catalog tree in the catalog, the folders in Reports, the
   admin pages in Admin. At the bottom the person's address (which opens their
-  connections) and the theme toggle. The column can be dragged wider or
+  settings) and the theme toggle. The column can be dragged wider or
   narrower and collapsed to a rail of icons, and remembers both. On a phone it
   is a drawer. One report has no sheet: a breadcrumb above it and the report
   at full width, with the column collapsed until the reader opens it.
