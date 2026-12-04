@@ -231,6 +231,15 @@ A full run of one commit:
 /srv/checkouts/main/stack/dev/test-vm.sh full $SHA
 ```
 
+`mb check` sizes its budget from the host: containers of running checks may
+claim twice its CPUs. On a VM that also runs proofs, or where many stacks
+starting at once overload it, set a lower budget for the run. The script passes
+`MB_CHECK_CPUS` and `MB_CHECK_CONTAINER_CPUS` on to `mb check` when set:
+
+```bash
+MB_CHECK_CONTAINER_CPUS=12 /srv/checkouts/main/stack/dev/test-vm.sh full $SHA
+```
+
 One test file:
 
 ```bash
