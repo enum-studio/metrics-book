@@ -109,6 +109,35 @@ def test_the_shooting_loop_renders_only_the_offered_modes(
     assert steps == ["report_preview:passed"] * len(shot)
 
 
+def test_only_the_page_aborting_its_own_query_or_read_is_superseded(
+    tmp_path: Path,
+) -> None:
+    from metrics_book_runner.jobs.report_previews import BrowserRequests
+
+    (tmp_path / "lock.json").write_text("[]")
+    page = BrowserRequests(
+        "http://api", "test-token", tmp_path, kind="page", page="sales/overview"
+    )
+    report = BrowserRequests("http://api", "test-token", tmp_path)
+    aborted = "net::ERR_ABORTED"
+    read = "http://api/api/v1/pages/sales/overview/read"
+    # The page cancels a read it replaces, as it cancels a superseded query.
+    assert page.superseded("POST", read, aborted)
+    assert page.superseded("POST", "http://api/api/v1/query", aborted)
+    assert report.superseded("POST", "http://api/api/v1/query", aborted)
+    for policy, method, url, failure in (
+        # The renderer's own refusals fail with ERR_FAILED, never ERR_ABORTED.
+        (page, "POST", read, "net::ERR_FAILED"),
+        (page, "POST", "http://api/api/v1/pages/sales/other/read", aborted),
+        (page, "GET", read, aborted),
+        (page, "POST", read.replace("http://api", "http://other"), aborted),
+        (page, "GET", "http://api/api/v1/catalog/tree", aborted),
+        (report, "POST", read, aborted),
+        (report, "POST", "http://api/api/v1/query", "net::ERR_FAILED"),
+    ):
+        assert not policy.superseded(method, url, failure), (method, url, failure)
+
+
 def test_page_preview_allowlist_is_exact(tmp_path: Path) -> None:
     from metrics_book_runner.jobs.report_previews import BrowserRequests
 
@@ -640,6 +669,29 @@ def test_batch_frames_decode_each_png_and_redact_blocked_tokens(tmp_path: Path) 
     assert isinstance(refused, BlockedRequestError)
     assert refused.url == "https://blocked.invalid/[redacted]"
     assert "synthetic-token" not in str(refused)
+
+
+def test_image_renderer_blocked_answer_is_digested_on_the_host(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import hashlib
+    import shutil
+
+    from jobs import preview_support
+
+    # The image's /opt/preview-assets is absent on the host; its lock is not.
+    shutil.copyfile(
+        preview_support.ROOT / "stack/runner/preview_assets.lock.json",
+        tmp_path / "lock.json",
+    )
+    monkeypatch.setattr(preview_support, "HOST_ASSETS", tmp_path)
+    served, api = "http://host.docker.internal:42631", "http://127.0.0.1:42631"
+    refused = preview_support.blocked_request(
+        served + "/api/v1/records/orders?id=1", served, api, Path("/opt/preview-assets")
+    )
+    assert refused.url == api + "/api/v1/records/orders?id=1"
+    digest = hashlib.sha256(b"/api/v1/records/orders?id=1").hexdigest()
+    assert str(refused) == f"preview_request_blocked: {api}/sha256:{digest}"
 
 
 @pytest.mark.parametrize("output_format", ["pdf", "pptx"])
