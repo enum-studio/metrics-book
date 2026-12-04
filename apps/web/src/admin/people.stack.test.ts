@@ -301,7 +301,7 @@ it("views as a person read only on every screen and returns", async () => {
   await page.getByRole("button", { name: /^Switch to / }).click();
   await check(page.getByRole("alert")).toHaveCount(0);
   await page.getByRole("button", { name: "Return to your account" }).click();
-  await page.waitForURL("**/catalog");
+  await page.waitForURL((url) => url.pathname === "/");
   await check(banner).toHaveCount(0);
   await verifyReturnedAdmin(page);
   await own.close();
@@ -327,7 +327,7 @@ it("says the view ended at its deadline and still returns", async () => {
     page.getByText("Your view as another person has ended."),
   ).toBeVisible();
   await page.getByRole("button", { name: "Return to your account" }).click();
-  await page.waitForURL("**/catalog");
+  await page.waitForURL((url) => url.pathname === "/");
   await verifyReturnedAdmin(page);
   await own.close();
 }, 90_000);
@@ -436,6 +436,6 @@ it("shows People and the banner at every size, light and dark", async () => {
     }
   }
   await page.getByRole("button", { name: "Return to your account" }).click();
-  await page.waitForURL("**/catalog");
+  await page.waitForURL((url) => url.pathname === "/");
   await own.close();
 }, 120_000);
