@@ -3856,10 +3856,14 @@ DuckDB external access is not a sandbox against a malicious catalog.
   also ends the worker through its own broken connection. Build admission
   rechecks live lane credentials under the lock after session loss. A bare
   worker is not the stack's supervised recovery contract.
-  The broadcast runs only on Linux outside the kernel's initial PID namespace,
-  so `mbr` in the kernel's own PID namespace cannot kill its user's other
-  processes. A dev container or similar nested shell is outside that namespace,
-  so the broadcast fires there and kills that uid's processes. The initial
+  The broadcast runs only on Linux in the container's own PID namespace:
+  `descendants.pid_namespace_is_own` refuses the kernel's initial namespace,
+  a procfs of another namespace, and any namespace holding a process, init
+  included, outside the caller's cgroup. A shared namespace that is not the
+  kernel's first, such as `--pid=host` under Docker in Docker or
+  `--pid=container:`, therefore refuses too, and any failed read refuses. A dev
+  container whose processes all share one cgroup still counts as its own, so
+  the broadcast fires there and kills that uid's processes. The initial
   descendant sweep excludes processes present before the step and does not
   traverse a still-live excluded parent's subtree. Broad lane cleanup still
   covers those same-lane uids.
@@ -4089,8 +4093,8 @@ replace or forge its pending dlt package. Failure refuses sync startup.
 Contain cleanup within each lane. Targeted descendant cleanup may fall back
 to a core reaper running as that lane's uid with all capabilities empty:
 1000 and 1002 for build, 1003 for sync. Only this unprivileged reaper may call
-`kill(-1)` inside the jobs PID namespace, retaining the initial-host-namespace
-guard. Kernel signal permissions exclude the other lane and supervisors.
+`kill(-1)` inside the jobs PID namespace, and only after the own-namespace
+guard proves every process there shares the jobs container's cgroup. Kernel signal permissions exclude the other lane and supervisors.
 A privileged uid-1001 process may not broadcast for lane cleanup. The shared
 supervisor keeps the other lane alive and restarts a failed lane only after
 proving its descendants are gone; otherwise that lane stays stopped and

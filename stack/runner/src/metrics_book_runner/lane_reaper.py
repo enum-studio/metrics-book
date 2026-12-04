@@ -5,7 +5,7 @@ import platform
 import signal
 import sys
 
-from metrics_book_runner.descendants import INITIAL_PID_NAMESPACE, process_status
+from metrics_book_runner.descendants import pid_namespace_is_own, process_status
 from metrics_book_runner.protection import protect_process, protection_failure_message
 
 
@@ -30,7 +30,7 @@ def main() -> None:
         or any(
             int(value, 16) for key, value in status.items() if key.startswith(b"Cap")
         )
-        or os.readlink("/proc/self/ns/pid") == INITIAL_PID_NAMESPACE
+        or not pid_namespace_is_own()
     ):
         raise SystemExit("lane_reaper_identity_refused")
     try:

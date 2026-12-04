@@ -109,11 +109,21 @@ serving history and benchmark markers, preventing symlink reads as the worker.
 
 KILL lets the worker target descendants. Broad cleanup runs only in the core
 `lane_reaper` with no groups or capabilities, as uid 1000 and uid 1002 for build
-and existing previews, or uid 1003 for sync. The initial-host-PID-namespace guard
-remains. UID 1001 never broadcasts. `LaneCleanup.quiescent` must be true before
+and existing previews, or uid 1003 for sync. UID 1001 never broadcasts.
+`LaneCleanup.quiescent` must be true before
 locks are released or `supervise` restarts only the failed lane. Unproved cleanup
 parks that lane with its locks and alerts, keeping the peer alive. A lane failure
 never requests an automatic shared-container restart.
+
+Lane cleanup and the reaper go ahead only after one check,
+`pid_namespace_is_own`, proves the PID namespace is the container's own: not
+the kernel's initial one, its procfs this namespace's, and every process in it,
+init included, in the caller's cgroup. Any failed read refuses. An inode test
+alone missed shared namespaces that are not the kernel's first, such as
+`--pid=host` under Docker in Docker, where `kill(-1)` would reach other
+containers' processes of that uid. This stops being right if a runtime puts
+processes of other containers or the host in the jobs container's cgroup. A
+runtime that splits the jobs container across cgroups only parks the lane.
 
 Direct lane commands keep a non-dumpable uid 1001 console parent, like
 `supervise`. It retains the initial environment for the lane child's lifetime.

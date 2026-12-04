@@ -1,5 +1,7 @@
 import hashlib
 import json
+import os
+import platform
 import re
 import socket
 import subprocess
@@ -43,6 +45,14 @@ from metrics_book_runner.descendants import (
 from metrics_book_runner.lock import take_build_lock
 
 wait_until = partial(wait_for, timeout_seconds=TEST_WAIT_SECONDS)
+
+# Docker in Docker: when pytest runs in a container on Linux, its daemon may
+# be nested, and --pid=host is that daemon's namespace, not the kernel's first.
+# The guard refuses either way; only the inode differs.
+HOST_MAY_BE_NESTED = (
+    platform.system() == "Linux"
+    and os.readlink("/proc/self/ns/pid") != INITIAL_PID_NAMESPACE
+)
 
 CLEANUP_REFUSAL = (
     "mbr: step descendants survived the 2-second cleanup; refusing further work\n"
@@ -1827,8 +1837,9 @@ def test_the_broadcast_stays_inside_a_container(
     script = """
 import os, subprocess, sys
 from metrics_book_runner.identity import lane_command
-from metrics_book_runner.descendants import INITIAL_PID_NAMESPACE
-assert os.readlink('/proc/self/ns/pid') == INITIAL_PID_NAMESPACE
+from metrics_book_runner.descendants import INITIAL_PID_NAMESPACE, pid_namespace_is_own
+assert NESTED or os.readlink('/proc/self/ns/pid') == INITIAL_PID_NAMESPACE
+assert not pid_namespace_is_own()
 result = subprocess.run(lane_command(int(sys.argv[1]), [sys.executable, '-I', '-m',
     'metrics_book_runner.lane_reaper', sys.argv[1]]),
     capture_output=True, check=False)
@@ -1847,7 +1858,7 @@ assert result.stderr.strip() == b'lane_reaper_identity_refused'
         "python",
         "-I",
         "-c",
-        script,
+        f"NESTED = {HOST_MAY_BE_NESTED!r}\n" + script,
         str(uid),
     )
 
@@ -1876,22 +1887,26 @@ for lane in ('build', 'sync'):
 
 
 def test_the_initial_pid_namespace_is_the_kernels_own(jobs_image: str) -> None:
-    # One read of one link. Never run the broadcast itself under --pid=host.
-    assert (
-        completed := run_container(
-            "docker",
-            "run",
-            "--rm",
-            f"--name={container_name()}_host_pid_{uuid4().hex}",
-            "--pid=host",
-            "--env=MB_SECRETS_PROVIDER=env",
-            jobs_image,
-            "python",
-            "-c",
-            "import os; print(os.readlink('/proc/self/ns/pid'))",
-        )
-    ).returncode == 0, completed.stderr
-    assert completed.stdout.strip() == INITIAL_PID_NAMESPACE
+    # Reads only. Never run the broadcast itself under --pid=host.
+    completed = run_container(
+        "docker",
+        "run",
+        "--rm",
+        f"--name={container_name()}_host_pid_{uuid4().hex}",
+        "--pid=host",
+        "--env=MB_SECRETS_PROVIDER=env",
+        jobs_image,
+        "python",
+        "-c",
+        "import os; from metrics_book_runner.descendants import "
+        "pid_namespace_is_own as own; "
+        "print(os.readlink('/proc/self/ns/pid'), own())",
+    )
+    assert completed.returncode == 0, completed.stderr
+    namespace, own = completed.stdout.split()
+    assert HOST_MAY_BE_NESTED or namespace == INITIAL_PID_NAMESPACE
+    # Whichever namespace the host's is, it is never the container's own.
+    assert own == "False"
 
 
 @pytest.mark.parametrize(
