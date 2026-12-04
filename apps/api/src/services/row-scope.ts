@@ -196,6 +196,35 @@ export function narrowMeetsRules(
   );
 }
 
+/**
+ * A row-scope check's receipt: which entity keys the row rules let a
+ * principal see, in any period. Only visibleEntityKeys mints one, for one
+ * principal, dataset and entity-key query, and the query service honours it
+ * once, so no other caller can lift a page export's pinned periods.
+ */
+export type RowScopeCheck = { readonly kind: "row_scope_check" };
+const rowScopeChecks = new WeakMap<
+  object,
+  { principal: Principal; dataset: string; aql: string }
+>();
+
+/** Whether the receipt is one visibleEntityKeys minted for exactly this query; spends it. */
+export function spendRowScopeCheck(
+  receipt: RowScopeCheck | undefined,
+  principal: Principal,
+  dataset: string,
+  aql: string,
+): boolean {
+  if (receipt === undefined) return false;
+  const minted = rowScopeChecks.get(receipt);
+  rowScopeChecks.delete(receipt);
+  return (
+    minted?.principal === principal &&
+    minted.dataset === dataset &&
+    minted.aql === aql
+  );
+}
+
 export async function visibleEntityKeys(
   queries: Pick<QueryService, "queryDataset">,
   catalog: DatasetCatalog,
@@ -213,18 +242,27 @@ export async function visibleEntityKeys(
     if (!rules.length) continue;
     if (rules.some(({ values }) => !values.length)) return new Set();
     if (visible.size > 200) throw notFound("not_found");
-    const response = await queries.queryDataset(principal, {
-      dataset,
-      aql: `explore { dimensions { entity_key: ${dimension} } }`,
-      input: {
-        filters: [{ field: dimension, operator: "is", values: [...visible] }],
-        conditions: [],
-        sorts: [],
-        dateDrills: [],
+    // Which keys the row rules let this principal see, in any period: a page
+    // export's pinned periods would hide a record whose entity has no rows in them.
+    const aql = `explore { dimensions { entity_key: ${dimension} } }`;
+    const rowScopeCheck = Object.freeze({ kind: "row_scope_check" as const });
+    rowScopeChecks.set(rowScopeCheck, { principal, dataset, aql });
+    const response = await queries.queryDataset(
+      principal,
+      {
+        dataset,
+        aql,
+        input: {
+          filters: [{ field: dimension, operator: "is", values: [...visible] }],
+          conditions: [],
+          sorts: [],
+          dateDrills: [],
+        },
+        limit: 201,
+        page_size: 201,
       },
-      limit: 201,
-      page_size: 201,
-    });
+      { rowScopeCheck },
+    );
     if (
       response.has_more ||
       response.next_cursor !== null ||

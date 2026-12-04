@@ -73,10 +73,6 @@ export async function readBookValues(
   }
   const all = [...groups.values()];
   const read = all.slice(0, MAX_VALUE_DATASETS);
-  const conditionsOf = (dataset: string) =>
-    (principal.page_export?.conditions ?? [])
-      .filter((entry) => entry.dataset === dataset)
-      .map((entry) => ({ expr: entry.condition }));
   // The demo allowance and the person's query allowance refuse once they
   // run out: stop asking, answer nulls, and write no more refusals.
   let refused = false;
@@ -105,7 +101,7 @@ export async function readBookValues(
     const measures = metrics
       .map((metric, index) => `m${String(index)}: ${metric}`)
       .join(", ");
-    const conditions = conditionsOf(group.dataset);
+    // The query service adds a page export's pinned periods itself.
     const answer = await queries.queryDataset(
       principal,
       {
@@ -113,9 +109,6 @@ export async function readBookValues(
         aql: `explore { measures { ${measures} } filters { ${rangeFilter(group.date, range)} } }`,
         limit: 2,
         page_size: 2,
-        ...(conditions.length > 0 && {
-          input: { filters: [], conditions, sorts: [], dateDrills: [] },
-        }),
       },
       {
         ...(requestId !== undefined && { requestId }),

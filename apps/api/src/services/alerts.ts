@@ -92,6 +92,9 @@ export function createAlertService({
           responseSignal,
           // Only this exact source check carries no tag.
           sourceCheck,
+          // A page export reads an alert under its pinned source receipt and
+          // reference date, not the page's pinned periods.
+          boundByExport: "alert_receipt",
           // The tags the answer shows in the clear, kept with a notification.
           onMasking: (decision) => {
             for (const tag of decision?.unmasked ?? []) shown?.add(tag);

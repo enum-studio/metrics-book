@@ -555,9 +555,7 @@ export function createMetricExplain(deps: {
       value: async (ref, range) => {
         const aql = rangeValueAql(ref, range);
         if (aql === null) return null;
-        const conditions = (principal.page_export?.conditions ?? [])
-          .filter((entry) => entry.dataset === ref.dataset)
-          .map((entry) => ({ expr: entry.condition }));
+        // The query service adds a page export's pinned periods itself.
         const answer = await deps.queries.queryDataset(
           principal,
           {
@@ -565,9 +563,6 @@ export function createMetricExplain(deps: {
             aql,
             limit: 2,
             page_size: 2,
-            ...(conditions.length > 0 && {
-              input: { filters: [], conditions, sorts: [], dateDrills: [] },
-            }),
           },
           options,
         );

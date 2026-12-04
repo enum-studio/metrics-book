@@ -179,25 +179,8 @@ export function queryRoutes(
         c.req.raw.signal,
         async (responseSignal) =>
           answer(c, async () => {
+            // The query service adds a page export's pinned periods itself.
             const input = c.req.valid("json");
-            const scope = c.get("principal").page_export;
-            if (scope) {
-              const transforms = input.input ?? {
-                filters: [],
-                conditions: [],
-                sorts: [],
-                dateDrills: [],
-              };
-              input.input = {
-                ...transforms,
-                conditions: [
-                  ...transforms.conditions,
-                  ...scope.conditions
-                    .filter((entry) => entry.dataset === input.dataset)
-                    .map((entry) => ({ expr: entry.condition })),
-                ],
-              };
-            }
             let body: Buffer | undefined;
             await queries
               .queryDataset(c.get("principal"), input, {
