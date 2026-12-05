@@ -26,10 +26,11 @@ from warning_sweep import (
     COPY_PARENTS,
     WarningProjection,
     approved_empty_count,
-    ask_in_halves,
+    ask_alone_after_refusal,
     require_approved_warning_delta,
     require_projection_membership,
     run_projection,
+    warned_pairs_digest,
     warning_candidates,
     warning_sweep_mode,
 )
@@ -973,7 +974,7 @@ def test_warning_oracle(
     def matrix(
         dataset: str, metrics: list[str], field: str = "", predicate: str = ""
     ) -> dict[str, dict[str, Any] | None]:
-        return ask_in_halves(
+        return ask_alone_after_refusal(
             metrics, lambda scope: ask_scope(dataset, scope, field, predicate)
         )
 
@@ -1142,15 +1143,9 @@ def test_warning_oracle(
                 )
                 answers.append(("filter", filtered, 0))
             grouped_scopes = {tuple(names): grouped} if grouped is not None else {}
-            complement_scopes = (
-                {
-                    tuple(names): matrix(
-                        dataset, names, predicate=f", {target} != {literal}"
-                    )
-                }
-                if full_warning_sweep(FULL_WARNING_SWEEP, stack.warehouse)
-                else {}
-            )
+            # The complement only explains a silent unchanged answer, so it is
+            # asked for a scope when one needs it, on every sweep.
+            complement_scopes: dict[tuple[str, ...], dict[str, Any]] = {}
             for metric in names:
                 grouped_metric = grouped[metric] if grouped is not None else None
                 group_rows = grouped_metric["records"] if grouped_metric else []
@@ -1445,14 +1440,27 @@ def test_warning_oracle(
     }
     actual_refusals = Counter((r[0], r[3], r[4]) for r in refused_groups)
     if full_warning_sweep(FULL_WARNING_SWEEP, stack.warehouse):
-        assert len(observations) == 21258
-        require_approved_warning_delta(
-            [
-                [value for value in row[:4] if isinstance(value, str)]
-                for row in observations
-                if isinstance(row[5], bool) and row[5]
-            ]
+        # One observation per candidate and use, refused breakdowns included,
+        # so the count follows the template: 2 x 10,968 since the template grew
+        # past the 10,629 pairs of the last completed sweep (21,258 rows).
+        assert len(candidates) == 10968
+        assert sorted(tuple(r[:4]) for r in observations) == sorted(
+            (d, m, f, kind)
+            for d, m, f in candidates
+            for kind in ("breakdown", "filter")
         )
+        warned_rows = [
+            [value for value in row[:4] if isinstance(value, str)]
+            for row in observations
+            if isinstance(row[5], bool) and row[5]
+        ]
+        # Recorded before the pin is checked, so a failing run names the
+        # count and digest a reviewed re-pin would need.
+        summary.append(
+            f"{stack.warehouse} warned pairs: {len(warned_rows)}, "
+            f"SHA-256 {warned_pairs_digest(warned_rows)}"
+        )
+        require_approved_warning_delta(warned_rows)
         assert {tuple(r[:4]) for r in observations if r[-1] == "empty_count"} == (
             APPROVED_COUNT_BREAKDOWNS
         )

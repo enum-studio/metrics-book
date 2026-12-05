@@ -757,8 +757,10 @@ and run, including security tests. `MB_WARNING_SWEEP` accepts only unset or exac
 The oracle uses seed 42, scale 0.1 and end date 2026-10-24, selecting August 2026.
 The full sweep tries every metric and every offered field, including the newly hidden
 copies, as both a filter and a breakdown on DuckDB and Postgres. Compatible
-metrics are batched; refused batches are split until the individual refusal is
-known. Each answer is compared with a baseline containing the same metric set.
+metrics are batched; a refused batch is asked again one metric at a time, so
+k refused metrics cost k + 1 refusals rather than up to 2n - 1 by halving.
+A complement filter is asked only for a scope with a silent unchanged answer
+to explain. Each answer is compared with a baseline containing the same metric set.
 The sorted warned `[dataset, metric, field, kind]` rows must have the same pinned
 SHA-256 on each warehouse. The next full run must list every moved row before
 updating that pin; equal totals cannot hide a warning moving to another pair.
