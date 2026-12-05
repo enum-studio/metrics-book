@@ -94,6 +94,37 @@ def compiled_hashes(models: dict[str, Any]) -> dict[str, str]:
 
 Doubles = dict[str, list[tuple[float | None, ...]]]
 
+# The baseline's models read the order's codes and the refund's lines as dlt's
+# child tables. The sample loads both as JSON on their parents now, and the
+# template unnests them in dbt, so these views give the baseline build the two
+# tables from the same load, keyed as dlt keyed them.
+CHILD_TABLES = """
+create view raw_sample_ecommerce.orders__discount_codes as
+select
+    orders._dlt_id || '-' || codes.element_position as _dlt_id,
+    orders._dlt_id as _dlt_parent_id,
+    cast(codes.element ->> '$.amount' as decimal(18, 4)) as amount,
+    codes.element ->> '$.code' as code,
+    codes.element ->> '$.type' as type
+from raw_sample_ecommerce.orders
+cross join unnest(json_extract(orders.discount_codes, '$[*]'))
+    with ordinality as codes(element, element_position);
+create view raw_sample_ecommerce.refunds__refund_lines as
+select
+    refunds._dlt_id || '-' || lines.element_position as _dlt_id,
+    refunds._dlt_id as _dlt_parent_id,
+    lines.element ->> '$.order_line_id' as order_line_id,
+    cast(lines.element ->> '$.quantity' as bigint) as quantity,
+    cast(lines.element ->> '$.subtotal' as decimal(18, 4)) as subtotal,
+    cast(lines.element ->> '$.total_tax' as decimal(18, 4)) as total_tax
+from raw_sample_ecommerce.refunds
+cross join unnest(json_extract(refunds.refund_lines, '$[*]'))
+    with ordinality as lines(element, element_position);
+"""
+# Made from dlt's row key in the baseline, from the refund and the line's place
+# in it since: the one column the two builds may hold differently.
+REGENERATED = ("refund_line_id",)
+
 
 def numeric_order(row: tuple[float | None, ...]) -> list[tuple[bool, float]]:
     """Twins in the order of their doubles, None first. Text order would flip
@@ -122,7 +153,11 @@ def marts_rows(database: Path) -> dict[str, tuple[str, list[str], Doubles]]:
                 [table],
             ).fetchall()
             doubles = [name for name, kind in columns if kind in ("DOUBLE", "FLOAT")]
-            kept = [name for name, _ in columns if name not in doubles]
+            kept = [
+                name
+                for name, _ in columns
+                if name not in doubles and name not in REGENERATED
+            ]
             listed = ", ".join('"' + name + '"' for name in [*kept, *doubles])
             rows = connection.execute(
                 f"select {listed} from query_table(?)", [f"marts.{table}"]
@@ -319,7 +354,8 @@ def test_duckdb_marts_keep_their_rows_and_values(tmp_path: Path) -> None:
             what="sample data at scale 0.05",
         )
         builds = []
-        # One load keeps dlt's generated child IDs identical across both builds.
+        with duckdb.connect(str(harness.database)) as connection:
+            connection.execute(CHILD_TABLES)
         for source in (tmp_path / "base/examples/ecommerce/transform", PROJECT):
             for part in parts:
                 # An overlay would leave duplicate dbt models after a folder move.

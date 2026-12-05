@@ -336,6 +336,40 @@ Decisions, 3 November 2026.
     a project's agent names its own, as `docs/security/agents.md` says. Stops
     being right with a shipped adapter that needs a secret.
 
+## Nested data loads as JSON and dbt unnests it
+
+Decision, 5 December 2026 (Martin): dlt only loads, and dbt does every
+transformation. The sample source sets `max_table_nesting=0`, so an order's
+`discount_codes` and a refund's `refund_lines` load as JSON columns on
+`orders` and `refunds`, and the child tables `orders__discount_codes` and
+`refunds__refund_lines` are gone. Their staging models keep their names and
+unnest the lists with `unnest_json_array` and `json_value_text`, the core's
+macros in `transform/macros/json_values.sql`.
+
+- **Keys.** A child row's key is its parent's key plus its place in the list:
+  `order_discount_code_id` and `refund_line_id` are surrogate keys of
+  `order_id` or `refund_id` and `element_position`. The contracts lose
+  `order_dlt_id` and `refund_dlt_id`; a code links to its order by
+  `order_id` and a line to its refund by `refund_id`. Every number the
+  template produces is unchanged; `refund_line_id`'s values change once, and
+  are the same on every load from then on.
+- **The macros belong to the core, not the template.** `mb init` writes
+  `json_values.sql` into every project, so a project without the template can
+  unnest its own sources, and removing the template leaves them in place.
+  `mb upgrade` writes the file into a project an earlier core made, so the
+  next `mb templates install` builds there, and never rewrites a copy the
+  project has.
+- **No `mb upgrade` migration.** An existing project keeps the template files
+  it copied, with their child tables and dlt keys, and builds as before. The
+  change reaches it only when `mb templates install` copies files it has not
+  edited. A project's own filler for the order discount code or refund line
+  contract then fills `order_id` or `refund_id` in place of `order_dlt_id`
+  and `refund_dlt_id`.
+
+Stops being right when a source's nested data is too large to load as one
+JSON value per row, or a warehouse reads JSON too slowly for staging to unnest
+it on every build.
+
 ## Removal keeps formatted files passing their formatter
 
 Decision, 25 November 2026: rule 9 takes priority within the collection removal

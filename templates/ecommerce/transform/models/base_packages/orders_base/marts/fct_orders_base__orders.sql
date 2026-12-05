@@ -54,7 +54,7 @@ with
         left join refunded_shipping on orders.order_id = refunded_shipping.order_id
     ),
 
-    orders_with_discount_codes as (select order_dlt_id from discount_codes group by 1),
+    orders_with_discount_codes as (select order_id from discount_codes group by 1),
 
     orders_with_customers_and_deliveries as (
         select
@@ -81,7 +81,7 @@ with
             orders.order_cancelled_timestamp,
             orders.cancellation_reason,
             -- Any code counts, free shipping included.
-            orders_with_discount_codes.order_dlt_id is not null as has_discount_code,
+            orders_with_discount_codes.order_id is not null as has_discount_code,
             -- A cancelled order is never the first order, so it is never early either.
             coalesce(
                 orders.order_id = first_orders.first_order_id, false
@@ -133,7 +133,7 @@ with
         left join shipping_amounts on orders.order_id = shipping_amounts.order_id
         left join
             orders_with_discount_codes
-            on orders.order_dlt_id = orders_with_discount_codes.order_dlt_id
+            on orders.order_id = orders_with_discount_codes.order_id
     ),
 
     final as (select * from orders_with_customers_and_deliveries)

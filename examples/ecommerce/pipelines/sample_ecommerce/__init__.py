@@ -12,8 +12,6 @@ from typing import Any
 
 import dlt
 from dlt.common.schema.typing import TColumnSchema, TTableSchemaColumns
-from dlt.common.typing import TTableNames
-from dlt.extract.hints import TResourceNestedHints
 from dlt.extract.items import DataItemWithMeta
 from dlt.extract.resource import DltResource
 
@@ -110,13 +108,13 @@ TEXT = {
 }
 # Rates keep six decimals, more than money's four.
 RATES = {"rates": ("rate",)}
-NESTED_MONEY = {
-    "orders": ("discount_codes", ("amount",)),
-    "refunds": ("refund_lines", ("subtotal", "total_tax")),
-}
 
 
-@dlt.source(name="sample_ecommerce")
+# A list inside a row, an order's discount codes or a refund's lines, loads as
+# one JSON column on its row, and dbt staging unnests it (docs/standards/
+# pipelines.md, Nested data). dlt writes each Decimal in it as a JSON string,
+# so money keeps its four decimals.
+@dlt.source(name="sample_ecommerce", max_table_nesting=0)
 def source(
     seed: int = 42, scale: float = 1.0, end_date: str | None = None
 ) -> Iterable[DltResource]:
@@ -138,7 +136,6 @@ def source(
             write_disposition="merge",
             primary_key=PRIMARY_KEYS[name],
             columns=_columns(name),
-            nested_hints=_nested_hints(name),
         )
         for name, rows in generate(seed, scale, end).items()
     ]
@@ -238,13 +235,6 @@ def _columns(name: str) -> TTableSchemaColumns:
     for column in TEXT.get(name, ()):
         columns[column] = {"name": column, "data_type": "text"}
     return columns
-
-
-def _nested_hints(name: str) -> dict[TTableNames, TResourceNestedHints] | None:
-    if name not in NESTED_MONEY:
-        return None
-    path, money_columns = NESTED_MONEY[name]
-    return {path: {"columns": {column: _decimal(column) for column in money_columns}}}
 
 
 def _decimal(column: str) -> TColumnSchema:

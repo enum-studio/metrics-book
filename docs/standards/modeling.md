@@ -88,12 +88,21 @@ The semantic layer has five dimension types: `text`, `number`, `date`,
 dimension, a filter or a measure, so it becomes rows and typed columns before
 the mart. Do this in dbt, never with a function in AML or AQL.
 
+dlt only loads; dbt does every transformation. A pipeline loads nested data
+as JSON (`max_table_nesting=0`, `pipelines.md`, Nested data), so each list or
+object lands as one JSON column on its row. Staging unpacks it with two macros
+`mb init` writes into every project, in `transform/macros/json_values.sql`:
+`unnest_json_array` gives one row per element of a JSON list, with the element
+and its `element_position` from 1, and `json_value_text` gives the value at a
+path of keys as text, which the model casts. Both compile on DuckDB, Postgres,
+BigQuery and Snowflake.
+
 | When | Do | Example |
 |---|---|---|
-| each source row holds a list of records | let dlt unnest it: dlt loads the list as a child table `<table>__<field>`, each row linked to its parent by `_dlt_parent_id`. Stage the child table as its own model (`sql.md`, Staging names) | each order's discount codes load as `orders__discount_codes` and stage as `stg_orders_base__sample_ecommerce_orders_discount_codes`, with `order_dlt_id` to join back to the order |
-| each source row holds an object with known keys | let dlt flatten it: each key loads as a column `<field>__<key>`. Rename those columns in staging like any other | dlt's Shopify source loads an order's `shipping_address.country_code` as `shipping_address__country_code`; staging names it `shipping_country_code` |
-| a list of plain values that people filter or break numbers down by | a model with one row per parent and value, related to the parent in AML. A filter on that value then finds its parents | product tags: one row per product and tag, so "products tagged `sale`" is a filter on `tag` and a count of products per tag is a breakdown |
-| a JSON value whose keys people need, which dlt left as JSON (a column typed `json`, or nesting deeper than the source's `max_table_nesting`) | pull each needed key into a typed column in staging, with the warehouse's JSON functions | a `metadata` column holding `{"channel": "pos"}` gives a staged `metadata_channel` text column |
+| each source row holds a list of records | a staging model per list unnests it with `unnest_json_array`, named for the table and the column (`sql.md`, File names), and pulls each key into a typed column with `json_value_text` | the sample's orders hold their discount codes as JSON; `stg_orders_base__sample_ecommerce_orders_discount_codes` gives one row per order and code, with `discount_code`, `discount_code_type` and `discount_code_amount_incl_vat_eur` |
+| a child row needs a key | the parent key plus the element's position, through `dbt_utils.generate_surrogate_key`, or the element's own id when it has one. The parent key, such as `order_id`, links the row to its parent | a refund line has no id of its own: `refund_line_id` is made from `refund_id` and `element_position` |
+| each source row holds an object with known keys | pull each needed key into a typed column in its row's staging model with `json_value_text`, a dotted path for a nested key | a `shipping_address` column holding `{"country_code": "DK"}` gives `{{ json_value_text("shipping_address", "country_code") }} as shipping_country_code` |
+| a list of plain values that people filter or break numbers down by | a model with one row per parent and value, from `unnest_json_array` and `json_value_text("element")`, related to the parent in AML. A filter on that value then finds its parents | product tags: one row per product and tag, so "products tagged `sale`" is a filter on `tag` and a count of products per tag is a breakdown |
 | a JSON value or list nobody asks about | keep it out of the marts, or leave it in a mart undeclared in AML | a webhook's raw payload |
 
 A list or JSON column that stays in a mart is served like any other, but no

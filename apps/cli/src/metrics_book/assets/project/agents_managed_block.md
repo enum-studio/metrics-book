@@ -34,19 +34,22 @@ the standards: the layer, the grain, the names, the keys, the tests.
    known period equals the same total from raw data minus the exclusions its
    description names. A change to an existing model that must keep its
    numbers: `mb marts build --out <folder>` before and after it, then
-   `mb marts compare <before> <after> --json`. Name each column made at load
-   with `--regenerated`; for the e-commerce template, `--regenerated
-   refund_line_id`.
+   `mb marts compare <before> <after> --json`. Name each column made at load,
+   such as a key built from dlt's `_dlt_id`, with `--regenerated`.
 7. Report back in business words: what can be seen now, where, by whom, and
    what was decided on the way.
 
 The semantic layer has five dimension types: `text`, `number`, `date`,
 `datetime` and `truefalse`. A list, a JSON value or a struct that a number
 needs becomes rows and typed columns in dbt before the mart:
-- a list of records: dlt's child table `<table>__<field>`;
-- an object: dlt's flattened `<field>__<key>` columns;
-- a list of plain values: a model with one row per parent and value;
-- a JSON value: typed columns pulled out in staging.
+- dlt loads nested data as JSON: every source sets `max_table_nesting=0`;
+- a list of records: a staging model per list unnests it with
+  `unnest_json_array`, and `json_value_text` gives each key as text to cast
+  (`transform/macros/json_values.sql`);
+- a child row's key: the parent key plus `element_position`, or the
+  element's own id when it has one;
+- an object: each needed key becomes a typed column through `json_value_text`;
+- a list of plain values: a model with one row per parent and value.
 
 No AML field points at a list or JSON column. `.metrics_book/standards/modeling.md`
 (Lists, JSON and structs) has the cases and examples.

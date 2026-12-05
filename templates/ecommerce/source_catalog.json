@@ -18,8 +18,6 @@
     "complaints": "One row per customer service case.",
     "store_visits": "One row per day and store.",
     "budget": "One row per month and planned metric.",
-    "rates": "One row per weekday and currency, the exchange rate against EUR.",
-    "orders__discount_codes": "One row per discount code applied to an order.",
-    "refunds__refund_lines": "One row per refunded line within a refund."
+    "rates": "One row per weekday and currency, the exchange rate against EUR."
   }
 }

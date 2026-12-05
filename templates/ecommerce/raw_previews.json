@@ -38,7 +38,6 @@
     "financial_status",
     "total_price"
   ],
-  "raw_sample_ecommerce.orders__discount_codes": ["amount", "code", "type"],
   "raw_sample_ecommerce.products": [
     "product_id",
     "title",
@@ -48,11 +47,6 @@
   ],
   "raw_sample_ecommerce.rates": ["date", "base_currency", "currency", "rate"],
   "raw_sample_ecommerce.refunds": ["created_at", "shipping_refund_amount"],
-  "raw_sample_ecommerce.refunds__refund_lines": [
-    "subtotal",
-    "total_tax",
-    "quantity"
-  ],
   "raw_sample_ecommerce.returns": [
     "requested_at",
     "resolution",

@@ -38,9 +38,6 @@ models:
         description: Unique ID for the order.
         tags: ["template:ecommerce"]
         data_tests: [unique, not_null]
-      - name: order_dlt_id
-        data_type: string
-        description: The key dlt gives the row. The order's discount codes point at it.
       - name: order_number
         data_type: bigint
         description: The number the customer sees, counted up from 1001.
@@ -151,12 +148,12 @@ models:
       ### Transformation purpose
       - **Pipeline layer**: Raw to clean
       - **Transformation objectives**: Business names, VAT and currency named on the amount, ids as text
-      - **Pipeline position**: raw_sample_ecommerce.orders__discount_codes, then this model, then fct_orders_base__orders
+      - **Pipeline position**: the discount_codes JSON list of raw_sample_ecommerce.orders, then this model, then fct_orders_base__orders
 
       ### Key business logic
-      - **Main transformations**: Renaming and casting only
+      - **Main transformations**: One row per element of the order's JSON list, with unnest_json_array; each key becomes a typed column through json_value_text
       - **Business rules implemented**: None; no row is left out here
-      - **Edge cases**: The source lists the codes inside the order, so the order is reached through order_dlt_id and not through order_id
+      - **Edge cases**: A code has no id of its own, so its key is made from the order_id and the code's position in the order's list. An order with no codes has no row
 
       ### Context
       - **Key stakeholders**: fct_orders_base__orders, for whether an order used a code
@@ -174,9 +171,9 @@ models:
         description: Unique ID for one code used on one order.
         tags: ["template:ecommerce"]
         data_tests: [unique, not_null]
-      - name: order_dlt_id
+      - name: order_id
         data_type: string
-        description: The order_dlt_id of the order the code was used on.
+        description: Unique ID for the order the code was used on.
       - name: discount_code
         data_type: string
         description: The code the customer entered.
@@ -257,7 +254,7 @@ models:
       ### Key business logic
       - **Main transformations**: Renaming and casting only
       - **Business rules implemented**: None; no row is left out here
-      - **Edge cases**: The source lists the lines inside the refund, so they are reached through refund_dlt_id
+      - **Edge cases**: The source lists the lines inside the refund, as a JSON list that stg_orders_base__sample_ecommerce_refunds_refund_lines unnests
 
       ### Context
       - **Key stakeholders**: int_orders_base__calculate_refund_line_amounts, and fct_orders_base__orders for shipping paid back
@@ -273,9 +270,6 @@ models:
         description: Unique ID for the refund.
         tags: ["template:ecommerce"]
         data_tests: [unique, not_null]
-      - name: refund_dlt_id
-        data_type: string
-        description: The key dlt gives the row. The refund's lines point at it.
       - name: order_id
         data_type: string
         description: Unique ID for the order the refund belongs to.
@@ -300,12 +294,12 @@ models:
       ### Transformation purpose
       - **Pipeline layer**: Raw to clean
       - **Transformation objectives**: Business names, VAT and currency named on the amounts, ids as text
-      - **Pipeline position**: raw_sample_ecommerce.refunds__refund_lines, then this model, then int_orders_base__calculate_refund_line_amounts
+      - **Pipeline position**: the refund_lines JSON list of raw_sample_ecommerce.refunds, then this model, then int_orders_base__calculate_refund_line_amounts
 
       ### Key business logic
-      - **Main transformations**: Renaming and casting only
+      - **Main transformations**: One row per element of the refund's JSON list, with unnest_json_array; each key becomes a typed column through json_value_text
       - **Business rules implemented**: None; no row is left out here
-      - **Edge cases**: The refund is reached through refund_dlt_id and not through refund_id
+      - **Edge cases**: A line has no id of its own, so its key is made from the refund_id and the line's position in the refund's list. The same order line can be paid back in more than one refund
 
       ### Context
       - **Key stakeholders**: int_orders_base__calculate_refund_line_amounts
@@ -323,9 +317,9 @@ models:
         description: Unique ID for one order line paid back in one refund.
         tags: ["template:ecommerce"]
         data_tests: [unique, not_null]
-      - name: refund_dlt_id
+      - name: refund_id
         data_type: string
-        description: The refund_dlt_id of the refund the line is paid in.
+        description: Unique ID for the refund the line is paid in.
       - name: order_line_id
         data_type: string
         description: Unique ID for the order line paid back.

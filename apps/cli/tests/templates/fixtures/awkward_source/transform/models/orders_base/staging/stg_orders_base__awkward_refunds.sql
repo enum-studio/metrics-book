@@ -1,6 +1,5 @@
 select
     cast({{ adapter_id('awkward', "'refund_1'") }} as varchar) as refund_id,
-    cast({{ adapter_id('awkward', "'refund_1'") }} as varchar) as refund_dlt_id,
     cast({{ adapter_id('awkward', "'ord_1'") }} as varchar) as order_id,
     cast('2026-10-02 12:00:00' as timestamp) as refund_created_timestamp,
     cast('2026-10-02' as date) as refund_created_date,

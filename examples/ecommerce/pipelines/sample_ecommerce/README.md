@@ -40,9 +40,9 @@ and dates as `date`.
 | `customers` | customer | `customer_id` | 27,300 |
 | `products` | product | `product_id` | 400 |
 | `variants` | size and colour of a product | `variant_id` | 2,300 |
-| `orders` | order; codes in child table `orders__discount_codes` | `order_id` | 85,300 |
+| `orders` | order; its codes in the JSON column `discount_codes` | `order_id` | 85,300 |
 | `order_lines` | variant on an order | `order_line_id` | 213,000 |
-| `refunds` | refund; lines in child table `refunds__refund_lines` | `refund_id` | 10,700 |
+| `refunds` | refund; its lines in the JSON column `refund_lines` | `refund_id` | 10,700 |
 | `returns` | order line sent back | `return_id` | 17,000 |
 | `fulfillments` | parcel shipped | `fulfillment_id` | 72,300 |
 | `ad_spend` | day, platform and campaign | `date`, `platform`, `campaign_id` | 21,900 |
@@ -71,6 +71,10 @@ merge replaces the rows already loaded under the same keys.
   a run on another day is another history. Merge never deletes, so drop
   `raw_sample_ecommerce` before loading a different `end_date`, `seed` or
   `scale`, or rows from the earlier run stay behind.
+- The source sets `max_table_nesting=0`, so a list inside a row loads as one
+  JSON column on that row, never as a child table. dlt writes each amount in
+  it as a decimal string, so it keeps its four decimals; dbt staging unnests
+  the lists and casts the amounts.
 - A source's resources can be read once. To read rows and then load them,
   call `source()` twice.
 - A `free_shipping` code's amount is the shipping it waived. `total_discounts`

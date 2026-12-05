@@ -4,7 +4,6 @@ with
     renamed as (
         select
             cast(refund_id as {{ dbt.type_string() }}) as refund_id,
-            cast(_dlt_id as {{ dbt.type_string() }}) as refund_dlt_id,
             cast(order_id as {{ dbt.type_string() }}) as order_id,
             {{ utc_timestamp("created_at") }} as refund_created_timestamp,
             cast({{ utc_timestamp("created_at") }} as date) as refund_created_date,

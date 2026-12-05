@@ -163,6 +163,14 @@ def multiply(
                         if "INT" in kind
                         else "{} || '~' || copy_number"
                     )
+                elif kind == "JSON":
+                    # A list loaded as JSON holds text ids too, such as a refund
+                    # line's order_line_id: each moves with its copy as above.
+                    expression = (
+                        "cast(regexp_replace(cast({} as varchar), "
+                        f"""'"({"|".join(sorted(rewritten))})":"([^"]*)"', """
+                        """'"\\1":"\\2~' || copy_number || '"', 'g') as json)"""
+                    )
                 expressions.append(sql.SQL(expression).format(identifier))
             statement = sql.SQL(
                 "insert into {} select {} from {}, "

@@ -104,7 +104,7 @@ MONEY: TColumnSchema = {"data_type": "decimal", "precision": 18, "scale": 4}
 TIMESTAMP: TColumnSchema = {"data_type": "timestamp", "timezone": True}
 
 
-@dlt.source(name="shopify")
+@dlt.source(name="shopify", max_table_nesting=0)
 def source(
     shop_api_url: str = dlt.config.value,
     access_token: str = dlt.secrets.value,
@@ -144,6 +144,27 @@ def orders(
 - Paths and parameters are the system's own (`status=any` and
   `updated_at_min` are Shopify's). Read its API documentation; never guess
   them.
+
+## Nested data
+
+dlt only loads; dbt does every transformation. Every source sets
+`max_table_nesting=0`, so a list or an object inside a record loads as one
+JSON column on that record, as the system sent it. dlt then makes no child
+table (`<table>__<field>` linked by `_dlt_parent_id`) and flattens no object
+into `<field>__<key>` columns. dbt staging unnests the JSON with the macros in
+`transform/macros/json_values.sql` (`modeling.md`, Lists, JSON and structs).
+
+```python
+@dlt.source(name="sample_ecommerce", max_table_nesting=0)
+def source(...) -> Iterable[DltResource]: ...
+```
+
+- A `Decimal` inside the JSON is written as a decimal string, such as
+  `"12.5000"`, so money keeps its decimals until staging casts it.
+- Column hints cover the record's own columns only. A key inside the JSON
+  gets its type where staging casts it.
+- `_dlt_id` stays on each row as dlt's load key. No model joins on it: a child
+  row links to its parent by the parent's own key.
 
 ## Secrets
 

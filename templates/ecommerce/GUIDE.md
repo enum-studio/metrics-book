@@ -636,7 +636,9 @@ Apache-2.0, maintained by dltHub and the community.
    every argument a default from `dlt.secrets.value`, `dlt.config.value` or a
    constant, and name the folder after the system, because it sets `raw_<source>`.
    Keep `@dlt.source` on the function in `__init__.py`; the runner calls it with
-   no arguments. Nothing names a destination.
+   no arguments. Nothing names a destination. Set `max_table_nesting=0` on it,
+   so lists and objects load as JSON columns that staging unnests, never as
+   dlt child tables (`pipelines.md`, Nested data).
    Add the README and tests from the pipelines standard, and record the
    verified-sources commit copied in the README. For extra libraries, edit
    `pipelines/requirements.in`, then run `mb python-packages-lock --json` from
@@ -717,11 +719,11 @@ transform/models/orders_base/staging/stg_orders_base__invented_shop_orders.sql
 transform/models/orders_base/staging/staging.yml
 ```
 
-A filler maps both the source's id and dlt's row key:
+A filler maps the source's id, and a child entity, such as an order's
+discount codes, links to its parent by that same id:
 
 ```sql
 cast({{ adapter_id('invented_shop', 'id') }} as {{ dbt.type_string() }}) as order_id,
-cast({{ adapter_id('invented_shop', '_dlt_id') }} as {{ dbt.type_string() }}) as order_dlt_id,
 cast(total as decimal(18, 4)) as order_total_incl_vat_eur
 ```
 

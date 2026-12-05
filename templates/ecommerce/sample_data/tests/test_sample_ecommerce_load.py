@@ -4,7 +4,7 @@ import dlt
 import pytest
 from sample_data_support import END_DATE
 
-# Money columns from docs/design/sample_data.md, child tables included.
+# Money columns from docs/design/sample_data.md.
 MONEY = {
     "variants": ("price", "unit_cost"),
     "orders": (
@@ -15,10 +15,8 @@ MONEY = {
         "total_price",
         "transaction_fee",
     ),
-    "orders__discount_codes": ("amount",),
     "order_lines": ("original_unit_price", "unit_price", "total_discount"),
     "refunds": ("shipping_refund_amount",),
-    "refunds__refund_lines": ("subtotal", "total_tax"),
     "returns": ("return_shipping_cost", "handling_cost"),
     "fulfillments": ("shipping_cost", "packaging_cost"),
     "ad_spend": ("spend", "platform_conversion_value"),
@@ -136,7 +134,11 @@ def test_a_pipeline_loads_every_table_into_raw_sample_ecommerce(
         assert counts is not None
         (orders,) = counts[0]
     tables = {table for table, _ in types}
-    assert RESOURCES | {"orders__discount_codes", "refunds__refund_lines"} <= tables
+    # Lists inside a row stay JSON on the row; dlt makes no child table.
+    assert tables >= RESOURCES
+    assert not [table for table in tables if "__" in table]
+    assert types["orders", "discount_codes"] == "JSON"
+    assert types["refunds", "refund_lines"] == "JSON"
     for table, columns in MONEY.items():
         for column in columns:
             assert types[table, column] == "DECIMAL(18,4)", (table, column)

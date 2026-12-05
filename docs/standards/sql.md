@@ -156,9 +156,9 @@ Every file follows these conventions:
 | Seed | `seed_<package>__<topic>` | `seed_orders_base__vat_rates_by_country` |
 
 - **Staging**: take `<source>` from the dlt source name, which is the raw
-  schema name without `raw_`. Use the raw table name for `<table>`. For a
-  child table, replace its double underscore with a single one:
-  `orders__discount_codes` yields
+  schema name without `raw_`. Use the raw table name for `<table>`. A model
+  that unnests a JSON list adds the column's name: the `discount_codes` list
+  on `orders` yields
   `stg_orders_base__sample_ecommerce_orders_discount_codes`.
 - **Intermediate**: use a base-form verb for the model's main action:
   `clean`, `find`, `create`, `calculate`, `merge` or `join`. Follow it with

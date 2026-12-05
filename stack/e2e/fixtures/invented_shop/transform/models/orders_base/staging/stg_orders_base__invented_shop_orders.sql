@@ -1,6 +1,5 @@
 select
     cast({{ adapter_id('invented_shop', 'id') }} as varchar) as order_id,
-    cast({{ adapter_id('invented_shop', '_dlt_id') }} as varchar) as order_dlt_id,
     cast(null as bigint) as order_number,
     cast(null as varchar) as customer_id,
     created_at at time zone 'UTC' as order_created_timestamp,

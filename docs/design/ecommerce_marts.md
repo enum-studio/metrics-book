@@ -170,7 +170,7 @@ live in `transform/sample_models/`. They do not require that raw source shape.
 
 | Package | Raw tables it stages | Marts |
 |---|---|---|
-| `orders_base` | `orders`, `orders__discount_codes`, `order_lines`, `refunds`, `refunds__refund_lines`, `returns`, `fulfillments` | `fct_orders_base__orders`, `fct_orders_base__order_lines`, `fct_orders_base__order_costs`, `fct_orders_base__refund_lines`, `fct_orders_base__returns`, `fct_orders_base__customer_months` |
+| `orders_base` | `orders` and its `discount_codes` JSON list, `order_lines`, `refunds` and its `refund_lines` JSON list, `returns`, `fulfillments` | `fct_orders_base__orders`, `fct_orders_base__order_lines`, `fct_orders_base__order_costs`, `fct_orders_base__refund_lines`, `fct_orders_base__returns`, `fct_orders_base__customer_months` |
 | `products_base` | `products`, `variants` | `dim_products_base__products`, `dim_products_base__variants` |
 | `customers_base` | `customers` | `dim_customers_base__customers` |
 | `marketing_base` | `ad_spend` | `fct_marketing_base__ad_spend` |
@@ -210,7 +210,6 @@ cancelled orders included.
 | Column | Type | From | Meaning |
 |---|---|---|---|
 | `order_id` | varchar | `order_id` | Primary key. |
-| `order_dlt_id` | varchar | `_dlt_id` | The key dlt gives the row; the order's discount codes point at it. |
 | `order_number` | bigint | `order_number` | The number the customer sees, from 1001. |
 | `customer_id` | varchar | `customer_id` | |
 | `order_created_timestamp` | ts | `created_at` | When the order was placed. |
@@ -240,12 +239,12 @@ cancelled orders included.
 | `transaction_fee_excl_vat_eur` | money | `transaction_fee` | 0 for store orders paid in cash. |
 
 **`stg_orders_base__order_discount_codes`**: one row per code
-used on an order.
+used on an order, unnested from the order's `discount_codes` JSON list.
 
 | Column | Type | From | Meaning |
 |---|---|---|---|
-| `order_discount_code_id` | varchar | `_dlt_id` | Primary key. |
-| `order_dlt_id` | varchar | `_dlt_parent_id` | Joins to the order's `order_dlt_id`. |
+| `order_discount_code_id` | varchar | `order_id` and the code's place in the list | Primary key. |
+| `order_id` | varchar | `order_id` | Joins to the order. |
 | `discount_code` | varchar | `code` | |
 | `discount_code_type` | varchar | `type` | `percentage`, `fixed_amount`, `free_shipping`. |
 | `discount_code_amount_incl_vat_eur` | money | `amount` | For `free_shipping`, the shipping it waived. |
@@ -268,19 +267,19 @@ used on an order.
 | Column | Type | From | Meaning |
 |---|---|---|---|
 | `refund_id` | varchar | `refund_id` | Primary key. |
-| `refund_dlt_id` | varchar | `_dlt_id` | The refund's lines point at it. |
 | `order_id` | varchar | `order_id` | |
 | `refund_created_timestamp`, `refund_created_date` | ts, date | `created_at` | When it was paid. |
 | `refund_reason` | varchar | `reason` | `return`, `cancellation` (a line that could not be sent), `goodwill`. |
 | `shipping_refund_incl_vat_eur` | money | `shipping_refund_amount` | |
 
 **`stg_orders_base__refund_lines`**: one row per
-order line a refund pays back.
+order line a refund pays back, unnested from the refund's `refund_lines` JSON
+list.
 
 | Column | Type | From | Meaning |
 |---|---|---|---|
-| `refund_line_id` | varchar | `_dlt_id` | Primary key. |
-| `refund_dlt_id` | varchar | `_dlt_parent_id` | Joins to the refund's `refund_dlt_id`. |
+| `refund_line_id` | varchar | `refund_id` and the line's place in the list | Primary key. |
+| `refund_id` | varchar | `refund_id` | Joins to the refund. |
 | `order_line_id` | varchar | `order_line_id` | |
 | `refunded_quantity` | bigint | `quantity` | |
 | `refund_incl_vat_eur` | money | `subtotal` | What the customer paid for those units, incl VAT. |
@@ -971,9 +970,20 @@ with
         where not order_lines.is_gift_card
     ),
 
+    -- Each refund's lines, unnested from its JSON list (DuckDB's form; the
+    -- Postgres run uses jsonb_array_elements).
+    refund_lines as (
+        select
+            element ->> '$.order_line_id' as order_line_id,
+            cast(element ->> '$.subtotal' as decimal(18, 4)) as subtotal,
+            cast(element ->> '$.total_tax' as decimal(18, 4)) as total_tax
+        from raw_sample_ecommerce.refunds
+        cross join unnest(json_extract(refunds.refund_lines, '$[*]')) as lines(element)
+    ),
+
     refunds as (
         select order_line_id, sum(subtotal - total_tax) as refunds_excl_vat_eur
-        from raw_sample_ecommerce.refunds__refund_lines
+        from refund_lines
         group by 1
     )
 

@@ -8,9 +8,8 @@ sources:
       same seed, scale and last day. Its one personal column is the invented customers.email, tagged pii. Column by column,
       its contract is docs/design/sample_data.md.
     # Fresh is what dlt's own record of its loads says: the newest completed load
-    # in this schema's _dlt_loads. One record covers every table, the nested ones
-    # (orders__discount_codes, refunds__refund_lines) that have no _dlt_load_id
-    # included. A daily load, with slack (docs/standards/sql.md, Checks).
+    # in this schema's _dlt_loads. One record covers every table. A daily load,
+    # with slack (docs/standards/sql.md, Checks).
     config:
       tags: ["template:ecommerce"]
       loaded_at_query: >
@@ -158,8 +157,8 @@ sources:
         description: >
           One row per order, test and cancelled orders included, with where it
           was placed, the visit it came from, its statuses and its amounts
-          (incl VAT, except the transaction fee). Its discount codes are in
-          orders__discount_codes.
+          (incl VAT, except the transaction fee), and its discount codes as a
+          JSON list.
         columns:
           - name: order_id
             data_type: string
@@ -265,42 +264,13 @@ sources:
             data_type: boolean
             description: >
               True for an order placed to test the shop. False for every real order.
-          - name: _dlt_id
-            data_type: string
+          - name: discount_codes
+            data_type: json
             description: >
-              The key dlt gives the row. The order's discount codes point at it.
-        config:
-          meta:
-            labels: [sales, shopify]
-
-      - name: orders__discount_codes
-        description: >
-          One row per discount code used on an order. dlt writes the orders'
-          list of codes here; _dlt_parent_id points at the order's _dlt_id.
-        columns:
-          - name: _dlt_id
-            data_type: string
-            description: Unique ID dlt gives the row.
-            tags: ["template:ecommerce"]
-            data_tests: [unique, not_null]
-          - name: amount
-            data_type: decimal(18,4)
-            description: >
-              What the code took off, incl VAT, in EUR. For a free shipping code,
-              the shipping it waived.
-          - name: code
-            data_type: string
-            description: >
-              The code the customer entered.
-          - name: type
-            data_type: string
-            description: >
-              How the code discounts. Values: 'percentage', 'fixed_amount',
-              'free_shipping'.
-          - name: _dlt_parent_id
-            data_type: string
-            description: >
-              The order_dlt_id of the order the code was used on.
+              The codes used on the order, as a JSON list of objects with the code,
+              its type ('percentage', 'fixed_amount', 'free_shipping') and the
+              amount it took off, incl VAT, in EUR, as a decimal string. Empty
+              when no code was used.
         config:
           meta:
             labels: [sales, shopify]
@@ -358,8 +328,8 @@ sources:
       - name: refunds
         description: >
           One row per refund paid to a customer, for a return, a line that could
-          not be sent, or goodwill, with any shipping paid back incl VAT. The
-          lines it pays back are in refunds__refund_lines.
+          not be sent, or goodwill, with any shipping paid back incl VAT, and
+          the lines it pays back as a JSON list.
         columns:
           - name: refund_id
             data_type: string
@@ -383,45 +353,12 @@ sources:
             description: >
               Why the customer was paid back. Values: 'return', 'cancellation' (a
               line that could not be sent), 'goodwill'.
-          - name: _dlt_id
-            data_type: string
+          - name: refund_lines
+            data_type: json
             description: >
-              The key dlt gives the row. The refund's lines point at it.
-        config:
-          meta:
-            labels: [returns, shopify]
-
-      - name: refunds__refund_lines
-        description: >
-          One row per order line a refund pays back, with the units and the
-          amount incl VAT and its VAT. dlt writes the refunds' list of lines
-          here; _dlt_parent_id points at the refund's _dlt_id.
-        columns:
-          - name: _dlt_id
-            data_type: string
-            description: Unique ID dlt gives the row.
-            tags: ["template:ecommerce"]
-            data_tests: [unique, not_null]
-          - name: subtotal
-            data_type: decimal(18,4)
-            description: >
-              What the customer paid for those units, incl VAT, in EUR.
-          - name: total_tax
-            data_type: decimal(18,4)
-            description: >
-              The VAT in the refunded amount, in EUR.
-          - name: order_line_id
-            data_type: string
-            description: >
-              Unique ID for the order line paid back.
-          - name: quantity
-            data_type: bigint
-            description: >
-              Units paid back.
-          - name: _dlt_parent_id
-            data_type: string
-            description: >
-              The refund_dlt_id of the refund the line is paid in.
+              The order lines the refund pays back, as a JSON list of objects with
+              the order_line_id, the quantity, the subtotal paid back incl VAT and
+              its total_tax, both in EUR as decimal strings.
         config:
           meta:
             labels: [returns, shopify]
