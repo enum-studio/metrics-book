@@ -24,9 +24,12 @@ from test_end_to_end import SERVED_CATALOG
 from warning_sweep import (
     APPROVED_COUNT_BREAKDOWNS,
     COPY_PARENTS,
+    CompileProjection,
     approved_empty_count,
+    ask_in_halves,
     require_approved_warning_delta,
     require_compile_membership,
+    run_projection,
     warning_candidates,
     warning_sweep_mode,
 )
@@ -860,7 +863,7 @@ def oracle_budget(
 
 def compile_projection(
     stack: E2eStack, observed: list[list[str]], *, every_field_reaches: bool = False
-) -> list[list[str]]:
+) -> CompileProjection:
     from metrics_book_runner.catalog.semantic import read_semantic
 
     nodes = list(read_semantic(CORE_ROOT / "templates/ecommerce").nodes.values())
@@ -880,44 +883,21 @@ def compile_projection(
         for n in nodes
         if n.kind == "dataset"
     }
-    script = """
-import { createSemanticEngine } from './dist/semantic/engine.js';
-import { compileWarningDecision, metricSources, fanOutOnPath }
-  from './dist/services/query.js';
-const engine = createSemanticEngine({
-  anfraUrl: new URL('http://anfra:7878'), timeoutMs: 600000});
-const projection = [];
-const definitions = new Map();
-for (const [dataset, metric, field, kind] of observed) {
-  if (!definitions.has(dataset))
-    definitions.set(dataset, (await engine.show({dataset})).object);
-  const context = metadata[dataset];
-  const reaches = await compileWarningDecision(engine, dataset, metric, field)
-    || everyFieldReaches;
-  const scope = metricSources(
-    definitions.get(dataset), metric, new Map(context.dimensions));
-  const filter = !reaches || (!scope.overrides && !!fanOutOnPath(
-    context.relationships, field.split('.')[0], scope.models));
-  const breakdown = !reaches && !scope.regrouped;
-  if (kind === 'filter' ? filter : breakdown)
-    projection.push([dataset, metric, field, kind]);
-}
-console.log(JSON.stringify(projection));
-"""
-    answer = stack.compose(
-        "exec",
-        "-T",
-        "api",
-        "node",
-        "--input-type=module",
-        "-",
-        stdin=f"const everyFieldReaches = {json.dumps(every_field_reaches)};\n"
-        + f"const observed = {json.dumps(observed)};\n"
-        + f"const metadata = {json.dumps(metadata)};\n"
-        + script,
+    return run_projection(
+        lambda stdin, timeout: stack.compose(
+            "exec",
+            "-T",
+            "api",
+            "node",
+            "--input-type=module",
+            "-",
+            stdin=stdin,
+            timeout=timeout,
+        ),
+        observed,
+        metadata,
+        every_field_reaches=every_field_reaches,
     )
-    result: list[list[str]] = json.loads(answer)
-    return result
 
 
 def test_warning_oracle(
@@ -993,6 +973,13 @@ def test_warning_oracle(
     def matrix(
         dataset: str, metrics: list[str], field: str = "", predicate: str = ""
     ) -> dict[str, dict[str, Any] | None]:
+        return ask_in_halves(
+            metrics, lambda scope: ask_scope(dataset, scope, field, predicate)
+        )
+
+    def ask_scope(
+        dataset: str, metrics: list[str], field: str, predicate: str
+    ) -> dict[str, dict[str, Any]] | None:
         answer, status, error = send(dataset, metrics, field, predicate)
         if answer is None:
             scope_refusals.append(
@@ -1000,12 +987,7 @@ def test_warning_oracle(
             )
             if len(metrics) == 1:
                 refusals.append((dataset, metrics[0], field, predicate, status, error))
-                return {metrics[0]: None}
-            middle = len(metrics) // 2
-            return {
-                **matrix(dataset, metrics[:middle], field, predicate),
-                **matrix(dataset, metrics[middle:], field, predicate),
-            }
+            return None
         offset = int(bool(field))
         positions = {
             metric: answer["result"]["fields"].index(metric) for metric in metrics
@@ -1046,6 +1028,10 @@ def test_warning_oracle(
         assert not metadata["truncated"]
         metrics = {f.name: f for f in block.fields if f.kind == "metric"}
         names = list(metrics)
+        if not names:
+            # Warnings belong to a metric, and warning_candidates pairs none
+            # with a dataset that has none, such as ecommerce_exchange_rates.
+            continue
         fields = {
             f"{model}.{f.name}": f
             for model in block.models
@@ -1431,13 +1417,14 @@ def test_warning_oracle(
     ]
     warned.append(anchor_pair)
     projection = compile_projection(stack, warned)
-    require_compile_membership(warned, projection)
+    require_compile_membership(warned, projection.rows)
     # Mutation: treating every field as reaching its metric hides ignored filters.
     weakened = compile_projection(stack, [anchor_pair], every_field_reaches=True)
     with pytest.raises(AssertionError, match="compile projection") as rejected:
-        require_compile_membership([anchor_pair], weakened)
+        require_compile_membership([anchor_pair], weakened.rows)
     summary.append(
-        f"{stack.warehouse} compile membership: {len(warned)} passed; "
+        f"{stack.warehouse} compile membership: {len(warned)} passed, "
+        f"{projection.decisions} decisions compiled in {projection.seconds:.1f} s; "
         f"every field reaches its metric rejected: {rejected.value}"
     )
     if stack.warehouse == "postgres":
