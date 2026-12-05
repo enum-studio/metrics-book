@@ -267,7 +267,7 @@ templates:
       transform/tests/templates/ecommerce/planning_split_members_preserve_total.sql: bce2e5cbda069d11868ef2275af33e78d148d5c32ac5375fe5fc1bb5bfde659f
     edits:
     - domains:ecommerce:376ba5982aca70353a4ef9b9d727881e0f435d6e1d329bb80f2e5a4a95c07396
-    - evaluator_exceptions:ecommerce:cfdd90ed0ecd8fb39a18bcf86d38fe982de104686ac62eaedeb8819b5632a9a3
+    - evaluator_exceptions:ecommerce:1aa7889e320927d48e5efa6333a3d1538c295851844247f457e3c15943099996
     - fill:stg_conversion_rates_base__rates=stg_conversion_rates_base__sample_ecommerce_rates
     - fill:stg_customers_base__customers=stg_customers_base__sample_ecommerce_customers
     - fill:stg_inventory_base__inventory_snapshots=stg_inventory_base__sample_ecommerce_inventory_snapshots
