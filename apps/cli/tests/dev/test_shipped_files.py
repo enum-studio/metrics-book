@@ -202,7 +202,8 @@ def test_each_project_image_builds_as_a_non_root_user(
             "    -o Acquire::https::CaInfo=/tmp/ca-certificates.crt install -y \\\n"
             "    --no-install-recommends apt=3.0.4 libapt-pkg7.0=3.0.4 "
             "zlib1g=1:1.3.dfsg+really1.3.1-1+deb13u1 \\\n"
-            "    libssl3t64=3.5.10-1~deb13u1 openssl-provider-legacy=3.5.10-1~deb13u1 \\\n"
+            "    libssl3t64=3.5.10-1~deb13u1 "
+            "openssl-provider-legacy=3.5.10-1~deb13u1 \\\n"
             "  && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*.deb"
             " /var/cache/apt/*.bin \\\n"
             "  && chown -R 0:0 /repo && chmod -R a-w /repo\nUSER 1000:1000\n" in text
