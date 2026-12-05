@@ -360,8 +360,18 @@ macros in `transform/macros/json_values.sql`.
   `json_values.sql` into every project, so a project without the template can
   unnest its own sources, and removing the template leaves them in place.
   `mb upgrade` writes the file into a project an earlier core made, so the
-  next `mb templates install` builds there, and never rewrites a copy the
-  project has.
+  next `mb templates install` builds there. The file is core-managed like
+  `generate_schema_name.sql`: `mb upgrade` rewrites a project's copy to the
+  core's version, and a sync refuses with `project.unusable` (field `model`,
+  the file as value) while the copy differs. A project changes behaviour in a
+  macro of its own with another name. `mb upgrade` refuses, before it writes
+  anything, when another file under `transform/macros/` defines a macro named
+  like one in the core file, and suggests renaming or deleting it.
+- **A value that is not an array fails.** `unnest_json_array` gives no rows for
+  a SQL null or an empty array and fails the query, naming the column, for any
+  other JSON value, JSON null included, the same on every warehouse. Before,
+  an object or scalar gave no rows on DuckDB and BigQuery, one row per key on
+  Snowflake and an error on Postgres. `json_value_text` is for scalar values.
 - **No `mb upgrade` migration.** An existing project keeps the template files
   it copied, with their child tables and dlt keys, and builds as before. The
   change reaches it only when `mb templates install` copies files it has not

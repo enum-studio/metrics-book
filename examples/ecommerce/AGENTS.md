@@ -46,8 +46,10 @@ The semantic layer has five dimension types: `text`, `number`, `date`,
 needs becomes rows and typed columns in dbt before the mart:
 - dlt loads nested data as JSON: every source sets `max_table_nesting=0`;
 - a list of records: a staging model per list unnests it with
-  `unnest_json_array`, and `json_value_text` gives each key as text to cast
-  (`transform/macros/json_values.sql`);
+  `unnest_json_array` (it fails on JSON that is not an array), and
+  `json_value_text` gives each scalar key as text to cast
+  (`transform/macros/json_values.sql`, the core's: `mb upgrade` rewrites it,
+  so put your own macros in another file under another name);
 - a child row's key: the parent key plus `element_position`, or the
   element's own id when it has one;
 - an object: each needed key becomes a typed column through `json_value_text`;

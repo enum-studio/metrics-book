@@ -97,7 +97,9 @@ Doubles = dict[str, list[tuple[float | None, ...]]]
 # The baseline's models read the order's codes and the refund's lines as dlt's
 # child tables. The sample loads both as JSON on their parents now, and the
 # template unnests them in dbt, so these views give the baseline build the two
-# tables from the same load, keyed as dlt keyed them.
+# tables from the same load. A refund line's _dlt_id is the surrogate key of the
+# refund and the line's position, the key the template builds, so the baseline's
+# refund_line_id equals the branch's and stays compared.
 CHILD_TABLES = """
 create view raw_sample_ecommerce.orders__discount_codes as
 select
@@ -111,7 +113,15 @@ cross join unnest(json_extract(orders.discount_codes, '$[*]'))
     with ordinality as codes(element, element_position);
 create view raw_sample_ecommerce.refunds__refund_lines as
 select
-    refunds._dlt_id || '-' || lines.element_position as _dlt_id,
+    md5(
+        coalesce(
+            cast(refunds.refund_id as text), '_dbt_utils_surrogate_key_null_'
+        )
+        || '-'
+        || coalesce(
+            cast(lines.element_position as text), '_dbt_utils_surrogate_key_null_'
+        )
+    ) as _dlt_id,
     refunds._dlt_id as _dlt_parent_id,
     lines.element ->> '$.order_line_id' as order_line_id,
     cast(lines.element ->> '$.quantity' as bigint) as quantity,
@@ -121,9 +131,6 @@ from raw_sample_ecommerce.refunds
 cross join unnest(json_extract(refunds.refund_lines, '$[*]'))
     with ordinality as lines(element, element_position);
 """
-# Made from dlt's row key in the baseline, from the refund and the line's place
-# in it since: the one column the two builds may hold differently.
-REGENERATED = ("refund_line_id",)
 
 
 def numeric_order(row: tuple[float | None, ...]) -> list[tuple[bool, float]]:
@@ -153,11 +160,7 @@ def marts_rows(database: Path) -> dict[str, tuple[str, list[str], Doubles]]:
                 [table],
             ).fetchall()
             doubles = [name for name, kind in columns if kind in ("DOUBLE", "FLOAT")]
-            kept = [
-                name
-                for name, _ in columns
-                if name not in doubles and name not in REGENERATED
-            ]
+            kept = [name for name, _ in columns if name not in doubles]
             listed = ", ".join('"' + name + '"' for name in [*kept, *doubles])
             rows = connection.execute(
                 f"select {listed} from query_table(?)", [f"marts.{table}"]

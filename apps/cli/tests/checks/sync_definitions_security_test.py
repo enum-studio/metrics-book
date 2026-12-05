@@ -473,6 +473,9 @@ syncs.yml:
     macro = root / "transform/macros/generate_schema_name.sql"
     macro.parent.mkdir(parents=True)
     macro.write_bytes((ASSETS / "project/generate_schema_name.sql").read_bytes())
+    (macro.parent / "json_values.sql").write_bytes(
+        (ASSETS / "project/json_values.sql").read_bytes()
+    )
     path = root / "transform/target/manifest.json"
     path.parent.mkdir(parents=True)
     manifest = dict(
@@ -781,6 +784,9 @@ def parsed_project(
     )
     (transform / "macros").mkdir(exist_ok=True)
     (transform / "macros/generate_schema_name.sql").write_text(macro.read_text())
+    (transform / "macros/json_values.sql").write_text(
+        (macro.parent / "json_values.sql").read_text()
+    )
     model = transform / "models/marts/dim_contacts.sql"
     model.parent.mkdir(parents=True)
     model.write_text("select cast('contact' as text) as contact_id")

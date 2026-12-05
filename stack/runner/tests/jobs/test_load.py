@@ -21,7 +21,12 @@ from metrics_book_runner.jobs.load import span_ms
 
 SAMPLE_ECOMMERCE = REPOSITORY / "templates/ecommerce/sample_data/sample_ecommerce"
 RAW_SCHEMA = "raw_sample_ecommerce"
-RAW_SCHEMAS = (RAW_SCHEMA, "raw_probe", "raw_fixture_incremental_orders")
+RAW_SCHEMAS = (
+    RAW_SCHEMA,
+    "raw_probe",
+    "raw_nested",
+    "raw_fixture_incremental_orders",
+)
 END_DATE = "2026-06-30"
 RESOURCES = (
     "customers",
@@ -41,8 +46,9 @@ RESOURCES = (
     "budget",
     "rates",
 )
-# dlt writes a list inside a record to a table of its own.
-CHILD_TABLES = ("orders__discount_codes", "refunds__refund_lines")
+# The sample loads its lists as JSON columns (max_table_nesting=0), so dlt
+# writes no child table for them.
+JSON_LIST_TABLES = ("orders__discount_codes", "refunds__refund_lines")
 PHASES = ("extract", "normalize", "load")
 # docs/decisions/runner.md, "The load child's memory". At scale 0.2 on duckdb
 # the three-year history peaks at 614 to 656 MiB; with the two-year one it was
@@ -72,6 +78,24 @@ def settings():
 @dlt.source(name="probe")
 def source():
     return [settings]
+"""
+
+
+# A source that keeps dlt's default nesting: a list inside a record is written to
+# a table of its own, which the resource's step must count.
+NESTED_SOURCE = """
+import dlt
+
+
+@dlt.resource(name="parcels", write_disposition="replace")
+def parcels():
+    yield {"parcel_id": "p1", "items": [{"sku": "a"}, {"sku": "b"}]}
+    yield {"parcel_id": "p2", "items": [{"sku": "c"}]}
+
+
+@dlt.source(name="nested")
+def source():
+    return [parcels]
 """
 
 
@@ -260,7 +284,8 @@ def test_every_pipeline_loads_with_one_step_per_resource(
             f" where table_schema = '{RAW_SCHEMA}'"
         )
     }
-    assert tables >= set(RESOURCES) | set(CHILD_TABLES)
+    assert tables >= set(RESOURCES)
+    assert not tables & set(JSON_LIST_TABLES)
     for name in RESOURCES:
         step = resources[f"sample_ecommerce.{name}"]
         (loaded,) = target.query(f"select count(*) from {RAW_SCHEMA}.{name}")[0]
@@ -272,11 +297,6 @@ def test_every_pipeline_loads_with_one_step_per_resource(
         assert isinstance(step["wall_ms"], int)
         assert step["wall_ms"] > 0
         assert step["started_at"] >= pipelines[0]["started_at"]
-    orders = resources["sample_ecommerce.orders"]
-    assert isinstance(orders["detail"], dict)
-    discount_codes = orders["detail"]["tables"]["orders__discount_codes"]
-    (loaded,) = target.query(f"select count(*) from {RAW_SCHEMA}.{CHILD_TABLES[0]}")[0]
-    assert discount_codes == loaded > 0
     snapshots = resources["sample_ecommerce.inventory_snapshots"]
     assert isinstance(snapshots["detail"], dict)
     # The biggest table, so every phase took long enough to measure.
@@ -322,6 +342,19 @@ def test_a_failing_pipeline_fails_the_job_after_recording_its_step(
     assert failed["kind"] == "dlt_pipeline"
     assert failed["status"] == "failed"
     assert "the shop's API said no" in str(failed["log_tail"])
+
+
+def test_a_resource_step_counts_the_rows_of_its_child_tables(
+    loader: JobContext, target: Target
+) -> None:
+    write_package(loader.project.root, "nested", NESTED_SOURCE)
+
+    load(loader)
+
+    (parcels,) = [step for step in steps(loader) if step["name"] == "nested.parcels"]
+    assert isinstance(parcels["detail"], dict)
+    assert parcels["detail"]["tables"] == {"parcels": 2, "parcels__items": 3}
+    assert target.query("select count(*) from raw_nested.parcels__items") == [(3,)]
 
 
 def test_the_child_runs_with_dlt_telemetry_off(

@@ -34,9 +34,32 @@ from metrics_book.upgrade.changelog import (
 )
 from metrics_book.upgrade.migrations import MIGRATIONS, Migration
 
-# Files mb init copies that later cores added; mb upgrade writes each one a
-# project lacks and never rewrites one it has.
+# Core macro files mb init copies and the core owns: mb upgrade writes each one
+# a project lacks and rewrites one it has to the core's version.
 ADDED_MACROS = ("transform/macros/json_values.sql",)
+MACRO_NAME = re.compile(r"{%-?\s*macro\s+(\w+)")
+
+
+def refuse_macro_conflicts(root: Path) -> None:
+    """Refuses before any write when a project macro in another file takes the
+    name of a macro a core macro file defines, which dbt would reject as a
+    duplicate once the core's file is written."""
+    for relative in ADDED_MACROS:
+        shipped = (ASSETS / "project" / COPIED[relative]).read_text()
+        names = set(MACRO_NAME.findall(shipped))
+        for path in sorted((root / "transform/macros").rglob("*.sql")):
+            field = path.relative_to(root).as_posix()
+            found = names & set(MACRO_NAME.findall(path.read_text(errors="replace")))
+            if found and field != relative:
+                raise refuse(
+                    codes.PROJECT_UNUSABLE,
+                    f"{relative} is the core's and defines {', '.join(sorted(found))}; "
+                    f"{field} defines the same name",
+                    field=field,
+                    value=", ".join(sorted(found)),
+                    suggestion=f"rename the macro in {field}, or delete it, then "
+                    "run mb upgrade again",
+                )
 
 
 @dataclass(frozen=True)
@@ -227,6 +250,7 @@ def anchor_dbt_ignores(ignore: Path) -> None:
 def apply_upgrade(
     root: Path, plan: UpgradePlan, *, migrations: tuple[Migration, ...] = MIGRATIONS
 ) -> UpgradeOutcome:
+    refuse_macro_conflicts(root)
     conventions = load_conventions(root)
     generated_conventions = root / ".metrics_book/conventions.md"
     if conventions is not None:
@@ -280,14 +304,16 @@ def apply_upgrade(
     for relative in set(plan.tracked_managed) - managed.keys():
         ensure_inside(root, root / relative)
         (root / relative).unlink(missing_ok=True)
-    # Core macros a project made by an earlier mb init lacks, so a template that
-    # calls them builds there too. A copy the project already has stays as it is.
+    # Core macros: written where a project made by an earlier mb init lacks
+    # them, so a template that calls them builds there too, and rewritten to
+    # the core's version where the project has them.
     for relative in ADDED_MACROS:
-        ensure_inside(root, root / relative)
-        if not (root / relative).exists():
-            write_file(
-                root / relative, (ASSETS / "project" / COPIED[relative]).read_text()
-            )
+        shipped = (ASSETS / "project" / COPIED[relative]).read_text()
+        current = root / relative
+        if current.is_file() and current.read_text() == shipped:
+            continue
+        ensure_inside(root, current)
+        write_file(current, shipped)
     agents = root / "AGENTS.md"
     try:
         agents.write_text(with_managed_block(agents.read_text(newline="")), newline="")

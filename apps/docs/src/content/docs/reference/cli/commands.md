@@ -2718,7 +2718,7 @@ mb marts compare [OPTIONS] A B
 **Example**
 
 ```bash
-mb marts compare /tmp/before /tmp/after --regenerated refund_line_id
+mb marts compare /tmp/before /tmp/after --regenerated row_key
 ```
 
 **Refusal codes**

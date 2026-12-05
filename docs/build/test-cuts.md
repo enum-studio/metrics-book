@@ -731,7 +731,5 @@ passes; a changed row, key or decimal still fails.
 The sample loads an order's discount codes and a refund's lines as JSON since
 5 December 2026, and the template unnests them in dbt. The baseline's models
 read them as dlt's child tables, so the test gives the baseline build views of
-those tables over the same load. No longer measured: `refund_line_id`, which
-the baseline made from dlt's row key and the branch makes from the refund and
-the line's position. Every other column of `fct_orders_base__refund_lines`
-still compares exactly.
+those tables over the same load, with a refund line's key built as the template
+builds it, so `refund_line_id` still compares exactly like every other column.

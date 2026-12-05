@@ -177,6 +177,15 @@ def declared_fields(
         != (ASSETS / "project/generate_schema_name.sql").read_bytes()
     ):
         refuse_sync("model", name, "Restore the shipped schema macro before syncing.")
+    json_name = "transform/macros/json_values.sql"
+    json_macro = safe_input(project.root, json_name, optional=True)
+    if (
+        not json_macro.is_file()
+        or json_macro.read_bytes() != (ASSETS / "project/json_values.sql").read_bytes()
+    ):
+        refuse_sync(
+            "model", json_name, "Restore the shipped JSON macros before syncing."
+        )
     path = safe_input(project.root, DBT_MANIFEST)
     try:
         manifest = read_manifest(path.read_text(newline=""))

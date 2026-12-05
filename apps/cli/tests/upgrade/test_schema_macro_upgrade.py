@@ -22,13 +22,9 @@ def test_schema_macro_changes_require_an_upgrade_migration() -> None:
     )
 
 
-def test_upgrade_preserves_custom_schema_macro_and_sync_refusal(
-    tmp_path: Path, registered_sync_adapter: None
-) -> None:
+def sync_project(tmp_path: Path) -> Path:
+    """A project on core 0.0.1 with one declared sync."""
     root = testkit.project(tmp_path / "project", "upgrade_test")
-    macro = root / "transform/macros/generate_schema_name.sql"
-    custom = macro.read_bytes() + b"\n{# Project customisation #}\n"
-    macro.write_bytes(custom)
     stack = root / "stack.yml"
     stack.write_text(stack.read_text().replace("core: 0.1.0", "core: 0.0.1"))
     files = yaml.safe_load("""
@@ -55,6 +51,17 @@ syncs.yml:
 """)
     for name, document in files.items():
         (root / name).write_text(yaml.safe_dump(document))
+    return root
+
+
+def test_upgrade_preserves_custom_schema_macro_and_sync_refusal(
+    tmp_path: Path, registered_sync_adapter: None
+) -> None:
+    root = sync_project(tmp_path)
+    stack = root / "stack.yml"
+    macro = root / "transform/macros/generate_schema_name.sql"
+    custom = macro.read_bytes() + b"\n{# Project customisation #}\n"
+    macro.write_bytes(custom)
     commit(root)
     before = check_catalog_root(root)
     plan = plan_upgrade(
@@ -71,3 +78,28 @@ syncs.yml:
         "transform/macros/generate_schema_name.sql",
     )
     assert before[0]["suggestion"] == "Restore the shipped schema macro before syncing."
+
+
+def test_upgrade_rewrites_an_edited_json_macro_file_the_sync_refused(
+    tmp_path: Path, registered_sync_adapter: None
+) -> None:
+    root = sync_project(tmp_path)
+    macro = root / "transform/macros/json_values.sql"
+    macro.write_text(macro.read_text() + "\n{# Project customisation #}\n")
+    commit(root)
+    before = check_catalog_root(root)
+    assert len(before) == 1
+    assert (before[0]["code"], before[0]["field"], before[0]["value"]) == (
+        "project.unusable",
+        "model",
+        "transform/macros/json_values.sql",
+    )
+    assert before[0]["suggestion"] == "Restore the shipped JSON macros before syncing."
+    plan = plan_upgrade(
+        root, "0.1.0", changelog_text="## 0.1.0 (2026-11-18)\nInitial release\n"
+    )
+    apply_upgrade(root, plan)
+    assert macro.read_bytes() == (ASSETS / "project/json_values.sql").read_bytes()
+    assert "transform/macros/json_values.sql" not in {
+        item["value"] for item in check_catalog_root(root)
+    }

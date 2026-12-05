@@ -348,7 +348,7 @@ def compare(
     refused as marts.unreadable, and a --regenerated column no mart has as
     marts.unknown_column, so a misspelt name is never ignored.
 
-    Example: mb marts compare /tmp/before /tmp/after --regenerated refund_line_id
+    Example: mb marts compare /tmp/before /tmp/after --regenerated row_key
     """
     try:
         differences = compare_marts(

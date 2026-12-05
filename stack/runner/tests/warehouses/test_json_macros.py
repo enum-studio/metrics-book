@@ -226,3 +226,48 @@ def test_json_value_text_refuses_a_path_it_cannot_read_alike_everywhere(
     # dbt exits 2 when a model fails to parse.
     assert completed.returncode == 2, completed.stdout + completed.stderr
     assert "needs plain keys joined by dots" in completed.stdout
+
+
+@pytest.mark.parametrize(
+    "raw_json",
+    ['{"code": "SPRING"}', '"SPRING"', "3", "null"],
+    ids=["object", "string", "number", "json_null"],
+)
+def test_unnest_json_array_fails_on_json_that_is_not_an_array(
+    warehouse: Warehouse, tmp_path: Path, raw_json: str
+) -> None:
+    """A SQL null or an empty array gives no rows (o2 and o3 above); JSON that
+    is not an array fails the query and names the problem on every warehouse.
+    dlt loads a JSON null as a SQL null, so the bad value is written to the
+    loaded column the way a source's own JSON would arrive."""
+
+    @dlt.source(name="shop", max_table_nesting=0)
+    def shop() -> Any:
+        rows = [
+            {"order_id": "o1", "discount_codes": [{"code": "A"}]},
+            {"order_id": "o2", "discount_codes": []},
+        ]
+        yield dlt.resource(rows, name="orders", primary_key="order_id")
+
+    pipeline = dlt.pipeline(
+        pipeline_name="shop",
+        destination=warehouse.dlt_destination(),
+        dataset_name="raw_shop",
+        pipelines_dir=str(tmp_path / "dlt"),
+    )
+    pipeline.run(shop()).raise_on_failed_jobs()
+    json_type = "jsonb" if isinstance(warehouse, PostgresWarehouse) else "json"
+    with pipeline.sql_client() as client:
+        client.execute_sql(
+            "update raw_shop.orders set discount_codes = "
+            f"cast('{raw_json}' as {json_type}) where order_id = 'o2'"
+        )
+    project = write_project(
+        tmp_path, warehouse.dbt_target(), {"codes": MODELS["discount_codes"]}
+    )
+    completed = dbt(warehouse, project, "--quiet", "show", "--select", "codes")
+    output = (completed.stdout + completed.stderr).lower()
+    assert completed.returncode != 0, output
+    assert "unnest_json_array: " in output, output
+    assert "orders.discount_codes holds json " in output, output
+    assert ", not an array" in output, output

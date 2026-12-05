@@ -28,7 +28,7 @@ with
                 - refund_lines.refund_vat_eur as decimal(18, 4)
             ) as refund_excl_vat_eur
         from refund_lines
-        inner join refunds on refund_lines.refund_dlt_id = refunds.refund_dlt_id
+        inner join refunds on refund_lines.refund_id = refunds.refund_id
         inner join orders on refunds.order_id = orders.order_id
     ),
 

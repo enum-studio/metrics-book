@@ -363,7 +363,6 @@ def test_the_template_models_resolve_every_column_to_the_right_parent(
     expected = {
         # a cast, and a rename
         (stg, "refund_id", raw_refunds, "refund_id", "transformation"),
-        (stg, "refund_dlt_id", raw_refunds, "_dlt_id", "transformation"),
         (stg, "refund_reason", raw_refunds, "reason", "rename"),
         # a join: the line from one side, the refund from the other
         (int_, "refund_line_id", stg_lines, "refund_line_id", "pass_through"),
