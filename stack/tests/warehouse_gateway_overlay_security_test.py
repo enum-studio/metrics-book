@@ -196,8 +196,13 @@ def test_gateway_overlay_keeps_the_cloud_boundary(
         == "http://warehouse_relay_internal:3128"
     )
     declared = yaml.safe_load((ROOT / "stack/compose.yml").read_text())["services"]
+    # Each limit at its default: MB_JOBS_MEMORY unset, as on an 8 GB VM.
     caps = [
-        service["deploy"]["resources"]["limits"]["memory"]
+        re.sub(
+            r"^\$\{MB_JOBS_MEMORY:-(.+)\}$",
+            r"\1",
+            service["deploy"]["resources"]["limits"]["memory"],
+        )
         for service in declared.values()
     ]
     assert (

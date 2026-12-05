@@ -33,6 +33,10 @@ Put these settings in `/etc/docker/daemon.json`, beside any already there, then 
 The stack's own services already rotate their logs in `compose.yml`; the default covers any other container on the host.
 Monitoring alerts with `metrics_book_disk_free_low` when less than 10% of the disk is free.
 
+The containers' memory limits fit an 8 GB VM. On a larger VM, give the jobs container, where dlt and dbt run, more with `MB_JOBS_MEMORY` in `/etc/metrics-book/acme.env`, which `dc` below reads; the default is `2560m`.
+A dbt build on DuckDB takes 60% of it: on a 16 GB VM, `MB_JOBS_MEMORY=6g` gives DuckDB about 3.6 GiB, and the other services' limits stay at 5.3 GiB.
+Recreate jobs with `dc up -d jobs` after changing it. Under `mb dev up`, set it in the shell or `.env.local`.
+
 ## 2. <span id="step-2"></span> Operator: Select all four images
 
 In the project directory, set the non-secret deployment variables.
