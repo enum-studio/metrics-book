@@ -5,6 +5,7 @@ import { DEFAULT_NUMBER_BRAND } from "@metrics-book/charts";
 import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
 import { startTestVite } from "../../../test-vite-server";
+import { loadDespiteNetworkChanges } from "../../../test-network";
 import { mountReport } from "../../../reports/host";
 import { blockDefinition } from ".";
 import { blockPlugin } from "./bridge";
@@ -178,9 +179,11 @@ it("requires a real click before the frame may run a declared action", async () 
   try {
     browser = await chromium.launch();
     const page = await browser.newPage();
-    await page.goto(`${vite.origin}/activation-test`);
     const frame = page.frameLocator("iframe");
-    await frame.locator("body[data-result]").waitFor();
+    await loadDespiteNetworkChanges(page, async () => {
+      await page.goto(`${vite.origin}/activation-test`);
+      await frame.locator("body[data-result]").waitFor();
+    });
     expect(await frame.locator("body").getAttribute("data-result")).toContain(
       "user activation",
     );

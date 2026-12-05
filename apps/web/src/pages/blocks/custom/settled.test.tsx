@@ -2,6 +2,7 @@ import { chromium, type Browser } from "@playwright/test";
 import { DEFAULT_NUMBER_BRAND } from "@metrics-book/charts";
 import { expect, it } from "vitest";
 import { startTestVite } from "../../../test-vite-server";
+import { loadDespiteNetworkChanges } from "../../../test-network";
 import { blockDefinition } from ".";
 
 it("waits for an animation-frame drawing before settling a custom block", async () => {
@@ -43,8 +44,10 @@ it("waits for an animation-frame drawing before settling a custom block", async 
     const page = await browser.newPage({
       viewport: { width: 1280, height: 800 },
     });
-    await page.goto(`${vite.origin}/painted-drawing`);
-    await page.locator('body[data-settled="passed"]').waitFor();
+    await loadDespiteNetworkChanges(page, async () => {
+      await page.goto(`${vite.origin}/painted-drawing`);
+      await page.locator('body[data-settled="passed"]').waitFor();
+    });
     expect(
       await page.locator("body").getAttribute("data-painted-when-settled"),
     ).toBe("yes");
