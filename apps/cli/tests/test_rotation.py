@@ -114,7 +114,7 @@ def test_release_family_inventory(repo_root: Path) -> None:
         "apps/api/src/services/metric-values.test.ts": 1,
         "apps/api/src/services/query.test.ts": 2,
         "apps/cli/tests/agent_evals/captured_sql_security_test.py": 2,
-        "apps/cli/tests/agent_evals/test_tasks.py": 1,
+        "apps/cli/tests/agent_evals/test_wholesale_task.py": 1,
         "stack/runner/tests/warehouses/anfra_serving_security_test.py": 1,
         "stack/e2e/test_semantic_filters.py": 1,
         "stack/e2e/conftest.py": 1,

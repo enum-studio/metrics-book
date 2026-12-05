@@ -122,6 +122,8 @@ def test_a_session_without_a_manifest_fails_when_it_leaks_a_run_tag(
             if leak:
                 assert "Docker run leaked objects" in result.stdout
                 assert name in result.stdout
+                # Reported, then untagged: a stopped worker's tags do not outlive it.
+                assert not docker("image", "ls", "--quiet", name).strip()
             else:
                 run_id = name.rsplit("-", 1)[-1]
                 assert not (state / "docker-runs" / run_id).exists()
