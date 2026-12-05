@@ -144,7 +144,14 @@ it("renders fresh lineage, counts its reads and keeps the canvas corners visible
     );
     await page.keyboard.press("Escape");
     await page.locator(".lineage-preview").waitFor({ state: "detached" });
-    // A right click opens the card's menu; Escape closes it.
+    // A right click opens the card's menu; Escape closes it. The card still
+    // moves for a moment after the preview closes. Playwright retries a click
+    // on a moving card, and a retried click scrolls every box around the card
+    // to a forced alignment, React Flow's own box included, even when the card
+    // is in view. React Flow undoes that scroll on its next frame, which moves
+    // the card under the menu just opened and closes it. Wait until the card
+    // is still, so the click scrolls nothing.
+    await cards.first().scrollIntoViewIfNeeded();
     await cards.first().click({ button: "right" });
     const menu = page.getByRole("menu");
     await expect(menu.getByRole("menuitem").last()).toHaveText("Copy name");
