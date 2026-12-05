@@ -81,37 +81,25 @@ MEMBER_LIMIT = 100_000
 
 
 class SafeTarInfo(tarfile.TarInfo):
-    @classmethod
-    def frombuf(cls, buf: bytes | bytearray, encoding: str, errors: str) -> Self:
-        return cls._bounded(super().frombuf(buf, encoding, errors))
-
-    # Newer Pythons (3.13.16 here) read every header through _frombuf, never
-    # through frombuf, so both carry the bounds.
-    @classmethod
-    def _frombuf(
-        cls, buf: bytes | bytearray, encoding: str, errors: str, **options: bool
-    ) -> Self:
-        read = getattr(super(), "_frombuf", None)
-        if read is None:
-            return cls.frombuf(buf, encoding, errors)
-        member: Self = read(buf, encoding, errors, **options)
-        return cls._bounded(member)
-
-    @staticmethod
-    def _bounded[Member: tarfile.TarInfo](member: Member) -> Member:
-        if member.type == tarfile.GNUTYPE_SPARSE:
+    # tarfile calls _proc_member for every header it reads, follow-up headers
+    # included, and documents it as the method a subclass overrides. The
+    # public frombuf is skipped by newer Pythons (3.13.16 here).
+    def _proc_member(self, archive: tarfile.TarFile) -> Self:
+        if self.type == tarfile.GNUTYPE_SPARSE:
             raise ValueError("worktree archive sparse metadata is refused")
         if (
-            member.type
+            self.type
             in (
                 tarfile.XHDTYPE,
                 tarfile.XGLTYPE,
+                tarfile.SOLARIS_XHDTYPE,
                 tarfile.GNUTYPE_LONGNAME,
                 tarfile.GNUTYPE_LONGLINK,
             )
-            and member.size > 65536
+            and self.size > 65536
         ):
             raise ValueError("worktree archive metadata exceeded limit")
+        member: Self = super()._proc_member(archive)  # type: ignore[misc]
         return member
 
     def _refuse_sparse(self, *arguments: object) -> NoReturn:

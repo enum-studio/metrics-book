@@ -787,6 +787,7 @@ def test_captured_lint_refuses_file_swap(tmp_path: Path, eval_image: str) -> Non
     [
         tarfile.XHDTYPE,
         tarfile.XGLTYPE,
+        tarfile.SOLARIS_XHDTYPE,
         tarfile.GNUTYPE_LONGNAME,
         tarfile.GNUTYPE_LONGLINK,
         tarfile.GNUTYPE_SPARSE,
