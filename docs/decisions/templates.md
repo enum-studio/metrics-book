@@ -331,7 +331,10 @@ Decisions, 3 November 2026.
 10. **The template version stays 1, and a lock with no `fill:` edit stays
     valid.** An older project passes `mb check`, and `mb templates install`
     moves it forward. Stops being right if a contract change makes an existing
-    project fail.
+    project fail. The order discount code and refund line contracts lost
+    `order_dlt_id` and `refund_dlt_id` before 0.1.0 was published (Nested data
+    loads as JSON, below), so no released project held them, and the version
+    stayed 1 (5 December 2026).
 11. **`mb templates` never edits `secrets.yml`.** The sample has no secret, and
     a project's agent names its own, as `docs/security/agents.md` says. Stops
     being right with a shipped adapter that needs a secret.
