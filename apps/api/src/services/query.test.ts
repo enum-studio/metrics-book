@@ -1,6 +1,7 @@
 import { writeProjectCatalog } from "../../test/project-catalog.js";
 import { compiledReach } from "../../test/warning-decisions.js";
 import { rotationCases } from "../../test/test-rotation.js";
+import { seedTemplateCatalog } from "../../test/template-catalog.js";
 import { createQueryResultStore } from "./query-results-store.js";
 import { execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
@@ -72,46 +73,8 @@ async function pausableFixture() {
 const catalogIds: string[] = [];
 beforeAll(async () => {
   sharedAnfra = await warmAnfraFixture();
-  // The real catalog includes hidden definitions that anfra show omits, and
-  // the relationships warning decisions walk and the dataset nodes that name
-  // the joins they cannot, as the catalog job writes them.
-  const source = execFileSync(
-    "uv",
-    [
-      "run",
-      "python",
-      "-c",
-      `
-import json
-from pathlib import Path
-from metrics_book_runner.catalog.semantic import read_semantic
-graph = read_semantic(Path("templates/ecommerce"))
-rows = [dict(id=n.id, kind=n.kind, name=n.name, dataset=n.dataset,
-             datasets=n.datasets if n.kind == "dimension" else [n.dataset],
-             attrs=n.attrs)
-        for n in graph.nodes.values() if n.kind in ("dataset", "dimension", "relationship")]
-print(json.dumps(rows))
-`,
-    ],
-    { cwd: join(import.meta.dirname, "../../../.."), encoding: "utf8" },
-  );
-  const rows = z
-    .array(
-      z.object({
-        id: z.string(),
-        kind: z.enum(["dataset", "dimension", "relationship"]),
-        name: z.string(),
-        dataset: z.string().nullable(),
-        datasets: z.array(z.string()),
-        attrs: z.record(z.string(), z.unknown()),
-      }),
-    )
-    .parse(JSON.parse(source));
-  catalogIds.push(...rows.map((r) => r.id));
-  await migrator.query(
-    "insert into catalog_node (id, kind, layer, name, dataset, datasets, attrs) select id, kind, 'semantic', name, dataset, datasets, attrs from jsonb_to_recordset($1::jsonb) as r(id text, kind text, name text, dataset text, datasets text[], attrs jsonb)",
-    [JSON.stringify(rows)],
-  );
+  // The real catalog's hidden definitions, relationships and dataset nodes.
+  catalogIds.push(...(await seedTemplateCatalog(migrator)));
 });
 afterAll(async () => {
   sharedAnfra.close();

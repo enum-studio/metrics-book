@@ -83,6 +83,7 @@ import {
 } from "../anfra-fixture.js";
 import { seedCatalog, type Fixture } from "../catalog-fixture.js";
 import { copyProjectCatalog, writeProjectCatalog } from "../project-catalog.js";
+import { seedTemplateCatalog } from "../template-catalog.js";
 import {
   databaseNetwork,
   databasePeerUrl,
@@ -615,6 +616,7 @@ export async function startCliStack(
     { tokenEndpoint: number; resource: number }
   >();
   let fixture: Fixture | undefined;
+  let templateCatalog: string[] = [];
   let opsFilesystem:
     Awaited<ReturnType<typeof startLinuxOpsFilesystem>> | undefined;
   let anfra: AnfraFixture | undefined;
@@ -671,7 +673,14 @@ export async function startCliStack(
       try {
         await opsFilesystem?.close();
       } finally {
-        await fixture?.remove();
+        try {
+          await fixture?.remove();
+        } finally {
+          await migrator.query(
+            "delete from catalog_node where id = any($1::text[])",
+            [templateCatalog],
+          );
+        }
       }
       if (isolated) return;
       await migrator.query(
@@ -919,6 +928,9 @@ export async function startCliStack(
       startingAnfra = true;
       anfra = await warmAnfraFixture();
       startingAnfra = false;
+      // A deploy's catalog job writes the template's relationships, which
+      // warning decisions walk; without them a filter stays unchecked.
+      templateCatalog = await seedTemplateCatalog(migrator);
     }
     if (options.ops) {
       await mkdir(join(root, "marts"));
