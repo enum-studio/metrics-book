@@ -29,11 +29,22 @@ export async function loadDespiteNetworkChanges<T>(
     const change = new Promise<void>((resolve) => {
       changed = resolve;
     });
+    // Only this attempt's requests count: one change aborts many at once, and
+    // the failures of an abandoned attempt arrive while the next one loads.
+    const sent = new Set<Request>();
+    const opened = (request: Request) => {
+      sent.add(request);
+    };
     const record = (request: Request) => {
-      if (request.failure()?.errorText !== NETWORK_CHANGED) return;
+      if (
+        !sent.has(request) ||
+        request.failure()?.errorText !== NETWORK_CHANGED
+      )
+        return;
       aborted.push(request.url());
       changed();
     };
+    page.on("request", opened);
     page.on("requestfailed", record);
     const loading = load();
     try {
@@ -45,6 +56,7 @@ export async function loadDespiteNetworkChanges<T>(
     } catch (error) {
       if (aborted.length === 0) throw error;
     } finally {
+      page.off("request", opened);
       page.off("requestfailed", record);
     }
     // An abandoned load ends at its own timeout; the race handles its outcome.
