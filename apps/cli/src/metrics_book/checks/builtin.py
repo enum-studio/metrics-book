@@ -447,8 +447,11 @@ STACK_TEST_SHARDS = (
     ),
 )
 AGENT_EVAL_SHARDS = (
-    # The task graders' verdicts and capture routes: the longest file.
+    # The task graders' verdicts on fresh solutions.
     Shard("tasks", ("test_tasks.py",)),
+    # The wholesale_portal task's contracts, decisions and capture routes, apart
+    # from the other tasks so neither part nears the deadline under a full run.
+    Shard("wholesale", ("test_wholesale_task.py",)),
     # The captured SQL graders.
     Shard("sql", ("captured_sql_security_test.py",)),
     # The agent evals' own security tests, the verdicts, and the rest.
