@@ -33,10 +33,6 @@ Put these settings in `/etc/docker/daemon.json`, beside any already there, then 
 The stack's own services already rotate their logs in `compose.yml`; the default covers any other container on the host.
 Monitoring alerts with `metrics_book_disk_free_low` when less than 10% of the disk is free.
 
-The containers' memory limits fit an 8 GB VM. On a larger VM, give the jobs container, where dlt and dbt run, more with `MB_JOBS_MEMORY` in `/etc/metrics-book/acme.env`, which `dc` below reads; the default is `2560m`.
-A dbt build on DuckDB takes 60% of it: on a 16 GB VM, `MB_JOBS_MEMORY=6g` gives DuckDB about 3.6 GiB, and the other services' limits stay at 5.3 GiB.
-Recreate jobs with `dc up -d jobs` after changing it. Under `mb dev up`, set it in the shell or `.env.local`.
-
 ## 2. <span id="step-2"></span> Operator: Select all four images
 
 In the project directory, set the non-secret deployment variables.
@@ -92,6 +88,12 @@ Use the host file and both overrides for every Compose invocation below:
 dc() { docker compose --project-name acme_metrics --env-file /etc/metrics-book/acme.env -f compose.yml -f /etc/metrics-book/acme.override.yml -f /etc/metrics-book/acme.local.override.yml "$@"; }
 prep() { VICTORIAMETRICS_PASSWORD=configuration-only VICTORIAMETRICS_ADMIN_KEY=configuration-only dc "$@"; }
 ```
+
+Set `MB_JOBS_MEMORY` in `/etc/metrics-book/acme.env`, which `dc` reads, only to raise the jobs container's memory limit above its default `2560m`. Jobs is where dlt and dbt run.
+The value must fit the VM: the VM's memory minus the other services' 5.3 GiB. A 16 GB VM can give jobs `6g`.
+Never set it to `0` or a negative number: `0` makes Compose drop the memory limit of jobs entirely, and every service must keep a limit.
+A dbt build on DuckDB takes the smaller of 60% of the limit and the limit less 1 GiB, so `6g` gives DuckDB about 3.6 GiB.
+Recreate jobs with `dc up -d jobs` after changing it. Under `mb dev up`, set it in the shell or `.env.local`.
 
 Compose interpolates the monitoring profile even while it is inactive.
 `prep` supplies non-secret placeholders for configuration, stopped store creation and the explicitly named core services below.

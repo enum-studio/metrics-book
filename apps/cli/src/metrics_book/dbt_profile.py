@@ -30,6 +30,10 @@ THREADS = 4
 DUCKDB_MEMORY_LIMIT = "1536MiB"
 # A cgroup limit this large is none: cgroup v1 writes about 8 EiB for none.
 NO_MEMORY_LIMIT_BYTES = 2**50
+# Room kept outside DuckDB for dbt's own process and the worker, in MiB, and the
+# least DuckDB gets.
+OUTSIDE_DUCKDB_MIB = 1024
+MIN_DUCKDB_MIB = 512
 
 Target = Mapping[str, object]
 
@@ -47,9 +51,10 @@ def duckdb_target(path: Path) -> Target:
 
 def duckdb_memory_limit(cgroup: Path) -> str:
     """DuckDB's budget for a build in the container whose cgroup is mounted at
-    cgroup: 60% of its memory limit, in whole MiB, which is DUCKDB_MEMORY_LIMIT
-    at the jobs container's default 2,560 MiB. Without a limit it can read,
-    as on macOS or a container with none, it is DUCKDB_MEMORY_LIMIT."""
+    cgroup: the smaller of 60% of its memory limit and the limit less 1,024 MiB,
+    in whole MiB and at least 512 MiB. That is DUCKDB_MEMORY_LIMIT at the jobs
+    container's default 2,560 MiB. Without a limit it can read, as on macOS or
+    a container with none, it is DUCKDB_MEMORY_LIMIT."""
     for name in ("memory.max", "memory/memory.limit_in_bytes"):  # v2, then v1
         try:
             text = (cgroup / name).read_text().strip()
@@ -59,8 +64,10 @@ def duckdb_memory_limit(cgroup: Path) -> str:
             limit = int(text)
         except ValueError:
             break  # cgroup v2 writes "max" for none.
-        if 0 < limit < NO_MEMORY_LIMIT_BYTES and (budget := limit * 3 // 5 // 2**20):
-            return f"{budget}MiB"
+        if 0 < limit < NO_MEMORY_LIMIT_BYTES:
+            mib = limit // 2**20
+            budget = min(limit * 3 // 5 // 2**20, mib - OUTSIDE_DUCKDB_MIB)
+            return f"{max(budget, MIN_DUCKDB_MIB)}MiB"
         break
     return DUCKDB_MEMORY_LIMIT
 
