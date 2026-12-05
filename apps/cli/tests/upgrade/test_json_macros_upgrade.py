@@ -6,7 +6,7 @@ from upgrade_support import commit
 
 from metrics_book.assets import ASSETS
 from metrics_book.output.refusal import RefusalError
-from metrics_book.upgrade import apply_upgrade, plan_upgrade
+from metrics_book.upgrade import apply_upgrade, plan_upgrade, refuse_macro_conflicts
 
 MACRO = "transform/macros/json_values.sql"
 CHANGELOG = "## 0.1.0 (2026-11-18)\nInitial release\n"
@@ -107,6 +107,25 @@ def test_conflict_check_scans_every_macro_path(tmp_path: Path) -> None:
     own.write_text("{% macro json_value_text(a) %}x{% endmacro %}\n")
     refusal = refused_upgrade(root).refusals[0]
     assert refusal.field == "transform/more_macros/nested/my_json.sql"
+
+
+@pytest.mark.parametrize("folder", ["link/..", "../outside", "/outside"])
+def test_conflict_check_never_reads_a_macro_path_outside_the_project(
+    tmp_path: Path, folder: str
+) -> None:
+    # A link's ".." resolves from the link's target, so "link/.." would walk
+    # the folder above that target, here one holding a clashing macro.
+    root = older_project(tmp_path)
+    outside = tmp_path / "outside"
+    (outside / "deep").mkdir(parents=True)
+    (outside / "clash.sql").write_text(
+        "{% macro json_value_text(a) %}x{% endmacro %}\n"
+    )
+    (root / "transform/link").symlink_to(outside / "deep")
+    project = root / "transform/dbt_project.yml"
+    project.write_text(project.read_text() + f'macro-paths: ["macros", "{folder}"]\n')
+    # Reaching outside would refuse on clash.sql; the check reads nothing there.
+    refuse_macro_conflicts(root)
 
 
 def test_conflict_check_refuses_a_linked_macro_file_without_following_it(

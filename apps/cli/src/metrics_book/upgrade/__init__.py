@@ -70,7 +70,13 @@ def macro_folders(root: Path) -> list[str]:
             declared = None
         if isinstance(declared, list) and all(isinstance(f, str) for f in declared):
             folders = declared
-    return [f"transform/{folder}".rstrip("/") for folder in folders]
+    # A folder is a plain path below transform/: no absolute path and no "..",
+    # which the system resolves from a link's target, not from the text.
+    return [
+        f"transform/{folder}".rstrip("/")
+        for folder in folders
+        if folder and not Path(folder).is_absolute() and ".." not in Path(folder).parts
+    ]
 
 
 def project_macro_files(root: Path) -> list[Path]:
