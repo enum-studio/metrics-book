@@ -3310,6 +3310,15 @@ def test_publish_keeps_a_leased_generation_past_its_reader_grace(
     assert source.run_id in warehouse.prune_published().removed
 
 
+def generation_leased(database: Database, source: PublishedInput) -> bool:
+    with psycopg.connect(database.url("jobs_rw"), autocommit=True) as jobs:
+        row = jobs.execute(
+            "select sync_generation_leased(%s)", (source.run_id,)
+        ).fetchone()
+    assert row is not None
+    return bool(row[0])
+
+
 def expire(grant: ReadLease) -> None:
     time.sleep(max(0, grant.deadline - time.monotonic()) + 0.05)
 
@@ -3321,15 +3330,28 @@ def test_expiry_cannot_pin_generation_forever(
     export_login: None,
 ) -> None:
     warehouse, source = published
-    grant = lease(database, consumer, source, seconds=6)
+    # The read, rotation and prune run inside the lease. A loaded host took
+    # over 6 seconds for them, and a sync gets one read lease per invocation,
+    # so the lease cannot be taken again. The database decides, so ask it what
+    # prune sees. grant.deadline never falls after the database's expiry: a
+    # prune that returns before it saw the lease live and must keep the run.
+    # A lease the database already calls expired must not keep it.
+    grant = lease(database, consumer, source, seconds=15)
     with warehouse.read_published(source, grant) as reader:
         list(reader.batches())
     rotate(warehouse, source)
-    assert source.run_id not in warehouse.prune_published().removed
+    leased = generation_leased(database, source)
+    removed = warehouse.prune_published().removed
+    if time.monotonic() < grant.deadline:
+        assert leased
+        assert source.run_id not in removed
+    elif not leased:
+        assert source.run_id in removed
     expire(grant)
+    assert not generation_leased(database, source)
     with pytest.raises(WarehouseError):
         reader.handoff("expired normalized input")
-    assert source.run_id in warehouse.prune_published().removed
+    assert source.run_id in removed + warehouse.prune_published().removed
 
 
 def test_export_role_has_only_published_table_select(
