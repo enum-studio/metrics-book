@@ -81,6 +81,26 @@ gets it for free and it is written once.
 | some metric counts them, or a person may want to | keep them and flag them with an `is_` or `has_` column | cancelled orders: `cancellation_rate` counts them and `total_net_sales_excl_vat` leaves them out, both through `is_cancelled_order` |
 | the terms and existing metrics do not settle it | ask (What counts), with the likely answer and the number both ways | |
 
+### Lists, JSON and structs
+
+The semantic layer has five dimension types: `text`, `number`, `date`,
+`datetime` and `truefalse`. A list, a JSON value or a struct cannot be a
+dimension, a filter or a measure, so it becomes rows and typed columns before
+the mart. Do this in dbt, never with a function in AML or AQL.
+
+| When | Do | Example |
+|---|---|---|
+| each source row holds a list of records | let dlt unnest it: dlt loads the list as a child table `<table>__<field>`, each row linked to its parent by `_dlt_parent_id`. Stage the child table as its own model (`sql.md`, Staging names) | each order's discount codes load as `orders__discount_codes` and stage as `stg_orders_base__sample_ecommerce_orders_discount_codes`, with `order_dlt_id` to join back to the order |
+| each source row holds an object with known keys | let dlt flatten it: each key loads as a column `<field>__<key>`. Rename those columns in staging like any other | dlt's Shopify source loads an order's `shipping_address.country_code` as `shipping_address__country_code`; staging names it `shipping_country_code` |
+| a list of plain values that people filter or break numbers down by | a model with one row per parent and value, related to the parent in AML. A filter on that value then finds its parents | product tags: one row per product and tag, so "products tagged `sale`" is a filter on `tag` and a count of products per tag is a breakdown |
+| a JSON value whose keys people need, which dlt left as JSON (a column typed `json`, or nesting deeper than the source's `max_table_nesting`) | pull each needed key into a typed column in staging, with the warehouse's JSON functions | a `metadata` column holding `{"channel": "pos"}` gives a staged `metadata_channel` text column |
+| a JSON value or list nobody asks about | keep it out of the marts, or leave it in a mart undeclared in AML | a webhook's raw payload |
+
+A list or JSON column that stays in a mart is served like any other, but no
+AML field may point at it. When the person asks for a number that needs one
+of these values, model it as above. Ask only which values count when the
+source does not settle it.
+
 ## Money in more than one currency
 
 Money is converted once, in dbt, at the rate of the day it belongs to. Marts
