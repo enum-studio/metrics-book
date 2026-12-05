@@ -25,6 +25,7 @@ from warning_sweep import (
     APPROVED_COUNT_BREAKDOWNS,
     COPY_PARENTS,
     approved_empty_count,
+    ask_in_halves,
     require_approved_warning_delta,
     require_compile_membership,
     warning_candidates,
@@ -993,6 +994,13 @@ def test_warning_oracle(
     def matrix(
         dataset: str, metrics: list[str], field: str = "", predicate: str = ""
     ) -> dict[str, dict[str, Any] | None]:
+        return ask_in_halves(
+            metrics, lambda scope: ask_scope(dataset, scope, field, predicate)
+        )
+
+    def ask_scope(
+        dataset: str, metrics: list[str], field: str, predicate: str
+    ) -> dict[str, dict[str, Any]] | None:
         answer, status, error = send(dataset, metrics, field, predicate)
         if answer is None:
             scope_refusals.append(
@@ -1000,12 +1008,7 @@ def test_warning_oracle(
             )
             if len(metrics) == 1:
                 refusals.append((dataset, metrics[0], field, predicate, status, error))
-                return {metrics[0]: None}
-            middle = len(metrics) // 2
-            return {
-                **matrix(dataset, metrics[:middle], field, predicate),
-                **matrix(dataset, metrics[middle:], field, predicate),
-            }
+            return None
         offset = int(bool(field))
         positions = {
             metric: answer["result"]["fields"].index(metric) for metric in metrics
@@ -1046,6 +1049,10 @@ def test_warning_oracle(
         assert not metadata["truncated"]
         metrics = {f.name: f for f in block.fields if f.kind == "metric"}
         names = list(metrics)
+        if not names:
+            # Warnings belong to a metric, and warning_candidates pairs none
+            # with a dataset that has none, such as ecommerce_exchange_rates.
+            continue
         fields = {
             f"{model}.{f.name}": f
             for model in block.models

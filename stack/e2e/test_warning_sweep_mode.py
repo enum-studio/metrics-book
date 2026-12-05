@@ -118,3 +118,35 @@ def test_full_modes_select_every_numeric_pair(
     assert len(selected) == len(candidates)
     assert selected == set(candidates)
     assert len(warning_sample(candidates, "commit")) < len(candidates)
+
+
+def test_halving_ends_at_a_metric_refused_alone() -> None:
+    from warning_sweep import ask_in_halves
+
+    asked: list[list[str]] = []
+
+    def ask(metrics: list[str]) -> dict[str, int] | None:
+        asked.append(metrics)
+        if "broken" in metrics:
+            return None
+        return {metric: len(metric) for metric in metrics}
+
+    answers = ask_in_halves(["revenue", "broken", "orders", "units"], ask)
+    assert answers == {"revenue": 7, "broken": None, "orders": 6, "units": 5}
+    assert asked == [
+        ["revenue", "broken", "orders", "units"],
+        ["revenue", "broken"],
+        ["revenue"],
+        ["broken"],
+        ["orders", "units"],
+    ]
+
+
+def test_halving_refuses_an_empty_scope_before_asking() -> None:
+    from warning_sweep import ask_in_halves
+
+    def ask(metrics: list[str]) -> None:
+        raise AssertionError(f"asked for {metrics}")
+
+    with pytest.raises(ValueError, match="at least one metric"):
+        ask_in_halves([], ask)

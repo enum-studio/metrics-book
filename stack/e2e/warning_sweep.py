@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+from collections.abc import Callable
 from decimal import Decimal
 from typing import Any
 
@@ -174,3 +175,24 @@ def warning_candidates(blocks: tuple[AmlBlock, ...]) -> list[tuple[str, str, str
             for field in fields
         )
     return pairs
+
+
+def ask_in_halves[Answer](
+    metrics: list[str], ask: Callable[[list[str]], dict[str, Answer] | None]
+) -> dict[str, Answer | None]:
+    """Each metric's answer, halving a refused scope until one metric is refused alone.
+
+    A dataset without metrics has nothing to ask: halving an empty scope gives
+    the same empty scope, so it is refused before any request.
+    """
+    if not metrics:
+        raise ValueError("ask_in_halves needs at least one metric")
+    answer = ask(metrics)
+    if answer is not None:
+        return {metric: value for metric, value in answer.items()}
+    if len(metrics) == 1:
+        return {metrics[0]: None}
+    middle = len(metrics) // 2
+    first: dict[str, Answer | None] = ask_in_halves(metrics[:middle], ask)
+    second: dict[str, Answer | None] = ask_in_halves(metrics[middle:], ask)
+    return {**first, **second}
