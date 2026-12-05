@@ -27,6 +27,9 @@ ALLOWLIST = (
     # dbt_project_evaluator's own per-adapter column types, which a project's
     # dbt_project.yml must set; vars cannot call dbt's type macros.
     "apps/cli/src/metrics_book/assets/project/transform_dbt_project.yml",
+    # The core's portable JSON macros: dbt picks each warehouse's version by
+    # adapter.dispatch, so the per-warehouse macro names are the boundary.
+    "apps/cli/src/metrics_book/assets/project/json_values.sql",
 )
 # Files exempt from the bigquery and snowflake name search only. The
 # type-comparison scan still reads them, so their pinned lines below bite.

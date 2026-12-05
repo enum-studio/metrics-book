@@ -94,8 +94,8 @@ object lands as one JSON column on its row. Staging unpacks it with two macros
 `mb init` writes into every project, in `transform/macros/json_values.sql`:
 `unnest_json_array` gives one row per element of a JSON list, with the element
 and its `element_position` from 1, and `json_value_text` gives the value at a
-path of keys as text, which the model casts. Both compile on DuckDB, Postgres,
-BigQuery and Snowflake.
+path of keys as text, which the model casts. Both compile on every warehouse
+Metrics Book supports, so a model never calls a warehouse's own JSON function.
 
 | When | Do | Example |
 |---|---|---|
