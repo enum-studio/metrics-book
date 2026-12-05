@@ -3,13 +3,12 @@ import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { expect } from "vitest";
 import { z } from "zod";
-import { keepAnfraLogs, startAnfraFixture } from "./anfra-fixture.js";
-import { AnfraError, type SemanticEngine } from "../src/semantic/engine.js";
+import { startAnfraFixture } from "./anfra-fixture.js";
 import type { ShowDataset } from "../src/semantic/types.js";
 import { relationshipAnswer } from "../src/services/catalog-shapes.js";
 import {
-  compileWarningDecision,
   fanOutOnPath,
+  filterReaches,
   metricSources,
 } from "../src/services/query.js";
 
@@ -24,37 +23,13 @@ function python(source: string, input?: string) {
 }
 
 /**
- * anfra 0.22.0's node sidecar has reset its socket mid-compile on a loaded Mac,
- * which anfra answers as 500 internal_server_error (docs/decisions/anfra.md,
- * 22 and 23 November). That answer decides nothing, so the pair is compiled
- * once more, after the log tails are kept for upstream; a second failure fails.
- */
-async function decide(
-  engine: SemanticEngine,
-  dataset: string,
-  metric: string,
-  field: string,
-  keepLogs: (reason: string) => void,
-) {
-  try {
-    return await compileWarningDecision(engine, dataset, metric, field);
-  } catch (error) {
-    if (
-      !(error instanceof AnfraError) ||
-      error.status !== 500 ||
-      error.code !== "internal_server_error"
-    )
-      throw error;
-    keepLogs(error.message);
-    return compileWarningDecision(engine, dataset, metric, field);
-  }
-}
-
-/**
- * Compiles one half of the 10,968 warning candidates of the ecommerce template
- * through four real anfra processes: the candidates whose SHA-256 starts with
- * an even byte for half 0, odd for half 1. The halves run as two test files on
- * two workers.
+ * Decides one half of the 10,968 warning candidates of the ecommerce template
+ * as the api does, from anfra's shown definitions and the catalog's
+ * relationships, without a compile: the candidates whose SHA-256 starts with
+ * an even byte for half 0, odd for half 1. The pinned counts and digests were
+ * recorded from anfra 0.24.0 compiling each pair with `field == null` and
+ * `field != null`, so equal digests prove every static decision equals the
+ * compile's.
  */
 export async function compileWarningHalf(half: 0 | 1) {
   // Reuse the oracle's candidate selection and catalog reader, including hidden copies.
@@ -100,108 +75,47 @@ print(json.dumps(dict(
         2 ===
       half,
   );
-  const fixtures: Awaited<ReturnType<typeof startAnfraFixture>>[] = [];
+  const fixture = await startAnfraFixture("engine", undefined, true);
   const warned: string[][] = [];
   const decisions: [string, string, string, boolean, boolean, boolean][] = [];
-  // One reset fails every compile in flight on that sidecar; reading the logs
-  // blocks the event loop, so the tails are kept once per half.
-  let logsKept = false;
-  const keepLogs = (reason: string) => {
-    if (logsKept) return;
-    logsKept = true;
-    for (const path of keepAnfraLogs(reason))
-      console.error(`anfra log tail kept after ${reason}: ${path}`);
-  };
   try {
-    // Independent processes keep the exhaustive table out of one engine's queue.
-    for (let worker = 0; worker < 4; worker++) {
-      const fixture = await startAnfraFixture("engine", undefined, true);
-      fixtures.push(fixture);
-      if (worker === 0) {
-        // Fail quickly on known decisions before compiling the full table.
-        expect(
-          await compileWarningDecision(
-            fixture.engine,
-            "ecommerce_sales",
-            "number_of_orders",
-            "fct_orders_base__orders.order_id",
-          ),
-        ).toBe(true);
-        const { object: customers } = await fixture.engine.show({
-          dataset: "ecommerce_customers",
-        });
-        const data = metadata.find((r) => r.dataset === "ecommerce_customers");
-        if (customers.kind !== "dataset" || !data)
-          throw new Error("Missing canary dataset");
-        expect(
-          fanOutOnPath(
-            data.relationships,
-            "dim_ecommerce_high_level__dates",
-            metricSources(customers, "cohort_retention_rate").models,
-          ),
-        ).not.toBeNull();
-      }
+    const definitions = new Map<string, ShowDataset>();
+    for (const { dataset } of metadata) {
+      const { object } = await fixture.engine.show({ dataset });
+      if (object.kind !== "dataset") throw new Error(`Missing ${dataset}`);
+      definitions.set(dataset, object);
     }
-    // Keep each compiler supplied without a queue that ages requests past the
-    // engine's 30 s timeout. One anfra-node compiles one query at a time
-    // (holistics/anfra#199), 70 to 300 ms each, so a second request in flight
-    // keeps it busy and more only wait. At 16 a process, both halves beside
-    // the rest of the parallel project timed out or got 503
-    // sidecar_unavailable on two of three full runs on a 12-CPU test host
-    // (2 December, 8 workers).
-    const workers = Array.from({ length: 2 }, () => fixtures).flat();
-    const completed = await Promise.allSettled(
-      workers.map(async ({ engine }, worker) => {
-        const definitions = new Map<string, ShowDataset>();
-        for (const { dataset } of metadata) {
-          const { object } = await engine.show({ dataset });
-          if (object.kind !== "dataset") throw new Error(`Missing ${dataset}`);
-          definitions.set(dataset, object);
-        }
-        for (const [index, [dataset, metric, field]] of mine.entries()) {
-          if (index % workers.length !== worker) continue;
-          const context = metadata.find((entry) => entry.dataset === dataset);
-          const definition = definitions.get(dataset);
-          if (!context || !definition) throw new Error(`Missing ${dataset}`);
-          const reaches = await decide(
-            engine,
-            dataset,
-            metric,
-            field,
-            keepLogs,
-          );
-          const scope = metricSources(
-            definition,
-            metric,
-            new Map(context.dimensions),
-          );
-          const filter =
-            !reaches ||
-            (!scope.overrides &&
-              !!fanOutOnPath(
-                context.relationships,
-                field.split(".")[0] ?? "",
-                scope.models,
-              ));
-          const breakdown = !reaches && !scope.regrouped;
-          if (filter) warned.push([dataset, metric, field, "filter"]);
-          if (breakdown) warned.push([dataset, metric, field, "breakdown"]);
-          decisions.push([dataset, metric, field, reaches, filter, breakdown]);
-        }
-      }),
-    );
-    const failures = completed.filter((result) => result.status === "rejected");
-    if (failures.length) {
-      // The fixtures close below, before the test's failure hook runs.
-      keepLogs(`warning half ${String(half)} failed`);
-      throw new AggregateError(
-        failures.map((result): unknown => result.reason),
-        "Warning compiles failed",
+    for (const [dataset, metric, field] of mine) {
+      const context = metadata.find((entry) => entry.dataset === dataset);
+      const definition = definitions.get(dataset);
+      if (!context || !definition) throw new Error(`Missing ${dataset}`);
+      const dimensions = new Map(context.dimensions);
+      const reaches = filterReaches(
+        definition,
+        context.relationships,
+        dimensions,
+        metric,
+        field,
       );
+      if (reaches === undefined)
+        throw new Error(`Undecided: ${dataset} ${metric} ${field}`);
+      const scope = metricSources(definition, metric, dimensions);
+      const filter =
+        !reaches ||
+        (!scope.overrides &&
+          !!fanOutOnPath(
+            context.relationships,
+            field.split(".")[0] ?? "",
+            scope.models,
+          ));
+      const breakdown = !reaches && !scope.regrouped;
+      if (filter) warned.push([dataset, metric, field, "filter"]);
+      if (breakdown) warned.push([dataset, metric, field, "breakdown"]);
+      decisions.push([dataset, metric, field, reaches, filter, breakdown]);
     }
     return { decisions, warned };
   } finally {
-    for (const fixture of fixtures) fixture.close();
+    fixture.close();
   }
 }
 

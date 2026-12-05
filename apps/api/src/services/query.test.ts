@@ -35,7 +35,6 @@ import { NOT_FOUND_CODES, NOT_FOUND_REFUSALS, SERVICE_CODES } from "./codes.js";
 import {
   createQueryService,
   warningPlan,
-  compileWarningDecision,
   notFound,
   ServiceError,
   type QueryService,
@@ -54,6 +53,23 @@ const auditPool = new pg.Pool({ connectionString: roleUrl("audit_writer") });
 const migrator = new pg.Pool({ connectionString: roleUrl("migrator") });
 let sharedAnfra: Awaited<ReturnType<typeof warmAnfraFixture>>;
 let anfraLeases = 0;
+/** anfra's own answer to whether a filter on `field` changes `metric`'s SQL. */
+async function compiledReach(
+  engine: SemanticEngine,
+  dataset: string,
+  metric: string,
+  field: string,
+) {
+  const compile = async (predicate: string) =>
+    (
+      await engine.compile({
+        dataset,
+        aql: `explore { measures { ${metric} } filters { ${field} ${predicate} } }`,
+      })
+    ).sql;
+  return (await compile("== null")) !== (await compile("!= null"));
+}
+
 function queryFixture() {
   anfraLeases++;
   return {
@@ -1185,7 +1201,7 @@ it(`identifies ignored filters and breakdowns with real metric scopes ${rotation
       [dataset, metric, field, value, warned],
     ] of scopes.entries()) {
       expect(
-        !(await compileWarningDecision(fixture.engine, dataset, metric, field)),
+        !(await compiledReach(fixture.engine, dataset, metric, field)),
         `${dataset}.${metric}:${field}`,
       ).toBe(warned);
       if (index !== 0 && index !== 2 && !selected.has(metric)) continue;

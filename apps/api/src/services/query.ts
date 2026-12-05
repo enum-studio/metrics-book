@@ -555,15 +555,12 @@ export async function refuseQueryAnswers(
 }
 
 const WARNING_BUDGET_MS = 300;
-// One compile pair takes about 150 ms, so this is some 40 s of queued work.
-const WARNING_QUEUE_LIMIT = 256;
-const WARNING_COMPILE_TRIES = 3;
 const UNCHECKED_QUERY =
   /\b(with_relationships|relationships|of_all|of_all_except|select|where)\b/;
 const incompleteWarnings = (): QueryWarning => ({
   code: "warnings_incomplete",
   suggestion:
-    "Repeat the query to receive warning decisions still compiling in the background.",
+    "Repeat the query to receive warning decisions once the dataset's definitions and relationships are read.",
 });
 const notChecked = (what: string): QueryWarning => ({
   code: "warnings_not_checked",
@@ -844,22 +841,252 @@ export function fanOutOnPath(
   return first && paths.every((path) => path === first) ? first : null;
 }
 
-export async function compileWarningDecision(
-  engine: SemanticEngine,
-  dataset: string,
+/**
+ * The models a filter on `source` reaches through `relationships`: from the
+ * one side to the many side always, and back only across a two-way
+ * relationship. fanOutOnPath walks the same steps.
+ */
+export function reachableModels(
+  relationships: RelationshipAnswer[],
+  source: string,
+) {
+  const reached = new Set([source]);
+  for (const model of reached)
+    for (const { from, to, active, direction } of relationships) {
+      if (!active) continue;
+      if (to.model === model) reached.add(from.model);
+      else if (from.model === model && direction === "two_way")
+        reached.add(to.model);
+    }
+  return reached;
+}
+
+/** Functions that change a filter context in ways metricLeaves does not model. */
+const UNMODELLED_CONTEXT = new Set([
+  "of_all_except",
+  "keep_grains",
+  "dimensionalize",
+  "exact_period",
+  "period_to_date",
+  "trailing_period",
+  "relative_period",
+  "running_total",
+  "running_total_all",
+]);
+const EXCLUDES = new Set(["of_all", "exclude_grains"]);
+
+/** One model a metric aggregates, and the filter context it is read under. */
+export type ReachLeaf = {
+  model: string;
+  excluded: ReadonlySet<string>;
+  relationships: RelationshipAnswer[];
+};
+type ReachContext = Omit<ReachLeaf, "model">;
+
+/**
+ * The models `metric` aggregates, read from the definitions anfra showed, or
+ * undefined when its definition uses something this reading does not model.
+ * A pipe applies to all before it in its bracket or argument, and a function
+ * form to its first argument. `where` conditions select a leaf's rows and add
+ * no leaf. `of_all` excludes its fields, or a model's, unless it keeps
+ * filters; `with_relationships` activates a declared relationship for what it
+ * wraps.
+ */
+export function metricLeaves(
+  definition: ShowDataset,
+  metric: string,
+  relationships: RelationshipAnswer[],
+): ReachLeaf[] | undefined {
+  const definitions = new Map([
+    ...(definition.metrics ?? []).map(
+      (field) => [field.name, field.definition] as const,
+    ),
+    ...(definition.models ?? []).flatMap((model) =>
+      model.fields
+        .filter((field) => field.role === "measure")
+        .map(
+          (field) => [`${model.name}.${field.name}`, field.definition] as const,
+        ),
+    ),
+  ]);
+  const models = new Set(definition.models?.map((model) => model.name));
+  const leaves: ReachLeaf[] = [];
+  const visiting = new Set<string>();
+  let unknown = false;
+  const tokensOf = (text: string) =>
+    scanWarningText(text).source.match(
+      /[a-zA-Z_]\w*(?:\.[a-zA-Z_]\w*)?|[(),|:]|[^\s\w(),|:]+|\d\w*/g,
+    ) ?? [];
+  /** The index of the bracket closing the one opened at `open`. */
+  const closing = (tokens: string[], open: number) => {
+    let depth = 0;
+    for (let at = open; at < tokens.length; at++) {
+      if (tokens[at] === "(") depth++;
+      else if (tokens[at] === ")" && --depth === 0) return at;
+    }
+    return tokens.length;
+  };
+  /** [start, end) split at each top-level `separator`. */
+  const split = (
+    tokens: string[],
+    start: number,
+    end: number,
+    separator: string,
+  ) => {
+    const parts: [number, number][] = [];
+    let depth = 0,
+      from = start;
+    for (let at = start; at < end; at++) {
+      if (tokens[at] === "(") depth++;
+      else if (tokens[at] === ")") depth--;
+      else if (depth === 0 && tokens[at] === separator) {
+        parts.push([from, at]);
+        from = at + 1;
+      }
+    }
+    parts.push([from, end]);
+    return parts;
+  };
+  /** The context a context function gives what it wraps, if it is one. */
+  const modified = (
+    name: string,
+    tokens: string[],
+    argumentRanges: [number, number][],
+    context: ReachContext,
+  ): ReachContext | undefined => {
+    if (EXCLUDES.has(name)) {
+      const excluded = new Set(context.excluded);
+      let keepFilters = false;
+      for (const [start, end] of argumentRanges) {
+        if (tokens[start + 1] === ":") {
+          keepFilters ||=
+            tokens[start] === "keep_filters" && tokens[start + 2] === "true";
+          continue;
+        }
+        if (end - start !== 1) unknown = true;
+        excluded.add(tokens[start] ?? "");
+      }
+      return keepFilters ? context : { ...context, excluded };
+    }
+    if (name !== "with_relationships") return undefined;
+    const active = [...context.relationships];
+    for (const [start, end] of argumentRanges) {
+      const [left = "", operator = "", right = ""] = tokens.slice(start, end);
+      const declared =
+        end - start === 3 && [">", "<", "-"].includes(operator)
+          ? relationships.find(({ from, to }) => {
+              const ends = [
+                `${from.model}.${from.field}`,
+                `${to.model}.${to.field}`,
+              ];
+              return left !== right && ends.includes(left) && ends.includes(right);
+            })
+          : undefined;
+      if (declared) active.push({ ...declared, active: true });
+      else unknown = true;
+    }
+    return { ...context, relationships: active };
+  };
+  const reference = (word: string, context: ReachContext) => {
+    const text = definitions.get(word);
+    if (text === undefined) {
+      const model = word.slice(0, word.indexOf("."));
+      if (word.includes(".") && models.has(model))
+        leaves.push({ model, ...context });
+      return;
+    }
+    if (visiting.has(word)) {
+      unknown = true;
+      return;
+    }
+    visiting.add(word);
+    const tokens = tokensOf(text);
+    segment(tokens, 0, tokens.length, context);
+    visiting.delete(word);
+  };
+  /** The call at `at` walked under `context`; returns the index after it. */
+  const call = (tokens: string[], at: number, context: ReachContext) => {
+    const name = tokens[at] ?? "";
+    const close = closing(tokens, at + 1);
+    const argumentRanges = split(tokens, at + 2, close, ",");
+    if (UNMODELLED_CONTEXT.has(name)) unknown = true;
+    const [first, ...rest] = argumentRanges;
+    const inner = first && modified(name, tokens, rest, context);
+    if (first && (inner || name === "where"))
+      segment(tokens, first[0], first[1], inner || context);
+    else for (const [start, end] of argumentRanges) segment(tokens, start, end, context);
+    return close + 1;
+  };
+  /** An argument or a bracket: each pipe applies to all before it. */
+  const segment = (
+    tokens: string[],
+    start: number,
+    end: number,
+    context: ReachContext,
+  ) => {
+    const [operand, ...pipes] = split(tokens, start, end, "|");
+    let inner = context;
+    for (const [from, to] of pipes) {
+      const name = tokens[from] ?? "";
+      const close = closing(tokens, from + 1);
+      if (tokens[from + 1] !== "(" || close + 1 !== to) {
+        unknown = true;
+        continue;
+      }
+      if (UNMODELLED_CONTEXT.has(name)) unknown = true;
+      const argumentRanges = split(tokens, from + 2, close, ",");
+      const next = modified(name, tokens, argumentRanges, inner);
+      if (next) inner = next;
+      else if (name !== "where")
+        for (const [first, last] of argumentRanges) segment(tokens, first, last, inner);
+    }
+    if (!operand) return;
+    for (let at = operand[0]; at < operand[1]; ) {
+      const token = tokens[at] ?? "";
+      if (tokens[at + 1] === "(" && /^[a-zA-Z_]\w*$/.test(token))
+        at = call(tokens, at, inner);
+      else if (token === "(") {
+        const close = closing(tokens, at);
+        segment(tokens, at + 1, close, inner);
+        at = close + 1;
+      } else {
+        if (tokens[at + 1] !== ":" && /^[a-zA-Z_]/.test(token))
+          reference(token, inner);
+        at++;
+      }
+    }
+  };
+  reference(metric, { excluded: new Set(), relationships });
+  return unknown ? undefined : leaves;
+}
+
+/**
+ * Whether a filter on `field` reaches `metric`, from the definitions anfra
+ * showed and the relationships the catalog holds. Undefined when the field is
+ * no dimension of the dataset or the metric's definition cannot be read.
+ */
+export function filterReaches(
+  definition: ShowDataset,
+  relationships: RelationshipAnswer[],
+  dimensions: ReadonlyMap<string, boolean | null>,
   metric: string,
   field: string,
 ) {
-  const compile = async (predicate: string) =>
-    (
-      await engine.compile({
-        dataset,
-        aql: `explore { measures { ${metric} } filters { ${field} ${predicate} } }`,
-      })
-    ).sql;
-  const empty = await compile("== null");
-  const present = await compile("!= null");
-  return empty !== present;
+  const model = field.slice(0, field.indexOf("."));
+  const shown = definition.models?.find((each) => each.name === model);
+  if (!shown) return undefined;
+  const role = shown.fields.find(
+    (each) => each.name === field.slice(model.length + 1),
+  )?.role;
+  if (role ? role !== "dimension" : !dimensions.has(field)) return undefined;
+  const leaves = metricLeaves(definition, metric, relationships);
+  if (!leaves) return undefined;
+  return leaves.some(
+    (leaf) =>
+      !leaf.excluded.has(field) &&
+      !leaf.excluded.has(model) &&
+      reachableModels(leaf.relationships, model).has(leaf.model),
+  );
 }
 
 export function createQueryService(
@@ -888,95 +1115,6 @@ export function createQueryService(
   // Definitions change on redeploy, so successful reads live with this service.
   const governedNames = new Map<string, ReadonlySet<string>>();
   const definitions = new Map<string, ShowDataset>();
-  type Decision = { reaches: boolean; unchecked?: boolean };
-  const failedDecisions = new Set<string>();
-  type DecisionEntry = {
-    done: Promise<void>;
-    value?: Decision;
-    tries: number;
-    finished?: number;
-  };
-  // Keys are metric times field, so the catalog bounds them, and the cache lives
-  // and dies with the process as definitions do. Failed attempts settle after three tries.
-  // Failed query-defined names are bounded separately because callers choose them.
-  const decisions = new Map<string, DecisionEntry>();
-  const decisionKey = (dataset: string, metric: string, field: string) =>
-    JSON.stringify([dataset, metric, field]);
-  const queued: { key: string; run: () => Promise<void>; drop: () => void }[] =
-    [];
-  let draining = false;
-  let closed = false;
-  const drain = async () => {
-    if (draining) return;
-    draining = true;
-    for (let job = queued.shift(); job; job = queued.shift()) await job.run();
-    draining = false;
-  };
-
-  /** The shared decision for this pair, or undefined when the queue refuses it. */
-  function warningDecision(dataset: string, metric: string, field: string) {
-    const key = decisionKey(dataset, metric, field);
-    const cached = decisions.get(key);
-    if (
-      cached &&
-      (cached.value ||
-        !cached.finished ||
-        performance.now() - cached.finished < 1000)
-    )
-      return cached;
-    if (closed || queued.length >= WARNING_QUEUE_LIMIT) return undefined;
-    const { promise, resolve } = Promise.withResolvers<undefined>();
-    failedDecisions.delete(key);
-    const entry: DecisionEntry = {
-      done: promise,
-      tries: (cached?.tries ?? 0) + 1,
-    };
-    decisions.set(key, entry);
-    queued.push({
-      key,
-      drop: () => {
-        resolve(undefined);
-      },
-      run: async () => {
-        try {
-          entry.value = {
-            reaches: await compileWarningDecision(
-              engine,
-              dataset,
-              metric,
-              field,
-            ),
-          };
-        } catch (error) {
-          if (
-            (error instanceof AnfraError && error.status === 422) ||
-            entry.tries >= WARNING_COMPILE_TRIES
-          )
-            entry.value = { reaches: false, unchecked: true };
-          failedDecisions.add(key);
-          if (failedDecisions.size > WARNING_QUEUE_LIMIT) {
-            const oldest = failedDecisions.values().next().value;
-            if (oldest !== undefined) {
-              failedDecisions.delete(oldest);
-              decisions.delete(oldest);
-            }
-          }
-          logger.warn("Could not compile query warning decision", {
-            dataset,
-            metric,
-            field,
-            ...failureFields(error),
-          });
-        } finally {
-          entry.finished = performance.now();
-          resolve(undefined);
-        }
-      },
-    });
-    void drain();
-    return entry;
-  }
-
   // The catalog job writes these after each publish. An api that starts first
   // sees none, so an empty read stays out of the cache and the next query retries.
   type RelationshipEntry = {
@@ -1073,24 +1211,15 @@ export function createQueryService(
         metricNames.has(column.fieldName),
     );
     const fields = new Set([...plan.filters, ...plan.breakdowns]);
-    const waits: Promise<void>[] = [];
-    let full = false;
-    for (const { fieldName } of requested)
-      for (const field of fields) {
-        const entry = warningDecision(dataset, fieldName, field);
-        if (entry) waits.push(entry.done);
-        else full = true;
-      }
     const relationships =
       requested.length && fields.size
         ? datasetRelationships(dataset)
         : undefined;
-    if (relationships) waits.push(relationships.done);
-    if (!full && waits.length) {
+    if (relationships && !relationships.finished) {
       let timer: ReturnType<typeof setTimeout> | undefined;
       try {
         await Promise.race([
-          Promise.all(waits),
+          relationships.done,
           new Promise<void>((resolve) => {
             timer = setTimeout(
               resolve,
@@ -1108,17 +1237,21 @@ export function createQueryService(
         JSON.stringify([warning.code, warning.field, warning.metric]),
         warning,
       );
-    let incomplete = full || (!!relationships && !relationships.finished);
+    const incomplete = !!relationships && !relationships.finished;
     let scoped = !!relationships?.finished && !relationships.value;
     const state = { refused: false };
+    // Decided from definitions and relationships alone: no compile reaches anfra.
     const decided = (metric: string, field: string) => {
-      const value = decisions.get(decisionKey(dataset, metric, field))?.value;
-      if (!value) incomplete = true;
-      if (value?.unchecked) {
-        state.refused = true;
-        return undefined;
-      }
-      return value;
+      if (!relationships?.value) return undefined;
+      const reaches = filterReaches(
+        definition,
+        relationships.value,
+        relationships.fields ?? new Map(),
+        metric,
+        field,
+      );
+      if (reaches === undefined) state.refused = true;
+      return reaches === undefined ? undefined : { reaches };
     };
     for (const column of requested) {
       const metric = column.fieldName;
@@ -1176,10 +1309,7 @@ export function createQueryService(
           });
       }
     }
-    if (state.refused) {
-      incomplete = false;
-      scoped = true;
-    }
+    if (state.refused) scoped = true;
     const answer: QueryWarning[] = [...warnings.values()];
     if (incomplete) answer.push(incompleteWarnings());
     if (scoped)
@@ -1550,14 +1680,8 @@ export function createQueryService(
   return {
     weekStarts: engine.weekStarts,
     rowRuled: (dataset) => (catalog.rowRules?.(dataset) ?? []).length > 0,
-    /** Drops queued warning work, so the process can exit. */
-    close() {
-      closed = true;
-      for (const { key, drop } of queued.splice(0)) {
-        decisions.delete(key);
-        drop();
-      }
-    },
+    /** Nothing runs in the background since warning decisions stopped compiling. */
+    close() {},
     readQueryPage: (
       principal,
       id,
