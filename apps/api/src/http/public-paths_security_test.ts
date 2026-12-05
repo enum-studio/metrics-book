@@ -938,11 +938,11 @@ it("registers each ops endpoint once with its credential and response handlers",
     ["GET", "whoami", 3],
     ["GET", "check", 3],
     ["GET", "disk/:request_id", 3],
-    ["POST", "jobs/:job", 3],
-    ["GET", "requests/:id", 3],
-    ["GET", "rollback/current", 3],
+    ["POST", "jobs/:job", 4],
+    ["GET", "requests/:id", 4],
+    ["GET", "rollback/current", 4],
     ["GET", "metrics", 4],
-    ["GET", "usage", 4],
+    ["GET", "usage", 5],
   ] as const) {
     const registrations = app.routes.filter(
       (route) =>

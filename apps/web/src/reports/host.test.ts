@@ -1,4 +1,3 @@
-import { isDataAppError } from "@holistics/anfra-sdk/common";
 import { afterEach, expect, it, vi } from "vitest";
 import { api, ApiError } from "../api/client";
 import { createBackend, retryQuery } from "./host";
@@ -45,8 +44,11 @@ it("carries the api's refusal across the frame bridge with its own message", asy
       new AbortController().signal,
     )
     .catch((error: unknown) => error);
-  // The SDK sends any error but a DataAppError as "The call failed."
-  expect(isDataAppError(failure)).toBe(true);
+  // The SDK sends any error but a DataAppError as "The call failed." Reports
+  // import no SDK module but the host and plugins, so the test knows the
+  // class by its constructor (bundled as _DataAppError).
+  expect(failure).toBeInstanceOf(Error);
+  expect((failure as Error).constructor.name).toMatch(/^_?DataAppError$/);
   expect(failure).toMatchObject({
     code: "internal_server_error",
     status: 503,
