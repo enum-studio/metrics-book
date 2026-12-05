@@ -546,12 +546,33 @@ The query service tells a caller when a filter or breakdown field does not do
 what it reads as doing. The numbers do not change. REST, MCP and CLI receive the
 same warnings from this one service.
 
-Each field is decided by metric and field alone. The service compiles the metric
-with `field == null` and with `field != null`. Identical SQL means the field does
-not reach the metric. The rule never sees the query's literal, so it needs no
-second compile for another value and no special case for an `or`. Keys are metric
-times field, so the catalog bounds them. The cache lives and dies with the process.
-The probes execute no SQL, compare no numbers and read no warehouse.
+Each field is decided by metric and field alone, without a compile.
+`filterReaches` reads the metric's definition from anfra's show answer, which the
+service already holds, and finds the models it aggregates, following nested
+metrics and measures. It then walks the catalog's active relationships from the
+field's model: a filter flows from the one side to the many side, and back only
+across a two-way relationship. The field reaches the metric when it reaches one
+of those models. `of_all` and `exclude_grains` remove their fields, or a whole
+model, unless they keep filters; `with_relationships` activates the relationship
+it names; a `where` condition adds no model. The rule never sees the query's
+literal, so it needs no special case for another value or an `or`. It executes
+no SQL, compares no numbers and reads no warehouse.
+
+The rule answers what anfra's compile answers: a filter reaches a metric when
+`field == null` and `field != null` compile to different SQL. All 10,968
+ecommerce template candidates match decisions recorded from anfra 0.24.0's
+compiles (`query-warning-decisions-{1,2}.test.ts`). `query-filter-reach.test.ts`
+compiles one case per construct on the pinned anfra, and the pinned halves fail
+with how to re-record when the pin in `stack/compose.yml` moves. A definition
+using something the rule does not model (`of_all_except`, `keep_grains`,
+`dimensionalize`, a period or running-total function, a pipe it cannot parse or
+a circular reference) and a field that is no dimension of the dataset settle as
+`warnings_not_checked`. No template metric does.
+
+Stops being right when anfra applies filters in a way show does not describe;
+the construct test then fails on a new pin. Compiling every pair instead was
+refused as waste: two compiles per metric and field, 21,936 for the
+template, to decide what the definitions already say.
 
 A checked filter gets one of two warnings, or none:
 
@@ -571,8 +592,8 @@ calendar_date == @2026-08-04` returns 0.0000, whereas the date alone returns
 Cross-model `and` also uses a semi-join: `web and reason == 'no_such_reason'`
 reads 0.0000, while `web and reason == 'size_too_small'` reads 11,357.3819.
 Separate comma clauses read 11,357.3819 for either reason. The API reports
-`warnings_not_checked` for either multi-field `and` or `or`; the null probe
-cannot establish a field's effect inside that combined clause.
+`warnings_not_checked` for either multi-field `and` or `or`; a per-field
+decision cannot establish a field's effect inside that combined clause.
 
 **`filter_applied_through_relationship`.** The SQL differs here, so the first rule
 is silent. The service walks the active AML relationships, which the catalog job
@@ -635,21 +656,20 @@ A quote the scanner cannot close safely also carries this terminal warning.
 Only dataset metrics requested by name are checked, including a direct alias. A
 query that names anything else in `measures` carries one `warnings_not_checked`
 alongside the warnings for its named metrics: `x: total_gross_profit_excl_vat * 1`
-filtered by `return_reason` reads 21,320.8563 and carries it. The null rule does
-not cover an expression because its keys would no longer be bounded by the
-catalog. `repeated_total` still catches an expression that repeats under a varying
+filtered by `return_reason` reads 21,320.8563 and carries it. The rule does
+not read an expression the query writes, only governed definitions. `repeated_total` still catches an expression that repeats under a varying
 dimension, and only that.
 
 A query using `with_relationships`, explore-level `relationships`, `of_all`, `of_all_except`, `select` or `where` carries only
-`warnings_not_checked`. The rule compiles the bare metric, so it does not describe
-these. Structured filters with `aggregation` and AQL with more than one `explore`
+`warnings_not_checked`. The rule reads the governed definition, so it does not
+describe a query's own overrides. Structured filters with `aggregation` and AQL with more than one `explore`
 are also not checked. An expression aliased to a governed metric name is still
 an expression and gets no governed-metric claim. Breakdown checks also stay
 undecided for dataset-defined dimensions within a metric, including
 `dimensionalize`, and for relationships overridden by the metric. The catalog
 labels dataset-defined dimensions with `defined_in_dataset`; the API never
 inspects their SQL. Missing dependency metadata also leaves grouping unchecked. These cases can
-change grouping without changing a field's null-probe SQL. Repeating will not help
+change grouping without changing whether a field reaches the metric. Repeating will not help
 in any of these cases, and the suggestion says so. `warnings_not_checked` means
 silence is not evidence that every field applied.
 
@@ -662,20 +682,13 @@ across AQL and filter expressions, the service skips planning and returns
 `warnings_not_checked`: the query is too long to check and repeating will not
 help. This limit changes neither query acceptance nor the answer.
 
-Warning decisions compile in one serial background queue, at most 256 waiting. An
-answer waits at most 300 ms for them, independently of its data-query deadline. A
-failed compile cannot refuse a finished answer. It is logged with the dataset,
-metric, field name and error kind, never the error's text. Transient failures are
-retried on a later query, with at least one second after each failed attempt,
-for at most three attempts per pair, then become
-`warnings_not_checked` for this process. A compiler 422 is terminal immediately: the field cannot compile in isolation,
-so the query settles as `warnings_not_checked`, even while other pairs remain
-queued. The refused pair is cached rather than compiled again. Such
-caller-chosen names and failed attempts have a separate 256-entry bound; older
-failed entries give way to new ones. Query-defined dimensions cannot shadow catalog fields: anfra refuses
-those definitions before any warning decision. When a pair has not completed, or the queue is full, the answer
-carries one `warnings_incomplete` asking the caller to repeat the query. A full
-queue answers at once. Shutdown drops what is queued so the process can exit.
+Warning decisions make no anfra call and run nothing in the background. They
+wait only for the dataset's relationships, one Postgres read per dataset and
+process, at most 300 ms, independently of the data-query deadline. A read
+still pending then gives the answer one `warnings_incomplete` asking the caller
+to repeat the query; an empty read is retried on the next query.
+Query-defined dimensions cannot shadow catalog fields: anfra refuses those
+definitions before any warning decision.
 
 ### Copies of parent fields
 

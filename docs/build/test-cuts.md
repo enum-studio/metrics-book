@@ -432,10 +432,10 @@ Kept on a container of their own, and why:
 
 | File | Reason |
 |---|---|
-| src/services/query.test.ts, the three cases that pause anfra | pausing a shared container would stall every other file in the worker |
+| src/services/query.test.ts, the case that pauses anfra | pausing a shared container would stall every other file in the worker |
 | src/http/health.test.ts, the engine failure case | it stops anfra to prove health reports the failure |
 | src/semantic/anfra-fixture.test.ts | it proves the fixture itself, including other data sources |
-| test/warning-decisions.ts | the D8 sweep (High) runs four anfra processes on a repository volume |
+| test/warning-decisions.ts | the D8 sweep (High) reads definitions from, and to re-record compiles every pair on, a fresh anfra on a repository volume |
 | apps/web/scripts/check-ui-stack.ts | it renames the container into the preview namespace |
 | apps/cli/tests/anfra_answers_support.py (the cassette fixture) | with `MB_RECORD_ANFRA=1`, and for cases absent from the cassette, `mb`'s own `serving` starts anfra: the cassette records replies of the pinned image as `mb check` starts it (read-only, no network, its own mounts), which a shared exec container does not reproduce |
 | apps/cli/tests/anfra_check/test_container.py (the refusal and interrupt cases) | they prove the product's own `docker run` start, refusal and interrupt cleanup by wrapping that call; a fixture-owned container never goes through it |

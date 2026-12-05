@@ -312,8 +312,8 @@ is independent of the parent's event date and stays visible. Its copied parent
 timestamp follows the copy rule. Keep the comparisons in the semantic oracle.
 
 Read query warnings before interpreting a filter or adding breakdown rows.
-The service compares `field == null` with `field != null` for each named metric
-and field. An ignored field gets `filter_not_applied` only when each filter
+The service decides from each named metric's definition and the dataset's
+relationships whether each field reaches it. An ignored field gets `filter_not_applied` only when each filter
 clause names one distinct field. Comma-separated clauses and same-field `and`
 are checked. Multi-field `and` and `or` clauses are not checked: the engine can
 semi-join through the other field instead of filtering the metric's rows.
@@ -326,7 +326,7 @@ read 11,357.3819 either way. `size_too_small OR web` reads 21,320.8563 and
 its one side: whole keys with a match are kept. Direct to-one joins do not warn.
 `breakdown_not_applied` identifies a repeated metric under one breakdown field.
 Breakdowns with more than one field are not checked.
-`warnings_incomplete` asks for a retry after background compilation.
+`warnings_incomplete` asks for a retry while relationships are still read.
 `warnings_not_checked` says the query or grouping is outside the check; repeating
 will not help. Query-level overrides, ad hoc expressions and uncertain dependency
 definitions carry this warning. These warnings never change the numbers.
