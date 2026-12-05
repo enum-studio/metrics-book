@@ -177,13 +177,19 @@ it("requires a real click before the frame may run a declared action", async () 
   });
   let browser: Browser | undefined;
   try {
-    browser = await chromium.launch();
-    const page = await browser.newPage();
+    const launched = await chromium.launch();
+    browser = launched;
+    const { page } = await loadDespiteNetworkChanges(
+      () => launched.newPage(),
+      async (opened) => {
+        await opened.goto(`${vite.origin}/activation-test`);
+        await opened
+          .frameLocator("iframe")
+          .locator("body[data-result]")
+          .waitFor();
+      },
+    );
     const frame = page.frameLocator("iframe");
-    await loadDespiteNetworkChanges(page, async () => {
-      await page.goto(`${vite.origin}/activation-test`);
-      await frame.locator("body[data-result]").waitFor();
-    });
     expect(await frame.locator("body").getAttribute("data-result")).toContain(
       "user activation",
     );

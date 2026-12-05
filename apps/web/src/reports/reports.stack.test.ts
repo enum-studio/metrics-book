@@ -884,33 +884,35 @@ it("keeps report legends, numbers and desktop tables inside their space", async 
       viewport: { width: 375, height: 812 },
     });
     try {
-      const page = await context.newPage();
-      const frame = page
-        .frameLocator('iframe[title="Report host"]')
-        .frameLocator("iframe");
-      await loadDespiteNetworkChanges(page, async () => {
-        await stack.freshAllowance();
-        await page.goto(`/reports/fixtures/ecommerce/${report}.html`);
-        await browserExpect(frame.locator("canvas").first()).toBeVisible({
-          timeout: 60_000,
-        });
-        await browserExpect
-          .poll(
-            () =>
-              frame.locator(".status.visible").evaluateAll((nodes) =>
-                nodes.map((node) => ({
-                  block: node.id,
-                  state: node.firstElementChild?.className,
-                  message: node.textContent.trim(),
-                })),
-              ),
-            {
-              message: `${report} settles before measuring layout`,
-              timeout: 60_000,
-            },
-          )
-          .toEqual([]);
-      });
+      const { page } = await loadDespiteNetworkChanges(
+        () => context.newPage(),
+        async (opened) => {
+          const frame = opened
+            .frameLocator('iframe[title="Report host"]')
+            .frameLocator("iframe");
+          await stack.freshAllowance();
+          await opened.goto(`/reports/fixtures/ecommerce/${report}.html`);
+          await browserExpect(frame.locator("canvas").first()).toBeVisible({
+            timeout: 60_000,
+          });
+          await browserExpect
+            .poll(
+              () =>
+                frame.locator(".status.visible").evaluateAll((nodes) =>
+                  nodes.map((node) => ({
+                    block: node.id,
+                    state: node.firstElementChild?.className,
+                    message: node.textContent.trim(),
+                  })),
+                ),
+              {
+                message: `${report} settles before measuring layout`,
+                timeout: 60_000,
+              },
+            )
+            .toEqual([]);
+        },
+      );
       const inner = page
         .frames()
         .find((candidate) => candidate.url() === "about:srcdoc");
