@@ -10,7 +10,8 @@ import { filterReaches } from "./query.js";
 // filterReaches decides from definitions and relationships what anfra decides
 // by compiling. One case per construct it models compiles `field == null` and
 // `field != null` on the pinned anfra, so a new pin that changes how anfra
-// applies a filter fails here, by name, in a few dozen compiles.
+// applies a filter fails here, by name, in a few dozen compiles. A construct
+// it leaves undecided compiles too, to show what a definite answer would miss.
 const ORDERS = "fct_orders_base__orders";
 const CHANNEL = `${ORDERS}.sales_channel`;
 const REASON = "fct_orders_base__returns.return_reason";
@@ -24,6 +25,11 @@ type Case = {
   /** A metric of the dataset, or an expression probed as a metric of its own. */
   metric?: string;
   probe?: string;
+  /**
+   * anfra's compiled answer for a construct filterReaches leaves undecided:
+   * the reason it does, since the obvious reading would answer otherwise.
+   */
+  undecided?: boolean;
 };
 const cases: Case[] = [
   {
@@ -79,6 +85,28 @@ const cases: Case[] = [
     dataset: "ecommerce_profit",
     probe: `${GROSS} | of_all(${ORDERS})`,
     field: CHANNEL,
+    undecided: false,
+  },
+  {
+    construct: "of_all of a model the field reaches",
+    dataset: "ecommerce_profit",
+    probe: `${GROSS} | of_all(${ORDERS})`,
+    field: DATE,
+    undecided: false,
+  },
+  {
+    construct: "of_all of a model other than the field's",
+    dataset: "ecommerce_profit",
+    probe: `${GROSS} | of_all(fct_orders_base__returns)`,
+    field: CHANNEL,
+    undecided: false,
+  },
+  {
+    construct: "exclude_grains of a model the field reaches",
+    dataset: "ecommerce_profit",
+    probe: `${GROSS} | exclude_grains(${ORDERS})`,
+    field: DATE,
+    undecided: false,
   },
   {
     construct: "of_all with keep_filters",
@@ -141,7 +169,7 @@ afterAll(() => {
 
 it.each(cases.map((each) => [each.construct, each] as const))(
   "decides %s as anfra's compile does",
-  async (_, { dataset, field, metric, probe }) => {
+  async (_, { dataset, field, metric, probe, undecided }) => {
     const shown = definitions.get(dataset);
     const context = metadata.find((each) => each.dataset === dataset);
     if (!shown || !context) throw new Error(`Missing ${dataset}`);
@@ -169,14 +197,19 @@ it.each(cases.map((each) => [each.construct, each] as const))(
       name,
       field,
     );
-    expect(decided).toBeDefined();
     const compiled = await compiledReach(
       fixture.engine,
       dataset,
       probe ? `${name}: ${probe}` : name,
       field,
     );
-    expect(decided).toBe(compiled);
+    if (undecided === undefined) {
+      expect(decided).toBeDefined();
+      expect(decided).toBe(compiled);
+    } else {
+      expect(decided).toBeUndefined();
+      expect(compiled).toBe(undecided);
+    }
   },
   120_000,
 );

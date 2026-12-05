@@ -552,8 +552,8 @@ service already holds, and finds the models it aggregates, following nested
 metrics and measures. It then walks the catalog's active relationships from the
 field's model: a filter flows from the one side to the many side, and back only
 across a two-way relationship. The field reaches the metric when it reaches one
-of those models. `of_all` and `exclude_grains` remove their fields, or a whole
-model, unless they keep filters; `with_relationships` activates the relationship
+of those models. `of_all` and `exclude_grains` remove the fields they name
+unless they keep filters; `with_relationships` activates the relationship
 it names; a `where` condition adds no model. The rule never sees the query's
 literal, so it needs no special case for another value or an `or`. It executes
 no SQL, compares no numbers and reads no warehouse.
@@ -565,8 +565,10 @@ compiles (`query-warning-decisions-{1,2}.test.ts`). `query-filter-reach.test.ts`
 compiles one case per construct on the pinned anfra, and the pinned halves fail
 with how to re-record when the pin in `stack/compose.yml` moves. A definition
 using something the rule does not model (`of_all_except`, `keep_grains`,
-`dimensionalize`, a period or running-total function, a pipe it cannot parse or
-a circular reference) and a field that is no dimension of the dataset settle as
+`dimensionalize`, a period or running-total function, `of_all` or
+`exclude_grains` of a whole model, which on anfra 0.24.0 also drops filters on
+other models' fields, a pipe it cannot parse or a circular reference) and a
+field that is no dimension of the dataset settle as
 `warnings_not_checked`. No template metric does.
 
 Stops being right when anfra applies filters in a way show does not describe;

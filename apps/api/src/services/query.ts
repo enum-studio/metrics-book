@@ -888,8 +888,8 @@ type ReachContext = Omit<ReachLeaf, "model">;
  * undefined when its definition uses something this reading does not model.
  * A pipe applies to all before it in its bracket or argument, and a function
  * form to its first argument. `where` conditions select a leaf's rows and add
- * no leaf. `of_all` excludes its fields, or a model's, unless it keeps
- * filters; `with_relationships` activates a declared relationship for what it
+ * no leaf. `of_all` excludes the fields it names unless it keeps filters,
+ * and a bare model name is not read; `with_relationships` activates a declared relationship for what it
  * wraps.
  */
 export function metricLeaves(
@@ -963,8 +963,11 @@ export function metricLeaves(
             tokens[start] === "keep_filters" && tokens[start + 2] === "true";
           continue;
         }
-        if (end - start !== 1) unknown = true;
-        excluded.add(tokens[start] ?? "");
+        // A bare model name drops filters beyond that model's own fields on
+        // anfra 0.24.0, by a rule this reading does not model.
+        const word = tokens[start] ?? "";
+        if (end - start !== 1 || !word.includes(".")) unknown = true;
+        excluded.add(word);
       }
       return keepFilters ? context : { ...context, excluded };
     }
@@ -1089,7 +1092,6 @@ export function filterReaches(
   return leaves.some(
     (leaf) =>
       !leaf.excluded.has(field) &&
-      !leaf.excluded.has(model) &&
       reachableModels(leaf.relationships, model).has(leaf.model),
   );
 }
