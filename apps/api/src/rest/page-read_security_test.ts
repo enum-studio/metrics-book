@@ -116,6 +116,27 @@ const page = (
   csv: false,
   sections: [{ blocks: [{ kpi_tiles: { metrics } }] }],
 });
+// A guide that reads no data: prose that links a metric, then the naming
+// block, as the template's guide to metric names has them.
+const NAMING_GUIDE: PageCatalog["pages"][number] = {
+  ...page("guides/reading-a-metric-name", "everyone", []),
+  kind: "guide",
+  filters: [],
+  sections: [
+    {
+      title: "A name is a sentence",
+      blocks: [
+        {
+          prose: {
+            text: "Read [[total_net_sales_excl_vat]].",
+            metrics: [SALES],
+          },
+        },
+        { naming: {} },
+      ],
+    },
+  ],
+};
 const pages: PageCatalog = {
   shell: {
     groups: [
@@ -124,6 +145,7 @@ const pages: PageCatalog = {
         pages: ["sales/overview", "sales/gross", "sales/long"],
       },
       { name: "Finance", pages: ["finance/costs"] },
+      { name: "Metrics Book", book: true, pages: [NAMING_GUIDE.path] },
     ],
     filters: [
       { name: "period", kind: "period", default: "last_30_days" },
@@ -136,6 +158,7 @@ const pages: PageCatalog = {
     page("sales/overview", "everyone", [SALES]),
     page("sales/gross", "everyone", [GROSS]),
     page("finance/costs", ["finance_viewer"], [COGS]),
+    NAMING_GUIDE,
     // Five tile blocks: the first screen's four merge into one query and the
     // fifth runs on its own after them.
     {
@@ -444,6 +467,22 @@ describe("who may read a page's data", () => {
     });
     expect(JSON.stringify(plan)).toContain("| where(");
     expect(sql).toEqual([]);
+  });
+
+  it("answers a viewer's plan of a guide with a naming block, which plans nothing", async () => {
+    const { app } = services();
+    const target = app();
+    const viewer = await signIn(fixture.built, ["viewer"]);
+    const headers = { cookie: viewer, origin: BASE };
+    expect(
+      (await from(target, `/api/v1/pages/${NAMING_GUIDE.path}`, { headers }))
+        .status,
+    ).toBe(200);
+    const answer = await read(target, NAMING_GUIDE.path, headers, {
+      plan: true,
+    });
+    expect(answer.status).toBe(200);
+    expect(await answer.json()).toEqual({ queries: [], refused: [] });
   });
 
   it("refuses a read without a credential when the demo is off", async () => {
