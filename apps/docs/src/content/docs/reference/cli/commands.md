@@ -69,7 +69,8 @@ by name are checked. Ad hoc expressions and model measures are not, queries usin
 with two or more fields is not checked. A filter clause is checked only when it
 names one distinct field: use separate comma clauses or same-field `and`.
 Multi-field `and` and `or`, structured aggregate filters and multiple explores
-are not checked. Failed compile attempts retry at least one second apart. An
+are not checked. A metric definition the api cannot read, such as `keep_grains` or
+`of_all` of a whole model, and a field near a `many_to_many` join are not checked. An
 empty catalog read is not checked. Missing dependency definitions,
 `dimensionalize` and relationships overridden inside a metric also leave those
 path or breakdown checks undecided. Queries over 64 KiB are not checked either.

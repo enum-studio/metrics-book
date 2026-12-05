@@ -242,7 +242,8 @@ reaggregation, queries over 64 KiB and breakdowns with two or more fields are al
 Filter clauses are checked only when each names one distinct field. Comma-separated
 clauses and same-field `and` are checked; multi-field `and` or `or`, spaced dots,
 unknown field words, structured aggregate filters and multiple explores are not.
-Compile checks retry at least one second apart; three failures settle as
+A metric definition the api cannot read (`keep_grains`, `dimensionalize`,
+`of_all` of a whole model) or a field near a `many_to_many` join settles as
 not checked. An expression
 such as `x: some_metric * 1` is not covered; select the named metric directly.
 

@@ -53,7 +53,7 @@ def command(
     filter_applied_through_relationship names a filter that keeps whole key values
     rather than the rows that match. Each checked clause names one distinct field;
     multi-field and/or clauses and aggregate filters are not checked.
-    warnings_incomplete asks you to repeat while decisions compile in the background.
+    warnings_incomplete asks you to repeat while relationships are still being read.
     warnings_not_checked says repeating will not help: only named dataset metrics
     are checked.
     Use --page-size and --sort for the first page and --csv for the whole result.

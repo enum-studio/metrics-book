@@ -84,7 +84,7 @@ const warnings = [
   ["filter_not_applied", "a filter does not reach this metric"],
   ["breakdown_not_applied", "a breakdown does not reach this metric"],
   ["filter_applied_through_relationship", "a filter keeps whole key values"],
-  ["warnings_incomplete", "repeat: checks still compiling"],
+  ["warnings_incomplete", "repeat: relationships still being read"],
 ] as const;
 
 const results = `<span class="p">$</span> mb query-results show RESULT_ID --page-size 10 --json
