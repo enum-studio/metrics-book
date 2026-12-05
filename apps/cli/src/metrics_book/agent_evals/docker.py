@@ -83,7 +83,22 @@ MEMBER_LIMIT = 100_000
 class SafeTarInfo(tarfile.TarInfo):
     @classmethod
     def frombuf(cls, buf: bytes | bytearray, encoding: str, errors: str) -> Self:
-        member = super().frombuf(buf, encoding, errors)
+        return cls._bounded(super().frombuf(buf, encoding, errors))
+
+    # Newer Pythons (3.13.16 here) read every header through _frombuf, never
+    # through frombuf, so both carry the bounds.
+    @classmethod
+    def _frombuf(
+        cls, buf: bytes | bytearray, encoding: str, errors: str, **options: bool
+    ) -> Self:
+        read = getattr(super(), "_frombuf", None)
+        if read is None:
+            return cls.frombuf(buf, encoding, errors)
+        member: Self = read(buf, encoding, errors, **options)
+        return cls._bounded(member)
+
+    @staticmethod
+    def _bounded[Member: tarfile.TarInfo](member: Member) -> Member:
         if member.type == tarfile.GNUTYPE_SPARSE:
             raise ValueError("worktree archive sparse metadata is refused")
         if (
