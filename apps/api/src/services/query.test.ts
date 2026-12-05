@@ -1499,7 +1499,11 @@ it("leaves a filter unchecked where it meets a join the catalog leaves out", asy
   );
   if (!seeded) throw new Error("The seeded catalog has no ecommerce_profit");
   expect(seeded.attrs.uncatalogued_joins).toEqual([]);
-  const { uncatalogued_joins: _, ...older } = seeded.attrs;
+  const older = Object.fromEntries(
+    Object.entries(seeded.attrs).filter(
+      ([key]) => key !== "uncatalogued_joins",
+    ),
+  );
   const codes = async () =>
     (
       await completedQuery(service(fixture.engine), RETURNS_FILTER)
@@ -1552,7 +1556,14 @@ it("reads relationships again once a later catalog sync passes", async () => {
     // Within one sync the cached read stands.
     expect(await codes()).toEqual(["filter_not_applied"]);
     await passed();
-    expect(await codes()).toEqual(["warnings_not_checked"]);
+    const [unchecked, ...rest] = (await completedQuery(queries, RETURNS_FILTER))
+      .warnings;
+    expect(rest).toEqual([]);
+    expect(unchecked?.code).toBe("warnings_not_checked");
+    // The join is named apart from the definitions the api cannot read.
+    expect(unchecked?.suggestion).toContain(
+      "(such as keep_grains, dimensionalize or of_all of a whole model), a field near a many-to-many join,",
+    );
   } finally {
     await marker([]);
     await migrator.query(

@@ -1362,7 +1362,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
     if (scoped)
       answer.push(
         notChecked(
-          "Combined-field expressions, metric definitions the api cannot read (such as keep_grains, dimensionalize, of_all of a whole model or a many-to-many join), dataset-defined dimensions, missing dependency metadata and overridden relationship paths are not checked.",
+          "Combined-field expressions, metric definitions the api cannot read (such as keep_grains, dimensionalize or of_all of a whole model), a field near a many-to-many join, dataset-defined dimensions, missing dependency metadata and overridden relationship paths are not checked.",
         ),
       );
     if (
