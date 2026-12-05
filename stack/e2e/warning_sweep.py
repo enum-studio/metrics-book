@@ -270,22 +270,50 @@ def warning_candidates(blocks: tuple[AmlBlock, ...]) -> list[tuple[str, str, str
     return pairs
 
 
-def ask_in_halves[Answer](
+def ask_alone_after_refusal[Answer](
     metrics: list[str], ask: Callable[[list[str]], dict[str, Answer] | None]
 ) -> dict[str, Answer | None]:
-    """Each metric's answer, halving a refused scope until one metric is refused alone.
+    """Each metric's answer, asking each metric alone once its scope is refused.
 
-    A dataset without metrics has nothing to ask: halving an empty scope gives
-    the same empty scope, so it is refused before any request.
+    Only a refusal of one metric alone is pinned, so a refused scope of
+    several is asked again one metric at a time: k refused metrics cost k + 1
+    refusals, the fewest that name each one. Halving cost up to 2n - 1 when
+    all n are refused, and each refusal is a failed compile the api retries.
+    A dataset without metrics has nothing to ask, so an empty scope is
+    refused before any request.
     """
     if not metrics:
-        raise ValueError("ask_in_halves needs at least one metric")
+        raise ValueError("ask_alone_after_refusal needs at least one metric")
     answer = ask(metrics)
     if answer is not None:
-        return {metric: value for metric, value in answer.items()}
+        return dict(answer)
     if len(metrics) == 1:
         return {metrics[0]: None}
-    middle = len(metrics) // 2
-    first: dict[str, Answer | None] = ask_in_halves(metrics[:middle], ask)
-    second: dict[str, Answer | None] = ask_in_halves(metrics[middle:], ask)
-    return {**first, **second}
+    alone: dict[str, Answer | None] = {}
+    for metric in metrics:
+        single = ask([metric])
+        alone[metric] = None if single is None else single[metric]
+    return alone
+
+
+def ask_around_known_refusals[Answer](
+    metrics: list[str],
+    refused: frozenset[str],
+    ask: Callable[[list[str]], dict[str, Answer] | None],
+) -> dict[str, Answer | None]:
+    """Each metric's answer, given the metrics a field of the same model refused.
+
+    anfra refuses a breakdown when it finds no relationship from the field's
+    model to a metric's, so a model's fields refuse the same metrics. The
+    other metrics are asked as one scope and each known refusal alone, which
+    still observes every refusal for this field: 1 + k requests instead of
+    1 + n, and no scope that only repeats a refusal. A scope refused after all
+    is asked again one metric at a time.
+    """
+    rest = [metric for metric in metrics if metric not in refused]
+    answers = ask_alone_after_refusal(rest, ask) if rest else {}
+    for metric in metrics:
+        if metric in refused:
+            single = ask([metric])
+            answers[metric] = None if single is None else single[metric]
+    return {metric: answers[metric] for metric in metrics}

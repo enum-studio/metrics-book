@@ -126,36 +126,138 @@ def test_full_modes_select_every_numeric_pair(
     assert len(warning_sample(candidates, "commit")) < len(candidates)
 
 
-def test_halving_ends_at_a_metric_refused_alone() -> None:
-    from warning_sweep import ask_in_halves
+def test_a_refused_scope_is_asked_again_one_metric_at_a_time() -> None:
+    from warning_sweep import ask_alone_after_refusal
 
     asked: list[list[str]] = []
 
     def ask(metrics: list[str]) -> dict[str, int] | None:
         asked.append(metrics)
-        if "broken" in metrics:
+        if {"broken", "failing"} & set(metrics):
             return None
         return {metric: len(metric) for metric in metrics}
 
-    answers = ask_in_halves(["revenue", "broken", "orders", "units"], ask)
-    assert answers == {"revenue": 7, "broken": None, "orders": 6, "units": 5}
+    answers = ask_alone_after_refusal(
+        ["revenue", "broken", "orders", "failing", "units"], ask
+    )
+    assert answers == {
+        "revenue": 7,
+        "broken": None,
+        "orders": 6,
+        "failing": None,
+        "units": 5,
+    }
+    # One refused scope, then each metric alone: every refusal but the first
+    # names one metric, where halving refuses each half that holds one too.
     assert asked == [
-        ["revenue", "broken", "orders", "units"],
-        ["revenue", "broken"],
+        ["revenue", "broken", "orders", "failing", "units"],
         ["revenue"],
         ["broken"],
-        ["orders", "units"],
+        ["orders"],
+        ["failing"],
+        ["units"],
     ]
 
 
-def test_halving_refuses_an_empty_scope_before_asking() -> None:
-    from warning_sweep import ask_in_halves
+def test_an_answered_scope_is_asked_once() -> None:
+    from warning_sweep import ask_alone_after_refusal
+
+    asked: list[list[str]] = []
+
+    def ask(metrics: list[str]) -> dict[str, int]:
+        asked.append(metrics)
+        return {metric: len(metric) for metric in metrics}
+
+    assert ask_alone_after_refusal(["revenue", "units"], ask) == {
+        "revenue": 7,
+        "units": 5,
+    }
+    assert asked == [["revenue", "units"]]
+
+
+def test_a_metric_refused_alone_is_asked_once() -> None:
+    from warning_sweep import ask_alone_after_refusal
+
+    asked: list[list[str]] = []
+
+    def ask(metrics: list[str]) -> None:
+        asked.append(metrics)
+
+    assert ask_alone_after_refusal(["broken"], ask) == {"broken": None}
+    assert asked == [["broken"]]
+
+
+def test_an_empty_scope_is_refused_before_asking() -> None:
+    from warning_sweep import ask_alone_after_refusal
 
     def ask(metrics: list[str]) -> None:
         raise AssertionError(f"asked for {metrics}")
 
     with pytest.raises(ValueError, match="at least one metric"):
-        ask_in_halves([], ask)
+        ask_alone_after_refusal([], ask)
+
+
+def test_known_refusals_are_each_asked_alone_beside_one_scope() -> None:
+    from warning_sweep import ask_around_known_refusals
+
+    asked: list[list[str]] = []
+
+    def ask(metrics: list[str]) -> dict[str, int] | None:
+        asked.append(metrics)
+        if {"broken", "failing"} & set(metrics):
+            return None
+        return {metric: len(metric) for metric in metrics}
+
+    answers = ask_around_known_refusals(
+        ["revenue", "broken", "orders", "failing", "units"],
+        frozenset({"broken", "failing"}),
+        ask,
+    )
+    assert answers == {
+        "revenue": 7,
+        "broken": None,
+        "orders": 6,
+        "failing": None,
+        "units": 5,
+    }
+    # No scope that only repeats a refusal: 1 + k requests, each refusal alone.
+    assert asked == [["revenue", "orders", "units"], ["broken"], ["failing"]]
+
+
+def test_a_known_refusal_that_answers_is_kept() -> None:
+    from warning_sweep import ask_around_known_refusals
+
+    asked: list[list[str]] = []
+
+    def ask(metrics: list[str]) -> dict[str, int] | None:
+        asked.append(metrics)
+        if "failing" in metrics:
+            return None
+        return {metric: len(metric) for metric in metrics}
+
+    # A sibling field refused "broken"; this field answers it, and refuses a
+    # metric no sibling refused, which is then asked alone like any other.
+    answers = ask_around_known_refusals(
+        ["revenue", "broken", "failing"], frozenset({"broken"}), ask
+    )
+    assert answers == {"revenue": 7, "broken": 6, "failing": None}
+    assert asked == [["revenue", "failing"], ["revenue"], ["failing"], ["broken"]]
+
+
+def test_no_known_refusal_asks_as_ask_alone_after_refusal() -> None:
+    from warning_sweep import ask_around_known_refusals
+
+    asked: list[list[str]] = []
+
+    def ask(metrics: list[str]) -> dict[str, int]:
+        asked.append(metrics)
+        return {metric: len(metric) for metric in metrics}
+
+    assert ask_around_known_refusals(["revenue", "units"], frozenset(), ask) == {
+        "revenue": 7,
+        "units": 5,
+    }
+    assert asked == [["revenue", "units"]]
 
 
 STUB_ENGINE = """
