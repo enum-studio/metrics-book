@@ -197,6 +197,69 @@ def test_an_empty_scope_is_refused_before_asking() -> None:
         ask_alone_after_refusal([], ask)
 
 
+def test_known_refusals_are_each_asked_alone_beside_one_scope() -> None:
+    from warning_sweep import ask_around_known_refusals
+
+    asked: list[list[str]] = []
+
+    def ask(metrics: list[str]) -> dict[str, int] | None:
+        asked.append(metrics)
+        if {"broken", "failing"} & set(metrics):
+            return None
+        return {metric: len(metric) for metric in metrics}
+
+    answers = ask_around_known_refusals(
+        ["revenue", "broken", "orders", "failing", "units"],
+        frozenset({"broken", "failing"}),
+        ask,
+    )
+    assert answers == {
+        "revenue": 7,
+        "broken": None,
+        "orders": 6,
+        "failing": None,
+        "units": 5,
+    }
+    # No scope that only repeats a refusal: 1 + k requests, each refusal alone.
+    assert asked == [["revenue", "orders", "units"], ["broken"], ["failing"]]
+
+
+def test_a_known_refusal_that_answers_is_kept() -> None:
+    from warning_sweep import ask_around_known_refusals
+
+    asked: list[list[str]] = []
+
+    def ask(metrics: list[str]) -> dict[str, int] | None:
+        asked.append(metrics)
+        if "failing" in metrics:
+            return None
+        return {metric: len(metric) for metric in metrics}
+
+    # A sibling field refused "broken"; this field answers it, and refuses a
+    # metric no sibling refused, which is then asked alone like any other.
+    answers = ask_around_known_refusals(
+        ["revenue", "broken", "failing"], frozenset({"broken"}), ask
+    )
+    assert answers == {"revenue": 7, "broken": 6, "failing": None}
+    assert asked == [["revenue", "failing"], ["revenue"], ["failing"], ["broken"]]
+
+
+def test_no_known_refusal_asks_as_ask_alone_after_refusal() -> None:
+    from warning_sweep import ask_around_known_refusals
+
+    asked: list[list[str]] = []
+
+    def ask(metrics: list[str]) -> dict[str, int]:
+        asked.append(metrics)
+        return {metric: len(metric) for metric in metrics}
+
+    assert ask_around_known_refusals(["revenue", "units"], frozenset(), ask) == {
+        "revenue": 7,
+        "units": 5,
+    }
+    assert asked == [["revenue", "units"]]
+
+
 STUB_ENGINE = """
 import { writeFileSync } from 'node:fs';
 const shown = [], compiled = [];

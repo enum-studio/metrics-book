@@ -294,3 +294,26 @@ def ask_alone_after_refusal[Answer](
         single = ask([metric])
         alone[metric] = None if single is None else single[metric]
     return alone
+
+
+def ask_around_known_refusals[Answer](
+    metrics: list[str],
+    refused: frozenset[str],
+    ask: Callable[[list[str]], dict[str, Answer] | None],
+) -> dict[str, Answer | None]:
+    """Each metric's answer, given the metrics a field of the same model refused.
+
+    anfra refuses a breakdown when it finds no relationship from the field's
+    model to a metric's, so a model's fields refuse the same metrics. The
+    other metrics are asked as one scope and each known refusal alone, which
+    still observes every refusal for this field: 1 + k requests instead of
+    1 + n, and no scope that only repeats a refusal. A scope refused after all
+    is asked again one metric at a time.
+    """
+    rest = [metric for metric in metrics if metric not in refused]
+    answers = ask_alone_after_refusal(rest, ask) if rest else {}
+    for metric in metrics:
+        if metric in refused:
+            single = ask([metric])
+            answers[metric] = None if single is None else single[metric]
+    return {metric: answers[metric] for metric in metrics}

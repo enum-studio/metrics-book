@@ -391,6 +391,11 @@ it.
   the service maps anfra's relationship-not-found error to
   `400 unrelated_dimensions`, field `aql`, with a relationship rule and
   the suggestion to query them separately. Retrying cannot add a join.
+  On anfra 0.24.0 that mapping does not fire in the stack: anfra answers the
+  error as an unclassified `500 internal_server_error`, and with
+  `ANFRA_HIDE_ERROR_CAUSES=1` its message is "Something went wrong on our
+  side.", so the api retries it once and answers `502 engine_unavailable`.
+  This stops being right when anfra answers it as a classified query error.
 - **Ignored breakdown warnings name each field and metric.** Gross profit by
   reason and channel repeats each channel's total and carries
   `breakdown_not_applied` for return reason. `repeated_total` additionally
@@ -759,6 +764,13 @@ The full sweep tries every metric and every offered field, including the newly h
 copies, as both a filter and a breakdown on DuckDB and Postgres. Compatible
 metrics are batched; a refused batch is asked again one metric at a time, so
 k refused metrics cost k + 1 refusals rather than up to 2n - 1 by halving.
+A model's fields refuse the same metrics, because anfra refuses a breakdown
+when the field's model has no relationship to the metric's. So the first
+breakdown of a model's field learns them, and its other fields ask the rest
+as one scope and each of those metrics alone: every refusal is still observed,
+and no request only repeats one. A scope that holds a metric the field refused
+alone is not asked again. A breakdown's first member is the filter's value;
+only a field without an answered breakdown asks for a member alone.
 A complement filter is asked only for a scope with a silent unchanged answer
 to explain. Each answer is compared with a baseline containing the same metric set.
 The sorted warned `[dataset, metric, field, kind]` rows must have the same pinned

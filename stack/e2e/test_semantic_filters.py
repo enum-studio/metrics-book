@@ -11,6 +11,7 @@ from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from decimal import Decimal
+from functools import partial
 from pathlib import Path
 from textwrap import indent
 from typing import Any, Literal
@@ -27,6 +28,7 @@ from warning_sweep import (
     WarningProjection,
     approved_empty_count,
     ask_alone_after_refusal,
+    ask_around_known_refusals,
     require_approved_warning_delta,
     require_projection_membership,
     run_projection,
@@ -1075,6 +1077,28 @@ def test_warning_oracle(
 
         unsure = {metric for metric in names if scoped(metric, definitions)}
         grouped_cache: dict[str, dict[str, dict[str, Any] | None]] = {}
+        # The metrics each field model's first breakdown refused alone. Its
+        # other fields ask the rest as one scope and each of these alone.
+        refused_by_model: dict[str, frozenset[str]] = {}
+        model_locks = {model: threading.Lock() for model in block.models}
+
+        def grouped_matrix(
+            dataset: str,
+            names: list[str],
+            name: str,
+            refused_by_model: dict[str, frozenset[str]] = refused_by_model,
+            model_locks: dict[str, threading.Lock] = model_locks,
+        ) -> dict[str, dict[str, Any] | None]:
+            model = name.split(".")[0]
+            ask = partial(ask_scope, dataset, field=name, predicate="")
+            with model_locks[model]:
+                if model not in refused_by_model:
+                    answers = ask_alone_after_refusal(names, ask)
+                    refused_by_model[model] = frozenset(
+                        metric for metric, answer in answers.items() if answer is None
+                    )
+                    return answers
+            return ask_around_known_refusals(names, refused_by_model[model], ask)
 
         def check_field(
             name: str,
@@ -1106,7 +1130,7 @@ def test_warning_oracle(
             answers = []
             if use != "filter":
                 if name not in grouped_cache:
-                    grouped_cache[name] = matrix(dataset, names, name)
+                    grouped_cache[name] = grouped_matrix(dataset, names, name)
                 grouped = grouped_cache[name]
                 answers.append(("breakdown", grouped, 1))
             rows: list[list[Any]] = (
@@ -1114,11 +1138,9 @@ def test_warning_oracle(
                 if grouped is not None
                 else []
             )
-            if (
-                full_warning_sweep(FULL_WARNING_SWEEP, stack.warehouse)
-                or grouped is None
-                or not rows
-            ):
+            # A returned breakdown member serves as the filter's value; only a
+            # field no breakdown answered asks for one.
+            if grouped is None or not rows:
                 member, status, error = send(dataset, [], name)
                 assert member is not None, (name, status, error)
                 rows = member["result"]["records"]
@@ -1199,7 +1221,7 @@ def test_warning_oracle(
                         )
                     if unchanged and not warned:
                         if grouped is None:
-                            grouped = matrix(dataset, names, name)
+                            grouped = grouped_matrix(dataset, names, name)
                             grouped_cache[name] = grouped
                             grouped_scopes[tuple(names)] = grouped
                         grouped_metric = grouped[metric]
@@ -1215,7 +1237,18 @@ def test_warning_oracle(
                             grouped_metric is not None
                             and grouped_metric["scope"] == scope
                         )
-                        if not same_scope and grouped_metric is not None:
+                        # A scope holding a metric this field's breakdown
+                        # refused alone is refused too: asking it again only
+                        # repeats a known refusal.
+                        scope_refused = any(
+                            metric_name in grouped and grouped[metric_name] is None
+                            for metric_name in scope
+                        )
+                        if (
+                            not same_scope
+                            and grouped_metric is not None
+                            and not scope_refused
+                        ):
                             if scope not in grouped_scopes:
                                 grouped_scopes[scope] = matrix(
                                     dataset, list(scope), name
@@ -1262,14 +1295,7 @@ def test_warning_oracle(
                             reason = "zero_or_null"
                         elif metric in unsure and answer["unchecked"]:
                             reason = "unchecked_scope"
-                        elif not same_scope and any(
-                            r[0] == dataset
-                            and r[1] == scope
-                            and r[2] == name
-                            and not r[3]
-                            and r[4:] == [502, "engine_unavailable"]
-                            for r in scope_refusals
-                        ):
+                        elif not same_scope and scope_refused:
                             reason = "refused_grouping"
                         elif same_scope and len(group_rows) == 1:
                             member = group_rows[0][0]
@@ -1434,8 +1460,14 @@ def test_warning_oracle(
     refused_groups = {
         (r[0], r[1], r[2], r[4], r[5]) for r in refusals if r[2] and not r[3]
     }
+    # anfra 0.24.0 throws "Relationship not found" for a breakdown by a field
+    # whose model has no relationship to the metric's as an unclassified 500;
+    # ANFRA_HIDE_ERROR_CAUSES hides the message the api maps to
+    # unrelated_dimensions, so the api answers 502 engine_unavailable. Counted
+    # by compiling every refused field's metrics alone on the pinned anfra:
+    # customers grew from 63 with the template, inventory stayed at 517.
     expected_refusals = {
-        ("ecommerce_customers", 502, "engine_unavailable"): 63,
+        ("ecommerce_customers", 502, "engine_unavailable"): 64,
         ("ecommerce_inventory", 502, "engine_unavailable"): 517,
     }
     actual_refusals = Counter((r[0], r[3], r[4]) for r in refused_groups)
