@@ -2,6 +2,7 @@ import errno
 import json
 import os
 import uuid
+from collections.abc import Callable
 from decimal import Decimal
 from pathlib import Path
 
@@ -10,6 +11,8 @@ import duckdb
 import pytest
 import yaml
 from runner_support import REPOSITORY
+from testkit.compose_memory import memory_mib
+from testkit.postgres import container_name
 from warehouses_support import (
     ORDER_COLUMNS,
     PUBLISH_MANIFEST,
@@ -512,8 +515,7 @@ def jobs_memory_default() -> int:
     """The jobs container's memory limit in MiB when MB_JOBS_MEMORY is unset."""
     compose = yaml.safe_load((REPOSITORY / "stack/compose.yml").read_text())
     limit = compose["services"]["jobs"]["deploy"]["resources"]["limits"]["memory"]
-    assert limit == "${MB_JOBS_MEMORY:-2560m}"
-    return int(limit.removeprefix("${MB_JOBS_MEMORY:-").removesuffix("m}"))
+    return memory_mib(limit)
 
 
 @pytest.fixture
@@ -676,3 +678,23 @@ def test_first_publish_refuses_before_switching(duckdb_warehouse, tmp_path, unsa
         warehouse.publish(A, export_models=(), manifest=PUBLISH_MANIFEST)
     assert not str(caught.value).startswith("publish_served:")
     assert warehouse._served() == []
+
+
+def test_the_jobs_image_reads_its_cgroup_limit(
+    runner_image: str, docker: Callable[..., str]
+) -> None:
+    """The real container's cgroup, not a stand-in directory: 60% of 3 GiB."""
+    output = docker(
+        "run",
+        "--rm",
+        "--name=" + container_name() + "_cgroup",
+        "--network=none",
+        "--memory=3g",
+        "--entrypoint=python",
+        runner_image,
+        "-c",
+        "from pathlib import Path;"
+        "from metrics_book.dbt_profile import duckdb_memory_limit;"
+        "print(duckdb_memory_limit(Path('/sys/fs/cgroup')))",
+    )
+    assert output.strip() == "1843MiB"

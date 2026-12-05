@@ -349,8 +349,8 @@ All three runs loaded the same row counts. The last passed the existing
 
 ## The dbt child's memory
 
-DuckDB's dbt profile limits its buffer manager to 60% of the jobs container's
-memory limit, leaving room for dbt and allocations outside the buffer manager.
+DuckDB's dbt profile limits its buffer manager to the smaller of 60% of the jobs
+container's memory limit and that limit less 1,024 MiB, leaving room for dbt and allocations outside the buffer manager.
 Without a limit, the Phase 6b scale 1 build was killed with exit -9 in
 both the full end-to-end run and an isolated retry. At the default 2560 MiB,
 dev and runtime profiles use the same 1,536 MiB; "dbt's memory on duckdb"
@@ -406,8 +406,9 @@ image; check `CsvWriter` and measure again when either is bumped.
 
 ## dbt's memory on duckdb
 
-**A dbt build on duckdb gives DuckDB 60% of the `jobs` container's memory
-limit in whole MiB, set in the dbt profile's `settings`, not its default of 80%
+**A dbt build on duckdb gives DuckDB the smaller of 60% of the `jobs`
+container's memory limit and that limit less 1,024 MiB, in whole MiB and at
+least 512 MiB, set in the dbt profile's `settings`, not its default of 80%
 of the container: 1,536 MiB at the default 2,560 MiB.** The
 default is 2,048 MiB of the `jobs` container's 2,560 MiB. DuckDB fills its budget
 with cached blocks, dbt's own process and DuckDB's untracked memory come on top,
@@ -439,7 +440,10 @@ deduplicated by a window function failed its build at a different node each
 run, with `Out of Memory Error: could not allocate block ... (1.4 GiB/1.5 GiB
 used)`, four dbt threads sharing the budget. 40% stays outside DuckDB because
 the bound above needed about 1 GiB beside 1,536 MiB; on a larger container
-that share is a margin, not a measurement.
+that share is a margin, not a measurement. On a smaller one 40% is less than
+that GiB, so the budget is the limit less 1,024 MiB: 1,024 MiB at 2 GiB, 512 MiB
+(the floor) at 1 GiB. `test_the_jobs_image_reads_its_cgroup_limit` runs the
+built jobs image under `--memory=3g` and expects 1,843 MiB.
 
 An operator sizes `jobs` with `MB_JOBS_MEMORY` in the environment Compose
 interpolates: the host env file in production, the shell or `.env.local`
