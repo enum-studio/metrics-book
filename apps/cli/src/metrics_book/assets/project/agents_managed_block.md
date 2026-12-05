@@ -40,6 +40,17 @@ the standards: the layer, the grain, the names, the keys, the tests.
 7. Report back in business words: what can be seen now, where, by whom, and
    what was decided on the way.
 
+The semantic layer has five dimension types: `text`, `number`, `date`,
+`datetime` and `truefalse`. A list, a JSON value or a struct that a number
+needs becomes rows and typed columns in dbt before the mart:
+- a list of records: dlt's child table `<table>__<field>`;
+- an object: dlt's flattened `<field>__<key>` columns;
+- a list of plain values: a model with one row per parent and value;
+- a JSON value: typed columns pulled out in staging.
+
+No AML field points at a list or JSON column. `.metrics_book/standards/modeling.md`
+(Lists, JSON and structs) has the cases and examples.
+
 ### Declare actions and record types
 
 Add a record type in `records/<name>.yml`. Its file stem is its name.
