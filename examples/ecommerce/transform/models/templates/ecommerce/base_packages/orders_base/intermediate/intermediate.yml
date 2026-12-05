@@ -390,16 +390,16 @@ unit_tests:
       - input: ref('stg_orders_base__refunds')
         format: csv
         rows: |
-          refund_id,refund_dlt_id,order_id,refund_created_timestamp,refund_reason
-          ref_1,dlt_1,ord_1,2025-03-01 12:00:00,return
-          ref_2,dlt_2,ord_2,2025-03-01 12:00:00,return
+          refund_id,order_id,refund_created_timestamp,refund_reason
+          ref_1,ord_1,2025-03-01 12:00:00,return
+          ref_2,ord_2,2025-03-01 12:00:00,return
       - input: ref('stg_orders_base__refund_lines')
         format: csv
         rows: |
-          refund_line_id,refund_dlt_id,refund_incl_vat_eur,refund_vat_eur
-          rfl_1,dlt_1,125.00,25.00
-          rfl_2,dlt_1,59.50,9.50
-          rfl_3,dlt_2,10.00,2.00
+          refund_line_id,refund_id,refund_incl_vat_eur,refund_vat_eur
+          rfl_1,ref_1,125.00,25.00
+          rfl_2,ref_1,59.50,9.50
+          rfl_3,ref_2,10.00,2.00
     expect:
       format: csv
       rows: |

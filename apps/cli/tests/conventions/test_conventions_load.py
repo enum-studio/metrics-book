@@ -162,6 +162,7 @@ def test_default_style_paths_follow_exact_lock_entries(tmp_path: Path) -> None:
     macros = {
         "transform/macros/generate_schema_name.sql",
         "transform/macros/profiling.sql",
+        "transform/macros/json_values.sql",
     }
     assert default_style_paths(tmp_path) == macros
     path = "transform/macros/adapter_id.sql"

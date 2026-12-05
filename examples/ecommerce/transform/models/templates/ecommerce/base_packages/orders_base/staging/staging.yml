@@ -42,9 +42,6 @@ models:
         description: Unique ID for the order.
         tags: ["template:ecommerce"]
         data_tests: [unique, not_null]
-      - name: order_dlt_id
-        data_type: string
-        description: The key dlt gives the row. The order's discount codes point at it.
       - name: order_number
         data_type: bigint
         description: The number the customer sees.
@@ -145,7 +142,7 @@ models:
       ### Key business logic
       - **Main transformations**: Keep the declared fields from every registered filler and append their rows
       - **Business rules implemented**: No filtering or deduplication here
-      - **Edge cases**: With no registered filler, the contract has no rows. An order can have several codes. Use `order_dlt_id` to link to the staged order and reduce to one row per order before counting orders.
+      - **Edge cases**: With no registered filler, the contract has no rows. An order can have several codes. Use `order_id` to link to the staged order and reduce to one row per order before counting orders.
 
       ### Context
       - **Key stakeholders**: Analysts and engineers mapping new source data or tracing a record into the marts
@@ -164,9 +161,9 @@ models:
         description: Unique ID for one code used on one order.
         tags: ["template:ecommerce"]
         data_tests: [unique, not_null]
-      - name: order_dlt_id
+      - name: order_id
         data_type: string
-        description: The order_dlt_id of the order the code was used on.
+        description: Unique ID for the order the code was used on.
       - name: discount_code
         data_type: string
         description: The code the customer entered.
@@ -273,9 +270,6 @@ models:
         description: Unique ID for the refund.
         tags: ["template:ecommerce"]
         data_tests: [unique, not_null]
-      - name: refund_dlt_id
-        data_type: string
-        description: The key dlt gives the row. The refund's lines point at it.
       - name: order_id
         data_type: string
         description: Unique ID for the order the refund belongs to.
@@ -306,7 +300,7 @@ models:
       ### Key business logic
       - **Main transformations**: Keep the declared fields from every registered filler and append their rows
       - **Business rules implemented**: No filtering or deduplication here
-      - **Edge cases**: With no registered filler, the contract has no rows. Link the refund header using `refund_dlt_id`. An order line can be refunded more than once, so do not treat the original line ID as unique here.
+      - **Edge cases**: With no registered filler, the contract has no rows. Link the refund header using `refund_id`. An order line can be refunded more than once, so do not treat the original line ID as unique here.
 
       ### Context
       - **Key stakeholders**: Analysts and engineers mapping new source data or tracing a record into the marts
@@ -325,9 +319,9 @@ models:
         description: Unique ID for one order line paid back in one refund.
         tags: ["template:ecommerce"]
         data_tests: [unique, not_null]
-      - name: refund_dlt_id
+      - name: refund_id
         data_type: string
-        description: The refund_dlt_id of the refund the line is paid in.
+        description: Unique ID for the refund the line is paid in.
       - name: order_line_id
         data_type: string
         description: Unique ID for the order line paid back.

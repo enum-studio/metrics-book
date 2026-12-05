@@ -473,6 +473,9 @@ syncs.yml:
     macro = root / "transform/macros/generate_schema_name.sql"
     macro.parent.mkdir(parents=True)
     macro.write_bytes((ASSETS / "project/generate_schema_name.sql").read_bytes())
+    (macro.parent / "json_values.sql").write_bytes(
+        (ASSETS / "project/json_values.sql").read_bytes()
+    )
     path = root / "transform/target/manifest.json"
     path.parent.mkdir(parents=True)
     manifest = dict(
@@ -781,6 +784,9 @@ def parsed_project(
     )
     (transform / "macros").mkdir(exist_ok=True)
     (transform / "macros/generate_schema_name.sql").write_text(macro.read_text())
+    (transform / "macros/json_values.sql").write_text(
+        (macro.parent / "json_values.sql").read_text()
+    )
     model = transform / "models/marts/dim_contacts.sql"
     model.parent.mkdir(parents=True)
     model.write_text("select cast('contact' as text) as contact_id")
@@ -1091,6 +1097,38 @@ def test_unsafe_definition_refuses(project: Path, change: str, field: str) -> No
     if change == "raw":
         assert finding["value"] == "transform/macros/generate_schema_name.sql"
         assert finding["suggestion"]
+
+
+@pytest.mark.parametrize("change", ["missing", "edited", "symlink"])
+@pytest.mark.parametrize(
+    "name,shipped",
+    [
+        ("generate_schema_name.sql", "Restore the shipped schema macro"),
+        ("json_values.sql", "Restore the shipped JSON macros"),
+    ],
+)
+def test_a_core_macro_file_that_drifted_refuses_the_sync(
+    project: Path, name: str, shipped: str, change: str
+) -> None:
+    path = project / "transform/macros" / name
+    if change == "missing":
+        path.unlink()
+    elif change == "edited":
+        path.write_text(path.read_text() + "\n{# edited #}\n")
+    else:
+        copy = project / "copy.sql"
+        copy.write_bytes(path.read_bytes())
+        path.unlink()
+        path.symlink_to(copy)
+    finding = findings(project)[0]
+    assert finding["code"] == "project.unusable"
+    if change == "symlink":
+        assert finding["field"] == "transform/macros/" + name
+        assert finding["value"] == "symlink or forbidden path"
+    else:
+        assert finding["field"] == "model"
+        assert finding["value"] == "transform/macros/" + name
+        assert shipped in str(finding["suggestion"])
 
 
 @pytest.mark.parametrize(

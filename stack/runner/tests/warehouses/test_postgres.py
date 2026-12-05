@@ -341,8 +341,8 @@ def test_the_sample_loads_the_types_and_rows_dlts_defaults_load(
         ).raise_on_failed_jobs()
 
     types = column_types(url, "raw_warehouse")
-    # The 16 resources and the 2 tables dlt makes of lists inside them.
-    assert len(types) == 18
+    # The 16 resources; a list inside a row loads as JSON on its row.
+    assert len(types) == 16
     assert types == column_types(url, "raw_dlt_defaults")
     compared = compare_rows(url, "raw_warehouse", "raw_dlt_defaults")
     assert all(rows > 0 for rows, _ in compared.values()), compared

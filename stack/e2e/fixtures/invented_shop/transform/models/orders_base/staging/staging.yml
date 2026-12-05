@@ -15,9 +15,6 @@ models:
         data_tests:
           - unique
           - not_null
-      - name: order_dlt_id
-        data_type: varchar
-        description: The key dlt gives the row. The order's discount codes point at it.
       - name: order_number
         data_type: bigint
         description: The number the customer sees.

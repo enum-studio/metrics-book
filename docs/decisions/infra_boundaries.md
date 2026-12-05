@@ -108,3 +108,25 @@ api must leave that shared network. Allowed hosts can still receive stolen data.
 Under Option 2, Traefik must share no network with api, including `monitoring`;
 scrape it through a network api does not join.
 Revisit the allowlist whenever an api outbound feature or deployment network changes.
+
+## Portable dbt macros dispatch per warehouse
+
+Decided 5 December 2026. Rule 11 keeps warehouse knowledge inside
+`stack/runner/warehouses/`. The core's portable dbt macros in
+`apps/cli/src/metrics_book/assets/project/json_values.sql` are the one other
+place that holds a SQL body per warehouse, chosen by dbt's `adapter.dispatch`
+(`duckdb__`, `postgres__`, `bigquery__`, `snowflake__` and a `default__` that
+refuses). It is accepted because dbt resolves the version from the adapter it
+is running, so no code reads which warehouse is in use, and a project's models
+call one portable name. JSON functions have no spelling every warehouse
+shares, so one body per warehouse is the only form.
+
+`stack/tests/warehouse_names_security_test.py` still enforces the rest. The
+file is in `DISPATCH_MACRO_FILES`, not the allowlist: the type-comparison scan
+reads all of it, so no `target.type` or `adapter.type()` switch passes, and the
+name search reads it with only the dispatch macro definitions removed, so no
+warehouse name passes outside a dispatch macro name.
+
+This stops being right if a macro needs a branch inside one body that depends
+on another warehouse, if dbt stops resolving dispatch by adapter, or if a
+second file needs the same exemption without being a macro file of the core.

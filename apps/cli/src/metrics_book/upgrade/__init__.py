@@ -1,4 +1,6 @@
+import os
 import re
+import stat
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -8,6 +10,7 @@ import yaml
 from metrics_book import __version__
 from metrics_book.assets import ASSETS
 from metrics_book.assets.public_documents import CHANGELOG, public_document
+from metrics_book.brand import BrandError
 from metrics_book.brand.assets import ensure_inside
 from metrics_book.commands import project_unusable
 from metrics_book.conventions.load import load_conventions
@@ -33,6 +36,99 @@ from metrics_book.upgrade.changelog import (
     version_tuple,
 )
 from metrics_book.upgrade.migrations import MIGRATIONS, Migration
+
+# Core macro files mb init copies and the core owns: mb upgrade writes each one
+# a project lacks and rewrites one it has to the core's version.
+ADDED_MACROS = ("transform/macros/json_values.sql",)
+MACRO_NAME = re.compile(r"{%[-+]?\s*macro\s+(\w+)")
+JINJA_COMMENT = re.compile(r"{#.*?#}", re.DOTALL)
+
+
+def macro_names(text: str) -> set[str]:
+    """The macro names a file defines, leaving out commented-out ones."""
+    return set(MACRO_NAME.findall(JINJA_COMMENT.sub("", text)))
+
+
+def is_unlinked(root: Path, target: Path) -> bool:
+    """Whether target is inside root with no link on the way to it."""
+    try:
+        ensure_inside(root, target)
+    except BrandError:
+        return False
+    return True
+
+
+def macro_folders(root: Path) -> list[str]:
+    """The project's macro-paths from transform/dbt_project.yml, as folders
+    relative to the project root; macros when it names none."""
+    folders = ["macros"]
+    config = root / "transform/dbt_project.yml"
+    if is_unlinked(root, config) and config.is_file():
+        try:
+            declared = parse_yaml(config.name, config.read_text()).get("macro-paths")
+        except (ProjectError, UnicodeError, AttributeError):
+            declared = None
+        if isinstance(declared, list) and all(isinstance(f, str) for f in declared):
+            folders = declared
+    # A folder is a plain path below transform/: no absolute path and no "..",
+    # which the system resolves from a link's target, not from the text.
+    return [
+        f"transform/{folder}".rstrip("/")
+        for folder in folders
+        if folder and not Path(folder).is_absolute() and ".." not in Path(folder).parts
+    ]
+
+
+def project_macro_files(root: Path) -> list[Path]:
+    """Every .sql file under the project's macro folders. A link, or a file
+    that is not regular, is refused and never followed."""
+    found: list[Path] = []
+    for folder in macro_folders(root):
+        top = root / folder
+        # A linked macro folder is never followed; the write guard below
+        # refuses it when the core's file is written there.
+        if not is_unlinked(root, top) or not top.is_dir():
+            continue
+        for where, names, files in os.walk(top, followlinks=False):
+            for name in sorted(names + files):
+                path = Path(where, name)
+                ensure_inside(root, path)
+                if name in files and name.endswith(".sql"):
+                    if not stat.S_ISREG(path.lstat().st_mode):
+                        field = path.relative_to(root).as_posix()
+                        raise refuse(
+                            codes.PROJECT_UNUSABLE,
+                            f"{field} is not a regular file",
+                            field=field,
+                            value="not a regular file",
+                            suggestion=f"replace {field} with a regular file, "
+                            "then run mb upgrade again",
+                        )
+                    found.append(path)
+    return sorted(found)
+
+
+def refuse_macro_conflicts(root: Path) -> None:
+    """Refuses before any write when a project macro in another file takes the
+    name of a macro a core macro file defines, which dbt would reject as a
+    duplicate once the core's file is written."""
+    files = project_macro_files(root)
+    for relative in ADDED_MACROS:
+        shipped = (ASSETS / "project" / COPIED[relative]).read_text()
+        names = macro_names(shipped)
+        for path in files:
+            field = path.relative_to(root).as_posix()
+            found = names & macro_names(path.read_text(errors="replace"))
+            if found and field != relative:
+                raise refuse(
+                    codes.PROJECT_UNUSABLE,
+                    f"{relative} is the core's and defines {', '.join(sorted(found))}; "
+                    f"{field} defines the same name",
+                    field=field,
+                    value=", ".join(sorted(found)),
+                    suggestion=f"rename the macro in {field}, or delete it, then "
+                    "run mb upgrade again",
+                )
 
 
 @dataclass(frozen=True)
@@ -223,6 +319,7 @@ def anchor_dbt_ignores(ignore: Path) -> None:
 def apply_upgrade(
     root: Path, plan: UpgradePlan, *, migrations: tuple[Migration, ...] = MIGRATIONS
 ) -> UpgradeOutcome:
+    refuse_macro_conflicts(root)
     conventions = load_conventions(root)
     generated_conventions = root / ".metrics_book/conventions.md"
     if conventions is not None:
@@ -276,6 +373,19 @@ def apply_upgrade(
     for relative in set(plan.tracked_managed) - managed.keys():
         ensure_inside(root, root / relative)
         (root / relative).unlink(missing_ok=True)
+    # Core macros: written where a project made by an earlier mb init lacks
+    # them, so a template that calls them builds there too, and rewritten to
+    # the core's version where the project has them.
+    for relative in ADDED_MACROS:
+        shipped = (ASSETS / "project" / COPIED[relative]).read_text()
+        current = root / relative
+        if current.is_symlink():
+            # A link to the shipped text is not "unchanged": refuse it.
+            ensure_inside(root, current)
+        if current.is_file() and current.read_text() == shipped:
+            continue
+        ensure_inside(root, current)
+        write_file(current, shipped)
     agents = root / "AGENTS.md"
     try:
         agents.write_text(with_managed_block(agents.read_text(newline="")), newline="")

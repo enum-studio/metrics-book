@@ -101,7 +101,11 @@ def test_multiply_preserves_keys_joins_and_values() -> None:
         connection.execute(
             "create table raw_sample_ecommerce.parents as "
             "select 'a' as parent_id, 'root' as _dlt_id, 7 as amount, "
-            "'loc_cph' as location_id"
+            "'loc_cph' as location_id, "
+            """'[{"line_id":"l1","note":"kept"}]'::json as lines"""
+        )
+        connection.execute(
+            "create table raw_sample_ecommerce.lines as select 'l1' as line_id"
         )
         connection.execute(
             "create table raw_sample_ecommerce.parents__children as "
@@ -127,6 +131,7 @@ def test_multiply_preserves_keys_joins_and_values() -> None:
         )
         keys = {
             "parents": "parent_id",
+            "lines": "line_id",
             "items": "item_id",
             "snapshots": ("day", "parent_id", "warehouse_id"),
             "visits": ("day", "location_id"),
@@ -138,6 +143,12 @@ def test_multiply_preserves_keys_joins_and_values() -> None:
             "select count(*), count(distinct parent_id), count(distinct _dlt_id), "
             "count(distinct location_id) from raw_sample_ecommerce.parents"
         ).fetchone() == (3, 3, 3, 1)
+        # An id inside a JSON list moves with its copy, like the table it names.
+        assert connection.execute(
+            "select count(distinct l.line_id), count(distinct p.lines ->> '$[0].note') "
+            "from raw_sample_ecommerce.parents p join raw_sample_ecommerce.lines l "
+            "on p.lines ->> '$[0].line_id' = l.line_id"
+        ).fetchone() == (3, 1)
         assert connection.execute(
             "select count(*), count(distinct child_id), min(amount), max(amount), "
             "count(optional_id), count(distinct payload) "

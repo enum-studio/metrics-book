@@ -4,7 +4,6 @@ with
     renamed as (
         select
             cast(refund_id as TEXT) as refund_id,
-            cast(_dlt_id as TEXT) as refund_dlt_id,
             cast(order_id as TEXT) as order_id,
             created_at at time zone 'UTC' as refund_created_timestamp,
             cast(created_at at time zone 'UTC' as date) as refund_created_date,

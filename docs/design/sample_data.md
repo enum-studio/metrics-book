@@ -133,8 +133,8 @@ Primary key `variant_id`.
 
 ### orders
 
-Primary key `order_id`. `discount_codes` is a list, so dlt writes it to the
-child table `orders__discount_codes`.
+Primary key `order_id`. `discount_codes` is a list, which loads as one JSON
+column on the order (the source sets `max_table_nesting=0`); staging unnests it.
 
 | Column | Type | Meaning |
 |---|---|---|
@@ -182,8 +182,8 @@ Primary key `order_line_id`.
 
 ### refunds
 
-Primary key `refund_id`. `refund_lines` is a list, so dlt writes it to the
-child table `refunds__refund_lines`.
+Primary key `refund_id`. `refund_lines` is a list, which loads as one JSON
+column on the refund; staging unnests it.
 
 | Column | Type | Meaning |
 |---|---|---|

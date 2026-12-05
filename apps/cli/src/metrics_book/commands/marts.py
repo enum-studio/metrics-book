@@ -340,16 +340,15 @@ def compare(
     same_apart_from: only columns named with --regenerated changed, and nothing
     else moved beyond 1e-12. differs: anything else, an unnamed column that
     changed in every row included: the data cannot tell an id made at load from
-    a real rewrite, so only you name it. The e-commerce template's refund lines
-    take dlt's _dlt_id as refund_line_id, so compare its builds with
-    --regenerated refund_line_id. A column whose type changed is
+    a real rewrite, so only you name it, such as a key built from dlt's
+    _dlt_id, which is new on every load. A column whose type changed is
     listed under columns_retyped and compared as text. A numeric column gets the
     relative difference of its sums. Exits 1 when any mart differs, so a refactor
     that must keep every number can prove it. A file DuckDB cannot read is
     refused as marts.unreadable, and a --regenerated column no mart has as
     marts.unknown_column, so a misspelt name is never ignored.
 
-    Example: mb marts compare /tmp/before /tmp/after --regenerated refund_line_id
+    Example: mb marts compare /tmp/before /tmp/after --regenerated row_key
     """
     try:
         differences = compare_marts(

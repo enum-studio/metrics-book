@@ -331,10 +331,57 @@ Decisions, 3 November 2026.
 10. **The template version stays 1, and a lock with no `fill:` edit stays
     valid.** An older project passes `mb check`, and `mb templates install`
     moves it forward. Stops being right if a contract change makes an existing
-    project fail.
+    project fail. The order discount code and refund line contracts lost
+    `order_dlt_id` and `refund_dlt_id` before 0.1.0 was published (Nested data
+    loads as JSON, below), so no released project held them, and the version
+    stayed 1 (5 December 2026).
 11. **`mb templates` never edits `secrets.yml`.** The sample has no secret, and
     a project's agent names its own, as `docs/security/agents.md` says. Stops
     being right with a shipped adapter that needs a secret.
+
+## Nested data loads as JSON and dbt unnests it
+
+Decision, 5 December 2026 (Martin): dlt only loads, and dbt does every
+transformation. The sample source sets `max_table_nesting=0`, so an order's
+`discount_codes` and a refund's `refund_lines` load as JSON columns on
+`orders` and `refunds`, and the child tables `orders__discount_codes` and
+`refunds__refund_lines` are gone. Their staging models keep their names and
+unnest the lists with `unnest_json_array` and `json_value_text`, the core's
+macros in `transform/macros/json_values.sql`.
+
+- **Keys.** A child row's key is its parent's key plus its place in the list:
+  `order_discount_code_id` and `refund_line_id` are surrogate keys of
+  `order_id` or `refund_id` and `element_position`. The contracts lose
+  `order_dlt_id` and `refund_dlt_id`; a code links to its order by
+  `order_id` and a line to its refund by `refund_id`. Every number the
+  template produces is unchanged; `refund_line_id`'s values change once, and
+  are the same on every load from then on.
+- **The macros belong to the core, not the template.** `mb init` writes
+  `json_values.sql` into every project, so a project without the template can
+  unnest its own sources, and removing the template leaves them in place.
+  `mb upgrade` writes the file into a project an earlier core made, so the
+  next `mb templates install` builds there. The file is core-managed like
+  `generate_schema_name.sql`: `mb upgrade` rewrites a project's copy to the
+  core's version, and a sync refuses with `project.unusable` (field `model`,
+  the file as value) while the copy differs. A project changes behaviour in a
+  macro of its own with another name. `mb upgrade` refuses, before it writes
+  anything, when another file under `transform/macros/` defines a macro named
+  like one in the core file, and suggests renaming or deleting it.
+- **A value that is not an array fails.** `unnest_json_array` gives no rows for
+  a SQL null or an empty array and fails the query, naming the column, for any
+  other JSON value, JSON null included, the same on every warehouse. Before,
+  an object or scalar gave no rows on DuckDB and BigQuery, one row per key on
+  Snowflake and an error on Postgres. `json_value_text` is for scalar values.
+- **No `mb upgrade` migration.** An existing project keeps the template files
+  it copied, with their child tables and dlt keys, and builds as before. The
+  change reaches it only when `mb templates install` copies files it has not
+  edited. A project's own filler for the order discount code or refund line
+  contract then fills `order_id` or `refund_id` in place of `order_dlt_id`
+  and `refund_dlt_id`.
+
+Stops being right when a source's nested data is too large to load as one
+JSON value per row, or a warehouse reads JSON too slowly for staging to unnest
+it on every build.
 
 ## Removal keeps formatted files passing their formatter
 

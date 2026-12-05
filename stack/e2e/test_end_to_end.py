@@ -209,9 +209,11 @@ with
         where not order_lines.is_gift_card
     ),
 
+    refund_lines as (REFUND_LINES),
+
     refunds as (
         select order_line_id, sum(subtotal - total_tax) as refunds_excl_vat_eur
-        from raw_sample_ecommerce.refunds__refund_lines
+        from refund_lines
         group by 1
     )
 
@@ -224,6 +226,33 @@ from order_lines
 left join refunds on order_lines.order_line_id = refunds.order_line_id
 group by 1
 """
+
+# Each refund's lines, a JSON list on the refund, in the warehouse's own SQL
+# rather than the dbt macros, so the check stays independent of the models.
+REFUND_LINES = {
+    "duckdb": """
+        select
+            element ->> '$.order_line_id' as order_line_id,
+            cast(element ->> '$.subtotal' as decimal(18, 4)) as subtotal,
+            cast(element ->> '$.total_tax' as decimal(18, 4)) as total_tax
+        from raw_sample_ecommerce.refunds
+        cross join unnest(json_extract(refunds.refund_lines, '$[*]')) as lines(element)
+    """,
+    "postgres": """
+        select
+            element ->> 'order_line_id' as order_line_id,
+            cast(element ->> 'subtotal' as decimal(18, 4)) as subtotal,
+            cast(element ->> 'total_tax' as decimal(18, 4)) as total_tax
+        from raw_sample_ecommerce.refunds
+        cross join lateral
+            jsonb_array_elements(cast(refunds.refund_lines as jsonb)) as lines(element)
+    """,
+}
+
+
+def raw_sums(warehouse: str) -> str:
+    return RAW_SUMS.replace("REFUND_LINES", REFUND_LINES[warehouse])
+
 
 PARQUET_SUMS = """
 import json, os, tempfile
@@ -286,12 +315,12 @@ def monthly_sums(stack: E2eStack) -> tuple[dict[int, Decimal], dict[int, Decimal
     """Total net sales per month from the served marts, and from the raw tables."""
     if stack.warehouse == "duckdb":
         sums = stack.jobs_python(
-            f"SERVED = {json.dumps(SERVED_SUMS)}\nRAW = {json.dumps(RAW_SUMS)}\n"
-            + DUCKDB_SUMS
+            f"SERVED = {json.dumps(SERVED_SUMS)}\n"
+            f"RAW = {json.dumps(raw_sums('duckdb'))}\n" + DUCKDB_SUMS
         )
         return to_the_cent(sums["served"]), to_the_cent(sums["raw"])
     served = stack.sql("warehouse_reader", "warehouse", SERVED_SUMS)
-    raw = stack.sql("warehouse", "warehouse", RAW_SUMS)
+    raw = stack.sql("warehouse", "warehouse", raw_sums("postgres"))
     return (
         to_the_cent({row["month"]: row["total"] for row in served}),
         to_the_cent({row["month"]: row["total"] for row in raw}),

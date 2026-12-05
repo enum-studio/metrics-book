@@ -33,6 +33,9 @@ The sample's dbt fillers and source declarations live in
 - **Every resource declares** its `primary_key`, `write_disposition="merge"`,
   and column hints: every money column `decimal` (18, 4), every timestamp
   `timestamp` in UTC, every date `date`.
+- **Lists load as JSON.** The source sets `max_table_nesting=0`, so an
+  order's `discount_codes` and a refund's `refund_lines` are JSON columns on
+  their rows. dbt staging unnests them; dlt makes no child table.
 - **Raw stays as a source system would send it.** Source-style column names
   and amounts incl or excl VAT as the contract says; business names start
   in the dbt staging models.

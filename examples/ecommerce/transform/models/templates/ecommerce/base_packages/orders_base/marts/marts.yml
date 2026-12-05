@@ -694,7 +694,7 @@ unit_tests:
       - input: ref('stg_orders_base__order_discount_codes')
         format: csv
         rows: |
-          order_dlt_id
+          order_id
       - input: ref('stg_orders_base__order_lines')
         format: csv
         rows: |
@@ -741,7 +741,7 @@ unit_tests:
       - input: ref('stg_orders_base__order_discount_codes')
         format: csv
         rows: |
-          order_dlt_id
+          order_id
       - input: ref('stg_orders_base__order_lines')
         format: csv
         rows: |
@@ -769,14 +769,14 @@ unit_tests:
       - input: ref('stg_orders_base__orders')
         format: csv
         rows: |
-          order_id,order_dlt_id,customer_id,is_test_order
-          ord_1,dlt_1,cus_1,false
-          ord_2,dlt_2,cus_2,false
+          order_id,customer_id,is_test_order
+          ord_1,cus_1,false
+          ord_2,cus_2,false
       - input: ref('stg_orders_base__order_discount_codes')
         format: csv
         rows: |
-          order_dlt_id,discount_code_type
-          dlt_1,free_shipping
+          order_id,discount_code_type
+          ord_1,free_shipping
       - input: ref('int_orders_base__find_first_orders')
         format: csv
         rows: |
@@ -830,7 +830,7 @@ unit_tests:
       - input: ref('stg_orders_base__order_discount_codes')
         format: csv
         rows: |
-          order_dlt_id
+          order_id
       - input: ref('int_orders_base__find_first_orders')
         format: csv
         rows: |
@@ -873,7 +873,7 @@ unit_tests:
       - input: ref('stg_orders_base__order_discount_codes')
         format: csv
         rows: |
-          order_dlt_id
+          order_id
       - input: ref('stg_orders_base__order_lines')
         format: csv
         rows: |

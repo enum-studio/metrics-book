@@ -155,6 +155,7 @@ def test_init_writes_the_project_layout(acme: Path) -> None:
         "transform/package-lock.yml",
         "transform/macros/generate_schema_name.sql",
         "transform/macros/profiling.sql",
+        "transform/macros/json_values.sql",
         "semantic/models/.gitkeep",
         "semantic/datasets/.gitkeep",
         "semantic/apps/.gitkeep",
@@ -228,7 +229,7 @@ def test_init_lists_the_evaluator_at_the_version_mb_check_runs(acme: Path) -> No
 
 
 def test_init_writes_the_stacks_macros_as_the_core_has_them(acme: Path) -> None:
-    for name in ["generate_schema_name.sql", "profiling.sql"]:
+    for name in ["generate_schema_name.sql", "profiling.sql", "json_values.sql"]:
         written = (acme / "transform/macros" / name).read_text()
         assert written == (ASSETS / "project" / name).read_text()
 
