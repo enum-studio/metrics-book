@@ -17,17 +17,18 @@ def warning_sweep_mode(value: str | None, rotation: str | None = None) -> bool:
     return value == "full" or rotation == "all"
 
 
-def require_compile_membership(
+def require_projection_membership(
     observed: list[list[str]], projection: list[list[str]]
 ) -> None:
     missing = {tuple(row) for row in observed} - {tuple(row) for row in projection}
     assert not missing, (
-        f"numeric warnings absent from compile projection: {sorted(missing)}"
+        f"numeric warnings absent from the warning projection: {sorted(missing)}"
     )
 
 
-# The projection reads each dataset's definitions once and compiles nothing.
-COMPILE_DEADLINE_SECONDS = 5 * 60
+# The projection reads each dataset's definitions once and compiles nothing:
+# filterReaches decides reach from them and the catalog's relationships.
+PROJECTION_DEADLINE_SECONDS = 5 * 60
 SHOW_CALL_TIMEOUT_MS = 60_000
 
 PROJECTION_SCRIPT = """
@@ -41,7 +42,8 @@ const definitions = new Map();
 for (const [dataset] of observed)
   if (!definitions.has(dataset))
     definitions.set(dataset, (await engine.show({dataset})).object);
-// The api's own decision: definitions and relationships, no compile.
+// The api's own decision: definitions and relationships, no compile. A pair
+// it cannot decide is left out, as the api warns nothing for it.
 const keys = new Set();
 const projection = [];
 for (const [dataset, metric, field, kind] of observed) {
@@ -64,7 +66,7 @@ console.log(JSON.stringify({projection, decisions: keys.size,
 
 
 @dataclass(frozen=True)
-class CompileProjection:
+class WarningProjection:
     rows: list[list[str]]
     decisions: int
     seconds: float
@@ -76,7 +78,6 @@ def projection_stdin(
     *,
     every_field_reaches: bool = False,
     anfra_url: str = "http://anfra:7878",
-    deadline_seconds: float = COMPILE_DEADLINE_SECONDS,
 ) -> str:
     """The node module that decides each warned pair in the api, as the api does."""
     constants = {
@@ -98,27 +99,20 @@ def run_projection(
     metadata: dict[str, Any],
     *,
     every_field_reaches: bool = False,
-    deadline_seconds: float = COMPILE_DEADLINE_SECONDS,
-) -> CompileProjection:
-    """Run the projection through `run(stdin, timeout)`, failing at the deadline.
-
-    The script stops itself at the deadline with its progress; the timeout
-    given to `run` is the backstop for a process that cannot.
-    """
+    deadline_seconds: float = PROJECTION_DEADLINE_SECONDS,
+) -> WarningProjection:
+    """Run the projection through `run(stdin, timeout)`, failing at the deadline."""
     stdin = projection_stdin(
-        observed,
-        metadata,
-        every_field_reaches=every_field_reaches,
-        deadline_seconds=deadline_seconds,
+        observed, metadata, every_field_reaches=every_field_reaches
     )
     try:
-        answer = json.loads(run(stdin, deadline_seconds + 60))
+        answer = json.loads(run(stdin, deadline_seconds))
     except subprocess.TimeoutExpired as error:
         raise AssertionError(
-            f"compile projection of {len(observed)} warned rows did not finish "
-            f"within {deadline_seconds + 60:.0f} s"
+            f"warning projection of {len(observed)} warned rows did not finish "
+            f"within {deadline_seconds:.0f} s"
         ) from error
-    return CompileProjection(
+    return WarningProjection(
         answer["projection"], answer["decisions"], answer["seconds"]
     )
 
