@@ -75,6 +75,12 @@ const reducedMotion = () =>
   typeof window.matchMedia === "function" &&
   window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 const motion = () => (reducedMotion() ? 0 : 200);
+/**
+ * Above this many lines the dots start still. Each dot is two SMIL
+ * animations the page's main thread runs every frame: 610 lines on a board
+ * without a GPU kept it busy for good. A person can still turn them on.
+ */
+const FLOW_MAX_EDGES = 40;
 
 /** A step's label: what the line does, in words. */
 export function stepLabel(edgeType: string) {
@@ -346,7 +352,7 @@ function Board({
   const [picked, setPicked] = useState<string>();
   const [peek, setPeek] = useState<string>();
   const [hover, setHover] = useState<string>();
-  const [flowing, setFlowing] = useState(() => !reducedMotion());
+  const [flowChoice, setFlowChoice] = useState<boolean>();
   const [rows, setRows] = useState<{ target: RowsTarget; node: LineageNode }>();
   const [step, setStep] = useState<string>();
   const [legend, setLegend] = useState(false);
@@ -366,6 +372,8 @@ function Board({
       : graph;
     return layout(visible, root, state.level, compact, vertical);
   }, [graph, more, root, state.level, compact, vertical]);
+  const flowing =
+    flowChoice ?? (!reducedMotion() && drawing.edges.length <= FLOW_MAX_EDGES);
   const byId = useMemo(
     () => new Map(graph.nodes.map((node) => [node.id, node])),
     [graph.nodes],
@@ -946,7 +954,7 @@ function Board({
                     type="button"
                     aria-pressed={flowing === value}
                     onClick={() => {
-                      setFlowing(value);
+                      setFlowChoice(value);
                     }}
                   >
                     {label}
