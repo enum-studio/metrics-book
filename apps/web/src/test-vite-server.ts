@@ -18,20 +18,21 @@ export async function startTestVite(
   plugin: Plugin,
 ): Promise<{ origin: string; close: () => Promise<void> }> {
   const cacheDir = await mkdtemp(join(tmpdir(), "mb-test-vite-"));
-  const server = await createServer({
-    cacheDir,
-    logLevel: "error",
-    server: { host: "127.0.0.1", port: 0 },
-    plugins: [plugin],
-  });
+  let server: Awaited<ReturnType<typeof createServer>> | undefined;
   const close = async () => {
     try {
-      await server.close();
+      await server?.close();
     } finally {
       await rm(cacheDir, { recursive: true, force: true });
     }
   };
   try {
+    server = await createServer({
+      cacheDir,
+      logLevel: "error",
+      server: { host: "127.0.0.1", port: 0 },
+      plugins: [plugin],
+    });
     await server.listen();
     const address = server.httpServer?.address();
     if (!address || typeof address === "string")

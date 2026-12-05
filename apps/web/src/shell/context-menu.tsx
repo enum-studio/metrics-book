@@ -191,6 +191,7 @@ export function useContextMenu() {
           items={opened.items}
           x={opened.x}
           y={opened.y}
+          back={opened.back}
           onClose={close}
         />
       ),
@@ -216,18 +217,21 @@ export function ContextMenu({
   items,
   x,
   y,
+  back = null,
   onClose,
 }: MenuContent & {
   x: number;
   y: number;
+  /** The object the menu opened on, when there is one. */
+  back?: Element | null;
   onClose: (restore: boolean) => void;
 }): ReactNode {
   const menu = useRef<HTMLDivElement>(null);
   const close = useRef(onClose);
-  const point = useRef({ x, y });
+  const opening = useRef({ x, y, back });
   useEffect(() => {
-    point.current = { x, y };
-  }, [x, y]);
+    opening.current = { x, y, back };
+  }, [x, y, back]);
   useEffect(() => {
     close.current = onClose;
   }, [onClose]);
@@ -265,17 +269,20 @@ export function ContextMenu({
       close.current(focused());
     };
     // The document's own scroll moves everything; an element's scroll moves
-    // the object only when the object sits inside it, under the opening point.
+    // the object only when the object sits inside it. Without an object, the
+    // pane under the opening point stands in for it.
     const scrolled = (event: Event) => {
       const target = event.target;
       if (target instanceof Element) {
+        const { x: left, y: top, back: object } = opening.current;
         const box = target.getBoundingClientRect();
-        const { x: left, y: top } = point.current;
         const holds =
-          left >= box.left &&
-          left <= box.right &&
-          top >= box.top &&
-          top <= box.bottom;
+          object?.isConnected === true
+            ? target.contains(object)
+            : left >= box.left &&
+              left <= box.right &&
+              top >= box.top &&
+              top <= box.bottom;
         if (!holds) return;
       }
       away(event);
