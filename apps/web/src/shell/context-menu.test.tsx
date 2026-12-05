@@ -269,6 +269,36 @@ it.each(scrolls)(
   },
 );
 
+it("closes on a scroll of the pane that holds the object, not of a pane beside it", () => {
+  show();
+  rightClick(name());
+  const pane = need("[data-elsewhere]");
+  const box = (left: number, top: number, right: number, bottom: number) =>
+    vi.spyOn(pane, "getBoundingClientRect").mockReturnValue({
+      left,
+      top,
+      right,
+      bottom,
+      x: left,
+      y: top,
+      width: right - left,
+      height: bottom - top,
+      toJSON: () => ({}),
+    });
+  // A sidebar far from the opening point scrolls its link into view.
+  box(2000, 2000, 2100, 2100);
+  act(() => {
+    pane.dispatchEvent(new Event("scroll"));
+  });
+  expect(menu()).not.toBeNull();
+  // The pane under the opening point scrolls: the object moves away.
+  box(-10000, -10000, 10000, 10000);
+  act(() => {
+    pane.dispatchEvent(new Event("scroll"));
+  });
+  expect(menu()).toBeNull();
+});
+
 it("names itself for a screen reader by the object's name when one is given", () => {
   content = content && { ...content, title: "a → b", name: "a to b" };
   show();
