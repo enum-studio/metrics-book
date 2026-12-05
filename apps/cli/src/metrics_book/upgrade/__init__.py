@@ -34,6 +34,10 @@ from metrics_book.upgrade.changelog import (
 )
 from metrics_book.upgrade.migrations import MIGRATIONS, Migration
 
+# Files mb init copies that later cores added; mb upgrade writes each one a
+# project lacks and never rewrites one it has.
+ADDED_MACROS = ("transform/macros/json_values.sql",)
+
 
 @dataclass(frozen=True)
 class UpgradePlan:
@@ -276,6 +280,14 @@ def apply_upgrade(
     for relative in set(plan.tracked_managed) - managed.keys():
         ensure_inside(root, root / relative)
         (root / relative).unlink(missing_ok=True)
+    # Core macros a project made by an earlier mb init lacks, so a template that
+    # calls them builds there too. A copy the project already has stays as it is.
+    for relative in ADDED_MACROS:
+        ensure_inside(root, root / relative)
+        if not (root / relative).exists():
+            write_file(
+                root / relative, (ASSETS / "project" / COPIED[relative]).read_text()
+            )
     agents = root / "AGENTS.md"
     try:
         agents.write_text(with_managed_block(agents.read_text(newline="")), newline="")

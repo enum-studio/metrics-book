@@ -39,6 +39,7 @@ COPIED = {
     "transform/packages.yml": "transform_packages.yml",
     "transform/macros/generate_schema_name.sql": "generate_schema_name.sql",
     "transform/macros/profiling.sql": "profiling.sql",
+    "transform/macros/json_values.sql": "json_values.sql",
     "transform/seeds/dbt_project_evaluator_exceptions.csv": "evaluator_exceptions.csv",
 }
 # The placeholder in assets/project/transform_dbt_project.yml for the project's name.

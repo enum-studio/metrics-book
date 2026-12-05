@@ -8,6 +8,7 @@ def default_style_paths(root: Path) -> frozenset[str]:
         {
             "transform/macros/generate_schema_name.sql",
             "transform/macros/profiling.sql",
+            "transform/macros/json_values.sql",
             *bundled_lock_paths(root),
         }
     )
