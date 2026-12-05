@@ -1071,7 +1071,9 @@ export function metricLeaves(
 /**
  * Whether a filter on `field` reaches `metric`, from the definitions anfra
  * showed and the relationships the catalog holds. Undefined when the field is
- * no dimension of the dataset or the metric's definition cannot be read.
+ * no dimension of the dataset, the metric's definition cannot be read, or a
+ * join the catalog leaves out (`uncatalogued`, model pairs) touches a model
+ * the field reaches, since anfra may carry the filter on through it.
  */
 export function filterReaches(
   definition: ShowDataset,
@@ -1079,6 +1081,7 @@ export function filterReaches(
   dimensions: ReadonlyMap<string, boolean | null>,
   metric: string,
   field: string,
+  uncatalogued: readonly (readonly string[])[] = [],
 ) {
   const model = field.slice(0, field.indexOf("."));
   const shown = definition.models?.find((each) => each.name === model);
@@ -1089,10 +1092,18 @@ export function filterReaches(
   if (role ? role !== "dimension" : !dimensions.has(field)) return undefined;
   const leaves = metricLeaves(definition, metric, relationships);
   if (!leaves) return undefined;
+  const reached = leaves.map((leaf) =>
+    reachableModels(leaf.relationships, model),
+  );
+  // A walk stops where the first uncatalogued join leaves what it reached.
+  if (
+    uncatalogued.some((pair) =>
+      reached.some((models) => pair.some((each) => models.has(each))),
+    )
+  )
+    return undefined;
   return leaves.some(
-    (leaf) =>
-      !leaf.excluded.has(field) &&
-      reachableModels(leaf.relationships, model).has(leaf.model),
+    (leaf, at) => !leaf.excluded.has(field) && reached[at]?.has(leaf.model),
   );
 }
 
@@ -1126,6 +1137,8 @@ export function createQueryService(deps: QueryDeps): QueryService {
     done: Promise<void>;
     value?: RelationshipAnswer[];
     fields?: Map<string, boolean | null>;
+    /** Model pairs of joins the catalog has no relationship for. */
+    uncatalogued?: string[][];
     finished?: boolean;
   };
   const relationshipReads = new Map<string, RelationshipEntry>();
@@ -1142,9 +1155,18 @@ export function createQueryService(deps: QueryDeps): QueryService {
           attrs: unknown;
           declared: unknown;
         }>(
-          "select kind, id, case when kind = 'relationship' then attrs end as attrs, attrs->'defined_in_dataset' as declared from catalog_node where (kind = 'relationship' and dataset = $1) or (kind = 'dimension' and $1 = any(datasets))",
+          "select kind, id, case when kind = 'relationship' then attrs end as attrs, case when kind = 'dataset' then attrs->'uncatalogued_joins' else attrs->'defined_in_dataset' end as declared from catalog_node where (kind = 'relationship' and dataset = $1) or (kind = 'dimension' and $1 = any(datasets)) or (kind = 'dataset' and id = 'dataset:' || $1)",
           [dataset],
         );
+        entry.uncatalogued = rows
+          .filter((r) => r.kind === "dataset")
+          .flatMap(
+            (r) =>
+              z
+                .array(z.tuple([z.string(), z.string()]))
+                .nullable()
+                .parse(r.declared ?? null) ?? [],
+          );
         entry.fields = new Map(
           rows
             .filter((r) => r.kind === "dimension")
@@ -1156,7 +1178,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
         entry.value = rows
           .filter((r) => r.kind === "relationship")
           .map(({ attrs }) => relationshipAnswer.parse(attrs));
-        if (!rows.length) {
+        if (!rows.some((r) => r.kind !== "dataset")) {
           entry.value = undefined;
           relationshipReads.delete(dataset);
         }
@@ -1254,6 +1276,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
         relationships.fields ?? new Map(),
         metric,
         field,
+        relationships.uncatalogued,
       );
       if (reaches === undefined) state.refused = true;
       return reaches === undefined ? undefined : { reaches };

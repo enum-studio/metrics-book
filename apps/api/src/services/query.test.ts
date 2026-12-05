@@ -1479,6 +1479,41 @@ it.each([
   300_000,
 );
 
+it("leaves a filter unchecked where it meets a join the catalog leaves out", async () => {
+  // The catalog job names a many_to_many join's models on the dataset node
+  // and writes no relationship for it, so the walk cannot say it stops there.
+  const fixture = queryFixture();
+  const queries = service(fixture.engine);
+  const request = {
+    dataset: "ecommerce_profit",
+    aql: `explore { measures { total_gross_profit_excl_vat } filters { ${REASON} == 'size_too_small' } }`,
+  };
+  try {
+    const before = await completedQuery(queries, request);
+    expect(before.warnings.map((w) => w.code)).toEqual(["filter_not_applied"]);
+    await migrator.query(
+      "insert into catalog_node (id, kind, layer, name, dataset, datasets, attrs) values ('dataset:ecommerce_profit', 'dataset', 'semantic', 'ecommerce_profit', 'ecommerce_profit', array['ecommerce_profit'], $1)",
+      [
+        JSON.stringify({
+          semantic_source_digest: "a".repeat(64),
+          row_scoped: false,
+          tags: [],
+          uncatalogued_joins: [["fct_orders_base__returns", "rates"]],
+        }),
+      ],
+    );
+    const after = await completedQuery(service(fixture.engine), request);
+    expect(after.warnings.map((w) => w.code)).toEqual([
+      "warnings_not_checked",
+    ]);
+  } finally {
+    await migrator.query(
+      "delete from catalog_node where id = 'dataset:ecommerce_profit'",
+    );
+    fixture.close();
+  }
+}, 300_000);
+
 it("settles local OR partners and scope overrides within ten tries", async () => {
   const fixture = queryFixture();
   const queries = service(fixture.engine);

@@ -179,6 +179,7 @@ def read_semantic(
                 {
                     "semantic_source_digest": source_digest,
                     "row_scoped": bool(block.row_rules),
+                    **_uncatalogued_joins(block),
                 }
                 if block.kind == "dataset"
                 else {}
@@ -312,7 +313,8 @@ def read_semantic(
                     )
             if operator == "many_to_many":
                 # The API's relationship contract names no many_to_many
-                # cardinality, so the join is checked above and left out.
+                # cardinality, so the join is checked above and left out; the
+                # dataset's uncatalogued_joins names its two models.
                 continue
             name = (
                 f"{block.name}/{detail.name}"
@@ -340,6 +342,19 @@ def read_semantic(
                 graph.add_edge(Edge(node.id, parent, "column", "joins"))
     read_tree(folder, graph, warnings)
     return graph
+
+
+def _uncatalogued_joins(block: AmlBlock) -> dict[str, object]:
+    """The model pairs of the dataset's joins that are no catalog relationship,
+    so a reader walking the relationships knows where its walk is incomplete."""
+    pairs = sorted(
+        {
+            tuple(sorted((left, right)))
+            for left, _, right, _, _, _, operator in block.relationships
+            if operator == "many_to_many"
+        }
+    )
+    return {"uncatalogued_joins": [list(pair) for pair in pairs]} if pairs else {}
 
 
 def match_columns(match: str | None, models: tuple[str, ...]) -> list[tuple[str, str]]:

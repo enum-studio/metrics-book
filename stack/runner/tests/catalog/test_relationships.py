@@ -161,6 +161,19 @@ def test_an_interval_join_is_checked_but_is_no_catalog_relationship(
     standalone(tmp_path, "relationship(order_rate, true)")
     graph = downstream_datasets(read_semantic(tmp_path))
     assert [n for n in graph.nodes.values() if n.kind == "relationship"] == []
+    # The dataset names the join's models, so the API's filter reach, which
+    # walks catalog relationships, leaves a field near them unchecked.
+    assert graph.nodes["dataset:sales"].attrs["uncatalogued_joins"] == [
+        ["orders", "rates"]
+    ]
+
+
+def test_a_dataset_whose_joins_are_all_catalogued_names_none(
+    tmp_path: Path,
+) -> None:
+    standalone(tmp_path, "relationship(order_shipment, true)")
+    graph = downstream_datasets(read_semantic(tmp_path))
+    assert "uncatalogued_joins" not in graph.nodes["dataset:sales"].attrs
 
 
 @pytest.mark.parametrize(

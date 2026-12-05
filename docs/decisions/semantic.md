@@ -567,7 +567,9 @@ with how to re-record when the pin in `stack/compose.yml` moves. A definition
 using something the rule does not model (`of_all_except`, `keep_grains`,
 `dimensionalize`, a period or running-total function, `of_all` or
 `exclude_grains` of a whole model, which on anfra 0.24.0 also drops filters on
-other models' fields, a pipe it cannot parse or a circular reference) and a
+other models' fields, a pipe it cannot parse or a circular reference), a
+field whose reach meets a `many_to_many` join, which the catalog does not walk
+and names on the dataset node as `uncatalogued_joins`, and a
 field that is no dimension of the dataset settle as
 `warnings_not_checked`. No template metric does.
 
