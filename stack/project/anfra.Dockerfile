@@ -60,7 +60,7 @@ COPY --from=jobs /usr/local/bin/sops /usr/local/bin/with_secrets.sh /usr/local/b
 COPY --from=semantic_source --chown=0:0 /tmp/semantic/ /repo/
 # The pinned anfra base gives /repo to uid 1000. Keep served definitions and
 # their parent read-only because Railway does not make the image root read-only.
-# Debian security fixes checked 2026-11-20; the upstream anfra pin stays owned
+# Debian security fixes checked 2026-12-05; the upstream anfra pin stays owned
 # by its upgrade phase. Signed snapshots keep these exact fixes available.
 # The anfra base has no CA certificates: this one step borrows the jobs
 # image's bundle through a mount, so apt fetches over https and nothing stays
@@ -69,12 +69,13 @@ COPY --from=semantic_source --chown=0:0 /tmp/semantic/ /repo/
 USER 0
 RUN --mount=type=bind,from=jobs,source=/etc/ssl/certs/ca-certificates.crt,target=/tmp/ca-certificates.crt \
   rm -f /etc/apt/sources.list /etc/apt/sources.list.d/* /etc/apt/apt.conf.d/* /etc/apt/apt.conf \
-  && printf 'Types: deb\nURIs: https://snapshot.debian.org/archive/debian/20261119T000000Z/\nSuites: trixie\nComponents: main\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\n\nTypes: deb\nURIs: https://snapshot.debian.org/archive/debian-security/20261119T000000Z/\nSuites: trixie-security\nComponents: main\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\nCheck-Valid-Until: no\n' > /etc/apt/sources.list.d/debian.sources \
+  && printf 'Types: deb\nURIs: https://snapshot.debian.org/archive/debian/20261119T000000Z/\nSuites: trixie\nComponents: main\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\n\nTypes: deb\nURIs: https://snapshot.debian.org/archive/debian-security/20261204T051318Z/\nSuites: trixie-security\nComponents: main\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\nCheck-Valid-Until: no\n' > /etc/apt/sources.list.d/debian.sources \
   && APT_CONFIG=/dev/null apt-get -o Acquire::https::Verify-Peer=true -o Acquire::https::Verify-Host=true \
     -o Acquire::https::CaInfo=/tmp/ca-certificates.crt update \
   && APT_CONFIG=/dev/null apt-get -o Acquire::https::Verify-Peer=true -o Acquire::https::Verify-Host=true \
     -o Acquire::https::CaInfo=/tmp/ca-certificates.crt install -y \
     --no-install-recommends apt=3.0.4 libapt-pkg7.0=3.0.4 zlib1g=1:1.3.dfsg+really1.3.1-1+deb13u1 \
+    libssl3t64=3.5.10-1~deb13u1 openssl-provider-legacy=3.5.10-1~deb13u1 \
   && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*.deb /var/cache/apt/*.bin \
   && chown -R 0:0 /repo && chmod -R a-w /repo
 USER 1000:1000

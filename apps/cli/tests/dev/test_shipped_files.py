@@ -52,8 +52,11 @@ def test_package_builder_uses_a_signed_fixed_debian_snapshot(
 def test_anfra_security_pins_use_signed_immutable_sources(repo_root: Path) -> None:
     text = (repo_root / "stack/project/anfra.Dockerfile").read_text()
     main = "https://snapshot.debian.org/archive/debian/20261119T000000Z/"
-    security = "https://snapshot.debian.org/archive/debian-security/20261119T000000Z/"
+    security = "https://snapshot.debian.org/archive/debian-security/20261204T051318Z/"
     assert main in text and security in text
+    # CVE-2026-107494 and CVE-2026-124709, fixed HIGH in the base's OpenSSL.
+    assert "libssl3t64=3.5.10-1~deb13u1" in text
+    assert "openssl-provider-legacy=3.5.10-1~deb13u1" in text
     # The base has no CA bundle: the step borrows the jobs image's for this RUN only.
     assert (
         "USER 0\nRUN --mount=type=bind,from=jobs,"
@@ -199,6 +202,7 @@ def test_each_project_image_builds_as_a_non_root_user(
             "    -o Acquire::https::CaInfo=/tmp/ca-certificates.crt install -y \\\n"
             "    --no-install-recommends apt=3.0.4 libapt-pkg7.0=3.0.4 "
             "zlib1g=1:1.3.dfsg+really1.3.1-1+deb13u1 \\\n"
+            "    libssl3t64=3.5.10-1~deb13u1 openssl-provider-legacy=3.5.10-1~deb13u1 \\\n"
             "  && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*.deb"
             " /var/cache/apt/*.bin \\\n"
             "  && chown -R 0:0 /repo && chmod -R a-w /repo\nUSER 1000:1000\n" in text

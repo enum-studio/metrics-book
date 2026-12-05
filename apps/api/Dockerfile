@@ -76,16 +76,18 @@ RUN node /prune-runtime.mjs /repo/apps/api /repo/node_modules/.pnpm
 
 # Digest checked 2026-11-20, matching the build interpreter and Debian release.
 FROM node:24.22.3-trixie-slim@sha256:af02d57b57719b9657a45199a79264a9437940cd55b3c7b3fc99615654f124a0
-# Signed immutable sources provide patched compression libraries.
+# Signed immutable sources provide patched compression and TLS libraries.
 # The node slim base has no CA certificates: this one step borrows the
 # ca_bundle stage's bundle through a mount, so apt fetches over https and
 # nothing stays in the image.
 RUN --mount=type=bind,from=ca_bundle,source=/etc/ssl/certs/ca-certificates.crt,target=/tmp/ca-certificates.crt \
   rm -f /etc/apt/sources.list /etc/apt/sources.list.d/* \
-  && printf 'Types: deb\nURIs: https://snapshot.debian.org/archive/debian/20261119T000000Z/\nSuites: trixie\nComponents: main\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\n\nTypes: deb\nURIs: https://snapshot.debian.org/archive/debian-security/20261127T000000Z/\nSuites: trixie-security\nComponents: main\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\nCheck-Valid-Until: no\n' > /etc/apt/sources.list.d/debian.sources \
+  && printf 'Types: deb\nURIs: https://snapshot.debian.org/archive/debian/20261119T000000Z/\nSuites: trixie\nComponents: main\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\n\nTypes: deb\nURIs: https://snapshot.debian.org/archive/debian-security/20261204T051318Z/\nSuites: trixie-security\nComponents: main\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\nCheck-Valid-Until: no\n' > /etc/apt/sources.list.d/debian.sources \
   && apt-get -o Acquire::https::CaInfo=/tmp/ca-certificates.crt update \
   && apt-get -o Acquire::https::CaInfo=/tmp/ca-certificates.crt install -y \
     --no-install-recommends \
+    libssl3t64=3.5.10-1~deb13u1 \
+    openssl-provider-legacy=3.5.10-1~deb13u1 \
     libzstd1=1.5.7+dfsg-1+deb13u1 \
     zlib1g=1:1.3.dfsg+really1.3.1-1+deb13u1 \
   && rm -rf /var/lib/apt/lists/*
