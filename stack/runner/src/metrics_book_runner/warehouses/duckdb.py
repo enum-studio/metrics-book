@@ -41,7 +41,7 @@ from sqlglot import exp
 from sqlglot.errors import SqlglotError
 from sqlglot.optimizer.scope import Scope, traverse_scope
 
-from metrics_book.dbt_profile import DUCKDB_MEMORY_LIMIT
+from metrics_book.dbt_profile import DUCKDB_MEMORY_LIMIT, duckdb_memory_limit
 from metrics_book.output.codes import (
     EXPORT_UNSEALED_GENERATION,
     PROJECT_UNUSABLE,
@@ -135,6 +135,8 @@ from metrics_book_runner.warehouses.resource_policy import ProfileResources
 
 # The jobs container's own build volume (docs/build/README.md, compose volumes).
 DEFAULT_BUILD_PATH = Path("/data/build/build.duckdb")
+# The jobs container's own cgroup: Docker gives each container its namespace.
+CGROUP_ROOT = Path("/sys/fs/cgroup")
 SETTINGS = frozenset({"path", "threads", "benchmark_run_id", "export_max_bytes"})
 BENCHMARK_ENVIRONMENT: frozenset[str] = frozenset()
 # Empty typed views answer before any run has been published.
@@ -1266,7 +1268,8 @@ class DuckdbWarehouse(PruningWarehouse):
             # The runner sets it to MARTS_URI/<run_id> for each run.
             "external_root": "{{ env_var('MB_RUN_MARTS_DIR') }}",
             "threads": self.threads,
-            "settings": {"memory_limit": DUCKDB_MEMORY_LIMIT},
+            # Its share of the jobs container's limit, which MB_JOBS_MEMORY sets.
+            "settings": {"memory_limit": duckdb_memory_limit(CGROUP_ROOT)},
         }
 
     def dbt_environment(self, run_id: str) -> dict[str, str]:

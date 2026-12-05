@@ -25,8 +25,11 @@ THREADS = 4
 # DuckDB's default budget is 80% of its container, 2,048 MiB of the jobs
 # container's 2,560 MiB. That is too little room for dbt's own process and the
 # worker, and the kernel killed dbt (docs/decisions/runner.md). Past its budget
-# DuckDB spills to disk beside the build file.
+# DuckDB spills to disk beside the build file. Dev builds and `mb check` use
+# this; the runner's build takes the same share of its own container.
 DUCKDB_MEMORY_LIMIT = "1536MiB"
+# A cgroup limit this large is none: cgroup v1 writes about 8 EiB for none.
+NO_MEMORY_LIMIT_BYTES = 2**50
 
 Target = Mapping[str, object]
 
@@ -40,6 +43,26 @@ def duckdb_target(path: Path) -> Target:
         "threads": THREADS,
         "settings": {"memory_limit": DUCKDB_MEMORY_LIMIT},
     }
+
+
+def duckdb_memory_limit(cgroup: Path) -> str:
+    """DuckDB's budget for a build in the container whose cgroup is mounted at
+    cgroup: 60% of its memory limit, in whole MiB, which is DUCKDB_MEMORY_LIMIT
+    at the jobs container's default 2,560 MiB. Without a limit it can read,
+    as on macOS or a container with none, it is DUCKDB_MEMORY_LIMIT."""
+    for name in ("memory.max", "memory/memory.limit_in_bytes"):  # v2, then v1
+        try:
+            text = (cgroup / name).read_text().strip()
+        except OSError:
+            continue
+        try:
+            limit = int(text)
+        except ValueError:
+            break  # cgroup v2 writes "max" for none.
+        if 0 < limit < NO_MEMORY_LIMIT_BYTES and (budget := limit * 3 // 5 // 2**20):
+            return f"{budget}MiB"
+        break
+    return DUCKDB_MEMORY_LIMIT
 
 
 def postgres_target(port: int) -> Target:
