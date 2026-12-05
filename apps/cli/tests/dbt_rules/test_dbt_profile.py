@@ -66,7 +66,7 @@ def test_a_duckdb_profile_reads_where_the_marts_go_from_the_environment(
         "no cgroup",
     ],
 )
-def test_duckdb_takes_three_fifths_of_its_containers_memory(
+def test_duckdb_takes_three_fifths_but_leaves_a_gib_outside(
     tmp_path: Path, files: dict[str, str], budget: str
 ) -> None:
     for name, text in files.items():
