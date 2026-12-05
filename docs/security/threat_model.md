@@ -5528,7 +5528,7 @@ Secret tools in jobs are built from checksum-pinned Go modules using a
 digest-pinned patched toolchain. Download verification refuses lockfile drift;
 CGO and automatic toolchain downloads are disabled. Reproducible version flags
 and trimmed paths leave no build ID. Only the resulting binaries enter runtime
-images. Signed Debian snapshots supply pinned zlib security fixes in both cores.
+images. Signed Debian snapshots supply pinned zlib, zstd and OpenSSL security fixes in both cores, and zlib and OpenSSL fixes in the project anfra image.
 
 Before reading project content, mb check and mb build refuse C0, DEL and C1
 control characters in project paths as project.unusable, with an escaped path
