@@ -541,18 +541,31 @@ def test_real_template_removal_matches_manifest_and_drops_only_listed_objects(
             "files": {},
         }
         nodes = list(artifacts.manifest_entries(manifest))
+        template_sources = [
+            n
+            for n in nodes
+            if n.get("resource_type") == "source"
+            and "template:ecommerce" in n.get("tags", [])
+        ]
+        # raw_records belongs to the core and holds every published record
+        # type, the project's own too: the template's published types are
+        # listed as its relations, never as the schema.
         expected_relations = {
             (n["schema"], n["alias"])
             for n in nodes
             if n.get("resource_type") == "model"
             and n.get("schema") in ("staging", "intermediate")
             and "template:ecommerce" in n.get("tags", [])
+        } | {
+            ("raw_records", n["identifier"])
+            for n in template_sources
+            if n["schema"] == "raw_records"
         }
+        assert ("raw_records", "budget") in expected_relations
         expected_schemas = {
             schema
-            for n in nodes
-            if n.get("resource_type") == "source"
-            and "template:ecommerce" in n.get("tags", [])
+            for n in template_sources
+            if n["schema"] != "raw_records"
             for schema in (n["schema"], f"{n['schema']}_staging")
         }
         records.finish_run(connection, context.run_id, "passed", None)
