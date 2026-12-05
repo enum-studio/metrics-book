@@ -912,7 +912,7 @@ export function metricLeaves(
   const models = new Set(definition.models?.map((model) => model.name));
   const leaves: ReachLeaf[] = [];
   const visiting = new Set<string>();
-  let unknown = false;
+  let unknown = false as boolean;
   const tokensOf = (text: string) =>
     scanWarningText(text).source.match(
       /[a-zA-Z_]\w*(?:\.[a-zA-Z_]\w*)?|[(),|:]|[^\s\w(),|:]+|\d\w*/g,
@@ -979,7 +979,9 @@ export function metricLeaves(
                 `${from.model}.${from.field}`,
                 `${to.model}.${to.field}`,
               ];
-              return left !== right && ends.includes(left) && ends.includes(right);
+              return (
+                left !== right && ends.includes(left) && ends.includes(right)
+              );
             })
           : undefined;
       if (declared) active.push({ ...declared, active: true });
@@ -1014,7 +1016,9 @@ export function metricLeaves(
     const inner = first && modified(name, tokens, rest, context);
     if (first && (inner || name === "where"))
       segment(tokens, first[0], first[1], inner || context);
-    else for (const [start, end] of argumentRanges) segment(tokens, start, end, context);
+    else
+      for (const [start, end] of argumentRanges)
+        segment(tokens, start, end, context);
     return close + 1;
   };
   /** An argument or a bracket: each pipe applies to all before it. */
@@ -1038,10 +1042,11 @@ export function metricLeaves(
       const next = modified(name, tokens, argumentRanges, inner);
       if (next) inner = next;
       else if (name !== "where")
-        for (const [first, last] of argumentRanges) segment(tokens, first, last, inner);
+        for (const [first, last] of argumentRanges)
+          segment(tokens, first, last, inner);
     }
     if (!operand) return;
-    for (let at = operand[0]; at < operand[1]; ) {
+    for (let at = operand[0]; at < operand[1];) {
       const token = tokens[at] ?? "";
       if (tokens[at + 1] === "(" && /^[a-zA-Z_]\w*$/.test(token))
         at = call(tokens, at, inner);
@@ -1089,9 +1094,7 @@ export function filterReaches(
   );
 }
 
-export function createQueryService(
-  deps: QueryDeps,
-): QueryService & { close(): void } {
+export function createQueryService(deps: QueryDeps): QueryService {
   const {
     catalog,
     authorizer,
@@ -1680,8 +1683,6 @@ export function createQueryService(
   return {
     weekStarts: engine.weekStarts,
     rowRuled: (dataset) => (catalog.rowRules?.(dataset) ?? []).length > 0,
-    /** Nothing runs in the background since warning decisions stopped compiling. */
-    close() {},
     readQueryPage: (
       principal,
       id,

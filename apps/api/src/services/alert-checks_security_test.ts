@@ -530,7 +530,6 @@ it("delivers other recipients and later rules after quota and follow-up refusals
     ).toBeGreaterThan(0);
   } finally {
     await checking.stop();
-    runtime.queries.close();
     await migrator.query("delete from query_rate where principal_id=$1", [
       limited.id,
     ]);
@@ -693,7 +692,6 @@ it("withholds recipient numbers from an admin denied query and records the recip
     ]);
   } finally {
     await checking.stop();
-    runtime.queries.close();
     cerbos.close();
   }
 });
