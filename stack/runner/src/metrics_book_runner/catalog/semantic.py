@@ -313,9 +313,10 @@ def read_semantic(
                     )
             if operator not in (">", "-"):
                 # The API's relationship contract names no many_to_many
-                # cardinality, and a < join does not filter as its mirrored >
-                # on anfra 0.24.0, so the join is checked above and left out;
-                # the dataset's uncatalogued_joins names its two models.
+                # cardinality, and anfra 0.24.0 reads an inline <, =, ==, >=,
+                # <= or != as one_to_one whatever the condition compiles to, so
+                # the join is checked above and left out; the dataset's
+                # uncatalogued_joins names its two models.
                 continue
             name = (
                 f"{block.name}/{detail.name}"

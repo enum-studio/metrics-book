@@ -63,18 +63,25 @@ def test_unknown_relationship_end_is_refused(tmp_path: Path, target: str) -> Non
         read_semantic(tmp_path)
 
 
-def test_a_less_than_join_is_no_catalog_relationship(tmp_path: Path) -> None:
-    # anfra 0.24.0 accepts relationship(a.x < b.y, ...), and one_way there
-    # does not compile as the mirrored b.y > a.x does, so the catalog writes no
-    # relationship and names the join's models for the API to leave undecided.
+@pytest.mark.parametrize("operator", ["<", "=", "==", ">=", "<=", "!="])
+@pytest.mark.parametrize(
+    "arguments", ["true, 'one_way'", "active: true, direction: 'one_way'"]
+)
+def test_a_one_to_one_inline_join_is_no_catalog_relationship(
+    tmp_path: Path, operator: str, arguments: str
+) -> None:
+    # anfra 0.24.0 accepts relationship(a.x < b.y, ...) and the other operators
+    # here, and shows each as one_to_one whatever its condition compiles to, so
+    # the catalog writes no relationship and names the join's models for the
+    # API to leave undecided.
     (tmp_path / "semantic").mkdir()
     (tmp_path / "semantic/test.dataset.aml").write_text(
         "Model a { dimension id {} } Model b { dimension id {} } "
         "Dataset sales { models: [a, b] relationships: ["
-        "relationship(b.id < a.id, true, 'one_way')] }"
+        f"relationship(b . id {operator} a. id, {arguments})] }}"
     )
     (dataset,) = [b for b in read_repo(tmp_path / "semantic") if b.kind == "dataset"]
-    assert dataset.relationships == (("b", "id", "a", "id", True, "one_way", "<"),)
+    assert dataset.relationships == (("b", "id", "a", "id", True, "one_way", operator),)
     assert dataset.equality_joins() == ()
     graph = downstream_datasets(read_semantic(tmp_path))
     assert [n for n in graph.nodes.values() if n.kind == "relationship"] == []

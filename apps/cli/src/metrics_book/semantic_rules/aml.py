@@ -10,6 +10,7 @@ import re
 from bisect import bisect_left
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
+from itertools import pairwise
 from pathlib import Path
 from typing import Literal, NamedTuple, NoReturn, get_args
 
@@ -133,6 +134,7 @@ class AmlReadError(Exception):
 
 
 class AmlFormUnsupportedError(AmlReadError):
+    code = "aml_form_unsupported"
     rule = (
         "The catalog reader sees only plain Model and Dataset blocks; other forms "
         "could serve a metric with no catalog entry and no rule applied"
@@ -144,6 +146,32 @@ class AmlFormUnsupportedError(AmlReadError):
     def __init__(self, path: Path, line: int, field: str, form: str) -> None:
         self.path, self.line, self.field, self.form = path, line, field, form
         super().__init__(f"{path}:{line}: {form}: {self.rule}; {self.suggestion}")
+
+
+class AmlJoinUnreadError(AmlFormUnsupportedError):
+    """A dataset's relationships entry the reader cannot read for certain. A join
+    it skipped would leave the row guard and the catalog blind to it."""
+
+    code = "aml_join_unread"
+    rule = (
+        "Each relationships entry must be relationship(<from> <operator> <to>, "
+        "<active>) with an operator of >, -, <, =, ==, >=, <= or !=, or "
+        "relationship(<Relationship name>, <active>), active and direction as "
+        "anfra 0.24.0 takes them; the row guard and the catalog read no other form"
+    )
+    suggestion = (
+        "Write relationship(a.x > b.y, true) for many-to-one, "
+        "relationship(a.x - b.y, true) for one-to-one, or declare a Relationship "
+        "block and write relationship(<name>, true)"
+    )
+
+    def __init__(self, path: Path, line: int, form: str) -> None:
+        AmlReadError.__init__(
+            self,
+            f"{path}:{line}: {self.code}: relationships: {form}: {self.rule}; "
+            f"{self.suggestion}",
+        )
+        self.path, self.line, self.field, self.form = path, line, "relationships", form
 
 
 class Token(NamedTuple):
@@ -592,6 +620,142 @@ class Parser:
         return Parsed(found, declared)
 
 
+# The operators of an inline relationship(a.x <operator> b.y, ...) that anfra 0.24.0
+# accepts. It shows > as many_to_one and every other one as one_to_one; readers
+# that model only > and - (equality_joins, the catalog) leave the rest out, and
+# the row guard scopes them both ways.
+JOIN_OPERATORS = (">", "-", "<", "=", "==", ">=", "<=", "!=")
+JOIN_DIRECTIONS = ("one_way", "two_way")
+JOIN_FIELD = re.compile(r"[A-Za-z_]\w*\.[A-Za-z_]\w*")
+JoinArgument = list[Token]
+
+
+def _entries(tokens: list[Token], path: Path) -> list[tuple[Token, list[Token]]]:
+    """Each `relationship` keyword of a relationships list, with the tokens between
+    its brackets. Anything but a list of such calls raises AmlJoinUnreadError."""
+    if not tokens:
+        return []
+    if tokens[0].kind != "[" or tokens[-1].kind != "]":
+        raise AmlJoinUnreadError(path, tokens[0].line, "a value that is not a list")
+    entries = []
+    position, end = 1, len(tokens) - 1
+    while position < end:
+        keyword = tokens[position]
+        if keyword.kind != "word" or keyword.text != "relationship":
+            raise AmlJoinUnreadError(path, keyword.line, keyword.text)
+        if tokens[position + 1].kind != "(":
+            raise AmlJoinUnreadError(path, keyword.line, "relationship")
+        close = position + 2
+        while close < end and tokens[close].kind not in BRACKETS.values():
+            if tokens[close].kind in BRACKETS:
+                raise AmlJoinUnreadError(
+                    path, tokens[close].line, f"a bracket {tokens[close].kind} in it"
+                )
+            close += 1
+        if tokens[close].kind != ")":
+            raise AmlJoinUnreadError(path, keyword.line, "relationship(")
+        entries.append((keyword, tokens[position + 2 : close]))
+        position = close + 1
+        if tokens[position].kind == ",":
+            position += 1
+        elif position < end:
+            raise AmlJoinUnreadError(path, tokens[position].line, tokens[position].text)
+    return entries
+
+
+def _arguments(keyword: Token, inside: list[Token], path: Path) -> list[JoinArgument]:
+    """The call's arguments split at its commas, one trailing comma allowed."""
+    arguments: list[JoinArgument] = [[]]
+    for token in inside:
+        if token.kind == ",":
+            arguments.append([])
+        else:
+            arguments[-1].append(token)
+    if len(arguments) > 1 and not arguments[-1]:
+        arguments.pop()
+    if any(not argument for argument in arguments):
+        raise AmlJoinUnreadError(path, keyword.line, "an empty argument")
+    return arguments
+
+
+def _field(pieces: list[Token], path: Path, line: int) -> tuple[str, str]:
+    """model.field from the word tokens of one side. anfra reads `orders . country`
+    and `orders. country` as orders.country; any other gap is refused."""
+    for left, right in pairwise(pieces):
+        if not (left.text.endswith(".") or right.text.startswith(".")):
+            raise AmlJoinUnreadError(path, line, f"{left.text} {right.text}")
+    text = "".join(piece.text for piece in pieces)
+    if not JOIN_FIELD.fullmatch(text):
+        raise AmlJoinUnreadError(path, line, text or "a missing field")
+    model, field = text.split(".")
+    return model, field
+
+
+def _join(argument: JoinArgument, path: Path) -> tuple[str, str, str, str, str]:
+    """from model, from field, to model, to field and operator of `a.x <op> b.y`."""
+    line = argument[0].line
+    words = [i for i, token in enumerate(argument) if token.kind == "word"]
+    split = next((i for i, token in enumerate(argument) if token.kind != "word"), 0)
+    rest = next(
+        (i for i in range(split, len(argument)) if argument[i].kind == "word"),
+        len(argument),
+    )
+    operator = argument[split:rest]
+    if (
+        not split
+        or not operator
+        or rest == len(argument)
+        or any(i not in words for i in range(rest, len(argument)))
+        # == is one token pair to the tokenizer; anfra refuses `= =`.
+        or any(right.offset != left.offset + 1 for left, right in pairwise(operator))
+    ):
+        shown = " ".join(token.text for token in argument)
+        raise AmlJoinUnreadError(path, line, shown)
+    symbol = "".join(token.text for token in operator)
+    if symbol not in JOIN_OPERATORS:
+        raise AmlJoinUnreadError(path, line, f"the operator {symbol}")
+    return (
+        *_field(argument[:split], path, line),
+        *_field(argument[rest:], path, line),
+        symbol,
+    )
+
+
+def _options(
+    keyword: Token, arguments: list[JoinArgument], path: Path
+) -> tuple[bool, str]:
+    """active and direction: positional first, then named, each at most once."""
+    values: dict[str, Token] = {}
+    positional = ["active", "direction"]
+    named = False
+    for argument in arguments:
+        if (
+            len(argument) == 3
+            and argument[0].kind == "word"
+            and argument[1].kind == ":"
+        ):
+            name, value = argument[0].text, argument[2]
+            named = True
+        elif len(argument) == 1 and not named and positional:
+            name, value = positional[0], argument[0]
+        else:
+            shown = " ".join(token.text for token in argument)
+            raise AmlJoinUnreadError(path, argument[0].line, shown)
+        if name in positional:
+            positional = positional[positional.index(name) + 1 :]
+        if name in values or name not in ("active", "direction"):
+            raise AmlJoinUnreadError(path, argument[0].line, f"the argument {name}")
+        values[name] = value
+    active, direction = values.get("active"), values.get("direction")
+    if active is None or active.kind != "word" or active.text not in ("true", "false"):
+        raise AmlJoinUnreadError(path, keyword.line, "active, true or false")
+    if direction is not None and (
+        direction.kind != "string" or direction.text not in JOIN_DIRECTIONS
+    ):
+        raise AmlJoinUnreadError(path, keyword.line, f"direction {direction.text}")
+    return active.text == "true", direction.text if direction else "two_way"
+
+
 def relationships(
     tokens: list[Token],
     path: Path,
@@ -600,80 +764,35 @@ def relationships(
     tuple[tuple[str, str, str, str, bool, str, str], ...], tuple[JoinDetail, ...]
 ]:
     """The dataset joins the catalog needs, in AML declaration order, and what the
-    ones named after a Relationship block take from it."""
-    found: list[tuple[str, str, str, str, bool, str, str]] = []
-    details: list[JoinDetail] = []
-    for index, token in enumerate(tokens):
+    ones named after a Relationship block take from it.
+
+    Every entry is read or refused: a join the reader skipped would leave the row
+    guard (row_permissions.py) and the catalog blind to it."""
+    for token in tokens:
         if token.text == "RelationshipConfig":
             raise AmlFormUnsupportedError(path, token.line, "relationships", token.text)
-        if token.kind != "word" or token.text != "relationship":
-            continue
-        call = tokens[index + 1 :]
-        if len(call) < 5 or call[0].kind != "(":
-            continue
-        if call[1].kind == "word" and "." not in call[1].text and call[2].kind == ",":
-            # relationship(<name>, true), and a direction as the other form has it.
-            standalone = (declared or {}).get(call[1].text)
+    found: list[tuple[str, str, str, str, bool, str, str]] = []
+    details: list[JoinDetail] = []
+    for keyword, inside in _entries(tokens, path):
+        first, *rest = _arguments(keyword, inside, path)
+        active, direction = _options(keyword, rest, path)
+        if len(first) == 1 and first[0].kind == "word" and "." not in first[0].text:
+            standalone = (declared or {}).get(first[0].text)
             if standalone is None:
                 raise AmlReadError(
-                    f"{path}:{call[1].line}: relationship {call[1].text} has no "
-                    f"Relationship block; declare Relationship {call[1].text} "
+                    f"{path}:{first[0].line}: relationship {first[0].text} has no "
+                    f"Relationship block; declare Relationship {first[0].text} "
                     "{ ... } or write relationship(a.x > b.y, true)"
                 )
-            direction = "two_way"
-            if len(call) > 7 and call[4].kind == "," and call[5].kind == "string":
-                direction = call[5].text
-            elif len(call) > 7 and [t.text for t in call[4:7]] == [
-                ",",
-                "direction",
-                ":",
-            ]:
-                direction = call[7].text
             details.append(
                 JoinDetail(
                     len(found), standalone.name, standalone.pairs, standalone.match
                 )
             )
-            found.append(
-                (
-                    *standalone.key,
-                    call[3].text == "true",
-                    direction,
-                    standalone.relation,
-                )
-            )
+            found.append((*standalone.key, active, direction, standalone.relation))
             continue
-        if len(call) < 7:
-            continue
-        source, operator, target = call[1], call[2], call[3]
-        active = call[5]
-        if (
-            source.kind != "word"
-            # anfra also accepts <, which is no mirrored >: readers that model
-            # only > and - leave it out (equality_joins, the catalog).
-            or operator.kind not in (">", "-", "<")
-            or target.kind != "word"
-            or active.kind != "word"
-            or "." not in source.text
-            or "." not in target.text
-        ):
-            continue
-        direction = "two_way"
-        if len(call) > 7 and call[6].kind == "," and call[7].kind == "string":
-            direction = call[7].text
-        elif len(call) > 9 and [t.text for t in call[7:9]] == ["direction", ":"]:
-            direction = call[9].text
-        from_model, from_field = source.text.rsplit(".", 1)
-        to_model, to_field = target.text.rsplit(".", 1)
+        from_model, from_field, to_model, to_field, operator = _join(first, path)
         found.append(
-            (
-                from_model,
-                from_field,
-                to_model,
-                to_field,
-                active.text == "true",
-                direction,
-                operator.kind,
-            )
+            (from_model, from_field, to_model, to_field, active, direction, operator)
         )
     return tuple(found), tuple(details)

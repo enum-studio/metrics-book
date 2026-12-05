@@ -321,7 +321,10 @@ For the semantic layer:
 - anfra 0.18.0 runs queries in UTC. Check day boundaries on both warehouses
   before changing its pin; name every closed-period change in `expected_changes`.
 - Use plain Model and Dataset blocks. `aml_form_unsupported` refuses other
-  forms and `RelationshipConfig`; use `relationship(...)`.
+  forms and `RelationshipConfig`; use `relationship(...)`. `aml_join_unread`
+  refuses a `relationship(...)` entry that is not `relationship(a.x > b.y, true)`,
+  another operator anfra takes (`-`, `<`, `=`, `==`, `>=`, `<=`, `!=`), or
+  `relationship(<name>, true)`; a row rule reaches both tables of any join but `>`.
 - A join that is not one column equal to one column is a standalone
   `Relationship <name> { ... }` block, listed in the dataset as
   `relationship(<name>, true)`. An interval overlap is `type: 'many_to_many'`

@@ -85,6 +85,19 @@ the same refusal; use `relationship(...)` inside a plain Dataset block.
 The reader preserves both the third positional direction and the named
 `direction` argument from the [relationship reference](https://amql.org/docs/reference/aml/objects/dataset/relationship).
 
+The reader reads every `relationship(...)` entry or refuses it as
+`aml_join_unread`; it never skips one, because a join it skipped would leave
+the cross-dataset row guard and the catalog blind to it. It reads what anfra
+0.24.0 accepts, probed with `anfra validate` and `anfra show` on the pinned
+image: the operators `>`, `-`, `<`, `=`, `==`, `>=`, `<=` and `!=`, spaces
+around a field's dot (`orders . country`), and `active` and `direction` as
+positional or named arguments in any order, one trailing comma allowed. anfra
+shows `>` as many_to_one and every other operator as one_to_one. Anything else,
+including operators anfra also takes such as `+`, is refused with the suggestion
+`relationship(a.x > b.y, true)`. This stops being right when the anfra pin
+changes what a relationship call may say; probe the new pin and widen the
+reader by a reviewed change.
+
 A standalone `Relationship <name> { ... }` block is read, in any `.aml` file of
 the project, when a dataset lists it as `relationship(<name>, true)`. It is the
 AML form of an interval-overlap join (`type: 'many_to_many'` with `match:`) and
@@ -568,8 +581,9 @@ using something the rule does not model (`of_all_except`, `keep_grains`,
 `dimensionalize`, a period or running-total function, `of_all` or
 `exclude_grains` of a whole model, which on anfra 0.24.0 also drops filters on
 other models' fields, a pipe it cannot parse or a circular reference), a
-field whose reach meets a `many_to_many` join or an inline `<` join (anfra
-accepts `a.x < b.y`, which does not filter as its mirrored `>`), which the
+field whose reach meets a `many_to_many` join or an inline join written with
+`<`, `=`, `==`, `>=`, `<=` or `!=` (anfra 0.24.0 reads each as one_to_one, and
+the reader does not assume what its condition compiles to), which the
 catalog does not walk and names on the dataset node as `uncatalogued_joins`,
 and a field that is no dimension of the dataset settle as
 `warnings_not_checked`. No template metric does. The catalog job always writes

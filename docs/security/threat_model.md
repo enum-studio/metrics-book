@@ -9338,6 +9338,31 @@ undated DK plan on Postgres, and it and
 channel and combined actual-and-plan shapes that stay refused.
 Proving the calendar or channel dimension, or actual and plan in one plan, is a verifier change with its own review.
 
+### The cross-dataset row guard reads every join, 6 December 2026
+
+A row permission on one table reaches every table a join ties to it, and
+`validate_row_policy_sources` refuses a dataset that exposes such a table
+without the same permission. Until this date the AML reader skipped any inline
+`relationship(...)` it did not model, so a join written with `=`, `==`, `>=`,
+`<=`, `!=`, spaces around a field's dot or a named `active:` argument, all of
+which anfra 0.24.0 accepts, was invisible to the guard. A second dataset over
+the joined table then published with no row rule, and `mb check` and the
+catalog accepted it.
+
+- **The boundary now.** The reader reads every form the pinned anfra accepts
+  and refuses any other `relationship(...)` entry as `aml_join_unread`
+  (`docs/decisions/semantic.md`). Only `>` names a many side; the guard scopes
+  every other operator, and a `many_to_many` Relationship block, both ways.
+  The catalog leaves those joins out and names them in `uncatalogued_joins`,
+  and `row_joins` holds only `>` and `-`, so the row plan checker refuses a
+  plan that needs one.
+- **What proves it.**
+  `apps/cli/tests/semantic_rules/row_policy_sources_security_test.py` runs
+  every accepted operator in both directions, the spaced and named forms and
+  a many-to-many block, and refuses unreadable shapes instead of skipping them.
+- **What breaks it.** An anfra pin that accepts a new relationship form: the
+  reader refuses it until a reviewed change reads it.
+
 ## Quality score
 
 The quality score rates how well each metric, dataset, dbt model and raw
