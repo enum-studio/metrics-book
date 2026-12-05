@@ -3,7 +3,8 @@ import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { expect } from "vitest";
 import { z } from "zod";
-import { startAnfraFixture } from "./anfra-fixture.js";
+import { anfraVersion, startAnfraFixture } from "./anfra-fixture.js";
+import type { SemanticEngine } from "../src/semantic/engine.js";
 import type { ShowDataset } from "../src/semantic/types.js";
 import { relationshipAnswer } from "../src/services/catalog-shapes.js";
 import {
@@ -22,18 +23,35 @@ function python(source: string, input?: string) {
   });
 }
 
-/**
- * Decides one half of the 10,968 warning candidates of the ecommerce template
- * as the api does, from anfra's shown definitions and the catalog's
- * relationships, without a compile: the candidates whose SHA-256 starts with
- * an even byte for half 0, odd for half 1. The pinned counts and digests were
- * recorded from anfra 0.24.0 compiling each pair with `field == null` and
- * `field != null`, so equal digests prove every static decision equals the
- * compile's.
- */
-export async function compileWarningHalf(half: 0 | 1) {
+/** The anfra version whose compiles the pinned decision digests record. */
+export const RECORDED_ANFRA = "0.24.0";
+const RECORD = process.env.MB_RECORD_WARNING_DECISIONS === "1";
+
+/** anfra's own answer to whether a filter on `field` changes `metric`'s SQL. */
+export async function compiledReach(
+  engine: SemanticEngine,
+  dataset: string,
+  measure: string,
+  field: string,
+) {
+  const compile = async (predicate: string) =>
+    (
+      await engine.compile({
+        dataset,
+        aql: `explore { measures { ${measure} } filters { ${field} ${predicate} } }`,
+      })
+    ).sql;
+  return (await compile("== null")) !== (await compile("!= null"));
+}
+
+/** Each template dataset's relationships and dimensions, as the catalog job writes them. */
+export function templateMetadata() {
+  return templateSweep().metadata;
+}
+
+function templateSweep() {
   // Reuse the oracle's candidate selection and catalog reader, including hidden copies.
-  const { pairs, metadata } = z
+  return z
     .object({
       pairs: z.array(z.tuple([z.string(), z.string(), z.string()])),
       metadata: z.array(
@@ -65,6 +83,30 @@ print(json.dumps(dict(
 `),
       ),
     );
+}
+
+/**
+ * Decides one half of the 10,968 warning candidates of the ecommerce template
+ * as the api does, from anfra's shown definitions and the catalog's
+ * relationships, without a compile: the candidates whose SHA-256 starts with
+ * an even byte for half 0, odd for half 1. The pinned counts and digests were
+ * recorded from RECORDED_ANFRA compiling each pair with `field == null` and
+ * `field != null`, so equal digests prove every static decision equals the
+ * compile's. With MB_RECORD_WARNING_DECISIONS=1 each pair is compiled again
+ * on the pinned anfra, any pair the static decision gets wrong fails, and the
+ * counts and digest are the compile's: the way to re-record after a new pin.
+ */
+export async function compileWarningHalf(half: 0 | 1) {
+  const pinned = anfraVersion();
+  if (pinned !== RECORDED_ANFRA && !RECORD)
+    throw new Error(
+      `The pinned warning decisions were recorded from anfra ${RECORDED_ANFRA}, but stack/compose.yml pins anfra ${pinned}. ` +
+        "Re-record them: MB_RECORD_WARNING_DECISIONS=1 pnpm --dir apps/api exec vitest run --project parallel " +
+        "src/services/query-warning-decisions-1.test.ts src/services/query-warning-decisions-2.test.ts, " +
+        "fix filterReaches for any pair it names, then copy the counts and digests into both files and " +
+        `set RECORDED_ANFRA in apps/api/test/warning-decisions.ts to ${pinned}.`,
+    );
+  const { pairs, metadata } = templateSweep();
   expect(pairs).toHaveLength(10_968);
   expect(new Set(pairs.map((pair) => JSON.stringify(pair))).size).toBe(10_968);
   // Split by a hash of the pair, so a new or reordered candidate changes
@@ -78,6 +120,7 @@ print(json.dumps(dict(
   const fixture = await startAnfraFixture("engine", undefined, true);
   const warned: string[][] = [];
   const decisions: [string, string, string, boolean, boolean, boolean][] = [];
+  const wrong: string[] = [];
   try {
     const definitions = new Map<string, ShowDataset>();
     for (const { dataset } of metadata) {
@@ -90,15 +133,22 @@ print(json.dumps(dict(
       const definition = definitions.get(dataset);
       if (!context || !definition) throw new Error(`Missing ${dataset}`);
       const dimensions = new Map(context.dimensions);
-      const reaches = filterReaches(
+      const decided = filterReaches(
         definition,
         context.relationships,
         dimensions,
         metric,
         field,
       );
+      const reaches = RECORD
+        ? await compiledReach(fixture.engine, dataset, metric, field)
+        : decided;
       if (reaches === undefined)
         throw new Error(`Undecided: ${dataset} ${metric} ${field}`);
+      if (decided !== reaches)
+        wrong.push(
+          `${dataset} ${metric} ${field}: compiled ${String(reaches)}, decided ${String(decided)}`,
+        );
       const scope = metricSources(definition, metric, dimensions);
       const filter =
         !reaches ||
@@ -113,6 +163,10 @@ print(json.dumps(dict(
       if (breakdown) warned.push([dataset, metric, field, "breakdown"]);
       decisions.push([dataset, metric, field, reaches, filter, breakdown]);
     }
+    if (wrong.length)
+      throw new Error(
+        `filterReaches disagrees with anfra ${anfraVersion()} on ${String(wrong.length)} pairs:\n${wrong.slice(0, 50).join("\n")}`,
+      );
     return { decisions, warned };
   } finally {
     fixture.close();

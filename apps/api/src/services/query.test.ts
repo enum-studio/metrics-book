@@ -1,4 +1,5 @@
 import { writeProjectCatalog } from "../../test/project-catalog.js";
+import { compiledReach } from "../../test/warning-decisions.js";
 import { rotationCases } from "../../test/test-rotation.js";
 import { createQueryResultStore } from "./query-results-store.js";
 import { execFileSync } from "node:child_process";
@@ -52,23 +53,6 @@ const auditPool = new pg.Pool({ connectionString: roleUrl("audit_writer") });
 const migrator = new pg.Pool({ connectionString: roleUrl("migrator") });
 let sharedAnfra: Awaited<ReturnType<typeof warmAnfraFixture>>;
 let anfraLeases = 0;
-/** anfra's own answer to whether a filter on `field` changes `metric`'s SQL. */
-async function compiledReach(
-  engine: SemanticEngine,
-  dataset: string,
-  metric: string,
-  field: string,
-) {
-  const compile = async (predicate: string) =>
-    (
-      await engine.compile({
-        dataset,
-        aql: `explore { measures { ${metric} } filters { ${field} ${predicate} } }`,
-      })
-    ).sql;
-  return (await compile("== null")) !== (await compile("!= null"));
-}
-
 function queryFixture() {
   anfraLeases++;
   return {
