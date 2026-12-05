@@ -349,11 +349,12 @@ All three runs loaded the same row counts. The last passed the existing
 
 ## The dbt child's memory
 
-DuckDB's dbt profile limits its buffer manager to 1 GiB, leaving room for
-dbt and allocations outside the buffer manager in the 2560 MiB jobs container.
-Without the limit, the Phase 6b scale 1 build was killed with exit -9 in
-both the full end-to-end run and an isolated retry. Dev and runtime profiles
-use the same limit. Recheck the bound when the jobs memory limit changes.
+DuckDB's dbt profile limits its buffer manager to the smaller of 60% of the jobs
+container's memory limit and that limit less 1,024 MiB, leaving room for dbt and allocations outside the buffer manager.
+Without a limit, the Phase 6b scale 1 build was killed with exit -9 in
+both the full end-to-end run and an isolated retry. At the default 2560 MiB,
+dev and runtime profiles use the same 1,536 MiB; "dbt's memory on duckdb"
+below has the rule.
 
 ## The postgres server's memory
 
@@ -405,8 +406,10 @@ image; check `CsvWriter` and measure again when either is bumped.
 
 ## dbt's memory on duckdb
 
-**A dbt build on duckdb gives DuckDB 1,536 MiB, set in the dbt profile's
-`settings`, not its default of 80% of the container.** The
+**A dbt build on duckdb gives DuckDB the smaller of 60% of the `jobs`
+container's memory limit and that limit less 1,024 MiB, in whole MiB and at
+least 512 MiB, set in the dbt profile's `settings`, not its default of 80%
+of the container: 1,536 MiB at the default 2,560 MiB.** The
 default is 2,048 MiB of the `jobs` container's 2,560 MiB. DuckDB fills its budget
 with cached blocks, dbt's own process and DuckDB's untracked memory come on top,
 and the worker shares the container. So the build reached the limit, and whether
@@ -425,7 +428,32 @@ The sample at scale 1 on duckdb, measured 2026-11-01 at load 10 to 17:
 DuckDB spills past its budget to its temp directory, beside the build file on the
 `build` volume. `test_the_dbt_build_stays_under_its_memory_bound` holds the build
 under 2,100 MiB, about 10% over the peak above. Measure again when DuckDB is
-bumped, the sample grows or the `jobs` limit moves.
+bumped, the sample grows or the `jobs` default moves.
+
+The runner reads the limit from its own cgroup when it writes the profile:
+`/sys/fs/cgroup/memory.max` (v2), else `memory/memory.limit_in_bytes` (v1),
+in `duckdb_memory_limit` of `apps/cli/src/metrics_book/dbt_profile.py`.
+Without a readable limit, or with none (`max`, or 1 PiB and more), it keeps
+1,536 MiB. A fixed budget did not follow a larger container: a
+project with 4.7 million rows parsed from JSON and 8.6 million events
+deduplicated by a window function failed its build at a different node each
+run, with `Out of Memory Error: could not allocate block ... (1.4 GiB/1.5 GiB
+used)`, four dbt threads sharing the budget. 40% stays outside DuckDB because
+the bound above needed about 1 GiB beside 1,536 MiB; on a larger container
+that share is a margin, not a measurement. On a smaller one 40% is less than
+that GiB, so the budget is the limit less 1,024 MiB: 1,024 MiB at 2 GiB, 512 MiB
+(the floor) at 1 GiB. `test_the_jobs_image_reads_its_cgroup_limit` runs the
+built jobs image under `--memory=3g` and expects 1,843 MiB.
+
+An operator sizes `jobs` with `MB_JOBS_MEMORY` in the environment Compose
+interpolates: the host env file in production, the shell or `.env.local`
+under `mb dev up`, whose fixed `--file` list leaves no room for an override.
+`MB_JOBS_MEMORY=6g` on a 16 GB VM gives DuckDB 3,686 MiB, about 3.6 GiB, and
+keeps the stack's other limits, 5,408 MiB, inside the VM.
+
+Model previews and profiles open their own DuckDB sessions with one thread and
+keep 1,536 MiB, or their profile budget: they read one relation, may run beside
+a build in the same container, and do not grow with it.
 
 ## Found by the end-to-end test
 

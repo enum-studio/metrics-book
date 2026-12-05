@@ -10,6 +10,7 @@ import pytest
 import yaml
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
+from testkit.compose_memory import memory_mib
 
 from metrics_book.dev.stack import PASSWORD_NAMES
 from metrics_book.project import WarehouseConfig
@@ -196,15 +197,12 @@ def test_gateway_overlay_keeps_the_cloud_boundary(
         == "http://warehouse_relay_internal:3128"
     )
     declared = yaml.safe_load((ROOT / "stack/compose.yml").read_text())["services"]
+    # Each limit at its default: MB_JOBS_MEMORY unset, as on an 8 GB VM.
     caps = [
         service["deploy"]["resources"]["limits"]["memory"]
         for service in declared.values()
     ]
-    assert (
-        sum(int(value[:-1]) * (1024 if value.endswith("g") else 1) for value in caps)
-        + 128
-        == 8096
-    )
+    assert sum(memory_mib(value) for value in caps) + 128 == 8096
     for kind, settings in (
         (
             "bigquery",

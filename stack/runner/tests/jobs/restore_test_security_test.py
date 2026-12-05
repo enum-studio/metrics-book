@@ -31,6 +31,7 @@ from restore_server_support import (
 )
 from restore_support import forge_body
 from runner_support import REPOSITORY, clear_run_state
+from testkit.compose_memory import memory_mib
 from testkit.postgres import (
     PASSWORDS,
     Database,
@@ -887,10 +888,8 @@ def test_only_restore_holds_decryption_secrets_and_sandbox_mounts() -> None:
         service["deploy"]["resources"]["limits"]["memory"]
         for service in services.values()
     ]
-    memory_mib = sum(
-        int(value[:-1]) * (1024 if value.endswith("g") else 1) for value in limits
-    )
-    assert memory_mib == 7968 and memory_mib < 8192
+    memory_total = sum(memory_mib(value) for value in limits)
+    assert memory_total == 7968 and memory_total < 8192
     assert restore["deploy"]["resources"]["limits"]["memory"] == "320m"
     mounts = restore["volumes"]
     assert len(mounts) == 2

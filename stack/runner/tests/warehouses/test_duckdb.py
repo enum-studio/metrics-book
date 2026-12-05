@@ -2,6 +2,7 @@ import errno
 import json
 import os
 import uuid
+from collections.abc import Callable
 from decimal import Decimal
 from pathlib import Path
 
@@ -10,6 +11,8 @@ import duckdb
 import pytest
 import yaml
 from runner_support import REPOSITORY
+from testkit.compose_memory import memory_mib
+from testkit.postgres import container_name
 from warehouses_support import (
     ORDER_COLUMNS,
     PUBLISH_MANIFEST,
@@ -508,21 +511,45 @@ def test_prune_catalog_refuses_a_view_into_another_database(
         duckdb_warehouse.prune_catalog(connection)
 
 
-def test_the_dbt_target_leaves_the_jobs_container_room_for_dbt_itself(
-    duckdb_warehouse: DuckdbWarehouse,
-) -> None:
+def jobs_memory_default() -> int:
+    """The jobs container's memory limit in MiB when MB_JOBS_MEMORY is unset."""
     compose = yaml.safe_load((REPOSITORY / "stack/compose.yml").read_text())
-    jobs_limit = compose["services"]["jobs"]["deploy"]["resources"]["limits"]["memory"]
-    target = duckdb_warehouse.dbt_target()
-    settings = target["settings"]
-    assert isinstance(settings, dict)
-    budget = settings["memory_limit"]
-    assert jobs_limit.endswith("m") and budget.endswith("MiB")
-    assert int(jobs_limit[:-1]) - int(budget.removesuffix("MiB")) >= 1024
+    limit = compose["services"]["jobs"]["deploy"]["resources"]["limits"]["memory"]
+    return memory_mib(limit)
+
+
+@pytest.fixture
+def jobs_cgroup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A cgroup v2 root limited to the jobs container's default memory."""
+    root = tmp_path / "cgroup"
+    root.mkdir()
+    (root / "memory.max").write_text(f"{jobs_memory_default() * 2**20}\n")
+    monkeypatch.setattr(duckdb_module, "CGROUP_ROOT", root)
+    return root
+
+
+def test_the_dbt_target_leaves_the_jobs_container_room_for_dbt_itself(
+    duckdb_warehouse: DuckdbWarehouse, jobs_cgroup: Path
+) -> None:
+    for limit_mib in (jobs_memory_default(), 6 * 1024, 16 * 1024):
+        (jobs_cgroup / "memory.max").write_text(str(limit_mib * 2**20))
+        settings = duckdb_warehouse.dbt_target()["settings"]
+        assert isinstance(settings, dict)
+        budget = int(settings["memory_limit"].removesuffix("MiB"))
+        assert limit_mib - budget >= 1024
+
+
+def test_the_dbt_target_follows_the_containers_memory_limit(
+    duckdb_warehouse: DuckdbWarehouse, jobs_cgroup: Path
+) -> None:
+    (jobs_cgroup / "memory.max").write_text(str(6 * 2**30))
+    assert duckdb_warehouse.dbt_target()["settings"] == {"memory_limit": "3686MiB"}
+    (jobs_cgroup / "memory.max").write_text("max\n")
+    assert duckdb_warehouse.dbt_target()["settings"] == {"memory_limit": "1536MiB"}
 
 
 def test_dbt_keeps_duckdb_buffers_below_the_jobs_memory_limit(
-    duckdb_warehouse: DuckdbWarehouse,
+    duckdb_warehouse: DuckdbWarehouse, jobs_cgroup: Path
 ) -> None:
     target = duckdb_warehouse.dbt_target()
     with duckdb.connect(config=target["settings"]) as connection:
@@ -563,7 +590,7 @@ def test_load_warehouse_counts_only_warehouse_modules_as_types() -> None:
 
 
 def test_the_dbt_target_matches_the_dev_profile_but_for_its_path(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, jobs_cgroup: Path
 ) -> None:
     monkeypatch.setenv("MARTS_URI", f"file://{tmp_path}/marts")
     runtime = load_warehouse(WarehouseConfig(type="duckdb", settings={})).dbt_target()
@@ -651,3 +678,23 @@ def test_first_publish_refuses_before_switching(duckdb_warehouse, tmp_path, unsa
         warehouse.publish(A, export_models=(), manifest=PUBLISH_MANIFEST)
     assert not str(caught.value).startswith("publish_served:")
     assert warehouse._served() == []
+
+
+def test_the_jobs_image_reads_its_cgroup_limit(
+    runner_image: str, docker: Callable[..., str]
+) -> None:
+    """The real container's cgroup, not a stand-in directory: 60% of 3 GiB."""
+    output = docker(
+        "run",
+        "--rm",
+        "--name=" + container_name() + "_cgroup",
+        "--network=none",
+        "--memory=3g",
+        "--entrypoint=python",
+        runner_image,
+        "-c",
+        "from pathlib import Path;"
+        "from metrics_book.dbt_profile import duckdb_memory_limit;"
+        "print(duckdb_memory_limit(Path('/sys/fs/cgroup')))",
+    )
+    assert output.strip() == "1843MiB"

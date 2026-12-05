@@ -8,6 +8,7 @@ import yaml
 from metrics_book.dbt_profile import (
     DEV_TARGET,
     PROFILE_NAME,
+    duckdb_memory_limit,
     duckdb_target,
     main,
     postgres_target,
@@ -34,6 +35,51 @@ def test_a_duckdb_profile_reads_where_the_marts_go_from_the_environment(
         "threads": 4,
         "settings": {"memory_limit": "1536MiB"},
     }
+
+
+@pytest.mark.parametrize(
+    ("files", "budget"),
+    [
+        ({"memory.max": "2684354560\n"}, "1536MiB"),
+        ({"memory.max": "6g"}, "1536MiB"),
+        ({"memory.max": str(6 * 2**30)}, "3686MiB"),
+        ({"memory.max": str(3 * 2**30)}, "1843MiB"),
+        ({"memory.max": str(2 * 2**30)}, "1024MiB"),
+        ({"memory.max": str(2**30)}, "512MiB"),
+        ({"memory.max": "max\n"}, "1536MiB"),
+        ({"memory.max": "0"}, "1536MiB"),
+        ({"memory/memory.limit_in_bytes": str(6 * 2**30)}, "3686MiB"),
+        ({"memory/memory.limit_in_bytes": "9223372036854771712"}, "1536MiB"),
+        ({}, "1536MiB"),
+    ],
+    ids=[
+        "v2 at the jobs default",
+        "v2 unreadable number",
+        "v2 at 6 GiB",
+        "v2 at 3 GiB",
+        "v2 at 2 GiB keeps 1 GiB outside",
+        "v2 at 1 GiB takes the floor",
+        "v2 without a limit",
+        "v2 at zero",
+        "v1 at 6 GiB",
+        "v1 without a limit",
+        "no cgroup",
+    ],
+)
+def test_duckdb_takes_three_fifths_but_leaves_a_gib_outside(
+    tmp_path: Path, files: dict[str, str], budget: str
+) -> None:
+    for name, text in files.items():
+        (tmp_path / name).parent.mkdir(exist_ok=True)
+        (tmp_path / name).write_text(text)
+
+    assert duckdb_memory_limit(tmp_path) == budget
+
+
+def test_an_unreadable_cgroup_limit_keeps_the_fixed_budget(tmp_path: Path) -> None:
+    (tmp_path / "memory.max").mkdir()
+
+    assert duckdb_memory_limit(tmp_path) == "1536MiB"
 
 
 def test_a_postgres_profile_reads_its_password_from_the_environment(

@@ -421,9 +421,10 @@ services:
       resources:
         # The largest share: dlt and dbt run DuckDB here. The limits add up
         # to 7,968 MiB including the sandbox, restore, serve_init and monitoring,
-        # leaving 224 MiB of an 8 GiB VM for the OS and proxy.
+        # leaving 224 MiB of an 8 GiB VM for the OS and proxy. On a larger VM
+        # an operator raises MB_JOBS_MEMORY (deploy/vm.md).
         # Compose refuses a pids_limit that differs from this one.
-        limits: { memory: 2560m, cpus: "2.0", pids: 2048 }
+        limits: { memory: "${MB_JOBS_MEMORY:-2560m}", cpus: "2.0", pids: 2048 }
 
   restore:
     ulimits:
