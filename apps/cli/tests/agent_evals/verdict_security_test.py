@@ -782,6 +782,48 @@ def test_captured_lint_refuses_file_swap(tmp_path: Path, eval_image: str) -> Non
     assert (tree / "bad.yml").read_bytes() == content.encode()
 
 
+def retyped(block: bytes, kind: bytes, size: int) -> bytes:
+    """A tar header block with another type and size, its checksum redone."""
+    header = bytearray(block)
+    header[156:157], header[124:136] = kind, b"%011o\0" % size
+    header[148:156] = b" " * 8
+    header[148:156] = b"%06o\0 " % sum(header)
+    return bytes(header)
+
+
+@pytest.mark.parametrize(
+    "kind",
+    [
+        tarfile.XHDTYPE,
+        tarfile.SOLARIS_XHDTYPE,
+        tarfile.GNUTYPE_LONGNAME,
+        tarfile.GNUTYPE_LONGLINK,
+    ],
+)
+def test_archive_metadata_after_a_first_header_is_bounded(
+    tmp_path: Path, kind: bytes
+) -> None:
+    # A small pax header passes; the header it describes is the oversized one,
+    # read as a follow-up header rather than as a member of its own.
+    member = tarfile.TarInfo("metadata")
+    member.pax_headers = {"comment": "first"}
+    data = member.tobuf(tarfile.PAX_FORMAT)
+    data = data[:-512] + retyped(data[-512:], kind, 65537)
+    tree = tmp_path / "tree"
+    tree.mkdir()
+    with pytest.raises(ValueError, match="metadata"):
+        docker.receive_tree(io.BytesIO(data), tree)
+
+
+def test_archive_global_metadata_is_refused(tmp_path: Path) -> None:
+    member = tarfile.TarInfo("metadata")
+    member.type, member.size = tarfile.XGLTYPE, 0
+    tree = tmp_path / "tree"
+    tree.mkdir()
+    with pytest.raises(ValueError, match="global metadata"):
+        docker.receive_tree(io.BytesIO(member.tobuf(tarfile.PAX_FORMAT)), tree)
+
+
 @pytest.mark.parametrize(
     "kind",
     [

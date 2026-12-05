@@ -87,6 +87,10 @@ class SafeTarInfo(tarfile.TarInfo):
     def _proc_member(self, archive: tarfile.TarFile) -> Self:
         if self.type == tarfile.GNUTYPE_SPARSE:
             raise ValueError("worktree archive sparse metadata is refused")
+        # tar -cf writes no global header, and each one's keys apply to every
+        # later member, so many small ones cost keys times members.
+        if self.type == tarfile.XGLTYPE:
+            raise ValueError("worktree archive global metadata is refused")
         if (
             self.type
             in (
