@@ -747,7 +747,7 @@ def test_crash_preserves_renderer_publish_and_replay(
                     or (step["detail"] or {}).get("report"),
                     "role": (step["detail"] or {}).get("role"),
                     "theme": (step["detail"] or {}).get("theme"),
-                    "url": (step["detail"] or {}).get("url"),
+                    "cause": (step["detail"] or {}).get("cause"),
                     "started_at": str(step["started_at"]),
                     "wall_ms": step["wall_ms"],
                 }

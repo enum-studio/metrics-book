@@ -148,6 +148,82 @@ FAILURE_CODES = frozenset(
     }
 )
 
+# What failed a page's request, for the step detail. The render child is
+# untrusted, so a cause is only ever built from these fixed sets: a route
+# template (never a path, which can hold data), a stage, a status and an API
+# error code. A value outside them drops the cause, on both sides of the pipe.
+CAUSE_ROUTES = (
+    ("POST", r"/api/v1/query", "POST /api/v1/query"),
+    ("POST", r"/api/v1/pages/.+/read", "POST /api/v1/pages/{path}/read"),
+    ("GET", r"/api/v1/alerts", "GET /api/v1/alerts"),
+    ("GET", r"/api/v1/metrics/.+", "GET /api/v1/metrics/{metric}"),
+    ("GET", r"/api/v1/query-results/.+", "GET /api/v1/query-results/{id}"),
+)
+CAUSE_STAGES = frozenset(
+    {"body", "plan", "plan_datasets", "answer", "part", "undeclared"}
+)
+CAUSE_STATUSES = frozenset(
+    {400, 401, 403, 404, 405, 409, 410, 413, 422, 429, 500, 502, 503, 504}
+)
+CAUSE_ERRORS = frozenset(
+    {
+        "dataset_not_found",
+        "demo_busy",
+        "engine_query_failed",
+        "engine_unavailable",
+        "forbidden",
+        "insufficient_scope",
+        "invalid_query",
+        "invalid_request",
+        "metric_not_found",
+        "not_found",
+        "page_not_found",
+        "rate_limited",
+        "unauthorized",
+    }
+)
+
+
+def route_template(method: str, path: str) -> str | None:
+    """The fixed template of a request's route, or None outside the allowlist."""
+    for allowed, pattern, template in CAUSE_ROUTES:
+        if method == allowed and re.fullmatch(pattern, path):
+            return template
+    return None
+
+
+def checked_cause(value: object) -> str | None:
+    """The cause as the step detail keeps it, or None unless every part is allowed."""
+    if not isinstance(value, dict) or not set(value) <= {
+        "route",
+        "stage",
+        "status",
+        "error",
+    }:
+        return None
+    route, stage = value.get("route"), value.get("stage")
+    status, error = value.get("status"), value.get("error")
+    if (
+        not isinstance(route, str)
+        or route not in {template for _, _, template in CAUSE_ROUTES}
+        or not isinstance(stage, str)
+        or stage not in CAUSE_STAGES
+        or not (status is None or (type(status) is int and status in CAUSE_STATUSES))
+        or not (error is None or (isinstance(error, str) and error in CAUSE_ERRORS))
+    ):
+        return None
+    return " ".join(
+        str(part) for part in (route, stage, status, error) if part is not None
+    )
+
+
+class PreviewFailureError(ValueError):
+    """A failure code with the allowlisted cause of the request that set it."""
+
+    def __init__(self, code: str, cause: dict[str, object] | None) -> None:
+        super().__init__(code)
+        self.cause = cause
+
 
 def failure_code(error: BaseException) -> str:
     value = str(error)
@@ -517,9 +593,39 @@ class BrowserRequests:
         }
         self.blocked: list[str] = []
         self.last_failure: str | None = None
+        self.cause: dict[str, object] | None = None
         self.datasets = frozenset(datasets)
         self.queried_datasets: set[str] = set()
         self.result_ids: set[str] = set()
+
+    def fail(
+        self,
+        code: str,
+        method: str,
+        path: str,
+        stage: str = "undeclared",
+        status: int | None = None,
+        error: str | None = None,
+    ) -> None:
+        """Sets the page's failure and, from the allowlists only, its cause."""
+        self.last_failure = code
+        route = route_template(method, path)
+        self.cause = (
+            None
+            if route is None
+            else {
+                "route": route,
+                "stage": stage,
+                "status": status if status in CAUSE_STATUSES else None,
+                "error": error if error in CAUSE_ERRORS else None,
+            }
+        )
+
+    def failure(self) -> PreviewFailureError:
+        """The page's failure with its cause; only called once one is set."""
+        return PreviewFailureError(
+            self.last_failure or "preview_query_failed", self.cause
+        )
 
     def block(self, value: str) -> None:
         url = urlsplit(value)
@@ -621,12 +727,12 @@ class BrowserRequests:
             if path == "/api/v1/alerts" and self.alert_rules is not None:
                 asked = parse_qs(url.query).get("rules", [])
                 if len(asked) != 1 or not set(asked[0].split(",")) <= self.alert_rules:
-                    self.last_failure = "preview_dataset_undeclared"
+                    self.fail("preview_dataset_undeclared", request.method, path)
                     route.abort()
                     return
             explained = re.fullmatch(EXPLAIN_PATH, path)
             if explained is not None and explained["dataset"] not in self.datasets:
-                self.last_failure = "preview_dataset_undeclared"
+                self.fail("preview_dataset_undeclared", request.method, path)
                 route.abort()
                 return
             if request.method == "POST" and path == self.read_path:
@@ -644,14 +750,14 @@ class BrowserRequests:
                     not isinstance(dataset, str)
                     or not self.queried_datasets <= self.datasets
                 ):
-                    self.last_failure = "preview_dataset_undeclared"
+                    self.fail("preview_dataset_undeclared", request.method, path)
                     route.abort()
                     return
             if (
                 path.startswith("/api/v1/query-results/")
                 and path.rsplit("/", 1)[-1] not in self.result_ids
             ):
-                self.last_failure = "preview_dataset_undeclared"
+                self.fail("preview_dataset_undeclared", request.method, path)
                 route.abort()
                 return
             response = self.fetch(route, request)
@@ -661,8 +767,14 @@ class BrowserRequests:
                 route.abort()
                 return
             if path == "/api/v1/query" and response.status >= 400:
-                self.last_failure = query_failure_code(
-                    response.status, api_error(response.body())
+                error = api_error(response.body())
+                self.fail(
+                    query_failure_code(response.status, error),
+                    request.method,
+                    path,
+                    "answer",
+                    response.status,
+                    error,
                 )
             elif path == "/api/v1/query" and response.status == 200:
                 self.result_ids.add(response.json()["result_id"])
@@ -675,7 +787,7 @@ class BrowserRequests:
                 except (ValueError, KeyError, TypeError):
                     self.queried_datasets.add("")
                 if not self.queried_datasets <= self.datasets:
-                    self.last_failure = "preview_dataset_undeclared"
+                    self.fail("preview_dataset_undeclared", request.method, path)
                     response.dispose()
                     route.abort()
                     return
@@ -686,7 +798,7 @@ class BrowserRequests:
                     answer = None
                 self.queried_datasets.update(explanation_datasets(answer))
                 if not self.queried_datasets <= self.datasets:
-                    self.last_failure = "preview_dataset_undeclared"
+                    self.fail("preview_dataset_undeclared", request.method, path)
                     response.dispose()
                     route.abort()
                     return
@@ -747,12 +859,20 @@ class BrowserRequests:
         except json.JSONDecodeError:
             body = None
         if not isinstance(body, dict) or not set(body) <= {"filters", "parameter"}:
-            self.last_failure = "preview_request_blocked"
+            self.fail("preview_request_blocked", "POST", self.read_path, "body")
             route.abort()
             return
         plan = self.fetch(route, request, post_data=json.dumps({**body, "plan": True}))
         if plan.status != 200:
-            self.last_failure = query_failure_code(plan.status, api_error(plan.body()))
+            error = api_error(plan.body())
+            self.fail(
+                query_failure_code(plan.status, error),
+                "POST",
+                self.read_path,
+                "plan",
+                plan.status,
+                error,
+            )
             plan.dispose()
             route.abort()
             return
@@ -767,12 +887,16 @@ class BrowserRequests:
             for query in (queries if isinstance(queries, list) else [None])
         ]
         if not all(isinstance(dataset, str) for dataset in datasets):
-            self.last_failure = "preview_dataset_undeclared"
+            self.fail(
+                "preview_dataset_undeclared", "POST", self.read_path, "plan_datasets"
+            )
             route.abort()
             return
         self.queried_datasets.update(str(dataset) for dataset in datasets)
         if not self.queried_datasets <= self.datasets:
-            self.last_failure = "preview_dataset_undeclared"
+            self.fail(
+                "preview_dataset_undeclared", "POST", self.read_path, "plan_datasets"
+            )
             route.abort()
             return
         response = self.fetch(route, request)
@@ -782,8 +906,14 @@ class BrowserRequests:
             route.abort()
             return
         if response.status >= 400:
-            self.last_failure = query_failure_code(
-                response.status, api_error(response.body())
+            error = api_error(response.body())
+            self.fail(
+                query_failure_code(response.status, error),
+                "POST",
+                self.read_path,
+                "answer",
+                response.status,
+                error,
             )
         else:
             for line in response.body().splitlines():
@@ -798,10 +928,16 @@ class BrowserRequests:
                 error = each.get("error")
                 if isinstance(error, dict) and self.last_failure is None:
                     status = error.get("status")
+                    status = status if type(status) is int else 0
                     code = error.get("code")
-                    self.last_failure = query_failure_code(
-                        status if isinstance(status, int) else 0,
-                        code if isinstance(code, str) else None,
+                    code = code if isinstance(code, str) else None
+                    self.fail(
+                        query_failure_code(status, code),
+                        "POST",
+                        self.read_path,
+                        "part",
+                        status,
+                        code,
                     )
                 answer = each.get("answer")
                 result = answer.get("result_id") if isinstance(answer, dict) else None
@@ -889,11 +1025,7 @@ def render_targets(
                 except Exception as error:
                     if not browser.is_connected():
                         raise
-                    output = json.dumps(
-                        {"blocked_url": error.url}
-                        if isinstance(error, BlockedRequestError)
-                        else {"code": failure_code(error)}
-                    ).encode()
+                    output = json.dumps(child_diagnostic(error)).encode()
                 yield output
         finally:
             browser.close()
@@ -1083,7 +1215,7 @@ def render_page(
                 )
         except Exception as error:
             if policy.last_failure:
-                raise ValueError(policy.last_failure) from None
+                raise policy.failure() from None
             if policy.blocked:
                 raise BlockedRequestError(policy.blocked[0], api, assets) from None
             if failed:
@@ -1094,7 +1226,7 @@ def render_page(
                 raise
             raise ValueError("preview_did_not_settle") from None
         if policy.last_failure:
-            raise ValueError(policy.last_failure)
+            raise policy.failure()
         if policy.blocked:
             raise BlockedRequestError(policy.blocked[0], api, assets)
         if failed:
@@ -1145,8 +1277,21 @@ def frame_result(
         and isinstance(message.get("code"), str)
         and message["code"] in FAILURE_CODES
     ):
+        # Only a cause built wholly from the allowlists crosses into the detail.
+        cause = checked_cause(message.get("cause"))
+        if cause is not None:
+            return PreviewFailureError(message["code"], message["cause"])
         return ValueError(message["code"])
     raise ValueError("preview_render_failed")
+
+
+def child_diagnostic(error: Exception) -> dict[str, object]:
+    """What the render child tells the worker about a failed render."""
+    if isinstance(error, BlockedRequestError):
+        return {"blocked_url": error.url}
+    if isinstance(error, PreviewFailureError) and checked_cause(error.cause):
+        return {"code": failure_code(error), "cause": error.cause}
+    return {"code": failure_code(error)}
 
 
 def render_child(
@@ -1714,6 +1859,11 @@ def run(context: JobContext) -> None:
                     if isinstance(error, BlockedRequestError):
                         detail["code"] = "preview_request_blocked"
                         detail["url"] = safe_url(error.url, api, assets)
+                    elif isinstance(error, PreviewFailureError):
+                        # Which request failed the page, from the allowlists.
+                        cause = checked_cause(error.cause)
+                        if cause is not None:
+                            detail["cause"] = cause
                 context.record_step(
                     "page_preview" if is_page else "report_preview",
                     "preview",
@@ -1807,11 +1957,7 @@ if __name__ == "__main__":
         )
     except Exception as error:
         # This pipe is private to render_child; only the worker emits diagnostics.
-        message = (
-            json.dumps({"blocked_url": error.url})
-            if isinstance(error, BlockedRequestError)
-            else json.dumps({"code": failure_code(error)})
-        )
+        message = json.dumps(child_diagnostic(error))
         if isinstance(data, dict) and "targets" in data:
             output = message.encode()
             sys.stdout.buffer.write(len(output).to_bytes(4, "big") + output)

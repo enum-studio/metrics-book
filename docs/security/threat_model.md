@@ -7947,6 +7947,14 @@ hashed in full, hostname included. The stored field is at most 256 characters,
 even for an oversized host from an untrusted child.
 The worker hashes blocked URLs received over the private child pipe before
 forming a diagnostic; child output is untrusted. The report's own text is unchanged.
+A failed preview step's detail carries a `code` from a fixed set and, beside
+it, either the hashed `url` of a blocked request or a `cause` that names the
+request whose answer set the failure. A cause is built only from fixed sets: a
+route template from a short list (never the requested path, which can name a
+page or a record), a stage, an HTTP status and an API error code. The worker
+checks every part against those sets again when the child sends it and drops a
+cause with any part outside them, so a cause carries no free text, path or
+answer body.
 
 The template account has only `viewer`, key pairs only and a 90-day key age.
 Its optional core secret is `REPORT_PREVIEW_PRIVATE_JWK`, delivered only to jobs. Project declarations name
