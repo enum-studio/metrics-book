@@ -96,7 +96,7 @@ print(json.dumps(dict(
  * on the pinned anfra, any pair the static decision gets wrong fails, and the
  * counts and digest are the compile's: the way to re-record after a new pin.
  */
-export async function compileWarningHalf(half: 0 | 1) {
+export async function decideWarningHalf(half: 0 | 1) {
   const pinned = anfraVersion();
   if (pinned !== RECORDED_ANFRA && !RECORD)
     throw new Error(
