@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { chromium, type Browser, type Locator } from "@playwright/test";
-import { createServer } from "vite";
 import { expect, it } from "vitest";
+import { startTestVite } from "../test-vite-server";
 
 const path = "/select-picker-test";
 const html = `<!doctype html><html lang="en"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -64,38 +64,28 @@ async function expectActiveOption(option: Locator) {
 }
 
 it("keeps the styled select usable outside an overflowed rail and in a form", async () => {
-  const server = await createServer({
-    logLevel: "error",
-    server: { host: "127.0.0.1", port: 0 },
-    plugins: [
-      {
-        name: "select-picker-test",
-        configureServer(server) {
-          server.middlewares.use((request, response, next) => {
-            if (request.url !== path) {
-              next();
-              return;
-            }
-            response.setHeader("content-type", "text/html");
-            void server.transformIndexHtml(path, html).then((html) => {
-              response.end(html);
-            }, next);
-          });
-        },
-      },
-    ],
+  const vite = await startTestVite({
+    name: "select-picker-test",
+    configureServer(server) {
+      server.middlewares.use((request, response, next) => {
+        if (request.url !== path) {
+          next();
+          return;
+        }
+        response.setHeader("content-type", "text/html");
+        void server.transformIndexHtml(path, html).then((html) => {
+          response.end(html);
+        }, next);
+      });
+    },
   });
   let browser: Browser | undefined;
   try {
-    await server.listen();
-    const address = server.httpServer?.address();
-    if (!address || typeof address === "string")
-      throw new Error("No select test listener");
     browser = await chromium.launch();
     const page = await browser.newPage({
       viewport: { width: 390, height: 680 },
     });
-    await page.goto(`http://127.0.0.1:${String(address.port)}${path}`);
+    await page.goto(`${vite.origin}${path}`);
     const select = page.getByRole("combobox", { name: "Team" });
     const open = page.locator("select:open");
     const marketing = page.getByRole("option", { name: "Marketing" });
@@ -161,6 +151,6 @@ it("keeps the styled select usable outside an overflowed rail and in a form", as
     expect(await page.locator("output").innerText()).toBe("marketing");
   } finally {
     await browser?.close();
-    await server.close();
+    await vite.close();
   }
 }, 30000);

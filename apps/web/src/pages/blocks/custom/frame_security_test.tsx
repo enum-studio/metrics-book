@@ -1,10 +1,10 @@
-import { createServer as createViteServer } from "vite";
 import { chromium, type Browser } from "@playwright/test";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { DEFAULT_NUMBER_BRAND } from "@metrics-book/charts";
 import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
+import { startTestVite } from "../../../test-vite-server";
 import { mountReport } from "../../../reports/host";
 import { blockDefinition } from ".";
 import { blockPlugin } from "./bridge";
@@ -147,21 +147,17 @@ it("keeps the report sandbox, opaque origin and credential-free provision with t
 
 it("requires a real click before the frame may run a declared action", async () => {
   const posted: string[] = [];
-  const server = await createViteServer({
-    server: { host: "127.0.0.1", port: 0 },
-    logLevel: "error",
-    plugins: [
-      {
-        name: "activation-test",
-        configureServer(server) {
-          server.middlewares.use((request, response, next) => {
-            if (request.url === "/api/v1/actions/add_note") {
-              posted.push(request.method ?? "");
-              response.setHeader("content-type", "application/json");
-              response.end(JSON.stringify({ record_id: "note" }));
-            } else if (request.url === "/activation-test") {
-              response.setHeader("content-type", "text/html");
-              const html = `<!doctype html><body><script type="module">
+  const vite = await startTestVite({
+    name: "activation-test",
+    configureServer(server) {
+      server.middlewares.use((request, response, next) => {
+        if (request.url === "/api/v1/actions/add_note") {
+          posted.push(request.method ?? "");
+          response.setHeader("content-type", "application/json");
+          response.end(JSON.stringify({ record_id: "note" }));
+        } else if (request.url === "/activation-test") {
+          response.setHeader("content-type", "text/html");
+          const html = `<!doctype html><body><script type="module">
         const brand = ${JSON.stringify(DEFAULT_NUMBER_BRAND)};
         import {mountReport} from "/src/reports/host.ts";
         import {blockDefinition} from "/src/pages/blocks/custom/index.tsx";
@@ -169,26 +165,20 @@ it("requires a real click before the frame may run a declared action", async () 
         const script = 'const button = document.createElement("button"); button.textContent = "Add note"; document.body.append(button); const run = async () => {try {await Anfra.block.action("add_note", {entity_key:"P-1", fields:{}}); document.body.dataset.result="posted";} catch(error) {document.body.dataset.result=error.message;}}; button.onclick=async () => {const first = run(); try {await Anfra.block.action("add_note", {entity_key:"P-1", fields:{}}); document.body.dataset.second="posted";} catch(error) {document.body.dataset.second=error.message;} await first; try {await Anfra.block.action("add_note", {entity_key:"P-1", fields:{}}); document.body.dataset.third="posted";} catch(error) {document.body.dataset.third=error.message;}}; run();';
         mountReport(document.body, blockDefinition(script), {}, "light", "Actions", false, brand, {plugins:[blockPlugin({filters:{}, parameter:null, width:"full"}, [], ["add_note"])]});
       </script>`;
-              void server
-                .transformIndexHtml("/activation-test", html)
-                .then((html) => {
-                  response.end(html);
-                }, next);
-            } else next();
-          });
-        },
-      },
-    ],
+          void server
+            .transformIndexHtml("/activation-test", html)
+            .then((html) => {
+              response.end(html);
+            }, next);
+        } else next();
+      });
+    },
   });
   let browser: Browser | undefined;
   try {
-    await server.listen();
-    const address = server.httpServer?.address();
-    if (!address || typeof address === "string")
-      throw new Error("No test listener");
     browser = await chromium.launch();
     const page = await browser.newPage();
-    await page.goto(`http://127.0.0.1:${String(address.port)}/activation-test`);
+    await page.goto(`${vite.origin}/activation-test`);
     const frame = page.frameLocator("iframe");
     await frame.locator("body[data-result]").waitFor();
     expect(await frame.locator("body").getAttribute("data-result")).toContain(
@@ -207,6 +197,6 @@ it("requires a real click before the frame may run a declared action", async () 
     expect(posted).toEqual(["POST"]);
   } finally {
     await browser?.close();
-    await server.close();
+    await vite.close();
   }
 }, 30_000);
