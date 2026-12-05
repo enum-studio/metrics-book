@@ -59,8 +59,19 @@ async function signIn(email: string) {
   return { own, status };
 }
 
+/**
+ * How long People may take to show its form. The admin screens render once
+ * /api/v1/me answers (SettingsDetail). The api gives up on a database
+ * connection or statement after 2 s each, and the SPA asks again after 1, 2
+ * and 4 s (queryRetry), so on a busy machine the screen can still be loading
+ * at the 10 s every other step gets and show its form after a retry.
+ */
+const SCREEN_LOADED_MS = 30_000;
+
 async function give(page: Page, email: string, roles: string) {
-  await page.getByLabel("Email address", { exact: true }).fill(email);
+  await page
+    .getByLabel("Email address", { exact: true })
+    .fill(email, { timeout: SCREEN_LOADED_MS });
   await page.getByLabel("Sign-in provider").fill("dev");
   await page.getByLabel("Roles", { exact: true }).fill(roles);
   await page.getByRole("button", { name: "Add", exact: true }).click();
