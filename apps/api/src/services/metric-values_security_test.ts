@@ -888,7 +888,6 @@ it("uses the runtime's Sunday buckets when the app has no brand", async () => {
     ).toBe(true);
     expect(points?.some(({ value }) => value !== null)).toBe(true);
   } finally {
-    queries.close();
     await runtime.close();
   }
 });

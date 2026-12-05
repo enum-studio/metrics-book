@@ -61,7 +61,7 @@ reach REST, MCP and CLI through the same query service. Each names the `field` a
   exceed the true total when added.
 
 `repeated_total` still flags a constant measure under a varying dimension.
-`warnings_incomplete` means some decisions are still compiling or queued: repeat
+`warnings_incomplete` means the dataset's relationships were still being read: repeat
 the query to receive them. Silence does not prove every part of a composite was filtered.
 `warnings_not_checked` means repeating will not help. Only dataset metrics requested
 by name are checked. Ad hoc expressions and model measures are not, queries using

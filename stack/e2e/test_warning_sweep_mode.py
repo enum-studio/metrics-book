@@ -3,7 +3,6 @@
 import json
 import shutil
 import subprocess
-import time
 from collections.abc import Callable
 from pathlib import Path
 
@@ -32,12 +31,12 @@ def test_only_explicit_modes_select_full_sweep(
 
 
 def test_membership_rejects_every_field_reaches_weakening() -> None:
-    from warning_sweep import require_compile_membership
+    from warning_sweep import require_projection_membership
 
     observed = [["sales", "revenue", "returns.reason", "filter"]]
-    require_compile_membership(observed, observed)
-    with pytest.raises(AssertionError, match="compile projection"):
-        require_compile_membership(observed, [])
+    require_projection_membership(observed, observed)
+    with pytest.raises(AssertionError, match="warning projection"):
+        require_projection_membership(observed, [])
 
 
 def test_warning_identity_pin_rejects_same_count_substitution() -> None:
@@ -160,24 +159,26 @@ def test_halving_refuses_an_empty_scope_before_asking() -> None:
 
 
 STUB_ENGINE = """
+import { writeFileSync } from 'node:fs';
+const shown = [], compiled = [];
+process.on('exit', () =>
+  writeFileSync('calls.json', JSON.stringify({shown, compiled})));
 export const createSemanticEngine = () => ({
-  show: async ({dataset}) => ({object: {name: dataset}}),
+  show: async ({dataset}) => {
+    shown.push(dataset);
+    return {object: {name: dataset}};
+  },
+  compile: async (request) => {
+    compiled.push(request);
+    throw new Error('the projection compiles nothing');
+  },
 });
 """
 
-# Records each compile and the most compiles in flight at once.
+# Reaches unless the field is `ignored.*`; cannot decide `unread.*`.
 STUB_QUERY = """
-import { writeFileSync } from 'node:fs';
-const calls = [];
-let open = 0, most = 0;
-process.on('exit', () =>
-  writeFileSync('calls.json', JSON.stringify({calls, most})));
-export async function compileWarningDecision(engine, dataset, metric, field) {
-  if (field === 'hangs.forever') return new Promise(() => {});
-  calls.push([dataset, metric, field]);
-  most = Math.max(most, ++open);
-  await new Promise((done) => setTimeout(done, 20));
-  open--;
+export function filterReaches(definition, relationships, dimensions, metric, field) {
+  if (field.startsWith('unread.')) return undefined;
   return !field.startsWith('ignored.');
 }
 export const metricSources = () =>
@@ -212,10 +213,10 @@ def projection_api(tmp_path: Path) -> Callable[[str, float], str]:
     return run
 
 
-def test_projection_compiles_each_decision_once_two_at_a_time(
+def test_projection_reads_each_dataset_once_and_compiles_nothing(
     tmp_path: Path,
 ) -> None:
-    from warning_sweep import COMPILES_IN_FLIGHT, run_projection
+    from warning_sweep import run_projection
 
     observed = [
         [dataset, metric, field, kind]
@@ -230,54 +231,50 @@ def test_projection_compiles_each_decision_once_two_at_a_time(
     }
     result = run_projection(projection_api(tmp_path), observed, metadata)
     record = json.loads((tmp_path / "calls.json").read_text())
-    # Each distinct dataset, metric and field compiles exactly once.
-    assert sorted(record["calls"]) == sorted(
-        [list(triple) for triple in {tuple(row[:3]) for row in observed}]
-    )
-    assert record["most"] == COMPILES_IN_FLIGHT == 2
+    assert record == {"shown": ["sales", "returns"], "compiled": []}
     assert result.decisions == 12
     # An ignored filter warns as filter and breakdown; a reached one does not.
     assert result.rows == [row for row in observed if row[2] == "ignored.reason"]
 
 
-def test_projection_every_field_reaches_mutation_still_compiles(
+def test_projection_leaves_out_a_pair_it_cannot_decide(tmp_path: Path) -> None:
+    from warning_sweep import require_projection_membership, run_projection
+
+    observed = [
+        ["sales", "revenue", "ignored.reason", "filter"],
+        ["sales", "revenue", "unread.reason", "filter"],
+    ]
+    metadata = {"sales": {"relationships": [], "dimensions": []}}
+    result = run_projection(projection_api(tmp_path), observed, metadata)
+    assert result.rows == observed[:1]
+    assert result.decisions == 2
+    # The api warns nothing for it, so an observed warning there fails.
+    with pytest.raises(AssertionError, match=r"unread\.reason"):
+        require_projection_membership(observed, result.rows)
+
+
+def test_projection_every_field_reaches_mutation_is_rejected(
     tmp_path: Path,
 ) -> None:
-    from warning_sweep import require_compile_membership, run_projection
+    from warning_sweep import require_projection_membership, run_projection
 
     anchor = ["sales", "revenue", "ignored.reason", "filter"]
     metadata = {"sales": {"relationships": [], "dimensions": []}}
     honest = run_projection(projection_api(tmp_path), [anchor], metadata)
-    require_compile_membership([anchor], honest.rows)
+    require_projection_membership([anchor], honest.rows)
     weakened = run_projection(
         projection_api(tmp_path), [anchor], metadata, every_field_reaches=True
     )
-    record = json.loads((tmp_path / "calls.json").read_text())
-    assert record["calls"] == [anchor[:3]]
-    with pytest.raises(AssertionError, match="compile projection"):
-        require_compile_membership([anchor], weakened.rows)
+    with pytest.raises(AssertionError, match="warning projection"):
+        require_projection_membership([anchor], weakened.rows)
 
 
-def test_projection_stops_itself_at_its_deadline(tmp_path: Path) -> None:
-    from warning_sweep import run_projection
-
-    observed = [
-        ["sales", "revenue", "kept.country", "filter"],
-        ["sales", "revenue", "hangs.forever", "filter"],
-    ]
-    metadata = {"sales": {"relationships": [], "dimensions": []}}
-    started = time.monotonic()
-    with pytest.raises(AssertionError, match="passed its 1 s deadline with 1 of 2"):
-        run_projection(projection_api(tmp_path), observed, metadata, deadline_seconds=1)
-    assert time.monotonic() - started < 30
-
-
-def test_projection_backstop_names_the_timeout() -> None:
+def test_projection_deadline_names_the_timeout() -> None:
     from warning_sweep import run_projection
 
     def run(stdin: str, timeout: float) -> str:
-        assert timeout == 61
+        assert timeout == 1
         raise subprocess.TimeoutExpired(["node"], timeout)
 
-    with pytest.raises(AssertionError, match="2 warned rows did not finish within 61"):
+    with pytest.raises(AssertionError, match="2 warned rows did not finish within 1"):
         run_projection(run, [["a", "b", "c", "filter"]] * 2, {}, deadline_seconds=1)

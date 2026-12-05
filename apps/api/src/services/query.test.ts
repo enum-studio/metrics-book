@@ -1,4 +1,5 @@
 import { writeProjectCatalog } from "../../test/project-catalog.js";
+import { compiledReach } from "../../test/warning-decisions.js";
 import { rotationCases } from "../../test/test-rotation.js";
 import { createQueryResultStore } from "./query-results-store.js";
 import { execFileSync } from "node:child_process";
@@ -35,7 +36,6 @@ import { NOT_FOUND_CODES, NOT_FOUND_REFUSALS, SERVICE_CODES } from "./codes.js";
 import {
   createQueryService,
   warningPlan,
-  compileWarningDecision,
   notFound,
   ServiceError,
   type QueryService,
@@ -43,7 +43,6 @@ import {
 } from "./query.js";
 import { createRateLimiter } from "./rate-limit.js";
 import { successfulToolResult } from "../mcp/result.js";
-import { createLogger } from "../log.js";
 import { QUERY_MCP_MAX_BYTES } from "../semantic/engine.js";
 
 vi.setConfig({ testTimeout: 30_000 });
@@ -63,17 +62,18 @@ function queryFixture() {
     },
   };
 }
-// Three cases pause anfra. They share a container of their own, so warning
-// work still running on the shared fixture never meets a paused server.
+// One case pauses anfra, in a container of its own, so queries of other cases
+// on the shared fixture never meet a paused server.
 let pausable: Awaited<ReturnType<typeof startAnfraFixture>> | undefined;
 async function pausableFixture() {
   pausable ??= await startAnfraFixture("engine");
   return { engine: { ...pausable.engine }, container: pausable.container };
 }
-const dimensionIds: string[] = [];
+const catalogIds: string[] = [];
 beforeAll(async () => {
   sharedAnfra = await warmAnfraFixture();
-  // The real catalog includes hidden definitions that anfra show omits.
+  // The real catalog includes hidden definitions that anfra show omits, and
+  // the relationships warning decisions walk, as the catalog job writes them.
   const source = execFileSync(
     "uv",
     [
@@ -85,8 +85,10 @@ import json
 from pathlib import Path
 from metrics_book_runner.catalog.semantic import read_semantic
 graph = read_semantic(Path("templates/ecommerce"))
-rows = [dict(id=n.id, name=n.name, datasets=n.datasets, attrs=n.attrs)
-        for n in graph.nodes.values() if n.kind == "dimension"]
+rows = [dict(id=n.id, kind=n.kind, name=n.name, dataset=n.dataset,
+             datasets=n.datasets if n.kind == "dimension" else [n.dataset],
+             attrs=n.attrs)
+        for n in graph.nodes.values() if n.kind in ("dimension", "relationship")]
 print(json.dumps(rows))
 `,
     ],
@@ -96,19 +98,17 @@ print(json.dumps(rows))
     .array(
       z.object({
         id: z.string(),
+        kind: z.enum(["dimension", "relationship"]),
         name: z.string(),
+        dataset: z.string().nullable(),
         datasets: z.array(z.string()),
-        attrs: z.object({
-          aql: z.string().nullable(),
-          hidden: z.boolean(),
-          defined_in_dataset: z.boolean(),
-        }),
+        attrs: z.record(z.string(), z.unknown()),
       }),
     )
     .parse(JSON.parse(source));
-  dimensionIds.push(...rows.map((r) => r.id));
+  catalogIds.push(...rows.map((r) => r.id));
   await migrator.query(
-    "insert into catalog_node (id, kind, layer, name, datasets, attrs) select id, 'dimension', 'semantic', name, datasets, attrs from jsonb_to_recordset($1::jsonb) as r(id text, name text, datasets text[], attrs jsonb)",
+    "insert into catalog_node (id, kind, layer, name, dataset, datasets, attrs) select id, kind, 'semantic', name, dataset, datasets, attrs from jsonb_to_recordset($1::jsonb) as r(id text, kind text, name text, dataset text, datasets text[], attrs jsonb)",
     [JSON.stringify(rows)],
   );
 });
@@ -123,7 +123,7 @@ afterAll(async () => {
   ])
     await migrator.query(statement, [`${PREFIX}%`]);
   await migrator.query("delete from catalog_node where id = any($1::text[])", [
-    dimensionIds,
+    catalogIds,
   ]);
   await Promise.all([api.end(), auditPool.end(), migrator.end()]);
   expect(anfraLeases).toBe(0);
@@ -1185,7 +1185,7 @@ it(`identifies ignored filters and breakdowns with real metric scopes ${rotation
       [dataset, metric, field, value, warned],
     ] of scopes.entries()) {
       expect(
-        !(await compileWarningDecision(fixture.engine, dataset, metric, field)),
+        !(await compiledReach(fixture.engine, dataset, metric, field)),
         `${dataset}.${metric}:${field}`,
       ).toBe(warned);
       if (index !== 0 && index !== 2 && !selected.has(metric)) continue;
@@ -1307,63 +1307,71 @@ it(`identifies ignored filters and breakdowns with real metric scopes ${rotation
   }
 }, 300_000);
 
-it("returns finished answers within the warning budget and completes shared work later", async () => {
-  const fixture = await pausableFixture();
-  const queryRows = fixture.engine.queryRows.bind(fixture.engine);
-  const state = { paused: false };
-  const disconnected = new AbortController();
+it("returns finished answers within the warning budget and completes the relationship read later", async () => {
+  const fixture = queryFixture();
+  const gate = Promise.withResolvers<undefined>();
   const clock = vi.spyOn(performance, "now");
   const timeout = vi.spyOn(globalThis, "setTimeout");
+  const queryRows = fixture.engine.queryRows.bind(fixture.engine);
+  // A still clock lets the whole budget show in the timer.
   fixture.engine.queryRows = async (...args) => {
     const result = await queryRows(...args);
-    if (!state.paused) {
-      execFileSync("docker", ["pause", fixture.container]);
-      state.paused = true;
-    }
     clock.mockReturnValue(0);
     return result;
   };
-  const queries = service(fixture.engine);
+  // Holds the catalog's relationship read, which warning decisions wait for.
+  const pool = new Proxy(api, {
+    get(target, property, receiver) {
+      if (property !== "query")
+        return Reflect.get(target, property, receiver) as unknown;
+      return async (text: unknown, values?: unknown[]) => {
+        if (typeof text === "string" && text.includes("kind = 'relationship'"))
+          await gate.promise;
+        return (await target.query(text as string, values)) as unknown;
+      };
+    },
+  });
+  const queries = createQueryService({
+    pool,
+    results: createQueryResultStore(api),
+    catalog,
+    authorizer: createAuthorizer(cerbosUrl()),
+    engine: fixture.engine,
+    audit: createAuditLog(auditPool, api),
+    limiter: createRateLimiter(api, { limit: 1000, windowSeconds: 86400 }),
+    publicBaseUrl: BASE,
+  });
   const request = {
     dataset: "ecommerce_profit",
     aql: "explore { measures { total_gross_profit_excl_vat } filters { fct_orders_base__returns.return_reason == 'size_too_small' } }",
   };
   try {
-    const result = await queries.queryDataset(person(["admin"]), request, {
-      responseSignal: disconnected.signal,
-    });
-    expect(disconnected.signal.aborted).toBe(false);
+    const result = await queries.queryDataset(person(["admin"]), request);
     expect(timeout).toHaveBeenCalledWith(expect.any(Function), 300);
     clock.mockRestore();
     timeout.mockRestore();
-    expect(result.result.records).toHaveLength(1);
-    expect(
-      result.warnings.filter(
-        (warning) => warning.code === "warnings_incomplete",
-      ),
-    ).toHaveLength(1);
-    expect(
-      result.warnings.find((warning) => warning.code === "warnings_incomplete")
-        ?.suggestion,
-    ).toContain("Repeat");
-    execFileSync("docker", ["unpause", fixture.container]);
-    state.paused = false;
     fixture.engine.queryRows = queryRows;
+    expect(result.result.records).toHaveLength(1);
+    expect(result.warnings.map((warning) => warning.code)).toEqual([
+      "warnings_incomplete",
+    ]);
+    expect(result.warnings[0]?.suggestion).toContain("Repeat");
+    gate.resolve(undefined);
     await expect
       .poll(
         async () => {
           const warmed = await queries.queryDataset(person(["admin"]), request);
-          return warmed.warnings.some(
-            (warning) => warning.code === "filter_not_applied",
-          );
+          return warmed.warnings.map((warning) => warning.code);
         },
         { timeout: 30_000 },
       )
-      .toBe(true);
+      .toEqual(["filter_not_applied"]);
   } finally {
+    gate.resolve(undefined);
     clock.mockRestore();
     timeout.mockRestore();
-    if (state.paused) execFileSync("docker", ["unpause", fixture.container]);
+    fixture.engine.queryRows = queryRows;
+    fixture.close();
   }
 }, 300_000);
 
@@ -1465,7 +1473,6 @@ it.each([
         expect(result.warnings.map((w) => w.code)).toEqual([code]);
       }
     } finally {
-      queries.close();
       fixture.close();
     }
   },
@@ -1501,7 +1508,6 @@ it("settles local OR partners and scope overrides within ten tries", async () =>
       expect(settled).toBe(true);
     }
   } finally {
-    queries.close();
     fixture.close();
   }
 }, 300_000);
@@ -1528,7 +1534,6 @@ it.each([false, true])(
         /too long.*Repeating will not help/s,
       );
     } finally {
-      queries.close();
       fixture.close();
     }
   },
@@ -1548,7 +1553,7 @@ it("keeps silent on a filter that reaches the metric directly", async () => {
   }
 }, 300_000);
 
-it("decides a pair once, by its null comparison, whatever the literal", async () => {
+it("decides a pair whatever the literal, without compiling", async () => {
   const fixture = queryFixture();
   const compile = fixture.engine.compile.bind(fixture.engine);
   const predicates: string[] = [];
@@ -1567,10 +1572,7 @@ it("decides a pair once, by its null comparison, whatever the literal", async ()
         expect.objectContaining({ code: "filter_not_applied", field: REASON }),
       );
     }
-    expect(predicates).toEqual([
-      `explore { measures { total_gross_profit_excl_vat } filters { ${REASON} == null } }`,
-      `explore { measures { total_gross_profit_excl_vat } filters { ${REASON} != null } }`,
-    ]);
+    expect(predicates).toEqual([]);
     const ignored = "fct_orders_base__returns.return_status";
     const both = await completedQuery(queries, {
       dataset: "ecommerce_profit",
@@ -1580,7 +1582,7 @@ it("decides a pair once, by its null comparison, whatever the literal", async ()
       "filter_not_applied",
       "filter_not_applied",
     ]);
-    expect(predicates).toHaveLength(4);
+    expect(predicates).toEqual([]);
     const peers = await completedQuery(queries, {
       dataset: "ecommerce_profit",
       aql: `explore { measures { total_gross_profit_excl_vat } filters { ${REASON} == 'no_such_reason' , ${CHANNEL} == 'web' } }`,
@@ -1588,12 +1590,12 @@ it("decides a pair once, by its null comparison, whatever the literal", async ()
     expect(peers.warnings).toContainEqual(
       expect.objectContaining({ code: "filter_not_applied", field: REASON }),
     );
-    expect(predicates).toHaveLength(6);
+    expect(predicates).toEqual([]);
     await completedQuery(queries, {
       dataset: "ecommerce_profit",
       aql: `explore { measures { total_gross_profit_excl_vat } filters { ${REASON} == 'size_too_small' , ${CHANNEL} == 'store' } }`,
     });
-    expect(predicates).toHaveLength(6);
+    expect(predicates).toEqual([]);
   } finally {
     fixture.close();
   }
@@ -1631,65 +1633,10 @@ it("warns on a customer month field with no second compile counter to normalize"
 describe("a filter that reaches a metric across a fan-out", () => {
   const DATES = "dim_ecommerce_high_level__dates";
   const COHORTS = "fct_ecommerce_high_level__acquisition_cohorts";
-  const relationships = [
-    [
-      "ecommerce_customers",
-      "fct_ecommerce_high_level__cohort_months",
-      "cohort_month_start_date",
-      COHORTS,
-      "cohort_month_start_date",
-      "one_way",
-    ],
-    [
-      "ecommerce_customers",
-      DATES,
-      "calendar_month_start_date",
-      COHORTS,
-      "cohort_month_start_date",
-      "two_way",
-    ],
-    [
-      "ecommerce_profit",
-      "fct_orders_base__orders",
-      "order_created_date",
-      DATES,
-      "calendar_date",
-      "one_way",
-    ],
-    [
-      "ecommerce_profit",
-      "fct_orders_base__order_lines",
-      "order_id",
-      "fct_orders_base__orders",
-      "order_id",
-      "two_way",
-    ],
-  ] as const;
-  const ids = relationships.map(
-    (_, index) => `relationship:${PREFIX}${String(index)}`,
-  );
-
+  // The catalog seeded in beforeAll holds the template's relationships.
   it("names the cohort relationship and leaves a direct date filter quiet", async () => {
     const fixture = queryFixture();
     try {
-      for (const [index, row] of relationships.entries()) {
-        const [dataset, fromModel, fromField, toModel, toField, direction] =
-          row;
-        await migrator.query(
-          "insert into catalog_node (id, kind, layer, name, dataset, datasets, attrs) values ($1, 'relationship', 'semantic', $1, $2, array[$2], $3)",
-          [
-            ids[index],
-            dataset,
-            {
-              from: { model: fromModel, field: fromField },
-              to: { model: toModel, field: toField },
-              cardinality: "many_to_one",
-              active: true,
-              direction,
-            },
-          ],
-        );
-      }
       const queries = service(fixture.engine);
       for (const filter of [
         `${DATES}.calendar_date == @2026-08-15`,
@@ -1719,10 +1666,6 @@ describe("a filter that reaches a metric across a fan-out", () => {
       });
       expect(direct.warnings).toEqual([]);
     } finally {
-      await migrator.query(
-        "delete from catalog_node where id = any($1::text[])",
-        [ids],
-      );
       fixture.close();
     }
   }, 300_000);
@@ -1766,114 +1709,6 @@ it("says plainly which queries are not checked, and that repeating will not help
   }
 }, 300_000);
 
-it("refuses warning work past the queue limit at once and drops the queue at shutdown", async () => {
-  const fixture = await pausableFixture();
-  const { object } = await fixture.engine.show({ dataset: "ecommerce_profit" });
-  if (object.kind !== "dataset") throw new Error("Expected dataset metadata");
-  const metrics = object.metrics?.map((m) => m.name) ?? [];
-  const fields =
-    object.models
-      ?.find((m) => m.name === "fct_orders_base__orders")
-      ?.fields.filter((f) => f.role === "dimension")
-      .slice(0, 20)
-      .map((f) => f.fqn) ?? [];
-  expect(metrics.length * fields.length).toBeGreaterThan(256);
-  const compile = fixture.engine.compile.bind(fixture.engine);
-  const read = fixture.engine.queryRows.bind(fixture.engine);
-  let calls = 0,
-    settled = 0;
-  const state = { paused: false };
-  fixture.engine.compile = async (input) => {
-    calls++;
-    try {
-      return await compile(input);
-    } finally {
-      settled++;
-    }
-  };
-  fixture.engine.queryRows = async (...args) => {
-    const result = await read(...args);
-    execFileSync("docker", ["pause", fixture.container]);
-    state.paused = true;
-    clock.mockReturnValue(0);
-    timers.mockClear();
-    return result;
-  };
-  const queries = service(fixture.engine);
-  const timers = vi.spyOn(globalThis, "setTimeout");
-  const clock = vi.spyOn(performance, "now");
-  try {
-    const answer = await queries.queryDataset(person(["admin"]), {
-      dataset: "ecommerce_profit",
-      aql: `explore { measures { ${metrics.join(", ")} } filters { ${fields.map((f) => `${f} != null`).join(", ")} } }`,
-    });
-    expect(state.paused).toBe(true);
-    expect(settled).toBe(0);
-    expect(answer.warnings).toEqual([
-      expect.objectContaining({ code: "warnings_incomplete" }),
-    ]);
-    expect(calls).toBe(1);
-    expect(
-      timers.mock.calls.filter(([, milliseconds]) => milliseconds === 300),
-    ).toHaveLength(0);
-    queries.close();
-    execFileSync("docker", ["unpause", fixture.container]);
-    state.paused = false;
-    await expect.poll(() => settled, { timeout: 30_000 }).toBe(2);
-    expect(calls).toBe(2);
-  } finally {
-    timers.mockRestore();
-    clock.mockRestore();
-    queries.close();
-    if (state.paused) execFileSync("docker", ["unpause", fixture.container]);
-  }
-}, 300_000);
-
-it("logs a real warning compile failure without the query's values", async () => {
-  const fixture = queryFixture();
-  const compile = fixture.engine.compile.bind(fixture.engine);
-  fixture.engine.compile = (input) =>
-    compile({
-      ...input,
-      aql: "explore { measures { total_gross_profit_excl_vat } filters { fct_orders_base__returns.return_reason == 'a query value' and ( } }",
-    });
-  const logged: string[] = [];
-  const queries = createQueryService({
-    pool: api,
-    results: createQueryResultStore(api),
-    catalog,
-    authorizer: createAuthorizer(cerbosUrl()),
-    engine: fixture.engine,
-    audit: createAuditLog(auditPool, api),
-    limiter: createRateLimiter(api),
-    publicBaseUrl: BASE,
-    logger: createLogger("warn", (line) => logged.push(line)),
-  });
-  try {
-    const answer = await queries.queryDataset(person(["admin"]), {
-      dataset: "ecommerce_profit",
-      aql: `explore { measures { total_gross_profit_excl_vat } filters { ${REASON} == 'size_too_small' } }`,
-    });
-    expect(answer.total_rows).toBe(1);
-    await expect.poll(() => logged.length).toBeGreaterThan(0);
-    const entries = logged.map((line): unknown => JSON.parse(line));
-    expect(entries).toContainEqual(
-      expect.objectContaining({
-        msg: "Could not compile query warning decision",
-        error: "AnfraError",
-        dataset: "ecommerce_profit",
-        metric: "total_gross_profit_excl_vat",
-        field: REASON,
-      }),
-    );
-    expect(logged.join("\n")).not.toContain("a query value");
-    expect(logged.join("\n")).not.toContain("size_too_small");
-  } finally {
-    queries.close();
-    fixture.close();
-  }
-}, 300_000);
-
 it("does not check a transformed date and reason breakdown", async () => {
   const fixture = queryFixture();
   const queries = service(fixture.engine);
@@ -1889,7 +1724,6 @@ it("does not check a transformed date and reason breakdown", async () => {
         .map((w) => w.code),
     ).toEqual(["warnings_not_checked"]);
   } finally {
-    queries.close();
     fixture.close();
   }
 }, 240_000);
@@ -1942,7 +1776,6 @@ it("does not claim certainty for clauses combining distinct fields", async () =>
       "warnings_not_checked",
     ]);
   } finally {
-    queries.close();
     fixture.close();
   }
 }, 300_000);
@@ -2011,7 +1844,6 @@ it("caches every uncompileable field as terminal after its first refusal", async
       expect(settled).toBe(true);
     }
   } finally {
-    queries.close();
     fixture.close();
   }
 }, 300_000);
@@ -2029,7 +1861,6 @@ it("does not check a valid filter whose trailing backslash hides later fields", 
     ]);
     expect(answer.warnings[0]?.suggestion).toContain("Repeating will not help");
   } finally {
-    queries.close();
     fixture.close();
   }
 }, 300_000);
@@ -2089,7 +1920,6 @@ it("settles a query wider than the refused-decision cache", async () => {
     }
     expect(settled).toBe(true);
   } finally {
-    queries.close();
     fixture.close();
   }
 }, 300_000);
@@ -2112,7 +1942,6 @@ it.each([
         "warnings_not_checked",
       ]);
     } finally {
-      queries.close();
       fixture.close();
     }
   },
@@ -2150,7 +1979,6 @@ describe("fail-closed filter shapes", () => {
     queries = service(fixture.engine);
   }, 240_000);
   afterAll(() => {
-    queries.close();
     fixture.close();
   });
   it.each(shapes)(
@@ -2201,43 +2029,25 @@ describe("fail-closed filter shapes", () => {
   );
 });
 
-it("settles transient warning compile failures within eight queries", async () => {
+it("decides warnings when every compile fails", async () => {
   const fixture = queryFixture();
   let calls = 0;
   fixture.engine.compile = () => {
     calls++;
-    return Promise.reject(new Error("transient compile failure"));
+    return Promise.reject(new Error("compile failure"));
   };
   const queries = service(fixture.engine);
-  const request = {
-    dataset: "ecommerce_profit",
-    aql: `explore { measures { total_gross_profit_excl_vat } filters { ${AUGUST}, ${REASON} == 'size_too_small' } }`,
-  };
   try {
-    let settled = false;
-    for (let attempt = 0; attempt < 8; attempt++) {
-      const answer = await queries.queryDataset(person(["admin"]), request);
-      expect(Number(answer.result.records[0]?.[0])).toBeCloseTo(21320.8563, 5);
-      if (answer.warnings.some((w) => w.code === "warnings_incomplete")) {
-        await new Promise((resolve) => setTimeout(resolve, 1050));
-        continue;
-      }
-      expect(answer.warnings.map((w) => w.code)).toEqual([
-        "warnings_not_checked",
-      ]);
-      settled = true;
-      break;
-    }
-    expect(settled).toBe(true);
-    expect(calls).toBeLessThanOrEqual(6);
-    const finishedCalls = calls;
-    const repeated = await queries.queryDataset(person(["admin"]), request);
-    expect(repeated.warnings.map((w) => w.code)).toEqual([
-      "warnings_not_checked",
+    const answer = await completedQuery(queries, {
+      dataset: "ecommerce_profit",
+      aql: `explore { measures { total_gross_profit_excl_vat } filters { ${AUGUST}, ${REASON} == 'size_too_small' } }`,
+    });
+    expect(Number(answer.result.records[0]?.[0])).toBeCloseTo(21320.8563, 5);
+    expect(answer.warnings).toEqual([
+      expect.objectContaining({ code: "filter_not_applied", field: REASON }),
     ]);
-    expect(calls).toBe(finishedCalls);
+    expect(calls).toBe(0);
   } finally {
-    queries.close();
     fixture.close();
   }
 }, 240_000);
@@ -2267,7 +2077,6 @@ describe("isolated warning decisions", () => {
     queries = service(fixture.engine);
   }, 240_000);
   afterAll(() => {
-    queries.close();
     fixture.close();
   });
   it.each([
@@ -2398,43 +2207,6 @@ describe("isolated warning decisions", () => {
   });
 });
 
-it("waits a second before retrying a failed compile and can recover", async () => {
-  const fixture = queryFixture();
-  const compile = fixture.engine.compile.bind(fixture.engine);
-  let fail = true;
-  let failedCalls = 0;
-  fixture.engine.compile = (input) => {
-    if (fail) {
-      failedCalls++;
-      return Promise.reject(new Error("transient failure"));
-    }
-    return compile(input);
-  };
-  const queries = service(fixture.engine);
-  const request = {
-    dataset: "ecommerce_profit",
-    aql: `explore { measures { total_gross_profit_excl_vat } filters { ${REASON} == 'size_too_small' } }`,
-  };
-  try {
-    const first = await queries.queryDataset(person(["admin"]), request);
-    expect(first.warnings.map((w) => w.code)).toEqual(["warnings_incomplete"]);
-    fail = false;
-    const immediate = await queries.queryDataset(person(["admin"]), request);
-    expect(immediate.warnings.map((w) => w.code)).toEqual([
-      "warnings_incomplete",
-    ]);
-    expect(failedCalls).toBe(1);
-    await new Promise((resolve) => setTimeout(resolve, 1050));
-    const recovered = await completedQuery(queries, request);
-    expect(recovered.warnings.map((w) => w.code)).toEqual([
-      "filter_not_applied",
-    ]);
-  } finally {
-    queries.close();
-    fixture.close();
-  }
-}, 240_000);
-
 it("marks an empty catalog read as not checked", async () => {
   const fixture = queryFixture();
   const queries = service(fixture.engine);
@@ -2458,7 +2230,6 @@ it("marks an empty catalog read as not checked", async () => {
       "insert into catalog_node (id, kind, layer, name, label, description, attrs, dataset, datasets, template, search_text, embedding, embedding_model, embedding_hash, synced_at) select id, kind, layer, name, label, description, attrs, dataset, datasets, template, search_text, embedding, embedding_model, embedding_hash, synced_at from jsonb_populate_recordset(null::catalog_node, $1::jsonb)",
       [JSON.stringify(rows)],
     );
-    queries.close();
     fixture.close();
   }
 }, 240_000);

@@ -24,11 +24,11 @@ from test_end_to_end import SERVED_CATALOG
 from warning_sweep import (
     APPROVED_COUNT_BREAKDOWNS,
     COPY_PARENTS,
-    CompileProjection,
+    WarningProjection,
     approved_empty_count,
     ask_in_halves,
     require_approved_warning_delta,
-    require_compile_membership,
+    require_projection_membership,
     run_projection,
     warning_candidates,
     warning_sweep_mode,
@@ -318,9 +318,9 @@ def admin(stack: E2eStack) -> Iterator[httpx.Client]:
         yield client
 
 
-def test_warning_queue_reports_pending_work(
-    stack: E2eStack, admin: httpx.Client
-) -> None:
+def test_warning_decisions_need_no_queue(stack: E2eStack, admin: httpx.Client) -> None:
+    """Over 256 metric and field pairs, the most the old compile queue held,
+    are all decided in the first answer: reach is read from definitions."""
     blocks = read_repo(SEMANTIC)
     dataset = next(b for b in blocks if b.name == "ecommerce_profit")
     orders = next(b for b in blocks if b.name == "fct_orders_base__orders")
@@ -341,7 +341,8 @@ def test_warning_queue_reports_pending_work(
         },
     )
     assert response.status_code == 200, response.text
-    assert any(w["code"] == "warnings_incomplete" for w in response.json()["warnings"])
+    codes = {w["code"] for w in response.json()["warnings"]}
+    assert not codes & {"warnings_incomplete", "warnings_not_checked"}, codes
 
 
 @pytest.mark.parametrize(
@@ -747,9 +748,8 @@ try {
 
 
 # The oracles send this many queries at once, each thread with its own client.
-# The api admits two anfra queries at a time (ANFRA_QUERIES_IN_FLIGHT) and
-# compiles warning decisions one pair at a time; four keeps both slots busy
-# while two answers are checked, audited and stored, and queues none past it.
+# The api admits two anfra queries at a time (ANFRA_QUERIES_IN_FLIGHT); four
+# keeps both slots busy while two answers are checked, audited and stored.
 ORACLE_THREADS = 4
 Row = list[str | bool | None]
 
@@ -861,9 +861,9 @@ def oracle_budget(
         budget.close(summary, request.node.name)
 
 
-def compile_projection(
+def warning_projection(
     stack: E2eStack, observed: list[list[str]], *, every_field_reaches: bool = False
-) -> CompileProjection:
+) -> WarningProjection:
     from metrics_book_runner.catalog.semantic import read_semantic
 
     nodes = list(read_semantic(CORE_ROOT / "templates/ecommerce").nodes.values())
@@ -952,7 +952,7 @@ def test_warning_oracle(
                 break
             if time.monotonic() >= expires:
                 pytest.fail(
-                    f"warning queue did not drain: {dataset}, {metrics}, "
+                    f"warning decisions stayed incomplete: {dataset}, {metrics}, "
                     f"{field}, {predicate}"
                 )
             time.sleep(1)
@@ -1416,15 +1416,15 @@ def test_warning_oracle(
         "filter",
     ]
     warned.append(anchor_pair)
-    projection = compile_projection(stack, warned)
-    require_compile_membership(warned, projection.rows)
+    projection = warning_projection(stack, warned)
+    require_projection_membership(warned, projection.rows)
     # Mutation: treating every field as reaching its metric hides ignored filters.
-    weakened = compile_projection(stack, [anchor_pair], every_field_reaches=True)
-    with pytest.raises(AssertionError, match="compile projection") as rejected:
-        require_compile_membership([anchor_pair], weakened.rows)
+    weakened = warning_projection(stack, [anchor_pair], every_field_reaches=True)
+    with pytest.raises(AssertionError, match="warning projection") as rejected:
+        require_projection_membership([anchor_pair], weakened.rows)
     summary.append(
-        f"{stack.warehouse} compile membership: {len(warned)} passed, "
-        f"{projection.decisions} decisions compiled in {projection.seconds:.1f} s; "
+        f"{stack.warehouse} warning projection membership: {len(warned)} passed, "
+        f"{projection.decisions} decisions in {projection.seconds:.1f} s; "
         f"every field reaches its metric rejected: {rejected.value}"
     )
     if stack.warehouse == "postgres":
@@ -1670,7 +1670,7 @@ def test_warning_shapes_oracle(
                 assert answer["next_cursor"] is None and not answer["has_more"]
                 return answer
             if time.monotonic() >= expires:
-                pytest.fail("warning queue did not drain for the requested shape")
+                pytest.fail("warnings stayed incomplete for the requested shape")
             time.sleep(1)
 
     # A two-field expression can filter through a shared key despite both null probes.
@@ -1892,7 +1892,7 @@ def test_fan_out_filter_names_the_relationship(
             if not any(w["code"] == "warnings_incomplete" for w in answer["warnings"]):
                 return answer
             if time.monotonic() >= expires:
-                pytest.fail("warning queue did not drain for the fan out filter")
+                pytest.fail("warnings stayed incomplete for the fan out filter")
             time.sleep(1)
 
     for condition in [

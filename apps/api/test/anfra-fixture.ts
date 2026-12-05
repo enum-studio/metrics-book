@@ -119,6 +119,13 @@ function anfraImage(): string {
   return image;
 }
 
+/** The anfra version stack/compose.yml pins, such as 0.24.0. */
+export function anfraVersion(): string {
+  const version = /:([\w.-]+)@sha256:/.exec(anfraImage())?.[1];
+  if (!version) throw new Error("stack/compose.yml pins no anfra version tag");
+  return version;
+}
+
 /** Saves the log tail of every running anfra fixture and returns each file. */
 export function keepAnfraLogs(test: string): string[] {
   mkdirSync(LOGS, { recursive: true });

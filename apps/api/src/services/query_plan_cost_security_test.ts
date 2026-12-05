@@ -115,7 +115,6 @@ beforeAll(async () => {
   app = createApp({ pool, auth: built.auth, logger, gitSha: "test", queries });
 });
 afterAll(async () => {
-  queries.close();
   fixture.close();
   await auditPool.end();
   if (root) rmSync(root, { recursive: true, force: true });

@@ -287,6 +287,8 @@ ran. The sweep now keeps every fixture's log tail before it closes them, and
 compiles a pair once more after a 500 `internal_server_error`, keeping the
 log tail first. Such an answer decides nothing, so all 10,629 pairs are still
 decided on every run (D8); a second failure on the same pair fails the run.
+Since 5 December 2026 the sweep and the api compile nothing to decide a
+warning (`semantic.md`, Field warnings), so neither retry applies.
 
 anfra 0.22.0 tells a broken query from a broken engine by code, not status.
 A query its data source could not run (a mart not built yet, a dropped table,

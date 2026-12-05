@@ -17,73 +17,56 @@ def warning_sweep_mode(value: str | None, rotation: str | None = None) -> bool:
     return value == "full" or rotation == "all"
 
 
-def require_compile_membership(
+def require_projection_membership(
     observed: list[list[str]], projection: list[list[str]]
 ) -> None:
     missing = {tuple(row) for row in observed} - {tuple(row) for row in projection}
     assert not missing, (
-        f"numeric warnings absent from compile projection: {sorted(missing)}"
+        f"numeric warnings absent from the warning projection: {sorted(missing)}"
     )
 
 
-# One anfra-node compiles one query at a time (holistics/anfra#199), so a second
-# request in flight keeps it busy and more only wait.
-COMPILES_IN_FLIGHT = 2
-# A decision is two compiles, about 65 ms on one quiet anfra; the full sweep's
-# 7,790 rows hold fewer distinct decisions. A hang fails here, not hours later.
-COMPILE_DEADLINE_SECONDS = 20 * 60
-# A compile that takes a minute has hung; the api's own default is 30 s.
-COMPILE_CALL_TIMEOUT_MS = 60_000
+# The projection reads each dataset's definitions once and compiles nothing:
+# filterReaches decides reach from them and the catalog's relationships.
+PROJECTION_DEADLINE_SECONDS = 5 * 60
+SHOW_CALL_TIMEOUT_MS = 60_000
 
 PROJECTION_SCRIPT = """
 import { createSemanticEngine } from './dist/semantic/engine.js';
-import { compileWarningDecision, metricSources, fanOutOnPath }
+import { filterReaches, metricSources, fanOutOnPath }
   from './dist/services/query.js';
 const started = Date.now();
-const keys = [...new Set(observed.map(([d, m, f]) => JSON.stringify([d, m, f])))];
-const reaches = new Map();
-let next = 0;
-const deadline = setTimeout(() => {
-  console.error(`compile projection passed its ${deadlineSeconds} s deadline `
-    + `with ${reaches.size} of ${keys.length} decisions compiled`);
-  process.exit(3);
-}, deadlineSeconds * 1000);
 const engine = createSemanticEngine({
   anfraUrl: new URL(anfraUrl), timeoutMs: callTimeoutMs});
 const definitions = new Map();
 for (const [dataset] of observed)
   if (!definitions.has(dataset))
     definitions.set(dataset, (await engine.show({dataset})).object);
-// Each distinct dataset, metric and field compiles once, a bounded few at a time.
-await Promise.all(Array.from({length: inFlight}, async () => {
-  while (next < keys.length) {
-    const key = keys[next++];
-    const [dataset, metric, field] = JSON.parse(key);
-    reaches.set(key,
-      await compileWarningDecision(engine, dataset, metric, field)
-        || everyFieldReaches);
-  }
-}));
+// The api's own decision: definitions and relationships, no compile. A pair
+// it cannot decide is left out, as the api warns nothing for it.
+const keys = new Set();
 const projection = [];
 for (const [dataset, metric, field, kind] of observed) {
   const context = metadata[dataset];
-  const reached = reaches.get(JSON.stringify([dataset, metric, field]));
-  const scope = metricSources(
-    definitions.get(dataset), metric, new Map(context.dimensions));
+  const dimensions = new Map(context.dimensions);
+  keys.add(JSON.stringify([dataset, metric, field]));
+  const reached = everyFieldReaches || filterReaches(definitions.get(dataset),
+    context.relationships, dimensions, metric, field);
+  if (reached === undefined) continue;
+  const scope = metricSources(definitions.get(dataset), metric, dimensions);
   const filter = !reached || (!scope.overrides && !!fanOutOnPath(
     context.relationships, field.split('.')[0], scope.models));
   const breakdown = !reached && !scope.regrouped;
   if (kind === 'filter' ? filter : breakdown)
     projection.push([dataset, metric, field, kind]);
 }
-clearTimeout(deadline);
-console.log(JSON.stringify({projection, decisions: keys.length,
+console.log(JSON.stringify({projection, decisions: keys.size,
   seconds: (Date.now() - started) / 1000}));
 """
 
 
 @dataclass(frozen=True)
-class CompileProjection:
+class WarningProjection:
     rows: list[list[str]]
     decisions: int
     seconds: float
@@ -95,17 +78,14 @@ def projection_stdin(
     *,
     every_field_reaches: bool = False,
     anfra_url: str = "http://anfra:7878",
-    deadline_seconds: float = COMPILE_DEADLINE_SECONDS,
 ) -> str:
-    """The node module that compiles each warned pair's decision in the api."""
+    """The node module that decides each warned pair in the api, as the api does."""
     constants = {
         "everyFieldReaches": every_field_reaches,
         "observed": observed,
         "metadata": metadata,
         "anfraUrl": anfra_url,
-        "deadlineSeconds": deadline_seconds,
-        "callTimeoutMs": COMPILE_CALL_TIMEOUT_MS,
-        "inFlight": COMPILES_IN_FLIGHT,
+        "callTimeoutMs": SHOW_CALL_TIMEOUT_MS,
     }
     return (
         "".join(f"const {k} = {json.dumps(v)};\n" for k, v in constants.items())
@@ -119,27 +99,20 @@ def run_projection(
     metadata: dict[str, Any],
     *,
     every_field_reaches: bool = False,
-    deadline_seconds: float = COMPILE_DEADLINE_SECONDS,
-) -> CompileProjection:
-    """Run the projection through `run(stdin, timeout)`, failing at the deadline.
-
-    The script stops itself at the deadline with its progress; the timeout
-    given to `run` is the backstop for a process that cannot.
-    """
+    deadline_seconds: float = PROJECTION_DEADLINE_SECONDS,
+) -> WarningProjection:
+    """Run the projection through `run(stdin, timeout)`, failing at the deadline."""
     stdin = projection_stdin(
-        observed,
-        metadata,
-        every_field_reaches=every_field_reaches,
-        deadline_seconds=deadline_seconds,
+        observed, metadata, every_field_reaches=every_field_reaches
     )
     try:
-        answer = json.loads(run(stdin, deadline_seconds + 60))
+        answer = json.loads(run(stdin, deadline_seconds))
     except subprocess.TimeoutExpired as error:
         raise AssertionError(
-            f"compile projection of {len(observed)} warned rows did not finish "
-            f"within {deadline_seconds + 60:.0f} s"
+            f"warning projection of {len(observed)} warned rows did not finish "
+            f"within {deadline_seconds:.0f} s"
         ) from error
-    return CompileProjection(
+    return WarningProjection(
         answer["projection"], answer["decisions"], answer["seconds"]
     )
 
