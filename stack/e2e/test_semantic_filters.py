@@ -1093,7 +1093,11 @@ def test_warning_oracle(
             ask = partial(ask_scope, dataset, field=name, predicate="")
             with model_locks[model]:
                 if model not in refused_by_model:
-                    answers = ask_alone_after_refusal(names, ask)
+                    # A guess from the dataset's other models: a metric that
+                    # answers costs one request alone, a missed one a refused
+                    # scope asked again one metric at a time.
+                    guess = frozenset().union(*list(refused_by_model.values()))
+                    answers = ask_around_known_refusals(names, guess, ask)
                     refused_by_model[model] = frozenset(
                         metric for metric, answer in answers.items() if answer is None
                     )
@@ -1226,13 +1230,6 @@ def test_warning_oracle(
                             grouped_scopes[tuple(names)] = grouped
                         grouped_metric = grouped[metric]
                         group_rows = grouped_metric["records"] if grouped_metric else []
-                        if scope not in complement_scopes:
-                            complement_scopes[scope] = matrix(
-                                dataset,
-                                list(scope),
-                                predicate=f", {target} != {literal}",
-                            )
-                        counter = complement_scopes[scope][metric]
                         same_scope = (
                             grouped_metric is not None
                             and grouped_metric["scope"] == scope
@@ -1265,6 +1262,18 @@ def test_warning_oracle(
                             not close(total, row[1:], Decimal("0.000001"))
                             for row in group_rows
                         )
+                        # The complement is read only when the breakdown in
+                        # the same scope has not already shown the field moves
+                        # the metric.
+                        counter = None
+                        if not moved:
+                            if scope not in complement_scopes:
+                                complement_scopes[scope] = matrix(
+                                    dataset,
+                                    list(scope),
+                                    predicate=f", {target} != {literal}",
+                                )
+                            counter = complement_scopes[scope][metric]
                         moved = moved or (
                             counter is not None
                             and counter["scope"] == scope

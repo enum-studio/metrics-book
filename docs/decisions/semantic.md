@@ -772,7 +772,9 @@ and no request only repeats one. A scope that holds a metric the field refused
 alone is not asked again. A breakdown's first member is the filter's value;
 only a field without an answered breakdown asks for a member alone.
 A complement filter is asked only for a scope with a silent unchanged answer
-to explain. Each answer is compared with a baseline containing the same metric set.
+to explain, and only when the breakdown in that scope has not already shown
+the field moving the metric. A model's first breakdown starts from the metrics
+the dataset's other models refused. Each answer is compared with a baseline containing the same metric set.
 The sorted warned `[dataset, metric, field, kind]` rows must have the same pinned
 SHA-256 on each warehouse. The next full run must list every moved row before
 updating that pin; equal totals cannot hide a warning moving to another pair.
