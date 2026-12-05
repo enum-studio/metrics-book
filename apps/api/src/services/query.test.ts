@@ -1503,9 +1503,7 @@ it("leaves a filter unchecked where it meets a join the catalog leaves out", asy
       ],
     );
     const after = await completedQuery(service(fixture.engine), request);
-    expect(after.warnings.map((w) => w.code)).toEqual([
-      "warnings_not_checked",
-    ]);
+    expect(after.warnings.map((w) => w.code)).toEqual(["warnings_not_checked"]);
   } finally {
     await migrator.query(
       "delete from catalog_node where id = 'dataset:ecommerce_profit'",

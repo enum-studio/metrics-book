@@ -91,15 +91,18 @@ it("decides a plain measure, so each undecided case below is its guard's", () =>
   expect(decide("orders.amount", "orders.channel")).toBe(true);
   expect(decide("orders.amount", "dates.month")).toBe(true);
   expect(decide("orders.amount", "returns.reason")).toBe(false);
-  expect(decide("orders.amount | of_all(orders.channel)", "orders.channel")).toBe(
-    false,
-  );
+  expect(
+    decide("orders.amount | of_all(orders.channel)", "orders.channel"),
+  ).toBe(false);
 });
 
 describe("leaves undecided", () => {
   it.each([
     ["keep_grains in pipe form", "orders.amount | keep_grains(orders.channel)"],
-    ["keep_grains in function form", "keep_grains(orders.amount, orders.channel)"],
+    [
+      "keep_grains in function form",
+      "keep_grains(orders.amount, orders.channel)",
+    ],
     [
       "dimensionalize in pipe form",
       "orders.amount | dimensionalize(orders.channel)",
@@ -119,10 +122,7 @@ describe("leaves undecided", () => {
     ],
     ["of_all of an expression", "orders.amount | of_all(orders.channel + 1)"],
     ["of_all of a bare model", "orders.amount | of_all(orders)"],
-    [
-      "exclude_grains of a bare model",
-      "exclude_grains(orders.amount, orders)",
-    ],
+    ["exclude_grains of a bare model", "exclude_grains(orders.amount, orders)"],
   ])("%s", (_, definition) => {
     expect(
       metricLeaves(shown({ m: definition }), "m", relationships),
@@ -134,7 +134,9 @@ describe("leaves undecided", () => {
     expect(
       metricLeaves(shown({ a: "b", b: "a" }), "a", relationships),
     ).toBeUndefined();
-    expect(decide("a", "orders.channel", [], { a: "b", b: "a" })).toBeUndefined();
+    expect(
+      decide("a", "orders.channel", [], { a: "b", b: "a" }),
+    ).toBeUndefined();
   });
 
   it("a filter field that is a measure", () => {
