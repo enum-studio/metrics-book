@@ -53,8 +53,10 @@ export function pageExportRoutes(
       .nullable()
       .optional(),
   });
+  // Greedy, as the page read's route: a lazy path stops at a segment that
+  // only starts with "export" and finds no route.
   routes.post(
-    "/pages/:path{.+?}/export",
+    "/pages/:path{.+}/export",
     credential,
     describe("export_page", pending, 202),
     describeRoute({
