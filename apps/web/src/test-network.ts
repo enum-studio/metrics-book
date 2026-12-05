@@ -45,6 +45,7 @@ export async function loadDespiteNetworkChanges<T>(
       timeout: 0,
     });
     const loading = load(page);
+    let failure: unknown;
     try {
       const outcome = await Promise.race([
         loading.then((value) => ({ value })),
@@ -52,6 +53,7 @@ export async function loadDespiteNetworkChanges<T>(
       ]);
       if (outcome !== undefined) return { page, value: outcome.value };
     } catch (error) {
+      failure = error;
       // Playwright can report the aborted request after the load it broke.
       if (aborted.length === 0)
         await page
@@ -63,11 +65,18 @@ export async function loadDespiteNetworkChanges<T>(
             throw error;
           });
     }
+    // A load error dropped for a retry stays in the output and in the cause.
+    if (failure !== undefined)
+      console.warn(
+        `Load ${String(attempt)} failed beside a network change`,
+        failure,
+      );
     // Closing the page ends the abandoned load; the race handles its outcome.
     await page.close();
     if (attempt === ATTEMPTS)
       throw new Error(
         `Every load had a request aborted by a network change: ${aborted.join(", ")}`,
+        { cause: failure },
       );
   }
 }

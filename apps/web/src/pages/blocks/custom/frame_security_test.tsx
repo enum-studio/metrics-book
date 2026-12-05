@@ -163,7 +163,7 @@ it("requires a real click before the frame may run a declared action", async () 
         import {mountReport} from "/src/reports/host.ts";
         import {blockDefinition} from "/src/pages/blocks/custom/index.tsx";
         import {blockPlugin} from "/src/pages/blocks/custom/bridge.ts";
-        const script = 'const button = document.createElement("button"); button.textContent = "Add note"; document.body.append(button); const run = async () => {try {await Anfra.block.action("add_note", {entity_key:"P-1", fields:{}}); document.body.dataset.result="posted";} catch(error) {document.body.dataset.result=error.message;}}; button.onclick=async () => {const first = run(); try {await Anfra.block.action("add_note", {entity_key:"P-1", fields:{}}); document.body.dataset.second="posted";} catch(error) {document.body.dataset.second=error.message;} await first; try {await Anfra.block.action("add_note", {entity_key:"P-1", fields:{}}); document.body.dataset.third="posted";} catch(error) {document.body.dataset.third=error.message;}}; run();';
+        const script = 'const button = document.createElement("button"); button.textContent = "Add note"; document.body.append(button); const run = async () => {try {await Anfra.block.action("add_note", {entity_key:"P-1", fields:{}}); document.body.dataset.result="posted";} catch(error) {document.body.dataset.result=error.message;} console.log("block result: " + document.body.dataset.result);}; button.onclick=async () => {const first = run(); try {await Anfra.block.action("add_note", {entity_key:"P-1", fields:{}}); document.body.dataset.second="posted";} catch(error) {document.body.dataset.second=error.message;} await first; try {await Anfra.block.action("add_note", {entity_key:"P-1", fields:{}}); document.body.dataset.third="posted";} catch(error) {document.body.dataset.third=error.message;}}; run();';
         mountReport(document.body, blockDefinition(script), {}, "light", "Actions", false, brand, {plugins:[blockPlugin({filters:{}, parameter:null, width:"full"}, [], ["add_note"])]});
       </script>`;
           void server
@@ -179,20 +179,31 @@ it("requires a real click before the frame may run a declared action", async () 
   try {
     const launched = await chromium.launch();
     browser = launched;
+    // Every action request Chromium sends, on every attempt, counts, so an
+    // action that ran on a load a network change then aborted is not lost.
+    const context = await launched.newContext();
+    const issued: string[] = [];
+    context.on("request", (request) => {
+      if (request.url().endsWith("/api/v1/actions/add_note"))
+        issued.push(request.method());
+    });
     const { page } = await loadDespiteNetworkChanges(
-      () => launched.newPage(),
+      () => context.newPage(),
       async (opened) => {
+        // The block reports its first call on the console, so nothing runs in
+        // the page before it: Playwright's own calls carry a user gesture.
+        const result = opened.waitForEvent("console", {
+          predicate: (message) => message.text().startsWith("block result: "),
+        });
         await opened.goto(`${vite.origin}/activation-test`);
-        await opened
-          .frameLocator("iframe")
-          .locator("body[data-result]")
-          .waitFor();
+        return (await result).text();
       },
     );
     const frame = page.frameLocator("iframe");
     expect(await frame.locator("body").getAttribute("data-result")).toContain(
       "user activation",
     );
+    expect(issued).toEqual([]);
     expect(posted).toEqual([]);
     await frame.getByRole("button", { name: "Add note" }).click();
     await frame.locator('body[data-result="posted"]').waitFor();
@@ -203,6 +214,7 @@ it("requires a real click before the frame may run a declared action", async () 
     expect(await frame.locator("body").getAttribute("data-third")).toContain(
       "user activation",
     );
+    expect(issued).toEqual(["POST"]);
     expect(posted).toEqual(["POST"]);
   } finally {
     await browser?.close();
