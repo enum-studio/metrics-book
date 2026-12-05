@@ -1770,7 +1770,7 @@ mb conventions apply --dry-run --json
 
 **Refusal codes**
 
-`conventions.invalid`, `conventions.unknown`, `conventions.fixed`, `conventions.conflict`, `conventions.exception_invalid`, `conventions.required_section_off`, `check.run`, `check_required`, `repository.not_found`, `project.unusable`, `brand.symlink`, `brand.outside_project`, `transaction.rollback_failed`, `usage`.
+`conventions.invalid`, `conventions.unknown`, `conventions.fixed`, `conventions.conflict`, `conventions.exception_invalid`, `conventions.required_section_off`, `check.run`, `check_required`, `repository.not_found`, `project.unusable`, `brand.symlink`, `brand.outside_project`, `transaction.busy`, `transaction.rollback_failed`, `filesystem.error`, `usage`.
 
 ### `mb conventions reset`
 
@@ -1795,7 +1795,7 @@ mb conventions reset models.prefixes --dry-run --json
 
 **Refusal codes**
 
-`conventions.invalid`, `conventions.unknown`, `conventions.fixed`, `conventions.conflict`, `conventions.exception_invalid`, `conventions.required_section_off`, `check.run`, `check_required`, `repository.not_found`, `project.unusable`, `brand.symlink`, `brand.outside_project`, `transaction.rollback_failed`, `usage`.
+`conventions.invalid`, `conventions.unknown`, `conventions.fixed`, `conventions.conflict`, `conventions.exception_invalid`, `conventions.required_section_off`, `check.run`, `check_required`, `repository.not_found`, `project.unusable`, `brand.symlink`, `brand.outside_project`, `transaction.busy`, `transaction.rollback_failed`, `filesystem.error`, `usage`.
 
 ### `mb conventions show`
 
@@ -1819,7 +1819,7 @@ mb conventions show --json
 
 **Refusal codes**
 
-`conventions.invalid`, `conventions.unknown`, `conventions.fixed`, `conventions.conflict`, `conventions.exception_invalid`, `conventions.required_section_off`, `check.run`, `check_required`, `repository.not_found`, `project.unusable`, `brand.symlink`, `brand.outside_project`, `transaction.rollback_failed`, `usage`.
+`conventions.invalid`, `conventions.unknown`, `conventions.fixed`, `conventions.conflict`, `conventions.exception_invalid`, `conventions.required_section_off`, `check.run`, `check_required`, `repository.not_found`, `project.unusable`, `brand.symlink`, `brand.outside_project`, `transaction.busy`, `transaction.rollback_failed`, `filesystem.error`, `usage`.
 
 ## curation
 
@@ -2540,7 +2540,7 @@ mb labels apply shopify dbt_model:orders metric:sales.gross_sales --dry-run
 
 **Refusal codes**
 
-`labels.unknown`, `labels.unknown_resource`, `labels.edit_unsafe`, `labels.invalid`, `repository.not_found`, `project.unusable`, `brand.symlink`, `brand.outside_project`, `transaction.rollback_failed`, `usage`.
+`labels.unknown`, `labels.unknown_resource`, `labels.edit_unsafe`, `labels.invalid`, `repository.not_found`, `project.unusable`, `brand.symlink`, `brand.outside_project`, `transaction.busy`, `transaction.rollback_failed`, `filesystem.error`, `usage`.
 
 ### `mb labels remove`
 
@@ -2565,7 +2565,7 @@ mb labels remove shopify dbt_model:orders --dry-run
 
 **Refusal codes**
 
-`labels.unknown`, `labels.unknown_resource`, `labels.edit_unsafe`, `labels.invalid`, `repository.not_found`, `project.unusable`, `brand.symlink`, `brand.outside_project`, `transaction.rollback_failed`, `usage`.
+`labels.unknown`, `labels.unknown_resource`, `labels.edit_unsafe`, `labels.invalid`, `repository.not_found`, `project.unusable`, `brand.symlink`, `brand.outside_project`, `transaction.busy`, `transaction.rollback_failed`, `filesystem.error`, `usage`.
 
 ### `mb labels show`
 
@@ -2589,7 +2589,7 @@ mb labels show shopify --json
 
 **Refusal codes**
 
-`labels.unknown`, `labels.unknown_resource`, `labels.edit_unsafe`, `labels.invalid`, `repository.not_found`, `project.unusable`, `brand.symlink`, `brand.outside_project`, `transaction.rollback_failed`, `usage`.
+`labels.unknown`, `labels.unknown_resource`, `labels.edit_unsafe`, `labels.invalid`, `repository.not_found`, `project.unusable`, `brand.symlink`, `brand.outside_project`, `transaction.busy`, `transaction.rollback_failed`, `filesystem.error`, `usage`.
 
 ## `mb lineage`
 

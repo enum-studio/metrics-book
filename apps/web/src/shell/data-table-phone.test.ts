@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { chromium, type Browser } from "@playwright/test";
-import { createServer } from "vite";
 import { expect, it } from "vitest";
+import { startTestVite } from "../test-vite-server";
 
 const path = "/data-table-phone-test";
 const html = `<!doctype html><html lang="en"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -33,35 +33,25 @@ const html = `<!doctype html><html lang="en"><meta name="viewport" content="widt
 </script></body></html>`;
 
 it("shows a column's policy tags in each phone card without hover, and in the heading on a wide screen", async () => {
-  const server = await createServer({
-    logLevel: "error",
-    server: { host: "127.0.0.1", port: 0 },
-    plugins: [
-      {
-        name: "data-table-phone-test",
-        configureServer(server) {
-          server.middlewares.use((request, response, next) => {
-            if (request.url !== path) {
-              next();
-              return;
-            }
-            response.setHeader("content-type", "text/html");
-            void server.transformIndexHtml(path, html).then((html) => {
-              response.end(html);
-            }, next);
-          });
-        },
-      },
-    ],
+  const vite = await startTestVite({
+    name: "data-table-phone-test",
+    configureServer(server) {
+      server.middlewares.use((request, response, next) => {
+        if (request.url !== path) {
+          next();
+          return;
+        }
+        response.setHeader("content-type", "text/html");
+        void server.transformIndexHtml(path, html).then((html) => {
+          response.end(html);
+        }, next);
+      });
+    },
   });
   let browser: Browser | undefined;
   try {
-    await server.listen();
-    const address = server.httpServer?.address();
-    if (!address || typeof address === "string")
-      throw new Error("No data table test listener");
     browser = await chromium.launch();
-    const url = `http://127.0.0.1:${String(address.port)}${path}`;
+    const url = `${vite.origin}${path}`;
     const phone = await browser.newPage({
       viewport: { width: 375, height: 680 },
     });
@@ -138,6 +128,6 @@ it("shows a column's policy tags in each phone card without hover, and in the he
     expect(await heading.innerText()).toContain("hashed for you");
   } finally {
     await browser?.close();
-    await server.close();
+    await vite.close();
   }
 }, 30000);

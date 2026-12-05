@@ -108,6 +108,28 @@ def assert_no_run_resources(run_id: str, directory: Path) -> None:
     assert not leftovers, "Docker run leaked objects:\n" + "\n".join(leftovers)
 
 
+def remove_run_images(run_id: str) -> None:
+    """Untag this run's images, which carry no label a later cleanup could match.
+
+    A worker stopped before its finalizers, as at a check's deadline, leaves its
+    image tags; the leak report has named them by then. Only names holding the
+    run's own id go. Removing a tag keeps an image that another tag names.
+    """
+    try:
+        names = docker_output("image", "ls", "--format={{.Repository}}:{{.Tag}}")
+        for name in sorted(set(names.splitlines())):
+            if run_id in name:
+                subprocess.run(
+                    ["docker", "image", "rm", name],
+                    capture_output=True,
+                    check=False,
+                    timeout=60,
+                )
+    except (OSError, subprocess.SubprocessError):
+        # Best effort: the leak report has named what stays.
+        pass
+
+
 def remove_image_tags(*images: str, checkout: Path | None = None) -> None:
     template = '{{ index .Config.Labels "org.metrics-book.test-checkout" }}'
     for image in images:

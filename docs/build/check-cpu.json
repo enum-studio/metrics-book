@@ -46,6 +46,7 @@
   "pytest_agent_evals: other": [4.999260536618139, 8],
   "pytest_agent_evals: sql": [4.999260536618139, 8],
   "pytest_agent_evals: tasks": [4.999260536618139, 8],
+  "pytest_agent_evals: wholesale": [4.999260536618139, 8],
   "python_package_assets": [0.9750312109862672, 1],
   "ruff_check": [5.985981308411215, 1],
   "ruff_format": [5.039800995024875, 1],

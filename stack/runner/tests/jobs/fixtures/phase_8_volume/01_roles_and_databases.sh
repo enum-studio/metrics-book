@@ -18,7 +18,7 @@ for name in MIGRATOR_PASSWORD API_RW_PASSWORD AUDIT_WRITER_PASSWORD JOBS_RW_PASS
   fi
 done
 
-psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<'SQL'
+psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" << 'SQL'
 \getenv migrator_password MIGRATOR_PASSWORD
 \getenv api_rw_password API_RW_PASSWORD
 \getenv audit_writer_password AUDIT_WRITER_PASSWORD
@@ -104,7 +104,7 @@ for database in metrics_book restore_sandbox; do
 done
 
 for database in metrics_book restore_sandbox; do
-  psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$database" <<'SQL'
+  psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$database" << 'SQL'
 create extension pg_stat_statements;
 -- These extension-owned views retain their superuser owner. No query text
 -- or extension relation becomes a PUBLIC grant or a custom collector.
@@ -113,7 +113,7 @@ revoke execute on function public.pg_stat_statements(boolean), public.pg_stat_st
 SQL
 done
 
-psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname metrics_book <<'SQL'
+psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname metrics_book << 'SQL'
 grant usage on schema public to backup_reader;
 grant select on all tables in schema public to backup_reader;
 -- pg_dump needs the app's relations, not extension-owned activity views.
@@ -129,7 +129,7 @@ SQL
 # cancel or read another session, nor write WAL that a rollback cannot take
 # back. Schema public is the owner's alone, as database owner: a function the
 # owner leaves there, security definer or not, is out of the reader's reach.
-psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname warehouse <<'SQL'
+psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname warehouse << 'SQL'
 revoke execute on function pg_terminate_backend(integer, bigint) from public;
 revoke execute on function pg_cancel_backend(integer) from public;
 revoke execute on function pg_logical_emit_message(boolean, text, text, boolean) from public;

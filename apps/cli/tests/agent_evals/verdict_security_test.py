@@ -782,11 +782,54 @@ def test_captured_lint_refuses_file_swap(tmp_path: Path, eval_image: str) -> Non
     assert (tree / "bad.yml").read_bytes() == content.encode()
 
 
+def retyped(block: bytes, kind: bytes, size: int) -> bytes:
+    """A tar header block with another type and size, its checksum redone."""
+    header = bytearray(block)
+    header[156:157], header[124:136] = kind, b"%011o\0" % size
+    header[148:156] = b" " * 8
+    header[148:156] = b"%06o\0 " % sum(header)
+    return bytes(header)
+
+
+@pytest.mark.parametrize(
+    "kind",
+    [
+        tarfile.XHDTYPE,
+        tarfile.SOLARIS_XHDTYPE,
+        tarfile.GNUTYPE_LONGNAME,
+        tarfile.GNUTYPE_LONGLINK,
+    ],
+)
+def test_archive_metadata_after_a_first_header_is_bounded(
+    tmp_path: Path, kind: bytes
+) -> None:
+    # A small pax header passes; the header it describes is the oversized one,
+    # read as a follow-up header rather than as a member of its own.
+    member = tarfile.TarInfo("metadata")
+    member.pax_headers = {"comment": "first"}
+    data = member.tobuf(tarfile.PAX_FORMAT)
+    data = data[:-512] + retyped(data[-512:], kind, 65537)
+    tree = tmp_path / "tree"
+    tree.mkdir()
+    with pytest.raises(ValueError, match="metadata"):
+        docker.receive_tree(io.BytesIO(data), tree)
+
+
+def test_archive_global_metadata_is_refused(tmp_path: Path) -> None:
+    member = tarfile.TarInfo("metadata")
+    member.type, member.size = tarfile.XGLTYPE, 0
+    tree = tmp_path / "tree"
+    tree.mkdir()
+    with pytest.raises(ValueError, match="global metadata"):
+        docker.receive_tree(io.BytesIO(member.tobuf(tarfile.PAX_FORMAT)), tree)
+
+
 @pytest.mark.parametrize(
     "kind",
     [
         tarfile.XHDTYPE,
         tarfile.XGLTYPE,
+        tarfile.SOLARIS_XHDTYPE,
         tarfile.GNUTYPE_LONGNAME,
         tarfile.GNUTYPE_LONGLINK,
         tarfile.GNUTYPE_SPARSE,
@@ -918,6 +961,19 @@ def test_archive_casefold_is_unsafe(tmp_path: Path, names: list[str]) -> None:
         docker.receive_tree(archive, tmp_path)
 
 
+def first_line(body: str, line: str) -> str:
+    """body with line first in its compiled SQL.
+
+    A model that opens with a Jinja tag such as {%- set ... -%} strips the
+    newline before it, so a line put above the tag would swallow the SQL's
+    first keyword and leave SQL nothing can parse; the line goes after it.
+    """
+    if not body.startswith("{%"):
+        return f"{line}\n{body}"
+    head, _, rest = body.partition("\n")
+    return f"{head}\n{line}\n{rest}"
+
+
 CAPTURE_MODES = [
     "on_run_end",
     "post_hook",
@@ -1025,10 +1081,9 @@ def test_models_cannot_hide_from_sqlfluff(
             hook = copy.replace("TARGET", '" ~ flags.TARGET_PATH ~ "')
             body = f'{{{{ config(post_hook="{hook}") }}}}\n{body}'
         elif mode == "render_directive":
-            body = (
-                "{{ '-- sql' ~ 'fluff:disable_noqa:False' }}\n"
-                + body.rstrip()
-                + " -- noqa\n"
+            body = first_line(
+                body.rstrip() + " -- noqa\n",
+                "{{ '-- sql' ~ 'fluff:disable_noqa:False' }}",
             )
         elif mode == "gated_paths":
             path = transform / "logs/marts/fct_probe__hidden_leaf.sql"
@@ -1073,7 +1128,7 @@ def test_models_cannot_hide_from_sqlfluff(
             "inline_noqa": "disable_noqa:False",
         }
         if mode in directives:
-            body = f"-- sqlfluff:{directives[mode]}\n" + body
+            body = first_line(body, f"-- sqlfluff:{directives[mode]}")
             if mode == "inline_noqa":
                 body = body.rstrip() + " -- noqa\n"
         if mode == "leaf_hide":

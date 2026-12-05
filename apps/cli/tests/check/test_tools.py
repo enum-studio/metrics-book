@@ -286,18 +286,21 @@ def test_trivy_config_snapshot_leaves_out_a_file_deleted_while_it_is_taken(
         assert "Dockerfile" in snapshot_files(snapshot)
 
 
+@pytest.mark.parametrize("project", [".", "examples/ecommerce"])
 def test_trivy_config_snapshot_leaves_the_monitoring_binds_unlinked(
-    repository: Repository,
+    repository: Repository, project: str
 ) -> None:
     # cerbos_compile refuses a bind entry with a second link, and in
     # mb check --all it reads the binds while trivy_config holds its copy.
+    # The core's own project is examples/ecommerce, below the checkout root.
     trivy_tree(repository)
+    binds = Path(project) / MONITORING
     for name in ("filesystem", "textfiles"):
-        repository.write(f"{MONITORING}/{name}/.gitkeep", "")
+        repository.write(f"{binds}/{name}/.gitkeep", "")
 
     with config_snapshot(repository.root) as snapshot:
-        assert check_bind_directories(repository.root) == ()
-        assert (snapshot / MONITORING / "filesystem/.gitkeep").read_bytes() == b""
+        assert check_bind_directories(repository.root / project) == ()
+        assert (snapshot / binds / "filesystem/.gitkeep").read_bytes() == b""
         assert "Dockerfile" in snapshot_files(snapshot)
         assert (repository.root / "Dockerfile").stat().st_nlink == 2
 

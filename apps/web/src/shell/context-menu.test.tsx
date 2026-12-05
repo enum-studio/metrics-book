@@ -269,6 +269,31 @@ it.each(scrolls)(
   },
 );
 
+it.each([
+  ["a right click", () => rightClick(name())],
+  ["Shift+F10", () => press(name(), "F10", { shiftKey: true })],
+])(
+  "after %s, closes on a scroll of the pane that holds the object, not of a pane beside it",
+  (_name, open) => {
+    show();
+    act(() => {
+      name().focus();
+    });
+    open();
+    expect(menu()).not.toBeNull();
+    // A pane beside the object, as the sidebar bringing its link into view.
+    act(() => {
+      need("[data-elsewhere]").dispatchEvent(new Event("scroll"));
+    });
+    expect(menu()).not.toBeNull();
+    // The pane that holds the object scrolls: the object moves away.
+    act(() => {
+      object().dispatchEvent(new Event("scroll"));
+    });
+    expect(menu()).toBeNull();
+  },
+);
+
 it("names itself for a screen reader by the object's name when one is given", () => {
   content = content && { ...content, title: "a → b", name: "a to b" };
   show();

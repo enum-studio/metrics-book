@@ -21,6 +21,7 @@ from docker_test_support import (
     WorkerNode,
     assert_no_run_resources,
     docker_deselected,
+    remove_run_images,
     run_directory,
 )
 from docker_test_support import (
@@ -186,6 +187,9 @@ def finish_docker_run(session: pytest.Session) -> None:
         cleanup_resources(
             Path(__file__).resolve().parent, os.environ["MB_TEST_DOCKER_RUN_ID"]
         )
+        # After the containers that could still hold them are gone.
+        if shutil.which("docker") is not None:
+            remove_run_images(os.environ["MB_TEST_DOCKER_RUN_ID"])
 
 
 @pytest.fixture(scope="session")

@@ -219,7 +219,8 @@ out by its Docker tests and test count, and the next quiet run replaces it.
 | `stack_tests: images` | the API image's file cases and the Cerbos restart proof | 323 | split from the 730 s of one run by the 4 December release gate's per-file time (44%); that run took 1,833 s at its deadline |
 | `stack_tests: gateways` | the cloud images and the warehouse gateway and relay stacks | 298 | the same split (41%) |
 | `stack_tests: other` | the rest of stack/tests | 109 | the same split (15%) |
-| `pytest_agent_evals: tasks` | test_tasks.py | 513 | split from the 1,108 s of one run by the 4 December release gate's per-file time (46%); that run took 1,841 s at its deadline |
+| `pytest_agent_evals: tasks` | test_tasks.py | 287 | the 513 s first split of test_tasks.py, shared with `wholesale` by test count (84 of 151 tests); the 5 December release gate stopped the whole file at its 1,800 s deadline |
+| `pytest_agent_evals: wholesale` | test_wholesale_task.py | 226 | the same split (67 of 151 tests) |
 | `pytest_agent_evals: sql` | captured_sql_security_test.py | 315 | the same split (28%) |
 | `pytest_agent_evals: other` | the rest of agent_evals | 281 | the same split (25%) |
 | `vitest apps/api: unit` | the unit project | 30 | estimated |

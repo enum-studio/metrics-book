@@ -241,7 +241,7 @@ list; the shard test fails until it does.
 | `apps/cli/tests/templates`, `init` | `pytest apps/cli: templates` |
 | any other `apps/cli` folder | `pytest apps/cli: project` |
 | `stack/tests` | `stack_tests: images`, `gateways`, `other` |
-| `apps/cli/tests/agent_evals` | `pytest_agent_evals: tasks`, `sql`, `other` |
+| `apps/cli/tests/agent_evals` | `pytest_agent_evals: tasks`, `wholesale`, `sql`, `other` |
 | `stack/runner` serving, served generation and published export tests | `pytest stack/runner: serving` |
 | other `stack/runner` warehouses, catalog | `pytest stack/runner: warehouses`, `catalog` |
 | backup, restore and rollback jobs | `pytest stack/runner: recovery` |

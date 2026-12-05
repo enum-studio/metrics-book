@@ -191,6 +191,7 @@ export function useContextMenu() {
           items={opened.items}
           x={opened.x}
           y={opened.y}
+          back={opened.back}
           onClose={close}
         />
       ),
@@ -204,9 +205,11 @@ export function useContextMenu() {
  * point it opened from, flipped up or left where there is no room, always
  * inside the window. Arrow keys, Home, End and a first letter move between
  * items; Escape and Tab close it and return focus to the object. A click
- * outside closes it and leaves focus where the click put it. A scroll, a wheel
- * or a resize close it too, and return focus to the object when focus was in
- * the menu, so a keyboard reader is never left on the page's body.
+ * outside closes it and leaves focus where the click put it. A wheel, a resize
+ * or a scroll that moves the object close it too, and return focus to the
+ * object when focus was in the menu, so a keyboard reader is never left on the
+ * page's body. A scroll of a pane beside the object, such as the sidebar
+ * bringing its current link into view, leaves the menu open.
  */
 export function ContextMenu({
   title,
@@ -214,14 +217,21 @@ export function ContextMenu({
   items,
   x,
   y,
+  back = null,
   onClose,
 }: MenuContent & {
   x: number;
   y: number;
+  /** The object the menu opened on, when there is one. */
+  back?: Element | null;
   onClose: (restore: boolean) => void;
 }): ReactNode {
   const menu = useRef<HTMLDivElement>(null);
   const close = useRef(onClose);
+  const opening = useRef({ x, y, back });
+  useEffect(() => {
+    opening.current = { x, y, back };
+  }, [x, y, back]);
   useEffect(() => {
     close.current = onClose;
   }, [onClose]);
@@ -258,6 +268,25 @@ export function ContextMenu({
         return;
       close.current(focused());
     };
+    // The document's own scroll moves everything; an element's scroll moves
+    // the object only when the object sits inside it. Without an object, the
+    // pane under the opening point stands in for it.
+    const scrolled = (event: Event) => {
+      const target = event.target;
+      if (target instanceof Element) {
+        const { x: left, y: top, back: object } = opening.current;
+        const box = target.getBoundingClientRect();
+        const holds =
+          object?.isConnected === true
+            ? target.contains(object)
+            : left >= box.left &&
+              left <= box.right &&
+              top >= box.top &&
+              top <= box.bottom;
+        if (!holds) return;
+      }
+      away(event);
+    };
     const resized = () => {
       close.current(focused());
     };
@@ -266,13 +295,13 @@ export function ContextMenu({
       close.current(false);
     };
     document.addEventListener("pointerdown", outside, true);
-    window.addEventListener("scroll", away, true);
+    window.addEventListener("scroll", scrolled, true);
     window.addEventListener("wheel", away, { capture: true, passive: true });
     window.addEventListener("resize", resized);
     window.addEventListener("blur", gone);
     return () => {
       document.removeEventListener("pointerdown", outside, true);
-      window.removeEventListener("scroll", away, true);
+      window.removeEventListener("scroll", scrolled, true);
       window.removeEventListener("wheel", away, true);
       window.removeEventListener("resize", resized);
       window.removeEventListener("blur", gone);

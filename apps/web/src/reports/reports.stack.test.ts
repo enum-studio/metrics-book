@@ -108,9 +108,12 @@ it("mounts a fixture report and preserves its frame across theme changes", async
       /^[\s\u2013\u2014-]*$/,
     );
     // The api runs two anfra queries at a time and queues the rest until the
-    // request's deadline. The extra query below waits for the report's own
-    // queries to finish, so on a busy machine it does not queue behind them.
-    await browserExpect(frame.locator(".status.visible")).toHaveCount(0, {
+    // request's 30 s deadline. The extra query below waits for the report's
+    // own queries to finish, so on a busy machine it does not queue behind
+    // them. A section shows a skeleton while its queries run or wait; a query
+    // that passed its deadline leaves the section's error showing for good,
+    // so the wait is for the skeletons, not for every status to clear.
+    await browserExpect(frame.locator(".status .skeleton")).toHaveCount(0, {
       timeout: 60_000,
     });
     const inner = page.frames().find((frame) => frame.url() === "about:srcdoc");
