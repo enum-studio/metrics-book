@@ -169,23 +169,25 @@ def declared_fields(
     """Each field the sync sends with the tags its column declares, before
     check_unmask decides whether the sync may send it."""
     materialization = publish_materialization(project.stack.warehouse.type)
-    name = "transform/macros/generate_schema_name.sql"
-    macro = safe_input(project.root, name, optional=True)
-    if (
-        not macro.is_file()
-        or macro.read_bytes()
-        != (ASSETS / "project/generate_schema_name.sql").read_bytes()
+    schema_macro = "transform/macros/generate_schema_name.sql"
+    for name, shipped, suggestion in (
+        (
+            schema_macro,
+            "generate_schema_name.sql",
+            "Restore the shipped schema macro before syncing.",
+        ),
+        (
+            "transform/macros/json_values.sql",
+            "json_values.sql",
+            "Restore the shipped JSON macros before syncing.",
+        ),
     ):
-        refuse_sync("model", name, "Restore the shipped schema macro before syncing.")
-    json_name = "transform/macros/json_values.sql"
-    json_macro = safe_input(project.root, json_name, optional=True)
-    if (
-        not json_macro.is_file()
-        or json_macro.read_bytes() != (ASSETS / "project/json_values.sql").read_bytes()
-    ):
-        refuse_sync(
-            "model", json_name, "Restore the shipped JSON macros before syncing."
-        )
+        macro = safe_input(project.root, name, optional=True)
+        if (
+            not macro.is_file()
+            or macro.read_bytes() != (ASSETS / "project" / shipped).read_bytes()
+        ):
+            refuse_sync("model", name, suggestion)
     path = safe_input(project.root, DBT_MANIFEST)
     try:
         manifest = read_manifest(path.read_text(newline=""))
@@ -206,7 +208,7 @@ def declared_fields(
             item["package_name"] in protected for item in manifest["macros"].values()
         ):
             refuse_sync(
-                "model", name, "Rename packages that shadow the schema context."
+                "model", schema_macro, "Rename packages that shadow the schema context."
             )
         macros = [
             (item["name"], item["package_name"], item["original_file_path"])
@@ -226,7 +228,9 @@ def declared_fields(
             for item in expected
         ):
             refuse_sync(
-                "model", name, "Use only the shipped schema macros and macro path."
+                "model",
+                schema_macro,
+                "Use only the shipped schema macros and macro path.",
             )
         nodes = manifest["nodes"]
         if not isinstance(nodes, dict) or not all(

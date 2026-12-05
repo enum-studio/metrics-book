@@ -27,9 +27,14 @@ ALLOWLIST = (
     # dbt_project_evaluator's own per-adapter column types, which a project's
     # dbt_project.yml must set; vars cannot call dbt's type macros.
     "apps/cli/src/metrics_book/assets/project/transform_dbt_project.yml",
-    # The core's portable JSON macros: dbt picks each warehouse's version by
-    # adapter.dispatch, so the per-warehouse macro names are the boundary.
-    "apps/cli/src/metrics_book/assets/project/json_values.sql",
+)
+# Core dbt macro files that carry one SQL body per warehouse through
+# adapter.dispatch (docs/decisions/infra_boundaries.md, "Portable dbt macros
+# dispatch per warehouse"). Only the dispatch macro definitions are removed
+# before the name search, and the type-comparison scan reads the whole file.
+DISPATCH_MACRO_FILES = ("apps/cli/src/metrics_book/assets/project/json_values.sql",)
+DISPATCH_MACRO_DEFINITION = re.compile(
+    rb"{%[-+]?\s*macro\s+(?:bigquery|snowflake|duckdb|postgres)__\w+"
 )
 # Files exempt from the bigquery and snowflake name search only. The
 # type-comparison scan still reads them, so their pinned lines below bite.
@@ -50,8 +55,8 @@ TYPE_COMPARISON_ALLOWLIST = {
     ),
 }
 TYPE_COMPARISON = re.compile(
-    rb"""(?:type|warehouse|kind)\w*\s*(?:==|!=|\bnot\s+in\b|\bin\b)\s*[(\[{]?\s*["'](?:duckdb|postgres)["']"""
-    rb"""|["'](?:duckdb|postgres)["']\s*(?:==|!=)""",
+    rb"""(?:type|warehouse|kind)\w*(?:\s*\(\s*\))?\s*(?:==|!=|\bnot\s+in\b|\bin\b)\s*[(\[{]?\s*["'](?:duckdb|postgres)["']"""
+    rb"""|["'](?:duckdb|postgres)["']\s*(?:==|!=|\bnot\s+in\b|\bin\b)""",
     re.IGNORECASE,
 )
 # A generated copy of warehouses/publish_materialization.json, kept equal by
@@ -169,8 +174,13 @@ def warehouse_name_hits(root: Path) -> list[str]:
             ):
                 continue
             content = path.read_bytes()
+            searched = (
+                DISPATCH_MACRO_DEFINITION.sub(b"", content)
+                if relative in DISPATCH_MACRO_FILES
+                else content
+            )
             names_found = relative not in NAME_SEARCH_ALLOWLIST and re.search(
-                rb"bigquery|snowflake", content, re.IGNORECASE
+                rb"bigquery|snowflake", searched, re.IGNORECASE
             )
             if names_found or any(
                 line_of(content, match.start())
@@ -272,6 +282,9 @@ def test_generated_copy_is_exempt_only_while_equal_to_its_source(
         "if project.stack.warehouse.type != 'duckdb':",
         'if kind in ("duckdb", "x"):',
         'if "postgres" == name:',
+        "if adapter.type() == 'postgres':",
+        "if 'duckdb' in target.type:",
+        "if 'postgres' not in target.type:",
     ],
 )
 def test_guard_finds_type_comparisons(tmp_path: Path, payload: str) -> None:
@@ -313,4 +326,32 @@ def test_a_name_search_exempt_file_still_gets_the_type_comparison_scan(
     path.write_text(f"    {line}\n    kind = 'bigquery'\n")
     assert warehouse_name_hits(tmp_path) == []
     path.write_text(f"    {line}\n    if warehouse.type == 'postgres':\n")
+    assert warehouse_name_hits(tmp_path) == [relative]
+
+
+@pytest.mark.parametrize(
+    "added",
+    [
+        "{% if target.type == 'snowflake' %}x{% endif %}",
+        "{% if adapter.type() == 'postgres' %}x{% endif %}",
+        "{% if target.type == 'duckdb' %}x{% endif %}",
+        "{% set note = 'snowflake' %}",
+        "{% macro helper_for_snowflake() %}{% endmacro %}",
+    ],
+)
+def test_a_dispatch_macro_file_is_exempt_only_for_dispatch_macro_names(
+    tmp_path: Path, added: str
+) -> None:
+    # docs/decisions/infra_boundaries.md: portable dbt macros dispatch per
+    # warehouse. Their macro names are the boundary; a switch or any other
+    # warehouse name in the file is still a hit.
+    for area in ("stack/runner/src", "apps/api/src", "apps/web/src", "apps/cli/src"):
+        (tmp_path / area).mkdir(parents=True)
+    relative = DISPATCH_MACRO_FILES[0]
+    shipped = (ROOT / relative).read_text()
+    path = tmp_path / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(shipped)
+    assert warehouse_name_hits(tmp_path) == []
+    path.write_text(f"{shipped}\n{added}\n")
     assert warehouse_name_hits(tmp_path) == [relative]

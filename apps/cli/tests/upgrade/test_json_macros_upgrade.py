@@ -66,3 +66,73 @@ def test_upgrade_refuses_a_project_macro_with_a_core_macro_name(
     # Nothing was written: the core file is still the project's.
     assert (root / MACRO).read_text() == "{# Edited by the project #}\n"
     assert "core: 0.0.1" in (root / "stack.yml").read_text()
+
+
+def refused_upgrade(root: Path) -> RefusalError:
+    commit(root)
+    with pytest.raises(RefusalError) as refused:
+        upgrade(root)
+    return refused.value
+
+
+def test_conflict_check_matches_the_plus_trim_form(tmp_path: Path) -> None:
+    root = older_project(tmp_path)
+    own = root / "transform/macros/my_json.sql"
+    own.write_text("{%+ macro json_value_text(a) -%}x{%- endmacro %}\n")
+    refusal = refused_upgrade(root).refusals[0]
+    assert refusal.field == "transform/macros/my_json.sql"
+    assert "json_value_text" in refusal.rule
+
+
+def test_conflict_check_ignores_a_commented_out_macro(tmp_path: Path) -> None:
+    root = older_project(tmp_path)
+    own = root / "transform/macros/my_json.sql"
+    own.write_text(
+        "{# {% macro json_value_text(a) -%}x{%- endmacro %}\n"
+        "   {% macro unnest_json_array(a) %}{% endmacro %} #}\n"
+    )
+    commit(root)
+    upgrade(root)
+    assert (root / MACRO).read_text() == (
+        ASSETS / "project/json_values.sql"
+    ).read_text()
+
+
+def test_conflict_check_scans_every_macro_path(tmp_path: Path) -> None:
+    root = older_project(tmp_path)
+    project = root / "transform/dbt_project.yml"
+    project.write_text(project.read_text() + 'macro-paths: ["macros", "more_macros"]\n')
+    own = root / "transform/more_macros/nested/my_json.sql"
+    own.parent.mkdir(parents=True)
+    own.write_text("{% macro json_value_text(a) %}x{% endmacro %}\n")
+    refusal = refused_upgrade(root).refusals[0]
+    assert refusal.field == "transform/more_macros/nested/my_json.sql"
+
+
+def test_conflict_check_refuses_a_linked_macro_file_without_following_it(
+    tmp_path: Path,
+) -> None:
+    root = older_project(tmp_path)
+    outside = tmp_path / "outside.sql"
+    outside.write_text("{% macro json_value_text(a) %}x{% endmacro %}\n")
+    (root / "transform/macros/linked.sql").symlink_to(outside)
+    refusal = refused_upgrade(root).refusals[0]
+    assert refusal.code == "brand.symlink"
+    assert "linked.sql" in refusal.field
+
+
+def test_a_linked_json_macro_file_is_not_skipped_as_unchanged(
+    tmp_path: Path,
+) -> None:
+    root = older_project(tmp_path)
+    project = root / "transform/dbt_project.yml"
+    project.write_text(project.read_text() + 'macro-paths: ["other_macros"]\n')
+    (root / "transform/other_macros").mkdir()
+    shipped = root / "elsewhere.sql"
+    shipped.write_text((ASSETS / "project/json_values.sql").read_text())
+    (root / MACRO).unlink()
+    (root / MACRO).symlink_to(shipped)
+    refusal = refused_upgrade(root).refusals[0]
+    assert refusal.code == "brand.symlink"
+    assert refusal.field.endswith("json_values.sql")
+    assert shipped.read_text() == (ASSETS / "project/json_values.sql").read_text()

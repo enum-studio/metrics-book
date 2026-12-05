@@ -1099,6 +1099,38 @@ def test_unsafe_definition_refuses(project: Path, change: str, field: str) -> No
         assert finding["suggestion"]
 
 
+@pytest.mark.parametrize("change", ["missing", "edited", "symlink"])
+@pytest.mark.parametrize(
+    "name,shipped",
+    [
+        ("generate_schema_name.sql", "Restore the shipped schema macro"),
+        ("json_values.sql", "Restore the shipped JSON macros"),
+    ],
+)
+def test_a_core_macro_file_that_drifted_refuses_the_sync(
+    project: Path, name: str, shipped: str, change: str
+) -> None:
+    path = project / "transform/macros" / name
+    if change == "missing":
+        path.unlink()
+    elif change == "edited":
+        path.write_text(path.read_text() + "\n{# edited #}\n")
+    else:
+        copy = project / "copy.sql"
+        copy.write_bytes(path.read_bytes())
+        path.unlink()
+        path.symlink_to(copy)
+    finding = findings(project)[0]
+    assert finding["code"] == "project.unusable"
+    if change == "symlink":
+        assert finding["field"] == "transform/macros/" + name
+        assert finding["value"] == "symlink or forbidden path"
+    else:
+        assert finding["field"] == "model"
+        assert finding["value"] == "transform/macros/" + name
+        assert shipped in str(finding["suggestion"])
+
+
 @pytest.mark.parametrize(
     "origin",
     [
