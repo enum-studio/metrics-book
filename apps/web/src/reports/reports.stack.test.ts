@@ -14,6 +14,7 @@ import {
 } from "@playwright/test";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { startStack } from "../../scripts/check-ui-stack";
+import { loadDespiteNetworkChanges } from "../test-network";
 
 const browserExpect = playwrightExpect.configure({ timeout: 120_000 });
 function ownRoutes(context: BrowserContext) {
@@ -877,37 +878,41 @@ it("keeps report legends, numbers and desktop tables inside their space", async 
   const problems: string[] = [];
   for (const report of REPORTS) {
     const name = report.replaceAll("/", "-");
-    await stack.freshAllowance();
     const context = await browser.newContext({
       baseURL: stack.baseURL,
       storageState: stack.storageState,
       viewport: { width: 375, height: 812 },
     });
     try {
-      const page = await context.newPage();
-      await page.goto(`/reports/fixtures/ecommerce/${report}.html`);
-      const frame = page
-        .frameLocator('iframe[title="Report host"]')
-        .frameLocator("iframe");
-      await browserExpect(frame.locator("canvas").first()).toBeVisible({
-        timeout: 60_000,
-      });
-      await browserExpect
-        .poll(
-          () =>
-            frame.locator(".status.visible").evaluateAll((nodes) =>
-              nodes.map((node) => ({
-                block: node.id,
-                state: node.firstElementChild?.className,
-                message: node.textContent.trim(),
-              })),
-            ),
-          {
-            message: `${report} settles before measuring layout`,
+      const { page } = await loadDespiteNetworkChanges(
+        () => context.newPage(),
+        async (opened) => {
+          const frame = opened
+            .frameLocator('iframe[title="Report host"]')
+            .frameLocator("iframe");
+          await stack.freshAllowance();
+          await opened.goto(`/reports/fixtures/ecommerce/${report}.html`);
+          await browserExpect(frame.locator("canvas").first()).toBeVisible({
             timeout: 60_000,
-          },
-        )
-        .toEqual([]);
+          });
+          await browserExpect
+            .poll(
+              () =>
+                frame.locator(".status.visible").evaluateAll((nodes) =>
+                  nodes.map((node) => ({
+                    block: node.id,
+                    state: node.firstElementChild?.className,
+                    message: node.textContent.trim(),
+                  })),
+                ),
+              {
+                message: `${report} settles before measuring layout`,
+                timeout: 60_000,
+              },
+            )
+            .toEqual([]);
+        },
+      );
       const inner = page
         .frames()
         .find((candidate) => candidate.url() === "about:srcdoc");
