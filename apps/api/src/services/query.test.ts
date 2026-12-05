@@ -73,7 +73,8 @@ const catalogIds: string[] = [];
 beforeAll(async () => {
   sharedAnfra = await warmAnfraFixture();
   // The real catalog includes hidden definitions that anfra show omits, and
-  // the relationships warning decisions walk, as the catalog job writes them.
+  // the relationships warning decisions walk and the dataset nodes that name
+  // the joins they cannot, as the catalog job writes them.
   const source = execFileSync(
     "uv",
     [
@@ -88,7 +89,7 @@ graph = read_semantic(Path("templates/ecommerce"))
 rows = [dict(id=n.id, kind=n.kind, name=n.name, dataset=n.dataset,
              datasets=n.datasets if n.kind == "dimension" else [n.dataset],
              attrs=n.attrs)
-        for n in graph.nodes.values() if n.kind in ("dimension", "relationship")]
+        for n in graph.nodes.values() if n.kind in ("dataset", "dimension", "relationship")]
 print(json.dumps(rows))
 `,
     ],
@@ -98,7 +99,7 @@ print(json.dumps(rows))
     .array(
       z.object({
         id: z.string(),
-        kind: z.enum(["dimension", "relationship"]),
+        kind: z.enum(["dataset", "dimension", "relationship"]),
         name: z.string(),
         dataset: z.string().nullable(),
         datasets: z.array(z.string()),
@@ -1479,34 +1480,84 @@ it.each([
   300_000,
 );
 
+const DATASET_NODE =
+  "insert into catalog_node (id, kind, layer, name, dataset, datasets, attrs) values ('dataset:ecommerce_profit', 'dataset', 'semantic', 'ecommerce_profit', 'ecommerce_profit', array['ecommerce_profit'], $1) on conflict (id) do update set attrs = excluded.attrs";
+const RETURNS_FILTER = {
+  dataset: "ecommerce_profit",
+  aql: `explore { measures { total_gross_profit_excl_vat } filters { ${REASON} == 'size_too_small' } }`,
+};
+
 it("leaves a filter unchecked where it meets a join the catalog leaves out", async () => {
   // The catalog job names a many_to_many join's models on the dataset node
   // and writes no relationship for it, so the walk cannot say it stops there.
+  // A catalog without the marker, as an older runner wrote it, is unread.
+  const fixture = queryFixture();
+  const {
+    rows: [seeded],
+  } = await migrator.query<{ attrs: Record<string, unknown> }>(
+    "delete from catalog_node where id = 'dataset:ecommerce_profit' returning attrs",
+  );
+  if (!seeded) throw new Error("The seeded catalog has no ecommerce_profit");
+  expect(seeded.attrs.uncatalogued_joins).toEqual([]);
+  const { uncatalogued_joins: _, ...older } = seeded.attrs;
+  const codes = async () =>
+    (
+      await completedQuery(service(fixture.engine), RETURNS_FILTER)
+    ).warnings.map((w) => w.code);
+  try {
+    expect(await codes()).toEqual(["warnings_not_checked"]);
+    for (const [marker, code] of [
+      [undefined, "warnings_not_checked"],
+      [null, "warnings_not_checked"],
+      [[], "filter_not_applied"],
+      [[["fct_orders_base__returns", "rates"]], "warnings_not_checked"],
+    ] as const) {
+      await migrator.query(DATASET_NODE, [
+        JSON.stringify(
+          marker === undefined
+            ? older
+            : { ...older, uncatalogued_joins: marker },
+        ),
+      ]);
+      expect(await codes()).toEqual([code]);
+    }
+  } finally {
+    await migrator.query(DATASET_NODE, [JSON.stringify(seeded.attrs)]);
+    fixture.close();
+  }
+}, 300_000);
+
+it("reads relationships again once a later catalog sync passes", async () => {
+  // A read taken before the post-deploy catalog job holds only for its sync.
   const fixture = queryFixture();
   const queries = service(fixture.engine);
-  const request = {
-    dataset: "ecommerce_profit",
-    aql: `explore { measures { total_gross_profit_excl_vat } filters { ${REASON} == 'size_too_small' } }`,
-  };
-  try {
-    const before = await completedQuery(queries, request);
-    expect(before.warnings.map((w) => w.code)).toEqual(["filter_not_applied"]);
-    await migrator.query(
-      "insert into catalog_node (id, kind, layer, name, dataset, datasets, attrs) values ('dataset:ecommerce_profit', 'dataset', 'semantic', 'ecommerce_profit', 'ecommerce_profit', array['ecommerce_profit'], $1)",
-      [
-        JSON.stringify({
-          semantic_source_digest: "a".repeat(64),
-          row_scoped: false,
-          tags: [],
-          uncatalogued_joins: [["fct_orders_base__returns", "rates"]],
-        }),
-      ],
+  const syncs: string[] = [];
+  const passed = async () => {
+    const { rows } = await migrator.query<{ id: string }>(
+      "insert into catalog_sync (git_sha, status, finished_at) values ('3b5aa24', 'passed', now()) returning id",
     );
-    const after = await completedQuery(service(fixture.engine), request);
-    expect(after.warnings.map((w) => w.code)).toEqual(["warnings_not_checked"]);
+    syncs.push(...rows.map((r) => r.id));
+  };
+  const marker = (pairs: string[][]) =>
+    migrator.query(
+      "update catalog_node set attrs = attrs || jsonb_build_object('uncatalogued_joins', $1::jsonb) where id = 'dataset:ecommerce_profit'",
+      [JSON.stringify(pairs)],
+    );
+  const codes = async () =>
+    (await completedQuery(queries, RETURNS_FILTER)).warnings.map((w) => w.code);
+  try {
+    await passed();
+    expect(await codes()).toEqual(["filter_not_applied"]);
+    await marker([["fct_orders_base__returns", "rates"]]);
+    // Within one sync the cached read stands.
+    expect(await codes()).toEqual(["filter_not_applied"]);
+    await passed();
+    expect(await codes()).toEqual(["warnings_not_checked"]);
   } finally {
+    await marker([]);
     await migrator.query(
-      "delete from catalog_node where id = 'dataset:ecommerce_profit'",
+      "delete from catalog_sync where id = any($1::uuid[])",
+      [syncs],
     );
     fixture.close();
   }

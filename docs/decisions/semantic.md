@@ -571,7 +571,12 @@ other models' fields, a pipe it cannot parse or a circular reference), a
 field whose reach meets a `many_to_many` join, which the catalog does not walk
 and names on the dataset node as `uncatalogued_joins`, and a
 field that is no dimension of the dataset settle as
-`warnings_not_checked`. No template metric does.
+`warnings_not_checked`. No template metric does. The catalog job always writes
+`uncatalogued_joins`, `[]` for none, so a catalog without it, written by an
+older runner, is read as unread: every warning stays `warnings_not_checked`
+until the catalog job rewrites it, and the read is not cached. A cached read
+holds only for the passed `catalog_sync` it was taken under; each later check
+reads that one row and reads the relationships again when a newer sync passed.
 
 Stops being right when anfra applies filters in a way show does not describe;
 the construct test then fails on a new pin. Compiling every pair instead was

@@ -346,7 +346,9 @@ def read_semantic(
 
 def _uncatalogued_joins(block: AmlBlock) -> dict[str, object]:
     """The model pairs of the dataset's joins that are no catalog relationship,
-    so a reader walking the relationships knows where its walk is incomplete."""
+    so a reader walking the relationships knows where its walk is incomplete.
+    Always written, [] for none: the API reads a missing marker as a catalog
+    an older runner wrote, whose walk it cannot trust."""
     pairs = sorted(
         {
             tuple(sorted((left, right)))
@@ -354,7 +356,7 @@ def _uncatalogued_joins(block: AmlBlock) -> dict[str, object]:
             if operator == "many_to_many"
         }
     )
-    return {"uncatalogued_joins": [list(pair) for pair in pairs]} if pairs else {}
+    return {"uncatalogued_joins": [list(pair) for pair in pairs]}
 
 
 def match_columns(match: str | None, models: tuple[str, ...]) -> list[tuple[str, str]]:

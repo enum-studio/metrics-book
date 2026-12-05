@@ -1132,41 +1132,60 @@ export function createQueryService(deps: QueryDeps): QueryService {
   const governedNames = new Map<string, ReadonlySet<string>>();
   const definitions = new Map<string, ShowDataset>();
   // The catalog job writes these after each publish. An api that starts first
-  // sees none, so an empty read stays out of the cache and the next query retries.
+  // sees none, and a catalog an older runner wrote names no uncatalogued joins,
+  // so such a read stays out of the cache and the next query retries. A cached
+  // read holds for its catalog sync: a later passed sync reads again.
   type RelationshipEntry = {
     done: Promise<void>;
     value?: RelationshipAnswer[];
     fields?: Map<string, boolean | null>;
     /** Model pairs of joins the catalog has no relationship for. */
     uncatalogued?: string[][];
+    /** The passed catalog sync the read was taken under, null for none. */
+    sync?: string | null;
     finished?: boolean;
   };
   const relationshipReads = new Map<string, RelationshipEntry>();
+  const LATEST_SYNC =
+    "select id from catalog_sync where status = 'passed' order by finished_at desc nulls last, started_at desc limit 1";
   function datasetRelationships(dataset: string) {
     const cached = relationshipReads.get(dataset);
-    if (cached) return cached;
+    if (cached && !cached.finished) return cached;
     const entry: RelationshipEntry = { done: Promise.resolve() };
     relationshipReads.set(dataset, entry);
     entry.done = (async () => {
       try {
+        if (cached) {
+          const { rows } = await pool.query<{ id: string }>(LATEST_SYNC);
+          if ((rows[0]?.id ?? null) === cached.sync) {
+            Object.assign(entry, {
+              value: cached.value,
+              fields: cached.fields,
+              uncatalogued: cached.uncatalogued,
+              sync: cached.sync,
+            });
+            return;
+          }
+        }
+        // One statement, so the sync it names is never older than its rows.
         const { rows } = await pool.query<{
           kind: string;
           id: string;
           attrs: unknown;
           declared: unknown;
+          sync: string | null;
         }>(
-          "select kind, id, case when kind = 'relationship' then attrs end as attrs, case when kind = 'dataset' then attrs->'uncatalogued_joins' else attrs->'defined_in_dataset' end as declared from catalog_node where (kind = 'relationship' and dataset = $1) or (kind = 'dimension' and $1 = any(datasets)) or (kind = 'dataset' and id = 'dataset:' || $1)",
+          `select kind, id, case when kind = 'relationship' then attrs end as attrs, case when kind = 'dataset' then attrs->'uncatalogued_joins' else attrs->'defined_in_dataset' end as declared, (${LATEST_SYNC}) as sync from catalog_node where (kind = 'relationship' and dataset = $1) or (kind = 'dimension' and $1 = any(datasets)) or (kind = 'dataset' and id = 'dataset:' || $1)`,
           [dataset],
         );
-        entry.uncatalogued = rows
-          .filter((r) => r.kind === "dataset")
-          .flatMap(
-            (r) =>
-              z
-                .array(z.tuple([z.string(), z.string()]))
-                .nullable()
-                .parse(r.declared ?? null) ?? [],
-          );
+        entry.sync = rows[0]?.sync ?? null;
+        // Null where the dataset node or its marker is missing: unread.
+        const marker = rows.find((r) => r.kind === "dataset")?.declared ?? null;
+        entry.uncatalogued =
+          z
+            .array(z.tuple([z.string(), z.string()]))
+            .nullable()
+            .parse(marker) ?? undefined;
         entry.fields = new Map(
           rows
             .filter((r) => r.kind === "dimension")
@@ -1178,7 +1197,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
         entry.value = rows
           .filter((r) => r.kind === "relationship")
           .map(({ attrs }) => relationshipAnswer.parse(attrs));
-        if (!rows.some((r) => r.kind !== "dataset")) {
+        if (!entry.uncatalogued || !rows.some((r) => r.kind !== "dataset")) {
           entry.value = undefined;
           relationshipReads.delete(dataset);
         }

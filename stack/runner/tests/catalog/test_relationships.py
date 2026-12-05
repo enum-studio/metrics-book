@@ -173,7 +173,7 @@ def test_a_dataset_whose_joins_are_all_catalogued_names_none(
 ) -> None:
     standalone(tmp_path, "relationship(order_shipment, true)")
     graph = downstream_datasets(read_semantic(tmp_path))
-    assert "uncatalogued_joins" not in graph.nodes["dataset:sales"].attrs
+    assert graph.nodes["dataset:sales"].attrs["uncatalogued_joins"] == []
 
 
 @pytest.mark.parametrize(
