@@ -177,6 +177,15 @@ def _remove_stale_snapshots(parent: Path) -> None:
                     shutil.rmtree(entry.path)
 
 
+def _in_a_bind(relative: Path) -> bool:
+    # A project sits at the checkout root or below it (examples/ecommerce in
+    # the core), and cerbos_compile refuses a bind entry with a second link.
+    return any(
+        relative.parts[len(relative.parts) - len(bind.parts) :] == bind.parts
+        for bind in BINDS
+    )
+
+
 @contextmanager
 def config_snapshot(root: Path) -> Iterator[Path]:
     """A still copy of the files `trivy config .` reads in the checkout.
@@ -236,7 +245,7 @@ def config_snapshot(root: Path) -> Iterator[Path]:
                     if not stat.S_ISREG(source.lstat().st_mode):
                         continue
                     target.parent.mkdir(parents=True, exist_ok=True)
-                    if relative in BINDS:
+                    if _in_a_bind(relative):
                         shutil.copyfile(source, target, follow_symlinks=False)
                         continue
                     os.link(source, target, follow_symlinks=False)
