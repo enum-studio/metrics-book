@@ -120,6 +120,10 @@ describe("leaves undecided", () => {
       "a pipe with text after its call",
       "orders.amount | where(orders.channel == 'web') returns.cost",
     ],
+    [
+      "a pipe whose name is not followed by (",
+      "orders.amount | foo returns.cost()",
+    ],
     ["of_all of an expression", "orders.amount | of_all(orders.channel + 1)"],
     ["of_all of a bare model", "orders.amount | of_all(orders)"],
     ["exclude_grains of a bare model", "exclude_grains(orders.amount, orders)"],
