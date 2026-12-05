@@ -727,3 +727,11 @@ No longer measured: a double's last binary digits. A double summed in another
 row order moves there: storing fact marts in date order moved
 `expected_return_rate` by a relative 6.6e-15. A change below 1e-12 of a double
 passes; a changed row, key or decimal still fails.
+
+The sample loads an order's discount codes and a refund's lines as JSON since
+5 December 2026, and the template unnests them in dbt. The baseline's models
+read them as dlt's child tables, so the test gives the baseline build views of
+those tables over the same load. No longer measured: `refund_line_id`, which
+the baseline made from dlt's row key and the branch makes from the refund and
+the line's position. Every other column of `fct_orders_base__refund_lines`
+still compares exactly.

@@ -238,7 +238,7 @@ def test_raw_columns_match_filler_reads_and_models_build_in_layer_schemas(
         / "transform/models/templates/ecommerce/sources/sample_ecommerce/sources.yml"
     )
     tables = yaml.safe_load(source.read_text())["sources"][0]["tables"]
-    assert len(reads) == len(tables) == 18
+    assert len(reads) == len(tables) == 16
     for table in tables:
         columns = {column["name"]: column for column in table["columns"]}
         assert columns.keys() == reads[table["name"]]

@@ -23,38 +23,48 @@
         {{ json_value_text("shipping_address", "country_code") }}
         {{ json_value_text("element") }}
 #}
-
 {% macro unnest_json_array(relation, column, columns_to_keep) -%}
     {{ return(adapter.dispatch("unnest_json_array")(relation, column, columns_to_keep)) }}
 {%- endmacro %}
 
 {% macro _json_kept_columns(relation, columns_to_keep) -%}
-    {%- for name in columns_to_keep %}{{ relation }}.{{ name }}, {% endfor -%}
+    {%- for name in columns_to_keep %} {{ relation }}.{{ name }}, {% endfor -%}
 {%- endmacro %}
 
 {% macro duckdb__unnest_json_array(relation, column, columns_to_keep) -%}
-    select {{ _json_kept_columns(relation, columns_to_keep) }}elements.element, elements.element_position
+    select
+        {{ _json_kept_columns(relation, columns_to_keep) }}elements.element,
+        elements.element_position
     from {{ relation }}
-    cross join
-        unnest(json_extract({{ relation }}.{{ column }}, '$[*]')) with ordinality as elements(element, element_position)
+    cross join unnest(json_extract({{ relation }}.{{ column }}, '$[*]'))
+    with ordinality as elements(element, element_position)
 {%- endmacro %}
 
 {% macro postgres__unnest_json_array(relation, column, columns_to_keep) -%}
-    select {{ _json_kept_columns(relation, columns_to_keep) }}elements.element, elements.element_position
+    select
+        {{ _json_kept_columns(relation, columns_to_keep) }}elements.element,
+        elements.element_position
     from {{ relation }}
-    cross join lateral
-        jsonb_array_elements(cast({{ relation }}.{{ column }} as jsonb)) with ordinality as elements(element, element_position)
+    cross join lateral jsonb_array_elements(cast({{ relation }}.{{ column }} as jsonb))
+    with ordinality as elements(element, element_position)
 {%- endmacro %}
 
 {% macro bigquery__unnest_json_array(relation, column, columns_to_keep) -%}
-    select {{ _json_kept_columns(relation, columns_to_keep) }}element, element_offset + 1 as element_position
+    select
+        {{ _json_kept_columns(relation, columns_to_keep) }}element,
+        element_offset + 1 as element_position
     from {{ relation }}
-    cross join unnest(json_query_array({{ relation }}.{{ column }}, '$')) as element with offset as element_offset
+    cross join unnest(json_query_array({{ relation }}.{{ column }}, '$')) as element
+    with
+    offset as element_offset
 {%- endmacro %}
 
 {% macro snowflake__unnest_json_array(relation, column, columns_to_keep) -%}
-    select {{ _json_kept_columns(relation, columns_to_keep) }}elements.value as element, elements.index + 1 as element_position
-    from {{ relation }},
+    select
+        {{ _json_kept_columns(relation, columns_to_keep) }}elements.value as element,
+        elements.index + 1 as element_position
+    from
+        {{ relation }},
         lateral flatten(input => {{ relation }}.{{ column }}) as elements
 {%- endmacro %}
 

@@ -2,9 +2,7 @@ with
     source as (select * from {{ source("sample_ecommerce", "refunds") }}),
 
     -- The refund holds its lines as a JSON list: one row per line.
-    refund_lines as (
-        {{ unnest_json_array("source", "refund_lines", ["refund_id"]) }}
-    ),
+    refund_lines as ({{ unnest_json_array("source", "refund_lines", ["refund_id"]) }}),
 
     renamed as (
         select
