@@ -568,9 +568,10 @@ using something the rule does not model (`of_all_except`, `keep_grains`,
 `dimensionalize`, a period or running-total function, `of_all` or
 `exclude_grains` of a whole model, which on anfra 0.24.0 also drops filters on
 other models' fields, a pipe it cannot parse or a circular reference), a
-field whose reach meets a `many_to_many` join, which the catalog does not walk
-and names on the dataset node as `uncatalogued_joins`, and a
-field that is no dimension of the dataset settle as
+field whose reach meets a `many_to_many` join or an inline `<` join (anfra
+accepts `a.x < b.y`, which does not filter as its mirrored `>`), which the
+catalog does not walk and names on the dataset node as `uncatalogued_joins`,
+and a field that is no dimension of the dataset settle as
 `warnings_not_checked`. No template metric does. The catalog job always writes
 `uncatalogued_joins`, `[]` for none, so a catalog without it, written by an
 older runner, is read as unread: every warning stays `warnings_not_checked`

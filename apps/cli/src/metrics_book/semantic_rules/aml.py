@@ -649,7 +649,9 @@ def relationships(
         active = call[5]
         if (
             source.kind != "word"
-            or operator.kind not in (">", "-")
+            # anfra also accepts <, which is no mirrored >: readers that model
+            # only > and - leave it out (equality_joins, the catalog).
+            or operator.kind not in (">", "-", "<")
             or target.kind != "word"
             or active.kind != "word"
             or "." not in source.text

@@ -67,7 +67,9 @@ def validate_row_policy_sources(blocks: tuple[AmlBlock, ...]) -> None:
                 and target_table.table_name
             ):
                 physical_parents[target_table.table_name].add(source_table.table_name)
-                if relation == "-":
+                # anfra accepts < too; which side it reads as the many is not
+                # modelled, so a < join scopes both ways, as one-to-one does.
+                if relation in ("-", "<"):
                     physical_parents[source_table.table_name].add(
                         target_table.table_name
                     )
