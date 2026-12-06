@@ -317,6 +317,7 @@ commits first. The command refuses rather than resolving mutable release tags.
 For the semantic layer:
 
 - Use the [AML reference](https://amql.org/docs/reference/aml) and [AQL reference](https://amql.org/docs/reference/aql) for syntax.
+- Read `mb help aql` before writing AQL: what to look up first, working queries, warnings and refusals.
 
 - anfra 0.18.0 runs queries in UTC. Check day boundaries on both warehouses
   before changing its pin; name every closed-period change in `expected_changes`.
