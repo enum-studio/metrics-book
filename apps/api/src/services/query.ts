@@ -1123,7 +1123,7 @@ const AGGREGATES = new Set([
  * The models whose rows `metric` aggregates twice, from the definitions
  * anfra showed: a `select`, or a `where` that compares with an aggregate, as
  * `where(day == max(day))`. Undefined when such a definition names fields of
- * more than one model, or none.
+ * more than one model, or none, or changes its filter context.
  */
 export function nestedModels(definition: ShowDataset, metric: string) {
   const definitions = new Map([
@@ -1164,6 +1164,16 @@ export function nestedModels(definition: ShowDataset, metric: string) {
       }
     }
     if (!twice) continue;
+    // A context function can change what the inner aggregate is grouped by.
+    if (
+      tokens.some(
+        (token) =>
+          EXCLUDES.has(token) ||
+          UNMODELLED_CONTEXT.has(token) ||
+          token === "with_relationships",
+      )
+    )
+      return undefined;
     const owners = new Set(
       tokens
         .map((token) => token.slice(0, token.indexOf(".")))
