@@ -925,8 +925,35 @@ export function metricLeaves(
     ),
   ]);
   const models = new Set(definition.models?.map((model) => model.name));
-  const leaves: ReachLeaf[] = [];
+  // Leaves are kept once per model and context, and a definition is walked
+  // once per context: a metric built from the same ratio twice, many levels
+  // deep, would otherwise walk it twice at every level (2^depth).
+  const leaves = new Map<string, ReachLeaf>();
+  const walked = new Map<string, Map<string, ReachLeaf>>();
+  const keys = new WeakMap<ReachContext, string>();
+  const relationshipKeys = new WeakMap<RelationshipAnswer, string>();
+  const contextKey = (context: ReachContext) => {
+    let key = keys.get(context);
+    if (key === undefined) {
+      key = JSON.stringify([
+        [...context.excluded].sort(),
+        context.relationships.map((relationship) => {
+          let each = relationshipKeys.get(relationship);
+          if (each === undefined) {
+            const { from, to, active, direction } = relationship;
+            each = `${from.model}.${from.field}|${to.model}.${to.field}|${String(active)}|${String(direction)}`;
+            relationshipKeys.set(relationship, each);
+          }
+          return each;
+        }),
+      ]);
+      keys.set(context, key);
+    }
+    return key;
+  };
   const visiting = new Set<string>();
+  /** Leaves found so far, which a walk under way records for its word. */
+  let recording: Map<string, ReachLeaf> | undefined;
   let unknown = false as boolean;
   const tokensOf = (text: string) =>
     scanWarningText(text).source.match(
@@ -1011,17 +1038,36 @@ export function metricLeaves(
     const text = definitions.get(word);
     if (text === undefined) {
       const model = word.slice(0, word.indexOf("."));
-      if (word.includes(".") && models.has(model))
-        leaves.push({ model, ...context });
+      if (word.includes(".") && models.has(model)) {
+        const key = `${model}\0${contextKey(context)}`;
+        const leaf = leaves.get(key) ?? { model, ...context };
+        leaves.set(key, leaf);
+        recording?.set(key, leaf);
+      }
       return;
     }
     if (visiting.has(word)) {
       unknown = true;
       return;
     }
+    const key = `${word}\0${contextKey(context)}`;
+    const known = walked.get(key);
+    if (known) {
+      for (const [at, leaf] of known) {
+        leaves.set(at, leaf);
+        recording?.set(at, leaf);
+      }
+      return;
+    }
     visiting.add(word);
+    const outer = recording;
+    const found = new Map<string, ReachLeaf>();
+    recording = found;
     const tokens = tokensOf(text);
     segment(tokens, 0, tokens.length, context);
+    recording = outer;
+    if (outer) for (const [at, leaf] of found) outer.set(at, leaf);
+    walked.set(key, found);
     visiting.delete(word);
   };
   /** The call at `at` walked under `context`; returns the index after it. */
@@ -1080,7 +1126,7 @@ export function metricLeaves(
     }
   };
   reference(metric, { excluded: new Set(), relationships });
-  return unknown ? undefined : leaves;
+  return unknown ? undefined : [...leaves.values()];
 }
 
 /**

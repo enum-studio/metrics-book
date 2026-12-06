@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ShowDataset, ShowField } from "../semantic/types.js";
 import type { RelationshipAnswer } from "./catalog-shapes.js";
+import { expectLinearCost } from "../../test/linear-cost.js";
 import { filterReaches, metricLeaves } from "./query.js";
 
 // filterReaches answers undefined, which settles as warnings_not_checked,
@@ -162,5 +163,39 @@ describe("leaves undecided", () => {
     expect(decide("orders.amount", "dates.month", [["returns", "rates"]])).toBe(
       true,
     );
+  });
+});
+
+describe("a ratio of ratios", () => {
+  // Each level uses the one below twice, once under another context: read
+  // without remembering, the walk doubles at every level.
+  const ratios = (depth: number) => {
+    const metrics: Record<string, string> = {
+      r0: "orders.amount / returns.cost",
+    };
+    for (let level = 1; level <= depth; level++)
+      metrics[`r${String(level)}`] =
+        `(r${String(level - 1)}) / (r${String(level - 1)} | of_all(orders.channel))`;
+    return shown(metrics);
+  };
+
+  it("reads each definition once per context, so cost grows with depth", () => {
+    const leavesAt = (depth: number) =>
+      metricLeaves(ratios(depth), `r${String(depth)}`, relationships);
+    expect(leavesAt(20)?.length).toBe(4);
+    expectLinearCost(
+      () => leavesAt(6),
+      () => leavesAt(12),
+      2,
+    );
+  });
+
+  it("decides as the unmemoized walk does", () => {
+    const decideAt = (filter: string) =>
+      filterReaches(ratios(3), relationships, dimensions, "r3", filter);
+    // The plain context reaches orders.channel; of_all drops it for the other.
+    expect(decideAt("orders.channel")).toBe(true);
+    expect(decideAt("dates.month")).toBe(true);
+    expect(decideAt("rates.rate")).toBe(false);
   });
 });
