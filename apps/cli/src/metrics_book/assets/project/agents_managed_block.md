@@ -445,9 +445,8 @@ description, `applies_when`, examples, `mask` and `aggregates`.
   without a plain quoted pattern free of backslashes, and functions other
   than the aggregates, date grains, metric modifiers, `case` and `coalesce`
   are refused with `row_scoped_expression`. A passthrough never takes a
-  piped receiver. Put a computation in a definition. A page's own AQL, built
-  from its definition in git, skips this scan; a report's AQL and anything
-  you write or add as input are held to it.
+  piped receiver. Put a computation in a definition; a page's or report's
+  own AQL in git may compute.
 - The catalog sync marks a semantic field whose references it cannot resolve,
   so it takes every tag of its model's mart (`policy_tags_fallback`), and
   columns carrying a tag whose mask does not fit their type
