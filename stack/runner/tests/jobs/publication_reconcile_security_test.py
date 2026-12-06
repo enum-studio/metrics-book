@@ -33,11 +33,16 @@ def cloud_runs(
     project: Project,
     serving: PublishingWarehouse,
     context: JobContext,
+    database: Database,
     monkeypatch: pytest.MonkeyPatch,
 ) -> Runs:
     monkeypatch.setattr(
         "metrics_book_runner.context.load_warehouse", lambda config: serving
     )
+    # The project declares no policy tag. A tag node another test on this
+    # worker left behind would make every rollback here refuse as unrecorded.
+    with psycopg.connect(database.url("migrator"), autocommit=True) as owner:
+        owner.execute("delete from catalog_node where kind = 'policy_tag'")
     return Runs(context.connection, project, serving)
 
 
