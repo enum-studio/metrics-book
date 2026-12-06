@@ -2,8 +2,48 @@
 
 import re
 from collections import defaultdict
+from collections.abc import Iterable
+from pathlib import Path
 
-from metrics_book.semantic_rules.aml import AmlBlock, AmlReadError
+from metrics_book.semantic_rules.aml import (
+    AmlBlock,
+    AmlFormUnsupportedError,
+    AmlReadError,
+)
+from metrics_book.templates.generated import GENERATED
+
+
+class RowGuardModelUnreadError(AmlFormUnsupportedError):
+    """A join end or a dataset model that names no Model the reader read. The
+    guard cannot say which tables such a name reaches, so it refuses instead of
+    skipping it: a skipped name could expose a row-ruled table with no rule."""
+
+    code = "row_guard_model_unread"
+    rule = (
+        "A row permission reaches every table a join ties to it, so every join end "
+        "and dataset model must name a Model the reader read, spelled as its Model "
+        "block spells it; the guard cannot check a model it did not read"
+    )
+
+    def __init__(
+        self, path: Path, line: int, field: str, name: str, models: Iterable[str]
+    ) -> None:
+        close = next(
+            (m for m in sorted(models) if m.casefold() == name.casefold()), None
+        )
+        self.suggestion = (
+            f"Write {close} exactly as its Model block spells it"
+            if close
+            else f"Declare Model {name} in a .aml file outside the folders the reader "
+            f"skips ({', '.join(sorted(GENERATED))}), or remove it from the "
+            f"{'dataset' if field == 'models' else 'joins'}"
+        )
+        AmlReadError.__init__(
+            self,
+            f"{path}:{line}: {self.code}: {field}: {name}: {self.rule}; "
+            f"{self.suggestion}",
+        )
+        self.path, self.line, self.field, self.form = path, line, field, name
 
 
 def physical_field(
@@ -41,6 +81,21 @@ def validate_row_policy_sources(blocks: tuple[AmlBlock, ...]) -> None:
     if not any(dataset.row_rules for dataset in datasets):
         return
     models = {block.name: block for block in blocks if block.kind == "model"}
+    # Fail closed: a name the reader did not read could be a Model in a folder it
+    # skips, or one anfra matches in another case, and the guard cannot say what
+    # it reaches. Each dataset's join ends and models must be models it read.
+    for dataset in datasets:
+        for source, _, target, _, _, _, _ in dataset.relationships:
+            for name in (source, target):
+                if name not in models:
+                    raise RowGuardModelUnreadError(
+                        dataset.path, dataset.start_line, "relationships", name, models
+                    )
+        for name in dataset.models:
+            if name not in models:
+                raise RowGuardModelUnreadError(
+                    dataset.path, dataset.start_line, "models", name, models
+                )
     # Alias names and inactive joins cannot create a second unprotected view
     # of a conformed dimension or its facts.
     shared_sources: dict[tuple[str, str], set[str]] = defaultdict(set)
@@ -57,7 +112,7 @@ def validate_row_policy_sources(blocks: tuple[AmlBlock, ...]) -> None:
                 shared_sources[dimension].add(source_model.table_name)
     physical_parents: dict[str, set[str]] = defaultdict(set)
     for dataset in datasets:
-        for source, _, target, _, _, _, relation in dataset.relationships:
+        for source, _, target, _, _, direction, relation in dataset.relationships:
             source_table = models.get(source)
             target_table = models.get(target)
             if (
@@ -70,7 +125,10 @@ def validate_row_policy_sources(blocks: tuple[AmlBlock, ...]) -> None:
                 # Only > names a many side. anfra 0.24.0 reads every other inline
                 # operator (-, <, =, ==, >=, <=, !=) as one_to_one, and a
                 # many_to_many join fans out both ways, so each scopes both ways.
-                if relation != ">":
+                # A > scopes both ways too unless it is one_way: its compiled SQL
+                # restricts the one side by a filter on the many side only with
+                # two_way, and drops that filter with one_way.
+                if relation != ">" or direction == "two_way":
                     physical_parents[source_table.table_name].add(
                         target_table.table_name
                     )

@@ -9366,6 +9366,17 @@ catalog accepted it.
   a many-to-many block, and refuses unreadable shapes instead of skipping them.
 - **What breaks it.** An anfra pin that accepts a new relationship form: the
   reader refuses it until a reviewed change reads it.
+- **Three gaps closed after.** The guard once skipped a join end or dataset
+  model it could not resolve, so a Model in a folder the reader skips
+  (`target`, `logs`, `.claude`) or named in another case (`COUNTRIES.country`)
+  let a second dataset expose a row-ruled table. It now refuses both as
+  `row_guard_model_unread`. Production anfra never loads a skipped folder (the
+  image's `.dockerignore` excludes them), so this was not exploitable there; the
+  guard no longer relies on that. A `>` join with `direction: 'two_way'` scoped
+  one way only, but anfra's compiled SQL restricts the one side by a filter on
+  the many side with `two_way`; the guard now scopes both ways unless the join
+  is `'one_way'`. The operators `+`, `*`, `/`, `&&`, `||` and `|`, which anfra
+  accepts and the reader refuses, are a fixed list the next pin bump re-probes.
 
 ## Quality score
 

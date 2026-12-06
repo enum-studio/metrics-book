@@ -92,11 +92,26 @@ the cross-dataset row guard and the catalog blind to it. It reads what anfra
 image: the operators `>`, `-`, `<`, `=`, `==`, `>=`, `<=` and `!=`, spaces
 around a field's dot (`orders . country`), and `active` and `direction` as
 positional or named arguments in any order, one trailing comma allowed. anfra
-shows `>` as many_to_one and every other operator as one_to_one. Anything else,
-including operators anfra also takes such as `+`, is refused with the suggestion
-`relationship(a.x > b.y, true)`. This stops being right when the anfra pin
-changes what a relationship call may say; probe the new pin and widen the
-reader by a reviewed change.
+shows `>` as many_to_one and every other operator as one_to_one. Anything else
+is refused with the suggestion `relationship(a.x > b.y, true)`. That includes the
+six operators anfra 0.24.0 also accepts and the reader does not model: `+`, `*`,
+`/`, `&&`, `||` and `|`. `anfra validate` refuses every other symbol tried (`%`,
+`^`, `&`, `<>`, `->`, `=>`, `~`, `!`, `<=>`, `**`, `>>`, `<<`, `.`, `:`, `?`,
+`=~`, `!~`, `++`, `--`). A bump of the anfra pin re-probes that fixed list
+(`UNREAD_OPERATORS` in `row_policy_sources_security_test.py` holds the six), so
+a new accepted operator shows as a failing probe, not as a join the guard skips.
+This stops being right when the anfra pin changes what a relationship call may
+say; probe the new pin and widen the reader by a reviewed change.
+
+The guard also refuses a join end or a dataset model that names no Model the
+reader read (`row_guard_model_unread`, field `relationships` or `models`, the
+name as the value). A Model in a folder the reader skips (`target`, `logs`,
+`dbt_packages`, `node_modules`, `.claude`, `.agents` and the other names in
+`templates/generated.py`) and a model name in another case (`COUNTRIES.country`
+for `Model countries`, which anfra 0.24.0 validates) both fail it. Production
+anfra loads neither: its image's `.dockerignore` holds the skipped names and
+anfra does not load a `.AML` file. A plain anfra repo does load `target`, `logs`,
+`node_modules` and `.claude`, so the guard does not rely on the image.
 
 A standalone `Relationship <name> { ... }` block is read, in any `.aml` file of
 the project, when a dataset lists it as `relationship(<name>, true)`. It is the
