@@ -23,7 +23,7 @@ from e2e_support import (
     e2e_name,
     run,
 )
-from test_end_to_end import HISTORY_MONTHS, RAW_SUMS, to_the_cent
+from test_end_to_end import HISTORY_MONTHS, raw_sums, to_the_cent
 
 from metrics_book.checks.tools import words
 from metrics_book.dev.images import project_images
@@ -409,7 +409,12 @@ def test_railway_images_run_without_shared_files_or_baked_passwords(
             )
         raw = json.loads(
             execute(
-                "jobs", "python -c", READ_SQL, "WAREHOUSE_DATABASE_URL", RAW_SUMS, "[]"
+                "jobs",
+                "python -c",
+                READ_SQL,
+                "WAREHOUSE_DATABASE_URL",
+                raw_sums("postgres"),
+                "[]",
             )
         )
         expected = to_the_cent({row["month"]: row["total"] for row in raw})

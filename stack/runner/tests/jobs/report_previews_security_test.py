@@ -828,7 +828,7 @@ def test_pdf_export_reads_its_page_through_the_planned_read_under_its_credential
         assert (read, "view", "page:" + page) in {row[:3] for row in rows}
         # The browser read the page through its read and sent no block's query.
         logged = requests(offset, read)
-        assert ("POST", "/api/v1/pages/:path{.+?}/read", 200, read) in logged
+        assert ("POST", "/api/v1/pages/:path{.+}/read", 200, read) in logged
         assert [entry for entry in logged if entry[1] == "/api/v1/query"] == []
         # 3. Each planned query is decided, then answered, under the requester,
         # and linked to the read by link_query.

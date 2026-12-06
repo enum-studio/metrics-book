@@ -66,17 +66,23 @@ def test_go_tools_use_patched_pinned_sources_and_a_readonly_module_graph() -> No
 
 
 @pytest.mark.parametrize("path", ["stack/runner/Dockerfile", "apps/api/Dockerfile"])
-def test_runtime_installs_patched_compression_libraries_from_signed_snapshots(
+def test_runtime_installs_patched_libraries_from_signed_snapshots(
     path: str,
 ) -> None:
     text = (ROOT / path).read_text().rsplit("\nFROM ", 1)[1]
     assert "https://snapshot.debian.org/archive/debian/20261119T000000Z/" in text
     assert (
-        "https://snapshot.debian.org/archive/debian-security/20261127T000000Z/" in text
+        "https://snapshot.debian.org/archive/debian-security/20261204T051318Z/" in text
     )
     assert "Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg" in text
     assert "zlib1g=1:1.3.dfsg+really1.3.1-1+deb13u1" in text
     assert "libzstd1=1.5.7+dfsg-1+deb13u1" in text
+    # CVE-2026-107494 and CVE-2026-124709, fixed HIGH in the base images' OpenSSL.
+    assert "libssl3t64=3.5.10-1~deb13u1" in text
+    assert "openssl-provider-legacy=3.5.10-1~deb13u1" in text
+    if path == "stack/runner/Dockerfile":
+        # The python base also ships the openssl tool.
+        assert "openssl=3.5.10-1~deb13u1" in text
     assert "trusted=yes" not in text and "AllowUnauthenticated" not in text
     # Both suites, debian and debian-security, are signed.
     assert text.count("Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg") == 2

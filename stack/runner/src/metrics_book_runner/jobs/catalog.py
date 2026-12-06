@@ -159,6 +159,10 @@ def hash_inputs(
         # a dollar sign in unquoted relation parts where its dialect allows it.
         "model_test_scope": b"12",
         "freshness_evidence": b"1",
+        # Bumped when every dataset node started naming its uncatalogued_joins,
+        # [] for none, so an unchanged project gets the marker the API's
+        # filter reach needs rewritten.
+        "uncatalogued_joins": b"1",
         "model_sql_publication": encoded(
             [
                 2,

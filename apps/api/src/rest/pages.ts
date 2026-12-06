@@ -176,9 +176,12 @@ export function pageRoutes(
         ),
       ),
   );
+  // The path is greedy: Hono's trie router, which the api runs, takes one
+  // match of the pattern, and a lazy one stops at a segment that only starts
+  // with "read", so guides/reading-a-metric-name found no route.
   if (read !== undefined)
     routes.post(
-      "/pages/:path{.+?}/read",
+      "/pages/:path{.+}/read",
       credential,
       describe("read_page", pagePlanAnswer),
       describeRoute({

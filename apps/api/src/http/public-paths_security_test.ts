@@ -787,7 +787,7 @@ it("walks every REST endpoint and opens only the token download and render excha
     "/api/v1/sync/:name/run",
     "/api/v1/sync/:name/discard",
     "/api/v1/verify/review",
-    "/api/v1/pages/:path{.+?}/read",
+    "/api/v1/pages/:path{.+}/read",
   ])
     expect(paths.has(path)).toBe(true);
   expect(paths.has("/api/v1/me")).toBe(true);

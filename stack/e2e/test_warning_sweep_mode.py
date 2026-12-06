@@ -1,5 +1,11 @@
 """Exercise explicit sweep selection and numeric warning approvals."""
 
+import json
+import shutil
+import subprocess
+from collections.abc import Callable
+from pathlib import Path
+
 import pytest
 from warning_sweep import warning_sweep_mode
 
@@ -25,12 +31,12 @@ def test_only_explicit_modes_select_full_sweep(
 
 
 def test_membership_rejects_every_field_reaches_weakening() -> None:
-    from warning_sweep import require_compile_membership
+    from warning_sweep import require_projection_membership
 
     observed = [["sales", "revenue", "returns.reason", "filter"]]
-    require_compile_membership(observed, observed)
-    with pytest.raises(AssertionError, match="compile projection"):
-        require_compile_membership(observed, [])
+    require_projection_membership(observed, observed)
+    with pytest.raises(AssertionError, match="warning projection"):
+        require_projection_membership(observed, [])
 
 
 def test_warning_identity_pin_rejects_same_count_substitution() -> None:
@@ -118,3 +124,259 @@ def test_full_modes_select_every_numeric_pair(
     assert len(selected) == len(candidates)
     assert selected == set(candidates)
     assert len(warning_sample(candidates, "commit")) < len(candidates)
+
+
+def test_a_refused_scope_is_asked_again_one_metric_at_a_time() -> None:
+    from warning_sweep import ask_alone_after_refusal
+
+    asked: list[list[str]] = []
+
+    def ask(metrics: list[str]) -> dict[str, int] | None:
+        asked.append(metrics)
+        if {"broken", "failing"} & set(metrics):
+            return None
+        return {metric: len(metric) for metric in metrics}
+
+    answers = ask_alone_after_refusal(
+        ["revenue", "broken", "orders", "failing", "units"], ask
+    )
+    assert answers == {
+        "revenue": 7,
+        "broken": None,
+        "orders": 6,
+        "failing": None,
+        "units": 5,
+    }
+    # One refused scope, then each metric alone: every refusal but the first
+    # names one metric, where halving refuses each half that holds one too.
+    assert asked == [
+        ["revenue", "broken", "orders", "failing", "units"],
+        ["revenue"],
+        ["broken"],
+        ["orders"],
+        ["failing"],
+        ["units"],
+    ]
+
+
+def test_an_answered_scope_is_asked_once() -> None:
+    from warning_sweep import ask_alone_after_refusal
+
+    asked: list[list[str]] = []
+
+    def ask(metrics: list[str]) -> dict[str, int]:
+        asked.append(metrics)
+        return {metric: len(metric) for metric in metrics}
+
+    assert ask_alone_after_refusal(["revenue", "units"], ask) == {
+        "revenue": 7,
+        "units": 5,
+    }
+    assert asked == [["revenue", "units"]]
+
+
+def test_a_metric_refused_alone_is_asked_once() -> None:
+    from warning_sweep import ask_alone_after_refusal
+
+    asked: list[list[str]] = []
+
+    def ask(metrics: list[str]) -> None:
+        asked.append(metrics)
+
+    assert ask_alone_after_refusal(["broken"], ask) == {"broken": None}
+    assert asked == [["broken"]]
+
+
+def test_an_empty_scope_is_refused_before_asking() -> None:
+    from warning_sweep import ask_alone_after_refusal
+
+    def ask(metrics: list[str]) -> None:
+        raise AssertionError(f"asked for {metrics}")
+
+    with pytest.raises(ValueError, match="at least one metric"):
+        ask_alone_after_refusal([], ask)
+
+
+def test_known_refusals_are_each_asked_alone_beside_one_scope() -> None:
+    from warning_sweep import ask_around_known_refusals
+
+    asked: list[list[str]] = []
+
+    def ask(metrics: list[str]) -> dict[str, int] | None:
+        asked.append(metrics)
+        if {"broken", "failing"} & set(metrics):
+            return None
+        return {metric: len(metric) for metric in metrics}
+
+    answers = ask_around_known_refusals(
+        ["revenue", "broken", "orders", "failing", "units"],
+        frozenset({"broken", "failing"}),
+        ask,
+    )
+    assert answers == {
+        "revenue": 7,
+        "broken": None,
+        "orders": 6,
+        "failing": None,
+        "units": 5,
+    }
+    # No scope that only repeats a refusal: 1 + k requests, each refusal alone.
+    assert asked == [["revenue", "orders", "units"], ["broken"], ["failing"]]
+
+
+def test_a_known_refusal_that_answers_is_kept() -> None:
+    from warning_sweep import ask_around_known_refusals
+
+    asked: list[list[str]] = []
+
+    def ask(metrics: list[str]) -> dict[str, int] | None:
+        asked.append(metrics)
+        if "failing" in metrics:
+            return None
+        return {metric: len(metric) for metric in metrics}
+
+    # A sibling field refused "broken"; this field answers it, and refuses a
+    # metric no sibling refused, which is then asked alone like any other.
+    answers = ask_around_known_refusals(
+        ["revenue", "broken", "failing"], frozenset({"broken"}), ask
+    )
+    assert answers == {"revenue": 7, "broken": 6, "failing": None}
+    assert asked == [["revenue", "failing"], ["revenue"], ["failing"], ["broken"]]
+
+
+def test_no_known_refusal_asks_as_ask_alone_after_refusal() -> None:
+    from warning_sweep import ask_around_known_refusals
+
+    asked: list[list[str]] = []
+
+    def ask(metrics: list[str]) -> dict[str, int]:
+        asked.append(metrics)
+        return {metric: len(metric) for metric in metrics}
+
+    assert ask_around_known_refusals(["revenue", "units"], frozenset(), ask) == {
+        "revenue": 7,
+        "units": 5,
+    }
+    assert asked == [["revenue", "units"]]
+
+
+STUB_ENGINE = """
+import { writeFileSync } from 'node:fs';
+const shown = [], compiled = [];
+process.on('exit', () =>
+  writeFileSync('calls.json', JSON.stringify({shown, compiled})));
+export const createSemanticEngine = () => ({
+  show: async ({dataset}) => {
+    shown.push(dataset);
+    return {object: {name: dataset}};
+  },
+  compile: async (request) => {
+    compiled.push(request);
+    throw new Error('the projection compiles nothing');
+  },
+});
+"""
+
+# Reaches unless the field is `ignored.*`; cannot decide `unread.*`.
+STUB_QUERY = """
+export function filterReaches(definition, relationships, dimensions, metric, field) {
+  if (field.startsWith('unread.')) return undefined;
+  return !field.startsWith('ignored.');
+}
+export const metricSources = () =>
+  ({models: new Set(), regrouped: false, overrides: false});
+export const fanOutOnPath = () => null;
+"""
+
+
+def projection_api(tmp_path: Path) -> Callable[[str, float], str]:
+    node = shutil.which("node")
+    assert node, "the projection tests run node, as the api container does"
+    for name, source in [
+        ("semantic/engine.js", STUB_ENGINE),
+        ("services/query.js", STUB_QUERY),
+    ]:
+        (tmp_path / "dist" / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / "dist" / name).write_text(source)
+
+    def run(stdin: str, timeout: float) -> str:
+        done = subprocess.run(
+            [node, "--input-type=module", "-"],
+            cwd=tmp_path,
+            input=stdin,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+        )
+        assert done.returncode == 0, done.stderr
+        return done.stdout
+
+    return run
+
+
+def test_projection_reads_each_dataset_once_and_compiles_nothing(
+    tmp_path: Path,
+) -> None:
+    from warning_sweep import run_projection
+
+    observed = [
+        [dataset, metric, field, kind]
+        for dataset in ("sales", "returns")
+        for metric in ("revenue", "orders", "units")
+        for field in ("ignored.reason", "kept.country")
+        for kind in ("filter", "breakdown")
+    ]
+    metadata = {
+        dataset: {"relationships": [], "dimensions": []}
+        for dataset in ("sales", "returns")
+    }
+    result = run_projection(projection_api(tmp_path), observed, metadata)
+    record = json.loads((tmp_path / "calls.json").read_text())
+    assert record == {"shown": ["sales", "returns"], "compiled": []}
+    assert result.decisions == 12
+    # An ignored filter warns as filter and breakdown; a reached one does not.
+    assert result.rows == [row for row in observed if row[2] == "ignored.reason"]
+
+
+def test_projection_leaves_out_a_pair_it_cannot_decide(tmp_path: Path) -> None:
+    from warning_sweep import require_projection_membership, run_projection
+
+    observed = [
+        ["sales", "revenue", "ignored.reason", "filter"],
+        ["sales", "revenue", "unread.reason", "filter"],
+    ]
+    metadata = {"sales": {"relationships": [], "dimensions": []}}
+    result = run_projection(projection_api(tmp_path), observed, metadata)
+    assert result.rows == observed[:1]
+    assert result.decisions == 2
+    # The api warns nothing for it, so an observed warning there fails.
+    with pytest.raises(AssertionError, match=r"unread\.reason"):
+        require_projection_membership(observed, result.rows)
+
+
+def test_projection_every_field_reaches_mutation_is_rejected(
+    tmp_path: Path,
+) -> None:
+    from warning_sweep import require_projection_membership, run_projection
+
+    anchor = ["sales", "revenue", "ignored.reason", "filter"]
+    metadata = {"sales": {"relationships": [], "dimensions": []}}
+    honest = run_projection(projection_api(tmp_path), [anchor], metadata)
+    require_projection_membership([anchor], honest.rows)
+    weakened = run_projection(
+        projection_api(tmp_path), [anchor], metadata, every_field_reaches=True
+    )
+    with pytest.raises(AssertionError, match="warning projection"):
+        require_projection_membership([anchor], weakened.rows)
+
+
+def test_projection_deadline_names_the_timeout() -> None:
+    from warning_sweep import run_projection
+
+    def run(stdin: str, timeout: float) -> str:
+        assert timeout == 1
+        raise subprocess.TimeoutExpired(["node"], timeout)
+
+    with pytest.raises(AssertionError, match="2 warned rows did not finish within 1"):
+        run_projection(run, [["a", "b", "c", "filter"]] * 2, {}, deadline_seconds=1)

@@ -633,8 +633,9 @@ SUITE_SHARDS: dict[Path, tuple[Shard, ...]] = {
             resources=frozenset({API_SERVICES}),
         ),
         # The two halves of the warning decision sweep, carved out of
-        # src/services/: each compiles 5,500 queries, about 960 s on the test
-        # VM, and as the smallest files Vitest started them last.
+        # src/services/. Each decides 5,500 pairs without a compile; with
+        # MB_RECORD_WARNING_DECISIONS=1 each compiles them all again, for
+        # re-recording after a new anfra pin.
         Shard(
             "warnings",
             tuple(

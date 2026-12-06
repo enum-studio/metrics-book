@@ -2561,7 +2561,8 @@ Crossing: semantic queries, on behalf of a principal Cerbos allowed.
   deadline; expiry before admission sends no request and answers 503
   `unavailable` with a retry suggestion. Other operations are not queued.
   A query or compile can be resent once after 500 `internal_server_error` or
-  503 `sidecar_unavailable` (other codes are not resent), with the
+  503 `sidecar_unavailable` (other codes, and a 500 whose visible message is
+  anfra's "Relationship not found", are not resent), with the
   byte-identical admitted body inside the same deadline and, for a query, the
   same query slot. A streamed query can also be resent for either code in a
   failed end event before any rows are collected or rows or columns reach the
@@ -2573,7 +2574,10 @@ Crossing: semantic queries, on behalf of a principal Cerbos allowed.
   three. A SHA256 body memory suppresses retries for ten minutes after a
   second retriable failure, capped at 1024 entries with oldest eviction.
   Only the token bucket bounds a caller who varies the body; the memory bounds
-  repeats of one refused body.
+  repeats of one refused body. A query whose breakdowns provably join no
+  metric (`provablyUnrelated`, read from shown definitions and the catalog)
+  never reaches anfra: after the Cerbos decision and its audit row it is
+  answered 400 `unrelated_dimensions` and recorded as an engine refusal.
   Queries stream once into the store with a 256 MiB result cap. REST pages
   contain at most 1,000 rows and 2 MiB of cells; MCP pages are at most 2 MiB
   serialized. Other JSON answers retain their transport caps. Stream lines
@@ -5528,7 +5532,7 @@ Secret tools in jobs are built from checksum-pinned Go modules using a
 digest-pinned patched toolchain. Download verification refuses lockfile drift;
 CGO and automatic toolchain downloads are disabled. Reproducible version flags
 and trimmed paths leave no build ID. Only the resulting binaries enter runtime
-images. Signed Debian snapshots supply pinned zlib security fixes in both cores.
+images. Signed Debian snapshots supply pinned zlib, zstd and OpenSSL security fixes in both cores, and zlib and OpenSSL fixes in the project anfra image.
 
 Before reading project content, mb check and mb build refuse C0, DEL and C1
 control characters in project paths as project.unusable, with an escaped path
@@ -7947,6 +7951,14 @@ hashed in full, hostname included. The stored field is at most 256 characters,
 even for an oversized host from an untrusted child.
 The worker hashes blocked URLs received over the private child pipe before
 forming a diagnostic; child output is untrusted. The report's own text is unchanged.
+A failed preview step's detail carries a `code` from a fixed set and, beside
+it, either the hashed `url` of a blocked request or a `cause` that names the
+request whose answer set the failure. A cause is built only from fixed sets: a
+route template from a short list (never the requested path, which can name a
+page or a record), a stage, an HTTP status and an API error code. The worker
+checks every part against those sets again when the child sends it and drops a
+cause with any part outside them, so a cause carries no free text, path or
+answer body.
 
 The template account has only `viewer`, key pairs only and a 90-day key age.
 Its optional core secret is `REPORT_PREVIEW_PRIVATE_JWK`, delivered only to jobs. Project declarations name
@@ -9329,6 +9341,47 @@ undated DK plan on Postgres, and it and
 `apps/api/src/semantic/row-plan-shared_security_test.ts` pin the calendar,
 channel and combined actual-and-plan shapes that stay refused.
 Proving the calendar or channel dimension, or actual and plan in one plan, is a verifier change with its own review.
+
+### The cross-dataset row guard reads every join, 6 December 2026
+
+A row permission on one table reaches every table a join ties to it, and
+`validate_row_policy_sources` refuses a dataset that exposes such a table
+without the same permission. Until this date the AML reader skipped any inline
+`relationship(...)` it did not model, so a join written with `=`, `==`, `>=`,
+`<=`, `!=`, spaces around a field's dot or a named `active:` argument, all of
+which anfra 0.24.0 accepts, was invisible to the guard. A second dataset over
+the joined table then published with no row rule, and `mb check` and the
+catalog accepted it.
+
+- **The boundary now.** The reader reads every form the pinned anfra accepts
+  and refuses any other `relationship(...)` entry as `aml_join_unread`
+  (`docs/decisions/semantic.md`). Only `>` names a many side; the guard scopes
+  every other operator, and a `many_to_many` Relationship block, both ways.
+  The catalog leaves those joins out and names them in `uncatalogued_joins`,
+  and `row_joins` holds only `>` and `-`, so the row plan checker refuses a
+  plan that needs one.
+- **What proves it.**
+  `apps/cli/tests/semantic_rules/row_policy_sources_security_test.py` runs
+  every accepted operator in both directions, the spaced and named forms and
+  a many-to-many block, and refuses unreadable shapes instead of skipping them.
+- **What breaks it.** An anfra pin that accepts a new relationship form: the
+  reader refuses it until a reviewed change reads it.
+- **Gaps closed after.** The guard compared table names as raw strings, so a
+  quoted or upper-case spelling of the same table passed; it now compares them
+  case-folded and unquoted, and refuses a dataset model with no readable
+  `schema.name`, a Model declared twice and a quoted `models:` entry. It once
+  skipped a join end or dataset model it could not resolve, so a Model in a folder the reader skips
+  (`target`, `logs`, `.claude`) or named in another case (`COUNTRIES.country`)
+  let a second dataset expose a row-ruled table. It now refuses both as
+  `row_guard_model_unread`. Production anfra never loads a skipped folder (the
+  image's `.dockerignore` excludes them), so this was not exploitable there; the
+  guard no longer relies on that. A `>` join with `direction: 'two_way'` scoped
+  one way only, but anfra's compiled SQL restricts the one side by a filter on
+  the many side with `two_way`; the guard now scopes both ways unless the join
+  is `'one_way'`. The operators `+`, `*`, `/`, `&&`, `||` and `|`, which anfra
+  accepts and the reader refuses, are a fixed list the next pin bump re-probes.
+  Still open: the reader skips a `.AML` file the image's `.dockerignore` lets
+  in; anfra 0.24.0 does not load it.
 
 ## Quality score
 

@@ -262,3 +262,60 @@ def test_anfra_compiles_an_interval_overlap_and_a_composite_key_join(
         '"orders"."order_id" = "shipments"."order_id") AND '
         '("orders"."warehouse_id" = "shipments"."warehouse_id"' in composite
     )
+
+
+# Every inline form the reader reads (row_policy_sources_security_test.py), and
+# the cardinality the row guard gives it: only > names a many side.
+INLINE = [
+    ("orders.order_id > shipments.order_id, true", "many_to_one"),
+    ("orders . order_id > shipments . order_id, active: false", "many_to_one"),
+    ("orders. order_id > shipments .order_id, true, 'one_way'", "many_to_one"),
+    *(
+        (f"shipments.order_id {operator} orders.order_id, true", "one_to_one")
+        for operator in ("-", "<", "=", "==", ">=", "<=", "!=")
+    ),
+    (
+        "orders.order_id = shipments.order_id, direction: 'one_way', active: true,",
+        "one_to_one",
+    ),
+]
+
+
+def test_anfra_reads_each_inline_join_as_the_reader_does(
+    tmp_path: Path, anfra_tool: str
+) -> None:
+    """The pinned anfra accepts every inline form the reader reads, with the
+    same ends, active and direction, and shows only > as many_to_one."""
+    datasets = {
+        f"datasets/j{index}.dataset.aml": (
+            f"Dataset j{index} {{\n  data_source_name: 'serve'\n"
+            f"  models: [orders, shipments]\n"
+            f"  relationships: [relationship({join})]\n}}\n"
+        )
+        for index, (join, _) in enumerate(INLINE)
+    }
+    repo = write_files(
+        tmp_path / "repo",
+        {
+            ".anfra/config.yml": "{}\n",
+            ".anfra/data_sources.yml": DATA_SOURCES,
+            "models/orders.model.aml": joinable_model("orders", "order_id"),
+            "models/shipments.model.aml": joinable_model("shipments", "order_id"),
+            **datasets,
+        },
+    )
+    assert anfra_answer(repo, anfra_tool, "validate")["valid"] is True
+    read = {b.name: b.relationships for b in read_repo(repo) if b.kind == "dataset"}
+    for index, (_, cardinality) in enumerate(INLINE):
+        ((source, source_field, target, target_field, active, direction, op),) = read[
+            f"j{index}"
+        ]
+        (shown,) = anfra_show(repo, f"j{index}", anfra_tool)["relationships"]
+        assert shown == {
+            "from": f"{source}.{source_field}",
+            "to": f"{target}.{target_field}",
+            "type": cardinality,
+            "active": active,
+            "direction": direction,
+        }, INLINE[index]
+        assert (op == ">") == (cardinality == "many_to_one")

@@ -140,7 +140,7 @@ def main(
                 error.path,
                 error.line,
                 str(error),
-                "aml_form_unsupported",
+                error.code,
                 error.field,
                 error.form,
                 error.rule,

@@ -61,7 +61,7 @@ reach REST, MCP and CLI through the same query service. Each names the `field` a
   exceed the true total when added.
 
 `repeated_total` still flags a constant measure under a varying dimension.
-`warnings_incomplete` means some decisions are still compiling or queued: repeat
+`warnings_incomplete` means the dataset's relationships were still being read: repeat
 the query to receive them. Silence does not prove every part of a composite was filtered.
 `warnings_not_checked` means repeating will not help. Only dataset metrics requested
 by name are checked. Ad hoc expressions and model measures are not, queries using
@@ -69,7 +69,8 @@ by name are checked. Ad hoc expressions and model measures are not, queries usin
 with two or more fields is not checked. A filter clause is checked only when it
 names one distinct field: use separate comma clauses or same-field `and`.
 Multi-field `and` and `or`, structured aggregate filters and multiple explores
-are not checked. Failed compile attempts retry at least one second apart. An
+are not checked. A metric definition the api cannot read, such as `keep_grains` or
+`of_all` of a whole model, and a field near a `many_to_many` join are not checked. An
 empty catalog read is not checked. Missing dependency definitions,
 `dimensionalize` and relationships overridden inside a metric also leave those
 path or breakdown checks undecided. Queries over 64 KiB are not checked either.

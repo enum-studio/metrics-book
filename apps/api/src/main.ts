@@ -857,7 +857,6 @@ function shutDown(signal: NodeJS.Signals): void {
       notificationDelivery.stop(),
     ])
       .finally(() => {
-        queries.close();
         eventLoop.close();
         return Promise.all([
           pool.end(),

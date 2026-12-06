@@ -486,6 +486,38 @@ it("leaves the cards alone when the canvas changes state they do not read, such 
   expect(boardReads.count).toBe(before);
 });
 
+it("starts the dots still on a board with many lines, and lets a person turn them on", async () => {
+  // Each dot is an animation the page's main thread runs every frame; on a
+  // big board without a GPU they kept it busy for good.
+  const many = Array.from({ length: 70 }, (_, index) =>
+    node(`dbt_model:stg_${String(index)}`, "dbt_model", "staging"),
+  );
+  client.setQueryData(lineageQuery(ROOT, state).queryKey, {
+    ...graph,
+    nodes: [...graph.nodes, ...many],
+    edges: [...graph.edges, ...many.map((each) => edge(each.id, ROOT))],
+  });
+  await show();
+  const pressed = () =>
+    [
+      ...document.querySelectorAll<HTMLButtonElement>(
+        "[aria-label='Dots on the lines'] button",
+      ),
+    ].map((button) => button.getAttribute("aria-pressed"));
+  expect(pressed()).toEqual(["false", "true"]);
+  click(need("[aria-label='Dots on the lines'] button"));
+  expect(pressed()).toEqual(["true", "false"]);
+});
+
+it("starts the dots moving on a small board", async () => {
+  await show();
+  expect(
+    need("[aria-label='Dots on the lines'] button").getAttribute(
+      "aria-pressed",
+    ),
+  ).toBe("true");
+});
+
 it("starts the dots still under reduced motion, and lets a person turn them on", async () => {
   vi.stubGlobal("matchMedia", (query: string) => ({
     matches: query.includes("prefers-reduced-motion"),

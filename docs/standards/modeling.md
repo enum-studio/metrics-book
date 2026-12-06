@@ -99,7 +99,7 @@ Metrics Book supports, so a model never calls a warehouse's own JSON function.
 
 | When | Do | Example |
 |---|---|---|
-| each source row holds a list of records | a staging model per list unnests it with `unnest_json_array`, named for the table and the column (`sql.md`, File names), and pulls each key into a typed column with `json_value_text` | the sample's orders hold their discount codes as JSON; `stg_orders_base__sample_ecommerce_orders_discount_codes` gives one row per order and code, with `discount_code`, `discount_code_type` and `discount_code_amount_incl_vat_eur` |
+| each source row holds a list of records | a staging model per list unnests it with `unnest_json_array`, named for the table and the column (`sql.md`, File names), and pulls each key into a typed column with `json_value_text`. The source then feeds two staging models, so a row of the evaluator exceptions seed excuses it from `fct_source_fanout` (`sql.md`) | the sample's orders hold their discount codes as JSON; `stg_orders_base__sample_ecommerce_orders_discount_codes` gives one row per order and code, with `discount_code`, `discount_code_type` and `discount_code_amount_incl_vat_eur` |
 | a child row needs a key | the parent key plus the element's position, through `dbt_utils.generate_surrogate_key`, or the element's own id when it has one. The parent key, such as `order_id`, links the row to its parent | a refund line has no id of its own: `refund_line_id` is made from `refund_id` and `element_position` |
 | each source row holds an object with known keys | pull each needed key into a typed column in its row's staging model with `json_value_text`, a dotted path for a nested key | a `shipping_address` column holding `{"country_code": "DK"}` gives `{{ json_value_text("shipping_address", "country_code") }} as shipping_country_code` |
 | a list of plain values that people filter or break numbers down by | a model with one row per parent and value, from `unnest_json_array` and `json_value_text("element")`, related to the parent in AML. A filter on that value then finds its parents | product tags: one row per product and tag, so "products tagged `sale`" is a filter on `tag` and a count of products per tag is a breakdown |
@@ -312,8 +312,8 @@ is independent of the parent's event date and stays visible. Its copied parent
 timestamp follows the copy rule. Keep the comparisons in the semantic oracle.
 
 Read query warnings before interpreting a filter or adding breakdown rows.
-The service compares `field == null` with `field != null` for each named metric
-and field. An ignored field gets `filter_not_applied` only when each filter
+The service decides from each named metric's definition and the dataset's
+relationships whether each field reaches it. An ignored field gets `filter_not_applied` only when each filter
 clause names one distinct field. Comma-separated clauses and same-field `and`
 are checked. Multi-field `and` and `or` clauses are not checked: the engine can
 semi-join through the other field instead of filtering the metric's rows.
@@ -326,7 +326,7 @@ read 11,357.3819 either way. `size_too_small OR web` reads 21,320.8563 and
 its one side: whole keys with a match are kept. Direct to-one joins do not warn.
 `breakdown_not_applied` identifies a repeated metric under one breakdown field.
 Breakdowns with more than one field are not checked.
-`warnings_incomplete` asks for a retry after background compilation.
+`warnings_incomplete` asks for a retry while relationships are still read.
 `warnings_not_checked` says the query or grouping is outside the check; repeating
 will not help. Query-level overrides, ad hoc expressions and uncertain dependency
 definitions carry this warning. These warnings never change the numbers.

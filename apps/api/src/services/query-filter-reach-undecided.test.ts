@@ -1,0 +1,166 @@
+import { describe, expect, it } from "vitest";
+import type { ShowDataset, ShowField } from "../semantic/types.js";
+import type { RelationshipAnswer } from "./catalog-shapes.js";
+import { filterReaches, metricLeaves } from "./query.js";
+
+// filterReaches answers undefined, which settles as warnings_not_checked,
+// wherever its reading of a definition could differ from anfra's compile.
+// Each case below is decided by exactly one guard: delete it and the reading
+// returns a definite answer, or never returns, and the case fails. Nothing
+// here compiles; query-filter-reach.test.ts proves the decided constructs on
+// the pinned anfra.
+
+const field = (
+  name: string,
+  role: ShowField["role"],
+  definition?: string,
+): ShowField => ({
+  fqn: name,
+  name,
+  role,
+  type: "number",
+  hidden: false,
+  ...(definition === undefined ? {} : { definition }),
+});
+
+const shown = (metrics: Record<string, string>): ShowDataset => ({
+  kind: "dataset",
+  fqn: "sales",
+  name: "sales",
+  models: [
+    {
+      fqn: "orders",
+      name: "orders",
+      fields: [
+        field("channel", "dimension"),
+        field("date_id", "dimension"),
+        field("amount", "measure", "sum(orders.raw_amount)"),
+      ],
+    },
+    {
+      fqn: "dates",
+      name: "dates",
+      fields: [field("date_id", "dimension"), field("month", "dimension")],
+    },
+    {
+      fqn: "returns",
+      name: "returns",
+      fields: [
+        field("reason", "dimension"),
+        field("cost", "measure", "sum(returns.raw_cost)"),
+      ],
+    },
+    {
+      fqn: "rates",
+      name: "rates",
+      fields: [field("rate", "dimension")],
+    },
+  ],
+  metrics: Object.entries(metrics).map(([name, definition]) =>
+    field(name, "metric", definition),
+  ),
+});
+
+const relationships: RelationshipAnswer[] = [
+  {
+    from: { model: "orders", field: "date_id" },
+    to: { model: "dates", field: "date_id" },
+    cardinality: "many_to_one",
+    active: true,
+    direction: "one_way",
+  },
+];
+const dimensions = new Map<string, boolean | null>();
+
+const decide = (
+  definition: string,
+  filter: string,
+  uncatalogued: string[][] = [],
+  extra: Record<string, string> = {},
+) =>
+  filterReaches(
+    shown({ m: definition, ...extra }),
+    relationships,
+    dimensions,
+    "m",
+    filter,
+    uncatalogued,
+  );
+
+it("decides a plain measure, so each undecided case below is its guard's", () => {
+  expect(decide("orders.amount", "orders.channel")).toBe(true);
+  expect(decide("orders.amount", "dates.month")).toBe(true);
+  expect(decide("orders.amount", "returns.reason")).toBe(false);
+  expect(
+    decide("orders.amount | of_all(orders.channel)", "orders.channel"),
+  ).toBe(false);
+});
+
+describe("leaves undecided", () => {
+  it.each([
+    ["keep_grains in pipe form", "orders.amount | keep_grains(orders.channel)"],
+    [
+      "keep_grains in function form",
+      "keep_grains(orders.amount, orders.channel)",
+    ],
+    [
+      "dimensionalize in pipe form",
+      "orders.amount | dimensionalize(orders.channel)",
+    ],
+    [
+      "dimensionalize in function form",
+      "dimensionalize(orders.amount, orders.channel)",
+    ],
+    [
+      "with_relationships naming an undeclared relationship",
+      "with_relationships(orders.amount, orders.channel > returns.reason)",
+    ],
+    ["an empty pipe, as in ||", "orders.amount || returns.cost"],
+    [
+      "a pipe with text after its call",
+      "orders.amount | where(orders.channel == 'web') returns.cost",
+    ],
+    [
+      "a pipe whose name is not followed by (",
+      "orders.amount | foo returns.cost()",
+    ],
+    ["of_all of an expression", "orders.amount | of_all(orders.channel + 1)"],
+    ["of_all of a bare model", "orders.amount | of_all(orders)"],
+    ["exclude_grains of a bare model", "exclude_grains(orders.amount, orders)"],
+  ])("%s", (_, definition) => {
+    expect(
+      metricLeaves(shown({ m: definition }), "m", relationships),
+    ).toBeUndefined();
+    expect(decide(definition, "orders.channel")).toBeUndefined();
+  });
+
+  it("a circular reference", () => {
+    expect(
+      metricLeaves(shown({ a: "b", b: "a" }), "a", relationships),
+    ).toBeUndefined();
+    expect(
+      decide("a", "orders.channel", [], { a: "b", b: "a" }),
+    ).toBeUndefined();
+  });
+
+  it("a filter field that is a measure", () => {
+    expect(decide("orders.amount", "orders.amount")).toBeUndefined();
+  });
+
+  it("a field whose reach meets a join the catalog leaves out", () => {
+    // A many_to_many join of orders and rates: anfra joins it, the catalog
+    // records only its models, so no definite false.
+    expect(decide("orders.amount", "rates.rate")).toBe(false);
+    expect(
+      decide("orders.amount", "rates.rate", [["orders", "rates"]]),
+    ).toBeUndefined();
+    // The join touches dates, which a filter on dates.month reaches.
+    expect(
+      decide("orders.amount", "dates.month", [["dates", "rates"]]),
+    ).toBeUndefined();
+    // A join among models the field never reaches leaves the answer decided.
+    expect(decide("orders.amount", "dates.month", [["returns", "rates"]])).toBe(
+      true,
+    );
+  });
+});

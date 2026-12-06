@@ -180,6 +180,8 @@ function takeRetry(shape: string): boolean {
 }
 
 function retriable(error: AnfraError): boolean {
+  // A missing relationship stays missing; only a hidden one is retried.
+  if (error.reason === "relationship_not_found") return false;
   return (
     (error.status === 500 && error.code === "internal_server_error") ||
     (error.status === 503 && error.code === "sidecar_unavailable")

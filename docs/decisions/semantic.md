@@ -85,6 +85,39 @@ the same refusal; use `relationship(...)` inside a plain Dataset block.
 The reader preserves both the third positional direction and the named
 `direction` argument from the [relationship reference](https://amql.org/docs/reference/aml/objects/dataset/relationship).
 
+The reader reads every `relationship(...)` entry or refuses it as
+`aml_join_unread`; it never skips one, because a join it skipped would leave
+the cross-dataset row guard and the catalog blind to it. It reads what anfra
+0.24.0 accepts, probed with `anfra validate` and `anfra show` on the pinned
+image: the operators `>`, `-`, `<`, `=`, `==`, `>=`, `<=` and `!=`, spaces
+around a field's dot (`orders . country`), and `active` and `direction` as
+positional or named arguments in any order, one trailing comma allowed. anfra
+shows `>` as many_to_one and every other operator as one_to_one. Anything else
+is refused with the suggestion `relationship(a.x > b.y, true)`. That includes the
+six operators anfra 0.24.0 also accepts and the reader does not model: `+`, `*`,
+`/`, `&&`, `||` and `|`. `anfra validate` refuses every other symbol tried (`%`,
+`^`, `&`, `<>`, `->`, `=>`, `~`, `!`, `<=>`, `**`, `>>`, `<<`, `.`, `:`, `?`,
+`=~`, `!~`, `++`, `--`). A bump of the anfra pin re-probes that fixed list
+(`UNREAD_OPERATORS` in `row_policy_sources_security_test.py` holds the six), so
+a new accepted operator shows as a failing probe, not as a join the guard skips.
+This stops being right when the anfra pin changes what a relationship call may
+say; probe the new pin and widen the reader by a reviewed change.
+
+The guard also refuses a join end or a dataset model that names no Model the
+reader read, a Model declared twice, and a dataset model with no `table_name` of
+the form `schema.name` (`row_guard_model_unread`, field `relationships` or
+`models`, the name as the value). It compares tables case-folded and unquoted,
+so `"marts"."orders"` and `MARTS.ORDERS` are `marts.orders`. A `models:` list
+holds words only; a quoted name is refused as `aml_form_unsupported`. A Model in a folder the reader skips (`target`, `logs`,
+`dbt_packages`, `node_modules`, `.claude`, `.agents` and the other names in
+`templates/generated.py`) and a model name in another case (`COUNTRIES.country`
+for `Model countries`, which anfra 0.24.0 validates) both fail it. Production
+anfra loads neither: its image's `.dockerignore` holds the skipped names and
+anfra 0.24.0 does not load a `.AML` file (the image's `.dockerignore` still
+lets one in, and the reader does not read it: a follow-up refuses a `.aml`
+extension in another case). A plain anfra repo does load `target`, `logs`,
+`node_modules` and `.claude`, so the guard does not rely on the image.
+
 A standalone `Relationship <name> { ... }` block is read, in any `.aml` file of
 the project, when a dataset lists it as `relationship(<name>, true)`. It is the
 AML form of an interval-overlap join (`type: 'many_to_many'` with `match:`) and
@@ -386,11 +419,36 @@ it.
   by `fct_orders_base__returns.order_created_date` gives 0.00447 on 1 August,
   while the Dates field gives 0.136. Read the date from Dates and keys from
   the parent rather than building a rate on a child's copy.
-- **Disconnected dimension pairs are refused.** Return and order-cost
-  fields have no fact-to-fact relationship. All 114 audited pairs refuse;
-  the service maps anfra's relationship-not-found error to
-  `400 unrelated_dimensions`, field `aql`, with a relationship rule and
-  the suggestion to query them separately. Retrying cannot add a join.
+- **Disconnected fields are refused before anfra compiles them.** Return and
+  order-cost fields have no fact-to-fact relationship. All 114 audited pairs
+  refuse. The answer is `400 unrelated_dimensions`, field `aql`, with a
+  relationship rule and the suggestion to query them separately. Retrying
+  cannot add a join.
+  anfra 0.24.0 answers "Relationship not found" as an unclassified
+  `500 internal_server_error`. With `ANFRA_HIDE_ERROR_CAUSES=1` its message is
+  hidden, so the api retried it once and answered `502 engine_unavailable`.
+  The query service now decides it first, from the definitions anfra showed
+  and the catalog's relationships (`provablyUnrelated` in
+  `apps/api/src/services/query.ts`). Measured on the pinned anfra over every
+  template metric and two fields of every model, with and without the
+  oracle's date filter (2,862 compiles, 104 refused), and every pair of
+  models of each dataset (150 compiles, 57 refused), anfra refuses when:
+  - a metric aggregates a model twice, as `where(day == max(day))` or a
+    `select`, and a breakdown's model is one that model cannot join to,
+    walking from the many side to the one and back only across a two-way
+    relationship. Inventory's latest and opening stock by an order line field,
+    and active customers by an order or cohort field, are these.
+  - no one model joins to every breakdown's model, as returns and order
+    costs.
+  A metric that aggregates once is answered by any breakdown, whose rows then
+  repeat its total. The refusal comes after the Cerbos decision and its
+  audit row and is recorded as anfra's own refusal was. A plan, definition or
+  catalog it cannot read, a dataset-defined dimension or a join the catalog
+  leaves out still goes to anfra.
+  `query-unrelated-dimensions.test.ts` compiles one query per metric group
+  and breakdown model on the pinned anfra, and fails when the two disagree.
+  This stops being right when anfra answers the refusal as a classified query
+  error, or a new pin changes what it refuses.
 - **Ignored breakdown warnings name each field and metric.** Gross profit by
   reason and channel repeats each channel's total and carries
   `breakdown_not_applied` for return reason. `repeated_total` additionally
@@ -546,12 +604,44 @@ The query service tells a caller when a filter or breakdown field does not do
 what it reads as doing. The numbers do not change. REST, MCP and CLI receive the
 same warnings from this one service.
 
-Each field is decided by metric and field alone. The service compiles the metric
-with `field == null` and with `field != null`. Identical SQL means the field does
-not reach the metric. The rule never sees the query's literal, so it needs no
-second compile for another value and no special case for an `or`. Keys are metric
-times field, so the catalog bounds them. The cache lives and dies with the process.
-The probes execute no SQL, compare no numbers and read no warehouse.
+Each field is decided by metric and field alone, without a compile.
+`filterReaches` reads the metric's definition from anfra's show answer, which the
+service already holds, and finds the models it aggregates, following nested
+metrics and measures. It then walks the catalog's active relationships from the
+field's model: a filter flows from the one side to the many side, and back only
+across a two-way relationship. The field reaches the metric when it reaches one
+of those models. `of_all` and `exclude_grains` remove the fields they name
+unless they keep filters; `with_relationships` activates the relationship
+it names; a `where` condition adds no model. The rule never sees the query's
+literal, so it needs no special case for another value or an `or`. It executes
+no SQL, compares no numbers and reads no warehouse.
+
+The rule answers what anfra's compile answers: a filter reaches a metric when
+`field == null` and `field != null` compile to different SQL. All 10,968
+ecommerce template candidates match decisions recorded from anfra 0.24.0's
+compiles (`query-warning-decisions-{1,2}.test.ts`). `query-filter-reach.test.ts`
+compiles one case per construct on the pinned anfra, and the pinned halves fail
+with how to re-record when the pin in `stack/compose.yml` moves. A definition
+using something the rule does not model (`of_all_except`, `keep_grains`,
+`dimensionalize`, a period or running-total function, `of_all` or
+`exclude_grains` of a whole model, which on anfra 0.24.0 also drops filters on
+other models' fields, a pipe it cannot parse or a circular reference), a
+field whose reach meets a `many_to_many` join or an inline join written with
+`<`, `=`, `==`, `>=`, `<=` or `!=` (anfra 0.24.0 reads each as one_to_one, and
+the reader does not assume what its condition compiles to), which the
+catalog does not walk and names on the dataset node as `uncatalogued_joins`,
+and a field that is no dimension of the dataset settle as
+`warnings_not_checked`. No template metric does. The catalog job always writes
+`uncatalogued_joins`, `[]` for none, so a catalog without it, written by an
+older runner, is read as unread: every warning stays `warnings_not_checked`
+until the catalog job rewrites it, and the read is not cached. A cached read
+holds only for the passed `catalog_sync` it was taken under; each later check
+reads that one row and reads the relationships again when a newer sync passed.
+
+Stops being right when anfra applies filters in a way show does not describe;
+the construct test then fails on a new pin. Compiling every pair instead was
+refused as waste: two compiles per metric and field, 21,936 for the
+template, to decide what the definitions already say.
 
 A checked filter gets one of two warnings, or none:
 
@@ -571,8 +661,8 @@ calendar_date == @2026-08-04` returns 0.0000, whereas the date alone returns
 Cross-model `and` also uses a semi-join: `web and reason == 'no_such_reason'`
 reads 0.0000, while `web and reason == 'size_too_small'` reads 11,357.3819.
 Separate comma clauses read 11,357.3819 for either reason. The API reports
-`warnings_not_checked` for either multi-field `and` or `or`; the null probe
-cannot establish a field's effect inside that combined clause.
+`warnings_not_checked` for either multi-field `and` or `or`; a per-field
+decision cannot establish a field's effect inside that combined clause.
 
 **`filter_applied_through_relationship`.** The SQL differs here, so the first rule
 is silent. The service walks the active AML relationships, which the catalog job
@@ -635,21 +725,20 @@ A quote the scanner cannot close safely also carries this terminal warning.
 Only dataset metrics requested by name are checked, including a direct alias. A
 query that names anything else in `measures` carries one `warnings_not_checked`
 alongside the warnings for its named metrics: `x: total_gross_profit_excl_vat * 1`
-filtered by `return_reason` reads 21,320.8563 and carries it. The null rule does
-not cover an expression because its keys would no longer be bounded by the
-catalog. `repeated_total` still catches an expression that repeats under a varying
+filtered by `return_reason` reads 21,320.8563 and carries it. The rule does
+not read an expression the query writes, only governed definitions. `repeated_total` still catches an expression that repeats under a varying
 dimension, and only that.
 
 A query using `with_relationships`, explore-level `relationships`, `of_all`, `of_all_except`, `select` or `where` carries only
-`warnings_not_checked`. The rule compiles the bare metric, so it does not describe
-these. Structured filters with `aggregation` and AQL with more than one `explore`
+`warnings_not_checked`. The rule reads the governed definition, so it does not
+describe a query's own overrides. Structured filters with `aggregation` and AQL with more than one `explore`
 are also not checked. An expression aliased to a governed metric name is still
 an expression and gets no governed-metric claim. Breakdown checks also stay
 undecided for dataset-defined dimensions within a metric, including
 `dimensionalize`, and for relationships overridden by the metric. The catalog
 labels dataset-defined dimensions with `defined_in_dataset`; the API never
 inspects their SQL. Missing dependency metadata also leaves grouping unchecked. These cases can
-change grouping without changing a field's null-probe SQL. Repeating will not help
+change grouping without changing whether a field reaches the metric. Repeating will not help
 in any of these cases, and the suggestion says so. `warnings_not_checked` means
 silence is not evidence that every field applied.
 
@@ -662,20 +751,13 @@ across AQL and filter expressions, the service skips planning and returns
 `warnings_not_checked`: the query is too long to check and repeating will not
 help. This limit changes neither query acceptance nor the answer.
 
-Warning decisions compile in one serial background queue, at most 256 waiting. An
-answer waits at most 300 ms for them, independently of its data-query deadline. A
-failed compile cannot refuse a finished answer. It is logged with the dataset,
-metric, field name and error kind, never the error's text. Transient failures are
-retried on a later query, with at least one second after each failed attempt,
-for at most three attempts per pair, then become
-`warnings_not_checked` for this process. A compiler 422 is terminal immediately: the field cannot compile in isolation,
-so the query settles as `warnings_not_checked`, even while other pairs remain
-queued. The refused pair is cached rather than compiled again. Such
-caller-chosen names and failed attempts have a separate 256-entry bound; older
-failed entries give way to new ones. Query-defined dimensions cannot shadow catalog fields: anfra refuses
-those definitions before any warning decision. When a pair has not completed, or the queue is full, the answer
-carries one `warnings_incomplete` asking the caller to repeat the query. A full
-queue answers at once. Shutdown drops what is queued so the process can exit.
+Warning decisions make no anfra call and run nothing in the background. They
+wait only for the dataset's relationships, one Postgres read per dataset and
+process, at most 300 ms, independently of the data-query deadline. A read
+still pending then gives the answer one `warnings_incomplete` asking the caller
+to repeat the query; an empty read is retried on the next query.
+Query-defined dimensions cannot shadow catalog fields: anfra refuses those
+definitions before any warning decision.
 
 ### Copies of parent fields
 
@@ -734,8 +816,21 @@ and run, including security tests. `MB_WARNING_SWEEP` accepts only unset or exac
 The oracle uses seed 42, scale 0.1 and end date 2026-10-24, selecting August 2026.
 The full sweep tries every metric and every offered field, including the newly hidden
 copies, as both a filter and a breakdown on DuckDB and Postgres. Compatible
-metrics are batched; refused batches are split until the individual refusal is
-known. Each answer is compared with a baseline containing the same metric set.
+metrics are batched; a refused batch is asked again one metric at a time, so
+k refused metrics cost k + 1 refusals rather than up to 2n - 1 by halving.
+A model's fields refuse the same metrics, because a breakdown is refused
+when the field's model has no relationship to a model the metric aggregates
+twice. The api refuses these before anfra compiles them, so a refusal costs
+no compile; the grouping still saves running answered metrics alone. So the first
+breakdown of a model's field learns them, and its other fields ask the rest
+as one scope and each of those metrics alone: every refusal is still observed,
+and no request only repeats one. A scope that holds a metric the field refused
+alone is not asked again. A breakdown's first member is the filter's value;
+only a field without an answered breakdown asks for a member alone.
+A complement filter is asked only for a scope with a silent unchanged answer
+to explain, and only when the breakdown in that scope has not already shown
+the field moving the metric. A model's first breakdown starts from the metrics
+the dataset's other models refused. Each answer is compared with a baseline containing the same metric set.
 The sorted warned `[dataset, metric, field, kind]` rows must have the same pinned
 SHA-256 on each warehouse. The next full run must list every moved row before
 updating that pin; equal totals cannot hide a warning moving to another pair.
@@ -743,8 +838,9 @@ Parent-copy comparisons request one metric at a time, because adding another
 metric can change join context. Every returned page is inspected. Numbers agree within 0.000001.
 Timestamp filters use the first member's month; other filters use its value.
 
-The pinned engine refuses 580 breakdown pairs: 63 in Customers and 517 in
-Inventory, with `502 engine_unavailable`. These have no answer to compare.
+The pinned engine refuses 581 breakdown pairs: 64 in Customers and 517 in
+Inventory. The api refuses each before anfra compiles it, with
+`400 unrelated_dimensions`. These have no answer to compare.
 The query service leaves those existing refusals in place. The fixture records
 each request and pins these counts. The variant-day key breakdown reaches the
 API's 50,000-row limit; every returned row is compared, and `has_more` remains

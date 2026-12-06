@@ -229,7 +229,7 @@ sort with a cursor. Use `list_reports` and
 Report access grants no dataset access. Hidden details look like missing
 details. Definitions change in git, through review; the connector reads and
 queries them. REST offers the same services under `/api/v1`.
-`warnings_incomplete` means some decisions are still compiling or queued: repeat
+`warnings_incomplete` means the dataset's relationships were still being read: repeat
 the query to receive them. No warning does not prove every part of a composite was filtered.
 On the August 2026 sample data, CM3 filtered to web reads 4,747.2491, while each channel subtracts
 all 5,204.63 of marketing spend. This remains a known limit.
@@ -240,7 +240,8 @@ reaggregation, queries over 64 KiB and breakdowns with two or more fields are al
 Filter clauses are checked only when each names one distinct field. Comma-separated
 clauses and same-field `and` are checked; multi-field `and` or `or`, spaced dots,
 unknown field words, structured aggregate filters and multiple explores are not.
-Compile checks retry at least one second apart; three failures settle as
+A metric definition the api cannot read (`keep_grains`, `dimensionalize`,
+`of_all` of a whole model) or a field near a `many_to_many` join settles as
 not checked. An expression
 such as `x: some_metric * 1` is not covered; select the named metric directly.
 
@@ -320,7 +321,10 @@ For the semantic layer:
 - anfra 0.18.0 runs queries in UTC. Check day boundaries on both warehouses
   before changing its pin; name every closed-period change in `expected_changes`.
 - Use plain Model and Dataset blocks. `aml_form_unsupported` refuses other
-  forms and `RelationshipConfig`; use `relationship(...)`.
+  forms and `RelationshipConfig`; use `relationship(...)`. `aml_join_unread`
+  refuses a `relationship(...)` entry that is not `relationship(a.x > b.y, true)`,
+  another operator anfra takes (`-`, `<`, `=`, `==`, `>=`, `<=`, `!=`), or
+  `relationship(<name>, true)`; a row rule reaches both tables of any join but `>`.
 - A join that is not one column equal to one column is a standalone
   `Relationship <name> { ... }` block, listed in the dataset as
   `relationship(<name>, true)`. An interval overlap is `type: 'many_to_many'`

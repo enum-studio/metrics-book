@@ -2,6 +2,9 @@
 
 import hashlib
 import json
+import subprocess
+from collections.abc import Callable
+from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
 
@@ -14,12 +17,103 @@ def warning_sweep_mode(value: str | None, rotation: str | None = None) -> bool:
     return value == "full" or rotation == "all"
 
 
-def require_compile_membership(
+def require_projection_membership(
     observed: list[list[str]], projection: list[list[str]]
 ) -> None:
     missing = {tuple(row) for row in observed} - {tuple(row) for row in projection}
     assert not missing, (
-        f"numeric warnings absent from compile projection: {sorted(missing)}"
+        f"numeric warnings absent from the warning projection: {sorted(missing)}"
+    )
+
+
+# The projection reads each dataset's definitions once and compiles nothing:
+# filterReaches decides reach from them and the catalog's relationships.
+PROJECTION_DEADLINE_SECONDS = 5 * 60
+SHOW_CALL_TIMEOUT_MS = 60_000
+
+PROJECTION_SCRIPT = """
+import { createSemanticEngine } from './dist/semantic/engine.js';
+import { filterReaches, metricSources, fanOutOnPath }
+  from './dist/services/query.js';
+const started = Date.now();
+const engine = createSemanticEngine({
+  anfraUrl: new URL(anfraUrl), timeoutMs: callTimeoutMs});
+const definitions = new Map();
+for (const [dataset] of observed)
+  if (!definitions.has(dataset))
+    definitions.set(dataset, (await engine.show({dataset})).object);
+// The api's own decision: definitions and relationships, no compile. A pair
+// it cannot decide is left out, as the api warns nothing for it.
+const keys = new Set();
+const projection = [];
+for (const [dataset, metric, field, kind] of observed) {
+  const context = metadata[dataset];
+  const dimensions = new Map(context.dimensions);
+  keys.add(JSON.stringify([dataset, metric, field]));
+  const reached = everyFieldReaches || filterReaches(definitions.get(dataset),
+    context.relationships, dimensions, metric, field);
+  if (reached === undefined) continue;
+  const scope = metricSources(definitions.get(dataset), metric, dimensions);
+  const filter = !reached || (!scope.overrides && !!fanOutOnPath(
+    context.relationships, field.split('.')[0], scope.models));
+  const breakdown = !reached && !scope.regrouped;
+  if (kind === 'filter' ? filter : breakdown)
+    projection.push([dataset, metric, field, kind]);
+}
+console.log(JSON.stringify({projection, decisions: keys.size,
+  seconds: (Date.now() - started) / 1000}));
+"""
+
+
+@dataclass(frozen=True)
+class WarningProjection:
+    rows: list[list[str]]
+    decisions: int
+    seconds: float
+
+
+def projection_stdin(
+    observed: list[list[str]],
+    metadata: dict[str, Any],
+    *,
+    every_field_reaches: bool = False,
+    anfra_url: str = "http://anfra:7878",
+) -> str:
+    """The node module that decides each warned pair in the api, as the api does."""
+    constants = {
+        "everyFieldReaches": every_field_reaches,
+        "observed": observed,
+        "metadata": metadata,
+        "anfraUrl": anfra_url,
+        "callTimeoutMs": SHOW_CALL_TIMEOUT_MS,
+    }
+    return (
+        "".join(f"const {k} = {json.dumps(v)};\n" for k, v in constants.items())
+        + PROJECTION_SCRIPT
+    )
+
+
+def run_projection(
+    run: Callable[[str, float], str],
+    observed: list[list[str]],
+    metadata: dict[str, Any],
+    *,
+    every_field_reaches: bool = False,
+    deadline_seconds: float = PROJECTION_DEADLINE_SECONDS,
+) -> WarningProjection:
+    """Run the projection through `run(stdin, timeout)`, failing at the deadline."""
+    stdin = projection_stdin(
+        observed, metadata, every_field_reaches=every_field_reaches
+    )
+    try:
+        answer = json.loads(run(stdin, deadline_seconds))
+    except subprocess.TimeoutExpired as error:
+        raise AssertionError(
+            f"warning projection of {len(observed)} warned rows did not finish "
+            f"within {deadline_seconds:.0f} s"
+        ) from error
+    return WarningProjection(
+        answer["projection"], answer["decisions"], answer["seconds"]
     )
 
 
@@ -174,3 +268,53 @@ def warning_candidates(blocks: tuple[AmlBlock, ...]) -> list[tuple[str, str, str
             for field in fields
         )
     return pairs
+
+
+def ask_alone_after_refusal[Answer](
+    metrics: list[str], ask: Callable[[list[str]], dict[str, Answer] | None]
+) -> dict[str, Answer | None]:
+    """Each metric's answer, asking each metric alone once its scope is refused.
+
+    Only a refusal of one metric alone is pinned, so a refused scope of
+    several is asked again one metric at a time: k refused metrics cost k + 1
+    refusals, the fewest that name each one. Halving cost up to 2n - 1 when
+    all n are refused. The api refuses these before anfra compiles them.
+    A dataset without metrics has nothing to ask, so an empty scope is
+    refused before any request.
+    """
+    if not metrics:
+        raise ValueError("ask_alone_after_refusal needs at least one metric")
+    answer = ask(metrics)
+    if answer is not None:
+        return dict(answer)
+    if len(metrics) == 1:
+        return {metrics[0]: None}
+    alone: dict[str, Answer | None] = {}
+    for metric in metrics:
+        single = ask([metric])
+        alone[metric] = None if single is None else single[metric]
+    return alone
+
+
+def ask_around_known_refusals[Answer](
+    metrics: list[str],
+    refused: frozenset[str],
+    ask: Callable[[list[str]], dict[str, Answer] | None],
+) -> dict[str, Answer | None]:
+    """Each metric's answer, given the metrics a field of the same model refused.
+
+    A breakdown is refused when the field's model has no relationship to a
+    model the metric aggregates twice, so a model's fields refuse the same
+    metrics. The other metrics are asked as one scope and each known refusal
+    alone, which still observes every refusal for this field: 1 + k requests
+    instead of 1 + n, so the n - k answered metrics are not run again alone,
+    and no scope only repeats a refusal. A scope refused after all is asked
+    again one metric at a time.
+    """
+    rest = [metric for metric in metrics if metric not in refused]
+    answers = ask_alone_after_refusal(rest, ask) if rest else {}
+    for metric in metrics:
+        if metric in refused:
+            single = ask([metric])
+            answers[metric] = None if single is None else single[metric]
+    return {metric: answers[metric] for metric in metrics}

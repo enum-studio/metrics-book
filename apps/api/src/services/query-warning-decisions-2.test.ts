@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import {
-  compileWarningHalf,
+  decideWarningHalf,
   decisionDigest,
 } from "../../test/warning-decisions.js";
 
@@ -9,8 +9,8 @@ import {
 // 4,304 not, and 8,931 warnings, and their rows together hash to the single
 // sweep's digest,
 // 8f216fd721ea2167c0eceaa5812b96850f1dc94cf1c03ca8ef1b0dcaa4d6b090.
-it("pins the template compile decisions and warning candidates of the odd hash half", async () => {
-  const { decisions, warned } = await compileWarningHalf(1);
+it("pins the template warning decisions and candidates of the odd hash half", async () => {
+  const { decisions, warned } = await decideWarningHalf(1);
   expect(decisions).toHaveLength(5_435);
   expect(decisions.filter((row) => row[3])).toHaveLength(3_331);
   expect(decisions.filter((row) => !row[3])).toHaveLength(2_104);

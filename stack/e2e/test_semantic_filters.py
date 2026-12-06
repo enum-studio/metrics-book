@@ -11,6 +11,7 @@ from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from decimal import Decimal
+from functools import partial
 from pathlib import Path
 from textwrap import indent
 from typing import Any, Literal
@@ -24,9 +25,14 @@ from test_end_to_end import SERVED_CATALOG
 from warning_sweep import (
     APPROVED_COUNT_BREAKDOWNS,
     COPY_PARENTS,
+    WarningProjection,
     approved_empty_count,
+    ask_alone_after_refusal,
+    ask_around_known_refusals,
     require_approved_warning_delta,
-    require_compile_membership,
+    require_projection_membership,
+    run_projection,
+    warned_pairs_digest,
     warning_candidates,
     warning_sweep_mode,
 )
@@ -315,9 +321,9 @@ def admin(stack: E2eStack) -> Iterator[httpx.Client]:
         yield client
 
 
-def test_warning_queue_reports_pending_work(
-    stack: E2eStack, admin: httpx.Client
-) -> None:
+def test_warning_decisions_need_no_queue(stack: E2eStack, admin: httpx.Client) -> None:
+    """Over 256 metric and field pairs, the most the old compile queue held,
+    are all decided in the first answer: reach is read from definitions."""
     blocks = read_repo(SEMANTIC)
     dataset = next(b for b in blocks if b.name == "ecommerce_profit")
     orders = next(b for b in blocks if b.name == "fct_orders_base__orders")
@@ -338,7 +344,8 @@ def test_warning_queue_reports_pending_work(
         },
     )
     assert response.status_code == 200, response.text
-    assert any(w["code"] == "warnings_incomplete" for w in response.json()["warnings"])
+    codes = {w["code"] for w in response.json()["warnings"]}
+    assert not codes & {"warnings_incomplete", "warnings_not_checked"}, codes
 
 
 @pytest.mark.parametrize(
@@ -744,9 +751,8 @@ try {
 
 
 # The oracles send this many queries at once, each thread with its own client.
-# The api admits two anfra queries at a time (ANFRA_QUERIES_IN_FLIGHT) and
-# compiles warning decisions one pair at a time; four keeps both slots busy
-# while two answers are checked, audited and stored, and queues none past it.
+# The api admits two anfra queries at a time (ANFRA_QUERIES_IN_FLIGHT); four
+# keeps both slots busy while two answers are checked, audited and stored.
 ORACLE_THREADS = 4
 Row = list[str | bool | None]
 
@@ -858,9 +864,9 @@ def oracle_budget(
         budget.close(summary, request.node.name)
 
 
-def compile_projection(
+def warning_projection(
     stack: E2eStack, observed: list[list[str]], *, every_field_reaches: bool = False
-) -> list[list[str]]:
+) -> WarningProjection:
     from metrics_book_runner.catalog.semantic import read_semantic
 
     nodes = list(read_semantic(CORE_ROOT / "templates/ecommerce").nodes.values())
@@ -880,44 +886,21 @@ def compile_projection(
         for n in nodes
         if n.kind == "dataset"
     }
-    script = """
-import { createSemanticEngine } from './dist/semantic/engine.js';
-import { compileWarningDecision, metricSources, fanOutOnPath }
-  from './dist/services/query.js';
-const engine = createSemanticEngine({
-  anfraUrl: new URL('http://anfra:7878'), timeoutMs: 600000});
-const projection = [];
-const definitions = new Map();
-for (const [dataset, metric, field, kind] of observed) {
-  if (!definitions.has(dataset))
-    definitions.set(dataset, (await engine.show({dataset})).object);
-  const context = metadata[dataset];
-  const reaches = await compileWarningDecision(engine, dataset, metric, field)
-    || everyFieldReaches;
-  const scope = metricSources(
-    definitions.get(dataset), metric, new Map(context.dimensions));
-  const filter = !reaches || (!scope.overrides && !!fanOutOnPath(
-    context.relationships, field.split('.')[0], scope.models));
-  const breakdown = !reaches && !scope.regrouped;
-  if (kind === 'filter' ? filter : breakdown)
-    projection.push([dataset, metric, field, kind]);
-}
-console.log(JSON.stringify(projection));
-"""
-    answer = stack.compose(
-        "exec",
-        "-T",
-        "api",
-        "node",
-        "--input-type=module",
-        "-",
-        stdin=f"const everyFieldReaches = {json.dumps(every_field_reaches)};\n"
-        + f"const observed = {json.dumps(observed)};\n"
-        + f"const metadata = {json.dumps(metadata)};\n"
-        + script,
+    return run_projection(
+        lambda stdin, timeout: stack.compose(
+            "exec",
+            "-T",
+            "api",
+            "node",
+            "--input-type=module",
+            "-",
+            stdin=stdin,
+            timeout=timeout,
+        ),
+        observed,
+        metadata,
+        every_field_reaches=every_field_reaches,
     )
-    result: list[list[str]] = json.loads(answer)
-    return result
 
 
 def test_warning_oracle(
@@ -972,7 +955,7 @@ def test_warning_oracle(
                 break
             if time.monotonic() >= expires:
                 pytest.fail(
-                    f"warning queue did not drain: {dataset}, {metrics}, "
+                    f"warning decisions stayed incomplete: {dataset}, {metrics}, "
                     f"{field}, {predicate}"
                 )
             time.sleep(1)
@@ -993,6 +976,13 @@ def test_warning_oracle(
     def matrix(
         dataset: str, metrics: list[str], field: str = "", predicate: str = ""
     ) -> dict[str, dict[str, Any] | None]:
+        return ask_alone_after_refusal(
+            metrics, lambda scope: ask_scope(dataset, scope, field, predicate)
+        )
+
+    def ask_scope(
+        dataset: str, metrics: list[str], field: str, predicate: str
+    ) -> dict[str, dict[str, Any]] | None:
         answer, status, error = send(dataset, metrics, field, predicate)
         if answer is None:
             scope_refusals.append(
@@ -1000,12 +990,7 @@ def test_warning_oracle(
             )
             if len(metrics) == 1:
                 refusals.append((dataset, metrics[0], field, predicate, status, error))
-                return {metrics[0]: None}
-            middle = len(metrics) // 2
-            return {
-                **matrix(dataset, metrics[:middle], field, predicate),
-                **matrix(dataset, metrics[middle:], field, predicate),
-            }
+            return None
         offset = int(bool(field))
         positions = {
             metric: answer["result"]["fields"].index(metric) for metric in metrics
@@ -1046,6 +1031,10 @@ def test_warning_oracle(
         assert not metadata["truncated"]
         metrics = {f.name: f for f in block.fields if f.kind == "metric"}
         names = list(metrics)
+        if not names:
+            # Warnings belong to a metric, and warning_candidates pairs none
+            # with a dataset that has none, such as ecommerce_exchange_rates.
+            continue
         fields = {
             f"{model}.{f.name}": f
             for model in block.models
@@ -1088,6 +1077,32 @@ def test_warning_oracle(
 
         unsure = {metric for metric in names if scoped(metric, definitions)}
         grouped_cache: dict[str, dict[str, dict[str, Any] | None]] = {}
+        # The metrics each field model's first breakdown refused alone. Its
+        # other fields ask the rest as one scope and each of these alone.
+        refused_by_model: dict[str, frozenset[str]] = {}
+        model_locks = {model: threading.Lock() for model in block.models}
+
+        def grouped_matrix(
+            dataset: str,
+            names: list[str],
+            name: str,
+            refused_by_model: dict[str, frozenset[str]] = refused_by_model,
+            model_locks: dict[str, threading.Lock] = model_locks,
+        ) -> dict[str, dict[str, Any] | None]:
+            model = name.split(".")[0]
+            ask = partial(ask_scope, dataset, field=name, predicate="")
+            with model_locks[model]:
+                if model not in refused_by_model:
+                    # A guess from the dataset's other models: a metric that
+                    # answers costs one request alone, a missed one a refused
+                    # scope asked again one metric at a time.
+                    guess = frozenset().union(*list(refused_by_model.values()))
+                    answers = ask_around_known_refusals(names, guess, ask)
+                    refused_by_model[model] = frozenset(
+                        metric for metric, answer in answers.items() if answer is None
+                    )
+                    return answers
+            return ask_around_known_refusals(names, refused_by_model[model], ask)
 
         def check_field(
             name: str,
@@ -1119,7 +1134,7 @@ def test_warning_oracle(
             answers = []
             if use != "filter":
                 if name not in grouped_cache:
-                    grouped_cache[name] = matrix(dataset, names, name)
+                    grouped_cache[name] = grouped_matrix(dataset, names, name)
                 grouped = grouped_cache[name]
                 answers.append(("breakdown", grouped, 1))
             rows: list[list[Any]] = (
@@ -1127,11 +1142,9 @@ def test_warning_oracle(
                 if grouped is not None
                 else []
             )
-            if (
-                full_warning_sweep(FULL_WARNING_SWEEP, stack.warehouse)
-                or grouped is None
-                or not rows
-            ):
+            # A returned breakdown member serves as the filter's value; only a
+            # field no breakdown answered asks for one.
+            if grouped is None or not rows:
                 member, status, error = send(dataset, [], name)
                 assert member is not None, (name, status, error)
                 rows = member["result"]["records"]
@@ -1156,15 +1169,9 @@ def test_warning_oracle(
                 )
                 answers.append(("filter", filtered, 0))
             grouped_scopes = {tuple(names): grouped} if grouped is not None else {}
-            complement_scopes = (
-                {
-                    tuple(names): matrix(
-                        dataset, names, predicate=f", {target} != {literal}"
-                    )
-                }
-                if full_warning_sweep(FULL_WARNING_SWEEP, stack.warehouse)
-                else {}
-            )
+            # The complement only explains a silent unchanged answer, so it is
+            # asked for a scope when one needs it, on every sweep.
+            complement_scopes: dict[tuple[str, ...], dict[str, Any]] = {}
             for metric in names:
                 grouped_metric = grouped[metric] if grouped is not None else None
                 group_rows = grouped_metric["records"] if grouped_metric else []
@@ -1218,23 +1225,27 @@ def test_warning_oracle(
                         )
                     if unchanged and not warned:
                         if grouped is None:
-                            grouped = matrix(dataset, names, name)
+                            grouped = grouped_matrix(dataset, names, name)
                             grouped_cache[name] = grouped
                             grouped_scopes[tuple(names)] = grouped
                         grouped_metric = grouped[metric]
                         group_rows = grouped_metric["records"] if grouped_metric else []
-                        if scope not in complement_scopes:
-                            complement_scopes[scope] = matrix(
-                                dataset,
-                                list(scope),
-                                predicate=f", {target} != {literal}",
-                            )
-                        counter = complement_scopes[scope][metric]
                         same_scope = (
                             grouped_metric is not None
                             and grouped_metric["scope"] == scope
                         )
-                        if not same_scope and grouped_metric is not None:
+                        # A scope holding a metric this field's breakdown
+                        # refused alone is refused too: asking it again only
+                        # repeats a known refusal.
+                        scope_refused = any(
+                            metric_name in grouped and grouped[metric_name] is None
+                            for metric_name in scope
+                        )
+                        if (
+                            not same_scope
+                            and grouped_metric is not None
+                            and not scope_refused
+                        ):
                             if scope not in grouped_scopes:
                                 grouped_scopes[scope] = matrix(
                                     dataset, list(scope), name
@@ -1251,6 +1262,18 @@ def test_warning_oracle(
                             not close(total, row[1:], Decimal("0.000001"))
                             for row in group_rows
                         )
+                        # The complement is read only when the breakdown in
+                        # the same scope has not already shown the field moves
+                        # the metric.
+                        counter = None
+                        if not moved:
+                            if scope not in complement_scopes:
+                                complement_scopes[scope] = matrix(
+                                    dataset,
+                                    list(scope),
+                                    predicate=f", {target} != {literal}",
+                                )
+                            counter = complement_scopes[scope][metric]
                         moved = moved or (
                             counter is not None
                             and counter["scope"] == scope
@@ -1281,14 +1304,7 @@ def test_warning_oracle(
                             reason = "zero_or_null"
                         elif metric in unsure and answer["unchecked"]:
                             reason = "unchecked_scope"
-                        elif not same_scope and any(
-                            r[0] == dataset
-                            and r[1] == scope
-                            and r[2] == name
-                            and not r[3]
-                            and r[4:] == [502, "engine_unavailable"]
-                            for r in scope_refusals
-                        ):
+                        elif not same_scope and scope_refused:
                             reason = "refused_grouping"
                         elif same_scope and len(group_rows) == 1:
                             member = group_rows[0][0]
@@ -1430,14 +1446,15 @@ def test_warning_oracle(
         "filter",
     ]
     warned.append(anchor_pair)
-    projection = compile_projection(stack, warned)
-    require_compile_membership(warned, projection)
+    projection = warning_projection(stack, warned)
+    require_projection_membership(warned, projection.rows)
     # Mutation: treating every field as reaching its metric hides ignored filters.
-    weakened = compile_projection(stack, [anchor_pair], every_field_reaches=True)
-    with pytest.raises(AssertionError, match="compile projection") as rejected:
-        require_compile_membership([anchor_pair], weakened)
+    weakened = warning_projection(stack, [anchor_pair], every_field_reaches=True)
+    with pytest.raises(AssertionError, match="warning projection") as rejected:
+        require_projection_membership([anchor_pair], weakened.rows)
     summary.append(
-        f"{stack.warehouse} compile membership: {len(warned)} passed; "
+        f"{stack.warehouse} warning projection membership: {len(warned)} passed, "
+        f"{projection.decisions} decisions in {projection.seconds:.1f} s; "
         f"every field reaches its metric rejected: {rejected.value}"
     )
     if stack.warehouse == "postgres":
@@ -1452,20 +1469,40 @@ def test_warning_oracle(
     refused_groups = {
         (r[0], r[1], r[2], r[4], r[5]) for r in refusals if r[2] and not r[3]
     }
+    # anfra 0.24.0 refuses a breakdown by a field whose model no relationship
+    # joins to the metric's, as an unclassified 500 whose message
+    # ANFRA_HIDE_ERROR_CAUSES hides. The api refuses each before anfra
+    # compiles it, as 400 unrelated_dimensions (provablyUnrelated in
+    # apps/api/src/services/query.ts). Counted by compiling every refused
+    # field's metrics alone on the pinned anfra: customers grew from 63 with
+    # the template, inventory stayed at 517.
     expected_refusals = {
-        ("ecommerce_customers", 502, "engine_unavailable"): 63,
-        ("ecommerce_inventory", 502, "engine_unavailable"): 517,
+        ("ecommerce_customers", 400, "unrelated_dimensions"): 64,
+        ("ecommerce_inventory", 400, "unrelated_dimensions"): 517,
     }
     actual_refusals = Counter((r[0], r[3], r[4]) for r in refused_groups)
     if full_warning_sweep(FULL_WARNING_SWEEP, stack.warehouse):
-        assert len(observations) == 21258
-        require_approved_warning_delta(
-            [
-                [value for value in row[:4] if isinstance(value, str)]
-                for row in observations
-                if isinstance(row[5], bool) and row[5]
-            ]
+        # One observation per candidate and use, refused breakdowns included,
+        # so the count follows the template: 2 x 10,968 since the template grew
+        # past the 10,629 pairs of the last completed sweep (21,258 rows).
+        assert len(candidates) == 10968
+        assert sorted(tuple(r[:4]) for r in observations) == sorted(
+            (d, m, f, kind)
+            for d, m, f in candidates
+            for kind in ("breakdown", "filter")
         )
+        warned_rows = [
+            [value for value in row[:4] if isinstance(value, str)]
+            for row in observations
+            if isinstance(row[5], bool) and row[5]
+        ]
+        # Recorded before the pin is checked, so a failing run names the
+        # count and digest a reviewed re-pin would need.
+        summary.append(
+            f"{stack.warehouse} warned pairs: {len(warned_rows)}, "
+            f"SHA-256 {warned_pairs_digest(warned_rows)}"
+        )
+        require_approved_warning_delta(warned_rows)
         assert {tuple(r[:4]) for r in observations if r[-1] == "empty_count"} == (
             APPROVED_COUNT_BREAKDOWNS
         )
@@ -1596,10 +1633,7 @@ def test_parent_copy_oracle(
         json.dumps(unanswered, indent=2)
     )
     assert records
-    assert all(
-        (r[3], r[4]) in {(502, "engine_unavailable"), (400, "unrelated_dimensions")}
-        for r in refused
-    ), refused
+    assert all((r[3], r[4]) == (400, "unrelated_dimensions") for r in refused), refused
     assert observed | {r[2] for r in unanswered} == set(COPY_PARENTS)
     if FULL_WARNING_SWEEP:
         assert observed == set(COPY_PARENTS)
@@ -1683,7 +1717,7 @@ def test_warning_shapes_oracle(
                 assert answer["next_cursor"] is None and not answer["has_more"]
                 return answer
             if time.monotonic() >= expires:
-                pytest.fail("warning queue did not drain for the requested shape")
+                pytest.fail("warnings stayed incomplete for the requested shape")
             time.sleep(1)
 
     # A two-field expression can filter through a shared key despite both null probes.
@@ -1905,7 +1939,7 @@ def test_fan_out_filter_names_the_relationship(
             if not any(w["code"] == "warnings_incomplete" for w in answer["warnings"]):
                 return answer
             if time.monotonic() >= expires:
-                pytest.fail("warning queue did not drain for the fan out filter")
+                pytest.fail("warnings stayed incomplete for the fan out filter")
             time.sleep(1)
 
     for condition in [

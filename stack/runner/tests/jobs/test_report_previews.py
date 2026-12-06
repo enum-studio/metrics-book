@@ -1111,3 +1111,103 @@ def test_page_preview_alerts_answer_is_checked_on_any_2xx(tmp_path: Path) -> Non
     answer = {"alerts": [{"metric": {"metric": "n", "dataset": "margins"}}]}
     policy.handle(explain_route("/api/v1/alerts?rules=a", 203, answer, calls))
     assert calls == ["dispose", "abort"]
+
+
+def test_a_failed_page_plan_names_its_route_status_and_code(tmp_path: Path) -> None:
+    from metrics_book_runner.jobs.report_previews import (
+        BrowserRequests,
+        PreviewFailureError,
+        checked_cause,
+        child_diagnostic,
+        frame_result,
+    )
+
+    (tmp_path / "lock.json").write_text("[]")
+    path = "guides/reading-a-metric-name"
+    policy = BrowserRequests(
+        "http://api", "test-token", tmp_path, kind="page", page=path
+    )
+    calls: list[str] = []
+    plan = SimpleNamespace(
+        status=404,
+        body=lambda: b'{"error":"page_not_found","message":"guides/secret"}',
+        dispose=lambda: calls.append("dispose"),
+    )
+    route = SimpleNamespace(
+        request=SimpleNamespace(
+            url=f"http://api/api/v1/pages/{path}/read",
+            method="POST",
+            headers={},
+            post_data='{"filters":{}}',
+        ),
+        fetch=lambda **_: plan,
+        abort=lambda: calls.append("abort"),
+    )
+    policy.handle(route)
+    assert calls == ["dispose", "abort"]
+    assert policy.last_failure == "preview_query_failed"
+    error = policy.failure()
+    assert checked_cause(error.cause) == (
+        "POST /api/v1/pages/{path}/read plan 404 page_not_found"
+    )
+    # The cause crosses the child's pipe and reaches the worker unchanged.
+    returned = frame_result(
+        json.dumps(child_diagnostic(error)).encode(),
+        "test-token",
+        "http://api",
+        tmp_path,
+    )
+    assert isinstance(returned, PreviewFailureError)
+    assert str(returned) == "preview_query_failed"
+    assert checked_cause(returned.cause) == checked_cause(error.cause)
+
+
+@pytest.mark.parametrize(
+    "cause",
+    [
+        "POST /api/v1/pages/{path}/read plan 404",
+        {"route": "POST /api/v1/pages/guides/secret/read", "stage": "plan"},
+        {"route": "POST /api/v1/pages/{path}/read", "stage": "free text"},
+        {"route": "POST /api/v1/pages/{path}/read", "stage": "plan", "status": 999},
+        {"route": "POST /api/v1/pages/{path}/read", "stage": "plan", "status": True},
+        {"route": "POST /api/v1/pages/{path}/read", "stage": "plan", "error": "x y"},
+        {"route": "POST /api/v1/pages/{path}/read", "stage": "plan", "error": []},
+        {"route": "POST /api/v1/query", "stage": "answer", "body": "row data"},
+    ],
+)
+def test_a_cause_outside_the_allowlists_is_dropped(cause: Any, tmp_path: Path) -> None:
+    from metrics_book_runner.jobs.report_previews import (
+        PreviewFailureError,
+        checked_cause,
+        frame_result,
+    )
+
+    assert checked_cause(cause) is None
+    returned = frame_result(
+        json.dumps({"code": "preview_query_failed", "cause": cause}).encode(),
+        "test-token",
+        "http://api",
+        tmp_path,
+    )
+    assert not isinstance(returned, PreviewFailureError)
+    assert isinstance(returned, ValueError)
+    assert str(returned) == "preview_query_failed"
+
+
+def test_a_cause_keeps_only_allowlisted_codes_and_routes(tmp_path: Path) -> None:
+    from metrics_book_runner.jobs.report_previews import (
+        BrowserRequests,
+        checked_cause,
+    )
+
+    (tmp_path / "lock.json").write_text("[]")
+    policy = BrowserRequests(
+        "http://api", "test-token", tmp_path, kind="page", page="p"
+    )
+    # An API code outside the allowlist is left out; the status stays.
+    policy.fail("preview_query_failed", "POST", "/api/v1/query", "answer", 400, "x")
+    assert checked_cause(policy.cause) == "POST /api/v1/query answer 400"
+    # A route outside the allowlist sets the failure but names no cause.
+    policy.fail("preview_dataset_undeclared", "GET", "/api/v1/datasets/secret")
+    assert policy.last_failure == "preview_dataset_undeclared"
+    assert policy.cause is None

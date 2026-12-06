@@ -19,6 +19,7 @@ import { createAuditLog } from "../audit/audit-log.js";
 import { createQueryResultStore } from "./query-results-store.js";
 import {
   createQueryService,
+  provablyUnrelated,
   warningPlan,
   WARNING_PLAN_MAX_CHARS,
 } from "./query.js";
@@ -115,7 +116,6 @@ beforeAll(async () => {
   app = createApp({ pool, auth: built.auth, logger, gitSha: "test", queries });
 });
 afterAll(async () => {
-  queries.close();
   fixture.close();
   await auditPool.end();
   if (root) rmSync(root, { recursive: true, force: true });
@@ -214,4 +214,75 @@ it("bounds nested calls containing distinct fields", () => {
     () => warningPlan(large),
     large.length / small.length,
   );
+});
+
+it("bounds the unrelated breakdown check however often a measure repeats", () => {
+  const field = (
+    model: string,
+    name: string,
+    role: "dimension" | "measure",
+  ) => ({
+    fqn: `${model}.${name}`,
+    name,
+    role,
+    type: role === "measure" ? "number" : "text",
+    hidden: false,
+    ...(role === "measure"
+      ? { definition: `sum(${model}.${name}_value)` }
+      : {}),
+  });
+  const metric = (name: string, definition: string) => ({
+    fqn: name,
+    name,
+    role: "metric" as const,
+    type: "number",
+    hidden: false,
+    definition,
+  });
+  // Ratios of ratios: each copy of `top` walks the whole tree unless repeats share one walk.
+  const definition = {
+    kind: "dataset" as const,
+    fqn: "sales",
+    name: "sales",
+    models: [
+      {
+        fqn: "orders",
+        name: "orders",
+        fields: [
+          field("orders", "amount", "measure"),
+          field("orders", "cost", "measure"),
+          field("orders", "amount_value", "dimension"),
+          field("orders", "cost_value", "dimension"),
+        ],
+      },
+      {
+        fqn: "returns",
+        name: "returns",
+        fields: [field("returns", "reason", "dimension")],
+      },
+      {
+        fqn: "dates",
+        name: "dates",
+        fields: [field("dates", "day", "dimension")],
+      },
+    ],
+    metrics: [
+      metric("a", "orders.amount / orders.cost"),
+      metric("b", "a / (orders.cost + orders.amount)"),
+      metric("top", "(a + b) / (b - a)"),
+    ],
+  };
+  const check = (copies: number) => () =>
+    provablyUnrelated(
+      definition,
+      [],
+      new Map(),
+      Array.from({ length: copies }, () => "top"),
+      ["returns.reason", "dates.day"],
+    );
+  // No model joins returns and dates, so every call walks to the refusal.
+  expect(check(1)()).toBe(true);
+  // A hundred times the copies costs far less than a hundred walks: each
+  // distinct metric is walked once, and only listing the names grows.
+  expectLinearCost(check(20), check(2_000), 10);
 });

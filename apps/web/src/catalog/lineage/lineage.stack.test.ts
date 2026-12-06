@@ -316,6 +316,13 @@ it("renders fresh lineage, counts its reads and keeps the canvas corners visible
     await cards.first().waitFor();
     expect(reads.length - beforeMany).toBe(1);
     expect(await cards.count()).toBe(80);
+    // The dots start still on a board this big: each is an animation the
+    // page runs every frame, and without a GPU they left it no time for
+    // anything else.
+    await expect(
+      page.getByRole("button", { name: "Still", exact: true }),
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(await page.locator(".lineage-beads").count()).toBe(0);
     await page
       .getByRole("status")
       .filter({ hasText: "Only part of the lineage is shown" })

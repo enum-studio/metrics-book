@@ -63,6 +63,31 @@ def test_unknown_relationship_end_is_refused(tmp_path: Path, target: str) -> Non
         read_semantic(tmp_path)
 
 
+@pytest.mark.parametrize("operator", ["<", "=", "==", ">=", "<=", "!="])
+@pytest.mark.parametrize(
+    "arguments", ["true, 'one_way'", "active: true, direction: 'one_way'"]
+)
+def test_a_one_to_one_inline_join_is_no_catalog_relationship(
+    tmp_path: Path, operator: str, arguments: str
+) -> None:
+    # anfra 0.24.0 accepts relationship(a.x < b.y, ...) and the other operators
+    # here, and shows each as one_to_one whatever its condition compiles to, so
+    # the catalog writes no relationship and names the join's models for the
+    # API to leave undecided.
+    (tmp_path / "semantic").mkdir()
+    (tmp_path / "semantic/test.dataset.aml").write_text(
+        "Model a { dimension id {} } Model b { dimension id {} } "
+        "Dataset sales { models: [a, b] relationships: ["
+        f"relationship(b . id {operator} a. id, {arguments})] }}"
+    )
+    (dataset,) = [b for b in read_repo(tmp_path / "semantic") if b.kind == "dataset"]
+    assert dataset.relationships == (("b", "id", "a", "id", True, "one_way", operator),)
+    assert dataset.equality_joins() == ()
+    graph = downstream_datasets(read_semantic(tmp_path))
+    assert [n for n in graph.nodes.values() if n.kind == "relationship"] == []
+    assert graph.nodes["dataset:sales"].attrs["uncatalogued_joins"] == [["a", "b"]]
+
+
 def test_one_to_one_inactive_relationship(tmp_path: Path) -> None:
     (tmp_path / "semantic").mkdir()
     (tmp_path / "semantic/test.dataset.aml").write_text(
@@ -161,6 +186,19 @@ def test_an_interval_join_is_checked_but_is_no_catalog_relationship(
     standalone(tmp_path, "relationship(order_rate, true)")
     graph = downstream_datasets(read_semantic(tmp_path))
     assert [n for n in graph.nodes.values() if n.kind == "relationship"] == []
+    # The dataset names the join's models, so the API's filter reach, which
+    # walks catalog relationships, leaves a field near them unchecked.
+    assert graph.nodes["dataset:sales"].attrs["uncatalogued_joins"] == [
+        ["orders", "rates"]
+    ]
+
+
+def test_a_dataset_whose_joins_are_all_catalogued_names_none(
+    tmp_path: Path,
+) -> None:
+    standalone(tmp_path, "relationship(order_shipment, true)")
+    graph = downstream_datasets(read_semantic(tmp_path))
+    assert graph.nodes["dataset:sales"].attrs["uncatalogued_joins"] == []
 
 
 @pytest.mark.parametrize(

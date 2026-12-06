@@ -736,6 +736,41 @@ Model countries {
             catalog_json(root)
 
 
+def test_a_less_than_join_scopes_both_tables(tmp_path: Path) -> None:
+    """anfra accepts relationship(a.x < b.y, ...) too. Which side it treats as
+    the many is not modelled, so a row rule on either table reaches both."""
+    root = project_with(
+        tmp_path,
+        {
+            "models.aml": """Model orders {
+  table_name: 'marts.orders'
+  dimension country { type: 'text' }
+}
+Model countries {
+  table_name: 'marts.countries'
+  dimension country { type: 'text' primary_key: true }
+}
+""",
+            "sales.dataset.aml": """Dataset sales {
+  models: [orders, countries]
+  relationships: [
+    relationship(countries.country < orders.country, true),
+  ]
+  permission markets {
+    field: r(countries.country)
+    operator: 'matches_user_attribute'
+    value: 'markets'
+  }
+  metric total { definition: @aql count(orders.country);; }
+}
+""",
+            "leak.dataset.aml": "Dataset leak { models: [orders] }",
+        },
+    )
+    with pytest.raises(AmlReadError, match=r"exposes marts\.orders"):
+        catalog_json(root)
+
+
 def test_row_joins_hold_only_single_column_equality_joins(tmp_path: Path) -> None:
     """The row rule plan checker accepts declared many-to-one equality joins
     (docs/decisions/row_permissions.md). An interval-overlap join and a composite
