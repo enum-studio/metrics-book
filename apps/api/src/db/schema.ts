@@ -830,6 +830,10 @@ export const catalogSync = pgTable(
     inputHash: text("input_hash"),
   },
   (table) => [
+    // The latest passed sync, read per warning-checked query (query.ts LATEST_SYNC).
+    index("catalog_sync_latest_passed_idx")
+      .on(table.finishedAt.desc().nullsLast(), table.startedAt.desc().nullsFirst())
+      .where(sql`${table.status} = 'passed'`),
     check(
       "catalog_sync_status_check",
       sql`${table.status} in ('running', 'passed', 'failed', 'skipped')`,

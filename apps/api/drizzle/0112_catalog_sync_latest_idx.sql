@@ -1,0 +1,1 @@
+CREATE INDEX "catalog_sync_latest_passed_idx" ON "catalog_sync" USING btree ("finished_at" DESC NULLS LAST,"started_at" DESC NULLS FIRST) WHERE "catalog_sync"."status" = 'passed';
