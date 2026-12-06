@@ -1448,19 +1448,46 @@ def test_warning_oracle(
                         )
                     ):
                         reason = "empty_count"
-                    if (
+                    # Metrics asked together can change anfra's join context:
+                    # a metric the field does not reach then repeats another
+                    # value, such as null new customers by a customer lifetime
+                    # field, instead of its total. The warning claims the field
+                    # does not filter or split the metric, not which value the
+                    # metric takes beside other metrics. So such a pair passes
+                    # only when the combined answer itself shows the field's
+                    # value selects nothing (a breakdown repeats one value on
+                    # two or more rows; a filter answers the same for the
+                    # field's other values) and the metric asked alone repeats
+                    # its own total, warned. docs/build/test-cuts.md, "Warning
+                    # sweep asks a combined scope's warned metric alone".
+                    other_context = (
                         warned
                         and not unchanged
                         and not coarse
                         and reason != "empty_count"
                         and len(scope) > 1
                         and len({tuple(row[offset:]) for row in rows}) == 1
-                    ):
-                        # Metrics asked together can change anfra's join
-                        # context: a metric the field does not reach then
-                        # repeats another value, such as null new customers
-                        # by a customer lifetime field, instead of its total.
-                        # Asked alone it must repeat its own total, warned.
+                    )
+                    if other_context and kind == "breakdown":
+                        other_context = len(rows) > 1
+                    elif other_context:
+                        if scope not in complement_scopes:
+                            complement_scopes[scope] = matrix(
+                                dataset,
+                                list(scope),
+                                predicate=f", {target} != {literal}",
+                            )
+                        others = complement_scopes[scope][metric]
+                        other_context = (
+                            others is not None
+                            and others["scope"] == scope
+                            and bool(others["records"])
+                            and all(
+                                close(rows[0], row, Decimal("0.000001"))
+                                for row in others["records"]
+                            )
+                        )
+                    if other_context:
                         alone = matrix(
                             dataset,
                             [metric],

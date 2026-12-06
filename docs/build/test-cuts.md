@@ -733,3 +733,27 @@ The sample loads an order's discount codes and a refund's lines as JSON since
 read them as dlt's child tables, so the test gives the baseline build views of
 those tables over the same load, with a refund line's key built as the template
 builds it, so `refund_line_id` still compares exactly like every other column.
+
+## Warning sweep asks a combined scope's warned metric alone
+
+`stack/e2e/test_semantic_filters.py::test_warning_oracle`, the D8 sweep (High),
+asks every metric of a dataset in one query. A warned metric whose answer
+moved from its total fails the sweep, unless all of these hold, which mark the
+pair `scope_context`:
+
+- The query asked other metrics beside it, and the metric repeats one value.
+- The field's value selects nothing: a breakdown repeats the value on two or
+  more rows, and a filter answers the same in the same scope for the field's
+  other values.
+- Asked alone, the metric repeats its own total and carries the same
+  `filter_not_applied` or `breakdown_not_applied` warning.
+
+This corrects the oracle; it is not a cut. The warnings claim that the field
+does not filter or split the metric (`docs/decisions/semantic.md`), never which
+value anfra gives it beside other metrics. Asked together, metrics can change
+anfra's join context. The VM proof of 5f7e1286 (6 December 2026) failed on
+`plan_variance_of_number_of_new_customers` by customer lifetime fields: warned,
+and not its total when asked with the other customers metrics. Every pair the sweep warns is still
+compared with its total, alone, and a combined answer where the field's value
+selects rows still fails. A one-row breakdown proves nothing about splitting,
+so it still fails.
