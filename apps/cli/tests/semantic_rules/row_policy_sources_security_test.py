@@ -620,3 +620,43 @@ def test_a_composite_keys_extra_pair_must_name_a_model_the_reader_read(
     with pytest.raises(RowGuardModelUnreadError) as error:
         catalog_json(root)
     refused(error.value, "relationships", "ghosts")
+
+
+def test_a_pair_naming_a_third_model_is_refused(tmp_path: Path) -> None:
+    root = project(
+        tmp_path,
+        ["orders", "countries", "promos"],
+        "relationship(order_country, true)",
+        "countries.country",
+        "countries",
+    )
+    (root / "semantic" / "block.aml").write_text(
+        """Relationship order_country {
+  type: 'many_to_one'
+  from: r(orders.country)
+  to: r(countries.country)
+  on { from: r(promos.country) to: r(countries.country) }
+}
+"""
+    )
+    with pytest.raises(RowGuardModelUnreadError) as error:
+        catalog_json(root)
+    refused(error.value, "relationships", "promos")
+    assert "own two models" in error.value.suggestion
+
+
+def test_a_join_end_with_no_readable_table_is_refused(tmp_path: Path) -> None:
+    root = project(
+        tmp_path,
+        ["countries"],
+        "relationship(orders.country > countries.country, true)",
+        "countries.country",
+        "countries",
+    )
+    (root / "semantic" / "models.aml").write_text(
+        MODELS.replace("table_name: 'marts.orders'", "type: 'query'") + MANY_TO_MANY
+    )
+    with pytest.raises(RowGuardModelUnreadError) as error:
+        catalog_json(root)
+    refused(error.value, "relationships", "orders")
+    assert "schema.name" in error.value.suggestion

@@ -43,6 +43,11 @@ class RowGuardModelUnreadError(AmlFormUnsupportedError):
         )
         if problem == "twice":
             self.suggestion = f"Declare Model {name} once and rename the other"
+        elif problem == "pair":
+            self.suggestion = (
+                f"Use only the join's own two models in an on {{ }} pair; {name} "
+                "is not one of them"
+            )
         elif problem == "table":
             self.suggestion = (
                 f"Give Model {name} a table_name of the form schema.name, or "
@@ -125,17 +130,43 @@ def validate_row_policy_sources(blocks: tuple[AmlBlock, ...]) -> None:
             name
             for source, _, target, *_ in dataset.relationships
             for name in (source, target)
-        ] + [
-            name
-            for detail in dataset.join_details
-            for pair in detail.pairs
-            for name in (pair[0], pair[2])
         ]
         for name in ends:
             if name not in models:
                 raise RowGuardModelUnreadError(
                     dataset.path, dataset.start_line, "relationships", name, models
                 )
+            if table_key(models[name]) is None:
+                raise RowGuardModelUnreadError(
+                    dataset.path,
+                    dataset.start_line,
+                    "relationships",
+                    name,
+                    models,
+                    "table",
+                )
+        # A composite key's extra pairs join the same two models.
+        for detail in dataset.join_details:
+            source, _, target, *_ = dataset.relationships[detail.index]
+            for pair in detail.pairs:
+                for name in (pair[0], pair[2]):
+                    if name not in models:
+                        raise RowGuardModelUnreadError(
+                            dataset.path,
+                            dataset.start_line,
+                            "relationships",
+                            name,
+                            models,
+                        )
+                    if name not in (source, target):
+                        raise RowGuardModelUnreadError(
+                            dataset.path,
+                            dataset.start_line,
+                            "relationships",
+                            name,
+                            models,
+                            "pair",
+                        )
         for name in dataset.models:
             if name not in models:
                 raise RowGuardModelUnreadError(
