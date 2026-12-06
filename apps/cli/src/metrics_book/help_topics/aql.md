@@ -119,13 +119,14 @@ A refusal carries a `code`, the `field`, the `rule` and a `suggestion`.
   `agg_*` or `ai_*` call is allowed. Use AQL functions.
 - `passthrough_not_allowed`: a passthrough must name a function that reads only
   its arguments, as a plain quoted first argument: `sql_text('lower', field)`.
-  `ai_*` is always refused.
+  Never pipe a value into one. `ai_*` is always refused.
 - `row_scoped_passthrough`: row rules limit your rows on this dataset, so no
   passthrough at all. Use typed AQL functions.
-- `row_scoped_expression`: under row rules, arithmetic, casts, comments and
-  functions other than aggregates, date grains, metric modifiers, `case` and
-  `coalesce` are refused. Filter with plain comparisons, or ask for a governed
-  metric that computes it.
+- `row_scoped_expression`: under row rules, arithmetic, casts, comments,
+  `matches`, and functions other than aggregates, date grains, metric
+  modifiers, `case` and `coalesce` are refused. `like` and `ilike` take only a
+  quoted pattern with no backslash. Filter with plain comparisons, or ask for
+  a governed metric that computes it.
 
 Never work around a masked or row-scoped refusal. It is access working.
 

@@ -83,6 +83,27 @@ describe("the passthrough allowlist, for every caller", () => {
       native: "ai_complete",
     });
   });
+  it("refuses a passthrough that takes its receiver from a pipe", () => {
+    // Security review, 6 December 2026: the pipe's receiver becomes the first
+    // argument, so these compile to read_csv('date') and query('lower', 'x').
+    for (const aql of [
+      `explore { filters { 'read_csv' | sql_text('date') == 'a' } }`,
+      `explore { dimensions { d: 'query' | sql_text('lower', 'x') } }`,
+      `explore { dimensions { d: 'query' |\n  // a comment\n  sql_text('lower', 'x') } }`,
+      `explore { dimensions { d: 'query' | /* c */ SQL_TEXT('lower', 'x') } }`,
+    ])
+      expect(off(aql), aql).toMatchObject({
+        field: "aql",
+        native: null,
+        piped: true,
+      });
+    // A pipe that ends before the call is not its receiver.
+    expect(
+      off(
+        `explore { dimensions { d: ${orders}.d | month(), e: sql_text('lower', ${orders}.channel) } }`,
+      ),
+    ).toBeUndefined();
+  });
   it("finds one in query input", () => {
     expect(
       passthroughOffList(
@@ -128,6 +149,11 @@ describe("the compiled plan check, for every plan", () => {
     ["select 'pg_shadow'::regclass from marts.t", "a cast to regclass"],
     ["select xmlelement(name a, 1) from marts.t", "XmlExpr"],
     ["select from where", "the plan"],
+    ["select 1 from marts.t; select 2", "more than one statement"],
+    ["copy marts.t to stdout", "CopyStmt"],
+    ["set search_path = marts", "VariableSetStmt"],
+    ["select a into marts.copy from marts.t", "SELECT INTO"],
+    ["select a from marts.t for update", "a locking clause"],
   ])("refuses %s", async (sql, name) => {
     expect(await planFunctionOffList(sql)).toBe(name);
   });
@@ -178,8 +204,46 @@ describe("caller AQL under row rules", () => {
     ],
     [`filters { ${lines}.qty > 1e }`, "1e"],
     [`filters { sql_date('date', ${lines}.code) > @2020-01-01 }`, "sql_date("],
+    // Security review, 6 December 2026: operator words.
+    [`filters { ${lines}.code like '%\\\\' }`, "like"],
+    [`filters { ${lines}.code ilike 'a\\%' }`, "ilike"],
+    [`filters { ${lines}.code not like '%\\\\' }`, "like"],
+    [`filters { ${lines}.code like ${lines}.other_text }`, "like"],
+    [`filters { ${lines}.code like @2020-01-01 }`, "like"],
+    [`filters { ${lines}.code matches '(' }`, "matches"],
+    [`filters { ${lines}.code ~ '(' }`, "~"],
+    [`filters { ${lines}.code similar 'x' }`, "similar"],
+    [`filters { ${lines}.code is distinct 'x' }`, "distinct"],
+    [
+      `measures { n: ${orders}.m | relative_period(${orders}.d, interval(-600 years)) | relative_period(${orders}.d, interval(-600 years)) }`,
+      "interval(",
+    ],
   ])("refuses %s", (body, construct) => {
     expect(refused(`explore { ${body} }`)).toBe(construct);
+  });
+  it("allows a structured filter's comparison and safe pattern operators only", () => {
+    const filter = (operator: string, values: (string | boolean)[]) =>
+      rowScopedExpression("explore { measures { m } }", {
+        filters: [{ field: `${lines}.code`, operator, values }],
+      });
+    for (const [operator, values] of [
+      ["is", ["a\\"]],
+      ["greater_than", ["5"]],
+      ["contains", ["a%b"]],
+      ["starts_with", ["DK"]],
+    ] as const)
+      expect(filter(operator, [...values]), operator).toBeUndefined();
+    for (const [operator, values] of [
+      ["contains", ["%\\"]],
+      ["like", ["a\\"]],
+      ["matches", ["("]],
+      ["regexp", ["("]],
+      ["anything_else", ["a"]],
+    ] as const)
+      expect(filter(operator, [...values]), operator).toEqual({
+        field: "input.filters[0].operator",
+        construct: operator,
+      });
   });
   it("names the input field that holds one, and reads filter values as data", () => {
     expect(
@@ -211,6 +275,8 @@ describe("caller AQL under row rules", () => {
       "explore { measures { a: net_sales | where(d.date >= @2026-01-01, d.date <= @2026-01-31) } filters { d.date >= @2026-01-01 } }",
       "explore { dimensions { c: o.country } filters { o.country in ('DK', 'SE'), not (o.amount > -5), o.flag is null, o.n between -3 and 5 } }",
       "explore { dimensions { c: case(when: o.country == 'DK', then: 'home', else: 'away') } }",
+      "explore { dimensions { c: o.country } filters { o.country like 'D%', o.name not ilike '%ltd', o.flag is not null, o.ok is true } sorts { c desc nulls last } }",
+      "explore { measures { n: m | relative_period(d.date, interval(-500 years)) | relative_period(d.date, interval(-500 years)) } }",
     ])
       expect(rowScopedExpression(aql), aql).toBeUndefined();
   });

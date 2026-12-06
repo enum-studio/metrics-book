@@ -456,10 +456,7 @@ function redactStoredValues(text: string, caller: CallerTerms): string {
   const result = lines.map((line) => {
     // The compiled query's context line and DuckDB's caret are not values,
     // unless a quoted value is still open: then the line is its rest.
-    if (
-      pending === undefined &&
-      (CONTEXT_LINE.test(line) || CARET.test(line))
-    )
+    if (pending === undefined && (CONTEXT_LINE.test(line) || CARET.test(line)))
       return line;
     let out = "";
     let at = 0;

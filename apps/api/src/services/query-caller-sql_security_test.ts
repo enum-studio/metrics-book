@@ -145,6 +145,12 @@ const families: [string, string][] = [
   ["getvariable", `sql_text('getvariable', 'x')`],
   ["columns", `sql_text('COLUMNS', '^s$')`],
 ];
+// A pipe's receiver becomes the passthrough's first argument: these compile
+// to read_csv('date') and query('lower', 'x').
+const piped = [
+  `explore { measures { n: count(${order}.order_id) } filters { 'read_csv' | sql_text('date') == 'a' } }`,
+  declared(`'query' | sql_text('lower', 'x')`),
+];
 
 async function refusesEveryOffListCall(queries: Queries) {
   const before = await audited("passthrough_not_allowed");
@@ -169,9 +175,15 @@ async function refusesEveryOffListCall(queries: Queries) {
       code: "passthrough_not_allowed",
       value: native,
     });
+  for (const aql of piped)
+    expect(await ask(queries, aql), aql).toMatchObject({
+      status: 403,
+      code: "passthrough_not_allowed",
+      field: "aql",
+    });
   // Each refusal is audited after the access decision, before anfra runs.
   expect((await audited("passthrough_not_allowed")) - before).toBe(
-    2 + families.length,
+    2 + families.length + piped.length,
   );
   // A passthrough to a function that reads only its arguments still runs.
   for (const aql of [
@@ -185,6 +197,35 @@ async function refusesEveryOffListCall(queries: Queries) {
 it("refuses a passthrough to a function off the allowlist for a caller with no rule on DuckDB", async () => {
   await refusesEveryOffListCall(await service([]));
 });
+
+it("refuses a compiled plan off the allowlist before any row is read, with no rule and no mask", async () => {
+  // The second wall on its own: the engine answers a plan that calls
+  // query_to_xml for AQL that names no passthrough at all.
+  const { engine } = await warmAnfraFixture();
+  const xmlPlan =
+    "select query_to_xml('select s from marts.zz_other_dataset_secret', false, true, '') as x";
+  let rowsRead = 0;
+  const queries = await service([], {
+    engine: {
+      ...engine,
+      queryRows: async (principal, request, onBatch) => {
+        await request.verifyPlan?.(xmlPlan);
+        return engine.queryRows(principal, request, async (rows, signal) => {
+          rowsRead += rows.length;
+          await onBatch(rows, signal);
+        });
+      },
+    },
+  } as AnfraFixture);
+  expect(
+    await ask(queries, `explore { measures { n: count(${order}.order_id) } }`),
+  ).toMatchObject({
+    status: 403,
+    code: "passthrough_not_allowed",
+    value: "query_to_xml",
+  });
+  expect(rowsRead).toBe(0);
+}, 180_000);
 
 const brandRule: RowRule = {
   field: `${products}.brand`,
@@ -215,7 +256,24 @@ async function refusesRaisingAql(queries: Queries) {
         value: "/",
       }),
     );
-  expect((await audited("row_scoped_expression")) - before).toBe(2);
+  // Operator words: a pattern Postgres raises on, or one read from a column.
+  for (const [filter, value] of [
+    [
+      `${lines}.customer_type == 'QZVIP' and ${lines}.customer_type like '%\\\\'`,
+      "like",
+    ],
+    [`${lines}.customer_type like ${lines}.customer_type`, "like"],
+    [`${lines}.customer_type matches '('`, "matches"],
+  ])
+    expect(
+      await ask(
+        queries,
+        `explore { measures { n: count(${lines}.order_line_id) } filters { ${filter} } }`,
+        { brands: ["Acme"] },
+      ),
+      filter,
+    ).toMatchObject({ status: 403, code: "row_scoped_expression", value });
+  expect((await audited("row_scoped_expression")) - before).toBe(5);
   // A plain comparison under the rule still answers, for Acme's lines alone.
   const plain = await ask(
     queries,

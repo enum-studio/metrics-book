@@ -2574,17 +2574,30 @@ Crossing: semantic queries, on behalf of a principal Cerbos allowed.
   rule held the guess. Postgres also orders a scan's own conditions by cost,
   so a rule on the queried model gives no order either. Under any row rule,
   caller AQL and the code fields of query input may now hold only field and
-  metric references, literals, comparisons, `and`, `or`, `not`, `in`, `is`,
+  metric references, literals, comparisons, the operator words on an
+  explicit list (`and`, `or`, `not`, `in`, `is`, `between`, and `like` and
+  `ilike` only with a string literal pattern holding no backslash, since
+  Postgres raised "LIKE pattern must not end with escape character" on the
+  lines scan before the rule's join), structured filter operators on an
+  explicit list (pattern operators only with values holding no backslash),
   the pipe and the functions that cannot raise on a stored value
   (`ROW_SAFE_FUNCTIONS` in `apps/api/src/semantic/row-scoped-aql.ts`: the
   aggregates, which run after the rules limit their rows, the date grains,
-  the metric modifiers, `interval` up to 1000 years, `case` and `coalesce`).
-  Arithmetic, casts, comments and every other function are refused with
+  the metric modifiers, `interval` up to 1000 years summed over the whole
+  request, `case` and `coalesce`). `matches`, regular expressions,
+  arithmetic, casts, comments and every other function or operator word are
+  refused with
   `403 row_scoped_expression` after Cerbos and before anfra, audited
   (`query-caller-sql_security_test.ts`, DuckDB and Postgres). Hiding the
-  error would not do: success or failure alone answers. Residual: a
-  definition in git that computes (a division, a cast) may still fail on a
-  row outside the caller's rules; that one bit is not shaped by the caller.
+  error would not do: success or failure alone answers. The AQL of a page or
+  report in git is governed and is not scanned; the reader's input to it is.
+  Residual: a definition in git that computes (a division, a cast) may still
+  fail on a row outside the caller's rules, and the caller can shape when it
+  is evaluated: `case(when: <guess>, then: <governed raising field>, ...)`
+  evaluates it only on rows matching the guess, so its failure answers one
+  yes or no about rows outside the rules for each such definition. Keep
+  definitions that can raise out of row-ruled datasets, or make them safe
+  (`safe_divide`, `try_cast`).
   The open demo sees the same redacted detail. REST, MCP, `mb` (in
   `details.engine`) and the SPA show only that detail; `audit_event` and the
   api's log record the error code, never anfra's message.
@@ -2593,7 +2606,10 @@ Crossing: semantic queries, on behalf of a principal Cerbos allowed.
   `compose_security_test.py` pins the setting and that proof. Residual: a
   stored value made only of the engine's own words or of the caller's field
   and function names, or a kind of infrastructure the rules do not name,
-  would pass until a rule is added; a project's own definition in git may
+  would pass until a rule is added. The engine's words include type and
+  parser words such as `money`, `inet`, `oid`, `struct`, `expected` and
+  `xml`, and a number after `sqlstate` is kept, so a stored value made only
+  of such words or digits would pass too; a project's own definition in git may
   still call a passthrough under row rules, reviewed.
 
 - Each query streams once into Postgres and answers a page, default 100 rows,
@@ -3240,18 +3256,29 @@ Spec: `docs/specs/2026-11-28-column-policy-tags-and-masking.md`, decisions
   `agg_*` call's first argument and accepts it only as a plain quoted name on
   `BOUND_PLAN_FUNCTIONS` (functions that read nothing but their arguments,
   shared by DuckDB and Postgres); a name it cannot read plainly and every
-  `ai_*` call are refused too. The refusal is `403 passthrough_not_allowed`
-  with the field and the function, after Cerbos and before anfra, audited,
-  for every route through `queryDataset`. As a second wall, every compiled
-  plan of every project, tags or none, is parsed and refused when it calls a
-  function off that list or in a schema other than `pg_catalog`, a function
+  `ai_*` call are refused too, and so is a passthrough that takes its
+  receiver from a pipe (`'read_csv' | sql_text('date')` compiles to
+  `read_csv('date')`), whatever it names. The first wall reads AQL text, so
+  it is not the boundary on its own. The refusal is `403
+  passthrough_not_allowed` with the field and the function, after Cerbos and
+  before anfra, audited, for every route through `queryDataset`. As a second
+  wall, every compiled plan of every project, tags or none, is parsed and
+  refused unless it is exactly one SELECT (no COPY, SET, INTO, locking
+  clause or second statement), and when it calls a function off that list,
+  beyond the native functions the dataset's own definitions in git name
+  through a passthrough, or in a schema other than `pg_catalog`, a function
   in FROM other than the table functions bindPlan reads (`unnest`,
   `generate_series`, `range`, `generate_subscripts`, `json_each` and its
   kin, whose arguments are checked), an XML or JSON table construct, a session value such as
-  `current_user`, or a cast to a `reg*` or `xml` type; it runs after the row
-  and masking proofs and, without either, on the plan anfra streams before
-  any row is read (`row-scoped-aql_security_test.ts`,
-  `query-caller-sql_security_test.ts`, DuckDB and Postgres). Residual:
+  `current_user`, or a cast to a `reg*` or `xml` type. It runs on the plan
+  compiled before anfra runs it whenever a row or masking proof applies or
+  the AQL or input names a passthrough. Otherwise it runs on the plan anfra
+  streams, which arrives after the warehouse ran the query and before any
+  row is passed on; such AQL names no passthrough, so its plan calls only
+  what typed AQL compiles to (`row-scoped-aql_security_test.ts`,
+  `masked-plan-functions_security_test.ts`, which also compiles every
+  template metric and AQL built-in on DuckDB and requires each plan to pass,
+  and `query-caller-sql_security_test.ts`, DuckDB and Postgres). Residual:
   `warehouse_reader` can read every served mart of every dataset, because
   one reader serves them all; the database cannot narrow it to one dataset
   without a reader per dataset, so the api check is the boundary.

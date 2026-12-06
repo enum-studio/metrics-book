@@ -1354,6 +1354,9 @@ const PASSTHROUGH_FUNCTIONS = [
 export const BOUND_PLAN_FUNCTIONS: ReadonlySet<string> = new Set([
   ...MASKED_PLAN_FUNCTIONS,
   "btrim",
+  // AQL's split_part compiles to the native one on both warehouses
+  // (masked-plan-functions_security_test.ts).
+  "split_part",
   ...PASSTHROUGH_FUNCTIONS,
 ]);
 
@@ -1409,12 +1412,19 @@ const READING_NODES = new Set([
  * functions bindPlan reads (unnest, generate_series, range,
  * generate_subscripts, json_each and its kin), an XML or JSON table
  * construct, a session value such as current_user, or a cast to a catalog
- * (`reg*`) or xml type. A plan libpg-query cannot read returns "the plan",
- * which fails closed. The caller passthrough allowlist (passthroughOffList)
- * stops these in AQL before anfra compiles; this is the second wall.
+ * (`reg*`) or xml type. The plan must be exactly one SELECT, with no INTO or
+ * locking clause: COPY, SET or a second statement is refused by its kind. A
+ * plan libpg-query cannot read returns "the plan", which fails closed.
+ *
+ * `governed` adds the native functions the dataset's own definitions in git
+ * name through a passthrough (governedPassthroughNatives): reviewed, they may
+ * call what they need. Caller AQL gets only BOUND_PLAN_FUNCTIONS, from the
+ * caller passthrough allowlist (passthroughOffList), which reads AQL before
+ * anfra compiles it; this is the second wall, on the SQL anfra compiled.
  */
 export async function planFunctionOffList(
   sql: string,
+  governed: ReadonlySet<string> = new Set(),
 ): Promise<string | undefined> {
   let tree: unknown;
   try {
@@ -1423,6 +1433,16 @@ export async function planFunctionOffList(
   } catch {
     return "the plan";
   }
+  const statements = (tree as Obj | null)?.stmts;
+  if (!Array.isArray(statements) || statements.length !== 1)
+    return "more than one statement";
+  const statement = ((statements[0] as Obj | null)?.stmt ?? null) as Obj | null;
+  const kind = statement === null ? undefined : Object.keys(statement)[0];
+  if (kind !== "SelectStmt" || Object.keys(statement ?? {}).length !== 1)
+    return kind ?? "the plan";
+  const select = statement?.SelectStmt as Obj | undefined;
+  if (select?.intoClause !== undefined) return "SELECT INTO";
+  if (select?.lockingClause !== undefined) return "a locking clause";
   let offending: string | undefined;
   const nameOf = (value: unknown) => {
     try {
@@ -1479,7 +1499,7 @@ export async function planFunctionOffList(
         const builtin =
           names.length === 1 ||
           (names.length === 2 && names[0] === "pg_catalog");
-        if (!builtin || !BOUND_PLAN_FUNCTIONS.has(fn)) {
+        if (!builtin || (!BOUND_PLAN_FUNCTIONS.has(fn) && !governed.has(fn))) {
           offending = names.join(".") || "a function";
           return;
         }

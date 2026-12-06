@@ -10,11 +10,16 @@
  *
  * So under a row rule, caller AQL and the code fields of its input may hold
  * only what cannot raise an error on a stored value: field and metric
- * references, literals, comparisons, `and`, `or`, `not`, `in`, `is`, the
- * pipe, and calls to ROW_SAFE_FUNCTIONS. Arithmetic (`/`, `%`, `*`, `+`, a
- * binary `-`), casts and every other function are refused, wherever they
- * sit. Anything this scan does not read is refused, which fails closed.
- * Definitions in git (metrics, dimensions) are reviewed and may compute.
+ * references, literals, comparisons, the operator words of OPERATOR_WORDS,
+ * the pipe, and calls to ROW_SAFE_FUNCTIONS. `like` and `ilike` take only a
+ * string literal with no backslash: Postgres raises "LIKE pattern must not
+ * end with escape character" on a pattern read from a stored value or ending
+ * in one. `matches`, regular expressions, arithmetic (`/`, `%`, `*`, `+`, a
+ * binary `-`), casts and every other function or operator word are refused,
+ * wherever they sit. Anything this scan does not read is refused, which
+ * fails closed. Definitions in git (metrics, dimensions) and the AQL of
+ * pages and reports in git are reviewed and may compute; the query service
+ * scans only what a caller wrote or supplied.
  */
 
 /**
@@ -60,6 +65,88 @@ const SIGN_AFTER_WORDS = new Set([
   "else",
   "between",
 ]);
+/**
+ * The only words AQL may hold where an operator goes, between two operands
+ * (security review, 6 December 2026): the logical and set operators, `like`
+ * and `ilike` (with a safe literal pattern, see likePattern), the sort words,
+ * and `null`, `true` and `false` after `is` or `not`. Any other word there,
+ * `matches` included, is refused.
+ */
+export const OPERATOR_WORDS: ReadonlySet<string> = new Set([
+  "and",
+  "or",
+  "not",
+  "in",
+  "is",
+  "between",
+  "like",
+  "ilike",
+  "null",
+  "true",
+  "false",
+  "asc",
+  "desc",
+  "nulls",
+  "first",
+  "last",
+]);
+// The operator words that take a pattern.
+const PATTERN_WORDS = new Set(["like", "ilike"]);
+// Operator words after which the next word is an operator word too.
+const OPERATOR_CONTINUES = new Set(["not", "is"]);
+// Operator words that end an operand: `x is null and y`.
+const OPERAND_WORDS = new Set(["null", "true", "false"]);
+
+/**
+ * The named operators of a structured filter (query input) under row rules.
+ * Comparisons read a stored value and a caller's literal, and cannot raise
+ * on the stored value. The pattern operators need values without a
+ * backslash. Any other operator, a regular expression match included, is
+ * refused.
+ */
+const FILTER_OPERATORS = new Set([
+  "is",
+  "is_not",
+  "in",
+  "not_in",
+  "==",
+  "!=",
+  "<>",
+  ">",
+  "<",
+  ">=",
+  "<=",
+  "greater_than",
+  "less_than",
+  "greater_than_or_equal",
+  "less_than_or_equal",
+  "between",
+  "not_between",
+  "is_null",
+  "is_not_null",
+  "not_null",
+]);
+const PATTERN_FILTER_OPERATORS = new Set([
+  "contains",
+  "does_not_contain",
+  "not_contains",
+  "starts_with",
+  "ends_with",
+  "does_not_start_with",
+  "does_not_end_with",
+  "like",
+  "ilike",
+  "not_like",
+  "not_ilike",
+]);
+
+/**
+ * Whether a pattern cannot make Postgres or DuckDB raise: no backslash at
+ * all, so no escape can end it or escape what follows. Over-refuses a
+ * pattern that only escapes a `%`, which fails closed.
+ */
+const safePattern = (raw: string) => !raw.includes("\\");
+
 // Punctuation after which a `-` is a number's sign.
 const SIGN_AFTER = new Set(["(", ",", ":", "[", "{", "=", "!", "<", ">"]);
 // An interval's units in years; a shift beyond MAX_SHIFT_YEARS could push a
@@ -88,14 +175,17 @@ type Token =
   | { kind: "word"; text: string; afterDot: boolean }
   | { kind: "number"; text: string }
   | { kind: "punct"; text: string }
-  | { kind: "literal"; text: "" };
+  | { kind: "literal"; text: string };
 
 /** The run of text a refusal names. */
 const piece = (text: string, at: number) =>
   /^\S{1,32}/u.exec(text.slice(at))?.[0] ?? "";
 
-/** The construct one text refuses, or undefined when every part is safe. */
-function refusedIn(text: string): string | undefined {
+/**
+ * The construct one text refuses, or undefined when every part is safe.
+ * `shift` collects the years every interval of the request moves a date.
+ */
+function refusedIn(text: string, shift: { years: number }): string | undefined {
   const tokens: Token[] = [];
   let i = 0;
   const last = () => tokens.at(-1);
@@ -114,7 +204,7 @@ function refusedIn(text: string): string | undefined {
         else if (text[j] === "$") return "$";
       }
       if (j >= text.length) return "an unterminated string";
-      tokens.push({ kind: "literal", text: "" });
+      tokens.push({ kind: "literal", text: text.slice(i + 1, j) });
       i = j + 1;
       continue;
     }
@@ -123,7 +213,7 @@ function refusedIn(text: string): string | undefined {
       // block) is not read here, so it is refused.
       const date = DATE_LITERAL.exec(text.slice(i));
       if (!date) return piece(text, i);
-      tokens.push({ kind: "literal", text: "" });
+      tokens.push({ kind: "literal", text: date[0] });
       i += date[0].length;
       continue;
     }
@@ -171,17 +261,59 @@ function refusedIn(text: string): string | undefined {
     tokens.push({ kind: "punct", text: c });
     i++;
   }
+  // An operator word sits where an operand ended: after a literal, a number,
+  // a closing bracket or a name.
+  const endsOperand = (token: Token | undefined) =>
+    token !== undefined &&
+    (token.kind === "literal" ||
+      token.kind === "number" ||
+      (token.kind === "punct" && (token.text === ")" || token.text === "]")) ||
+      (token.kind === "word" &&
+        (token.afterDot ||
+          OPERAND_WORDS.has(token.text.toLowerCase()) ||
+          !OPERATOR_WORDS.has(token.text.toLowerCase()))));
+  let operatorNext = false;
   for (const [index, token] of tokens.entries()) {
     const next = tokens[index + 1];
-    if (token.kind !== "word" || next?.kind !== "punct" || next.text !== "(")
+    if (token.kind !== "word") continue;
+    // A bare word in an operator's place: a name is followed by `.`, a call
+    // by `(`, an alias or a named argument by `:`.
+    const bare =
+      !token.afterDot &&
+      !(next?.kind === "punct" && [".", "(", ":"].includes(next.text));
+    const word = token.text.toLowerCase();
+    // An interval's unit after its number: intervalYears reads it.
+    if (
+      tokens[index - 1]?.kind === "number" &&
+      UNIT_YEARS[word.replace(/s$/u, "")] !== undefined
+    ) {
+      operatorNext = false;
       continue;
+    }
+    if (bare && (operatorNext || endsOperand(tokens[index - 1]))) {
+      if (!OPERATOR_WORDS.has(word)) return token.text;
+      if (
+        PATTERN_WORDS.has(word) &&
+        (next?.kind !== "literal" ||
+          next.text.startsWith("@") ||
+          !safePattern(next.text))
+      )
+        return token.text;
+      operatorNext = OPERATOR_CONTINUES.has(word);
+      continue;
+    }
+    operatorNext = false;
+    if (next?.kind !== "punct" || next.text !== "(") continue;
     const name = token.text.toLowerCase();
     // `in (...)`, `not (...)`: an operator before a parenthesis, not a call.
     if (!token.afterDot && SIGN_AFTER_WORDS.has(name)) continue;
     if (!ROW_SAFE_FUNCTIONS.has(name)) return `${token.text}(`;
     if (name === "interval") {
-      const shift = intervalYears(tokens, index + 2);
-      if (shift === undefined || shift > MAX_SHIFT_YEARS) return "interval(";
+      // Summed over every interval of the request: chained shifts add up.
+      const years = intervalYears(tokens, index + 2);
+      if (years === undefined) return "interval(";
+      shift.years += years;
+      if (shift.years > MAX_SHIFT_YEARS) return "interval(";
     }
   }
   return undefined;
@@ -217,6 +349,7 @@ export function rowScopedExpression(
     filters?: readonly {
       field: string;
       operator: string;
+      values?: readonly (string | boolean)[];
       modifier?: string | undefined;
       aggregation?: string | undefined;
     }[];
@@ -237,10 +370,26 @@ export function rowScopedExpression(
   for (const [index, drill] of (input?.dateDrills ?? []).entries())
     for (const key of ["field", "grain"] as const)
       texts.push([`input.dateDrills[${String(index)}].${key}`, drill[key]]);
+  const shift = { years: 0 };
   for (const [field, text] of texts) {
-    const construct = refusedIn(text);
+    const construct = refusedIn(text, shift);
     if (construct !== undefined)
       return { field, construct: construct.slice(0, 64) };
+  }
+  for (const [index, filter] of (input?.filters ?? []).entries()) {
+    const operator = filter.operator.trim().toLowerCase();
+    const pattern = PATTERN_FILTER_OPERATORS.has(operator);
+    if (
+      (!pattern && !FILTER_OPERATORS.has(operator)) ||
+      (pattern &&
+        (filter.values ?? []).some(
+          (value) => typeof value !== "string" || !safePattern(value),
+        ))
+    )
+      return {
+        field: `input.filters[${String(index)}].operator`,
+        construct: filter.operator.slice(0, 64),
+      };
   }
   return undefined;
 }

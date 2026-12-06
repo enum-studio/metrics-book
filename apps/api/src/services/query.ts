@@ -29,6 +29,7 @@ import {
 } from "../http/anonymous-limits.js";
 import type { QueryTransforms } from "../semantic/query-input.js";
 import {
+  governedPassthroughNatives,
   passthroughCall,
   passthroughOffList,
   type OffListCall,
@@ -311,6 +312,14 @@ export interface QueryService {
        * dataset and query it was minted for.
        */
       rowScopeCheck?: RowScopeCheck;
+      /**
+       * The AQL is a page's or report's own, built by the core from its
+       * definition in git, with every reader's choice in `input` or as a
+       * computed date. Reviewed (rule 6), it may compute under row rules:
+       * rowScopedExpression scans only the input then. Never set from a
+       * request.
+       */
+      governedAql?: true;
     },
   ): Promise<QueryAnswer>;
 }
@@ -2102,6 +2111,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
         prepaid,
         boundByExport,
         rowScopeCheck,
+        governedAql,
       } = {},
     ) =>
       guardAudit(async () => {
@@ -2239,17 +2249,23 @@ export function createQueryService(deps: QueryDeps): QueryService {
             inForce === undefined
               ? Promise.resolve()
               : confirmRunsInForce(pool, inForce);
-          // Every plan of every project, before its rows are read: no
-          // function that reads more than its arguments (second wall).
+          // The native functions the dataset's own definitions name through a
+          // passthrough, read with them below; none until they are read.
+          let governedNatives: ReadonlySet<string> = new Set();
+          // Every plan of every project: no function that reads more than its
+          // arguments, beyond what the dataset's definitions name (second
+          // wall).
           const verifyFunctions = async (sql: string) => {
-            const off = await planFunctionOffList(sql);
+            const off = await planFunctionOffList(sql, governedNatives);
             if (off !== undefined) throw planFunctionRefused(off);
           };
           // A catalog with tags proves every plan: the tags its columns carry
           // are decided as it names them, and a masked one must hold. The
-          // row and masking proofs refuse first, with their own codes.
+          // row and masking proofs refuse first, with their own codes. AQL
+          // that names a passthrough is proved before anfra runs it too: the
+          // stream's plan arrives only once the warehouse has run it.
           const verifyAll =
-            verifyPlan || masking
+            verifyPlan || masking || passthroughCall(aql, input)
               ? async (sql: string) => {
                   await verifyPlan?.(sql);
                   await masking?.verify(sql);
@@ -2355,8 +2371,13 @@ export function createQueryService(deps: QueryDeps): QueryService {
               // Under row rules, nothing that can raise on a stored value:
               // its error, or a bare failure, would answer for a row outside
               // the rules (security review, 6 December 2026).
+              // A page's or report's own AQL is governed: only the reader's
+              // input is scanned then.
               const raising = rules.length
-                ? rowScopedExpression(aql, callerInput)
+                ? rowScopedExpression(
+                    governedAql === true ? "" : aql,
+                    callerInput,
+                  )
                 : undefined;
               if (raising) throw rowScopedRaising(raising);
               // For every caller: a passthrough only to a native function
@@ -2370,6 +2391,9 @@ export function createQueryService(deps: QueryDeps): QueryService {
               // Resolve definitions before the result writer opens a transaction.
               const governed = await governedMetricNames(dataset, deadline);
               deadline.throwIfAborted();
+              governedNatives = datasetPassthroughNatives(
+                definitions.get(dataset),
+              );
               const columns: StoredColumn[] = [];
               const openWriter = async () =>
                 (writer ??= await results.create(principal, {
@@ -2927,6 +2951,27 @@ const rowScopedPassthrough = (call: PassthroughCall) =>
     },
   );
 
+/** The natives a dataset's definitions name through a passthrough, cached. */
+const definitionNatives = new WeakMap<ShowDataset, ReadonlySet<string>>();
+function datasetPassthroughNatives(
+  definition: ShowDataset | undefined,
+): ReadonlySet<string> {
+  if (definition === undefined) return new Set();
+  let natives = definitionNatives.get(definition);
+  if (natives === undefined) {
+    natives = governedPassthroughNatives(
+      [
+        ...(definition.metrics ?? []),
+        ...(definition.models ?? []).flatMap((model) => model.fields),
+      ].flatMap((field) =>
+        field.definition === undefined ? [] : [field.definition],
+      ),
+    );
+    definitionNatives.set(definition, natives);
+  }
+  return natives;
+}
+
 /**
  * Caller AQL under row rules that could raise an error on a stored value: the
  * warehouse may evaluate it on a row the rules exclude before they exclude
@@ -2941,7 +2986,7 @@ const rowScopedRaising = (found: RowScopedExpression) =>
     {
       field: found.field,
       value: found.construct,
-      rule: "While a row rule applies to you on a dataset, caller AQL and the code of query input may hold only field and metric references, literals, comparisons, and, or, not, in, is, the pipe, and the functions count, count_distinct, sum, avg, min, max, the date grains, where, of_all, relative_period, interval (up to 1000 years), with_relationships, dimensionalize, exclude_grains, case and coalesce. Arithmetic, casts, comments and other functions are refused: the warehouse may evaluate them on rows outside your rules, and an error would answer for those rows.",
+      rule: "While a row rule applies to you on a dataset, caller AQL and the code of query input may hold only field and metric references, literals, comparisons, and, or, not, in, is, between, like and ilike with a string literal pattern holding no backslash, the pipe, and the functions count, count_distinct, sum, avg, min, max, the date grains, where, of_all, relative_period, interval (up to 1000 years in all), with_relationships, dimensionalize, exclude_grains, case and coalesce. A structured filter may use a comparison or a pattern operator whose values hold no backslash. Arithmetic, casts, comments, matches and regular expressions, other operator words and other functions are refused: the warehouse may evaluate them on rows outside your rules, and an error would answer for those rows.",
       suggestion:
         "Use a governed metric or dimension that computes the value, or filter with plain comparisons on fields; a computation belongs in a definition in git.",
     },
@@ -2956,14 +3001,16 @@ const passthroughNotAllowed = (call: OffListCall) =>
   new ServiceError(
     403,
     "passthrough_not_allowed",
-    call.native === null
-      ? `${call.field} calls ${call.name} without a plain native function name as its first argument.`
-      : `${call.field} calls ${call.name} with the native function ${call.native}, which may read more than its arguments.`,
+    call.piped
+      ? `${call.field} pipes a value into ${call.name}, which makes it the native function's name.`
+      : call.native === null
+        ? `${call.field} calls ${call.name} without a plain native function name as its first argument.`
+        : `${call.field} calls ${call.name} with the native function ${call.native}, which may read more than its arguments.`,
     undefined,
     {
       field: call.field,
       value: call.native ?? call.name,
-      rule: "A sql_* or agg_* passthrough may name, as a plain single-quoted first argument, only a native function that reads nothing but its arguments (BOUND_PLAN_FUNCTIONS in apps/api/src/semantic/masked-plan.ts). Functions that take SQL text, a relation, a file or a setting, catalog and set-returning functions, and every ai_* function are refused.",
+      rule: "A sql_* or agg_* passthrough may name, as a plain single-quoted first argument and never through a pipe, only a native function that reads nothing but its arguments (BOUND_PLAN_FUNCTIONS in apps/api/src/semantic/masked-plan.ts). Functions that take SQL text, a relation, a file or a setting, catalog and set-returning functions, and every ai_* function are refused.",
       suggestion:
         "Use AQL's typed functions, or a passthrough to a function on the list, such as sql_text('lower', field) or sql_date('date_trunc', 'month', field).",
     },
@@ -2979,7 +3026,7 @@ const planFunctionRefused = (name: string) =>
     {
       field: "aql",
       value: name.slice(0, 64),
-      rule: "Every compiled plan may call only functions that read nothing but their arguments (BOUND_PLAN_FUNCTIONS in apps/api/src/semantic/masked-plan.ts), with no function in FROM, XML or JSON table construct, session value or catalog cast.",
+      rule: "Every compiled plan is exactly one SELECT and may call only functions that read nothing but their arguments (BOUND_PLAN_FUNCTIONS in apps/api/src/semantic/masked-plan.ts) or that the dataset's own definitions name through a passthrough, with no function in FROM, XML or JSON table construct, session value or catalog cast.",
       suggestion:
         "Use AQL's typed functions; a maintainer adds a native function to the list only after checking it reads nothing but its arguments.",
     },
