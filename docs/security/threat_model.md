@@ -2589,8 +2589,14 @@ Crossing: semantic queries, on behalf of a principal Cerbos allowed.
   refused with
   `403 row_scoped_expression` after Cerbos and before anfra, audited
   (`query-caller-sql_security_test.ts`, DuckDB and Postgres). Hiding the
-  error would not do: success or failure alone answers. The AQL of a page or
-  report in git is governed and is not scanned; the reader's input to it is.
+  error would not do: success or failure alone answers. Under a row rule no
+  AQL that computes runs, whoever wrote it: a page's or report's AQL in git
+  reaches the query service as a caller's does and is scanned the same way,
+  with the reader's input; a computation belongs in a governed metric or a
+  dbt model (`query-row-scoped-sources_security_test.ts`). An exemption for
+  page AQL was tried and removed on 6 December 2026: the row-plan proof
+  refused the same computation anyway, so it added a boundary and gained
+  nothing.
   Residual: a definition in git that computes (a division, a cast) may still
   fail on a row outside the caller's rules, and the caller can shape when it
   is evaluated: `case(when: <guess>, then: <governed raising field>, ...)`
@@ -3257,16 +3263,21 @@ Spec: `docs/specs/2026-11-28-column-policy-tags-and-masking.md`, decisions
   `BOUND_PLAN_FUNCTIONS` (functions that read nothing but their arguments,
   shared by DuckDB and Postgres); a name it cannot read plainly and every
   `ai_*` call are refused too, and so is a passthrough that takes its
-  receiver from a pipe (`'read_csv' | sql_text('date')` compiles to
-  `read_csv('date')`), whatever it names. The first wall reads AQL text, so
+  receiver from a pipe (`'read_csv' | sql_text('date')` and
+  `('read_csv' | (sql_text('date')))` compile to `read_csv('date')`), with
+  any spaces or opening parentheses between, whatever it names. A caller's
+  passthrough is checked against `BOUND_PLAN_FUNCTIONS` alone, never the
+  natives a dataset's definitions name. The first wall reads AQL text, so
   it is not the boundary on its own. The refusal is `403
   passthrough_not_allowed` with the field and the function, after Cerbos and
   before anfra, audited, for every route through `queryDataset`. As a second
   wall, every compiled plan of every project, tags or none, is parsed and
-  refused unless it is exactly one SELECT (no COPY, SET, INTO, locking
-  clause or second statement), and when it calls a function off that list,
-  beyond the native functions the dataset's own definitions in git name
-  through a passthrough, or in a schema other than `pg_catalog`, a function
+  refused unless it is exactly one SELECT (no COPY, SET or second
+  statement, and no INTO, locking clause, INSERT, UPDATE, DELETE or MERGE
+  anywhere in it, a CTE or subquery included), and when it calls a function
+  off that list, beyond the native functions the dataset's own definitions
+  in git name through a passthrough, or in a schema other than
+  `pg_catalog`, a function
   in FROM other than the table functions bindPlan reads (`unnest`,
   `generate_series`, `range`, `generate_subscripts`, `json_each` and its
   kin, whose arguments are checked), an XML or JSON table construct, a session value such as
@@ -3278,10 +3289,27 @@ Spec: `docs/specs/2026-11-28-column-policy-tags-and-masking.md`, decisions
   what typed AQL compiles to (`row-scoped-aql_security_test.ts`,
   `masked-plan-functions_security_test.ts`, which also compiles every
   template metric and AQL built-in on DuckDB and requires each plan to pass,
-  and `query-caller-sql_security_test.ts`, DuckDB and Postgres). Residual:
-  `warehouse_reader` can read every served mart of every dataset, because
-  one reader serves them all; the database cannot narrow it to one dataset
-  without a reader per dataset, so the api check is the boundary.
+  and `query-caller-sql_security_test.ts`, DuckDB and Postgres). The
+  natives a definition names are a bounded allowance (security recheck,
+  2026-12-06): a native on `READS_BEYOND_ARGUMENTS` in
+  `apps/api/src/semantic/masked-plan.ts` (readers such as `read_*`,
+  `parquet_*`, `glob`, `sniff_csv`; SQL text such as `query`,
+  `query_table`, `*_to_xml*`, `ts_stat`, `dblink*`, `crosstab*`; settings
+  and the session such as `getvariable`, `current_setting`, `set_config`;
+  the catalog such as `pg_*`, `duckdb_*`, `pragma_*`, `has_*_privilege`,
+  `to_reg*`; sequences; large objects `lo_*`; and the `xml*` functions,
+  read from both warehouses' function catalogs) is refused in the plan even
+  when a definition names it, with a suggestion to read it in a dbt model
+  (`query-governed-natives_security_test.ts`). The definitions behind the
+  allowance are read again after each passed catalog sync, so a redeploy
+  does not keep an old one. Residual: a native off both lists that a
+  definition names is accepted in that dataset's plans for every caller,
+  and only review of the definition decides whether it reads more than its
+  arguments; the deny list is a floor, not a proof, and a function a new
+  warehouse version or extension adds is not on it until someone adds it.
+  Residual: `warehouse_reader` can read every served mart of every dataset,
+  because one reader serves them all; the database cannot narrow it to one
+  dataset without a reader per dataset, so the api check is the boundary.
 - **Semantic tags before the plan runs.** On every compiled plan the api
   decides each tag of the dimensions, measures and dataset metrics of the
   models the plan reads, or of every field when a relation is one the catalog

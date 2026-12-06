@@ -445,8 +445,12 @@ description, `applies_when`, examples, `mask` and `aggregates`.
   without a plain quoted pattern free of backslashes, and functions other
   than the aggregates, date grains, metric modifiers, `case` and `coalesce`
   are refused with `row_scoped_expression`. A passthrough never takes a
-  piped receiver. Put a computation in a definition; a page's or report's
-  own AQL in git may compute.
+  piped receiver. Under a row rule no AQL that computes runs, whether a
+  person typed it or it came from a page or report in git: put the
+  computation in a governed metric or a dbt model. A definition in git may
+  call a passthrough, but never to a function that reads files, relations,
+  SQL text, settings, the catalog or a sequence (`passthrough_not_allowed`):
+  read that in a dbt model.
 - The catalog sync marks a semantic field whose references it cannot resolve,
   so it takes every tag of its model's mart (`policy_tags_fallback`), and
   columns carrying a tag whose mask does not fit their type

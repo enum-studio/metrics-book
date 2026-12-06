@@ -119,14 +119,18 @@ A refusal carries a `code`, the `field`, the `rule` and a `suggestion`.
   `agg_*` or `ai_*` call is allowed. Use AQL functions.
 - `passthrough_not_allowed`: a passthrough must name a function that reads only
   its arguments, as a plain quoted first argument: `sql_text('lower', field)`.
-  Never pipe a value into one. `ai_*` is always refused.
+  Never pipe a value into one. `ai_*` is always refused. A definition in git
+  that calls a function reading files, relations, SQL text, settings, the
+  catalog or a sequence is refused too: read that in a dbt model.
 - `row_scoped_passthrough`: row rules limit your rows on this dataset, so no
   passthrough at all. Use typed AQL functions.
 - `row_scoped_expression`: under row rules, arithmetic, casts, comments,
   `matches`, and functions other than aggregates, date grains, metric
   modifiers, `case` and `coalesce` are refused. `like` and `ilike` take only a
-  quoted pattern with no backslash. Filter with plain comparisons, or ask for
-  a governed metric that computes it.
+  quoted pattern with no backslash. Under a row rule no AQL that computes
+  runs, whether you typed it or it came from a page or report in git. Filter
+  with plain comparisons, and put the computation in a governed metric or a
+  dbt model.
 
 Never work around a masked or row-scoped refusal. It is access working.
 
