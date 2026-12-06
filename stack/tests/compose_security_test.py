@@ -544,13 +544,53 @@ def test_anfra_serves_neither_its_data_apps_nor_its_mcp(
     assert {"--no-apps", "--no-mcp"} <= set(anfra["command"])
 
 
-def test_anfra_hides_error_causes_from_its_callers(
+def test_anfra_error_causes_reach_callers_only_through_the_api_redaction(
     services: dict[str, dict[str, Any]],
 ) -> None:
-    # A cause can carry a path, a database user and an address. The api drops
-    # anfra's message; this hides what anfra can hide before it gets that far.
-    assert services["anfra"]["environment"]["ANFRA_HIDE_ERROR_CAUSES"] == "1"
+    # Decided 2026-12-06: an agent needs anfra's real error to fix its query.
+    # anfra returns its causes to the api, the api's one redaction function
+    # removes infrastructure and withheld values before any caller reads them,
+    # and that function's proof is a security test of its own.
+    assert services["anfra"]["environment"]["ANFRA_HIDE_ERROR_CAUSES"] == "0"
     assert services["anfra"]["environment"]["ANFRA_QUERY_CACHE_ENABLED"] == "0"
+    api = Path(__file__).resolve().parents[2] / "apps/api/src"
+    # Comments removed first, so only code satisfies what follows.
+    proof = _ts_code(api / "semantic/engine-errors_security_test.ts")
+    titles = re.findall(r"\bit(?:\.each\([\s\S]*?\))?\(\s*\"([^\"]+)\"", proof)
+    # Each kind of redaction is a declared test whose title names it.
+    for kind in (
+        r"^redacts a data file's path",
+        r"^redacts the database user, database name, address, port and host$",
+        r"^redacts connection strings",
+        r"^redacts each secret value",
+        r"^never shows a row-rule value the caller did not send$",
+        r"^never quotes a stored value back from the data source$",
+        r"^keeps no stored value of ",
+        r"^echoes no guess from a list",
+        r"^classifies a refusal only by anfra's own shape",
+        r"^serializes no engine text, diagnostic or row-rule value$",
+    ):
+        assert any(re.search(kind, title) for title in titles), kind
+    engine = _ts_code(api / "semantic/engine.ts")
+    error_class = re.search(
+        r"export class AnfraError extends Error \{([\s\S]*?)\n\}\n", engine
+    )
+    assert error_class is not None
+    body = error_class.group(1)
+    # anfra's fields, sent body and withheld values are private, the detail
+    # is the redaction's output, and JSON reads none of anfra's text.
+    for private in ("readonly #fields:", "readonly #sent:", "readonly #withheld:"):
+        assert private in body, private
+    assert re.search(r"detail\(\)[^{]*\{\s*return engineDetail\(this\.#fields,", body)
+    assert re.search(r"toJSON\(\)[^{]*\{\s*return \{[^}]*\};", body)
+    assert not re.search(r"readonly (?:diagnostics|withheld|fields)\b", body)
+
+
+def _ts_code(path: Path) -> str:
+    """A TypeScript file without its comments, strings kept."""
+    text = path.read_text()
+    text = re.sub(r"/\*[\s\S]*?\*/", "", text)
+    return re.sub(r"(?m)^\s*//.*$", "", text)
 
 
 def test_anfra_docker_log_is_rotated(services: dict[str, dict[str, Any]]) -> None:

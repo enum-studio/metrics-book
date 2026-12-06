@@ -2536,10 +2536,46 @@ Crossing: semantic queries, on behalf of a principal Cerbos allowed.
 - It rebuilds every request from the operation and body, so no caller
   cookie, `Origin` or token reaches anfra; it follows no redirect, sets a
   timeout and a row cap (1,000 rows unless asked for up to 50,000), and
-  rate limits per principal. anfra's own `/mcp` is never exposed. anfra's
-  error messages, which can quote data, stay out of the api's errors.
-  `ANFRA_HIDE_ERROR_CAUSES=1` is set too, but it leaves `query_failed` causes
-  in `message` (`docs/decisions/anfra.md`), so dropping `message` is the control.
+  rate limits per principal. anfra's own `/mcp` is never exposed. Since
+  2026-12-06 (the maintainer: "We should never hide errors otherwise the
+  agent will not know how to solve it") anfra returns its causes
+  (`ANFRA_HIDE_ERROR_CAUSES=0`) and the api passes its message, code and
+  diagnostics to the caller as `detail`, through one redaction function
+  (`apps/api/src/semantic/engine-errors.ts`): paths, addresses, hosts, ports,
+  database users, roles and names, connection strings, secret names and
+  values, row-rule values the api added (as written, as SQL literals and as
+  JSON), and on any error other than a compile or input refusal every stored
+  value: a double-quoted value up to the last double quote on its line, a
+  single-quoted literal, a number, DuckDB's line repeating the text it could
+  not read, and any free word that is not the engine's own (its error class,
+  SQLSTATE and what failed) or a field or function name in the caller's AQL.
+  A literal the caller sent is echoed only whole, only outside a list (a list
+  of guesses is an oracle), and never under row rules; a value counts as
+  sent only from the caller's own dataset, AQL and input, never from anfra's
+  body, which also holds the row rules. anfra's refusals are classified only
+  by its own shape (status 500, `internal_server_error`, and a message
+  anchored at `compile AQL for dataset ...: rpc aql.compile_to_sql error`),
+  so a data source error quoting a stored value that holds anfra's words is
+  never read as `unrelated_dimensions`. `AnfraError` keeps anfra's fields,
+  diagnostics and the withheld values private and its JSON names none.
+  Boundary (2026-12-06): under row rules caller AQL and query input may not
+  call a passthrough (`sql_*`, `agg_*`, `ai_*`), anywhere in a filter,
+  breakdown or measure: Postgres ran one on rows a rule on a joined model
+  excluded, and its error, or its result alone, answered for them. The query
+  service refuses it with `403 row_scoped_passthrough` after Cerbos and
+  before anfra, audited, for every route that reads data
+  (`query-engine-errors_security_test.ts`, DuckDB and Postgres, rules on the
+  queried and on a joined model).
+  The open demo sees the same redacted detail. REST, MCP, `mb` (in
+  `details.engine`) and the SPA show only that detail; `audit_event` and the
+  api's log record the error code, never anfra's message.
+  `engine-errors_security_test.ts` proves each rule on anfra's own error
+  texts and `query-engine-errors_security_test.ts` on the shared test anfra;
+  `compose_security_test.py` pins the setting and that proof. Residual: a
+  stored value made only of the engine's own words or of the caller's field
+  and function names, or a kind of infrastructure the rules do not name,
+  would pass until a rule is added; a project's own definition in git may
+  still call a passthrough under row rules, reviewed.
 
 - Each query streams once into Postgres and answers a page, default 100 rows,
   at most 1,000. Subsequent pages and the streamed CSV read that stored run,
@@ -2574,10 +2610,7 @@ Crossing: semantic queries, on behalf of a principal Cerbos allowed.
   three. A SHA256 body memory suppresses retries for ten minutes after a
   second retriable failure, capped at 1024 entries with oldest eviction.
   Only the token bucket bounds a caller who varies the body; the memory bounds
-  repeats of one refused body. A query whose breakdowns provably join no
-  metric (`provablyUnrelated`, read from shown definitions and the catalog)
-  never reaches anfra: after the Cerbos decision and its audit row it is
-  answered 400 `unrelated_dimensions` and recorded as an engine refusal.
+  repeats of one refused body.
   Queries stream once into the store with a 256 MiB result cap. REST pages
   contain at most 1,000 rows and 2 MiB of cells; MCP pages are at most 2 MiB
   serialized. Other JSON answers retain their transport caps. Stream lines

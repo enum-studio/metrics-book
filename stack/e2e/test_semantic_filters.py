@@ -19,7 +19,14 @@ from typing import Any, Literal
 import httpx
 import pytest
 import yaml
-from e2e_selection import CASE_GROUPS, MAIN_GROUPS, chain_scale, full_warning_sweep
+from e2e_selection import (
+    CASE_GROUPS,
+    MAIN_GROUPS,
+    ORACLE_DATASETS,
+    chain_scale,
+    full_warning_sweep,
+    oracle_datasets,
+)
 from e2e_support import CORE_ROOT, E2eStack, group_stack, shared_chain
 from test_end_to_end import SERVED_CATALOG
 from warning_sweep import (
@@ -29,6 +36,7 @@ from warning_sweep import (
     approved_empty_count,
     ask_alone_after_refusal,
     ask_around_known_refusals,
+    combine_parts,
     require_approved_warning_delta,
     require_projection_membership,
     run_projection,
@@ -179,6 +187,21 @@ def test_parent_copy_sample_covers_each_copy_once() -> None:
         assert {m for d, m, f in full if (d, f) == (dataset, field)} == {
             m for d, m, _ in warning_candidates(blocks) if d == dataset
         }
+    # Each part's sample covers every copy its datasets offer, once; the
+    # parts' full selections together are the whole full selection.
+    parts = [
+        set(datasets["test_parent_copy_oracle"])
+        for datasets in ORACLE_DATASETS.values()
+        if "test_parent_copy_oracle" in datasets
+    ]
+    for part in parts:
+        sample = copy_sample(blocks, datasets=part)
+        assert {f for _, _, f in sample} == {f for d, _, f in full if d in part}
+        assert len(sample) == len({f for _, _, f in sample})
+    assert (
+        set().union(*(copy_sample(blocks, full=True, datasets=part) for part in parts))
+        == full
+    )
 
 
 def test_golden_sample_covers_datasets_and_full_retains_every_query() -> None:
@@ -709,8 +732,12 @@ def copy_parent(field: str, available: set[str]) -> str | None:
 
 
 def copy_sample(
-    blocks: tuple[AmlBlock, ...], *, full: bool = False
+    blocks: tuple[AmlBlock, ...],
+    *,
+    full: bool = False,
+    datasets: set[str] | None = None,
 ) -> set[tuple[str, str, str]]:
+    """Each copy once, or every pair when full, from datasets if named."""
     models = {b.name: b for b in blocks if b.kind == "model"}
     available = {
         b.name: {
@@ -725,6 +752,8 @@ def copy_sample(
     chosen: dict[str | tuple[str, str, str], tuple[str, str, str]] = {}
     for pair in sorted(warning_candidates(blocks), key=warning_rank):
         dataset, _, field = pair
+        if datasets is not None and dataset not in datasets:
+            continue
         if field in COPY_PARENTS and copy_parent(field, available[dataset]) is not None:
             chosen.setdefault(pair if full else field, pair)
     return set(chosen.values())
@@ -960,7 +989,12 @@ def test_warning_oracle(
                 )
             time.sleep(1)
         if response.status_code != 200:
-            return None, response.status_code, response.json()["error"]
+            error = response.json()["error"]
+            # anfra decides the join; the api only classifies its message.
+            assert error != "unrelated_dimensions" or (
+                "Relationship not found" in response.json()["detail"]["message"]
+            ), response.text
+            return None, response.status_code, error
         answer = response.json()
         while answer["next_cursor"]:
             page = budget.page(answer["result_id"], answer["next_cursor"])
@@ -1012,12 +1046,22 @@ def test_warning_oracle(
             for metric in metrics
         }
 
-    candidates = warning_candidates(blocks)
-    selection = (
-        postgres_warning_sample(blocks, rotation)
-        if stack.warehouse == "postgres"
-        else warning_sample(candidates, rotation, full=FULL_WARNING_SWEEP)
+    every_candidate = warning_candidates(blocks)
+    # This stack's datasets: the sweep is cut across stacks by dataset.
+    part = set(
+        oracle_datasets(stack.group, "test_warning_oracle")
+        or {b.name for b in blocks if b.kind == "dataset"}
     )
+    candidates = [pair for pair in every_candidate if pair[0] in part]
+    selection = {
+        pair
+        for pair in (
+            postgres_warning_sample(blocks, rotation)
+            if stack.warehouse == "postgres"
+            else warning_sample(every_candidate, rotation, full=FULL_WARNING_SWEEP)
+        )
+        if pair[0] in part
+    }
     anchor, _, _ = send(
         "ecommerce_profit",
         ["total_gross_profit_excl_vat"],
@@ -1025,7 +1069,7 @@ def test_warning_oracle(
     )
     assert anchor is not None
     assert any(w["code"] == "filter_not_applied" for w in anchor["warnings"])
-    for block in (b for b in blocks if b.kind == "dataset"):
+    for block in (b for b in blocks if b.kind == "dataset" and b.name in part):
         dataset = block.name
         metadata = admin.get(f"/api/v1/datasets/{dataset}").json()
         assert not metadata["truncated"]
@@ -1161,12 +1205,9 @@ def test_warning_oracle(
                 else "'" + str(value).replace("'", "\\'") + "'"
             )
             target = name + " | month()" if field.type == "datetime" else name
+            equal = f", {target} {'is' if value is None else '=='} {literal}"
             if use != "breakdown":
-                filtered = matrix(
-                    dataset,
-                    names,
-                    predicate=f", {target} {'is' if value is None else '=='} {literal}",
-                )
+                filtered = matrix(dataset, names, predicate=equal)
                 answers.append(("filter", filtered, 0))
             grouped_scopes = {tuple(names): grouped} if grouped is not None else {}
             # The complement only explains a silent unchanged answer, so it is
@@ -1395,6 +1436,46 @@ def test_warning_oracle(
                         )
                     ):
                         reason = "empty_count"
+                    if (
+                        warned
+                        and not unchanged
+                        and not coarse
+                        and reason != "empty_count"
+                        and len(scope) > 1
+                        and len({tuple(row[offset:]) for row in rows}) == 1
+                    ):
+                        # Metrics asked together can change anfra's join
+                        # context: a metric the field does not reach then
+                        # repeats another value, such as null new customers
+                        # by a customer lifetime field, instead of its total.
+                        # Asked alone it must repeat its own total, warned.
+                        alone = matrix(
+                            dataset,
+                            [metric],
+                            name if kind == "breakdown" else "",
+                            "" if kind == "breakdown" else equal,
+                        )[metric]
+                        with baseline_lock:
+                            if (metric,) not in baseline:
+                                baseline[(metric,)] = matrix(dataset, [metric])
+                        own = baseline[(metric,)][metric]
+                        if (
+                            alone is not None
+                            and own is not None
+                            and alone["records"]
+                            and all(
+                                close(
+                                    own["records"][0], row[offset:], Decimal("0.000001")
+                                )
+                                for row in alone["records"]
+                            )
+                            and any(
+                                w["code"] == f"{kind}_not_applied"
+                                and w["field"] == name
+                                for w in alone["warnings"]
+                            )
+                        ):
+                            reason = "scope_context"
                     seen.append(
                         [dataset, metric, name, kind, unchanged, warned, reason]
                     )
@@ -1402,7 +1483,7 @@ def test_warning_oracle(
                         warned
                         and not unchanged
                         and not coarse
-                        and reason != "empty_count"
+                        and reason not in {"empty_count", "scope_context"}
                     ) or reason == "unexplained":
                         odd.append(seen[-1])
             return seen, odd
@@ -1465,17 +1546,21 @@ def test_warning_oracle(
             (d, m) for d, m, _ in candidates
         }
         assert {r[2] for r in observations} == {f for _, _, f in candidates}
-    assert any(isinstance(row[5], bool) and row[5] for row in observations)
+    # A sample cut by dataset can leave a part without a warned pair; the
+    # full sweep warns in every part, and an uncut sample warns somewhere.
+    assert any(isinstance(row[5], bool) and row[5] for row in observations) or (
+        not full_warning_sweep(FULL_WARNING_SWEEP, stack.warehouse)
+        and part != {b.name for b in blocks if b.kind == "dataset"}
+    )
     refused_groups = {
         (r[0], r[1], r[2], r[4], r[5]) for r in refusals if r[2] and not r[3]
     }
     # anfra 0.24.0 refuses a breakdown by a field whose model no relationship
-    # joins to the metric's, as an unclassified 500 whose message
-    # ANFRA_HIDE_ERROR_CAUSES hides. The api refuses each before anfra
-    # compiles it, as 400 unrelated_dimensions (provablyUnrelated in
-    # apps/api/src/services/query.ts). Counted by compiling every refused
-    # field's metrics alone on the pinned anfra: customers grew from 63 with
-    # the template, inventory stayed at 517.
+    # joins to the metric's with "Relationship not found". The api reads that
+    # message, classifies it and answers 400 unrelated_dimensions without a
+    # retry. Counted by compiling every refused field's metrics alone on the
+    # pinned anfra: customers grew from 63 with the template, inventory
+    # stayed at 517.
     expected_refusals = {
         ("ecommerce_customers", 400, "unrelated_dimensions"): 64,
         ("ecommerce_inventory", 400, "unrelated_dimensions"): 517,
@@ -1485,7 +1570,7 @@ def test_warning_oracle(
         # One observation per candidate and use, refused breakdowns included,
         # so the count follows the template: 2 x 10,968 since the template grew
         # past the 10,629 pairs of the last completed sweep (21,258 rows).
-        assert len(candidates) == 10968
+        assert len(every_candidate) == 10968
         assert sorted(tuple(r[:4]) for r in observations) == sorted(
             (d, m, f, kind)
             for d, m, f in candidates
@@ -1496,17 +1581,37 @@ def test_warning_oracle(
             for row in observations
             if isinstance(row[5], bool) and row[5]
         ]
-        # Recorded before the pin is checked, so a failing run names the
-        # count and digest a reviewed re-pin would need.
+        # The pin covers the whole sweep: the last part to finish checks
+        # every part's warned rows together.
+        parts = [
+            group
+            for group, tests in ORACLE_DATASETS.items()
+            if "test_warning_oracle" in tests
+        ]
+        combined = combine_parts(
+            state.parent / f"warned-{stack.warehouse}",
+            stack.group,
+            parts if stack.group in parts else [stack.group],
+            warned_rows,
+        )
         summary.append(
-            f"{stack.warehouse} warned pairs: {len(warned_rows)}, "
+            f"{stack.warehouse} {stack.group} warned pairs: {len(warned_rows)}, "
             f"SHA-256 {warned_pairs_digest(warned_rows)}"
         )
-        require_approved_warning_delta(warned_rows)
-        assert {tuple(r[:4]) for r in observations if r[-1] == "empty_count"} == (
-            APPROVED_COUNT_BREAKDOWNS
-        )
-        assert actual_refusals == expected_refusals, refusals
+        if combined is not None:
+            # Recorded before the pin is checked, so a failing run names the
+            # count and digest a reviewed re-pin would need.
+            summary.append(
+                f"{stack.warehouse} warned pairs: {len(combined)}, "
+                f"SHA-256 {warned_pairs_digest(combined)}"
+            )
+            require_approved_warning_delta(combined)
+        assert {tuple(r[:4]) for r in observations if r[-1] == "empty_count"} == {
+            pair for pair in APPROVED_COUNT_BREAKDOWNS if pair[0] in part
+        }
+        assert actual_refusals == {
+            key: count for key, count in expected_refusals.items() if key[0] in part
+        }, refusals
     else:
         assert all(
             count <= expected_refusals.get(key, 0)
@@ -1545,6 +1650,10 @@ def test_parent_copy_oracle(
         )
         if response.status_code != 200:
             status, error = response.status_code, response.json()["error"]
+            # anfra decides the join; the api only classifies its message.
+            assert error != "unrelated_dimensions" or (
+                "Relationship not found" in response.json()["detail"]["message"]
+            ), response.text
             return None, (dataset, metric, field, status, error)
         answer = response.json()
         while answer["next_cursor"]:
@@ -1555,7 +1664,14 @@ def test_parent_copy_oracle(
         assert not answer["has_more"]
         return ordered(answer["result"]["records"]), None
 
-    selection = copy_sample(blocks, full=FULL_WARNING_SWEEP)
+    # This stack's datasets: the comparison is cut across stacks by dataset.
+    # Every dataset's metadata is still read for what the catalog offers.
+    part = set(
+        oracle_datasets(stack.group, "test_parent_copy_oracle")
+        or {b.name for b in blocks if b.kind == "dataset"}
+    )
+    # A part's sample covers each copy its own datasets offer.
+    selection = copy_sample(blocks, full=FULL_WARNING_SWEEP, datasets=part)
     for block in (b for b in blocks if b.kind == "dataset"):
         metadata = admin.get(f"/api/v1/datasets/{block.name}").json()
         assert not metadata["truncated"]
@@ -1623,21 +1739,35 @@ def test_parent_copy_oracle(
     prefix = (
         "" if full_warning_sweep(FULL_WARNING_SWEEP, stack.warehouse) else "sample-"
     )
-    (state / f"{prefix}copy-single-{stack.warehouse}.json").write_text(
-        json.dumps(records, indent=2)
-    )
-    (state / f"{prefix}copy-refused-{stack.warehouse}.json").write_text(
-        json.dumps(refused, indent=2)
-    )
-    (state / f"{prefix}copy-unanswered-{stack.warehouse}.json").write_text(
-        json.dumps(unanswered, indent=2)
-    )
+    for label, data in [
+        ("single", records),
+        ("refused", refused),
+        ("unanswered", unanswered),
+    ]:
+        name = f"{prefix}copy-{label}-{stack.group}-{stack.warehouse}.json"
+        (state / name).write_text(json.dumps(data, indent=2))
     assert records
     assert all((r[3], r[4]) == (400, "unrelated_dimensions") for r in refused), refused
-    assert observed | {r[2] for r in unanswered} == set(COPY_PARENTS)
+    # Each part sees its datasets' copies; the parts' datasets together are
+    # every dataset with a metric (test_warning_sweep_mode.py), so together
+    # they see every copy.
+    copies = {field for _, _, field in selection}
+    everything = {b.name for b in blocks if b.kind == "dataset"}
+    assert part != everything or copies == set(COPY_PARENTS)
+    assert observed | {r[2] for r in unanswered} == copies
     if FULL_WARNING_SWEEP:
-        assert observed == set(COPY_PARENTS)
-        assert unanswered
+        assert observed == copies
+        # Each copy query compiled alone on the pinned anfra 0.24.0: these
+        # 115 answer "Relationship not found" (5 are active customers by an
+        # order, lifetime or cohort field; 110 are inventory's stock and
+        # sell-through metrics by an order line field), every other answers.
+        # The same 115 were 502 engine_unavailable while anfra's message was
+        # hidden.
+        pinned = {"ecommerce_customers": 5, "ecommerce_inventory": 110}
+        assert Counter(r[0] for r in refused) == {
+            dataset: count for dataset, count in pinned.items() if dataset in part
+        }, refused
+        assert bool(unanswered) == bool(part & pinned.keys())
     exceptions = {
         "fct_orders_base__orders.customer_id",
         "fct_orders_base__order_lines.sales_channel",

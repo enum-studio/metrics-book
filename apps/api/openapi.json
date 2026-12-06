@@ -1671,6 +1671,57 @@
           }
         ]
       },
+      "EngineDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": ["string", "null"]
+          },
+          "diagnostics": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "column": {
+                  "type": ["number", "null"]
+                },
+                "line": {
+                  "type": ["number", "null"]
+                },
+                "message": {
+                  "type": "string"
+                },
+                "severity": {
+                  "type": ["string", "null"]
+                }
+              },
+              "required": ["message", "severity", "line", "column"],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "message": {
+            "type": "string"
+          },
+          "violations": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "field": {
+                  "type": ["string", "null"]
+                },
+                "message": {
+                  "type": "string"
+                }
+              },
+              "required": ["field", "message"],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": ["code", "message"],
+        "type": "object"
+      },
       "GoalNode": {
         "additionalProperties": false,
         "properties": {
@@ -4152,6 +4203,9 @@
       "Refusal": {
         "additionalProperties": false,
         "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/EngineDetail"
+          },
           "error": {
             "type": "string"
           },

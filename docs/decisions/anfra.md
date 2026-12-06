@@ -973,12 +973,26 @@ anfra bump, which reruns the probe.
 asked. No api code calls `engine.search`. The numbers differ from the earlier
 commit because the sample data grew, not because anfra changed.
 
-**`stack/compose.yml` sets `ANFRA_HIDE_ERROR_CAUSES=1`, and `anfraError` still
-drops `message`.** Upstream says to set it when serving others; causes stay in
-anfra's log. Measured by hand on 0.14.2 on 2026-11-01, with it set: a compile
-failure's `message` became "The query is invalid.", but `query_failed` kept its
-cause, a data file's full path and a line of SQL. So it does not make `message`
-safe to pass on. This stops being right when anfra hides those causes too.
+**anfra's errors reach the caller, redacted (2026-12-06, replaces hiding
+them).** The maintainer's reason: "We should never hide errors otherwise the
+agent will not know how to solve it." `stack/compose.yml` sets
+`ANFRA_HIDE_ERROR_CAUSES=0`, and the api passes anfra's `message`, `code`,
+`diagnostics` (line and column of an AQL error) and `violations` (the input
+refused) to REST, MCP, the CLI and the SPA as `detail` on the refusal. One
+function, `apps/api/src/semantic/engine-errors.ts`, redacts it first: absolute
+paths, IPv4 and IPv6 addresses, host:port, ports, database users, roles and
+database names, connection strings, the names and values of secrets
+(`secrets.yml` and any `*_SECRET`, `*_PASSWORD`, `*_TOKEN`, `*_KEY`, `*_URL`
+variable), row-rule values the api added, and on `query_failed` every quoted
+value the caller did not send, so a stored value from a masked column or
+another person's rows is never quoted back. `engine-errors_security_test.ts`
+proves each rule on anfra 0.24.0's own error texts. anfra's log is unchanged
+and still holds whole causes (threat model B3). Before this, the api dropped
+`message` and `ANFRA_HIDE_ERROR_CAUSES=1` was set: measured on 0.14.2 on
+2026-11-01, `query_failed` kept a data file's full path and a line of SQL with
+it set. This stops being right when a new anfra error quotes a kind of
+infrastructure or data the redaction does not name: add the rule and its
+captured text to the test first.
 
 ## The criteria
 

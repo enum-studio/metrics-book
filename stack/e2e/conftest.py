@@ -58,7 +58,7 @@ from e2e_support import (
     selected_groups,
     shared_chain,
     splits_cases,
-    stack_group,
+    stack_groups,
     sweep_finished_runs,
     write_timing,
 )
@@ -243,12 +243,15 @@ def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
             ):
                 # A module-scoped stack is shared by every case with the same
                 # parameter, so where cases leave the group the group is in it.
+                # A case cut by dataset runs once on each of its groups.
                 params = [
                     pytest.param(
-                        (stack_group(module, warehouse, test), warehouse),
-                        id=warehouse,
+                        (group, warehouse),
+                        id=warehouse if len(groups) == 1 else f"{warehouse}-{group}",
                     )
                     for warehouse in choices
+                    for groups in [stack_groups(module, warehouse, test)]
+                    for group in groups
                 ]
             metafunc.parametrize(
                 fixture,

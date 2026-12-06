@@ -264,7 +264,7 @@ Reason: on the 12-CPU reference VM the suite's CPU work does not fit in 30 minut
 
 High tests stay exactly as they are:
 - every `*_security_test` file, wherever it sits (rule 13);
-- the e2e groups `main_duckdb`, `main_semantic_duckdb`, `main_semantic_oracles_duckdb`, `main_policy_duckdb`, `main_conventions_duckdb`, `anfra_upgrade_duckdb`, `anfra_upgrade_grouped_duckdb`, `reverse_etl_sync_duckdb`, `reverse_etl_sync_postgres`, `reverse_etl_replay_duckdb`, `reverse_etl_replay_postgres`, `test_upgrade_from_wheel` and `template_removal` (main and reverse_etl_sync were split on 3 December 2026, and main_semantic, anfra_upgrade and reverse_etl_sync_postgres on 4 December, to fit the deadline, measuring the same);
+- the e2e groups `main_duckdb`, `main_semantic_duckdb`, `main_semantic_oracles_duckdb` and its five dataset parts (`main_semantic_oracles_profit_duckdb`, `_marketing_duckdb`, `_customers_duckdb`, `_inventory_duckdb` and `_copies_duckdb`, cut on 6 December 2026), `main_policy_duckdb`, `main_conventions_duckdb`, `anfra_upgrade_duckdb`, `anfra_upgrade_grouped_duckdb`, `reverse_etl_sync_duckdb`, `reverse_etl_sync_postgres`, `reverse_etl_replay_duckdb`, `reverse_etl_replay_postgres`, `test_upgrade_from_wheel` and `template_removal` (main and reverse_etl_sync were split on 3 December 2026, and main_semantic, anfra_upgrade and reverse_etl_sync_postgres on 4 December, to fit the deadline, measuring the same);
 - the D8 warning sweep;
 - semgrep, gitleaks and the other scanners.
 

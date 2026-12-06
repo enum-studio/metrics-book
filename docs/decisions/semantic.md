@@ -419,36 +419,24 @@ it.
   by `fct_orders_base__returns.order_created_date` gives 0.00447 on 1 August,
   while the Dates field gives 0.136. Read the date from Dates and keys from
   the parent rather than building a rate on a child's copy.
-- **Disconnected fields are refused before anfra compiles them.** Return and
+- **Disconnected fields are refused as anfra decides.** Return and
   order-cost fields have no fact-to-fact relationship. All 114 audited pairs
   refuse. The answer is `400 unrelated_dimensions`, field `aql`, with a
-  relationship rule and the suggestion to query them separately. Retrying
-  cannot add a join.
+  relationship rule, the suggestion to query them separately, and anfra's
+  redacted message in `detail`. Retrying cannot add a join.
   anfra 0.24.0 answers "Relationship not found" as an unclassified
-  `500 internal_server_error`. With `ANFRA_HIDE_ERROR_CAUSES=1` its message is
-  hidden, so the api retried it once and answered `502 engine_unavailable`.
-  The query service now decides it first, from the definitions anfra showed
-  and the catalog's relationships (`provablyUnrelated` in
-  `apps/api/src/services/query.ts`). Measured on the pinned anfra over every
-  template metric and two fields of every model, with and without the
-  oracle's date filter (2,862 compiles, 104 refused), and every pair of
-  models of each dataset (150 compiles, 57 refused), anfra refuses when:
-  - a metric aggregates a model twice, as `where(day == max(day))` or a
-    `select`, and a breakdown's model is one that model cannot join to,
-    walking from the many side to the one and back only across a two-way
-    relationship. Inventory's latest and opening stock by an order line field,
-    and active customers by an order or cohort field, are these.
-  - no one model joins to every breakdown's model, as returns and order
-    costs.
-  A metric that aggregates once is answered by any breakdown, whose rows then
-  repeat its total. The refusal comes after the Cerbos decision and its
-  audit row and is recorded as anfra's own refusal was. A plan, definition or
-  catalog it cannot read, a dataset-defined dimension or a join the catalog
-  leaves out still goes to anfra.
-  `query-unrelated-dimensions.test.ts` compiles one query per metric group
-  and breakdown model on the pinned anfra, and fails when the two disagree.
+  `500 internal_server_error`. While `ANFRA_HIDE_ERROR_CAUSES=1` hid its
+  message, the api retried it once and answered `502 engine_unavailable`.
+  Since 2026-12-06 causes reach the api, redacted (`docs/decisions/anfra.md`),
+  so the message match in `engine.ts` classifies it, and a classified refusal
+  (`relationship_not_found`, or `compile_refused` for a 500 that names
+  anfra's compiler) is never retried. The query is decided by Cerbos and
+  audited before anfra is asked, and anfra's refusal is recorded on the same
+  audit row. The api does not predict the refusal from definitions: which
+  fields join is anfra's join logic, and a copy of it refused queries anfra
+  answers.
   This stops being right when anfra answers the refusal as a classified query
-  error, or a new pin changes what it refuses.
+  error with its own code.
 - **Ignored breakdown warnings name each field and metric.** Gross profit by
   reason and channel repeats each channel's total and carries
   `breakdown_not_applied` for return reason. `repeated_total` additionally
@@ -818,10 +806,10 @@ The full sweep tries every metric and every offered field, including the newly h
 copies, as both a filter and a breakdown on DuckDB and Postgres. Compatible
 metrics are batched; a refused batch is asked again one metric at a time, so
 k refused metrics cost k + 1 refusals rather than up to 2n - 1 by halving.
-A model's fields refuse the same metrics, because a breakdown is refused
+A model's fields refuse the same metrics, because anfra refuses a breakdown
 when the field's model has no relationship to a model the metric aggregates
-twice. The api refuses these before anfra compiles them, so a refusal costs
-no compile; the grouping still saves running answered metrics alone. So the first
+twice. Each refusal is one compile anfra refuses and the api does not retry;
+the grouping also saves running answered metrics alone. So the first
 breakdown of a model's field learns them, and its other fields ask the rest
 as one scope and each of those metrics alone: every refusal is still observed,
 and no request only repeats one. A scope that holds a metric the field refused
@@ -831,16 +819,30 @@ A complement filter is asked only for a scope with a silent unchanged answer
 to explain, and only when the breakdown in that scope has not already shown
 the field moving the metric. A model's first breakdown starts from the metrics
 the dataset's other models refused. Each answer is compared with a baseline containing the same metric set.
+Metrics asked together can change anfra's join context. Customers' new
+customers by a customer lifetime field repeat 73, their total, alone, but
+null beside the lifetime metrics, so plan variance repeats -1. A warned
+answer that repeats one value other than the scope's total is explained
+(`scope_context`) only when the metric asked alone repeats its own total and
+carries the same warning.
 The sorted warned `[dataset, metric, field, kind]` rows must have the same pinned
 SHA-256 on each warehouse. The next full run must list every moved row before
 updating that pin; equal totals cannot hide a warning moving to another pair.
+On DuckDB each oracle is cut by dataset across stacks that run side by side
+(`ORACLE_DATASETS` in `stack/e2e/e2e_selection.py`): the warning oracle in
+five parts, the parent copies in two, each part planned under 20 minutes with its
+stack and chain. The parts' datasets together are every dataset with a
+metric, and the warned pairs' pin is checked on all parts' rows together by
+the part that finishes last.
 Parent-copy comparisons request one metric at a time, because adding another
 metric can change join context. Every returned page is inspected. Numbers agree within 0.000001.
 Timestamp filters use the first member's month; other filters use its value.
 
 The pinned engine refuses 581 breakdown pairs: 64 in Customers and 517 in
-Inventory. The api refuses each before anfra compiles it, with
-`400 unrelated_dimensions`. These have no answer to compare.
+Inventory. anfra refuses each with "Relationship not found", which the api
+answers as `400 unrelated_dimensions` with anfra's message in `detail`.
+These have no answer to compare. The parent-copy comparison meets 115 of
+them, each copy query alone: 5 in Customers and 110 in Inventory.
 The query service leaves those existing refusals in place. The fixture records
 each request and pins these counts. The variant-day key breakdown reaches the
 API's 50,000-row limit; every returned row is compared, and `has_more` remains

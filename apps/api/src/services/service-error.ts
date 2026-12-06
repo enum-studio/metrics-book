@@ -1,3 +1,4 @@
+import type { EngineDetail } from "../semantic/engine-errors.js";
 import {
   isNotFoundCode,
   NOT_FOUND_REFUSALS,
@@ -16,6 +17,8 @@ export type RefusalDetail = {
   rule?: string;
   /** What would pass. */
   suggestion?: string;
+  /** The query engine's own error, redacted (semantic/engine-errors.ts). */
+  detail?: EngineDetail;
 };
 
 /** True only while notFound builds its error: the one way to make a not-found refusal. */
@@ -32,6 +35,7 @@ export class ServiceError extends Error {
   readonly value: string | number | boolean | null;
   readonly rule: string | null;
   readonly suggestion: string | null;
+  readonly detail: EngineDetail | undefined;
 
   constructor(
     readonly status: 400 | 403 | 404 | 409 | 429 | 501 | 502 | 503,
@@ -53,6 +57,7 @@ export class ServiceError extends Error {
     this.value = options.value ?? null;
     this.rule = options.rule ?? null;
     this.suggestion = options.suggestion ?? null;
+    this.detail = options.detail;
   }
 }
 

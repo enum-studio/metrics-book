@@ -127,13 +127,23 @@ export async function toolResult(
     if (error instanceof ServiceError) {
       const result = {
         isError: true,
-        content: [{ type: "text", text: redactCsvCredential(error.message) }],
+        content: [
+          {
+            type: "text",
+            text: redactCsvCredential(
+              error.detail === undefined
+                ? error.message
+                : `${error.message}\n\nThe query engine said: ${error.detail.message}`,
+            ),
+          },
+        ],
         structuredContent: {
           code: error.code,
           field: redactCsvCredential(error.field),
           value: redactCsvCredential(error.value),
           rule: redactCsvCredential(error.rule),
           suggestion: redactCsvCredential(error.suggestion),
+          ...(error.detail !== undefined && { detail: error.detail }),
           ...(error.code === "answer_budget_full" && {
             retry_after_seconds: error.retryAfter,
           }),

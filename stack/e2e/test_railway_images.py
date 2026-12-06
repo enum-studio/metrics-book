@@ -190,7 +190,7 @@ def test_railway_images_run_without_shared_files_or_baked_passwords(
         "anfra"
     ]
     assert anfra_config["Cmd"] == compose_anfra["command"]
-    assert "ANFRA_HIDE_ERROR_CAUSES=1" in anfra_config["Env"]
+    assert "ANFRA_HIDE_ERROR_CAUSES=0" in anfra_config["Env"]
     assert "ANFRA_QUERY_CACHE_ENABLED=0" in anfra_config["Env"]
 
     started: list[str] = []

@@ -345,6 +345,13 @@ test("the project week start reaches execution, compilation and CSV batches", as
 });
 
 let retryClock = Date.now();
+const RELATIONSHIP =
+  'compile AQL for dataset "ecommerce_customers": rpc aql.compile_to_sql error -32603: Relationship not found. Cannot resolve relationship between selected fields ';
+const TYPECHECK =
+  'compile AQL for dataset "ecommerce_sales": rpc aql.compile_to_sql error -32603: AQL typecheck failed';
+// A sidecar that died answers no JSON-RPC error: the engine failed, not the AQL.
+const SIDECAR_EOF =
+  'compile AQL for dataset "ecommerce_sales": rpc aql.compile_to_sql: EOF';
 
 test.each([
   ["/core.query", 500, "internal_server_error", 200, 2],
@@ -356,9 +363,17 @@ test.each([
   ["/core.query.compile", 500, "internal_server_error", 200, 2],
   ["/core.query.compile", 503, "sidecar_unavailable", 200, 2],
   ["/core.query", 500, "internal_server_error", 0, 2],
+  // anfra 0.24.0's own messages: a refusal it classifies is never retried,
+  // a sidecar that failed without refusing the AQL keeps its retry.
+  ["/core.query.compile", 500, "internal_server_error", 200, 1, RELATIONSHIP],
+  ["/core.query", 500, "internal_server_error", 200, 1, RELATIONSHIP],
+  ["/core.query.compile", 500, "internal_server_error", 200, 1, TYPECHECK],
+  ["/core.query", 500, "internal_server_error", 200, 1, TYPECHECK],
+  ["/core.query.compile", 500, "internal_server_error", 200, 2, SIDECAR_EOF],
+  ["/core.query", 503, "sidecar_unavailable", 200, 2, SIDECAR_EOF],
 ] as const)(
-  "%s retries only one sidecar blip (%s %s, then %s)",
-  async (operation, status, code, secondStatus, count) => {
+  "%s retries only one sidecar blip (%s %s, then %s, %s calls)",
+  async (operation, status, code, secondStatus, count, message?: string) => {
     const clock = vi.spyOn(Date, "now").mockReturnValue((retryClock += 10000));
     const timeout = vi.spyOn(AbortSignal, "timeout");
     const logs: string[] = [];
@@ -378,7 +393,13 @@ test.each([
           JSON.stringify(
             attempt === 2 && secondStatus === 200
               ? { sql: "select 1" }
-              : { error: { code, request_id: `attempt_${String(attempt)}` } },
+              : {
+                  error: {
+                    code,
+                    request_id: `attempt_${String(attempt)}`,
+                    ...(message !== undefined && { message }),
+                  },
+                },
           ),
         );
       });
@@ -441,7 +462,16 @@ test.each([
 );
 
 // A header is buffered; columns reach the caller only after a completed stream.
-test.each(["500", "503", "header", "rows", "collected", "other", "http"])(
+test.each([
+  "500",
+  "503",
+  "header",
+  "rows",
+  "collected",
+  "other",
+  "http",
+  "refused",
+])(
   "stream retry respects delivery and the shared attempt for %s",
   async (mode) => {
     const clock = vi.spyOn(Date, "now").mockReturnValue((retryClock += 10000));
@@ -496,7 +526,15 @@ test.each(["500", "503", "header", "rows", "collected", "other", "http"])(
                 ...(["rows", "collected"].includes(mode)
                   ? [{ type: "rows", records: [["1"]] }]
                   : []),
-                { type: "end", status: "failed", error: { status, code } },
+                {
+                  type: "end",
+                  status: "failed",
+                  error: {
+                    status,
+                    code,
+                    ...(mode === "refused" && { message: TYPECHECK }),
+                  },
+                },
               ]
             : [
                 ...header,

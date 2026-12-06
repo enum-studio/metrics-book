@@ -1,11 +1,13 @@
 """Explicit full-sweep selection and numeric warning approvals."""
 
+import fcntl
 import hashlib
 import json
 import subprocess
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 
 from metrics_book.semantic_rules.aml import AmlBlock
@@ -119,6 +121,30 @@ def run_projection(
 
 def warned_pairs_digest(rows: list[list[str]]) -> str:
     return hashlib.sha256(json.dumps(sorted(rows)).encode()).hexdigest()
+
+
+def combine_parts(
+    folder: Path, part: str, parts: Collection[str], rows: list[list[str]]
+) -> list[list[str]] | None:
+    """Every part's rows once each part has written its own, else None.
+
+    A sweep cut across stacks writes each part's rows to one folder of the
+    run. Under the folder's lock each part writes, then looks: the part that
+    finds every part written combines them, so a pin on the whole sweep is
+    checked once, by whichever part finishes last.
+    """
+    folder.mkdir(parents=True, exist_ok=True)
+    with (folder / ".lock").open("w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        (folder / f"{part}.json").write_text(json.dumps(rows))
+        written = {path.stem for path in folder.glob("*.json")}
+        if not set(parts) <= written:
+            return None
+        return [
+            row
+            for name in sorted(parts)
+            for row in json.loads((folder / f"{name}.json").read_text())
+        ]
 
 
 APPROVED_COUNT_BREAKDOWNS = frozenset(
@@ -278,7 +304,7 @@ def ask_alone_after_refusal[Answer](
     Only a refusal of one metric alone is pinned, so a refused scope of
     several is asked again one metric at a time: k refused metrics cost k + 1
     refusals, the fewest that name each one. Halving cost up to 2n - 1 when
-    all n are refused. The api refuses these before anfra compiles them.
+    all n are refused, and each refusal is a compile anfra refuses.
     A dataset without metrics has nothing to ask, so an empty scope is
     refused before any request.
     """

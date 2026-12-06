@@ -811,3 +811,29 @@ def test_empty_refusal_value_is_preserved() -> None:
         },
     )
     assert error.refusals[0].value == ""
+
+
+def test_query_engine_message_reaches_the_cli_whole_and_redacted() -> None:
+    said = (
+        'compile AQL for dataset "ecommerce_sales": Syntax error. \n'
+        "> 1 | explore { filters { orders.country == } }\n"
+        "    |                                       ^"
+    )
+    token = "mb_pat_" + "Ab1" * 12
+    detail = {"code": "query_invalid", "message": f"{said}\nheld {token}"}
+    body = {
+        "error": "invalid_query",
+        "message": "The query engine refused the query. Its message is in detail.",
+        "field": "aql",
+        "value": None,
+        "rule": "A query compiles against the dataset's models.",
+        "suggestion": "Fix the AQL where detail.diagnostics points.",
+        "detail": detail,
+    }
+    error = remote_refusal(400, body, sensitive_values=(token,))
+    assert error.details["engine"] == {
+        "code": "query_invalid",
+        "message": f"{said}\nheld [redacted]",
+    }
+    # An answer outside the refusal contract carries no engine message.
+    assert "engine" not in remote_refusal(400, {"detail": detail}).details

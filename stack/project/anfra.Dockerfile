@@ -85,7 +85,7 @@ USER 1000:1000
 # anfra's user owns the encrypted file, so mode 0600 is still readable to it.
 COPY --chown=1000:1000 secrets /project/secrets
 ENTRYPOINT ["with_secrets.sh", "anfra", "--", "anfra_render.sh", "/usr/bin/tini", "--", "anfra"]
-ENV ANFRA_HIDE_ERROR_CAUSES=1 ANFRA_QUERY_CACHE_ENABLED=0
+ENV ANFRA_HIDE_ERROR_CAUSES=0 ANFRA_QUERY_CACHE_ENABLED=0
 CMD ["serve", "--no-apps", "--no-mcp", "--addr", "0.0.0.0:7878"]
 
 # Keep the directory's 0755 mode so UID 1000 can traverse to the read-only file.

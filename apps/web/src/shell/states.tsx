@@ -42,6 +42,24 @@ export function Loading({ what }: { what: string }) {
   );
 }
 
+/**
+ * The query engine's own message. It can be long and carry a line of AQL
+ * with a caret under it, so it keeps its line breaks, wraps any long word
+ * and scrolls inside a bounded box instead of widening the page.
+ */
+export function EngineSaid({ text }: { text: string }) {
+  return (
+    <pre
+      data-engine-detail
+      aria-label="What the query engine said"
+      tabIndex={0}
+      className="mt-1 max-h-64 w-full max-w-full min-w-0 overflow-auto rounded border border-border bg-sunken p-2 whitespace-pre-wrap text-ink-secondary [overflow-wrap:anywhere]"
+    >
+      {text}
+    </pre>
+  );
+}
+
 /** A refusal: what the rule measured and the one change that would pass, as the api said them. */
 export function RefusalState({ error }: { error: ApiError }) {
   const { detail } = error;
@@ -59,6 +77,7 @@ export function RefusalState({ error }: { error: ApiError }) {
       {detail?.suggestion != null && (
         <p className="text-ink">{detail.suggestion}</p>
       )}
+      {detail?.engine !== undefined && <EngineSaid text={detail.engine} />}
     </section>
   );
 }
@@ -125,6 +144,9 @@ export function ErrorState({
           </>
         )}
       </p>
+      {error instanceof ApiError && error.detail?.engine !== undefined && (
+        <EngineSaid text={error.detail.engine} />
+      )}
       <button
         type="button"
         className="button mt-1"

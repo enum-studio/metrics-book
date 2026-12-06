@@ -219,8 +219,9 @@ services:
     # anfra's own /mcp is never exposed: the api's allowlist is the one door.
     command: [serve, --no-apps, --no-mcp, --addr, "0.0.0.0:7878"]
     environment:
-      # Hides the causes anfra can hide; all stay in its log (docs/decisions/anfra.md).
-      ANFRA_HIDE_ERROR_CAUSES: "1"
+      # Causes reach the api, which redacts infrastructure before a caller
+      # reads them; all stay in anfra's log too (docs/decisions/anfra.md).
+      ANFRA_HIDE_ERROR_CAUSES: "0"
       ANFRA_QUERY_CACHE_ENABLED: "0"
     # That log quotes failing queries and paths, so it may not grow without end.
     logging:

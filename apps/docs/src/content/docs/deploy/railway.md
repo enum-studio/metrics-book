@@ -9,7 +9,7 @@ Compose's read-only root filesystems and dropped capabilities do not carry over.
 Database roles, per-container secrets, Cerbos authorization, api authentication and the guarded fetcher still apply.
 
 The Railway build packages anfra's password-free data source, Cerbos's policies and server configuration, and Postgres role initialization.
-Anfra starts with `--no-apps --no-mcp` and `ANFRA_HIDE_ERROR_CAUSES=1`.
+Anfra starts with `--no-apps --no-mcp` and `ANFRA_HIDE_ERROR_CAUSES=0`: the api redacts infrastructure from anfra's errors before a caller reads them.
 Its `/repo` and baked data source are root-owned and read-only; the rest of the root filesystem remains writable.
 Build these images from the reviewed core checkout.
 

@@ -3,6 +3,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { createLogger, type Logger } from "../log.js";
 import type { Principal } from "../access/principal.js";
 import { queryTransforms, type QueryTransforms } from "./query-input.js";
+import { engineDetail, type EngineDetail } from "./engine-errors.js";
 import type { ResultColumn } from "../services/query-results-store.js";
 import type { paths } from "@holistics/anfra-sdk/api";
 import {
@@ -180,8 +181,8 @@ function takeRetry(shape: string): boolean {
 }
 
 function retriable(error: AnfraError): boolean {
-  // A missing relationship stays missing; only a hidden one is retried.
-  if (error.reason === "relationship_not_found") return false;
+  // A refusal anfra classified by its message stays refused on a retry.
+  if (error.reason !== undefined) return false;
   return (
     (error.status === 500 && error.code === "internal_server_error") ||
     (error.status === 503 && error.code === "sidecar_unavailable")
@@ -223,20 +224,86 @@ function acquireQuerySlot(signal: AbortSignal): Promise<() => void> {
   });
 }
 
-/** anfra refused an operation; its message, which can quote data, stays out. */
+/**
+ * anfra refused an operation. Its message reaches the caller only through
+ * detail(), which redacts infrastructure and the values the api withheld;
+ * Error.message, which the log may carry, never holds it (threat model B3).
+ */
 export class AnfraError extends Error {
+  readonly #fields: Record<string, unknown>;
+  readonly #sent: string;
+  /** Row-rule values the caller did not send, redacted from detail(). */
+  readonly #withheld: readonly string[];
   constructor(
     readonly operation: string,
     readonly status: number,
     readonly code: string | null,
     readonly request_id: string | null,
-    readonly diagnostics: unknown,
-    readonly reason?: "relationship_not_found",
+    /**
+     * Not kept: anfra's diagnostics stay in its fields and reach a caller
+     * only redacted, through detail(), never as an own property a logger or
+     * JSON.stringify could serialize.
+     */
+    _diagnostics: unknown,
+    readonly reason?: "relationship_not_found" | "compile_refused",
+    engine: { fields?: Record<string, unknown>; sent?: string } = {},
+    withheld: readonly string[] = [],
   ) {
     super(
       `anfra answered ${operation} with ${String(status)} ${code ?? "no code"} (${request_id ?? "no request id"})`,
     );
     this.name = "AnfraError";
+    this.#fields = engine.fields ?? {};
+    this.#sent = engine.sent ?? "";
+    this.#withheld = withheld;
+  }
+
+  /** What a log or JSON may read of the error: never anfra's text. */
+  toJSON(): Record<string, unknown> {
+    return {
+      name: this.name,
+      message: this.message,
+      operation: this.operation,
+      status: this.status,
+      code: this.code,
+      request_id: this.request_id,
+      reason: this.reason ?? null,
+    };
+  }
+
+  /**
+   * The same refusal, with these values redacted from its detail too. The
+   * caller's own request, when given, replaces the body anfra received as
+   * what a quoted value may echo: that body also holds the row rules.
+   */
+  withholding(values: readonly string[], callerSent?: string): AnfraError {
+    if (values.length === 0 && callerSent === undefined) return this;
+    return new AnfraError(
+      this.operation,
+      this.status,
+      this.code,
+      this.request_id,
+      undefined,
+      this.reason,
+      { fields: this.#fields, sent: callerSent ?? this.#sent },
+      [...this.#withheld, ...values],
+    );
+  }
+
+  /** anfra's message, code and diagnostics, redacted for the caller. */
+  detail(): EngineDetail | undefined {
+    return engineDetail(this.#fields, {
+      sent: this.#sent,
+      withheld: this.#withheld,
+      // Row rules bound the request: no literal the caller sent is echoed.
+      rowScoped: this.#withheld.length > 0,
+      // Only a compile or input refusal reads no row; anything else, a
+      // query_failed or an engine error, may quote a stored value.
+      dataSource:
+        this.reason === undefined &&
+        this.code !== "query_invalid" &&
+        this.code !== "validation_failed",
+    });
   }
 }
 
@@ -366,10 +433,34 @@ function anfraRequest(
   });
 }
 
+// anfra 0.24.0 answers some compile refusals as a 500 whose message names the
+// compiler, such as a typecheck failure in a condition: the AQL, not the
+// engine. Each is classified only by anfra's own shape, the status, the code
+// and a message anchored at its start: a data source error (`run query:`)
+// can quote a stored value that merely holds the same words.
+const COMPILE_REFUSED =
+  /^compile AQL for dataset "[^"\n]*": rpc aql\.compile_to_sql error -?\d+: /u;
+const RELATIONSHIP_NOT_FOUND =
+  /^compile AQL for dataset "[^"\n]*": rpc aql\.compile_to_sql error -?\d+: Relationship not found\. Cannot resolve relationship between selected fields/u;
+
+/** anfra's classified compile refusal, from its status, code and message. */
+export function refusalReason(
+  status: number,
+  code: string | null,
+  message: string | null,
+): AnfraError["reason"] {
+  if (status !== 500 || code !== "internal_server_error" || message === null)
+    return undefined;
+  if (RELATIONSHIP_NOT_FOUND.test(message)) return "relationship_not_found";
+  if (COMPILE_REFUSED.test(message)) return "compile_refused";
+  return undefined;
+}
+
 function anfraError(
   operation: string,
   status: number,
   body: unknown,
+  sent = "",
 ): AnfraError {
   const detail = isObject(body) && isObject(body.error) ? body.error : body;
   const fields = isObject(detail) ? detail : {};
@@ -379,13 +470,9 @@ function anfraError(
     status,
     text(fields.code),
     text(fields.request_id),
-    isObject(fields.details) ? fields.details.diagnostics : undefined,
-    typeof fields.message === "string" &&
-      fields.message.includes(
-        "Relationship not found. Cannot resolve relationship between selected fields",
-      )
-      ? "relationship_not_found"
-      : undefined,
+    undefined,
+    refusalReason(status, text(fields.code), text(fields.message)),
+    { fields, sent },
   );
 }
 
@@ -584,7 +671,13 @@ export function createAnfraSender(options: EngineOptions): Send {
         ? options.answerMaxBytes
         : anfraResponseCap(options.answerMaxBytes);
       const answer = await readJson(response.body, cap);
-      if (!response.ok) throw anfraError(operation, response.status, answer);
+      if (!response.ok)
+        throw anfraError(
+          operation,
+          response.status,
+          answer,
+          JSON.stringify(body),
+        );
       return answer;
     });
 }
@@ -624,6 +717,8 @@ async function readLines(
 }
 
 type QueryStream = {
+  /** The body anfra received, for the redaction of its errors. */
+  sent: string;
   budget: JsonBudget;
   limit: number;
   started: number;
@@ -757,7 +852,12 @@ async function handleQueryEvent(
     case "end":
       if (event.status !== "succeeded") {
         if (isObject(event.error) && typeof event.error.status === "number")
-          throw anfraError("/core.query", event.error.status, event.error);
+          throw anfraError(
+            "/core.query",
+            event.error.status,
+            event.error,
+            state.sent,
+          );
         throw new Error("anfra query stream failed");
       }
       state.ended = true;
@@ -815,8 +915,10 @@ export function createAnfraStreamSender(options: EngineOptions) {
               response.body,
               anfraResponseCap(options.answerMaxBytes),
             ),
+            JSON.stringify(body),
           );
         const state: QueryStream = {
+          sent: JSON.stringify(body),
           budget: { containers: 0, values: 0 },
           limit,
           started,

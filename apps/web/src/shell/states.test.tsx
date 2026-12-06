@@ -1,9 +1,56 @@
 import { act, type ReactElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it } from "vitest";
-import { ApiError } from "../api/client";
+import { ApiError, failed } from "../api/client";
 import { EmptyState, ErrorState, Loading, RefusalState } from "./states";
 import { Refused } from "../admin/ui";
+
+it("shows the query engine's long message inside a wrapping, bounded box", () => {
+  const aql = `explore { dimensions { c: ${"fct_orders_base__orders.".repeat(40)}shipping_country_code } filters { x == } }`;
+  const engine = `compile AQL for dataset "ecommerce_sales": Syntax error. \n> 1 | ${aql}\n    | ${" ".repeat(aql.length)}^\n\nExpected one of the following: ${"'!', '(', ".repeat(80)}`;
+  for (const error of [
+    failed(400, {
+      error: "invalid_query",
+      message:
+        "The query engine refused the query (query_invalid). Its message is in detail.",
+      field: "aql",
+      value: null,
+      rule: null,
+      suggestion: "Fix the AQL where detail.diagnostics points.",
+      detail: { code: "query_invalid", message: engine },
+    }),
+    failed(502, {
+      error: "engine_unavailable",
+      message: "The query engine did not answer.",
+      detail: { code: "internal_server_error", message: engine },
+    }),
+  ]) {
+    const body = show(
+      error.status === 400 ? (
+        <RefusalState error={error} />
+      ) : (
+        <ErrorState error={error} />
+      ),
+    );
+    const box = body.querySelector<HTMLElement>("[data-engine-detail]");
+    // The whole message, line breaks kept, for an agent or a person to fix.
+    expect(box?.textContent).toBe(engine);
+    expect(box?.tagName).toBe("PRE");
+    // It wraps every long word and scrolls inside its own bounded box, so
+    // no width from 375 to 1920 is pushed wider than the page.
+    for (const name of [
+      "whitespace-pre-wrap",
+      "[overflow-wrap:anywhere]",
+      "max-w-full",
+      "min-w-0",
+      "overflow-auto",
+      "max-h-64",
+    ])
+      expect(box?.classList.contains(name), name).toBe(true);
+    expect(box?.closest("section")?.className).toContain("max-w-(--measure)");
+    document.body.replaceChildren();
+  }
+});
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 afterEach(() => {

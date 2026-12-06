@@ -60,6 +60,8 @@ DEFAULT = (
 _UNKNOWN_RUN = re.compile(r"[A-Za-z0-9+/=_.%~-]{32,}")
 _REQUEST_ID = re.compile(r"[A-Za-z0-9_.:-]{1,128}")
 _MAX_DISPLAY_CHARS = 1000
+# The api caps detail at 4096 characters; the CLI shows it whole.
+_MAX_ENGINE_CHARS = 4200
 _TRUNCATION_MARKER = "[truncated]"
 
 
@@ -267,6 +269,34 @@ def remote_refusal(
                     if _looks_credential(safe_suggestion)
                     else _display_text(safe_suggestion)
                 )
+        engine = body.get("detail")
+        if (
+            api_error
+            and "api_error" in details
+            and {"message", "field", "value", "rule", "suggestion"} <= body.keys()
+            and isinstance(engine, dict)
+        ):
+            # The query engine's own message, which the api already redacted
+            # (apps/api/src/semantic/engine-errors.ts), line by line so the
+            # caret under a line of AQL stays where it points.
+            lines = [
+                _text(line, sensitive_forms, percent_patterns)
+                for line in str(engine.get("message", "")).split("\n")
+            ]
+            said = _UNKNOWN_RUN.sub(
+                lambda run: (
+                    "[redacted]" if _looks_credential(run.group()) else run.group()
+                ),
+                "\n".join(line or "" for line in lines).strip(),
+            )
+            if said:
+                safe_code = _text(engine.get("code"), sensitive_forms, percent_patterns)
+                details["engine"] = {
+                    "code": safe_code
+                    if safe_code and re.fullmatch(r"[a-z][a-z0-9_.]{0,79}", safe_code)
+                    else None,
+                    "message": said[:_MAX_ENGINE_CHARS],
+                }
     safe_id = _safe_request_id(request_id, sensitive_forms, percent_patterns)
     if safe_id is not None:
         details["request_id"] = safe_id

@@ -74,14 +74,24 @@ REVERSE_ETL_SYNC_GROUPS = {
 # anfra upgrade captures its numbers on one stack and its grouped answers on
 # another; each compares its captures with the same pins.
 CASE_GROUPS: dict[str, tuple[str, tuple[str, ...]]] = {
-    "main_semantic_oracles": (
-        "main_semantic",
-        (
-            "test_warning_oracle",
-            "test_parent_copy_oracle",
-            "test_warning_shapes_oracle",
-        ),
-    ),
+    # The oracles' datasets are cut across six stacks: ORACLE_DATASETS.
+    **{
+        name: ("main_semantic", tuple(tests))
+        for name, tests in {
+            "main_semantic_oracles": (
+                "test_warning_oracle",
+                "test_warning_shapes_oracle",
+            ),
+            "main_semantic_oracles_profit": ("test_warning_oracle",),
+            "main_semantic_oracles_marketing": ("test_warning_oracle",),
+            "main_semantic_oracles_customers": ("test_warning_oracle",),
+            "main_semantic_oracles_inventory": (
+                "test_warning_oracle",
+                "test_parent_copy_oracle",
+            ),
+            "main_semantic_oracles_copies": ("test_parent_copy_oracle",),
+        }.items()
+    },
     "anfra_upgrade_grouped": (
         "anfra_upgrade",
         (
@@ -132,8 +142,16 @@ GROUP_SECONDS = {
     "main_semantic_duckdb": 977,
     # Measured alone at a558b111e on the test VM, 4 December 2026, load 14.7:
     # 1353 s, of which 745 s waiting for images, the stack and the chain, and
-    # the warning oracle 460 s.
+    # the warning oracle 460 s. The full sweep ran 3,750 s there at 5f7e128
+    # (6 December 2026) and is cut in six by ORACLE_DATASETS. Planned for
+    # the full sweep: the stack and chain (about 600 s once images are built)
+    # plus each part's share, not yet measured.
     "main_semantic_oracles_duckdb": 1353,
+    "main_semantic_oracles_profit_duckdb": 1150,
+    "main_semantic_oracles_marketing_duckdb": 1100,
+    "main_semantic_oracles_customers_duckdb": 1100,
+    "main_semantic_oracles_inventory_duckdb": 1100,
+    "main_semantic_oracles_copies_duckdb": 1200,
     # Measured like main at 4cc7c75c9: 1711 s, the house style proof 1058 s of
     # it. With its mb check runs beside the refresh and publish, alone at
     # 83a9858e9 on the test VM, 4 December 2026, load 12.9: 1763 s, of which
@@ -192,7 +210,10 @@ GROUP_STACKS: dict[str, tuple[str, tuple[str, ...]] | None] = {
     "reverse_etl_sync_postgres": (PROJECT_COMPOSE, MONITORING),
     "main_duckdb": (PROJECT_COMPOSE, MONITORING),
     "main_semantic_duckdb": (PROJECT_COMPOSE, MONITORING),
-    "main_semantic_oracles_duckdb": (PROJECT_COMPOSE, MONITORING),
+    **{
+        f"main_semantic_oracles{part}_duckdb": (PROJECT_COMPOSE, MONITORING)
+        for part in ("", "_profit", "_marketing", "_customers", "_inventory", "_copies")
+    },
     "main_policy_duckdb": (PROJECT_COMPOSE, MONITORING),
     "main_conventions_duckdb": (PROJECT_COMPOSE, MONITORING),
     "reverse_etl_replay_duckdb": (PROJECT_COMPOSE, MONITORING),
@@ -225,15 +246,59 @@ def case_group(module: str, test: str) -> str:
 
 
 def split_case_group(group: str, test: str) -> str:
-    """The group a case runs in: its module's group, or the one it moved to."""
-    return next(
-        (
-            name
-            for name, (origin, tests) in CASE_GROUPS.items()
-            if origin == group and test in tests
-        ),
-        group,
-    )
+    """The group a case runs in: its module's group, or the first it moved to."""
+    return case_groups(group, test)[0]
+
+
+def case_groups(group: str, test: str) -> tuple[str, ...]:
+    """Every group a case runs in: a case cut by dataset runs in several."""
+    return tuple(
+        name
+        for name, (origin, tests) in CASE_GROUPS.items()
+        if origin == group and test in tests
+    ) or (group,)
+
+
+# The datasets each oracle stack asks, for the oracles cut by dataset. Whole,
+# the DuckDB full sweep on one stack took 2,118 s for the warning oracle and
+# 835 s for the parent copies at 5f7e128 on the test VM (6 December 2026),
+# beside a 745 s stack and chain. Cut by their requests (0.19 s a warning
+# candidate, 0.39 s a copy query), each part is about 450 to 580 s. The union
+# of each oracle's parts is every dataset with a metric
+# (test_warning_sweep_mode.py), so no pair is dropped. A stack outside this
+# table, such as Postgres's sample, asks every dataset.
+ORACLE_DATASETS: dict[str, dict[str, tuple[str, ...]]] = {
+    "main_semantic_oracles": {"test_warning_oracle": ("ecommerce_sales",)},
+    "main_semantic_oracles_profit": {
+        "test_warning_oracle": ("ecommerce_profit", "ecommerce_operations")
+    },
+    "main_semantic_oracles_marketing": {
+        "test_warning_oracle": ("ecommerce_marketing", "ecommerce_site")
+    },
+    "main_semantic_oracles_customers": {
+        "test_warning_oracle": ("ecommerce_customers", "ecommerce_returns")
+    },
+    "main_semantic_oracles_inventory": {
+        "test_warning_oracle": ("ecommerce_inventory",),
+        "test_parent_copy_oracle": ("ecommerce_sales",),
+    },
+    "main_semantic_oracles_copies": {
+        "test_parent_copy_oracle": (
+            "ecommerce_customers",
+            "ecommerce_inventory",
+            "ecommerce_marketing",
+            "ecommerce_operations",
+            "ecommerce_profit",
+            "ecommerce_returns",
+            "ecommerce_site",
+        )
+    },
+}
+
+
+def oracle_datasets(group: str, test: str) -> tuple[str, ...] | None:
+    """The datasets an oracle asks on a group's stack; None asks every one."""
+    return ORACLE_DATASETS.get(group, {}).get(test)
 
 
 def group_seconds(group: str) -> int:

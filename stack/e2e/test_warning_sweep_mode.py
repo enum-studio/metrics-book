@@ -380,3 +380,61 @@ def test_projection_deadline_names_the_timeout() -> None:
 
     with pytest.raises(AssertionError, match="2 warned rows did not finish within 1"):
         run_projection(run, [["a", "b", "c", "filter"]] * 2, {}, deadline_seconds=1)
+
+
+@pytest.mark.parametrize("test", ["test_warning_oracle", "test_parent_copy_oracle"])
+def test_oracle_parts_cover_every_dataset_with_a_metric_once(test: str) -> None:
+    from e2e_selection import CASE_GROUPS, ORACLE_DATASETS, case_groups
+    from test_semantic_filters import SEMANTIC
+
+    from metrics_book.semantic_rules.aml import read_repo
+
+    blocks = read_repo(SEMANTIC)
+    measured = {
+        b.name
+        for b in blocks
+        if b.kind == "dataset" and any(f.kind == "metric" for f in b.fields)
+    }
+    groups = case_groups("main_semantic", test)
+    parts = [ORACLE_DATASETS[group][test] for group in groups]
+    # Each of the case's stacks asks its own datasets, and no dataset twice.
+    assert len(groups) > 1
+    assert all(test in CASE_GROUPS[group][1] for group in groups)
+    assert sorted(d for part in parts for d in part) == sorted(measured)
+    assert {group for group, tests in ORACLE_DATASETS.items() if test in tests} == set(
+        groups
+    )
+
+
+def test_an_uncut_case_keeps_one_group() -> None:
+    from e2e_selection import case_groups, oracle_datasets, split_case_group
+
+    assert case_groups("main_semantic", "test_warning_shapes_oracle") == (
+        "main_semantic_oracles",
+    )
+    assert case_groups("main_semantic", "test_filtered_rates_match_marts") == (
+        "main_semantic",
+    )
+    assert split_case_group("main_semantic", "test_warning_oracle") == (
+        "main_semantic_oracles"
+    )
+    assert (
+        oracle_datasets("main_semantic_oracles", "test_warning_shapes_oracle") is None
+    )
+    assert oracle_datasets("sample", "test_warning_oracle") is None
+
+
+def test_the_last_part_combines_every_part(tmp_path: Path) -> None:
+    from warning_sweep import combine_parts
+
+    parts = ["a", "b", "c"]
+    assert combine_parts(tmp_path, "b", parts, [["b1"], ["b2"]]) is None
+    assert combine_parts(tmp_path, "a", parts, [["a1"]]) is None
+    # Mutation: a pin over one part's rows would check less than the sweep.
+    assert combine_parts(tmp_path, "c", parts, []) == [["a1"], ["b1"], ["b2"]]
+
+
+def test_one_part_combines_alone(tmp_path: Path) -> None:
+    from warning_sweep import combine_parts
+
+    assert combine_parts(tmp_path, "whole", ["whole"], [["x"]]) == [["x"]]

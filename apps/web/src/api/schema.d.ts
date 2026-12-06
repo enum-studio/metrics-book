@@ -2620,6 +2620,20 @@ export interface components {
           /** @constant */
           unavailable: true;
         };
+    EngineDetail: {
+      code: string | null;
+      diagnostics?: {
+        column: number | null;
+        line: number | null;
+        message: string;
+        severity: string | null;
+      }[];
+      message: string;
+      violations?: {
+        field: string | null;
+        message: string;
+      }[];
+    };
     GoalNode: {
       children: components["schemas"]["GoalNode"][];
       full_target: string | null;
@@ -3219,6 +3233,7 @@ export interface components {
       recorded: true;
     };
     Refusal: {
+      detail?: components["schemas"]["EngineDetail"];
       error: string;
       field: string | null;
       message: string;
