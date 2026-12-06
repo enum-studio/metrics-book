@@ -3310,13 +3310,26 @@ Spec: `docs/specs/2026-11-28-column-policy-tags-and-masking.md`, decisions
   does not keep an old one. Residual: between an anfra redeploy and the
   next passed catalog sync, the cached definitions are the old ones, so a
   native a new metric names is checked only on the plan anfra streams.
-  Residual (security review M1, 2026-12-06): anfra's `show` carries no model
-  field definitions, so a model field's raw `@sql` that calls a native on
-  the deny list, such as `current_setting` or `setval`, is not seen before
-  anfra runs the plan. The wall refuses the answer, but only after the
-  warehouse ran it once. Such a definition reaches production only through
-  a reviewed pull request (rule 6); a build-time check of model SQL against
-  the deny list is the planned fix. Residual: a native off both lists that a
+  Closed at build time (security review M1, 2026-12-06): anfra's `show`
+  carries no model field definitions, so the api cannot see a model field's
+  raw `@sql` before anfra runs a plan, and a call to a native on the deny
+  list there, such as `current_setting` or `setval`, would run in the
+  warehouse once before the wall refused the answer. `mb check` refuses it in
+  the field itself (`semantic.raw_sql_reads_beyond_arguments`,
+  `semantic_rules/raw_sql.py`): any call, `cast` or `::` to a `reg*` or `xml`
+  type, or bare session value (`current_user`, `session_user`,
+  `current_role`, `current_catalog`, `current_schema`, `system_user`,
+  `user`) in the `@sql` of a model field or a dataset's own dimension. The
+  deny list is the wall's, never a second one: `semantic_rules/plan_wall.py`
+  is generated from `READS_BEYOND_ARGUMENTS` and its name forms in
+  `masked-plan.ts` by `apps/cli/scripts/sync_plan_wall.py`, and
+  `raw_sql_security_test.py` fails when the two differ. The scan is lexical
+  and reads text both ways where DuckDB and Postgres could differ (nested
+  block comments, backslashes in strings), so a quoted, qualified or
+  comment-spaced name is refused too. Residual: the check runs in `mb check`
+  and in review, not in the api, so a project that skips `mb check` is held
+  only by the reviewed pull request (rule 6) and the wall's refusal of the
+  answer. Residual: a native off both lists that a
   definition names is accepted in that dataset's plans for every caller,
   and only review of the definition decides whether it reads more than its
   arguments; the deny list is a floor, not a proof, and a function a new

@@ -855,6 +855,9 @@ SEMANTIC_MOVES_WITH_FORM: Final = "semantic.moves_with_form"
 SEMANTIC_MOVES_WITH_TWICE: Final = "semantic.moves_with_twice"
 SEMANTIC_MOVES_WITH_REPEATED: Final = "semantic.moves_with_repeated"
 SEMANTIC_READ_IT_BY_UNKNOWN: Final = "semantic.read_it_by_unknown"
+SEMANTIC_RAW_SQL_READS_BEYOND_ARGUMENTS: Final = (
+    "semantic.raw_sql_reads_beyond_arguments"
+)
 AREAS_UNKNOWN_DOMAIN: Final = "areas.unknown_domain"
 AREAS_UNKNOWN_METRIC: Final = "areas.unknown_metric"
 AREAS_METRIC_DOMAIN: Final = "areas.metric_domain"
