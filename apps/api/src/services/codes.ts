@@ -290,6 +290,8 @@ export const SERVICE_CODES = [
   "masked_field_filter",
   "masked_field_passthrough",
   "row_scoped_passthrough",
+  "row_scoped_expression",
+  "passthrough_not_allowed",
   "masked_field_use",
   "stored_result_masking_changed",
   "reserved_source_check",

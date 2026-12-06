@@ -436,6 +436,15 @@ description, `applies_when`, examples, `mask` and `aggregates`.
   While a field is masked for you, AQL or query input that calls a SQL
   passthrough function (`sql_*`, `agg_*`, `ai_*`) is refused with
   `masked_field_passthrough`; use AQL functions instead.
+- For everyone, a passthrough may name only a native function that reads
+  nothing but its arguments, as a plain quoted first argument
+  (`sql_text('lower', field)`); `query_to_xml`, `read_csv`, `current_setting`
+  and the like, and every `ai_*` call, are refused with
+  `passthrough_not_allowed`. Under row rules, AQL and query input may hold
+  no passthrough (`row_scoped_passthrough`) and nothing else that can fail on
+  a stored value: arithmetic, casts, comments and functions other than the
+  aggregates, date grains, metric modifiers, `case` and `coalesce` are
+  refused with `row_scoped_expression`. Put a computation in a definition.
 - The catalog sync marks a semantic field whose references it cannot resolve,
   so it takes every tag of its model's mart (`policy_tags_fallback`), and
   columns carrying a tag whose mask does not fit their type

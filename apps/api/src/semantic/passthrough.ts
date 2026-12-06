@@ -51,3 +51,62 @@ export function passthroughCall(
   };
   return found("aql", aql) ?? walk(input, "input");
 }
+
+/** A passthrough whose native function is off the allowlist, or unreadable. */
+export type OffListCall = PassthroughCall & {
+  /** The native function it names, folded; null when no plain name is read. */
+  native: string | null;
+};
+
+// The native function a passthrough names: its first argument, one plain
+// single-quoted name. Anything else (a schema, a quote, an escape, a call, a
+// name built from a value) is unreadable and refused.
+const NATIVE_NAME = /^\s*\(\s*'([A-Za-z_][A-Za-z0-9_]*)'\s*[,)]/;
+
+/**
+ * The first passthrough in caller AQL or its structured input whose native
+ * function is not in `allowed`, for every caller (security review, 6
+ * December 2026). A passthrough pastes its first argument into the plan as a
+ * function name, so `sql_text('query_to_xml', 'select ...')` ran any SQL the
+ * warehouse reader could, on any relation it can read, past the per-dataset
+ * access decision. `allowed` holds only functions that read nothing but
+ * their arguments (BOUND_PLAN_FUNCTIONS). Every `ai_*` call is refused: no
+ * AI function is on the list. A match inside a string literal must also read
+ * as an allowed call, which fails closed.
+ */
+export function passthroughOffList(
+  aql: string,
+  input: unknown,
+  allowed: ReadonlySet<string>,
+): OffListCall | undefined {
+  const found = (field: string, text: string): OffListCall | undefined => {
+    for (const match of text.matchAll(new RegExp(PASSTHROUGH.source, "gi"))) {
+      const name = match[0].toLowerCase();
+      if (name.startsWith("ai_")) return { field, name, native: name };
+      const native = NATIVE_NAME.exec(
+        text.slice(match.index + match[0].length),
+      )?.[1]?.toLowerCase();
+      if (native === undefined) return { field, name, native: null };
+      if (!allowed.has(native)) return { field, name, native };
+    }
+    return undefined;
+  };
+  const walk = (value: unknown, field: string): OffListCall | undefined => {
+    if (typeof value === "string") return found(field, value);
+    if (value === null || typeof value !== "object") return undefined;
+    if (Array.isArray(value)) {
+      for (const [index, item] of value.entries()) {
+        const call = walk(item, `${field}[${String(index)}]`);
+        if (call) return call;
+      }
+      return undefined;
+    }
+    for (const [key, item] of Object.entries(value)) {
+      const call =
+        found(`${field}.${key}`, key) ?? walk(item, `${field}.${key}`);
+      if (call) return call;
+    }
+    return undefined;
+  };
+  return found("aql", aql) ?? walk(input, "input");
+}

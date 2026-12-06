@@ -225,7 +225,9 @@ const ENGINE_WORDS = new Set(
   distinct over partition filter having union all any some count sum avg min
   max check result results too large many few key keys violates violation
   duplicate unique foreign primary reference referenced path address
-  redacted secret withheld truncated`
+  redacted secret withheld truncated xml bytea jsonb int2 int4 int8 float4
+  float8 bpchar regclass tsvector tsquery money inet cidr oid struct
+  expected`
     .split(/\s+/u)
     .filter(Boolean),
 );
@@ -283,6 +285,18 @@ function callerTerms(sent: string, rowScoped = false): CallerTerms {
       const char = text[at] ?? "";
       const inList = open.includes("[");
       const after = text[at - 1] ?? "";
+      // An AQL comment names nothing the query uses: a word there, such as
+      // `// Hidden(`, would keep a stored value of that spelling.
+      if (char === "/" && text[at + 1] === "/") {
+        const end = text.indexOf("\n", at);
+        at = end === -1 ? text.length : end;
+        continue;
+      }
+      if (char === "/" && text[at + 1] === "*") {
+        const end = text.indexOf("*/", at + 2);
+        at = end === -1 ? text.length : end + 2;
+        continue;
+      }
       if (char === "'" || char === '"') {
         const { value, end } = literalAt(text, at);
         if (!rowScoped && !inList) literals.add(value);
@@ -340,15 +354,25 @@ function callerTerms(sent: string, rowScoped = false): CallerTerms {
 }
 
 const MARK = /^\[[a-z]+\]$/u;
-/** A number after one of these is a place in the message, not a value. */
+/**
+ * A number is a place in the message only in the engines' own phrasing:
+ * `at character 15`, `at byte 0`, `at line 3`, `at position 7`, `at offset
+ * 2`, and the code after SQLSTATE. A number after `line` alone may be a
+ * stored value (`line 4711 invalid date`), so it goes.
+ */
 const PLACE_WORDS = new Set([
   "line",
   "position",
   "byte",
   "character",
-  "sqlstate",
   "offset",
 ]);
+/**
+ * DuckDB's own format hints: `expected format is (YYYY-MM-DD)` and
+ * `(YYYY-MM-DD HH:MM:SS[.US][±HH:MM| ZONE])`, a chunk at a time.
+ */
+const FORMAT_HINT =
+  /^(?:\(YYYY-MM-DD\)?|HH:MM:SS\[\.US\]\[±HH:MM\||ZONE\]\))[.,;]?$/u;
 const TYPE_WIDTH = new RegExp(`^(?:${SQL_TYPES})\\(\\d+(?:, ?\\d+)?\\)$`, "iu");
 /**
  * Where a stored value ends inside a double-quoted span the engines write,
@@ -374,20 +398,27 @@ function redactStoredValues(text: string, caller: CallerTerms): string {
   const keepWhole = (value: string) =>
     value === "" || MARK.test(value) || caller.literals.has(value);
   let previous = "";
+  let beforePrevious = "";
+  const place = () =>
+    previous.toLowerCase() === "sqlstate" ||
+    (PLACE_WORDS.has(previous.toLowerCase()) &&
+      beforePrevious.toLowerCase() === "at");
   const keepWord = (word: string) =>
     /^\d/u.test(word)
-      ? caller.literals.has(word) || PLACE_WORDS.has(previous.toLowerCase())
+      ? caller.literals.has(word) || place()
       : ENGINE_WORDS.has(word.toLowerCase()) || caller.words.has(word);
   const plain = (run: string) =>
     run.replace(/\S+/gu, (chunk) => {
       const [, lead = "", core = "", trail = ""] =
         /^([([{"'`]*)(.*?)([)\]}"'`.,;:!?]*)$/su.exec(chunk) ?? [];
       const tokens = core.match(WORD) ?? [];
-      let kept = MARK.test(chunk) || TYPE_WIDTH.test(core);
+      let kept =
+        MARK.test(chunk) || TYPE_WIDTH.test(core) || FORMAT_HINT.test(chunk);
       if (!kept) {
         kept = true;
         for (const token of tokens) {
           if (!keepWord(token)) kept = false;
+          beforePrevious = previous;
           previous = token;
         }
       }
@@ -429,6 +460,7 @@ function redactStoredValues(text: string, caller: CallerTerms): string {
     let out = "";
     let at = 0;
     previous = "";
+    beforePrevious = "";
     if (pending !== undefined) {
       // A value that spans lines: the rest of it, up to its closing quote.
       const close = line.lastIndexOf(pending);

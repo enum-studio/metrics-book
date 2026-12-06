@@ -1322,7 +1322,8 @@ const JOIN_TYPES = new Set([
  * calling (`sql-passthrough-functions.md` in anfra's `anfra-aql` skill), each
  * reading only its arguments. `greatest`, `current_date`, `substring` and the
  * aggregates there are an expression of their own or on
- * MASKED_PLAN_FUNCTIONS already.
+ * MASKED_PLAN_FUNCTIONS already. strptime (DuckDB) and to_date and
+ * to_timestamp (PostgreSQL) parse their text argument by a format argument.
  */
 const PASSTHROUGH_FUNCTIONS = [
   "concat_ws",
@@ -1334,7 +1335,10 @@ const PASSTHROUGH_FUNCTIONS = [
   "listagg",
   "regexp_like",
   "starts_with",
+  "strptime",
   "string_agg",
+  "to_date",
+  "to_timestamp",
 ];
 
 /**
@@ -1387,6 +1391,121 @@ const VALUE_FUNCTIONS = new Set([
   "SVFOP_LOCALTIMESTAMP",
   "SVFOP_LOCALTIMESTAMP_N",
 ]);
+
+// Parse tree nodes that read something other than their arguments:
+// XMLTABLE, the XML constructors and JSON_TABLE.
+const READING_NODES = new Set([
+  "RangeTableFunc",
+  "XmlExpr",
+  "XmlSerialize",
+  "JsonTable",
+]);
+
+/**
+ * The first function or construct of a compiled plan that may read more than
+ * its arguments, for every plan of every project, policy tags or none
+ * (security review, 6 December 2026): a call off BOUND_PLAN_FUNCTIONS or in a
+ * schema other than pg_catalog, a function in FROM other than the table
+ * functions bindPlan reads (unnest, generate_series, range,
+ * generate_subscripts, json_each and its kin), an XML or JSON table
+ * construct, a session value such as current_user, or a cast to a catalog
+ * (`reg*`) or xml type. A plan libpg-query cannot read returns "the plan",
+ * which fails closed. The caller passthrough allowlist (passthroughOffList)
+ * stops these in AQL before anfra compiles; this is the second wall.
+ */
+export async function planFunctionOffList(
+  sql: string,
+): Promise<string | undefined> {
+  let tree: unknown;
+  try {
+    if (Buffer.byteLength(sql) > 120_000) return "the plan";
+    tree = await parse(sql);
+  } catch {
+    return "the plan";
+  }
+  let offending: string | undefined;
+  const nameOf = (value: unknown) => {
+    try {
+      return strings(value).map(fold);
+    } catch {
+      return [];
+    }
+  };
+  const walk = (value: unknown, depth: number): void => {
+    if (offending !== undefined) return;
+    if (depth > 400) {
+      offending = "the plan";
+      return;
+    }
+    if (Array.isArray(value)) {
+      for (const item of value) walk(item, depth + 1);
+      return;
+    }
+    if (value === null || typeof value !== "object") return;
+    for (const [kind, inner] of Object.entries(value as Obj)) {
+      if (READING_NODES.has(kind)) {
+        offending = kind;
+        return;
+      }
+      // A function in FROM: only a table function that reads its arguments,
+      // and then only its arguments are walked.
+      if (kind === "RangeFunction") {
+        const functions = (inner as Obj | null)?.functions;
+        if (!Array.isArray(functions)) {
+          offending = "a function in FROM";
+          return;
+        }
+        for (const entry of functions as unknown[]) {
+          const pair = (entry as Obj | null)?.List as Obj | undefined;
+          const call = (
+            (Array.isArray(pair?.items) ? pair.items[0] : entry) as Obj | null
+          )?.FuncCall as Obj | undefined;
+          const names = nameOf(call?.funcname);
+          const fn = names.length === 1 ? (names[0] ?? "") : "";
+          if (
+            call === undefined ||
+            (!SCALAR_TABLE_FUNCTIONS.has(fn) && !NAMED_TABLE_FUNCTIONS.has(fn))
+          ) {
+            offending = `${names.join(".") || "a function"} in FROM`;
+            return;
+          }
+          walk(call.args, depth + 1);
+        }
+        continue;
+      }
+      if (kind === "FuncCall") {
+        const names = nameOf((inner as Obj | null)?.funcname);
+        const fn = names.at(-1) ?? "";
+        const builtin =
+          names.length === 1 ||
+          (names.length === 2 && names[0] === "pg_catalog");
+        if (!builtin || !BOUND_PLAN_FUNCTIONS.has(fn)) {
+          offending = names.join(".") || "a function";
+          return;
+        }
+      }
+      if (kind === "SQLValueFunction") {
+        const op = (inner as Obj | null)?.op;
+        if (typeof op !== "string" || !VALUE_FUNCTIONS.has(op)) {
+          offending = typeof op === "string" ? op : "a session value";
+          return;
+        }
+      }
+      if (kind === "TypeCast") {
+        const type = nameOf(
+          ((inner as Obj | null)?.typeName as Obj | undefined)?.names,
+        ).at(-1);
+        if (type === undefined || type.startsWith("reg") || type === "xml") {
+          offending = `a cast to ${type ?? "an unnamed type"}`;
+          return;
+        }
+      }
+      walk(inner, depth + 1);
+    }
+  };
+  walk(tree, 0);
+  return offending;
+}
 
 /** The select clauses bindPlan reads; INTO, FOR UPDATE and VALUES refuse. */
 const SELECT_KEYS = new Set([

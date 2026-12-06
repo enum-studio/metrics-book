@@ -39206,6 +39206,9 @@
                               "code": {
                                 "type": "string"
                               },
+                              "detail": {
+                                "$ref": "#/components/schemas/EngineDetail"
+                              },
                               "field": {
                                 "type": "string"
                               },

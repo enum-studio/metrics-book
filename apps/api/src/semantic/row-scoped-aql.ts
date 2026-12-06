@@ -1,0 +1,246 @@
+/**
+ * What caller AQL may hold while a row rule applies (security review, 6
+ * December 2026). The warehouse may evaluate a caller's expression on a row
+ * the rule excludes before the rule's filter or join drops it: Postgres ran
+ * `1 / case(when: lines.customer_type == 'QZVIP', then: 0, else: 1) > 0` on
+ * the order lines scan before the join that applied a rule on products, so
+ * "division by zero", or a bare failure, answered whether a line outside the
+ * rule held QZVIP. Postgres orders a scan's own conditions by cost too, so a
+ * rule on the queried model gives no order either.
+ *
+ * So under a row rule, caller AQL and the code fields of its input may hold
+ * only what cannot raise an error on a stored value: field and metric
+ * references, literals, comparisons, `and`, `or`, `not`, `in`, `is`, the
+ * pipe, and calls to ROW_SAFE_FUNCTIONS. Arithmetic (`/`, `%`, `*`, `+`, a
+ * binary `-`), casts and every other function are refused, wherever they
+ * sit. Anything this scan does not read is refused, which fails closed.
+ * Definitions in git (metrics, dimensions) are reviewed and may compute.
+ */
+
+/**
+ * AQL functions that cannot raise an error on a stored value: aggregates,
+ * whose input rows the rules have already limited when they run, the date
+ * grains (a truncation), anfra's metric modifiers and period comparisons,
+ * and `case` and `coalesce`, which pick an argument.
+ */
+export const ROW_SAFE_FUNCTIONS: ReadonlySet<string> = new Set([
+  "count",
+  "count_distinct",
+  "sum",
+  "avg",
+  "min",
+  "max",
+  "year",
+  "quarter",
+  "month",
+  "week",
+  "day",
+  "hour",
+  "minute",
+  "where",
+  "of_all",
+  "relative_period",
+  "interval",
+  "with_relationships",
+  "dimensionalize",
+  "exclude_grains",
+  "case",
+  "coalesce",
+]);
+
+// Words after which a `-` is a number's sign, not a subtraction.
+const SIGN_AFTER_WORDS = new Set([
+  "and",
+  "or",
+  "not",
+  "in",
+  "is",
+  "when",
+  "then",
+  "else",
+  "between",
+]);
+// Punctuation after which a `-` is a number's sign.
+const SIGN_AFTER = new Set(["(", ",", ":", "[", "{", "=", "!", "<", ">"]);
+// An interval's units in years; a shift beyond MAX_SHIFT_YEARS could push a
+// stored date out of the warehouse's range, and the error would answer for it.
+const UNIT_YEARS: Record<string, number> = {
+  year: 1,
+  quarter: 0.25,
+  month: 1 / 12,
+  week: 7 / 365,
+  day: 1 / 365,
+  hour: 1 / 8760,
+  minute: 1 / 525_600,
+};
+const MAX_SHIFT_YEARS = 1000;
+const DATE_LITERAL =
+  /^@\d{4}(?:-\d{2}(?:-\d{2}(?:T\d{2}(?::\d{2}(?::\d{2}(?:\.\d{1,6})?)?)?Z?)?)?)?(?![\w-])/;
+
+/** What the scan refused, and where. */
+export type RowScopedExpression = {
+  field: string;
+  /** The refused construct as the caller wrote it, at most 64 characters. */
+  construct: string;
+};
+
+type Token =
+  | { kind: "word"; text: string; afterDot: boolean }
+  | { kind: "number"; text: string }
+  | { kind: "punct"; text: string }
+  | { kind: "literal"; text: "" };
+
+/** The run of text a refusal names. */
+const piece = (text: string, at: number) =>
+  /^\S{1,32}/u.exec(text.slice(at))?.[0] ?? "";
+
+/** The construct one text refuses, or undefined when every part is safe. */
+function refusedIn(text: string): string | undefined {
+  const tokens: Token[] = [];
+  let i = 0;
+  const last = () => tokens.at(-1);
+  while (i < text.length) {
+    const c = text[i] ?? "";
+    if (/\s/u.test(c)) {
+      i++;
+      continue;
+    }
+    if (c === "'" || c === '"') {
+      // Backslash escapes, as aqlLiteral writes them. A `$` may start an
+      // interpolation, which is code; refused.
+      let j = i + 1;
+      for (; j < text.length && text[j] !== c; j++) {
+        if (text[j] === "\\") j++;
+        else if (text[j] === "$") return "$";
+      }
+      if (j >= text.length) return "an unterminated string";
+      tokens.push({ kind: "literal", text: "" });
+      i = j + 1;
+      continue;
+    }
+    if (c === "@") {
+      // A date or time literal only: any other `@` form (a macro, a raw
+      // block) is not read here, so it is refused.
+      const date = DATE_LITERAL.exec(text.slice(i));
+      if (!date) return piece(text, i);
+      tokens.push({ kind: "literal", text: "" });
+      i += date[0].length;
+      continue;
+    }
+    if (/[A-Za-z_]/u.test(c)) {
+      const word = /^[A-Za-z_]\w*/u.exec(text.slice(i))?.[0] ?? c;
+      tokens.push({
+        kind: "word",
+        text: word,
+        afterDot: last()?.kind === "punct" && last()?.text === ".",
+      });
+      i += word.length;
+      continue;
+    }
+    if (/\d/u.test(c)) {
+      const number = /^\d+(?:\.\d+)?(?:[eE]\d+)?/u.exec(text.slice(i))?.[0];
+      if (number === undefined || /^[\w.]/u.test(text.slice(i + number.length)))
+        return piece(text, i);
+      tokens.push({ kind: "number", text: number });
+      i += number.length;
+      continue;
+    }
+    if (c === "-") {
+      const before = last();
+      const sign =
+        /\d/u.test(text[i + 1] ?? "") &&
+        (before === undefined ||
+          (before.kind === "punct" && SIGN_AFTER.has(before.text)) ||
+          (before.kind === "word" &&
+            !before.afterDot &&
+            SIGN_AFTER_WORDS.has(before.text.toLowerCase())));
+      if (!sign) return "-";
+      tokens.push({ kind: "punct", text: "-" });
+      i++;
+      continue;
+    }
+    if (c === "*") {
+      // Only count(*).
+      if (last()?.text !== "(" || !/^\*\s*\)/u.test(text.slice(i))) return "*";
+      tokens.push({ kind: "punct", text: "*" });
+      i++;
+      continue;
+    }
+    if (c === ":" && text[i + 1] === ":") return "::";
+    if (!/[.,:(){}[\]=!<>|]/u.test(c)) return c;
+    tokens.push({ kind: "punct", text: c });
+    i++;
+  }
+  for (const [index, token] of tokens.entries()) {
+    const next = tokens[index + 1];
+    if (token.kind !== "word" || next?.kind !== "punct" || next.text !== "(")
+      continue;
+    const name = token.text.toLowerCase();
+    // `in (...)`, `not (...)`: an operator before a parenthesis, not a call.
+    if (!token.afterDot && SIGN_AFTER_WORDS.has(name)) continue;
+    if (!ROW_SAFE_FUNCTIONS.has(name)) return `${token.text}(`;
+    if (name === "interval") {
+      const shift = intervalYears(tokens, index + 2);
+      if (shift === undefined || shift > MAX_SHIFT_YEARS) return "interval(";
+    }
+  }
+  return undefined;
+}
+
+/** An interval's span in years from its tokens, or undefined if unread. */
+function intervalYears(tokens: Token[], from: number): number | undefined {
+  let years = 0;
+  let i = from;
+  for (;;) {
+    let token = tokens[i];
+    if (token?.kind === "punct" && token.text === "-") token = tokens[++i];
+    const unit = tokens[i + 1];
+    if (token?.kind !== "number" || unit?.kind !== "word") return undefined;
+    const per = UNIT_YEARS[unit.text.toLowerCase().replace(/s$/u, "")];
+    if (per === undefined) return undefined;
+    years += Number(token.text) * per;
+    i += 2;
+    const after = tokens[i];
+    if (after?.kind === "punct" && after.text === ")") return years;
+    if (after?.kind === "punct" && after.text === ",") i++;
+  }
+}
+
+/**
+ * The first construct in caller AQL, or in the code fields of its structured
+ * input, that could raise an error on a stored value: refused while a row
+ * rule applies. Filter values are data the service quotes, not code.
+ */
+export function rowScopedExpression(
+  aql: string,
+  input?: {
+    filters?: readonly {
+      field: string;
+      operator: string;
+      modifier?: string | undefined;
+      aggregation?: string | undefined;
+    }[];
+    conditions?: readonly { expr: string }[];
+    sorts?: readonly { field: string }[];
+    dateDrills?: readonly { field: string; grain: string }[];
+  },
+): RowScopedExpression | undefined {
+  const texts: [string, string][] = [["aql", aql]];
+  for (const [index, filter] of (input?.filters ?? []).entries())
+    for (const key of ["field", "operator", "modifier", "aggregation"] as const)
+      if (filter[key] !== undefined)
+        texts.push([`input.filters[${String(index)}].${key}`, filter[key]]);
+  for (const [index, condition] of (input?.conditions ?? []).entries())
+    texts.push([`input.conditions[${String(index)}].expr`, condition.expr]);
+  for (const [index, sort] of (input?.sorts ?? []).entries())
+    texts.push([`input.sorts[${String(index)}].field`, sort.field]);
+  for (const [index, drill] of (input?.dateDrills ?? []).entries())
+    for (const key of ["field", "grain"] as const)
+      texts.push([`input.dateDrills[${String(index)}].${key}`, drill[key]]);
+  for (const [field, text] of texts) {
+    const construct = refusedIn(text);
+    if (construct !== undefined)
+      return { field, construct: construct.slice(0, 64) };
+  }
+  return undefined;
+}

@@ -2566,6 +2566,25 @@ Crossing: semantic queries, on behalf of a principal Cerbos allowed.
   before anfra, audited, for every route that reads data
   (`query-engine-errors_security_test.ts`, DuckDB and Postgres, rules on the
   queried and on a joined model).
+  Boundary (2026-12-06, security review): typed AQL raised errors the same
+  way. Under a rule on a joined model's non-key column, Postgres ran the
+  caller's `1 / case(when: lines.customer_type == 'QZVIP', then: 0, else: 1)
+  > 0` on the order lines scan before the join applying the rule, so
+  `division by zero`, or a bare failure, answered whether a line outside the
+  rule held the guess. Postgres also orders a scan's own conditions by cost,
+  so a rule on the queried model gives no order either. Under any row rule,
+  caller AQL and the code fields of query input may now hold only field and
+  metric references, literals, comparisons, `and`, `or`, `not`, `in`, `is`,
+  the pipe and the functions that cannot raise on a stored value
+  (`ROW_SAFE_FUNCTIONS` in `apps/api/src/semantic/row-scoped-aql.ts`: the
+  aggregates, which run after the rules limit their rows, the date grains,
+  the metric modifiers, `interval` up to 1000 years, `case` and `coalesce`).
+  Arithmetic, casts, comments and every other function are refused with
+  `403 row_scoped_expression` after Cerbos and before anfra, audited
+  (`query-caller-sql_security_test.ts`, DuckDB and Postgres). Hiding the
+  error would not do: success or failure alone answers. Residual: a
+  definition in git that computes (a division, a cast) may still fail on a
+  row outside the caller's rules; that one bit is not shaped by the caller.
   The open demo sees the same redacted detail. REST, MCP, `mb` (in
   `details.engine`) and the SPA show only that detail; `audit_event` and the
   api's log record the error code, never anfra's message.
@@ -3211,6 +3230,31 @@ Spec: `docs/specs/2026-11-28-column-policy-tags-and-masking.md`, decisions
   refusals must stay, because `private__table_to_json` is callable. The
   catalog sync gives a definition it cannot read every tag. This holds while anfra's
   compiler applies no column rules from `dataperm` attributes.
+- **A passthrough reads only its arguments, for every caller (security
+  review, 2026-12-06).** The two walls above stood only while a tag was
+  masked or a row rule applied. For anyone else a passthrough ran any SQL
+  the warehouse reader could: `sql_text('query_to_xml', 'select ... from
+  marts.<another dataset''s mart>', ...)` answered on pinned anfra 0.24.0
+  over Postgres, past Cerbos's per-dataset decision, and a `strpos` filter
+  over it gave a yes/no form. Now the query service reads each `sql_*` and
+  `agg_*` call's first argument and accepts it only as a plain quoted name on
+  `BOUND_PLAN_FUNCTIONS` (functions that read nothing but their arguments,
+  shared by DuckDB and Postgres); a name it cannot read plainly and every
+  `ai_*` call are refused too. The refusal is `403 passthrough_not_allowed`
+  with the field and the function, after Cerbos and before anfra, audited,
+  for every route through `queryDataset`. As a second wall, every compiled
+  plan of every project, tags or none, is parsed and refused when it calls a
+  function off that list or in a schema other than `pg_catalog`, a function
+  in FROM other than the table functions bindPlan reads (`unnest`,
+  `generate_series`, `range`, `generate_subscripts`, `json_each` and its
+  kin, whose arguments are checked), an XML or JSON table construct, a session value such as
+  `current_user`, or a cast to a `reg*` or `xml` type; it runs after the row
+  and masking proofs and, without either, on the plan anfra streams before
+  any row is read (`row-scoped-aql_security_test.ts`,
+  `query-caller-sql_security_test.ts`, DuckDB and Postgres). Residual:
+  `warehouse_reader` can read every served mart of every dataset, because
+  one reader serves them all; the database cannot narrow it to one dataset
+  without a reader per dataset, so the api check is the boundary.
 - **Semantic tags before the plan runs.** On every compiled plan the api
   decides each tag of the dimensions, measures and dataset metrics of the
   models the plan reads, or of every field when a relation is one the catalog
@@ -4543,7 +4587,7 @@ adapters use the checkpointed path described below.
 
 | Crash boundary | What remains readable |
 | --- | --- |
-| Planned Snowflake schema swap | Staging uses `MARTS__STAGED__<32 HEX>` from the validated publication job UUID. The worker checks the publication lock immediately before the switch and before each drop. A lost writer can still complete one in-flight flip or drop. No conditional swap was found in Snowflake's public [ALTER SCHEMA documentation](https://docs.snowflake.com/en/sql-reference/sql/alter-schema). Its run can remain served until the next publish. A lost writer cannot record a passed step after detected lock loss. After a crash, lost lock or failed cleanup, staged views stay readable by the reader role until the next publish or rollback holds the lock and cleans stale owned stages. Before SWAP these can be unpublished views; after SWAP they can be replaced views. Cleanup excludes foreign schemas and the current holder's own stage. A stage that lands after the cleanup scan needs a later lock holder. Read sessions never clean staging. anfra queries only relations named by the reviewed AML, which names `MARTS`. SWAP atomicity, grants and SWAP grant transfer remain unproven until the real-account run. `schema_owner` is unproven: the stand-in substitutes `BUILDER` for fakesnow's `SYSADMIN`. Marker reads use SELECT and do not depend on `VIEW_DEFINITION`. |
+| Planned Snowflake schema swap | Staging uses `MARTS__STAGED__<32 HEX>` from the validated publication job UUID. The worker checks the publication lock immediately before the switch and before each drop. A lost writer can still complete one in-flight flip or drop. No conditional swap was found in Snowflake's public [ALTER SCHEMA documentation](https://docs.snowflake.com/en/sql-reference/sql/alter-schema). Its run can remain served until the next publish. A lost writer cannot record a passed step after detected lock loss. After a crash, lost lock or failed cleanup, staged views stay readable by the reader role until the next publish or rollback holds the lock and cleans stale owned stages. Before SWAP these can be unpublished views; after SWAP they can be replaced views. Cleanup excludes foreign schemas and the current holder's own stage. A stage that lands after the cleanup scan needs a later lock holder. Read sessions never clean staging. anfra's compiled SQL names only relations of the reviewed AML, which names `MARTS`; a passthrough could once run SQL text naming any relation the reader can read, and since 2026-12-06 the api accepts a passthrough only to a function that reads nothing but its arguments and refuses a compiled plan calling any other (`passthrough_not_allowed`). SWAP atomicity, grants and SWAP grant transfer remain unproven until the real-account run. `schema_owner` is unproven: the stand-in substitutes `BUILDER` for fakesnow's `SYSADMIN`. Marker reads use SELECT and do not depend on `VIEW_DEFINITION`. |
 
 Passed non-bench `publish` and `rollback` steps in Postgres `run_step` are the
 only publication history for this planned adapter.

@@ -316,6 +316,47 @@ describe("what a caller reads of anfra's refusal", () => {
     );
   });
 
+  // Security review, 6 December 2026.
+  it("keeps no word the caller only wrote in a comment", () => {
+    const sent = JSON.stringify({
+      aql: "explore { measures { n: count(orders.id) } // Hidden(\n /* Hush. */ }",
+    });
+    const out = redactEngineText(
+      "run query: Invalid Input Error: Hidden Hush",
+      context(sent, [], true),
+      NO_SECRETS,
+    );
+    expect(out).toBe("run query: Invalid Input Error: [value]");
+  });
+
+  it("keeps a number only as a place in the engine's own phrasing", () => {
+    const sent = JSON.stringify({ aql: "explore { filters { x == 'mine' } }" });
+    const redact = (message: string) =>
+      redactEngineText(message, context(sent, [], true), NO_SECRETS);
+    expect(
+      redact("run query: Invalid Input Error: line 4711 invalid date"),
+    ).toBe("run query: Invalid Input Error: line [value] invalid date");
+    expect(
+      redact(
+        "run query: ERROR: syntax error at character 15 (SQLSTATE 42601)\nMalformed JSON at byte 0 at line 3",
+      ),
+    ).toBe(
+      "run query: ERROR: syntax error at character 15 (SQLSTATE 42601)\nMalformed JSON at byte 0 at line 3",
+    );
+  });
+
+  it("keeps type names and DuckDB's format hints", () => {
+    const sent = JSON.stringify({ aql: "explore { filters { x == 'mine' } }" });
+    for (const message of [
+      "run query: ERROR: operator does not exist: xml = unknown (SQLSTATE 42883)",
+      'run query: Conversion Error: invalid date field format: "[value]", expected format is (YYYY-MM-DD)',
+      'run query: Conversion Error: invalid timestamp field format: "[value]", expected format is (YYYY-MM-DD HH:MM:SS[.US][±HH:MM| ZONE])',
+    ])
+      expect(
+        redactEngineText(message, context(sent, [], true), NO_SECRETS),
+      ).toBe(message);
+  });
+
   it("keeps DuckDB's argument types and drops a value that only resembles one sent", () => {
     const binder = detailOf(
       CAPTURED.binderTypes,

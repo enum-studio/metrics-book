@@ -30,8 +30,18 @@ import {
 import type { QueryTransforms } from "../semantic/query-input.js";
 import {
   passthroughCall,
+  passthroughOffList,
+  type OffListCall,
   type PassthroughCall,
 } from "../semantic/passthrough.js";
+import {
+  BOUND_PLAN_FUNCTIONS,
+  planFunctionOffList,
+} from "../semantic/masked-plan.js";
+import {
+  rowScopedExpression,
+  type RowScopedExpression,
+} from "../semantic/row-scoped-aql.js";
 import {
   exportDatasets,
   exportScopedInput,
@@ -2183,13 +2193,21 @@ export function createQueryService(deps: QueryDeps): QueryService {
             inForce === undefined
               ? Promise.resolve()
               : confirmRunsInForce(pool, inForce);
+          // Every plan of every project, before its rows are read: no
+          // function that reads more than its arguments (second wall).
+          const verifyFunctions = async (sql: string) => {
+            const off = await planFunctionOffList(sql);
+            if (off !== undefined) throw planFunctionRefused(off);
+          };
           // A catalog with tags proves every plan: the tags its columns carry
-          // are decided as it names them, and a masked one must hold.
+          // are decided as it names them, and a masked one must hold. The
+          // row and masking proofs refuse first, with their own codes.
           const verifyAll =
             verifyPlan || masking
               ? async (sql: string) => {
                   await verifyPlan?.(sql);
                   await masking?.verify(sql);
+                  await verifyFunctions(sql);
                 }
               : undefined;
           const requestedHash = queryHash(aql, input);
@@ -2288,6 +2306,21 @@ export function createQueryService(deps: QueryDeps): QueryService {
                 ? passthroughCall(aql, callerInput)
                 : undefined;
               if (native) throw rowScopedPassthrough(native);
+              // Under row rules, nothing that can raise on a stored value:
+              // its error, or a bare failure, would answer for a row outside
+              // the rules (security review, 6 December 2026).
+              const raising = rules.length
+                ? rowScopedExpression(aql, callerInput)
+                : undefined;
+              if (raising) throw rowScopedRaising(raising);
+              // For every caller: a passthrough only to a native function
+              // that reads nothing but its arguments.
+              const offList = passthroughOffList(
+                aql,
+                callerInput,
+                BOUND_PLAN_FUNCTIONS,
+              );
+              if (offList) throw passthroughNotAllowed(offList);
               // Resolve definitions before the result writer opens a transaction.
               const governed = await governedMetricNames(dataset, deadline);
               deadline.throwIfAborted();
@@ -2450,29 +2483,29 @@ export function createQueryService(deps: QueryDeps): QueryService {
                       input,
                       limit: rowLimit,
                       signal: deadline,
-                      ...(verifyAll && {
-                        verifyPlan: async (sql: string) => {
-                          stream.matched = sql === proved?.sql;
-                          // Kept SQL must be the SQL anfra runs. Otherwise the
-                          // answer is refused and the SQL dropped, so the next
-                          // ask compiles afresh: a deploy, a publish or UTC
-                          // midnight came between. A fresh compile that anfra
-                          // compiles differently to run is proved again below,
-                          // as before, and never kept.
-                          if (!stream.matched && proved?.kept) {
-                            if (proved.key) compiledSql.delete(proved.key);
-                            if (answerKey !== null)
-                              queryAnswers.delete(answerKey);
-                            logger.warn(
-                              "anfra ran SQL other than the kept SQL proved for it",
-                              { dataset, reason: "compiled_plan_changed" },
-                            );
-                            throw compiledPlanChanged();
-                          }
-                          await verifyAll(sql);
-                          executionVerified = true;
-                        },
-                      }),
+                      verifyPlan: !verifyAll
+                        ? verifyFunctions
+                        : async (sql: string) => {
+                            stream.matched = sql === proved?.sql;
+                            // Kept SQL must be the SQL anfra runs. Otherwise the
+                            // answer is refused and the SQL dropped, so the next
+                            // ask compiles afresh: a deploy, a publish or UTC
+                            // midnight came between. A fresh compile that anfra
+                            // compiles differently to run is proved again below,
+                            // as before, and never kept.
+                            if (!stream.matched && proved?.kept) {
+                              if (proved.key) compiledSql.delete(proved.key);
+                              if (answerKey !== null)
+                                queryAnswers.delete(answerKey);
+                              logger.warn(
+                                "anfra ran SQL other than the kept SQL proved for it",
+                                { dataset, reason: "compiled_plan_changed" },
+                              );
+                              throw compiledPlanChanged();
+                            }
+                            await verifyAll(sql);
+                            executionVerified = true;
+                          },
                       onHeader,
                       maxBytes,
                     },
@@ -2845,6 +2878,64 @@ const rowScopedPassthrough = (call: PassthroughCall) =>
       rule: "While a row rule applies to you on a dataset, caller AQL and query input may not call sql_*, agg_* or ai_* functions in a filter, dimension, measure or anywhere else: the warehouse may run native SQL on rows outside your rules before they are excluded.",
       suggestion:
         "Use AQL's typed functions and operators instead; a definition in git may still call a passthrough, reviewed.",
+    },
+  );
+
+/**
+ * Caller AQL under row rules that could raise an error on a stored value: the
+ * warehouse may evaluate it on a row the rules exclude before they exclude
+ * it, so its error, or a bare failure, would answer for that row.
+ */
+const rowScopedRaising = (found: RowScopedExpression) =>
+  new ServiceError(
+    403,
+    "row_scoped_expression",
+    `${found.field} uses ${found.construct}, which can fail on a stored value, while row rules limit the rows of this dataset you may read.`,
+    undefined,
+    {
+      field: found.field,
+      value: found.construct,
+      rule: "While a row rule applies to you on a dataset, caller AQL and the code of query input may hold only field and metric references, literals, comparisons, and, or, not, in, is, the pipe, and the functions count, count_distinct, sum, avg, min, max, the date grains, where, of_all, relative_period, interval (up to 1000 years), with_relationships, dimensionalize, exclude_grains, case and coalesce. Arithmetic, casts, comments and other functions are refused: the warehouse may evaluate them on rows outside your rules, and an error would answer for those rows.",
+      suggestion:
+        "Use a governed metric or dimension that computes the value, or filter with plain comparisons on fields; a computation belongs in a definition in git.",
+    },
+  );
+
+/**
+ * A passthrough to a native function off BOUND_PLAN_FUNCTIONS, for every
+ * caller: `sql_text('query_to_xml', ...)` runs SQL on any relation the
+ * warehouse reader can read, past the per-dataset access decision.
+ */
+const passthroughNotAllowed = (call: OffListCall) =>
+  new ServiceError(
+    403,
+    "passthrough_not_allowed",
+    call.native === null
+      ? `${call.field} calls ${call.name} without a plain native function name as its first argument.`
+      : `${call.field} calls ${call.name} with the native function ${call.native}, which may read more than its arguments.`,
+    undefined,
+    {
+      field: call.field,
+      value: call.native ?? call.name,
+      rule: "A sql_* or agg_* passthrough may name, as a plain single-quoted first argument, only a native function that reads nothing but its arguments (BOUND_PLAN_FUNCTIONS in apps/api/src/semantic/masked-plan.ts). Functions that take SQL text, a relation, a file or a setting, catalog and set-returning functions, and every ai_* function are refused.",
+      suggestion:
+        "Use AQL's typed functions, or a passthrough to a function on the list, such as sql_text('lower', field) or sql_date('date_trunc', 'month', field).",
+    },
+  );
+
+/** A compiled plan calls what may read more than its arguments. */
+const planFunctionRefused = (name: string) =>
+  new ServiceError(
+    403,
+    "passthrough_not_allowed",
+    `The compiled plan uses ${name.slice(0, 64)}, which may read more than its arguments.`,
+    undefined,
+    {
+      field: "aql",
+      value: name.slice(0, 64),
+      rule: "Every compiled plan may call only functions that read nothing but their arguments (BOUND_PLAN_FUNCTIONS in apps/api/src/semantic/masked-plan.ts), with no function in FROM, XML or JSON table construct, session value or catalog cast.",
+      suggestion:
+        "Use AQL's typed functions; a maintainer adds a native function to the list only after checking it reads nothing but its arguments.",
     },
   );
 

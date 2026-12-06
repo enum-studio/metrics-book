@@ -22253,6 +22253,7 @@ export interface operations {
               block: string;
               error: {
                 code: string;
+                detail?: components["schemas"]["EngineDetail"];
                 field?: string;
                 message: string;
                 rule?: string;
