@@ -2406,10 +2406,14 @@ export function createQueryService(deps: QueryDeps): QueryService {
               );
               // A definition naming a native that reads beyond its arguments
               // is refused before anfra runs it, not after: proved like a
-              // caller's passthrough (final security recheck, 6 December 2026).
+              // caller's passthrough. So is every plan of a dataset whose
+              // definitions could not be read: they allow nothing, and what
+              // they name is then refused before it runs (final security
+              // recheck, and review M2, 6 December 2026).
               if (
                 verifyAll === undefined &&
-                [...governedNatives].some(readsBeyondArguments)
+                (definitions.get(dataset) === undefined ||
+                  [...governedNatives].some(readsBeyondArguments))
               )
                 verifyAll = verifyFunctions;
               const columns: StoredColumn[] = [];

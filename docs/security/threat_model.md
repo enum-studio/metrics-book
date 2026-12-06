@@ -3281,9 +3281,14 @@ Spec: `docs/specs/2026-11-28-column-policy-tags-and-masking.md`, decisions
   in FROM other than the table functions bindPlan reads (`unnest`,
   `generate_series`, `range`, `generate_subscripts`, `json_each` and its
   kin, whose arguments are checked), an XML or JSON table construct, a session value such as
-  `current_user`, or a cast to a `reg*` or `xml` type. It runs on the plan
-  compiled before anfra runs it whenever a row or masking proof applies or
-  the AQL or input names a passthrough. Otherwise it runs on the plan anfra
+  `current_user`, or a cast to a `reg*` or `xml` type. A plan over 256 KiB,
+  what `query_execution` records, is refused by its size as
+  `query_sql_too_large` before it is read. The wall runs on the plan
+  compiled before anfra runs it whenever a row or masking proof applies,
+  the AQL or input names a passthrough, a dataset metric names a native on
+  `READS_BEYOND_ARGUMENTS` through a passthrough, or the dataset's
+  definitions could not be read from anfra (security review M2,
+  2026-12-06). Otherwise it runs on the plan anfra
   streams, which arrives after the warehouse ran the query and before any
   row is passed on; such AQL names no passthrough, so its plan calls only
   what typed AQL compiles to (`row-scoped-aql_security_test.ts`,
@@ -3302,7 +3307,16 @@ Spec: `docs/specs/2026-11-28-column-policy-tags-and-masking.md`, decisions
   when a definition names it, with a suggestion to read it in a dbt model
   (`query-governed-natives_security_test.ts`). The definitions behind the
   allowance are read again after each passed catalog sync, so a redeploy
-  does not keep an old one. Residual: a native off both lists that a
+  does not keep an old one. Residual: between an anfra redeploy and the
+  next passed catalog sync, the cached definitions are the old ones, so a
+  native a new metric names is checked only on the plan anfra streams.
+  Residual (security review M1, 2026-12-06): anfra's `show` carries no model
+  field definitions, so a model field's raw `@sql` that calls a native on
+  the deny list, such as `current_setting` or `setval`, is not seen before
+  anfra runs the plan. The wall refuses the answer, but only after the
+  warehouse ran it once. Such a definition reaches production only through
+  a reviewed pull request (rule 6); a build-time check of model SQL against
+  the deny list is the planned fix. Residual: a native off both lists that a
   definition names is accepted in that dataset's plans for every caller,
   and only review of the definition decides whether it reads more than its
   arguments; the deny list is a floor, not a proof, and a function a new

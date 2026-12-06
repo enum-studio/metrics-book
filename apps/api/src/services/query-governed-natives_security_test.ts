@@ -23,7 +23,8 @@ import { ServiceError } from "./service-error.js";
 // native, direct or piped, is refused by the first wall. And the allowance
 // is bounded: a governed native that reads beyond its arguments
 // (READS_BEYOND_ARGUMENTS) is refused by the plan wall before anfra runs the
-// plan, with no row read, for AQL that passes the first wall.
+// plan, with no row read, for AQL that passes the first wall. So is every
+// plan while the definitions cannot be read.
 
 const dataset = "ecommerce_sales";
 const order = "fct_orders_base__orders";
@@ -64,7 +65,7 @@ const reader: Principal = {
 };
 
 /** A query service over this test's anfra, counting the rows anfra sends. */
-function service() {
+function service(options: { showFails?: boolean } = {}) {
   const read = { calls: 0, rows: 0, shows: 0 };
   const queries = createQueryService({
     pool,
@@ -76,7 +77,9 @@ function service() {
       ...serving.engine,
       show: (request) => {
         read.shows += 1;
-        return serving.engine.show(request);
+        return options.showFails
+          ? Promise.reject(new Error("anfra did not answer"))
+          : serving.engine.show(request);
       },
       queryRows: (principal, request, onBatch) => {
         read.calls += 1;
@@ -106,6 +109,7 @@ async function ask(
   field?: string | null;
   value?: unknown;
   suggestion?: string | null;
+  detail?: unknown;
 }> {
   return queries.queryDataset(reader, { dataset, aql }).then(
     (answer) => ({ answer: JSON.stringify(answer.result.records) }),
@@ -117,6 +121,7 @@ async function ask(
         field: caught.field,
         value: caught.value,
         suggestion: caught.suggestion,
+        detail: caught.detail,
       };
     },
   );
@@ -187,6 +192,32 @@ it("refuses a governed native that reads beyond its arguments in the plan, befor
   });
   expect(read).toMatchObject({ calls: 0, rows: 0 });
   expect((await audited("passthrough_not_allowed")) - before).toBe(2);
+}, 120_000);
+
+it("proves every plan before anfra runs it while the definitions cannot be read", async () => {
+  // Security review M2, 6 December 2026: unread definitions allow nothing,
+  // and a definition's native is refused before it runs, not after.
+  const { queries, read } = service({ showFails: true });
+  expect(
+    await ask(queries, `explore { measures { s: zz_governed_setting } }`),
+  ).toMatchObject({
+    status: 403,
+    code: "passthrough_not_allowed",
+    value: "current_setting",
+  });
+  expect(
+    await ask(queries, `explore { measures { n: zz_governed_channels } }`),
+  ).toMatchObject({
+    status: 403,
+    code: "passthrough_not_allowed",
+    value: "regexp_replace",
+  });
+  expect(read).toMatchObject({ calls: 0, rows: 0 });
+  // A plan of bound functions alone is proved, then answered.
+  expect(
+    await ask(queries, `explore { measures { n: count(${order}.order_id) } }`),
+  ).toHaveProperty("answer");
+  expect(read.calls).toBe(1);
 }, 120_000);
 
 it("reads the definitions behind the allowance again after a passed catalog sync", async () => {
