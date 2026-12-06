@@ -514,3 +514,17 @@ def test_approved_target_breakdowns_must_still_be_observed() -> None:
         rows = [[*observed[0][:4], *changed, ""], *observed[1:]]
         with pytest.raises(AssertionError):
             require_approved_target_breakdowns(rows, "ecommerce_customers")
+
+
+def test_accepted_reasons_leave_a_moved_warning_explained() -> None:
+    from warning_sweep import APPROVED_TARGET_BREAKDOWNS, unexplained_observation
+
+    pair = sorted(APPROVED_TARGET_BREAKDOWNS)[0]
+    for reason in ("target_not_split", "empty_count", "scope_context"):
+        assert not unexplained_observation([*pair, False, True, reason], False)
+    # Moved and warned with no reason, or another reason, is unexplained.
+    for reason in ("", "counterfactual_moved"):
+        assert unexplained_observation([*pair, False, True, reason], False)
+    # A coarse filter is never odd unless explicitly unexplained.
+    assert not unexplained_observation([*pair, False, True, "shared_key"], True)
+    assert unexplained_observation([*pair, True, False, "unexplained"], False)

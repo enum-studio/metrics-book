@@ -45,6 +45,7 @@ from warning_sweep import (
     require_projection_membership,
     run_groups,
     run_projection,
+    unexplained_observation,
     warned_pairs_digest,
     warning_candidates,
     warning_sweep_mode,
@@ -1633,12 +1634,7 @@ def test_warning_oracle(
                     seen.append(
                         [dataset, metric, name, kind, unchanged, warned, reason]
                     )
-                    if (
-                        warned
-                        and not unchanged
-                        and not coarse
-                        and reason not in {"empty_count", "scope_context"}
-                    ) or reason == "unexplained":
+                    if unexplained_observation(seen[-1], coarse):
                         odd.append(seen[-1])
             return seen, odd
 
