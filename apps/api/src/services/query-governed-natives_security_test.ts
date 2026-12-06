@@ -4,7 +4,13 @@ import {
   type AnfraFixture,
   startAnfraFixtureWithDefinitions,
 } from "../../test/anfra-fixture.js";
-import { BASE, authorizer, pool } from "../../test/service-account.js";
+import { randomUUID } from "node:crypto";
+import {
+  BASE,
+  authorizer,
+  migrator,
+  pool,
+} from "../../test/service-account.js";
 import type { Principal } from "../access/principal.js";
 import { createQueryService } from "./query.js";
 import { createQueryResultStore } from "./query-results-store.js";
@@ -59,7 +65,7 @@ const reader: Principal = {
 
 /** A query service over this test's anfra, counting the rows anfra sends. */
 function service() {
-  const read = { calls: 0, rows: 0 };
+  const read = { calls: 0, rows: 0, shows: 0 };
   const queries = createQueryService({
     pool,
     results: createQueryResultStore(pool),
@@ -68,6 +74,10 @@ function service() {
     audit: fixture.audit,
     engine: {
       ...serving.engine,
+      show: (request) => {
+        read.shows += 1;
+        return serving.engine.show(request);
+      },
       queryRows: (principal, request, onBatch) => {
         read.calls += 1;
         return serving.engine.queryRows(
@@ -165,7 +175,7 @@ it("refuses a governed native that reads beyond its arguments in the plan, befor
     value: "current_setting",
   });
   expect(refused.suggestion).toContain("dbt model");
-  expect(read).toEqual({ calls: 0, rows: 0 });
+  expect(read).toMatchObject({ calls: 0, rows: 0 });
   // Without a caller passthrough, the plan anfra streams is checked before
   // any row reaches the answer.
   expect(
@@ -177,4 +187,27 @@ it("refuses a governed native that reads beyond its arguments in the plan, befor
   });
   expect(read.rows).toBe(0);
   expect((await audited("passthrough_not_allowed")) - before).toBe(2);
+}, 120_000);
+
+it("reads the definitions behind the allowance again after a passed catalog sync", async () => {
+  // Recheck L5: a redeploy without an api restart must not keep an old
+  // allowance. A publish ends in a passed catalog sync.
+  const { queries, read } = service();
+  const aql = `explore { measures { n: zz_governed_channels } }`;
+  expect(await ask(queries, aql)).toHaveProperty("answer");
+  expect(await ask(queries, aql)).toHaveProperty("answer");
+  expect(read.shows).toBe(1);
+  const sync = randomUUID();
+  await migrator.query(
+    "insert into catalog_sync(id,git_sha,status,finished_at) values($1,'test','passed',clock_timestamp())",
+    [sync],
+  );
+  try {
+    expect(await ask(queries, aql)).toHaveProperty("answer");
+    expect(read.shows).toBe(2);
+    expect(await ask(queries, aql)).toHaveProperty("answer");
+    expect(read.shows).toBe(2);
+  } finally {
+    await migrator.query("delete from catalog_sync where id=$1", [sync]);
+  }
 }, 120_000);
