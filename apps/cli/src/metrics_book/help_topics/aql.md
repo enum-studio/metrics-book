@@ -11,7 +11,6 @@ second, run third, and read the warnings before you use a number.
   relationships and metrics. Field names are `model.field`, such as
   `fct_orders_base__orders.sales_channel`.
 - `mb metric total_net_sales_excl_vat --json` gives one metric's definition.
-- MCP offers the same steps as `search`, `get_dataset` and `get_metric`.
 - A field or metric you cannot see looks like a missing one. Do not guess a name.
 
 ## 2. Write the query
