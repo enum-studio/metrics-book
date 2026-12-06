@@ -1249,6 +1249,7 @@ INDEXES = frozenset(
         "catalog_dbt_test_model_id_idx",
         "catalog_edge_parent_id_idx",
         "catalog_node_dataset_idx",
+        "catalog_sync_latest_passed_idx",
         "catalog_node_datasets_idx",
         "catalog_node_kind_idx",
         "catalog_node_metric_name_uidx",
