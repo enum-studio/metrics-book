@@ -2360,9 +2360,10 @@ it("delivers an unapplied filter warning through MCP", async () => {
   try {
     await expectUnappliedFilterWarning(field, metric);
   } finally {
-    await migrator.query("delete from catalog_node where id = any($1::text[])", [
-      catalogIds,
-    ]);
+    await migrator.query(
+      "delete from catalog_node where id = any($1::text[])",
+      [catalogIds],
+    );
   }
 }, 240_000);
 
