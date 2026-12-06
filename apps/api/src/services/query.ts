@@ -36,8 +36,8 @@ import {
   type PassthroughCall,
 } from "../semantic/passthrough.js";
 import {
-  BOUND_PLAN_FUNCTIONS,
   planFunctionOffList,
+  readsBeyondArguments,
 } from "../semantic/masked-plan.js";
 import {
   rowScopedExpression,
@@ -312,14 +312,6 @@ export interface QueryService {
        * dataset and query it was minted for.
        */
       rowScopeCheck?: RowScopeCheck;
-      /**
-       * The AQL is a page's or report's own, built by the core from its
-       * definition in git, with every reader's choice in `input` or as a
-       * computed date. Reviewed (rule 6), it may compute under row rules:
-       * rowScopedExpression scans only the input then. Never set from a
-       * request.
-       */
-      governedAql?: true;
     },
   ): Promise<QueryAnswer>;
 }
@@ -1198,8 +1190,12 @@ export function createQueryService(deps: QueryDeps): QueryService {
   // under; each also names the mask set of the reader that filled it.
   const queryAnswers = deps.queryAnswers ?? queryAnswerCache();
   const now = deps.now ?? Date.now;
-  // Definitions change on redeploy, so successful reads live with this service.
-  const governedNames = new Map<string, ReadonlySet<string>>();
+  // Definitions change on redeploy: a successful read lives until a later
+  // passed catalog sync (governedMetricNames).
+  const governedNames = new Map<
+    string,
+    { names: ReadonlySet<string>; sync: string | null }
+  >();
   const definitions = new Map<string, ShowDataset>();
   // The catalog job writes these after each publish. An api that starts first
   // sees none, and a catalog an older runner wrote names no uncatalogued joins,
@@ -1288,8 +1284,20 @@ export function createQueryService(deps: QueryDeps): QueryService {
     dataset: string,
     signal: AbortSignal,
   ): Promise<ReadonlySet<string>> {
+    // A read holds for the passed catalog sync it was taken under, as
+    // relationships do: a publish or redeploy writes a new sync, and the next
+    // query reads the definitions, and the natives they allow, again. When
+    // the sync cannot be read, nothing cached is trusted.
+    let sync: string | null | undefined;
+    try {
+      const { rows } = await pool.query<{ id: string }>(LATEST_SYNC);
+      sync = rows[0]?.id ?? null;
+    } catch {
+      sync = undefined;
+    }
     const cached = governedNames.get(dataset);
-    if (cached !== undefined) return cached;
+    if (cached !== undefined && sync !== undefined && cached.sync === sync)
+      return cached.names;
     try {
       const { object } = await engine.show({ dataset, signal });
       if (object.kind !== "dataset")
@@ -1297,10 +1305,15 @@ export function createQueryService(deps: QueryDeps): QueryService {
       const names = new Set(
         (object.metrics ?? []).map((metric) => metric.name),
       );
-      governedNames.set(dataset, names);
+      if (sync === undefined) governedNames.delete(dataset);
+      else governedNames.set(dataset, { names, sync });
       definitions.set(dataset, object);
       return names;
     } catch {
+      // A stale read allows nothing: the plan wall then refuses what only
+      // the dataset's definitions allowed.
+      governedNames.delete(dataset);
+      definitions.delete(dataset);
       // Statistics do not decide the answer, and the next query can retry.
       logger.warn("Could not read governed metric names for query statistics", {
         dataset,
@@ -2111,7 +2124,6 @@ export function createQueryService(deps: QueryDeps): QueryService {
         prepaid,
         boundByExport,
         rowScopeCheck,
-        governedAql,
       } = {},
     ) =>
       guardAudit(async () => {
@@ -2371,22 +2383,15 @@ export function createQueryService(deps: QueryDeps): QueryService {
               // Under row rules, nothing that can raise on a stored value:
               // its error, or a bare failure, would answer for a row outside
               // the rules (security review, 6 December 2026).
-              // A page's or report's own AQL is governed: only the reader's
-              // input is scanned then.
               const raising = rules.length
-                ? rowScopedExpression(
-                    governedAql === true ? "" : aql,
-                    callerInput,
-                  )
+                ? rowScopedExpression(aql, callerInput)
                 : undefined;
               if (raising) throw rowScopedRaising(raising);
               // For every caller: a passthrough only to a native function
               // that reads nothing but its arguments.
-              const offList = passthroughOffList(
-                aql,
-                callerInput,
-                BOUND_PLAN_FUNCTIONS,
-              );
+              // Against BOUND_PLAN_FUNCTIONS alone: the natives the dataset's
+              // definitions name are theirs, never a caller's.
+              const offList = passthroughOffList(aql, callerInput);
               if (offList) throw passthroughNotAllowed(offList);
               // Resolve definitions before the result writer opens a transaction.
               const governed = await governedMetricNames(dataset, deadline);
@@ -3017,20 +3022,27 @@ const passthroughNotAllowed = (call: OffListCall) =>
   );
 
 /** A compiled plan calls what may read more than its arguments. */
-const planFunctionRefused = (name: string) =>
-  new ServiceError(
+const planFunctionRefused = (name: string) => {
+  // `pg_catalog.read_csv` or `read_csv in FROM`: the function's own name.
+  const fn = (name.split(" ")[0] ?? "").split(".").at(-1) ?? "";
+  const reads = readsBeyondArguments(fn);
+  return new ServiceError(
     403,
     "passthrough_not_allowed",
-    `The compiled plan uses ${name.slice(0, 64)}, which may read more than its arguments.`,
+    reads
+      ? `The compiled plan uses ${name.slice(0, 64)}, which reads beyond its arguments: no passthrough may call it, a definition's included.`
+      : `The compiled plan uses ${name.slice(0, 64)}, which may read more than its arguments.`,
     undefined,
     {
       field: "aql",
       value: name.slice(0, 64),
-      rule: "Every compiled plan is exactly one SELECT and may call only functions that read nothing but their arguments (BOUND_PLAN_FUNCTIONS in apps/api/src/semantic/masked-plan.ts) or that the dataset's own definitions name through a passthrough, with no function in FROM, XML or JSON table construct, session value or catalog cast.",
-      suggestion:
-        "Use AQL's typed functions; a maintainer adds a native function to the list only after checking it reads nothing but its arguments.",
+      rule: "Every compiled plan is exactly one SELECT and may call only functions that read nothing but their arguments (BOUND_PLAN_FUNCTIONS in apps/api/src/semantic/masked-plan.ts) or that the dataset's own definitions name through a passthrough, with no function in FROM, XML or JSON table construct, session value or catalog cast. A function that reads files, relations, SQL text, settings, the catalog or a sequence (READS_BEYOND_ARGUMENTS) is refused even when a definition names it.",
+      suggestion: reads
+        ? "Read what the function reads in a dbt model instead of a passthrough, and point the definition at the model's column."
+        : "Use AQL's typed functions; a maintainer adds a native function to the list only after checking it reads nothing but its arguments.",
     },
   );
+};
 
 /** Fields no relationship joins: retrying, or asking anfra at all, cannot add a join. */
 const unrelatedDimensions = (detail?: EngineDetail) =>
