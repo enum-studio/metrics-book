@@ -170,13 +170,16 @@ def run_groups(every_group: Collection[str]) -> list[str]:
     return list(every_group)
 
 
-def require_every_part(parts: Collection[str], groups: Collection[str]) -> None:
+def require_every_part(
+    parts: Collection[str], warehouse: str, groups: Collection[str]
+) -> None:
     """Refuse a full sweep whose run leaves out a part.
 
     The pin on a whole sweep is checked only once every part has written its
-    rows, so a run without one of them would never check it, and pass.
+    rows, so a run without one of them would never check it, and pass. A part
+    is a stack's group; the run names its e2e group, with the warehouse.
     """
-    missing = sorted(set(parts) - set(groups))
+    missing = sorted(part for part in parts if f"{part}_{warehouse}" not in groups)
     assert not missing, (
         f"a full warning sweep must run every part, and this run leaves out "
         f"{missing}: run them all, or unset MB_WARNING_SWEEP and "

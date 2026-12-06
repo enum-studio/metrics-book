@@ -455,19 +455,42 @@ def test_a_full_sweep_refuses_a_run_without_every_part(
 ) -> None:
     from warning_sweep import require_every_part, run_groups
 
-    every = ["a", "b", "c", "other"]
+    every = ["a_duckdb", "b_duckdb", "c_duckdb", "other_duckdb"]
     # mb check lists the groups of the run, after --only.
-    monkeypatch.setenv("MB_E2E_RUN_GROUPS", "a,c")
-    monkeypatch.setenv("MB_E2E_CHECK_GROUP", "a")
-    assert run_groups(every) == ["a", "c"]
+    monkeypatch.setenv("MB_E2E_RUN_GROUPS", "a_duckdb,c_duckdb")
+    monkeypatch.setenv("MB_E2E_CHECK_GROUP", "a_duckdb")
+    assert run_groups(every) == ["a_duckdb", "c_duckdb"]
     with pytest.raises(AssertionError, match=r"leaves out \['b'\]"):
-        require_every_part(["a", "b", "c"], run_groups(every))
-    monkeypatch.setenv("MB_E2E_RUN_GROUPS", "a,b,c")
-    require_every_part(["a", "b", "c"], run_groups(every))
+        require_every_part(["a", "b", "c"], "duckdb", run_groups(every))
+    monkeypatch.setenv("MB_E2E_RUN_GROUPS", "a_duckdb,b_duckdb,c_duckdb")
+    require_every_part(["a", "b", "c"], "duckdb", run_groups(every))
+    # A part runs on its own warehouse: another warehouse's group is not it.
+    with pytest.raises(AssertionError, match=r"leaves out \['a', 'b', 'c'\]"):
+        require_every_part(["a", "b", "c"], "postgres", run_groups(every))
     # By hand: one --e2e-group is a run of that group alone.
     monkeypatch.delenv("MB_E2E_RUN_GROUPS")
     with pytest.raises(AssertionError, match=r"leaves out \['b', 'c'\]"):
-        require_every_part(["a", "b", "c"], run_groups(every))
+        require_every_part(["a", "b", "c"], "duckdb", run_groups(every))
     # Without --e2e-group, every group runs in one pytest.
     monkeypatch.delenv("MB_E2E_CHECK_GROUP")
-    require_every_part(["a", "b", "c"], run_groups(every))
+    require_every_part(["a", "b", "c"], "duckdb", run_groups(every))
+
+
+def test_every_oracle_part_is_a_group_a_full_run_holds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The real names: a stack's group is the part, the run's is the e2e
+    group with its warehouse. A full sweep by hand runs every part."""
+    from e2e_selection import GROUP_SECONDS, ORACLE_DATASETS
+    from warning_sweep import require_every_part, run_groups
+
+    monkeypatch.delenv("MB_E2E_RUN_GROUPS", raising=False)
+    monkeypatch.delenv("MB_E2E_CHECK_GROUP", raising=False)
+    for oracle in ("test_warning_oracle", "test_parent_copy_oracle"):
+        parts = [group for group, tests in ORACLE_DATASETS.items() if oracle in tests]
+        assert len(parts) > 1, oracle
+        require_every_part(parts, "duckdb", run_groups(GROUP_SECONDS))
+        monkeypatch.setenv("MB_E2E_CHECK_GROUP", f"{parts[0]}_duckdb")
+        with pytest.raises(AssertionError, match="leaves out"):
+            require_every_part(parts, "duckdb", run_groups(GROUP_SECONDS))
+        monkeypatch.delenv("MB_E2E_CHECK_GROUP")

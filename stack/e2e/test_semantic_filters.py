@@ -960,13 +960,19 @@ def test_every_template_metric_passes_the_plan_allowlist(
         dataset, metric, kind, candidates = shape
         last = "no candidate dimension"
         for aql in candidates:
-            response = budget.query({"dataset": dataset, "aql": aql, "limit": 1})
+            # engine_unavailable says retry in a few seconds: anfra did not
+            # answer, which a busy machine can cause. Its detail is kept.
+            for attempt in range(4):
+                response = budget.query({"dataset": dataset, "aql": aql, "limit": 1})
+                body = response.json() if response.status_code != 200 else {}
+                if body.get("error") != "engine_unavailable" or attempt == 3:
+                    break
+                time.sleep(3)
             if response.status_code == 200:
                 return None
-            body = response.json()
             if body.get("error") == "passthrough_not_allowed":
                 return f"refused {dataset}.{metric} {kind}: {response.text}"
-            last = f"{response.status_code} {response.text[:300]}"
+            last = f"{response.status_code} {response.text[:2000]}"
             if response.status_code != 400:
                 break
         return f"unanswered {dataset}.{metric} {kind}: {last}"
@@ -1712,7 +1718,7 @@ def test_warning_oracle(
             if "test_warning_oracle" in tests
         ]
         if stack.group in parts:
-            require_every_part(parts, run_groups(GROUP_SECONDS))
+            require_every_part(parts, stack.warehouse, run_groups(GROUP_SECONDS))
         combined = combine_parts(
             state.parent / f"warned-{stack.warehouse}",
             stack.group,
@@ -1933,7 +1939,7 @@ def test_parent_copy_oracle(
             if "test_parent_copy_oracle" in tests
         ]
         if stack.group in parts:
-            require_every_part(parts, run_groups(GROUP_SECONDS))
+            require_every_part(parts, stack.warehouse, run_groups(GROUP_SECONDS))
         combined = combine_parts(
             state / os.environ["MB_E2E_RUN_ID"] / f"copies-{stack.warehouse}",
             stack.group,
