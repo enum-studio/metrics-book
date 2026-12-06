@@ -1107,6 +1107,146 @@ export function filterReaches(
   );
 }
 
+/** Aggregates that, in a `where` condition, nest one aggregation in another. */
+const AGGREGATES = new Set([
+  "sum",
+  "count",
+  "count_distinct",
+  "avg",
+  "min",
+  "max",
+  "median",
+  "unique",
+]);
+
+/**
+ * The models whose rows `metric` aggregates twice, from the definitions
+ * anfra showed: a `select`, or a `where` that compares with an aggregate, as
+ * `where(day == max(day))`. Undefined when such a definition names fields of
+ * more than one model, or none.
+ */
+export function nestedModels(definition: ShowDataset, metric: string) {
+  const definitions = new Map([
+    ...(definition.metrics ?? []).map(
+      (field) => [field.name, field.definition] as const,
+    ),
+    ...(definition.models ?? []).flatMap((model) =>
+      model.fields
+        .filter((field) => field.role === "measure")
+        .map(
+          (field) => [`${model.name}.${field.name}`, field.definition] as const,
+        ),
+    ),
+  ]);
+  const models = new Set(definition.models?.map((model) => model.name));
+  const nested = new Set<string>();
+  const named = new Set([metric]);
+  for (const name of named) {
+    const tokens =
+      scanWarningText(definitions.get(name) ?? "").source.match(
+        /[a-zA-Z_]\w*(?:\.[a-zA-Z_]\w*)?|[()]/g,
+      ) ?? [];
+    let twice = false;
+    for (const [at, token] of tokens.entries()) {
+      if (definitions.has(token)) named.add(token);
+      if (tokens[at + 1] !== "(") continue;
+      if (token === "select") twice = true;
+      if (token !== "where") continue;
+      let depth = 0;
+      for (let inside = at + 1; inside < tokens.length; inside++) {
+        if (tokens[inside] === "(") depth++;
+        else if (tokens[inside] === ")" && --depth === 0) break;
+        else if (
+          AGGREGATES.has(tokens[inside] ?? "") &&
+          tokens[inside + 1] === "("
+        )
+          twice = true;
+      }
+    }
+    if (!twice) continue;
+    const owners = new Set(
+      tokens
+        .map((token) => token.slice(0, token.indexOf(".")))
+        .filter((model) => models.has(model)),
+    );
+    const [owner, ...others] = owners;
+    if (owner === undefined || others.length) return undefined;
+    nested.add(owner);
+  }
+  return nested;
+}
+
+/**
+ * Whether anfra 0.24.0 is certain to refuse the query with "Relationship not
+ * found", from the definitions anfra showed and the relationships the catalog
+ * holds. Measured on the pinned anfra (query-unrelated-dimensions.test.ts),
+ * it refuses when
+ * - a metric aggregates a model twice (nestedModels) and a breakdown's model
+ *   is one that model cannot join to, or
+ * - no one model joins to every breakdown's model, as returns and order costs.
+ * A metric that aggregates once is answered by any breakdown: its rows then
+ * repeat the total. Joins are walked as reachableModels walks them. False
+ * when a breakdown is no model dimension, a definition cannot be read, or a
+ * join the catalog leaves out touches a model a walk reaches: anfra decides.
+ */
+export function provablyUnrelated(
+  definition: ShowDataset,
+  relationships: RelationshipAnswer[],
+  dimensions: ReadonlyMap<string, boolean | null>,
+  metrics: readonly string[],
+  breakdowns: readonly string[],
+  uncatalogued: readonly (readonly string[])[] = [],
+) {
+  const models = new Set<string>();
+  for (const field of breakdowns) {
+    const model = field.slice(0, field.indexOf("."));
+    const shown = definition.models?.find((each) => each.name === model);
+    const role = shown?.fields.find(
+      (each) => each.name === field.slice(model.length + 1),
+    )?.role;
+    // A dataset-defined dimension reads models this walk does not see.
+    if (!shown || role !== "dimension" || dimensions.get(field)) return false;
+    models.add(model);
+  }
+  if (!models.size || !metrics.length) return false;
+  let undecided = false;
+  const reach = (active: RelationshipAnswer[], model: string) => {
+    const reached = reachableModels(active, model);
+    undecided ||= uncatalogued.some((pair) =>
+      pair.some((each) => reached.has(each)),
+    );
+    return reached;
+  };
+  let refused = false,
+    overridden = false;
+  for (const metric of metrics) {
+    const leaves = metricLeaves(definition, metric, relationships);
+    const nested = nestedModels(definition, metric);
+    if (!leaves?.length || !nested) return false;
+    overridden ||= leaves.some(
+      (leaf) => leaf.relationships.length !== relationships.length,
+    );
+    for (const model of nested) {
+      const own = leaves.filter((leaf) => leaf.model === model);
+      if (!own.length) return false;
+      for (const breakdown of models)
+        refused ||= own.every(
+          (leaf) => !reach(leaf.relationships, breakdown).has(model),
+        );
+    }
+  }
+  // Breakdowns join among themselves unless a metric activates a relationship.
+  if (models.size > 1 && !overridden) {
+    const [first, ...rest] = [...models].map((model) =>
+      reach(relationships, model),
+    );
+    refused ||= ![...(first ?? [])].some((root) =>
+      rest.every((reached) => reached.has(root)),
+    );
+  }
+  return refused && !undecided;
+}
+
 export function createQueryService(deps: QueryDeps): QueryService {
   const {
     catalog,
@@ -1237,6 +1377,73 @@ export function createQueryService(deps: QueryDeps): QueryService {
       });
       return new Set<string>();
     }
+  }
+
+  /**
+   * Whether anfra is certain to refuse the query for breakdowns no
+   * relationship joins to a requested metric, decided before it compiles.
+   * anfra 0.24.0 answers that refusal as an unclassified 500, which the api
+   * retries and, with error causes hidden, cannot tell from an engine failure.
+   * False whenever the plan, the definitions or the catalog leave it open.
+   */
+  async function unrelatedQuery(
+    dataset: string,
+    aql: string,
+    input: QueryTransforms | undefined,
+  ) {
+    const definition = definitions.get(dataset);
+    const plan = warningPlan(aql, input);
+    if (
+      !definition ||
+      plan.unfinished ||
+      plan.uncertain ||
+      plan.explores !== 1 ||
+      !plan.breakdowns.size ||
+      UNCHECKED_QUERY.test(plan.source)
+    )
+      return false;
+    const known = new Set([
+      ...(definition.metrics ?? []).map(({ name }) => name),
+      ...(definition.models ?? []).flatMap((model) =>
+        model.fields
+          .filter((field) => field.role === "measure")
+          .map((field) => `${model.name}.${field.name}`),
+      ),
+    ]);
+    const metrics = plan.measures.map(
+      (measure) =>
+        /^(?:[a-zA-Z_]\w*\s*:\s*)?([a-zA-Z_]\w*(?:\.[a-zA-Z_]\w*)?)$/.exec(
+          measure,
+        )?.[1],
+    );
+    if (
+      !metrics.length ||
+      !metrics.every((metric) => metric !== undefined && known.has(metric))
+    )
+      return false;
+    const relationships = datasetRelationships(dataset);
+    if (!relationships.finished) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        await Promise.race([
+          relationships.done,
+          new Promise<void>((resolve) => {
+            timer = setTimeout(resolve, WARNING_BUDGET_MS);
+          }),
+        ]);
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    if (!relationships.finished || !relationships.value) return false;
+    return provablyUnrelated(
+      definition,
+      relationships.value,
+      relationships.fields ?? new Map(),
+      metrics.filter((metric) => metric !== undefined),
+      [...plan.breakdowns],
+      relationships.uncatalogued,
+    );
   }
 
   async function unappliedFields(
@@ -2265,6 +2472,11 @@ export function createQueryService(deps: QueryDeps): QueryService {
               // Resolve definitions before the result writer opens a transaction.
               const governed = await governedMetricNames(dataset, deadline);
               deadline.throwIfAborted();
+              // Decided and audited above; refused here, inside the engine
+              // call, so it is recorded as anfra's own refusal would be.
+              if (await unrelatedQuery(dataset, aql, input))
+                throw unrelatedDimensions();
+              deadline.throwIfAborted();
               const columns: StoredColumn[] = [];
               const openWriter = async () =>
                 (writer ??= await results.create(principal, {
@@ -2799,6 +3011,20 @@ async function guardAudit<T>(work: () => Promise<T>): Promise<T> {
 }
 
 /** What an agent is told when the engine fails: our wording, never anfra's. */
+/** Fields no relationship joins: retrying, or asking anfra at all, cannot add a join. */
+const unrelatedDimensions = () =>
+  new ServiceError(
+    400,
+    "unrelated_dimensions",
+    "The selected fields have no relationship in this dataset.",
+    undefined,
+    {
+      field: "aql",
+      rule: "Selected dimension fields must have a relationship in the dataset.",
+      suggestion: "Query the unrelated facts separately.",
+    },
+  );
+
 function engineFailure(error: unknown, principal?: Principal): ServiceError {
   const busy = () =>
     demoRefusal("demo_busy", 0, "The engine is busy or timed out.", 2, 503);
@@ -2876,17 +3102,7 @@ function engineFailure(error: unknown, principal?: Principal): ServiceError {
   if (error instanceof SemanticRefusal && error.reason === "limit")
     return new ServiceError(400, "invalid_limit", error.message);
   if (error instanceof AnfraError && error.reason === "relationship_not_found")
-    return new ServiceError(
-      400,
-      "unrelated_dimensions",
-      "The selected fields have no relationship in this dataset.",
-      undefined,
-      {
-        field: "aql",
-        rule: "Selected dimension fields must have a relationship in the dataset.",
-        suggestion: "Query the unrelated facts separately.",
-      },
-    );
+    return unrelatedDimensions();
   // anfra compiled the AQL, but its data source could not run the SQL: a mart
   // not built yet, a dropped table or a full disk (SQLSTATE 53100). anfra's
   // message can carry the source's cause, so none of it is passed on.

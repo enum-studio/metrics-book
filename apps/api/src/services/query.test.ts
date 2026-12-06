@@ -1022,6 +1022,60 @@ it("warns for shorthand model measures without holding the result transaction", 
   }
 }, 300_000);
 
+it("refuses a breakdown no relationship joins before anfra compiles it", async () => {
+  // anfra 0.24.0 answers it as an unclassified 500; with error causes hidden
+  // the api could not tell it from an engine failure and answered 502.
+  const fixture = queryFixture();
+  const sent: string[] = [];
+  const compile = fixture.engine.compile.bind(fixture.engine);
+  const queryRows = fixture.engine.queryRows.bind(fixture.engine);
+  fixture.engine.compile = (request) => {
+    sent.push("compile");
+    return compile(request);
+  };
+  fixture.engine.queryRows = (...request) => {
+    sent.push("query");
+    return queryRows(...request);
+  };
+  const active = {
+    dataset: "ecommerce_customers",
+    aql: "explore { dimensions { c: fct_orders_base__orders.sales_channel } measures { number_of_active_customers } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01 } }",
+  };
+  const admin = person(["admin"]);
+  try {
+    const response = await wire(() =>
+      service(fixture.engine).queryDataset(admin, active),
+    );
+    expect(response.status).toBe(400);
+    expect(JSON.parse(response.body)).toMatchObject({
+      error: "unrelated_dimensions",
+      field: "aql",
+    });
+    expect(sent).toEqual([]);
+    // Decided by Cerbos and audited first, then recorded as anfra's own
+    // refusal was.
+    const { rows } = await migrator.query<{ decision: string; status: string }>(
+      "select decision, status from audit_event where principal_id = $1 order by id",
+      [admin.id],
+    );
+    expect(rows).toEqual([
+      { decision: "allow", status: "decided" },
+      { decision: "allow", status: "unrelated_dimensions" },
+    ]);
+    // A metric that aggregates once is answered.
+    await service(fixture.engine).queryDataset(admin, {
+      ...active,
+      aql: active.aql.replace(
+        "number_of_active_customers",
+        "number_of_new_customers",
+      ),
+    });
+    expect(sent.length).toBeGreaterThan(0);
+  } finally {
+    fixture.close();
+  }
+}, 300_000);
+
 it("refuses unrelated return and order-cost dimensions without a retry", async () => {
   const fixture = queryFixture();
   try {

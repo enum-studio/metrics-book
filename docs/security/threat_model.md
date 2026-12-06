@@ -2561,7 +2561,8 @@ Crossing: semantic queries, on behalf of a principal Cerbos allowed.
   deadline; expiry before admission sends no request and answers 503
   `unavailable` with a retry suggestion. Other operations are not queued.
   A query or compile can be resent once after 500 `internal_server_error` or
-  503 `sidecar_unavailable` (other codes are not resent), with the
+  503 `sidecar_unavailable` (other codes, and a 500 whose visible message is
+  anfra's "Relationship not found", are not resent), with the
   byte-identical admitted body inside the same deadline and, for a query, the
   same query slot. A streamed query can also be resent for either code in a
   failed end event before any rows are collected or rows or columns reach the
@@ -2573,7 +2574,10 @@ Crossing: semantic queries, on behalf of a principal Cerbos allowed.
   three. A SHA256 body memory suppresses retries for ten minutes after a
   second retriable failure, capped at 1024 entries with oldest eviction.
   Only the token bucket bounds a caller who varies the body; the memory bounds
-  repeats of one refused body.
+  repeats of one refused body. A query whose breakdowns provably join no
+  metric (`provablyUnrelated`, read from shown definitions and the catalog)
+  never reaches anfra: after the Cerbos decision and its audit row it is
+  answered 400 `unrelated_dimensions` and recorded as an engine refusal.
   Queries stream once into the store with a 256 MiB result cap. REST pages
   contain at most 1,000 rows and 2 MiB of cells; MCP pages are at most 2 MiB
   serialized. Other JSON answers retain their transport caps. Stream lines

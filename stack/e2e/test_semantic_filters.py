@@ -1469,15 +1469,16 @@ def test_warning_oracle(
     refused_groups = {
         (r[0], r[1], r[2], r[4], r[5]) for r in refusals if r[2] and not r[3]
     }
-    # anfra 0.24.0 throws "Relationship not found" for a breakdown by a field
-    # whose model has no relationship to the metric's as an unclassified 500;
-    # ANFRA_HIDE_ERROR_CAUSES hides the message the api maps to
-    # unrelated_dimensions, so the api answers 502 engine_unavailable. Counted
-    # by compiling every refused field's metrics alone on the pinned anfra:
-    # customers grew from 63 with the template, inventory stayed at 517.
+    # anfra 0.24.0 refuses a breakdown by a field whose model no relationship
+    # joins to the metric's, as an unclassified 500 whose message
+    # ANFRA_HIDE_ERROR_CAUSES hides. The api refuses each before anfra
+    # compiles it, as 400 unrelated_dimensions (provablyUnrelated in
+    # apps/api/src/services/query.ts). Counted by compiling every refused
+    # field's metrics alone on the pinned anfra: customers grew from 63 with
+    # the template, inventory stayed at 517.
     expected_refusals = {
-        ("ecommerce_customers", 502, "engine_unavailable"): 64,
-        ("ecommerce_inventory", 502, "engine_unavailable"): 517,
+        ("ecommerce_customers", 400, "unrelated_dimensions"): 64,
+        ("ecommerce_inventory", 400, "unrelated_dimensions"): 517,
     }
     actual_refusals = Counter((r[0], r[3], r[4]) for r in refused_groups)
     if full_warning_sweep(FULL_WARNING_SWEEP, stack.warehouse):
@@ -1632,10 +1633,7 @@ def test_parent_copy_oracle(
         json.dumps(unanswered, indent=2)
     )
     assert records
-    assert all(
-        (r[3], r[4]) in {(502, "engine_unavailable"), (400, "unrelated_dimensions")}
-        for r in refused
-    ), refused
+    assert all((r[3], r[4]) == (400, "unrelated_dimensions") for r in refused), refused
     assert observed | {r[2] for r in unanswered} == set(COPY_PARENTS)
     if FULL_WARNING_SWEEP:
         assert observed == set(COPY_PARENTS)

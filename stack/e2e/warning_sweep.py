@@ -278,7 +278,7 @@ def ask_alone_after_refusal[Answer](
     Only a refusal of one metric alone is pinned, so a refused scope of
     several is asked again one metric at a time: k refused metrics cost k + 1
     refusals, the fewest that name each one. Halving cost up to 2n - 1 when
-    all n are refused, and each refusal is a failed compile the api retries.
+    all n are refused. The api refuses these before anfra compiles them.
     A dataset without metrics has nothing to ask, so an empty scope is
     refused before any request.
     """
@@ -303,12 +303,13 @@ def ask_around_known_refusals[Answer](
 ) -> dict[str, Answer | None]:
     """Each metric's answer, given the metrics a field of the same model refused.
 
-    anfra refuses a breakdown when it finds no relationship from the field's
-    model to a metric's, so a model's fields refuse the same metrics. The
-    other metrics are asked as one scope and each known refusal alone, which
-    still observes every refusal for this field: 1 + k requests instead of
-    1 + n, and no scope that only repeats a refusal. A scope refused after all
-    is asked again one metric at a time.
+    A breakdown is refused when the field's model has no relationship to a
+    model the metric aggregates twice, so a model's fields refuse the same
+    metrics. The other metrics are asked as one scope and each known refusal
+    alone, which still observes every refusal for this field: 1 + k requests
+    instead of 1 + n, so the n - k answered metrics are not run again alone,
+    and no scope only repeats a refusal. A scope refused after all is asked
+    again one metric at a time.
     """
     rest = [metric for metric in metrics if metric not in refused]
     answers = ask_alone_after_refusal(rest, ask) if rest else {}
