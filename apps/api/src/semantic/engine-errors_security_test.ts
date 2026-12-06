@@ -246,6 +246,30 @@ describe("what a caller reads of anfra's refusal", () => {
     expect(out).toContain("[withheld]");
   });
 
+  it("withholds a row-rule value in AQL's backslash-escaped form", () => {
+    // Security review, 6 December 2026: aqlLiteral writes O'Brien Ltd as
+    // 'O\'Brien Ltd', which no other withheld form matched.
+    const out = redactEngineText(
+      "compile AQL: Syntax error.\n> 1 | explore { filters { c.name == 'O\\'Brien Ltd' } }",
+      context("{}", ["O'Brien Ltd"]),
+      NO_SECRETS,
+    );
+    expect(out).not.toContain("Brien");
+    expect(out).toContain("[withheld]");
+  });
+
+  it("finishes an open quoted value before reading a context line", () => {
+    // Security review, 6 December 2026: the CONTEXT_LINE check ran before the
+    // pending quote, so the rest of a value on a LINE-shaped line was kept.
+    const out = redactEngineText(
+      'ERROR: invalid input syntax for type integer: "x\nLINE 1: Alice Secret',
+      context("{}", [], true),
+      NO_SECRETS,
+    );
+    expect(out).not.toContain("Alice");
+    expect(out).not.toContain("Secret");
+  });
+
   it("never quotes a stored value back from the data source", () => {
     // A cast over rows, masked or outside the caller's rows, can fail on one
     // of them; DuckDB and Postgres both quote the value they could not read.

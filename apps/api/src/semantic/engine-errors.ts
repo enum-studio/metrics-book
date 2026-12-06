@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse } from "yaml";
 import { z } from "zod";
+import { aqlLiteral } from "../services/metric-values-data.js";
 
 /** EngineDetail as the REST schema and MCP output name it. */
 export const engineDetailShape = z
@@ -144,13 +145,14 @@ export function redactEngineText(
 ): string {
   let out = text;
   for (const secret of secrets) out = out.split(secret).join("[secret]");
-  // Each row-rule value as written, as a SQL literal doubles its quotes and
-  // as JSON escapes it.
+  // Each row-rule value as written, as a SQL literal doubles its quotes, as
+  // JSON escapes it and as an AQL literal escapes it with backslashes.
   const withheld = new Set(
     context.withheld.flatMap((value) => [
       value,
       value.replaceAll("'", "''"),
       JSON.stringify(value).slice(1, -1),
+      aqlLiteral(value)?.slice(1, -1) ?? value,
     ]),
   );
   for (const value of [...withheld].sort((a, b) => b.length - a.length))
@@ -452,11 +454,13 @@ function redactStoredValues(text: string, caller: CallerTerms): string {
   }
   let pending: string | undefined;
   const result = lines.map((line) => {
-    // The compiled query's context line and DuckDB's caret are not values.
-    if (CONTEXT_LINE.test(line) || CARET.test(line)) {
-      pending = undefined;
+    // The compiled query's context line and DuckDB's caret are not values,
+    // unless a quoted value is still open: then the line is its rest.
+    if (
+      pending === undefined &&
+      (CONTEXT_LINE.test(line) || CARET.test(line))
+    )
       return line;
-    }
     let out = "";
     let at = 0;
     previous = "";
