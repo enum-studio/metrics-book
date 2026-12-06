@@ -9,16 +9,11 @@ part of the line it sits in. No page scrolls sideways; a wide table or code
 block scrolls inside its own box.
 """
 
-import functools
-import threading
 from collections.abc import Iterator
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
 
 import pytest
 from playwright.sync_api import Page, sync_playwright
 
-DIST = Path(__file__).parents[2] / "dist"
 PAGES = [
     "/docs/",
     "/docs/quickstart/",
@@ -62,23 +57,6 @@ SMALL_CONTROLS = """
   return small;
 }
 """
-
-
-class _Quiet(SimpleHTTPRequestHandler):
-    def log_message(self, *_: object) -> None:
-        pass
-
-
-@pytest.fixture(scope="module")
-def site() -> Iterator[str]:
-    assert (DIST / "docs/index.html").exists(), "Build the site first."
-    handler = functools.partial(_Quiet, directory=str(DIST))
-    server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    yield f"http://127.0.0.1:{server.server_address[1]}"
-    server.shutdown()
-    server.server_close()
 
 
 @pytest.fixture(scope="module", params=["touch", "mouse"])

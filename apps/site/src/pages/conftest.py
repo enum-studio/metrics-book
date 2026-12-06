@@ -8,8 +8,13 @@ import hashlib
 import re
 import threading
 from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from functools import partial, wraps
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from http.server import (
+    BaseHTTPRequestHandler,
+    SimpleHTTPRequestHandler,
+    ThreadingHTTPServer,
+)
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -138,17 +143,34 @@ class Handler(SimpleHTTPRequestHandler):
         pass
 
 
+class Server(ThreadingHTTPServer):
+    """socketserver listens with a queue of 5. Chromium opens more connections
+    than that at once for a docs page's stylesheets, scripts and fonts, and
+    on a busy machine the accept thread falls behind: the kernel then resets
+    the connections past the queue (net::ERR_CONNECTION_RESET). Queue as many
+    as the kernel allows instead.
+    """
+
+    request_queue_size = 128
+
+
+@contextmanager
+def serve(handler: Callable[..., BaseHTTPRequestHandler]) -> Iterator[str]:
+    server = Server(("127.0.0.1", 0), handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield f"http://127.0.0.1:{server.server_address[1]}"
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
 @pytest.fixture(scope="module")
 def site() -> Iterator[str]:
     assert (DIST / "index.html").is_file(), "build the site first"
-    server = ThreadingHTTPServer(
-        ("127.0.0.1", 0), partial(Handler, directory=str(DIST))
-    )
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    yield f"http://127.0.0.1:{server.server_address[1]}"
-    server.shutdown()
-    server.server_close()
+    with serve(partial(Handler, directory=str(DIST))) as url:
+        yield url
 
 
 @pytest.fixture(scope="module")
