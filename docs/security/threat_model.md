@@ -9366,8 +9366,11 @@ catalog accepted it.
   a many-to-many block, and refuses unreadable shapes instead of skipping them.
 - **What breaks it.** An anfra pin that accepts a new relationship form: the
   reader refuses it until a reviewed change reads it.
-- **Three gaps closed after.** The guard once skipped a join end or dataset
-  model it could not resolve, so a Model in a folder the reader skips
+- **Gaps closed after.** The guard compared table names as raw strings, so a
+  quoted or upper-case spelling of the same table passed; it now compares them
+  case-folded and unquoted, and refuses a dataset model with no readable
+  `schema.name`, a Model declared twice and a quoted `models:` entry. It once
+  skipped a join end or dataset model it could not resolve, so a Model in a folder the reader skips
   (`target`, `logs`, `.claude`) or named in another case (`COUNTRIES.country`)
   let a second dataset expose a row-ruled table. It now refuses both as
   `row_guard_model_unread`. Production anfra never loads a skipped folder (the
@@ -9377,6 +9380,8 @@ catalog accepted it.
   the many side with `two_way`; the guard now scopes both ways unless the join
   is `'one_way'`. The operators `+`, `*`, `/`, `&&`, `||` and `|`, which anfra
   accepts and the reader refuses, are a fixed list the next pin bump re-probes.
+  Still open: the reader skips a `.AML` file the image's `.dockerignore` lets
+  in; anfra 0.24.0 does not load it.
 
 ## Quality score
 

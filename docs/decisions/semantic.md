@@ -104,13 +104,18 @@ This stops being right when the anfra pin changes what a relationship call may
 say; probe the new pin and widen the reader by a reviewed change.
 
 The guard also refuses a join end or a dataset model that names no Model the
-reader read (`row_guard_model_unread`, field `relationships` or `models`, the
-name as the value). A Model in a folder the reader skips (`target`, `logs`,
+reader read, a Model declared twice, and a dataset model with no `table_name` of
+the form `schema.name` (`row_guard_model_unread`, field `relationships` or
+`models`, the name as the value). It compares tables case-folded and unquoted,
+so `"marts"."orders"` and `MARTS.ORDERS` are `marts.orders`. A `models:` list
+holds words only; a quoted name is refused as `aml_form_unsupported`. A Model in a folder the reader skips (`target`, `logs`,
 `dbt_packages`, `node_modules`, `.claude`, `.agents` and the other names in
 `templates/generated.py`) and a model name in another case (`COUNTRIES.country`
 for `Model countries`, which anfra 0.24.0 validates) both fail it. Production
 anfra loads neither: its image's `.dockerignore` holds the skipped names and
-anfra does not load a `.AML` file. A plain anfra repo does load `target`, `logs`,
+anfra 0.24.0 does not load a `.AML` file (the image's `.dockerignore` still
+lets one in, and the reader does not read it: a follow-up refuses a `.aml`
+extension in another case). A plain anfra repo does load `target`, `logs`,
 `node_modules` and `.claude`, so the guard does not rely on the image.
 
 A standalone `Relationship <name> { ... }` block is read, in any `.aml` file of

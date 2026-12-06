@@ -39,6 +39,7 @@ import pytest
 from metrics_book.dataset_catalog import catalog_json
 from metrics_book.semantic_rules.__main__ import main, run_rules
 from metrics_book.semantic_rules.aml import (
+    AmlFormUnsupportedError,
     AmlJoinUnreadError,
     AmlReadError,
     read_repo,
@@ -492,3 +493,130 @@ def test_a_one_way_join_still_scopes_one_way_only(
     root = project(other, ["orders", "countries"], join, "countries.country", "orders")
     with pytest.raises(AmlReadError, match=r"exposes marts\.orders"):
         catalog_json(root)
+
+
+# What the Opus security review of the guard found beside the three gaps: the
+# same table spelled another way, a model with no table to compare, a models
+# list entry the reader dropped, a Model declared twice, and a composite key's
+# extra pair naming a model nobody read.
+SPELLINGS = ['"marts"."orders"', "MARTS.ORDERS", 'marts."Orders"', "db.marts.orders"]
+
+
+@pytest.mark.parametrize("spelling", SPELLINGS)
+def test_the_same_table_spelled_another_way_is_still_that_table(
+    tmp_path: Path, spelling: str
+) -> None:
+    semantic = tmp_path / "semantic"
+    semantic.mkdir()
+    (semantic / "models.aml").write_text(
+        MODELS
+        + f"""Model o2 {{
+  table_name: '{spelling}'
+  dimension country {{ type: 'text' }}
+}}
+"""
+    )
+    (semantic / "sales.dataset.aml").write_text(
+        """Dataset sales {
+  models: [orders]
+  permission markets {
+    field: r(orders.country)
+    operator: 'matches_user_attribute'
+    value: 'markets'
+  }
+}
+"""
+    )
+    (semantic / "leak.dataset.aml").write_text("Dataset leak { models: [o2] }")
+    with pytest.raises(AmlReadError, match=r"exposes "):
+        catalog_json(tmp_path)
+
+
+def test_a_dataset_model_with_no_readable_table_is_refused(tmp_path: Path) -> None:
+    semantic = tmp_path / "semantic"
+    semantic.mkdir()
+    (semantic / "models.aml").write_text(
+        MODELS
+        + """Model o2 {
+  type: 'query'
+  dimension country { type: 'text' }
+}
+"""
+    )
+    (semantic / "sales.dataset.aml").write_text(
+        """Dataset sales {
+  models: [orders]
+  permission markets {
+    field: r(orders.country)
+    operator: 'matches_user_attribute'
+    value: 'markets'
+  }
+}
+"""
+    )
+    (semantic / "leak.dataset.aml").write_text("Dataset leak { models: [o2] }")
+    with pytest.raises(RowGuardModelUnreadError) as error:
+        catalog_json(tmp_path)
+    refused(error.value, "models", "o2")
+    assert "schema.name" in error.value.suggestion
+
+
+@pytest.mark.parametrize("entry", ["'orders'", '"orders"', "orders as o"])
+def test_a_models_list_entry_the_reader_cannot_name_is_refused(
+    tmp_path: Path, entry: str
+) -> None:
+    root = project(
+        tmp_path,
+        ["orders", "countries"],
+        "relationship(orders.country > countries.country, true)",
+        "countries.country",
+        f"countries, {entry}",
+    )
+    with pytest.raises(AmlFormUnsupportedError) as error:
+        catalog_json(root)
+    # Quotes are refused by the reader; `orders as o` reads as the names orders,
+    # as and o, and the guard refuses the two it has no Model for.
+    assert error.value.field == "models"
+    assert error.value.code in ("aml_form_unsupported", "row_guard_model_unread")
+
+
+def test_a_model_declared_twice_is_refused(tmp_path: Path) -> None:
+    root = project(
+        tmp_path,
+        ["orders", "countries"],
+        "relationship(orders.country > countries.country, true)",
+        "countries.country",
+        "countries",
+    )
+    (root / "semantic" / "again.aml").write_text(
+        "Model orders {\n  table_name: 'marts.other'\n"
+        "  dimension country { type: 'text' }\n}\n"
+    )
+    with pytest.raises(RowGuardModelUnreadError) as error:
+        catalog_json(root)
+    refused(error.value, "models", "orders")
+    assert "once" in error.value.suggestion
+
+
+def test_a_composite_keys_extra_pair_must_name_a_model_the_reader_read(
+    tmp_path: Path,
+) -> None:
+    root = project(
+        tmp_path,
+        ["orders", "countries"],
+        "relationship(order_country, true)",
+        "countries.country",
+        "countries",
+    )
+    (root / "semantic" / "block.aml").write_text(
+        """Relationship order_country {
+  type: 'many_to_one'
+  from: r(orders.country)
+  to: r(countries.country)
+  on { from: r(ghosts.region) to: r(countries.country) }
+}
+"""
+    )
+    with pytest.raises(RowGuardModelUnreadError) as error:
+        catalog_json(root)
+    refused(error.value, "relationships", "ghosts")

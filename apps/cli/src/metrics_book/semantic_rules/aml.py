@@ -599,6 +599,13 @@ class Parser:
                 "model" if keyword.text == "Model" else "dataset"
             )
             listed = properties.get("models", []) if kind == "dataset" else []
+            # A name in quotes or any other form could be a model anfra loads and
+            # the row guard never sees, so a models list holds words and commas.
+            for token in listed:
+                if token.kind not in ("word", "[", "]", ","):
+                    raise AmlFormUnsupportedError(
+                        self.path, token.line, "models", token.text
+                    )
             block = AmlBlock(
                 kind=kind,
                 name=name,
