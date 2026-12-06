@@ -1229,7 +1229,9 @@ export function provablyUnrelated(
   };
   let refused = false,
     overridden = false;
-  for (const metric of metrics) {
+  // Each distinct metric once: a caller repeating a measure must not repeat
+  // the walk, so the work is bounded by the dataset's definitions.
+  for (const metric of new Set(metrics)) {
     const leaves = metricLeaves(definition, metric, relationships);
     const nested = nestedModels(definition, metric);
     if (!leaves?.length || !nested) return false;
