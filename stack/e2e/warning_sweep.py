@@ -213,6 +213,38 @@ APPROVED_COUNT_BREAKDOWNS = frozenset(
 )
 
 
+# Plan variance is new customers less the daily target, and no customer
+# lifetime field reaches the target: a breakdown splits new customers and
+# repeats the whole target on every row, so the numbers move while the
+# warning names the part the field cannot split. Asked together with other
+# metrics, most such fields repeat one value and pass as scope_context; these
+# three split it, so they are approved by name. Every one must still be
+# observed warned and moved (require_approved_target_breakdowns).
+APPROVED_TARGET_BREAKDOWNS = frozenset(
+    (
+        "ecommerce_customers",
+        "plan_variance_of_number_of_new_customers",
+        f"fct_ecommerce_high_level__customer_lifetimes.{field}",
+        "breakdown",
+    )
+    for field in ("has_finished_365_days", "has_finished_90_days", "lifecycle_stage")
+)
+
+
+def require_approved_target_breakdowns(
+    observations: list[list[Any]], dataset: str
+) -> None:
+    """Every approved target breakdown of this dataset was observed warned and
+    moved, so the approval cannot outlive what it approves."""
+    seen = {
+        tuple(row[:4])
+        for row in observations
+        if row[0] == dataset and row[4] is False and row[5] is True
+    }
+    expected = {pair for pair in APPROVED_TARGET_BREAKDOWNS if pair[0] == dataset}
+    assert expected <= seen, sorted(expected - seen)
+
+
 def approved_empty_count(
     pair: tuple[str, str, str, str], total: list[Any], rows: list[list[Any]]
 ) -> bool:

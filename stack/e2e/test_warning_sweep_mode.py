@@ -494,3 +494,23 @@ def test_every_oracle_part_is_a_group_a_full_run_holds(
         with pytest.raises(AssertionError, match="leaves out"):
             require_every_part(parts, "duckdb", run_groups(GROUP_SECONDS))
         monkeypatch.delenv("MB_E2E_CHECK_GROUP")
+
+
+def test_approved_target_breakdowns_must_still_be_observed() -> None:
+    from warning_sweep import (
+        APPROVED_TARGET_BREAKDOWNS,
+        require_approved_target_breakdowns,
+    )
+
+    assert len(APPROVED_TARGET_BREAKDOWNS) == 3
+    observed = [
+        [*pair, False, True, "target_not_split"] for pair in APPROVED_TARGET_BREAKDOWNS
+    ]
+    require_approved_target_breakdowns(observed, "ecommerce_customers")
+    # Another dataset has none to observe.
+    require_approved_target_breakdowns([], "ecommerce_sales")
+    # An approved pair no longer warned, or no longer moved, fails the sweep.
+    for changed in ([False, False], [True, True]):
+        rows = [[*observed[0][:4], *changed, ""], *observed[1:]]
+        with pytest.raises(AssertionError):
+            require_approved_target_breakdowns(rows, "ecommerce_customers")

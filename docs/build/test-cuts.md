@@ -757,3 +757,36 @@ and not its total when asked with the other customers metrics. Every pair the sw
 compared with its total, alone, and a combined answer where the field's value
 selects rows still fails. A one-row breakdown proves nothing about splitting,
 so it still fails.
+
+## Warning sweep approves three plan variance breakdowns by name
+
+`stack/e2e/test_semantic_filters.py::test_warning_oracle` passes three pairs
+as `target_not_split`: `plan_variance_of_number_of_new_customers` in
+`ecommerce_customers` broken down by
+`fct_ecommerce_high_level__customer_lifetimes.has_finished_90_days`,
+`has_finished_365_days` and `lifecycle_stage` (`APPROVED_TARGET_BREAKDOWNS` in
+`stack/e2e/warning_sweep.py`). Plan variance is new customers less the daily
+target, and no customer lifetime field reaches the target. A breakdown splits
+new customers and repeats the whole target on every row, so the numbers move,
+and `breakdown_not_applied` names the field for the part it cannot split. The
+other lifetime fields repeat one value beside the other metrics and pass as
+`scope_context`; these three do not. The pairs are already among the 7,789
+warned pairs the sweep pins. What it no longer measures: that these three
+warnings leave the metric's numbers unchanged. Each pair must still be
+observed warned and moved in every full sweep, so the approval fails once the
+warning or the split changes.
+
+## Plan allowlist proof names Postgres shapes over the anfra budget
+
+`stack/e2e/test_semantic_filters.py::test_every_template_metric_passes_the_plan_allowlist`
+asks one query per template metric and shape on each warehouse. On the Postgres
+sample, about ten shapes of `number_of_active_customers` and its kin do not
+answer within the api's 30 s anfra budget (VM proofs of 5a87677 and dfbdf86,
+6 December 2026, retried four times each). The proof names them in its summary
+and fails when a refusal appears, when any other shape goes unanswered, when
+more than ten time out on Postgres, or when any times out on DuckDB. What it no
+longer measures: those shapes' plans through the running stack. Their plans
+are still proved compile-only on Postgres by
+`apps/api/src/semantic/masked-plan-functions_security_test.ts`, which compiles
+every template metric there. Making those queries answer within the budget on
+Postgres is a follow-up.
