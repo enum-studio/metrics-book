@@ -231,6 +231,20 @@ APPROVED_TARGET_BREAKDOWNS = frozenset(
 )
 
 
+# A warned field whose numbers moved is accepted only for these reasons.
+ACCEPTED_MOVED_REASONS = frozenset(("empty_count", "scope_context", "target_not_split"))
+
+
+def unexplained_observation(row: list[Any], coarse: bool) -> bool:
+    """An oracle row the sweep cannot explain: warned and moved for no accepted
+    reason, or explicitly unexplained. Row: dataset, metric, field, kind,
+    unchanged, warned, reason."""
+    unchanged, warned, reason = row[4], row[5], row[6]
+    return (
+        warned and not unchanged and not coarse and reason not in ACCEPTED_MOVED_REASONS
+    ) or reason == "unexplained"
+
+
 def require_approved_target_breakdowns(
     observations: list[list[Any]], dataset: str
 ) -> None:
