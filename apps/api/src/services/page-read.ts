@@ -10,6 +10,7 @@ import {
   demoResultTooLarge,
 } from "../http/anonymous-refusals.js";
 import { ANFRA_QUERIES_IN_FLIGHT } from "../semantic/engine.js";
+import { engineDetailShape } from "../semantic/engine-errors.js";
 import type { QueryTimings } from "../semantic/types.js";
 import type { TableSchema } from "@metrics-book/charts/page-queries";
 import type { PageMetricDescriptor } from "./catalog-shapes.js";
@@ -70,6 +71,8 @@ const refusal = z.object({
   value: z.union([z.string(), z.number(), z.boolean()]).optional(),
   rule: z.string().optional(),
   suggestion: z.string().optional(),
+  /** anfra's own refusal, as the query service redacted it. */
+  detail: engineDetailShape.optional(),
 });
 export const pagePlanAnswer = z.object({
   /** The queries the read runs, top of the page first. */
@@ -134,6 +137,8 @@ export const refusalOf = (error: ServiceError): z.infer<typeof refusal> => ({
   ...(error.value !== null && { value: error.value }),
   ...(error.rule !== null && { rule: error.rule }),
   ...(error.suggestion !== null && { suggestion: error.suggestion }),
+  // Redacted when the query service built it (semantic/engine-errors.ts).
+  ...(error.detail !== undefined && { detail: error.detail }),
 });
 
 /** What the read needs of the page and catalog services, each as the reader may see it. */

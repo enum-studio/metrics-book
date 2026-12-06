@@ -46,6 +46,12 @@ for path in [*staging, sample / "sources/sample_ecommerce/sources.yml"]:
         r'{{ adapter_id("webshop", "\1") }}',
         text,
     )
+    # So do ids read from a JSON list, such as a refund line's order_line_id.
+    text = re.sub(
+        r'\{\{ (json_value_text\("element", "\w+_id"\)) \}\}',
+        r'{{ adapter_id("webshop", \1) }}',
+        text,
+    )
     # Accepted store ids and unit tests' expected customer ids carry the prefix too.
     text = re.sub(r"(?<=[\[ ])(loc_\w+)(?=[,\]])", r'"webshop:\1"', text)
     text = re.sub(r"(?m)^( {12}customer_id: )(cus_\d+)", r'\1"webshop:\2"', text)

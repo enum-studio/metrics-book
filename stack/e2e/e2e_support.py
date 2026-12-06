@@ -36,6 +36,7 @@ from e2e_selection import (
     CASE_GROUPS,
     MAIN_GROUPS,
     OPERATIONS_GROUPS,
+    case_groups,
     chain_scale,
     split_case_group,
     warehouses,
@@ -1837,6 +1838,14 @@ def stack_group(module: str, warehouse: str, test: str | None = None) -> str:
     if group is None:
         raise ValueError(f"no group runs {module} on {warehouse}")
     return group if test is None else split_case_group(group, test)
+
+
+def stack_groups(module: str, warehouse: str, test: str) -> tuple[str, ...]:
+    """Every group a module's case runs in on a warehouse."""
+    group = module_group(module, warehouse)
+    if group is None:
+        raise ValueError(f"no group runs {module} on {warehouse}")
+    return case_groups(group, test)
 
 
 def splits_cases(module: str, warehouse: str) -> bool:

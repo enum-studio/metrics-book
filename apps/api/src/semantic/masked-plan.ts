@@ -1322,7 +1322,8 @@ const JOIN_TYPES = new Set([
  * calling (`sql-passthrough-functions.md` in anfra's `anfra-aql` skill), each
  * reading only its arguments. `greatest`, `current_date`, `substring` and the
  * aggregates there are an expression of their own or on
- * MASKED_PLAN_FUNCTIONS already.
+ * MASKED_PLAN_FUNCTIONS already. strptime (DuckDB) and to_date and
+ * to_timestamp (PostgreSQL) parse their text argument by a format argument.
  */
 const PASSTHROUGH_FUNCTIONS = [
   "concat_ws",
@@ -1334,7 +1335,10 @@ const PASSTHROUGH_FUNCTIONS = [
   "listagg",
   "regexp_like",
   "starts_with",
+  "strptime",
   "string_agg",
+  "to_date",
+  "to_timestamp",
 ];
 
 /**
@@ -1350,8 +1354,157 @@ const PASSTHROUGH_FUNCTIONS = [
 export const BOUND_PLAN_FUNCTIONS: ReadonlySet<string> = new Set([
   ...MASKED_PLAN_FUNCTIONS,
   "btrim",
+  // AQL's split_part compiles to the native one on both warehouses
+  // (masked-plan-functions_security_test.ts).
+  "split_part",
   ...PASSTHROUGH_FUNCTIONS,
 ]);
+
+/**
+ * Native functions that read beyond their arguments on DuckDB or Postgres:
+ * files, URLs, relations or SQL named by text, settings and variables, the
+ * catalog, sequences, large objects, other servers and session state. The
+ * natives a dataset's definitions name through a passthrough
+ * (governedPassthroughNatives) never add one of these: a governed native
+ * here is refused in the plan like any call off BOUND_PLAN_FUNCTIONS
+ * (security recheck M1, 6 December 2026). A definition that needs such a
+ * read gets it from a dbt model instead.
+ *
+ * Read from DuckDB 1.5's duckdb_functions() (every table function and table
+ * macro, and the scalars that read the catalog, settings, variables, the
+ * query or a sequence), DuckDB's core extensions' readers, and PostgreSQL
+ * 18's documentation and pg_proc: System Information Functions and Operators, System
+ * Administration Functions, XML Functions, Sequence Manipulation Functions,
+ * Large Objects, and the dblink, tablefunc, pageinspect and pgstattuple
+ * modules. A name off both lists is not thereby safe: this list bounds the
+ * governed allowance; it does not replace review of a definition
+ * (docs/security/threat_model.md, B3).
+ */
+export const READS_BEYOND_ARGUMENTS: ReadonlySet<string> = new Set([
+  // DuckDB: files, relations and SQL named by text.
+  "glob",
+  "query",
+  "query_table",
+  "sniff_csv",
+  "summary",
+  "histogram",
+  "histogram_values",
+  "seq_scan",
+  "arrow_scan",
+  "arrow_scan_dumb",
+  "pandas_scan",
+  "python_map_function",
+  "columns",
+  "unpivot",
+  "json_execute_serialized_sql",
+  "json_serialize_sql",
+  "json_deserialize_sql",
+  "json_serialize_plan",
+  "stats",
+  "checkpoint",
+  "force_checkpoint",
+  "enable_logging",
+  "disable_logging",
+  "enable_profiling",
+  "disable_profiling",
+  "truncate_duckdb_logs",
+  "which_secret",
+  "load_aws_credentials",
+  "test_all_types",
+  "test_vector_types",
+  "icu_calendar_names",
+  "dbgen",
+  "dsdgen",
+  "match_bm25",
+  // Both: settings, variables, the session and the catalog.
+  "getvariable",
+  "getenv",
+  "current_setting",
+  "set_config",
+  "current_query",
+  "current_query_id",
+  "current_database",
+  "current_catalog",
+  "current_schema",
+  "current_schemas",
+  "current_role",
+  "current_user",
+  "session_user",
+  "user",
+  "getpgusername",
+  "current_connection_id",
+  "current_transaction_id",
+  "in_search_path",
+  "version",
+  "col_description",
+  "obj_description",
+  "shobj_description",
+  "format_type",
+  "format_pg_type",
+  "map_to_pg_oid",
+  "row_security_active",
+  "satisfies_hash_partition",
+  "inet_client_addr",
+  "inet_client_port",
+  "inet_server_addr",
+  "inet_server_port",
+  "acldefault",
+  "aclexplode",
+  "makeaclitem",
+  // Both: sequences.
+  "nextval",
+  "currval",
+  "lastval",
+  "setval",
+  // Postgres: SQL text, relations named by text, and XML queries.
+  "ts_stat",
+  "ts_rewrite",
+  "connectby",
+  "xpath",
+  "xpath_exists",
+  // Postgres: large objects, index maintenance and pages.
+  "loread",
+  "lowrite",
+  "gin_clean_pending_list",
+  "get_raw_page",
+  "heap_page_items",
+  "page_header",
+  // Postgres 18: a relation named by text, the session and the catalog.
+  "regclass",
+  "currtid2",
+  "system_user",
+  "get_current_ts_config",
+  "ts_debug",
+  "amvalidate",
+  "fmgr_c_validator",
+  "fmgr_internal_validator",
+  "fmgr_sql_validator",
+  // DuckDB: storage, the log and session side effects.
+  "get_block_size",
+  "write_log",
+  "setseed",
+  "sleep_ms",
+]);
+
+/**
+ * Name forms that read beyond their arguments: every DuckDB reader
+ * (`read_*`, `parquet_*`, `iceberg_*`, `delta_*`, `sqlite_*`, `postgres_*`,
+ * `mysql_*`, `odbc_*`, `st_read*`, `http_*`, `ducklake_*`, `*_scan`),
+ * DuckDB's catalog and generators (`duckdb_*`, `pragma_*`, `tpch*`,
+ * `tpcds*`), Postgres' system functions (`pg_*`, `to_reg*`,
+ * `has_*_privilege`, `txid_*`, `lo_*`, `dblink*`, `crosstab*`, `brin_*`,
+ * `binary_upgrade_*`, `pgstat*`, `bt_*`) and the XML query functions
+ * (`*_to_xml*`, `xml*`).
+ */
+const READS_BEYOND_ARGUMENTS_FORMS =
+  /^(?:read_|parquet_|iceberg_|delta_|sqlite_|postgres_|mysql_|odbc_|st_read|http_|ducklake_|duckdb_|pragma_|tpch|tpcds|pg_|to_reg|txid_|lo_|dblink|crosstab|brin_|binary_upgrade_|pgstat|bt_|xml)|_to_xml|_scan$|^has_\w*_privilege$/;
+
+/**
+ * Whether a folded native function name reads beyond its arguments on
+ * either warehouse: on READS_BEYOND_ARGUMENTS or of one of its name forms.
+ */
+export const readsBeyondArguments = (fn: string): boolean =>
+  READS_BEYOND_ARGUMENTS.has(fn) || READS_BEYOND_ARGUMENTS_FORMS.test(fn);
 
 /** The operator kinds bindPlan reads; each reads only its operands. */
 const OPERATOR_KINDS = new Set([
@@ -1387,6 +1540,166 @@ const VALUE_FUNCTIONS = new Set([
   "SVFOP_LOCALTIMESTAMP",
   "SVFOP_LOCALTIMESTAMP_N",
 ]);
+
+// Parse tree nodes that read something other than their arguments:
+// XMLTABLE, the XML constructors and JSON_TABLE.
+const READING_NODES = new Set([
+  "RangeTableFunc",
+  "XmlExpr",
+  "XmlSerialize",
+  "JsonTable",
+]);
+
+// Parse tree keys that write or lock, wherever they sit, and how a refusal
+// names them.
+const WRITING_KEYS = new Map([
+  ["InsertStmt", "InsertStmt"],
+  ["UpdateStmt", "UpdateStmt"],
+  ["DeleteStmt", "DeleteStmt"],
+  ["MergeStmt", "MergeStmt"],
+  ["lockingClause", "a locking clause"],
+  ["intoClause", "SELECT INTO"],
+]);
+
+/**
+ * The most compiled SQL the plan wall reads: what query_execution records
+ * (query_execution_sql_bytes_check). A larger plan is refused by its size
+ * before it is read, as query_sql_too_large.
+ */
+export const PLAN_MAX_BYTES = 256 * 1024;
+
+/**
+ * The first function or construct of a compiled plan that may read more than
+ * its arguments, for every plan of every project, policy tags or none
+ * (security review, 6 December 2026): a call off BOUND_PLAN_FUNCTIONS or in a
+ * schema other than pg_catalog, a function in FROM other than the table
+ * functions bindPlan reads (unnest, generate_series, range,
+ * generate_subscripts, json_each and its kin), an XML or JSON table
+ * construct, a session value such as current_user, or a cast to a catalog
+ * (`reg*`) or xml type. The plan must be exactly one SELECT, with no INTO,
+ * locking clause, INSERT, UPDATE, DELETE or MERGE anywhere in it, a CTE or
+ * subquery included: COPY, SET or a second statement is refused by its kind.
+ * A plan libpg-query cannot read returns "the plan", which fails closed.
+ *
+ * `governed` adds the native functions the dataset's own definitions in git
+ * name through a passthrough (governedPassthroughNatives), but never one on
+ * READS_BEYOND_ARGUMENTS. Caller AQL gets only BOUND_PLAN_FUNCTIONS, from the
+ * caller passthrough allowlist (passthroughOffList), which reads AQL before
+ * anfra compiles it; this is the second wall, on the SQL anfra compiled.
+ */
+export async function planFunctionOffList(
+  sql: string,
+  governed: ReadonlySet<string> = new Set(),
+): Promise<string | undefined> {
+  let tree: unknown;
+  try {
+    if (Buffer.byteLength(sql) > PLAN_MAX_BYTES) return "the plan";
+    tree = await parse(sql);
+  } catch {
+    return "the plan";
+  }
+  const statements = (tree as Obj | null)?.stmts;
+  if (!Array.isArray(statements) || statements.length !== 1)
+    return "more than one statement";
+  const statement = ((statements[0] as Obj | null)?.stmt ?? null) as Obj | null;
+  const kind = statement === null ? undefined : Object.keys(statement)[0];
+  if (kind !== "SelectStmt" || Object.keys(statement ?? {}).length !== 1)
+    return kind ?? "the plan";
+  const select = statement?.SelectStmt as Obj | undefined;
+  if (select?.intoClause !== undefined) return "SELECT INTO";
+  if (select?.lockingClause !== undefined) return "a locking clause";
+  let offending: string | undefined;
+  const nameOf = (value: unknown) => {
+    try {
+      return strings(value).map(fold);
+    } catch {
+      return [];
+    }
+  };
+  const walk = (value: unknown, depth: number): void => {
+    if (offending !== undefined) return;
+    if (depth > 400) {
+      offending = "the plan";
+      return;
+    }
+    if (Array.isArray(value)) {
+      for (const item of value) walk(item, depth + 1);
+      return;
+    }
+    if (value === null || typeof value !== "object") return;
+    for (const [kind, inner] of Object.entries(value as Obj)) {
+      if (READING_NODES.has(kind)) {
+        offending = kind;
+        return;
+      }
+      // A write or a lock anywhere: in a CTE, a subquery or a set operation
+      // as at the top (recheck L2).
+      if (WRITING_KEYS.has(kind)) {
+        offending = WRITING_KEYS.get(kind);
+        return;
+      }
+      // A function in FROM: only a table function that reads its arguments,
+      // and then only its arguments are walked.
+      if (kind === "RangeFunction") {
+        const functions = (inner as Obj | null)?.functions;
+        if (!Array.isArray(functions)) {
+          offending = "a function in FROM";
+          return;
+        }
+        for (const entry of functions as unknown[]) {
+          const pair = (entry as Obj | null)?.List as Obj | undefined;
+          const call = (
+            (Array.isArray(pair?.items) ? pair.items[0] : entry) as Obj | null
+          )?.FuncCall as Obj | undefined;
+          const names = nameOf(call?.funcname);
+          const fn = names.length === 1 ? (names[0] ?? "") : "";
+          if (
+            call === undefined ||
+            (!SCALAR_TABLE_FUNCTIONS.has(fn) && !NAMED_TABLE_FUNCTIONS.has(fn))
+          ) {
+            offending = `${names.join(".") || "a function"} in FROM`;
+            return;
+          }
+          walk(call.args, depth + 1);
+        }
+        continue;
+      }
+      if (kind === "FuncCall") {
+        const names = nameOf((inner as Obj | null)?.funcname);
+        const fn = names.at(-1) ?? "";
+        const builtin =
+          names.length === 1 ||
+          (names.length === 2 && names[0] === "pg_catalog");
+        // The governed allowance never adds a function that reads beyond
+        // its arguments (READS_BEYOND_ARGUMENTS).
+        const governedHere = governed.has(fn) && !readsBeyondArguments(fn);
+        if (!builtin || (!BOUND_PLAN_FUNCTIONS.has(fn) && !governedHere)) {
+          offending = names.join(".") || "a function";
+          return;
+        }
+      }
+      if (kind === "SQLValueFunction") {
+        const op = (inner as Obj | null)?.op;
+        if (typeof op !== "string" || !VALUE_FUNCTIONS.has(op)) {
+          offending = typeof op === "string" ? op : "a session value";
+          return;
+        }
+      }
+      if (kind === "TypeCast") {
+        const type = nameOf(
+          ((inner as Obj | null)?.typeName as Obj | undefined)?.names,
+        ).at(-1);
+        if (type === undefined || type.startsWith("reg") || type === "xml") {
+          offending = `a cast to ${type ?? "an unnamed type"}`;
+          return;
+        }
+      }
+      walk(inner, depth + 1);
+    }
+  };
+  walk(tree, 0);
+  return offending;
+}
 
 /** The select clauses bindPlan reads; INTO, FOR UPDATE and VALUES refuse. */
 const SELECT_KEYS = new Set([

@@ -1,0 +1,150 @@
+# Writing AQL for a Metrics Book project
+
+AQL is the query language over the project's governed datasets. A query reads
+metrics and fields that already exist; it never defines one. Look first, write
+second, run third, and read the warnings before you use a number.
+
+## 1. Find what exists
+
+- `mb search "net sales" --json` finds metrics, datasets and terms you may read.
+- `mb dataset ecommerce_sales --json` lists a dataset's models, fields,
+  relationships and metrics. Field names are `model.field`, such as
+  `fct_orders_base__orders.sales_channel`.
+- `mb metric total_net_sales_excl_vat --json` gives one metric's definition.
+- A field or metric you cannot see looks like a missing one. Do not guess a name.
+
+## 2. Write the query
+
+An explore names measures (metrics, by name), dimensions, filters and sorts.
+These run in the ecommerce template.
+
+One number for one month. `@2026-09-01` is a date literal, and `| month()`
+cuts a date to its month:
+
+```
+explore { measures { total_net_sales_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }
+```
+
+A breakdown. A dimension may carry an alias before its field, and `sorts`
+takes an alias or a measure with `asc` or `desc`:
+
+```
+explore { dimensions { sales_channel: fct_orders_base__orders.sales_channel } measures { total_net_sales_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } sorts { total_net_sales_excl_vat desc } }
+```
+
+A date grain on a dimension, and the same metric a year earlier. A period
+comparison is never a second metric; shift the first one:
+
+```
+explore {
+  dimensions { period: dim_ecommerce_high_level__dates.calendar_date | month() }
+  measures {
+    value: total_net_sales_excl_vat,
+    value_year_before: total_net_sales_excl_vat | relative_period(dim_ecommerce_high_level__dates.calendar_date, interval(-1 year)),
+  }
+  sorts { period asc }
+}
+```
+
+A date range, and a plain field filter. Separate clauses with `and` or a comma:
+
+```
+explore { dimensions { day: dim_ecommerce_high_level__dates.calendar_date } measures { number_of_active_customers } filters { dim_ecommerce_high_level__dates.calendar_date >= @2026-10-23 and dim_ecommerce_high_level__dates.calendar_date <= @2026-11-01 } sorts { day asc } }
+```
+
+```
+explore { measures { return_rate_items, return_rate_value, size_return_rate_items } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01, fct_orders_base__returns.return_reason == 'size_too_small' } }
+```
+
+Row limits are not AQL. Set them when you run it.
+
+Metric modifiers such as `where(...)` and `of_all(...)` belong in a metric's
+definition in git, where `mb check` runs it. In
+`semantic/datasets/ecommerce_sales.dataset.aml` a plan metric is
+`fct_planning_base__daily_targets.total_target_value | where(fct_planning_base__daily_targets.metric_name == 'total_net_sales_excl_vat')`.
+In `ecommerce_returns.dataset.aml` the cancellation rate divides by
+`(...) | of_all(fct_orders_base__orders.cancellation_reason)`, so the
+denominator ignores the breakdown. Read a metric's definition before you
+break it down by a field it modifies.
+
+## 3. Run it
+
+```
+mb query --dataset ecommerce_sales --file sales.aql --limit 2 --json
+```
+
+- Give exactly one of `--aql TEXT` or `--file PATH`. A file avoids shell quoting.
+- `--limit` caps the rows (1 to 50,000; the API default is 1,000).
+  `--page-size` (up to 1,000) and `--sort column:desc` shape the first page.
+- `--json` returns the page, `total_rows`, `has_more`, `warnings`, `result_id`
+  and decimal strings, unrounded.
+- `--csv result.csv` downloads the whole result to a new private file.
+- `mb query-results show ID --cursor CURSOR` reads another page of a stored
+  result without asking anfra again. `mb query-results csv ID --output FILE`
+  downloads it again. Stored results expire after 24 hours.
+
+## 4. Read the warnings
+
+A warning is not a refusal: the query ran, and the number may not mean what you
+asked. Each names a `field` and `metric` and carries a `suggestion`.
+
+- `filter_not_applied`: the field does not reach the metric, so the filter did
+  nothing to it. Remove it, or ask a metric the field does reach.
+- `breakdown_not_applied` is the same for a dimension: the metric repeats.
+- `warnings_incomplete`: relationships were still being read. Run the query
+  again.
+- `warnings_not_checked`: repeating will not help. A query that uses
+  `where`, `of_all`, `of_all_except`, `select` or `with_relationships`, one over
+  64 KiB, and multi-field `and` or `or` filters are not checked. Silence says nothing about whether each
+  field applied, so check the figure against a simpler query.
+
+## 5. Refusals you may meet
+
+A refusal carries a `code`, the `field`, the `rule` and a `suggestion`.
+
+- `invalid_query`, or an anfra compile error in `detail`: the AQL is wrong.
+  `detail.message` shows anfra's words with paths, hosts and stored values
+  removed. Fix what it names, such as a missing field or a stray `}`.
+- `engine_query_failed`: the AQL compiled but the warehouse failed. Read
+  `detail`; if the query is sound, run `mb ops doctor --json`.
+- `unrelated_dimensions`: the dimensions share no relationship, such as
+  `fct_orders_base__returns.return_reason` with
+  `fct_orders_base__order_costs.order_cost_type`. Query each separately.
+- `masked_field_filter`: a policy tag hides this field from you, so you cannot
+  filter on it. Remove the filter.
+- `masked_field_use`: select a masked field as a plain column, or use an
+  aggregate its tag allows, as `suggestion` says.
+- `masked_field_denied`: leave the field out; its tag blocks it.
+- `masked_field_passthrough`: while a field is masked for you, no `sql_*`,
+  `agg_*` or `ai_*` call is allowed. Use AQL functions.
+- `passthrough_not_allowed`: a passthrough must name a function that reads only
+  its arguments, as a plain quoted first argument: `sql_text('lower', field)`.
+  Never pipe a value into one. `ai_*` is always refused. A definition in git
+  that calls a function reading files, relations, SQL text, settings, the
+  catalog or a sequence is refused too: read that in a dbt model.
+- `row_scoped_passthrough`: row rules limit your rows on this dataset, so no
+  passthrough at all. Use typed AQL functions.
+- `row_scoped_expression`: under row rules, arithmetic, casts, comments,
+  `matches`, and functions other than aggregates, date grains, metric
+  modifiers, `case` and `coalesce` are refused. `like` and `ilike` take only a
+  quoted pattern with no backslash. Under a row rule no AQL that computes
+  runs, whether you typed it or it came from a page or report in git. Filter
+  with plain comparisons, and put the computation in a governed metric or a
+  dbt model.
+
+Never work around a masked or row-scoped refusal. It is access working.
+
+## 6. Where definitions live
+
+Metrics, fields and datasets are written in AML under the project's
+`semantic/` folder and change in git, through review. No query, MCP tool or
+screen writes one. To add a metric, edit the files there and run `mb check`.
+Reports ask the same questions: see `mb help reports`.
+
+## Read more
+
+- The [AQL reference](https://amql.org/docs/reference/aql) and the
+  [AML reference](https://amql.org/docs/reference/aml) hold the full syntax.
+- `mb skills sync` installs anfra's own AQL skills (`aql`, `write-aql`,
+  `validate-aql`, `run-aql`, `lookup-values`) into the project's `semantic/`
+  area, from holistics/anfra-skills at the SHA in `skills.lock.yml`.

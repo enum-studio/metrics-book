@@ -347,6 +347,27 @@ describe("catalog_edge", () => {
 });
 
 describe("catalog_sync and embedding_usage", () => {
+  it("reads the latest passed sync through its index", async () => {
+    // The LATEST_SYNC read of services/query.ts, one per warning-checked query.
+    const read =
+      "select id from catalog_sync where status = 'passed' order by finished_at desc nulls last, started_at desc limit 1";
+    const plan = await inRolledBackTransaction(async (session) => {
+      await session.query(
+        "insert into catalog_sync (git_sha, status, finished_at) select 'a' || g, case when g % 50 = 0 then 'passed' else 'failed' end, now() - g * interval '1 minute' from generate_series(1, 2000) g",
+      );
+      await session.query("analyze catalog_sync");
+      // A small table is cheaper to scan; the question is whether the index
+      // gives the read's exact order, so no sort is left.
+      await session.query("set local enable_seqscan = off");
+      const { rows } = await session.query<{ "QUERY PLAN": string }>(
+        `explain ${read}`,
+      );
+      return rows.map((row) => row["QUERY PLAN"]).join("\n");
+    });
+    expect(plan).toContain("catalog_sync_latest_passed_idx");
+    expect(plan).not.toContain("Sort");
+  });
+
   it("refuses a sync status the job does not use", async () => {
     await expect(
       inRolledBackTransaction((session) =>

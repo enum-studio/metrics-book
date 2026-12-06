@@ -107,6 +107,29 @@ class ProofDecision(TypedDict):
     selected_by: NotRequired[str]
 
 
+def with_run_groups(planned: list[Invocation]) -> list[Invocation]:
+    """Tell each planned e2e group every e2e group of the run.
+
+    A full warning sweep checks its pin on every part's rows together, so a
+    part refuses a run that leaves another part out (`require_every_part` in
+    stack/e2e/warning_sweep.py). Called on the final plan, after --only.
+    """
+    groups = sorted(
+        group
+        for each in planned
+        if (group := each.environment.get("MB_E2E_CHECK_GROUP"))
+    )
+    return [
+        replace(
+            each,
+            environment={**each.environment, "MB_E2E_RUN_GROUPS": ",".join(groups)},
+        )
+        if "MB_E2E_CHECK_GROUP" in each.environment
+        else each
+        for each in planned
+    ]
+
+
 def proof_decisions(
     paths: Iterable[Path], *, release: bool = False
 ) -> dict[str, ProofDecision]:

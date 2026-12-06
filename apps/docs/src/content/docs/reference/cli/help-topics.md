@@ -14,6 +14,7 @@ A test fails when this table and that folder differ.
 
 | Topic | Title |
 |---|---|
+| `aql` | Writing AQL for a Metrics Book project |
 | `ops` | Operate from recorded evidence |
 | `reports` | Building reports and Data Apps |
 | `transactions` | Apply project file changes |

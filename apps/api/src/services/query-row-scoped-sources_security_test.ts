@@ -1,0 +1,324 @@
+import { randomUUID } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { alertFixture, NOW } from "../../test/alerts-fixture.js";
+import {
+  fixtureSemanticDigest,
+  warmAnfraFixture,
+} from "../../test/anfra-fixture.js";
+import { person } from "../../test/catalog-fixture.js";
+import {
+  authorizer,
+  BASE,
+  migrator,
+  pool,
+} from "../../test/service-account.js";
+import type { PageCatalog } from "../access/page-catalog.js";
+import type { Principal } from "../access/principal.js";
+import type { SemanticEngine } from "../semantic/engine.js";
+import { createPageRead, type PageReadLine } from "./page-read.js";
+import { createPageService } from "./pages.js";
+import { createQueryResultStore } from "./query-results-store.js";
+import { createQueryService, type DatasetCatalog } from "./query.js";
+import { createRateLimiter } from "./rate-limit.js";
+import type { RowJoin, RowRule } from "./row-scope.js";
+import { ServiceError } from "./service-error.js";
+
+// Under a row rule no AQL that computes runs, whoever wrote it (security
+// recheck, 6 December 2026): a person or agent, or a page or report in git.
+// A page read and a report reach the same query service as any caller, so
+// its text scan and the row-plan proof hold them too, and what a reader adds
+// is scanned. A computation belongs in a governed metric or a dbt model.
+
+const dataset = "ecommerce_sales";
+const order = "fct_orders_base__orders";
+// safe_divide is not in ROW_SAFE_FUNCTIONS: under a row rule it is refused.
+const COMPUTING = `explore { dimensions { c: ${order}.shipping_country_code } measures { v: safe_divide(count(${order}.order_id), 2) } }`;
+const GROSS = {
+  dataset,
+  metric: "total_gross_sales_excl_vat",
+};
+const PLAIN = `explore { measures { v: ${GROSS.metric} } }`;
+const NET = `metric:${dataset}.total_net_sales_excl_vat`;
+const COUNTRY: RowRule = {
+  field: `${order}.shipping_country_code`,
+  attribute: "markets",
+  table: `marts.${order}`,
+  column: "shipping_country_code",
+};
+const JOINS: RowJoin[] = [
+  {
+    from_table: "marts.fct_orders_base__order_lines",
+    from_column: "order_id",
+    to_table: `marts.${order}`,
+    to_column: "order_id",
+  },
+];
+const pages: PageCatalog = {
+  shell: {
+    groups: [{ name: "Sales", pages: ["sales/computed"] }],
+    filters: [{ name: "period", kind: "period", default: "last_30_days" }],
+    exports: [],
+    csv: false,
+  },
+  pages: [
+    {
+      path: "sales/computed",
+      title: "Computed",
+      subtitle: "",
+      parent: null,
+      subpages: [],
+      tab: "sales/computed",
+      kind: "dashboard",
+      audience: "everyone",
+      parameter: null,
+      dimension: null,
+      filters: ["period"],
+      exports: [],
+      csv: false,
+      sections: [{ blocks: [{ kpi_tiles: { metrics: [GROSS] } }] }],
+    },
+  ],
+  actions: [],
+  record_types: [],
+  connections: [],
+  alert_rules: [],
+};
+const denmark: Principal = {
+  ...person(["viewer"]),
+  attributes: { markets: ["DK"] },
+};
+
+let fixture: Awaited<ReturnType<typeof alertFixture>>;
+let engine: SemanticEngine;
+beforeAll(async () => {
+  fixture = await alertFixture();
+  engine = (await warmAnfraFixture()).engine;
+  await migrator.query(
+    "update catalog_node set attrs=jsonb_set(attrs,'{row_scoped}','true'::jsonb) where id=$1",
+    [`dataset:${dataset}`],
+  );
+  // Gross sales is one sum over order lines joined to the orders that carry
+  // the country rule, so the row-plan proof accepts its plain select.
+  await migrator.query(
+    "insert into catalog_node(id,kind,layer,name,dataset,datasets,attrs) select $1,'metric','semantic',$2,dataset,datasets,jsonb_set(attrs,'{values,date}',to_jsonb($3::text)) from catalog_node where id=$4 on conflict (id) do nothing",
+    [
+      `metric:${GROSS.dataset}.${GROSS.metric}`,
+      GROSS.metric,
+      `${order}.order_created_date`,
+      NET,
+    ],
+  );
+}, 180_000);
+afterAll(async () => {
+  await migrator.query("delete from catalog_node where id=$1", [
+    `metric:${GROSS.dataset}.${GROSS.metric}`,
+  ]);
+  await migrator.query(
+    "update catalog_node set attrs=jsonb_set(attrs,'{row_scoped}','false'::jsonb) where id=$1",
+    [`dataset:${dataset}`],
+  );
+  await fixture.close();
+});
+
+function services() {
+  const datasets: DatasetCatalog = {
+    ...fixture.datasets,
+    semanticSourceDigest: fixtureSemanticDigest(),
+    rowRules: (name) => (name === dataset ? [COUNTRY] : []),
+    rowJoins: () => JOINS,
+  };
+  const queries = createQueryService({
+    pool,
+    results: createQueryResultStore(pool),
+    catalog: datasets,
+    authorizer,
+    audit: fixture.audit,
+    engine,
+    limiter: createRateLimiter(pool, { limit: 1000, windowSeconds: 86400 }),
+    publicBaseUrl: new URL(BASE),
+  });
+  const pageService = createPageService({
+    pool,
+    pages,
+    authorizer,
+    catalog: datasets,
+    catalogService: fixture.catalog,
+    audit: fixture.audit,
+  });
+  const pageRead = createPageRead({
+    pages: pageService,
+    catalog: fixture.catalog,
+    queries,
+    datasets,
+    limiter: createRateLimiter(pool, { limit: 1000, windowSeconds: 86400 }),
+    now: () => NOW,
+  });
+  return { queries, pageRead };
+}
+
+/** The refusal's status, code, field and value, or the answer's rows. */
+async function outcome(answer: Promise<unknown>) {
+  return answer.then(
+    (value) => ({ answer: value }),
+    (caught: unknown) => {
+      if (!(caught instanceof ServiceError)) throw caught;
+      return {
+        status: caught.status,
+        code: caught.code,
+        field: caught.field,
+        value: caught.value,
+      };
+    },
+  );
+}
+
+const audited = async (code: string) =>
+  Number(
+    (
+      await pool.query<{ n: string }>(
+        "select count(*) as n from audit_event where status=$1",
+        [code],
+      )
+    ).rows[0]?.n,
+  );
+
+const statuses = async (requestId: string) =>
+  (
+    await migrator.query<{ status: string; decision: string }>(
+      "select status, decision from audit_event where request_id::text=$1 and action='query' order by at",
+      [requestId],
+    )
+  ).rows;
+
+describe("AQL under a row rule, from every source", () => {
+  it("decides and audits a page read's queries under the rule", async () => {
+    const { pageRead } = services();
+    const requestId = randomUUID();
+    const started = await pageRead.start(
+      denmark,
+      "sales/computed",
+      { filters: { period: "last_month" } },
+      requestId,
+    );
+    expect(started.plan.queries.length).toBeGreaterThan(0);
+    const lines: PageReadLine[] = [];
+    await started.run((line) => {
+      lines.push(line);
+    });
+    const answered = lines.filter((line) => "block" in line);
+    expect(answered).toHaveLength(started.plan.queries.length);
+    // The page's metric computes in its governed definition, so it answers.
+    for (const line of answered) expect(line).toHaveProperty("answer");
+    // Each planned query was decided by Cerbos and audited, linked to the read.
+    const linked = await migrator.query<{ resource_id: string }>(
+      "select resource_id from audit_event where request_id=$1 and action='link_query'",
+      [requestId],
+    );
+    expect(linked.rows).toHaveLength(started.plan.queries.length);
+    for (const { resource_id } of linked.rows)
+      expect(await statuses(resource_id)).toEqual([
+        { status: "decided", decision: "allow" },
+        { status: "ok", decision: "allow" },
+      ]);
+  }, 120_000);
+
+  it("refuses AQL that computes, a page's, a report's or a reader's alike, and audits the refusal", async () => {
+    // A page read, a report and a reader reach queryDataset with the same
+    // request, and no option exempts its AQL from the scan.
+    const { queries } = services();
+    const before = await audited("row_scoped_expression");
+    const requestId = randomUUID();
+    expect(
+      await outcome(
+        queries.queryDataset(
+          denmark,
+          { dataset, aql: COMPUTING },
+          { requestId },
+        ),
+      ),
+    ).toEqual({
+      status: 403,
+      code: "row_scoped_expression",
+      field: "aql",
+      value: "safe_divide(",
+    });
+    expect(await audited("row_scoped_expression")).toBe(before + 1);
+    // Decided by Cerbos first, then refused, never answered.
+    const linked = await migrator.query<{ resource_id: string }>(
+      "select resource_id from audit_event where request_id=$1 and action='link_query'",
+      [requestId],
+    );
+    expect(linked.rows).toHaveLength(1);
+    const rows = await statuses(linked.rows[0]?.resource_id ?? "");
+    expect(rows[0]).toEqual({ status: "decided", decision: "allow" });
+    expect(rows.at(-1)?.status).toBe("row_scoped_expression");
+    // The same metric, governed, answers Denmark's rows under the rule.
+    const answer = await queries.queryDataset(
+      denmark,
+      { dataset, aql: PLAIN },
+      { requestId: randomUUID() },
+    );
+    expect(answer.result.records).toHaveLength(1);
+  }, 60_000);
+
+  it("scans what a reader adds to a page's or report's AQL", async () => {
+    const { queries } = services();
+    const aql = PLAIN;
+    const before = await audited("row_scoped_expression");
+    const ask = (input: Parameters<typeof queries.queryDataset>[1]["input"]) =>
+      outcome(
+        queries.queryDataset(
+          denmark,
+          { dataset, aql, input },
+          { requestId: randomUUID() },
+        ),
+      );
+    const empty = { filters: [], conditions: [], sorts: [], dateDrills: [] };
+    // Governed AQL alone answers.
+    expect(await ask(empty)).toHaveProperty("answer");
+    // A pattern Postgres raises on ("LIKE pattern must not end with escape
+    // character"), whatever row it reads.
+    expect(
+      await ask({
+        ...empty,
+        filters: [
+          {
+            field: `${order}.shipping_country_code`,
+            operator: "like",
+            values: ["%\\"],
+          },
+        ],
+      }),
+    ).toMatchObject({
+      status: 403,
+      code: "row_scoped_expression",
+      field: "input.filters[0].operator",
+    });
+    // A condition that computes.
+    expect(
+      await ask({
+        ...empty,
+        conditions: [{ expr: `1 / ${order}.order_number > 0` }],
+      }),
+    ).toMatchObject({
+      status: 403,
+      code: "row_scoped_expression",
+      field: "input.conditions[0].expr",
+    });
+    // A sort that casts.
+    expect(
+      await ask({
+        ...empty,
+        sorts: [
+          { field: `cast(${order}.channel, 'number')`, direction: "asc" },
+        ],
+      }),
+    ).toMatchObject({
+      status: 403,
+      code: "row_scoped_expression",
+      field: "input.sorts[0].field",
+    });
+    // Each refusal was decided and audited.
+    expect(await audited("row_scoped_expression")).toBe(before + 3);
+  }, 60_000);
+});

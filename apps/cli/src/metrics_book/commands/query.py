@@ -46,8 +46,9 @@ def command(
 ) -> None:
     """Run one governed AQL query through the API, with authorization and audit.
 
-    Supply exactly one of --aql or --file. Queries are data reads. JSON retains
-    the page and decimal strings; text previews escape and bound cells.
+    Before writing AQL, read `mb help aql`. Supply exactly one of --aql or --file.
+    Queries are data reads. JSON retains the page and decimal strings; text
+    previews escape and bound cells.
     Read warnings before using the numbers: filter_not_applied and
     breakdown_not_applied name the field and metric it does not affect.
     filter_applied_through_relationship names a filter that keeps whole key values

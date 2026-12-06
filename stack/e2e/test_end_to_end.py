@@ -808,7 +808,15 @@ def test_a_failed_startup_bootstrap_does_not_stop_jobs_or_the_next_publish() -> 
             }
             before = client.post("/api/v1/query", json=question)
             assert before.status_code == 400, before.text
-            assert before.json() == {
+            refused = before.json()
+            # anfra's own cause, redacted by the api: what went wrong stays,
+            # where the marts live does not.
+            engine = refused.pop("detail")
+            assert engine["code"] == "query_failed", engine
+            assert engine["message"].strip(), engine
+            assert "/srv/" not in engine["message"], engine
+            assert "/var/" not in engine["message"], engine
+            assert refused == {
                 "error": "engine_query_failed",
                 "message": (
                     "The data source failed to run the query; "

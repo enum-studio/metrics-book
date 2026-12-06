@@ -8,6 +8,8 @@ export interface Refusal {
   value: string | number | boolean | null;
   rule: string | null;
   suggestion: string | null;
+  /** The query engine's own message, redacted by the api. */
+  engine?: string;
 }
 
 /**
@@ -103,6 +105,11 @@ export function failed(
       rule: text(body, "rule") ?? null,
       suggestion: text(body, "suggestion") ?? null,
     };
+    const engine: unknown = Reflect.get(body, "detail");
+    if (typeof engine === "object" && engine !== null) {
+      const said = text(engine, "message");
+      if (said !== undefined) detail.engine = said;
+    }
     if (code === "access.impersonation_read_only")
       return new ApiError(
         status,

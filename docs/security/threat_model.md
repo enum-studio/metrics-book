@@ -2536,10 +2536,87 @@ Crossing: semantic queries, on behalf of a principal Cerbos allowed.
 - It rebuilds every request from the operation and body, so no caller
   cookie, `Origin` or token reaches anfra; it follows no redirect, sets a
   timeout and a row cap (1,000 rows unless asked for up to 50,000), and
-  rate limits per principal. anfra's own `/mcp` is never exposed. anfra's
-  error messages, which can quote data, stay out of the api's errors.
-  `ANFRA_HIDE_ERROR_CAUSES=1` is set too, but it leaves `query_failed` causes
-  in `message` (`docs/decisions/anfra.md`), so dropping `message` is the control.
+  rate limits per principal. anfra's own `/mcp` is never exposed. Since
+  2026-12-06 (the maintainer: "We should never hide errors otherwise the
+  agent will not know how to solve it") anfra returns its causes
+  (`ANFRA_HIDE_ERROR_CAUSES=0`) and the api passes its message, code and
+  diagnostics to the caller as `detail`, through one redaction function
+  (`apps/api/src/semantic/engine-errors.ts`): paths, addresses, hosts, ports,
+  database users, roles and names, connection strings, secret names and
+  values, row-rule values the api added (as written, as SQL literals and as
+  JSON), and on any error other than a compile or input refusal every stored
+  value: a double-quoted value up to the last double quote on its line, a
+  single-quoted literal, a number, DuckDB's line repeating the text it could
+  not read, and any free word that is not the engine's own (its error class,
+  SQLSTATE and what failed) or a field or function name in the caller's AQL.
+  A literal the caller sent is echoed only whole, only outside a list (a list
+  of guesses is an oracle), and never under row rules; a value counts as
+  sent only from the caller's own dataset, AQL and input, never from anfra's
+  body, which also holds the row rules. anfra's refusals are classified only
+  by its own shape (status 500, `internal_server_error`, and a message
+  anchored at `compile AQL for dataset ...: rpc aql.compile_to_sql error`),
+  so a data source error quoting a stored value that holds anfra's words is
+  never read as `unrelated_dimensions`. `AnfraError` keeps anfra's fields,
+  diagnostics and the withheld values private and its JSON names none.
+  Boundary (2026-12-06): under row rules caller AQL and query input may not
+  call a passthrough (`sql_*`, `agg_*`, `ai_*`), anywhere in a filter,
+  breakdown or measure: Postgres ran one on rows a rule on a joined model
+  excluded, and its error, or its result alone, answered for them. The query
+  service refuses it with `403 row_scoped_passthrough` after Cerbos and
+  before anfra, audited, for every route that reads data
+  (`query-engine-errors_security_test.ts`, DuckDB and Postgres, rules on the
+  queried and on a joined model).
+  Boundary (2026-12-06, security review): typed AQL raised errors the same
+  way. Under a rule on a joined model's non-key column, Postgres ran the
+  caller's `1 / case(when: lines.customer_type == 'QZVIP', then: 0, else: 1)
+  > 0` on the order lines scan before the join applying the rule, so
+  `division by zero`, or a bare failure, answered whether a line outside the
+  rule held the guess. Postgres also orders a scan's own conditions by cost,
+  so a rule on the queried model gives no order either. Under any row rule,
+  caller AQL and the code fields of query input may now hold only field and
+  metric references, literals, comparisons, the operator words on an
+  explicit list (`and`, `or`, `not`, `in`, `is`, `between`, and `like` and
+  `ilike` only with a string literal pattern holding no backslash, since
+  Postgres raised "LIKE pattern must not end with escape character" on the
+  lines scan before the rule's join), structured filter operators on an
+  explicit list (pattern operators only with values holding no backslash),
+  the pipe and the functions that cannot raise on a stored value
+  (`ROW_SAFE_FUNCTIONS` in `apps/api/src/semantic/row-scoped-aql.ts`: the
+  aggregates, which run after the rules limit their rows, the date grains,
+  the metric modifiers, `interval` up to 1000 years summed over the whole
+  request, `case` and `coalesce`). `matches`, regular expressions,
+  arithmetic, casts, comments and every other function or operator word are
+  refused with
+  `403 row_scoped_expression` after Cerbos and before anfra, audited
+  (`query-caller-sql_security_test.ts`, DuckDB and Postgres). Hiding the
+  error would not do: success or failure alone answers. Under a row rule no
+  AQL that computes runs, whoever wrote it: a page's or report's AQL in git
+  reaches the query service as a caller's does and is scanned the same way,
+  with the reader's input; a computation belongs in a governed metric or a
+  dbt model (`query-row-scoped-sources_security_test.ts`). An exemption for
+  page AQL was tried and removed on 6 December 2026: the row-plan proof
+  refused the same computation anyway, so it added a boundary and gained
+  nothing.
+  Residual: a definition in git that computes (a division, a cast) may still
+  fail on a row outside the caller's rules, and the caller can shape when it
+  is evaluated: `case(when: <guess>, then: <governed raising field>, ...)`
+  evaluates it only on rows matching the guess, so its failure answers one
+  yes or no about rows outside the rules for each such definition. Keep
+  definitions that can raise out of row-ruled datasets, or make them safe
+  (`safe_divide`, `try_cast`).
+  The open demo sees the same redacted detail. REST, MCP, `mb` (in
+  `details.engine`) and the SPA show only that detail; `audit_event` and the
+  api's log record the error code, never anfra's message.
+  `engine-errors_security_test.ts` proves each rule on anfra's own error
+  texts and `query-engine-errors_security_test.ts` on the shared test anfra;
+  `compose_security_test.py` pins the setting and that proof. Residual: a
+  stored value made only of the engine's own words or of the caller's field
+  and function names, or a kind of infrastructure the rules do not name,
+  would pass until a rule is added. The engine's words include type and
+  parser words such as `money`, `inet`, `oid`, `struct`, `expected` and
+  `xml`, and a number after `sqlstate` is kept, so a stored value made only
+  of such words or digits would pass too; a project's own definition in git may
+  still call a passthrough under row rules, reviewed.
 
 - Each query streams once into Postgres and answers a page, default 100 rows,
   at most 1,000. Subsequent pages and the streamed CSV read that stored run,
@@ -2574,10 +2651,7 @@ Crossing: semantic queries, on behalf of a principal Cerbos allowed.
   three. A SHA256 body memory suppresses retries for ten minutes after a
   second retriable failure, capped at 1024 entries with oldest eviction.
   Only the token bucket bounds a caller who varies the body; the memory bounds
-  repeats of one refused body. A query whose breakdowns provably join no
-  metric (`provablyUnrelated`, read from shown definitions and the catalog)
-  never reaches anfra: after the Cerbos decision and its audit row it is
-  answered 400 `unrelated_dimensions` and recorded as an engine refusal.
+  repeats of one refused body.
   Queries stream once into the store with a 256 MiB result cap. REST pages
   contain at most 1,000 rows and 2 MiB of cells; MCP pages are at most 2 MiB
   serialized. Other JSON answers retain their transport caps. Stream lines
@@ -3178,6 +3252,78 @@ Spec: `docs/specs/2026-11-28-column-policy-tags-and-masking.md`, decisions
   refusals must stay, because `private__table_to_json` is callable. The
   catalog sync gives a definition it cannot read every tag. This holds while anfra's
   compiler applies no column rules from `dataperm` attributes.
+- **A passthrough reads only its arguments, for every caller (security
+  review, 2026-12-06).** The two walls above stood only while a tag was
+  masked or a row rule applied. For anyone else a passthrough ran any SQL
+  the warehouse reader could: `sql_text('query_to_xml', 'select ... from
+  marts.<another dataset''s mart>', ...)` answered on pinned anfra 0.24.0
+  over Postgres, past Cerbos's per-dataset decision, and a `strpos` filter
+  over it gave a yes/no form. Now the query service reads each `sql_*` and
+  `agg_*` call's first argument and accepts it only as a plain quoted name on
+  `BOUND_PLAN_FUNCTIONS` (functions that read nothing but their arguments,
+  shared by DuckDB and Postgres); a name it cannot read plainly and every
+  `ai_*` call are refused too, and so is a passthrough that takes its
+  receiver from a pipe (`'read_csv' | sql_text('date')` and
+  `('read_csv' | (sql_text('date')))` compile to `read_csv('date')`), with
+  any spaces or opening parentheses between, whatever it names. A caller's
+  passthrough is checked against `BOUND_PLAN_FUNCTIONS` alone, never the
+  natives a dataset's definitions name. The first wall reads AQL text, so
+  it is not the boundary on its own. The refusal is `403
+  passthrough_not_allowed` with the field and the function, after Cerbos and
+  before anfra, audited, for every route through `queryDataset`. As a second
+  wall, every compiled plan of every project, tags or none, is parsed and
+  refused unless it is exactly one SELECT (no COPY, SET or second
+  statement, and no INTO, locking clause, INSERT, UPDATE, DELETE or MERGE
+  anywhere in it, a CTE or subquery included), and when it calls a function
+  off that list, beyond the native functions the dataset's own definitions
+  in git name through a passthrough, or in a schema other than
+  `pg_catalog`, a function
+  in FROM other than the table functions bindPlan reads (`unnest`,
+  `generate_series`, `range`, `generate_subscripts`, `json_each` and its
+  kin, whose arguments are checked), an XML or JSON table construct, a session value such as
+  `current_user`, or a cast to a `reg*` or `xml` type. A plan over 256 KiB,
+  what `query_execution` records, is refused by its size as
+  `query_sql_too_large` before it is read. The wall runs on the plan
+  compiled before anfra runs it whenever a row or masking proof applies,
+  the AQL or input names a passthrough, a dataset metric names a native on
+  `READS_BEYOND_ARGUMENTS` through a passthrough, or the dataset's
+  definitions could not be read from anfra (security review M2,
+  2026-12-06). Otherwise it runs on the plan anfra
+  streams, which arrives after the warehouse ran the query and before any
+  row is passed on; such AQL names no passthrough, so its plan calls only
+  what typed AQL compiles to (`row-scoped-aql_security_test.ts`,
+  `masked-plan-functions_security_test.ts`, which also compiles every
+  template metric and AQL built-in on DuckDB and requires each plan to pass,
+  and `query-caller-sql_security_test.ts`, DuckDB and Postgres). The
+  natives a definition names are a bounded allowance (security recheck,
+  2026-12-06): a native on `READS_BEYOND_ARGUMENTS` in
+  `apps/api/src/semantic/masked-plan.ts` (readers such as `read_*`,
+  `parquet_*`, `glob`, `sniff_csv`; SQL text such as `query`,
+  `query_table`, `*_to_xml*`, `ts_stat`, `dblink*`, `crosstab*`; settings
+  and the session such as `getvariable`, `current_setting`, `set_config`;
+  the catalog such as `pg_*`, `duckdb_*`, `pragma_*`, `has_*_privilege`,
+  `to_reg*`; sequences; large objects `lo_*`; and the `xml*` functions,
+  read from both warehouses' function catalogs) is refused in the plan even
+  when a definition names it, with a suggestion to read it in a dbt model
+  (`query-governed-natives_security_test.ts`). The definitions behind the
+  allowance are read again after each passed catalog sync, so a redeploy
+  does not keep an old one. Residual: between an anfra redeploy and the
+  next passed catalog sync, the cached definitions are the old ones, so a
+  native a new metric names is checked only on the plan anfra streams.
+  Residual (security review M1, 2026-12-06): anfra's `show` carries no model
+  field definitions, so a model field's raw `@sql` that calls a native on
+  the deny list, such as `current_setting` or `setval`, is not seen before
+  anfra runs the plan. The wall refuses the answer, but only after the
+  warehouse ran it once. Such a definition reaches production only through
+  a reviewed pull request (rule 6); a build-time check of model SQL against
+  the deny list is the planned fix. Residual: a native off both lists that a
+  definition names is accepted in that dataset's plans for every caller,
+  and only review of the definition decides whether it reads more than its
+  arguments; the deny list is a floor, not a proof, and a function a new
+  warehouse version or extension adds is not on it until someone adds it.
+  Residual: `warehouse_reader` can read every served mart of every dataset,
+  because one reader serves them all; the database cannot narrow it to one
+  dataset without a reader per dataset, so the api check is the boundary.
 - **Semantic tags before the plan runs.** On every compiled plan the api
   decides each tag of the dimensions, measures and dataset metrics of the
   models the plan reads, or of every field when a relation is one the catalog
@@ -4510,7 +4656,7 @@ adapters use the checkpointed path described below.
 
 | Crash boundary | What remains readable |
 | --- | --- |
-| Planned Snowflake schema swap | Staging uses `MARTS__STAGED__<32 HEX>` from the validated publication job UUID. The worker checks the publication lock immediately before the switch and before each drop. A lost writer can still complete one in-flight flip or drop. No conditional swap was found in Snowflake's public [ALTER SCHEMA documentation](https://docs.snowflake.com/en/sql-reference/sql/alter-schema). Its run can remain served until the next publish. A lost writer cannot record a passed step after detected lock loss. After a crash, lost lock or failed cleanup, staged views stay readable by the reader role until the next publish or rollback holds the lock and cleans stale owned stages. Before SWAP these can be unpublished views; after SWAP they can be replaced views. Cleanup excludes foreign schemas and the current holder's own stage. A stage that lands after the cleanup scan needs a later lock holder. Read sessions never clean staging. anfra queries only relations named by the reviewed AML, which names `MARTS`. SWAP atomicity, grants and SWAP grant transfer remain unproven until the real-account run. `schema_owner` is unproven: the stand-in substitutes `BUILDER` for fakesnow's `SYSADMIN`. Marker reads use SELECT and do not depend on `VIEW_DEFINITION`. |
+| Planned Snowflake schema swap | Staging uses `MARTS__STAGED__<32 HEX>` from the validated publication job UUID. The worker checks the publication lock immediately before the switch and before each drop. A lost writer can still complete one in-flight flip or drop. No conditional swap was found in Snowflake's public [ALTER SCHEMA documentation](https://docs.snowflake.com/en/sql-reference/sql/alter-schema). Its run can remain served until the next publish. A lost writer cannot record a passed step after detected lock loss. After a crash, lost lock or failed cleanup, staged views stay readable by the reader role until the next publish or rollback holds the lock and cleans stale owned stages. Before SWAP these can be unpublished views; after SWAP they can be replaced views. Cleanup excludes foreign schemas and the current holder's own stage. A stage that lands after the cleanup scan needs a later lock holder. Read sessions never clean staging. anfra's compiled SQL names only relations of the reviewed AML, which names `MARTS`; a passthrough could once run SQL text naming any relation the reader can read, and since 2026-12-06 the api accepts a passthrough only to a function that reads nothing but its arguments and refuses a compiled plan calling any other (`passthrough_not_allowed`). SWAP atomicity, grants and SWAP grant transfer remain unproven until the real-account run. `schema_owner` is unproven: the stand-in substitutes `BUILDER` for fakesnow's `SYSADMIN`. Marker reads use SELECT and do not depend on `VIEW_DEFINITION`. |
 
 Passed non-bench `publish` and `rollback` steps in Postgres `run_step` are the
 only publication history for this planned adapter.

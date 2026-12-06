@@ -3,7 +3,15 @@ import { resolve } from "node:path";
 import { Ajv2020, type AnySchema } from "ajv/dist/2020.js";
 import { z } from "zod";
 import { describe, expect, it } from "vitest";
-import { createApp, MAX_BODY_BYTES, MAX_URL_LENGTH } from "../app.js";
+import { Hono } from "hono";
+import { answer } from "../admin/routes.js";
+import {
+  createApp,
+  MAX_BODY_BYTES,
+  MAX_URL_LENGTH,
+  type AppEnv,
+} from "../app.js";
+import { ServiceError } from "../services/service-error.js";
 import { createAuthenticate, resourcesFor } from "../auth/authenticate.js";
 import { opsReadRoutes } from "../ops/read-routes.js";
 import { BASE, build, signIn } from "../../test/service-account.js";
@@ -207,6 +215,74 @@ describe("generated OpenAPI document", () => {
         }
       }
     }
+  });
+
+  it("documents the query engine's detail on a refusal and validates one", async () => {
+    const document = await generateOpenApiDocument();
+    const schemas = z
+      .record(z.string(), z.record(z.string(), z.unknown()))
+      .parse(document.components.schemas);
+    expect(schemas.Refusal?.properties).toMatchObject({
+      detail: { $ref: "#/components/schemas/EngineDetail" },
+    });
+    expect(schemas.Refusal?.required).not.toContain("detail");
+    expect(schemas.EngineDetail).toMatchObject({
+      required: ["code", "message"],
+      properties: {
+        code: expect.anything() as unknown,
+        message: { type: "string" },
+        diagnostics: { type: "array" },
+        violations: { type: "array" },
+      },
+    });
+    const app = new Hono<AppEnv>().post("/refused", (c) =>
+      answer(c, () =>
+        Promise.reject(
+          new ServiceError(
+            400,
+            "invalid_query",
+            "The query engine refused the query (query_invalid). Its message is in detail.",
+            undefined,
+            {
+              field: "aql",
+              detail: {
+                code: "query_invalid",
+                message:
+                  'compile AQL for dataset "ecommerce_sales": Expected `Date`, found `Text`.',
+                diagnostics: [
+                  {
+                    message: "Expected `Date`, found `Text`.",
+                    severity: "error",
+                    line: 1,
+                    column: 97,
+                  },
+                ],
+              },
+            },
+          ),
+        ),
+      ),
+    );
+    const response = await app.request("/refused", { method: "POST" });
+    expect(response.status).toBe(400);
+    const body: unknown = await response.json();
+    expect(body).toMatchObject({
+      error: "invalid_query",
+      detail: { code: "query_invalid", diagnostics: [{ column: 97 }] },
+    });
+    const ajv = new Ajv2020({ strict: false });
+    ajv.addSchema({
+      $id: "https://openapi.invalid/document.json",
+      components: document.components,
+    });
+    const valid = ajv.validate(
+      {
+        $ref: "https://openapi.invalid/document.json#/components/schemas/Refusal",
+      },
+      body,
+    );
+    expect(ajv.errors ?? []).toEqual([]);
+    expect(valid).toBe(true);
   });
 
   it("does not expose a SQL property in any component or inline schema", async () => {

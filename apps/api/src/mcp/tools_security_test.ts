@@ -33,6 +33,7 @@ import {
   type AnfraFixture,
 } from "../../test/anfra-fixture.js";
 import { seedCatalog, type Fixture } from "../../test/catalog-fixture.js";
+import { seedTemplateCatalog } from "../../test/template-catalog.js";
 import { cerbosUrl, roleUrl } from "../../test/database.js";
 import {
   auth,
@@ -2354,6 +2355,19 @@ it("directs an oversized stored row to the earlier csv_url", async () => {
 it("delivers an unapplied filter warning through MCP", async () => {
   const field = "fct_orders_base__returns.return_reason";
   const metric = "total_gross_profit_excl_vat";
+  // Warning decisions walk the catalog's relationships: the template's own.
+  const catalogIds = await seedTemplateCatalog(migrator);
+  try {
+    await expectUnappliedFilterWarning(field, metric);
+  } finally {
+    await migrator.query(
+      "delete from catalog_node where id = any($1::text[])",
+      [catalogIds],
+    );
+  }
+}, 240_000);
+
+async function expectUnappliedFilterWarning(field: string, metric: string) {
   for (let attempt = 0; attempt < 8; attempt++) {
     const result = await call("admin", "query", {
       dataset: "ecommerce_profit",
@@ -2382,7 +2396,7 @@ it("delivers an unapplied filter warning through MCP", async () => {
     return;
   }
   throw new Error("MCP warning decisions did not settle within eight calls");
-}, 240_000);
+}
 
 it("keeps month formatting on later MCP pages while preserving raw date cells", async () => {
   const readPage = async (name: string, args: Record<string, unknown>) => {

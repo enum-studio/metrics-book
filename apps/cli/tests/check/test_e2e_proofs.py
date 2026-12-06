@@ -299,3 +299,23 @@ def test_anfra_comparison_requires_a_pin_change() -> None:
         proof_invocation(END_TO_END_CHECK, decisions).environment["MB_E2E_UPGRADES"]
         == ""
     )
+
+
+def test_each_e2e_group_learns_every_group_of_the_final_plan() -> None:
+    # A full warning sweep refuses a run without every part (recheck L3), so
+    # each group hears which groups the run holds, after --only.
+    groups = [
+        Invocation(
+            "e2e a", "stack", ("pytest",), environment={"MB_E2E_CHECK_GROUP": "a"}
+        ),
+        Invocation(
+            "e2e c", "stack", ("pytest",), environment={"MB_E2E_CHECK_GROUP": "c"}
+        ),
+        Invocation("ruff", "lint", ("ruff",)),
+    ]
+    told = e2e_proofs.with_run_groups(groups)
+    assert [dict(each.environment) for each in told] == [
+        {"MB_E2E_CHECK_GROUP": "a", "MB_E2E_RUN_GROUPS": "a,c"},
+        {"MB_E2E_CHECK_GROUP": "c", "MB_E2E_RUN_GROUPS": "a,c"},
+        {},
+    ]

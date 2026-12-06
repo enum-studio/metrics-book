@@ -102,7 +102,7 @@ def test_postgres_and_cerbos_start_with_the_compose_arguments(
         assert json.loads(command) == compose["services"][service]["command"]
 
     anfra = (repo_root / "stack/project/anfra.Dockerfile").read_text()
-    assert "ENV ANFRA_HIDE_ERROR_CAUSES=1" in anfra
+    assert "ENV ANFRA_HIDE_ERROR_CAUSES=0" in anfra
     for relative in (
         "stack/project/anfra.Dockerfile",
         "apps/cli/src/metrics_book/dev/shipped/project/anfra.Dockerfile",

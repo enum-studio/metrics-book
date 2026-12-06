@@ -29,6 +29,22 @@ import {
 } from "../http/anonymous-limits.js";
 import type { QueryTransforms } from "../semantic/query-input.js";
 import {
+  governedPassthroughNatives,
+  passthroughCall,
+  passthroughOffList,
+  type OffListCall,
+  type PassthroughCall,
+} from "../semantic/passthrough.js";
+import {
+  PLAN_MAX_BYTES,
+  planFunctionOffList,
+  readsBeyondArguments,
+} from "../semantic/masked-plan.js";
+import {
+  rowScopedExpression,
+  type RowScopedExpression,
+} from "../semantic/row-scoped-aql.js";
+import {
   exportDatasets,
   exportScopedInput,
   outsideExport,
@@ -60,6 +76,7 @@ import {
   type AuditLog,
   AuditUnavailable,
 } from "../audit/audit-log.js";
+import type { EngineDetail } from "../semantic/engine-errors.js";
 import {
   AnfraError,
   AnswerTooLarge,
@@ -910,8 +927,35 @@ export function metricLeaves(
     ),
   ]);
   const models = new Set(definition.models?.map((model) => model.name));
-  const leaves: ReachLeaf[] = [];
+  // Leaves are kept once per model and context, and a definition is walked
+  // once per context: a metric built from the same ratio twice, many levels
+  // deep, would otherwise walk it twice at every level (2^depth).
+  const leaves = new Map<string, ReachLeaf>();
+  const walked = new Map<string, Map<string, ReachLeaf>>();
+  const keys = new WeakMap<ReachContext, string>();
+  const relationshipKeys = new WeakMap<RelationshipAnswer, string>();
+  const contextKey = (context: ReachContext) => {
+    let key = keys.get(context);
+    if (key === undefined) {
+      key = JSON.stringify([
+        [...context.excluded].sort(),
+        context.relationships.map((relationship) => {
+          let each = relationshipKeys.get(relationship);
+          if (each === undefined) {
+            const { from, to, active, direction } = relationship;
+            each = `${from.model}.${from.field}|${to.model}.${to.field}|${String(active)}|${direction}`;
+            relationshipKeys.set(relationship, each);
+          }
+          return each;
+        }),
+      ]);
+      keys.set(context, key);
+    }
+    return key;
+  };
   const visiting = new Set<string>();
+  /** Leaves found so far, which a walk under way records for its word. */
+  let recording: Map<string, ReachLeaf> | undefined;
   let unknown = false as boolean;
   const tokensOf = (text: string) =>
     scanWarningText(text).source.match(
@@ -996,17 +1040,36 @@ export function metricLeaves(
     const text = definitions.get(word);
     if (text === undefined) {
       const model = word.slice(0, word.indexOf("."));
-      if (word.includes(".") && models.has(model))
-        leaves.push({ model, ...context });
+      if (word.includes(".") && models.has(model)) {
+        const key = `${model}\0${contextKey(context)}`;
+        const leaf = leaves.get(key) ?? { model, ...context };
+        leaves.set(key, leaf);
+        recording?.set(key, leaf);
+      }
       return;
     }
     if (visiting.has(word)) {
       unknown = true;
       return;
     }
+    const key = `${word}\0${contextKey(context)}`;
+    const known = walked.get(key);
+    if (known) {
+      for (const [at, leaf] of known) {
+        leaves.set(at, leaf);
+        recording?.set(at, leaf);
+      }
+      return;
+    }
     visiting.add(word);
+    const outer = recording;
+    const found = new Map<string, ReachLeaf>();
+    recording = found;
     const tokens = tokensOf(text);
     segment(tokens, 0, tokens.length, context);
+    recording = outer;
+    if (outer) for (const [at, leaf] of found) outer.set(at, leaf);
+    walked.set(key, found);
     visiting.delete(word);
   };
   /** The call at `at` walked under `context`; returns the index after it. */
@@ -1065,7 +1128,7 @@ export function metricLeaves(
     }
   };
   reference(metric, { excluded: new Set(), relationships });
-  return unknown ? undefined : leaves;
+  return unknown ? undefined : [...leaves.values()];
 }
 
 /**
@@ -1107,158 +1170,6 @@ export function filterReaches(
   );
 }
 
-/** Aggregates that, in a `where` condition, nest one aggregation in another. */
-const AGGREGATES = new Set([
-  "sum",
-  "count",
-  "count_distinct",
-  "avg",
-  "min",
-  "max",
-  "median",
-  "unique",
-]);
-
-/**
- * The models whose rows `metric` aggregates twice, from the definitions
- * anfra showed: a `select`, or a `where` that compares with an aggregate, as
- * `where(day == max(day))`. Undefined when such a definition names fields of
- * more than one model, or none, or changes its filter context.
- */
-export function nestedModels(definition: ShowDataset, metric: string) {
-  const definitions = new Map([
-    ...(definition.metrics ?? []).map(
-      (field) => [field.name, field.definition] as const,
-    ),
-    ...(definition.models ?? []).flatMap((model) =>
-      model.fields
-        .filter((field) => field.role === "measure")
-        .map(
-          (field) => [`${model.name}.${field.name}`, field.definition] as const,
-        ),
-    ),
-  ]);
-  const models = new Set(definition.models?.map((model) => model.name));
-  const nested = new Set<string>();
-  const named = new Set([metric]);
-  for (const name of named) {
-    const tokens =
-      scanWarningText(definitions.get(name) ?? "").source.match(
-        /[a-zA-Z_]\w*(?:\.[a-zA-Z_]\w*)?|[()]/g,
-      ) ?? [];
-    let twice = false;
-    for (const [at, token] of tokens.entries()) {
-      if (definitions.has(token)) named.add(token);
-      if (tokens[at + 1] !== "(") continue;
-      if (token === "select") twice = true;
-      if (token !== "where") continue;
-      let depth = 0;
-      for (let inside = at + 1; inside < tokens.length; inside++) {
-        if (tokens[inside] === "(") depth++;
-        else if (tokens[inside] === ")" && --depth === 0) break;
-        else if (
-          AGGREGATES.has(tokens[inside] ?? "") &&
-          tokens[inside + 1] === "("
-        )
-          twice = true;
-      }
-    }
-    if (!twice) continue;
-    // A context function can change what the inner aggregate is grouped by.
-    if (
-      tokens.some(
-        (token) =>
-          EXCLUDES.has(token) ||
-          UNMODELLED_CONTEXT.has(token) ||
-          token === "with_relationships",
-      )
-    )
-      return undefined;
-    const owners = new Set(
-      tokens
-        .map((token) => token.slice(0, token.indexOf(".")))
-        .filter((model) => models.has(model)),
-    );
-    const [owner, ...others] = owners;
-    if (owner === undefined || others.length) return undefined;
-    nested.add(owner);
-  }
-  return nested;
-}
-
-/**
- * Whether anfra 0.24.0 is certain to refuse the query with "Relationship not
- * found", from the definitions anfra showed and the relationships the catalog
- * holds. Measured on the pinned anfra (query-unrelated-dimensions.test.ts),
- * it refuses when
- * - a metric aggregates a model twice (nestedModels) and a breakdown's model
- *   is one that model cannot join to, or
- * - no one model joins to every breakdown's model, as returns and order costs.
- * A metric that aggregates once is answered by any breakdown: its rows then
- * repeat the total. Joins are walked as reachableModels walks them. False
- * when a breakdown is no model dimension, a definition cannot be read, or a
- * join the catalog leaves out touches a model a walk reaches: anfra decides.
- */
-export function provablyUnrelated(
-  definition: ShowDataset,
-  relationships: RelationshipAnswer[],
-  dimensions: ReadonlyMap<string, boolean | null>,
-  metrics: readonly string[],
-  breakdowns: readonly string[],
-  uncatalogued: readonly (readonly string[])[] = [],
-) {
-  const models = new Set<string>();
-  for (const field of breakdowns) {
-    const model = field.slice(0, field.indexOf("."));
-    const shown = definition.models?.find((each) => each.name === model);
-    const role = shown?.fields.find(
-      (each) => each.name === field.slice(model.length + 1),
-    )?.role;
-    // A dataset-defined dimension reads models this walk does not see.
-    if (!shown || role !== "dimension" || dimensions.get(field)) return false;
-    models.add(model);
-  }
-  if (!models.size || !metrics.length) return false;
-  let undecided = false;
-  const reach = (active: RelationshipAnswer[], model: string) => {
-    const reached = reachableModels(active, model);
-    undecided ||= uncatalogued.some((pair) =>
-      pair.some((each) => reached.has(each)),
-    );
-    return reached;
-  };
-  let refused = false,
-    overridden = false;
-  // Each distinct metric once: a caller repeating a measure must not repeat
-  // the walk, so the work is bounded by the dataset's definitions.
-  for (const metric of new Set(metrics)) {
-    const leaves = metricLeaves(definition, metric, relationships);
-    const nested = nestedModels(definition, metric);
-    if (!leaves?.length || !nested) return false;
-    overridden ||= leaves.some(
-      (leaf) => leaf.relationships.length !== relationships.length,
-    );
-    for (const model of nested) {
-      const own = leaves.filter((leaf) => leaf.model === model);
-      if (!own.length) return false;
-      for (const breakdown of models)
-        refused ||= own.every(
-          (leaf) => !reach(leaf.relationships, breakdown).has(model),
-        );
-    }
-  }
-  // Breakdowns join among themselves unless a metric activates a relationship.
-  if (models.size > 1 && !overridden) {
-    const [first, ...rest] = [...models].map((model) =>
-      reach(relationships, model),
-    );
-    refused ||= ![...(first ?? [])].some((root) =>
-      rest.every((reached) => reached.has(root)),
-    );
-  }
-  return refused && !undecided;
-}
-
 export function createQueryService(deps: QueryDeps): QueryService {
   const {
     catalog,
@@ -1280,8 +1191,12 @@ export function createQueryService(deps: QueryDeps): QueryService {
   // under; each also names the mask set of the reader that filled it.
   const queryAnswers = deps.queryAnswers ?? queryAnswerCache();
   const now = deps.now ?? Date.now;
-  // Definitions change on redeploy, so successful reads live with this service.
-  const governedNames = new Map<string, ReadonlySet<string>>();
+  // Definitions change on redeploy: a successful read lives until a later
+  // passed catalog sync (governedMetricNames).
+  const governedNames = new Map<
+    string,
+    { names: ReadonlySet<string>; sync: string | null }
+  >();
   const definitions = new Map<string, ShowDataset>();
   // The catalog job writes these after each publish. An api that starts first
   // sees none, and a catalog an older runner wrote names no uncatalogued joins,
@@ -1370,8 +1285,20 @@ export function createQueryService(deps: QueryDeps): QueryService {
     dataset: string,
     signal: AbortSignal,
   ): Promise<ReadonlySet<string>> {
+    // A read holds for the passed catalog sync it was taken under, as
+    // relationships do: a publish or redeploy writes a new sync, and the next
+    // query reads the definitions, and the natives they allow, again. When
+    // the sync cannot be read, nothing cached is trusted.
+    let sync: string | null | undefined;
+    try {
+      const { rows } = await pool.query<{ id: string }>(LATEST_SYNC);
+      sync = rows[0]?.id ?? null;
+    } catch {
+      sync = undefined;
+    }
     const cached = governedNames.get(dataset);
-    if (cached !== undefined) return cached;
+    if (cached !== undefined && sync !== undefined && cached.sync === sync)
+      return cached.names;
     try {
       const { object } = await engine.show({ dataset, signal });
       if (object.kind !== "dataset")
@@ -1379,83 +1306,21 @@ export function createQueryService(deps: QueryDeps): QueryService {
       const names = new Set(
         (object.metrics ?? []).map((metric) => metric.name),
       );
-      governedNames.set(dataset, names);
+      if (sync === undefined) governedNames.delete(dataset);
+      else governedNames.set(dataset, { names, sync });
       definitions.set(dataset, object);
       return names;
     } catch {
+      // A stale read allows nothing: the plan wall then refuses what only
+      // the dataset's definitions allowed.
+      governedNames.delete(dataset);
+      definitions.delete(dataset);
       // Statistics do not decide the answer, and the next query can retry.
       logger.warn("Could not read governed metric names for query statistics", {
         dataset,
       });
       return new Set<string>();
     }
-  }
-
-  /**
-   * Whether anfra is certain to refuse the query for breakdowns no
-   * relationship joins to a requested metric, decided before it compiles.
-   * anfra 0.24.0 answers that refusal as an unclassified 500, which the api
-   * retries and, with error causes hidden, cannot tell from an engine failure.
-   * False whenever the plan, the definitions or the catalog leave it open.
-   */
-  async function unrelatedQuery(
-    dataset: string,
-    aql: string,
-    input: QueryTransforms | undefined,
-  ) {
-    const definition = definitions.get(dataset);
-    const plan = warningPlan(aql, input);
-    if (
-      !definition ||
-      plan.unfinished ||
-      plan.uncertain ||
-      plan.explores !== 1 ||
-      !plan.breakdowns.size ||
-      UNCHECKED_QUERY.test(plan.source)
-    )
-      return false;
-    const known = new Set([
-      ...(definition.metrics ?? []).map(({ name }) => name),
-      ...(definition.models ?? []).flatMap((model) =>
-        model.fields
-          .filter((field) => field.role === "measure")
-          .map((field) => `${model.name}.${field.name}`),
-      ),
-    ]);
-    const metrics = plan.measures.map(
-      (measure) =>
-        /^(?:[a-zA-Z_]\w*\s*:\s*)?([a-zA-Z_]\w*(?:\.[a-zA-Z_]\w*)?)$/.exec(
-          measure,
-        )?.[1],
-    );
-    if (
-      !metrics.length ||
-      !metrics.every((metric) => metric !== undefined && known.has(metric))
-    )
-      return false;
-    const relationships = datasetRelationships(dataset);
-    if (!relationships.finished) {
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      try {
-        await Promise.race([
-          relationships.done,
-          new Promise<void>((resolve) => {
-            timer = setTimeout(resolve, WARNING_BUDGET_MS);
-          }),
-        ]);
-      } finally {
-        clearTimeout(timer);
-      }
-    }
-    if (!relationships.finished || !relationships.value) return false;
-    return provablyUnrelated(
-      definition,
-      relationships.value,
-      relationships.fields ?? new Map(),
-      metrics.filter((metric) => metric !== undefined),
-      [...plan.breakdowns],
-      relationships.uncatalogued,
-    );
   }
 
   async function unappliedFields(
@@ -2397,18 +2262,51 @@ export function createQueryService(deps: QueryDeps): QueryService {
             inForce === undefined
               ? Promise.resolve()
               : confirmRunsInForce(pool, inForce);
+          // The native functions the dataset's own definitions name through a
+          // passthrough, read with them below; none until they are read.
+          let governedNatives: ReadonlySet<string> = new Set();
+          // Every plan of every project: no function that reads more than its
+          // arguments, beyond what the dataset's definitions name (second
+          // wall).
+          const verifyFunctions = async (sql: string) => {
+            // A plan too large to record is refused by its size, as the
+            // evidence store refuses it, not as a plan the wall could not read.
+            if (Buffer.byteLength(sql) > PLAN_MAX_BYTES)
+              throw new QueryEvidenceUnavailable("query_evidence_too_large");
+            const off = await planFunctionOffList(sql, governedNatives);
+            if (off !== undefined) throw planFunctionRefused(off);
+          };
           // A catalog with tags proves every plan: the tags its columns carry
-          // are decided as it names them, and a masked one must hold.
-          const verifyAll =
-            verifyPlan || masking
+          // are decided as it names them, and a masked one must hold. The
+          // row and masking proofs refuse first, with their own codes. AQL
+          // that names a passthrough is proved before anfra runs it too: the
+          // stream's plan arrives only once the warehouse has run it.
+          let verifyAll =
+            verifyPlan || masking || passthroughCall(aql, input)
               ? async (sql: string) => {
                   await verifyPlan?.(sql);
                   await masking?.verify(sql);
+                  await verifyFunctions(sql);
                 }
               : undefined;
           const requestedHash = queryHash(aql, input);
           // The caller's own AQL and input, before row rules join its filters.
           const callerInput = input;
+          // Row-rule values reach anfra but not the caller: an engine error
+          // that quotes one names it [withheld] (semantic/engine-errors.ts).
+          const withheld = rules.flatMap(({ values }) => values.map(String));
+          // What the caller sent itself, without the row rules joined below:
+          // the only values a data source error may quote back.
+          const callerSent = JSON.stringify({
+            dataset,
+            aql,
+            input: callerInput,
+          });
+          const withhold = (error: unknown): never => {
+            throw error instanceof AnfraError
+              ? error.withholding(withheld, callerSent)
+              : error;
+          };
           if (verifyPlan) {
             input ??= {
               filters: [],
@@ -2481,14 +2379,43 @@ export function createQueryService(deps: QueryDeps): QueryService {
               // Caller AQL calling a SQL passthrough function while a tag is
               // masked is refused before anfra sees a compile request.
               await masking?.passthrough(aql, callerInput);
+              // Under row rules too: native SQL may run on rows the rules
+              // exclude, before they are excluded (threat model, B3).
+              const native = rules.length
+                ? passthroughCall(aql, callerInput)
+                : undefined;
+              if (native) throw rowScopedPassthrough(native);
+              // Under row rules, nothing that can raise on a stored value:
+              // its error, or a bare failure, would answer for a row outside
+              // the rules (security review, 6 December 2026).
+              const raising = rules.length
+                ? rowScopedExpression(aql, callerInput)
+                : undefined;
+              if (raising) throw rowScopedRaising(raising);
+              // For every caller: a passthrough only to a native function
+              // that reads nothing but its arguments.
+              // Against BOUND_PLAN_FUNCTIONS alone: the natives the dataset's
+              // definitions name are theirs, never a caller's.
+              const offList = passthroughOffList(aql, callerInput);
+              if (offList) throw passthroughNotAllowed(offList);
               // Resolve definitions before the result writer opens a transaction.
               const governed = await governedMetricNames(dataset, deadline);
               deadline.throwIfAborted();
-              // Decided and audited above; refused here, inside the engine
-              // call, so it is recorded as anfra's own refusal would be.
-              if (await unrelatedQuery(dataset, aql, input))
-                throw unrelatedDimensions();
-              deadline.throwIfAborted();
+              governedNatives = datasetPassthroughNatives(
+                definitions.get(dataset),
+              );
+              // A definition naming a native that reads beyond its arguments
+              // is refused before anfra runs it, not after: proved like a
+              // caller's passthrough. So is every plan of a dataset whose
+              // definitions could not be read: they allow nothing, and what
+              // they name is then refused before it runs (final security
+              // recheck, and review M2, 6 December 2026).
+              if (
+                verifyAll === undefined &&
+                (definitions.get(dataset) === undefined ||
+                  [...governedNatives].some(readsBeyondArguments))
+              )
+                verifyAll = verifyFunctions;
               const columns: StoredColumn[] = [];
               const openWriter = async () =>
                 (writer ??= await results.create(principal, {
@@ -2505,7 +2432,9 @@ export function createQueryService(deps: QueryDeps): QueryService {
                 QueryResult["result"]["records"][number] | undefined;
               const differs: boolean[] = [];
               const plan = warningPlan(aql, input);
-              let executionVerified = !verifyAll;
+              // Settled above: what proves the plan before anfra runs it.
+              const proveFirst = verifyAll;
+              let executionVerified = !proveFirst;
               const rowLimit = limit ?? ROW_CAP.default;
               const maxBytes =
                 principal.kind === "anonymous"
@@ -2559,12 +2488,14 @@ export function createQueryService(deps: QueryDeps): QueryService {
                 const sql =
                   kept ??
                   (
-                    await engine.compile({
-                      dataset,
-                      aql,
-                      input,
-                      signal: deadline,
-                    })
+                    await engine
+                      .compile({
+                        dataset,
+                        aql,
+                        input,
+                        signal: deadline,
+                      })
+                      .catch(withhold)
                   ).sql;
                 proved = { sql, key, kept: kept !== undefined };
                 // On a hit as on a fresh compile: this request's own proof.
@@ -2637,42 +2568,44 @@ export function createQueryService(deps: QueryDeps): QueryService {
                 recorder = answerRecorder();
               const streamed =
                 replayed ??
-                (await engine.queryRows(
-                  principal,
-                  {
-                    dataset,
-                    aql,
-                    input,
-                    limit: rowLimit,
-                    signal: deadline,
-                    ...(verifyAll && {
-                      verifyPlan: async (sql: string) => {
-                        stream.matched = sql === proved?.sql;
-                        // Kept SQL must be the SQL anfra runs. Otherwise the
-                        // answer is refused and the SQL dropped, so the next
-                        // ask compiles afresh: a deploy, a publish or UTC
-                        // midnight came between. A fresh compile that anfra
-                        // compiles differently to run is proved again below,
-                        // as before, and never kept.
-                        if (!stream.matched && proved?.kept) {
-                          if (proved.key) compiledSql.delete(proved.key);
-                          if (answerKey !== null)
-                            queryAnswers.delete(answerKey);
-                          logger.warn(
-                            "anfra ran SQL other than the kept SQL proved for it",
-                            { dataset, reason: "compiled_plan_changed" },
-                          );
-                          throw compiledPlanChanged();
-                        }
-                        await verifyAll(sql);
-                        executionVerified = true;
-                      },
-                    }),
-                    onHeader,
-                    maxBytes,
-                  },
-                  onBatch,
-                ));
+                (await engine
+                  .queryRows(
+                    principal,
+                    {
+                      dataset,
+                      aql,
+                      input,
+                      limit: rowLimit,
+                      signal: deadline,
+                      verifyPlan: !proveFirst
+                        ? verifyFunctions
+                        : async (sql: string) => {
+                            stream.matched = sql === proved?.sql;
+                            // Kept SQL must be the SQL anfra runs. Otherwise the
+                            // answer is refused and the SQL dropped, so the next
+                            // ask compiles afresh: a deploy, a publish or UTC
+                            // midnight came between. A fresh compile that anfra
+                            // compiles differently to run is proved again below,
+                            // as before, and never kept.
+                            if (!stream.matched && proved?.kept) {
+                              if (proved.key) compiledSql.delete(proved.key);
+                              if (answerKey !== null)
+                                queryAnswers.delete(answerKey);
+                              logger.warn(
+                                "anfra ran SQL other than the kept SQL proved for it",
+                                { dataset, reason: "compiled_plan_changed" },
+                              );
+                              throw compiledPlanChanged();
+                            }
+                            await proveFirst(sql);
+                            executionVerified = true;
+                          },
+                      onHeader,
+                      maxBytes,
+                    },
+                    onBatch,
+                  )
+                  .catch(withhold));
               // anfra compiled the proved SQL again for this run: keep it.
               // Only a fresh compile is kept, so an entry lives at most its
               // TTL from the compile, however often it is read.
@@ -3022,9 +2955,130 @@ async function guardAudit<T>(work: () => Promise<T>): Promise<T> {
   }
 }
 
-/** What an agent is told when the engine fails: our wording, never anfra's. */
+/**
+ * A passthrough under row rules. The warehouse may evaluate the native call
+ * on a row the rules exclude before the rule's own filter or join drops it,
+ * so its result or its error would answer for a row the caller may not read.
+ */
+const rowScopedPassthrough = (call: PassthroughCall) =>
+  new ServiceError(
+    403,
+    "row_scoped_passthrough",
+    `${call.field} calls ${call.name}, one of anfra's SQL passthrough functions, while row rules limit the rows of this dataset you may read.`,
+    undefined,
+    {
+      field: call.field,
+      value: call.name,
+      rule: "While a row rule applies to you on a dataset, caller AQL and query input may not call sql_*, agg_* or ai_* functions in a filter, dimension, measure or anywhere else: the warehouse may run native SQL on rows outside your rules before they are excluded.",
+      suggestion:
+        "Use AQL's typed functions and operators instead; a definition in git may still call a passthrough, reviewed.",
+    },
+  );
+
+/** The natives a dataset's definitions name through a passthrough, cached. */
+const definitionNatives = new WeakMap<ShowDataset, ReadonlySet<string>>();
+function datasetPassthroughNatives(
+  definition: ShowDataset | undefined,
+): ReadonlySet<string> {
+  if (definition === undefined) return new Set();
+  let natives = definitionNatives.get(definition);
+  if (natives === undefined) {
+    natives = governedPassthroughNatives(
+      [
+        ...(definition.metrics ?? []),
+        ...(definition.models ?? []).flatMap((model) => model.fields),
+      ].flatMap((field) =>
+        field.definition === undefined ? [] : [field.definition],
+      ),
+    );
+    definitionNatives.set(definition, natives);
+  }
+  return natives;
+}
+
+/**
+ * Caller AQL under row rules that could raise an error on a stored value: the
+ * warehouse may evaluate it on a row the rules exclude before they exclude
+ * it, so its error, or a bare failure, would answer for that row.
+ */
+const rowScopedRaising = (found: RowScopedExpression) =>
+  new ServiceError(
+    403,
+    "row_scoped_expression",
+    `${found.field} uses ${found.construct}, which can fail on a stored value, while row rules limit the rows of this dataset you may read.`,
+    undefined,
+    {
+      field: found.field,
+      value: found.construct,
+      rule: "While a row rule applies to you on a dataset, caller AQL and the code of query input may hold only field and metric references, literals, comparisons, and, or, not, in, is, between, like and ilike with a string literal pattern holding no backslash, the pipe, and the functions count, count_distinct, sum, avg, min, max, the date grains, where, of_all, relative_period, interval (up to 1000 years in all), with_relationships, dimensionalize, exclude_grains, case and coalesce. A structured filter may use a comparison or a pattern operator whose values hold no backslash. Arithmetic, casts, comments, matches and regular expressions, other operator words and other functions are refused: the warehouse may evaluate them on rows outside your rules, and an error would answer for those rows.",
+      suggestion:
+        "Use a governed metric or dimension that computes the value, or filter with plain comparisons on fields; a computation belongs in a definition in git.",
+    },
+  );
+
+/**
+ * A passthrough to a native function off BOUND_PLAN_FUNCTIONS, for every
+ * caller: `sql_text('query_to_xml', ...)` runs SQL on any relation the
+ * warehouse reader can read, past the per-dataset access decision.
+ */
+const passthroughNotAllowed = (call: OffListCall) =>
+  new ServiceError(
+    403,
+    "passthrough_not_allowed",
+    call.piped
+      ? `${call.field} pipes a value into ${call.name}, which makes it the native function's name.`
+      : call.native === null
+        ? `${call.field} calls ${call.name} without a plain native function name as its first argument.`
+        : `${call.field} calls ${call.name} with the native function ${call.native}, which may read more than its arguments.`,
+    undefined,
+    {
+      field: call.field,
+      value: call.native ?? call.name,
+      rule: "A sql_* or agg_* passthrough may name, as a plain single-quoted first argument and never through a pipe, only a native function that reads nothing but its arguments (BOUND_PLAN_FUNCTIONS in apps/api/src/semantic/masked-plan.ts). Functions that take SQL text, a relation, a file or a setting, catalog and set-returning functions, and every ai_* function are refused.",
+      suggestion:
+        "Use AQL's typed functions, or a passthrough to a function on the list, such as sql_text('lower', field) or sql_date('date_trunc', 'month', field).",
+    },
+  );
+
+/** Compiled SQL over what query_execution records (PLAN_MAX_BYTES). */
+const sqlTooLarge = () =>
+  new ServiceError(
+    400,
+    "query_sql_too_large",
+    "The query compiles to more SQL than can be recorded. Simplify the AQL.",
+    undefined,
+    {
+      field: "aql",
+      rule: "Compiled SQL is at most 256 KiB (262,144 bytes).",
+      suggestion: "Select fewer measures or simplify the AQL.",
+    },
+  );
+
+/** A compiled plan calls what may read more than its arguments. */
+const planFunctionRefused = (name: string) => {
+  // `pg_catalog.read_csv` or `read_csv in FROM`: the function's own name.
+  const fn = (name.split(" ")[0] ?? "").split(".").at(-1) ?? "";
+  const reads = readsBeyondArguments(fn);
+  return new ServiceError(
+    403,
+    "passthrough_not_allowed",
+    reads
+      ? `The compiled plan uses ${name.slice(0, 64)}, which reads beyond its arguments: no passthrough may call it, a definition's included.`
+      : `The compiled plan uses ${name.slice(0, 64)}, which may read more than its arguments.`,
+    undefined,
+    {
+      field: "aql",
+      value: name.slice(0, 64),
+      rule: "Every compiled plan is exactly one SELECT and may call only functions that read nothing but their arguments (BOUND_PLAN_FUNCTIONS in apps/api/src/semantic/masked-plan.ts) or that the dataset's own definitions name through a passthrough, with no function in FROM, XML or JSON table construct, session value or catalog cast. A function that reads files, relations, SQL text, settings, the catalog or a sequence (READS_BEYOND_ARGUMENTS) is refused even when a definition names it.",
+      suggestion: reads
+        ? "Read what the function reads in a dbt model instead of a passthrough, and point the definition at the model's column."
+        : "Use AQL's typed functions; a maintainer adds a native function to the list only after checking it reads nothing but its arguments.",
+    },
+  );
+};
+
 /** Fields no relationship joins: retrying, or asking anfra at all, cannot add a join. */
-const unrelatedDimensions = () =>
+const unrelatedDimensions = (detail?: EngineDetail) =>
   new ServiceError(
     400,
     "unrelated_dimensions",
@@ -3034,26 +3088,22 @@ const unrelatedDimensions = () =>
       field: "aql",
       rule: "Selected dimension fields must have a relationship in the dataset.",
       suggestion: "Query the unrelated facts separately.",
+      ...(detail !== undefined && { detail }),
     },
   );
+
+/** The input anfra named in its refusal, else the AQL. */
+function refusedField(detail: EngineDetail | undefined): string {
+  const named = detail?.violations?.find(({ field }) => field !== null)?.field;
+  return named ?? "aql";
+}
 
 function engineFailure(error: unknown, principal?: Principal): ServiceError {
   const busy = () =>
     demoRefusal("demo_busy", 0, "The engine is busy or timed out.", 2, 503);
   if (error instanceof ServiceError) return error;
   if (error instanceof QueryEvidenceUnavailable) {
-    if (error.code === "query_evidence_too_large")
-      return new ServiceError(
-        400,
-        "query_sql_too_large",
-        "The query compiles to more SQL than can be recorded. Simplify the AQL.",
-        undefined,
-        {
-          field: "aql",
-          rule: "Compiled SQL is at most 256 KiB (262,144 bytes).",
-          suggestion: "Select fewer measures or simplify the AQL.",
-        },
-      );
+    if (error.code === "query_evidence_too_large") return sqlTooLarge();
     return unavailable();
   }
   if (error instanceof AnswerBudgetFull)
@@ -3113,11 +3163,13 @@ function engineFailure(error: unknown, principal?: Principal): ServiceError {
     );
   if (error instanceof SemanticRefusal && error.reason === "limit")
     return new ServiceError(400, "invalid_limit", error.message);
+  // anfra's own message, code and diagnostics go to the caller in detail,
+  // redacted of infrastructure and withheld values (semantic/engine-errors.ts).
+  const detail = error instanceof AnfraError ? error.detail() : undefined;
   if (error instanceof AnfraError && error.reason === "relationship_not_found")
-    return unrelatedDimensions();
+    return unrelatedDimensions(detail);
   // anfra compiled the AQL, but its data source could not run the SQL: a mart
-  // not built yet, a dropped table or a full disk (SQLSTATE 53100). anfra's
-  // message can carry the source's cause, so none of it is passed on.
+  // not built yet, a dropped table or a full disk (SQLSTATE 53100).
   if (
     error instanceof AnfraError &&
     error.status === 422 &&
@@ -3134,19 +3186,37 @@ function engineFailure(error: unknown, principal?: Principal): ServiceError {
         suggestion:
           "Check the warehouse and the dataset's models with mb ops doctor --json and mb ops run --json, then retry.",
         cause: error,
+        ...(detail !== undefined && { detail }),
       },
     );
-  if (error instanceof AnfraError && error.status >= 400 && error.status < 500)
+  if (
+    error instanceof AnfraError &&
+    ((error.status >= 400 && error.status < 500) ||
+      error.reason === "compile_refused")
+  )
     return new ServiceError(
       400,
       "invalid_query",
-      `The query engine refused the query (${error.code ?? "no code"}). Check the AQL against the dataset's fields and try again.`,
+      `The query engine refused the query (${error.code ?? "no code"}). ${detail === undefined ? "Check the AQL against the dataset's fields and try again." : "Its message is in detail."}`,
+      undefined,
+      {
+        field: refusedField(detail),
+        rule: "A query compiles against the dataset's models, metrics and relationships.",
+        suggestion:
+          "Fix the AQL where detail.diagnostics points, or check the dataset's fields with the catalog, and try again.",
+        cause: error,
+        ...(detail !== undefined && { detail }),
+      },
     );
   return new ServiceError(
     502,
     "engine_unavailable",
     "The query engine did not answer. Retry in a few seconds.",
     undefined,
-    { cause: error },
+    {
+      suggestion: "Retry in a few seconds.",
+      cause: error,
+      ...(detail !== undefined && { detail }),
+    },
   );
 }

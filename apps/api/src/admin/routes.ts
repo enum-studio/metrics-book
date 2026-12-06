@@ -56,6 +56,7 @@ export async function answer<Path extends string, Data extends Input>(
         rule: error.rule,
         suggestion: error.suggestion,
         ...(error.team !== undefined && { team: error.team }),
+        ...(error.detail !== undefined && { detail: error.detail }),
       },
       error.status,
       { "cache-control": "no-store" },

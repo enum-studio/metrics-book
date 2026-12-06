@@ -785,6 +785,13 @@
       "when": 1796139982744,
       "tag": "0111_access_person_prefilter",
       "breakpoints": true
+    },
+    {
+      "idx": 112,
+      "version": "7",
+      "when": 1796555687141,
+      "tag": "0112_catalog_sync_latest_idx",
+      "breakpoints": true
     }
   ]
 }

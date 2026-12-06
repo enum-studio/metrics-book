@@ -387,6 +387,44 @@ export async function startAnfraFixture(
   }
 }
 
+/**
+ * An anfra of this test's own over the template's semantic files with `aml`
+ * added inside the `dataset` definition, as a project's own definitions in
+ * git would add it, over the template's DuckDB marts.
+ */
+export async function startAnfraFixtureWithDefinitions(
+  dataset: string,
+  aml: string,
+): Promise<AnfraFixture> {
+  const root = mkdtempSync(
+    join(CHECKOUT, ".metrics_book/state/anfra-definitions-"),
+  );
+  try {
+    for (const part of ["models", "datasets"])
+      cpSync(join(SEMANTIC, part), join(root, part), { recursive: true });
+    const file = join(root, "datasets", `${dataset}.dataset.aml`);
+    const text = readFileSync(file, "utf8").trimEnd();
+    if (!text.endsWith("}")) throw new Error(`${file} does not end in }`);
+    writeFileSync(file, `${text.slice(0, -1)}\n${aml}\n}\n`);
+    const fixture = await startAnfraFixture("engine", undefined, false, {
+      semanticRoot: root,
+    });
+    return {
+      ...fixture,
+      close() {
+        try {
+          fixture.close();
+        } finally {
+          rmSync(root, { recursive: true, force: true });
+        }
+      },
+    };
+  } catch (error) {
+    rmSync(root, { recursive: true, force: true });
+    throw error;
+  }
+}
+
 /** Serve tables created in the caller's isolated Postgres test database. */
 export async function startPostgresWarehouseAnfraFixture(
   databaseName: string,

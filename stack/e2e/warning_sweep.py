@@ -1,11 +1,14 @@
 """Explicit full-sweep selection and numeric warning approvals."""
 
+import fcntl
 import hashlib
 import json
+import os
 import subprocess
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 
 from metrics_book.semantic_rules.aml import AmlBlock
@@ -121,6 +124,69 @@ def warned_pairs_digest(rows: list[list[str]]) -> str:
     return hashlib.sha256(json.dumps(sorted(rows)).encode()).hexdigest()
 
 
+def combine_parts(
+    folder: Path, part: str, parts: Collection[str], rows: list[list[str]]
+) -> list[list[str]] | None:
+    """Every part's rows once each part has written its own, else None.
+
+    A sweep cut across stacks writes each part's rows to one folder of the
+    run. Under the folder's lock each part writes, then looks: the part that
+    finds every part written combines them, so a pin on the whole sweep is
+    checked once, by whichever part finishes last.
+    """
+    folder.mkdir(parents=True, exist_ok=True)
+    with (folder / ".lock").open("w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        own = folder / f"{part}.json"
+        # The folder is the run's own. A part's rows already there came from
+        # an earlier run under the same id, and would combine with this one's.
+        if own.exists():
+            raise RuntimeError(
+                f"{folder} already holds rows of part {part} from an earlier "
+                "run under the same MB_E2E_RUN_ID; start the sweep with a new "
+                "run id"
+            )
+        own.write_text(json.dumps(rows))
+        written = {path.stem for path in folder.glob("*.json")}
+        if not set(parts) <= written:
+            return None
+        return [
+            row
+            for name in sorted(parts)
+            for row in json.loads((folder / f"{name}.json").read_text())
+        ]
+
+
+def run_groups(every_group: Collection[str]) -> list[str]:
+    """The e2e groups this run holds.
+
+    `mb check` lists the groups it schedules in MB_E2E_RUN_GROUPS. A pytest
+    run by hand holds its one `--e2e-group`, or every group without one.
+    """
+    if (listed := os.environ.get("MB_E2E_RUN_GROUPS")) is not None:
+        return [group for group in listed.split(",") if group]
+    if group := os.environ.get("MB_E2E_CHECK_GROUP"):
+        return [group]
+    return list(every_group)
+
+
+def require_every_part(
+    parts: Collection[str], warehouse: str, groups: Collection[str]
+) -> None:
+    """Refuse a full sweep whose run leaves out a part.
+
+    The pin on a whole sweep is checked only once every part has written its
+    rows, so a run without one of them would never check it, and pass. A part
+    is a stack's group; the run names its e2e group, with the warehouse.
+    """
+    missing = sorted(part for part in parts if f"{part}_{warehouse}" not in groups)
+    assert not missing, (
+        f"a full warning sweep must run every part, and this run leaves out "
+        f"{missing}: run them all, or unset MB_WARNING_SWEEP and "
+        "MB_TEST_ROTATION=all for a sample"
+    )
+
+
 APPROVED_COUNT_BREAKDOWNS = frozenset(
     (
         "ecommerce_customers",
@@ -145,6 +211,52 @@ APPROVED_COUNT_BREAKDOWNS = frozenset(
         "rfm_segment",
     )
 )
+
+
+# Plan variance is new customers less the daily target, and no customer
+# lifetime field reaches the target: a breakdown splits new customers and
+# repeats the whole target on every row, so the numbers move while the
+# warning names the part the field cannot split. Asked together with other
+# metrics, most such fields repeat one value and pass as scope_context; these
+# three split it, so they are approved by name. Every one must still be
+# observed warned and moved (require_approved_target_breakdowns).
+APPROVED_TARGET_BREAKDOWNS = frozenset(
+    (
+        "ecommerce_customers",
+        "plan_variance_of_number_of_new_customers",
+        f"fct_ecommerce_high_level__customer_lifetimes.{field}",
+        "breakdown",
+    )
+    for field in ("has_finished_365_days", "has_finished_90_days", "lifecycle_stage")
+)
+
+
+# A warned field whose numbers moved is accepted only for these reasons.
+ACCEPTED_MOVED_REASONS = frozenset(("empty_count", "scope_context", "target_not_split"))
+
+
+def unexplained_observation(row: list[Any], coarse: bool) -> bool:
+    """An oracle row the sweep cannot explain: warned and moved for no accepted
+    reason, or explicitly unexplained. Row: dataset, metric, field, kind,
+    unchanged, warned, reason."""
+    unchanged, warned, reason = row[4], row[5], row[6]
+    return (
+        warned and not unchanged and not coarse and reason not in ACCEPTED_MOVED_REASONS
+    ) or reason == "unexplained"
+
+
+def require_approved_target_breakdowns(
+    observations: list[list[Any]], dataset: str
+) -> None:
+    """Every approved target breakdown of this dataset was observed warned and
+    moved, so the approval cannot outlive what it approves."""
+    seen = {
+        tuple(row[:4])
+        for row in observations
+        if row[0] == dataset and row[4] is False and row[5] is True
+    }
+    expected = {pair for pair in APPROVED_TARGET_BREAKDOWNS if pair[0] == dataset}
+    assert expected <= seen, sorted(expected - seen)
 
 
 def approved_empty_count(
@@ -278,7 +390,7 @@ def ask_alone_after_refusal[Answer](
     Only a refusal of one metric alone is pinned, so a refused scope of
     several is asked again one metric at a time: k refused metrics cost k + 1
     refusals, the fewest that name each one. Halving cost up to 2n - 1 when
-    all n are refused. The api refuses these before anfra compiles them.
+    all n are refused, and each refusal is a compile anfra refuses.
     A dataset without metrics has nothing to ask, so an empty scope is
     refused before any request.
     """

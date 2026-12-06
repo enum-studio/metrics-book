@@ -676,16 +676,29 @@ test.each(["JSON", "stream HTTP JSON", "stream HTTP event", "stream event"])(
             STREAM_QUERY,
             50000,
           );
-    await expect(call).rejects.toMatchObject({
+    const refused: unknown = await call.catch((caught: unknown) => caught);
+    expect(refused).toBeInstanceOf(AnfraError);
+    expect(refused).toMatchObject({
       name: "AnfraError",
       status: 400,
       code: "query_invalid",
       request_id: "req_test",
-      diagnostics: error.details.diagnostics,
       message: "anfra answered core.query with 400 query_invalid (req_test)",
     });
+    expectTextOnlyInDetail(refused as AnfraError, "private field");
   },
 );
+
+/**
+ * anfra's message and diagnostics reach a caller only through detail(),
+ * redacted; no property a logger or JSON.stringify reads holds them.
+ */
+function expectTextOnlyInDetail(error: AnfraError, text: string) {
+  expect(Object.keys(error)).not.toContain("diagnostics");
+  expect(JSON.stringify(error)).not.toContain(text);
+  expect(error.message).not.toContain(text);
+  expect(JSON.stringify(error.detail())).toContain(text);
+}
 
 test("the JSON body shares the request deadline and timeout wording", async () => {
   jsonResponse = (response) => {
@@ -974,8 +987,8 @@ test("anfra's refusal keeps its message and diagnostics out of the error's", asy
     status: 422,
     code: "query_invalid",
     request_id: "req_1",
-    diagnostics: [{ message: "`secret_margin`" }],
   });
+  expectTextOnlyInDetail(error as AnfraError, "secret_margin");
 });
 
 test("an answer types.ts does not describe is refused", async () => {

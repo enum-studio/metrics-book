@@ -9,7 +9,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 Nothing yet.
 
-## 0.1.0 (2026-12-02)
+## 0.1.0 (2026-12-06)
 
 The first release. Project format 1.
 

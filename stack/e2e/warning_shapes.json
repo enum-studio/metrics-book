@@ -276,7 +276,7 @@
     "aql": "explore { dimensions { c: fct_orders_base__orders.sales_channel } measures { total_gross_profit_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01, concat(c, fct_orders_base__returns.return_reason) == 'webno_such_reason' } }",
     "dataset": "ecommerce_profit",
     "value": null,
-    "error": "502 engine_unavailable",
+    "error": "400 invalid_query",
     "codes": ["warnings_not_checked"]
   },
   {
@@ -284,7 +284,7 @@
     "aql": "explore { dimensions { c: fct_orders_base__orders.sales_channel } measures { total_gross_profit_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01, concat(c, fct_orders_base__returns.return_reason) == 'websize_too_small' } }",
     "dataset": "ecommerce_profit",
     "value": null,
-    "error": "502 engine_unavailable",
+    "error": "400 invalid_query",
     "codes": ["warnings_not_checked"]
   },
   {
@@ -292,7 +292,7 @@
     "aql": "explore { dimensions { c: fct_orders_base__orders.sales_channel } measures { total_gross_profit_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01, fct_orders_base__returns.return_reason == c } }",
     "dataset": "ecommerce_profit",
     "value": null,
-    "error": "502 engine_unavailable",
+    "error": "400 invalid_query",
     "codes": ["warnings_not_checked"]
   },
   {
