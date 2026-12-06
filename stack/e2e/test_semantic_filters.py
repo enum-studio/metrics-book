@@ -371,6 +371,53 @@ def test_warning_decisions_need_no_queue(stack: E2eStack, admin: httpx.Client) -
     assert not codes & {"warnings_incomplete", "warnings_not_checked"}, codes
 
 
+def metric_shapes(blocks: list[AmlBlock]) -> list[tuple[str, str, str, list[str]]]:
+    """Each metric of each template dataset in three shapes: plain, by month
+    of a date and by a text dimension. A breakdown lists its candidates, the
+    metric's own models first, then the dataset's other models: the first
+    anfra answers is the one that counts."""
+    models = {b.name: b for b in blocks if b.kind == "model"}
+    shapes: list[tuple[str, str, str, list[str]]] = []
+    for dataset in (b for b in blocks if b.kind == "dataset"):
+        for metric in (f for f in dataset.fields if f.kind == "metric"):
+            named = set(re.findall(r"\b(\w+)\.\w+", metric.definition or ""))
+            ordered = [m for m in dataset.models if m in named] + [
+                m for m in dataset.models if m not in named
+            ]
+
+            def fields(types: set[str], ordered: list[str] = ordered) -> list[str]:
+                return [
+                    f"{name}.{field.name}"
+                    for name in ordered
+                    if name in models
+                    for field in models[name].fields
+                    if field.kind == "dimension"
+                    and not field.hidden
+                    and field.type in types
+                ]
+
+            ask = "explore {{ {}measures {{ " + metric.name + " }} }}"
+            shapes += [
+                (dataset.name, metric.name, "plain", [ask.format("")]),
+                (
+                    dataset.name,
+                    metric.name,
+                    "month",
+                    [
+                        ask.format(f"dimensions {{ d: {f} | month() }} ")
+                        for f in fields({"date", "datetime"})
+                    ],
+                ),
+                (
+                    dataset.name,
+                    metric.name,
+                    "text",
+                    [ask.format(f"dimensions {{ c: {f} }} ") for f in fields({"text"})],
+                ),
+            ]
+    return shapes
+
+
 @pytest.mark.parametrize(
     "name,sql,entry",
     [(name, sql, entry) for (name, sql), entry in zip(CASES, FILTERS, strict=True)],
@@ -891,6 +938,40 @@ def oracle_budget(
     yield make
     for budget in budgets:
         budget.close(summary, request.node.name)
+
+
+def test_every_template_metric_passes_the_plan_allowlist(
+    stack: E2eStack, oracle_budget: Callable[[int], OracleBudget]
+) -> None:
+    """Every plan anfra compiles for a template metric calls only functions
+    BOUND_PLAN_FUNCTIONS holds (apps/api/src/semantic/masked-plan.ts), on
+    each warehouse's own dialect: an off-list call refuses every such query
+    for every user as passthrough_not_allowed. One query per metric and shape;
+    a breakdown anfra cannot relate moves on to the next candidate."""
+    shapes = metric_shapes(read_repo(SEMANTIC))
+    assert len({dataset for dataset, *_ in shapes}) >= 8
+    assert len(shapes) > 300
+    budget = oracle_budget(20)
+
+    def ask(shape: tuple[str, str, str, list[str]]) -> str | None:
+        dataset, metric, kind, candidates = shape
+        last = "no candidate dimension"
+        for aql in candidates:
+            response = budget.query({"dataset": dataset, "aql": aql, "limit": 1})
+            if response.status_code == 200:
+                return None
+            body = response.json()
+            if body.get("error") == "passthrough_not_allowed":
+                return f"refused {dataset}.{metric} {kind}: {response.text}"
+            last = f"{response.status_code} {response.text[:300]}"
+            if response.status_code != 400:
+                break
+        return f"unanswered {dataset}.{metric} {kind}: {last}"
+
+    with ThreadPoolExecutor(ORACLE_THREADS) as pool:
+        failures = [f for f in pool.map(ask, shapes) if f is not None]
+    assert not [f for f in failures if f.startswith("refused")], failures
+    assert failures == []
 
 
 def warning_projection(

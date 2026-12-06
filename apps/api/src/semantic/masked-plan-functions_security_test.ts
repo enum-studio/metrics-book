@@ -1,8 +1,11 @@
-import { beforeAll, describe, expect, it } from "vitest";
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   type AnfraFixture,
+  startPostgresWarehouseAnfraFixture,
   warmAnfraFixture,
 } from "../../test/anfra-fixture.js";
+import { roleUrl, superuserUrl } from "../../test/database.js";
 import { planFunctionOffList } from "./masked-plan.js";
 import { governedPassthroughNatives } from "./passthrough.js";
 import type { SemanticEngine } from "./engine.js";
@@ -10,10 +13,12 @@ import type { SemanticEngine } from "./engine.js";
 // The second wall on its own (security review, 6 December 2026): every
 // off-list case of the caller tests is stopped first by passthroughOffList,
 // so a broken planFunctionOffList would stay green there. Each branch is
-// proved here on SQL, and every plan anfra 0.24.0 compiles for the ecommerce
-// template's metrics and for AQL's built-in functions passes on DuckDB, which
-// is how BOUND_PLAN_FUNCTIONS' coverage is checked. Postgres plans of the same
-// queries are checked by query-caller-sql_security_test.ts's allowed calls.
+// proved here on SQL, and every plan anfra 0.24.0 compiles for AQL's built-in
+// functions and for every metric of every template dataset, plain, by month
+// and by a text dimension, passes on DuckDB and on Postgres, which is how
+// BOUND_PLAN_FUNCTIONS' coverage is checked. The same metric queries run
+// through the query service on both warehouses in
+// stack/e2e/test_semantic_filters.py.
 
 describe("planFunctionOffList refuses each construct that reads more than its arguments", () => {
   it.each([
@@ -132,6 +137,64 @@ const BUILTINS: string[] = [
   `dimensions { d: ${order}.order_created_date | month() } measures { v: previous(count(${order}.order_number), order: ${order}.order_created_date | month()) }`,
 ];
 
+type Shape = "plain" | "date" | "text";
+type Candidate = { dataset: string; metric: string; shape: Shape; aql: string };
+
+/**
+ * Every metric of a template dataset, plain, by month of a date and by a text
+ * dimension: the queries a person or agent asks of the template first. Each
+ * breakdown lists the dimensions of the metric's own models first, then the
+ * dataset's other models; the first anfra compiles is the one checked.
+ */
+async function metricCandidates(engine: SemanticEngine) {
+  const { object } = await engine.show({});
+  if (object.kind !== "repo") throw new Error("not the repo");
+  const candidates: Candidate[][] = [];
+  for (const shown of object.datasets) {
+    const { object: full } = await engine.show({ dataset: shown.name });
+    if (full.kind !== "dataset") throw new Error("not a dataset");
+    const models = full.models ?? [];
+    for (const metric of full.metrics ?? []) {
+      const named = new Set(
+        [...(metric.definition ?? "").matchAll(/\b(\w+)\.\w+/gu)].map(
+          (match) => match[1],
+        ),
+      );
+      const ordered = [
+        ...models.filter((model) => named.has(model.name)),
+        ...models.filter((model) => !named.has(model.name)),
+      ];
+      const dimensions = (types: string[]) =>
+        ordered.flatMap((model) =>
+          model.fields
+            .filter(
+              (field) =>
+                field.role === "dimension" &&
+                !field.hidden &&
+                types.includes(field.type),
+            )
+            .map((field) => `${model.name}.${field.name}`),
+        );
+      const ask = (shape: Shape, body: string): Candidate => ({
+        dataset: full.name,
+        metric: metric.name,
+        shape,
+        aql: `explore { ${body}measures { ${metric.name} } }`,
+      });
+      candidates.push(
+        [ask("plain", "")],
+        dimensions(["date", "datetime"]).map((field) =>
+          ask("date", `dimensions { d: ${field} | month() } `),
+        ),
+        dimensions(["text"]).map((field) =>
+          ask("text", `dimensions { c: ${field} } `),
+        ),
+      );
+    }
+  }
+  return candidates;
+}
+
 /**
  * Every plan anfra compiles for the template's metrics and the built-in
  * functions: each that compiles must pass the second wall. An expression
@@ -155,31 +218,90 @@ async function everyPlanPasses(engine: SemanticEngine) {
   const refused: string[] = [];
   const uncompiled: string[] = [];
   let compiled = 0;
-  for (const aql of queries) {
+  const check = async (query: { dataset: string; aql: string }) => {
     let sql: string;
     try {
-      ({ sql } = await engine.compile({ dataset, aql }));
+      ({ sql } = await engine.compile(query));
     } catch {
-      uncompiled.push(aql);
-      continue;
+      return false;
     }
     compiled += 1;
     const off = await planFunctionOffList(sql);
-    if (off !== undefined) refused.push(`${off}: ${aql}`);
+    if (off !== undefined)
+      refused.push(`${off}: ${query.dataset}: ${query.aql}`);
+    return true;
+  };
+  for (const aql of queries)
+    if (!(await check({ dataset, aql }))) uncompiled.push(aql);
+  // Every metric of every dataset, each shape once.
+  const shapes = await metricCandidates(engine);
+  const metricCount = shapes.length / 3;
+  const unasked: string[] = [];
+  for (const candidates of shapes) {
+    let asked = false;
+    for (const candidate of candidates)
+      if (await check(candidate)) {
+        asked = true;
+        break;
+      }
+    const first = candidates[0];
+    if (!asked && first !== undefined)
+      unasked.push(`${first.dataset}.${first.metric} ${first.shape}`);
   }
   expect(refused).toEqual([]);
-  // Every metric and every built-in compiles, so each plan was checked.
+  // Every metric of ecommerce_sales and every built-in compiles, so each
+  // plan was checked.
   expect(uncompiled).toEqual([]);
-  expect(compiled).toBe(queries.length);
+  // anfra 0.24.0 compiles every metric of the 116 in all three shapes.
+  expect(metricCount).toBeGreaterThan(100);
+  expect(unasked).toEqual([]);
+  expect(compiled).toBe(queries.length + shapes.length);
 }
 
 describe("every plan anfra compiles for the template passes", () => {
   let duckdb: AnfraFixture;
+  let postgres: AnfraFixture | undefined;
   beforeAll(async () => {
     duckdb = await warmAnfraFixture();
   }, 180_000);
+  afterAll(() => postgres?.close());
 
   it("on DuckDB", async () => {
     await everyPlanPasses(duckdb.engine);
   }, 240_000);
+
+  // Compiling reads no table: the one table the fixture's first answer
+  // counts gives anfra's Postgres dialect, the plans every Postgres project
+  // of the template runs.
+  it("on Postgres", async () => {
+    const owner = new pg.Client({ connectionString: superuserUrl() });
+    const dbname = new URL(roleUrl("api_rw")).pathname.slice(1);
+    await owner.connect();
+    try {
+      const connected = await owner.query<{ name: string }>(
+        "select current_database() as name",
+      );
+      if (
+        !/^api_[a-f0-9]{32}_worker_\d+$/u.test(dbname) ||
+        connected.rows[0]?.name !== dbname
+      )
+        throw new Error("Requires the isolated API worker database");
+      await owner.query(
+        "do $$ begin execute format('grant connect on database %I to warehouse_reader', current_database()); end $$",
+      );
+      await owner.query("create schema marts");
+      await owner.query(
+        `create table marts.${order} (order_id int primary key, is_cancelled_order boolean default false, order_created_date date default '2027-01-01')`,
+      );
+      await owner.query(`insert into marts.${order} (order_id) values (1)`);
+      await owner.query("grant usage on schema marts to warehouse_reader");
+      await owner.query(
+        "grant select on all tables in schema marts to warehouse_reader",
+      );
+    } finally {
+      await owner.end();
+    }
+    postgres = await startPostgresWarehouseAnfraFixture(dbname);
+    await everyPlanPasses(postgres.engine);
+  }, 420_000);
 });
