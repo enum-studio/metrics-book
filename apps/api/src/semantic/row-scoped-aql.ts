@@ -17,9 +17,10 @@
  * in one. `matches`, regular expressions, arithmetic (`/`, `%`, `*`, `+`, a
  * binary `-`), casts and every other function or operator word are refused,
  * wherever they sit. Anything this scan does not read is refused, which
- * fails closed. Definitions in git (metrics, dimensions) and the AQL of
- * pages and reports in git are reviewed and may compute; the query service
- * scans only what a caller wrote or supplied.
+ * fails closed. Definitions in git (metrics, dimensions) and a page's own
+ * AQL, built from its definition in git (`governedAql`), are reviewed and
+ * skip this scan; the reader's input to a page is still scanned. A report's
+ * AQL reaches the query route like any caller's and is scanned.
  */
 
 /**

@@ -279,16 +279,24 @@ export function createPageMarkdown(deps: Deps) {
       for (const entry of entries) results.push(await operation(entry));
       return results;
     }
+    // Governed: every AQL text here is the page's own, built from its
+    // definition in git, the catalog's names and dates computed from the
+    // period filter's fixed choices. The reader's dimension filters and
+    // entity are in `input`, which the query service still scans.
     async function query(input: Parameters<QueryService["queryDataset"]>[1]) {
       reserve();
       // Release each child answer's lease after reading it; the next query
       // shares the parent admission but has its own answer and execution ID.
-      if (!deadline) return deps.queries.queryDataset(principal, input);
+      if (!deadline)
+        return deps.queries.queryDataset(principal, input, {
+          governedAql: true,
+        });
       const child = new AbortController();
       try {
         return await deps.queries.queryDataset(principal, input, {
           requestId: context?.requestId,
           responseSignal: AbortSignal.any([deadline, child.signal]),
+          governedAql: true,
         });
       } finally {
         child.abort();

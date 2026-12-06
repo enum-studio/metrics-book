@@ -125,8 +125,11 @@ A refusal carries a `code`, the `field`, the `rule` and a `suggestion`.
 - `row_scoped_expression`: under row rules, arithmetic, casts, comments,
   `matches`, and functions other than aggregates, date grains, metric
   modifiers, `case` and `coalesce` are refused. `like` and `ilike` take only a
-  quoted pattern with no backslash. Filter with plain comparisons, or ask for
-  a governed metric that computes it.
+  quoted pattern with no backslash. Only AQL you write, and what you add as
+  input, is held to this: a page's own AQL, built from its definition in
+  git, skips the scan. A report's AQL reaches the API like yours and is held
+  to it. Filter with plain comparisons, or ask for a governed metric that
+  computes it.
 
 Never work around a masked or row-scoped refusal. It is access working.
 

@@ -2589,8 +2589,17 @@ Crossing: semantic queries, on behalf of a principal Cerbos allowed.
   refused with
   `403 row_scoped_expression` after Cerbos and before anfra, audited
   (`query-caller-sql_security_test.ts`, DuckDB and Postgres). Hiding the
-  error would not do: success or failure alone answers. The AQL of a page or
-  report in git is governed and is not scanned; the reader's input to it is.
+  error would not do: success or failure alone answers. The governed
+  exemption trusts review in git: a page read and a page's markdown build
+  their AQL from the page's definition, the catalog's names and dates the
+  api computes from a fixed list of periods, and pass `governedAql`, so that
+  text is not scanned. What the reader adds (dimension filters, the entity
+  value, any query input) is still scanned, and the row-plan proof still
+  accepts only a plain filtered select under a rule
+  (`query-governed-aql_security_test.ts`). A report's AQL reaches the api
+  from the browser through the query route, which cannot tell it from AQL a
+  caller wrote, so it is scanned like any caller's; so are alert rules,
+  which live in the database, and every other route.
   Residual: a definition in git that computes (a division, a cast) may still
   fail on a row outside the caller's rules, and the caller can shape when it
   is evaluated: `case(when: <guess>, then: <governed raising field>, ...)`

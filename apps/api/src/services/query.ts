@@ -313,7 +313,7 @@ export interface QueryService {
        */
       rowScopeCheck?: RowScopeCheck;
       /**
-       * The AQL is a page's or report's own, built by the core from its
+       * The AQL is a page's own, built by the core from its
        * definition in git, with every reader's choice in `input` or as a
        * computed date. Reviewed (rule 6), it may compute under row rules:
        * rowScopedExpression scans only the input then. Never set from a
@@ -2371,8 +2371,8 @@ export function createQueryService(deps: QueryDeps): QueryService {
               // Under row rules, nothing that can raise on a stored value:
               // its error, or a bare failure, would answer for a row outside
               // the rules (security review, 6 December 2026).
-              // A page's or report's own AQL is governed: only the reader's
-              // input is scanned then.
+              // A page's own AQL is governed: only the reader's input is
+              // scanned then.
               const raising = rules.length
                 ? rowScopedExpression(
                     governedAql === true ? "" : aql,

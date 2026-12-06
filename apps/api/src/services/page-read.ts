@@ -456,6 +456,10 @@ export function createPageRead(deps: Deps) {
               requestId,
               responseSignal: AbortSignal.any([child.signal, signal]),
               prepaid,
+              // Governed: the page's own AQL, built from its definition in
+              // git, the catalog's names and dates the read computes. The
+              // reader's filters and entity are in `input`, still scanned.
+              governedAql: true,
             },
           );
           timings.push({
