@@ -1809,7 +1809,31 @@ def test_parent_copy_oracle(
         (different - exceptions) & offered
     )
     if FULL_WARNING_SWEEP:
-        assert observed - different <= offered, sorted(observed - different - offered)
+        # A copy is hidden or offered on its model, for every dataset at once,
+        # so one that matches its parent here can still differ in another
+        # part's dataset: order line copies match in ecommerce_sales and differ
+        # in ecommerce_site. Every copy unchanged in every part must be
+        # offered: the last part to finish checks every part's rows together.
+        parts = [
+            group
+            for group, tests in ORACLE_DATASETS.items()
+            if "test_parent_copy_oracle" in tests
+        ]
+        combined = combine_parts(
+            state / os.environ["MB_E2E_RUN_ID"] / f"copies-{stack.warehouse}",
+            stack.group,
+            parts if stack.group in parts else [stack.group],
+            [[field, str(field in different)] for field in sorted(observed)],
+        )
+        if combined is not None:
+            everywhere = {field for field, _ in combined}
+            differs = {field for field, changed in combined if changed == "True"}
+            assert everywhere == set(COPY_PARENTS), sorted(
+                everywhere ^ set(COPY_PARENTS)
+            )
+            assert everywhere - differs <= offered, sorted(
+                everywhere - differs - offered
+            )
 
 
 def test_warning_shapes_oracle(
