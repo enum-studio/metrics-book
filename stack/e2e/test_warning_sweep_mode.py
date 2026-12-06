@@ -438,3 +438,36 @@ def test_one_part_combines_alone(tmp_path: Path) -> None:
     from warning_sweep import combine_parts
 
     assert combine_parts(tmp_path, "whole", ["whole"], [["x"]]) == [["x"]]
+
+
+def test_a_part_refuses_rows_an_earlier_run_left(tmp_path: Path) -> None:
+    from warning_sweep import combine_parts
+
+    # Recheck L3: an earlier run under the same id wrote part a, and its rows
+    # would combine with this run's.
+    assert combine_parts(tmp_path, "a", ["a", "b"], [["old"]]) is None
+    with pytest.raises(RuntimeError, match="earlier run under the same"):
+        combine_parts(tmp_path, "a", ["a", "b"], [["new"]])
+
+
+def test_a_full_sweep_refuses_a_run_without_every_part(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from warning_sweep import require_every_part, run_groups
+
+    every = ["a", "b", "c", "other"]
+    # mb check lists the groups of the run, after --only.
+    monkeypatch.setenv("MB_E2E_RUN_GROUPS", "a,c")
+    monkeypatch.setenv("MB_E2E_CHECK_GROUP", "a")
+    assert run_groups(every) == ["a", "c"]
+    with pytest.raises(AssertionError, match=r"leaves out \['b'\]"):
+        require_every_part(["a", "b", "c"], run_groups(every))
+    monkeypatch.setenv("MB_E2E_RUN_GROUPS", "a,b,c")
+    require_every_part(["a", "b", "c"], run_groups(every))
+    # By hand: one --e2e-group is a run of that group alone.
+    monkeypatch.delenv("MB_E2E_RUN_GROUPS")
+    with pytest.raises(AssertionError, match=r"leaves out \['b', 'c'\]"):
+        require_every_part(["a", "b", "c"], run_groups(every))
+    # Without --e2e-group, every group runs in one pytest.
+    monkeypatch.delenv("MB_E2E_CHECK_GROUP")
+    require_every_part(["a", "b", "c"], run_groups(every))

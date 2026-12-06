@@ -3,6 +3,7 @@
 import fcntl
 import hashlib
 import json
+import os
 import subprocess
 from collections.abc import Callable, Collection
 from dataclasses import dataclass
@@ -136,7 +137,16 @@ def combine_parts(
     folder.mkdir(parents=True, exist_ok=True)
     with (folder / ".lock").open("w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        (folder / f"{part}.json").write_text(json.dumps(rows))
+        own = folder / f"{part}.json"
+        # The folder is the run's own. A part's rows already there came from
+        # an earlier run under the same id, and would combine with this one's.
+        if own.exists():
+            raise RuntimeError(
+                f"{folder} already holds rows of part {part} from an earlier "
+                "run under the same MB_E2E_RUN_ID; start the sweep with a new "
+                "run id"
+            )
+        own.write_text(json.dumps(rows))
         written = {path.stem for path in folder.glob("*.json")}
         if not set(parts) <= written:
             return None
@@ -145,6 +155,33 @@ def combine_parts(
             for name in sorted(parts)
             for row in json.loads((folder / f"{name}.json").read_text())
         ]
+
+
+def run_groups(every_group: Collection[str]) -> list[str]:
+    """The e2e groups this run holds.
+
+    `mb check` lists the groups it schedules in MB_E2E_RUN_GROUPS. A pytest
+    run by hand holds its one `--e2e-group`, or every group without one.
+    """
+    if (listed := os.environ.get("MB_E2E_RUN_GROUPS")) is not None:
+        return [group for group in listed.split(",") if group]
+    if group := os.environ.get("MB_E2E_CHECK_GROUP"):
+        return [group]
+    return list(every_group)
+
+
+def require_every_part(parts: Collection[str], groups: Collection[str]) -> None:
+    """Refuse a full sweep whose run leaves out a part.
+
+    The pin on a whole sweep is checked only once every part has written its
+    rows, so a run without one of them would never check it, and pass.
+    """
+    missing = sorted(set(parts) - set(groups))
+    assert not missing, (
+        f"a full warning sweep must run every part, and this run leaves out "
+        f"{missing}: run them all, or unset MB_WARNING_SWEEP and "
+        "MB_TEST_ROTATION=all for a sample"
+    )
 
 
 APPROVED_COUNT_BREAKDOWNS = frozenset(

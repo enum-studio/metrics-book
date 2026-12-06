@@ -26,7 +26,11 @@ from metrics_book.checks.durations import (
     load_cpu_ledger,
     load_duration_ledger,
 )
-from metrics_book.checks.e2e_proofs import e2e_checks, proof_decisions
+from metrics_book.checks.e2e_proofs import (
+    e2e_checks,
+    proof_decisions,
+    with_run_groups,
+)
 from metrics_book.checks.light import (
     AREA_TESTS,
     light_invocations,
@@ -749,6 +753,7 @@ def command(
         only_details = {"added_for_dependencies": sorted(kept - set(only))}
         if expanded:
             only_details["expanded_suites"] = expanded
+    planned = with_run_groups(planned)
     warnings = (
         duration_warnings([], expected_durations, full_plan_names)
         if expected_durations is not None

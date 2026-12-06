@@ -21,6 +21,7 @@ import pytest
 import yaml
 from e2e_selection import (
     CASE_GROUPS,
+    GROUP_SECONDS,
     MAIN_GROUPS,
     ORACLE_DATASETS,
     chain_scale,
@@ -38,7 +39,9 @@ from warning_sweep import (
     ask_around_known_refusals,
     combine_parts,
     require_approved_warning_delta,
+    require_every_part,
     require_projection_membership,
+    run_groups,
     run_projection,
     warned_pairs_digest,
     warning_candidates,
@@ -1708,6 +1711,8 @@ def test_warning_oracle(
             for group, tests in ORACLE_DATASETS.items()
             if "test_warning_oracle" in tests
         ]
+        if stack.group in parts:
+            require_every_part(parts, run_groups(GROUP_SECONDS))
         combined = combine_parts(
             state.parent / f"warned-{stack.warehouse}",
             stack.group,
@@ -1927,6 +1932,8 @@ def test_parent_copy_oracle(
             for group, tests in ORACLE_DATASETS.items()
             if "test_parent_copy_oracle" in tests
         ]
+        if stack.group in parts:
+            require_every_part(parts, run_groups(GROUP_SECONDS))
         combined = combine_parts(
             state / os.environ["MB_E2E_RUN_ID"] / f"copies-{stack.warehouse}",
             stack.group,
