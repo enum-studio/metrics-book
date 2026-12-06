@@ -1360,6 +1360,137 @@ export const BOUND_PLAN_FUNCTIONS: ReadonlySet<string> = new Set([
   ...PASSTHROUGH_FUNCTIONS,
 ]);
 
+/**
+ * Native functions that read beyond their arguments on DuckDB or Postgres:
+ * files, URLs, relations or SQL named by text, settings and variables, the
+ * catalog, sequences, large objects, other servers and session state. The
+ * natives a dataset's definitions name through a passthrough
+ * (governedPassthroughNatives) never add one of these: a governed native
+ * here is refused in the plan like any call off BOUND_PLAN_FUNCTIONS
+ * (security recheck M1, 6 December 2026). A definition that needs such a
+ * read gets it from a dbt model instead.
+ *
+ * Read from DuckDB 1.5's duckdb_functions() (every table function and table
+ * macro, and the scalars that read the catalog, settings, variables, the
+ * query or a sequence), DuckDB's core extensions' readers, and PostgreSQL
+ * 17's documentation: System Information Functions and Operators, System
+ * Administration Functions, XML Functions, Sequence Manipulation Functions,
+ * Large Objects, and the dblink, tablefunc, pageinspect and pgstattuple
+ * modules. A name off both lists is not thereby safe: this list bounds the
+ * governed allowance; it does not replace review of a definition
+ * (docs/security/threat_model.md, B3).
+ */
+export const READS_BEYOND_ARGUMENTS: ReadonlySet<string> = new Set([
+  // DuckDB: files, relations and SQL named by text.
+  "glob",
+  "query",
+  "query_table",
+  "sniff_csv",
+  "summary",
+  "histogram",
+  "histogram_values",
+  "seq_scan",
+  "arrow_scan",
+  "arrow_scan_dumb",
+  "pandas_scan",
+  "python_map_function",
+  "columns",
+  "unpivot",
+  "json_execute_serialized_sql",
+  "json_serialize_sql",
+  "json_deserialize_sql",
+  "json_serialize_plan",
+  "stats",
+  "checkpoint",
+  "force_checkpoint",
+  "enable_logging",
+  "disable_logging",
+  "enable_profiling",
+  "disable_profiling",
+  "truncate_duckdb_logs",
+  "which_secret",
+  "load_aws_credentials",
+  "test_all_types",
+  "test_vector_types",
+  "icu_calendar_names",
+  "dbgen",
+  "dsdgen",
+  "match_bm25",
+  // Both: settings, variables, the session and the catalog.
+  "getvariable",
+  "getenv",
+  "current_setting",
+  "set_config",
+  "current_query",
+  "current_query_id",
+  "current_database",
+  "current_catalog",
+  "current_schema",
+  "current_schemas",
+  "current_role",
+  "current_user",
+  "session_user",
+  "user",
+  "getpgusername",
+  "current_connection_id",
+  "current_transaction_id",
+  "in_search_path",
+  "version",
+  "col_description",
+  "obj_description",
+  "shobj_description",
+  "format_type",
+  "format_pg_type",
+  "map_to_pg_oid",
+  "row_security_active",
+  "satisfies_hash_partition",
+  "inet_client_addr",
+  "inet_client_port",
+  "inet_server_addr",
+  "inet_server_port",
+  "acldefault",
+  "aclexplode",
+  "makeaclitem",
+  // Both: sequences.
+  "nextval",
+  "currval",
+  "lastval",
+  "setval",
+  // Postgres: SQL text, relations named by text, and XML queries.
+  "ts_stat",
+  "ts_rewrite",
+  "connectby",
+  "xpath",
+  "xpath_exists",
+  // Postgres: large objects, index maintenance and pages.
+  "loread",
+  "lowrite",
+  "gin_clean_pending_list",
+  "get_raw_page",
+  "heap_page_items",
+  "page_header",
+]);
+
+/**
+ * Name forms that read beyond their arguments: every DuckDB reader
+ * (`read_*`, `parquet_*`, `iceberg_*`, `delta_*`, `sqlite_*`, `postgres_*`,
+ * `mysql_*`, `odbc_*`, `st_read*`, `http_*`, `ducklake_*`, `*_scan`),
+ * DuckDB's catalog and generators (`duckdb_*`, `pragma_*`, `tpch*`,
+ * `tpcds*`), Postgres' system functions (`pg_*`, `to_reg*`,
+ * `has_*_privilege`, `txid_*`, `lo_*`, `dblink*`, `crosstab*`, `brin_*`,
+ * `binary_upgrade_*`, `pgstat*`, `bt_*`) and the XML query functions
+ * (`*_to_xml*`, `xml*`).
+ */
+const READS_BEYOND_ARGUMENTS_FORMS =
+  /^(?:read_|parquet_|iceberg_|delta_|sqlite_|postgres_|mysql_|odbc_|st_read|http_|ducklake_|duckdb_|pragma_|tpch|tpcds|pg_|to_reg|txid_|lo_|dblink|crosstab|brin_|binary_upgrade_|pgstat|bt_|xml)|_to_xml|_scan$|^has_\w*_privilege$/;
+
+/**
+ * Whether a folded native function name reads beyond its arguments on
+ * either warehouse: on READS_BEYOND_ARGUMENTS or of one of its name forms.
+ */
+export const readsBeyondArguments = (fn: string): boolean =>
+  READS_BEYOND_ARGUMENTS.has(fn) || READS_BEYOND_ARGUMENTS_FORMS.test(fn);
+
 /** The operator kinds bindPlan reads; each reads only its operands. */
 const OPERATOR_KINDS = new Set([
   "AEXPR_OP",
@@ -1404,6 +1535,17 @@ const READING_NODES = new Set([
   "JsonTable",
 ]);
 
+// Parse tree keys that write or lock, wherever they sit, and how a refusal
+// names them.
+const WRITING_KEYS = new Map([
+  ["InsertStmt", "InsertStmt"],
+  ["UpdateStmt", "UpdateStmt"],
+  ["DeleteStmt", "DeleteStmt"],
+  ["MergeStmt", "MergeStmt"],
+  ["lockingClause", "a locking clause"],
+  ["intoClause", "SELECT INTO"],
+]);
+
 /**
  * The first function or construct of a compiled plan that may read more than
  * its arguments, for every plan of every project, policy tags or none
@@ -1412,13 +1554,14 @@ const READING_NODES = new Set([
  * functions bindPlan reads (unnest, generate_series, range,
  * generate_subscripts, json_each and its kin), an XML or JSON table
  * construct, a session value such as current_user, or a cast to a catalog
- * (`reg*`) or xml type. The plan must be exactly one SELECT, with no INTO or
- * locking clause: COPY, SET or a second statement is refused by its kind. A
- * plan libpg-query cannot read returns "the plan", which fails closed.
+ * (`reg*`) or xml type. The plan must be exactly one SELECT, with no INTO,
+ * locking clause, INSERT, UPDATE, DELETE or MERGE anywhere in it, a CTE or
+ * subquery included: COPY, SET or a second statement is refused by its kind.
+ * A plan libpg-query cannot read returns "the plan", which fails closed.
  *
  * `governed` adds the native functions the dataset's own definitions in git
- * name through a passthrough (governedPassthroughNatives): reviewed, they may
- * call what they need. Caller AQL gets only BOUND_PLAN_FUNCTIONS, from the
+ * name through a passthrough (governedPassthroughNatives), but never one on
+ * READS_BEYOND_ARGUMENTS. Caller AQL gets only BOUND_PLAN_FUNCTIONS, from the
  * caller passthrough allowlist (passthroughOffList), which reads AQL before
  * anfra compiles it; this is the second wall, on the SQL anfra compiled.
  */
@@ -1467,6 +1610,12 @@ export async function planFunctionOffList(
         offending = kind;
         return;
       }
+      // A write or a lock anywhere: in a CTE, a subquery or a set operation
+      // as at the top (recheck L2).
+      if (WRITING_KEYS.has(kind)) {
+        offending = WRITING_KEYS.get(kind);
+        return;
+      }
       // A function in FROM: only a table function that reads its arguments,
       // and then only its arguments are walked.
       if (kind === "RangeFunction") {
@@ -1499,7 +1648,10 @@ export async function planFunctionOffList(
         const builtin =
           names.length === 1 ||
           (names.length === 2 && names[0] === "pg_catalog");
-        if (!builtin || (!BOUND_PLAN_FUNCTIONS.has(fn) && !governed.has(fn))) {
+        // The governed allowance never adds a function that reads beyond
+        // its arguments (READS_BEYOND_ARGUMENTS).
+        const governedHere = governed.has(fn) && !readsBeyondArguments(fn);
+        if (!builtin || (!BOUND_PLAN_FUNCTIONS.has(fn) && !governedHere)) {
           offending = names.join(".") || "a function";
           return;
         }

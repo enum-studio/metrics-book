@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BOUND_PLAN_FUNCTIONS, planFunctionOffList } from "./masked-plan.js";
+import { planFunctionOffList } from "./masked-plan.js";
 import { passthroughOffList } from "./passthrough.js";
 import { rowScopedExpression } from "./row-scoped-aql.js";
 
@@ -9,8 +9,7 @@ const lines = "fct_orders_base__order_lines";
 const orders = "fct_orders_base__orders";
 
 describe("the passthrough allowlist, for every caller", () => {
-  const off = (aql: string) =>
-    passthroughOffList(aql, undefined, BOUND_PLAN_FUNCTIONS);
+  const off = (aql: string) => passthroughOffList(aql, undefined);
   it("refuses the reproduced query_to_xml read and its yes/no form", () => {
     expect(
       off(
@@ -91,6 +90,10 @@ describe("the passthrough allowlist, for every caller", () => {
       `explore { dimensions { d: 'query' | sql_text('lower', 'x') } }`,
       `explore { dimensions { d: 'query' |\n  // a comment\n  sql_text('lower', 'x') } }`,
       `explore { dimensions { d: 'query' | /* c */ SQL_TEXT('lower', 'x') } }`,
+      // Recheck M1: anfra compiles this to read_csv('date').
+      `explore { dimensions { t.name } filters { t.name == ('read_csv' | (sql_text('date'))) } }`,
+      `explore { dimensions { d: 'query' |( ( sql_text('lower', 'x')) ) } }`,
+      `explore { dimensions { d: 'query' |\n (\n  sql_text('lower', 'x')) } }`,
     ])
       expect(off(aql), aql).toMatchObject({
         field: "aql",
@@ -106,11 +109,9 @@ describe("the passthrough allowlist, for every caller", () => {
   });
   it("finds one in query input", () => {
     expect(
-      passthroughOffList(
-        "explore { measures { n: count(x.y) } }",
-        { conditions: [{ expr: "sql_truefalse('pg_has_role', 'a', 'b')" }] },
-        BOUND_PLAN_FUNCTIONS,
-      ),
+      passthroughOffList("explore { measures { n: count(x.y) } }", {
+        conditions: [{ expr: "sql_truefalse('pg_has_role', 'a', 'b')" }],
+      }),
     ).toEqual({
       field: "input.conditions[0].expr",
       name: "sql_truefalse",
@@ -214,6 +215,12 @@ describe("caller AQL under row rules", () => {
     [`filters { ${lines}.code ~ '(' }`, "~"],
     [`filters { ${lines}.code similar 'x' }`, "similar"],
     [`filters { ${lines}.code is distinct 'x' }`, "distinct"],
+    // Recheck L1: a bare operator word read as an operand ends it.
+    [`filters { first like '%\\\\' }`, "like"],
+    [`filters { last ilike ${lines}.b }`, "ilike"],
+    [`filters { desc matches '(' }`, "matches"],
+    [`filters { asc like '%\\\\' }`, "like"],
+    [`filters { nulls / 2 > 0 }`, "/"],
     [
       `measures { n: ${orders}.m | relative_period(${orders}.d, interval(-600 years)) | relative_period(${orders}.d, interval(-600 years)) }`,
       "interval(",
@@ -252,7 +259,7 @@ describe("caller AQL under row rules", () => {
         conditions: [{ expr: `${lines}.qty / 0 > 1` }],
         sorts: [],
         dateDrills: [],
-      } as never),
+      }),
     ).toEqual({ field: "input.conditions[0].expr", construct: "/" });
     expect(
       rowScopedExpression("explore { measures { m } }", {

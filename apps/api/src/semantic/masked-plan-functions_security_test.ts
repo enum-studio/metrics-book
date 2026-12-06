@@ -6,7 +6,11 @@ import {
   warmAnfraFixture,
 } from "../../test/anfra-fixture.js";
 import { roleUrl, superuserUrl } from "../../test/database.js";
-import { planFunctionOffList } from "./masked-plan.js";
+import {
+  BOUND_PLAN_FUNCTIONS,
+  planFunctionOffList,
+  readsBeyondArguments,
+} from "./masked-plan.js";
 import { governedPassthroughNatives } from "./passthrough.js";
 import type { SemanticEngine } from "./engine.js";
 
@@ -40,8 +44,138 @@ describe("planFunctionOffList refuses each construct that reads more than its ar
     ["copy (select 1) to stdout", "CopyStmt"],
     ["set role postgres", "VariableSetStmt"],
     ["explain select 1", "ExplainStmt"],
+    // Security recheck, 6 December 2026: each reading construct by name.
+    [
+      "select xmlserialize(content '<a/>' as text) as x from marts.t",
+      "XmlSerialize",
+    ],
+    [
+      `select j.a from json_table('{"a": 1}', '$' columns (a int path '$.a')) as j`,
+      "JsonTable",
+    ],
+    ["select a::xml as x from marts.t", "a cast to xml"],
+    ["select cast(a as pg_catalog.xml) as x from marts.t", "a cast to xml"],
+    [
+      "select x from unnest(query_to_xml('select 1', false, true, '')) as x",
+      "query_to_xml",
+    ],
+    ["select x from generate_series(1, nextval('s')) as x", "nextval"],
+    // pg_catalog is the only schema a call may name, and it adds nothing.
+    [
+      "select pg_catalog.query_to_xml('select 1', false, true, '') as x",
+      "pg_catalog.query_to_xml",
+    ],
+    [
+      "select pg_catalog.pg_read_file('/etc/passwd') as x",
+      "pg_catalog.pg_read_file",
+    ],
+    [
+      "select information_schema._pg_truetypid(a, b) from marts.t",
+      "information_schema._pg_truetypid",
+    ],
+    // Recheck L2: a write or a lock anywhere, not only at the top.
+    [
+      "with d as (delete from marts.t returning a) select a from d",
+      "DeleteStmt",
+    ],
+    [
+      "with d as (insert into marts.t (a) values (1) returning a) select a from d",
+      "InsertStmt",
+    ],
+    [
+      "with d as (update marts.t set a = 1 returning a) select a from d",
+      "UpdateStmt",
+    ],
+    [
+      "select a from (select a from marts.t for update) as s",
+      "a locking clause",
+    ],
+    [
+      "select a from marts.t where a in (select a from marts.u for share)",
+      "a locking clause",
+    ],
+    ["select a from marts.t for update", "a locking clause"],
   ])("refuses %s", async (sql, name) => {
     expect(await planFunctionOffList(sql)).toBe(name);
+  });
+
+  it("refuses a plan past the depth limit or the size limit", async () => {
+    // 200 nested calls walk past depth 400.
+    const deep = `select ${"lower(".repeat(200)}a${")".repeat(200)} as x from marts.t`;
+    expect(await planFunctionOffList(deep)).toBe("the plan");
+    // A shallow plan of the same calls passes: the depth refused, not the call.
+    const shallow = `select ${"lower(".repeat(20)}a${")".repeat(20)} as x from marts.t`;
+    expect(await planFunctionOffList(shallow)).toBeUndefined();
+    // Past 120 KB, before parsing.
+    const filler = "x".repeat(120_000);
+    expect(
+      await planFunctionOffList(`select a from marts.t where a = '${filler}'`),
+    ).toBe("the plan");
+    expect(
+      await planFunctionOffList(
+        `select a from marts.t where a = '${filler.slice(0, 100_000)}'`,
+      ),
+    ).toBeUndefined();
+  });
+
+  it("refuses a governed native that reads beyond its arguments", async () => {
+    // Security recheck M1: a definition's passthrough never adds one.
+    const governed = governedPassthroughNatives([
+      "sql_text('read_csv', 'x')",
+      "sql_text('query_to_xml', 'select 1', false, true, '')",
+      "sql_number('nextval', 's')",
+      "sql_text('pg_read_file', '/etc/passwd')",
+      "sql_text('current_setting', 'is_superuser')",
+      "sql_text('getvariable', 'x')",
+      "sql_text('table_to_xml', 't', false, true, '')",
+      "sql_text('lo_get', 1)",
+      "sql_text('dblink', 'c', 'select 1')",
+      "sql_text('glob', '*')",
+      "sql_text('columns', '.*')",
+      "sql_text('regexp_replace', orders.channel, '-', ' ')",
+    ]);
+    for (const fn of [
+      "read_csv",
+      "query_to_xml",
+      "nextval",
+      "pg_read_file",
+      "current_setting",
+      "getvariable",
+      "table_to_xml",
+      "lo_get",
+      "dblink",
+      "glob",
+      "columns",
+    ]) {
+      expect(governed.has(fn), fn).toBe(true);
+      expect(readsBeyondArguments(fn), fn).toBe(true);
+      expect(
+        await planFunctionOffList(
+          `select ${fn}('x') as v from marts.t`,
+          governed,
+        ),
+        fn,
+      ).toBe(fn);
+      expect(
+        await planFunctionOffList(
+          `select pg_catalog.${fn}('x') as v from marts.t`,
+          governed,
+        ),
+        fn,
+      ).toBe(`pg_catalog.${fn}`);
+    }
+    // A governed native off the list still passes in its dataset's plans.
+    expect(
+      await planFunctionOffList(
+        "select regexp_replace(channel, '-', ' ') as c from marts.t",
+        governed,
+      ),
+    ).toBeUndefined();
+  });
+
+  it("keeps BOUND_PLAN_FUNCTIONS off the list of functions that read beyond their arguments", () => {
+    const both = [...BOUND_PLAN_FUNCTIONS].filter(readsBeyondArguments);
+    expect(both).toEqual([]);
   });
 
   it("accepts what the dataset's own definitions name through a passthrough, and only for that plan", async () => {

@@ -17,9 +17,10 @@
  * in one. `matches`, regular expressions, arithmetic (`/`, `%`, `*`, `+`, a
  * binary `-`), casts and every other function or operator word are refused,
  * wherever they sit. Anything this scan does not read is refused, which
- * fails closed. Definitions in git (metrics, dimensions) and the AQL of
- * pages and reports in git are reviewed and may compute; the query service
- * scans only what a caller wrote or supplied.
+ * fails closed. The scan covers every AQL the query service runs under a
+ * rule, a person's or agent's own and a page's or report's from git alike.
+ * Only metric and dimension definitions in git, which anfra expands after
+ * this scan, may compute.
  */
 
 /**
@@ -261,17 +262,30 @@ function refusedIn(text: string, shift: { years: number }): string | undefined {
     tokens.push({ kind: "punct", text: c });
     i++;
   }
+  // Indexes of the bare words read in an operator's place.
+  const operators = new Set<number>();
   // An operator word sits where an operand ended: after a literal, a number,
-  // a closing bracket or a name.
-  const endsOperand = (token: Token | undefined) =>
-    token !== undefined &&
-    (token.kind === "literal" ||
-      token.kind === "number" ||
-      (token.kind === "punct" && (token.text === ")" || token.text === "]")) ||
-      (token.kind === "word" &&
-        (token.afterDot ||
-          OPERAND_WORDS.has(token.text.toLowerCase()) ||
-          !OPERATOR_WORDS.has(token.text.toLowerCase()))));
+  // a closing bracket or a name. A bare operator word read as an operand,
+  // such as `first` in `filters { first like '%' }`, is a name too, unless it
+  // takes an operand after it, as `not` and `in` do (recheck L1).
+  const endsOperand = (index: number) => {
+    const token = tokens[index];
+    if (token === undefined) return false;
+    if (token.kind !== "word")
+      return (
+        token.kind === "literal" ||
+        token.kind === "number" ||
+        token.text === ")" ||
+        token.text === "]"
+      );
+    const word = token.text.toLowerCase();
+    return (
+      token.afterDot ||
+      OPERAND_WORDS.has(word) ||
+      !OPERATOR_WORDS.has(word) ||
+      (!operators.has(index) && !SIGN_AFTER_WORDS.has(word))
+    );
+  };
   let operatorNext = false;
   for (const [index, token] of tokens.entries()) {
     const next = tokens[index + 1];
@@ -290,7 +304,8 @@ function refusedIn(text: string, shift: { years: number }): string | undefined {
       operatorNext = false;
       continue;
     }
-    if (bare && (operatorNext || endsOperand(tokens[index - 1]))) {
+    if (bare && (operatorNext || endsOperand(index - 1))) {
+      operators.add(index);
       if (!OPERATOR_WORDS.has(word)) return token.text;
       if (
         PATTERN_WORDS.has(word) &&
