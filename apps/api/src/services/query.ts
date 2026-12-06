@@ -36,6 +36,7 @@ import {
   type PassthroughCall,
 } from "../semantic/passthrough.js";
 import {
+  PLAN_MAX_BYTES,
   planFunctionOffList,
   readsBeyondArguments,
 } from "../semantic/masked-plan.js";
@@ -2268,6 +2269,10 @@ export function createQueryService(deps: QueryDeps): QueryService {
           // arguments, beyond what the dataset's definitions name (second
           // wall).
           const verifyFunctions = async (sql: string) => {
+            // A plan too large to record is refused by its size, as the
+            // evidence store refuses it, not as a plan the wall could not read.
+            if (Buffer.byteLength(sql) > PLAN_MAX_BYTES)
+              throw new QueryEvidenceUnavailable("query_evidence_too_large");
             const off = await planFunctionOffList(sql, governedNatives);
             if (off !== undefined) throw planFunctionRefused(off);
           };
@@ -3031,6 +3036,20 @@ const passthroughNotAllowed = (call: OffListCall) =>
     },
   );
 
+/** Compiled SQL over what query_execution records (PLAN_MAX_BYTES). */
+const sqlTooLarge = () =>
+  new ServiceError(
+    400,
+    "query_sql_too_large",
+    "The query compiles to more SQL than can be recorded. Simplify the AQL.",
+    undefined,
+    {
+      field: "aql",
+      rule: "Compiled SQL is at most 256 KiB (262,144 bytes).",
+      suggestion: "Select fewer measures or simplify the AQL.",
+    },
+  );
+
 /** A compiled plan calls what may read more than its arguments. */
 const planFunctionRefused = (name: string) => {
   // `pg_catalog.read_csv` or `read_csv in FROM`: the function's own name.
@@ -3080,18 +3099,7 @@ function engineFailure(error: unknown, principal?: Principal): ServiceError {
     demoRefusal("demo_busy", 0, "The engine is busy or timed out.", 2, 503);
   if (error instanceof ServiceError) return error;
   if (error instanceof QueryEvidenceUnavailable) {
-    if (error.code === "query_evidence_too_large")
-      return new ServiceError(
-        400,
-        "query_sql_too_large",
-        "The query compiles to more SQL than can be recorded. Simplify the AQL.",
-        undefined,
-        {
-          field: "aql",
-          rule: "Compiled SQL is at most 256 KiB (262,144 bytes).",
-          suggestion: "Select fewer measures or simplify the AQL.",
-        },
-      );
+    if (error.code === "query_evidence_too_large") return sqlTooLarge();
     return unavailable();
   }
   if (error instanceof AnswerBudgetFull)

@@ -1562,6 +1562,13 @@ const WRITING_KEYS = new Map([
 ]);
 
 /**
+ * The most compiled SQL the plan wall reads: what query_execution records
+ * (query_execution_sql_bytes_check). A larger plan is refused by its size
+ * before it is read, as query_sql_too_large.
+ */
+export const PLAN_MAX_BYTES = 256 * 1024;
+
+/**
  * The first function or construct of a compiled plan that may read more than
  * its arguments, for every plan of every project, policy tags or none
  * (security review, 6 December 2026): a call off BOUND_PLAN_FUNCTIONS or in a
@@ -1586,7 +1593,7 @@ export async function planFunctionOffList(
 ): Promise<string | undefined> {
   let tree: unknown;
   try {
-    if (Buffer.byteLength(sql) > 120_000) return "the plan";
+    if (Buffer.byteLength(sql) > PLAN_MAX_BYTES) return "the plan";
     tree = await parse(sql);
   } catch {
     return "the plan";

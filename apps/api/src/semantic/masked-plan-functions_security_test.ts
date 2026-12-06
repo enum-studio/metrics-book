@@ -8,6 +8,7 @@ import {
 import { roleUrl, superuserUrl } from "../../test/database.js";
 import {
   BOUND_PLAN_FUNCTIONS,
+  PLAN_MAX_BYTES,
   planFunctionOffList,
   readsBeyondArguments,
 } from "./masked-plan.js";
@@ -106,16 +107,26 @@ describe("planFunctionOffList refuses each construct that reads more than its ar
     // A shallow plan of the same calls passes: the depth refused, not the call.
     const shallow = `select ${"lower(".repeat(20)}a${")".repeat(20)} as x from marts.t`;
     expect(await planFunctionOffList(shallow)).toBeUndefined();
-    // Past 120 KB, before parsing.
-    const filler = "x".repeat(120_000);
-    expect(
-      await planFunctionOffList(`select a from marts.t where a = '${filler}'`),
-    ).toBe("the plan");
-    expect(
-      await planFunctionOffList(
-        `select a from marts.t where a = '${filler.slice(0, 100_000)}'`,
-      ),
-    ).toBeUndefined();
+    // Past what query_execution records (256 KiB), before parsing. Every
+    // plan the evidence store can record is read: a 200 KB plan of bound
+    // calls passes, as the plan wall reads every plan, not only masked ones.
+    expect(PLAN_MAX_BYTES).toBe(262_144);
+    const plan = (bytes: number) => {
+      const head = "select a from marts.t where a = '";
+      return `${head}${"x".repeat(bytes - head.length - 1)}'`;
+    };
+    expect(await planFunctionOffList(plan(PLAN_MAX_BYTES + 1))).toBe(
+      "the plan",
+    );
+    expect(await planFunctionOffList(plan(PLAN_MAX_BYTES))).toBeUndefined();
+    const columns = Array.from(
+      { length: 4000 },
+      (_, index) => `sum(lower(a) = 'paid search')::int as s_${String(index)}`,
+    ).join(", ");
+    const wide = `select ${columns} from marts.t`;
+    expect(Buffer.byteLength(wide)).toBeGreaterThan(120_000);
+    expect(Buffer.byteLength(wide)).toBeLessThan(PLAN_MAX_BYTES);
+    expect(await planFunctionOffList(wide)).toBeUndefined();
   });
 
   it("refuses a governed native that reads beyond its arguments", async () => {
