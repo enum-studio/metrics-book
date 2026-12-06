@@ -129,7 +129,10 @@ def replace(source, target, **options):
     original(source, target, **options)
     if target == 'compose.yml' and not interrupted:
         interrupted = True
-        os.kill(os.getpid(), SIGNAL)
+        # Signal this thread, which blocks it while installing. A signal to the
+        # process can land on one of the native threads imports start, which run
+        # its handler whenever the scheduler wakes them, after the install.
+        signal.raise_signal(SIGNAL)
 os.replace = replace
 app(args=['upgrade', '0.1.0', '--json'])
 """.replace("SIGNAL", str(signum))
