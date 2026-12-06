@@ -941,7 +941,7 @@ export function metricLeaves(
           let each = relationshipKeys.get(relationship);
           if (each === undefined) {
             const { from, to, active, direction } = relationship;
-            each = `${from.model}.${from.field}|${to.model}.${to.field}|${String(active)}|${String(direction)}`;
+            each = `${from.model}.${from.field}|${to.model}.${to.field}|${String(active)}|${direction}`;
             relationshipKeys.set(relationship, each);
           }
           return each;
