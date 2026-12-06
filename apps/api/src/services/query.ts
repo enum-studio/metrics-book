@@ -2276,7 +2276,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
           // row and masking proofs refuse first, with their own codes. AQL
           // that names a passthrough is proved before anfra runs it too: the
           // stream's plan arrives only once the warehouse has run it.
-          const verifyAll =
+          let verifyAll =
             verifyPlan || masking || passthroughCall(aql, input)
               ? async (sql: string) => {
                   await verifyPlan?.(sql);
@@ -2399,6 +2399,14 @@ export function createQueryService(deps: QueryDeps): QueryService {
               governedNatives = datasetPassthroughNatives(
                 definitions.get(dataset),
               );
+              // A definition naming a native that reads beyond its arguments
+              // is refused before anfra runs it, not after: proved like a
+              // caller's passthrough (final security recheck, 6 December 2026).
+              if (
+                verifyAll === undefined &&
+                [...governedNatives].some(readsBeyondArguments)
+              )
+                verifyAll = verifyFunctions;
               const columns: StoredColumn[] = [];
               const openWriter = async () =>
                 (writer ??= await results.create(principal, {
@@ -2415,7 +2423,9 @@ export function createQueryService(deps: QueryDeps): QueryService {
                 QueryResult["result"]["records"][number] | undefined;
               const differs: boolean[] = [];
               const plan = warningPlan(aql, input);
-              let executionVerified = !verifyAll;
+              // Settled above: what proves the plan before anfra runs it.
+              const proveFirst = verifyAll;
+              let executionVerified = !proveFirst;
               const rowLimit = limit ?? ROW_CAP.default;
               const maxBytes =
                 principal.kind === "anonymous"
@@ -2558,7 +2568,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
                       input,
                       limit: rowLimit,
                       signal: deadline,
-                      verifyPlan: !verifyAll
+                      verifyPlan: !proveFirst
                         ? verifyFunctions
                         : async (sql: string) => {
                             stream.matched = sql === proved?.sql;
@@ -2578,7 +2588,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
                               );
                               throw compiledPlanChanged();
                             }
-                            await verifyAll(sql);
+                            await proveFirst(sql);
                             executionVerified = true;
                           },
                       onHeader,

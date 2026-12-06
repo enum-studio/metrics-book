@@ -1373,7 +1373,7 @@ export const BOUND_PLAN_FUNCTIONS: ReadonlySet<string> = new Set([
  * Read from DuckDB 1.5's duckdb_functions() (every table function and table
  * macro, and the scalars that read the catalog, settings, variables, the
  * query or a sequence), DuckDB's core extensions' readers, and PostgreSQL
- * 17's documentation: System Information Functions and Operators, System
+ * 18's documentation and pg_proc: System Information Functions and Operators, System
  * Administration Functions, XML Functions, Sequence Manipulation Functions,
  * Large Objects, and the dblink, tablefunc, pageinspect and pgstattuple
  * modules. A name off both lists is not thereby safe: this list bounds the
@@ -1469,6 +1469,21 @@ export const READS_BEYOND_ARGUMENTS: ReadonlySet<string> = new Set([
   "get_raw_page",
   "heap_page_items",
   "page_header",
+  // Postgres 18: a relation named by text, the session and the catalog.
+  "regclass",
+  "currtid2",
+  "system_user",
+  "get_current_ts_config",
+  "ts_debug",
+  "amvalidate",
+  "fmgr_c_validator",
+  "fmgr_internal_validator",
+  "fmgr_sql_validator",
+  // DuckDB: storage, the log and session side effects.
+  "get_block_size",
+  "write_log",
+  "setseed",
+  "sleep_ms",
 ]);
 
 /**

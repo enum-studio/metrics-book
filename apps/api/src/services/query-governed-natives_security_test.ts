@@ -176,8 +176,8 @@ it("refuses a governed native that reads beyond its arguments in the plan, befor
   });
   expect(refused.suggestion).toContain("dbt model");
   expect(read).toMatchObject({ calls: 0, rows: 0 });
-  // Without a caller passthrough, the plan anfra streams is checked before
-  // any row reaches the answer.
+  // Without a caller passthrough too: a definition naming a native that
+  // reads beyond its arguments proves the plan before anfra runs it.
   expect(
     await ask(queries, `explore { measures { s: zz_governed_setting } }`),
   ).toMatchObject({
@@ -185,7 +185,7 @@ it("refuses a governed native that reads beyond its arguments in the plan, befor
     code: "passthrough_not_allowed",
     value: "current_setting",
   });
-  expect(read.rows).toBe(0);
+  expect(read).toMatchObject({ calls: 0, rows: 0 });
   expect((await audited("passthrough_not_allowed")) - before).toBe(2);
 }, 120_000);
 
