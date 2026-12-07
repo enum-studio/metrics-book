@@ -392,7 +392,7 @@ def preview(
     json_output: JsonOption = False,
 ) -> None:
     """Write a page of every icon, the logo and mark, a report header and the
-    sign-in card, and open it. With --png, write screenshots an agent can read.
+    sign-in page, and open it. With --png, write screenshots an agent can read.
 
     Example: mb brand preview --png .metrics_book/state/brand --json
     """

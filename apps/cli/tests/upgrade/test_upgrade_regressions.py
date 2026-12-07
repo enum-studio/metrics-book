@@ -18,7 +18,7 @@ import yaml
 from click.testing import Result as CliResult
 from typer.main import get_group
 from typer.testing import CliRunner
-from upgrade_support import commit, snapshot
+from upgrade_support import CORE, commit, snapshot
 
 from metrics_book import project as project_module
 from metrics_book import upgrade
@@ -45,7 +45,7 @@ def root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 def invoke(*options: str) -> CliResult:
-    return CliRunner().invoke(app, ["upgrade", "0.1.0", "--json", *options])
+    return CliRunner().invoke(app, ["upgrade", CORE, "--json", *options])
 
 
 def refusal(result: CliResult, code: str) -> dict[str, Any]:
@@ -134,8 +134,8 @@ def replace(source, target, **options):
         # its handler whenever the scheduler wakes them, after the install.
         signal.raise_signal(SIGNAL)
 os.replace = replace
-app(args=['upgrade', '0.1.0', '--json'])
-""".replace("SIGNAL", str(signum))
+app(args=['upgrade', CORE_VERSION, '--json'])
+""".replace("SIGNAL", str(signum)).replace("CORE_VERSION", repr(CORE))
     result = subprocess.run(
         [sys.executable, "-c", script],
         check=False,
@@ -195,9 +195,9 @@ def test_bad_agents_refuses_as_json(root: Path, text: str) -> None:
     [
         "",
         "scalar",
-        "core: 0.1.0\n",
-        "core: 0.1.0\nfiles: null\n",
-        "core: 0.1.0\nfiles: []\n",
+        f"core: {CORE}\n",
+        f"core: {CORE}\nfiles: null\n",
+        f"core: {CORE}\nfiles: []\n",
     ],
 )
 def test_bad_lock_refuses_as_json(root: Path, text: str) -> None:
@@ -221,7 +221,7 @@ def test_refresh_requires_migration_chain(root: Path) -> None:
     refusal(invoke(), "upgrade.no_migration")
     seen = []
     migrations = (Migration(0, lambda _: seen.append(0)),)
-    plan = plan_upgrade(root, "0.1.0", migrations=migrations)
+    plan = plan_upgrade(root, CORE, migrations=migrations)
     apply_upgrade(root, plan, migrations=migrations)
     assert seen == [0]
     assert parse_stack(stack.read_text()).format == 1
@@ -241,7 +241,7 @@ def test_ignored_child_of_repository_is_not_a_project_repository(root: Path) -> 
     (root / ".gitignore").write_text("ignored/\n")
     commit(root)
     with pytest.raises(RefusalError) as caught:
-        plan_upgrade(child, "0.1.0")
+        plan_upgrade(child, CORE)
     assert caught.value.refusals[0].code == "project.unusable"
     assert caught.value.refusals[0].suggestion
 
@@ -255,15 +255,15 @@ def test_quoted_core_key_is_updated(
     root: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     stack = root / "stack.yml"
-    stack.write_text(stack.read_text().replace("core: 0.1.0", '"core": 0.0.1 # pin'))
+    stack.write_text(stack.read_text().replace(f"core: {CORE}", '"core": 0.0.1 # pin'))
     commit(root)
     monkeypatch.setattr(
         command,
         "plan_upgrade",
-        partial(plan_upgrade, changelog_text="## 0.1.0 (2026-11-03)\nNew\n"),
+        partial(plan_upgrade, changelog_text=f"## {CORE} (2026-11-03)\nNew\n"),
     )
     assert invoke().exit_code == 0
-    assert parse_stack(stack.read_text()).core == "0.1.0"
+    assert parse_stack(stack.read_text()).core == CORE
     assert "# pin" in stack.read_text()
 
 
@@ -278,7 +278,7 @@ def test_migration_link_refuses_without_deleting_real_file(
         (copy / "owned.txt").unlink()
         (copy / "owned.txt").symlink_to("compose.yml")
 
-    plan = replace(plan_upgrade(root, "0.1.0"), migrations=(0,))
+    plan = replace(plan_upgrade(root, CORE), migrations=(0,))
     monkeypatch.setattr(command, "plan_upgrade", lambda *_: plan)
     monkeypatch.setattr(
         command,
@@ -369,15 +369,13 @@ print(json.dumps({'ok': True}))
 """)
     monkeypatch.setenv("PYTHONPATH", str(package.parent))
     for _ in range(2):
-        result = command.run_upgrade(
-            root, "0.1.0", dry_run=False, check_runner=REAL_CHECK
-        )
+        result = command.run_upgrade(root, CORE, dry_run=False, check_runner=REAL_CHECK)
         assert result.ok and result.changed == ()
         assert not (root / "transform/package-lock.yml").exists()
 
 
 @pytest.mark.parametrize(
-    ("found", "advice"), [(0, "run mb upgrade 0.1.0"), (2, "install the mb release")]
+    ("found", "advice"), [(0, f"run mb upgrade {CORE}"), (2, "install the mb release")]
 )
 def test_parse_stack_format_direction(root: Path, found: int, advice: str) -> None:
     text = (root / "stack.yml").read_text().replace("format: 1", f"format: {found}")
@@ -486,7 +484,7 @@ def test_pipeline_named_backups_is_still_in_preview(root: Path) -> None:
 
 def test_tagged_core_refuses_without_corrupting_yaml(root: Path) -> None:
     stack = root / "stack.yml"
-    stack.write_text(stack.read_text().replace("core: 0.1.0", "core: !!str 0.1.0"))
+    stack.write_text(stack.read_text().replace(f"core: {CORE}", f"core: !!str {CORE}"))
     commit(root)
     before = snapshot(root)
     document = refusal(invoke(), "project.unusable")
@@ -498,7 +496,7 @@ def test_tracked_nested_project_has_actionable_repository_advice(root: Path) -> 
     child = testkit.project(root / "nested", "upgrade_test")
     commit(root)
     with pytest.raises(RefusalError) as caught:
-        plan_upgrade(child, "0.1.0")
+        plan_upgrade(child, CORE)
     advice = caught.value.refusals[0].suggestion
     assert advice and "outside" in advice and "enclosing repository" in advice
 

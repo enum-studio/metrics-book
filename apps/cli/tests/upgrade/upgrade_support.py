@@ -3,6 +3,7 @@ import stat
 import subprocess
 from pathlib import Path
 
+from metrics_book import __version__
 from metrics_book.dbt_packages import package_git_environment
 
 
@@ -32,3 +33,6 @@ def commit(root: Path) -> None:
             check=True,
             capture_output=True,
         )
+
+
+CORE = __version__

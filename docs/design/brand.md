@@ -243,7 +243,7 @@ check` guards both routes. For an agent, that means:
 - **`--dry-run`** shows the files a command would write, as a diff, without
   writing them.
 - **A preview the agent can see.** `mb brand preview --png <dir>` writes
-  screenshots, light and dark, of the icons, the sign-in card and a report
+  screenshots, light and dark, of the icons, the sign-in page and a report
   header. The agent reads them to judge its own work, and shows them to the
   person.
 - **Documented where agents look.** The project's `AGENTS.md` managed block
@@ -270,7 +270,7 @@ what it changed, takes `--json`, and refuses with the reason and the fix.
 | `mb brand palette fjord` | names a core or project palette |
 | `mb brand font ibm-plex-sans` | sets the typeface; `mb brand font` lists the choices |
 | `mb brand locale da-DK [--currency DKK] [--week-starts monday]` | sets how numbers read |
-| `mb brand preview [--png <dir>]` | writes a page showing every icon at size, the logo and mark on light and dark, a report header and the sign-in card; with `--png`, screenshots of it in both modes instead of opening it |
+| `mb brand preview [--png <dir>]` | writes a page showing every icon at size, the logo and mark on light and dark, a report header and the sign-in page; with `--png`, screenshots of it in both modes instead of opening it |
 | `mb brand reset [name\|logo\|mark\|accent\|font\|locale]` | returns that part, or all of it, to the default |
 
 `accent` sets `accent` and `current` to the one colour in each mode, and

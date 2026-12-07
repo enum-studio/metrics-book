@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 import testkit
 import yaml
-from upgrade_support import commit, snapshot
+from upgrade_support import CORE, commit, snapshot
 
 from metrics_book import project as project_format
 from metrics_book.output.dry_run import preview
@@ -88,7 +88,7 @@ def test_plan_refusals(
     path = root / "stack.yml"
     path.write_text(
         path.read_text()
-        .replace("core: 0.1.0", f"core: {core}")
+        .replace(f"core: {CORE}", f"core: {core}")
         .replace("format: 1", f"format: {format_number}")
     )
     commit(root)
