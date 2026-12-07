@@ -229,6 +229,10 @@ document, as for the logo, and copies the file to `brand/sign-in.<ext>`.
   `brand.component`) leaves the button out: the video loops, muted, and the
   panel meets 2.2.2 only for viewers who ask for reduced motion, who see the
   photo. `mb build` writes the key into brand.json only when it is false.
+  `inset: none` (default `normal`; any other value is refused as
+  `brand.component`) draws the panel edge to edge: the page splits in two equal
+  halves from 1024 pixels, and the panel has no margin and square corners. It
+  is written into brand.json only when it is `none`.
 - **Contrast.** No rule can measure text over a photo, so `mb check` measures
   each text on the overlay's darkest stop over the photo's worst pixel: the
   dark `surface` at 85% over white and over black, whichever is worse. The

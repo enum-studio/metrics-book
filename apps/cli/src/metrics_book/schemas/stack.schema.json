@@ -571,6 +571,9 @@
                 },
                 "pause_button": {
                   "description": "Whether the looping video has a pause button in the panel's corner: true (the default) or false. Without it, viewers who ask for reduced motion still see the still photo."
+                },
+                "inset": {
+                  "description": "How the sign-in panel sits in the page: normal (the default, an inset card) or none (edge to edge, the page split in half, square corners)."
                 }
               }
             }

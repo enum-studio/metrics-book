@@ -318,6 +318,7 @@ describe("the sign-in page with a brand panel", () => {
               image: null,
               video: null,
               pauseButton: true,
+              inset: "normal",
             },
           },
           BASE,
@@ -368,6 +369,7 @@ describe("the sign-in page with a brand panel", () => {
           image: null,
           video: null,
           pauseButton: true,
+          inset: "normal",
         },
       },
       BASE,
@@ -491,6 +493,22 @@ describe("the sign-in panel's photo and video", () => {
     const kept = await (await appWith(moving).request("/sign-in")).text();
     expect(kept).toContain("motion-toggle");
     expect(kept).toContain("brand-motion");
+  });
+
+  it("draws the panel flush only when the project sets inset to none", async () => {
+    const aside = async (signIn: Record<string, unknown>) =>
+      (
+        await (
+          await appWith(
+            panel({ sign_in_image: "/brand/sign-in.jpg" }, signIn),
+          ).request("/sign-in")
+        ).text()
+      ).match(/<aside class="([^"]*)"/)?.[1] ?? "";
+    expect((await aside({ inset: "none" })).split(" ")).toContain("flush");
+    expect((await aside({ inset: "normal" })).split(" ")).not.toContain(
+      "flush",
+    );
+    expect((await aside({})).split(" ")).not.toContain("flush");
   });
 
   it("adds media-src to the sign-in page's policy and to no consent or device page's", () => {
