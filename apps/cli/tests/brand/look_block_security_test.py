@@ -33,6 +33,7 @@ HOSTILE = [
     f"brand:\n  fonts:\n    display: {{family: {ESCAPE!r}, files: x.woff2}}\n",
     f"brand:\n  modes: [{ESCAPE!r}]\n",
     f"brand:\n  font: {ESCAPE!r}\n",
+    f"brand:\n  components:\n    tooltip:\n      style: {ESCAPE!r}\n",
 ]
 # After a long value's lines are joined back to its name: a declaration of the kit on
 # one line, one of the kit's selectors or at-rules, a closing brace, or a marker.
@@ -303,6 +304,7 @@ def test_the_renderer_refuses_text_where_a_shape_belongs(
         {"shadow": {"card": ESCAPE}},
         {"fonts": {"labels": {"case": ESCAPE}}},
         {"fonts": {"labels": {"tracking": ESCAPE}}},
+        {"components": {"tooltip": {"style": ESCAPE}}},
     ],
 )
 def test_an_unknown_choice_is_a_refusal_not_a_crash(
@@ -319,6 +321,7 @@ def test_every_block_the_kit_writes_has_the_same_shape() -> None:
         {"density": "compact", "shadow": {"card": "raised"}},
         {"fonts": {"labels": {"font": "display", "case": "upper", "tracking": 0.08}}},
         {"fonts": {"text": {"family": "Acme Sans", "files": "brand/fonts/a.woff2"}}},
+        {"components": {"tooltip": {"style": "inverse"}}},
     ):
         for modes in (("light",), ("dark",), ("light", "dark")):
             assert_only_the_kits_declarations(kit.block("harbor", settings, modes))

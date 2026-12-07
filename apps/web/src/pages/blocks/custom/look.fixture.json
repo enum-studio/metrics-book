@@ -93,6 +93,8 @@
       "--mb-motion-short": "200ms",
       "--mb-motion-medium": "280ms",
       "--mb-ease": "cubic-bezier(0.2, 0.8, 0.2, 1)",
+      "--mb-tooltip-ground": "var(--mb-surface-raised)",
+      "--mb-tooltip-ink": "var(--mb-ink)",
       "--mb-shadow-card": "0 1px 1px rgba(23, 27, 30, 0.04), 0 8px 24px rgba(23, 27, 30, 0.06)",
       "--mb-shadow-sheet": "0 0 0 1px rgba(23, 27, 30, 0.07), 0 1px 2px rgba(23, 27, 30, 0.05), 0 6px 20px rgba(23, 27, 30, 0.04)",
       "--mb-font": "\"Inter Variable\", system-ui, sans-serif"
@@ -190,6 +192,8 @@
       "--mb-motion-short": "200ms",
       "--mb-motion-medium": "280ms",
       "--mb-ease": "cubic-bezier(0.2, 0.8, 0.2, 1)",
+      "--mb-tooltip-ground": "var(--mb-surface-raised)",
+      "--mb-tooltip-ink": "var(--mb-ink)",
       "--mb-shadow-card": "0 1px 2px rgba(0, 0, 0, 0.4), 0 10px 30px rgba(0, 0, 0, 0.3)",
       "--mb-shadow-sheet": "0 0 0 1px rgba(237, 240, 242, 0.08), 0 1px 2px rgba(0, 0, 0, 0.4), 0 10px 30px rgba(0, 0, 0, 0.3)",
       "--mb-font": "\"Inter Variable\", system-ui, sans-serif"

@@ -418,6 +418,8 @@
       "#fdfdff",
       "#ffffff"
     ],
+    "--mb-tooltip-ground": ["var(--mb-ink)", "var(--mb-surface-raised)"],
+    "--mb-tooltip-ink": ["var(--mb-ink)", "var(--mb-surface)"],
     "--mb-type-body": ["15px"],
     "--mb-type-display": ["clamp(2.2rem, 1.5rem + 2.6vw, 3.25rem)"],
     "--mb-type-heading": ["20px"],

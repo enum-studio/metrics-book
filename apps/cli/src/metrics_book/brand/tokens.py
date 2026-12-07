@@ -207,7 +207,8 @@ def tokens(settings: Settings, *, report: bool = False) -> dict[str, dict[str, s
     tooltip = _chosen(
         codes.BRAND_COMPONENT,
         "brand.components.tooltip.style",
-        look["components"]["tooltip"]["style"],
+        # A null in the settings removes the key, so an unset tooltip is raised.
+        ((look.get("components") or {}).get("tooltip") or {}).get("style", "raised"),
         TOOLTIP,
     )
     tracking = labels["tracking"]

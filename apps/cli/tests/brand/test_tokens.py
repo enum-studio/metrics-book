@@ -204,6 +204,9 @@ def test_the_tooltip_style_reaches_its_two_tokens() -> None:
         assert raised[mode]["tooltip-ink"] == "var(--mb-ink)"
         assert inverse[mode]["tooltip-ground"] == "var(--mb-ink)"
         assert inverse[mode]["tooltip-ink"] == "var(--mb-surface)"
+    # A null removes the setting, which leaves the raised tooltip.
+    assert kit.tokens({"components": {"tooltip": None}}) == raised
+    assert kit.tokens({"components": None}) == raised
     # The rail item's style is drawn by the app alone; it adds no token.
     assert kit.tokens({"components": {"nav_item": {"style": "filled"}}}) == raised
 
