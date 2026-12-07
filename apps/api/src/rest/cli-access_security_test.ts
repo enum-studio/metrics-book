@@ -501,34 +501,49 @@ it("refuses a set-password link while stack.yml leaves password out", async () =
   });
 });
 
+/** The superuser's address of the CLI stack's own database. */
+function operatorDatabase(operator: { environment: Record<string, string> }) {
+  const source = operator.environment.MIGRATOR_DATABASE_URL;
+  if (!source) throw new Error("Local test fixture has no connection");
+  const url = new URL(superuserUrl());
+  url.pathname = new URL(source).pathname;
+  return url.href;
+}
+
 it("stages a password admin locally with a one-time link that sets the password and admits them", async () => {
   stack = await startCliStack({ access: true, password: true });
-  const operator = await localAccessIdentity(stack);
+  const operator = await localAccessIdentity(stack, { password: true });
   operator.environment = {
     ...operator.environment,
     PUBLIC_BASE_URL: stack.baseUrl,
   };
-  const staged = await stack.run(
-    [
-      "access",
-      "bootstrap",
-      "--email",
-      "first@example.com",
-      "--provider",
-      "password",
-      "--json",
-    ],
-    operator,
-  );
-  expect(staged.exitCode).toBe(0);
-  const claim = z
-    .object({
-      state: z.literal("pending"),
-      set_password_path: z.string(),
-      set_password_link: z.string(),
-      set_password_expires_in_hours: z.literal(24),
-    })
-    .parse(staged.document);
+  const claimOf = z.object({
+    state: z.literal("pending"),
+    set_password_path: z.string(),
+    set_password_link: z.string(),
+    set_password_expires_in_hours: z.literal(24),
+  });
+  const local = async (
+    args: string[],
+    environment: Record<string, string> = {},
+  ) => {
+    const ran = await stack?.run([...args, "--json"], {
+      ...operator,
+      environment: { ...operator.environment, ...environment },
+    });
+    expect(ran?.exitCode, ran?.stdout).toBe(0);
+    return ran?.document;
+  };
+  const bootstrap = [
+    "access",
+    "bootstrap",
+    "--email",
+    "first@example.com",
+    "--provider",
+    "password",
+  ];
+  const staged = await local(bootstrap);
+  const claim = claimOf.parse(staged);
   expect(claim.set_password_link).toBe(
     new URL(claim.set_password_path, stack.baseUrl).href,
   );
@@ -536,7 +551,37 @@ it("stages a password admin locally with a one-time link that sets the password 
   expect(shown.status).toBe(200);
   const page = await shown.text();
   expect(page).toContain("first@example.com");
-  const token = new URL(claim.set_password_link).searchParams.get("token");
+
+  // A lost link is replaced while the claim is pending: a second run and the
+  // dev launch's --if-needed each issue a fresh link and revoke the last,
+  // and the claim itself stays as it was.
+  const again = await local(bootstrap);
+  expect(again).toMatchObject({ affected_count: 0, changes: [] });
+  const second = claimOf.parse(again);
+  expect((await fetch(claim.set_password_link)).status).toBe(410);
+  expect((await fetch(second.set_password_link)).status).toBe(200);
+  const kept = claimOf.parse(
+    await local([...bootstrap, "--if-needed"], {
+      NODE_ENV: "test",
+      ALLOW_DEV_SIGN_IN: "1",
+    }),
+  );
+  expect((await fetch(second.set_password_link)).status).toBe(410);
+  const link = kept.set_password_link;
+  expect((await fetch(link)).status).toBe(200);
+  const assignments = new pg.Pool({
+    connectionString: operatorDatabase(operator),
+  });
+  try {
+    const claims = await assignments.query(
+      "select 1 from access_assignment where email = 'first@example.com'",
+    );
+    expect(claims.rows).toHaveLength(1);
+  } finally {
+    await assignments.end();
+  }
+
+  const token = new URL(link).searchParams.get("token");
   const password = "acme-first-admin-correct-lamp";
   const set = await fetch(new URL("/set-password", stack.baseUrl), {
     method: "POST",
@@ -567,5 +612,60 @@ it("stages a password admin locally with a one-time link that sets the password 
   expect(signedIn.status).toBe(303);
   expect(signedIn.headers.getSetCookie().join(";")).toContain("session_token");
   // The link worked once.
-  expect((await fetch(claim.set_password_link)).status).toBe(410);
+  expect((await fetch(link)).status).toBe(410);
+
+  // Recovery's pending claim takes a fresh link the same way.
+  const recovery = [
+    "access",
+    "recover-admin",
+    "--email",
+    "second@example.com",
+    "--provider",
+    "password",
+    "--reason",
+    "Lost the first admin's password",
+  ];
+  const recovered = claimOf.parse(await local(recovery));
+  const replaced = await local(recovery);
+  expect(replaced).toMatchObject({ affected_count: 0, changes: [] });
+  expect((await fetch(recovered.set_password_link)).status).toBe(410);
+  expect((await fetch(claimOf.parse(replaced).set_password_link)).status).toBe(
+    200,
+  );
+});
+
+it("refuses a local password claim while stack.yml leaves password out", async () => {
+  stack = await startCliStack({ access: true, password: true });
+  const operator = await localAccessIdentity(stack);
+  const refused = await stack.run(
+    [
+      "access",
+      "bootstrap",
+      "--email",
+      "first@example.com",
+      "--provider",
+      "password",
+      "--json",
+    ],
+    operator,
+  );
+  expect(refused.exitCode).toBe(1);
+  expect(refused.document).toMatchObject({
+    ok: false,
+    refusals: [
+      { code: "access.password_sign_in_off", field: "sign_in.providers" },
+    ],
+  });
+  expect(refused.stdout).not.toContain("token=");
+  const database = new pg.Pool({
+    connectionString: operatorDatabase(operator),
+  });
+  try {
+    const claims = await database.query(
+      "select 1 from access_assignment where email = 'first@example.com'",
+    );
+    expect(claims.rows).toEqual([]);
+  } finally {
+    await database.end();
+  }
 });

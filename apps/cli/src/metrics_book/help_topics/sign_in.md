@@ -54,7 +54,10 @@ held. The admin hands the link over themselves; it is a credential, so keep it
 out of logs, tickets and chat history. `--dry-run` shows the change without the
 link. For the first admin of a deployment with only password sign-in, the
 operator runs `mb access bootstrap --email ADDRESS --provider password --json`,
-which also prints a link.
+which also prints a link: `set_password_link` when `PUBLIC_BASE_URL` is set,
+otherwise `set_password_path`, the path to append to the deployment's address.
+Running it again while the claim is pending prints a fresh link and ends the
+earlier one; `recover-admin` does the same for its claim.
 
 A password proves the address alone: domain and group rules never match a
 password person, only an email rule for `password`. Wrong answers all read

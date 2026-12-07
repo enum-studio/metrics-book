@@ -53,6 +53,20 @@ def local_claim(
             suggestion="Change to the deployment's project directory.",
             exit_code=2,
         ) from None
+    if provider == "password" and "password" not in (
+        project.stack.sign_in_providers or ()
+    ):
+        # The api serves no set-password page then: a link would land on a 404.
+        raise refuse(
+            codes.ACCESS_PASSWORD_SIGN_IN_OFF,
+            "Password sign-in is off for this project.",
+            field="sign_in.providers",
+            value="password",
+            suggestion=(
+                "Add password to stack.yml's sign_in.providers, then review, "
+                "build and deploy before staging a password admin."
+            ),
+        )
     connection = os.environ.get("MIGRATOR_DATABASE_URL")
     if not connection:
         raise refuse(
@@ -76,6 +90,10 @@ def local_claim(
                          (state='pending' and expires_at>clock_timestamp()))""",
                     (email, provider),
                 ).fetchone()
+                if existing is not None and existing[0] == "pending":
+                    reissued = reissue_link(database, email, provider, operator)
+                    if reissued is not None:
+                        return reissued
                 if existing is not None:
                     return Result(
                         details={
@@ -107,6 +125,17 @@ def local_claim(
                         "bootstrap for a new deployment."
                     ),
                 )
+            # A lost link while the claim waits: a new claim would be refused,
+            # so the pending one gets a fresh link and the older link ends.
+            reissued = reissue_link(
+                database,
+                email,
+                provider,
+                operator,
+                claim_kind="recovery" if recovery else "local",
+            )
+            if reissued is not None:
+                return reissued
             snapshot = database.execute(
                 """select coalesce(jsonb_object_agg(id,to_jsonb(a)), '{}'::jsonb)
                    from access_assignment a"""
@@ -125,16 +154,9 @@ def local_claim(
             assert row is not None
             # A password admin has no provider to prove the address: the claim
             # comes with a one-time set-password link, printed here alone.
-            token = (
-                base64.urlsafe_b64encode(secrets.token_bytes(32)).rstrip(b"=").decode()
-                if provider == "password"
-                else None
-            )
-            if token is not None:
-                database.execute(
-                    "select password_link_issue_local(%s,%s,%s)",
-                    (email, operator, hashlib.sha256(token.encode()).digest()),
-                )
+            token = None
+            if provider == "password":
+                token = issue_link(database, email, operator)
             changed = database.execute(
                 """select id::text,revision::text,state,to_jsonb(a)
                    from access_assignment a
@@ -176,6 +198,53 @@ def local_claim(
             "expires_at": row[2],
             "state": "pending",
             **({} if token is None else password_link(token)),
+        }
+    )
+
+
+def issue_link(database: psycopg.Connection, email: str, operator: str) -> str:
+    """A new set-password link for the address; earlier unused ones end."""
+    token = base64.urlsafe_b64encode(secrets.token_bytes(32)).rstrip(b"=").decode()
+    database.execute(
+        "select password_link_issue_local(%s,%s,%s)",
+        (email, operator, hashlib.sha256(token.encode()).digest()),
+    )
+    return token
+
+
+def reissue_link(
+    database: psycopg.Connection,
+    email: str,
+    provider: str,
+    operator: str,
+    *,
+    claim_kind: str | None = None,
+) -> Result | None:
+    """A fresh link for a live pending password admin claim, or None without one."""
+    if provider != "password":
+        return None
+    pending = database.execute(
+        """select id::text,revision::text,expires_at::text from access_assignment
+           where access_fold(email)=access_fold(%s) and provider='password'
+           and roles @> array['admin'] and state='pending'
+           and expires_at>clock_timestamp()
+           and (%s::text is null or claim_kind=%s::text)""",
+        (email, claim_kind, claim_kind),
+    ).fetchone()
+    if pending is None:
+        return None
+    token = issue_link(database, email, operator)
+    return Result(
+        details={
+            "applied": True,
+            "actor": operator,
+            "changes": [],
+            "diff": [],
+            "affected_count": 0,
+            "expires_at": pending[2],
+            "state": "pending",
+            "link_reissued": True,
+            **password_link(token),
         }
     )
 
