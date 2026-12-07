@@ -92,14 +92,12 @@ def workflow() -> dict[str, Any]:
 
 def test_sign_off_workflow_is_a_read_only_pinned_gate() -> None:
     document = workflow()
-    # merge_group: the merge queue's commits need Sign-off too (merge_queue.md).
     assert document["on"] == {
-        "pull_request": {"types": ["opened", "synchronize", "reopened", "edited"]},
-        "merge_group": "",
+        "pull_request": {"types": ["opened", "synchronize", "reopened", "edited"]}
     }
     assert document["permissions"] == {"contents": "read"}
     assert document["concurrency"] == {
-        "group": "sign-off-${{ github.event.pull_request.number || github.ref }}",
+        "group": "sign-off-${{ github.event.pull_request.number }}",
         "cancel-in-progress": "true",
     }
     assert "secrets" not in read(".github/workflows/sign-off.yml").lower()
@@ -110,17 +108,11 @@ def test_sign_off_workflow_is_a_read_only_pinned_gate() -> None:
     assert re.fullmatch(r"actions/checkout@[0-9a-f]{40}", checkout["uses"])
     assert checkout["with"]["persist-credentials"] == "false"
     assert checkout["with"]["fetch-depth"] == "0"
-    head = (
-        "${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}"
-    )
-    assert checkout["with"]["ref"] == head
+    assert checkout["with"]["ref"] == "${{ github.event.pull_request.head.sha }}"
     assert check["shell"] == "bash"
     assert check["env"] == {
-        "BASE_SHA": (
-            "${{ github.event.pull_request.base.sha"
-            " || github.event.merge_group.base_sha }}"
-        ),
-        "HEAD_SHA": head,
+        "BASE_SHA": "${{ github.event.pull_request.base.sha }}",
+        "HEAD_SHA": "${{ github.event.pull_request.head.sha }}",
     }
     assert "${{" not in check["run"]
 

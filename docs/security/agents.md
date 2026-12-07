@@ -217,12 +217,7 @@ agent. It answers these, in writing, in the pull request:
     in `docs/decisions/auth.md`. The provider reads ID token claims, never
     userinfo. The other named transports are fixed-host Google and Microsoft
     sign-in, fixed-host embeddings, monitoring and the report renderer; no URL
-    outside the named transports joins them. Development tooling is outside
-    product code: the test VM's merge queue poller (`stack/dev/merge-queue.sh`)
-    reads merge queue entries and posts commit statuses to `api.github.com`
-    as a GitHub App limited to commit statuses and read access, and refuses
-    fork pull requests (`docs/decisions/merge_queue.md`).
-    The sync path adds no API relay,
+    outside the named transports joins them. The sync path adds no API relay,
     network or destination credential in API. See `threat_model.md` for each scope.
 - **No new container without the hardening**: a non-root user, a
   read-only root filesystem with tmpfs where it writes,
