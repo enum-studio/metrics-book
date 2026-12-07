@@ -2,7 +2,7 @@
 
 Copied from `READS_BEYOND_ARGUMENTS` and `READS_BEYOND_ARGUMENTS_FORMS` in
 `apps/api/src/semantic/masked-plan.ts` by `apps/cli/scripts/sync_plan_wall.py`.
-`plan_wall_security_test.py` fails when this module and the TypeScript differ.
+`raw_sql_security_test.py` fails when this module and the TypeScript differ.
 """
 
 import re
@@ -105,6 +105,10 @@ READS_BEYOND_ARGUMENTS = frozenset(
         "write_log",
         "setseed",
         "sleep_ms",
+        "sql_auto_complete",
+        "check_peg_parser",
+        "enable_peg_parser",
+        "disable_peg_parser",
     }
 )
 READS_BEYOND_ARGUMENTS_FORMS = re.compile(

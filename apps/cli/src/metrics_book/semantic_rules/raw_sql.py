@@ -16,7 +16,9 @@ Postgres could read the same text two ways (block comments that nest or not,
 backslashes in a string or not), it reads it each way and refuses what any of
 them calls. A call that is a quoted name, a qualified name
 (`pg_catalog.current_setting`) or spaced from its `(` by a comment is refused
-all the same. It is a floor: the plan wall still refuses what it sees.
+all the same. A `U&"..."` quoted identifier, whose escapes spell a name this
+scan cannot read, is refused outright (DuckDB has no such form). It is a floor:
+the plan wall still refuses what it sees.
 """
 
 import re
@@ -61,6 +63,27 @@ WORD = re.compile(r"[^\W\d][\w$]*")
 NUMBER = re.compile(r"\d[\w.]*")
 DOLLAR_TAG = re.compile(r"\$(?:[^\W\d]\w*)?\$")
 CAST_TYPE = re.compile(r"^reg|^xml$")
+# Types Postgres also lets a field call like a function: regrole('postgres').
+# Exact names, never a `reg` prefix: regexp_replace and regr_* are plain.
+CAST_FUNCTIONS = frozenset(
+    {
+        "regclass",
+        "regcollation",
+        "regconfig",
+        "regdictionary",
+        "regnamespace",
+        "regoper",
+        "regoperator",
+        "regproc",
+        "regprocedure",
+        "regrole",
+        "regtype",
+        "xml",
+    }
+)
+# Calls shaped like CAST( value AS type ): TREAT is Postgres' spelling too.
+CAST_CALLS = frozenset({"cast", "try_cast", "treat"})
+UNICODE_IDENTIFIER = "U& quoted identifier"
 
 
 @dataclass(frozen=True)
@@ -209,10 +232,27 @@ def _refused_at(stream: Sequence[Piece], index: int) -> tuple[str, int] | None:
         return None
     if piece.kind not in ("word", "quoted"):
         return None
+    if piece.kind == "quoted" and index >= 2:
+        # U&"!0063urrent_setting" UESCAPE '!' decodes to a name this scan
+        # cannot see; DuckDB has no such form, so it is refused outright.
+        amp, lead = stream[index - 1], stream[index - 2]
+        if (
+            amp.kind == "&"
+            and lead.kind == "word"
+            and lead.text == "u"
+            and lead.at + 1 == amp.at
+            and amp.at + 1 == piece.at
+        ):
+            return UNICODE_IDENTIFIER, lead.at
+    if after == "string" and CAST_TYPE.search(name):
+        # A typed literal, however the type is written: pg_catalog.regclass 'x'.
+        return f"cast to {name}", piece.at
     if after == "(":
         if _denied(name):
             return name, piece.at
-        if piece.kind == "word" and name in ("cast", "try_cast"):
+        if name in CAST_FUNCTIONS:
+            return f"cast to {name}", piece.at
+        if piece.kind == "word" and name in CAST_CALLS:
             cast = _cast_type(stream, index + 1)
             if cast and CAST_TYPE.search(cast[0]):
                 return f"cast to {cast[0]}", cast[1]
@@ -221,9 +261,6 @@ def _refused_at(stream: Sequence[Piece], index: int) -> tuple[str, int] | None:
         return None
     if name in SESSION_VALUES and after != ".":
         return name, piece.at
-    # A typed literal: regclass 'pg_class'.
-    if CAST_TYPE.search(name) and after == "string":
-        return f"cast to {name}", piece.at
     return None
 
 

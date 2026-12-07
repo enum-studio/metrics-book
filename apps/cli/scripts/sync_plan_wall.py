@@ -6,7 +6,7 @@ compiled plan. `mb check` refuses the same names in a model field's raw `@sql`
 (`semantic_rules/raw_sql.py`), so the list is copied here, never typed twice:
 this script reads the TypeScript and writes
 `src/metrics_book/semantic_rules/plan_wall.py`. A test fails when the two
-differ (`tests/semantic_rules/plan_wall_security_test.py`).
+differ (`tests/semantic_rules/raw_sql_security_test.py`).
 
     uv run python apps/cli/scripts/sync_plan_wall.py          # rewrite the module
     uv run python apps/cli/scripts/sync_plan_wall.py --check  # exit 1 on drift
@@ -31,7 +31,7 @@ HEADER = '''"""The plan wall's deny list, generated: do not edit by hand.
 
 Copied from `READS_BEYOND_ARGUMENTS` and `READS_BEYOND_ARGUMENTS_FORMS` in
 `apps/api/src/semantic/masked-plan.ts` by `apps/cli/scripts/sync_plan_wall.py`.
-`plan_wall_security_test.py` fails when this module and the TypeScript differ.
+`raw_sql_security_test.py` fails when this module and the TypeScript differ.
 """
 
 import re

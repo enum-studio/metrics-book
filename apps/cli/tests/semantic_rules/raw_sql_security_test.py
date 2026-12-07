@@ -170,6 +170,32 @@ REFUSED = [
     ("TRY_CAST(x AS xml)", "cast to xml"),
     ("regclass 'pg_class'", "cast to regclass"),
     ("x::xml::text", "cast to xml"),
+    # A U& quoted identifier decodes to a name the scan cannot read.
+    (
+        "U&\"!0063urrent_setting\" UESCAPE '!' ('server_version') || "
+        "{{ #SOURCE.channel }}",
+        "U& quoted identifier",
+    ),
+    ("U&\"\\0063urrent_setting\"('server_version')", "U& quoted identifier"),
+    ('u&"abc"', "U& quoted identifier"),
+    # A type called like a function, or written as a typed literal in any form.
+    ("regrole('postgres')::text", "cast to regrole"),
+    ("regnamespace('pg_catalog')::text", "cast to regnamespace"),
+    ("regtype('int4')::text", "cast to regtype"),
+    ("regclass('x')::text", "regclass"),
+    ("REGPROCEDURE('x')::text", "cast to regprocedure"),
+    ("pg_catalog.regrole('postgres')::text", "cast to regrole"),
+    ("\"regrole\"('postgres')::text", "cast to regrole"),
+    ("regclass /* c */ ('x')::text", "regclass"),
+    ("xml('<a/>')::text", "xml"),
+    ("pg_catalog.regclass 'pg_class'", "cast to regclass"),
+    ("\"regclass\" 'pg_class'", "cast to regclass"),
+    ("pg_catalog.\"regtype\" 'int4'", "cast to regtype"),
+    ("TREAT('pg_class' AS regclass)", "cast to regclass"),
+    ("treat ('pg_class' AS pg_catalog.regclass)", "cast to regclass"),
+    ("x::pg_catalog.regrole", "cast to regrole"),
+    ('x::pg_catalog."regrole"', "cast to regrole"),
+    ('x::"pg_catalog"."regtype"[]', "cast to regtype"),
     # As the wall: any type whose name starts with reg is refused.
     ("CAST({{ #SOURCE.channel }} AS region_label) IS NULL", "cast to region_label"),
 ]
@@ -224,6 +250,10 @@ ALLOWED = [
     "date_trunc('month', {{ #SOURCE.created_at }})",
     "coalesce({{ #SOURCE.region }}, 'unknown')",
     "regexp_replace({{ #SOURCE.channel }}, 'a', 'b')",
+    "regr_slope({{ #SOURCE.amount }}, {{ #SOURCE.amount }})",
+    # A U& string constant is data; only a U& quoted name is refused.
+    "U&'d\\0061t\\+000061' || {{ #SOURCE.channel }}",
+    "u & {{ #SOURCE.channel }}",
     "{{ #SOURCE.channel }} AS region",
     # Text is not code: the name sits in a string, a quoted name or a comment.
     "'current_setting(a)'",
