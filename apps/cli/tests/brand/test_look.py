@@ -672,6 +672,23 @@ def test_a_house_style_with_every_new_component_key_passes(project: Path) -> Non
     assert brand["components"]["rail"]["logo_height"] == 14
 
 
+def test_sign_in_text_is_counted_in_characters_as_the_api_counts_it(
+    project: Path,
+) -> None:
+    # Forty emoji are forty characters, though eighty UTF-16 units: the api's
+    # brand.json reader (apps/api/src/brand/load.ts) takes the same eyebrow.
+    emoji = "\\U0001F4C8"
+    apply(project, f'components: {{sign_in: {{eyebrow: "{emoji * 40}"}}}}\n')
+    eyebrow = load_project(project).stack.brand["components"]["sign_in"]["eyebrow"]
+    assert eyebrow == "\U0001f4c8" * 40
+
+    first = refused(project, f'components: {{sign_in: {{eyebrow: "{emoji * 41}"}}}}\n')
+    assert (first["code"], first["field"]) == (
+        "sign_in_line_length",
+        "brand.components.sign_in.eyebrow",
+    )
+
+
 def test_section_numbers_in_previous_are_held_to_text_contrast(
     project: Path,
 ) -> None:

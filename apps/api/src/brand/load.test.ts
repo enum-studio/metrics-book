@@ -49,7 +49,7 @@ const withComponents = (extra: Record<string, unknown>) =>
     components: { ...brandJson().components, ...extra },
   });
 
-test("reads the split sign-in page, the strip and the logo height", () => {
+test("reads the split sign-in page and the strip", () => {
   const brand = loadBrand(
     bakedProject(
       {},
@@ -72,7 +72,8 @@ test("reads the split sign-in page, the strip and the logo height", () => {
     line: "Every team.",
   });
   expect(brand.strip).toBe(true);
-  expect(brand.logoHeight).toBe(14);
+  // The rail's logo height is the SPA's, from look.css: the api never reads it.
+  expect(brand).not.toHaveProperty("logoHeight");
 });
 
 test("reads a brand.json without them as today's card page", () => {
@@ -84,7 +85,23 @@ test("reads a brand.json without them as today's card page", () => {
     line: "",
   });
   expect(brand.strip).toBe(false);
-  expect(brand.logoHeight).toBe(24);
+});
+
+test("counts the sign-in text in characters, as mb check does: 40 emoji make an eyebrow", () => {
+  const eyebrow = "\u{1F4C8}".repeat(40);
+  expect(eyebrow.length).toBe(80);
+  const brand = loadBrand(
+    bakedProject({}, withComponents({ sign_in: { eyebrow } })),
+  );
+  expect(brand.signIn.eyebrow).toBe(eyebrow);
+  expect(() =>
+    loadBrand(
+      bakedProject(
+        {},
+        withComponents({ sign_in: { eyebrow: "\u{1F4C8}".repeat(41) } }),
+      ),
+    ),
+  ).toThrow("brand.json components.sign_in.eyebrow");
 });
 
 test.each([
@@ -93,7 +110,6 @@ test.each([
   ["a control character", { sign_in: { line: "a\u0007b" } }],
   ["an eyebrow too long", { sign_in: { eyebrow: "x".repeat(41) } }],
   ["a strip", { strip: { style: "rainbow" } }],
-  ["a logo height", { rail: { style: "light", logo_height: 99 } }],
 ])("refuses %s mb build would not write", (_, components) => {
   expect(() => loadBrand(bakedProject({}, withComponents(components)))).toThrow(
     "brand.json components",

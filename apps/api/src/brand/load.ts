@@ -63,8 +63,6 @@ export type Brand = NumberBrand & {
   signIn: SignIn;
   /** The brand's gradient strip across the top (components.strip). */
   strip: boolean;
-  /** The logo's height in px (components.rail.logo_height). */
-  logoHeight: number;
   files: ReadonlyMap<string, BrandFile>;
 };
 
@@ -83,7 +81,6 @@ export const DEFAULT_BRAND: Brand = {
   logoOnDark: null,
   signIn: { layout: "card", eyebrow: "", headline: [], line: "" },
   strip: false,
-  logoHeight: 24,
   files: new Map(),
 };
 
@@ -160,7 +157,7 @@ const SIGN_IN_TEXT = {
 function componentsOf(
   value: unknown,
   fail: (field: string, rule: string) => never,
-): Pick<Brand, "signIn" | "strip" | "logoHeight"> {
+): Pick<Brand, "signIn" | "strip"> {
   const entry = (name: string): Record<string, unknown> => {
     const found: unknown =
       typeof value === "object" && value !== null && !Array.isArray(value)
@@ -178,9 +175,10 @@ function componentsOf(
   const text = (key: keyof typeof SIGN_IN_TEXT): string => {
     const given = signIn[key] ?? "";
     const [most, breaks] = SIGN_IN_TEXT[key];
+    // Code points, as mb check counts them (brand/look.py): an emoji is one.
     if (
       typeof given !== "string" ||
-      given.length > most ||
+      Array.from(given).length > most ||
       given.split("\n").length - 1 > breaks ||
       given.split("\n").some((line) => CONTROL.test(line))
     )
@@ -193,14 +191,6 @@ function componentsOf(
   const strip = entry("strip").style ?? "none";
   if (strip !== "none" && strip !== "gradient")
     fail("components.strip.style", "is not none or gradient");
-  const height = entry("rail").logo_height ?? 24;
-  if (
-    typeof height !== "number" ||
-    !Number.isInteger(height) ||
-    height < 12 ||
-    height > 32
-  )
-    fail("components.rail.logo_height", "is not a whole number from 12 to 32");
   const headline = text("headline");
   return {
     signIn: {
@@ -210,7 +200,6 @@ function componentsOf(
       line: text("line"),
     },
     strip: strip === "gradient",
-    logoHeight: height,
   };
 }
 
