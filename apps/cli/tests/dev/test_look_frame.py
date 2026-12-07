@@ -7,7 +7,8 @@ is checked where it lives, in TypeScript, and this test keeps the list current, 
 a new token shape fails here until the list is written again, then there if look.ts
 would refuse it.
 
-Write both files again with `uv run python apps/cli/tests/dev/test_look_frame.py`.
+Write both files again with `uv run python apps/cli/tests/dev/test_look_frame.py`,
+then `mb fmt`.
 """
 
 import itertools
