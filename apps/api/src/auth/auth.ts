@@ -95,6 +95,18 @@ export type AuthDeps = {
 };
 
 /**
+ * The cookie prefix for a plain-http base URL: Better Auth's default with the
+ * port in it. A browser scopes cookies by host, not port, so two stacks on
+ * `localhost` would overwrite each other's `better-auth.session_token` and
+ * sign each other out. Over https the prefix is not set: production keeps
+ * `__Secure-better-auth.session_token`.
+ */
+export function cookiePrefixFor(baseUrl: URL): string {
+  const port = baseUrl.port || (baseUrl.protocol === "https:" ? "443" : "80");
+  return `better-auth-${port}`;
+}
+
+/**
  * Better Auth, mounted by app.ts on /api/auth/*, the prefix public-paths.ts
  * opens; app.ts passes it only the routes routes.ts names. The OAuth provider
  * for MCP clients is oauth.ts's; service accounts plug in here later.
@@ -265,6 +277,7 @@ export function createAuth(deps: AuthDeps) {
       // Stated rather than left to Better Auth's defaults, which follow
       // NODE_ENV: under test it skips the origin check unless told otherwise.
       useSecureCookies: secure,
+      ...(secure ? {} : { cookiePrefix: cookiePrefixFor(deps.baseUrl) }),
       defaultCookieAttributes: { secure, httpOnly: true, sameSite: "lax" },
       disableOriginCheck: false,
       // With no proxy named, no forwarded header is believed, so a client

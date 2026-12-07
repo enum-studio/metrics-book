@@ -309,7 +309,7 @@ def _provision(
     # public origin. A cached scrape never bypasses that live check.
     status, headers, _ = _request(stack, address, "POST", _AUTH)
     cookie = headers.get("set-cookie", "").partition(";")[0]
-    if status != 200 or not cookie.startswith("better-auth.session_token="):
+    if status != 200 or not re.match(r"better-auth(-\d+)?\.session_token=", cookie):
         raise DevError(
             "monitoring_dev_auth: both auth locks and the declared dev admin "
             "must permit development sign-in."

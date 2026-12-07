@@ -23,6 +23,10 @@ import {
   send,
   json,
 } from "../../test/mcp-harness.js";
+import { cookiePrefixFor } from "./auth.js";
+
+/** The session cookie's name on the http://localhost:3000 base URL these tests run on. */
+const SESSION_COOKIE = `${cookiePrefixFor(new URL("http://localhost:3000"))}.session_token`;
 
 /** Whether a pool.query call reads the provider's key table. */
 function readsKeys(call: unknown[]): boolean {
@@ -479,7 +483,7 @@ describe("the session cookie at the REST audience", () => {
 
   it("is refused with 401 for no session, and 403 once the person's rule is gone", async () => {
     expect(
-      await refusal(await whoami({ cookie: "better-auth.session_token=x" })),
+      await refusal(await whoami({ cookie: `${SESSION_COOKIE}=x` })),
     ).toEqual([401, "Bearer"]);
     const from = await connect();
     assignments.splice(assignments.indexOf(from.rule), 1);

@@ -15,7 +15,7 @@ import { bakedProject, brandJson } from "../../test/brand.js";
 import { roleUrl } from "../../test/database.js";
 import { logger } from "../../test/log-sink.js";
 import { createApp } from "../app.js";
-import { createAuth } from "../auth/auth.js";
+import { createAuth, cookiePrefixFor } from "../auth/auth.js";
 import { signInPage } from "../auth/sign-in-page.js";
 import { consentPage } from "../auth/consent-page.js";
 import {
@@ -28,6 +28,9 @@ import { CONTENT_SECURITY_POLICY } from "../http/security-headers.js";
 import { ACCESS_CSS } from "./access-css.js";
 import { type Brand, DEFAULT_BRAND, loadBrand } from "./load.js";
 import { pageBrand } from "./page.js";
+
+/** The session cookie's name on the http://localhost:3000 base URL these tests run on. */
+const SESSION_COOKIE = `${cookiePrefixFor(new URL("http://localhost:3000"))}.session_token`;
 
 const pool = new pg.Pool({ connectionString: roleUrl("api_rw") });
 afterAll(() => pool.end());
@@ -550,9 +553,7 @@ describe("the access pages in Chromium", () => {
       page.click('button:has-text("Sign in as this person")'),
     ]);
     const cookies = await page.context().cookies();
-    expect(
-      cookies.some(({ name }) => name === "better-auth.session_token"),
-    ).toBe(true);
+    expect(cookies.some(({ name }) => name === SESSION_COOKIE)).toBe(true);
     const device = await page.goto(`${base}/device`);
     expect(page.url()).toBe(`${base}/device`);
     expect(device?.headers()["x-frame-options"]).toBe("DENY");

@@ -23,13 +23,16 @@ import type { AssignmentRule } from "../access/project-access.js";
 import { createApp } from "../app.js";
 import { createGuardedFetch } from "../http/guarded-fetch.js";
 import { logger } from "../../test/log-sink.js";
-import { createAuth } from "./auth.js";
+import { createAuth, cookiePrefixFor } from "./auth.js";
 import { CONTENT_SECURITY_POLICY } from "../http/security-headers.js";
 import { displayName, redirectHost } from "./consent-page.js";
 import { authorizeReturn } from "./sign-in-page.js";
 import { clientMetadataFetch } from "./oauth.js";
 import { MCP_WRITE_SCOPES } from "./requested-scope.js";
 import { checkOidcDiscovery } from "./oidc-discovery.js";
+
+/** The session cookie's name on the http://localhost:3000 base URL these tests run on. */
+const SESSION_COOKIE = `${cookiePrefixFor(new URL("http://localhost:3000"))}.session_token`;
 
 // Each flow is a dozen requests, each through Postgres: past the 5 s default
 // on a loaded machine while passing alone. A longer limit, not a retry.
@@ -520,7 +523,7 @@ describe("the consent page", () => {
     const { consent } = await consentFor(WEB_REQUEST, cookie);
     const target = consent.pathname + consent.search;
     expect((await send(target)).status).toBe(401);
-    const junk = { cookie: "better-auth.session_token=junk" };
+    const junk = { cookie: `${SESSION_COOKIE}=junk` };
     expect((await send(target, { headers: junk })).status).toBe(401);
     const answered = await answer(consent, junk.cookie, "allow");
     expect(answered.status).toBe(401);

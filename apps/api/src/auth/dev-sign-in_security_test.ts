@@ -15,10 +15,13 @@ import { roleUrl } from "../../test/database.js";
 import { createApp } from "../app.js";
 import { loadConfig } from "../config.js";
 import { logger } from "../../test/log-sink.js";
-import { createAuth } from "./auth.js";
+import { createAuth, cookiePrefixFor } from "./auth.js";
 import { signInPage } from "./sign-in-page.js";
 import { pageBrand } from "../brand/page.js";
 import { DEFAULT_BRAND } from "../brand/load.js";
+
+/** The session cookie's name on the http://localhost:3000 base URL these tests run on. */
+const SESSION_COOKIE = `${cookiePrefixFor(new URL("http://localhost:3000"))}.session_token`;
 
 it("the page hides a supplied dev address when its own gate is closed", async () => {
   const page = String(
@@ -218,7 +221,7 @@ describe("with NODE_ENV=test and ALLOW_DEV_SIGN_IN=1, the dev sign-in", () => {
     const [setCookie] = response.headers.getSetCookie();
     if (setCookie === undefined) throw new Error("no cookie was set");
     const [cookie = ""] = setCookie.split(";");
-    expect(cookie).toMatch(/^better-auth\.session_token=.+/);
+    expect(cookie).toMatch(/^better-auth-3000\.session_token=.+/);
 
     const session = await app.request("/api/auth/get-session", {
       headers: { cookie },
@@ -348,9 +351,9 @@ describe("with NODE_ENV=test and ALLOW_DEV_SIGN_IN=1, the dev sign-in", () => {
       (await listed({ cookie: setCookie.split(";")[0] ?? "" })).status,
     ).toBe(200);
     expect((await listed({ authorization: `Bearer ${raw}` })).status).toBe(401);
-    expect(
-      (await listed({ cookie: `better-auth.session_token=${raw}` })).status,
-    ).toBe(401);
+    expect((await listed({ cookie: `${SESSION_COOKIE}=${raw}` })).status).toBe(
+      401,
+    );
   });
 
   it("keeps no id_token on an account Better Auth writes", async () => {

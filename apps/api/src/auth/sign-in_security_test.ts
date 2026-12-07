@@ -20,7 +20,7 @@ import {
 import type { AssignmentRule } from "../access/project-access.js";
 import { createApp } from "../app.js";
 import { logger } from "../../test/log-sink.js";
-import { createAuth } from "./auth.js";
+import { createAuth, cookiePrefixFor } from "./auth.js";
 import { checkOidcDiscovery } from "./oidc-discovery.js";
 import {
   googleFacts,
@@ -28,6 +28,9 @@ import {
   type SignInProviders,
 } from "./providers.js";
 import { authorizeReturn, MAX_RETURN } from "./sign-in-page.js";
+
+/** The session cookie's name on the http://localhost:3000 base URL these tests run on. */
+const SESSION_COOKIE = `${cookiePrefixFor(new URL("http://localhost:3000"))}.session_token`;
 
 // A test here signs in several times, each a round trip through the provider
 // and Postgres, and timed out at the 5 s default on a loaded machine while
@@ -179,7 +182,7 @@ describe("signing in through the OIDC provider", () => {
     );
     expect(location).toBe("/");
     expect(
-      cookies.some((cookie) => cookie.startsWith("better-auth.session_token=")),
+      cookies.some((cookie) => cookie.startsWith(`${SESSION_COOKIE}=`)),
     ).toBe(true);
     expect(await rowsOf(claims)).toMatchObject({
       users: 1,

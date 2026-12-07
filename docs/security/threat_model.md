@@ -634,6 +634,10 @@ file and grants no read or write operation.
   `apps/api/src/spa/theme_security_test.ts`,
   `apps/web/src/shell/theme-browser.stack.test.ts`.
 - Cookies `Secure`, `HttpOnly`, `SameSite=Lax`.
+- On a plain-http base URL (development) the session cookie name carries the
+  port, `better-auth-<port>.session_token`, because browsers scope cookies by
+  host, not port, and two local stacks would sign each other out. Over https
+  it stays `__Secure-better-auth.session_token`.
 - The origin check (`apps/api/src/http/origin-check.ts`) runs on every
   method but GET, HEAD and OPTIONS, a method no route knows included, before
   the gate. A sent `Origin` must be `PUBLIC_BASE_URL`'s origin exactly,
