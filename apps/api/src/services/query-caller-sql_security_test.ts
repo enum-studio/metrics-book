@@ -264,7 +264,7 @@ async function refusesRaisingAql(queries: Queries) {
     ],
     [`${lines}.customer_type like ${lines}.customer_type`, "like"],
     [`${lines}.customer_type matches '('`, "matches"],
-  ])
+  ] as [string, string][])
     expect(
       await ask(
         queries,
