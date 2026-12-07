@@ -320,7 +320,7 @@ export function createApp(
   const shown = pageBrand(brand, deps.auth.baseUrl);
   const signInHeaders = {
     ...SIGN_IN_PAGE_HEADERS,
-    "Content-Security-Policy": shown.contentSecurityPolicy,
+    "Content-Security-Policy": shown.signInContentSecurityPolicy,
   };
   const consentHeaders = {
     ...CONSENT_PAGE_HEADERS,

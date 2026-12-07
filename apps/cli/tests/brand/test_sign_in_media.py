@@ -237,6 +237,27 @@ def test_a_photo_through_a_link_is_refused(project: Path, tmp_path: Path) -> Non
     ]
 
 
+def test_a_photo_that_cannot_be_read_is_unreadable_not_a_link(project: Path) -> None:
+    (project / "brand").mkdir()
+    photo = project / "brand/sign-in.jpg"
+    photo.write_bytes(PHOTO)
+    photo.chmod(0)
+    (project / "stack.yml").write_text(
+        STACK + "brand:\n  components:\n    sign_in: {image: brand/sign-in.jpg}\n"
+    )
+
+    try:
+        code, output = run("brand", "check", "--json")
+    finally:
+        photo.chmod(0o600)
+
+    refusals = json.loads(output)["refusals"]
+    assert code == 1
+    assert [(r["code"], r["field"]) for r in refusals] == [
+        ("brand.source_unreadable", "brand/sign-in.jpg")
+    ]
+
+
 @pytest.mark.parametrize(
     ("data", "code"),
     [

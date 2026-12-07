@@ -12,6 +12,10 @@ mb brand theme "#0b6e4f" --neutral "#1b2a3a" --json
 mb brand preview --png .metrics_book/state/brand --json
 ```
 
+In a document for `mb brand apply`, `components.sign_in.image` and `.video` are
+paths relative to the document, copied to `brand/sign-in.*`; in stack.yml they
+are `brand/` paths.
+
 Read both PNGs before you call the brand done. Then check the running app
 (`mb help preview`).
 

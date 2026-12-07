@@ -179,7 +179,9 @@ const HTTPS = /^https:\/\/[^/?#@\s]+(?:[/?#]\S*)?$/;
 const UNSAFE = /[<>"'\\\s\x00-\x1f\x7f]/;
 
 // What the CLI refuses in a line of text (brand/look.py CONTROL).
-const CONTROL = /[\x00-\x1f\x7f-\x9f]/;
+// A panel's text also holds no Unicode format character (Cf: the
+// bidirectional controls, zero-width joiners), as brand/look.py FORMAT.
+const CONTROL = /[\x00-\x1f\x7f-\x9f\p{Cf}]/u;
 // The most characters and line breaks of each sign-in text (brand/look.py SIGN_IN_TEXT).
 const SIGN_IN_TEXT = {
   eyebrow: [40, 0],

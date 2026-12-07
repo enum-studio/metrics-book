@@ -116,6 +116,8 @@ test.each([
   ["a sign-in entry that is not an object", { sign_in: "split" }],
   ["a headline of three lines", { sign_in: { headline: "a\nb\nc" } }],
   ["a control character", { sign_in: { line: "a\u0007b" } }],
+  ["a bidirectional control", { sign_in: { headline: "a\u202Eb" } }],
+  ["a zero-width format character", { sign_in: { eyebrow: "a\u200Bb" } }],
   ["an eyebrow too long", { sign_in: { eyebrow: "x".repeat(41) } }],
   ["a strip", { strip: { style: "rainbow" } }],
 ])("refuses %s mb build would not write", (_, components) => {

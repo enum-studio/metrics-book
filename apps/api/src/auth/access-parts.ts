@@ -250,19 +250,24 @@ export function brandPanel(brand: Branding) {
         ? html`<p class="name">${brand.name}</p>`
         : html`<img class="wordmark" src="${brand.logoOnDark}" alt="" />`
     }
-    <div class="hero">
-      ${eyebrow === "" ? "" : html`<p class="eyebrow">${eyebrow}</p>`}
-      ${
-        headline.length === 0
-          ? ""
-          : html`<p class="headline">
-              ${headline.map(
-                (text, index) => html`${index > 0 ? html`<br />` : ""}${text}`,
-              )}
-            </p>`
-      }
-      ${line === "" ? "" : html`<p class="tagline">${line}</p>`}
-    </div>
+    ${
+      eyebrow === "" && headline.length === 0 && line === ""
+        ? ""
+        : html`<div class="hero">
+            ${eyebrow === "" ? "" : html`<p class="eyebrow">${eyebrow}</p>`}
+            ${
+              headline.length === 0
+                ? ""
+                : html`<p class="headline">
+                    ${headline.map(
+                      (text, index) =>
+                        html`${index > 0 ? html`<br />` : ""}${text}`,
+                    )}
+                  </p>`
+            }
+            ${line === "" ? "" : html`<p class="tagline">${line}</p>`}
+          </div>`
+    }
     <div></div>
   </aside>`;
 }

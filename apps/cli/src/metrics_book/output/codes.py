@@ -70,6 +70,7 @@ ACCENT_FORMAT: Final = "accent_format"
 SYMLINK: Final = "brand.symlink"
 OUTSIDE_PROJECT: Final = "brand.outside_project"
 SOURCE_NOT_REGULAR: Final = "brand.source_not_regular"
+SOURCE_UNREADABLE: Final = "brand.source_unreadable"
 
 UNKNOWN_FIELD: Final = "unknown_field"
 BAD_DOCUMENT: Final = "bad_document"

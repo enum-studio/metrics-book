@@ -1202,7 +1202,13 @@ file and grants no read or write operation.
   rule: `mb build` writes it, last, from checked settings, a file planted at
   `brand/look.css` is ignored, and it holds only generated token values and
   `@font-face` rules whose sources are checked font names under
-  `/brand/fonts/`. Its selectors are `:root`, and, for `shadow.card: tinted`,
+  `/brand/fonts/`. One token is the sign-in photo's focal point,
+  `--sign-in-position`, which the panel's `object-position` reads: it is
+  written only from `components.sign_in.position` after `mb check` has
+  accepted a keyword (`center`, `top`, `bottom`, `left`, `right`) or two whole
+  percentages from 0 to 100, and then as the canonical `N% N%` pair
+  (`apps/cli/src/metrics_book/brand/media.py`, `position_of`), never as the
+  project's own text, so no other CSS can ride in it. Its selectors are `:root`, and, for `shadow.card: tinted`,
   `.dark` and `:root:not([data-theme])` inside a `prefers-color-scheme: dark`
   rule, which set `--shadow-card` to a fixed value. So it can change corners,
   the card shadow, the logo height and the text and display fonts, and cannot

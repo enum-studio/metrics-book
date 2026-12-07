@@ -60,8 +60,10 @@ export type Branding = {
   stylesheets: readonly string[];
   /** Absolute, under PUBLIC_BASE_URL: a crawler reads it from another site. */
   socialImage: string | null;
-  /** The policy the pages are sent with. */
+  /** The policy consent and device pages are sent with: no media. */
   contentSecurityPolicy: string;
+  /** The sign-in page's policy: the same, plus /brand/ media when a video is set. */
+  signInContentSecurityPolicy: string;
 };
 
 /** What a page shows of the brand, made once at start; baseUrl is PUBLIC_BASE_URL. */
@@ -74,7 +76,8 @@ export const pageBrand = (brand: Brand, baseUrl: URL): Branding => ({
   logoOnDark: brand.logoOnDark,
   signIn: brand.signIn,
   strip: brand.strip,
-  contentSecurityPolicy: pageContentSecurityPolicy(baseUrl, {
+  contentSecurityPolicy: pageContentSecurityPolicy(baseUrl),
+  signInContentSecurityPolicy: pageContentSecurityPolicy(baseUrl, {
     video: brand.signIn.video !== null,
   }),
   icons: ICONS.filter(({ file }) => brand.files.has(file)),

@@ -8,6 +8,7 @@ MP4 of H.264 video with no sound, at most 4 MiB and 30 seconds; the photo is
 its poster, so a video comes with a photo. mb build bakes them as
 `sign-in.<jpg|png|webp>` and `sign-in.mp4`, whatever the project named them."""
 
+import errno
 import os
 import re
 import stat
@@ -138,17 +139,25 @@ def read_media(root: Path, settings: Settings) -> dict[str, bytes]:
         except FileNotFoundError:
             continue
         except OSError as error:
-            raise BrandError(
-                [
-                    Refusal(
-                        codes.SYMLINK,
-                        field,
-                        f"{path} is a symbolic link",
-                        "a plain file, not a link",
-                        "replace the link with the file itself",
-                    )
-                ]
-            ) from error
+            # O_NOFOLLOW answers ELOOP for a link (EMLINK on BSD and macOS);
+            # anything else, a permission error say, is a file that cannot be read.
+            if error.errno in (errno.ELOOP, getattr(errno, "EMLINK", errno.ELOOP)):
+                refusal = Refusal(
+                    codes.SYMLINK,
+                    field,
+                    f"{path} is a symbolic link",
+                    "a plain file, not a link",
+                    "replace the link with the file itself",
+                )
+            else:
+                refusal = Refusal(
+                    codes.SOURCE_UNREADABLE,
+                    field,
+                    f"{path}: {error.strerror or type(error).__name__}",
+                    "a file this user can read",
+                    "fix the file's permissions, or name another file",
+                )
+            raise BrandError([refusal]) from error
         try:
             if not stat.S_ISREG(os.fstat(descriptor).st_mode):
                 raise BrandError(

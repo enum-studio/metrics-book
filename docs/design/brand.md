@@ -170,7 +170,8 @@ buttons, the development sign-in, the setup notice and the sign-in line and
 support contact at its foot. A brand that sets none of them keeps the
 picture. Choice and range refusals use `brand.component`, `brand.radius` and
 `brand.shadow`; an unknown key, `layout` included, uses `brand.look_key`; texts
-use `sign_in_line_length` and `sign_in_line_control_character`; a contrast uses
+use `sign_in_line_length` and `sign_in_line_control_character`, which also
+refuses Unicode format characters such as bidirectional controls; a contrast uses
 `brand.contrast`.
 
 ### The sign-in photo and video

@@ -146,7 +146,9 @@ def apply(
     are the `brand:` keys of stack.yml (the look too: modes, default_mode, fonts,
     radius, shadow, density and components, each merged key by key), logo,
     logo_dark, mark, mark_dark and social for the files, and palette, accent and
-    accent_dark for the colours. null returns a key to its default.
+    accent_dark for the colours. null returns a key to its default. In the
+    document, `components.sign_in.image` and `.video` are paths relative to the
+    document, copied to `brand/sign-in.*`; in stack.yml they are `brand/` paths.
 
     Example: mb brand apply brand.yml --dry-run --json
     """

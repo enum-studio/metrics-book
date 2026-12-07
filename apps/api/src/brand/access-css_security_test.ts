@@ -629,7 +629,7 @@ describe("the sign-in photo and video in Chromium", () => {
         ),
         200,
         {
-          "Content-Security-Policy": `${CONTENT_SECURITY_POLICY}, ${shown.contentSecurityPolicy}`,
+          "Content-Security-Policy": `${CONTENT_SECURITY_POLICY}, ${shown.signInContentSecurityPolicy}`,
         },
       ),
     );

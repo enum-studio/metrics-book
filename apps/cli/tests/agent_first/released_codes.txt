@@ -106,6 +106,7 @@ brand.sign_in_video_too_long
 brand.sign_in_video_type
 brand.sign_in_video_without_image
 brand.source_not_regular
+brand.source_unreadable
 brand.svg.not_clean
 brand.svg.processing_instruction
 brand.symlink

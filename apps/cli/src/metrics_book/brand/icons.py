@@ -163,7 +163,7 @@ def icon_warnings(files: Mapping[str, bytes]) -> list[Check]:
     """A warning, never a refusal, when the icons come from a logo wider than
     WIDE_LOGO: files is the project's own, as brand.assets.project_files reads
     them. A broken file is left to check_brand, which refuses it."""
-    if any(Path(name).stem.startswith("mark") for name in files):
+    if any(Path(name).stem in ("mark", "mark-dark") for name in files):
         return []
     logos = [name for name in files if Path(name).stem == "logo"]
     if not logos:

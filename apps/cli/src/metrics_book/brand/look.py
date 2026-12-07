@@ -8,6 +8,7 @@ named for their family, weight and style, so no font table is parsed."""
 import copy
 import fnmatch
 import re
+import unicodedata
 from collections.abc import Mapping
 from pathlib import PurePosixPath
 from typing import TypedDict, cast
@@ -84,6 +85,23 @@ FONTS_PATH = f"{BRAND_FOLDER}/{FONTS_FOLDER}"
 WEIGHT_END = re.compile(r"-([1-9]00|regular|bold)$")
 # What brand/check.py refuses in a line of text: a control character.
 CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+
+
+# A panel's text also holds no Unicode format character (category Cf: the
+# bidirectional controls, zero-width joiners, the soft hyphen), which can
+# reorder or hide text. The api's loader refuses the same set (brand/load.ts).
+def unsafe_text(text: str) -> bool:
+    """Whether a panel's text holds a control or format character."""
+    return any(
+        CONTROL.match(char) or unicodedata.category(char) == "Cf" for char in text
+    )
+
+
+def plain_text(text: str) -> str:
+    """text with each such character turned into a space."""
+    return "".join(" " if unsafe_text(char) else char for char in text)
+
+
 # The family name goes into a stylesheet, so it holds nothing that could end a string.
 FAMILY_NAME = re.compile(r"[A-Za-z0-9 _-]{1,64}")
 
@@ -522,7 +540,7 @@ def _plain(settings: Settings) -> list[Check]:
 
 def _sign_in_text(sign_in: Mapping[str, object]) -> list[Check]:
     """The sign-in page's eyebrow, headline and line: each 1 to its most
-    characters with no control character, the headline with one line break at
+    characters with no control or format character, the headline with one line break at
     most, which the page draws as a break."""
     checks: list[Check] = []
     for key, (most, breaks) in SIGN_IN_TEXT.items():
@@ -531,9 +549,7 @@ def _sign_in_text(sign_in: Mapping[str, object]) -> list[Check]:
         field, value = f"brand.components.sign_in.{key}", sign_in[key]
         text = value if isinstance(value, str) else ""
         lines = text.split("\n")
-        controls = any(CONTROL.search(line) for line in lines) or (
-            len(lines) - 1 > breaks
-        )
+        controls = any(unsafe_text(line) for line in lines) or (len(lines) - 1 > breaks)
         checks += [
             verdict(
                 codes.SIGN_IN_LINE_LENGTH,
@@ -547,12 +563,10 @@ def _sign_in_text(sign_in: Mapping[str, object]) -> list[Check]:
                 codes.SIGN_IN_LINE_CONTROL,
                 field,
                 repr(text) if controls else "none",
-                "no control characters"
+                "no control or format characters"
                 + (f", and at most {breaks} line break" if breaks else ""),
                 not controls,
-                "\n".join(
-                    CONTROL.sub(" ", line).strip() for line in lines[: breaks + 1]
-                ),
+                "\n".join(plain_text(line).strip() for line in lines[: breaks + 1]),
             ),
         ]
     return checks

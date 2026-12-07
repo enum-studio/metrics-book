@@ -210,6 +210,7 @@ and add a line under Changes. Do not delete the row.
 | `brand.outside_project` | current |
 | `brand.reset_part` | current |
 | `brand.source_not_regular` | current |
+| `brand.source_unreadable` | current |
 | `brand.svg.not_clean` | current |
 | `brand.svg.processing_instruction` | current |
 | `brand.symlink` | current |

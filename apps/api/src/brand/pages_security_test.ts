@@ -315,6 +315,7 @@ describe("the sign-in panel's photo and video", () => {
     );
     expect(page).toContain("brand-panel dark night photo");
     expect(page).not.toContain('class="visual"');
+    expect(page).not.toContain('class="hero"');
   });
 
   it("loops the video muted with no controls, plays it only where it shows, and adds media from /brand/ alone to the policy", async () => {
@@ -349,6 +350,25 @@ describe("the sign-in panel's photo and video", () => {
     expect(response.headers.get("content-security-policy")).toBe(
       `${CONTENT_SECURITY_POLICY}, default-src 'none'; style-src https://metrics.acme.example/brand/access.css https://metrics.acme.example/brand/palette.css https://metrics.acme.example/brand/look.css; font-src https://metrics.acme.example/brand/fonts/; img-src https://metrics.acme.example/brand/; media-src https://metrics.acme.example/brand/; frame-ancestors 'none'`,
     );
+  });
+
+  it("adds media-src to the sign-in page's policy and to no consent or device page's", () => {
+    const shown = pageBrand(
+      {
+        ...DEFAULT_BRAND,
+        signIn: {
+          ...DEFAULT_BRAND.signIn,
+          image: "/brand/sign-in.jpg",
+          video: "/brand/sign-in.mp4",
+        },
+      },
+      BASE,
+    );
+    expect(shown.signInContentSecurityPolicy).toContain(
+      "media-src https://metrics.acme.example/brand/;",
+    );
+    expect(shown.contentSecurityPolicy).not.toContain("media-src");
+    expect(shown.contentSecurityPolicy).toBe(pageContentSecurityPolicy(BASE));
   });
 
   it("serves the video whole and in byte ranges, as Safari needs to play it", async () => {
