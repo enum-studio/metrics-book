@@ -803,25 +803,34 @@ describe("the sign-in photo and video in Chromium", () => {
 describe("the sign-in corner's logo in Chromium", () => {
   const wide = (fill: string) =>
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 20"><rect width="240" height="20" fill="${fill}"/></svg>`;
+  const stacked = (fill: string) =>
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 94 20"><rect width="94" height="20" fill="${fill}"/></svg>`;
   let browser: Browser;
-  let server: ServerType;
+  const servers: ServerType[] = [];
   let base: string;
+  let stackedBase: string;
 
-  beforeAll(async () => {
+  // One origin per look: a page and the brand files it links are the same app.
+  const start = async (
+    image: (fill: string) => string,
+    look: Record<string, string>,
+  ) => {
     const app = new Hono();
-    server = serve({
+    const server = serve({
       fetch: (request) => app.fetch(request),
       port: 0,
       hostname: "127.0.0.1",
     });
+    servers.push(server);
     await new Promise((resolve) => server.once("listening", resolve));
-    base = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
+    const origin = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
     const brand = loadBrand(
       bakedProject(
         {
           "palette.css": PALETTE,
-          "logo.svg": wide("#102030"),
-          "logo-dark.svg": wide("#f0e0d0"),
+          "logo.svg": image("#102030"),
+          "logo-dark.svg": image("#f0e0d0"),
+          ...look,
         },
         brandJson({
           own_logo: true,
@@ -833,19 +842,28 @@ describe("the sign-in corner's logo in Chromium", () => {
         }),
       ),
     );
-    const shown = pageBrand(brand, new URL(base));
+    const shown = pageBrand(brand, new URL(origin));
     app.route("/", brandRoutes(brand));
     app.get("/sign-in", async (c) =>
       c.html(String(await signInPage([], shown)), 200, {
         "Content-Security-Policy": `${CONTENT_SECURITY_POLICY}, ${shown.signInContentSecurityPolicy}`,
       }),
     );
+    return origin;
+  };
+
+  beforeAll(async () => {
+    base = await start(wide, {});
+    // A stacked logo, with the rail's logo height set in look.css.
+    stackedBase = await start(stacked, {
+      "look.css": ":root { --logo-height: 32px; }\n",
+    });
     browser = await chromium.launch();
   });
 
   afterAll(async () => {
     await browser.close();
-    server.close();
+    servers.forEach((server) => server.close());
   });
 
   it.each(["light", "dark"] as const)(
@@ -883,4 +901,20 @@ describe("the sign-in corner's logo in Chromium", () => {
       await context.close();
     },
   );
+
+  it("follows the rail's logo height: a 4.7 to 1 logo at 32 pixels is 150 wide", async () => {
+    const context = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+    });
+    const page = await context.newPage();
+    await page.goto(`${stackedBase}/sign-in`);
+    await page.waitForLoadState("networkidle");
+    const box = await page.evaluate<{ w: number; h: number }>(`(() => {
+      const box = document.querySelector(".corner img").getBoundingClientRect();
+      return { w: box.width, h: box.height };
+    })()`);
+    expect(box.h).toBe(32);
+    expect(box.w).toBeCloseTo(150, 0);
+    await context.close();
+  });
 });

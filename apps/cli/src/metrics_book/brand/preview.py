@@ -139,9 +139,10 @@ def _corners(x: float, y: float, w: float, h: float, r: tuple[float, ...]) -> st
     )
 
 
-def _logo_box(name: str, data: bytes) -> tuple[float, float]:
-    """The sign-in corner's logo: 24 high, its own proportion, at most 320 wide."""
-    return min(320.0, round(24 * (ratio(name, data) or 1), 1)), 24
+def _logo_box(name: str, data: bytes, height: int = 24) -> tuple[float, float]:
+    """The sign-in corner's logo: `rail.logo_height` high (24 unless the project sets
+    it), its own proportion, at most 320 wide."""
+    return min(320.0, round(height * (ratio(name, data) or 1), 1)), height
 
 
 def _sign_in(
@@ -151,13 +152,14 @@ def _sign_in(
     families: Mapping[str, str],
     image: Callable[..., str],
     logo: tuple[str, bytes] | None = None,
+    logo_height: int = 24,
 ) -> list[str]:
     """The sign-in page as apps/api/src/auth/access-parts.ts lays it out from 1024
-    pixels: the mark and name top left, or the project's own logo alone, 24 high
-    and at most 320 wide, when it has one, the form in a column with no frame and pill
-    buttons whatever the control radius, the notes at the foot, and beside it the
-    picture on `accent-soft`, a trend with an agent card over it. Every word sits on
-    a pair the palette rules measure."""
+    pixels: the mark and name top left, or the project's own logo alone, as high as
+    `rail.logo_height` (24 by default) and at most 320 wide, when it has one, the
+    form in a column with no frame and pill buttons whatever the control radius, the
+    notes at the foot, and beside it the picture on `accent-soft`, a trend with an
+    agent card over it. Every word sits on a pair the palette rules measure."""
     left, top, width, height = SIGN_IN
     name = str(brand.get("name", DEFAULTS["name"]))
     text = partial(_text, family=families["text"])
@@ -176,7 +178,7 @@ def _sign_in(
         f'<rect x="{left}" y="{top}" width="{width}" height="{height}" rx="14" '
         f'fill="{colours["page"]}" stroke="{colours["border"]}"/>',
         *(
-            [image(logo, left + 48, top + 24, *_logo_box(*logo))]
+            [image(logo, left + 48, top + 24, *_logo_box(*logo, logo_height))]
             if logo
             else [
                 image(mark, left + 48, top + 20, 32, 32),
@@ -431,7 +433,15 @@ def scene(
     parts = [
         f'<rect width="{WIDTH}" height="{HEIGHT}" fill="{colours["page"]}"/>',
         text(40, 52, 14, muted, f"{mode} mode"),
-        *_sign_in(brand, colours, mark, families, image, logo if own_logo else None),
+        *_sign_in(
+            brand,
+            colours,
+            mark,
+            families,
+            image,
+            logo if own_logo else None,
+            int(look["components"]["rail"]["logo_height"]),
+        ),
         f'<g transform="translate({SHIFT_X} {SHIFT_Y})">',
     ]
     # The badge matches the retained executive report fixtures:
