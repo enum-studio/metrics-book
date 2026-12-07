@@ -1,0 +1,552 @@
+# Design kit, 7 December 2026
+
+Status: draft, reviewed twice and revised. No code yet. Builds on
+enum-studio/metrics-book#120 (`mb brand theme`, the split sign-in page,
+`mb help brand` and `mb help preview`) and enum-studio/metrics-book#121 (the
+agent card in the sign-in picture), both merged.
+
+Give the agent that sets up and changes a project what Material Design and
+Apple's design kits give a builder: named tokens, a small set of components,
+rules for putting them together, and a way to prove the result. Scale it
+down to what a project's agent builds: a brand change, a page, a report and
+a custom block. An agent that follows the kit makes screens that look like
+Metrics Book in the project's brand. A check tells it when it did not.
+
+## What Martin asked for
+
+Agents that set up and change a project should have guidance like a design
+system SDK, so what they make looks good and consistent. Inspired by Material
+and Apple's kits, but far smaller.
+
+## What success means
+
+- An agent building a report or a custom block writes class names and token
+  names, never a colour, a size, a radius or a font.
+- An agent proves its work three ways before it calls the work done: files
+  (`mb check`, no Docker), a render (`mb kit preview`, on the local stack)
+  and its own eyes (PNGs it reads).
+- Every proof that fails says what to write instead: a refusal with a stable
+  `code`, the `field`, the measured value, the rule and a `suggestion`.
+- The kit is one source. The SPA's built-in blocks, the reports and the custom
+  blocks draw the same components from the same stylesheet, so they cannot
+  drift apart.
+- An agent learns all of it from `mb help kit`, `mb help components` and one
+  bundled skill, at the core version the project pins.
+
+## What exists
+
+The look is already mostly declared. What is missing is a vocabulary for the
+places an agent writes free-hand, and proof that covers them.
+
+| Piece | What it gives | Where |
+|---|---|---|
+| `@enum-studio/tokens` | Six type sizes, the 4 px space scale, two sets of radii (square and round), shadows, shell widths, Inter and IBM Plex Mono, the core's own colours | `packages/tokens` |
+| Palettes | 42 colour roles in light and dark, five core palettes, a project's own, the contrast and colour-blind rules | `docs/design/palettes.md`, `apps/cli/src/metrics_book/palettes/rules.py` |
+| `mb brand theme` | Every role from one or two brand colours, by Material 3 tonal palettes placed in OKLCH | `docs/design/palettes.md` |
+| The look | Fonts, radii, card shadow, density and named variants, as settings; `mb build` writes `look.css` with unprefixed names (`--font-text`, `--radius-control`, `--density-gap`) that the SPA reads. Its defaults (`LOOK` in `brand/__init__.py`) are the square radii, while the SPA draws the round ones | `docs/design/brand.md`, `apps/cli/src/metrics_book/brand/look_css.py` |
+| `mb brand show` | The resolved brand and look settings, each with its source | `apps/cli/src/metrics_book/commands/brand.py` |
+| Pages and blocks | The built-in blocks a page is made of, declared in YAML; `mb blocks list` | `docs/specs/2026-11-24-pages-blocks-actions.md` |
+| The SPA's guard | `look_tokens.test.ts` refuses colour, radius, shadow and font literals in `apps/web` | `apps/web/src/look_tokens.test.ts` |
+| The report guard | `mb check` refuses a colour literal in a report (`palette.report.colour`) | `docs/design/palettes.md`, "The block in a report" |
+| The site's style | One white page, one grey panel colour, glow panels for a lead picture, sheets | `apps/site/src/styles/site.css`, `apps/site/AGENTS.md` |
+| Previews | `mb brand preview --png`, a resvg drawing. `mb page preview` and `mb reports preview` download what a stack's renderer stored after its build chain, at 1280 by 800, from a deployment or with `--url` from the dev stack | `apps/cli/src/metrics_book/brand/preview.py`, `docs/decisions/pages.md` |
+
+Five gaps follow from that table.
+
+1. **Three names for one look.** `tokens.css` names colours `--bg`, `--ink-2`,
+   `--line`, `--raised`. The palette names them `--mb-page`,
+   `--mb-ink-secondary`, `--mb-border`, `--mb-sunken`. `look.css` names its
+   values without a prefix. Worse, `--raised` in the tokens is the grey
+   `#f1f3f4`, which the palette calls `sunken`, while the palette's
+   `surface-raised` is white. An agent reading all three guesses wrong.
+2. **Reports have colours but no scale.** A report gets the palette block and
+   the font block (`--mb-font`), and nothing for type size, space, radius,
+   density or shadow. So every report picks its own, and nothing refuses
+   `font-size: 14px`. A project's `radius` and `density` settings never reach
+   a report.
+3. **Custom blocks have almost nothing.** The report host passes a custom
+   block's frame 10 colour tokens through `Anfra.theme`, as `--anfra-*`
+   properties (`apps/web/src/reports/host.ts`); anfra keeps a fixed set of
+   names there and no more (`docs/decisions/reports.md`). No chart role, no
+   `better` or `worse`, no font, no scale. A custom block cannot follow the
+   brand today.
+4. **No proof of a local edit at the widths that matter.** An agent can render
+   its edit on the dev stack (`mb dev run chain --wait`, then `mb page preview
+   --url <dev url>`), but only at 1280 by 800, in one image per mode, and with
+   no measurement. Phones and tablets are checked only by hand, as
+   `mb help preview` describes.
+5. **The brand preview drifts.** `mb brand preview` draws its sign-in card by
+   hand in resvg. Since #120 and #121 the real sign-in page is split: the mark
+   and name top left, a frameless form with pill buttons, and from 1024 pixels
+   a picture on `accent-soft` of a trend rising past last year's, with an
+   agent card answering a question about it. The preview still draws a framed
+   card with the logo, a heading and a control-radius "Continue" button. Any
+   component drawn twice will drift again.
+
+## How Material and Apple's kits are built, and what we take
+
+Material 3 splits a kit into foundations (colour roles, a type scale, a shape
+scale, elevation, motion), around 30 components with states, and layouts by
+window size class. Apple's Human Interface Guidelines split it into
+foundations, patterns and components. Apple ships design resources that use
+the same names as the code. Both give each colour a role, never a hue. Both
+document each component with when to use it and when not to.
+
+We take the shape and leave the size:
+
+| | Material 3 | Metrics Book kit |
+|---|---|---|
+| Colour | roles from tonal palettes | 42 roles from tonal palettes (`mb brand theme`), already built |
+| Type | 15 styles | 6 sizes and one display size |
+| Shape | a 7-step corner scale (10 in M3 Expressive) | 4 radii a project sets, the sheet, the pill and the circle |
+| Elevation | 6 levels | 2 shadows |
+| Components | about 30 | 12 |
+| Layouts | 5 window size classes | 5 page layouts, checked at 4 widths |
+| Proof | design review | `mb check`, `mb kit preview`, PNGs |
+
+What we take on purpose: roles, not hues; one name for one thing in design
+and code; each component documented with its use, its variants and what not
+to do. What we leave out: motion tokens, a design-tool library and per-page
+theming. Motion in Metrics Book only shows how the product works
+(`apps/site/AGENTS.md`). Agents read files, not a design tool.
+
+## Decisions
+
+### K1. One vocabulary for everything a project's agent writes
+
+**Every token an agent writes is `--mb-<name>`.** The tokens package keeps its
+own names for the core, and a project never sees them. The kit adds the scale
+and look tokens to the `--mb-` set the palette already uses:
+
+| Group | Tokens | Changed by the project |
+|---|---|---|
+| Colour | the 42 palette roles: `--mb-page`, `--mb-surface`, `--mb-ink`, `--mb-accent`, `--mb-better`, `--mb-cat-1`, and so on | yes, by `mb brand theme`, `accent` or `palette` |
+| Type size | `--mb-type-title` 28, `-heading` 20, `-body` 15, `-ui` 13, `-meta` 12, `-label` 11, `-display` (a KPI figure, capped) | no |
+| Type face | `--mb-font-text`, `-display`, `-numbers`, `-labels`, `--mb-label-case`, `--mb-label-tracking` | yes, by the look's `fonts` |
+| Space | `--mb-space-1` to `--mb-space-8`, 4 to 32 px on the 4 px grid | no |
+| Density | `--mb-density-row`, `-pad`, `-gap` | yes, `compact` or `comfortable` |
+| Shape | `--mb-radius-control`, `-button`, `-card`, `-chip`, `-nav-item`, `-sheet`, `-pill`, `-round` (a circle) | yes, by the look's `radius`, except sheet, pill and round |
+| Elevation | `--mb-shadow-card`, `--mb-shadow-sheet` | the card's, by the look's `shadow` |
+| Measure | `--mb-read-max`, the widest a line of text runs (860 px) | no |
+
+The radii a project leaves unset take the app's round corners: control and
+nav item 10 px, card 14 px, sheet 18 px and chip a pill. This holds in
+reports as well as in the SPA, so a report has the corners of the app it
+opens in. `LOOK` in `brand/__init__.py` moves to these values, so
+`mb brand show`, `look.css` and the look block have one source of defaults.
+`look.css` still writes only the radii a project sets, so the SPA draws
+nothing new. A report has whatever corners its own CSS gives it until it
+uses the tokens.
+
+The breakpoints are rules, not tokens, because CSS cannot read a custom
+property in a media query: 375, 768, 1024, 1280 and 1920 pixels. Below 1024 a
+page's blocks stack full width, and tables become cards.
+
+`--mb-font` in today's reports stays as it is: the face of `brand.font`,
+which the font block loads. Removing it would mean rewriting every report
+for no gain. When the look's `fonts.text` is that same pin, `--mb-font-text`
+and `--mb-font` name one face.
+
+Not for agents: the tokens package's own names (`--bg`, `--raised`,
+`--ink-2`, `--out`, `--load-warning`), the states a component computes for
+itself (`--accent-hover`, `--select`, `--scrim`) and the site's sizes
+(`--type-hero`, `--type-section`). `mb help kit` lists the `--mb-` set. It
+says in one line that the tokens' `--raised` is not the palette's
+`surface-raised`.
+
+**Each colour role has the properties it may set.** This is what a role
+means, written so a check can read it:
+
+| Roles | May be used in CSS as |
+|---|---|
+| `page`, `surface`, `surface-raised`, `sunken`, `accent-soft`, `nav-highlight`, `badge`, `*-soft` | `background` |
+| `ink`, `ink-secondary`, `ink-muted` | `color`, and `fill` of SVG text |
+| `accent` | `background`, `color`, `outline`, `border`, `box-shadow` (a focus ring) |
+| `accent-ink`, `badge-ink` | `color` |
+| `border`, `input` | `border`, `outline`, `box-shadow` (an inset line), `background` (a divider) |
+| `chart-text`, `chart-grid`, `chart-axis`, `current`, `previous`, `plan`, `cat-*` | SVG `fill` and `stroke` |
+| `seq-*` | SVG `fill`, and `background` of a share bar |
+| `better`, `worse`, `warning` | `color` |
+
+The check reads CSS declarations only: in `<style>`, in `style` attributes
+and in style strings in script. A custom property set to a role, such as
+`--primary: var(--mb-accent)`, carries that role to where it is used. A role
+named at run time in script (`` `--mb-${role}` ``) or handed to a chart
+library is not checked; the render's contrast check (K6) covers it. A role
+used outside its row is flagged (K6), as a warning until the next major
+version (Compatibility). Text in `cat-3` or a page in `accent`
+makes a brand look wrong, and the palette rules cannot see it, because each
+pair they measure is the right one.
+
+Some meanings are rules a check cannot read: the accent fills only the one
+primary action of a view, and `better` and `worse` always come with an arrow
+and a sign. `mb help components` and the skill state them, and the render
+shows them.
+
+### K2. Two blocks: the project's values, and the kit's components
+
+**The values a project resolves are one block of `--mb-` properties; the
+components are one static stylesheet, `kit.css`.** The values change with the
+brand. The components never do: a project changes a component only through
+the values and the named variants.
+
+- **The look block** holds every token of K1 except the colours, which stay
+  in the palette block: type, faces, space, density, radii, shadows and the
+  measure, with the project's settings laid over `LOOK`. The values that
+  differ by mode, the shadows, get a `.dark` rule as the palette's do. One
+  renderer writes it, the one that writes `look.css` today. `look.css` gains
+  the same `--mb-` names beside its current ones, so the SPA and the kit read
+  one set. The current unprefixed names stay, for the SPA's own CSS.
+- **The font block** loads every face the look names, not only `brand.font`:
+  each pinned face from its CDN pin, as today. A project's own font files
+  sit under the api's `/brand/fonts/`, which the report frame's policy
+  already allows. How a report, written before deployment, names that
+  absolute address is proved in Chromium in step 2. Until it is, a face from
+  the project's own files falls back to the text pin in reports and custom
+  blocks, and `mb check` says so as a warning.
+- **`kit.css`** holds the components of K3, written only in `--mb-` tokens.
+  It lives in `packages/kit`, the Metrics Book half of the look.
+  `@enum-studio/tokens` stays the half shared with Power BI Metrics Book, and
+  the type, space and shadow values of the look block come from there, so a
+  value changes in one place. `kit.css` holds no `url()` at all.
+
+Both reach each surface the way the palette already does:
+
+- **The SPA** imports `kit.css`. Each built-in block moves onto the kit's
+  classes, one component at a time. A browser test proves each move: the
+  block renders the same before and after, within a pixel tolerance the test
+  records. A component is in the kit only once the SPA draws it from there.
+- **Reports** get two more marked blocks, written by `mb fmt` beside the
+  palette block: the look block, then the kit block. A report is one file
+  that anfra serves, so the blocks have to live inside it. A missing or stale
+  look or kit block is a warning with `mb fmt` as the suggestion, never a
+  refusal: the kit block is the core's, so a core upgrade makes it stale in
+  every project, and `mb upgrade` runs `mb fmt` to bring it level. The
+  template lock
+  hashes a report with all three blocks taken out, so a project that changes
+  its look still passes `mb templates install --check`. Budget: 12 KB
+  minified for the kit block; a test refuses more.
+- **Custom blocks** get them from the host. The host already writes the
+  frame's document (`blockDefinition`), so it writes the palette, font, look
+  and kit blocks into it. anfra writes that document into a nested sandboxed
+  frame, so the host cannot touch its root. The theme goes through the
+  bridge's `apply` (`apps/web/src/pages/blocks/custom/bridge.ts`), which
+  already sets the frame's `color-scheme` and now also sets `.dark` on its
+  root. The frame runs under the `/report-frame` policy, and under
+  `/report-preview-frame` when the renderer shoots it. Both already let fonts
+  load from the project's `/brand/fonts/` and the pinned CDN, so the font
+  block works there as it does in a report. The sandbox, the opaque origin
+  and the content policy do not change.
+
+Nothing else moves. Custom CSS and custom script in the brand stay out
+(`docs/design/brand.md`).
+
+### K3. Twelve components
+
+Each component is a class and its variants. The variants a project chooses
+are the look's settings, so a project changes a component by a setting,
+never by CSS. Each has one rule to follow and one to avoid. `mb help
+components` gives each the same, with its markup.
+
+| Component | Class | Use for | Variants (look setting) | Do | Don't |
+|---|---|---|---|---|---|
+| Sheet | `mb-sheet` | the page's main area, one per view | page `inset` | put sections inside it | nest a sheet in a sheet |
+| Card | `mb-card` | one chart, one table, one tile | radius `card`, shadow `card` | one subject per card, its title inside it | put a card inside a card |
+| Panel | `mb-panel` | a quiet area inside a card or a page, such as filters or a note | none | use the one grey (`sunken`), no border | give it a border or a second grey |
+| Glow | `mb-glow` | the one lead picture of a reading page | none | put one sheet or one figure on it | put data on it, or use two on a page |
+| KPI tile | `mb-kpi` | one metric: value, change, optional sparkline | `kpi_tiles` `joined` or `cards`; `change` (K8) | the value in the numbers face, the change beside it | colour the value |
+| Change | `mb-change` | a change against the comparison | radius `chip` | an arrow, a sign and the value, `better` or `worse` by the metric's direction | colour alone; colour a metric whose direction is `neutral` |
+| Trend | `mb-trend` | a metric over time | none | `current` solid, `previous` grey, `plan` dashed, one axis | a second axis; more than eight series |
+| Table | `mb-table` | rows of an entity or a breakdown | density | numbers right-aligned in tabular figures, a sticky `sunken` header, cards below 1024 | scroll sideways on a phone; colour a whole row |
+| Notice | `mb-notice` | one sentence about the data: not final, missing, late | none | `warning` text on `warning-soft`, with a word, not only an icon | use it for marketing or success messages |
+| Button | `mb-button`, `mb-button primary` | an action | radius `button` (K8) | one primary action per view, in `accent` | two primary buttons; a button styled as a link |
+| Segmented | `mb-segmented` | two to five views of the same thing | `segmented` `joined` or `pills` | short labels, one selected | use it to move between pages |
+| Section title | `mb-section-title` | a section's name | `section_titles` numbered | a claim or a question as the title | a label over a single card |
+
+States belong to each component, not to the agent's work: focus (`accent`
+outline), empty (one sentence and what to do), loading (the shimmer, still
+under `prefers-reduced-motion`) and error (the engine's error, redacted as
+`docs/decisions/query_results.md` says). An agent never draws its own.
+
+Not in the kit: the shell (rail, filter bar, command menu), the sign-in,
+consent and device pages, and the catalog screens. They are the core's and
+the same in every project. They change only through the look's settings.
+
+### K4. Five layouts
+
+A layout is an order of components. A page declares it in YAML; a report
+follows the same order by hand.
+
+| Layout | Order, top down | Built from |
+|---|---|---|
+| Dashboard | one row of KPI tiles, then a trend, then a table; further sections below, each with a title | `kind: dashboard` |
+| Entity page | the entity's name and facts, its KPI tiles, its records and notes, its history | `pages/<group>/[entity].yml` |
+| Reading page | prose, then the figure it explains; one glow at most, for the lead picture | `kind: guide` |
+| Report | the question as the title, the filters, the answer as one figure or table, then what explains it | an HTML report |
+| Statement | one entity on paper: name, period, figures in tables, no interaction | the `statement` block |
+
+From 1024 pixels a section is a grid of six columns: `full` spans six,
+`half` three and `third` two, and blocks wrap to the next row. Adjacent
+full-width KPI blocks of a dashboard section share one row, unless one has
+its own drawing. Below 1024 every block is
+full width. Text never runs wider than `--mb-read-max`.
+
+### K5. What a brand change may touch
+
+The kit does not widen the brand. A project's agent changes the brand only
+through `mb brand` and the look's settings (`docs/design/brand.md`). It picks
+colours only through `mb brand theme` or `mb brand accent` (`mb help brand`),
+and never writes a ground, text or dark-mode colour by hand. `mb help kit`
+says this in three lines and links to `mb help brand`.
+
+### K6. Proof in three layers
+
+An agent proves its work in this order and reports which layers it ran.
+
+**1. Files: `mb check`, no Docker.** Runs on every report, every
+`blocks/*.js` and every page file.
+
+| Code | Refuses | Suggestion |
+|---|---|---|
+| `palette.report.colour` (exists) | a colour literal | the role whose value is nearest in the mode |
+| `kit.literal.size` | a `font-size` that is not a type token | the nearest type token, such as `var(--mb-type-ui)` for `14px` |
+| `kit.literal.space` | a `margin`, `padding` or `gap` that is not a space or density token | the nearest space token |
+| `kit.literal.radius` | a `border-radius` literal | the radius token of the nearest value |
+| `kit.literal.shadow` | a `box-shadow` literal | `var(--mb-shadow-card)` |
+| `kit.literal.font` | a `font-family` literal | `var(--mb-font-text)`, or `-numbers` for figures |
+| `kit.role.property` | a role outside its row in K1, such as `color: var(--mb-cat-3)` | the role for that property, such as `var(--mb-ink)` |
+| `kit.compose.kpi_row` | more than eight KPI tiles in one row of a dashboard, counting together the adjacent full-width KPI blocks of a section that draw no custom drawing, as the SPA merges them | a section title before the ninth tile, which starts a new row |
+| `kit.compose.glow` | more than one `mb-glow` in a page or report | the first glow kept |
+| `kit.compose.primary` | more than one `mb-button primary` in one report or block | the first kept, the rest plain |
+
+The literal checks allow `0`, `auto`, `none`, `inherit`, `initial`,
+`unset`, a token, a negative token (`calc(-1 * var(--mb-space-2))`) and
+percentages. A font size in `em` is refused like one in `px`. They share one list of
+properties with `look_tokens.test.ts`, so the SPA and a project are held to
+the same rule. A refusal's `field` is the file, the line and the selector.
+The page schema already bounds what it can: a block's width is `full`,
+`half` or `third`, and one KPI block names at most eight metrics.
+
+**2. The render: `mb kit preview <page or report>`, on the local stack.** It
+runs the dev stack's build chain for the project as it is on disk, the way
+`mb dev run chain --wait` does. Then it requests a `kit_preview` job through
+the route `mb dev run` uses, and waits for it. The job shoots the page or
+report at 1920 by 1080, 1280 by 800, 768 by 1024 and 375 by 812, in each mode
+`brand.modes` offers, and measures what files cannot show:
+
+| Code | Refuses | Measured | Suggestion |
+|---|---|---|---|
+| `kit.render.contrast` | a text node under 4.5:1 on what is behind it, or under 3:1 for a figure of 24 px and more | the ratio, as the palette core measures it | the role that passes on that ground, such as `ink-secondary` for `ink-muted` on `accent-soft` |
+| `kit.render.overflow` | a page wider than the window | the extra pixels, at which width | the block that caused it |
+| `kit.render.clipped` | text cut off by its box without an ellipsis | the hidden pixels | the component's own truncation, or a wider block |
+| `kit.render.tap` | a control under 44 px at 375 | its size | the kit component for it |
+| `kit.render.series` | a chart that drew more than eight series | the count | the top seven, with the rest grouped as "Other" |
+| `kit.render.error` | a console error or a refused request | the message, redacted | none: fix the cause |
+
+The `kit_preview` job uses the renderer that shoots reports and pages
+(`jobs/report_previews.py`), as the same audience role, so a local render
+matches a deployed one at 1280. It differs from the stored previews in three
+ways. It takes one of the four sizes above, a fixed list. It runs a
+measuring script of the core's after the page settles. It writes its PNGs
+and measurements to the project's `.metrics_book/state/kit-preview/`, not to
+Postgres. Stored previews stay one 1280 by 800 image per mode, with their
+check unchanged, so a deployment's build chain costs no more.
+
+A text node's colour is matched back to the role whose value it is, so a
+refusal names a role and never a hex. `mb kit preview` starts nothing
+itself: without a running stack it refuses with `kit.preview.no_stack` and
+`mb dev up --json` as the suggestion. `--json` lists every PNG with its size
+and mode, and every measurement.
+
+**3. Eyes.** The agent reads the PNGs before it says the work looks right,
+and shows them to the person. `mb help preview` already asks for this. The
+kit adds what to look for: one primary action, the KPI row first, nothing
+scrolling sideways, numbers aligned, dark mode as readable as light.
+
+### K7. The brand preview shows real components
+
+**`mb brand preview` keeps drawing what is a file, and stops drawing
+components.** It keeps the icons at their sizes, the logo and the mark in
+each mode, the social image and a swatch sheet of every role with its
+measured contrast. These are files and numbers, need no stack and stay a
+resvg drawing. The sign-in card and the report header leave it.
+
+Components are shot instead, by `mb kit preview --specimen`:
+
+- **`/kit-preview`**, a page of the SPA's preview entry, shows every K3
+  component in the project's look, with fixed sample text and no data.
+- **`/sign-in`** is shot as its own URL. The api renders it and forbids
+  framing, so it cannot sit inside the specimen page.
+
+A component is then drawn once, so a preview cannot fall behind it again.
+
+Until that lands, the first step redraws the resvg sign-in card as the split
+page. It shows the mark and name top left, the frameless form with a pill
+button, and beside it the picture on `accent-soft`: the trend and the agent
+card. This closes the drift #120 and #121 left.
+
+### K8. Four new look settings
+
+Each is a look setting like the others: `mb check` holds it to its values.
+Each defaults to what every surface draws today, so `mb upgrade` needs no
+migration and no project changes until it sets one.
+
+| Setting | Values | What it draws |
+|---|---|---|
+| `radius.button` | 0 to 32 px, or `pill` | buttons only, through a `--mb-radius-button` token. Unset, a button takes the control radius in the app and a pill on the sign-in, consent and device pages, as today. Set, every button follows it, those pages included. `radius.control` keeps its range, because it also shapes menus, dropdowns and table frames, where a pill would draw a stadium |
+| `components.nav_item.style` | `soft` (today) or `filled` | the selected rail item on `nav-highlight`, or on `accent` with `accent-ink` text, a pair the palette rules already hold to 4.5:1 |
+| `components.kpi_tiles.change` | `badge` (today) or `line` | the change as a pill beside the value, or as one line under it, with the arrow and the sign either way. The exact drawing of `line` is settled on a prototype before step 7 |
+| `components.tooltip.style` | `raised` (today) or `inverse` | a tooltip on `surface-raised`, or on `ink` with `surface` text, which passes 4.5:1 wherever `ink` does on `surface`. The look block carries it as `--mb-tooltip-ground` and `--mb-tooltip-ink`, so a report's chart tooltips can follow it |
+
+Three change the shape of the look's settings. `radius` gains a `button`
+key beside `control`, `card`, `chip` and `nav_item`. `VARIANTS` in
+`brand/look.py` holds one key per component today; `kpi_tiles` gains a
+second key, `change`, beside `layout`. `nav_item` and `tooltip` are new
+component keys. `mb brand check` and the schema follow.
+
+### K9. How the kit ships
+
+The kit reaches an agent at the core version the project pins, through the
+routes agents already read:
+
+- **`mb help kit`**: the vocabulary (K1), the role table, the layouts (K4),
+  the three proof layers (K6) and what a brand change may touch (K5). The
+  first screen is enough to start.
+- **`mb help components`**: each K3 component with its markup, variants, do
+  and don't. A script writes it from the kit's manifest,
+  `packages/kit/components.yml`. A test refuses a topic that differs from
+  what the script writes.
+- **`mb brand show --json`** gains `tokens`: every `--mb-` token with its
+  resolved value in each mode for this project. It already returns the look
+  settings and the variants chosen, so no new command is needed for this.
+- **`mb kit components --json`**: every component with its class, variants,
+  the project's chosen variant and its markup. The machine form of
+  `mb help components`, as `mb blocks list` is for blocks.
+- **`mb kit check`**: the file checks of K6 alone, the way `mb brand check`
+  runs the brand's. `mb check` runs them too.
+- **`mb kit preview`**: the render of K6, and `--specimen` (K7).
+- **The bundled skill `design-with-the-kit`** in
+  `apps/cli/src/metrics_book/assets/skills/root/`, installed by `mb skills
+  sync`. It says when to read which topic and gives the order of work: pick a
+  layout, use kit components, write tokens, run the three proofs, show the
+  PNGs. It has two worked examples, a report and a custom block.
+  `build-report` links to it at its palette step.
+- **The project's `AGENTS.md` managed block** gains one line: building
+  anything people see starts with `mb help kit`.
+- **The docs**: `docs/design/kit.md` is the design record, beside `brand.md`
+  and `palettes.md`. The public docs get a reference page written from the
+  same manifest.
+
+Each step of the delivery updates the topic and the skill as it lands, so an
+agent never reads about a command its core lacks.
+
+## Compatibility
+
+New refusals on files an existing project already has would break rule 16.
+So the file checks of K6 land as warnings: the result carries them with
+`severity: warning`, and `mb check` exits 0. They become refusals in the
+next major version, with an `mb upgrade` migration and its test. The
+migration runs `mb fmt` to add the look and kit blocks. It rewrites a
+literal to its token only where the match is exact and the token is one a
+project cannot change: type size and space, such as a `13px` font size to
+`var(--mb-type-ui)`. A radius, shadow or face literal stays even when it
+matches today's default, because a project that later sets its own would
+see that report change. A literal with no exact match stays too, and the
+migration lists every one for the agent.
+
+The look and kit blocks change nothing an existing report draws until the
+report uses them, so `mb fmt` adds them in a minor version. A missing or
+stale block is only ever a warning (K2), so neither a minor upgrade nor a
+change to `kit.css` can fail a project. The render checks are not part of
+`mb check`, so they refuse from the start.
+
+## Security
+
+- `kit.css` is static CSS from the core, with no `url()`. The look block
+  holds values only. A test refuses either if it holds a `url()`, `@import`
+  or anything but declarations of `--mb-` properties and kit rules.
+- Writing the palette, font, look and kit blocks into a custom block's
+  document changes what the frame shows, not what it may do. The sandbox
+  stays `allow-scripts`, the origin opaque and the `/report-frame` policy
+  unchanged. The frame's security test (`frame_security_test.tsx`) gains a
+  case: the written document holds no script but the block's own and no
+  external URL but the pinned fonts.
+- The `kit_preview` job changes a security-reviewed boundary. Its sizes
+  are a fixed list, and its PNG check refuses any other. Its measuring
+  script is the core's, read from the image. It returns numbers, CSS
+  selectors and console messages redacted as engine errors are. The job
+  writes only under the project's `.metrics_book/state/`, and only in the
+  dev stack. It gets a security review and a line in
+  `docs/security/threat_model.md`.
+- The renderer opens two new paths. `/kit-preview` reads the public brand
+  JSON, `look.css`, `palette.css` and fixed sample text, and no data: no
+  query, no record, no catalog read. `/sign-in` is the api's public page,
+  opened with no session. Adding both to the renderer's allowlist gets the
+  same review.
+- `mb kit preview` drives the local dev stack only and refuses any other URL.
+
+## Delivery order
+
+Each step is one pull request, proved by its own tests and the light set. It
+updates `mb help kit`, the skill and `docs/design/kit.md` for what it adds.
+
+1. **Mirror the split sign-in in `mb brand preview`.** Redraw the resvg card
+   as the split page, with the trend and the agent card (K7). Small, and
+   needs nothing else.
+2. **The vocabulary and the look block.** `docs/design/kit.md`, the `--mb-`
+   tokens of K1, the look block in `look.css` and, by `mb fmt`, in reports,
+   `tokens` in `mb brand show --json`, `mb help kit`, the skill with what
+   exists, the managed-block line.
+3. **File checks as warnings.** The literal and role checks of K6 over
+   reports and `blocks/*.js`, one property list shared with
+   `look_tokens.test.ts`, and `mb kit check`. Needs step 2, whose tokens the
+   suggestions name.
+4. **Custom blocks get the look.** The host writes the palette, font and look
+   blocks into the frame, and the bridge sets `.dark` (K2). Needs step 2.
+   Security review.
+5. **`packages/kit` and the components.** `kit.css` and its manifest. The
+   SPA's built-in blocks move onto it one component at a time, with
+   pixel-equal browser tests. The kit block goes into reports and custom
+   blocks. `mb help components`, `mb kit components` and the 12 KB budget
+   test. The core's eight report fixtures under
+   `stack/testkit/fixtures/reports/ecommerce` move onto the tokens and
+   components, their blocks and lock regenerated, so the core's own examples
+   pass the checks they teach. Needs step 2, and step 4 for custom blocks.
+6. **The render.** The `kit_preview` job with its four sizes and measuring
+   script,
+   `/kit-preview`, `mb kit preview` with its render checks and the specimen.
+   `mb brand preview` drops its sign-in card and report header. Needs step 5.
+   Security review.
+7. **Composition checks and the K8 settings.** `kit.compose.*` as warnings,
+   and the four settings. The KPI change and the button radius need step 5's
+   components; the nav item and the tooltip need only step 2.
+8. **The next major version.** Warnings become refusals, with the
+   `mb upgrade` migration and its test.
+
+Step 1 can run beside any other. Steps 3 and 4 can run side by side once
+step 2 lands.
+
+## Not in this spec
+
+- Custom CSS or custom script in the brand. Still out, for the reasons in
+  `docs/design/brand.md`.
+- Motion tokens. Motion stays the loading shimmer and what the product's own
+  screens need.
+- A design-tool library. Agents read files and PNGs.
+- New colour roles. A role is added in `palettes.md` first, as today.
+- The core's own screens (shell, catalog, settings, sign-in). They follow the
+  tokens and the look's settings, and are the core's to change.
+
+## Questions, with the recommended answer
+
+1. **Is the kit its own package or part of `@enum-studio/tokens`?** Its own,
+   `packages/kit`. The tokens are shared with Power BI Metrics Book and must
+   not grow components only Metrics Book has.
+2. **Do report literal checks start as refusals?** No. They start as
+   warnings, and become refusals at the next major with a migration
+   (Compatibility).
+3. **Does the specimen need the stack?** Yes. A drawing without the stack is
+   what drifted. The resvg preview keeps everything that is a file.
+4. **Do reports take the app's round corners by default?** Yes, so a report
+   looks like the app it opens in. A project that wants square corners sets
+   its radii.
