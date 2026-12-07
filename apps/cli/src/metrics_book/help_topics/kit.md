@@ -7,27 +7,18 @@ sit in two blocks `mb fmt` writes into each report: the palette block
 (colours) and the look block (the rest). After them `mb fmt` writes the kit
 block, the core's `kit.css`: the components, drawn only in those tokens.
 Change the brand to change a value, never a block (`mb help brand`).
-<<<<<<< HEAD
-Custom blocks (`blocks/*.js`) get the same tokens: the host writes them into
-the block's frame, with `.dark` on its root in dark mode. A face from the
-project's own font files is drawn in the `font` pin there too.
-
-```bash
-mb brand show --json   # tokens: every --mb- token and its value, per mode
-mb fmt                 # writes the palette, font and look blocks into reports
-mb kit check --json    # every literal and misused colour, with the token to use
-mb check               # runs the same checks; a stale look block is a warning
-=======
-Custom blocks (`blocks/*.js`) do not get these tokens or the components yet:
-there, keep to the `--anfra-` theme the frame sets.
+Custom blocks (`blocks/*.js`) get the same tokens, but not the components
+yet: the host writes the tokens into the block's frame, with `.dark` on its
+root in dark mode. A face from the project's own font files is drawn in the
+`font` pin there too.
 
 ```bash
 mb help components         # the twelve components, their variants and markup
 mb kit components --json   # the same, with the variant this project chose
 mb brand show --json       # tokens: every --mb- token and its value, per mode
 mb fmt                     # writes the palette, font, look and kit blocks
-mb check                   # a missing or stale look or kit block is a warning
->>>>>>> 96ca85e (Add the design kit's components and write them into reports)
+mb kit check --json        # every literal and misused colour, with the token to use
+mb check                   # runs the same checks; a stale look or kit block is a warning
 mb brand preview --png .metrics_book/state/brand --json
 ```
 

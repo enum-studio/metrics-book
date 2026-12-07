@@ -1,10 +1,10 @@
-<<<<<<< HEAD
-"""mb kit: the design kit's checks of a project's reports and custom blocks.
+"""mb kit: the design kit (docs/specs/2026-12-07-design-kit.md).
 
 `mb kit check` runs the kit's file checks alone, as `mb brand check` runs the
 brand's: every report (semantic/apps/**/*.html) and every blocks/*.js, for a
 literal where a `--mb-` token belongs and a palette role used outside the
 properties it may set (`mb help kit`). It reads files and writes nothing.
+`mb kit components` lists the components (K9) with the project's variants.
 """
 
 from pathlib import Path
@@ -14,31 +14,19 @@ import typer
 from metrics_book.checks.findings import render_finding
 from metrics_book.commands import JsonOption, project_unusable
 from metrics_book.kit import files_of
-from metrics_book.kit.checks import check_file
-=======
-"""mb kit: the design kit's components (docs/specs/2026-12-07-design-kit.md, K9)."""
-
-import typer
-
-from metrics_book.commands import JsonOption, project_unusable
 from metrics_book.kit.block import version
+from metrics_book.kit.checks import check_file
 from metrics_book.kit.components import for_project
->>>>>>> 96ca85e (Add the design kit's components and write them into reports)
 from metrics_book.output import codes
 from metrics_book.output.result import Result, emit, refusing
 from metrics_book.project import ProjectError, load_project
 
 app = typer.Typer(
-<<<<<<< HEAD
-    help="Check reports and custom blocks against the design kit.",
-=======
-    help="The design kit: its components and the project's variants.",
->>>>>>> 96ca85e (Add the design kit's components and write them into reports)
+    help="The design kit: check reports and blocks, and list its components.",
     no_args_is_help=True,
 )
 
 
-<<<<<<< HEAD
 @app.command("check")
 @refusing("kit check", (codes.PROJECT_UNUSABLE, codes.FILESYSTEM))
 def check(json_output: JsonOption = False) -> None:
@@ -83,7 +71,8 @@ def check(json_output: JsonOption = False) -> None:
 
 def _shown(path: Path, root: Path) -> str:
     return path.relative_to(root).as_posix()
-=======
+
+
 @app.command("components")
 @refusing("kit components", (*codes.BRAND, codes.PROJECT_UNUSABLE))
 def components(json_output: JsonOption = False) -> None:
@@ -113,4 +102,3 @@ def components(json_output: JsonOption = False) -> None:
             for each in found
         ),
     )
->>>>>>> 96ca85e (Add the design kit's components and write them into reports)

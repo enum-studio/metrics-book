@@ -51,8 +51,8 @@
     margin: var(--mb-space-2);
     padding: var(--mb-space-8) calc(var(--mb-space-8) + 8px)
       calc(var(--mb-space-8) + 8px);
-    border-radius: var(--mb-radius-sheet);
-    box-shadow: var(--mb-shadow-sheet);
+    border-radius: var(--mb-radius-pane);
+    box-shadow: var(--mb-shadow-pane);
   }
 
   .mb-sheet[data-inset="none"] {
@@ -91,7 +91,7 @@
 .mb-glow {
   margin: 0;
   padding: var(--mb-space-5);
-  border-radius: var(--mb-radius-sheet);
+  border-radius: var(--mb-radius-pane);
   background:
     radial-gradient(
       70% 60% at 12% 8%,
@@ -425,7 +425,7 @@
   font: 500 var(--mb-type-ui) / var(--mb-leading-ui) var(--mb-font-text);
   white-space: nowrap;
   cursor: pointer;
-  transition: background-color var(--mb-motion-short) var(--mb-ease);
+  transition: background-color var(--mb-duration-short) var(--mb-ease);
 }
 
 .mb-button:hover {
@@ -471,7 +471,7 @@
   border-color: transparent;
   background: color-mix(
     in srgb,
-    var(--mb-ink) var(--mb-state-disabled-ground),
+    var(--mb-ink) var(--mb-state-disabled-container),
     transparent
   );
   color: color-mix(
@@ -515,7 +515,7 @@
 
 .mb-segmented > :is([aria-pressed="true"], [aria-selected="true"]) {
   background: var(--mb-surface);
-  box-shadow: var(--mb-shadow-sheet);
+  box-shadow: var(--mb-shadow-pane);
   color: var(--mb-ink);
   font-weight: 500;
 }
@@ -629,7 +629,7 @@
   border: 1px solid var(--mb-border);
   border-radius: var(--mb-radius-control);
   background: var(--mb-surface-raised);
-  box-shadow: var(--mb-shadow-sheet);
+  box-shadow: var(--mb-shadow-pane);
   color: var(--mb-ink);
   font: 400 var(--mb-type-meta) / var(--mb-leading-meta)
     var(--mb-font-text);

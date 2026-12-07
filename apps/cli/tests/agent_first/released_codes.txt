@@ -227,7 +227,9 @@ image_missing
 init.code_owner_invalid
 init.name_invalid
 init.refused
-<<<<<<< HEAD
+kit.block.duplicate
+kit.block.missing
+kit.block.stale
 kit.file.encoding
 kit.literal.focus
 kit.literal.font
@@ -237,11 +239,6 @@ kit.literal.shadow
 kit.literal.size
 kit.literal.space
 kit.literal.weight
-=======
-kit.block.duplicate
-kit.block.missing
-kit.block.stale
->>>>>>> 96ca85e (Add the design kit's components and write them into reports)
 kit.look.duplicate
 kit.look.missing
 kit.look.stale

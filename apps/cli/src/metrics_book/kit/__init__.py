@@ -1,12 +1,13 @@
-<<<<<<< HEAD
-"""The design kit's file checks (docs/specs/2026-12-07-design-kit.md, K6 layer 1):
-css reads the declarations of a report or a custom block, checks finds the literals
-and the misused roles in them, and files names what a project holds of both.
+"""The design kit (docs/specs/2026-12-07-design-kit.md): the file checks of K6
+layer 1 (css reads the declarations of a report or a custom block, checks finds
+the literals and the misused roles in them, and files names what a project holds
+of both), and the components of K3 (block, the kit block mb fmt writes into
+reports; components, the manifest `mb help components` and `mb kit components`
+read).
 """
 
 from pathlib import Path
 
-from metrics_book.palettes.reports import project_of, reports_of
 from metrics_book.project import STACK_FILE
 
 BLOCKS_FOLDER = "blocks"
@@ -24,15 +25,15 @@ def block_project(path: Path) -> Path | None:
 
 def is_kit_input(path: Path) -> bool:
     """A report or a custom block: the files the kit's checks read."""
+    # palettes.reports imports kit.block, so this package reads it late.
+    from metrics_book.palettes.reports import project_of  # noqa: PLC0415
+
     report = project_of(path) is not None and path.suffix == ".html"
     return report or block_project(path) is not None
 
 
 def files_of(root: Path) -> list[Path]:
     """Every report and custom block of the project at root."""
+    from metrics_book.palettes.reports import reports_of  # noqa: PLC0415
+
     return [*reports_of(root), *sorted((root / BLOCKS_FOLDER).glob(f"*{BLOCK_SUFFIX}"))]
-=======
-"""The design kit's components (docs/specs/2026-12-07-design-kit.md, K3): the kit
-block mb fmt writes into reports, and the manifest `mb help components` and
-`mb kit components` read."""
->>>>>>> 96ca85e (Add the design kit's components and write them into reports)

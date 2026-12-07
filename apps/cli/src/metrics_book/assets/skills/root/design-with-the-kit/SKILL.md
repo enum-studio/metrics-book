@@ -9,14 +9,9 @@ Read `mb help kit` first: the tokens, what each colour may colour and the
 layouts. Then `mb help components`: the twelve components every report is
 built from, each with its markup. Read [appearance](https://metricsbook.io/docs/guides/appearance/)
 for the brand, and [report interactions](https://metricsbook.io/docs/concepts/report-interactions/)
-<<<<<<< HEAD
 for a report's filters and drill-downs. Custom blocks (`blocks/*.js`) get the
-same `--mb-` tokens as reports, with `.dark` on the frame's root in dark mode.
-=======
-for a report's filters and drill-downs. Custom blocks (`blocks/*.js`) do not
-get the `--mb-` tokens or the components yet; there, keep to the frame's
-`--anfra-` theme.
->>>>>>> 96ca85e (Add the design kit's components and write them into reports)
+same `--mb-` tokens as reports, with `.dark` on the frame's root in dark mode,
+but not the components yet.
 
 1. Pick the layout before any markup. A report opens with the question as its
    title, then its filters, then the answer as one figure or table, then what
@@ -41,78 +36,16 @@ get the `--mb-` tokens or the components yet; there, keep to the frame's
    (`mb help brand`).
 6. Run `mb fmt`. It writes the palette, font, look and kit blocks into each
    report. Never edit inside those blocks.
-<<<<<<< HEAD
-6. Run `mb kit check --json` and fix every warning: each names the file,
+7. Run `mb kit check --json` and fix every warning: each names the file,
    the line, the selector and the token to use instead. Then run
    `mb check` and fix every finding, warnings included.
-7. Render it and read the images at 375, 768, 1280 and 1920 pixels, in light
-=======
-7. Run `mb check` and fix every finding, warnings included.
 8. Render it and read the images at 375, 768, 1280 and 1920 pixels, in light
->>>>>>> 96ca85e (Add the design kit's components and write them into reports)
    and in dark, before you call it done. Show the person the PNGs.
 
 ## A report built from the kit
 
-<<<<<<< HEAD
-A KPI tile reads as a label, a figure and its change. The figure is `title`
-size, not `display`: `display` is for one hero figure a view leads with.
-Tiles share the row in a grid that fills it, with a hairline border and the
-card shadow. Numbers never wrap.
-
-```css
-.tiles {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
-  gap: var(--mb-density-gap);
-}
-.tile {
-  display: flex;
-  flex-direction: column;
-  gap: var(--mb-space-1);
-  padding: var(--mb-density-pad);
-  border: 1px solid var(--mb-border);
-  border-radius: var(--mb-radius-card);
-  background: var(--mb-surface);
-  box-shadow: var(--mb-shadow-card);
-}
-.tile-label {
-  font: 400 var(--mb-type-meta) / var(--mb-leading-meta) var(--mb-font-labels);
-  text-transform: var(--mb-label-case);
-  letter-spacing: var(--mb-label-tracking);
-  color: var(--mb-ink-secondary);
-}
-.tile-value {
-  font: 600 var(--mb-type-title) / var(--mb-leading-title) var(--mb-font-numbers);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.change {
-  font: 400 var(--mb-type-meta) / var(--mb-leading-meta) var(--mb-font-text);
-  font-variant-numeric: tabular-nums;
-}
-.change.better {
-  color: var(--mb-better);
-}
-.chip {
-  padding: var(--mb-space-1) var(--mb-space-3);
-  border: 1px solid var(--mb-border);
-  border-radius: var(--mb-radius-chip);
-  font: 400 var(--mb-type-ui) / var(--mb-leading-ui) var(--mb-font-text);
-}
-.chip:focus-visible {
-  outline: var(--mb-focus-width) solid var(--mb-accent);
-  outline-offset: var(--mb-focus-offset);
-}
-tr:hover td {
-  background: color-mix(in srgb, var(--mb-ink) var(--mb-state-hover), var(--mb-surface));
-  transition: background var(--mb-duration-short) var(--mb-ease);
-}
-```
-=======
 A KPI row, a card with its trend and a table, and the one primary action.
 The only CSS of the report's own is the grid around the cards.
->>>>>>> 96ca85e (Add the design kit's components and write them into reports)
 
 ```html
 <main class="mb-sheet" data-inset="normal">
@@ -157,12 +90,6 @@ The only CSS of the report's own is the grid around the cards.
 </main>
 ```
 
-<<<<<<< HEAD
-Draw a focus ring and a hover only on their state, never at rest. Filters
-are outline chips; the accent fills only the one primary action.
-Draw a tooltip on `var(--mb-tooltip-ground)` with `var(--mb-tooltip-ink)`;
-the look's `components.tooltip.style` sets them.
-=======
 ```css
 .cards {
   display: grid;
@@ -180,10 +107,14 @@ the engine's error.
 
 ## A custom block
 
-A custom block (`blocks/*.js`) does not get the kit block yet. Draw it in the
-frame's `--anfra-` theme, and keep to the same rules: a label, a figure and
+A custom block (`blocks/*.js`) gets the tokens but not the kit block yet.
+Draw it in `--mb-` tokens, and keep to the same rules: a label, a figure and
 its change; one primary action; states only on their state.
->>>>>>> 96ca85e (Add the design kit's components and write them into reports)
+
+Draw a focus ring and a hover only on their state, never at rest. Filters
+are outline chips; the accent fills only the one primary action.
+Draw a tooltip on `var(--mb-tooltip-ground)` with `var(--mb-tooltip-ink)`;
+the look's `components.tooltip.style` sets them.
 
 ## Writing on screen
 
