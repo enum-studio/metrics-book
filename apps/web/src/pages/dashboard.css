@@ -195,6 +195,19 @@
   color: var(--mb-worse);
 }
 
+/* A brand's inline change (components.kpi_tiles.change): no pill, the figure
+   in its verdict's colour on the surface. */
+.dashboard-metrics [data-kpi-change][data-kpi-inline] {
+  padding: 0;
+  background: none;
+  color: var(--mb-ink-muted);
+  font-weight: 600;
+}
+
+.dashboard-metrics [data-kpi-inline] [data-kpi-against] {
+  font-weight: 400;
+}
+
 /* In a narrow tile the change wraps, so it drops its pill and keeps its colour. */
 @container (max-width: 12rem) {
   .dashboard-metrics [data-kpi-change] {

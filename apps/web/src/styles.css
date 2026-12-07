@@ -1092,6 +1092,31 @@
     font-family: var(--font-numbers);
   }
 
+  /* A brand's section numbers (components.section_titles): the display font,
+     italic at the regular weight a display face draws italics in, and the
+     palette's previous, which mb check holds to text contrast. */
+  :root[data-section-number-font="display"] .section-title::before {
+    font-family: var(--font-display);
+  }
+
+  :root[data-section-number-style="italic"] .section-title::before {
+    font-style: italic;
+    font-weight: 400;
+  }
+
+  :root[data-section-number-colour="previous"] .section-title::before {
+    color: var(--mb-previous);
+  }
+
+  /* A brand's dotted label (components.kpi_tiles.label): the tile opens the
+     metric's definition, and its name says so. */
+  :root[data-kpi-label="dotted"] [data-kpi-label] {
+    text-decoration-line: underline;
+    text-decoration-style: dotted;
+    text-decoration-color: var(--mb-ink-muted);
+    text-underline-offset: 3px;
+  }
+
   /* The popover: an anchored panel from 640px, a bottom sheet below. */
   .pop {
     position: fixed;

@@ -5,6 +5,7 @@ import { ApiError } from "../../api/client";
 import { metricQuery as readingMetricQuery } from "../../catalog/metric/queries";
 import { treeQuery } from "../../api/catalog";
 import { meQuery } from "../../shell/theme";
+import { brandQuery, type Brand } from "../../shell/brand";
 import { pageQuery, type Page } from "../data";
 import { pageFilters } from "../filters";
 import { close, openAt, PAGE, seedRead, SHELL, TODAY } from "../test-open";
@@ -166,6 +167,27 @@ it("shows a tile's value, its absolute and percent change with a verdict, and a 
   expect(
     tile.querySelector("[data-line]")?.getAttribute("data-sparkline"),
   ).toBe("yes");
+});
+
+it("reads an inline change as the arrow, the signed share and what it is against", async () => {
+  await show([{ kpi_tiles: { metrics: [SALES] } }], (client) => {
+    const brand = client.getQueryData<Brand>(brandQuery.queryKey);
+    if (brand === undefined) throw new Error("No brand");
+    client.setQueryData(brandQuery.queryKey, {
+      ...brand,
+      components: {
+        ...brand.components,
+        kpi_tiles: { layout: "cards", change: "inline", label: "dotted" },
+      },
+    });
+    client.setQueryData(tileQuery(SALES, FILTERS, null, false).queryKey, TILE);
+  });
+  const change = block("kpi_tiles").querySelector("[data-kpi-change]");
+  expect(change?.hasAttribute("data-kpi-inline")).toBe(true);
+  expect(change?.textContent).toBe("↑ +20.0% vs prior period better");
+  expect(change?.querySelector("[data-kpi-against]")?.className).toContain(
+    "text-ink-muted",
+  );
 });
 
 it("marks a fall in a higher-is-better metric worse and draws no sparkline without the input", async () => {
