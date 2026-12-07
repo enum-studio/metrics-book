@@ -406,6 +406,7 @@ def test_the_font_shorthand_is_read_for_size_weight_and_face(
         ("caret-color: var(--mb-accent);", []),
         ("border-top: 1px solid var(--mb-ink);", []),
         ("border-bottom-color: var(--mb-ink-secondary);", []),
+        ("border-top: 1px solid var(--mb-ink-muted);", []),
         ("border-top: 1px solid var(--mb-border);", []),
         (
             "stop-color: var(--mb-surface);",
@@ -420,7 +421,7 @@ def test_the_font_shorthand_is_read_for_size_weight_and_face(
             [("kit.role.property", "ink", "var(--mb-border)")],
         ),
         (
-            "border-top: 1px solid var(--mb-ink-muted);",
+            "border-left: 1px solid var(--mb-ink-muted);",
             [("kit.role.property", "ink-muted", "var(--mb-border)")],
         ),
         (

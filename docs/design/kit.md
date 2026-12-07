@@ -46,7 +46,7 @@ What an agent reads: `mb help kit` and the skill `design-with-the-kit`.
   reads it too and holds the SPA to the codes under `spa` (radius, shadow
   and font today), so a code joins the SPA's rule as the SPA moves onto
   the kit.
-  `ink` and `ink-secondary` may also colour a `border-top` or
+  `ink`, `ink-secondary` and `ink-muted` may also colour a `border-top` or
   `border-bottom`: the rule above or under a total in a statement, as
   finance tools draw it. Every other border stays `border` or `input`.
   `stop-color` joins the `fill` family, and `text-decoration`,

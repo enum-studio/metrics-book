@@ -70,11 +70,11 @@ ROLE_PROPERTIES: dict[str, tuple[str, ...]] = {
     ),
     **dict.fromkeys(("nav-highlight", "badge"), BACKGROUND),
     **dict.fromkeys(("better-soft", "worse-soft", "warning-soft"), BACKGROUND),
-    # The rule above or under a total in a statement is drawn in ink.
+    # The rule above or under a total in a statement is drawn in an ink.
     **dict.fromkeys(
-        ("ink", "ink-secondary"), ("color", "fill", "border-top", "border-bottom")
+        ("ink", "ink-secondary", "ink-muted"),
+        ("color", "fill", "border-top", "border-bottom"),
     ),
-    "ink-muted": ("color", "fill"),
     "accent": ("background", "color", "outline", "border", "box-shadow"),
     **dict.fromkeys(("accent-ink", "badge-ink"), ("color",)),
     **dict.fromkeys(

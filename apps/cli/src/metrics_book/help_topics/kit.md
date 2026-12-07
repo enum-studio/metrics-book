@@ -63,8 +63,7 @@ Not yours to write: the core's own names (`--bg`, `--raised`, `--ink-2`,
 | Roles | Use as |
 |---|---|
 | `page`, `surface`, `surface-raised`, `sunken`, `accent-soft`, `nav-highlight`, `badge`, `*-soft` | `background` |
-| `ink`, `ink-secondary` | `color`, `fill` of SVG text, and `border-top` or `border-bottom` for the rule above or under a total in a statement |
-| `ink-muted` | `color`, and `fill` of SVG text |
+| `ink`, `ink-secondary`, `ink-muted` | `color`, `fill` of SVG text, and `border-top` or `border-bottom` for the rule above or under a total in a statement |
 | `accent` | `background`, `color`, `outline`, `border`, `box-shadow` (a focus ring) |
 | `accent-ink`, `badge-ink` | `color` |
 | `border`, `input` | `border`, `outline`, `box-shadow` (an inset line), `background` (a divider) |
