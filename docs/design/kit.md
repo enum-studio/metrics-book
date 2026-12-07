@@ -68,7 +68,7 @@ What an agent reads: `mb help kit` and the skill `design-with-the-kit`.
 
 The values no project changes come from `@enum-studio/tokens`
 (`packages/tokens/tokens.css`), the look shared with Power BI Metrics Book:
-the type sizes, the spacing steps, the measure, the sheet's corner and
+the type sizes, the spacing steps, the measure, the pane's corner and
 shadow, the pill and the circle. `apps/cli/tests/brand/test_tokens.py` holds
 `tokens.py` to the same numbers, so a value changes in one place.
 
@@ -103,6 +103,15 @@ and a stale block, after a brand change or a core upgrade, even one with
 tokens this core lacks, stays a warning that `mb fmt` fixes.
 `apps/cli/tests/brand/look_block_security_test.py` proves all three.
 
+## Names from Material 3 and Apple's kits
+
+Where a token has a counterpart in Material 3 or Apple's kits, it takes that
+name: `--mb-duration-*`, `--mb-radius-circle`, `--mb-state-disabled-container`
+and the `pane` tokens. Where the two kits disagree, ours stay: M3's title is
+smaller than its headline, HIG's headline is body-sized bold, and a KPI value
+is `--mb-type-title`, never display. The crosswalk, with the type scale, the
+palette roles and the buttons, is in `mb help kit`.
+
 ## The core's own screens
 
 The core follows Material's canonical layouts, though they are not the kit's:
@@ -126,7 +135,7 @@ Read on 7 December 2026.
 | 4.5:1 for text, 3:1 for large text and a control's edge | [WCAG 1.4.3](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum), [WCAG 1.4.11](https://www.w3.org/WAI/WCAG22/Understanding/non-text-contrast) |
 | Primary text aims at 7:1 | [Apple, dark mode](https://developer.apple.com/design/human-interface-guidelines/dark-mode) |
 | A raised thing is lighter in dark mode | [Apple, dark mode](https://developer.apple.com/design/human-interface-guidelines/dark-mode), Material's surface container tokens |
-| Hover 8%, pressed 12%, dragged 16%; disabled 38% and 12% | Material's state layer tokens (material-web, above) |
+| Hover 8%, pressed 10%, dragged 16%; disabled 38% and its container 10% | [Material state layer tokens, material-web latest](https://github.com/material-components/material-web/tree/main/tokens/versions/latest/sass) (`pressed.state-layer-opacity`, `disabled-container-opacity`; the older v0_192 set had 12%) |
 | Focus is a visible ring on keyboard focus | Material's focus ring tokens (material-web, above) |
 | A higher-contrast variant | [Apple, color](https://developer.apple.com/design/human-interface-guidelines/color) |
 | Colour never carries meaning alone | [Apple, color](https://developer.apple.com/design/human-interface-guidelines/color), [Apple, accessibility](https://developer.apple.com/design/human-interface-guidelines/accessibility) |

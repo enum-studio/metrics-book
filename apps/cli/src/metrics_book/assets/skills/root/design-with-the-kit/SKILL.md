@@ -87,7 +87,7 @@ card shadow. Numbers never wrap.
 }
 tr:hover td {
   background: color-mix(in srgb, var(--mb-ink) var(--mb-state-hover), var(--mb-surface));
-  transition: background var(--mb-motion-short) var(--mb-ease);
+  transition: background var(--mb-duration-short) var(--mb-ease);
 }
 ```
 

@@ -53,7 +53,7 @@ const FONT =
   /^https:\/\/cdn\.jsdelivr\.net\/npm\/@fontsource(?:-variable)?\/[a-z0-9]+(?:-[a-z0-9]+)*@\d+\.\d+\.\d+\/index\.css$/;
 const INTEGRITY = /^sha384-[A-Za-z0-9+/]{64}$/;
 const MODES = ["light", "dark"] as const;
-const MOTION = ["--mb-motion-short", "--mb-motion-medium"];
+const MOTION = ["--mb-duration-short", "--mb-duration-medium"];
 
 /**
  * Whether every quote closes and every parenthesis outside a string closes, in

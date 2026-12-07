@@ -40,21 +40,21 @@ VOCABULARY = (
     *(f"density-{key}" for key in ("row", "pad", "gap")),
     *(
         f"radius-{shape}"
-        for shape in ("control", "button", "card", "chip", "nav-item", "sheet")
+        for shape in ("control", "button", "card", "chip", "nav-item", "pane")
     ),
     "radius-pill",
-    "radius-round",
+    "radius-circle",
     "shadow-card",
-    "shadow-sheet",
+    "shadow-pane",
     "read-max",
     *(
         f"state-{state}"
-        for state in ("hover", "pressed", "dragged", "disabled", "disabled-ground")
+        for state in ("hover", "pressed", "dragged", "disabled", "disabled-container")
     ),
     "focus-width",
     "focus-offset",
-    "motion-short",
-    "motion-medium",
+    "duration-short",
+    "duration-medium",
     "ease",
     "tooltip-ground",
     "tooltip-ink",
@@ -91,10 +91,11 @@ def test_the_values_no_project_changes_are_the_shared_tokens() -> None:
         assert light[f"space-{step}"] == value, step
     assert light["read-max"] == kit.READ_MAX
     assert light["radius-pill"] == kit.PILL_RADIUS
-    assert light["radius-round"] == kit.ROUND_RADIUS
-    assert round_corners["radius-sheet"] == kit.SHEET_RADIUS
-    assert light["shadow-sheet"] == kit.SHEET_SHADOW["light"]
-    assert dark["shadow-sheet"] == kit.SHEET_SHADOW["dark"]
+    # The SPA's own names for these (core-only); the kit calls them circle and pane.
+    assert light["radius-round"] == kit.CIRCLE_RADIUS
+    assert round_corners["radius-sheet"] == kit.PANE_RADIUS
+    assert light["shadow-sheet"] == kit.PANE_SHADOW["light"]
+    assert dark["shadow-sheet"] == kit.PANE_SHADOW["dark"]
     # A raised card is the tokens' own shadow, a soft one its contact layer.
     assert light["shadow"] == kit.SHADOWS["light"]["raised"]
     assert dark["shadow"] == kit.SHADOWS["dark"]["raised"]
@@ -123,7 +124,7 @@ def test_every_token_of_the_vocabulary_is_resolved_in_both_modes() -> None:
         assert set(resolved[mode]) == set(VOCABULARY), mode
     # Only the shadows differ by mode.
     differ = {k for k in VOCABULARY if resolved["light"][k] != resolved["dark"][k]}
-    assert differ == {"shadow-sheet"}
+    assert differ == {"shadow-pane"}
     assert (
         kit.tokens({"shadow": {"card": "raised"}})["dark"]["shadow-card"]
         != (kit.tokens({"shadow": {"card": "raised"}})["light"]["shadow-card"])
@@ -192,7 +193,7 @@ def test_the_report_block_is_marked_and_follows_the_modes_offered() -> None:
     # would wrap it.
     assert "rgba(237, 240, 242, 0.08)" in dark_only
     assert "rgba(23, 27, 30, 0.07)" not in dark_only
-    assert "--mb-motion-short: 0ms;" in dark_only
+    assert "--mb-duration-short: 0ms;" in dark_only
 
 
 def test_the_tooltip_style_reaches_its_two_tokens() -> None:
@@ -378,7 +379,7 @@ def test_mb_fmt_writes_the_look_block_as_prettier_would(
             )
             written.append(str(report))
     # The value that needs wrapping is wrapped.
-    assert "--mb-shadow-sheet:\n" in look
+    assert "--mb-shadow-pane:\n" in look
 
     checked = subprocess.run(
         [str(repo_root / "node_modules/.bin/prettier"), "--check", *written],

@@ -3,7 +3,7 @@ palette's colours, resolved from the look (docs/specs/2026-12-07-design-kit.md, 
 
 One renderer writes them: `look.css` for the app, and the look block `mb fmt` writes
 into each report beside the palette block (K2). The type sizes, the space steps, the
-measure, the pill, the circle and the sheet's corner and shadow come from
+measure, the pill, the circle and the pane's corner and shadow come from
 `@enum-studio/tokens` (packages/tokens/tokens.css), and a test holds them to the
 same numbers. The line heights, states, focus and motion are the kit's own, here.
 """
@@ -40,11 +40,11 @@ LEADING = {
 }
 SPACE = {str(step): f"{step * 4}px" for step in range(1, 9)}
 READ_MAX = "860px"
-# The app's round corners (packages/tokens under data-corners="round"); the sheet,
+# The app's round corners (packages/tokens under data-corners="round"); the pane,
 # the pill and the circle are not the project's to set.
-SHEET_RADIUS = "18px"
+PANE_RADIUS = "18px"
 PILL_RADIUS = "9999px"
-ROUND_RADIUS = "50%"
+CIRCLE_RADIUS = "50%"
 # A card's shadow, the look's `shadow.card`. `raised` is the tokens' own `--shadow`,
 # layered and tinted with the ink as the sheet's is; `soft` is one contact shadow
 # in the same tint. A single wide blur of black reads as a grey halo round a bordered
@@ -63,7 +63,7 @@ SHADOWS = {
         "raised": "0 1px 2px rgba(0, 0, 0, 0.4), 0 10px 30px rgba(0, 0, 0, 0.3)",
     },
 }
-SHEET_SHADOW = {
+PANE_SHADOW = {
     "light": "0 0 0 1px rgba(23, 27, 30, 0.07), 0 1px 2px rgba(23, 27, 30, 0.05), "
     "0 6px 20px rgba(23, 27, 30, 0.04)",
     "dark": "0 0 0 1px rgba(237, 240, 242, 0.08), 0 1px 2px rgba(0, 0, 0, 0.4), "
@@ -77,10 +77,10 @@ DENSITY = {
 # strengths; a component mixes them, an agent never picks a state colour.
 STATE = {
     "hover": "8%",
-    "pressed": "12%",
+    "pressed": "10%",
     "dragged": "16%",
     "disabled": "38%",
-    "disabled-ground": "12%",
+    "disabled-container": "10%",
 }
 FOCUS = {"width": "2px", "offset": "2px"}
 MOTION = {"short": "200ms", "medium": "280ms"}
@@ -250,13 +250,13 @@ def tokens(settings: Settings, *, report: bool = False) -> dict[str, dict[str, s
         "radius-card": _px(radius["card"]),
         "radius-chip": _px(radius["chip"]),
         "radius-nav-item": _px(radius["nav_item"]),
-        "radius-sheet": SHEET_RADIUS,
+        "radius-pane": PANE_RADIUS,
         "radius-pill": PILL_RADIUS,
-        "radius-round": ROUND_RADIUS,
+        "radius-circle": CIRCLE_RADIUS,
         "read-max": READ_MAX,
         **{f"state-{state}": value for state, value in STATE.items()},
         **{f"focus-{key}": value for key, value in FOCUS.items()},
-        **{f"motion-{key}": value for key, value in MOTION.items()},
+        **{f"duration-{key}": value for key, value in MOTION.items()},
         "ease": EASE,
         **{f"tooltip-{key}": value for key, value in TOOLTIP[tooltip].items()},
     }
@@ -264,7 +264,7 @@ def tokens(settings: Settings, *, report: bool = False) -> dict[str, dict[str, s
         mode: {
             **shared,
             "shadow-card": SHADOWS[mode][card],
-            "shadow-sheet": SHEET_SHADOW[mode],
+            "shadow-pane": PANE_SHADOW[mode],
         }
         for mode in MODES
     }
@@ -317,13 +317,13 @@ def rules(
     lines.append(f"{indent}}}")
     if modes == MODES:
         lines.append(f"{indent}.dark {{")
-        for name in ("shadow-card", "shadow-sheet"):
+        for name in ("shadow-card", "shadow-pane"):
             lines += declaration(f"{indent}  ", name, by_mode["dark"][name])
         lines.append(f"{indent}}}")
     lines += [
         f"{indent}@media (prefers-reduced-motion: reduce) {{",
         f"{indent}  :root {{",
-        *(f"{indent}    --mb-motion-{key}: 0ms;" for key in MOTION),
+        *(f"{indent}    --mb-duration-{key}: 0ms;" for key in MOTION),
         f"{indent}  }}",
         f"{indent}}}",
     ]
