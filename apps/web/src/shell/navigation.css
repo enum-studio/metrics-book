@@ -20,15 +20,16 @@
 
 /* A brand's pill (rail.active): the current item filled with the accent, its
    text and icon in accent-ink, a pair the palette holds to 4.5:1. */
-:root[data-rail-active="pill"] .navigation-sidebar nav a[aria-current="page"] {
+:root[data-rail-active="pill"]
+  .navigation-sidebar
+  :is(nav a, a.nav-item)[aria-current="page"] {
   color: var(--mb-accent-ink);
   background-color: var(--mb-accent);
 }
 
 :root[data-rail-active="pill"]
   .navigation-sidebar
-  nav
-  a[aria-current="page"]
+  :is(nav a, a.nav-item)[aria-current="page"]
   svg {
   color: currentColor;
 }
