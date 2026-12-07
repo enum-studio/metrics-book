@@ -1,19 +1,22 @@
 /**
  * The stylesheet of the sign-in, consent and device pages, served at
  * /brand/access.css (routes.ts). Sizes are @enum-studio/tokens' (tokens.css),
- * every colour is a role of the project's palette, and the page policy refuses
- * fonts, so the type is the system's. In the code rather than a file, so it
- * ships with the build and a project cannot replace it.
+ * every colour is a role of the project's palette, and the type is the brand's
+ * from /brand/look.css, else the system's. In the code rather than a file, so
+ * it ships with the build and a project cannot replace it.
  *
  * palette.css keeps the dark roles under `.dark`, which the SPA sets from a
  * script. These pages run none, so their <body class="dark"> always holds the
  * dark roles, and outside dark mode each one read here is handed back to the
- * value on :root. A role read below must be listed there.
+ * value on :root. A role read below must be listed there. The split sign-in
+ * page's brand panel is `.dark.night`: it keeps the dark roles in both modes.
  *
  * mb build measures only some pairs of roles (palettes/rules.py in the CLI), and
  * a palette may blank any other. So all text here sits on a pair it measures:
  * `ink`, `ink-secondary` or `ink-muted` on `page` or `surface`, `accent-ink` on
- * `accent`, `worse` on `surface`, and a hover changes no text's pair. Chromium
+ * `accent`, `worse` on `surface`, and a hover changes no text's pair. The one
+ * exception is the split page's eyebrow, `accent` on the dark `surface`, which
+ * mb check measures when a brand sets one (brand/check.py). Chromium
  * measures that under two hostile palettes (access-css_security_test.ts).
  */
 export const ACCESS_CSS = `:root {
@@ -27,11 +30,11 @@ export const ACCESS_CSS = `:root {
   --radius-sheet: 8px;
   --tap: 44px;
   --measure: 38rem;
-  --font-text: system-ui, sans-serif;
+  --access-font: var(--font-text, system-ui, sans-serif);
   --font-mono: ui-monospace, monospace;
 }
 @media not (prefers-color-scheme: dark) {
-  .dark {
+  .dark:not(.night) {
     --mb-page: inherit;
     --mb-surface: inherit;
     --mb-ink: inherit;
@@ -43,10 +46,12 @@ export const ACCESS_CSS = `:root {
     --mb-accent-ink: inherit;
     --mb-worse: inherit;
     --mb-warning: inherit;
+    --mb-gradient-start: inherit;
+    --mb-gradient-end: inherit;
   }
 }
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--mb-page); color: var(--mb-ink); font: var(--type-ui)/1.5 var(--font-text); }
+body { margin: 0; background: var(--mb-page); color: var(--mb-ink); font: var(--type-ui)/1.5 var(--access-font); }
 main { display: flex; flex-direction: column; gap: 24px; width: 100%; max-width: var(--measure); margin: 0 auto; padding: 48px 20px; }
 header { display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; overflow-wrap: anywhere; }
 h1 { margin: 0; font-size: var(--type-title); line-height: 1.2; font-weight: 600; }
@@ -73,7 +78,9 @@ header > img, header > picture > img { display: block; width: 64px; height: 64px
 .join { width: 40px; border-top: 1px dashed var(--mb-input); }
 form { display: flex; flex-direction: column; gap: 8px; }
 label { font-weight: 600; }
-button, input { width: 100%; min-height: 40px; border: 1px solid var(--mb-input); border-radius: var(--radius); background: var(--mb-surface); color: var(--mb-ink); font: var(--type-ui) var(--font-text); }
+button, input { width: 100%; min-height: 40px; border: 1px solid var(--mb-input); border-radius: var(--radius); background: var(--mb-surface); color: var(--mb-ink); font: var(--type-ui) var(--access-font); }
+button { border-radius: var(--radius-button, var(--radius)); }
+input { border-radius: var(--radius-field, var(--radius)); }
 button { padding: 0 16px; font-weight: 500; cursor: pointer; }
 button:hover { border-color: var(--mb-ink); }
 button.primary { border-color: var(--mb-accent); background: var(--mb-accent); color: var(--mb-accent-ink); }
@@ -91,4 +98,27 @@ pre { margin: 0; padding: 12px; border: 1px solid var(--mb-border); border-radiu
 footer { display: flex; flex-direction: column; gap: 4px; color: var(--mb-ink-muted); font-size: var(--type-meta); text-align: center; overflow-wrap: anywhere; }
 @media (min-width: 640px) { .beside { grid-template-columns: 1fr 1fr; align-items: start; } }
 @media (pointer: coarse) { button, input { min-height: var(--tap); } }
+.stage { display: flex; min-height: 100vh; }
+.split main { flex: 0.95; justify-content: center; max-width: none; margin: 0; padding: 40px; background: var(--mb-surface); }
+.split main > * { width: 100%; max-width: 24rem; margin-inline: auto; }
+.split header { align-items: flex-start; gap: 0; text-align: left; }
+.split header > img, .split header > picture > img { width: 52px; height: 52px; margin-bottom: 32px; border-radius: 14px; }
+.split h1 { font-size: 27px; font-weight: 500; letter-spacing: -0.02em; }
+.split header .quiet { margin-top: 10px; font-size: var(--type-body); }
+.split .panel { gap: 18px; padding: 0; border: 0; background: none; }
+.split .panel .meta { padding: 12px 14px; border: 1px solid var(--mb-border); border-radius: 12px; background: var(--mb-page); color: var(--mb-ink-secondary); font-size: var(--type-ui); }
+.split form > button { min-height: 52px; font-size: var(--type-body); font-weight: 600; }
+.split .panel.dev { padding: 20px; border-radius: 12px; }
+.split footer { text-align: left; }
+.brand-panel { position: relative; display: none; flex: 1.05; flex-direction: column; justify-content: space-between; gap: 48px; padding: 56px 64px; overflow: hidden; border-inline-end: 1px solid var(--mb-border); background: var(--mb-surface); color: var(--mb-ink); }
+.brand-panel::before { position: absolute; inset: 0; background: radial-gradient(120% 90% at 12% 0%, var(--mb-gradient-start), transparent 60%), radial-gradient(120% 110% at 100% 100%, var(--mb-gradient-end), transparent 55%); opacity: 0.5; content: ""; pointer-events: none; }
+.brand-panel > * { position: relative; }
+.brand-panel > .strip { position: absolute; inset: 0 0 auto; height: 6px; background: linear-gradient(90deg, var(--mb-gradient-start), var(--mb-gradient-end)); }
+.brand-panel .wordmark { display: block; width: auto; height: var(--logo-height, 24px); }
+.brand-panel .name { margin: 0; font-size: var(--type-heading); font-weight: 600; }
+.brand-panel .hero { max-width: 34rem; }
+.brand-panel .eyebrow { margin: 0 0 18px; color: var(--mb-accent); font: italic 400 20px/1.3 var(--font-display, var(--access-font)); }
+.brand-panel .headline { margin: 0; color: var(--mb-ink); font-size: 52px; font-weight: 500; line-height: 1.06; letter-spacing: -0.025em; overflow-wrap: anywhere; }
+.brand-panel .tagline { max-width: 28rem; margin: 22px 0 0; color: var(--mb-ink-secondary); font-size: 17px; line-height: 1.6; }
+@media (min-width: 880px) { .brand-panel { display: flex; } }
 `;

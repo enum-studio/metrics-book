@@ -43,3 +43,59 @@ test("loads only declared fonts, refuses links and accepts the checked 2 MiB fon
   symlinkSync(join(root, "brand/fonts"), join(linked, "brand/fonts"));
   expect(() => loadBrand(linked)).toThrow("plain");
 });
+
+const withComponents = (extra: Record<string, unknown>) =>
+  brandJson({
+    components: { ...brandJson().components, ...extra },
+  });
+
+test("reads the split sign-in page, the strip and the logo height", () => {
+  const brand = loadBrand(
+    bakedProject(
+      {},
+      withComponents({
+        rail: { style: "dark", logo_height: 14 },
+        strip: { style: "gradient" },
+        sign_in: {
+          layout: "split",
+          eyebrow: "Acme Metrics",
+          headline: "One company.\nOne source of truth.",
+          line: "Every team.",
+        },
+      }),
+    ),
+  );
+  expect(brand.signIn).toEqual({
+    layout: "split",
+    eyebrow: "Acme Metrics",
+    headline: ["One company.", "One source of truth."],
+    line: "Every team.",
+  });
+  expect(brand.strip).toBe(true);
+  expect(brand.logoHeight).toBe(14);
+});
+
+test("reads a brand.json without them as today's card page", () => {
+  const brand = loadBrand(bakedProject());
+  expect(brand.signIn).toEqual({
+    layout: "card",
+    eyebrow: "",
+    headline: [],
+    line: "",
+  });
+  expect(brand.strip).toBe(false);
+  expect(brand.logoHeight).toBe(24);
+});
+
+test.each([
+  ["a layout", { sign_in: { layout: "hero" } }],
+  ["a headline of three lines", { sign_in: { headline: "a\nb\nc" } }],
+  ["a control character", { sign_in: { line: "a\u0007b" } }],
+  ["an eyebrow too long", { sign_in: { eyebrow: "x".repeat(41) } }],
+  ["a strip", { strip: { style: "rainbow" } }],
+  ["a logo height", { rail: { style: "light", logo_height: 99 } }],
+])("refuses %s mb build would not write", (_, components) => {
+  expect(() => loadBrand(bakedProject({}, withComponents(components)))).toThrow(
+    "brand.json components",
+  );
+});

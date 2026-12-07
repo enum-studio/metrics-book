@@ -37,6 +37,14 @@ function isModes(value: unknown): value is readonly [Mode, ...Mode[]] {
 
 export type BrandFile = { body: Uint8Array<ArrayBuffer>; type: string };
 
+/** The sign-in page's look (stack.yml components.sign_in); headline is its lines. */
+export type SignIn = {
+  layout: "card" | "split";
+  eyebrow: string;
+  headline: readonly string[];
+  line: string;
+};
+
 /** What the api shows of the project's brand; files is the whole of what it serves. */
 export type Brand = NumberBrand & {
   modes: readonly [Mode, ...Mode[]];
@@ -50,6 +58,13 @@ export type Brand = NumberBrand & {
   /** Paths under /brand/ of the mark in each mode, or null when there is none. */
   mark: string | null;
   markDark: string | null;
+  /** The logo for a dark ground: its dark variant, else the logo, else null. */
+  logoOnDark: string | null;
+  signIn: SignIn;
+  /** The brand's gradient strip across the top (components.strip). */
+  strip: boolean;
+  /** The logo's height in px (components.rail.logo_height). */
+  logoHeight: number;
   files: ReadonlyMap<string, BrandFile>;
 };
 
@@ -65,6 +80,10 @@ export const DEFAULT_BRAND: Brand = {
   support: "",
   mark: null,
   markDark: null,
+  logoOnDark: null,
+  signIn: { layout: "card", eyebrow: "", headline: [], line: "" },
+  strip: false,
+  logoHeight: 24,
   files: new Map(),
 };
 
@@ -124,6 +143,76 @@ const HTTPS = /^https:\/\/[^/?#@\s]+(?:[/?#]\S*)?$/;
 // backslash, white space or control character, which a URL parser may read
 // as something else.
 const UNSAFE = /[<>"'\\\s\x00-\x1f\x7f]/;
+
+// What the CLI refuses in a line of text (brand/look.py CONTROL).
+const CONTROL = /[\x00-\x1f\x7f-\x9f]/;
+// The most characters and line breaks of each sign-in text (brand/look.py SIGN_IN_TEXT).
+const SIGN_IN_TEXT = {
+  eyebrow: [40, 0],
+  headline: [80, 1],
+  line: [120, 0],
+} as const;
+
+/**
+ * The components the api draws, as mb build writes them (brand/look.py), and
+ * today's look for a brand.json from before a key was added.
+ */
+function componentsOf(
+  value: unknown,
+  fail: (field: string, rule: string) => never,
+): Pick<Brand, "signIn" | "strip" | "logoHeight"> {
+  const entry = (name: string): Record<string, unknown> => {
+    const found: unknown =
+      typeof value === "object" && value !== null && !Array.isArray(value)
+        ? (value as Record<string, unknown>)[name]
+        : undefined;
+    if (found === undefined) return {};
+    if (typeof found !== "object" || found === null || Array.isArray(found))
+      return fail(`components.${name}`, "is not an object");
+    return found as Record<string, unknown>;
+  };
+  const signIn = entry("sign_in");
+  const layout = signIn.layout ?? "card";
+  if (layout !== "card" && layout !== "split")
+    fail("components.sign_in.layout", "is not card or split");
+  const text = (key: keyof typeof SIGN_IN_TEXT): string => {
+    const given = signIn[key] ?? "";
+    const [most, breaks] = SIGN_IN_TEXT[key];
+    if (
+      typeof given !== "string" ||
+      given.length > most ||
+      given.split("\n").length - 1 > breaks ||
+      given.split("\n").some((line) => CONTROL.test(line))
+    )
+      return fail(
+        `components.sign_in.${key}`,
+        `is not 0 to ${String(most)} characters of plain text`,
+      );
+    return given;
+  };
+  const strip = entry("strip").style ?? "none";
+  if (strip !== "none" && strip !== "gradient")
+    fail("components.strip.style", "is not none or gradient");
+  const height = entry("rail").logo_height ?? 24;
+  if (
+    typeof height !== "number" ||
+    !Number.isInteger(height) ||
+    height < 12 ||
+    height > 32
+  )
+    fail("components.rail.logo_height", "is not a whole number from 12 to 32");
+  const headline = text("headline");
+  return {
+    signIn: {
+      layout: layout === "split" ? "split" : "card",
+      eyebrow: text("eyebrow"),
+      headline: headline === "" ? [] : headline.split("\n"),
+      line: text("line"),
+    },
+    strip: strip === "gradient",
+    logoHeight: height,
+  };
+}
 
 /** The rule mb check and mb build hold a support contact to (brand/check.py). */
 function isSupportLink(value: string): boolean {
@@ -203,6 +292,8 @@ function settingsOf(
     support,
     mark: path("mark"),
     markDark: path("mark_dark"),
+    logoOnDark: path("logo_dark") ?? path("logo"),
+    ...componentsOf(root.components, fail),
     files,
   };
 }

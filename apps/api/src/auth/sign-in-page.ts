@@ -1,7 +1,7 @@
 import { html } from "hono/html";
 import { brandMark, joinedMarks, type Branding } from "../brand/page.js";
 import { isScreenPath } from "../spa/spa.js";
-import { accessPage, CLIENT_ICON } from "./access-parts.js";
+import { accessPage, brandPanel, CLIENT_ICON } from "./access-parts.js";
 
 /** Where a client's authorize request is asked again once its person has signed in. */
 export const AUTHORIZE_RETURN = "/api/auth/oauth2/authorize?";
@@ -92,6 +92,9 @@ export function signInPage(
   }: SignInState = {},
 ) {
   const forClient = oauthQuery !== "" || returnTo.startsWith(AUTHORIZE_RETURN);
+  // The brand's split page; a client's request keeps the column, which shows
+  // whom the person signs in for.
+  const split = brand.signIn.layout === "split" && !forClient;
   const returning =
     returnTo === ""
       ? ""
@@ -102,6 +105,11 @@ export function signInPage(
     html`<header>
         ${forClient ? joinedMarks(brand, CLIENT_ICON) : brandMark(brand)}
         <h1>Sign in to ${brand.name}</h1>
+        ${
+          split && brand.signInLine !== ""
+            ? html`<p class="quiet">${brand.signInLine}</p>`
+            : ""
+        }
         ${
           forClient
             ? html`<p class="quiet">
@@ -174,6 +182,7 @@ export function signInPage(
             </form>`
           : ""
       }`,
+    split ? brandPanel(brand) : undefined,
   );
 }
 

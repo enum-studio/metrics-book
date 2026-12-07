@@ -95,7 +95,31 @@ def check_brand(
         broken = {check.field for check in checks if not check.passed}
         checks += _contrast(files, palette, broken)
         checks += _section_numbers(settings, palette, broken)
+        checks += _eyebrow(settings, palette, broken)
     return checks
+
+
+def _eyebrow(settings: Settings, palette: Palette, broken: set[str]) -> list[Check]:
+    """The split sign-in page's eyebrow, set in the accent on the brand panel's
+    dark surface (the only mode's, for a palette of one), at text contrast."""
+    field = "brand.components.sign_in.eyebrow"
+    sign_in = with_defaults(settings)["components"]["sign_in"]
+    if field in broken or sign_in["layout"] != "split" or not sign_in.get("eyebrow"):
+        return []
+    mode = "dark" if "dark" in palette else next(iter(palette))
+    accent, surface = palette[mode]["accent"], palette[mode]["surface"]
+    ratio = contrast(accent, surface)
+    return [
+        verdict(
+            codes.CONTRAST,
+            f"{mode}.accent ({field})",
+            f"{math.floor(ratio * 100) / 100:.2f}:1",
+            f"at least {TEXT_CONTRAST:g}:1 on the {mode} surface {surface}, "
+            "where the sign-in panel sets the eyebrow",
+            ratio >= TEXT_CONTRAST,
+            nearest_passing(accent, TEXT_CONTRAST, surface) or "remove the eyebrow",
+        )
+    ]
 
 
 # A section number is text: it is held to the palette's text contrast.

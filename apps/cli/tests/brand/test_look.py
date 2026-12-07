@@ -719,3 +719,19 @@ def test_the_gradient_roles_default_to_the_accent_a_palette_ends_with(
     assert palette["light"]["gradient-start"] == "#0b6e4f"
     assert palette["light"]["gradient-end"] == "#7ec5c5"
     assert palette["dark"]["gradient-start"] == resolve("bottle")["dark"]["accent"]
+
+
+def test_a_split_eyebrow_is_held_to_text_contrast_on_the_dark_surface() -> None:
+    from metrics_book.brand.check import check_brand
+
+    palette = {mode: dict(c) for mode, c in resolve("bottle").items()}
+    palette["dark"]["accent"] = palette["dark"]["surface"]
+    eyebrow = {"components": {"sign_in": {"layout": "split", "eyebrow": "Acme"}}}
+
+    failed = [c.refusal() for c in check_brand(eyebrow, {}, palette) if not c.passed]
+    card = {"components": {"sign_in": {"layout": "card", "eyebrow": "Acme"}}}
+
+    assert [(r.code, r.field) for r in failed] == [
+        ("brand.contrast", "dark.accent (brand.components.sign_in.eyebrow)")
+    ]
+    assert not [c for c in check_brand(card, {}, palette) if not c.passed]

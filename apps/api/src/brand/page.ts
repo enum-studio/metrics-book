@@ -1,17 +1,18 @@
 import { html } from "hono/html";
-import type { Brand } from "./load.js";
+import type { Brand, SignIn } from "./load.js";
 import { ACCESS_STYLESHEET, BRAND_PREFIX } from "./paths.js";
 
 /**
  * The api's own pages load nothing but the brand's files, which is how they
  * show the mark and the favicons: images from this site's /brand/ and nowhere
- * else, and the two stylesheets by their exact names. No inline style passes.
+ * else, the three stylesheets by their exact names, and the brand's fonts from
+ * /brand/fonts/, which look.css names. No inline style passes.
  * Sent after the api's policy (security-headers.ts), so it can only tighten
  * it. baseUrl is PUBLIC_BASE_URL.
  */
 export function pageContentSecurityPolicy(baseUrl: URL): string {
   const folder = `${baseUrl.origin}${BRAND_PREFIX}`;
-  return `default-src 'none'; style-src ${folder}${ACCESS_STYLESHEET} ${folder}palette.css; img-src ${folder}; frame-ancestors 'none'`;
+  return `default-src 'none'; style-src ${folder}${ACCESS_STYLESHEET} ${folder}palette.css ${folder}look.css; img-src ${folder}; font-src ${folder}fonts/; frame-ancestors 'none'`;
 }
 
 const ICONS = [
@@ -37,8 +38,13 @@ export type Branding = {
   support: string;
   mark: string | null;
   markDark: string | null;
+  /** The logo the sign-in page's dark brand panel shows, or null. */
+  logoOnDark: string | null;
+  signIn: SignIn;
+  strip: boolean;
   icons: readonly (typeof ICONS)[number][];
-  /** The palette first: access.css hands its dark roles back in light mode. */
+  /** The palette first: access.css hands its dark roles back in light mode,
+   * and look.css's fonts and radii before access.css reads them. */
   stylesheets: readonly string[];
   /** Absolute, under PUBLIC_BASE_URL: a crawler reads it from another site. */
   socialImage: string | null;
@@ -53,10 +59,14 @@ export const pageBrand = (brand: Brand, baseUrl: URL): Branding => ({
   support: brand.support,
   mark: brand.mark,
   markDark: brand.markDark,
+  logoOnDark: brand.logoOnDark,
+  signIn: brand.signIn,
+  strip: brand.strip,
   contentSecurityPolicy: pageContentSecurityPolicy(baseUrl),
   icons: ICONS.filter(({ file }) => brand.files.has(file)),
   stylesheets: [
     ...(brand.files.has("palette.css") ? ["palette.css"] : []),
+    ...(brand.files.has("look.css") ? ["look.css"] : []),
     ACCESS_STYLESHEET,
   ],
   socialImage: brand.files.has("social.png")
@@ -121,9 +131,9 @@ export function joinedMarks(brand: Branding, asking: unknown) {
       </div>`;
 }
 
-/** The sign-in line and the support contact, where the brand has them. */
-export function brandNotes(brand: Branding) {
-  return html`${brand.signInLine === "" ? "" : html`<p>${brand.signInLine}</p>`}
+/** The sign-in line, unless the page shows it already, and the support contact, where the brand has them. */
+export function brandNotes(brand: Branding, line = true) {
+  return html`${!line || brand.signInLine === "" ? "" : html`<p>${brand.signInLine}</p>`}
   ${
     brand.support === ""
       ? ""

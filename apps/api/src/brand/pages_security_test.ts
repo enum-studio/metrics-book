@@ -4,7 +4,7 @@ import { signInAudit } from "../../test/sign-in-audit.js";
 import pg from "pg";
 import { afterAll, describe, expect, it } from "vitest";
 import { accessWith } from "../../test/access.js";
-import { bakedProject, brandJson } from "../../test/brand.js";
+import { bakedProject, brandJson, SVG } from "../../test/brand.js";
 import { roleUrl } from "../../test/database.js";
 import { createApp } from "../app.js";
 import { DEFAULT_BRAND, loadBrand } from "./load.js";
@@ -73,14 +73,14 @@ describe("the sign-in page with a brand", () => {
     expect(page).toContain('property="og:site_name" content="Acme Metrics"');
   });
 
-  it("sends the page's policy after the api's, which lets in images from this site's /brand/ and the two stylesheets by their exact names", async () => {
+  it("sends the page's policy after the api's, which lets in images from this site's /brand/, the three stylesheets by their exact names and fonts from /brand/fonts/ only", async () => {
     const response = await app.request("/sign-in");
     expect(response.headers.get("content-security-policy")).toBe(
-      `${CONTENT_SECURITY_POLICY}, default-src 'none'; style-src https://metrics.acme.example/brand/access.css https://metrics.acme.example/brand/palette.css; img-src https://metrics.acme.example/brand/; frame-ancestors 'none'`,
+      `${CONTENT_SECURITY_POLICY}, default-src 'none'; style-src https://metrics.acme.example/brand/access.css https://metrics.acme.example/brand/palette.css https://metrics.acme.example/brand/look.css; img-src https://metrics.acme.example/brand/; font-src https://metrics.acme.example/brand/fonts/; frame-ancestors 'none'`,
     );
     // The origin as PUBLIC_BASE_URL gives it, port included, and no 'self'.
     expect(pageContentSecurityPolicy(new URL("http://localhost:3000"))).toBe(
-      "default-src 'none'; style-src http://localhost:3000/brand/access.css http://localhost:3000/brand/palette.css; img-src http://localhost:3000/brand/; frame-ancestors 'none'",
+      "default-src 'none'; style-src http://localhost:3000/brand/access.css http://localhost:3000/brand/palette.css http://localhost:3000/brand/look.css; img-src http://localhost:3000/brand/; font-src http://localhost:3000/brand/fonts/; frame-ancestors 'none'",
     );
     expect(response.headers.get("x-frame-options")).toBe("DENY");
   });
@@ -90,6 +90,77 @@ describe("the sign-in page with a brand", () => {
     const page = await (await plain.request("/sign-in")).text();
     expect(page).toContain("<title>Sign in to Metrics Book</title>");
     expect(page).not.toMatch(/<img|rel="icon"|og:image|Need help/);
+  });
+});
+
+describe("the split sign-in page", () => {
+  const split = loadBrand(
+    bakedProject(
+      { "logo-dark.svg": SVG },
+      brandJson({
+        components: {
+          ...brandJson().components,
+          strip: { style: "gradient" },
+          sign_in: {
+            layout: "split",
+            eyebrow: "Acme Metrics",
+            headline: "One company.\nOne source of truth.",
+            line: "Every team.",
+          },
+        },
+        paths: { ...brandJson().paths, logo_dark: "/brand/logo-dark.svg" },
+      }),
+    ),
+  );
+  const splitApp = createApp({
+    pool,
+    gitSha: "3b5aa24",
+    logger,
+    auth,
+    brand: split,
+  });
+
+  it("draws the brand panel beside the column and keeps the dev sign-in and the notice", async () => {
+    const page = await (await splitApp.request("/sign-in")).text();
+    expect(page).toContain('<body class="dark split">');
+    expect(page).toMatch(/<section\s+class="brand-panel dark night"/);
+    expect(page).toContain('<div class="strip"></div>');
+    expect(page).toContain('src="/brand/logo-dark.svg"');
+    expect(page).toContain('<p class="eyebrow">Acme Metrics</p>');
+    expect(page).toMatch(/One company\.\s*<br \/>\s*One source of truth\./);
+    expect(page).toContain('<p class="tagline">Every team.</p>');
+    expect(page).toContain("No way to sign in is set up yet.");
+    expect(page).toContain("Development sign-in");
+    // The sign-in line leads the column once, not again in the footer.
+    expect(page.split("Sign in with your Acme account.").length).toBe(2);
+  });
+
+  it("keeps the column for a client's request, which names whom it signs in for", async () => {
+    const page = await (
+      await splitApp.request(
+        `/sign-in?return=${encodeURIComponent("/api/auth/oauth2/authorize?client_id=c1")}`,
+      )
+    ).text();
+    expect(page).not.toContain("brand-panel");
+    expect(page).toContain("An MCP client asks to connect as you.");
+  });
+
+  it("escapes the panel's text", async () => {
+    const hostile = pageBrand(
+      {
+        ...DEFAULT_BRAND,
+        signIn: {
+          layout: "split",
+          eyebrow: HOSTILE,
+          headline: [HOSTILE, HOSTILE],
+          line: HOSTILE,
+        },
+      },
+      BASE,
+    );
+    const page = String(await signInPage([], hostile));
+    expect(page).not.toContain("<script>");
+    expect(page).not.toContain("<img src=x");
   });
 });
 

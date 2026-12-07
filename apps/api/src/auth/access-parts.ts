@@ -58,21 +58,73 @@ const BAN = icon(
 /**
  * A page outside the shell: one centred column, its look from /brand/access.css
  * and the palette. The class is why light and dark work with no script
- * (brand/access-css.ts).
+ * (brand/access-css.ts). With a brand panel the page is split: the panel on
+ * the left and the column on the right, where the column's header carries the
+ * sign-in line, so the footer leaves it out.
  */
-export function accessPage(brand: Branding, title: string, main: unknown) {
+export function accessPage(
+  brand: Branding,
+  title: string,
+  main: unknown,
+  panel?: unknown,
+) {
+  const column = html`<main>
+    ${main}
+    <footer>${brandNotes(brand, panel === undefined)}</footer>
+  </main>`;
   return html`<!doctype html>
     <html lang="en">
       <head>
         ${brandHead(brand, title)}
       </head>
-      <body class="dark">
-        <main>
-          ${main}
-          <footer>${brandNotes(brand)}</footer>
-        </main>
-      </body>
+      ${
+        panel === undefined
+          ? html`<body class="dark">
+              ${column}
+            </body>`
+          : html`<body class="dark split">
+              <div class="stage">${panel}${column}</div>
+            </body>`
+      }
     </html>`;
+}
+
+/**
+ * The split sign-in page's brand panel (components.sign_in), always in the
+ * palette's dark roles: the strip, the logo for a dark ground, then the
+ * eyebrow, the headline and the line. It names nothing a person acts on.
+ */
+export function brandPanel(brand: Branding) {
+  const { eyebrow, headline, line } = brand.signIn;
+  return html`<section
+    class="brand-panel dark night"
+    aria-label="${brand.name}"
+  >
+    ${brand.strip ? html`<div class="strip"></div>` : ""}
+    ${
+      brand.logoOnDark === null
+        ? html`<p class="name">${brand.name}</p>`
+        : html`<img
+            class="wordmark"
+            src="${brand.logoOnDark}"
+            alt="${brand.name}"
+          />`
+    }
+    <div class="hero">
+      ${eyebrow === "" ? "" : html`<p class="eyebrow">${eyebrow}</p>`}
+      ${
+        headline.length === 0
+          ? ""
+          : html`<p class="headline">
+              ${headline.map(
+                (text, index) => html`${index > 0 ? html`<br />` : ""}${text}`,
+              )}
+            </p>`
+      }
+      ${line === "" ? "" : html`<p class="tagline">${line}</p>`}
+    </div>
+    <div></div>
+  </section>`;
 }
 
 /** What allowing gives and what it never gives. */
