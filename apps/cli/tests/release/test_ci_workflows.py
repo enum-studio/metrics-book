@@ -17,8 +17,8 @@ def steps(document: dict):
         yield from job["steps"]
 
 
-def test_the_light_gate_runs_on_pull_requests_pushes_to_main_and_the_merge_queue():
-    assert set(CI[ON]) == {"pull_request", "push", "merge_group"}
+def test_the_light_gate_runs_on_pull_requests_and_pushes_to_main():
+    assert set(CI[ON]) == {"pull_request", "push"}
     assert CI[ON]["push"] == {"branches": ["main"]}
     assert CI["permissions"] == {}
 
@@ -103,42 +103,6 @@ def test_the_release_checks_run_what_ci_used_to():
     for heavy in ("mypy", "pytest", "pnpm lint", "typecheck", "test:unit"):
         assert heavy in runs
     assert [r for step in steps(CHECKS) if "${{" in (r := step.get("run", ""))] == []
-
-
-def test_sign_off_also_reports_on_merge_queue_commits():
-    sign_off = yaml.safe_load((WORKFLOWS / "sign-off.yml").read_text())
-    assert {"pull_request", "merge_group"} <= set(sign_off[ON])
-
-
-def test_no_workflow_can_satisfy_or_post_the_full_suite_check():
-    # The VM's GitHub App alone posts the commit status "Full suite", and the
-    # ruleset pins the required check to that app. A workflow that ran a job or
-    # step of that name, or could write a commit status, could post it instead.
-    workflows = sorted(WORKFLOWS.glob("*.yml"))
-    assert workflows
-    assert not (WORKFLOWS / "full-suite.yml").exists()
-
-    def permissions(node):
-        if isinstance(node, dict):
-            yield node.get("permissions")
-            for value in node.values():
-                yield from permissions(value)
-        elif isinstance(node, list):
-            for value in node:
-                yield from permissions(value)
-
-    for path in workflows:
-        document = yaml.safe_load(path.read_text())
-        assert document["name"] != "Full suite", path.name
-        for job_id, job in document["jobs"].items():
-            assert job_id != "full-suite", path.name
-            assert job.get("name") != "Full suite", path.name
-            for step in job.get("steps", []):
-                assert step.get("name") != "Full suite", path.name
-        for granted in permissions(document):
-            if isinstance(granted, dict):
-                assert granted.get("statuses") != "write", path.name
-        assert not re.search(r"statuses:\s*write", path.read_text()), path.name
 
 
 def test_no_workflow_runs_on_a_self_hosted_runner():

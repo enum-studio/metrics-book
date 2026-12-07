@@ -1939,8 +1939,7 @@ them, and covers the whole way from an idea to a release:
    the one in each area it touches before it starts, follows
    `docs/standards/`, and never reads or writes a secret. The template
    names the agent and the person steering, who agrees with the design and
-   the behaviour the change ships; the checks and the merge queue prove the
-   code.
+   the behaviour the change ships; the checks prove the code.
 4. **The pull request:** the template, the checks green, and one review by
    a maintainer. The `CODEOWNERS` paths need Martin. Agents propose; people
    merge.

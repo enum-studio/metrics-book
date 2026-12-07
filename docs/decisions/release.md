@@ -12,6 +12,12 @@ stack, api, web and e2e suites inherit that environment. JSON reports
 GitHub Actions runs the release check set first (`release-checks.yml`: ruff, mypy and the fast suite for Python, then ESLint, the type checks and the API unit tests), then `check-tag`, builds and publishes. Every job that builds or publishes needs it, so a red check set publishes nothing. A maintainer can run it by hand before tagging. The full suite stays on the test VM. Pull requests and pushes to main get only the light gate in `ci.yml`, which finishes in under a minute because the owner pays for Actions minutes.
 E2e runs outside `mb check` because the full release proof can exceed its deliberate 1,800 second deadline. The ordinary check deadline stays unchanged.
 
+## No merge queue
+
+**Pull requests merge after the light gate; the full suite does not run before each merge.** A merge queue that ran `mb check --all --e2e` on the test VM for every pull request was built and then removed on 7 December 2026: the time and upkeep of a VM run per merge cost more than fixing `main` when the full suite finds something. The full suite runs on the VM when a maintainer asks and before a release.
+
+Stops being right when a red `main` costs more than a VM run per merge.
+
 ## Changelog before the tag
 
 **Write the changelog before the tag.** `apps/cli/scripts/release.py prepare` writes the entry in a pull request. A tag's workflow cannot amend the tagged commit, and the wheel must carry the same text for `mb upgrade`. The workflow refuses a tag without the entry.

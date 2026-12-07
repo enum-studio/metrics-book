@@ -14,9 +14,6 @@ on:
   pull_request:
   push:
     branches: [main]
-  # The merge queue's commits run the same jobs before main moves; its full
-  # suite is the VM's `Full suite` status (stack/dev/merge-queue.sh).
-  merge_group:
 permissions: {}
 concurrency:
   group: ci-${{ github.ref }}
