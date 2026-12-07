@@ -29,16 +29,22 @@ VALUE_TEXT = re.compile(r"(?:(?!/\*|\*/)[^:;{}<>@\\])+")
 BANNED_VALUE = re.compile(r"(?:url|src|image|image-set|expression)\(", re.IGNORECASE)
 # A shadow is none or layers shaped as the kit writes them: no inset, no sideways
 # offset, a drop of at most 12px, a blur of at most 32px, a spread of at most 1px
-# and a translucent rgb colour, so a shadow token cannot paint a card or a page.
+# and a translucent grey, so a shadow token cannot paint a card or a page.
 # Any other token holds no colour at all: only these words and functions, and a
 # quoted family name in a face.
 SHADOW_LAYER = re.compile(
     r"0 (?P<drop>\d{1,2})(?:px)? (?P<blur>\d{1,2})(?:px)?(?: (?P<spread>[01])(?:px)?)? "
-    r"(?:rgba\(\d{1,3}, \d{1,3}, \d{1,3}, |rgb\(\d{1,3} \d{1,3} \d{1,3} / )"
+    r"(?:rgba\((?P<r>\d{1,3}), (?P<g>\d{1,3}), (?P<b>\d{1,3}), "
+    r"|rgb\((?P<r2>\d{1,3}) (?P<g2>\d{1,3}) (?P<b2>\d{1,3}) / )"
     r"(?P<alpha>0?\.\d{1,3})\)"
 )
 SHADOW_LIMITS = {"drop": 12, "blur": 32}
-SHADOW_ALPHA = 0.5
+# At most three layers, as the sheet's, each a grey (channels within 8 of each
+# other, as the kit's ink tint and black are), together at most 80% opaque: layers
+# stacked over one spot cannot add up to a solid colour.
+SHADOW_LAYERS = 3
+SHADOW_GREY = 8
+SHADOW_ALPHA = 0.8
 QUOTED = re.compile(r'"[^"\\]*"')
 WORD = re.compile(r"(?<![\w.-])([a-zA-Z][\w-]*)(\()?")
 LOOK_WORDS = {
@@ -159,13 +165,19 @@ def _shadow(value: str) -> bool:
     """Whether value is none or the kit's shadow layers (SHADOW_LAYER)."""
     if value == "none":
         return True
-    for layer in re.split(r", (?=0 )", value):
+    layers = re.split(r", (?=0 )", value)
+    clear = 1.0
+    for layer in layers:
         found = SHADOW_LAYER.fullmatch(layer)
-        if not found or float(found["alpha"]) > SHADOW_ALPHA:
+        if not found:
             return False
         if any(int(found[key]) > limit for key, limit in SHADOW_LIMITS.items()):
             return False
-    return True
+        channels = [int(found[c] or found[f"{c}2"]) for c in "rgb"]
+        if max(channels) - min(channels) > SHADOW_GREY:
+            return False
+        clear *= 1 - float(found["alpha"])
+    return len(layers) <= SHADOW_LAYERS and 1 - clear <= SHADOW_ALPHA
 
 
 def written(lines: list[str]) -> set[int]:

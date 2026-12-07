@@ -233,6 +233,18 @@ FORGED = {
         "        --mb-shadow-card: 0 8px 24px rgb(255 0 0 / 1);\n"
         "      }\n      /* look end */\n      .x { color: #ff0000; }\n"
     ),
+    "ten stacked layers that add up to a solid colour": (
+        "      /* look x: */\n      :root {\n"
+        "        --mb-shadow-card: "
+        + ", ".join(["0 0 0 rgba(255, 0, 0, 0.5)"] * 10)
+        + ";\n"
+        "      }\n      /* look end */\n      .x { color: #ff0000; }\n"
+    ),
+    "a red shadow": (
+        "      /* look x: */\n      :root {\n"
+        "        --mb-shadow-card: 0 1px 2px rgba(255, 0, 0, 0.3);\n"
+        "      }\n      /* look end */\n      .x { color: #ff0000; }\n"
+    ),
     "a comment carrying a value to the next token": (
         "      /* look x: */\n      :root {\n        --mb-space-1: /*;\n"
         "        --mb-shadow-card: */ #ff0000;\n      }\n      /* look end */\n"
