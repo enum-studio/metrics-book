@@ -310,6 +310,10 @@ describe("look tokens", () => {
 
   it("preserves the existing defaults and exposes every alternative on html", () => {
     const styles = readFileSync(join(SOURCE, "styles.css"), "utf8");
+    const navigation = readFileSync(
+      join(SOURCE, "shell/navigation.css"),
+      "utf8",
+    );
     const shared = readFileSync(
       join(SOURCE, "../../../packages/tokens/tokens.css"),
       "utf8",
@@ -318,6 +322,9 @@ describe("look tokens", () => {
       "radius-card": "var(--radius-sheet)",
       "radius-chip": "var(--radius-control)",
       "radius-nav-item": "var(--radius-control)",
+      "radius-button": "var(--radius-control)",
+      "radius-field": "var(--radius-control)",
+      "logo-height": "1.5rem",
       "radius-round": "50%",
       "shadow-card": "none",
       "shadow-none": "none",
@@ -339,7 +346,16 @@ describe("look tokens", () => {
       segmented: "pills",
       "section-numbers": "true",
       corners: "round",
+      "rail-active": "pill",
+      "rail-items": "large",
+      strip: "gradient",
+      "section-number-font": "display",
+      "section-number-style": "italic",
+      "section-number-colour": "previous",
+      "kpi-label": "dotted",
     }))
-      expect(styles).toContain(`:root[data-${attribute}="${value}"]`);
+      expect(styles + navigation).toContain(
+        `:root[data-${attribute}="${value}"]`,
+      );
   });
 });
