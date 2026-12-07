@@ -15,7 +15,7 @@ import { bakedProject, brandJson } from "../../test/brand.js";
 import { roleUrl } from "../../test/database.js";
 import { logger } from "../../test/log-sink.js";
 import { createApp } from "../app.js";
-import { createAuth } from "../auth/auth.js";
+import { createAuth, cookiePrefixFor } from "../auth/auth.js";
 import { signInPage } from "../auth/sign-in-page.js";
 import { consentPage } from "../auth/consent-page.js";
 import {
@@ -551,7 +551,10 @@ describe("the access pages in Chromium", () => {
     ]);
     const cookies = await page.context().cookies();
     expect(
-      cookies.some(({ name }) => name === "better-auth.session_token"),
+      cookies.some(
+        ({ name }) =>
+          name === `${cookiePrefixFor(new URL(base))}.session_token`,
+      ),
     ).toBe(true);
     const device = await page.goto(`${base}/device`);
     expect(page.url()).toBe(`${base}/device`);

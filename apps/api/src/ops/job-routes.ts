@@ -1,5 +1,4 @@
 import { queueCredentialAllowed } from "../services/ops-action.js";
-import { getCookies } from "better-auth/cookies";
 import { Hono, type Context } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { describeRoute, resolver } from "hono-openapi";
@@ -132,13 +131,11 @@ function describeJob(enqueue: boolean, current = false) {
 export function opsJobRoutes(
   authenticate: Authenticate,
   resource: Resource,
+  sessionCookie: string,
   jobs: OpsJobs,
 ): Hono<AppEnv> {
   const routes = new Hono<AppEnv>();
-  const origin = originCheck(
-    new URL(resource.url).origin,
-    getCookies({ baseURL: resource.url }).sessionToken.name,
-  );
+  const origin = originCheck(new URL(resource.url).origin, sessionCookie);
   const boundBody = bodyLimit(MAX_BODY_BYTES);
   const credential = async (c: Context<AppEnv>, next: () => Promise<void>) => {
     c.header("cache-control", "no-store");

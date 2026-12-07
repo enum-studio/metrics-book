@@ -22,6 +22,7 @@ import {
 } from "../../test/service-account.js";
 import { type AppEnv, MAX_BODY_BYTES } from "../app.js";
 import { createAuditLog } from "../audit/audit-log.js";
+import { sessionCookieName } from "../auth/auth.js";
 import { apiKeyRuntime } from "../auth/api-keys.js";
 import { createAuthenticate, resourcesFor } from "../auth/authenticate.js";
 import { createOpsAction } from "../services/ops-action.js";
@@ -72,6 +73,7 @@ function appFor(identity: Built = built, selected = jobs) {
     opsJobRoutes(
       createAuthenticate(identity.auth, apiKeyRuntime(pool)),
       resourcesFor(new URL(BASE)).api,
+      sessionCookieName(identity.auth),
       selected,
     ),
   );

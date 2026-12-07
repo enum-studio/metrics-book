@@ -14,7 +14,7 @@ import { accessWith } from "../../test/access.js";
 import { roleUrl } from "../../test/database.js";
 import { createApp, MAX_BODY_BYTES, MAX_URL_LENGTH } from "../app.js";
 import { logger } from "../../test/log-sink.js";
-import { createAuth } from "./auth.js";
+import { cookiePrefixFor, createAuth } from "./auth.js";
 import { servedAuthRoutes } from "./routes.js";
 
 const pools = [1, 2].map(
@@ -118,7 +118,7 @@ describe("the session cookie", () => {
 
   it("keeps HttpOnly and SameSite=Lax on http, where a browser would drop a Secure cookie", async () => {
     expect(await sessionCookieOf("http://localhost:3000")).toEqual({
-      name: "better-auth.session_token",
+      name: "better-auth-3000.session_token",
       attributes: {
         "max-age": "86400",
         path: "/",
@@ -126,6 +126,48 @@ describe("the session cookie", () => {
         samesite: "Lax",
       },
     });
+  });
+
+  it("carries the port on a plain-http base URL, so two stacks on one host keep their own", async () => {
+    expect(cookiePrefixFor(new URL("http://localhost:39538"))).toBe(
+      "better-auth-39538",
+    );
+    expect(cookiePrefixFor(new URL("http://localhost"))).toBe("better-auth-80");
+    expect((await sessionCookieOf("http://localhost:3100")).name).toBe(
+      "better-auth-3100.session_token",
+    );
+    expect((await sessionCookieOf("http://localhost:39538")).name).toBe(
+      "better-auth-39538.session_token",
+    );
+    expect((await sessionCookieOf("https://metrics.example.com")).name).toBe(
+      "__Secure-better-auth.session_token",
+    );
+  });
+
+  it("is not accepted by another port's api, though both share a database and a secret", async () => {
+    const [pool] = pools;
+    if (pool === undefined) throw new Error("no pool");
+    await grantAccess([
+      { email: `someone@${EMAIL_DOMAIN}`, roles: ["viewer"] },
+    ]);
+    const one = apiOn(pool, "http://localhost:3100").app;
+    const other = apiOn(pool, "http://localhost:39538").app;
+    const signedIn = await one.request("/api/auth/dev/sign-in", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email: `someone@${EMAIL_DOMAIN}` }),
+    });
+    expect(signedIn.status).toBe(200);
+    const cookie = (signedIn.headers.getSetCookie()[0] ?? "").split(";")[0];
+    expect(cookie).toMatch(/^better-auth-3100\.session_token=/);
+    const read = async (app: typeof one): Promise<unknown> =>
+      await (
+        await app.request("/api/auth/get-session", { headers: { cookie } })
+      ).json();
+    expect(await read(one)).toMatchObject({
+      user: { email: `someone@${EMAIL_DOMAIN}` },
+    });
+    expect(await read(other)).toBeNull();
   });
 });
 

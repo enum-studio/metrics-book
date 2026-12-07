@@ -913,3 +913,21 @@ def test_bootstrap_verifies_real_compose_publication(harness: Harness) -> None:
         executor.run(
             harness.stack.compose("down"), harness.root, harness.stack.environment()
         )
+
+
+@pytest.mark.parametrize(
+    ("cookie", "accepted"),
+    [
+        ("better-auth.session_token=abc", True),
+        ("better-auth-39538.session_token=abc", True),
+        ("better-auth-39539.session_token=abc", False),
+        ("better-auth-٣٩.session_token=abc", False),
+        ("better-auth-.session_token=abc", False),
+        ("other.session_token=abc", False),
+        ("better-auth-39538.session_tokenX=abc", False),
+    ],
+)
+def test_session_cookie_name_is_the_stacks_own(cookie: str, accepted: bool) -> None:
+    from metrics_book.dev.monitoring import _is_session_cookie
+
+    assert _is_session_cookie(cookie, 39538) is accepted

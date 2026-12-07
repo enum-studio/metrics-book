@@ -1,5 +1,5 @@
-import { getCookies } from "better-auth/cookies";
 import { readFile } from "node:fs/promises";
+import { cookiePrefixFor } from "../auth/auth.js";
 import { decodeJwt, importJWK, SignJWT } from "jose";
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
@@ -247,7 +247,7 @@ it("mounted job guards preserve documented refusals and request ids", async () =
     [{ origin: "https://foreign.invalid" }, "{}", 403],
     [
       {
-        cookie: `${getCookies({ baseURL: stack.baseUrl }).sessionToken.name}=synthetic`,
+        cookie: `${cookiePrefixFor(new URL(stack.baseUrl))}.session_token=synthetic`,
       },
       "{}",
       403,

@@ -22,11 +22,14 @@ import { cerbosUrl, roleUrl } from "../../test/database.js";
 import { logger } from "../../test/log-sink.js";
 import { signInAudit } from "../../test/sign-in-audit.js";
 import { createApp } from "../app.js";
-import { createAuth } from "../auth/auth.js";
+import { createAuth, cookiePrefixFor } from "../auth/auth.js";
 import { loadDocs } from "../spa/docs.js";
 import { CONTENT_SECURITY_POLICY } from "./security-headers.js";
 import { createAuthorizer } from "../access/authorize.js";
 import { createPreferences } from "../services/preferences.js";
+
+/** The session cookie's name on the http://localhost:3000 base URL these tests run on. */
+const SESSION_COOKIE = `${cookiePrefixFor(new URL("http://localhost:3000"))}.session_token`;
 
 const SCRIPT = "console.log('docs');";
 const HTML = `<h1>Version docs</h1><script>${SCRIPT}</script><script src="/docs/_astro/app.js"></script>`;
@@ -76,7 +79,7 @@ it("serves public docs with the exact CSP, including distinct inline hashes", as
       {},
       {
         authorization: "Bearer junk",
-        cookie: "better-auth.session_token=junk",
+        cookie: `${SESSION_COOKIE}=junk`,
       },
     ]) {
       const response = await app.request(path, { headers });

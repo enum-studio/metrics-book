@@ -3,6 +3,10 @@ import { expect, it } from "vitest";
 import { app, assignments, signIn } from "../../test/mcp-harness.js";
 import { CONTENT_SECURITY_POLICY } from "../http/security-headers.js";
 import { isScreenPath } from "./spa.js";
+import { cookiePrefixFor } from "../auth/auth.js";
+
+/** The session cookie's name on the http://localhost:3000 base URL these tests run on. */
+const SESSION_COOKIE = `${cookiePrefixFor(new URL("http://localhost:3000"))}.session_token`;
 
 it("serves only a constant authenticated frame document under its own policy", async () => {
   const { cookie, rule } = await signIn();
@@ -29,7 +33,7 @@ it("serves only a constant authenticated frame document under its own policy", a
   await grantAccess(assignments);
   for (const [headers, status] of [
     [{}, 401],
-    [{ cookie: "better-auth.session_token=junk" }, 401],
+    [{ cookie: `${SESSION_COOKIE}=junk` }, 401],
     [{ cookie }, 403],
   ] as const) {
     const response = await app.request("/report-frame", { headers });

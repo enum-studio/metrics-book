@@ -51,6 +51,12 @@ from the table, sent as a bearer or as an unsigned cookie, gets 401 from
 `/api/auth/list-sessions`, and the signed cookie gets 200. Someone who reads
 the table therefore also needs `AUTH_SECRET` to use a token.
 
+On a plain-http base URL the session cookie is named `better-auth-<port>.session_token`
+(`cookiePrefixFor` in `src/auth/auth.ts`), not `better-auth.session_token`: a
+browser scopes cookies by host and not port, so two stacks on `localhost`
+would otherwise overwrite each other's cookie and sign each other out. Over
+https the name stays `__Secure-better-auth.session_token`.
+
 Better Auth 1.7.12 has no option to hash session tokens. Holds until it gets
 one, or until the bearer plugin or any other way to present a token is added:
 that change must take the signature too (`requireSignature: true` on the

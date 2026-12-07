@@ -22,7 +22,7 @@ import { createApp, MAX_BODY_BYTES } from "../app.js";
 import { createAuditLog } from "../audit/audit-log.js";
 import { apiKeyRuntime } from "../auth/api-keys.js";
 import { createAuthFailureObserver } from "../http/request-log.js";
-import { createAuth } from "../auth/auth.js";
+import { createAuth, cookiePrefixFor } from "../auth/auth.js";
 import { createAuthorizer } from "../access/authorize.js";
 import type { ProjectAccess } from "../access/project-access.js";
 import { createOpsAction } from "../services/ops-action.js";
@@ -36,6 +36,9 @@ import { createQueryService } from "../services/query.js";
 import { createQueryResultStore } from "../services/query-results-store.js";
 import { createRateLimiter } from "../services/rate-limit.js";
 import { createSemanticEngine } from "../semantic/engine.js";
+
+/** The session cookie's name on the http://localhost:3000 base URL these tests run on. */
+const SESSION_COOKIE = `${cookiePrefixFor(new URL("http://localhost:3000"))}.session_token`;
 
 await vi.hoisted(async () => {
   const database = await import("../../test/database.js");
@@ -242,7 +245,7 @@ it("viewer cannot scrape while ops reader sees the exact check value", async () 
     {},
     { authorization: "Bearer junk" },
     {
-      cookie: "better-auth.session_token=junk",
+      cookie: `${SESSION_COOKIE}=junk`,
       origin: "http://localhost:3000",
     },
   ])

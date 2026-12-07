@@ -590,7 +590,7 @@ describe("the gate and a credential", () => {
   const ROUTELESS = "/api/v1/runs";
 
   it("lets through a request carrying the session cookie by its exact name, to a route that checks it", async () => {
-    expect(SESSION_COOKIE).toBe("better-auth.session_token");
+    expect(SESSION_COOKIE).toBe("better-auth-3000.session_token");
     const response = await app.request(ROUTELESS, {
       headers: { cookie: `${SESSION_COOKIE}=anything` },
     });
