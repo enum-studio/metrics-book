@@ -1,3 +1,4 @@
+import json
 from dataclasses import replace
 from itertools import pairwise
 from pathlib import Path
@@ -87,8 +88,9 @@ syncs:
     assert arguments["BASE_IMAGE"] == core.api
     assert arguments["JOBS_IMAGE"] == images.jobs
     assert "DATASET_CATALOG" not in arguments
-    assert arguments["REPORT_CATALOG"] == report_catalog_json(acme)
-    assert arguments["PAGE_CATALOG"] == page_catalog_json(acme)
+    # Generated catalogs reach the image as files: a build argument is one
+    # process argument, which Linux caps at 128 KiB.
+    assert "REPORT_CATALOG" not in arguments and "PAGE_CATALOG" not in arguments
     contexts = dict(
         value.split("=", 1)
         for flag, value in pairwise(api)
@@ -98,6 +100,8 @@ syncs:
     assert (Path(contexts["brand"]) / "brand.json").is_file()
     catalog = Path(contexts["dataset_catalog"]) / "datasets.json"
     assert catalog.read_text() == catalog_json(acme)
+    assert (catalog.parent / "pages.json").read_text() == page_catalog_json(acme)
+    assert (catalog.parent / "reports.json").read_text() == report_catalog_json(acme)
     blocks = Path(contexts["blocks"])
     if has_blocks:
         assert blocks != acme / "blocks"
@@ -118,6 +122,27 @@ def test_api_contexts_do_not_read_access_inputs(acme: Path) -> None:
     assert datasets.read_text() == catalog_json(acme)
     assert (Path(contexts["brand"]) / "brand.json").is_file()
     assert Path(contexts["blocks"]).is_dir()
+
+
+def test_a_catalog_over_the_argument_limit_reaches_the_api_image_as_files(
+    acme: Path,
+) -> None:
+    from metrics_book.dev.images import api_build_contexts
+
+    # Linux refuses one argument or environment string over 128 KiB.
+    limit = 128 * 1024
+    pages = json.dumps({"pages": [], "padding": "x" * (limit + 1)})
+    reports = json.dumps({"reports": [], "padding": "y" * (limit + 1)})
+
+    folder = Path(
+        api_build_contexts(acme, pages_catalog=pages, reports_catalog=reports)[
+            "dataset_catalog"
+        ]
+    )
+
+    assert (folder / "pages.json").read_text() == pages
+    assert (folder / "reports.json").read_text() == reports
+    assert len(pages.encode()) > limit
 
 
 def test_api_contexts_need_a_readable_stack_file(acme: Path) -> None:
@@ -287,8 +312,6 @@ def test_a_project_builds_its_four_images_on_the_release_it_pins(
         "INFISICAL": "without",
         "SECRET_NAMES": " ".join(names["api"]),
         "ANONYMOUS_ACCESS": "",
-        "REPORT_CATALOG": report_catalog_json(acme),
-        "PAGE_CATALOG": page_catalog_json(acme),
         "SEARCH_PROVIDER": workspace.project.stack.search_provider,
         "SEARCH_MODEL": workspace.project.stack.search_model,
         "EXTERNAL_CHECK_URL": "",
@@ -360,10 +383,10 @@ def test_api_and_jobs_images_get_search_settings_and_api_gets_reports(
         "SEARCH_PROVIDER": workspace.project.stack.search_provider,
         "SEARCH_MODEL": workspace.project.stack.search_model,
     }
-    assert runs[1]["REPORT_CATALOG"] == report_catalog_json(acme)
+    assert "REPORT_CATALOG" not in runs[1]
     assert {key: runs[1][key] for key in search} == search
     assert {key: runs[0][key] for key in search} == search
-    assert all("REPORT_CATALOG" not in arguments for arguments in runs[:1] + runs[2:])
+    assert all("REPORT_CATALOG" not in arguments for arguments in runs)
 
 
 def test_the_api_image_gets_the_external_check_url_and_jobs_does_not(

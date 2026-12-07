@@ -313,13 +313,19 @@ def project_build_commands(
 
 
 def api_build_contexts(
-    root: Path, catalog: str | None = None, *, pages_catalog: str | None = None
+    root: Path,
+    catalog: str | None = None,
+    *,
+    pages_catalog: str | None = None,
+    reports_catalog: str | None = None,
 ) -> dict[str, str]:
-    """Stage the API image's brand, blocks and dataset catalog contexts.
+    """Stage the API image's brand, blocks and generated catalog contexts.
 
     Staging the brand reads stack.yml. The dataset catalog is the one the
     caller built, or built here. A supplied page catalog includes its checked
-    scripts; otherwise the blocks context is empty.
+    scripts; otherwise the blocks context is empty. The dataset, page and
+    report catalogs are files of one folder, as a build argument holds at most
+    128 KiB on Linux.
     """
     brand = stage_brand(root)
     # The catalog checks references, file types and links before any source is copied.
@@ -338,6 +344,12 @@ def api_build_contexts(
     datasets = brand.parent / "dataset-catalog"
     content = catalog_json(root) if catalog is None else catalog
     safe_write(root, datasets / "datasets.json", content.encode())
+    pages_text = pages_catalog if pages_catalog is not None else json.dumps(pages)
+    safe_write(root, datasets / "pages.json", pages_text.encode())
+    reports_text = (
+        reports_catalog if reports_catalog is not None else report_catalog_json(root)
+    )
+    safe_write(root, datasets / "reports.json", reports_text.encode())
     return {
         "brand": str(brand),
         "blocks": str(blocks),
@@ -400,8 +412,6 @@ def _project_layer_commands(
             "INFISICAL": infisical,
             "SECRET_NAMES": names("api"),
             "ANONYMOUS_ACCESS": anonymous,
-            "REPORT_CATALOG": reports,
-            "PAGE_CATALOG": pages_catalog,
             "SEARCH_PROVIDER": project.stack.search_provider,
             "SEARCH_MODEL": project.stack.search_model,
             "EXTERNAL_CHECK_URL": project.stack.monitoring.get(
@@ -450,7 +460,12 @@ def _project_layer_commands(
     tags = asdict(images)
     # A named context, so the project's own files and its .dockerignore are untouched.
     contexts = {
-        "api": api_build_contexts(project.root, catalog, pages_catalog=pages_catalog)
+        "api": api_build_contexts(
+            project.root,
+            catalog,
+            pages_catalog=pages_catalog,
+            reports_catalog=reports,
+        )
     }
     return [
         [
