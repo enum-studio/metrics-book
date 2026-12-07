@@ -11,7 +11,7 @@ import type { CatalogService } from "./catalog.js";
 import type { Pool } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { and, eq, gt, sql } from "drizzle-orm";
-import { pageFilters } from "@metrics-book/charts/page-filters";
+import { pageFilters, trendRanges } from "@metrics-book/charts/page-filters";
 import { pageExport } from "../db/schema.js";
 import { randomUUID } from "node:crypto";
 import type { Authorizer } from "../access/authorize.js";
@@ -32,6 +32,13 @@ import {
   StoredMaskingChanged,
 } from "./query-masking.js";
 import type { MaskingAudit } from "../access/policy-tags.js";
+
+type DateRange = { start: string; end: string };
+const uniqueRanges = (ranges: readonly DateRange[]) => [
+  ...new Map(
+    ranges.map((range) => [`${range.start}/${range.end}`, range]),
+  ).values(),
+];
 
 export type ExportInput = {
   format: "present" | "markdown" | "pdf" | "pptx";
@@ -445,6 +452,22 @@ export function createPageExports(deps: {
             shown: page.filters,
           },
         );
+        // A trend reads its own window and comparison (trendRanges, docs/specs/
+        // 2026-12-07-trend-window.md). The export may read those ranges and no
+        // more: they follow from the page's reviewed definition and filters.
+        const trendReads = answer.sections.flatMap((section) =>
+          section.blocks.flatMap(({ trend }) => {
+            if (!trend) return [];
+            const ranges = trendRanges(trend, applied);
+            return [
+              {
+                metrics: trend.metrics ?? [],
+                range: ranges.range,
+                comparison: trend.compare === false ? null : ranges.comparison,
+              },
+            ];
+          }),
+        );
         const required: object[] = [...applied.input.filters];
         if (answer.parameter !== null)
           required.push({
@@ -559,6 +582,17 @@ export function createPageExports(deps: {
                   ] satisfies [string, string[]],
                 ]),
           ]);
+          // A metric's notes cover the earliest day any of its trends draws.
+          const notesFrom = (metric: string) =>
+            trendReads
+              .filter((read) =>
+                read.metrics.some((ref) => ref.metric === metric),
+              )
+              .map((read) => read.range.start)
+              .reduce(
+                (earliest, start) => (start < earliest ? start : earliest),
+                applied.range.start,
+              );
           for (const metric of trendMetrics) {
             const memberships = await recordDatasets(deps.pool, annotation, {
               metric,
@@ -575,7 +609,7 @@ export function createPageExports(deps: {
               record_type: annotation.name,
               attachment: {
                 metric,
-                from: applied.range.start,
+                from: notesFrom(metric),
                 to: applied.range.end,
                 narrow,
               },
@@ -587,10 +621,14 @@ export function createPageExports(deps: {
             principal,
             deps.metricCatalog,
             answer.sections,
-            [
+            uniqueRanges([
               applied.range,
               ...(applied.comparison ? [applied.comparison] : []),
-            ],
+              ...trendReads.flatMap((read) => [
+                read.range,
+                ...(read.comparison ? [read.comparison] : []),
+              ]),
+            ]),
           )),
         );
         const metricCatalog = deps.metricCatalog;

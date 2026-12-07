@@ -773,6 +773,51 @@ it("pins the current and comparison dates before a browser can send AQL", async 
   ).toMatch(/>= @\d{4}-\d{2}-\d{2} and .* <= @\d{4}-\d{2}-\d{2}/u);
 });
 
+it("pins a windowed month trend to its own months and last year's, and no earlier day", async () => {
+  const page = pages.pages[0];
+  if (!page) throw new Error("Missing test page");
+  const sections = page.sections;
+  page.sections = [
+    {
+      blocks: [
+        { trend: { metrics: [RULE.metric], grain: "month", window: 13 } },
+      ],
+    },
+  ];
+  try {
+    const runtime = application(undefined, {
+      now: () => new Date("2026-12-05T12:00:00Z"),
+    });
+    const { export_id } = await queue("pdf", runtime);
+    const { rows } = await pool.query<{ required_filters: unknown }>(
+      "select required_filters from page_export where id=$1",
+      [export_id],
+    );
+    const condition = z
+      .array(z.unknown())
+      .parse(rows[0]?.required_filters)
+      .flatMap((entry) => {
+        const parsed = z
+          .object({ dataset: z.string(), condition: z.string() })
+          .safeParse(entry);
+        return parsed.success && parsed.data.dataset === RULE.metric.dataset
+          ? [parsed.data.condition]
+          : [];
+      })[0];
+    if (condition === undefined) throw new Error("Missing pinned period");
+    // The window, 13 months to the period's end, and the same months a year earlier.
+    expect(condition).toContain(">= @2025-12-01 and");
+    expect(condition).toContain(">= @2024-12-01 and");
+    expect(condition).toContain("<= @2025-12-05)");
+    const earliest = [...condition.matchAll(/@(\d{4}-\d{2}-\d{2})/gu)]
+      .map((match) => match[1] ?? "")
+      .sort()[0];
+    expect(earliest).toBe("2024-12-01");
+  } finally {
+    page.sections = sections;
+  }
+});
+
 it.each(["pdf", "pptx"])(
   "allows a %s custom frame and only results created by that export",
   async (format) => {
