@@ -8,7 +8,8 @@ import re
 from pathlib import Path
 
 import pytest
-from brand_support import STACK, make_project, run
+import testkit
+from brand_support import run
 
 from metrics_book.brand import tokens as kit
 from metrics_book.brand.look import check_look
@@ -163,7 +164,7 @@ def test_any_other_value_is_refused_with_the_values_that_pass(value: object) -> 
 
 @pytest.fixture
 def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    root = make_project(tmp_path / "acme", stack=STACK)
+    root = testkit.project(tmp_path / "acme")
     monkeypatch.chdir(root)
     return root
 
