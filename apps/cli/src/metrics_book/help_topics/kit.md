@@ -99,8 +99,12 @@ headline, and HIG's headline is body-sized bold. A KPI value is
 | M3 filled button; HIG prominent, primary role | `mb-button primary` |
 | M3 outlined button; SwiftUI `.bordered` | `mb-button` |
 | HIG destructive role | `mb-button destructive` |
-| M3 main pane (not a sheet, which is a modal in both kits) | `--mb-radius-pane`, `--mb-shadow-pane` |
+| M3 main pane (not a sheet, which is a modal in both kits) | `mb-pane`, with `--mb-radius-pane` and `--mb-shadow-pane` |
 | M3 connected button group, segmented button; HIG segmented control | `mb-segmented` |
+| M3 outlined cards in a row; SwiftUI `LazyVGrid` of `GroupBox`es | `mb-kpi-row` of `mb-kpi` tiles |
+| material-web `md-typescale-*` classes; SwiftUI `.font(.title)` text styles (size, leading and weight) | `.mb-type-display`, `-title`, `-heading`, `-body`, `-ui`, `-meta`, `-label` |
+| Swift Charts `AxisGridLine`, axis value labels | `.gridline` in `mb-trend`, labels in `mb-trend-axis` |
+| M3 and HIG selected or pressed state; HIG `isEnabled` | `aria-pressed`, `aria-current`, `disabled`: state is never a class |
 | M3 elevation level | `--mb-shadow-card` |
 | M3 corner-full; SwiftUI Capsule | `--mb-radius-pill` |
 | SwiftUI Circle | `--mb-radius-circle` |
@@ -176,7 +180,7 @@ and `surface-raised` each lighter than the one before
 
 Lay out by the window's width: 375, 768, 1024, 1280 and 1920 pixels. From
 1024 a section is six columns; below 1024 every block is full width and a
-table becomes one card per row. A report opens with the question as its
+table becomes a list, one block per row with a hairline between. A report opens with the question as its
 title, then its filters, then the answer as one figure or table. A dashboard
 opens with its KPI row.
 

@@ -116,6 +116,8 @@ KIT_FILE_ENCODING: Final = "kit.file.encoding"
 KIT_BLOCK_MISSING: Final = "kit.block.missing"
 KIT_BLOCK_DUPLICATE: Final = "kit.block.duplicate"
 KIT_BLOCK_STALE: Final = "kit.block.stale"
+# A kit component's variant attribute in a report that the look does not set.
+KIT_VARIANT_STALE: Final = "kit.variant.stale"
 BRAND_FONT_REPORT_FALLBACK: Final = "brand.font_report_fallback"
 BRAND_FONT_BLOCK_FACES: Final = "brand.font_block_faces"
 BRAND_RESET_PART: Final = "brand.reset_part"

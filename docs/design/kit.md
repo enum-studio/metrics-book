@@ -65,17 +65,23 @@ What an agent reads: `mb help kit` and the skill `design-with-the-kit`.
   `--mb-tooltip-ground` and `--mb-tooltip-ink`.
 - **The components.** `packages/kit/kit.css` draws the twelve components of
   K3 in `--mb-` tokens only, as the app draws them today: the KPI tile's
-  label, value and change, the table's tinted header and its cards below
-  1024, the button, the segmented control and the sheet take the SPA's
-  sizes. A variant the look sets is a data attribute named as the setting
-  (`data-layout`, `data-style`, `data-inset`, `data-numbered`), so the
-  markup reads as the setting does and no bare word collides with a
-  report's own classes; K3's primary button is the class `primary`. A
+  label, value and change, the table's tinted header, the button, the
+  segmented control and the pane take the SPA's sizes. Below 1024 a table
+  is a divided list inside its card, two KPI tiles share a row from 640
+  (one below, where a title-size value would not fit), a trend's labels
+  are HTML under a plot that stretches, so they stay 11px, and a panel
+  keeps its own height beside a taller card. The names follow Material 3
+  and Apple (K3's variant rule): `mb-pane`, `mb-kpi-row`, `data-outcome`
+  on a change, `.gridline`, `mb-button primary` and `destructive`, and the
+  `.mb-type-*` text styles. A variant the look sets is a data attribute
+  named as the setting (`data-layout`, `data-style`, `data-inset`,
+  `data-numbered`), and `mb kit check` warns `kit.variant.stale` where a
+  report's differs from the look. A
   variant a token carries, such as the card's corner, needs no markup.
   States mix the content over its ground at the state tokens, focus is the
   ring on `:focus-visible` only, the shimmer holds still under reduced
   motion, and more contrast draws `ink-muted` as `ink-secondary` and
-  `border` as `input`. Minified it is about 10.7 KB of its 12 KB budget,
+  `border` as `input`. Minified it is about 11.9 KB of its 12 KB budget,
   which `packages/kit/kit.test.ts` holds, with no `url()`, `@import` or
   literal where a token belongs.
 - **The manifest.** `packages/kit/components.yml` gives each component its

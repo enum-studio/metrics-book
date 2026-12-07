@@ -243,6 +243,7 @@ kit.look.duplicate
 kit.look.missing
 kit.look.stale
 kit.role.property
+kit.variant.stale
 labels.edit_unsafe
 labels.invalid
 labels.misplaced

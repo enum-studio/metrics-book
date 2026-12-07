@@ -54,9 +54,16 @@ beforeAll(async () => {
     .replace(/<script[\s\S]*?<\/script>/g, "")
     .replace(/<link rel="modulepreload"[^>]*>/g, "")
     .replace("<html", '<html data-corners="round"');
-  const sheet = /href="(\/assets\/[^"]+\.css)"/.exec(app)?.[1] ?? "";
-  const css = await readFile(join(out, sheet), "utf8");
-  faces = (css.match(/@font-face\{[^}]*\}/g) ?? []).join("\n");
+  // The app's font faces, from every stylesheet the build links, so the kit
+  // page draws in the app's Inter and not a fallback face.
+  const sheets = [...app.matchAll(/href="(\/assets\/[^"]+\.css)"/g)];
+  const css = (
+    await Promise.all(
+      sheets.map(([, sheet]) => readFile(join(out, sheet ?? ""), "utf8")),
+    )
+  ).join("\n");
+  faces = (css.match(/@font-face\s*\{[^}]*\}/g) ?? []).join("\n");
+  expect(faces).toContain("Inter Variable");
   ({ palette, look } = brandCss());
   kit = await readFile(join(repository, "packages/kit/kit.css"), "utf8");
   browser = await chromium.launch();
@@ -167,7 +174,7 @@ async function shot(kind: "app" | "kit", body: string): Promise<Buffer> {
 
 const tile = (label: string, value: string, change: string) => ({
   app: `<div data-kpi-tile class="relative flex min-w-0 flex-col gap-1"><a class="kpi-link flex min-w-0 flex-col gap-1 self-stretch" href="#"><p class="text-meta text-ink-secondary">${label}</p><p class="text-title look-numbers tabular-nums">${value}</p><p class="text-meta tabular-nums text-better">${change}</p></a></div>`,
-  kit: `<div class="mb-kpi"><p class="mb-kpi-label">${label}</p><p class="mb-kpi-value">${value}</p><p class="mb-change" data-direction="better">${change}</p></div>`,
+  kit: `<div class="mb-kpi"><p class="mb-kpi-label">${label}</p><p class="mb-kpi-value">${value}</p><p class="mb-change" data-outcome="better">${change}</p></div>`,
 });
 const tiles = [
   tile("Net sales", "1,204,330", "↑ 4.2%"),
@@ -183,7 +190,7 @@ const rows: [string, string][] = [
 const PAIRS: Record<string, { app: string; kit: string }> = {
   kpi: {
     app: `<div class="kpi-tiles grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[repeat(auto-fit,minmax(14rem,1fr))]">${tiles.map((t) => t.app).join("")}</div>`,
-    kit: `<div class="mb-kpis">${tiles.map((t) => t.kit).join("")}</div>`,
+    kit: `<div class="mb-kpi-row">${tiles.map((t) => t.kit).join("")}</div>`,
   },
   button: {
     app: `<button class="button" type="button">Copy link</button> <button class="button button-primary" type="button">Download CSV</button>`,
@@ -199,7 +206,7 @@ const PAIRS: Record<string, { app: string; kit: string }> = {
   },
   table: {
     app: `<div class="table-frame"><table class="table"><thead><tr><th>Channel</th><th class="text-right">Net sales</th></tr></thead><tbody>${rows.map(([name, value]) => `<tr><td class="primary-cell">${name}</td><td class="text-right tabular-nums">${value}</td></tr>`).join("")}</tbody></table></div>`,
-    kit: `<div class="mb-table"><table><thead><tr><th>Channel</th><th class="num">Net sales</th></tr></thead><tbody>${rows.map(([name, value]) => `<tr><td>${name}</td><td class="num" data-label="Net sales">${value}</td></tr>`).join("")}</tbody></table></div>`,
+    kit: `<div class="mb-table"><table><thead><tr><th>Channel</th><th class="mb-table-num">Net sales</th></tr></thead><tbody>${rows.map(([name, value]) => `<tr><td>${name}</td><td class="mb-table-num" data-label="Net sales">${value}</td></tr>`).join("")}</tbody></table></div>`,
   },
 };
 
@@ -208,15 +215,17 @@ const PAIRS: Record<string, { app: string; kit: string }> = {
  * brings to zero component by component; a change that widens one fails.
  * KPI and table: the kit sets K1's line heights (title 36, ui 18, meta 16)
  * where the app inherits 1.5 (42, 19.5, 18), so its rows are 2 to 10 px
- * shorter. Notice: the kit's is K3's warning on warning-soft, the app's
- * block today is ink on sunken. Button and segmented: glyph edges only.
+ * shorter; with the app's 1.5 the KPI tile measures 0, so line height is
+ * all of its difference. Notice: the kit's is K3's warning on
+ * warning-soft, the app's block today is ink on sunken. Button and
+ * segmented: glyph edges only.
  */
 const MEASURED: Record<string, number> = {
-  kpi: 0.16,
-  button: 0.04,
-  segmented: 0.035,
-  notice: 0.75,
-  table: 0.08,
+  kpi: 0.15,
+  button: 0.03,
+  segmented: 0.02,
+  notice: 0.74,
+  table: 0.07,
 };
 
 describe("kit.css beside the app", () => {

@@ -1,13 +1,15 @@
 /* The design kit's twelve components (docs/specs/2026-12-07-design-kit,
    K3), written only in --mb- tokens, drawn as the app draws them today.
-   Variants a project picks in its look are data attributes named as the
-   setting (data-layout, data-style, data-inset, data-numbered); K3's
-   primary button is the class `primary`. States mix the content role over
-   its ground at the state tokens; focus is the ring, on :focus-visible
-   only. It loads nothing. Each line fits 74 columns, so the block mb
-   fmt writes into a report is what prettier writes there too. */
+   A class says what an instance is (mb-button, primary, destructive); a
+   data attribute named as the look setting says how the project draws it
+   (data-layout, data-style, data-inset, data-numbered); native and ARIA
+   attributes carry state (disabled, aria-pressed, aria-current,
+   aria-busy). States mix the content role over its ground at the state
+   tokens; focus is the ring, on :focus-visible only. It loads nothing.
+   Each line fits 74 columns, so the block mb fmt writes into a report is
+   what prettier writes there too. */
 
-.mb-sheet,
+.mb-pane,
 .mb-card,
 .mb-panel,
 .mb-glow,
@@ -22,8 +24,8 @@
   -moz-osx-font-smoothing: grayscale;
 }
 
-/* Sheet: the page's main area, as the app's page sheet. */
-.mb-sheet {
+/* Pane: the page's main area, as the app's main pane. */
+.mb-pane {
   min-width: 0;
   padding: var(--mb-space-5) var(--mb-space-4)
     calc(var(--mb-space-8) + 8px);
@@ -34,20 +36,20 @@
 }
 
 @media (min-width: 640px) {
-  .mb-sheet {
+  .mb-pane {
     padding-inline: var(--mb-space-6);
   }
 }
 
 @media (min-width: 768px) {
-  .mb-sheet {
+  .mb-pane {
     padding: var(--mb-space-7) var(--mb-space-8)
       calc(var(--mb-space-8) + 8px);
   }
 }
 
 @media (min-width: 1024px) {
-  .mb-sheet {
+  .mb-pane {
     margin: var(--mb-space-2);
     padding: var(--mb-space-8) calc(var(--mb-space-8) + 8px)
       calc(var(--mb-space-8) + 8px);
@@ -55,7 +57,7 @@
     box-shadow: var(--mb-shadow-pane);
   }
 
-  .mb-sheet[data-inset="none"] {
+  .mb-pane[data-inset="none"] {
     margin: 0;
     border-radius: 0;
     box-shadow: none;
@@ -81,6 +83,7 @@
 
 /* Panel: one quiet grey area, no border. */
 .mb-panel {
+  align-self: start;
   padding: var(--mb-density-pad);
   border-radius: var(--mb-radius-control);
   background: var(--mb-sunken);
@@ -129,7 +132,7 @@
 
 /* KPI tiles: a row that fills its width, each tile a label, a value in
    the numbers face and its change. */
-.mb-kpis {
+.mb-kpi-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: calc(var(--mb-density-pad) - var(--mb-space-1));
@@ -138,13 +141,13 @@
 /* Two to a row from 640, so four tiles are two rows of two, never three
    and one; from 1024 as many as fit at 14rem each. */
 @media (min-width: 640px) {
-  .mb-kpis {
+  .mb-kpi-row {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
 @media (min-width: 1024px) {
-  .mb-kpis {
+  .mb-kpi-row {
     grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
   }
 }
@@ -162,7 +165,7 @@
   color: var(--mb-ink);
 }
 
-.mb-kpis[data-layout="joined"] {
+.mb-kpi-row[data-layout="joined"] {
   gap: 0;
   overflow: hidden;
   border: 1px solid var(--mb-border);
@@ -171,7 +174,7 @@
   box-shadow: var(--mb-shadow-card);
 }
 
-.mb-kpis[data-layout="joined"] > .mb-kpi {
+.mb-kpi-row[data-layout="joined"] > .mb-kpi {
   border: 0;
   border-radius: 0;
   box-shadow:
@@ -201,7 +204,7 @@
   white-space: nowrap;
 }
 
-/* Change: an arrow, a sign and the value, coloured by the direction. */
+/* Change: an arrow, a sign and the value, coloured by its outcome. */
 .mb-change {
   color: var(--mb-ink-secondary);
   font: 400 var(--mb-type-meta) / var(--mb-leading-meta)
@@ -210,35 +213,42 @@
   white-space: nowrap;
 }
 
-.mb-change[data-direction="better"] {
+.mb-change[data-outcome="better"] {
   color: var(--mb-better);
 }
 
-.mb-change[data-direction="worse"] {
+.mb-change[data-outcome="worse"] {
   color: var(--mb-worse);
 }
 
-/* Trend: an SVG of a metric over time. */
+/* Trend: a metric over time. The plot stretches to the width at a fixed
+   height and keeps its strokes; the axis labels are HTML below it, so
+   they never shrink with the drawing. */
 .mb-trend {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--mb-space-2);
+  margin: 0;
+}
+
+.mb-trend > svg {
   display: block;
   width: 100%;
-  height: auto;
+  height: calc(var(--mb-space-8) * 5);
   overflow: visible;
-  color: var(--mb-chart-text);
-  font: 400 var(--mb-type-label) / 1 var(--mb-font-numbers);
-  font-variant-numeric: tabular-nums;
 }
 
-.mb-trend text {
-  fill: var(--mb-chart-text);
+.mb-trend > svg * {
+  vector-effect: non-scaling-stroke;
 }
 
-.mb-trend .grid {
+.mb-trend .gridline {
   stroke: var(--mb-chart-grid);
   stroke-width: 1;
 }
 
-.mb-trend .axis {
+.mb-trend .mb-trend-baseline {
   stroke: var(--mb-chart-axis);
   stroke-width: 1;
 }
@@ -263,6 +273,17 @@
   stroke: var(--mb-plan);
   stroke-dasharray: 4 4;
   stroke-width: 1.5;
+}
+
+.mb-trend-axis {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--mb-space-2);
+  color: var(--mb-ink-muted);
+  font: 400 var(--mb-type-label) / var(--mb-leading-label)
+    var(--mb-font-numbers);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 /* Table: rows of an entity or a breakdown, in a rounded frame. */
@@ -321,15 +342,15 @@
   color: var(--mb-ink);
 }
 
-.mb-table .num {
+.mb-table .mb-table-num {
   font-family: var(--mb-font-numbers);
   font-variant-numeric: tabular-nums;
   text-align: right;
   white-space: nowrap;
 }
 
-/* Below 1024 a table is one card per row, each value beside its column's
-   name (data-label). */
+/* Below 1024 a table is a divided list, one row a block of its values,
+   each beside its column's name (data-label). */
 @media (max-width: 1023px) {
   .mb-table {
     overflow: visible;
@@ -353,18 +374,20 @@
   .mb-table tbody tr {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
-    gap: 6px var(--mb-space-4);
+    gap: var(--mb-space-1) var(--mb-space-4);
     align-items: baseline;
     height: auto;
-    margin-top: var(--mb-space-3);
-    padding: var(--mb-density-pad);
-    border: 1px solid var(--mb-border);
-    border-radius: var(--mb-radius-control);
-    background: var(--mb-surface);
+    padding: var(--mb-space-3) 0;
+    border-bottom: 1px solid var(--mb-border);
   }
 
   .mb-table tbody tr:first-child {
-    margin-top: 0;
+    padding-top: 0;
+  }
+
+  .mb-table tbody tr:last-child {
+    padding-bottom: 0;
+    border-bottom: 0;
   }
 
   .mb-table tbody tr:hover {
@@ -372,7 +395,7 @@
   }
 
   .mb-table tbody tr > *,
-  .mb-table tbody tr > .num {
+  .mb-table tbody tr > .mb-table-num {
     display: grid;
     grid-column: 1 / -1;
     grid-template-columns: subgrid;
@@ -466,6 +489,18 @@
   );
 }
 
+.mb-button.destructive {
+  color: var(--mb-worse);
+}
+
+.mb-button.destructive:hover {
+  background: color-mix(
+    in srgb,
+    var(--mb-worse) var(--mb-state-hover),
+    var(--mb-surface)
+  );
+}
+
 .mb-button:disabled,
 .mb-button[aria-disabled="true"] {
   border-color: transparent;
@@ -553,6 +588,43 @@
   counter-increment: mb-section;
 }
 
+/* Text styles: a size with its line height, weight and face. */
+.mb-type-display {
+  font: 600 var(--mb-type-display) / var(--mb-leading-display)
+    var(--mb-font-display);
+}
+
+.mb-type-title {
+  font: 600 var(--mb-type-title) / var(--mb-leading-title)
+    var(--mb-font-display);
+}
+
+.mb-type-heading {
+  font: 600 var(--mb-type-heading) / var(--mb-leading-heading)
+    var(--mb-font-display);
+}
+
+.mb-type-body {
+  font: 400 var(--mb-type-body) / var(--mb-leading-body)
+    var(--mb-font-text);
+}
+
+.mb-type-ui {
+  font: 400 var(--mb-type-ui) / var(--mb-leading-ui) var(--mb-font-text);
+}
+
+.mb-type-meta {
+  font: 400 var(--mb-type-meta) / var(--mb-leading-meta)
+    var(--mb-font-text);
+}
+
+.mb-type-label {
+  font: 500 var(--mb-type-label) / var(--mb-leading-label)
+    var(--mb-font-labels);
+  letter-spacing: var(--mb-label-tracking);
+  text-transform: var(--mb-label-case);
+}
+
 /* Focus: one ring in the accent, on keyboard focus only. */
 :is(.mb-button, .mb-segmented > *, .mb-kpi a, .mb-table a):focus {
   outline: none;
@@ -635,21 +707,25 @@
     var(--mb-font-text);
 }
 
-/* Dark: a menu or a raised tooltip sits on surface-raised with a hairline
-   and no shadow. */
+.mb-tooltip {
+  background: var(--mb-tooltip-ground);
+  color: var(--mb-tooltip-ink);
+}
+
+/* Dark: a menu or a tooltip sits on its ground with a hairline and no
+   shadow. */
 .dark :is(.mb-menu, .mb-tooltip) {
   border: 1px solid var(--mb-border);
-  background: var(--mb-surface-raised);
   box-shadow: none;
 }
 
 /* More contrast: muted text as secondary, a hairline as an input edge. */
 @media (prefers-contrast: more) {
-  .mb-sheet,
+  .mb-pane,
   .mb-card,
   .mb-panel,
   .mb-table,
-  .mb-kpis,
+  .mb-kpi-row,
   .mb-segmented {
     --mb-ink-muted: var(--mb-ink-secondary);
     --mb-border: var(--mb-input);

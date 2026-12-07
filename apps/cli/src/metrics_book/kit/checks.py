@@ -13,9 +13,11 @@ from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+from metrics_book.brand import Settings
 from metrics_book.brand.look import with_defaults
 from metrics_book.brand.tokens import PANE_RADIUS, PILL_RADIUS, SPACE, TYPE
 from metrics_book.kit.css import SCRIPT, STYLE_ATTRIBUTE, Declaration, declarations
+from metrics_book.kit.variants import check_variants
 from metrics_book.output import codes
 from metrics_book.output.refusal import Refusal
 from metrics_book.palettes import Finding
@@ -151,9 +153,13 @@ class Term:
     token: str | None = None
 
 
-def check_file(path: Path, name: str) -> list[Finding]:
+def check_file(
+    path: Path, name: str, settings: Settings | None = None
+) -> list[Finding]:
     """The kit's findings in one report or block; name is how the field names it.
-    A file that is not UTF-8 cannot be read, so it is one warning, not a crash."""
+    With the project's brand settings, a report's kit variants are held to its look
+    too (kit.variant.stale). A file that is not UTF-8 cannot be read, so it is one
+    warning, not a crash."""
     try:
         text = path.read_bytes().decode("utf-8")
     except UnicodeDecodeError:
@@ -172,7 +178,10 @@ def check_file(path: Path, name: str) -> list[Finding]:
                 warning=True,
             )
         ]
-    return check_text(text, name)
+    found = check_text(text, name)
+    if settings is not None and path.suffix == ".html":
+        found += check_variants(text, name, settings)
+    return found
 
 
 def check_text(text: str, name: str) -> list[Finding]:

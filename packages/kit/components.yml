@@ -1,22 +1,26 @@
 # The design kit's components (docs/specs/2026-12-07-design-kit.md, K3): what
 # `mb help components` and `mb kit components --json` say about each. kit.css
-# draws them. A variant is either a look setting that a token carries, which
-# reaches the component by itself, or a look setting the markup names with a
-# data attribute, as `mb kit components --json` gives it for the project.
+# draws them. The variant rule, as Material 3 and Apple's kits split it: a class
+# says what this instance is (mb-button, primary, destructive); a data attribute
+# named as the look setting says how the project draws it (data-layout,
+# data-style, data-inset, data-numbered), as `mb kit components --json` gives it
+# for the project; native and ARIA attributes carry state (disabled,
+# aria-pressed, aria-current, aria-busy). A look setting a token carries reaches
+# the component by itself.
 version: 0.1.0
 components:
-  - name: sheet
-    title: Sheet
-    class: mb-sheet
+  - name: pane
+    title: Pane
+    class: mb-pane
     use_for: the page's main area, one per view
     variants:
       - setting: components.page.inset
         attribute: data-inset
         values: [normal, none]
     do: put sections inside it
-    dont: nest a sheet in a sheet
+    dont: nest a pane in a pane
     markup: |
-      <main class="mb-sheet" data-inset="normal">
+      <main class="mb-pane" data-inset="normal">
         <h1>Sales held up in November</h1>
         ...
       </main>
@@ -50,12 +54,12 @@ components:
     class: mb-glow
     use_for: the one lead picture of a reading page
     variants: []
-    do: put one sheet or one figure on it
+    do: put one pane or one figure on it
     dont: put data on it, or use two on a page
     markup: |
-      <figure class="mb-glow">
-        <svg class="mb-trend" viewBox="0 0 640 200" role="img">...</svg>
-      </figure>
+      <div class="mb-glow">
+        <figure class="mb-trend">...</figure>
+      </div>
   - name: kpi
     title: KPI tile
     class: mb-kpi
@@ -63,16 +67,16 @@ components:
     variants:
       - setting: components.kpi_tiles.layout
         attribute: data-layout
-        on: mb-kpis
+        container: mb-kpi-row
         values: [cards, joined]
     do: the value in the numbers face, the change beside it
     dont: colour the value
     markup: |
-      <div class="mb-kpis" data-layout="cards">
+      <div class="mb-kpi-row" data-layout="cards">
         <div class="mb-kpi">
           <p class="mb-kpi-label">Net sales</p>
           <p class="mb-kpi-value">DKK 1,204,330</p>
-          <p class="mb-change" data-direction="better">↑ +4.2%</p>
+          <p class="mb-change" data-outcome="better">↑ +4.2%</p>
         </div>
       </div>
   - name: change
@@ -82,10 +86,10 @@ components:
     variants:
       - setting: radius.chip
         token: --mb-radius-chip
-    do: an arrow, a sign and the value, better or worse by the metric's direction
+    do: an arrow, a sign and the value; data-outcome better or worse, from the metric's direction and the change's sign
     dont: colour alone; colour a metric whose direction is neutral
     markup: |
-      <span class="mb-change" data-direction="worse">↓ −1.8%</span>
+      <span class="mb-change" data-outcome="worse">↓ −1.8%</span>
   - name: trend
     title: Trend
     class: mb-trend
@@ -94,13 +98,16 @@ components:
     do: current solid, previous grey, plan dashed, one axis
     dont: a second axis; more than eight series
     markup: |
-      <svg class="mb-trend" viewBox="0 0 640 200" role="img"
-        aria-label="Net sales by week, this year and last">
-        <line class="grid" x1="0" y1="100" x2="640" y2="100" />
-        <path class="previous" d="M0 120 L640 90" />
-        <path class="current" d="M0 110 L640 60" />
-        <text x="0" y="196">Jan</text>
-      </svg>
+      <figure class="mb-trend">
+        <svg viewBox="0 0 640 160" preserveAspectRatio="none" role="img"
+          aria-label="Net sales by week, this year and last">
+          <line class="gridline" x1="0" y1="80" x2="640" y2="80" />
+          <line class="mb-trend-baseline" x1="0" y1="159" x2="640" y2="159" />
+          <path class="previous" d="M0 110 L640 80" />
+          <path class="current" d="M0 100 L640 40" />
+        </svg>
+        <div class="mb-trend-axis"><span>Jan</span><span>Jun</span><span>Dec</span></div>
+      </figure>
   - name: table
     title: Table
     class: mb-table
@@ -113,9 +120,9 @@ components:
     markup: |
       <div class="mb-table">
         <table>
-          <thead><tr><th>Channel</th><th class="num">Net sales</th></tr></thead>
+          <thead><tr><th>Channel</th><th class="mb-table-num">Net sales</th></tr></thead>
           <tbody>
-            <tr><td>Web</td><td class="num" data-label="Net sales">812,400</td></tr>
+            <tr><td>Web</td><td class="mb-table-num" data-label="Net sales">812,400</td></tr>
           </tbody>
         </table>
       </div>
@@ -137,13 +144,14 @@ components:
     variants:
       - setting: radius.control
         token: --mb-radius-button
-      - class: primary
-        values: [primary]
-    do: one primary action per view, in accent
-    dont: two primary buttons; a button styled as a link
+      - class: role
+        values: [primary, destructive]
+    do: one primary action per view, in accent; destructive, worse text on the plain button, for an action that removes
+    dont: two primary buttons; a button styled as a link; a filled red button
     markup: |
       <button class="mb-button primary" type="button">Download CSV</button>
       <button class="mb-button" type="button">Copy link</button>
+      <button class="mb-button destructive" type="button">Remove filter</button>
   - name: segmented
     title: Segmented
     class: mb-segmented
@@ -171,6 +179,11 @@ components:
     dont: a label over a single card
     markup: |
       <h2 class="mb-section-title" data-numbered="false">Web carried the month</h2>
+text_styles: |
+  Text outside a component takes a text style: `mb-type-display` (one hero
+  figure), `-title`, `-heading`, `-body`, `-ui`, `-meta` and `-label`. Each
+  sets its size, line height, weight and face from the tokens; `-label` also
+  the label face, case and tracking. A KPI value is `title`, never display.
 states: |
   States belong to each component; never draw your own. Hover, pressed and
   disabled mix the content's colour over its ground at --mb-state-hover,

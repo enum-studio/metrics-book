@@ -2,27 +2,38 @@
 
 Build what people see from these classes before writing CSS of your own. The
 kit block `mb fmt` writes into each report holds them; they draw in the
-project's tokens (`mb help kit`), so a brand change restyles them. A variant
-the project picks in its look is a data attribute named as the setting: take
-its value from `mb kit components --json` (`chosen`). A variant a token
-carries needs nothing in the markup.
+project's tokens (`mb help kit`), so a brand change restyles them.
+
+The variant rule, as Material 3 and Apple's kits split it:
+
+- A class says what this instance is: `mb-button`, `primary`, `destructive`.
+- A `data-` attribute named as the look setting says how the project draws
+  it: `data-layout`, `data-style`, `data-inset`, `data-numbered`. Take its
+  value from `mb kit components --json` (`chosen`); `mb kit check` warns
+  `kit.variant.stale` where a report's differs from the look.
+- Native and ARIA attributes carry state: `disabled`, `aria-pressed`,
+  `aria-current`, `aria-busy`.
+
+A look setting a token carries, such as the card's corner, needs nothing in
+the markup.
 
 ```bash
 mb kit components --json   # every component, its variants and the project's choice
 mb fmt                     # writes the palette, font, look and kit blocks
+mb kit check --json        # a variant attribute the look no longer sets, and more
 mb check                   # a missing or stale kit block is a warning
 ```
 
-## Sheet: `mb-sheet`
+## Pane: `mb-pane`
 
 For the page's main area, one per view.
 
 - Do: put sections inside it.
-- Don't: nest a sheet in a sheet.
+- Don't: nest a pane in a pane.
 - Variants: `data-inset`: `normal` or `none` (`components.page.inset`).
 
 ```html
-<main class="mb-sheet" data-inset="normal">
+<main class="mb-pane" data-inset="normal">
   <h1>Sales held up in November</h1>
   ...
 </main>
@@ -58,13 +69,13 @@ For a quiet area inside a card or a page, such as filters or a note.
 
 For the one lead picture of a reading page.
 
-- Do: put one sheet or one figure on it.
+- Do: put one pane or one figure on it.
 - Don't: put data on it, or use two on a page.
 
 ```html
-<figure class="mb-glow">
-  <svg class="mb-trend" viewBox="0 0 640 200" role="img">...</svg>
-</figure>
+<div class="mb-glow">
+  <figure class="mb-trend">...</figure>
+</div>
 ```
 
 ## KPI tile: `mb-kpi`
@@ -73,14 +84,14 @@ For one metric: value, change, optional sparkline.
 
 - Do: the value in the numbers face, the change beside it.
 - Don't: colour the value.
-- Variants: `data-layout`: `cards` or `joined` (`components.kpi_tiles.layout`).
+- Variants: `data-layout` on `mb-kpi-row`: `cards` or `joined` (`components.kpi_tiles.layout`).
 
 ```html
-<div class="mb-kpis" data-layout="cards">
+<div class="mb-kpi-row" data-layout="cards">
   <div class="mb-kpi">
     <p class="mb-kpi-label">Net sales</p>
     <p class="mb-kpi-value">DKK 1,204,330</p>
-    <p class="mb-change" data-direction="better">↑ +4.2%</p>
+    <p class="mb-change" data-outcome="better">↑ +4.2%</p>
   </div>
 </div>
 ```
@@ -89,12 +100,12 @@ For one metric: value, change, optional sparkline.
 
 For a change against the comparison.
 
-- Do: an arrow, a sign and the value, better or worse by the metric's direction.
+- Do: an arrow, a sign and the value; data-outcome better or worse, from the metric's direction and the change's sign.
 - Don't: colour alone; colour a metric whose direction is neutral.
 - Variants: `radius.chip`, by `--mb-radius-chip`.
 
 ```html
-<span class="mb-change" data-direction="worse">↓ −1.8%</span>
+<span class="mb-change" data-outcome="worse">↓ −1.8%</span>
 ```
 
 ## Trend: `mb-trend`
@@ -105,13 +116,16 @@ For a metric over time.
 - Don't: a second axis; more than eight series.
 
 ```html
-<svg class="mb-trend" viewBox="0 0 640 200" role="img"
-  aria-label="Net sales by week, this year and last">
-  <line class="grid" x1="0" y1="100" x2="640" y2="100" />
-  <path class="previous" d="M0 120 L640 90" />
-  <path class="current" d="M0 110 L640 60" />
-  <text x="0" y="196">Jan</text>
-</svg>
+<figure class="mb-trend">
+  <svg viewBox="0 0 640 160" preserveAspectRatio="none" role="img"
+    aria-label="Net sales by week, this year and last">
+    <line class="gridline" x1="0" y1="80" x2="640" y2="80" />
+    <line class="mb-trend-baseline" x1="0" y1="159" x2="640" y2="159" />
+    <path class="previous" d="M0 110 L640 80" />
+    <path class="current" d="M0 100 L640 40" />
+  </svg>
+  <div class="mb-trend-axis"><span>Jan</span><span>Jun</span><span>Dec</span></div>
+</figure>
 ```
 
 ## Table: `mb-table`
@@ -125,9 +139,9 @@ For rows of an entity or a breakdown.
 ```html
 <div class="mb-table">
   <table>
-    <thead><tr><th>Channel</th><th class="num">Net sales</th></tr></thead>
+    <thead><tr><th>Channel</th><th class="mb-table-num">Net sales</th></tr></thead>
     <tbody>
-      <tr><td>Web</td><td class="num" data-label="Net sales">812,400</td></tr>
+      <tr><td>Web</td><td class="mb-table-num" data-label="Net sales">812,400</td></tr>
     </tbody>
   </table>
 </div>
@@ -150,13 +164,14 @@ For one sentence about the data: not final, missing, late.
 
 For an action.
 
-- Do: one primary action per view, in accent.
-- Don't: two primary buttons; a button styled as a link.
-- Variants: `radius.control`, by `--mb-radius-button`; the class `primary`.
+- Do: one primary action per view, in accent; destructive, worse text on the plain button, for an action that removes.
+- Don't: two primary buttons; a button styled as a link; a filled red button.
+- Variants: `radius.control`, by `--mb-radius-button`; the class `primary` or `destructive`.
 
 ```html
 <button class="mb-button primary" type="button">Download CSV</button>
 <button class="mb-button" type="button">Copy link</button>
+<button class="mb-button destructive" type="button">Remove filter</button>
 ```
 
 ## Segmented: `mb-segmented`
@@ -185,6 +200,13 @@ For a section's name.
 ```html
 <h2 class="mb-section-title" data-numbered="false">Web carried the month</h2>
 ```
+
+## Text styles: `mb-type-*`
+
+Text outside a component takes a text style: `mb-type-display` (one hero
+figure), `-title`, `-heading`, `-body`, `-ui`, `-meta` and `-label`. Each
+sets its size, line height, weight and face from the tokens; `-label` also
+the label face, case and tracking. A KPI value is `title`, never display.
 
 ## States
 

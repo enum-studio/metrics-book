@@ -15,14 +15,25 @@ TOPIC_HEAD = """\
 
 Build what people see from these classes before writing CSS of your own. The
 kit block `mb fmt` writes into each report holds them; they draw in the
-project's tokens (`mb help kit`), so a brand change restyles them. A variant
-the project picks in its look is a data attribute named as the setting: take
-its value from `mb kit components --json` (`chosen`). A variant a token
-carries needs nothing in the markup.
+project's tokens (`mb help kit`), so a brand change restyles them.
+
+The variant rule, as Material 3 and Apple's kits split it:
+
+- A class says what this instance is: `mb-button`, `primary`, `destructive`.
+- A `data-` attribute named as the look setting says how the project draws
+  it: `data-layout`, `data-style`, `data-inset`, `data-numbered`. Take its
+  value from `mb kit components --json` (`chosen`); `mb kit check` warns
+  `kit.variant.stale` where a report's differs from the look.
+- Native and ARIA attributes carry state: `disabled`, `aria-pressed`,
+  `aria-current`, `aria-busy`.
+
+A look setting a token carries, such as the card's corner, needs nothing in
+the markup.
 
 ```bash
 mb kit components --json   # every component, its variants and the project's choice
 mb fmt                     # writes the palette, font, look and kit blocks
+mb kit check --json        # a variant attribute the look no longer sets, and more
 mb check                   # a missing or stale kit block is a warning
 ```
 """
@@ -41,7 +52,7 @@ def _variant(variant: Mapping[str, Any]) -> str:
     values = " or ".join(f"`{value}`".lower() for value in variant["values"])
     if "class" in variant:
         return f"the class {values}"
-    on = f" on `{variant['on']}`" if "on" in variant else ""
+    on = f" on `{variant['container']}`" if "container" in variant else ""
     return f"`{variant['attribute']}`{on}: {values} (`{variant['setting']}`)"
 
 
@@ -63,6 +74,8 @@ def topic() -> str:
             lines.append(f"- Variants: {listed}.")
         lines += ["", "```html", each["markup"].rstrip("\n"), "```", ""]
         parts.append("\n".join(lines))
+    styles = str(manifest()["text_styles"]).strip()
+    parts.append("## Text styles: `mb-type-*`\n\n" + styles + "\n")
     parts.append("## States\n\n" + str(manifest()["states"]).strip() + "\n")
     return "\n".join(parts)
 

@@ -37,20 +37,22 @@ def check(json_output: JsonOption = False) -> None:
     `what`, `code`, `field` (the file, the line and the selector), `value` (the
     literal or the role), `rule` and a `suggestion` naming the nearest token.
     The codes: kit.literal.size, .space, .radius, .shadow, .font, .weight,
-    .focus, .motion, kit.role.property and kit.file.encoding (a file that is not
-    UTF-8).
+    .focus, .motion, kit.role.property, kit.file.encoding (a file that is not
+    UTF-8) and kit.variant.stale (a kit component's data- variant attribute in a
+    report that differs from the look, with the look's value as the suggestion).
 
     Example: mb kit check --json
     """
     try:
-        root = load_project().root
+        project = load_project()
     except ProjectError as error:
         raise project_unusable(error) from error
+    root = project.root
     files = files_of(root)
     findings = [
         finding.to_json()
         for path in files
-        for finding in check_file(path, _shown(path, root))
+        for finding in check_file(path, _shown(path, root), project.stack.brand)
     ]
     counts: dict[str, int] = {}
     for finding in findings:
