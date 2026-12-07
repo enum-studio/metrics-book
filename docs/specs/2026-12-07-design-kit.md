@@ -149,6 +149,7 @@ accessibility rules. `docs/design/kit.md` keeps the full list with links.
 | A tooltip can be the inverse of the page | Material's plain tooltip on `inverse-surface` | K8's `components.tooltip.style: inverse`, an option beside today's `raised` |
 | Offer a higher-contrast variant | Apple, colour and dark mode | K3: under `prefers-contrast: more`, `kit.css` draws `ink-muted` as `ink-secondary` and `border` as `input` |
 | Colour marks status or the primary action, and never carries meaning alone | Apple, colour and accessibility | Already in the roles: `better` and `worse` come with an arrow and a sign |
+| Glass is for controls that float over content, never for content; the regular, frosted variant wherever there is text; colour on the primary action's background only | Apple, Materials and Liquid Glass colour | K10: the look setting `material: glass`, on the floating layer only |
 
 ### Layout and interaction
 
@@ -209,6 +210,14 @@ equivalent.
 - **SF Symbols.** We use Lucide at one stroke weight, and take Apple's rule
   for it: an outline icon in lists and beside text, a filled one only for the
   selected state.
+- **Liquid Glass's refraction and its clear variant.** Bending the light at
+  a glass edge needs an SVG displacement filter that only Chromium applies
+  to a backdrop, and costs a frame on every scroll. The clear variant is for
+  controls over photos and video, which a data app does not have. We take
+  the frosted, regular variant (K10).
+- **A glass rail.** Apple puts sidebars on glass because content scrolls
+  under them. Our rail is a column beside the content, so glass there would
+  show nothing behind it.
 
 ## Decisions
 
@@ -518,7 +527,7 @@ page. It shows the mark and name top left, the frameless form with a pill
 button, and beside it the picture on `accent-soft`: the trend and the agent
 card. This closes the drift #120 and #121 left.
 
-### K8. Four new look settings
+### K8. Five new look settings
 
 Each is a look setting like the others: `mb check` holds it to its values.
 Each defaults to what every surface draws today, so `mb upgrade` needs no
@@ -529,13 +538,15 @@ migration and no project changes until it sets one.
 | `radius.button` | 0 to 32 px, or `pill` | buttons only, through a `--mb-radius-button` token. Unset, a button takes the control radius in the app and a pill on the sign-in, consent and device pages, as today. Set, every button follows it, those pages included. `radius.control` keeps its range, because it also shapes menus, dropdowns and table frames, where a pill would draw a stadium |
 | `components.nav_item.style` | `soft` (today) or `filled` | the selected rail item on `nav-highlight`, or on `accent` with `accent-ink` text, a pair the palette rules already hold to 4.5:1 |
 | `components.kpi_tiles.change` | `badge` (today) or `line` | the change as a pill beside the value, or as one line under it, with the arrow and the sign either way. The exact drawing of `line` is settled on a prototype before step 7 |
+| `material` | `solid` (today) or `glass` | the floating layer: the stuck filter bar, the phone top bar, menus, popovers, the command menu and `raised` tooltips, on frosted glass. K10 says where, how and how it is proved |
 | `components.tooltip.style` | `raised` (today) or `inverse` | a tooltip on `surface-raised`, or on `ink` with `surface` text, which passes 4.5:1 wherever `ink` does on `surface`. The look block carries it as `--mb-tooltip-ground` and `--mb-tooltip-ink`, so a report's chart tooltips can follow it |
 
 Three change the shape of the look's settings. `radius` gains a `button`
 key beside `control`, `card`, `chip` and `nav_item`. `VARIANTS` in
 `brand/look.py` holds one key per component today; `kpi_tiles` gains a
 second key, `change`, beside `layout`. `nav_item` and `tooltip` are new
-component keys. `mb brand check` and the schema follow.
+component keys. `material` is a new top-level key. `mb brand check` and the
+schema follow.
 
 ### K9. How the kit ships
 
@@ -572,6 +583,60 @@ routes agents already read:
 
 Each step of the delivery updates the topic and the skill as it lands, so an
 agent never reads about a command its core lacks.
+
+### K10. Glass on the floating layer, as a look setting
+
+Apple's rule, from its Materials page: glass is a layer for controls and
+navigation that float above the content, so content shows through as it
+scrolls; never glass in the content layer, and sparingly. A project turns it
+on with `material: glass`. Unset, every surface stays solid, as today.
+
+**Where.** Only what floats over content that moves under it: the filter bar
+once it sticks, the phone top bar, menus and popovers, the command menu, and
+tooltips of the `raised` style. Never a sheet, a card, a panel, a table, a
+chart or the rail, and never in a report or a custom block: those are
+content. The phone top bar is frosted today (`bg-page/90` with a blur in
+`apps/web/src/shell/nav.tsx`); `solid` makes it solid, and `glass` brings
+it into line with the others.
+
+**How.** The regular variant, built in CSS. The ground is `surface` (in dark
+mode `surface-raised`, so it stays lighter than what it floats over) mixed
+with transparency, under `backdrop-filter: blur(20px) saturate(1.6)`, with a
+1 px hairline in `border` and a lighter top edge. Text and icons on it are
+the usual roles; no colour comes from the glass. The kit carries it as
+`--mb-material-ground`, `--mb-material-blur` and `--mb-material-edge` in the
+look block, so the shell and `kit.css` draw one glass.
+
+**Never glass on glass.** A menu opened from the glass filter bar is drawn
+solid on `surface-raised`. Only the outermost floating thing is glass.
+
+**Colour.** Apple puts colour on the background of the primary action, not
+on the glass and not on several controls. The glass takes no tint; a primary
+button on it stays solid `accent`.
+
+**Legible by construction.** Blur averages what is behind, but a large area
+of one colour is still that colour. So the look block does not take an
+opacity from the project. `mb build` computes it per palette and mode: the
+lowest of 72, 80, 88 and 100 percent at which `ink-muted` keeps 4.5:1 on the
+ground blended over each role that can sit behind it (`page`, `surface`,
+`sunken`, `accent`, `ink` and the series colours). A palette that needs 100
+percent draws solid glass and `mb brand check` says so as a warning,
+`brand.material.opaque`, with the role that forced it. No render is needed
+to prove it, and an agent cannot pick a tint that fails.
+
+**Settings and browsers.** Under `prefers-reduced-transparency: reduce`, and
+where `backdrop-filter` is not supported, glass is solid `surface-raised`.
+Under `prefers-contrast: more` it is solid with an `input` border.
+`prefers-reduced-motion` changes nothing, as glass does not move.
+
+**Speed.** A backdrop filter repaints on scroll. Six kinds of element, at
+most two on screen at once, keep within `docs/standards/performance.md`.
+Step 7 measures a scroll of a long page on the test VM, with the setting
+on and off, and records both in its pull request.
+
+**Proof.** The kit render (K6) draws the specimen with `material: glass` in
+Chromium, where the blur is real, so an agent sees it in its PNGs. `mb brand
+preview` cannot blur in resvg and shows solid.
 
 ## Compatibility
 
@@ -670,8 +735,9 @@ updates `mb help kit`, the skill and `docs/design/kit.md` for what it adds.
    `mb brand preview` drops its sign-in card and report header. Needs step 5.
    Security review.
 7. **Composition checks and the K8 settings.** `kit.compose.*` as warnings,
-   and the four settings. The KPI change and the button radius need step 5's
-   components; the nav item and the tooltip need only step 2.
+   and the five settings. The KPI change, the button radius and the glass of
+   K10 need step 5's components; the nav item and the tooltip need only step
+   2. Glass also needs step 6's render, so an agent sees it in its PNGs.
 8. **The next major version.** Warnings become refusals, except `ink` at
    7:1, with the `mb upgrade` migration and its test.
 
