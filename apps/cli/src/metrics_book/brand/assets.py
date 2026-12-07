@@ -9,6 +9,7 @@ whatever the link names."""
 import contextlib
 import errno
 import os
+import re
 import secrets
 import stat
 from collections.abc import Callable, Mapping
@@ -324,8 +325,9 @@ def effective(
     project has none for a role. A social image is the project's only; without
     one, brand.icons makes it from the logo.
 
-    With a palette, the core's mark is drawn in its light `accent` and its
-    dark `ink`, and the logo's name in its `ink`, as they are in Harbor's. The
+    With a palette, the core's tile is drawn in the light `accent` with the
+    lines in its `accent-ink`, in both modes, and the logo's name in the mode's
+    `ink`, as in Harbor's. The
     coloured copy is made here, each time, and never stored."""
     defaults = read_folder(DEFAULTS_FOLDER)
     shown = dict(files)
@@ -340,20 +342,37 @@ def effective(
 
 
 def _recoloured(name: str, data: bytes, palette: Palette | None) -> bytes:
-    """The core's mark or logo with Harbor's accent and ink swapped for the
-    palette's, in the mode its file is for. An accent too pale for the surface
-    is drawn in the ink, so the core's own mark passes the contrast check."""
+    """The core's tile or logo with Harbor's accent, accent-ink and ink swapped
+    for the palette's. The tile brings its own ground, so it is the same drawing
+    in light and dark: the light palette's accent with the lines in its
+    accent-ink. An accent too pale for the light surface is replaced by the
+    light ink, with the lines in the light surface, so the tile passes the
+    contrast check. Only the name takes the mode's ink."""
     if palette is None:
         return data
     mode = "dark" if Path(name).stem.endswith("-dark") else "light"
     if mode not in palette:
         return data
+    # Imported here: icons draws from this module.
+    from metrics_book.brand.icons import tile_colours
+
     harbor, colours = resolve("harbor")[mode], palette[mode]
-    accent = colours["accent"]
-    if contrast(accent, colours["surface"]) < CONTRAST_MIN:
-        accent = colours["ink"]
-    data = data.replace(harbor["accent"].encode(), accent.encode())
-    return data.replace(harbor["ink"].encode(), colours["ink"].encode())
+    # The tile is the light drawing in both modes (a one-mode palette's own).
+    tiled = palette.get("light", colours)
+    ground = tiled["accent"]
+    if contrast(ground, tiled["surface"]) < CONTRAST_MIN:
+        # The tile's ground is the ink and its lines the surface.
+        ground, lines = tiled["ink"], tiled["surface"]
+    else:
+        ground, lines = tile_colours(tiled)
+    light = resolve("harbor")["light"]
+    swaps = {
+        light["accent"]: ground,
+        light["accent-ink"]: lines,
+        harbor["ink"]: colours["ink"],
+    }
+    pattern = "|".join(re.escape(old) for old in swaps)
+    return re.sub(pattern.encode(), lambda m: swaps[m.group().decode()].encode(), data)
 
 
 def pick(files: Mapping[str, bytes], role: str, *, dark: bool) -> tuple[str, bytes]:

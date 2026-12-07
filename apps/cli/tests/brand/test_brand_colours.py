@@ -15,6 +15,7 @@ from typer.testing import CliRunner
 from metrics_book.brand.__main__ import main as brand_main
 from metrics_book.brand.assets import effective
 from metrics_book.brand.fonts import PINS, stamp
+from metrics_book.brand.icons import tile_colours
 from metrics_book.brand.stamp_fonts import main as stamp_fonts
 from metrics_book.checks.brand import is_brand_input
 from metrics_book.cli import app
@@ -188,21 +189,24 @@ def test_the_accent_soft_tint_follows_the_accent_at_harbors_share(
         assert contrast(shown, HARBOR[mode]["surface"]) < 1.5
 
 
-def test_the_core_mark_is_the_accent_on_light_the_ink_on_dark_and_never_stored(
+def test_the_core_mark_is_the_light_accent_tile_in_both_modes_and_never_stored(
     project: Path,
 ) -> None:
     run("brand", "accent", "#0b6e4f")
     palette = resolve("acme", project)
-    ink = {mode: palette[mode]["ink"].encode() for mode in ("light", "dark")}
 
     shown = effective({}, palette)
     code, _ = document("brand", "preview", "--png", "shots")
 
-    assert b"#0b6e4f" in shown["mark.svg"] and ink["light"] not in shown["mark.svg"]
-    assert b"#0b6e4f" in shown["logo.svg"] and ink["light"] in shown["logo.svg"]
-    for name in ("mark-dark.svg", "logo-dark.svg"):
-        assert ink["dark"] in shown[name]
-        assert palette["dark"]["accent"].encode() not in shown[name]
+    ground, lines = tile_colours(palette["light"])
+    for name in ("mark.svg", "mark-dark.svg", "logo.svg", "logo-dark.svg"):
+        assert f'rx="9" fill="{ground}"'.encode() in shown[name] or (
+            f'rx="9.75" fill="{ground}"'.encode() in shown[name]
+        )
+        assert lines.encode() in shown[name]
+    assert palette["light"]["ink"].encode() in shown["logo.svg"]
+    assert palette["dark"]["ink"].encode() in shown["logo-dark.svg"]
+    assert b"#0b6e4f" in shown["mark.svg"] and b"#0b6e4f" in shown["logo.svg"]
     for name in shown:
         assert b"#256abf" not in shown[name] and b"#15171a" not in shown[name]
     assert code == 0 and not (project / "brand").exists()
