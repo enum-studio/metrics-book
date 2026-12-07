@@ -177,6 +177,8 @@ const PLANTED_PATHS = [
   "/brand/planted.css",
   "/brand/access.css.map",
   "/brand/palette.css.map",
+  "/brand/look.css.map",
+  "/brand/fonts/planted.css",
 ];
 const REFUSED: Record<string, (page: string) => string> = {
   "an inline <style>": (page) =>
@@ -218,8 +220,8 @@ const DECISIONS: Record<string, readonly string[]> = {
     DEV_EMAIL,
   ],
   "/sign-in?error=access_denied": [
-    "Ask your admin to give access in People or with mb access.",
-    "Admins manage sign-in access in People or",
+    "Ask your admin to give you access.",
+    "Ask your admin to add you.",
     "Need help?",
     "intranet.acme.example/data-help",
     "Development sign-in",
@@ -424,7 +426,7 @@ describe("the access pages in Chromium", () => {
     page.evaluate<Styled>(`({
       ground: getComputedStyle(document.body).backgroundColor,
       outline: getComputedStyle(document.body).outlineColor,
-      column: getComputedStyle(document.querySelector("main")).maxWidth,
+      column: getComputedStyle(document.querySelector(".column") ?? document.querySelector("main")).maxWidth,
     })`);
 
   const PAGES = [

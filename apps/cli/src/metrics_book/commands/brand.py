@@ -22,6 +22,7 @@ from metrics_book.brand.look import with_defaults
 from metrics_book.brand.preview import write_preview
 from metrics_book.brand.reset import RESET_PARTS
 from metrics_book.brand.reset import reset as reset_change
+from metrics_book.brand.theme import set_theme
 from metrics_book.commands import DryRunOption, JsonOption, project_unusable
 from metrics_book.output import codes
 from metrics_book.output.refusal import Refusal, refuse
@@ -231,6 +232,47 @@ def accent(
     _apply(
         "accent",
         [set_accent(colour, dark)],
+        dry_run=dry_run,
+        json_output=json_output,
+    )
+
+
+@app.command("theme")
+@refusing("brand theme", BRAND_CODES)
+def theme(
+    primary: Annotated[str, typer.Argument(help="The brand's main colour: #rrggbb.")],
+    neutral: Annotated[
+        str | None,
+        typer.Option(
+            help=(
+                "A second brand colour whose hue tints the greys, such as a navy. "
+                "Its chroma is capped, so grounds stay grey. Default: the primary."
+            )
+        ),
+    ] = None,
+    dark: Annotated[
+        str | None,
+        typer.Option(help="The accent for dark mode; derived when left out."),
+    ] = None,
+    dry_run: DryRunOption = False,
+    json_output: JsonOption = False,
+) -> None:
+    """Make the whole light and dark theme from one or two brand colours.
+
+    Material 3's tonal palettes, placed in OKLCH: every role is a fixed tone
+    (CIELAB L*) of the brand's hue or of a near-grey, so contrast holds in both
+    modes. The primary is the light accent when white text reads on it at 4.5:1,
+    else its tone 40; it is the dark accent when the dark page reads on it at
+    4.5:1, else its tone 80. --dark sets the dark accent outright. Writes
+    palettes/<project>.yml and names it in stack.yml; the result has each
+    accent's tone and every text pair's contrast.
+    Read mb help brand first; then mb brand preview --png to see both modes.
+
+    Example: mb brand theme "#0b6e4f" --neutral "#1b2a3a" --dry-run --json
+    """
+    _apply(
+        "theme",
+        [set_theme(primary, neutral, dark)],
         dry_run=dry_run,
         json_output=json_output,
     )

@@ -15,7 +15,9 @@ A test fails when this table and that folder differ.
 | Topic | Title |
 |---|---|
 | `aql` | Writing AQL for a Metrics Book project |
+| `brand` | Brand colours: one theme for light and dark |
 | `ops` | Operate from recorded evidence |
+| `preview` | Check a change people see, in a browser |
 | `reports` | Building reports and Data Apps |
 | `transactions` | Apply project file changes |
 | `verify` | Verifying a deployment |

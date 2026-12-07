@@ -1,7 +1,7 @@
 import { html } from "hono/html";
-import { brandMark, joinedMarks, type Branding } from "../brand/page.js";
+import { joinedMarks, type Branding } from "../brand/page.js";
 import { isScreenPath } from "../spa/spa.js";
-import { accessPage, CLIENT_ICON } from "./access-parts.js";
+import { CLIENT_ICON, splitAccessPage } from "./access-parts.js";
 
 /** Where a client's authorize request is asked again once its person has signed in. */
 export const AUTHORIZE_RETURN = "/api/auth/oauth2/authorize?";
@@ -56,7 +56,7 @@ export function authorizeReturn(value: unknown): string {
  */
 export function refusalSentence(error: string): string {
   return error === "access_denied"
-    ? "Ask your admin to give access in People or with mb access."
+    ? "Ask your admin to give you access."
     : "Sign-in did not finish. Try again, or ask one of this site's admins.";
 }
 
@@ -72,6 +72,66 @@ export type SignInState = {
   devSignIn?: boolean;
   devEmail?: string;
 };
+
+/**
+ * The provider's own icon beside its name, drawn in the page: the policy loads
+ * no image from another site. Google's and Microsoft's are their sign-in
+ * buttons' marks, in their colours; an organisation's own provider gets a key.
+ */
+function providerIcon(id: string) {
+  if (id === "google")
+    return html`<svg
+      width="18"
+      height="18"
+      viewBox="0 0 48 48"
+      aria-hidden="true"
+    >
+      <path
+        fill="#FFC107"
+        d="M43.6 20.1H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 8 3l5.7-5.7C34 6.1 29.3 4 24 4 13 4 4 13 4 24s9 20 20 20 20-9 20-20c0-1.3-.1-2.6-.4-3.9z"
+      />
+      <path
+        fill="#FF3D00"
+        d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 8 3l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"
+      />
+      <path
+        fill="#4CAF50"
+        d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"
+      />
+      <path
+        fill="#1976D2"
+        d="M43.6 20.1H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.6-.4-3.9z"
+      />
+    </svg>`;
+  if (id === "microsoft")
+    return html`<svg
+      width="18"
+      height="18"
+      viewBox="0 0 21 21"
+      aria-hidden="true"
+    >
+      <path fill="#F25022" d="M1 1h9v9H1z" />
+      <path fill="#7FBA00" d="M11 1h9v9h-9z" />
+      <path fill="#00A4EF" d="M1 11h9v9H1z" />
+      <path fill="#FFB900" d="M11 11h9v9h-9z" />
+    </svg>`;
+  return html`<svg
+    width="18"
+    height="18"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="1.75"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    aria-hidden="true"
+  >
+    <path
+      d="M2.6 18.2a2 2 0 0 0-.6 1.4V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.2a2 2 0 0 0 1.4-.6l.8-.8a6.5 6.5 0 1 0-4-4z"
+    />
+    <circle cx="16.5" cy="7.5" r=".5" fill="currentColor" />
+  </svg>`;
+}
 
 /**
  * GET /sign-in: the mark, then one button for each provider Better Auth has,
@@ -96,11 +156,11 @@ export function signInPage(
     returnTo === ""
       ? ""
       : html`<input type="hidden" name="return_to" value="${returnTo}" />`;
-  return accessPage(
+  return splitAccessPage(
     brand,
     `Sign in to ${brand.name}`,
     html`<header>
-        ${forClient ? joinedMarks(brand, CLIENT_ICON) : brandMark(brand)}
+        ${forClient ? joinedMarks(brand, CLIENT_ICON) : ""}
         <h1>Sign in to ${brand.name}</h1>
         ${
           forClient
@@ -122,10 +182,10 @@ export function signInPage(
           ? ""
           : html`<p role="alert" class="problem center">${refusal}</p>`
       }
-      <section class="panel">
+      <section class="sign-in">
         ${
           providers.length === 0
-            ? html`<p class="quiet">
+            ? html`<p class="quiet center">
                 No way to sign in is set up yet. An admin finishes the setup
                 first.
               </p>`
@@ -143,43 +203,49 @@ export function signInPage(
                 ${providers.map(
                   ({ id, name }) =>
                     html`<button name="provider" value="${id}">
-                      Continue with ${name}
+                      ${providerIcon(id)}<span>Continue with ${name}</span>
                     </button>`,
                 )}
               </form>`
         }
-        <p class="meta">
-          Admins manage sign-in access in People or <code>mb access</code>. Ask
-          your admin to add you.
-        </p>
+        <p class="meta center">Ask your admin to add you.</p>
       </section>
       ${
         devSignIn
-          ? html`<form method="post" action="/sign-in" class="panel dev">
-              ${returning}
-              <label for="dev-email">Development sign-in</label>
-              <p class="meta">
-                Open because this api runs in development. It signs in a person
-                whose role is assigned to their email, with no password.
-              </p>
-              <input
-                id="dev-email"
-                name="dev_email"
-                type="email"
-                required
-                autocomplete="off"
-                value="${devEmail}"
-              />
-              <button class="primary">Sign in as this person</button>
-            </form>`
+          ? html`${
+                providers.length === 0
+                  ? ""
+                  : html`<p class="divider meta" aria-hidden="true">
+                      <span>or</span>
+                    </p>`
+              }
+              <form method="post" action="/sign-in" class="panel dev">
+                ${returning}
+                <label for="dev-email">Development sign-in</label>
+                <p class="meta">
+                  Open because this api runs in development. It signs in a
+                  person whose role is assigned to their email, with no
+                  password.
+                </p>
+                <input
+                  id="dev-email"
+                  name="dev_email"
+                  type="email"
+                  required
+                  autocomplete="off"
+                  value="${devEmail}"
+                />
+                <button class="primary">Sign in as this person</button>
+              </form>`
           : ""
       }`,
+    { cornerMark: !forClient },
   );
 }
 
 /**
  * No other site may frame the page to trick a click. Its policy, which loads
- * only the brand's images and two stylesheets, comes with the brand
+ * only the brand's images, three stylesheets and fonts, comes with the brand
  * (brand/page.ts).
  */
 export const SIGN_IN_PAGE_HEADERS = {

@@ -91,6 +91,37 @@ Then `mb fmt` writes the palette into every report under `semantic/apps/`, and
 the role, the mode and the number it missed, for example "light: worse is
 4.21:1 on surface, below 4.5:1".
 
+## A theme from brand colours
+
+A brand usually has one colour, sometimes a second dark one. `mb brand theme`
+makes every role a palette needs from them, in both modes, so an agent never
+picks a page, text or dark-mode colour by hand. The method is Material Design
+3's tonal palettes (material-color-utilities, scheme generation), placed in
+OKLCH:
+
+- Every role is a fixed tone, CIELAB L* from 0 to 100, of one of two
+  palettes. The accent palette keeps the brand colour's hue and chroma. The
+  neutral palette keeps a hue, the brand's or the `--neutral` colour's, and
+  at most 0.02 OKLCH chroma, so the grounds and text greys only lean towards
+  the brand. A saturated navy dark page cannot come out of it.
+- Contrast follows tone, so one table gives every brand the same contrast.
+  Light mode: page 98, cards 100, ink 10, secondary 32, muted 42, accent 40
+  with white text. Dark mode: page 6, cards 10, ink 95, secondary 76, muted
+  66, accent 80 with the page's colour as its text.
+- The brand colour is the accent as it is where its text already reads on it
+  at 4.5:1: white in light mode (and a tone of at least 10), the page in dark
+  mode (and a tone of at most 88). Otherwise it moves to tone 40 or 80. A
+  colour is moved to a tone by its OKLCH lightness at its own hue, and brought
+  into sRGB by lowering chroma only, so the hue never shifts.
+- The theme also sets the nav highlight, the current, previous and plan
+  series and the sequential ramp. The breakdown and change colours stay the
+  base palette's, already checked for colour-blind separation.
+
+The result is written as `palettes/<project>.yml` extending the base palette,
+then held to the rules below like any palette, and a failure is refused with
+the nearest colour that passes. `mb help brand` is the same in the words an
+agent reads.
+
 ## The roles
 
 Every palette sets every role, in both modes. A value is `#rrggbb`, or

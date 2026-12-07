@@ -73,14 +73,14 @@ describe("the sign-in page with a brand", () => {
     expect(page).toContain('property="og:site_name" content="Acme Metrics"');
   });
 
-  it("sends the page's policy after the api's, which lets in images from this site's /brand/ and the two stylesheets by their exact names", async () => {
+  it("sends the page's policy after the api's, which lets in images from this site's /brand/, the three stylesheets by their exact names and the brand's fonts", async () => {
     const response = await app.request("/sign-in");
     expect(response.headers.get("content-security-policy")).toBe(
-      `${CONTENT_SECURITY_POLICY}, default-src 'none'; style-src https://metrics.acme.example/brand/access.css https://metrics.acme.example/brand/palette.css; img-src https://metrics.acme.example/brand/; frame-ancestors 'none'`,
+      `${CONTENT_SECURITY_POLICY}, default-src 'none'; style-src https://metrics.acme.example/brand/access.css https://metrics.acme.example/brand/palette.css https://metrics.acme.example/brand/look.css; font-src https://metrics.acme.example/brand/fonts/; img-src https://metrics.acme.example/brand/; frame-ancestors 'none'`,
     );
     // The origin as PUBLIC_BASE_URL gives it, port included, and no 'self'.
     expect(pageContentSecurityPolicy(new URL("http://localhost:3000"))).toBe(
-      "default-src 'none'; style-src http://localhost:3000/brand/access.css http://localhost:3000/brand/palette.css; img-src http://localhost:3000/brand/; frame-ancestors 'none'",
+      "default-src 'none'; style-src http://localhost:3000/brand/access.css http://localhost:3000/brand/palette.css http://localhost:3000/brand/look.css; font-src http://localhost:3000/brand/fonts/; img-src http://localhost:3000/brand/; frame-ancestors 'none'",
     );
     expect(response.headers.get("x-frame-options")).toBe("DENY");
   });
@@ -159,7 +159,7 @@ describe("what the sign-in page shows", () => {
   });
   const shown = async (path: string, on = app) =>
     (await (await on.request(path)).text()).replaceAll(/\s+/g, " ");
-  const REFUSAL = /Ask your admin to give access in People or with mb access\./;
+  const REFUSAL = /Ask your admin to give you access\./;
 
   it("loads the core's stylesheet after the palette, by exact name, and no inline style or script", async () => {
     const page = await shown("/sign-in");
@@ -169,6 +169,21 @@ describe("what the sign-in page shows", () => {
       ),
     ).toEqual(["/brand/palette.css", "/brand/access.css"]);
     expect(page).not.toMatch(/<style|<script|\sstyle=|\son[a-z]+=/i);
+  });
+
+  it("links a project's look.css last, after the core's stylesheet, and none when it has no look", async () => {
+    const look = { body: new Uint8Array(), type: "text/css" };
+    const withLook = {
+      ...brand,
+      files: new Map([...brand.files, ["look.css", look]]),
+    };
+    const page = String(await signInPage([], pageBrand(withLook, BASE)));
+    expect(
+      [...page.matchAll(/rel="stylesheet" href="([^"]+)"/g)].map(
+        ([, at]) => at,
+      ),
+    ).toEqual(["/brand/palette.css", "/brand/access.css", "/brand/look.css"]);
+    expect(await shown("/sign-in")).not.toContain("look.css");
   });
 
   it("links no palette the project lacks, and still its own stylesheet", async () => {

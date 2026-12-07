@@ -17,7 +17,11 @@ def test_init_locks_the_bytes_of_every_generated_agent_config(tmp_path: Path) ->
 
     root = init_project(tmp_path / "acme", "acme").root
     targets = locked_targets()
-    assert targets == tuple(sorted({".gitignore", ".claude/settings.json", *TEMPLATES}))
+    assert targets == tuple(
+        sorted(
+            {".gitignore", ".claude/settings.json", ".claude/launch.json", *TEMPLATES}
+        )
+    )
     lock = read_lock(root)
     assert lock is not None
     assert lock.core == __version__

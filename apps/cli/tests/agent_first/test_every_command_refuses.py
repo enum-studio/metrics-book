@@ -80,6 +80,7 @@ REFUSALS = [
     ("brand logo logo.svg", 2, NOT_A_PROJECT),
     ("brand mark mark.svg", 2, NOT_A_PROJECT),
     ("brand accent #0b6e4f", 2, NOT_A_PROJECT),
+    ("brand theme #0b6e4f", 2, NOT_A_PROJECT),
     ("brand palette harbor", 2, NOT_A_PROJECT),
     ("brand font ibm-plex-sans", 2, NOT_A_PROJECT),
     ("brand locale da-DK", 2, NOT_A_PROJECT),

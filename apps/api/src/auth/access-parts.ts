@@ -1,5 +1,10 @@
 import { html } from "hono/html";
-import { brandHead, brandNotes, type Branding } from "../brand/page.js";
+import {
+  brandHead,
+  brandMark,
+  brandNotes,
+  type Branding,
+} from "../brand/page.js";
 
 /** What each scope lets the client do, in the words the person reads. */
 const SCOPE_MEANING: Record<string, string> = {
@@ -71,6 +76,63 @@ export function accessPage(brand: Branding, title: string, main: unknown) {
           ${main}
           <footer>${brandNotes(brand)}</footer>
         </main>
+      </body>
+    </html>`;
+}
+
+/**
+ * The sign-in page's two halves: the brand's mark and name in the top left
+ * (the name alone when the page joins the mark to a client's icon instead),
+ * the form in a column with no frame, the notes at the foot, and from 1024
+ * pixels a picture beside it: a line rising over last year's, to today and on
+ * into a dotted plan. It is drawn from the palette's roles with no text and no
+ * figure, so it follows the brand in both modes, carries no pair to measure
+ * and holds nothing a person could take for their own data. Below 1024 pixels
+ * it is not drawn.
+ */
+export function splitAccessPage(
+  brand: Branding,
+  title: string,
+  main: unknown,
+  { cornerMark = true }: { cornerMark?: boolean } = {},
+) {
+  return html`<!doctype html>
+    <html lang="en">
+      <head>
+        ${brandHead(brand, title)}
+      </head>
+      <body class="dark">
+        <div class="split">
+          <main>
+            <p class="corner">
+              ${cornerMark ? brandMark(brand) : ""}
+              <span>${brand.name}</span>
+            </p>
+            <div class="column">${main}</div>
+            <footer>${brandNotes(brand)}</footer>
+          </main>
+          <div class="visual" aria-hidden="true">
+            <div class="trend">
+              <svg viewBox="0 0 700 360" preserveAspectRatio="none">
+                <path class="grid" d="M0 90H700M0 180H700M0 270H700" />
+                <path
+                  class="previous"
+                  d="M0 300C60 290 110 270 170 276S280 250 340 246S450 236 520 220S630 214 700 200"
+                />
+                <path
+                  class="area"
+                  d="M0 320C70 300 120 286 180 260S290 250 350 214S460 190 520 150S580 110 620 86L620 360L0 360Z"
+                />
+                <path
+                  class="current"
+                  d="M0 320C70 300 120 286 180 260S290 250 350 214S460 190 520 150S580 110 620 86"
+                />
+                <path class="plan" d="M620 86C650 70 675 60 700 52" />
+              </svg>
+              <span class="today"></span>
+            </div>
+          </div>
+        </div>
       </body>
     </html>`;
 }

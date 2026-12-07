@@ -2,16 +2,21 @@ import { html } from "hono/html";
 import type { Brand } from "./load.js";
 import { ACCESS_STYLESHEET, BRAND_PREFIX } from "./paths.js";
 
+/** The project's look (radii, fonts: mb build's look.css), read after access.css so it wins. */
+export const LOOK_STYLESHEET = "look.css";
+
 /**
  * The api's own pages load nothing but the brand's files, which is how they
- * show the mark and the favicons: images from this site's /brand/ and nowhere
- * else, and the two stylesheets by their exact names. No inline style passes.
- * Sent after the api's policy (security-headers.ts), so it can only tighten
- * it. baseUrl is PUBLIC_BASE_URL.
+ * show the mark, the favicons and the project's look: images from this site's
+ * /brand/ and nowhere else, the three stylesheets by their exact names, and
+ * the fonts mb build checked from /brand/fonts/, as the report frame loads
+ * them (spa/report-frame.ts). No inline style passes. Sent after the api's
+ * policy (security-headers.ts), so it can only tighten it. baseUrl is
+ * PUBLIC_BASE_URL.
  */
 export function pageContentSecurityPolicy(baseUrl: URL): string {
   const folder = `${baseUrl.origin}${BRAND_PREFIX}`;
-  return `default-src 'none'; style-src ${folder}${ACCESS_STYLESHEET} ${folder}palette.css; img-src ${folder}; frame-ancestors 'none'`;
+  return `default-src 'none'; style-src ${folder}${ACCESS_STYLESHEET} ${folder}palette.css ${folder}${LOOK_STYLESHEET}; font-src ${folder}fonts/; img-src ${folder}; frame-ancestors 'none'`;
 }
 
 const ICONS = [
@@ -38,7 +43,10 @@ export type Branding = {
   mark: string | null;
   markDark: string | null;
   icons: readonly (typeof ICONS)[number][];
-  /** The palette first: access.css hands its dark roles back in light mode. */
+  /**
+   * The palette first: access.css hands its dark roles back in light mode.
+   * The look last: its radii and fonts replace access.css's defaults.
+   */
   stylesheets: readonly string[];
   /** Absolute, under PUBLIC_BASE_URL: a crawler reads it from another site. */
   socialImage: string | null;
@@ -58,6 +66,7 @@ export const pageBrand = (brand: Brand, baseUrl: URL): Branding => ({
   stylesheets: [
     ...(brand.files.has("palette.css") ? ["palette.css"] : []),
     ACCESS_STYLESHEET,
+    ...(brand.files.has(LOOK_STYLESHEET) ? [LOOK_STYLESHEET] : []),
   ],
   socialImage: brand.files.has("social.png")
     ? new URL(`${BRAND_PREFIX}social.png`, baseUrl).href

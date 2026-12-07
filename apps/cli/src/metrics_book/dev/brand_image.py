@@ -55,9 +55,11 @@ def stage_brand(root: Path) -> Path:
     fonts = font_files(brand.settings, brand.files)
     files = {
         **fonts,
-        "look.css": look_stylesheet(brand.settings, brand.files).encode(),
         **{name: data for name, data in shown.items() if not name.startswith("fonts/")},
         **render_icons(shown, brand.colours),
+        # Written last, from checked settings, so no project file of these names
+        # can stand in for them: the access pages load both (threat model, B1).
+        "look.css": look_stylesheet(brand.settings, brand.files).encode(),
         "palette.css": stylesheet(brand.colours).encode(),
     }
     paths = {

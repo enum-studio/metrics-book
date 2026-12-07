@@ -1,0 +1,120 @@
+"""mb brand theme: a light and dark theme from one or two brand colours, by Material
+3's tone table in OKLCH, checked by the palette rules in both modes."""
+
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+import yaml
+from brand_support import make_project, run
+
+from metrics_book.brand.theme import derive, tone_of
+from metrics_book.palettes.colour import oklch
+from metrics_book.palettes.resolve import resolve
+from metrics_book.palettes.rules import check
+
+
+@pytest.fixture
+def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    root = make_project(tmp_path / "acme")
+    monkeypatch.chdir(root)
+    return root
+
+
+def document(*arguments: str) -> tuple[int, dict[str, Any]]:
+    code, output = run(*arguments, "--json")
+    return code, json.loads(output)
+
+
+# The screenshot's case: a pale brand colour that cannot carry white text, a
+# navy, a saturated orange, a red, a yellow, and a grey.
+BRANDS = ("#7bbfba", "#0b2545", "#ff6a00", "#e11d48", "#facc15", "#777777")
+
+
+@pytest.mark.parametrize("primary", BRANDS)
+def test_every_brand_colour_gives_a_theme_that_passes_every_rule(
+    primary: str,
+) -> None:
+    roles, _ = derive(primary, None, None)
+    base = resolve("bottle")
+
+    assert check({mode: {**base[mode], **roles[mode]} for mode in roles}) == []
+
+
+def test_a_theme_is_written_whole_and_named_in_stack_yml(project: Path) -> None:
+    code, result = document("brand", "theme", "#7bbfba")
+
+    palette = yaml.safe_load((project / "palettes/acme.yml").read_text())
+    resolved = resolve("acme", project)
+    theme = result["theme"]
+    assert code == 0
+    assert result["changed"] == ["stack.yml", "palettes/acme.yml"]
+    assert "palette: acme\n" in (project / "stack.yml").read_text()
+    assert palette["extends"] == "bottle"
+    assert len(palette["light"]["seq"]) == len(palette["dark"]["seq"]) == 7
+    assert check(resolved) == []
+    assert theme["method"] == "material-3-tonal"
+    # Too pale for white text in light mode: its tone 40 there, itself in dark.
+    assert theme["accent"]["light"]["as_given"] is False
+    assert theme["accent"]["light"]["tone"] == pytest.approx(40, abs=1)
+    assert theme["accent"]["dark"] == {
+        "colour": "#7bbfba",
+        "tone": pytest.approx(72.9, abs=0.1),
+        "as_given": True,
+    }
+    assert theme["contrast"]["dark"]["accent-ink on accent"] >= 4.5
+    assert theme["contrast"]["light"]["ink-muted on page"] >= 4.5
+
+
+def test_a_dark_brand_colour_is_the_light_accent_as_it_is(project: Path) -> None:
+    code, result = document("brand", "theme", "#0b2545")
+
+    assert code == 0
+    assert result["theme"]["accent"]["light"]["colour"] == "#0b2545"
+    assert resolve("acme", project)["light"]["accent-ink"] == "#ffffff"
+
+
+def test_a_navy_neutral_tints_the_greys_but_never_paints_the_dark_page(
+    project: Path,
+) -> None:
+    code, result = document("brand", "theme", "#7bbfba", "--neutral", "#0b2545")
+
+    page = resolve("acme", project)["dark"]["page"]
+    _, chroma, _ = oklch(page)
+    assert code == 0
+    assert result["theme"]["neutral"]["capped"] is True
+    assert chroma <= 0.02
+    assert tone_of(page) == pytest.approx(6, abs=0.5)
+
+
+def test_dry_run_shows_the_diff_and_writes_nothing(project: Path) -> None:
+    before = (project / "stack.yml").read_text()
+    code, result = document("brand", "theme", "#0b6e4f", "--dry-run")
+
+    assert code == 0
+    assert "palettes/acme.yml" in result["diff"]
+    assert not (project / "palettes/acme.yml").exists()
+    assert (project / "stack.yml").read_text() == before
+
+
+def test_a_given_dark_accent_that_fails_is_refused_with_one_that_passes(
+    project: Path,
+) -> None:
+    code, result = document("brand", "theme", "#0b6e4f", "--dark", "#1b3a2f")
+
+    refusal = result["refusals"][0]
+    assert code == 1
+    assert refusal["field"] == "--dark"
+    assert refusal["value"] == "#1b3a2f"
+    assert not (project / "palettes/acme.yml").exists()
+    again, _ = document("brand", "theme", "#0b6e4f", "--dark", refusal["suggestion"])
+    assert again == 0
+
+
+def test_a_colour_that_is_not_hex_is_refused_with_the_format(project: Path) -> None:
+    code, result = document("brand", "theme", "teal")
+
+    assert code == 1
+    assert result["refusals"][0]["code"] == "accent_format"
+    assert result["refusals"][0]["field"] == "primary"
