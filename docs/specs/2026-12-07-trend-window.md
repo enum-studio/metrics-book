@@ -59,6 +59,11 @@ comparison (`compare` is not `none`):
 - **Day or week grain without a window**: unchanged, the page's comparison
   range.
 
+A day-grain window compared with last year moves both ends back twelve
+months, so across 29 February the comparison can be a day longer or shorter
+and its points pair with the window's by position, as the page's own
+`prior_year` already does.
+
 The comparison line and its table column are named for what they show:
 "Last year" when the comparison is a year earlier, else "Previous period".
 
@@ -73,7 +78,11 @@ exports cannot disagree:
 - the page read planner (`apps/api/src/services/page-asks.ts`), and so
   `mb pages plan`;
 - the Markdown export (`apps/api/src/services/page-markdown.ts`), and so
-  MCP `get_page`, PDF and PowerPoint;
+  MCP `get_page`;
+- the PDF and PowerPoint export scope (`apps/api/src/services/page-exports.ts`):
+  those formats are rendered by a browser drawing the trend block, so the
+  export pins each trend's range and comparison for the datasets of that
+  trend's metrics only, and one notes scope per metric and trend range;
 - the trend block (`apps/web/src/pages/blocks/trend.tsx`): its series, its
   annotations and its series scope;
 - a drawn trend's script data (`apps/web/src/pages/blocks/custom/data.ts`).
@@ -85,7 +94,9 @@ month trend, as the planner's existing parity tests do for other blocks.
 
 A trend without `window` reads exactly as before, except that a month trend's
 comparison line now shows last year (D3). This changes what existing month
-trends compare against. It moves no metric number.
+trends compare against. It moves no metric number. The Markdown export's
+second table under a trend was headed `(Comparison)`; it is now headed
+`(Previous period)` or `(Last year)`, as the line is named.
 
 ## Acceptance
 

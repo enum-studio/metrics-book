@@ -27,12 +27,29 @@ const metricRefs = (value: unknown): { dataset: string; metric: string }[] => {
   return Object.values(value).flatMap(metricRefs);
 };
 
-/** Pin temporal scope from authorized metadata, including SDK-only custom blocks. */
+/** The ranges a trend reads (trendRanges) and the metrics it reads them for. */
+export type TrendPeriods = {
+  metrics: readonly { dataset: string }[];
+  ranges: readonly Range[];
+};
+
+const uniqueRanges = (ranges: readonly Range[]) => [
+  ...new Map(
+    ranges.map((range) => [`${range.start}/${range.end}`, range]),
+  ).values(),
+];
+
+/**
+ * Pin temporal scope from authorized metadata, including SDK-only custom blocks.
+ * Every dataset gets the page's `ranges`; a trend's own ranges widen only the
+ * datasets of the metrics it draws.
+ */
 export async function pageExportPeriods(
   principal: Principal,
   catalog: DateCatalog,
   sections: PageAnswer["sections"],
   ranges: readonly Range[],
+  trends: readonly TrendPeriods[],
 ) {
   const dates = new Map<string, Set<string>>();
   const details = new Map<string, Promise<string | null>>();
@@ -77,15 +94,23 @@ export async function pageExportPeriods(
     if ((dates.get(dataset)?.size ?? 0) > 1)
       throw refuse("The custom dataset has conflicting date dimensions.");
   }
-  return [...dates].flatMap(([dataset, dimensions]) =>
-    [...dimensions].map((date) => ({
+  return [...dates].flatMap(([dataset, dimensions]) => {
+    const pinned = uniqueRanges([
+      ...ranges,
+      ...trends.flatMap((trend) =>
+        trend.metrics.some((ref) => ref.dataset === dataset)
+          ? trend.ranges
+          : [],
+      ),
+    ]);
+    return [...dimensions].map((date) => ({
       dataset,
-      condition: ranges
+      condition: pinned
         .map(
           (range) =>
             `(${date} >= @${range.start} and ${date} <= @${range.end})`,
         )
         .join(" or "),
-    })),
-  );
+    }));
+  });
 }

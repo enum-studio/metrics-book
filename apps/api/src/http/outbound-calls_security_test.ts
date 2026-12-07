@@ -74,6 +74,7 @@ const FILE_IMPORTS = new Set(
     ["drizzle-orm/node-postgres/migrator", "db/migrate.ts", "migrate"],
     ["echarts", "services/metric-values.ts", "*"],
     ["@metrics-book/charts/page-filters", "services/page-exports.ts", "pageFilters"],
+    ["@metrics-book/charts/page-filters", "services/page-exports.ts", "trendRanges"],
     ["@metrics-book/charts/page-filters", "services/page-markdown.ts", "pageFilters"],
     ["@metrics-book/charts/page-filters", "services/page-markdown.ts", "rangeFilter"],
     ["@metrics-book/charts/page-filters", "services/page-markdown.ts", "trendRanges"],
