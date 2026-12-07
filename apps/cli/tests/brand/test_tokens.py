@@ -3,6 +3,7 @@ into look.css and each report's look block (design kit spec, K1 and K2)."""
 
 import json
 import re
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -18,6 +19,8 @@ from metrics_book.brand.fonts import stamp as font_stamp
 from metrics_book.brand.look_css import stylesheet
 from metrics_book.brand.stamp_fonts import main as stamp_fonts
 from metrics_book.palettes import ROLES
+from metrics_book.palettes.render import look_shaped
+from metrics_book.palettes.reports import stamp
 from metrics_book.palettes.resolve import resolve
 from metrics_book.project import DEFAULT_PALETTE
 
@@ -169,7 +172,10 @@ def test_the_report_block_is_marked_and_follows_the_modes_offered() -> None:
     # The app's system fallback is not a report's: the host sets .dark there.
     assert "prefers-color-scheme" not in "\n".join(both)
     assert ".dark" not in dark_only
-    assert kit.SHEET_SHADOW["dark"] in dark_only
+    # A dark-only project's :root holds the dark sheet shadow, wrapped as prettier
+    # would wrap it.
+    assert "rgba(237, 240, 242, 0.08)" in dark_only
+    assert "rgba(23, 27, 30, 0.07)" not in dark_only
     assert "--mb-motion-short: 0ms;" in dark_only
 
 
@@ -179,10 +185,11 @@ def test_look_css_carries_the_kits_names_beside_the_apps() -> None:
     assert "  --radius-card: 20px;" in css
     # The app's names hold only the radii the project sets...
     assert "  --radius-control:" not in css
-    # ...the kit's hold all of them, and the system's dark setting.
+    # ...the kit's hold all of them.
     assert "  --mb-radius-control: 10px;" in css
     assert "  --mb-radius-card: 20px;" in css
-    assert ":root:not([data-theme])" in css
+    # One :root rule and font faces only: the sign-in page loads it.
+    assert css.count("{") == css.count(":root {") == 1
 
 
 def test_brand_show_returns_every_token_with_its_value_in_each_mode(
@@ -265,3 +272,62 @@ def test_own_font_files_warn_that_reports_draw_the_pin(
     assert warning["code"] == "brand.font_report_fallback"
     assert warning["value"] == "text, display, numbers, labels"
     assert warning["severity"] == "warning"
+
+
+PRETTY_REPORT = """\
+<!doctype html>
+<html lang="en">
+  <head>
+    <style>
+      body {
+        color: var(--mb-ink);
+      }
+    </style>
+  </head>
+  <body></body>
+</html>
+"""
+
+
+def test_mb_fmt_writes_the_look_block_as_prettier_would(
+    tmp_path: Path, repo_root: Path
+) -> None:
+    """mb fmt runs prettier before it writes the blocks; if the two laid a long
+    value out differently, each run would undo the other."""
+    family = {"family": "A Corporate Family Name Long Enough To Wrap", "files": "x"}
+    looks = [
+        {},
+        {"shadow": {"card": "raised"}, "density": "compact"},
+        {"font": "ibm-plex-sans", "fonts": {"text": family, "display": "text"}},
+    ]
+    written = []
+    for number, settings in enumerate(looks):
+        for modes in (("light",), ("dark",), ("light", "dark")):
+            look = kit.block("harbor", settings, modes)
+            lines = look.splitlines()
+            assert look_shaped(lines, 0, len(lines) - 1), look
+            report = tmp_path / f"{number}-{'-'.join(modes)}.html"
+            report.write_text(
+                stamp(PRETTY_REPORT, "harbor", resolve("harbor"), look) or ""
+            )
+            written.append(str(report))
+    # The value that needs wrapping is wrapped.
+    assert "--mb-shadow-sheet:\n" in look
+
+    checked = subprocess.run(
+        [str(repo_root / "node_modules/.bin/prettier"), "--check", *written],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert checked.returncode == 0, checked.stdout + checked.stderr
+
+
+def test_a_long_declaration_fills_its_parts_to_80_columns() -> None:
+    lines = kit.declaration("    ", "x", ", ".join(["rgba(1, 2, 3, 0.4)"] * 6))
+
+    assert lines[0] == "    --mb-x:"
+    assert all(len(line) <= 80 for line in lines)
+    assert lines[-1].endswith(";")
+    assert kit.declaration("  ", "y", "1px") == ["  --mb-y: 1px;"]

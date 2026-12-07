@@ -1525,7 +1525,7 @@ mb brand reset accent --dry-run --json
 
 ### `mb brand show`
 
-The brand as resolved, with where each value comes from. With --json, `tokens` holds every --mb- token a report, a custom block or a page may use, with its value in each mode this project offers (mb help kit).
+The brand as resolved, with where each value comes from. With --json, `tokens` holds every --mb- token a report may use, with its value in each mode this project offers (mb help kit). A face from the project's own font files is named here as the app draws it; a report draws it in the `font` pin.
 
 **Usage**
 

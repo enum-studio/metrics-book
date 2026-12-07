@@ -8,11 +8,11 @@ from cli_support import FakeRunner, Repository
 from palette_support import STACK
 from typer.testing import CliRunner
 
+from metrics_book.brand import tokens as kit
 from metrics_book.checks.registry import Invocation
 from metrics_book.checks.runner import Outcome, run_checks
 from metrics_book.cli import app
 from metrics_book.commands import fmt as fmt_command
-from metrics_book.brand import tokens as kit
 from metrics_book.palettes import ROLES
 from metrics_book.palettes.__main__ import main
 from metrics_book.palettes.render import block, strip_block, stylesheet
@@ -393,7 +393,8 @@ def test_a_missing_stale_or_doubled_look_block_is_only_a_warning() -> None:
     assert stale.splitlines()[line - 1].strip().startswith("/* look harbor")
     [(line, what, warning)] = look_issues(twice)
     assert (what, warning) == ("has two look blocks; run mb fmt", True)
-    assert stamp(twice, "harbor", resolve("harbor"), LOOK) is None
+    # mb fmt, which the warning suggests, makes the two one again.
+    assert stamp(twice, "harbor", resolve("harbor"), LOOK) == stamped
 
 
 def test_the_look_blocks_shadow_colours_are_not_stray_colours() -> None:

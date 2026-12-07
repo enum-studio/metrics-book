@@ -9,7 +9,14 @@ from metrics_book.output import codes
 from metrics_book.output.refusal import Refusal
 from metrics_book.palettes import ROLES, Finding, Palette
 from metrics_book.palettes.colour import over, separation
-from metrics_book.palettes.render import LOOK_END, LOOK_START, block, spans, written
+from metrics_book.palettes.render import (
+    LOOK_END,
+    LOOK_START,
+    block,
+    look_shaped,
+    spans,
+    written,
+)
 from metrics_book.palettes.resolve import PALETTES_FOLDER
 from metrics_book.project import STACK_FILE
 from metrics_book.semantic_roots import APPS_FOLDER, REPORT_SUFFIX, semantic_root_of
@@ -100,6 +107,9 @@ def problems(
         block_problem(found[0][0] + 1, what, codes.PALETTE_REPORT_STALE)
     if look is not None:
         result += _look_problems(lines, look)
+    # The scan skips the palette blocks and each look block made only of the kit's
+    # lines, current or stale: text of any other shape between look markers is the
+    # report's own CSS, and is scanned.
     inside = written(lines)
     in_style = False
     for number, line in enumerate(lines):
@@ -173,8 +183,10 @@ def stamp(
     text: str, name: str, palette: Palette, look: str | None = None
 ) -> str | None:
     """text with its palette block written or replaced, and the look block after it
-    when one is given, or None when it cannot be: a report with two of a block, or
-    with no <style> to put one in."""
+    when one is given, or None when it cannot be: a report with two palette blocks,
+    or with no <style> to put one in. Every look block of the kit's lines, however
+    many, becomes the one current block; markers around other text stay, for the
+    colour scan to read."""
     lines = text.splitlines()
     found = spans(lines)
     new = block(name, palette).splitlines()
@@ -188,12 +200,9 @@ def stamp(
             return None
         lines[style + 1 : style + 1] = new
     if look is not None:
-        looks = spans(lines, LOOK_START, LOOK_END)
-        if len(looks) > 1:
-            return None
-        if looks:
-            lines[looks[0][0] : looks[0][1] + 1] = look.splitlines()
-        else:
-            after = spans(lines)[0][1] + 1
-            lines[after:after] = look.splitlines()
+        for first, last in reversed(spans(lines, LOOK_START, LOOK_END)):
+            if look_shaped(lines, first, last):
+                del lines[first : last + 1]
+        after = spans(lines)[0][1] + 1
+        lines[after:after] = look.splitlines()
     return "\n".join(lines) + ("\n" if text.endswith("\n") else "")

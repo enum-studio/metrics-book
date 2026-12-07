@@ -315,7 +315,7 @@ the values and the named variants.
   each pinned face from its CDN pin, as today. A project's own font files
   sit under the api's `/brand/fonts/`, which the report frame's policy
   already allows. How a report, written before deployment, names that
-  absolute address is proved in Chromium in step 2. Until it is, a face from
+  absolute address is proved in Chromium in step 6, with the render. Until it is, a face from
   the project's own files falls back to the text pin in reports and custom
   blocks, and `mb check` says so as a warning.
 - **`kit.css`** holds the components of K3, written only in `--mb-` tokens.
@@ -732,7 +732,8 @@ updates `mb help kit`, the skill and `docs/design/kit.md` for what it adds.
    script,
    `/kit-preview`, `mb kit preview` with its render checks (the zoom pass,
    the minimum size and chart labels included) and the specimen.
-   `mb brand preview` drops its sign-in card and report header. Needs step 5.
+   `mb brand preview` drops its sign-in card and report header. The proof that
+   a report can load the project's own font files. Needs step 5.
    Security review.
 7. **Composition checks and the K8 settings.** `kit.compose.*` as warnings,
    and the five settings. The KPI change, the button radius and the glass of

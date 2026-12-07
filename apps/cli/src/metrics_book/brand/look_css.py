@@ -31,12 +31,16 @@ def stylesheet(settings: Settings, files: Mapping[str, bytes]) -> str:
     radius = settings.get("radius")
     own_radii = set(radius) if isinstance(radius, dict) else set()
     fonts = look["fonts"]
-    resolved = kit.tokens(settings)[modes_of(settings)[0]]
+    by_mode = kit.tokens(settings)
+    resolved = by_mode[modes_of(settings)[0]]
+    # The app's own names keep the light values they always had; its CSS switches
+    # them for dark itself.
+    light = by_mode["light"]
     # The app's own names, which its CSS reads: the radii only where the project sets
     # them, so the SPA keeps its own corners for the rest.
     tokens = {
         **{
-            key: resolved[key]
+            key: light[key]
             for key in (
                 "font-text",
                 "font-display",
@@ -59,9 +63,17 @@ def stylesheet(settings: Settings, files: Mapping[str, bytes]) -> str:
             for key in kit.DENSITY["compact"]
         },
     }
-    lines = [":root {", *(f"  --{key}: {value};" for key, value in tokens.items()), "}"]
-    # The kit's names beside them (K1), the same set a report's look block holds.
-    lines += kit.rules(settings, modes_of(settings), "")
+    # The kit's names beside them (K1), the same set a report's look block holds, in
+    # the first mode the project offers. Only :root: the sign-in, consent and device
+    # pages load this file before a session exists, so it sets tokens and changes no
+    # selector's rule (docs/security/threat_model.md). The dark shadows and reduced
+    # motion come with the kit's static stylesheet, not from here.
+    lines = [
+        ":root {",
+        *(f"  --{key}: {value};" for key, value in tokens.items()),
+        *(f"  --mb-{key}: {value};" for key, value in resolved.items()),
+        "}",
+    ]
     for role in ("text", "display"):
         entry = fonts[role]
         if not isinstance(entry, dict):

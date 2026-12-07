@@ -1,9 +1,11 @@
-# Design kit: the tokens every report and block is written in
+# Design kit: the tokens every report is written in
 
 Write every size, space, corner, shadow, face and colour as a `--mb-` token,
 never as a literal. The project's values sit in two blocks `mb fmt` writes
 into each report: the palette block (colours) and the look block (the rest).
 Change the brand to change a value, never a block (`mb help brand`).
+Custom blocks (`blocks/*.js`) do not get these tokens yet: there, keep to the
+`--anfra-` theme the frame sets.
 
 ```bash
 mb brand show --json   # tokens: every --mb- token and its value, per mode

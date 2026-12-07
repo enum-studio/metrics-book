@@ -1,6 +1,8 @@
 """A resolved palette as CSS custom properties, one per role, prefixed --mb-: the block
 mb fmt writes into each report, and the palette.css the web app reads."""
 
+import re
+
 from metrics_book.palettes import ROLES, Palette
 
 START = "/* palette "
@@ -8,6 +10,17 @@ END = "/* palette end */"
 # The look block mb fmt writes after the palette block (brand.tokens).
 LOOK_START = "/* look "
 LOOK_END = "/* look end */"
+# Every line inside a look block as brand.tokens writes it: a declaration of a kit
+# token, one of the kit's selectors or at-rules, or a closing brace. A span between
+# look markers holding any other line is the report's own text, not the block.
+# A long value runs on below its name, as prettier lays it out, so a line may also
+# be a name alone or a run of the value with no colon or brace.
+LOOK_LINE = re.compile(
+    r"\s*(?:--mb-[a-z0-9-]+:(?: (?!.*(?:url|image|expression)\()[^;{}<>@\\]+;)?"
+    r"|(?!.*(?:url|image|expression)\()[^:;{}<>@\\]+[,;]"
+    r"|:root \{|\.dark \{|\}"
+    r"|@media \(prefers-reduced-motion: reduce\) \{)\s*"
+)
 SELECTORS = {"light": ":root", "dark": ".dark"}
 BLOCK_INDENT = "      "
 
@@ -42,10 +55,17 @@ def spans(
     return found
 
 
+def look_shaped(lines: list[str], first: int, last: int) -> bool:
+    """Whether the look span from first to last holds only lines mb fmt writes."""
+    return all(LOOK_LINE.fullmatch(lines[n]) for n in range(first + 1, last))
+
+
 def written(lines: list[str]) -> set[int]:
-    """The indexes of every line mb fmt writes into a report: its palette and look
-    blocks."""
-    blocks = spans(lines) + spans(lines, LOOK_START, LOOK_END)
+    """The indexes of every line mb fmt writes into a report: its palette blocks, and
+    each look block made only of the kit's lines, so markers wrapped around the
+    report's own CSS hide nothing from the template lock."""
+    looks = [s for s in spans(lines, LOOK_START, LOOK_END) if look_shaped(lines, *s)]
+    blocks = spans(lines) + looks
     return {n for first, last in blocks for n in range(first, last + 1)}
 
 

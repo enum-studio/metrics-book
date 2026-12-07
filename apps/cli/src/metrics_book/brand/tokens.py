@@ -2,9 +2,10 @@
 palette's colours, resolved from the look (docs/specs/2026-12-07-design-kit.md, K1).
 
 One renderer writes them: `look.css` for the app, and the look block `mb fmt` writes
-into each report beside the palette block (K2). The values that never change by
-project come from `@enum-studio/tokens` (packages/tokens/tokens.css); a test holds
-the two to the same numbers, so a value changes in one place.
+into each report beside the palette block (K2). The type sizes, the space steps, the
+measure, the pill, the circle and the sheet's corner and shadow come from
+`@enum-studio/tokens` (packages/tokens/tokens.css), and a test holds them to the
+same numbers. The line heights, states, focus and motion are the kit's own, here.
 """
 
 from collections.abc import Mapping
@@ -12,7 +13,7 @@ from collections.abc import Mapping
 from metrics_book.brand import DEFAULTS, BrandError, Settings
 from metrics_book.brand.fonts import PINS
 from metrics_book.brand.look import FAMILY_NAME, PILL, family_name, with_defaults
-from metrics_book.brand.rules import verdict
+from metrics_book.brand.rules import choice, verdict
 from metrics_book.output import codes
 from metrics_book.palettes.render import LOOK_END, LOOK_START
 
@@ -167,12 +168,46 @@ def _px(value: object) -> str:
     )
 
 
+CASES = {"none": "none", "upper": "uppercase"}
+
+
+def _chosen(code: str, field: str, value: object, table: Mapping[str, object]) -> str:
+    """value when it names a row of table; else the look's rules' refusal, so a
+    command that draws the look before checking it refuses instead of failing."""
+    found = choice(code, field, value, tuple(table))
+    if not found.passed:
+        raise BrandError([found.refusal()])
+    return str(value)
+
+
 def tokens(settings: Settings, *, report: bool = False) -> dict[str, dict[str, str]]:
     """Every look token by mode, `--mb-` left off: `light` and `dark` hold the same
     names, and differ only in the shadows."""
     look = with_defaults(settings)
     labels = look["fonts"]["labels"]
     radius = look["radius"]
+    case = _chosen(codes.BRAND_LABELS, "brand.fonts.labels.case", labels["case"], CASES)
+    density = _chosen(codes.BRAND_DENSITY, "brand.density", look["density"], DENSITY)
+    card = _chosen(
+        codes.BRAND_SHADOW,
+        "brand.shadow.card",
+        look["shadow"]["card"],
+        SHADOWS["light"],
+    )
+    tracking = labels["tracking"]
+    if not isinstance(tracking, int | float) or isinstance(tracking, bool):
+        raise BrandError(
+            [
+                verdict(
+                    codes.BRAND_LABELS,
+                    "brand.fonts.labels.tracking",
+                    str(tracking),
+                    "a number of em",
+                    False,
+                    "0",
+                ).refusal()
+            ]
+        )
     shared = {
         **{f"type-{size}": value for size, value in TYPE.items()},
         **{f"leading-{size}": value for size, value in LEADING.items()},
@@ -180,13 +215,10 @@ def tokens(settings: Settings, *, report: bool = False) -> dict[str, dict[str, s
             f"font-{role}": family(face)
             for role, face in faces(settings, report=report).items()
         },
-        "label-case": {"none": "none", "upper": "uppercase"}[labels["case"]],
-        "label-tracking": f"{labels['tracking']:g}em",
+        "label-case": CASES[case],
+        "label-tracking": f"{tracking:g}em",
         **{f"space-{step}": value for step, value in SPACE.items()},
-        **{
-            f"density-{key}": value
-            for key, value in DENSITY[str(look["density"])].items()
-        },
+        **{f"density-{key}": value for key, value in DENSITY[density].items()},
         "radius-control": _px(radius["control"]),
         # A button takes the control's corners until the look sets its own (K8).
         "radius-button": _px(radius["control"]),
@@ -202,7 +234,6 @@ def tokens(settings: Settings, *, report: bool = False) -> dict[str, dict[str, s
         **{f"motion-{key}": value for key, value in MOTION.items()},
         "ease": EASE,
     }
-    card = str(look["shadow"]["card"])
     return {
         mode: {
             **shared,
@@ -211,6 +242,38 @@ def tokens(settings: Settings, *, report: bool = False) -> dict[str, dict[str, s
         }
         for mode in MODES
     }
+
+
+WIDTH = 80
+
+
+def _parts(value: str) -> list[str]:
+    """value split at its top-level commas, each part with its comma kept."""
+    parts, depth, start = [], 0, 0
+    for index, char in enumerate(value):
+        depth += {"(": 1, ")": -1}.get(char, 0)
+        if char == "," and depth == 0:
+            parts.append(value[start : index + 1].strip())
+            start = index + 1
+    return [*parts, value[start:].strip()]
+
+
+def declaration(indent: str, name: str, value: str) -> list[str]:
+    """One custom property as prettier lays it out, so mb fmt and prettier agree on
+    a report: on one line when it fits in 80 columns, else the value on the lines
+    below, two spaces in, its comma-separated parts filled as many to a line as fit."""
+    line = f"{indent}--mb-{name}: {value};"
+    if len(line) <= WIDTH:
+        return [line]
+    inner = indent + "  "
+    lines, current = [f"{indent}--mb-{name}:"], ""
+    for part in _parts(value):
+        candidate = f"{current} {part}" if current else part
+        if current and len(inner + candidate) > WIDTH:
+            lines.append(inner + current)
+            candidate = part
+        current = candidate
+    return [*lines, f"{inner}{current};"]
 
 
 def rules(
@@ -224,22 +287,24 @@ def rules(
     by_mode = tokens(settings, report=report)
     first = by_mode[modes[0]]
     lines = [f"{indent}:root {{"]
-    lines += (f"{indent}  --mb-{name}: {value};" for name, value in first.items())
+    for name, value in first.items():
+        lines += declaration(f"{indent}  ", name, value)
     lines.append(f"{indent}}}")
     if modes == MODES:
         lines.append(f"{indent}.dark {{")
-        lines += (
-            f"{indent}  --mb-{name}: {by_mode['dark'][name]};"
-            for name in ("shadow-card", "shadow-sheet")
-        )
+        for name in ("shadow-card", "shadow-sheet"):
+            lines += declaration(f"{indent}  ", name, by_mode["dark"][name])
         lines.append(f"{indent}}}")
         if not report:
             lines += [
                 f"{indent}@media (prefers-color-scheme: dark) {{",
                 f"{indent}  :root:not([data-theme]) {{",
                 *(
-                    f"{indent}    --mb-{name}: {by_mode['dark'][name]};"
+                    line
                     for name in ("shadow-card", "shadow-sheet")
+                    for line in declaration(
+                        f"{indent}    ", name, by_mode["dark"][name]
+                    )
                 ),
                 f"{indent}  }}",
                 f"{indent}}}",

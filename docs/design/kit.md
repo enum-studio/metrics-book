@@ -13,8 +13,10 @@ What an agent reads: `mb help kit` and the skill `design-with-the-kit`.
   (`brand/__init__.py`). The palette's 42 colour roles stay in the palette
   (`docs/design/palettes.md`).
 - **`look.css`**, the SPA's stylesheet of the look, carries the `--mb-` names
-  beside its own unprefixed ones, and follows the system's dark setting
-  before a theme is chosen, as `palette.css` does.
+  beside its own unprefixed ones, in one `:root` rule. The sign-in, consent
+  and device pages load it before a session exists, so it sets tokens and
+  changes no selector's rule. The SPA's dark shadows and reduced motion come
+  with the kit's static stylesheet in step 5.
 - **The look block.** `mb fmt` writes it into each report after the palette
   block, between `/* look <palette>: ... */` and `/* look end */`. A missing,
   doubled or stale block is a warning (`kit.look.missing`,
@@ -50,8 +52,15 @@ files falls back to `brand.font` there, and `mb check` warns
 **The look block is written only from a look that passes its rules.** The
 block sits inside the report's `<style>`, from settings anyone with a commit
 can set. `mb fmt` runs the look's own rules first, and the renderer refuses
-any radius that is not a whole number or `pill`, so no project text reaches
-the CSS. `apps/cli/tests/brand/look_block_security_test.py` proves it.
+any radius that is not a whole number or `pill`, and any density, shadow or
+label case it does not know, so no project text reaches the CSS.
+
+**Only the kit's lines count as a look block.** The colour scan and the
+template lock skip text between look markers only when every line is one the
+kit writes: a `--mb-` declaration, one of its selectors, or a brace. Markers
+wrapped around a report's own CSS hide nothing, and a stale block, after a
+brand change or a core upgrade, stays a warning.
+`apps/cli/tests/brand/look_block_security_test.py` proves all three.
 
 ## The core's own screens
 
