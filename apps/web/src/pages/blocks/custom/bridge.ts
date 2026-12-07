@@ -125,6 +125,7 @@ export function blockPlugin(
       context.provide({ ...${settings}, action: (name, body) => context.call("block.action", {name, body}) });
       const apply = theme => {
         context.window.document.documentElement.style.colorScheme = theme.scheme;
+        context.window.document.documentElement.classList.toggle("dark", theme.scheme === "dark");
         Object.entries(theme.tokens).forEach(([key, value]) => context.window.document.documentElement.style.setProperty('--anfra-' + key, value));
       };
       apply(context.sdk.theme);

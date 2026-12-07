@@ -1,0 +1,460 @@
+{
+  "tokens": {
+    "--mb-accent": [
+      "#007a70",
+      "#141414",
+      "#14a89c",
+      "#1f4a3a",
+      "#256abf",
+      "#3987e5",
+      "#5445bc",
+      "#8fc1a6",
+      "#b4a9ff",
+      "#f0f0ef"
+    ],
+    "--mb-accent-ink": [
+      "#0d1110",
+      "#0e1013",
+      "#111322",
+      "#111416",
+      "#141414",
+      "#ffffff"
+    ],
+    "--mb-accent-soft": [
+      "#10302c",
+      "#16263b",
+      "#21332b",
+      "#2a2a2a",
+      "#30284e",
+      "#e5efe9",
+      "#e5f3f1",
+      "#e9e6fb",
+      "#eaf2fc",
+      "#ececea"
+    ],
+    "--mb-badge": [
+      "#007a70",
+      "#141414",
+      "#14a89c",
+      "#1f4a3a",
+      "#256abf",
+      "#3987e5",
+      "#5445bc",
+      "#8fc1a6",
+      "#b4a9ff",
+      "#f0f0ef"
+    ],
+    "--mb-badge-ink": [
+      "#0d1110",
+      "#0e1013",
+      "#111322",
+      "#111416",
+      "#141414",
+      "#ffffff"
+    ],
+    "--mb-better": ["#0e7743", "#1f4a3a", "#4cc38a", "#8fc1a6"],
+    "--mb-better-soft": ["#11291d", "#21332b", "#e5efe9", "#e7f4ec"],
+    "--mb-border": [
+      "#15171a1a",
+      "#2d353b",
+      "#323750",
+      "#dce0ed",
+      "#e4e7e9",
+      "#ffffff17"
+    ],
+    "--mb-cat-1": [
+      "#008a7e",
+      "#14a89c",
+      "#1d865a",
+      "#2a78d6",
+      "#339c6d",
+      "#3987e5"
+    ],
+    "--mb-cat-2": ["#b57e26", "#d2983f", "#d95926", "#eb6834"],
+    "--mb-cat-3": [
+      "#199e70",
+      "#1baf7a",
+      "#2a78d6",
+      "#3987e5",
+      "#3d73b6",
+      "#4c88d3"
+    ],
+    "--mb-cat-4": ["#c98500", "#cc7044", "#eda100"],
+    "--mb-cat-5": ["#7955a0", "#926abe", "#d55181", "#e87ba4"],
+    "--mb-cat-6": ["#008300", "#83963a"],
+    "--mb-cat-7": ["#6250d6", "#9085e9", "#c66b89", "#ca6e8c"],
+    "--mb-cat-8": ["#4f509c", "#6769bf", "#e34948", "#e66767"],
+    "--mb-chart-axis": [
+      "#38403e",
+      "#3a3f47",
+      "#3d3d3d",
+      "#3d484f",
+      "#4b5473",
+      "#c4cadc",
+      "#c6cecc",
+      "#c9cdd3",
+      "#cacac7",
+      "#cdd3d7"
+    ],
+    "--mb-chart-grid": [
+      "#252c2b",
+      "#272b32",
+      "#2a2a2a",
+      "#2d353b",
+      "#323750",
+      "#dce0ed",
+      "#e4e7e9",
+      "#e5e9e8",
+      "#e6e8ec",
+      "#e8e8e6"
+    ],
+    "--mb-chart-text": [
+      "#596179",
+      "#59636b",
+      "#5a6461",
+      "#5f6670",
+      "#616161",
+      "#97a3a0",
+      "#99a4ac",
+      "#9aa1ab",
+      "#a1aac6",
+      "#a3a3a0"
+    ],
+    "--mb-current": [
+      "#008a7e",
+      "#14a89c",
+      "#2a78d6",
+      "#2b2b2b",
+      "#2f6e55",
+      "#3987e5",
+      "#5445bc",
+      "#8fc1a6",
+      "#b4a9ff",
+      "#e8e8e6"
+    ],
+    "--mb-density-gap": ["16px", "28px"],
+    "--mb-density-pad": ["12px", "16px"],
+    "--mb-density-row": ["32px", "auto"],
+    "--mb-ease": ["cubic-bezier(0.2, 0.8, 0.2, 1)"],
+    "--mb-focus-offset": ["2px"],
+    "--mb-focus-width": ["2px"],
+    "--mb-font": [
+      "\"Atkinson Hyperlegible\", system-ui, sans-serif",
+      "\"IBM Plex Sans Variable\", system-ui, sans-serif",
+      "\"Inter Variable\", system-ui, sans-serif",
+      "\"Public Sans Variable\", system-ui, sans-serif",
+      "\"Source Sans 3 Variable\", system-ui, sans-serif"
+    ],
+    "--mb-font-display": [
+      "\"Atkinson Hyperlegible\", system-ui, sans-serif",
+      "\"IBM Plex Sans Variable\", system-ui, sans-serif",
+      "\"Inter Variable\", system-ui, sans-serif",
+      "\"Public Sans Variable\", system-ui, sans-serif",
+      "\"Source Sans 3 Variable\", system-ui, sans-serif"
+    ],
+    "--mb-font-labels": [
+      "\"Atkinson Hyperlegible\", system-ui, sans-serif",
+      "\"IBM Plex Sans Variable\", system-ui, sans-serif",
+      "\"Inter Variable\", system-ui, sans-serif",
+      "\"Public Sans Variable\", system-ui, sans-serif",
+      "\"Source Sans 3 Variable\", system-ui, sans-serif"
+    ],
+    "--mb-font-numbers": [
+      "\"Atkinson Hyperlegible\", system-ui, sans-serif",
+      "\"IBM Plex Sans Variable\", system-ui, sans-serif",
+      "\"Inter Variable\", system-ui, sans-serif",
+      "\"Public Sans Variable\", system-ui, sans-serif",
+      "\"Source Sans 3 Variable\", system-ui, sans-serif"
+    ],
+    "--mb-font-text": [
+      "\"Atkinson Hyperlegible\", system-ui, sans-serif",
+      "\"IBM Plex Sans Variable\", system-ui, sans-serif",
+      "\"Inter Variable\", system-ui, sans-serif",
+      "\"Public Sans Variable\", system-ui, sans-serif",
+      "\"Source Sans 3 Variable\", system-ui, sans-serif"
+    ],
+    "--mb-ink": [
+      "#121615",
+      "#141414",
+      "#15171a",
+      "#171b1e",
+      "#1a2035",
+      "#edf0f2",
+      "#edf1f0",
+      "#eef0f3",
+      "#eef0fc",
+      "#f0f0ef"
+    ],
+    "--mb-ink-muted": [
+      "#596179",
+      "#59636b",
+      "#5a6461",
+      "#5f6670",
+      "#616161",
+      "#97a3a0",
+      "#99a4ac",
+      "#9aa1ab",
+      "#a1aac6",
+      "#a3a3a0"
+    ],
+    "--mb-ink-secondary": [
+      "#3c4644",
+      "#3f444c",
+      "#404040",
+      "#424960",
+      "#444d54",
+      "#b0bac1",
+      "#c5cae0",
+      "#c5cfcc",
+      "#c8cdd4",
+      "#cfcfcd"
+    ],
+    "--mb-input": [
+      "#15171a33",
+      "#737e86",
+      "#797f96",
+      "#7983a4",
+      "#7d858a",
+      "#ffffff29"
+    ],
+    "--mb-label-case": ["none", "uppercase"],
+    "--mb-label-tracking": ["0em"],
+    "--mb-leading-body": ["22px"],
+    "--mb-leading-display": ["1.1"],
+    "--mb-leading-heading": ["28px"],
+    "--mb-leading-label": ["16px"],
+    "--mb-leading-meta": ["16px"],
+    "--mb-leading-title": ["36px"],
+    "--mb-leading-ui": ["18px"],
+    "--mb-motion-medium": ["280ms"],
+    "--mb-motion-short": ["200ms"],
+    "--mb-nav-highlight": [
+      "#10302c",
+      "#16263b",
+      "#21332b",
+      "#2a2a2a",
+      "#30284e",
+      "#e5efe9",
+      "#e5f3f1",
+      "#e9e6fb",
+      "#eaf2fc",
+      "#ececea"
+    ],
+    "--mb-page": [
+      "#0d1110",
+      "#0e1013",
+      "#0f0f0f",
+      "#111416",
+      "#f3f5f4",
+      "#f4f4f3",
+      "#f4f5f7",
+      "#f8f9fa"
+    ],
+    "--mb-plan": [
+      "#2a78d6",
+      "#3987e5",
+      "#3c4644",
+      "#3f444c",
+      "#424960",
+      "#444d54",
+      "#b0bac1",
+      "#c5cae0",
+      "#c5cfcc",
+      "#c8cdd4"
+    ],
+    "--mb-previous": [
+      "#68736f",
+      "#6b717b",
+      "#6e6e6b",
+      "#737e86",
+      "#797f96",
+      "#7983a4",
+      "#879290",
+      "#8a919b",
+      "#8f8f8c",
+      "#94958f"
+    ],
+    "--mb-radius-button": ["0px", "10px", "9999px"],
+    "--mb-radius-card": ["0px", "10px", "9999px"],
+    "--mb-radius-chip": ["9999px"],
+    "--mb-radius-control": ["0px", "10px", "9999px"],
+    "--mb-radius-nav-item": ["10px"],
+    "--mb-radius-pill": ["9999px"],
+    "--mb-radius-round": ["50%"],
+    "--mb-radius-sheet": ["18px"],
+    "--mb-read-max": ["860px"],
+    "--mb-seq-1": [
+      "#10302c",
+      "#133f2b",
+      "#16263b",
+      "#2a2a2a",
+      "#30284e",
+      "#cae7e2",
+      "#cde2fb",
+      "#cfeddc",
+      "#dfdfdf",
+      "#e9e6fb"
+    ],
+    "--mb-seq-2": [
+      "#006157",
+      "#184f95",
+      "#1b5a3e",
+      "#463778",
+      "#505050",
+      "#96cfc6",
+      "#9ec5f4",
+      "#a3d9bb",
+      "#c1c1c1",
+      "#cbc3f5"
+    ],
+    "--mb-seq-3": [
+      "#007f73",
+      "#256abf",
+      "#277a55",
+      "#5bb6ab",
+      "#6150a9",
+      "#6b6b6b",
+      "#6da7ec",
+      "#6fbe95",
+      "#a3a3a3",
+      "#b0a3eb"
+    ],
+    "--mb-seq-4": [
+      "#009e90",
+      "#3987e5",
+      "#3f9a6f",
+      "#806dd1",
+      "#878787",
+      "#8979dc"
+    ],
+    "--mb-seq-5": [
+      "#007f73",
+      "#256abf",
+      "#277a55",
+      "#5bb6ab",
+      "#6959cc",
+      "#6b6b6b",
+      "#6da7ec",
+      "#6fbe95",
+      "#a08ced",
+      "#a3a3a3"
+    ],
+    "--mb-seq-6": [
+      "#006157",
+      "#184f95",
+      "#1b5a3e",
+      "#505050",
+      "#5445bc",
+      "#96cfc6",
+      "#9ec5f4",
+      "#a3d9bb",
+      "#b4a9ff",
+      "#c1c1c1"
+    ],
+    "--mb-seq-7": [
+      "#00443d",
+      "#0d366b",
+      "#133f2b",
+      "#373737",
+      "#3b2f8e",
+      "#cae7e2",
+      "#cde2fb",
+      "#cfeddc",
+      "#d6ccff",
+      "#dfdfdf"
+    ],
+    "--mb-shadow-card": [
+      "0 1px 1px rgba(23, 27, 30, 0.04), 0 8px 24px rgba(23, 27, 30, 0.06)",
+      "0 1px 2px rgba(0, 0, 0, 0.4)",
+      "0 1px 2px rgba(0, 0, 0, 0.4), 0 10px 30px rgba(0, 0, 0, 0.3)",
+      "0 1px 2px rgba(23, 27, 30, 0.06)",
+      "none"
+    ],
+    "--mb-shadow-sheet": [
+      "0 0 0 1px rgba(23, 27, 30, 0.07), 0 1px 2px rgba(23, 27, 30, 0.05), 0 6px 20px rgba(23, 27, 30, 0.04)",
+      "0 0 0 1px rgba(237, 240, 242, 0.08), 0 1px 2px rgba(0, 0, 0, 0.4), 0 10px 30px rgba(0, 0, 0, 0.3)"
+    ],
+    "--mb-space-1": ["4px"],
+    "--mb-space-2": ["8px"],
+    "--mb-space-3": ["12px"],
+    "--mb-space-4": ["16px"],
+    "--mb-space-5": ["20px"],
+    "--mb-space-6": ["24px"],
+    "--mb-space-7": ["28px"],
+    "--mb-space-8": ["32px"],
+    "--mb-state-disabled": ["38%"],
+    "--mb-state-disabled-ground": ["12%"],
+    "--mb-state-dragged": ["16%"],
+    "--mb-state-hover": ["8%"],
+    "--mb-state-pressed": ["12%"],
+    "--mb-sunken": [
+      "#21272b",
+      "#212827",
+      "#22262d",
+      "#23273c",
+      "#252525",
+      "#ecf0ef",
+      "#edf0f8",
+      "#eef0f3",
+      "#efefee",
+      "#f1f3f4"
+    ],
+    "--mb-surface": [
+      "#161b1a",
+      "#171a1f",
+      "#191919",
+      "#191c2e",
+      "#191e22",
+      "#ffffff"
+    ],
+    "--mb-surface-raised": [
+      "#1c2221",
+      "#1d2127",
+      "#202020",
+      "#21253a",
+      "#21272b",
+      "#fdfdff",
+      "#ffffff"
+    ],
+    "--mb-type-body": ["15px"],
+    "--mb-type-display": ["clamp(2.2rem, 1.5rem + 2.6vw, 3.25rem)"],
+    "--mb-type-heading": ["20px"],
+    "--mb-type-label": ["11px"],
+    "--mb-type-meta": ["12px"],
+    "--mb-type-title": ["28px"],
+    "--mb-type-ui": ["13px"],
+    "--mb-warning": ["#444d54", "#9a5b00", "#b0bac1", "#f0b44c"],
+    "--mb-warning-soft": ["#21272b", "#33270f", "#f1f3f4", "#fdf3e1"],
+    "--mb-worse": [
+      "#9a2f22",
+      "#b63236",
+      "#c4382f",
+      "#d98a80",
+      "#f07a6e",
+      "#f3958e"
+    ],
+    "--mb-worse-soft": ["#3a1a17", "#d98a801f", "#f4e4e1", "#fbeceb"]
+  },
+  "fonts": [
+    {
+      "href": "https://cdn.jsdelivr.net/npm/@fontsource-variable/ibm-plex-sans@5.3.0/index.css",
+      "integrity": "sha384-p+nB7oJHBnqNkZKvfMBDSTY3erZR1x7nsRQQAlmDX1yTR4zjcXDyFniQ4fne3bBi"
+    },
+    {
+      "href": "https://cdn.jsdelivr.net/npm/@fontsource-variable/inter@5.2.5/index.css",
+      "integrity": "sha384-ZTIcl2CmY0wyM9ANOhomBco7rEUIlWztf6lGcLKCocKUrIgGCsfisuZyE+hadW8K"
+    },
+    {
+      "href": "https://cdn.jsdelivr.net/npm/@fontsource-variable/public-sans@5.3.0/index.css",
+      "integrity": "sha384-RGSylBhee/Zho/Qi1WnklAKa6aPa29jB09S5dI3dgCXSgIFnqyZjypynzQJJwErW"
+    },
+    {
+      "href": "https://cdn.jsdelivr.net/npm/@fontsource-variable/source-sans-3@5.3.1/index.css",
+      "integrity": "sha384-Y985HdWhYRMh47MSMCK0+aY7KdzM4k/oioAZyUkmLZN+8uG+B5GueNjw10hBh2xL"
+    },
+    {
+      "href": "https://cdn.jsdelivr.net/npm/@fontsource/atkinson-hyperlegible@5.3.0/index.css",
+      "integrity": "sha384-A+n77MhaWgh9YA2DMgsXAYDBUBWJd2iJAA3Jj1QNPvQIxjBxezYlSipvXNAn3KhV"
+    }
+  ]
+}

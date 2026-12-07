@@ -19,6 +19,7 @@ from metrics_book.brand.icons import render_icons
 from metrics_book.brand.look import with_defaults
 from metrics_book.brand.look_css import font_files
 from metrics_book.brand.look_css import stylesheet as look_stylesheet
+from metrics_book.brand.tokens import frame
 from metrics_book.palettes import rules
 from metrics_book.palettes.render import stylesheet
 
@@ -74,6 +75,8 @@ def stage_brand(root: Path) -> Path:
         **{key: look[key] for key in ("modes", "density", "components")},
         "default_mode": default_mode,
         "font_files": [name.removeprefix("fonts/") for name in fonts],
+        # The values and pinned faces the SPA writes into a custom block's frame.
+        "kit": frame(brand.settings, brand.colours),
         "paths": paths,
     }
     files["brand.json"] = (json.dumps(document, indent=2) + "\n").encode()

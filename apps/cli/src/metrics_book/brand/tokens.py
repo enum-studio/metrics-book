@@ -11,7 +11,7 @@ same numbers. The line heights, states, focus and motion are the kit's own, here
 from collections.abc import Mapping
 
 from metrics_book.brand import DEFAULTS, BrandError, Settings
-from metrics_book.brand.fonts import PINS
+from metrics_book.brand.fonts import PINS, link, text_family
 from metrics_book.brand.look import FAMILY_NAME, PILL, family_name, with_defaults
 from metrics_book.brand.rules import choice, verdict
 from metrics_book.output import codes
@@ -333,4 +333,26 @@ def everything(
             **{f"--mb-{name}": value for name, value in looks[mode].items()},
         }
         for mode in palette
+    }
+
+
+def frame(
+    settings: Settings, palette: Mapping[str, Mapping[str, str]]
+) -> dict[str, object]:
+    """What a custom block's frame gets, as brand.json's `kit`: the values and pinned
+    faces of a report's palette, look and font blocks, `--mb-font` included, in each
+    mode the project offers, and each font stylesheet with its integrity hash. A face
+    from the project's own files is the `font` pin, as in reports."""
+    looks = tokens(settings, report=True)
+    font = text_family(str(settings.get("font", DEFAULTS["font"])))
+    return {
+        "tokens": {
+            mode: {
+                **{f"--mb-{role}": value for role, value in palette[mode].items()},
+                **{f"--mb-{name}": value for name, value in looks[mode].items()},
+                "--mb-font": font,
+            }
+            for mode in palette
+        },
+        "fonts": [link(name) for name in pinned_faces(settings)],
     }

@@ -4,8 +4,9 @@ Write every size, space, corner, shadow, face and colour as a `--mb-` token,
 never as a literal. The project's values sit in two blocks `mb fmt` writes
 into each report: the palette block (colours) and the look block (the rest).
 Change the brand to change a value, never a block (`mb help brand`).
-Custom blocks (`blocks/*.js`) do not get these tokens yet: there, keep to the
-`--anfra-` theme the frame sets.
+Custom blocks (`blocks/*.js`) get the same tokens: the host writes them into
+the block's frame, with `.dark` on its root in dark mode. A face from the
+project's own font files is drawn in the `font` pin there too.
 
 ```bash
 mb brand show --json   # tokens: every --mb- token and its value, per mode

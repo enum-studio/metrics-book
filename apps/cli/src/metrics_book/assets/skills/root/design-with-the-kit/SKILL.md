@@ -8,8 +8,8 @@ description: Use before building or restyling a report, or anything else people 
 Read `mb help kit` first: the tokens, what each colour may colour and the
 layouts. Read [appearance](https://metricsbook.io/docs/guides/appearance/)
 for the brand, and [report interactions](https://metricsbook.io/docs/concepts/report-interactions/)
-for a report's filters and drill-downs. Custom blocks (`blocks/*.js`) do not
-get the `--mb-` tokens yet; there, keep to the frame's `--anfra-` theme.
+for a report's filters and drill-downs. Custom blocks (`blocks/*.js`) get the
+same `--mb-` tokens as reports, with `.dark` on the frame's root in dark mode.
 
 1. Pick the layout before any markup. A report opens with the question as its
    title, then its filters, then the answer as one figure or table, then what

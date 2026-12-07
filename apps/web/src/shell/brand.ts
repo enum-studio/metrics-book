@@ -19,6 +19,12 @@ export type Brand = NumberBrand & {
   /** The weekday a week starts on (brand.json `week_starts`). */
   weekStarts: string;
   paths: Readonly<Record<string, string>>;
+  /**
+   * The values and pinned faces a custom block's frame gets (brand.json `kit`),
+   * unread: the custom block holds it to look.ts's rule, so a refused kit fails
+   * that block alone.
+   */
+  kit: unknown;
 };
 
 export const brandQuery = queryOptions({
@@ -90,6 +96,7 @@ export function parseBrand(document: unknown): Brand {
     currency,
     weekStarts,
     paths: Object.fromEntries(entries),
+    kit: Reflect.get(document, "kit"),
     modes,
     default_mode: defaultMode,
     density,

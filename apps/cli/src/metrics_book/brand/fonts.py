@@ -56,18 +56,30 @@ PINS = {
 }
 
 
-def _link(font: str) -> list[str]:
+def link(font: str) -> dict[str, str]:
+    """The stylesheet of a pinned face and its integrity hash: what the font block
+    links, and what brand.json gives the custom block frame to link."""
     pin = PINS[font]
     url = f"https://cdn.jsdelivr.net/npm/{pin.package}@{pin.version}/index.css"
+    return {"href": url, "integrity": pin.integrity}
+
+
+def _link(font: str) -> list[str]:
+    pin = link(font)
     # Set out as prettier sets out HTML, so mb fmt and prettier agree on a report.
     return [
         "<link",
         '  rel="stylesheet"',
-        f'  href="{url}"',
-        f'  integrity="{pin.integrity}"',
+        f'  href="{pin["href"]}"',
+        f'  integrity="{pin["integrity"]}"',
         '  crossorigin="anonymous"',
         "/>",
     ]
+
+
+def text_family(font: str) -> str:
+    """`--mb-font`: the family of the flat `font` pin, a report's text face."""
+    return f'"{PINS[font].family}", system-ui, sans-serif'
 
 
 def block(fonts: str | Sequence[str], indent: str = "    ") -> list[str]:
@@ -80,7 +92,7 @@ def block(fonts: str | Sequence[str], indent: str = "    ") -> list[str]:
         *(line for font in faces for line in _link(font)),
         "<style>",
         "  :root {",
-        f'    --mb-font: "{PINS[faces[0]].family}", system-ui, sans-serif;',
+        f"    --mb-font: {text_family(faces[0])};",
         "  }",
         "</style>",
         END,

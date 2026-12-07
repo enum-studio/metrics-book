@@ -26,6 +26,12 @@ What an agent reads: `mb help kit` and the skill `design-with-the-kit`.
 - **The font block** loads every pinned face the look names. A block that
   loads only `brand.font`, as every block did before, is a warning
   (`brand.font_block_faces`) until `mb fmt` rewrites it.
+- **Custom blocks** get the same tokens. `mb build` writes them into
+  brand.json as `kit`, with the pinned font stylesheets, and the host writes
+  them into each block's frame: the first mode on `:root`, what dark changes
+  under `.dark`, which the bridge sets on the frame's root, and motion stilled
+  under reduced motion. `look.ts` holds each name, value and link to one rule,
+  and a kit it refuses fails that block alone.
 - **`mb brand show --json`** returns `tokens`: every `--mb-` token with its
   value in each mode the project offers.
 
