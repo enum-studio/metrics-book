@@ -477,12 +477,17 @@ read both PNGs.
 ### Sign-in options
 
 `sign_in.providers` in `stack.yml` lists the options the sign-in page shows, in
-order: `google`, `microsoft` and `oidc`; `sign_in.oidc_label` names the OIDC
-button. The api shows exactly that list: it refuses to start when a declared
-option lacks its client id or secret, or a client is set for an option not
-declared. Add or remove an option by pull request; a person sets its client
-with `mb secrets set`. The development sign-in is never declared: it opens in
-development alone. In full: `mb help sign_in`.
+order: `google`, `microsoft`, `oidc` and `password`; `sign_in.oidc_label` names
+the OIDC button. The api shows exactly that list: it refuses to start when a
+declared option lacks its client id or secret, or a client is set for an option
+not declared. Add or remove an option by pull request; a person sets its client
+with `mb secrets set`. `password` needs no client and is off unless declared.
+Nobody signs up: an admin invites the address with `--provider password`, then
+`mb access password-link ADDRESS --url <origin> --json` prints a one-time link,
+valid 24 hours, that sets or resets the password and ends the person's
+sessions. The link is a credential: hand it to the person, never paste it into
+a log, a pull request or the room. The development sign-in is never declared:
+it opens in development alone. In full: `mb help sign_in`.
 
 ### Check what people see
 
@@ -597,7 +602,9 @@ Writes require that person's explicit one-hour `access:write` device grant:
 access. Preview a change with `--dry-run`; it checks no authorization and
 makes no request. Never retry an uncertain write automatically. Inspect the
 target and audit first. Bootstrap and recover-admin are local VM operator
-commands; agents do not run them on production.
+commands; agents do not run them on production. `mb access password-link` is
+an access change too: an agent runs it only when a person tells them to, and
+gives the link to that person alone.
 
 Read team homes with `mb curation home --json` or `mb curation teams view ROLE`.
 Agents do not run curation-changing commands unless a person tells them to.

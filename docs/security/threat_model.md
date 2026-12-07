@@ -15,9 +15,13 @@ guards nothing, so nothing it would guard may exist yet either.
 Better Auth's tables hold credentials as digests or public keys, with the two
 approved exceptions in `docs/decisions/auth.md`: the token issuer's private
 signing key, encrypted under AUTH_SECRET, and session tokens, usable only with a
-cookie signed under AUTH_SECRET. Password sign-in is off, so no password hash is
-stored. Backups hold audit and run records; B10 lists the session, issuer-key
-and token rows excluded from archives.
+cookie signed under AUTH_SECRET. Password sign-in is off unless `stack.yml`
+declares it; then `password_credential` holds one scrypt hash per password
+person and `password_link` the SHA-256 digests of one-time set-password links,
+never in Better Auth's `account.password`, which a CHECK keeps empty
+(`docs/decisions/password_sign_in.md`). Backups hold audit and run records; B10
+lists the session, issuer-key, token, password and link rows excluded from
+archives.
 
 | Asset | Where it lives | The harm if it is lost |
 | --- | --- | --- |
@@ -36,6 +40,7 @@ and token rows excluded from archives.
 | Catalog row previews | `catalog_model_preview` holds at most 50 rows and 12 reviewed fields per allowed model or raw table, under the current catalog and warehouse publication. Backups exclude its data. A column's policy tags decide what each reader sees of it, per request: the API decides the tags of the columns it would show once through Cerbos, computes each mask on the server with the query service's functions and key, and records the decision in the request's `audit_event`. A column whose tags the reader may unmask shows real values. A `deny` mask, a tag whose mask does not fit the column, a tag with no `policy_tag` node and a `pii` flag no `pii` tag stands for keep the column out. Stored rows are never masked, so the stored body holds the real values of every column it holds | a row, private field, or superseded warehouse generation reaches a reader who may only see relation metadata; a tagged column's real value reaches a reader who may not unmask its tag |
 | Model column profiles | `catalog_model_profile` holds the latest successful aggregates for up to 12 approved columns (8 KiB) in customer projects. The synthetic sample project uses separate `catalog_demo_profile_binding` rows for aggregate capture, with at most 128 columns and 128 KiB per relation. The binding identifies the serving publication, catalog sync, columns and dataset scope. It carries no preview rows. The raw-table profile endpoint only reads saved synthetic results. The API rechecks current column visibility and all contributing datasets before disclosure. `catalog_model_profile_history` retains aggregates for up to 20 publications per model. A private database trigger maintains history while the API role only reads it. One job is active at a time. History uses the current model's approved dataset and column scope. The API withholds small typed count breakdowns and sensitive format inferences. Exact numeric cut points and time bounds are saved only for approved synthetic fields or compatible declared numeric/time roles on approved real preview columns. Reads recheck current role and withhold small bucket splits. Key multiplicity, text lengths and format validity carry counts only. Backups exclude saved profiles, profile history and demo bindings. Each read renders the stored profile per reader: a column with a tag masked for the reader shows only its null, non-null and distinct counts, with no classification, metric, top value, distribution, minimum or maximum; a column with a `deny` or unfit tag, a `pii` flag no `pii` tag stands for, or no catalog node is left out, even of a profile stored before it was withheld; a reader who may unmask every tag sees everything. The tags are decided once per request and recorded in `audit_event`; the profile never stores a masked value | a row value or an aggregate for a restricted contributor appears in a persisted result; a sample, top value or range of a masked column reaches a reader who may not unmask it |
 | dbt tests and their results | `catalog_dbt_test` holds each test attached to one model, replaced with the catalog; its arguments can hold data values, such as `accepted_values` lists. `dbt_test_result` holds dbt's status, failure count and message per test per build, from `run_results.json` only: the runner never reads failing rows, and keeps the message only for `fail` and `warn` in dbt's fixed form, `Got N results, configured to fail if != 0`, after removing NUL and lone surrogates, redacting and cutting it to 500 characters. Any other message, such as an `error`'s database error quoting a value, is stored as null; operators read it in the run's redacted dbt output. Bench runs record no results. Results older than 90 days are deleted in the recording transaction, except each test's newest; the database stamps `recorded_at`. jobs_rw inserts and deletes, api_rw only reads, and backups include both like the catalog and run records. `catalog_model_test_scope` holds, for every tested model, the contributing datasets the catalog sync computed (`model_dataset_scope`, ancestors included), bound to that sync; a model with a hidden ancestor or one in no dataset gets no row. The same roles apply and backups include it. `catalog_dbt_test.datasets` holds each test's own scope, written in the same transaction: the union of every node in the test's manifest `depends_on.nodes`, a relationships target included (`scopes_of_tests`), null when one cannot be named | a failure count, message or accepted value seen by a reader who may only see that a test failed; a result kept past retention or back-dated into it; a scope narrower than the model's ancestors or the test's dependencies, or one from another sync or git SHA, granting details |
+| Password hashes and set-password links | `password_credential` (scrypt, N=16384, r=16, p=1, 64-byte key, 16-byte salt) and `password_link` (SHA-256 digests of 32-byte tokens, 24 hours, single use); `access_owner` owns both, `api_rw` reaches them only through five SECURITY DEFINER functions, backups exclude their data | a stolen hash is guessed offline; a live link sets a person's password and signs in as them |
 | CSV link tokens | `csv_url` in REST and MCP answers; only SHA-256 digests and credential bindings in `query_result_link` | anyone holding the URL can download that result for up to 15 minutes while the owner's access holds |
 | Availability | the one VM | the morning numbers do not arrive |
 
@@ -797,6 +802,39 @@ file and grants no read or write operation.
   `POST /sign-in` passes the form to the route only then, so with the locks
   shut it answers 404, signs nobody in and never asks Better Auth, whose rate
   limiter would write a row for the path.
+- Password sign-in exists only when `stack.yml`'s `sign_in.providers` names
+  `password` (`docs/decisions/password_sign_in.md`). Off, `/set-password` and
+  the password form answer 404, and the plugin is not registered. Better
+  Auth's `emailAndPassword` stays disabled either way, so its sign-up, reset
+  and change-password routes do not exist, and the plugin's own routes are
+  not served from outside: only the `/sign-in` and `/set-password` forms
+  reach them in process, after the cross-site check. Nobody signs up. An
+  admin issues a link with `mb access password-link` (`POST
+  /api/v1/admin/access/password-links`): a live original person session,
+  access:write for the CLI, Cerbos `manage_access`, the access lock, and an
+  active assignment or pending invitation for provider `password` naming the
+  address; the database refuses an address that signs in another way. The
+  token is 32 random bytes, kept as its SHA-256 digest, lives 24 hours (a
+  CHECK refuses longer), works once, and a newer link revokes the address's
+  unused ones. It travels in the link's query string: the request log keeps
+  the route pattern, the page sends `Referrer-Policy: same-origin`,
+  `Cache-Control: no-store` and `X-Frame-Options: DENY` under the sign-in
+  page's CSP, and showing the form spends nothing. Setting a password, in
+  one transaction under the access lock, makes and admits the person on
+  first use, replaces the hash, and ends every session and OAuth grant the
+  person held. A new password is 12 to 128 characters, typed twice, not the
+  address, not on a built-in list of common ones. Sign-in answers 401 with
+  one sentence, "Email or password is wrong.", for an unknown address and a
+  wrong password, and an unknown address pays one scrypt hash too. Attempts
+  are counted per client address (Better Auth's limiter, 5 a minute on each
+  of the two routes) and per address in `rate_limit` under the address's
+  SHA-256 digest: 5 free, then a backoff from one minute doubling to 15,
+  cleared by a success. A password person's facts are
+  `emailVerifiedAtSignIn: true`, `domainVerified: false`, `groups: []`, so
+  only email rules match. Every sign-in, refusal, link and password set is
+  in `audit_event`, never the token, the password or the hash. Tests:
+  `password_security_test.ts`, `cli-access_security_test.ts`,
+  `sign-in-declaration_security_test.ts`.
 - Data requests: `describeDataset` and `queryDataset` count against one
   per-principal limit of 60 a minute, kept in the `query_rate` table so
   every api instance counts the same ones. The count comes before the
@@ -6727,7 +6765,9 @@ production, remove the test container, write `-1` to
   `query_execution` and all three `query_result*` tables have no data in the
   dump. Stored results are not retained for a backup's lifetime. Session,
   verification, OAuth access/refresh token, device-code, issuer `jwks` and
-  `report_preview` data are also excluded. Credential-free `account` rows keep
+  `report_preview` data are also excluded, and so are `password_credential` and
+  `password_link`: a restore brings back no old password and no link, and
+  password people need a new link. Credential-free `account` rows keep
   provider subjects linked to their original users; a database CHECK prohibits
   account passwords and access, refresh and ID tokens. Everyone signs in again after recovery.
   Startup creates a fresh issuer key. App grants and SECURITY DEFINER revocations
@@ -7374,6 +7414,9 @@ every way of naming a hidden object.
 | B3: a decision row with no result row | the decision is written before anfra is called and the result after, so an api that dies in between, or cannot write the result, leaves the first alone | it means anfra may have run, and never that it did not; the answer was not returned, and the pair shares a `request_id` |
 | B3: a Postgres call that stalls | the audit write and the rate-limit count sit in the request's path | server-side, a 5 s `statement_timeout` cancels the statement; client-side, a 6 s `query_timeout` gives up on a server that has stopped answering and cannot cancel. Either one refuses the request (503) |
 | Better Auth is a young OAuth server | 27 advisories in 2026, three critical, all fixed; issues #11317 (refresh reuse) and #11318 open | pinned exact, advisories read on every bump, our own flow tests with the refresh-reuse test written first. The resource side trusts only the issuer, `aud` and scopes, so it can be replaced |
+| B1: a set-password link is a bearer secret in a URL | an admin hands it over outside the stack, and it sits in the query string, so a proxy log, browser history or a chat preview can hold it | 24 hours, single use, revoked by a newer link; the page spends nothing on GET, sends no referrer off-site and is not cached; the api logs route patterns only; using it ends every session, so a person who finds their link spent asks for a new one |
+| B1: anyone can slow a password person's sign-in | the per-address count is keyed on the typed address, so five wrong guesses from anywhere start the backoff | the backoff caps at 15 minutes and a day without attempts forgets it; existing sessions are unaffected; the per-client limit bounds one guesser; an admin can answer with a new link, though the backoff still applies |
+| B1: scrypt costs memory and time per attempt | each sign-in and each password set hashes with about 32 MiB, unknown addresses included | the per-client limit allows 5 a minute on each route; the 1 MiB body limit and the 128-character cap bound the input |
 | Row policies | the pinned semantic server does not apply the person's attributes itself | the API verifies protected queries against the declared field and assigned values before execution; unsupported query plans are refused |
 | B2: `hidden_count` tells a caller that something hidden sits next to a node it can see | an agent needs to know the lineage it sees is incomplete | a count, never a name, kind or dataset, and walks go through visible nodes only; by varying the start, direction, level and depth, a caller can learn how many hidden neighbours each visible node has and whether two of them share one |
 | B2: stored `search_text` can reveal upstream names through search matches | summaries are built by jobs, not reauthorized per upstream name at read time | template summaries name only `template:` nodes; project summaries walk only upstream nodes whose `datasets` cover the starting node's datasets, so everyone who sees the node may see its upstream names; regressions are in `stack/runner/tests/catalog/test_catalog_job.py` |

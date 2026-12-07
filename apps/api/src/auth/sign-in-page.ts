@@ -60,6 +60,9 @@ export function refusalSentence(error: string): string {
     : "Sign-in did not finish. Try again, or ask one of this site's admins.";
 }
 
+/** The id the password form takes among the providers, in the declared order. */
+export const PASSWORD_OPTION = { id: "password", name: "email and password" };
+
 export type SignInState = {
   /** The provider's signed query, when a client's request sent the person here. */
   oauthQuery?: string;
@@ -71,7 +74,28 @@ export type SignInState = {
   /** Only while the api has the dev sign-in's route (auth/routes.ts). */
   devSignIn?: boolean;
   devEmail?: string;
+  /** The address a refused password sign-in typed, shown again. */
+  email?: string;
+  /** A sentence of the page's own, such as after a password is set. */
+  notice?: string;
 };
+
+/**
+ * The options in their declared order, cut where the password form sits: the
+ * buttons on either side stay one form each, and the password is its own.
+ */
+function optionGroups(
+  providers: readonly { id: string; name: string }[],
+): ({ id: string; name: string }[] | "password")[] {
+  const groups: ({ id: string; name: string }[] | "password")[] = [];
+  for (const provider of providers) {
+    const last = groups.at(-1);
+    if (provider.id === PASSWORD_OPTION.id) groups.push("password");
+    else if (Array.isArray(last)) last.push(provider);
+    else groups.push([provider]);
+  }
+  return groups;
+}
 
 /**
  * The provider's own icon beside its name, drawn in the page: the policy loads
@@ -162,6 +186,8 @@ export function signInPage(
     ended = false,
     devSignIn = false,
     devEmail = "",
+    email = "",
+    notice = "",
   }: SignInState = {},
 ) {
   const forClient = oauthQuery !== "" || returnTo.startsWith(AUTHORIZE_RETURN);
@@ -169,6 +195,39 @@ export function signInPage(
     returnTo === ""
       ? ""
       : html`<input type="hidden" name="return_to" value="${returnTo}" />`;
+  const signedQuery =
+    oauthQuery === ""
+      ? ""
+      : html`<input type="hidden" name="oauth_query" value="${oauthQuery}" />`;
+  const passwordForm = html`<form
+    method="post"
+    action="/sign-in"
+    class="password"
+  >
+    ${signedQuery} ${returning}
+    <label for="password-email">Email</label>
+    <input
+      id="password-email"
+      name="email"
+      type="email"
+      required
+      autocomplete="username"
+      value="${email}"
+    />
+    <label for="password">Password</label>
+    <input
+      id="password"
+      name="password"
+      type="password"
+      required
+      maxlength="128"
+      autocomplete="current-password"
+    />
+    <button class="primary">Sign in</button>
+    <p class="meta">
+      Forgot your password? Ask your administrator for a new link.
+    </p>
+  </form>`;
   return splitAccessPage(
     brand,
     `Sign in to ${brand.name}`,
@@ -190,6 +249,7 @@ export function signInPage(
             </p>`
           : ""
       }
+      ${notice === "" ? "" : html`<p class="quiet center">${notice}</p>`}
       ${
         refusal === ""
           ? ""
@@ -222,26 +282,26 @@ export function signInPage(
                         No way to sign in is set up yet. An admin finishes the
                         setup first.
                       </p>`
-                    : html`<form method="post" action="/sign-in">
-                        ${
-                          oauthQuery === ""
-                            ? ""
-                            : html`<input
-                                type="hidden"
-                                name="oauth_query"
-                                value="${oauthQuery}"
-                              />`
-                        }
-                        ${returning}
-                        ${providers.map(
-                          ({ id, name }) =>
-                            html`<button name="provider" value="${id}">
-                              ${providerIcon(id)}<span
-                                >Continue with ${name}</span
-                              >
-                            </button>`,
-                        )}
-                      </form>`
+                    : optionGroups(providers).map((group, index) => [
+                        index === 0
+                          ? ""
+                          : html`<p class="divider meta" aria-hidden="true">
+                              <span>or</span>
+                            </p>`,
+                        group === "password"
+                          ? passwordForm
+                          : html`<form method="post" action="/sign-in">
+                              ${signedQuery} ${returning}
+                              ${group.map(
+                                ({ id, name }) =>
+                                  html`<button name="provider" value="${id}">
+                                    ${providerIcon(id)}<span
+                                      >Continue with ${name}</span
+                                    >
+                                  </button>`,
+                              )}
+                            </form>`,
+                      ])
                 }
                 <p class="meta center">Ask your admin to add you.</p>
               </section>

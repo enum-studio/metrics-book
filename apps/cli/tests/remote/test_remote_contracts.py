@@ -52,6 +52,7 @@ def test_every_phase_6_operation_has_a_response_contract() -> None:
     }
     access_operations = {
         "change_access",
+        "issue_password_link",
         "list_access_assignments",
         "list_access_invitations",
         "access_test",

@@ -10,6 +10,7 @@ from metrics_book.remote import JsonObject
 from metrics_book.remote.access import (
     apply_change,
     change_file,
+    issue_password_link,
     read_access,
     test_address,
 )
@@ -394,6 +395,41 @@ def test(
     Example: mb access test --email person@example.com --json
     """
     answer("access test", test_address(email, url=url), json_output)
+
+
+@app.command("password-link")
+@refusing("access password-link", ACCESS_CODES)
+def password_link(
+    email: str,
+    url: UrlOption = None,
+    dry_run: DryRunOption = False,
+    json_output: JsonOption = False,
+) -> None:
+    """Issue a one-time set-password link for a person who signs in with a password.
+
+    Needs password in stack.yml's sign_in.providers, an admin and the person's
+    explicit access:write grant (mb login --scopes access:write). The address
+    must have an active assignment or a pending invitation for provider
+    password. The link works once, lives 24 hours and revokes the address's
+    earlier links; setting a password with it ends the person's sessions, so
+    the same command resets a forgotten password. Nothing is emailed: the link
+    is printed here once and never stored or logged. Give it to the person
+    yourself. Agents run this only when a person tells them to.
+
+    Example: mb access password-link person@example.com --dry-run --json
+    """
+    result = issue_password_link(email, url=url, dry_run=dry_run)
+    data = result.details.get("data")
+    if isinstance(data, dict):
+        text = (
+            f"Set-password link for {data['email']}, until {data['expires_at']}. "
+            "It works once; give it to the person yourself, nothing was emailed.\n"
+            f"{data['link']}"
+        )
+    else:
+        diff = result.details.get("diff")
+        text = diff if isinstance(diff, str) else json.dumps(result.details, indent=2)
+    emit("access password-link", result, json_output=json_output, text=text)
 
 
 @app.command("bootstrap")

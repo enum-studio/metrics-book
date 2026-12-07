@@ -21,6 +21,11 @@ export type SignInProviders = {
     label?: string;
   };
   /**
+   * Email and password sign-in, on only when stack.yml's sign_in.providers
+   * declares password (auth/password.ts). It needs no client.
+   */
+  password?: true;
+  /**
    * stack.yml's sign_in.providers: the order the sign-in page shows them in.
    * Absent when the project declares no sign_in block.
    */

@@ -360,18 +360,18 @@
       }
     },
     "sign_in": {
-      "description": "The sign-in options the sign-in page shows, in this order. Each needs its client id and secret, and a client that is set must be declared here. Without this block, every option whose client is set is shown. The development sign-in is never declared: it opens only in development, on a loopback address.",
+      "description": "The sign-in options the sign-in page shows, in this order. Google, Microsoft and OIDC each need their client id and secret, and a client that is set must be declared here. password is email and password sign-in: it needs no client, is on only when declared, and has no sign-up (an admin issues each person a one-time link with mb access password-link). Without this block, every option whose client is set is shown and password sign-in is off. The development sign-in is never declared: it opens only in development, on a loopback address.",
       "type": "object",
       "additionalProperties": false,
       "required": ["providers"],
       "properties": {
         "providers": {
-          "description": "google, microsoft and oidc, each at most once, in the order the page shows them. An empty list shows none.",
+          "description": "google, microsoft, oidc and password, each at most once, in the order the page shows them. An empty list shows none.",
           "type": "array",
           "uniqueItems": true,
-          "maxItems": 3,
-          "items": { "enum": ["google", "microsoft", "oidc"] },
-          "suggestion": "list each of google, microsoft and oidc at most once, like providers: [microsoft, oidc]"
+          "maxItems": 4,
+          "items": { "enum": ["google", "microsoft", "oidc", "password"] },
+          "suggestion": "list each of google, microsoft, oidc and password at most once, like providers: [microsoft, password]"
         },
         "oidc_label": {
           "description": "The name on the OIDC button, after Continue with, like Acme SSO. Only with oidc in providers. Default: OIDC_PROVIDER_ID.",

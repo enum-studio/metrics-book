@@ -67,6 +67,11 @@ schedules:
 search:
   provider: openai
   model: text-embedding-3-large
+sign_in:
+<span class="p">  # The options the sign-in page shows, in this order: google, microsoft,
+  # oidc and password. Each but password needs its client id and secret;
+  # mb help sign_in says how.</span>
+  providers: []
 checks:
   off: []`;
 

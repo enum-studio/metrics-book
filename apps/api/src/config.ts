@@ -11,7 +11,7 @@ import {
 import type { SignInProviders } from "./auth/providers.js";
 import {
   readSignInDeclaration,
-  SIGN_IN_PROVIDERS,
+  CLIENT_PROVIDERS,
   type SignInDeclaration,
 } from "./auth/sign-in-declaration.js";
 import {
@@ -166,15 +166,18 @@ function readSignInProviders(
         }),
       },
     }),
+    ...(declaration?.providers.includes("password") === true && {
+      password: true as const,
+    }),
     ...(declaration !== null && { order: declaration.providers }),
   };
 }
 
 function refuseUndeclaredClients(
   declaration: SignInDeclaration,
-  clients: Record<(typeof SIGN_IN_PROVIDERS)[number], unknown>,
+  clients: Record<(typeof CLIENT_PROVIDERS)[number], unknown>,
 ): void {
-  for (const name of SIGN_IN_PROVIDERS) {
+  for (const name of CLIENT_PROVIDERS) {
     const prefix = name.toUpperCase();
     const declared = declaration.providers.includes(name);
     if (declared && clients[name] === undefined)
@@ -220,10 +223,10 @@ function readOidcProviderId(environment: Environment): string {
   const value = required(environment, "OIDC_PROVIDER_ID");
   if (
     !/^[a-z][a-z0-9-]{0,31}$/.test(value) ||
-    ["google", "microsoft", "dev"].includes(value)
+    ["google", "microsoft", "dev", "password"].includes(value)
   )
     throw new Error(
-      "OIDC_PROVIDER_ID must be a lowercase name like okta, and not google, microsoft or dev",
+      "OIDC_PROVIDER_ID must be a lowercase name like okta, and not google, microsoft, dev or password",
     );
   return value;
 }

@@ -120,6 +120,7 @@ class ApiClient:
         validate_request(operation_id, parameters=parameters, body=body)
         if operation_id in {
             "change_access",
+            "issue_password_link",
             "change_team_curation",
             "set_alert_editors",
             "set_warehouse_resources",
@@ -357,6 +358,7 @@ class ApiClient:
                         if operation_id
                         in {
                             "change_access",
+                            "issue_password_link",
                             "change_team_curation",
                             "set_alert_editors",
                             "set_warehouse_resources",

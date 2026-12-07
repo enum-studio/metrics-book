@@ -445,6 +445,20 @@ DO $$ BEGIN
     RESET ROLE;
   END IF;
 END $$;
+DO $$ BEGIN
+  -- The password sign-in migration creates the link and credential tables and their access_owner functions together.
+  IF pg_catalog.to_regclass('public.password_credential') IS NOT NULL THEN
+    SET LOCAL ROLE access_owner;
+    REVOKE ALL ON FUNCTION public.password_link_issue(text,text,text,text,uuid,text,bytea),
+      public.password_link_issue_local(text,text,bytea), public.password_link_email(bytea),
+      public.password_link_redeem(bytea,text,text,uuid), public.password_hash_of(text) FROM PUBLIC;
+    GRANT EXECUTE ON FUNCTION public.password_link_issue(text,text,text,text,uuid,text,bytea),
+      public.password_link_email(bytea), public.password_link_redeem(bytea,text,text,uuid),
+      public.password_hash_of(text) TO api_rw;
+    GRANT EXECUTE ON FUNCTION public.password_link_issue_local(text,text,bytea) TO migrator;
+    RESET ROLE;
+  END IF;
+END $$;
 SET ROLE sync_owner;
 REVOKE ALL ON FUNCTION public.sync_verify(boolean,text,text,text,text,text,integer),
   public.sync_admit(text,uuid,uuid,text,integer,text,integer,integer,integer,integer,uuid),
