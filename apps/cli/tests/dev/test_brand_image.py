@@ -70,7 +70,8 @@ def test_brand_json_holds_the_settings_and_a_path_for_each_file(acme: Path) -> N
     assert {
         key: value
         for key, value in document.items()
-        if key not in ("modes", "default_mode", "density", "components", "font_files")
+        if key
+        not in ("modes", "default_mode", "density", "components", "font_files", "kit")
     } | {"paths": None} == {
         "name": "Acme Metrics",
         "font": "inter",

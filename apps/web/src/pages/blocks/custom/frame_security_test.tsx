@@ -10,6 +10,214 @@ import { mountReport } from "../../../reports/host";
 import { blockDefinition } from ".";
 import { blockPlugin } from "./bridge";
 import { pageFilters } from "../../filters";
+import { parseBrand } from "../../../shell/brand";
+import { KIT } from "./look.fixture";
+import { lookHead, parseLook, type FrameLook } from "./look";
+
+function reportPolicy(): string {
+  const literal = /"default-src 'none';[^"\n]+"/.exec(
+    readFileSync("../api/src/spa/report-frame.ts", "utf8"),
+  )?.[0];
+  if (literal === undefined) throw new Error("Report frame policy missing");
+  const policy: unknown = JSON.parse(literal);
+  if (typeof policy !== "string")
+    throw new Error("Report frame policy malformed");
+  return policy;
+}
+
+it("writes the look with no script but the block's own and no external URL but the pinned fonts, in the same sandbox", async () => {
+  const pinned = KIT.fonts.map((font) => font.href);
+  const block = "document.body.dataset.probe = 'passed';";
+  const written = blockDefinition(block, KIT);
+  const parsed = new DOMParser().parseFromString(written, "text/html");
+  const scripts = [...parsed.querySelectorAll("script")];
+  expect(scripts).toHaveLength(1);
+  expect(scripts[0]?.textContent).toContain(JSON.stringify(block));
+  expect(scripts[0]?.getAttribute("src")).toBeNull();
+  expect(
+    [...parsed.querySelectorAll("link")].map((link) => ({
+      rel: link.getAttribute("rel"),
+      href: link.getAttribute("href"),
+      integrity: link.getAttribute("integrity"),
+      crossorigin: link.getAttribute("crossorigin"),
+    })),
+  ).toEqual(
+    KIT.fonts.map((font) => ({
+      rel: "stylesheet",
+      ...font,
+      crossorigin: "anonymous",
+    })),
+  );
+  expect(
+    [...parsed.querySelectorAll("*")].filter(
+      (element) =>
+        !["HTML", "HEAD", "META", "STYLE", "LINK", "BODY", "SCRIPT"].includes(
+          element.tagName,
+        ),
+    ),
+  ).toEqual([]);
+  for (const found of written.matchAll(/(?:https?:)?\/\/[^\s"'`)]+/gu))
+    expect(pinned).toContain(found[0]);
+  expect(written).not.toMatch(/url\(|@import|image\(|expression\(/iu);
+
+  const mount = mountReport(
+    document.body,
+    written,
+    {},
+    "dark",
+    "Custom",
+    false,
+    DEFAULT_NUMBER_BRAND,
+    {
+      plugins: [
+        blockPlugin(
+          {
+            filters: pageFilters(
+              [],
+              {},
+              { today: "2026-12-07", weekStarts: "monday" },
+            ),
+            parameter: null,
+            width: "half",
+          },
+          [],
+          [],
+        ),
+      ],
+    },
+  );
+  const policy = reportPolicy();
+  const server = createServer((request, response) => {
+    response.setHeader("content-type", "text/html");
+    if (request.url === "/report-frame")
+      response.setHeader("content-security-policy", policy);
+    response.end("<!doctype html><title>Report</title><body></body>");
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  if (address === null || typeof address === "string")
+    throw new Error("No test listener");
+  let browser: Browser | undefined;
+  try {
+    expect(mount.frame.getAttribute("sandbox")).toBe("allow-scripts");
+    browser = await chromium.launch();
+    const page = await browser.newPage();
+    const origin = `http://127.0.0.1:${String(address.port)}`;
+    const outside: string[] = [];
+    page.on("request", (request) => {
+      if (!request.url().startsWith(`${origin}/`)) outside.push(request.url());
+    });
+    // Answered here, so the test stays offline; the integrity check then
+    // refuses the empty sheet, as it would any sheet but the pinned one.
+    await page.route("https://cdn.jsdelivr.net/**", (route) =>
+      route.fulfill({
+        contentType: "text/css",
+        headers: { "access-control-allow-origin": "*" },
+        body: "",
+      }),
+    );
+    await page.goto(`${origin}/report-frame`);
+    const attached = page.waitForEvent("frameattached");
+    await page.evaluate((source) => {
+      const frame = document.createElement("iframe");
+      frame.setAttribute("sandbox", "allow-scripts");
+      frame.srcdoc = source;
+      document.body.append(frame);
+    }, mount.frame.srcdoc);
+    const drawing = await attached;
+    await drawing.waitForFunction(
+      () => document.body.dataset.probe === "passed",
+    );
+    expect(
+      await drawing.evaluate(() => ({
+        origin: window.origin,
+        surface: getComputedStyle(document.documentElement)
+          .getPropertyValue("--mb-surface")
+          .trim(),
+      })),
+    ).toEqual({ origin: "null", surface: KIT.tokens.light["--mb-surface"] });
+    expect(outside).toEqual(pinned);
+  } finally {
+    mount.unmount();
+    await browser?.close();
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => {
+        if (error) reject(error);
+        else resolve();
+      }),
+    );
+  }
+}, 30_000);
+
+it("refuses a brand value or font link that could end the style, inject markup or load anything", () => {
+  const escape =
+    "red;}</style><script>parent.postMessage('owned','*')</script>";
+  const hostile: [string, string][] = [
+    ["--mb-surface", escape],
+    ["--mb-surface", "</STYLE ><img src=x onerror=alert(1)>"],
+    ["--mb-surface", "url(https://attacker.example/leak)"],
+    ["--mb-surface", "image-set('https://attacker.example/x' 1x)"],
+    ["--mb-surface", "expression(alert(1))"],
+    ["--mb-surface", "red} body{background:red"],
+    ["--mb-surface", "red /* swallow"],
+    ["--mb-surface", "\\3c/style\\3e"],
+    ["--mb-surface", "@import 'x'"],
+    ["--mb-surface", "red\n}"],
+    ["--mb-surface:red;}</style><script>x</script><style>", "red"],
+    ["--surface", "red"],
+  ];
+  for (const [name, value] of hostile) {
+    const look: FrameLook = { tokens: { light: { [name]: value } }, fonts: [] };
+    expect(() => parseLook(look), `${name}: ${value}`).toThrow();
+    // The writer holds every value to the same rule, so nothing that skipped
+    // brand.json's parse reaches the document either.
+    expect(() => lookHead(look), `${name}: ${value}`).toThrow();
+    expect(() => blockDefinition("", look)).toThrow();
+  }
+  const fonts = [
+    {
+      href: "https://attacker.example/inter.css",
+      integrity: KIT.fonts[0]?.integrity ?? "",
+    },
+    {
+      href: 'https://cdn.jsdelivr.net/npm/@fontsource/inter@5.2.5/index.css" onload="alert(1)',
+      integrity: KIT.fonts[0]?.integrity ?? "",
+    },
+    {
+      href: "https://cdn.jsdelivr.net/npm/@fontsource/inter@5.2.5/../../x/index.css",
+      integrity: KIT.fonts[0]?.integrity ?? "",
+    },
+    { href: KIT.fonts[0]?.href ?? "", integrity: 'sha256-abc" onload="x' },
+  ];
+  for (const font of fonts) {
+    const look: FrameLook = { tokens: KIT.tokens, fonts: [font] };
+    expect(() => parseLook(look), font.href).toThrow();
+    expect(() => lookHead(look), font.href).toThrow();
+  }
+  // A hostile kit refuses the whole brand.json, like every other invalid field.
+  expect(() =>
+    parseBrand({
+      name: "Acme",
+      paths: {},
+      locale: "en-GB",
+      currency: "EUR",
+      modes: ["light", "dark"],
+      default_mode: "system",
+      week_starts: "monday",
+      density: "comfortable",
+      components: {
+        rail: { style: "light" },
+        page: { inset: "normal" },
+        kpi_tiles: { layout: "cards" },
+        segmented: { style: "joined" },
+        section_titles: { numbered: false },
+      },
+      kit: { tokens: { light: { "--mb-surface": escape } }, fonts: [] },
+    }),
+  ).toThrow("kit");
+  expect(blockDefinition("", KIT)).not.toContain("</style><script>");
+});
 
 it("keeps the report sandbox, opaque origin and credential-free provision with the page policy unchanged", async () => {
   document.cookie = "session=host_only";

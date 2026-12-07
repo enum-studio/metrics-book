@@ -2,6 +2,7 @@ import { type NumberBrand } from "@metrics-book/charts";
 import { queryOptions } from "@tanstack/react-query";
 import { configureTheme, type ThemeChoice, type ThemeModes } from "./theme";
 import { failed } from "../api/client";
+import { parseLook, type FrameLook } from "../pages/blocks/custom/look";
 
 /** What the shell shows of the project's brand.json, which mb build bakes and the api serves at /brand/. */
 export type Brand = NumberBrand & {
@@ -19,6 +20,8 @@ export type Brand = NumberBrand & {
   /** The weekday a week starts on (brand.json `week_starts`). */
   weekStarts: string;
   paths: Readonly<Record<string, string>>;
+  /** The values and pinned faces a custom block's frame gets (brand.json `kit`). */
+  kit: FrameLook;
 };
 
 export const brandQuery = queryOptions({
@@ -90,6 +93,7 @@ export function parseBrand(document: unknown): Brand {
     currency,
     weekStarts,
     paths: Object.fromEntries(entries),
+    kit: parseLook(Reflect.get(document, "kit")),
     modes,
     default_mode: defaultMode,
     density,

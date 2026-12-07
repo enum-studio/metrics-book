@@ -11,12 +11,16 @@ import { PreviewFrame, PreviewIdentity } from "../../preview-context";
 import { blockPlugin } from "./bridge";
 import { useBlockRead } from "../../page-read";
 import { customDataQuery } from "./data";
+import { lookHead, NO_LOOK, type FrameLook } from "./look";
 
-export function blockDefinition(script: string): string {
+export function blockDefinition(
+  script: string,
+  look: FrameLook = NO_LOOK,
+): string {
   const source = JSON.stringify(script).replaceAll("<", "\\u003c");
   // The theme carries colours only, and the sandbox cannot load the app's
   // fonts, so without a fallback every block draws in the browser's serif.
-  return `<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;background:var(--anfra-color-bg);color:var(--anfra-color-fg);font:var(--anfra-type-body,400 13px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif)}svg{max-width:100%}</style></head><body><script>const drawing = document.createElement('script'); drawing.textContent = ${source}; document.body.append(drawing);</script></body></html>`;
+  return `<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;background:var(--anfra-color-bg);color:var(--anfra-color-fg);font:var(--anfra-type-body,400 13px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif)}svg{max-width:100%}</style>${lookHead(look)}</head><body><script>const drawing = document.createElement('script'); drawing.textContent = ${source}; document.body.append(drawing);</script></body></html>`;
 }
 
 export function CustomFrame({
@@ -25,6 +29,7 @@ export function CustomFrame({
   datasets,
   actions,
   brand,
+  look = NO_LOOK,
   dateConditions,
   ...props
 }: BlockProps & {
@@ -33,6 +38,7 @@ export function CustomFrame({
   datasets: Datasets;
   actions: readonly string[];
   brand: NumberBrand;
+  look?: FrameLook;
   dateConditions?: Readonly<Record<string, { expr: string }[]>>;
 }) {
   const framePath = useContext(PreviewFrame);
@@ -62,7 +68,7 @@ export function CustomFrame({
     }
     mounted.current = mountReport(
       body,
-      blockDefinition(script),
+      blockDefinition(script, look),
       datasets,
       scheme.current,
       "Custom block",
@@ -86,7 +92,17 @@ export function CustomFrame({
       mounted.current?.unmount();
       mounted.current = undefined;
     };
-  }, [loaded, script, datasets, shared, data, actions, brand, dateConditions]);
+  }, [
+    loaded,
+    script,
+    look,
+    datasets,
+    shared,
+    data,
+    actions,
+    brand,
+    dateConditions,
+  ]);
   useEffect(() => {
     mounted.current?.setTheme(props.theme);
   }, [props.theme, loaded]);
@@ -166,6 +182,7 @@ export default function CustomBlock(props: BlockProps) {
       script={code.text}
       {...content.data}
       brand={brand}
+      look={brand.kit}
       actions={signedIn ? (props.actions ?? []) : []}
     />
   );

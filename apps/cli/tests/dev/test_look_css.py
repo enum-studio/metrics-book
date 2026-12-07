@@ -93,3 +93,44 @@ def test_a_project_without_radii_leaves_the_corners_to_the_app() -> None:
     from metrics_book.brand.look_css import stylesheet
 
     assert "--radius" not in stylesheet({}, {})
+
+
+def test_brand_json_gives_the_custom_block_frame_the_report_values(
+    acme: Path,
+) -> None:
+    import json
+
+    from metrics_book.brand.fonts import PINS
+
+    fonts = acme / "brand/fonts"
+    fonts.mkdir(parents=True)
+    (fonts / "acme-sans-400.woff2").write_bytes(b"wOF2" + bytes(60))
+    brand = {
+        "fonts": {
+            "text": {"family": "Acme Sans", "files": "brand/fonts/acme-sans-*.woff2"},
+            "display": "public-sans",
+        },
+        "radius": {"card": 6},
+        "shadow": {"card": "soft"},
+    }
+    with (acme / "stack.yml").open("a") as stack:
+        stack.write(yaml.safe_dump({"brand": brand}))
+    kit = json.loads((stage_brand(acme) / "brand.json").read_text())["kit"]
+    light, dark = kit["tokens"]["light"], kit["tokens"]["dark"]
+    assert list(kit["tokens"]) == ["light", "dark"]
+    assert light["--mb-radius-card"] == dark["--mb-radius-card"] == "6px"
+    assert light["--mb-type-ui"] == "13px"
+    assert light["--mb-surface"] != dark["--mb-surface"]
+    assert light["--mb-shadow-card"] != dark["--mb-shadow-card"]
+    # The project's own face is drawn in the `font` pin, as in reports.
+    inter = '"Inter Variable", system-ui, sans-serif'
+    assert light["--mb-font-text"] == light["--mb-font"] == inter
+    assert light["--mb-font-display"].startswith('"Public Sans Variable"')
+    assert [link["integrity"] for link in kit["fonts"]] == [
+        PINS["inter"].integrity,
+        PINS["public-sans"].integrity,
+    ]
+    assert all(
+        link["href"].startswith("https://cdn.jsdelivr.net/npm/@fontsource")
+        for link in kit["fonts"]
+    )
