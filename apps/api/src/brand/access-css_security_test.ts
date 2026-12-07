@@ -29,8 +29,6 @@ import { ACCESS_CSS } from "./access-css.js";
 import { type Brand, DEFAULT_BRAND, loadBrand } from "./load.js";
 import { pageBrand } from "./page.js";
 
-/** The session cookie's name on the http://localhost:3000 base URL these tests run on. */
-
 const pool = new pg.Pool({ connectionString: roleUrl("api_rw") });
 afterAll(() => pool.end());
 
