@@ -19,19 +19,27 @@
 }
 
 /* The look's nav_item `filled`: the current page's row on the accent, its text and
-   icon in accent-ink, a pair the palette rules hold to 4.5:1. Hover keeps it. The
-   account row stays soft, so a settings page fills one row, not two. */
+   icon in accent-ink, a pair the palette rules hold to 4.5:1. Hover keeps it. One
+   row fills: a current tree row rather than its section's rail item, and never the
+   account row, which stays soft on a settings page. */
+:root[data-nav-item="filled"]
+  .navigation-sidebar:not(:has(.nav-row[aria-current="page"]))
+  .nav-item[aria-current="page"]:not(.nav-account),
 :root[data-nav-item="filled"]
   .navigation-sidebar
-  .nav-item[aria-current="page"]:not(.nav-account) {
+  .nav-row[aria-current="page"] {
   color: var(--mb-accent-ink);
   background-color: var(--mb-accent);
 }
 
-/* Its secondary text and icons too, but not the avatar, which has its own ground. */
+/* Its secondary text and icons too. */
+:root[data-nav-item="filled"]
+  .navigation-sidebar:not(:has(.nav-row[aria-current="page"]))
+  .nav-item[aria-current="page"]:not(.nav-account)
+  :is(span, svg),
 :root[data-nav-item="filled"]
   .navigation-sidebar
-  .nav-item[aria-current="page"]:not(.nav-account)
+  .nav-row[aria-current="page"]
   :is(span, svg) {
   color: inherit;
 }
