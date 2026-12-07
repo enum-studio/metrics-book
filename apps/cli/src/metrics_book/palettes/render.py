@@ -25,14 +25,14 @@ LOOK_OPENERS = {
 }
 DECLARATION = re.compile(r"--mb-([a-z0-9-]+):(?: (.*))?")
 # No comment (`/*`) in a value, which could carry a value from one token to the next.
-VALUE_TEXT = re.compile(r"[^:;{}<>@\\*/]+")
+VALUE_TEXT = re.compile(r"(?:(?!/\*|\*/)[^:;{}<>@\\])+")
 BANNED_VALUE = re.compile(r"(?:url|src|image|image-set|expression)\(", re.IGNORECASE)
 # A shadow is none or layers of offsets and one rgb or hsl colour each; any other
 # token holds no colour at all: only these words and functions, and a quoted family
 # name in a face.
 SHADOW = re.compile(
-    r"none|(?:inset )?(?:-?[\d.]+(?:px)? ){2,4}(?:rgba?|hsla?)\([\d., %]*\)"
-    r"(?:, (?:inset )?(?:-?[\d.]+(?:px)? ){2,4}(?:rgba?|hsla?)\([\d., %]*\))*"
+    r"none|(?:inset )?(?:-?[\d.]+(?:px)? ){3,4}(?:rgba?|hsla?)\([\d., %/]*\)"
+    r"(?:, (?:inset )?(?:-?[\d.]+(?:px)? ){3,4}(?:rgba?|hsla?)\([\d., %/]*\))*"
 )
 QUOTED = re.compile(r'"[^"\\]*"')
 WORD = re.compile(r"(?<![\w.-])([a-zA-Z][\w-]*)(\()?")

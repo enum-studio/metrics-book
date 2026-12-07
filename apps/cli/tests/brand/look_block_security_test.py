@@ -213,6 +213,11 @@ FORGED = {
         "      /* look x: */\n      :root {\n        --mb-shadow-card: #ff0000;\n"
         "      }\n      /* look end */\n"
     ),
+    "a shadow of two lengths, which paints as a background": (
+        "      /* look x: */\n      :root {\n"
+        "        --mb-shadow-card: 0 0 rgb(255, 0, 0);\n"
+        "      }\n      /* look end */\n      .x { color: #ff0000; }\n"
+    ),
     "a comment carrying a value to the next token": (
         "      /* look x: */\n      :root {\n        --mb-space-1: /*;\n"
         "        --mb-shadow-card: */ #ff0000;\n      }\n      /* look end */\n"
@@ -305,5 +310,20 @@ def test_a_block_with_a_token_this_core_lacks_is_still_replaced_by_mb_fmt() -> N
     found = problems(older, "harbor", palette, look)
 
     # A stale block, never a colour refusal; mb fmt writes the current one.
+    assert [f.refusal.code for f in found] == ["kit.look.stale"]
+    assert stamp(older, "harbor", palette, look) == stamped
+
+
+def test_a_block_with_the_previous_cores_shadows_is_still_replaced_by_mb_fmt() -> None:
+    palette = resolve("harbor")
+    look = kit.block("harbor", {"shadow": {"card": "soft"}}, ("light", "dark"))
+    report = "<html><head>\n    <style>\n    </style>\n</head></html>\n"
+    stamped = stamp(report, "harbor", palette, look) or ""
+    current = kit.SHADOWS["light"]["soft"]
+    older = stamped.replace(current, "0 1px 3px rgb(0 0 0 / 0.08)", 1)
+    assert older != stamped
+
+    found = problems(older, "harbor", palette, look)
+
     assert [f.refusal.code for f in found] == ["kit.look.stale"]
     assert stamp(older, "harbor", palette, look) == stamped

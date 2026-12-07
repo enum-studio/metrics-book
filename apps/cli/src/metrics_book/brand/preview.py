@@ -28,9 +28,9 @@ from metrics_book.palettes import Palette
 
 WIDTH = 1280
 # A card's shadow as resvg draws it, unblurred: a contact edge offset down, in the
-# ink tint of brand.tokens.SHADOWS, no darker than its layers.
+# tint of brand.tokens.SHADOWS in each mode (ink in light, black in dark).
 SHADOWS = {"none": None, "soft": (1, 0.06), "raised": (2, 0.08)}
-SHADOW_TINT = "#171b1e"
+SHADOW_TINT = {"light": "#171b1e", "dark": "#000000"}
 ROW_HEIGHT = {"compact": 24, "comfortable": 36}
 # The icons drawn small in a row, then the two 512 px ones, then the social image.
 SMALL = (
@@ -393,7 +393,7 @@ def scene(
         rx = corner("card", h)
         lift = (
             f'<rect x="{x}" y="{y + shadow[0]}" width="{w}" height="{h}" rx="{rx}" '
-            f'fill="{SHADOW_TINT}" fill-opacity="{shadow[1]}"/>'
+            f'fill="{SHADOW_TINT[mode]}" fill-opacity="{shadow[1]}"/>'
             if shadow
             else ""
         )
