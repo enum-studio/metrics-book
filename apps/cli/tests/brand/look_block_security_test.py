@@ -48,9 +48,8 @@ def unwrapped(block: str) -> list[str]:
     """The block's lines with each value that runs on below its name joined back."""
     lines: list[str] = []
     for line in block.splitlines():
-        if lines and re.fullmatch(r"\s*--mb-[a-z0-9-]+:", lines[-1]):
-            lines[-1] += " " + line.strip()
-        elif lines and re.fullmatch(r"\s*--mb-[a-z0-9-]+: [^;]*,", lines[-1]):
+        # A name alone, or a value that ends in a comma, runs on below.
+        if lines and re.fullmatch(r"\s*--mb-[a-z0-9-]+:(?: [^;]*,)?", lines[-1]):
             lines[-1] += " " + line.strip()
         else:
             lines.append(line)
