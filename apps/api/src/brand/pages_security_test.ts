@@ -317,6 +317,7 @@ describe("the sign-in page with a brand panel", () => {
               line: "",
               image: null,
               video: null,
+              pauseButton: true,
             },
           },
           BASE,
@@ -366,6 +367,7 @@ describe("the sign-in page with a brand panel", () => {
           line: HOSTILE,
           image: null,
           video: null,
+          pauseButton: true,
         },
       },
       BASE,
@@ -377,14 +379,17 @@ describe("the sign-in page with a brand panel", () => {
 });
 
 describe("the sign-in panel's photo and video", () => {
-  const panel = (paths: Record<string, string>) =>
+  const panel = (
+    paths: Record<string, string>,
+    signIn: Record<string, unknown> = {},
+  ) =>
     loadBrand(
       bakedProject(
         { "sign-in.jpg": SIGN_IN_JPEG, "sign-in.mp4": SIGN_IN_MP4 },
         brandJson({
           components: {
             ...brandJson().components,
-            sign_in: { headline: "Numbers you trust." },
+            sign_in: { headline: "Numbers you trust.", ...signIn },
           },
           paths: { ...brandJson().paths, ...paths },
         }),
@@ -467,6 +472,25 @@ describe("the sign-in panel's photo and video", () => {
     expect(response.headers.get("content-security-policy")).toBe(
       `${CONTENT_SECURITY_POLICY}, default-src 'none'; style-src https://metrics.acme.example/brand/access.css https://metrics.acme.example/brand/palette.css https://metrics.acme.example/brand/look.css; font-src https://metrics.acme.example/brand/fonts/; img-src https://metrics.acme.example/brand/; media-src https://metrics.acme.example/brand/; frame-ancestors 'none'`,
     );
+  });
+
+  it("draws no pause control when the project leaves it out, and keeps the looping video", async () => {
+    const without = panel(
+      {
+        sign_in_image: "/brand/sign-in.jpg",
+        sign_in_video: "/brand/sign-in.mp4",
+      },
+      { pause_button: false },
+    );
+    const page = await (await appWith(without).request("/sign-in")).text();
+    expect(page).toMatch(/<video[^>]*\bautoplay\b[^>]*\bloop\b[^>]*>/);
+    expect(page).toMatch(/<video[^>]*\bmuted\b/);
+    expect(page).toContain(`media="${VIDEO_MEDIA}"`);
+    expect(page).not.toContain("motion-toggle");
+    expect(page).not.toContain("brand-motion");
+    const kept = await (await appWith(moving).request("/sign-in")).text();
+    expect(kept).toContain("motion-toggle");
+    expect(kept).toContain("brand-motion");
   });
 
   it("adds media-src to the sign-in page's policy and to no consent or device page's", () => {

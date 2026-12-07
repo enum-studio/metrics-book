@@ -568,6 +568,9 @@
                 "position": {
                   "description": "The photo's focal point, kept in view as the panel narrows: center (the default), top, bottom, left, right, or two percentages across then down, such as \"30% 60%\".",
                   "type": "string"
+                },
+                "pause_button": {
+                  "description": "Whether the looping video has a pause button in the panel's corner: true (the default) or false. Without it, viewers who ask for reduced motion still see the still photo."
                 }
               }
             }
