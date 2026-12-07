@@ -35,6 +35,7 @@ import { devSignIn } from "./dev-sign-in.js";
 import {
   oidcProviderFor,
   type SignInProviders,
+  signInOrderOf,
   socialProvidersFor,
 } from "./providers.js";
 import {
@@ -343,6 +344,8 @@ export function createAuth(deps: AuthDeps) {
   // rules, to resolve roles again, the address tokens name, and the pool that
   // holds a service account's keys.
   return Object.assign(instance, {
+    // The order the sign-in page shows the providers in (stack.yml sign_in).
+    signInOrder: signInOrderOf(deps.providers),
     anonymous: deps.anonymous ?? null,
     anonymousLimits,
     logger: deps.logger,

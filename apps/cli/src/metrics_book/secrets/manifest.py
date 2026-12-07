@@ -240,11 +240,23 @@ SYNC_DESTINATION_NAME = re.compile(
     + "|".join(SECRET_SUFFIXES)
     + ")"
 )
-# The stack.yml settings an only_when in core.yml can name.
-STACK_SETTINGS: Mapping[str, Callable[[StackConfig], str]] = {
+# The sign-in options stack.yml's sign_in.providers may declare, and the client
+# each one needs. Without the block every option applies, as before it existed.
+SIGN_IN_CLIENTS: Mapping[str, tuple[str, str]] = {
+    provider: (f"{provider.upper()}_CLIENT_ID", f"{provider.upper()}_CLIENT_SECRET")
+    for provider in ("google", "microsoft", "oidc")
+}
+# The stack.yml settings an only_when in core.yml can name. A list setting
+# applies a secret when any of its values is among the secret's.
+STACK_SETTINGS: Mapping[str, Callable[[StackConfig], str | tuple[str, ...]]] = {
     "warehouse.type": lambda stack: stack.warehouse.type,
     "secrets.provider": lambda stack: stack.secrets_provider,
     "search.provider": lambda stack: stack.search_provider,
+    "sign_in.providers": lambda stack: (
+        tuple(SIGN_IN_CLIENTS)
+        if stack.sign_in_providers is None
+        else stack.sign_in_providers
+    ),
 }
 
 
@@ -305,7 +317,11 @@ class SecretSpec:
 
     def applies_to(self, stack: StackConfig) -> bool:
         return all(
-            STACK_SETTINGS[setting](stack) in values
+            not set(
+                (found,)
+                if isinstance(found := STACK_SETTINGS[setting](stack), str)
+                else found
+            ).isdisjoint(values)
             for setting, values in self.only_when
         )
 
@@ -436,6 +452,16 @@ def load_manifest(project_root: Path) -> SecretsManifest:
         notifications.get(channel) is True for channel in NOTIFICATION_SECRET_NAMES
     )
     required = set()
+    # A declared sign-in option needs its client: the api refuses to start without it.
+    sign_in = (
+        stack_document.get("sign_in") if isinstance(stack_document, dict) else None
+    )
+    if isinstance(sign_in, dict) and isinstance(sign_in.get("providers"), list):
+        required.update(
+            name
+            for provider in sign_in["providers"]
+            for name in SIGN_IN_CLIENTS.get(provider, ())
+        )
     if syncs_enabled or has_connection_actions(project_root) or notifications_enabled:
         required.add("SYNC_GRANT_DATABASE_URL")
     if syncs_enabled:

@@ -19,5 +19,6 @@ A test fails when this table and that folder differ.
 | `ops` | Operate from recorded evidence |
 | `preview` | Check a change people see, in a browser |
 | `reports` | Building reports and Data Apps |
+| `sign-in` | Choosing the sign-in options |
 | `transactions` | Apply project file changes |
 | `verify` | Verifying a deployment |

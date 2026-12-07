@@ -125,6 +125,8 @@ The infisical provider needs separate manual provisioning; this command refuses 
 Create a production Google, Microsoft or OIDC client for your HTTPS origin.
 Register its callback at `/api/auth/callback/google`, `/api/auth/callback/microsoft` or `/api/auth/callback/<OIDC_PROVIDER_ID>` respectively.
 Microsoft also needs `MICROSOFT_TENANT_ID`; OIDC needs `OIDC_ISSUER` and `OIDC_PROVIDER_ID` in the api environment.
+Declare the options the sign-in page shows in `stack.yml`, in order, such as `sign_in: {providers: [microsoft, oidc], oidc_label: Acme SSO}`.
+The api shows exactly that list and refuses to start when a declared option lacks its client or a client is set for an option not declared; `mb help sign-in` has the rules.
 Have the operator supply the client's ID and secret through the selected provider, using the names from `secrets.yml`.
 Under sops, run `mb secrets check --json`; expect exit 0. A missing required value exits 1 and names what needs attention.
 Sign-in stays closed until the operator stages the first admin claim after stack startup.

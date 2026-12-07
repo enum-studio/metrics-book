@@ -7,9 +7,26 @@ from metrics_book.output.refusal import Refusal, RefusalError, refuse
 from metrics_book.project import Project
 from metrics_book.project.codeowners import parse_ownership
 from metrics_book.secrets import SecretsError, load_manifest, provider_for
-from metrics_book.secrets.manifest import CONTAINERS, ManifestNameError
+from metrics_book.secrets.manifest import (
+    CONTAINERS,
+    SIGN_IN_CLIENTS,
+    ManifestNameError,
+)
 
 PLACEHOLDER_OWNERS = frozenset({"@your-github-handle", "@your-org/data-team"})
+
+
+def inactive_suggestion(name: str, container: str) -> str:
+    removal = f"mb secrets remove {name} --container {container}"
+    option = next(
+        (each for each, names in SIGN_IN_CLIENTS.items() if name in names), None
+    )
+    if option is None:
+        return f"Ask a person to run {removal}, then rebuild."
+    return (
+        f"Add {option} to sign_in.providers in stack.yml to show it on the "
+        f"sign-in page, or ask a person to run {removal}."
+    )
 
 
 def check_stored_names(project: Project) -> None:
@@ -24,13 +41,28 @@ def check_stored_names(project: Project) -> None:
                 f"secrets/{container}.enc.yaml.{name}",
                 name,
                 "stored names must be active for this container's environment",
-                f"Ask a person to run mb secrets remove {name} --container "
-                f"{container}, then rebuild.",
+                inactive_suggestion(name, container),
             )
             for container in CONTAINERS
             for name in sorted(
                 provider.names(container) - set(manifest.environment_names(container))
             )
+        ]
+        # A declared sign-in option without its client stops the api at start.
+        stored = provider.names("api")
+        refusals += [
+            Refusal(
+                codes.SECRETS_CHECK,
+                f"stack.yml:sign_in.providers[{index}]",
+                name,
+                "a declared sign-in provider needs its client id and secret "
+                "stored for the api",
+                f"Ask a person to run mb secrets set {name} --container api, "
+                f"or take {option} out of sign_in.providers.",
+            )
+            for index, option in enumerate(project.stack.sign_in_providers or ())
+            for name in SIGN_IN_CLIENTS[option]
+            if name not in stored
         ]
     except ManifestNameError as error:
         raise RefusalError([error.refusal], str(error)) from None

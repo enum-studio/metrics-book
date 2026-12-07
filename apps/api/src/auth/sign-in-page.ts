@@ -134,6 +134,19 @@ function providerIcon(id: string) {
 }
 
 /**
+ * The providers in the order stack.yml's sign_in.providers declares, and only
+ * those; config.ts already refuses to start when the two differ. Without a
+ * declaration, Better Auth's own order.
+ */
+export function inOrder<T extends { id: string }>(
+  providers: readonly T[],
+  order: readonly string[] | undefined,
+): T[] {
+  if (order === undefined) return [...providers];
+  return order.flatMap((id) => providers.filter((each) => each.id === id));
+}
+
+/**
  * GET /sign-in: the mark, then one button for each provider Better Auth has,
  * posting to app.ts's POST /sign-in. When a client's authorization request sent
  * the person here, the page says so and passes the request back with the

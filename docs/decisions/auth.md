@@ -114,6 +114,36 @@ one out.
 token in the app registration** (Token configuration, Add optional claim,
 ID). Without them no Microsoft sign-in matches an email or domain rule.
 
+## The project declares its sign-in options
+
+`stack.yml`'s `sign_in.providers` lists the options the sign-in page shows,
+in order, from `google`, `microsoft` and `oidc`; `sign_in.oidc_label` names
+the OIDC button. The api reads the block from the project in its image
+(`apps/api/src/auth/sign-in-declaration.ts`) and shows exactly that list. It
+refuses to start when a declared option lacks its client id or secret, and
+when a client is set for an option the list does not declare. Before this,
+an option was on whenever both its client variables were set, so what people
+saw depended on which secrets were present, and nothing reviewable said what
+was meant to be on.
+
+The core's `core.yml` gives each client name `only_when: {sign_in.providers:
+[<option>]}`. An undeclared option's names are inactive: `mb build` does not
+pass them to the api, and `mb check` and `mb secrets check` refuse them where
+they are stored. A declared option's names are required, and under sops
+`mb check` refuses a declared option whose client is not stored. So the file,
+the stored names and the running api agree, and each layer refuses on its own.
+
+The development sign-in is not an option here. It keeps its three locks
+(`NODE_ENV` development or test, `ALLOW_DEV_SIGN_IN=1`, a loopback
+`PUBLIC_BASE_URL`), so no declaration can open it in production.
+
+Without the block, every option whose client is set is on, as in 0.1.0, and
+the api logs a warning at start. That keeps existing projects starting with
+no migration; `mb init` writes `sign_in: {providers: []}` so new projects
+declare from the start. Stops being right: at the next project format, where
+the block should become required with an `mb upgrade` migration, or when the
+api offers a sign-in option that is not one client pair.
+
 ## The OIDC issuer is not fetched through the guarded fetcher
 
 **This departs from `docs/security/agents.md` section 4 and threat model B6,

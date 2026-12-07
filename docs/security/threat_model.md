@@ -765,7 +765,17 @@ file and grants no read or write operation.
   `audit_event`.
 - People: sign-in through Google, Microsoft or a generic OIDC provider; a
   person without a current database grant is refused at the
-  callback, before an account exists. The dev sign-in exists only when
+  callback, before an account exists. Which options exist is the project's
+  reviewed `stack.yml` `sign_in.providers`, not which client secrets happen to
+  be present: the api refuses to start when a declared option lacks its
+  client or a client is set for an undeclared one, an undeclared option's
+  client names are inactive for `mb build`, `mb check` and
+  `mb secrets check`, and the page shows the declared options in their order
+  (`docs/decisions/auth.md`, "The project declares its sign-in options").
+  A project without the block keeps 0.1.0's behaviour, every option whose
+  client is set, and the api warns at start. The OIDC button's label is
+  plain text of at most 40 characters, with no control, format or direction
+  character, and the page escapes it. The dev sign-in exists only when
   `NODE_ENV` is `development` or `test`, `ALLOW_DEV_SIGN_IN=1` and
   `PUBLIC_BASE_URL` is on a loopback host, each lock tested shut on its own.
   The sign-in page offers its form and prefills a provider: dev assignment address only while that route exists, and
@@ -1232,7 +1242,10 @@ Tests: the public-paths rule over the route table, token audience and
 expiry, refresh reuse, the origin check, the headers, the body limit, the
 rate limits and the count's pool (`apps/api/src/http/http_security_test.ts`),
 the dev sign-in
-locks, the device flow (`apps/api/src/auth/device_security_test.ts`), service
+locks, the declared sign-in options
+(`apps/api/src/auth/sign-in-declaration_security_test.ts`,
+`apps/cli/tests/secrets/sign_in_declaration_security_test.py` and the page's
+order and label in `apps/api/src/auth/sign-in_security_test.ts`), the device flow (`apps/api/src/auth/device_security_test.ts`), service
 accounts (`apps/api/src/auth/service-account_security_test.ts`,
 `apps/api/src/services/service-account-keys_security_test.ts` and the key
 table in `apps/api/src/db/grants_security_test.ts`), and API keys
