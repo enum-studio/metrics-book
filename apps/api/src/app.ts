@@ -341,9 +341,13 @@ export function createApp(
     ...CONSENT_PAGE_HEADERS,
     "Content-Security-Policy": shown.contentSecurityPolicy,
   };
+  // The sign-in page's policy, and its form posts to this site alone: the
+  // answer redirects to /sign-in. The sign-in and consent forms cannot take
+  // form-action, since their answers redirect to a provider or to an OAuth
+  // client's redirect URI, which browsers check against it.
   const setPasswordHeaders = {
     ...SET_PASSWORD_PAGE_HEADERS,
-    "Content-Security-Policy": shown.signInContentSecurityPolicy,
+    "Content-Security-Policy": `${shown.signInContentSecurityPolicy}; form-action 'self'; base-uri 'none'`,
   };
   // The options the sign-in page shows, the password form among them when
   // stack.yml declares it, in the declared order.

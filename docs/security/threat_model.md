@@ -819,7 +819,10 @@ file and grants no read or write operation.
   unused ones. It travels in the link's query string: the request log keeps
   the route pattern, the page sends `Referrer-Policy: same-origin`,
   `Cache-Control: no-store` and `X-Frame-Options: DENY` under the sign-in
-  page's CSP, and showing the form spends nothing. Setting a password, in
+  page's CSP with `form-action 'self'` and `base-uri 'none'` added, and
+  showing the form spends nothing. The sign-in and consent pages cannot take
+  `form-action`: their answers redirect to a provider or to an OAuth client's
+  redirect URI, which browsers check against it. Setting a password, in
   one transaction under the access lock, makes and admits the person on
   first use, replaces the hash, and ends every session and OAuth grant the
   person held. A new password is 12 to 128 characters, typed twice, not the
