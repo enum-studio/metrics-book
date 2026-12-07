@@ -7099,6 +7099,58 @@ it is outside the project's governed files. Provisioning does not create the
 env provider's restore age identity; a follow-up owns that gap. The
 operator supplies it privately as `docs/operations/public-demo.md` describes.
 
+#### The test VM and the merge queue, 7 December 2026
+
+Crossing: GitHub's merge queue to the test VM, which also serves the public
+demo (`docs/decisions/merge_queue.md`).
+
+`stack/dev/merge-queue.sh` runs `test-vm.sh full <sha>` for queue commits. The
+test container is privileged and the checkouts are mounted read-write in it, so
+a queue commit runs as root-equivalent code on the VM. It can read the
+checkouts, the source repository and the Docker daemon, and it can rewrite the
+poller script and reach the demo's host. The service user can use Docker's
+socket, which is root-equivalent. The unit (`stack/dev/merge-queue.service`:
+`ProtectSystem=strict`, private `/tmp`, write access to the state folder, the
+source repository and the checkouts only) limits accidents, such as a script
+writing elsewhere. It does not contain a hostile queue commit or a compromised
+poller, which can start a privileged container. The state folder sits in the service user's home, outside the
+mounted checkouts. The poller script does not: a queue commit can rewrite it.
+
+Who may cause a run: only a repository writer. Writers can queue a fork's
+pull request, and the poller refuses it in two ways. A fork's head never gets
+`Full suite`: the pass-through goes only to heads with
+`isCrossRepository` false, and never to a commit under a
+`gh-readonly-queue` ref, a live entry's head commit or a finished commit, read
+in that order in the same cycle. Without that, anyone could open a fork pull
+request from a public queue commit and set `Full suite` on it. So a fork pull
+request cannot enter the queue. If a fork's entry is live anyway, the poller
+posts one `failure` on it and runs nothing that cycle, because a group queued
+behind it contains its code; GitHub rebuilds those groups when it leaves.
+Writers are trusted. A ref of the queue's shape can be pushed by any writer,
+so the poller trusts no ref: it asks GitHub's GraphQL API for the live queue
+entries, in queue order, and runs a commit only when it is an entry's head
+commit. A fork's entry is never fetched. An API error, a missing queue or an
+unexpected answer runs nothing. Open pull request heads only get a
+pass-through status, and nothing runs.
+
+The app key: the poller authenticates as a GitHub App that only the VM holds,
+installed on this repository with Commit statuses read and write, Pull requests
+read, Merge queues read and Metadata read. The required check `Full suite` is
+pinned to that app, so a workflow, a pull request or another token cannot post
+it. No workflow has a job or step named `Full suite` or `statuses: write`
+(`apps/cli/tests/release/test_ci_workflows.py`). The key is a file with mode
+600 in the service user's home; the script refuses a missing file, a symlink,
+a file another user owns, one group or others can read, and a folder for it
+that another user owns or group or others can write, and repeats those checks
+before each signing. The key, the JWT
+and the installation token are never in argv, logs or descriptions; headers and
+the signing input go over stdin. A queue commit can read the key, because it
+runs as root-equivalent code. The key can set statuses on this repository, so
+a stolen key could pass `Full suite` for a bad commit: rotate it in the app's
+settings and restart the service.
+
+Tests: `apps/cli/tests/dev/merge_queue_security_test.py`.
+
 ### B11: an anonymous flood and the demo server
 
 The demo runbook in `docs/operations/public-demo.md` keeps a separate sample-only
