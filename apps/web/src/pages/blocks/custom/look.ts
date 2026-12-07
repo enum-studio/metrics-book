@@ -24,12 +24,13 @@ export type FrameLook = {
 export const NO_LOOK: FrameLook = { tokens: {}, fonts: [] };
 
 const NAME = /^--mb-[a-z0-9]+(?:-[a-z0-9]+)*$/;
-const VALUE = /^[^<>{};@\\\u0000-\u001f\u007f]{1,200}$/u;
+// No brackets: an unpaired `[` opens a block that runs to the end of the sheet.
+const VALUE = /^[^<>{}[\];@\\\u0000-\u001f\u007f]{1,200}$/u;
 const COMMENT = /\/\*|\*\//;
 // ASCII only and no `u` flag, so a look-alike such as `ſ` never folds into a name.
 const FUNCTION = /([A-Za-z-]*)\(/g;
 // `var()` of a kit token alone: no fallback, which could hold any function.
-const TOKEN = /var\(--mb-[a-z0-9]+(?:-[a-z0-9]+)*\)/g;
+const TOKEN = /(?<![A-Za-z0-9_-])var\(--mb-[a-z0-9]+(?:-[a-z0-9]+)*\)/g;
 const FUNCTIONS = new Set([
   "rgb",
   "rgba",

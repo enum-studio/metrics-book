@@ -182,6 +182,10 @@ it("refuses a brand value or font link that could end the style, inject markup o
     ["--mb-surface", "'Inter Variable\", system-ui"],
     ["--mb-surface", "calc(1px + 2px"],
     ["--mb-surface", "calc(1px))"],
+    // An unpaired bracket would swallow every declaration after it.
+    ["--mb-surface", "red ["],
+    ["--mb-surface", "]"],
+    ["--mb-surface", "xvar(--mb-a)"],
   ];
   for (const [name, value] of hostile) {
     const look: FrameLook = { tokens: { light: { [name]: value } }, fonts: [] };
