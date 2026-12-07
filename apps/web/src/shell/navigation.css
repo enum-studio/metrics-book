@@ -18,6 +18,23 @@
   font-weight: 550;
 }
 
+/* The look's nav_item `filled`: the selected rail item on the accent, its text and
+   icon in accent-ink, a pair the palette rules hold to 4.5:1. Hover keeps it. */
+:root[data-nav-item="filled"]
+  .navigation-sidebar
+  .nav-item[aria-current="page"] {
+  color: var(--mb-accent-ink);
+  background-color: var(--mb-accent);
+}
+
+/* Its secondary text and icons too, but not the avatar, which has its own ground. */
+:root[data-nav-item="filled"]
+  .navigation-sidebar
+  .nav-item[aria-current="page"]
+  :is(span, svg):not(.nav-avatar) {
+  color: inherit;
+}
+
 /* The team picker reads as a quiet row of the column, not a form field. */
 .navigation-sidebar .team-switcher .select-input {
   border-color: transparent;

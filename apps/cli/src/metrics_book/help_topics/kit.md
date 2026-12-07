@@ -34,6 +34,8 @@ Read the PNGs before you call a look done.
 | State | `--mb-state-hover` 8%, `-pressed` 12%, `-dragged` 16%, `-disabled` 38%, `-disabled-ground` 12% | no |
 | Focus | `--mb-focus-width` 2px, `--mb-focus-offset` 2px, drawn in `accent` | no |
 | Motion | `--mb-motion-short` 200ms, `-medium` 280ms, `--mb-ease`; both 0ms under reduced motion | no |
+| Tooltip ground | `--mb-tooltip-ground`: a tooltip's background, `surface-raised`, or `ink` when inverse | yes, by the look's `components.tooltip.style` |
+| Tooltip text | `--mb-tooltip-ink`: a tooltip's text, `ink`, or `surface` when inverse | yes, by the look's `components.tooltip.style` |
 
 A weight is a number from 400 to 700; small text is never thinner than 400.
 Text is never smaller than 11px, and only a label is that small.

@@ -338,6 +338,31 @@ describe("valuesOption", () => {
       throw new Error("No money formatter");
     expect(moneyFormat(12345.67, 0, undefined)).toBe("12,345.67");
   });
+  it("draws the tooltip raised by default and in the look's tooltip when given", () => {
+    expect(valuesOption(answer, roles, SIZE).tooltip).toMatchObject({
+      backgroundColor: roles["surface-raised"],
+      borderColor: roles.border,
+      textStyle: { color: roles.ink },
+    });
+    expect(valuesOption(answer, roles, SIZE).tooltip).not.toHaveProperty(
+      "shadowBlur",
+    );
+    const inverse = valuesOption(answer, roles, {
+      ...SIZE,
+      tooltip: {
+        ground: roles.ink,
+        ink: "#ffffff",
+        border: roles.ink,
+        shadow: false,
+      },
+    });
+    expect(inverse.tooltip).toMatchObject({
+      backgroundColor: roles.ink,
+      borderColor: roles.ink,
+      textStyle: { color: "#ffffff" },
+      shadowBlur: 0,
+    });
+  });
   it("formats the tooltip's numbers and takes crosshair badges from the palette", () => {
     const option = valuesOption(
       {

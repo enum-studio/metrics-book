@@ -13,6 +13,8 @@ export type Brand = NumberBrand & {
     page: { inset: "normal" | "none" };
     kpi_tiles: { layout: "joined" | "cards" };
     segmented: { style: "joined" | "pills" };
+    nav_item: { style: "soft" | "filled" };
+    tooltip: { style: "raised" | "inverse" };
     section_titles: { numbered: boolean };
   };
   name: string;
@@ -59,10 +61,12 @@ export function parseBrand(document: unknown): Brand {
   if (!isModes(modes) || !isChoice(defaultMode) || !isDensity(density))
     throw new Error("brand.json has invalid modes or density");
   const components: unknown = Reflect.get(document, "components");
+  /** A variant's value; `missing` is what a brand.json written before the variant existed draws. */
   const read = <T extends string>(
     group: string,
     key: string,
     options: readonly T[],
+    missing?: T,
   ): T => {
     const entry: unknown =
       typeof components === "object" && components !== null
@@ -72,6 +76,7 @@ export function parseBrand(document: unknown): Brand {
       typeof entry === "object" && entry !== null
         ? Reflect.get(entry, key)
         : undefined;
+    if (value === undefined && missing !== undefined) return missing;
     const option = options.find((candidate) => candidate === value);
     if (option === undefined)
       throw new Error(`brand.json has invalid ${group}`);
@@ -105,6 +110,12 @@ export function parseBrand(document: unknown): Brand {
       page: { inset: read("page", "inset", ["normal", "none"]) },
       kpi_tiles: { layout: read("kpi_tiles", "layout", ["joined", "cards"]) },
       segmented: { style: read("segmented", "style", ["joined", "pills"]) },
+      nav_item: {
+        style: read("nav_item", "style", ["soft", "filled"], "soft"),
+      },
+      tooltip: {
+        style: read("tooltip", "style", ["raised", "inverse"], "raised"),
+      },
       section_titles: { numbered },
     },
   };
@@ -146,6 +157,8 @@ export function applyBrand(brand: Brand): void {
   root.setAttribute("data-page-inset", components.page.inset);
   root.setAttribute("data-kpi-layout", components.kpi_tiles.layout);
   root.setAttribute("data-segmented", components.segmented.style);
+  root.setAttribute("data-nav-item", components.nav_item.style);
+  root.setAttribute("data-tooltip", components.tooltip.style);
   root.setAttribute(
     "data-section-numbers",
     String(components.section_titles.numbered),

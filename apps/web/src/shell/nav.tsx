@@ -71,8 +71,9 @@ import {
   sourceLineageNode,
 } from "./section";
 
+// `nav-item` marks the rail's own items, whose selected one the look's nav_item style draws.
 const CONTROL =
-  "flex h-8 min-w-0 items-center gap-2.5 rounded-nav-item px-2 text-ink-secondary hover:bg-sunken hover:text-ink pointer-coarse:h-(--tap)";
+  "nav-item flex h-8 min-w-0 items-center gap-2.5 rounded-nav-item px-2 text-ink-secondary hover:bg-sunken hover:text-ink pointer-coarse:h-(--tap)";
 const ITEM =
   CONTROL +
   " aria-[current=page]:bg-nav-highlight aria-[current=page]:font-medium aria-[current=page]:text-ink";
@@ -619,7 +620,7 @@ function Account({
           className={`${ITEM} ${compact ? ICON_ONLY : "h-10 min-w-0 flex-1 pointer-coarse:h-(--tap)"}`}
         >
           {person ? (
-            <span className="grid size-6 shrink-0 place-items-center rounded-full bg-sunken text-meta font-medium text-ink">
+            <span className="nav-avatar grid size-6 shrink-0 place-items-center rounded-full bg-sunken text-meta font-medium text-ink">
               {name.slice(0, 1).toLocaleUpperCase()}
             </span>
           ) : (

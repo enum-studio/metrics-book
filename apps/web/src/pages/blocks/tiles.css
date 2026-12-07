@@ -67,13 +67,24 @@
   padding: var(--space-2) var(--space-3);
   border: 1px solid var(--mb-border);
   border-radius: var(--radius-control);
-  background: var(--mb-surface-raised);
-  color: var(--mb-ink);
+  /* The look's tooltip style (look.css); a look.css from before it draws raised. */
+  background: var(--mb-tooltip-ground, var(--mb-surface-raised));
+  color: var(--mb-tooltip-ink, var(--mb-ink));
   box-shadow: var(--shadow-sheet);
   font-size: var(--type-meta);
   line-height: 1.45;
   font-feature-settings: "tnum", "ss01";
   pointer-events: none;
+}
+
+/* An inverse tooltip is its own edge. */
+:root[data-tooltip="inverse"] [data-kpi-hint] {
+  border-color: transparent;
+}
+
+/* In dark a tooltip is lighter than the page, so its hairline is its edge, not a shadow (K3). */
+.dark [data-kpi-hint] {
+  box-shadow: var(--shadow-none);
 }
 
 .kpi-link {

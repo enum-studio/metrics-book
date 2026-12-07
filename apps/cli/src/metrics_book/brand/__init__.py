@@ -42,6 +42,8 @@ LOOK: dict[str, object] = {
         "page": {"inset": "normal"},
         "kpi_tiles": {"layout": "cards"},
         "segmented": {"style": "joined"},
+        "nav_item": {"style": "soft"},
+        "tooltip": {"style": "raised"},
         "section_titles": {"numbered": False},
     },
 }

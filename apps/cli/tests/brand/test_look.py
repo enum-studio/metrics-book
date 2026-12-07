@@ -35,6 +35,8 @@ components:
   page: {inset: none}
   kpi_tiles: {layout: cards}
   segmented: {style: pills}
+  nav_item: {style: filled}
+  tooltip: {style: inverse}
   section_titles: {numbered: true}
 """
 
@@ -87,6 +89,8 @@ def test_apply_writes_the_look_and_stack_yml_reads_it_back(project: Path) -> Non
     }
     assert brand["fonts"]["text"]["family"] == "Acme Sans"
     assert brand["components"]["section_titles"] == {"numbered": True}
+    assert brand["components"]["nav_item"] == {"style": "filled"}
+    assert brand["components"]["tooltip"] == {"style": "inverse"}
     assert apply(project, FULL)["changed"] == []
 
 
@@ -121,6 +125,9 @@ def test_show_gives_every_look_key_with_its_default_and_its_source(
     assert settings["density"] == {"value": "comfortable", "source": "default"}
     assert settings["modes"]["value"] == ["light", "dark"]
     assert settings["components"]["value"]["kpi_tiles"] == {"layout": "cards"}
+    # Unset, the selected rail item and the tooltips draw as they always have.
+    assert settings["components"]["value"]["nav_item"] == {"style": "soft"}
+    assert settings["components"]["value"]["tooltip"] == {"style": "raised"}
 
     apply(project, "components: {kpi_tiles: {layout: joined}}\n")
     _, output = run("brand", "show", "--json")
@@ -175,6 +182,16 @@ def test_show_gives_every_look_key_with_its_default_and_its_source(
             "brand.components.rail.style",
         ),
         (
+            "components: {nav_item: {style: solid}}",
+            "brand.component",
+            "brand.components.nav_item.style",
+        ),
+        (
+            "components: {tooltip: {style: dark}}",
+            "brand.component",
+            "brand.components.tooltip.style",
+        ),
+        (
             "components: {section_titles: {numbered: 1}}",
             "brand.component",
             "brand.components.section_titles.numbered",
@@ -201,6 +218,8 @@ def test_each_new_rule_refuses_with_its_field_value_rule_and_a_suggestion(
         ("fonts: {labels: {tracking: 0.9}}", "0.9"),
         ("shadow: {card: sofft}", "sofft"),
         ("fonts: {text: plex}", "plex"),
+        ("components: {nav_item: {style: fill}}", "fill"),
+        ("components: {tooltip: {style: inverted}}", "inverted"),
     ],
 )
 def test_a_suggestion_for_a_value_is_one_that_passes(

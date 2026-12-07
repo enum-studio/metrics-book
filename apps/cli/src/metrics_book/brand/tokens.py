@@ -84,6 +84,12 @@ STATE = {
 }
 FOCUS = {"width": "2px", "offset": "2px"}
 MOTION = {"short": "200ms", "medium": "280ms"}
+# A tooltip's ground and text by the look's `components.tooltip.style` (K8): palette
+# roles by name, so a report's chart tooltips follow the mode the palette is in.
+TOOLTIP = {
+    "raised": {"ground": "var(--mb-surface-raised)", "ink": "var(--mb-ink)"},
+    "inverse": {"ground": "var(--mb-ink)", "ink": "var(--mb-surface)"},
+}
 EASE = "cubic-bezier(0.2, 0.8, 0.2, 1)"
 MODES = ("light", "dark")
 
@@ -198,6 +204,12 @@ def tokens(settings: Settings, *, report: bool = False) -> dict[str, dict[str, s
         look["shadow"]["card"],
         SHADOWS["light"],
     )
+    tooltip = _chosen(
+        codes.BRAND_COMPONENT,
+        "brand.components.tooltip.style",
+        look["components"]["tooltip"]["style"],
+        TOOLTIP,
+    )
     tracking = labels["tracking"]
     if not isinstance(tracking, int | float) or isinstance(tracking, bool):
         raise BrandError(
@@ -237,6 +249,7 @@ def tokens(settings: Settings, *, report: bool = False) -> dict[str, dict[str, s
         **{f"focus-{key}": value for key, value in FOCUS.items()},
         **{f"motion-{key}": value for key, value in MOTION.items()},
         "ease": EASE,
+        **{f"tooltip-{key}": value for key, value in TOOLTIP[tooltip].items()},
     }
     return {
         mode: {

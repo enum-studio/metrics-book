@@ -376,5 +376,13 @@ describe("look tokens", () => {
       corners: "round",
     }))
       expect(styles).toContain(`:root[data-${attribute}="${value}"]`);
+    // The rail item and the tooltip draw their alternative beside their own rules.
+    for (const [file, attribute, value] of [
+      ["shell/navigation.css", "nav-item", "filled"],
+      ["pages/blocks/tiles.css", "tooltip", "inverse"],
+    ] as const)
+      expect(readFileSync(join(SOURCE, file), "utf8")).toContain(
+        `:root[data-${attribute}="${value}"]`,
+      );
   });
 });

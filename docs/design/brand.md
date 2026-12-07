@@ -25,11 +25,23 @@ layout or the components.
 | The palette: a core palette or its own (`palettes.md`) | What each colour role means: `better` is always the good way |
 | The typeface, from a pinned list or licensed files in `brand/fonts/`; display, numbers and label type (case, tracking) | The type scale and spacing scale |
 | Corner radius for controls, cards, chips and nav items (0 to 32 px, or `pill`; a radius set wins over the app's round corners, and one left out keeps them: control and nav item 10 px, card 14 px, chip a pill), card shadow, density (`compact` or `comfortable`) | The component set and its states |
-| Named component variants: rail `light` or `dark`, page inset, KPI tiles `joined` or `cards`, segmented `joined` or `pills`, numbered section titles | Which components exist and where they sit |
+| Named component variants: rail `light` or `dark`, page inset, KPI tiles `joined` or `cards`, segmented `joined` or `pills`, the selected rail item `soft` or `filled`, tooltips `raised` or `inverse`, numbered section titles | Which components exist and where they sit |
 | Light and dark, or one mode only (`modes`), and the mode a person sees first (`default_mode`) | The contrast and colour-blind checks, in each mode offered |
 | Locale, currency and the first day of the week | Chart forms, legends and the one-axis rule |
 | A sign-in line and a support contact | Interface icons: Lucide at one stroke weight |
 | The image shown when a link is shared | The accessibility floors, which `mb check` enforces |
+
+Two of the variants change a state rather than a shape. Each defaults to what
+the app drew before it existed:
+- `components.nav_item.style`: `soft` draws the selected rail item in `accent`
+  on `nav-highlight`; `filled` draws it on `accent` with `accent-ink` text and
+  icon, a pair the palette rules hold to 4.5:1. Every other state is the same.
+- `components.tooltip.style`: `raised` draws a tooltip on `surface-raised` with
+  `ink` text and a `border` line, without a shadow in dark mode; `inverse` draws
+  it on `ink` with `surface` text, which reads wherever `ink` reads on
+  `surface`. The look block carries it as `--mb-tooltip-ground` and
+  `--mb-tooltip-ink`, so a report's own chart tooltips follow it. The rail's
+  label beside a collapsed icon is the rail's, not a tooltip, and keeps its look.
 
 Two things are left out on purpose:
 - **Custom CSS and custom script.** They would bypass the palette's checks, and
