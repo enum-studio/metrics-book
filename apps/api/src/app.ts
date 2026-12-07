@@ -1184,7 +1184,7 @@ export function createApp(
         },
         // The provider answers a client's authorization as JSON naming where
         // to go next, which becomes this form's redirect.
-        { accept: "application/json" },
+        { answerAsJson: true },
       );
       const answered = await authHandler(request);
       const answer: unknown = await answered
@@ -1583,18 +1583,26 @@ function signedQueryOf(url: string): string {
   return new URLSearchParams(search).has("sig") ? search.slice(1) : "";
 }
 
-/** A JSON POST to a Better Auth route, made for this request's client. */
+/**
+ * A JSON POST to a Better Auth route, made for this request's client.
+ * `answerAsJson` asks for the route's answer as JSON even though the browser
+ * navigated: the OAuth provider redirects a navigation itself and names the
+ * next address in JSON only for a request that is not one, so the browser's
+ * Sec-Fetch-Mode goes and Accept says JSON.
+ */
 function jsonRequest(
   c: Context,
   path: string,
   body: object,
-  replace: Record<string, string> = {},
+  { answerAsJson = false }: { answerAsJson?: boolean } = {},
 ): Request {
   const headers = peerHopHeaders(c);
   headers.delete("content-length");
   headers.set("content-type", "application/json");
-  if ("accept" in replace) headers.delete("sec-fetch-mode");
-  for (const [name, value] of Object.entries(replace)) headers.set(name, value);
+  if (answerAsJson) {
+    headers.delete("sec-fetch-mode");
+    headers.set("accept", "application/json");
+  }
   return new Request(new URL(path, c.req.url), {
     method: "POST",
     headers,
