@@ -316,7 +316,14 @@ describe("the access pages in Chromium", () => {
     await new Promise((resolve) => server.once("listening", resolve));
     base = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
     const baseUrl = new URL(base);
-    const brand = loadBrand(bakedProject({ "palette.css": PALETTE }));
+    // look.css with a token only: the sign-in page links it, the device
+    // page must not.
+    const brand = loadBrand(
+      bakedProject({
+        "palette.css": PALETTE,
+        "look.css": ":root { --logo-height: 20px; }\n",
+      }),
+    );
     const app = appOn(baseUrl, brand);
     const shown = pageBrand(brand, baseUrl);
     const person = { name: "Ada", email: DEV_EMAIL };
@@ -542,6 +549,8 @@ describe("the access pages in Chromium", () => {
   it("signs a person in through the dev form with no script, onto a device page styled and unframeable", async () => {
     const { page, errors } = await open("/sign-in");
     expect(errors).toEqual([]);
+    // The sign-in page alone draws in the brand's look.css and fonts.
+    expect(await page.locator('link[href="/brand/look.css"]').count()).toBe(1);
     await page.fill('input[name="dev_email"]', DEV_EMAIL);
     await Promise.all([
       page.waitForURL(`${base}/`),
@@ -557,6 +566,11 @@ describe("the access pages in Chromium", () => {
     expect(device?.headers()["content-security-policy"]).toContain(
       "frame-ancestors 'none'",
     );
+    // A person grants a client access here: system type, no project fonts.
+    expect(device?.headers()["content-security-policy"]).not.toMatch(
+      /font-src [^,]*\/brand\/fonts\/|look\.css/,
+    );
+    expect(await page.locator('link[href="/brand/look.css"]').count()).toBe(0);
     expect((await styled(page)).ground).toBe(PAGE_COLOUR.light);
   });
 });

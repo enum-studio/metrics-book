@@ -1187,7 +1187,16 @@ file and grants no read or write operation.
   brand's own folder and no other path, and `style-src` naming exactly
   `<PUBLIC_BASE_URL origin>/brand/access.css` and
   `<PUBLIC_BASE_URL origin>/brand/palette.css`, with no `'unsafe-inline'`,
-  `'self'`, hash or prefix. Stylesheets from `<link>` pass both policies (the
+  `'self'`, hash or prefix. The sign-in page alone also names
+  `<PUBLIC_BASE_URL origin>/brand/look.css` in `style-src`, links it, and
+  gains `font-src <PUBLIC_BASE_URL origin>/brand/fonts/`, that one folder and
+  no other path, so the brand's own font files draw its text. The consent and
+  device pages, where a person grants a client access, link no `look.css` and
+  send no `font-src`: project font files never draw them, and they keep the
+  system's type (`apps/api/src/brand/page.ts`; `pages_security_test.ts`,
+  `oauth_security_test.ts`, `device_security_test.ts` and Chromium in
+  `access-css_security_test.ts` check each page's policy and links).
+  Stylesheets from `<link>` pass both policies (the
   api's has no `style-src`, so its `default-src 'self'` lets in same-origin
   files), while an inline `<style>`, a `style=""` attribute and a stylesheet at
   any other path are refused, which real Chromium proves. `palette.css` is not
@@ -1198,12 +1207,21 @@ file and grants no read or write operation.
   colours and nothing else in it. `mb build` refuses every palette rule finding,
   including `ink` equal to `page` at 1.00:1, even with `checks.off: [palettes]`.
   It returns `mb brand check`'s codes and suggestions. All access-page text sits
-  on measured pairs. Chromium measures text, input values, placeholders and
+  on measured pairs, with two exceptions on the split sign-in page's brand
+  panel (`components.sign_in.layout: split`). Its eyebrow is the dark `accent`
+  on the dark `surface`, a pair only `mb check` measures when a brand sets an
+  eyebrow (`apps/cli/src/metrics_book/brand/check.py`); the api does not
+  measure it at start. Its headline and line sit on the dark `surface` under
+  the `gradient-start` and `gradient-end` glows, which no rule measures: the
+  glows are decoration drawn at half opacity, and a palette whose gradient
+  roles wash out that text passes every check. The panel holds no control and
+  nothing a person acts on. Chromium measures text, input values, placeholders and
   provider buttons at 4.5:1 or better, under the pointer too, with two palettes
   that pass every rule and blank unmeasured pairs
   (`apps/api/src/brand/access-css_security_test.ts`). Focus uses `ink`; Chromium
   measures 3:1 on Allow, Deny and a field in both modes when accent equals page.
-  Scripts, fonts and frames stay closed. Form targets do not: the api leaves
+  Scripts and frames stay closed, and fonts on every page but sign-in, which
+  takes them from `/brand/fonts/` only. Form targets do not: the api leaves
   `form-action` unset on purpose (`apps/api/src/http/security-headers.ts`), so a
   planted form or a planted `formaction` does post to another origin in real
   Chromium. That is not reachable today, because each form's action is fixed

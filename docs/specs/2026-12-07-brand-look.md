@@ -26,8 +26,10 @@ the core fixes.
   glows and the sign-in mark tile need a brand gradient. A palette gains two
   optional roles, `gradient-start` and `gradient-end`, each a solid colour.
   Left out, each is the mode's `accent`, so a gradient drawn from them is the
-  flat accent. They are decoration: nothing draws text on them and no rule
-  measures them. They are written to `palette.css` and not to a report's
+  flat accent. They are decoration and no rule measures them. Only the split
+  sign-in page sets text over them: its headline and line sit on the dark
+  `surface` under the half-opacity glows, and that text is not measured over
+  the glows. They are written to `palette.css` and not to a report's
   palette block, so no report changes and no report needs `mb fmt`.
 - **D2 New keys are component options.** Each is a choice of a few words, a
   bounded whole number or a short line of text, never CSS. Choice and range
@@ -44,14 +46,16 @@ the core fixes.
     `#578cc4` in dark.
 - **D4 The sign-in page keeps its policy.** The api's own pages still load
   nothing but the brand's files. The split layout is drawn by the core's
-  `access.css`; the page links `/brand/look.css` for the fonts, and its policy
-  gains `font-src` for `/brand/fonts/` only.
+  `access.css`; the sign-in page links `/brand/look.css` for the fonts, and
+  its policy gains `font-src` for `/brand/fonts/` only. The consent and device
+  pages, where a person grants a client access, link no `look.css` and keep
+  their policy without `font-src`: project font files never draw them.
 
 ## The gaps and what each becomes
 
 | # | Gap | Becomes |
 |---|---|---|
-| 1 | Sign-in page: one centred card in system fonts | look key `components.sign_in`, and the brand fonts on the api's pages (core fix) |
+| 1 | Sign-in page: one centred card in system fonts | look key `components.sign_in`, and the brand fonts on the api's sign-in page (core fix) |
 | 2 | Rail: small dense items, faint active tint, sentence-case headings, a wordmark that fills the rail | look keys `components.rail.active`, `.items`, `.logo_height`; headings follow `fonts.labels` (core fix) |
 | 3 | No gradient strip across the top | look key `components.strip.style`, palette roles `gradient-start`, `gradient-end` |
 | 4 | Section number in the numbers font and ink-muted; every dashboard section reads 01 | look keys `components.section_titles.number_font`, `.number_style`, `.number_colour`; the count (core fix) |
@@ -91,9 +95,10 @@ the core fixes.
   rounded box on `sunken`, then the development sign-in and the "No way to sign
   in is set up yet" notice, as today, and the support contact.
 
-The consent and device pages keep the centred column. All three pages now load
-the brand's fonts: the page links `/brand/look.css`, whose `@font-face` rules
-name only `/brand/fonts/`, and the policy allows fonts from that folder alone.
+The consent and device pages keep the centred column and the system's type,
+with their stylesheets and policy unchanged. The sign-in page alone loads the
+brand's fonts: it links `/brand/look.css`, whose `@font-face` rules name only
+`/brand/fonts/`, and its policy allows fonts from that folder alone.
 `mb brand preview` draws its sign-in card in the same fonts.
 
 Privilee's eyebrow is set in Juana italic in Teal (`#7ec5c5` on `#012533`,
@@ -162,8 +167,9 @@ person reads on hover and focus.
 | `line` | `regular` or `bold` | `regular` | `bold`: the current line at 2.5 px and the comparison at 1.5 px, dashed as before |
 | `tooltip` | `raised` or `inverse` | `raised` | `inverse`: `ink` ground, `surface` text, no border, round corners; the pair is the palette's measured `ink` on `surface` |
 
-The web charts read both from `/brand/look.css` (`--chart-line-current`,
-`--chart-line-previous`, `--chart-tooltip`), as they read the palette.
+The web charts read both from the `data-chart-line` and `data-chart-tooltip`
+attributes the shell sets on `<html>` from `brand.json`, beside the palette's
+colours.
 
 **Core fix.** Compact y-axis labels rounded neighbouring ticks to the same text
 ("4K, 4K, 3K, 3K"). An axis label now keeps as many significant digits as its

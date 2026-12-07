@@ -79,8 +79,16 @@ describe("the sign-in page with a brand", () => {
       `${CONTENT_SECURITY_POLICY}, default-src 'none'; style-src https://metrics.acme.example/brand/access.css https://metrics.acme.example/brand/palette.css https://metrics.acme.example/brand/look.css; img-src https://metrics.acme.example/brand/; font-src https://metrics.acme.example/brand/fonts/; frame-ancestors 'none'`,
     );
     // The origin as PUBLIC_BASE_URL gives it, port included, and no 'self'.
-    expect(pageContentSecurityPolicy(new URL("http://localhost:3000"))).toBe(
+    expect(
+      pageContentSecurityPolicy(new URL("http://localhost:3000"), {
+        fonts: true,
+      }),
+    ).toBe(
       "default-src 'none'; style-src http://localhost:3000/brand/access.css http://localhost:3000/brand/palette.css http://localhost:3000/brand/look.css; img-src http://localhost:3000/brand/; font-src http://localhost:3000/brand/fonts/; frame-ancestors 'none'",
+    );
+    // The consent and device pages' policy: no look.css and no fonts at all.
+    expect(pageContentSecurityPolicy(new URL("http://localhost:3000"))).toBe(
+      "default-src 'none'; style-src http://localhost:3000/brand/access.css http://localhost:3000/brand/palette.css; img-src http://localhost:3000/brand/; frame-ancestors 'none'",
     );
     expect(response.headers.get("x-frame-options")).toBe("DENY");
   });
@@ -90,6 +98,63 @@ describe("the sign-in page with a brand", () => {
     const page = await (await plain.request("/sign-in")).text();
     expect(page).toContain("<title>Sign in to Metrics Book</title>");
     expect(page).not.toMatch(/<img|rel="icon"|og:image|Need help/);
+  });
+});
+
+describe("only the sign-in page draws in the brand's fonts", () => {
+  const withLook = loadBrand(
+    bakedProject({ "look.css": ':root { --font-text: "Acme Sans"; }\n' }),
+  );
+  const lookApp = createApp({
+    pool,
+    gitSha: "3b5aa24",
+    logger,
+    auth,
+    brand: withLook,
+  });
+  const sheets = (page: string) =>
+    [...page.matchAll(/rel="stylesheet" href="([^"]+)"/g)].map(([, at]) => at);
+
+  it("links look.css on the sign-in page and lets in /brand/fonts/ alone", async () => {
+    const response = await lookApp.request("/sign-in");
+    const policy = response.headers.get("content-security-policy") ?? "";
+    expect(policy).toContain(
+      "font-src https://metrics.acme.example/brand/fonts/;",
+    );
+    expect(policy).toContain("https://metrics.acme.example/brand/look.css;");
+    expect(sheets(await response.text())).toEqual([
+      "/brand/palette.css",
+      "/brand/look.css",
+      "/brand/access.css",
+    ]);
+  });
+
+  it("keeps the consent and device pages on the system's type, with no look.css and no font-src", async () => {
+    const shown = pageBrand(withLook, BASE);
+    expect(shown.contentSecurityPolicy).not.toContain("font-src");
+    expect(shown.contentSecurityPolicy).not.toContain("look.css");
+    const pages = [
+      String(await consentPage(request, shown)),
+      String(await deviceEntryPage(person, shown)),
+      String(await deviceAnsweredPage("approve", shown)),
+      String(
+        await deviceReviewPage(
+          {
+            person,
+            client: { id: "c1", name: "Claude" },
+            scopes: [],
+            resources: [],
+            userCode: "ABCD",
+            requestedFrom: null,
+            requestedAt: new Date(),
+            approvingFrom: null,
+          },
+          shown,
+        ),
+      ),
+    ];
+    for (const page of pages)
+      expect(sheets(page)).toEqual(["/brand/palette.css", "/brand/access.css"]);
   });
 });
 
@@ -123,9 +188,18 @@ describe("the split sign-in page", () => {
   it("draws the brand panel beside the column and keeps the dev sign-in and the notice", async () => {
     const page = await (await splitApp.request("/sign-in")).text();
     expect(page).toContain('<body class="dark split">');
-    expect(page).toMatch(/<section\s+class="brand-panel dark night"/);
+    // A decorative aside beside the one main landmark and the one h1.
+    expect(page).toContain('<aside class="brand-panel dark night">');
+    expect(page).not.toMatch(/<section[^>]*brand-panel/);
+    expect(
+      page.slice(page.indexOf("<aside"), page.indexOf("</aside>")),
+    ).not.toMatch(/aria-label|role=/);
+    expect(page.match(/<main[\s>]/g)).toHaveLength(1);
+    expect(page.match(/<h1[\s>]/g)).toHaveLength(1);
     expect(page).toContain('<div class="strip"></div>');
-    expect(page).toContain('src="/brand/logo-dark.svg"');
+    expect(page).toMatch(
+      /<img class="wordmark" src="\/brand\/logo-dark\.svg" alt="" \/>/,
+    );
     expect(page).toContain('<p class="eyebrow">Acme Metrics</p>');
     expect(page).toMatch(/One company\.\s*<br \/>\s*One source of truth\./);
     expect(page).toContain('<p class="tagline">Every team.</p>');

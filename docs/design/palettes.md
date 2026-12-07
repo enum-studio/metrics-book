@@ -133,7 +133,9 @@ Two more roles are optional, and only the app draws them:
 |---|---|
 | `gradient-start`, `gradient-end` | the two ends of the brand gradient: the strip across the top (`components.strip`) and the glows of the split sign-in page. Each defaults to the mode's `accent`, so a palette that names neither draws a flat accent |
 
-They are decoration: nothing draws text on them and no rule measures them.
+They are decoration and no rule measures them. Only the split sign-in page
+sets text over them: its headline and line sit on the dark `surface` under the
+glows, and that text is not measured over the glows.
 `palette.css` carries them; a report's palette block leaves them out, so adding
 them changes no report.
 

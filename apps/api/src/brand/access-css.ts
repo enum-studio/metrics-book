@@ -2,8 +2,9 @@
  * The stylesheet of the sign-in, consent and device pages, served at
  * /brand/access.css (routes.ts). Sizes are @enum-studio/tokens' (tokens.css),
  * every colour is a role of the project's palette, and the type is the brand's
- * from /brand/look.css, else the system's. In the code rather than a file, so
- * it ships with the build and a project cannot replace it.
+ * from /brand/look.css on the sign-in page, which alone links it, else the
+ * system's. In the code rather than a file, so it ships with the build and a
+ * project cannot replace it.
  *
  * palette.css keeps the dark roles under `.dark`, which the SPA sets from a
  * script. These pages run none, so their <body class="dark"> always holds the
@@ -16,8 +17,10 @@
  * `ink`, `ink-secondary` or `ink-muted` on `page` or `surface`, `accent-ink` on
  * `accent`, `worse` on `surface`, and a hover changes no text's pair. The one
  * exception is the split page's eyebrow, `accent` on the dark `surface`, which
- * mb check measures when a brand sets one (brand/check.py). Chromium
- * measures that under two hostile palettes (access-css_security_test.ts).
+ * mb check measures when a brand sets one (brand/check.py) and nothing at
+ * start does. The brand panel's headline and line sit on the dark `surface`
+ * under the gradient glows, which no rule measures. Chromium measures the
+ * measured pairs under two hostile palettes (access-css_security_test.ts).
  */
 export const ACCESS_CSS = `:root {
   color-scheme: light dark;
@@ -118,7 +121,7 @@ footer { display: flex; flex-direction: column; gap: 4px; color: var(--mb-ink-mu
 .brand-panel .name { margin: 0; font-size: var(--type-heading); font-weight: 600; }
 .brand-panel .hero { max-width: 34rem; }
 .brand-panel .eyebrow { margin: 0 0 18px; color: var(--mb-accent); font: italic 400 20px/1.3 var(--font-display, var(--access-font)); }
-.brand-panel .headline { margin: 0; color: var(--mb-ink); font-size: 52px; font-weight: 500; line-height: 1.06; letter-spacing: -0.025em; overflow-wrap: anywhere; }
+.brand-panel .headline { margin: 0; color: var(--mb-ink); font-family: var(--font-display, var(--access-font)); font-size: 52px; font-weight: 500; line-height: 1.06; letter-spacing: -0.025em; overflow-wrap: anywhere; }
 .brand-panel .tagline { max-width: 28rem; margin: 22px 0 0; color: var(--mb-ink-secondary); font-size: 17px; line-height: 1.6; }
 @media (min-width: 880px) { .brand-panel { display: flex; } }
 @media (prefers-color-scheme: dark) { .brand-panel { border-inline-end: 1px solid var(--mb-border); } }

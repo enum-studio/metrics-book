@@ -126,7 +126,7 @@ const whoami = (accessToken: unknown) =>
 const FRAMING = {
   "x-frame-options": "DENY",
   // The api's policy first, then the page's own: a browser enforces both.
-  "content-security-policy": `${CONTENT_SECURITY_POLICY}, default-src 'none'; style-src ${BASE}/brand/access.css ${BASE}/brand/palette.css ${BASE}/brand/look.css; img-src ${BASE}/brand/; font-src ${BASE}/brand/fonts/; frame-ancestors 'none'`,
+  "content-security-policy": `${CONTENT_SECURITY_POLICY}, default-src 'none'; style-src ${BASE}/brand/access.css ${BASE}/brand/palette.css; img-src ${BASE}/brand/; frame-ancestors 'none'`,
 };
 const framing = (response: Response) =>
   Object.fromEntries(

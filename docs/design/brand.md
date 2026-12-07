@@ -298,9 +298,11 @@ type scale, and in tables with tabular figures.
   collapsed), the name in the title, the favicons and the manifest. The SPA
   reads `brand.json` and `palette.css`, which the api serves (Phase 8).
 - **The api's own pages:** sign-in, consent and device approval carry the mark,
-  the name, the sign-in line, the support contact and the favicons, in the
-  brand's fonts: they link `/brand/look.css`, and their policy lets in fonts
-  from `/brand/fonts/` and nowhere else.
+  the name, the sign-in line, the support contact and the favicons. The
+  sign-in page alone is set in the brand's fonts: it links `/brand/look.css`,
+  and its policy lets in fonts from `/brand/fonts/` and nowhere else. Consent
+  and device approval, where a person grants a client access, keep the
+  system's type and a policy with no `font-src`.
 - **Reports:** they take the palette, typeface, locale and currency. The anfra
   viewer around them keeps anfra's own name and colours: anfra 0.13.3 has no
   setting for a viewer's name or logo (checked 2026-10-27, see "What anfra lets

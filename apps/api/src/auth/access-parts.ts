@@ -92,23 +92,18 @@ export function accessPage(
 /**
  * The split sign-in page's brand panel (components.sign_in), always in the
  * palette's dark roles: the strip, the logo for a dark ground, then the
- * eyebrow, the headline and the line. It names nothing a person acts on.
+ * eyebrow, the headline and the line. It names nothing a person acts on, so it
+ * is an unlabelled aside beside the main landmark, and its wordmark is
+ * decoration: the column's h1 already names the brand.
  */
 export function brandPanel(brand: Branding) {
   const { eyebrow, headline, line } = brand.signIn;
-  return html`<section
-    class="brand-panel dark night"
-    aria-label="${brand.name}"
-  >
+  return html`<aside class="brand-panel dark night">
     ${brand.strip ? html`<div class="strip"></div>` : ""}
     ${
       brand.logoOnDark === null
         ? html`<p class="name">${brand.name}</p>`
-        : html`<img
-            class="wordmark"
-            src="${brand.logoOnDark}"
-            alt="${brand.name}"
-          />`
+        : html`<img class="wordmark" src="${brand.logoOnDark}" alt="" />`
     }
     <div class="hero">
       ${eyebrow === "" ? "" : html`<p class="eyebrow">${eyebrow}</p>`}
@@ -124,7 +119,7 @@ export function brandPanel(brand: Branding) {
       ${line === "" ? "" : html`<p class="tagline">${line}</p>`}
     </div>
     <div></div>
-  </section>`;
+  </aside>`;
 }
 
 /** What allowing gives and what it never gives. */
