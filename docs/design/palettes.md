@@ -127,6 +127,16 @@ mixed over `surface` before its contrast is measured.
 | `worse`, `worse-soft` | a change that went the bad way |
 | `warning`, `warning-soft` | a notice, such as figures that are not final yet |
 
+Two more roles are optional, and only the app draws them:
+
+| Role | Used for |
+|---|---|
+| `gradient-start`, `gradient-end` | the two ends of the brand gradient: the strip across the top (`components.strip`) and the glows of the split sign-in page. Each defaults to the mode's `accent`, so a palette that names neither draws a flat accent |
+
+They are decoration: nothing draws text on them and no rule measures them.
+`palette.css` carries them; a report's palette block leaves them out, so adding
+them changes no report.
+
 `better` and `worse` always come with an arrow and a sign, never colour alone.
 A metric whose direction is `neutral` (docs/design/ecommerce_template.md) gets
 neither colour.

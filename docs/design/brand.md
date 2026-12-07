@@ -24,8 +24,8 @@ layout or the components.
 | The full logo and the square mark, light and dark | Components and their states (focus, empty, error, loading) |
 | The palette: a core palette or its own (`palettes.md`) | What each colour role means: `better` is always the good way |
 | The typeface, from a pinned list or licensed files in `brand/fonts/`; display, numbers and label type (case, tracking) | The type scale and spacing scale |
-| Corner radius for controls, cards, chips and nav items (0 to 32 px, or `pill`; a radius set wins over the app's round corners, and one left out keeps them: control and nav item 10 px, card 14 px, chip a pill), card shadow, density (`compact` or `comfortable`) | The component set and its states |
-| Named component variants: rail `light` or `dark`, page inset, KPI tiles `joined` or `cards`, segmented `joined` or `pills`, numbered section titles | Which components exist and where they sit |
+| Corner radius for controls, cards, chips, nav items, buttons and text fields (0 to 32 px, or `pill` for chips, nav items, buttons and fields; a radius set wins over the app's round corners, and one left out keeps them: control and nav item 10 px, card 14 px, chip a pill, button and field the control's), card shadow (`none`, `soft`, `raised` or `tinted`), density (`compact` or `comfortable`) | The component set and its states |
+| Named component variants: the rail, page inset, KPI tiles, segmented controls, section titles, the strip, charts and the sign-in page ("Component variants", below) | Which components exist and where they sit |
 | Light and dark, or one mode only (`modes`), and the mode a person sees first (`default_mode`) | The contrast and colour-blind checks, in each mode offered |
 | Locale, currency and the first day of the week | Chart forms, legends and the one-axis rule |
 | A sign-in line and a support contact | Interface icons: Lucide at one stroke weight |
@@ -124,6 +124,48 @@ either when it differs from the script's output.
 The connector uses them too. The MCP server's `serverInfo` carries the brand's
 name as `title` and the icons in `icons`, as protocol 2025-11-25 allows, so
 Claude and other clients show the organisation's own icon beside its tools.
+
+## Component variants
+
+Each variant is a choice of a few words, a bounded number or a short line of
+text, never CSS. Left out, each is today's look.
+
+| Key | Values (default first) | What changes |
+|---|---|---|
+| `rail.style` | `light`, `dark` | the rail in the palette's light or dark roles |
+| `rail.active` | `tint`, `pill` | `pill` fills the current item with `accent`, its text in `accent-ink` |
+| `rail.items` | `regular`, `large` | `large`: 16 px text in 44 px rows, 20 px icons |
+| `rail.logo_height` | 24, or 12 to 32 | the logo's height in px; a wordmark keeps its proportions |
+| `page.inset` | `normal`, `none` | `none`: no sheet; the page, home included, sits on the page colour |
+| `kpi_tiles.layout` | `cards`, `joined` | separate cards or one joined strip |
+| `kpi_tiles.change` | `pill`, `inline` | `inline`: the arrow and the signed change in `better` or `worse`, then "vs prior period" in `ink-muted` |
+| `kpi_tiles.label` | `plain`, `dotted` | `dotted`: a dotted underline, as the tile opens the metric's definition |
+| `segmented.style` | `joined`, `pills` | |
+| `section_titles.numbered` | `false`, `true` | 01, 02 down the page |
+| `section_titles.number_font` | `numbers`, `display` | the number's family |
+| `section_titles.number_style` | `normal`, `italic` | `italic` sets the number at the regular weight |
+| `section_titles.number_colour` | `muted`, `previous` | `previous` must reach 4.5:1 on `page` and `surface` in each mode |
+| `strip.style` | `none`, `gradient` | a 4 px band of `gradient-start` to `gradient-end` across the top (palettes.md) |
+| `charts.line` | `regular`, `bold` | `bold`: the current line at 2.5 px, the comparison at 1.5 px |
+| `charts.tooltip` | `raised`, `inverse` | `inverse`: `surface` text on an `ink` ground |
+| `sign_in.layout` | `card`, `split` | `split`: a brand panel beside the sign-in column from 880 px wide |
+| `sign_in.eyebrow` | 1 to 40 characters | the panel's eyebrow, in the display font, italic, in the dark `accent`, which must reach 4.5:1 on the dark `surface` |
+| `sign_in.headline` | 1 to 80 characters, one line break at most | the panel's headline at 52 px |
+| `sign_in.line` | 1 to 120 characters | the panel's line under the headline |
+
+A font entry of the project's own files also takes `fallback`: `sans-serif`
+(default), `serif` or `monospace`, the generic family the browser uses while the
+file loads, so a display serif never falls back to a sans.
+
+The split sign-in page draws its brand panel in the palette's dark roles in
+both modes: the dark `surface` with soft glows of the gradient roles, the strip
+when `strip.style` is `gradient`, and the dark logo at `rail.logo_height`. The
+column beside it has the mark, "Sign in to <name>", the sign-in line, the
+provider buttons in the button radius, and the development sign-in and the
+setup notice as before. A client's authorization request keeps the centred
+column. Choice and range refusals use `brand.component`, `brand.radius` and
+`brand.shadow`; texts use `sign_in_line_length` and
+`sign_in_line_control_character`; a contrast uses `brand.contrast`.
 
 ## Built for agents first
 
@@ -256,7 +298,9 @@ type scale, and in tables with tabular figures.
   collapsed), the name in the title, the favicons and the manifest. The SPA
   reads `brand.json` and `palette.css`, which the api serves (Phase 8).
 - **The api's own pages:** sign-in, consent and device approval carry the mark,
-  the name, the sign-in line, the support contact and the favicons.
+  the name, the sign-in line, the support contact and the favicons, in the
+  brand's fonts: they link `/brand/look.css`, and their policy lets in fonts
+  from `/brand/fonts/` and nowhere else.
 - **Reports:** they take the palette, typeface, locale and currency. The anfra
   viewer around them keeps anfra's own name and colours: anfra 0.13.3 has no
   setting for a viewer's name or logo (checked 2026-10-27, see "What anfra lets
