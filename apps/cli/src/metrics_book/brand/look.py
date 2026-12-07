@@ -43,6 +43,8 @@ VARIANTS = {
     "page": ("inset", ("normal", "none")),
     "kpi_tiles": ("layout", ("joined", "cards")),
     "segmented": ("style", ("joined", "pills")),
+    "nav_item": ("style", ("soft", "filled")),
+    "tooltip": ("style", ("raised", "inverse")),
 }
 PILL = "pill"
 # The keys each nested object has, so a key the look does not know is named.
@@ -90,6 +92,8 @@ class Components(TypedDict):
     page: dict[str, str]
     kpi_tiles: dict[str, str]
     segmented: dict[str, str]
+    nav_item: dict[str, str]
+    tooltip: dict[str, str]
     section_titles: dict[str, bool]
 
 

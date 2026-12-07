@@ -1,3 +1,4 @@
+import { tooltipColours, type TooltipLook } from "@metrics-book/charts";
 import { useMemo } from "react";
 import { useShownTheme } from "../shell/theme";
 
@@ -20,6 +21,8 @@ export type ChartTheme = {
   roles: Readonly<Record<Role, string>>;
   /** cat-1 to cat-8, in order: a colour follows its entity, and the list is never cycled. */
   categorical: readonly string[];
+  /** The look's tooltip style, raised or inverse, as the page shows it now. */
+  tooltip: TooltipLook;
   /** The ECharts theme object for echarts.init, built from the roles above. */
   echarts: Record<string, unknown>;
 };
@@ -45,6 +48,17 @@ export function readChartTheme(
   const categorical = Array.from({ length: 8 }, (_, index) =>
     read(`mb-cat-${String(index + 1)}`),
   );
+  // look.css sets the tooltip's two tokens; one written before they existed draws raised.
+  const optional = (name: string, fallback: string): string =>
+    style.getPropertyValue(`--${name}`).trim() || fallback;
+  const inverse = root.getAttribute("data-tooltip") === "inverse";
+  const ground = optional("mb-tooltip-ground", roles["surface-raised"]);
+  const tooltip: TooltipLook = {
+    ground,
+    ink: optional("mb-tooltip-ink", roles.ink),
+    // An inverse tooltip is its own edge; a raised one has the hairline.
+    border: inverse ? ground : roles.border,
+  };
   const axis = {
     axisLine: { lineStyle: { color: roles["chart-axis"] } },
     axisTick: { lineStyle: { color: roles["chart-axis"] } },
@@ -54,17 +68,13 @@ export function readChartTheme(
   return {
     roles,
     categorical,
+    tooltip,
     echarts: {
       color: categorical,
       backgroundColor: "transparent",
       textStyle: { color: roles["chart-text"], fontFamily: read("font-text") },
       legend: { textStyle: { color: roles["chart-text"] } },
-      tooltip: {
-        renderMode: "richText",
-        backgroundColor: roles["surface-raised"],
-        borderColor: roles.border,
-        textStyle: { color: roles.ink },
-      },
+      tooltip: { renderMode: "richText", ...tooltipColours(tooltip) },
       categoryAxis: axis,
       valueAxis: axis,
       timeAxis: axis,

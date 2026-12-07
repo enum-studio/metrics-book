@@ -44,6 +44,40 @@ describe("the chart theme", () => {
     });
   });
 
+  it("draws a raised tooltip when look.css has no tooltip tokens, with its shadow in both modes", () => {
+    const light = readChartTheme(painted());
+    expect(light.tooltip).toEqual({
+      ground: "value-of-surface-raised",
+      ink: "value-of-ink",
+      border: "value-of-border",
+    });
+    expect(light.echarts.tooltip).not.toHaveProperty("shadowBlur");
+    const element = painted();
+    element.classList.add("dark");
+    // Unset, a chart draws as before the look had a tooltip style.
+    expect(readChartTheme(element).echarts.tooltip).not.toHaveProperty(
+      "shadowBlur",
+    );
+  });
+
+  it("follows the look's inverse tooltip, its own edge", () => {
+    const element = painted();
+    element.setAttribute("data-tooltip", "inverse");
+    element.style.setProperty("--mb-tooltip-ground", "value-of-ink");
+    element.style.setProperty("--mb-tooltip-ink", "value-of-surface");
+    const theme = readChartTheme(element);
+    expect(theme.tooltip).toEqual({
+      ground: "value-of-ink",
+      ink: "value-of-surface",
+      border: "value-of-ink",
+    });
+    expect(theme.echarts.tooltip).toMatchObject({
+      backgroundColor: "value-of-ink",
+      borderColor: "value-of-ink",
+      textStyle: { color: "value-of-surface" },
+    });
+  });
+
   it("refuses to draw when the palette did not load, naming the missing property", () => {
     expect(() => readChartTheme(painted("cat-3"))).toThrow(
       "--mb-cat-3 is not set",

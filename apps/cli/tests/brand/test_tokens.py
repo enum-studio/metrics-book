@@ -1,6 +1,7 @@
 """The kit's vocabulary: every --mb- look token, resolved from the look and written
 into look.css and each report's look block (design kit spec, K1 and K2)."""
 
+import difflib
 import json
 import re
 import subprocess
@@ -55,7 +56,18 @@ VOCABULARY = (
     "motion-short",
     "motion-medium",
     "ease",
+    "tooltip-ground",
+    "tooltip-ink",
 )
+# look.css and a report's look block for a look a project already has, as the core
+# wrote them before the K8 settings: unset, the settings may add only the tooltip's
+# two tokens, at the raised style's values (rule 16).
+BEFORE_K8 = Path(__file__).with_name("fixtures") / "look_before_k8.txt"
+EXISTING_LOOK = {
+    "radius": {"control": 6, "chip": 4},
+    "density": "compact",
+    "components": {"rail": {"style": "dark"}, "segmented": {"style": "pills"}},
+}
 
 
 def declared(css: str, selector: str) -> dict[str, str]:
@@ -181,6 +193,56 @@ def test_the_report_block_is_marked_and_follows_the_modes_offered() -> None:
     assert "rgba(237, 240, 242, 0.08)" in dark_only
     assert "rgba(23, 27, 30, 0.07)" not in dark_only
     assert "--mb-motion-short: 0ms;" in dark_only
+
+
+def test_the_tooltip_style_reaches_its_two_tokens() -> None:
+    raised = kit.tokens({})
+    inverse = kit.tokens({"components": {"tooltip": {"style": "inverse"}}})
+
+    for mode in kit.MODES:
+        assert raised[mode]["tooltip-ground"] == "var(--mb-surface-raised)"
+        assert raised[mode]["tooltip-ink"] == "var(--mb-ink)"
+        assert inverse[mode]["tooltip-ground"] == "var(--mb-ink)"
+        assert inverse[mode]["tooltip-ink"] == "var(--mb-surface)"
+    # A null removes the setting, which leaves the raised tooltip.
+    assert kit.tokens({"components": {"tooltip": None}}) == raised
+    assert kit.tokens({"components": None}) == raised
+    # Any other shape is refused, never a crash.
+    for wrong in ({"components": "x"}, {"components": {"tooltip": "x"}}):
+        with pytest.raises(kit.BrandError):
+            kit.tokens(wrong)
+    # The rail item's style is drawn by the app alone; it adds no token.
+    assert kit.tokens({"components": {"nav_item": {"style": "filled"}}}) == raised
+
+
+def test_a_tooltip_style_the_look_does_not_know_is_refused() -> None:
+    with pytest.raises(kit.BrandError) as refused:
+        kit.tokens({"components": {"tooltip": {"style": "dark"}}})
+
+    refusal = refused.value.refusals[0]
+    assert (refusal.code, refusal.field) == (
+        "brand.component",
+        "brand.components.tooltip.style",
+    )
+    assert refusal.suggestion in kit.TOOLTIP
+
+
+def test_an_existing_look_only_gains_the_raised_tooltip_tokens() -> None:
+    css = stylesheet(EXISTING_LOOK, {})
+    block = kit.block("look", EXISTING_LOOK, ("light", "dark"))
+
+    now = f"{css}=====\n{block}\n".splitlines()
+    diff = list(difflib.ndiff(BEFORE_K8.read_text().splitlines(), now))
+    assert [line for line in diff if line.startswith("- ")] == []
+    assert [line[2:] for line in diff if line.startswith("+ ")] == [
+        "  --mb-tooltip-ground: var(--mb-surface-raised);",
+        "  --mb-tooltip-ink: var(--mb-ink);",
+        "        --mb-tooltip-ground: var(--mb-surface-raised);",
+        "        --mb-tooltip-ink: var(--mb-ink);",
+    ]
+    # The block with the new tokens is still one mb fmt wrote.
+    lines = block.splitlines()
+    assert look_shaped(lines, 0, len(lines) - 1)
 
 
 def test_look_css_carries_the_kits_names_beside_the_apps() -> None:

@@ -18,6 +18,60 @@
   font-weight: 550;
 }
 
+/* The look's nav_item `filled`: the current page's row on the accent, its text and
+   icon in accent-ink, a pair the palette rules hold to 4.5:1. Hover keeps it. One
+   row fills: a current tree row rather than its section's rail item, and never the
+   account row or the search field, which soft leaves unmarked too. */
+:root[data-nav-item="filled"]
+  .navigation-sidebar:not(:has(.nav-row[aria-current="page"]))
+  .nav-item[aria-current="page"]:not(.nav-account, .nav-search),
+:root[data-nav-item="filled"]
+  .navigation-sidebar
+  .nav-row[aria-current="page"] {
+  color: var(--mb-accent-ink);
+  background-color: var(--mb-accent);
+}
+
+/* Its secondary text and icons too; a count keeps its own colours, reversed below. */
+:root[data-nav-item="filled"]
+  .navigation-sidebar:not(:has(.nav-row[aria-current="page"]))
+  .nav-item[aria-current="page"]:not(.nav-account, .nav-search)
+  :is(span, svg):not(.badge, .alerts-bell-count),
+:root[data-nav-item="filled"]
+  .navigation-sidebar
+  .nav-row[aria-current="page"]
+  :is(span, svg):not(.badge, .alerts-bell-count) {
+  color: inherit;
+}
+
+/* A badge is drawn on the accent, so on the filled row it turns over. */
+:root[data-nav-item="filled"]
+  .navigation-sidebar:not(:has(.nav-row[aria-current="page"]))
+  .nav-item[aria-current="page"]:not(.nav-account, .nav-search)
+  .badge,
+:root[data-nav-item="filled"]
+  .navigation-sidebar
+  .nav-row[aria-current="page"]
+  .badge {
+  background-color: var(--mb-accent-ink);
+  color: var(--mb-accent);
+}
+
+/* A tree row's focus ring is an accent ring on the row, which the filled row would
+   hide: there it is the kit's focus ring instead, standing off by the focus offset.
+   The row takes focus itself (tree.tsx), or its folder item does (sidebar-folders).
+   A look.css from before the focus tokens draws the kit's 2px and 2px. */
+:root[data-nav-item="filled"]
+  .navigation-sidebar
+  :is(
+    .nav-row[aria-current="page"]:focus-visible,
+    :focus-visible > div > .nav-row[aria-current="page"]
+  ) {
+  box-shadow: var(--shadow-none);
+  outline: var(--mb-focus-width, 2px) solid var(--mb-accent);
+  outline-offset: var(--mb-focus-offset, 2px);
+}
+
 /* The team picker reads as a quiet row of the column, not a form field. */
 .navigation-sidebar .team-switcher .select-input {
   border-color: transparent;

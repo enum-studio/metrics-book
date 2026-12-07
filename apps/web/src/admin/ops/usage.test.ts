@@ -62,6 +62,11 @@ const theme: ChartTheme = {
     { length: 8 },
     (_, i) => `var(--mb-cat-${String(i + 1)})`,
   ),
+  tooltip: {
+    ground: "var(--mb-surface-raised)",
+    ink: "var(--mb-ink)",
+    border: "var(--mb-border)",
+  },
   echarts: {},
 };
 it("keeps container order, entity colours, missing readings and chain-run bands", () => {

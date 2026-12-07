@@ -45,6 +45,7 @@ export function ValuesChart({
           height: element.clientHeight,
           breakdownLines: lines,
           tooltipMode: "richText",
+          tooltip: theme.tooltip,
         }),
         true,
       );

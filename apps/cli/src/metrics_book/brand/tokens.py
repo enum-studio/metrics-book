@@ -84,6 +84,12 @@ STATE = {
 }
 FOCUS = {"width": "2px", "offset": "2px"}
 MOTION = {"short": "200ms", "medium": "280ms"}
+# A tooltip's ground and text by the look's `components.tooltip.style` (K8): palette
+# roles by name, so a report's chart tooltips follow the mode the palette is in.
+TOOLTIP = {
+    "raised": {"ground": "var(--mb-surface-raised)", "ink": "var(--mb-ink)"},
+    "inverse": {"ground": "var(--mb-ink)", "ink": "var(--mb-surface)"},
+}
 EASE = "cubic-bezier(0.2, 0.8, 0.2, 1)"
 MODES = ("light", "dark")
 
@@ -184,6 +190,15 @@ def _chosen(code: str, field: str, value: object, table: Mapping[str, object]) -
     return str(value)
 
 
+def _tooltip_style(components: object) -> object:
+    """The tooltip style the settings name: raised when unset (a null removes the
+    key), or whatever stands in its place, for _chosen to refuse."""
+    entry = components.get("tooltip") if isinstance(components, dict) else components
+    if isinstance(entry, dict):
+        return entry.get("style", "raised")
+    return "raised" if entry is None else entry
+
+
 def tokens(settings: Settings, *, report: bool = False) -> dict[str, dict[str, str]]:
     """Every look token by mode, `--mb-` left off: `light` and `dark` hold the same
     names, and differ only in the shadows."""
@@ -197,6 +212,12 @@ def tokens(settings: Settings, *, report: bool = False) -> dict[str, dict[str, s
         "brand.shadow.card",
         look["shadow"]["card"],
         SHADOWS["light"],
+    )
+    tooltip = _chosen(
+        codes.BRAND_COMPONENT,
+        "brand.components.tooltip.style",
+        _tooltip_style(look.get("components")),
+        TOOLTIP,
     )
     tracking = labels["tracking"]
     if not isinstance(tracking, int | float) or isinstance(tracking, bool):
@@ -237,6 +258,7 @@ def tokens(settings: Settings, *, report: bool = False) -> dict[str, dict[str, s
         **{f"focus-{key}": value for key, value in FOCUS.items()},
         **{f"motion-{key}": value for key, value in MOTION.items()},
         "ease": EASE,
+        **{f"tooltip-{key}": value for key, value in TOOLTIP[tooltip].items()},
     }
     return {
         mode: {

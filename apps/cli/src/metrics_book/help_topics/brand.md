@@ -66,6 +66,24 @@ Run `mb brand theme` again: it writes `palettes/<project>.yml` whole. To set
 only the accent over a core palette, use `mb brand accent`. To go back to the
 core's colours, `mb brand palette bottle`.
 
+## The selected rail item and tooltips
+
+Two look settings draw the brand's colours in a state, and both leave the app
+as it is until set:
+
+- `components.nav_item.style`: `soft` (default) or `filled`, the selected
+  rail item on `accent` with `accent-ink` text.
+- `components.tooltip.style`: `raised` (default) or `inverse`, tooltips on
+  `ink` with `surface` text. Reports read it as `--mb-tooltip-ground` and
+  `--mb-tooltip-ink` (`mb help kit`).
+
+```bash
+printf 'components:\n  nav_item: {style: filled}\n  tooltip: {style: inverse}\n' > look.yml
+mb brand apply look.yml --dry-run --json
+```
+
+Another value is refused as `brand.component`, with the values that pass.
+
 Sources: [Material color utilities](https://github.com/material-foundation/material-color-utilities),
 [Material 3 color roles](https://m3.material.io/styles/color/roles),
 [OKLCH in CSS](https://www.w3.org/TR/css-color-4/#ok-lab),

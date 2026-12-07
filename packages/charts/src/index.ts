@@ -110,6 +110,31 @@ export const BOTTLE_ROLES: Roles = {
   "cat-8": "#4f509c",
 };
 
+/**
+ * A tooltip's colours: the look's `components.tooltip.style` as the page shows
+ * it (`--mb-tooltip-ground` and `--mb-tooltip-ink`), with its edge. ECharts draws
+ * its own shadow under every tooltip.
+ */
+export type TooltipLook = {
+  ground: string;
+  ink: string;
+  border: string;
+};
+
+/** The raised tooltip, what a chart draws without a look: on surface-raised, in ink. */
+const raisedTooltip = (roles: Roles): TooltipLook => ({
+  ground: roles["surface-raised"],
+  ink: roles.ink,
+  border: roles.border,
+});
+
+/** A tooltip's ECharts colours. */
+export const tooltipColours = (look: TooltipLook) => ({
+  backgroundColor: look.ground,
+  borderColor: look.border,
+  textStyle: { color: look.ink },
+});
+
 const COMPARISON_LABEL = {
   last_year: "Last year",
   previous_period: "Previous period",
@@ -244,6 +269,8 @@ export function valuesOption(
     height: number;
     breakdownLines: boolean;
     tooltipMode?: "richText";
+    /** The look's tooltip; raised on the roles when left out. */
+    tooltip?: TooltipLook;
     brand: NumberBrand;
   },
 ): EChartsOption {
@@ -333,9 +360,7 @@ export function valuesOption(
           borderWidth: 1,
         },
       },
-      backgroundColor: roles["surface-raised"],
-      borderColor: roles.border,
-      textStyle: { color: roles.ink },
+      ...tooltipColours(opts.tooltip ?? raisedTooltip(roles)),
       formatter: (items) => {
         const shown = [items].flat();
         const index = shown[0]?.dataIndex ?? 0;

@@ -503,6 +503,18 @@
               "additionalProperties": false,
               "properties": { "style": { "type": "string" } }
             },
+            "nav_item": {
+              "description": "The selected rail item: soft (on nav-highlight) or filled (on accent).",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": { "style": { "type": "string" } }
+            },
+            "tooltip": {
+              "description": "Tooltips: raised (on surface-raised) or inverse (on ink).",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": { "style": { "type": "string" } }
+            },
             "section_titles": {
               "type": "object",
               "additionalProperties": false,

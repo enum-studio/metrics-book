@@ -59,6 +59,10 @@ What an agent reads: `mb help kit` and the skill `design-with-the-kit`.
   lighter raised grounds in dark mode (`palettes/rules.py`, `warnings`).
   Harbor, Fjord and Graphite's `input` moved to pass
   (`docs/design/palettes.md`).
+- **Rail items and tooltips.** The look's `components.nav_item.style` draws
+  the current page's row in the rail `soft` or `filled`, and `components.tooltip.style`
+  draws tooltips, the charts' among them, `raised` or `inverse` through
+  `--mb-tooltip-ground` and `--mb-tooltip-ink`.
 
 ## Where the values come from
 

@@ -16,7 +16,7 @@ import json
 from pathlib import Path
 
 from metrics_book.brand.fonts import PINS
-from metrics_book.brand.tokens import CASES, DENSITY, SHADOWS, frame
+from metrics_book.brand.tokens import CASES, DENSITY, SHADOWS, TOOLTIP, frame
 from metrics_book.palettes.resolve import CORE, resolve
 
 CUSTOM = Path(__file__).parents[3] / "web/src/pages/blocks/custom"
@@ -34,8 +34,8 @@ def emitted() -> dict[str, object]:
     fonts: dict[str, dict[str, str]] = {}
     for palette in sorted(path.stem for path in CORE.glob("*.yml")):
         colours = resolve(palette)
-        for font, shadow, density, case, radius in itertools.product(
-            PINS, SHADOWS["light"], DENSITY, CASES, (0, 10, "pill")
+        for font, shadow, density, case, radius, tooltip in itertools.product(
+            PINS, SHADOWS["light"], DENSITY, CASES, (0, 10, "pill"), TOOLTIP
         ):
             kit = frame(
                 {
@@ -45,6 +45,7 @@ def emitted() -> dict[str, object]:
                     "shadow": {"card": shadow},
                     "density": density,
                     "radius": {"card": radius, "control": radius},
+                    "components": {"tooltip": {"style": tooltip}},
                 },
                 colours,
             )
