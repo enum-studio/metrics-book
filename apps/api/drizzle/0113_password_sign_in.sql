@@ -140,6 +140,12 @@ begin
   if not found or person.provider <> 'password' or public.access_fold(person.email) <> link.email then
     raise exception 'The link names another person' using errcode='23514', constraint='password_link_person_check';
   end if;
+  -- Access removed after the link was issued ends the link's use too.
+  if not exists(select from public.access_assignment a where a.email is not null and a.provider='password'
+      and public.access_fold(a.email)=link.email
+      and (a.state='active' or (a.state='pending' and a.expires_at > clock_timestamp()))) then
+    raise exception 'No password assignment names this address' using errcode='23514', constraint='password_link_no_assignment';
+  end if;
   update public.password_link set used_at=clock_timestamp() where id=link.id;
   replaced=exists(select from public.password_credential where user_id=person_id);
   insert into public.password_credential(user_id,password_hash) values(person_id,hash)

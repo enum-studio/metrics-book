@@ -826,6 +826,31 @@ describe("what a password proves", () => {
   });
 });
 
+describe("a removed person", () => {
+  it("cannot spend a link issued before their access went", async () => {
+    const { email } = await withPassword();
+    const token = await issue(email);
+    await owner.query(
+      "update access_assignment set state = 'revoked', revoked_at = now() where email = $1",
+      [email],
+    );
+    const before = await owner.query<{ hash: string }>(
+      `select c.password_hash as hash from password_credential c
+       join "user" u on u.id = c.user_id where u.email = $1`,
+      [email],
+    );
+    const refused = await setPassword(token, newPassword());
+    expect(refused.status).toBe(400);
+    expect(await refused.text()).toContain("No current access");
+    const after = await owner.query<{ hash: string }>(
+      `select c.password_hash as hash from password_credential c
+       join "user" u on u.id = c.user_id where u.email = $1`,
+      [email],
+    );
+    expect(after.rows).toEqual(before.rows);
+  });
+});
+
 describe("the set-password page", () => {
   it("is served under the sign-in page's policy, posting only to this site, unframed, uncached and with no referrer to another site", async () => {
     const signInPolicy = (await send("/sign-in")).headers.get(

@@ -505,6 +505,12 @@ function refusalOf(error: unknown): unknown {
       code: "password_link_unusable",
       message: LINK_UNUSABLE,
     });
+  if (constraint === "password_link_no_assignment")
+    return APIError.fromStatus("FORBIDDEN", {
+      code: "access_denied",
+      message:
+        "No current access lets this address sign in. Ask your administrator.",
+    });
   if (constraint === "password_link_person_check")
     return APIError.fromStatus("FORBIDDEN", {
       code: "password_link_other_provider",
