@@ -70,6 +70,7 @@ def test_init_writes_a_project_that_loads_pinned_to_this_mb(tmp_path: Path) -> N
         search_provider="openai",
         search_model="text-embedding-3-large",
         checks_off=(),
+        sign_in_providers=(),
     )
     compose = (tmp_path / "acme/compose.yml").read_text()
     assert "sync_state" not in compose
