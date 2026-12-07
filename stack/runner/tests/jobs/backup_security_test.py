@@ -154,6 +154,8 @@ BACKUP_OUT = frozenset(
         "page_preview",
         "page_preview_catalog_scope",
         "page_export",
+        "password_link",
+        "password_credential",
     }
 )
 

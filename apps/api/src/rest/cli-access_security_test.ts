@@ -382,3 +382,190 @@ it("refuses CLI self suspension and suspension of the last other direct admin wi
   const other = z.object({ id: z.string() }).parse(others.rows[0]);
   await refuse(other.id, "access.last_admin");
 });
+
+it("issues a one-time set-password link only with access:write, to an invited address, and keeps the token out of the audit", async () => {
+  stack = await startCliStack({ access: true, password: true });
+  const admin = await stack.deviceIdentity("admin");
+  const issue = (email: string, ...flags: string[]) =>
+    stack?.run(["access", "password-link", email, ...flags, "--json"], admin);
+  const read = await issue("pat@example.com");
+  expect(read?.exitCode).toBe(1);
+  expect(read?.document).toMatchObject({
+    ok: false,
+    refusals: [{ code: "access.scope_required" }],
+  });
+  // A preview sends nothing and needs no grant.
+  const preview = await issue("pat@example.com", "--dry-run");
+  expect(preview?.exitCode).toBe(0);
+  expect(preview?.document).toMatchObject({ ok: true, dry_run: true });
+  expect(JSON.stringify(preview?.document)).not.toContain("token=");
+  await approveLogin(
+    stack,
+    "admin",
+    ["login", "--scopes", "access:write", "--json"],
+    admin,
+  );
+  expect((await issue("pat@example.com"))?.document).toMatchObject({
+    ok: false,
+    refusals: [{ code: "access.password_no_assignment" }],
+  });
+  const invited = await stack.run(
+    [
+      "access",
+      "invitations",
+      "create",
+      "--email",
+      "pat@example.com",
+      "--provider",
+      "password",
+      "--role",
+      "viewer",
+      "--json",
+    ],
+    admin,
+  );
+  expect(invited.exitCode).toBe(0);
+  const result = z.object({
+    email: z.literal("pat@example.com"),
+    link: z.string(),
+    expires_at: z.string(),
+    revoked_links: z.number(),
+    email_sent: z.literal(false),
+    delivery: z.literal("manual"),
+  });
+  const first = await issue("pat@example.com");
+  expect(first?.exitCode).toBe(0);
+  const issued = result.parse(first?.document?.data);
+  const link = new URL(issued.link);
+  expect(link.pathname).toBe("/set-password");
+  const token = link.searchParams.get("token") ?? "";
+  expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+  const lifetime = Date.parse(issued.expires_at) - Date.now();
+  expect(lifetime).toBeGreaterThan(23 * 3_600_000);
+  expect(lifetime).toBeLessThanOrEqual(24 * 3_600_000);
+  expect(issued.revoked_links).toBe(0);
+  const shown = await fetch(issued.link);
+  expect(shown.status).toBe(200);
+  expect(await shown.text()).toContain("pat@example.com");
+  // A second link revokes the first.
+  const second = result.parse((await issue("pat@example.com"))?.document?.data);
+  expect(second.revoked_links).toBe(1);
+  expect((await fetch(issued.link)).status).toBe(410);
+  expect((await fetch(second.link)).status).toBe(200);
+  const audit = (await stack.auditRows()).filter(
+    (row) => row.action === "password_link_issue",
+  );
+  expect(audit).toHaveLength(2);
+  expect(audit[0]).toMatchObject({
+    decision: "allow",
+    resource_id: "pat@example.com",
+  });
+  const secondToken = new URL(second.link).searchParams.get("token") ?? "";
+  for (const row of audit)
+    for (const secret of [token, secondToken])
+      expect(JSON.stringify(row)).not.toContain(secret);
+
+  const viewer = await stack.deviceIdentity("viewer");
+  await approveLogin(
+    stack,
+    "viewer",
+    ["login", "--scopes", "access:write", "--json"],
+    viewer,
+  );
+  const denied = await stack.run(
+    ["access", "password-link", "pat@example.com", "--json"],
+    viewer,
+  );
+  expect(denied.exitCode).toBe(1);
+  expect(denied.document).not.toHaveProperty("data");
+  expect(denied.stdout).not.toContain("token=");
+});
+
+it("refuses a set-password link while stack.yml leaves password out", async () => {
+  stack = await startCliStack({ access: true });
+  const admin = await stack.deviceIdentity("admin");
+  await approveLogin(
+    stack,
+    "admin",
+    ["login", "--scopes", "access:write", "--json"],
+    admin,
+  );
+  const refused = await stack.run(
+    ["access", "password-link", "pat@example.com", "--json"],
+    admin,
+  );
+  expect(refused.exitCode).toBe(1);
+  expect(refused.document).toMatchObject({
+    ok: false,
+    refusals: [{ code: "access.password_sign_in_off" }],
+  });
+});
+
+it("stages a password admin locally with a one-time link that sets the password and admits them", async () => {
+  stack = await startCliStack({ access: true, password: true });
+  const operator = await localAccessIdentity(stack);
+  operator.environment = {
+    ...operator.environment,
+    PUBLIC_BASE_URL: stack.baseUrl,
+  };
+  const staged = await stack.run(
+    [
+      "access",
+      "bootstrap",
+      "--email",
+      "first@example.com",
+      "--provider",
+      "password",
+      "--json",
+    ],
+    operator,
+  );
+  expect(staged.exitCode).toBe(0);
+  const claim = z
+    .object({
+      state: z.literal("pending"),
+      set_password_path: z.string(),
+      set_password_link: z.string(),
+      set_password_expires_in_hours: z.literal(24),
+    })
+    .parse(staged.document);
+  expect(claim.set_password_link).toBe(
+    new URL(claim.set_password_path, stack.baseUrl).href,
+  );
+  const shown = await fetch(claim.set_password_link);
+  expect(shown.status).toBe(200);
+  const page = await shown.text();
+  expect(page).toContain("first@example.com");
+  const token = new URL(claim.set_password_link).searchParams.get("token");
+  const password = "acme-first-admin-correct-lamp";
+  const set = await fetch(new URL("/set-password", stack.baseUrl), {
+    method: "POST",
+    redirect: "manual",
+    headers: {
+      origin: new URL(stack.baseUrl).origin,
+      "content-type": "application/x-www-form-urlencoded",
+    },
+    body: new URLSearchParams({
+      token: token ?? "",
+      password,
+      confirm: password,
+    }).toString(),
+  });
+  expect(set.status).toBe(303);
+  const signedIn = await fetch(new URL("/sign-in", stack.baseUrl), {
+    method: "POST",
+    redirect: "manual",
+    headers: {
+      origin: new URL(stack.baseUrl).origin,
+      "content-type": "application/x-www-form-urlencoded",
+    },
+    body: new URLSearchParams({
+      email: "first@example.com",
+      password,
+    }).toString(),
+  });
+  expect(signedIn.status).toBe(303);
+  expect(signedIn.headers.getSetCookie().join(";")).toContain("session_token");
+  // The link worked once.
+  expect((await fetch(claim.set_password_link)).status).toBe(410);
+});

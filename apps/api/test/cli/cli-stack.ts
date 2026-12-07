@@ -564,6 +564,8 @@ export async function startCliStack(
   options: {
     pages?: PageCatalog;
     access?: boolean;
+    /** stack.yml declares password sign-in. */
+    password?: boolean;
     cerbosUrl?: URL;
     queries?: boolean;
     verification?: boolean;
@@ -861,7 +863,9 @@ export async function startCliStack(
       trustedProxies: ["127.0.0.1"],
       logger,
       access,
-      providers: {},
+      providers: options.password
+        ? { password: true, order: ["password"] }
+        : {},
       // The CLI waits one interval before its first poll; the fixture
       // approves at once, so five seconds would be spent idle on every login.
       // A CLI left polling at this pace meets the 60 polls a minute an
@@ -1121,6 +1125,7 @@ export async function startCliStack(
               pool: api,
               authorizer,
               baseUrl: new URL(baseUrl),
+              password: options.password === true,
             }),
             adminPeople: createAdminPeople({
               metricOwners,

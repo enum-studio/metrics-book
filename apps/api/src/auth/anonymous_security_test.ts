@@ -1266,6 +1266,10 @@ it("walks every registered route and refuses every non-allowlisted route before 
       "GET /report-frame",
       "GET /reports/*",
       "GET /search",
+      // A public path whose token is its credential; 404 here, where
+      // stack.yml does not declare password (password_security_test.ts).
+      "GET /set-password",
+      "POST /set-password",
     ].sort(),
   );
   for (const method of ["POST", "PUT", "PATCH", "DELETE"])

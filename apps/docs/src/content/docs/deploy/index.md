@@ -122,7 +122,8 @@ The infisical provider needs separate manual provisioning; this command refuses 
 
 ### 6. <span id="project-step-6"></span> Operator: Configure the production sign-in client
 
-Create a production Google, Microsoft or OIDC client for your HTTPS origin.
+Create a production Google, Microsoft or OIDC client for your HTTPS origin, or declare `password` to let invited people sign in with an email address and a password, which needs no client.
+With `password`, nobody signs up and no email is sent: an admin issues each person a one-time link with `mb access password-link`; `mb help sign_in` has the steps.
 Register its callback at `/api/auth/callback/google`, `/api/auth/callback/microsoft` or `/api/auth/callback/<OIDC_PROVIDER_ID>` respectively.
 Microsoft also needs `MICROSOFT_TENANT_ID`; OIDC needs `OIDC_ISSUER` and `OIDC_PROVIDER_ID` in the api environment.
 Declare the options the sign-in page shows in `stack.yml`, in order, such as `sign_in: {providers: [microsoft, oidc], oidc_label: Acme SSO}`.
@@ -159,7 +160,8 @@ Then run this locally from the deployment's project directory in the operator's 
 mb access bootstrap --email admin@example.com --provider google --json
 ```
 
-Replace the address with the first admin's address and `google` with the configured provider ID: `google`, `microsoft` or your `OIDC_PROVIDER_ID`.
+Replace the address with the first admin's address and `google` with the configured provider ID: `google`, `microsoft`, your `OIDC_PROVIDER_ID` or `password`.
+With `password`, the answer also holds `set_password_link` (when `PUBLIC_BASE_URL` is set) or `set_password_path`: a one-time link, valid 24 hours, that the operator gives the first admin to set their password.
 The launcher supplies `MIGRATOR_DATABASE_URL` for that deployment's app database through the environment, using an address reachable from the local command.
 Bootstrap takes no `--url` or password flag. The operator runs it; an agent does not receive that credential or run production bootstrap.
 

@@ -1,5 +1,9 @@
+import base64
+import hashlib
 import os
 import pwd
+import secrets
+from urllib.parse import urlencode
 
 import psycopg
 from psycopg.types.json import Jsonb
@@ -119,6 +123,18 @@ def local_claim(
                 (claim[0],),
             ).fetchone()
             assert row is not None
+            # A password admin has no provider to prove the address: the claim
+            # comes with a one-time set-password link, printed here alone.
+            token = (
+                base64.urlsafe_b64encode(secrets.token_bytes(32)).rstrip(b"=").decode()
+                if provider == "password"
+                else None
+            )
+            if token is not None:
+                database.execute(
+                    "select password_link_issue_local(%s,%s,%s)",
+                    (email, operator, hashlib.sha256(token.encode()).digest()),
+                )
             changed = database.execute(
                 """select id::text,revision::text,state,to_jsonb(a)
                    from access_assignment a
@@ -159,5 +175,17 @@ def local_claim(
             "affected_count": len(changed),
             "expires_at": row[2],
             "state": "pending",
+            **({} if token is None else password_link(token)),
         }
     )
+
+
+def password_link(token: str) -> dict[str, object]:
+    """Where the first password admin sets a password, with the token once."""
+    path = "/set-password?" + urlencode({"token": token})
+    origin = os.environ.get("PUBLIC_BASE_URL", "").rstrip("/")
+    return {
+        "set_password_path": path,
+        **({"set_password_link": origin + path} if origin else {}),
+        "set_password_expires_in_hours": 24,
+    }

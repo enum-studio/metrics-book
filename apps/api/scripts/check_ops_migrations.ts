@@ -199,6 +199,7 @@ const tags = [
   "0110_home_recents_health",
   "0111_access_person_prefilter",
   "0112_catalog_sync_latest_idx",
+  "0113_password_sign_in",
 ];
 const lastIndex = journal.entries.length - 1;
 const journalTags = journal.entries.slice(17).map((entry) => entry.tag);
