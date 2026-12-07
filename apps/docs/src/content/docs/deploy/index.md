@@ -161,7 +161,7 @@ mb access bootstrap --email admin@example.com --provider google --json
 ```
 
 Replace the address with the first admin's address and `google` with the configured provider ID: `google`, `microsoft`, your `OIDC_PROVIDER_ID` or `password`.
-With `password`, the answer also holds `set_password_link` (when `PUBLIC_BASE_URL` is set) or `set_password_path`: a one-time link, valid 24 hours, that the operator gives the first admin to set their password.
+With `password`, the answer also holds `set_password_link` (when `PUBLIC_BASE_URL` is set) or only `set_password_path`, the path to append to the deployment's address: a one-time link, valid 24 hours, that the operator gives the first admin to set their password. A lost link is replaced by running the same command again while the claim is pending; the earlier link stops working.
 The launcher supplies `MIGRATOR_DATABASE_URL` for that deployment's app database through the environment, using an address reachable from the local command.
 Bootstrap takes no `--url` or password flag. The operator runs it; an agent does not receive that credential or run production bootstrap.
 

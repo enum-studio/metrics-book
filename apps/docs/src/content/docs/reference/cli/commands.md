@@ -200,7 +200,7 @@ the project through the local migrator launch environment. `mb access recover-ad
 --email ADDRESS --provider ID --reason TEXT` adds a pending admin claim to
 initialized state. Both have `--dry-run` and `--json`, take no URL or password,
 and issue no session. Provider ownership proof remains required. Recovery preserves anchors.
-With `--provider password`, both also print a one-time set-password link for the named person.
+With `--provider password`, both also print a one-time set-password link for the named person: the whole link when `PUBLIC_BASE_URL` is set, otherwise its path (`set_password_path`) to append to the deployment's address. Both refuse `--provider password` with `access.password_sign_in_off` while `stack.yml` does not declare it. Run again while the claim is pending, they issue a fresh link and end the earlier one (`link_reissued: true`); the claim stays as it was.
 
 `mb agents eval` lets Docker choose subnets by default. If its address pool is exhausted, set `MB_EVAL_SUBNET_POOL` to an unused private IPv4 CIDR. Evals then allocate /28 subnets from that pool.
 

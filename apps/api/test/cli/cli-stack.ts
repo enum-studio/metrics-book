@@ -2457,6 +2457,10 @@ export async function holdOpsFailure(
 
 export async function localAccessIdentity(
   stack: CliStack,
+  options: {
+    /** The operator project's stack.yml declares password sign-in. */
+    password?: boolean;
+  } = {},
 ): Promise<CliIdentity> {
   const state = stateOf(stack);
   const identity = await state.home();
@@ -2467,6 +2471,16 @@ export async function localAccessIdentity(
   );
   if (initialized.exitCode !== 0)
     throw new Error("Local CLI fixture project initialization failed");
+  if (options.password === true) {
+    const file = join(project, "stack.yml");
+    const declared = (await readFile(file, "utf8")).replace(
+      /^  providers: \[\]$/m,
+      "  providers: [password]",
+    );
+    if (!declared.includes("providers: [password]"))
+      throw new Error("The fixture project's stack.yml has no providers list");
+    await writeFile(file, declared);
+  }
   const connection = state.migrator.options.connectionString;
   if (typeof connection !== "string")
     throw new Error("Local CLI fixture lacks its migrator connection");
