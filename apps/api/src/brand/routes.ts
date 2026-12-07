@@ -7,6 +7,7 @@ import {
   BRAND_FILE_TYPES,
   BRAND_PREFIX,
   CSS,
+  SIGN_IN_VIDEO,
 } from "./paths.js";
 
 /**
@@ -60,6 +61,28 @@ export function brandRoutes(brand: Brand): Hono {
       if (file === undefined) return c.json({ error: "not_found" }, 404);
       if (c.req.header("if-none-match") === etag)
         return c.body(null, 304, headers);
+      if (name === SIGN_IN_VIDEO) {
+        // Safari plays a video only from a server that answers ranges.
+        const ranged = { ...headers, "Accept-Ranges": "bytes" };
+        // A range of another version of the file is answered with all of it.
+        const ifRange = c.req.header("if-range");
+        const range =
+          ifRange === undefined || ifRange === etag
+            ? rangeOf(c.req.header("range"), file.body.length)
+            : null;
+        if (range === "unsatisfiable")
+          return c.body(null, 416, {
+            ...ranged,
+            "Content-Range": `bytes */${String(file.body.length)}`,
+          });
+        if (range !== null)
+          return c.body(file.body.subarray(range.start, range.end + 1), 206, {
+            ...ranged,
+            "Content-Type": file.type,
+            "Content-Range": `bytes ${String(range.start)}-${String(range.end)}/${String(file.body.length)}`,
+          });
+        return c.body(file.body, 200, { ...ranged, "Content-Type": file.type });
+      }
       return c.body(file.body, 200, {
         ...headers,
         "Content-Type": file.type,
@@ -70,6 +93,36 @@ export function brandRoutes(brand: Brand): Hono {
     c.body(ACCESS_CSS, 200, { ...FILE_HEADERS, "Content-Type": CSS }),
   );
   return routes;
+}
+
+/**
+ * The one byte range a Range header asks for, inclusive, within size; null to
+ * send the whole file, as for no header, another unit or several ranges, which
+ * a server may answer whole (RFC 9110, 14.2); "unsatisfiable" for a range that
+ * starts past the end.
+ */
+export function rangeOf(
+  header: string | undefined,
+  size: number,
+): { start: number; end: number } | "unsatisfiable" | null {
+  const found =
+    header === undefined ? null : /^bytes=(\d*)-(\d*)$/.exec(header);
+  if (found === null) return null;
+  const [, first = "", last = ""] = found;
+  if (first === "" && last === "") return null;
+  const number = (digits: string) =>
+    digits.length > 15 ? Number.MAX_SAFE_INTEGER : Number(digits);
+  if (first === "") {
+    const suffix = number(last);
+    return suffix === 0 || size === 0
+      ? "unsatisfiable"
+      : { start: Math.max(0, size - suffix), end: size - 1 };
+  }
+  const start = number(first);
+  const end = last === "" ? size - 1 : Math.min(number(last), size - 1);
+  if (start >= size) return "unsatisfiable";
+  if (end < start) return null;
+  return { start, end };
 }
 
 export function publicFontNames(brand: Brand): string[] {

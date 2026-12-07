@@ -370,6 +370,8 @@
       "0 1px 2px rgba(0, 0, 0, 0.4)",
       "0 1px 2px rgba(0, 0, 0, 0.4), 0 10px 30px rgba(0, 0, 0, 0.3)",
       "0 1px 2px rgba(23, 27, 30, 0.06)",
+      "0 2px 8px rgba(0, 0, 0, 0.3)",
+      "0 2px 8px rgba(23, 27, 30, 0.06)",
       "none"
     ],
     "--mb-shadow-pane": [

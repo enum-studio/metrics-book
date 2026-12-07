@@ -9,13 +9,28 @@ export type Brand = NumberBrand & {
   default_mode: ThemeChoice;
   density: "compact" | "comfortable";
   components: {
-    rail: { style: "light" | "dark" };
+    rail: {
+      style: "light" | "dark";
+      active: "tint" | "pill";
+      items: "regular" | "large";
+    };
     page: { inset: "normal" | "none" };
-    kpi_tiles: { layout: "joined" | "cards" };
+    kpi_tiles: {
+      layout: "joined" | "cards";
+      change: "pill" | "inline";
+      label: "plain" | "dotted";
+    };
     segmented: { style: "joined" | "pills" };
     nav_item: { style: "soft" | "filled" };
     tooltip: { style: "raised" | "inverse" };
-    section_titles: { numbered: boolean };
+    section_titles: {
+      numbered: boolean;
+      number_font: "numbers" | "display";
+      number_style: "normal" | "italic";
+      number_colour: "muted" | "previous";
+    };
+    strip: { style: "none" | "gradient" };
+    charts: { line: "regular" | "bold"; tooltip: "raised" | "inverse" };
   };
   name: string;
   /** The weekday a week starts on (brand.json `week_starts`). */
@@ -106,9 +121,17 @@ export function parseBrand(document: unknown): Brand {
     default_mode: defaultMode,
     density,
     components: {
-      rail: { style: read("rail", "style", ["light", "dark"]) },
+      rail: {
+        style: read("rail", "style", ["light", "dark"]),
+        active: read("rail", "active", ["tint", "pill"], "tint"),
+        items: read("rail", "items", ["regular", "large"], "regular"),
+      },
       page: { inset: read("page", "inset", ["normal", "none"]) },
-      kpi_tiles: { layout: read("kpi_tiles", "layout", ["joined", "cards"]) },
+      kpi_tiles: {
+        layout: read("kpi_tiles", "layout", ["joined", "cards"]),
+        change: read("kpi_tiles", "change", ["pill", "inline"], "pill"),
+        label: read("kpi_tiles", "label", ["plain", "dotted"], "plain"),
+      },
       segmented: { style: read("segmented", "style", ["joined", "pills"]) },
       nav_item: {
         style: read("nav_item", "style", ["soft", "filled"], "soft"),
@@ -116,7 +139,32 @@ export function parseBrand(document: unknown): Brand {
       tooltip: {
         style: read("tooltip", "style", ["raised", "inverse"], "raised"),
       },
-      section_titles: { numbered },
+      section_titles: {
+        numbered,
+        number_font: read(
+          "section_titles",
+          "number_font",
+          ["numbers", "display"],
+          "numbers",
+        ),
+        number_style: read(
+          "section_titles",
+          "number_style",
+          ["normal", "italic"],
+          "normal",
+        ),
+        number_colour: read(
+          "section_titles",
+          "number_colour",
+          ["muted", "previous"],
+          "muted",
+        ),
+      },
+      strip: { style: read("strip", "style", ["none", "gradient"], "none") },
+      charts: {
+        line: read("charts", "line", ["regular", "bold"], "regular"),
+        tooltip: read("charts", "tooltip", ["raised", "inverse"], "raised"),
+      },
     },
   };
 }
@@ -154,10 +202,32 @@ export function applyBrand(brand: Brand): void {
   root.setAttribute("data-corners", "round");
   root.setAttribute("data-density", brand.density);
   root.setAttribute("data-rail", components.rail.style);
+  root.setAttribute("data-rail-items", components.rail.items);
+  root.setAttribute("data-strip", components.strip.style);
+  root.setAttribute("data-kpi-change-style", components.kpi_tiles.change);
+  root.setAttribute("data-kpi-label-style", components.kpi_tiles.label);
+  root.setAttribute(
+    "data-section-number-font",
+    components.section_titles.number_font,
+  );
+  root.setAttribute(
+    "data-section-number-style",
+    components.section_titles.number_style,
+  );
+  root.setAttribute(
+    "data-section-number-colour",
+    components.section_titles.number_colour,
+  );
+  root.setAttribute("data-chart-line", components.charts.line);
+  root.setAttribute("data-chart-tooltip", components.charts.tooltip);
   root.setAttribute("data-page-inset", components.page.inset);
   root.setAttribute("data-kpi-layout", components.kpi_tiles.layout);
   root.setAttribute("data-segmented", components.segmented.style);
-  root.setAttribute("data-nav-item", components.nav_item.style);
+  // The brand's rail.active pill is the look's filled rail item, one rule set.
+  root.setAttribute(
+    "data-nav-item",
+    components.rail.active === "pill" ? "filled" : components.nav_item.style,
+  );
   root.setAttribute("data-tooltip", components.tooltip.style);
   root.setAttribute(
     "data-section-numbers",

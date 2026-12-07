@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 from palette_support import STACK
 
-from metrics_book.palettes import ROLES
+from metrics_book.palettes import GRADIENT_ROLES, ROLES
 from metrics_book.palettes.resolve import PaletteError, resolve, resolve_project
 from metrics_book.project import ProjectError, parse_stack
 
@@ -33,7 +33,8 @@ def test_stack_yml_refuses_a_palette_name_that_is_a_path() -> None:
 def test_every_role_is_set_in_both_modes_in_lower_case() -> None:
     for name in ("bottle", "harbor", "fjord", "graphite", "iris"):
         for colours in resolve(name).values():
-            assert set(colours) == set(ROLES)
+            assert set(colours) == {*ROLES, *GRADIENT_ROLES}
+            assert colours["gradient-start"] == colours["accent"]
             assert all(value == value.lower() for value in colours.values())
 
 

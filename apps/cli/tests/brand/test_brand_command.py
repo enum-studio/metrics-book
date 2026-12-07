@@ -194,6 +194,40 @@ def test_a_dark_rail_under_light_only_is_measured_in_dark_by_apply_and_check(
         assert "dark.ink-muted" in {r["field"] for r in result["refusals"]}
 
 
+def test_the_sign_in_panel_under_light_only_is_measured_in_dark_by_apply_and_check(
+    project: Path,
+) -> None:
+    # The panel is drawn in the dark roles in both modes, whatever the rail.
+    make_project(project, stack=STACK + "palette: acme\n")
+    (project / "palettes").mkdir()
+    (project / "palettes/acme.yml").write_text(
+        'extends: harbor\ndark:\n  ink-muted: "#3a3f46"\n'
+    )
+    (project / "light.yml").write_text(
+        "modes: [light]\ncomponents: {rail: {style: light}}\n"
+    )
+    (project / "panel.yml").write_text(
+        "components: {sign_in: {headline: Numbers you trust.}}\n"
+    )
+
+    assert document("brand", "apply", "light.yml")["ok"]
+    assert document("brand", "check")["ok"]
+    refused = document("brand", "apply", "panel.yml")
+    stack = (project / "stack.yml").read_text()
+    light_rail = '{"rail": {"style": "light"}}'
+    assert light_rail in stack
+    (project / "stack.yml").write_text(
+        stack.replace(
+            light_rail,
+            light_rail[:-1] + ', "sign_in": {"headline": "Numbers you trust."}}',
+        )
+    )
+    checked = document("brand", "check")
+
+    for result in (refused, checked):
+        assert "dark.ink-muted" in {r["field"] for r in result["refusals"]}
+
+
 def test_check_warns_on_a_weak_dark_rail_colour_under_light_only(
     project: Path,
 ) -> None:

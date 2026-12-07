@@ -3,8 +3,9 @@
 import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
+from typing import Any
 
-from brand_support import HARBOR
+from brand_support import HARBOR, svg
 
 from metrics_book.brand.assets import effective
 from metrics_book.brand.icons import render_icons
@@ -96,3 +97,66 @@ def test_help_and_its_address_share_a_line_with_the_address_in_ink() -> None:
     assert address.get("fill") == HARBOR["light"]["ink"]
     assert address.get("text-decoration") == "underline"
     assert not re.search(r"mailto", ET.tostring(help_line, encoding="unicode"))
+
+
+WIDE = svg(240, 20, '<rect width="240" height="20" fill="#2a78d6"/>')
+DARK = svg(240, 20, '<rect width="240" height="20" fill="#9bc2f2"/>')
+
+
+def corner(
+    files: dict[str, bytes],
+    mode: str,
+    *,
+    own_logo: bool,
+    brand: Any = None,
+) -> list[ET.Element]:
+    shown = effective(files, HARBOR)
+    svg = scene(
+        brand or BRAND,
+        shown,
+        render_icons(shown, HARBOR),
+        HARBOR,
+        mode,
+        own_logo=own_logo,
+    )
+    group = next(
+        g for g in ET.fromstring(svg).iter(f"{SVG}g") if g.get("id") == "sign-in"
+    )
+    return [
+        e
+        for e in group
+        if e.tag in (f"{SVG}image", f"{SVG}text") and float(e.get("y", 0)) < 130
+    ]
+
+
+def test_the_corner_shows_the_projects_logo_alone_at_its_proportion() -> None:
+    files = {"logo.svg": WIDE, "logo-dark.svg": DARK}
+    seen = {m: corner(files, m, own_logo=True) for m in ("light", "dark")}
+
+    for mode, found in seen.items():
+        assert [e.tag for e in found] == [f"{SVG}image"], mode
+        assert (found[0].get("width"), found[0].get("height")) == ("288.0", "24")
+    light, dark = (seen[m][0].get("href") for m in ("light", "dark"))
+    assert light != dark
+
+
+def test_the_corner_logo_follows_the_rails_logo_height() -> None:
+    stacked = svg(94, 20, '<rect width="94" height="20" fill="#2a78d6"/>')
+    files = {"logo.svg": stacked, "logo-dark.svg": stacked}
+    brand = {**BRAND, "components": {"rail": {"logo_height": 32}}}
+
+    found = corner(files, "light", own_logo=True, brand=brand)
+
+    assert (found[0].get("width"), found[0].get("height")) == ("150.4", "32")
+    wide = corner({"logo.svg": WIDE}, "light", own_logo=True, brand=brand)
+    assert (wide[0].get("width"), wide[0].get("height")) == ("320.0", "32")
+
+
+def test_the_corner_keeps_the_mark_and_name_without_a_logo_of_the_projects_own() -> (
+    None
+):
+    found = corner({}, "light", own_logo=False)
+
+    assert [e.tag for e in found] == [f"{SVG}image", f"{SVG}text"]
+    assert found[0].get("width") == "32"
+    assert "".join(found[1].itertext()) == BRAND["name"]

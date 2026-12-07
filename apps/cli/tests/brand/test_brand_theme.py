@@ -139,12 +139,38 @@ def test_a_theme_carries_the_kits_palette_rules_as_warnings_and_is_written(
     assert warning["suggestion"].startswith("#")
 
 
+def test_a_theme_keeps_the_gradient_ends_the_project_named(project: Path) -> None:
+    # The gradient is brand decoration (the strip, the sign-in panel's glows):
+    # the theme derives no gradient, so writing the file again keeps it.
+    assert document("brand", "theme", "#7bbfba")[0] == 0
+    path = project / "palettes/acme.yml"
+    palette = yaml.safe_load(path.read_text())
+    palette["light"]["gradient-start"] = "#a3609a"
+    palette["dark"]["gradient-end"] = "#a8cf45"
+    path.write_text(yaml.safe_dump(palette))
+
+    code, _ = document("brand", "theme", "#0b2545")
+
+    again = yaml.safe_load(path.read_text())
+    assert code == 0
+    assert again["light"]["gradient-start"] == "#a3609a"
+    assert again["dark"]["gradient-end"] == "#a8cf45"
+    assert "gradient-end" not in again["light"]
+    assert resolve("acme", project)["light"]["gradient-end"] == again["light"]["accent"]
+
+
+@pytest.mark.parametrize(
+    "component",
+    # A dark rail, or the sign-in brand panel, which is drawn in the dark roles.
+    ["rail:\n      style: dark\n", "sign_in:\n      headline: Numbers you trust.\n"],
+)
 def test_a_theme_under_light_only_with_a_dark_rail_derives_and_checks_dark_too(
-    project: Path, monkeypatch: pytest.MonkeyPatch
+    project: Path, monkeypatch: pytest.MonkeyPatch, component: str
 ) -> None:
     (project / "stack.yml").write_text(
         (project / "stack.yml").read_text()
-        + "brand:\n  modes: [light]\n  components:\n    rail:\n      style: dark\n"
+        + "brand:\n  modes: [light]\n  components:\n    "
+        + component
     )
     monkeypatch.setitem(TONES["dark"], "input", ("variant", 22))
 

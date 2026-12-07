@@ -28,6 +28,10 @@ ROLES = (
     *(f"seq-{n}" for n in range(1, 8)),
     *("better", "better-soft", "worse", "worse-soft", "warning", "warning-soft"),
 )
+# Decoration a palette may name, each defaulting to the mode's accent: the two
+# ends of the brand gradient (strip, sign-in panel). Nothing draws text on them,
+# no rule measures them, and a report's palette block leaves them out.
+GRADIENT_ROLES = ("gradient-start", "gradient-end")
 
 # A mode's colours by role, lower case.
 Palette = Mapping[str, Mapping[str, str]]

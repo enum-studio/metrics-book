@@ -12,13 +12,19 @@ import shutil
 from pathlib import Path
 
 from metrics_book.brand import DEFAULTS, BrandError, support_link
-from metrics_book.brand.assets import effective, ensure_inside, safe_write
+from metrics_book.brand.assets import (
+    effective,
+    ensure_inside,
+    is_brand_file,
+    safe_write,
+)
 from metrics_book.brand.check import check_brand
 from metrics_book.brand.edit import Brand, drawn, load
 from metrics_book.brand.icons import render_icons
-from metrics_book.brand.look import modes_of, with_defaults
+from metrics_book.brand.look import SIGN_IN_TEXT, modes_of, with_defaults
 from metrics_book.brand.look_css import font_files
 from metrics_book.brand.look_css import stylesheet as look_stylesheet
+from metrics_book.brand.media import SERVED, kind_of, media_names
 from metrics_book.brand.tokens import frame
 from metrics_book.palettes import rules
 from metrics_book.palettes.render import stylesheet
@@ -33,7 +39,8 @@ def checked_brand(root: Path) -> Brand:
     support = {**DEFAULTS, **brand.settings}["support"]
     if support:
         support_link(str(support))
-    # Every mode the screen draws, a dark rail's under light only too.
+    # Every mode the screen draws: under light only, a dark rail's or the sign-in
+    # brand panel's dark too.
     colours = drawn(brand)
     refusals = [
         check.refusal()
@@ -54,13 +61,22 @@ def stage_brand(root: Path) -> Path:
     settings = {**DEFAULTS, **brand.settings}
     support = settings["support"]
     link = support_link(str(support)) if support else ""
-    # The core's dark logo and mark, which a dark rail shows, in the drawn dark roles.
+    # The core's dark logo and mark, which a dark rail and the brand panel show, in
+    # the drawn dark roles.
     shown = effective(brand.files, colours)
     look = with_defaults(brand.settings)
     fonts = font_files(brand.settings, brand.files)
+    # The sign-in photo and video, checked above, under the one name the api
+    # serves for their kind, whatever the project named them.
+    media = {
+        f"sign_in_{key}": (SERVED[str(kind_of(brand.files[name]))], brand.files[name])
+        for key, name in media_names(brand.settings).items()
+    }
+    served = dict(media.values())
     files = {
         **fonts,
-        **{name: data for name, data in shown.items() if not name.startswith("fonts/")},
+        **{name: data for name, data in shown.items() if is_brand_file(name)},
+        **served,
         **render_icons(shown, brand.colours),
         # Written last, from checked settings, so no project file of these names
         # can stand in for them: the access pages load both (threat model, B1).
@@ -68,20 +84,40 @@ def stage_brand(root: Path) -> Path:
         "palette.css": stylesheet(colours, modes_of(brand.settings)).encode(),
     }
     paths = {
-        _key(name): f"{SERVED_FROM}{name}"
-        for name in sorted(files)
-        if name not in fonts
+        **{
+            _key(name): f"{SERVED_FROM}{name}"
+            for name in sorted(files)
+            if name not in fonts and name not in served
+        },
+        **{key: f"{SERVED_FROM}{name}" for key, (name, _) in media.items()},
+    }
+    # The api reads the sign-in panel's texts; the photo and video are paths
+    # above, and the focal point is in look.css.
+    components = {
+        **look["components"],
+        "sign_in": {
+            key: value
+            for key, value in look["components"]["sign_in"].items()
+            if key in SIGN_IN_TEXT
+        },
     }
     default_mode = look["modes"][0] if len(look["modes"]) == 1 else look["default_mode"]
     document = {
         **{key: settings[key] for key in DEFAULTS if key != "support"},
         "support": link,
-        **{key: look[key] for key in ("modes", "density", "components")},
+        **{key: look[key] for key in ("modes", "density")},
+        "components": components,
         "default_mode": default_mode,
         "font_files": [name.removeprefix("fonts/") for name in fonts],
         # The values and pinned faces the SPA writes into a custom block's frame.
         "kit": frame(brand.settings, brand.colours),
         "paths": paths,
+        # paths.logo names the core's logo when the project has none; the api's
+        # sign-in corner and brand panel draw a logo only when it is the
+        # project's own, for a light or a dark ground.
+        "own_logo": any(
+            Path(name).stem in ("logo", "logo-dark") for name in brand.files
+        ),
     }
     files["brand.json"] = (json.dumps(document, indent=2) + "\n").encode()
     target = root / STAGE

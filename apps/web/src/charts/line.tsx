@@ -11,6 +11,17 @@ import { echarts, type ChartOption } from "./echarts";
 import { publishHover, type SeriesScope } from "./hover-sync";
 import { useChartTheme } from "./theme";
 
+/**
+ * The significant digits a tick has, so its compact label keeps them all: an
+ * axis's ticks are distinct round numbers, and labels rounded to the format's
+ * whole units read "4K, 4K, 3K" where the ticks are 4,000, 3,500 and 3,000.
+ */
+function significantDigits(value: number): number {
+  const mantissa = Math.abs(value).toExponential(14).split("e")[0] ?? "0";
+  const digits = mantissa.replace(".", "").replace(/0+$/, "");
+  return Math.min(21, Math.max(1, digits.length));
+}
+
 export type Line = {
   name: string;
   values: readonly (number | null)[];
@@ -105,7 +116,8 @@ export function LineView({
       showSymbol: false,
       silent: sparkline,
       lineStyle: {
-        width: line.previous === true ? 1 : 2,
+        width:
+          line.previous === true ? theme.lines.previous : theme.lines.current,
         type:
           line.previous === true || line.plan === true
             ? ("dashed" as const)
@@ -248,6 +260,7 @@ export function LineView({
                 formatValue(value, format, {
                   ...brand,
                   notation: "compact",
+                  maximumSignificantDigits: significantDigits(value),
                 }),
             },
           },

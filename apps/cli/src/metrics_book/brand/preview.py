@@ -21,7 +21,7 @@ from babel.numbers import format_currency, format_decimal, format_percent
 from metrics_book.brand import DEFAULTS, PREVIEW, BrandError, Settings, support_link
 from metrics_book.brand.assets import effective, ensure_inside, pick, safe_write
 from metrics_book.brand.check import check_brand
-from metrics_book.brand.icons import render_icons
+from metrics_book.brand.icons import ratio, render_icons
 from metrics_book.brand.look import PILL, Look, family_name, with_defaults
 from metrics_book.brand.raster import rasterise
 from metrics_book.palettes import Palette
@@ -29,7 +29,7 @@ from metrics_book.palettes import Palette
 WIDTH = 1280
 # A card's shadow as resvg draws it, unblurred: a contact edge offset down, in the
 # tint of brand.tokens.SHADOWS in each mode (ink in light, black in dark).
-SHADOWS = {"none": None, "soft": (1, 0.06), "raised": (2, 0.08)}
+SHADOWS = {"none": None, "soft": (1, 0.06), "raised": (2, 0.08), "tinted": (2, 0.06)}
 SHADOW_TINT = {"light": "#171b1e", "dark": "#000000"}
 ROW_HEIGHT = {"compact": 24, "comfortable": 36}
 # The icons drawn small in a row, then the two 512 px ones, then the social image.
@@ -139,18 +139,27 @@ def _corners(x: float, y: float, w: float, h: float, r: tuple[float, ...]) -> st
     )
 
 
+def _logo_box(name: str, data: bytes, height: int = 24) -> tuple[float, float]:
+    """The sign-in corner's logo: `rail.logo_height` high (24 unless the project sets
+    it), its own proportion, at most 320 wide."""
+    return min(320.0, round(height * (ratio(name, data) or 1), 1)), height
+
+
 def _sign_in(
     brand: Settings,
     colours: Mapping[str, str],
     mark: tuple[str, bytes],
     families: Mapping[str, str],
     image: Callable[..., str],
+    logo: tuple[str, bytes] | None = None,
+    logo_height: int = 24,
 ) -> list[str]:
     """The sign-in page as apps/api/src/auth/access-parts.ts lays it out from 1024
-    pixels: the mark and name top left, the form in a column with no frame and pill
-    buttons whatever the control radius, the notes at the foot, and beside it the
-    picture on `accent-soft`, a trend with an agent card over it. Every word sits on
-    a pair the palette rules measure."""
+    pixels: the mark and name top left, or the project's own logo alone, as high as
+    `rail.logo_height` (24 by default) and at most 320 wide, when it has one, the
+    form in a column with no frame and pill buttons whatever the control radius, the
+    notes at the foot, and beside it the picture on `accent-soft`, a trend with an
+    agent card over it. Every word sits on a pair the palette rules measure."""
     left, top, width, height = SIGN_IN
     name = str(brand.get("name", DEFAULTS["name"]))
     text = partial(_text, family=families["text"])
@@ -168,8 +177,14 @@ def _sign_in(
         '<g id="sign-in">',
         f'<rect x="{left}" y="{top}" width="{width}" height="{height}" rx="14" '
         f'fill="{colours["page"]}" stroke="{colours["border"]}"/>',
-        image(mark, left + 48, top + 20, 32, 32),
-        text(left + 90, top + 41, 15, ink, name, 600),
+        *(
+            [image(logo, left + 48, top + 24, *_logo_box(*logo, logo_height))]
+            if logo
+            else [
+                image(mark, left + 48, top + 20, 32, 32),
+                text(left + 90, top + 41, 15, ink, name, 600),
+            ]
+        ),
         *(
             _text(
                 column,
@@ -345,8 +360,11 @@ def scene(
     icons: Mapping[str, bytes],
     palette: Palette,
     mode: str,
+    *,
+    own_logo: bool = False,
 ) -> str:
-    """One mode of the preview as an SVG of WIDTH x HEIGHT."""
+    """One mode of the preview as an SVG of WIDTH x HEIGHT. own_logo says the
+    project set a logo: the sign-in corner shows it, else the mark and the name."""
     colours = palette[mode]
     dark = mode == "dark"
 
@@ -415,7 +433,15 @@ def scene(
     parts = [
         f'<rect width="{WIDTH}" height="{HEIGHT}" fill="{colours["page"]}"/>',
         text(40, 52, 14, muted, f"{mode} mode"),
-        *_sign_in(brand, colours, mark, families, image),
+        *_sign_in(
+            brand,
+            colours,
+            mark,
+            families,
+            image,
+            logo if own_logo else None,
+            int(look["components"]["rail"]["logo_height"]),
+        ),
         f'<g transform="translate({SHIFT_X} {SHIFT_Y})">',
     ]
     # The badge matches the retained executive report fixtures:
@@ -494,7 +520,11 @@ def write_preview(
         ensure_inside(root, target)
     shown = effective(files, palette)
     icons = render_icons(shown, palette)
-    scenes = {mode: scene(settings, shown, icons, palette, mode) for mode in palette}
+    own_logo = any(Path(name).stem in ("logo", "logo-dark") for name in files)
+    scenes = {
+        mode: scene(settings, shown, icons, palette, mode, own_logo=own_logo)
+        for mode in palette
+    }
     figures = "".join(
         f'<h2>{mode}</h2><img width="{WIDTH}" src="{_uri("scene.svg", svg.encode())}">'
         for mode, svg in scenes.items()

@@ -9,6 +9,7 @@ import pytest
 import testkit
 import yaml
 
+from metrics_book import __version__
 from metrics_book.dev.images import core_build_commands, core_images
 from metrics_book.dev.workspace import Workspace, locate
 from metrics_book.project import ProjectError, load_project, parse_yaml
@@ -95,6 +96,6 @@ print(json.dumps({{'jobs': images.jobs, 'extra': images.jobs_extra}}))
     )
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout) == {
-        "jobs": "ghcr.io/enum-studio/metrics-book-jobs-bigquery:0.1.0",
+        "jobs": f"ghcr.io/enum-studio/metrics-book-jobs-bigquery:{__version__}",
         "extra": "bigquery",
     }
