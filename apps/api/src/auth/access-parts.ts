@@ -196,9 +196,11 @@ const PLAY = icon(16, html`<path d="M6 3l14 9-14 9V3z" />`);
  * pages run no script, so the control for the moving video is a checkbox:
  * checked, the video is hidden and the still photo shows (WCAG 2.2.2's "hide"),
  * for as long as the page is open. It is reachable by keyboard like any field,
- * and form state is not restored (autocomplete="off").
+ * and form state is not restored (autocomplete="off"). With pause_button
+ * false there is no control and the video simply loops; only viewers who ask
+ * for reduced motion lose it, as the stylesheet hides it for them.
  */
-function backdrop({ image, video }: Branding["signIn"]) {
+function backdrop({ image, video, pauseButton }: Branding["signIn"]) {
   if (image === null) return "";
   return html`<div class="backdrop">
       <img src="${image}" alt="" />
@@ -223,7 +225,7 @@ function backdrop({ image, video }: Branding["signIn"]) {
       <div class="scrim"></div>
     </div>
     ${
-      video === null
+      video === null || !pauseButton
         ? ""
         : html`<input
               class="motion"

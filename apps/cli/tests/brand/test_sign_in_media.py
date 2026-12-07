@@ -454,6 +454,41 @@ def test_any_other_focal_point_is_refused(project: Path, position: object) -> No
     ]
 
 
+@pytest.mark.parametrize("value", [True, False])
+def test_the_pause_button_is_true_or_false(project: Path, value: bool) -> None:
+    sign_in = json.dumps({"image": "brand/sign-in.jpg", "pause_button": value})
+
+    assert settle(project, sign_in, {"sign-in.jpg": PHOTO}) == []
+
+
+@pytest.mark.parametrize("value", ["no", "false", 0, 1, None, []])
+def test_any_other_pause_button_is_refused(project: Path, value: object) -> None:
+    sign_in = json.dumps({"image": "brand/sign-in.jpg", "pause_button": value})
+
+    assert settle(project, sign_in, {"sign-in.jpg": PHOTO}) == [
+        ("brand.component", "brand.components.sign_in.pause_button")
+    ]
+
+
+@pytest.mark.parametrize(
+    ("setting", "baked"), [("false", {"pause_button": False}), ("true", {})]
+)
+def test_mb_build_bakes_a_pause_button_only_when_it_is_left_out(
+    project: Path, setting: str, baked: dict[str, object]
+) -> None:
+    (project / "brand").mkdir()
+    (project / "brand/sign-in.jpg").write_bytes(PHOTO)
+    (project / "stack.yml").write_text(
+        STACK
+        + "brand:\n  components:\n    sign_in: "
+        + f"{{image: brand/sign-in.jpg, pause_button: {setting}}}\n"
+    )
+
+    document = json.loads((stage_brand(project) / "brand.json").read_text())
+
+    assert document["components"]["sign_in"] == baked
+
+
 def test_text_over_the_photo_is_measured_on_the_overlays_darkest_stop() -> None:
     palette = {mode: dict(c) for mode, c in resolve("bottle").items()}
     settings = {

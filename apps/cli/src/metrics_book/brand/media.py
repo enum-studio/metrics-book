@@ -224,6 +224,18 @@ def check_sign_in_media(settings: Settings, files: Mapping[str, bytes]) -> list[
                 "center",
             )
         )
+    if "pause_button" in sign_in:
+        value = sign_in["pause_button"]
+        checks.append(
+            verdict(
+                codes.BRAND_COMPONENT,
+                f"{SIGN_IN}.pause_button",
+                str(value),
+                "true or false: whether the video has a pause button",
+                isinstance(value, bool),
+                "true",
+            )
+        )
     if "image" in sign_in:
         checks += _photo(sign_in["image"], files)
     if "video" in sign_in:

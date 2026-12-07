@@ -10,6 +10,7 @@ import contextlib
 import json
 import shutil
 from pathlib import Path
+from typing import cast
 
 from metrics_book.brand import DEFAULTS, BrandError, support_link
 from metrics_book.brand.assets import (
@@ -92,13 +93,15 @@ def stage_brand(root: Path) -> Path:
         **{key: f"{SERVED_FROM}{name}" for key, (name, _) in media.items()},
     }
     # The api reads the sign-in panel's texts; the photo and video are paths
-    # above, and the focal point is in look.css.
+    # above, and the focal point is in look.css. A pause button is written only
+    # when the project leaves it out.
+    sign_in = look["components"]["sign_in"]
+    pause_button = cast(dict[str, object], sign_in).get("pause_button")
     components = {
         **look["components"],
         "sign_in": {
-            key: value
-            for key, value in look["components"]["sign_in"].items()
-            if key in SIGN_IN_TEXT
+            **{key: value for key, value in sign_in.items() if key in SIGN_IN_TEXT},
+            **({"pause_button": False} if pause_button is False else {}),
         },
     }
     default_mode = look["modes"][0] if len(look["modes"]) == 1 else look["default_mode"]

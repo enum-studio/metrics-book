@@ -74,6 +74,8 @@ export type SignIn = {
   image: string | null;
   /** Only with an image, which is its poster. */
   video: string | null;
+  /** False: the video loops with no pause button (components.sign_in.pause_button). */
+  pauseButton: boolean;
 };
 
 /** What the api shows of the project's brand; files is the whole of what it serves. */
@@ -116,7 +118,14 @@ export const DEFAULT_BRAND: Brand = {
   markDark: null,
   logo: null,
   logoOnDark: null,
-  signIn: { eyebrow: "", headline: [], line: "", image: null, video: null },
+  signIn: {
+    eyebrow: "",
+    headline: [],
+    line: "",
+    image: null,
+    video: null,
+    pauseButton: true,
+  },
   strip: false,
   files: new Map(),
 };
@@ -233,12 +242,16 @@ function componentsOf(
   const strip = entry("strip").style ?? "none";
   if (strip !== "none" && strip !== "gradient")
     fail("components.strip.style", "is not none or gradient");
+  const pauseButton = signIn.pause_button ?? true;
+  if (typeof pauseButton !== "boolean")
+    fail("components.sign_in.pause_button", "is not true or false");
   const headline = text("headline");
   return {
     signIn: {
       eyebrow: text("eyebrow"),
       headline: headline === "" ? [] : headline.split("\n"),
       line: text("line"),
+      pauseButton,
     },
     strip: strip === "gradient",
   };
