@@ -30,6 +30,16 @@ change by hand.
   drift. Read such a value in a dbt model instead.
   ([#116](https://github.com/enum-studio/metrics-book/pull/116))
 
+### Pages
+
+- **A trend can draw its own window.** `window: 13` with `grain: month`
+  shows the 13 months ending with the page period's last day, whatever the
+  filter bar holds, so a monthly trend under month to date no longer draws one
+  point. A month trend now compares with the same months a year earlier
+  whenever the page compares, and its comparison line and the Markdown
+  export's heading say "Last year" or "Previous period". No metric number
+  moves. ([#119](https://github.com/enum-studio/metrics-book/pull/119))
+
 ### Sign-in and brand
 
 - **Sign-in looks like the app.** Pill buttons, the shared tokens and the
