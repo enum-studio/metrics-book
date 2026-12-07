@@ -55,6 +55,7 @@ const theme: ChartTheme = {
     better: "var(--mb-better)",
     worse: "var(--mb-worse)",
     "surface-raised": "var(--mb-surface-raised)",
+    surface: "var(--mb-surface)",
     ink: "var(--mb-ink)",
     border: "var(--mb-border)",
   },
@@ -62,6 +63,7 @@ const theme: ChartTheme = {
     { length: 8 },
     (_, i) => `var(--mb-cat-${String(i + 1)})`,
   ),
+  lines: { current: 2, previous: 1 },
   echarts: {},
 };
 it("keeps container order, entity colours, missing readings and chain-run bands", () => {

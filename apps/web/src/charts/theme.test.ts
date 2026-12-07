@@ -11,6 +11,7 @@ const ROLES: readonly (keyof ChartTheme["roles"])[] = [
   "better",
   "worse",
   "surface-raised",
+  "surface",
   "ink",
   "border",
 ];
@@ -40,6 +41,23 @@ describe("the chart theme", () => {
       tooltip: {
         backgroundColor: "value-of-surface-raised",
         renderMode: "richText",
+      },
+    });
+  });
+
+  it("draws regular lines and a raised tooltip unless the brand asks otherwise", () => {
+    const theme = readChartTheme(painted());
+    expect(theme.lines).toEqual({ current: 2, previous: 1 });
+
+    const element = painted();
+    element.setAttribute("data-chart-line", "bold");
+    element.setAttribute("data-chart-tooltip", "inverse");
+    const house = readChartTheme(element);
+    expect(house.lines).toEqual({ current: 2.5, previous: 1.5 });
+    expect(house.echarts).toMatchObject({
+      tooltip: {
+        backgroundColor: "value-of-ink",
+        textStyle: { color: "value-of-surface" },
       },
     });
   });

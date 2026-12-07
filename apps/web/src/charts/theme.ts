@@ -11,6 +11,7 @@ const ROLE_NAMES = [
   "better",
   "worse",
   "surface-raised",
+  "surface",
   "ink",
   "border",
 ] as const;
@@ -20,9 +21,17 @@ export type ChartTheme = {
   roles: Readonly<Record<Role, string>>;
   /** cat-1 to cat-8, in order: a colour follows its entity, and the list is never cycled. */
   categorical: readonly string[];
+  /** The current and comparison lines' widths in px, from the brand's charts.line. */
+  lines: { current: number; previous: number };
   /** The ECharts theme object for echarts.init, built from the roles above. */
   echarts: Record<string, unknown>;
 };
+
+/** The line widths of each charts.line setting (brand.ts sets data-chart-line). */
+const LINE_WIDTHS = {
+  regular: { current: 2, previous: 1 },
+  bold: { current: 2.5, previous: 1.5 },
+} as const;
 
 /**
  * The palette's roles as the page shows them now, read from the custom
@@ -45,6 +54,10 @@ export function readChartTheme(
   const categorical = Array.from({ length: 8 }, (_, index) =>
     read(`mb-cat-${String(index + 1)}`),
   );
+  const bold = root.getAttribute("data-chart-line") === "bold";
+  // An inverse tooltip is the palette's ink on its surface, turned around: the
+  // same pair the palette holds to 4.5:1.
+  const inverse = root.getAttribute("data-chart-tooltip") === "inverse";
   const axis = {
     axisLine: { lineStyle: { color: roles["chart-axis"] } },
     axisTick: { lineStyle: { color: roles["chart-axis"] } },
@@ -54,17 +67,27 @@ export function readChartTheme(
   return {
     roles,
     categorical,
+    lines: LINE_WIDTHS[bold ? "bold" : "regular"],
     echarts: {
       color: categorical,
       backgroundColor: "transparent",
       textStyle: { color: roles["chart-text"], fontFamily: read("font-text") },
       legend: { textStyle: { color: roles["chart-text"] } },
-      tooltip: {
-        renderMode: "richText",
-        backgroundColor: roles["surface-raised"],
-        borderColor: roles.border,
-        textStyle: { color: roles.ink },
-      },
+      tooltip: inverse
+        ? {
+            renderMode: "richText",
+            backgroundColor: roles.ink,
+            borderColor: roles.ink,
+            borderRadius: 10,
+            padding: [8, 12],
+            textStyle: { color: roles.surface },
+          }
+        : {
+            renderMode: "richText",
+            backgroundColor: roles["surface-raised"],
+            borderColor: roles.border,
+            textStyle: { color: roles.ink },
+          },
       categoryAxis: axis,
       valueAxis: axis,
       timeAxis: axis,

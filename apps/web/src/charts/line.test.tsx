@@ -22,6 +22,7 @@ const theme = vi.hoisted(() => ({
     plan: "plan-role",
     ink: "ink-role",
   },
+  lines: { current: 2, previous: 1 },
   echarts: {},
 }));
 vi.mock("./theme", () => ({ useChartTheme: () => theme }));
@@ -96,6 +97,24 @@ it.each([
     const { format: tick } = renderedAxis(format);
     expect(tick(first, 0, undefined)).toBe(firstLabel);
     expect(tick(second, 1, undefined)).toBe(secondLabel);
+  },
+);
+
+it.each([
+  [
+    "#,##0",
+    [1000, 1500, 2000, 2500, 3000, 3500],
+    ["1K", "1.5K", "2K", "2.5K", "3K", "3.5K"],
+  ],
+  ["[$€]#,##0.00", [12_250, 12_500, 12_750], ["€12.25K", "€12.5K", "€12.75K"]],
+  ["#,##0", [1_000_500, 1_001_000], ["1.0005M", "1.001M"]],
+] as const)(
+  "gives each compact %s tick its own label, as precise as the tick is",
+  (format, ticks, labels) => {
+    const { format: tick } = renderedAxis(format);
+    expect(ticks.map((value, index) => tick(value, index, undefined))).toEqual(
+      labels,
+    );
   },
 );
 
