@@ -13,7 +13,9 @@
  * palette.css keeps the dark roles under `.dark`, which the SPA sets from a
  * script. These pages run none, so their <body class="dark"> always holds the
  * dark roles, and outside dark mode each one read here is handed back to the
- * value on :root. A role read below must be listed there.
+ * value on :root. A role read below must be listed there. A brand that offers
+ * light only gives the body no class: its `.dark` holds a dark rail's roles,
+ * and these pages stay light (page.ts).
  *
  * mb build measures only some pairs of roles (palettes/rules.py in the CLI), and
  * a palette may blank any other. So all text here sits on a pair it measures:

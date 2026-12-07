@@ -4,10 +4,12 @@ import sys
 from pathlib import Path
 
 import pytest
+import yaml
 from cli_support import FakeRunner, Repository
 from palette_support import STACK
 from typer.testing import CliRunner
 
+from metrics_book.assets import ASSETS
 from metrics_book.brand import tokens as kit
 from metrics_book.checks.registry import Invocation
 from metrics_book.checks.runner import Outcome, run_checks
@@ -272,6 +274,82 @@ def test_a_palette_that_fails_a_rule_is_refused_naming_its_file(
         "palettes/acme.yml: light: ink-muted is 2.60:1 on surface, below 4.5:1"
         in capsys.readouterr().out
     )
+
+
+@pytest.mark.parametrize("rail", ["light", "dark"])
+def test_a_dark_rail_under_light_only_is_held_to_the_dark_rules_and_reports_stay_light(
+    acme: Path, rail: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (acme / "stack.yml").write_text(
+        STACK
+        + "palette: acme\n"
+        + f"brand:\n  modes: [light]\n  components: {{rail: {{style: {rail}}}}}\n"
+    )
+    (acme / "palettes/acme.yml").write_text(
+        'extends: harbor\ndark:\n  ink-muted: "#3a3f46"\n'
+    )
+
+    assert main(["--write", "stack.yml"]) == (1 if rail == "dark" else 0)
+    found = "palettes/acme.yml: dark: ink-muted is" in capsys.readouterr().out
+    assert found == (rail == "dark")
+    # A report offers the project's modes alone: its block is light only either way.
+    light = {"light": resolve("acme", acme)["light"]}
+    assert block("acme", light) in (acme / "semantic/apps/flash.html").read_text()
+    assert ".dark {" not in (acme / "semantic/apps/flash.html").read_text()
+
+
+def test_a_weak_dark_rail_colour_under_light_only_warns(
+    acme: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (acme / "stack.yml").write_text(
+        STACK
+        + "palette: acme\n"
+        + "brand:\n  modes: [light]\n  components: {rail: {style: dark}}\n"
+    )
+    (acme / "palettes/acme.yml").write_text(
+        'extends: harbor\ndark:\n  input: "#2f353d"\n'
+    )
+
+    code = main(["--write", "--json", "stack.yml"])
+
+    found = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    warned = [f["field"] for f in found if f.get("severity") == "warning"]
+    assert "dark.input" in warned
+    assert code == 0
+
+
+def test_an_unrelated_invalid_file_never_makes_light_only_draw_dark(
+    acme: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # A palette with light roles alone, as a light only project may own.
+    harbor = yaml.safe_load((ASSETS / "palettes/harbor.yml").read_text())
+    (acme / "palettes/acme.yml").write_text(yaml.safe_dump({"light": harbor["light"]}))
+    (acme / "stack.yml").write_text(STACK + "palette: acme\nbrand:\n  modes: [light]\n")
+    (acme / "goals").mkdir()
+    (acme / "goals/2026.yml").write_text("not: [valid\n")
+
+    assert main(["--write", "stack.yml"]) == 0
+    assert "palette.role" not in capsys.readouterr().out
+    assert ".dark {" not in (acme / "semantic/apps/flash.html").read_text()
+
+
+def test_dark_only_with_a_dark_rail_holds_the_dark_roles_alone(
+    acme: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (acme / "stack.yml").write_text(
+        STACK
+        + "palette: acme\n"
+        + "brand:\n  modes: [dark]\n  components: {rail: {style: dark}}\n"
+    )
+    (acme / "palettes/acme.yml").write_text(
+        'extends: harbor\nlight:\n  ink-muted: "#d0d3d8"\n'
+        'dark:\n  ink-muted: "#3a3f46"\n'
+    )
+
+    assert main(["stack.yml"]) == 1
+    out = capsys.readouterr().out
+    assert "dark: ink-muted is" in out
+    assert "light:" not in out
 
 
 def test_an_unknown_palette_in_stack_yml_is_refused(

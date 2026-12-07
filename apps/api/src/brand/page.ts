@@ -42,6 +42,12 @@ export type Branding = {
   support: string;
   mark: string | null;
   markDark: string | null;
+  /**
+   * The body's class: "dark" lets the page follow a dark system setting
+   * (access-css.ts); "" keeps a light only brand light, its palette's `.dark`
+   * being a dark rail's alone.
+   */
+  bodyClass: "dark" | "";
   icons: readonly (typeof ICONS)[number][];
   /**
    * The palette first: access.css hands its dark roles back in light mode.
@@ -59,8 +65,13 @@ export const pageBrand = (brand: Brand, baseUrl: URL): Branding => ({
   name: brand.name,
   signInLine: brand.signInLine,
   support: brand.support,
-  mark: brand.mark,
-  markDark: brand.markDark,
+  // A brand of one mode draws its pages in that mode alone, with that mode's mark.
+  mark:
+    brand.modes.length === 1 && brand.modes[0] === "dark"
+      ? (brand.markDark ?? brand.mark)
+      : brand.mark,
+  markDark: brand.modes.length === 1 ? null : brand.markDark,
+  bodyClass: brand.modes.includes("dark") ? "dark" : "",
   contentSecurityPolicy: pageContentSecurityPolicy(baseUrl),
   icons: ICONS.filter(({ file }) => brand.files.has(file)),
   stylesheets: [

@@ -211,10 +211,13 @@ def block(name: str, palette: Palette) -> str:
     )
 
 
-def stylesheet(palette: Palette) -> str:
-    """The same properties as palette.css, with no markers."""
+def stylesheet(palette: Palette, offered: tuple[str, ...] | None = None) -> str:
+    """The same properties as palette.css, with no markers. offered are the modes the
+    project offers, every mode of palette unless given. Under light only, a palette
+    that also has dark (brand.look.drawn_modes: a dark rail) keeps those roles under
+    `.dark` for the rail, and nothing follows the system into dark."""
     lines = _rules(palette, "")
-    if len(palette) == 1:
+    if len(palette) == 1 or len(offered or palette) == 1:
         return "\n".join(lines) + "\n"
     lines += ["@media (prefers-color-scheme: dark) {", "  :root:not([data-theme]) {"]
     lines += (f"    --mb-{role}: {palette['dark'][role]};" for role in ROLES)

@@ -16,6 +16,13 @@ one per role, prefixed `--mb-`. It has two outputs:
   is a single file that anfra serves, so the block has to live inside it.
 - **The web app.** `mb build` writes the same properties to `palette.css` in the
   api image, and the api serves it to the SPA, which reads only `var(--mb-...)`.
+  With both modes, light is on `:root`, dark on `.dark`, and dark again under
+  `prefers-color-scheme: dark` until a person chooses. With one mode, that
+  mode is on `:root` and nothing follows the system. A dark rail under light
+  only keeps its dark colours: the palette's dark roles stay on `.dark`, which
+  only the rail carries, and the palette rules check them as an offered mode's.
+  The report block below is unchanged by it: reports offer the project's
+  modes alone.
   The SPA arrives in Phase 8; it uses these roles and adds none without adding
   them here first. The lineage graph colours node kinds (source, staging,
   intermediate, mart, metric) with `cat-1` onwards, in that order, and edges

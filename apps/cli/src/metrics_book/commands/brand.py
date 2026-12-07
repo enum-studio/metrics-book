@@ -132,13 +132,15 @@ def check(json_output: JsonOption = False) -> None:
     Example: mb brand check --json
     """
     brand = edit.load(_root())
-    checks = check_brand(brand.settings, brand.files, brand.colours)
-    warned = [finding.to_json() for finding in rules.warnings(brand.colours)]
+    # Every mode the screen draws: a dark rail's dark under light only too.
+    colours = edit.drawn(brand)
+    checks = check_brand(brand.settings, brand.files, colours)
+    warned = [finding.to_json() for finding in rules.warnings(colours)]
     result = Result(
         checks=tuple(checks),
         refusals=(
             *(c.refusal() for c in checks if not c.passed),
-            *(finding.refusal for finding in rules.check(brand.colours)),
+            *(finding.refusal for finding in rules.check(colours)),
         ),
         details={"warnings": warned},
     )

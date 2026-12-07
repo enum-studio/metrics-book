@@ -76,6 +76,52 @@ it.each(["light", "dark"] as const)(
   },
 );
 
+describe("a brand that offers light only", () => {
+  const painted = () => {
+    // The server paints the one mode it offers, whatever the person stored.
+    root().setAttribute("data-theme", "light");
+    root().classList.remove("dark");
+    system.dark = true;
+    startTheme();
+  };
+  const light = () => {
+    expect(root().getAttribute("data-theme")).toBe("light");
+    expect(root().classList.contains("dark")).toBe(false);
+  };
+
+  it("never turns the document dark for a person's stored dark", () => {
+    painted();
+    // The profile can answer before brand.json says which modes are offered.
+    chooseTheme("dark");
+    light();
+    configureTheme(["light"], "light");
+    light();
+    chooseTheme("dark");
+    system.onChange();
+    light();
+  });
+
+  it("never turns the document dark for a visitor's stored dark", () => {
+    painted();
+    saveDemoTheme("dark");
+    light();
+    configureTheme(["light"], "light");
+    chooseTheme(demoTheme());
+    light();
+    localStorage.removeItem("mb-demo-theme");
+  });
+});
+
+it("holds the server's theme until a brand of both modes arrives, then shows the person's choice", () => {
+  root().setAttribute("data-theme", "dark");
+  startTheme();
+  chooseTheme("light");
+  expect(root().getAttribute("data-theme")).toBe("dark");
+  configureTheme(["light", "dark"], "system");
+  expect(root().getAttribute("data-theme")).toBe("light");
+  expect(root().classList.contains("dark")).toBe(false);
+});
+
 it("keeps the demo choice in browser storage across a theme reset", () => {
   saveDemoTheme("dark");
   chooseTheme("system");

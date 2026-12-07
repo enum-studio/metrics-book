@@ -26,7 +26,7 @@ layout or the components.
 | The typeface, from a pinned list or licensed files in `brand/fonts/`; display, numbers and label type (case, tracking) | The type scale and spacing scale |
 | Corner radius for controls, cards, chips and nav items (0 to 32 px, or `pill`; a radius set wins over the app's round corners, and one left out keeps them: control and nav item 10 px, card 14 px, chip a pill), card shadow, density (`compact` or `comfortable`) | The component set and its states |
 | Named component variants: rail `light` or `dark`, page inset, KPI tiles `joined` or `cards`, segmented `joined` or `pills`, the selected rail item `soft` or `filled`, tooltips `raised` or `inverse`, numbered section titles | Which components exist and where they sit |
-| Light and dark, or one mode only (`modes`), and the mode a person sees first (`default_mode`) | The contrast and colour-blind checks, in each mode offered |
+| Light and dark, or one mode only (`modes`), and the mode a person sees first (`default_mode`) | The contrast and colour-blind checks, in each mode offered, and in dark for a dark rail under light only |
 | Locale, currency and the first day of the week | Chart forms, legends and the one-axis rule |
 | A sign-in line and a support contact | Interface icons: Lucide at one stroke weight |
 | The image shown when a link is shared | The accessibility floors, which `mb check` enforces |
@@ -270,6 +270,17 @@ type scale, and in tables with tabular figures.
 - **The web app:** the logo top-left (the mark when the sidebar is
   collapsed), the name in the title, the favicons and the manifest. The SPA
   reads `brand.json` and `palette.css`, which the api serves (Phase 8).
+  A dark rail (`components.rail.style: dark`) keeps its dark colours when only
+  light is offered: `palette.css` holds the light roles on `:root` and the
+  palette's dark roles on `.dark`, which the rail sets on itself, with no
+  `prefers-color-scheme` block, so the app as a whole never turns dark. The api
+  paints the one offered mode on the page whatever a person stored, and the
+  SPA shows it before `brand.json` arrives. The checks measure those dark roles,
+  and the dark logo and mark on the dark surface, as for an offered dark mode.
+- **One mode on the api's pages:** a brand that offers light only gives the
+  sign-in, consent and device pages no `dark` class, so they stay light under a
+  dark system setting, and show the light mark alone; a dark only brand shows
+  its dark mark alone.
 - **The api's own pages:** sign-in, consent and device approval carry the mark,
   the name, the sign-in line, the support contact and the favicons, in the
   palette's colours and the project's `look.css` fonts and radii. Sign-in is a

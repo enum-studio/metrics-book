@@ -14,9 +14,9 @@ from pathlib import Path
 from metrics_book.brand import DEFAULTS, BrandError, support_link
 from metrics_book.brand.assets import effective, ensure_inside, safe_write
 from metrics_book.brand.check import check_brand
-from metrics_book.brand.edit import Brand, load
+from metrics_book.brand.edit import Brand, drawn, load
 from metrics_book.brand.icons import render_icons
-from metrics_book.brand.look import with_defaults
+from metrics_book.brand.look import modes_of, with_defaults
 from metrics_book.brand.look_css import font_files
 from metrics_book.brand.look_css import stylesheet as look_stylesheet
 from metrics_book.brand.tokens import frame
@@ -33,12 +33,14 @@ def checked_brand(root: Path) -> Brand:
     support = {**DEFAULTS, **brand.settings}["support"]
     if support:
         support_link(str(support))
+    # Every mode the screen draws, a dark rail's under light only too.
+    colours = drawn(brand)
     refusals = [
         check.refusal()
-        for check in check_brand(brand.settings, brand.files, brand.colours)
+        for check in check_brand(brand.settings, brand.files, colours)
         if not check.passed
     ]
-    refusals.extend(finding.refusal for finding in rules.check(brand.colours))
+    refusals.extend(finding.refusal for finding in rules.check(colours))
     if refusals:
         raise BrandError(refusals)
     return brand
@@ -48,10 +50,12 @@ def stage_brand(root: Path) -> Path:
     """Writes the brand folder for the api image under the project and returns it.
     Raises BrandError, with every refusal, when the brand fails its checks."""
     brand = checked_brand(root)
+    colours = drawn(brand)
     settings = {**DEFAULTS, **brand.settings}
     support = settings["support"]
     link = support_link(str(support)) if support else ""
-    shown = effective(brand.files, brand.colours)
+    # The core's dark logo and mark, which a dark rail shows, in the drawn dark roles.
+    shown = effective(brand.files, colours)
     look = with_defaults(brand.settings)
     fonts = font_files(brand.settings, brand.files)
     files = {
@@ -61,7 +65,7 @@ def stage_brand(root: Path) -> Path:
         # Written last, from checked settings, so no project file of these names
         # can stand in for them: the access pages load both (threat model, B1).
         "look.css": look_stylesheet(brand.settings, brand.files).encode(),
-        "palette.css": stylesheet(brand.colours).encode(),
+        "palette.css": stylesheet(colours, modes_of(brand.settings)).encode(),
     }
     paths = {
         _key(name): f"{SERVED_FROM}{name}"

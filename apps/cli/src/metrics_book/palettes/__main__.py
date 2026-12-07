@@ -17,22 +17,30 @@ from pathlib import Path
 
 from metrics_book.brand import BrandError, tokens
 from metrics_book.brand.assets import project_files
-from metrics_book.brand.look import check_look, modes_of
+from metrics_book.brand.look import check_look, drawn_modes, modes_of
 from metrics_book.checks.findings import render_finding
 from metrics_book.palettes import Finding, Palette, reports, rules
-from metrics_book.palettes.resolve import PaletteError, palette_file, resolve_project
-from metrics_book.project import STACK_FILE, ProjectError, load_project
+from metrics_book.palettes.resolve import (
+    PaletteError,
+    palette_file,
+    resolve_project,
+    with_modes,
+)
+from metrics_book.project import STACK_FILE, ProjectError, load_project, parse_stack
 
 
 def check_project(root: Path, *, write: bool) -> list[Finding]:
     try:
         name, palette = resolve_project(root)
+        # The rules hold in every mode the screen draws: a dark rail's under light
+        # only too. Reports offer the project's modes alone.
+        drawn = with_modes(palette, name, root, drawn_modes(_settings(root)))
     except PaletteError as error:
         return [Finding(str(error), error.refusal, error.file)]
     file = str(palette_file(name, root))
     found = [
         replace(finding, file=file)
-        for finding in [*rules.check(palette), *rules.warnings(palette)]
+        for finding in [*rules.check(drawn), *rules.warnings(drawn)]
     ]
     look = _look_block(root, name)
     return found + [
@@ -40,6 +48,21 @@ def check_project(root: Path, *, write: bool) -> list[Finding]:
         for report in reports.reports_of(root)
         for finding in _report(report, name, palette, write, look)
     ]
+
+
+def _settings(root: Path) -> dict[str, object]:
+    """The project's brand settings; none for a template or with no stack.yml. Read
+    from stack.yml alone, as resolve_project does, so an unrelated invalid file never
+    changes which modes are drawn."""
+    stack = root / STACK_FILE
+    if not stack.is_file():
+        return {}
+    return dict(
+        parse_stack(
+            stack.read_text(),
+            allow_missing_search=(root / "access/anonymous.yml").exists(),
+        ).brand
+    )
 
 
 def _look_block(root: Path, name: str) -> str | None:

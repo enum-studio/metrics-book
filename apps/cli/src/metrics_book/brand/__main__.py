@@ -18,7 +18,7 @@ from pathlib import Path
 from metrics_book.brand import BrandError
 from metrics_book.brand.assets import project_of
 from metrics_book.brand.check import check_brand
-from metrics_book.brand.edit import load
+from metrics_book.brand.edit import drawn, load
 from metrics_book.brand.icons import icon_warnings
 from metrics_book.brand.stamp_fonts import main as check_fonts
 from metrics_book.brand.tokens import own_faces
@@ -44,6 +44,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     for root in dict.fromkeys(root for path in paths if (root := project_of(path))):
         try:
             brand = load(root)
+            colours = drawn(brand)
         except ProjectError as error:
             print(error)
             return 1
@@ -51,7 +52,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             for refusal in error.refusals:
                 print(sentence(refusal))
             return 1
-        for check in check_brand(brand.settings, brand.files, brand.colours):
+        for check in check_brand(brand.settings, brand.files, colours):
             if not check.passed:
                 failed = True
                 print(sentence(check.refusal()))
