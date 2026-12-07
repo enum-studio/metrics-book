@@ -36,14 +36,18 @@ LENGTH = re.compile(r"(-?\d*\.?\d+)(px|em|rem)")
 DURATION = re.compile(r"-?\d*\.?\d+m?s")
 VARIABLE = re.compile(r"var\(\s*(--[\w-]+)\s*(?:,(.*))?\)", re.DOTALL)
 NEGATIVE = re.compile(r"calc\(\s*-1\s*\*\s*var\(\s*--mb-([\w-]+)\s*\)\s*\)")
-# A calc() of scaled tokens (mb help kit): each summand a token times or over
-# unitless numbers, such as calc(var(--mb-space-1) / 2), or a plain value.
+# A calc() of scaled tokens (mb help kit): each summand a token times a quarter
+# step or a small whole number, or over 2 or 4, such as calc(var(--mb-space-1) / 2),
+# or a plain value. Other factors reach any size off the scale, so they warn; a
+# type size is never scaled.
 CALC = re.compile(r"calc\((.*)\)", re.DOTALL)
 SUMMAND = re.compile(r"\s+[+-]\s+")
-_NUMBER = r"[+-]?(?:\d+\.?\d*|\.\d+)"
+_TIMES = r"(?:-1|0?\.25|0?\.5|0?\.75|[2-5])"
 SCALED = re.compile(
-    rf"(?:{_NUMBER}\s*\*\s*)*var\(\s*--mb-([\w-]+)\s*\)(?:\s*[*/]\s*{_NUMBER})*"
+    rf"(?:{_TIMES}\s*\*\s*)*var\(\s*--mb-([\w-]+)\s*\)"
+    rf"(?:\s*(?:\*\s*{_TIMES}|/\s*[24]))*"
 )
+BARE = re.compile(r"var\(\s*--mb-[\w-]+\s*\)")
 PLAIN = re.compile(r"[^\s()*/]+")
 ROLE_REFERENCE = re.compile(r"var\(\s*--mb-([\w-]+)")
 OWN_REFERENCE = re.compile(r"var\(\s*(--(?!mb-)[\w-]+)")
@@ -336,6 +340,12 @@ def _sum(text: str) -> list[Term] | None:
     terms = []
     for summand in SUMMAND.split(found.group(1).strip()):
         scaled = SCALED.fullmatch(summand)
+        if (
+            scaled
+            and scaled.group(1).startswith("type-")
+            and not BARE.fullmatch(summand)
+        ):
+            return None
         if scaled:
             terms.append(Term(text, scaled.group(1)))
         elif PLAIN.fullmatch(summand):

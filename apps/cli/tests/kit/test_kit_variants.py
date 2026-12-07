@@ -96,14 +96,35 @@ def test_line_numbers_survive_what_is_blanked() -> None:
     assert finding.line == 7
 
 
-def test_a_large_report_with_many_findings_is_read_in_linear_time() -> None:
+def _seconds(text: str) -> float:
+    """The best of three runs, so a busy machine slows both sizes alike."""
+    best = float("inf")
+    for _ in range(3):
+        start = time.perf_counter()
+        check_variants(text, "big.html", SETTINGS)
+        best = min(best, time.perf_counter() - start)
+    return best
+
+
+@pytest.mark.parametrize(
+    "unit",
+    [
+        '<div class="mb-kpi-row" data-layout="cards"><p>x</p></div>\n',
+        "<div class= a a a\n",
+        "<script a\n",
+        "<!-- a\n",
+    ],
+)
+def test_a_report_is_read_in_linear_time(unit: str) -> None:
+    """Four times the text takes about four times as long, never sixteen: no
+    pattern rescans to the end of the file from each tag or opener."""
+    small = _seconds(unit * (50_000 // len(unit)))
+    large = _seconds(unit * (200_000 // len(unit)))
+    assert large < 8 * max(small, 0.002)
+
+
+def test_every_finding_of_a_large_report_has_its_line() -> None:
     row = '<div class="mb-kpi-row" data-layout="cards"><p>x</p></div>\n'
-    rows = 2_000_000 // len(row)
-    # About 2 MB, each row a finding, and an unclosed tag at the end.
-    text = row * rows + "<div class=" + " a" * 50_000
-    start = time.perf_counter()
-    found = check_variants(text, "big.html", SETTINGS)
-    elapsed = time.perf_counter() - start
-    assert len(found) == rows
-    assert found[-1].line == rows
-    assert elapsed < 2
+    found = check_variants(row * 20_000, "big.html", SETTINGS)
+    assert len(found) == 20_000
+    assert found[-1].line == 20_000

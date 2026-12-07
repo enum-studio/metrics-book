@@ -601,12 +601,21 @@ def test_a_token_times_or_over_a_number_and_a_sum_of_them_pass(css: str) -> None
         ("padding: calc(2 / var(--mb-space-2));", "calc(2 / var(--mb-space-2))"),
         ("padding: calc(var(--mb-type-ui) * 2);", "calc(var(--mb-type-ui) * 2)"),
         ("padding: calc(var(--x) * 2);", "calc(var(--x) * 2)"),
+        ("padding: calc(var(--mb-space-1) * 37);", "calc(var(--mb-space-1) * 37)"),
+        ("padding: calc(var(--mb-space-2) * 1.37);", "calc(var(--mb-space-2) * 1.37)"),
+        ("padding: calc(var(--mb-space-2) / 3);", "calc(var(--mb-space-2) / 3)"),
     ],
 )
 def test_a_calc_with_a_literal_or_a_foreign_token_still_warns(
     css: str, value: str
 ) -> None:
     assert [(code, v) for code, v, _ in found(css)] == [("kit.literal.space", value)]
+
+
+def test_a_type_size_is_never_scaled() -> None:
+    [(code, value, _)] = found("font-size: calc(var(--mb-type-ui) * 2);")
+    assert (code, value) == ("kit.literal.size", "calc(var(--mb-type-ui) * 2)")
+    assert found("font-size: calc(var(--mb-type-ui));") == []
 
 
 def test_kit_css_passes_the_kits_own_checks() -> None:

@@ -154,10 +154,11 @@ now; the next major version makes them refusals. Fix them anyway.
 
 These pass: `0`, `auto`, `none`, `inherit`, `initial`, `unset`, a
 percentage, a token, and a negative token such as
-`calc(-1 * var(--mb-space-2))`. Inside `calc()`, a token multiplied or
-divided by a unitless number passes, such as
-`calc(var(--mb-density-pad) * 0.75)` or `calc(var(--mb-space-1) / 2)`, and
-so does a sum of terms that pass, such as
+`calc(-1 * var(--mb-space-2))`. Inside `calc()`, a token multiplied by a
+quarter step (0.25, 0.5, 0.75) or by 2 to 5, or divided by 2 or 4, passes, such as
+`calc(var(--mb-density-pad) * 0.75)` or `calc(var(--mb-space-1) / 2)`; other
+factors reach sizes off the scale and warn, and a type size is never scaled. A
+sum of terms that pass passes too, such as
 `calc(var(--mb-density-pad) - var(--mb-space-1))`; a length in the sum, as
 in `calc(var(--mb-space-8) + 8px)`, still warns. A weight of `normal` or
 `bold` passes, and so does an easing left out. Your own custom property carries what it is

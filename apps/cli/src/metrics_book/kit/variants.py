@@ -16,7 +16,7 @@ from metrics_book.palettes import Finding
 TAG = re.compile(r"<[a-zA-Z][\w-]*\s[^<>]*>")
 # What is not markup: comments, and the text of script and style elements.
 NOT_MARKUP = re.compile(
-    r"<!--.*?(?:-->|\Z)|<(script|style)\b[^>]*>(.*?)(?:</\1\s*>|\Z)",
+    r"<!--.*?(?:-->|\Z)|<(script|style)\b[^<>]*>(.*?)(?:</\1\s*>|\Z)",
     re.IGNORECASE | re.DOTALL,
 )
 NOT_NEWLINE = re.compile(r"[^\n]")
