@@ -829,14 +829,23 @@ export function createApp(
   if (deps.opsJobs !== undefined)
     app.route(
       "/api/v1/ops",
-      opsJobRoutes(authenticate, resources.api, deps.opsJobs),
+      opsJobRoutes(
+        authenticate,
+        resources.api,
+        sessionCookieName(deps.auth),
+        deps.opsJobs,
+      ),
     );
 
   if (deps.syncRequests !== undefined)
     app.route(
       "/api/v1/sync",
-      syncRoutes(authenticate, resources.api, deps.syncRequests, async (c) =>
-        clientAddress(c, (await deps.auth.$context).options),
+      syncRoutes(
+        authenticate,
+        resources.api,
+        sessionCookieName(deps.auth),
+        deps.syncRequests,
+        async (c) => clientAddress(c, (await deps.auth.$context).options),
       ),
     );
   if (deps.syncReview !== undefined)

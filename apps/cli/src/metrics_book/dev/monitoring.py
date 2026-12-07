@@ -299,6 +299,13 @@ def _scrape(stack: Stack, address: str, key: str) -> bool:
     return True
 
 
+def _is_session_cookie(cookie: str, port: int) -> bool:
+    # Over plain http Better Auth names the cookie for the stack's public port;
+    # [0-9] keeps non-ASCII digits out and the port pins this stack's own name.
+    match = re.match(r"better-auth(?:-([0-9]+))?\.session_token=", cookie)
+    return match is not None and match.group(1) in (None, str(port))
+
+
 def _provision(
     stack: Stack,
     address: str,
@@ -309,7 +316,7 @@ def _provision(
     # public origin. A cached scrape never bypasses that live check.
     status, headers, _ = _request(stack, address, "POST", _AUTH)
     cookie = headers.get("set-cookie", "").partition(";")[0]
-    if status != 200 or not re.match(r"better-auth(-\d+)?\.session_token=", cookie):
+    if status != 200 or not _is_session_cookie(cookie, stack.identity.port):
         raise DevError(
             "monitoring_dev_auth: both auth locks and the declared dev admin "
             "must permit development sign-in."

@@ -1,7 +1,6 @@
 import { Hono, type Context } from "hono";
 import { z } from "zod";
 import { describeRoute, resolver } from "hono-openapi";
-import { getCookies } from "better-auth/cookies";
 import { answer } from "../admin/routes.js";
 import type { AppEnv } from "../app.js";
 import type { Authenticate, Resource } from "../auth/authenticate.js";
@@ -18,6 +17,7 @@ import {
 export function syncRoutes(
   authenticate: Authenticate,
   resource: Resource,
+  sessionCookie: string,
   service: SyncRequests,
   address: (c: Context<AppEnv>) => Promise<string | null>,
 ) {
@@ -53,10 +53,7 @@ export function syncRoutes(
     routes.post(
       `/:name/${discard ? "discard" : "run"}`,
       credential,
-      originCheck(
-        new URL(resource.url).origin,
-        getCookies({ baseURL: resource.url }).sessionToken.name,
-      ),
+      originCheck(new URL(resource.url).origin, sessionCookie),
       bodyLimit(16384),
       describe(discard ? "sync_discard" : "sync_run", syncRequest, 202),
       describeRoute({
