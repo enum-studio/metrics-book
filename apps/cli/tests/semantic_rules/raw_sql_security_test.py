@@ -196,6 +196,26 @@ REFUSED = [
     ("x::pg_catalog.regrole", "cast to regrole"),
     ('x::pg_catalog."regrole"', "cast to regrole"),
     ('x::"pg_catalog"."regtype"[]', "cast to regtype"),
+    # A typed literal whose string carries an E or U& prefix is still a literal.
+    (
+        "regclass E'pg_class'::oid || {{ #SOURCE.channel }}",
+        "cast to regclass",
+    ),
+    ("regclass e'pg_class'", "cast to regclass"),
+    ("regclass U&'pg_class'", "cast to regclass"),
+    ("regclass u&'pg_class'", "cast to regclass"),
+    ("pg_catalog.regrole E'postgres'", "cast to regrole"),
+    ("xml E'<a/>'", "cast to xml"),
+    ("regclass E'a\\'b'", "cast to regclass"),
+    # Array types of reg and xml read the same way.
+    ("'{pg_class}'::_regclass", "cast to _regclass"),
+    ("_regclass '{pg_class}'", "cast to _regclass"),
+    ("pg_catalog._regrole '{postgres}'", "cast to _regrole"),
+    ("CAST('{pg_authid}' AS _regclass)", "cast to _regclass"),
+    ("_regrole('{postgres}')", "cast to _regrole"),
+    ("x::_xml", "cast to _xml"),
+    ("_xml('{<a/>}')", "cast to _xml"),
+    ("_regclass E'{pg_class}'", "cast to _regclass"),
     # As the wall: any type whose name starts with reg is refused.
     ("CAST({{ #SOURCE.channel }} AS region_label) IS NULL", "cast to region_label"),
 ]

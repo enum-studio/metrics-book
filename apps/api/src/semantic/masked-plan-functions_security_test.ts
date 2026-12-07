@@ -55,6 +55,14 @@ describe("planFunctionOffList refuses each construct that reads more than its ar
       "JsonTable",
     ],
     ["select a::xml as x from marts.t", "a cast to xml"],
+    // An array type is refused as its element type is.
+    ["select '{pg_class}'::_regclass as r from marts.t", "a cast to _regclass"],
+    ["select _regclass '{pg_class}' as r from marts.t", "a cast to _regclass"],
+    [
+      "select cast('{pg_authid}' as pg_catalog._regclass) as r from marts.t",
+      "a cast to _regclass",
+    ],
+    ["select a::_xml as x from marts.t", "a cast to _xml"],
     ["select cast(a as pg_catalog.xml) as x from marts.t", "a cast to xml"],
     [
       "select x from unnest(query_to_xml('select 1', false, true, '')) as x",

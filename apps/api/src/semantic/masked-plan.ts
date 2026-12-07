@@ -1698,7 +1698,9 @@ export async function planFunctionOffList(
         const type = nameOf(
           ((inner as Obj | null)?.typeName as Obj | undefined)?.names,
         ).at(-1);
-        if (type === undefined || type.startsWith("reg") || type === "xml") {
+        // A leading underscore is the array type: _regclass, _xml.
+        const base = type?.startsWith("_") ? type.slice(1) : type;
+        if (type === undefined || base?.startsWith("reg") || base === "xml") {
           offending = `a cast to ${type ?? "an unnamed type"}`;
           return;
         }

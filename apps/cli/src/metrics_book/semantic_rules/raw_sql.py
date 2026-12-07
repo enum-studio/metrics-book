@@ -62,7 +62,8 @@ PLACEHOLDER = re.compile(r"\{\{.*?\}\}", re.S)
 WORD = re.compile(r"[^\W\d][\w$]*")
 NUMBER = re.compile(r"\d[\w.]*")
 DOLLAR_TAG = re.compile(r"\$(?:[^\W\d]\w*)?\$")
-CAST_TYPE = re.compile(r"^reg|^xml$")
+# A leading underscore is the array type: _regclass, _xml.
+CAST_TYPE = re.compile(r"^_?reg|^_?xml$")
 # Types Postgres also lets a field call like a function: regrole('postgres').
 # Exact names, never a `reg` prefix: regexp_replace and regr_* are plain.
 CAST_FUNCTIONS = frozenset(
@@ -115,6 +116,15 @@ def comment_end(sql: str, at: int, *, nested: bool) -> int:
     return len(sql)
 
 
+def string_prefix(sql: str, at: int) -> str:
+    """`E` or `U&` when it starts a string at `at` (touching the quote), else ''."""
+    for prefix in ("e", "u&"):
+        quote = at + len(prefix)
+        if sql[at:quote].casefold() == prefix and sql[quote : quote + 1] == "'":
+            return sql[at:quote]
+    return ""
+
+
 def pieces(sql: str, *, nested: bool, backslash: bool) -> list[Piece]:
     """The lexical pieces of SQL, with string and dollar-quoted text kept whole
     and comments dropped. `backslash`: every string escapes with a backslash."""
@@ -126,14 +136,13 @@ def pieces(sql: str, *, nested: bool, backslash: bool) -> list[Piece]:
             at += 1
         elif sql.startswith(("--", "/*"), at):
             at = comment_end(sql, at, nested=nested)
-        elif character == "'":
+        elif character == "'" or (prefix := string_prefix(sql, at)):
+            # E'..' and U&'..' are strings; their prefix is part of the piece,
+            # so a typed literal's next piece is the string either way.
+            lead = 0 if character == "'" else len(prefix)
             # An E'..' string escapes with a backslash; any other, with ''.
-            escaped = backslash or (
-                bool(found)
-                and found[-1].kind == "word"
-                and found[-1].text.casefold() == "e"
-                and found[-1].at + 1 == at
-            )
+            escaped = backslash or lead == 1
+            start, at = at, at + lead
             end = at + 1
             while end < size:
                 if escaped and sql[end] == "\\":
@@ -145,7 +154,7 @@ def pieces(sql: str, *, nested: bool, backslash: bool) -> list[Piece]:
                         break
                 else:
                     end += 1
-            found.append(Piece("string", sql[at : end + 1], at))
+            found.append(Piece("string", sql[start : end + 1], start))
             at = end + 1
         elif character == '"':
             end = at + 1
@@ -250,7 +259,7 @@ def _refused_at(stream: Sequence[Piece], index: int) -> tuple[str, int] | None:
     if after == "(":
         if _denied(name):
             return name, piece.at
-        if name in CAST_FUNCTIONS:
+        if name.removeprefix("_") in CAST_FUNCTIONS:
             return f"cast to {name}", piece.at
         if piece.kind == "word" and name in CAST_CALLS:
             cast = _cast_type(stream, index + 1)

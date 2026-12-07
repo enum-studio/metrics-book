@@ -3281,7 +3281,10 @@ Spec: `docs/specs/2026-11-28-column-policy-tags-and-masking.md`, decisions
   in FROM other than the table functions bindPlan reads (`unnest`,
   `generate_series`, `range`, `generate_subscripts`, `json_each` and its
   kin, whose arguments are checked), an XML or JSON table construct, a session value such as
-  `current_user`, or a cast to a `reg*` or `xml` type. A plan over 256 KiB,
+  `current_user`, or a cast to a `reg*` or `xml` type or to its array type
+  (`_reg*`, `_xml`; in 0.1.0 the wall refused only the element types, so
+  `::_regclass`, a `CAST` to it and `_regclass '..'` passed, fixed with the
+  scanner's matching gap). A plan over 256 KiB,
   what `query_execution` records, is refused by its size as
   `query_sql_too_large` before it is read. The wall runs on the plan
   compiled before anfra runs it whenever a row or masking proof applies,
@@ -3318,8 +3321,9 @@ Spec: `docs/specs/2026-11-28-column-policy-tags-and-masking.md`, decisions
   warehouse once before the wall refused the answer. `mb check` refuses it
   in the field itself (`semantic.raw_sql_reads_beyond_arguments`,
   `semantic_rules/raw_sql.py`): any call, `cast` or `TREAT` to, `::` to, typed
-  literal of, or function-style call of a `reg*` or `xml` type, and any bare
-  session value (`current_user`, `session_user`, `current_role`,
+  literal of (its string may carry an `E` or `U&` prefix), or function-style
+  call of a `reg*` or `xml` type or its array type (`_regclass`, `_xml`), and
+  any bare session value (`current_user`, `session_user`, `current_role`,
   `current_catalog`, `current_schema`, `system_user`, `user`). It reads the
   `@sql` of every model or dataset block, measures included, and leaves
   metrics out, because the api reads a metric's definition before the plan
