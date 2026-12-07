@@ -108,29 +108,18 @@
   color: var(--mb-ink);
 }
 
-/* Glow: the soft accent ground of a reading page's one lead picture,
-   drawn as metricsbook.io's [data-glow] is, without the site's faint
-   third glow: a lead glow at the top left, a tail at the bottom right,
-   on a ground. Dark mode changes only the three colours. */
+/* Glow: the ground of a reading page's one lead picture: the accent's
+   soft tint at the top, fading into the surface, in both modes. On it,
+   a label, the one hero figure and its trend. */
 .mb-glow {
-  --_lead: color-mix(
-    in oklab,
-    var(--mb-accent) 32%,
-    var(--mb-accent-soft)
-  );
-  --_tail: var(--mb-surface);
-  --_ground: color-mix(
-    in oklab,
-    var(--mb-accent) 6%,
-    var(--mb-accent-soft)
-  );
   margin: 0;
   padding: var(--mb-space-5);
+  border: 1px solid var(--mb-border);
   border-radius: var(--mb-radius-pane);
-  background:
-    radial-gradient(70% 60% at 12% 8%, var(--_lead), transparent 70%),
-    radial-gradient(60% 60% at 92% 96%, var(--_tail), transparent 70%),
-    var(--_ground);
+  background: linear-gradient(
+    color-mix(in oklab, var(--mb-accent-soft) 70%, var(--mb-surface)),
+    var(--mb-surface) 85%
+  );
 }
 
 @media (min-width: 768px) {
@@ -139,10 +128,19 @@
   }
 }
 
-.dark .mb-glow {
-  --_lead: color-mix(in oklab, var(--mb-accent) 38%, var(--mb-surface));
-  --_tail: color-mix(in oklab, var(--mb-accent) 6%, var(--mb-surface));
-  --_ground: color-mix(in oklab, var(--mb-accent) 14%, var(--mb-surface));
+.mb-glow > p {
+  margin: 0;
+}
+
+.mb-glow-value {
+  margin-block: var(--mb-space-1);
+  font: 600 var(--mb-type-display) / var(--mb-leading-display)
+    var(--mb-font-numbers);
+  font-variant-numeric: tabular-nums;
+}
+
+.mb-glow > .mb-trend {
+  margin-block-start: var(--mb-space-6);
 }
 
 /* KPI tiles: a row that fills its width, each tile a label, a value in
@@ -201,7 +199,8 @@
   margin: 0;
 }
 
-.mb-kpi-label {
+.mb-kpi-label,
+.mb-glow-label {
   color: var(--mb-ink-secondary);
   font: 400 var(--mb-type-meta) / var(--mb-leading-meta)
     var(--mb-font-labels);
@@ -277,6 +276,12 @@
 
 .mb-trend .current {
   stroke: var(--mb-current);
+  stroke-width: 2.5;
+}
+
+/* The area under the current line, as Swift Charts' AreaMark. */
+.mb-trend .area {
+  fill: color-mix(in oklab, var(--mb-current) 10%, transparent);
 }
 
 .mb-trend .previous {
@@ -295,7 +300,7 @@
   justify-content: space-between;
   gap: var(--mb-space-2);
   color: var(--mb-ink-muted);
-  font: 400 var(--mb-type-label) / var(--mb-leading-label)
+  font: 400 var(--mb-type-meta) / var(--mb-leading-meta)
     var(--mb-font-numbers);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;

@@ -72,11 +72,14 @@ For a quiet area inside a card or a page, such as filters or a note.
 
 For the one lead picture of a reading page.
 
-- Do: put one pane or one figure on it.
-- Don't: put data on it, or use two on a page.
+- Do: a label, the one hero figure, its change, then its trend.
+- Don't: a second figure or a table on it, or two glows on a page.
 
 ```html
 <div class="mb-glow">
+  <p class="mb-glow-label">Net sales, 2026</p>
+  <p class="mb-glow-value">DKK 8,420,000</p>
+  <p class="mb-change" data-outcome="better">↑ +14.2%</p>
   <figure class="mb-trend">...</figure>
 </div>
 ```
@@ -115,7 +118,7 @@ For a change against the comparison.
 
 For a metric over time.
 
-- Do: current solid, previous grey, plan dashed, one axis.
+- Do: current solid, previous grey, plan dashed, one axis; an optional area under the current line.
 - Don't: a second axis; more than eight series.
 
 ```html
@@ -124,10 +127,11 @@ For a metric over time.
     aria-label="Net sales by week, this year and last">
     <line class="gridline" x1="0" y1="80" x2="640" y2="80" />
     <line class="mb-trend-baseline" x1="0" y1="159" x2="640" y2="159" />
+    <path class="area" d="M0 100 L640 40 L640 160 L0 160 Z" />
     <path class="previous" d="M0 110 L640 80" />
     <path class="current" d="M0 100 L640 40" />
   </svg>
-  <div class="mb-trend-axis"><span>Jan</span><span>Jun</span><span>Dec</span></div>
+  <div class="mb-trend-axis"><span>Jan</span><span>Apr</span><span>Jul</span><span>Oct</span><span>Dec</span></div>
 </figure>
 ```
 

@@ -367,7 +367,7 @@ components` gives each the same, with its markup.
 | Pane | `mb-pane` | the page's main area, one per view (M3's main pane; a sheet is a modal in both kits) | page `inset` | put sections inside it | nest a pane in a pane |
 | Card | `mb-card` | one chart, one table, one tile | radius `card`, shadow `card` | one subject per card, its title inside it | put a card inside a card |
 | Panel | `mb-panel` | a quiet area inside a card or a page, such as filters or a note | none | use the one grey (`sunken`), no border | give it a border or a second grey |
-| Glow | `mb-glow` | the one lead picture of a reading page | none | put one pane or one figure on it | put data on it, or use two on a page |
+| Glow | `mb-glow` | the one lead picture of a reading page: the accent's soft tint fading into the surface | none | a label, the one hero figure, its change, then its trend | a second figure or a table on it, or two glows on a page |
 | KPI tile | `mb-kpi` in a `mb-kpi-row` | one metric: value, change, optional sparkline | `kpi_tiles` `joined` or `cards`; `change` (K8) | the value in the numbers face, the change beside it | colour the value |
 | Change | `mb-change` | a change against the comparison | radius `chip` | an arrow, a sign and the value; `data-outcome` `better` or `worse`, the metric's direction applied to the change's sign | colour alone; colour a metric whose direction is `neutral` |
 | Trend | `mb-trend` | a metric over time | none | `current` solid, `previous` grey, `plan` dashed, `gridline`, one axis; labels as HTML in `mb-trend-axis` | a second axis; more than eight series |
