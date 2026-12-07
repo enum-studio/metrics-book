@@ -105,6 +105,15 @@ button svg { flex: none; }
 .trend .area { fill: var(--mb-accent); fill-opacity: 0.14; }
 .trend .current { stroke: var(--mb-accent); stroke-width: 3; }
 .trend .plan { stroke: var(--mb-accent); stroke-width: 3; stroke-dasharray: 2 7; stroke-linecap: round; }
+.agent { position: absolute; top: 48px; left: 48px; width: min(62%, 26rem); margin: 0; border-radius: 20px; background: var(--mb-surface); box-shadow: 0 0 0 1px var(--mb-border), 0 30px 60px -30px var(--mb-accent); }
+.agent-top { display: flex; justify-content: space-between; gap: 12px; margin: 0; padding: 12px 18px; border-bottom: 1px solid var(--mb-border); color: var(--mb-ink-muted); }
+.agent-top b { font-weight: 500; color: var(--mb-ink); }
+.agent-top span { font: var(--type-meta) ui-monospace, monospace; }
+.agent-body { display: flex; flex-direction: column; gap: 14px; padding: 18px; }
+.agent-ask { align-self: flex-end; max-width: 90%; margin: 0; padding: 10px 14px; border-radius: 18px 18px 6px 18px; background: var(--mb-accent); color: var(--mb-accent-ink); }
+.agent-steps { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; color: var(--mb-ink-secondary); }
+.agent-steps li { display: flex; align-items: baseline; gap: 10px; }
+.agent-steps li::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: var(--radius-pill); background: var(--mb-accent); }
 .today { position: absolute; left: calc(620 / 700 * 100% - 7px); top: calc(86 / 360 * 100% - 7px); width: 14px; height: 14px; border-radius: var(--radius-pill); background: var(--mb-accent); box-shadow: 0 0 0 6px var(--mb-accent-soft), 0 0 0 7px var(--mb-accent); }
 .marks { display: flex; align-items: center; justify-content: center; gap: 12px; }
 .tile { display: grid; place-items: center; width: 48px; height: 48px; border: 1px solid var(--mb-border); border-radius: var(--radius-control); background: var(--mb-surface); }

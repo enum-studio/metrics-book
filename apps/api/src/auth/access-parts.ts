@@ -84,11 +84,12 @@ export function accessPage(brand: Branding, title: string, main: unknown) {
  * The sign-in page's two halves: the brand's mark and name in the top left
  * (the name alone when the page joins the mark to a client's icon instead),
  * the form in a column with no frame, the notes at the foot, and from 1024
- * pixels a picture beside it: a line rising over last year's, to today and on
- * into a dotted plan. It is drawn from the palette's roles with no text and no
- * figure, so it follows the brand in both modes, carries no pair to measure
- * and holds nothing a person could take for their own data. Below 1024 pixels
- * it is not drawn.
+ * pixels a picture beside it: a person's agent answering a question about a
+ * metric, over a line rising past last year's to a marked today and on into a
+ * dotted plan. It is drawn from the palette's roles, its words on measured
+ * pairs only (ink on the surface, the accent's text on the accent), so it
+ * follows the brand in both modes, and it holds no figure a person could take
+ * for their own data. Below 1024 pixels it is not drawn.
  */
 export function splitAccessPage(
   brand: Branding,
@@ -131,6 +132,19 @@ export function splitAccessPage(
               </svg>
               <span class="today"></span>
             </div>
+            <figure class="agent">
+              <p class="agent-top"><b>Your agent</b><span>MCP</span></p>
+              <div class="agent-body">
+                <p class="agent-ask">
+                  How is net sales trending against last year?
+                </p>
+                <ol class="agent-steps">
+                  <li>Reads the governed metric and its definition</li>
+                  <li>Checks what you may see</li>
+                  <li>Draws the trend, with last year and the plan</li>
+                </ol>
+              </div>
+            </figure>
           </div>
         </div>
       </body>

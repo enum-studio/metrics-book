@@ -260,10 +260,11 @@ type scale, and in tables with tabular figures.
   the name, the sign-in line, the support contact and the favicons, in the
   palette's colours and the project's `look.css` fonts and radii. Sign-in is a
   split page: the mark and name top left, the form with no frame and pill
-  buttons, and from 1024 pixels a picture beside it: a line rising over last
-  year's on the brand's `accent-soft`, to a marked today and on into a dotted
-  plan. It has no text and no figure and is drawn from palette roles only, so
-  it follows any brand in both modes.
+  buttons, and from 1024 pixels a picture beside it: a person's agent
+  answering a question about a metric, over a line rising past last year's on
+  the brand's `accent-soft` to a marked today and a dotted plan. It is drawn
+  from palette roles only, its words on measured pairs and no figure a person
+  could take for their own data, so it follows any brand in both modes.
 - **Reports:** they take the palette, typeface, locale and currency. The anfra
   viewer around them keeps anfra's own name and colours: anfra 0.13.3 has no
   setting for a viewer's name or logo (checked 2026-10-27, see "What anfra lets
