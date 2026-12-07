@@ -1475,7 +1475,7 @@ mb brand palette harbor --json
 
 ### `mb brand preview`
 
-Write a page of every icon, the logo and mark, a report header and the sign-in card, and open it. With --png, write screenshots an agent can read.
+Write a page of every icon, the logo and mark, a report header and the sign-in page, and open it. With --png, write screenshots an agent can read.
 
 **Usage**
 
