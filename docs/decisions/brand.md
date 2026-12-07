@@ -128,10 +128,17 @@ bump), or when a brand file needs a type the fixed map does not have.
   machine has. `mb check` refuses `<text>` (code `brand.logo.text`: "convert
   text to outlines"). Stops being right if the api inlines brand SVGs, which
   the serving rules forbid.
-- **The default mark is the Enum Studio line mark, green on paper.** Martin
-  chose it on 1 December 2026 over six sketches of a new mark: the square
-  register with two rules stays, every line takes the palette's `accent` in
-  light mode and its `ink` in dark mode, and no second green is added. The
+- **The default mark is the filled tile, the site's green.** Martin chose the
+  Enum Studio line mark on 1 December 2026 over six sketches of a new mark;
+  on 7 December he asked for the app to show the green filled logo the site's
+  header has had since 2 December. The shape stays, the square register with
+  two rules, now inside a rounded square (`packages/tokens/tile.svg`) filled
+  with the palette's `accent` with the lines in its `accent-ink`, as the icons
+  draw it. The tile brings its own ground, so it is one drawing in light and
+  dark (the light palette's accent), as the favicon, the icons and the site
+  draw it; only the name takes the mode's `ink`. Where the light accent is
+  under 3:1 against the light surface, the tile is the light `ink` with the
+  lines in the light `surface`. No second green is added. The
   name beside it is outlines of Inter SemiBold (SIL OFL), made once with
   fontTools and kept as paths, so it does not depend on an installed font, and
   stays in the `ink`. Stops being right when Metrics Book gets a mark of its

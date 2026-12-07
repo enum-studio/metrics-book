@@ -27,7 +27,7 @@ APPLE_TOUCH = ("apple-touch-icon.png", 180)
 MASKABLE = ("icon-maskable-512.png", 512)
 SOCIAL_SIZE = (1200, 630)
 # The icons come from the project's own mark, else its own logo, else the
-# core's mark. The core's mark is the tile: its shape in the palette's
+# core's mark. The icons' core mark is the tile: its line shape in the palette's
 # `accent-ink` on a square of its `accent`, one drawing for light and dark tabs
 # alike. A tab's colour follows
 # the browser's theme or the site's tint, never the page's colour scheme, so a
@@ -36,6 +36,17 @@ SOCIAL_SIZE = (1200, 630)
 # packages/tokens/tile.svg, metricsbook.io's favicon: the core's mark, drawn at
 # TILE_SHARE, lands its frame where the tile's sits (7 to 25 of 32).
 TILE_RADIUS = 6 / 32
+# The line shape of the mark (packages/tokens/mark.svg), the one the icons mask
+# with: only its alpha is used, so its colour does not matter. The core's own
+# mark file is the tile itself, which a mask would turn into a solid square.
+CORE_LINES = (
+    b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 52 52">'
+    b'<rect x="7.579" y="7.579" width="36.842" height="36.842" fill="none" '
+    b'stroke="#000000" stroke-width="3.158" />'
+    b'<rect x="12.316" y="15.474" width="18.947" height="3.158" fill="#000000" />'
+    b'<rect x="12.316" y="27.053" width="10.526" height="3.158" fill="#000000" />'
+    b"</svg>"
+)
 TILE_SHARE = 0.73
 # At 16px the frame's lines would blur over two pixels, so that size draws the
 # mark larger: the core's frame then runs from pixel 2 to 14, its lines nearly a
@@ -148,7 +159,7 @@ def icon_source(
         found = pick(files, role, dark=dark)
         if found not in core:
             return role, found
-    return "core", pick(files, "mark", dark=dark)
+    return "core", ("mark.svg", CORE_LINES)
 
 
 def ratio(name: str, data: bytes) -> float | None:
@@ -198,9 +209,10 @@ def render_icons(files: Mapping[str, bytes], palette: Palette) -> dict[str, byte
     Raises BrandError if any file fails its checks: resvg reads what an <image>
     names, so it is never given a file the checks have not passed.
     """
-    if refusals := [
-        c.refusal() for c in check_brand({}, files, palette) if not c.passed
-    ]:
+    # The core's tile brings its own ground, so it is not held to the surface.
+    core = {*effective({}).items(), *effective({}, palette).items()}
+    own = {name: data for name, data in files.items() if (name, data) not in core}
+    if refusals := [c.refusal() for c in check_brand({}, own, palette) if not c.passed]:
         raise BrandError(refusals)
     first = next(iter(palette))
     mode = "light" if "light" in palette else first
