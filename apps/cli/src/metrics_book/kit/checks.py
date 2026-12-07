@@ -124,7 +124,12 @@ SIZE_KEYWORDS = frozenset(
         "larger",
     }
 )
-SIZE_LITERAL = re.compile(r"[+-]?\d*\.?\d+(?:[a-z]+|%)")
+# Only a length can be a size: `10deg` after `oblique` is an angle.
+LENGTH_UNITS = (
+    "px|em|rem|pt|pc|cm|mm|q|in|ex|rex|ch|rch|cap|rcap|ic|ric|lh|rlh|"
+    "(?:[sld]?v(?:w|h|i|b|min|max))|(?:c(?:qw|qh|qi|qb|qmin|qmax))"
+)
+SIZE_LITERAL = re.compile(rf"[+-]?\d*\.?\d+(?:{LENGTH_UNITS}|%)")
 SIZE_FUNCTION = re.compile(r"(?:calc|clamp|min|max)\(")
 WEIGHT_LITERAL = re.compile(r"\d+(?:\.\d+)?|bold|bolder|lighter")
 # The longhand each check reads in a `font` shorthand.
@@ -147,8 +152,27 @@ class Term:
 
 
 def check_file(path: Path, name: str) -> list[Finding]:
-    """The kit's findings in one report or block; name is how the field names it."""
-    return check_text(path.read_text(), name)
+    """The kit's findings in one report or block; name is how the field names it.
+    A file that is not UTF-8 cannot be read, so it is one warning, not a crash."""
+    try:
+        text = path.read_bytes().decode("utf-8")
+    except UnicodeDecodeError:
+        refusal = Refusal(
+            codes.KIT_FILE_ENCODING,
+            "encoding",
+            "invalid UTF-8",
+            "Reports and blocks are UTF-8, so the kit can read them",
+            "Save this file as UTF-8",
+        )
+        return [
+            Finding(
+                f"{name} is not UTF-8, so the kit did not check it",
+                refusal,
+                file=name,
+                warning=True,
+            )
+        ]
+    return check_text(text, name)
 
 
 def check_text(text: str, name: str) -> list[Finding]:
@@ -160,14 +184,20 @@ def check_text(text: str, name: str) -> list[Finding]:
         ) and not declaration.property.startswith("--mb-"):
             own.setdefault(declaration.property, []).append(declaration.value)
     # A scroll-driven animation runs on a timeline, not a duration.
-    scrolled = {
-        d.block
+    # The timeline may sit in an @supports rule apart from the animation, so the
+    # selector counts across the file as well as the rule.
+    scrolling = [
+        d
         for d in found
         if d.property == "animation-timeline" and d.value.lower() not in TIMED
-    }
+    ]
+    scrolled = {d.block for d in scrolling}
+    scrolled_selectors = {d.selector for d in scrolling}
 
     def motion(d: Declaration, own: Mapping[str, list[str]]) -> Iterator[_Hit]:
-        return iter(()) if d.block in scrolled else _motion(d, own)
+        if d.block in scrolled or d.selector in scrolled_selectors:
+            return iter(())
+        return _motion(d, own)
 
     checks: list[Callable[[Declaration, Mapping[str, list[str]]], Iterator[_Hit]]] = [
         _size,
@@ -201,10 +231,29 @@ class _Hit:
         )
 
 
-def _terms(value: str) -> list[str]:
-    """value split at top-level spaces and commas."""
-    parts, depth, start = [], 0, 0
+def _unquoted(value: str) -> Iterator[tuple[int, str]]:
+    """Each character of value with its index, except those inside a quoted string,
+    whose quotes and text stay in the part they sit in."""
+    quote = ""
+    escaped = False
     for index, char in enumerate(value):
+        if quote:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == quote:
+                quote = ""
+        elif char in "\"'":
+            quote = char
+        else:
+            yield index, char
+
+
+def _terms(value: str) -> list[str]:
+    """value split at top-level spaces and commas, a quoted family kept whole."""
+    parts, depth, start = [], 0, 0
+    for index, char in _unquoted(value):
         if char == "(":
             depth += 1
         elif char == ")":
@@ -278,7 +327,7 @@ def _nearest(px: float | None, scale: Mapping[str, float]) -> str | None:
 def _words(value: str) -> list[str]:
     """value split at its top-level whitespace."""
     parts, depth, start = [], 0, 0
-    for index, char in enumerate(value):
+    for index, char in _unquoted(value):
         depth += {"(": 1, ")": -1}.get(char, 0)
         if char.isspace() and depth == 0:
             parts.append(value[start:index])
@@ -350,11 +399,12 @@ def _literal(
     rule: str,
     suggest: Callable[[str], str],
     noun: str,
+    skip: Callable[[str], bool] = lambda _: False,
 ) -> Iterator[_Hit]:
     if declaration.property not in LITERAL[code]:
         return
     for term in _resolved(_part(declaration, code), own):
-        if not _allowed(term, prefixes):
+        if not _allowed(term, prefixes) and not skip(term.text):
             yield _Hit(
                 declaration,
                 code,
@@ -389,8 +439,21 @@ def _space(d: Declaration, own: Mapping[str, list[str]]) -> Iterator[_Hit]:
 
     rule = "a space or density token, var(--mb-space-...) or var(--mb-density-...)"
     noun = "a space or density token"
+
+    def hairline(text: str) -> bool:
+        # A 1px overlap or nudge is not a spacing token's job.
+        px = _px(text)
+        return px is not None and abs(px) < min(SPACES.values()) / 2
+
     yield from _literal(
-        d, own, codes.KIT_LITERAL_SPACE, ("space", "density"), rule, suggest, noun
+        d,
+        own,
+        codes.KIT_LITERAL_SPACE,
+        ("space", "density"),
+        rule,
+        suggest,
+        noun,
+        hairline,
     )
 
 

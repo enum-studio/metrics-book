@@ -227,6 +227,7 @@ image_missing
 init.code_owner_invalid
 init.name_invalid
 init.refused
+kit.file.encoding
 kit.literal.focus
 kit.literal.font
 kit.literal.motion

@@ -34,7 +34,8 @@ def check(json_output: JsonOption = False) -> None:
     `what`, `code`, `field` (the file, the line and the selector), `value` (the
     literal or the role), `rule` and a `suggestion` naming the nearest token.
     The codes: kit.literal.size, .space, .radius, .shadow, .font, .weight,
-    .focus, .motion and kit.role.property.
+    .focus, .motion, kit.role.property and kit.file.encoding (a file that is not
+    UTF-8).
 
     Example: mb kit check --json
     """

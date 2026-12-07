@@ -97,6 +97,7 @@ now; the next major version makes them refusals. Fix them anyway.
 | `kit.literal.focus` | `outline: none` or `0` with no `:focus-visible` rule of the same selector that draws one | the kit's focus ring on `<selector>:focus-visible` |
 | `kit.literal.motion` | a duration that is not a motion token, or an easing written out, outside a scroll-driven animation | `var(--mb-motion-short)` and `var(--mb-ease)` |
 | `kit.role.property` | a colour outside its row above, such as `color: var(--mb-cat-3)` | the role for that property, such as `var(--mb-ink)`, or where the role belongs, such as `use cat-1 in fill or stroke` |
+| `kit.file.encoding` | a report or block that is not UTF-8, so nothing in it was checked | save the file as UTF-8 |
 
 These pass: `0`, `auto`, `none`, `inherit`, `initial`, `unset`, a
 percentage, a token, and a negative token such as
@@ -109,7 +110,9 @@ strength is a state layer; neither warns. A value built at run time,
 such as `` `${pad}px` ``, is not read, and neither are the descriptors
 of `@font-face` and `@page`. A rule that sets `animation-timeline` to
 anything but `auto` runs on scroll, so its animation has no duration to
-check. A value that is not in `px`, `em` or `rem`, such as `4mm` or a
+check, and so does any other rule for a selector that sets it, such as one
+inside `@supports`. A length under 2px, such as the `-1px` overlap of
+joined buttons, is a hairline and not spacing, so it does not warn. A value that is not in `px`, `em` or `rem`, such as `4mm` or a
 `clamp()`, gets the scale as its suggestion, such as
 `a var(--mb-space-N), N from 1 to 8`. A finding's `field` is the file,
 the line and the selector.

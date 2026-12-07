@@ -16,6 +16,7 @@ from metrics_book.kit.checks import (
     LITERAL,
     PROPERTIES_FILE,
     ROLE_PROPERTIES,
+    check_file,
     check_text,
 )
 from metrics_book.kit.css import declarations
@@ -514,3 +515,64 @@ def test_the_role_table_covers_every_palette_role() -> None:
 def test_the_role_each_family_falls_back_to_passes_in_that_family() -> None:
     for family, role in FAMILY_ROLE.items():
         assert family in ROLE_PROPERTIES[role]
+
+
+def test_an_angle_after_oblique_is_not_the_size() -> None:
+    assert found("font: oblique 10deg 600 12px Inter;") == [
+        ("kit.literal.size", "12px", "var(--mb-type-meta)"),
+        (
+            "kit.literal.font",
+            "Inter",
+            "var(--mb-font-text), or var(--mb-font-numbers) for figures",
+        ),
+    ]
+
+
+@pytest.mark.parametrize("css", ["margin-left: -1px;", "margin-left: 1px;"])
+def test_a_hairline_is_not_a_space_literal(css: str) -> None:
+    assert found(css) == []
+    assert found("margin-left: 0.5px;") == []
+
+
+def test_a_length_past_the_hairline_still_warns() -> None:
+    assert found("margin-left: -6px;") == [
+        ("kit.literal.space", "-6px", "calc(-1 * var(--mb-space-1))")
+    ]
+    assert [v for _, v, _ in found("margin: -1px 8px;")] == ["8px"]
+
+
+def test_a_timeline_set_in_supports_skips_the_animation_of_the_same_selector() -> None:
+    apart = (
+        "<style>.a { animation: f 1s linear; }\n"
+        "@supports (animation-timeline: scroll()) {\n"
+        "  .a { animation-timeline: scroll(); }\n}</style>"
+    )
+    other = apart + "<style>.b { animation: g 1s linear; }</style>"
+
+    assert check_text(apart, "a.html") == []
+    assert [f.refusal.value for f in check_text(other, "a.html")] == ["1s"]
+
+
+def test_a_file_that_is_not_utf8_is_one_warning(tmp_path: Path) -> None:
+    path = tmp_path / "bad.html"
+    path.write_bytes(b"<style>.x { font-family: Caf\xe9; }</style>")
+
+    [finding] = check_file(path, "bad.html")
+
+    assert finding.warning
+    assert finding.file == "bad.html"
+    assert finding.refusal.code == "kit.file.encoding"
+    assert finding.refusal.suggestion == "Save this file as UTF-8"
+
+
+@pytest.mark.parametrize(
+    "css",
+    [
+        'font-family: "Helvetica Neue", Arial;',
+        'font: 14px "Helvetica Neue", Arial;',
+    ],
+)
+def test_a_quoted_family_is_reported_whole(css: str) -> None:
+    [(_code, value, _)] = [f for f in found(css) if f[0] == "kit.literal.font"]
+
+    assert value == '"Helvetica Neue"'
