@@ -13,6 +13,7 @@ from collections.abc import Callable, Mapping
 from decimal import Decimal
 from functools import partial
 from html import escape
+from itertools import count
 from pathlib import Path
 
 from babel.numbers import format_currency, format_decimal, format_percent
@@ -101,7 +102,7 @@ def _text(
 
 def _fit(path: str, x: float, y: float, sx: float, sy: float) -> str:
     """An absolute path of coordinate pairs, scaled by sx and sy and moved to x, y."""
-    numbers = iter(range(10**6))
+    numbers = count()
 
     def place(found: re.Match[str]) -> str:
         value = float(found.group())
@@ -109,6 +110,31 @@ def _fit(path: str, x: float, y: float, sx: float, sy: float) -> str:
         return f"{moved:.1f}"
 
     return re.sub(r"-?\d+(?:\.\d+)?", place, path)
+
+
+def _wrap(words: str, width: float, size: int) -> list[str]:
+    """Lines of at most `width` pixels at `size`, measured at half an em a
+    character, about a sans-serif's average, so a long name or line wraps in the
+    picture as it does on the page instead of running under what sits beside it."""
+    most = max(1, int(width / (size * 0.52)))
+    lines: list[str] = []
+    for word in words.split():
+        if lines and len(lines[-1]) + 1 + len(word) <= most:
+            lines[-1] += f" {word}"
+        else:
+            lines += [word[i : i + most] for i in range(0, len(word), most)]
+    return lines or [""]
+
+
+def _corners(x: float, y: float, w: float, h: float, r: tuple[float, ...]) -> str:
+    """A rectangle's path with its own radius at each corner, from the top left."""
+    tl, tr, br, bl = r
+    return (
+        f"M{x + tl} {y}H{x + w - tr}A{tr} {tr} 0 0 1 {x + w} {y + tr}"
+        f"V{y + h - br}A{br} {br} 0 0 1 {x + w - br} {y + h}"
+        f"H{x + bl}A{bl} {bl} 0 0 1 {x} {y + h - bl}"
+        f"V{y + tl}A{tl} {tl} 0 0 1 {x + tl} {y}Z"
+    )
 
 
 def _sign_in(
@@ -131,20 +157,29 @@ def _sign_in(
     # the sides, and its column, 352 wide, is centred both ways.
     split = left + width * 5 // 12
     column = (left + split) // 2 - 176
-    middle = top + height // 2
+    # The title wraps in the column at 28 on lines of 33.6, and the column stays
+    # centred, so each line past the first moves the column up by half a line.
+    title = _wrap(f"Sign in to {name}", 352, 28)
+    middle = top + height // 2 + round((len(title) - 1) * 33.6 / 2)
+    title_top = middle - 44 - (len(title) - 1) * 33.6
     parts = [
+        '<g id="sign-in">',
         f'<rect x="{left}" y="{top}" width="{width}" height="{height}" rx="14" '
         f'fill="{colours["page"]}" stroke="{colours["border"]}"/>',
         image(mark, left + 48, top + 20, 32, 32),
         text(left + 90, top + 41, 15, ink, name, 600),
-        _text(
-            column,
-            middle - 44,
-            28,
-            ink,
-            f"Sign in to {name}",
-            600,
-            family=families["display"],
+        *(
+            _text(
+                column,
+                round(title_top + n * 33.6, 1),
+                28,
+                ink,
+                line,
+                600,
+                -0.28,
+                family=families["display"],
+            )
+            for n, line in enumerate(title)
         ),
         f'<rect x="{column}" y="{middle - 10}" width="352" height="44" rx="22" '
         f'fill="{colours["surface"]}" stroke="{colours["border"]}"/>',
@@ -159,13 +194,29 @@ def _sign_in(
         ),
         text(column, middle + 64, 12, muted, "Ask your admin to add you."),
     ]
-    notes = []
+    # The footer, 404 wide: the sign-in line, then help with the address in ink as
+    # its link is, on lines of 18 with 4 between notes, stacked up from the foot.
+    notes: list[list[str]] = []
     if isinstance(line := brand.get("sign_in_line"), str) and line:
-        notes.append(line)
+        notes.append(
+            [text(left + 48, 0, 12, muted, part) for part in _wrap(line, 404, 12)]
+        )
     if isinstance(support := brand.get("support"), str) and support:
-        notes.append(f"Need help? {support.removeprefix('mailto:')}")
-    for n, note in enumerate(reversed(notes)):
-        parts.append(text(left + 48, top + height - 29 - n * 18, 12, muted, note))
+        address = escape(support.removeprefix("mailto:"))
+        help_line = text(left + 48, 0, 12, muted, "Need help? ")
+        notes.append(
+            [
+                help_line.replace(
+                    "</text>", f'<tspan fill="{ink}">{address}</tspan></text>'
+                )
+            ]
+        )
+    foot = top + height - 29
+    for note in reversed(notes):
+        for drawn in reversed(note):
+            parts.append(drawn.replace(' y="0"', f' y="{foot}"', 1))
+            foot -= 18
+        foot -= 4
 
     # The picture: 12 in from the edges, the trend in its lower 62 percent.
     vx, vy = split + 12, top + 12
@@ -205,6 +256,8 @@ def _sign_in(
     ask_w = min(round((aw - 36) * 0.9), round(len(AGENT_ASK) * 6.6) + 28)
     ask_y = ay + 44 + 18
     steps_y = ask_y + 40 + 14
+    # The ask's tail corner, bottom right, is 6; its others are 18.
+    bubble = _corners(ax + aw - 18 - ask_w, ask_y, ask_w, 40, (18, 18, 6, 18))
     ah = steps_y - ay + len(AGENT_STEPS) * 27.5 - 8 + 18
     parts += [
         f'<rect x="{ax}" y="{ay}" width="{aw}" height="{ah}" rx="20" '
@@ -214,8 +267,7 @@ def _sign_in(
             ax + aw - 18, ay + 26, 12, muted, "MCP", family="monospace", anchor="end"
         ),
         f'<path d="M{ax} {ay + 44}H{ax + aw}" stroke="{colours["border"]}"/>',
-        f'<rect x="{ax + aw - 18 - ask_w}" y="{ask_y}" width="{ask_w}" '
-        f'height="40" rx="18" fill="{accent}"/>',
+        f'<path d="{bubble}" fill="{accent}"/>',
         text(
             ax + aw - 18 - ask_w / 2,
             ask_y + 24.5,
@@ -231,7 +283,7 @@ def _sign_in(
             f'<circle cx="{ax + 21.5}" cy="{y - 3.5}" r="3.5" fill="{accent}"/>',
             text(ax + 35, y, 13, colours["ink-secondary"], step),
         ]
-    return parts
+    return [*parts, "</g>"]
 
 
 def _look_panel(

@@ -32,7 +32,7 @@ mb brand check --json
 mb brand preview --png .metrics_book/state/brand --json
 ```
 
-Open `.metrics_book/state/brand/preview.html` for the sign-in card, report header and icon sizes. Compare `preview-light.png` and `preview-dark.png` in the same directory. The preview uses installed fonts and may substitute a family. To check the served font and layout in your own dashboard, open the running project using the [local stack guide](/docs/guides/one-vm/).
+Open `.metrics_book/state/brand/preview.html` for the sign-in page, report header and icon sizes. Compare `preview-light.png` and `preview-dark.png` in the same directory. The preview uses installed fonts and may substitute a family. To check the served font and layout in your own dashboard, open the running project using the [local stack guide](/docs/guides/one-vm/).
 
 The CLI merges the named settings into `brand:` in `stack.yml` and writes the palette name under the separate top-level `palette` key. You can edit those settings directly. In an apply document, set a key to `null` to remove its override. Review the changed project files and [rebuild the project images](/docs/deploy/) to publish the look. Project authors need write access to the project files. Each reader can choose a personal mode from those offered by the project.
 
