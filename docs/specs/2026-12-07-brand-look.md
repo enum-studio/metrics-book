@@ -101,7 +101,7 @@ so a `layout` key is refused as an unknown key (`brand.look_key`).
 
 **The corner.** A brand that sets a `logo` gets the logo alone top left, in
 place of the mark and name: `alt` is the brand's name, since the logo now
-carries it. It is 24 px high, `width: auto`, at most 320 px wide, and its
+carries it. It is `rail.logo_height` high (24 px by default), `width: auto`, at most 320 px wide, and its
 `logo_dark` replaces it under a dark colour scheme (a `<picture>`, as the mark
 does). A brand with no logo of its own keeps the mark and name: `mb build`
 fills `paths.logo` with the core's logo then, so it also writes `own_logo`
