@@ -1,9 +1,10 @@
 import json
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 
 import pytest
+import yaml
 from dev_support import FakeExecutor, set_brand
 
 from metrics_book.brand import BrandError
@@ -12,8 +13,14 @@ from metrics_book.dev.brand_image import STAGE, stage_brand
 from metrics_book.dev.images import build_images
 from metrics_book.dev.workspace import locate
 from metrics_book.output import codes
+from metrics_book.palettes import ROLES
 from metrics_book.palettes.render import stylesheet
-from metrics_book.palettes.resolve import resolve_project
+from metrics_book.palettes.resolve import (
+    CORE,
+    PaletteError,
+    resolve,
+    resolve_project,
+)
 
 MARK = clean_svg(
     b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">'
@@ -155,3 +162,108 @@ def test_the_api_dockerfile_copies_the_brand_from_the_named_context(
     assert re.search(
         r"^COPY --from=brand --chmod=u=rwX,go=rX / /project/brand/$", text, re.M
     )
+
+
+# A palette whose dark roles differ from Harbor's, so the test sees which are served.
+OWN_DARK = 'extends: harbor\ndark:\n  accent: "#3fb68b"\n'
+DARK_LOGO = clean_svg(
+    b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 10">'
+    b'<rect width="40" height="10" fill="#1a1d21"/></svg>'
+)
+
+
+def rule(selector: str, colours: Mapping[str, str], indent: str = "") -> list[str]:
+    """One rule as palette.css writes it, made here, not by the renderer."""
+    lines = [f"{indent}  --mb-{role}: {colours[role]};" for role in ROLES]
+    return [f"{indent}{selector} {{", *lines, f"{indent}}}"]
+
+
+def with_look(project: Path, palette: str, modes: str, rail: str) -> None:
+    (project / "palettes").mkdir(exist_ok=True)
+    (project / "palettes/acme.yml").write_text(palette)
+    with (project / "stack.yml").open("a") as stack:
+        stack.write("palette: acme\n")
+    set_brand(project, modes=modes, components=f"{{rail: {{style: {rail}}}}}")
+
+
+def test_a_dark_rail_under_light_only_keeps_the_dark_roles_under_dark(
+    acme: Path,
+) -> None:
+    with_look(acme, OWN_DARK, "[light]", "dark")
+    palette = resolve("acme", acme)
+
+    folder = stage_brand(acme)
+
+    # The app stays light: :root is light, nothing follows the system into dark, and
+    # the rail's .dark holds the palette's own dark roles.
+    expected = rule(":root", palette["light"]) + rule(".dark", palette["dark"])
+    assert (folder / "palette.css").read_text() == "\n".join(expected) + "\n"
+    assert palette["dark"]["accent"] == "#3fb68b"
+    document = json.loads((folder / "brand.json").read_text())
+    assert document["modes"] == ["light"]
+    assert document["default_mode"] == "light"
+
+
+@pytest.mark.parametrize(
+    ("modes", "rail"),
+    [("[light]", "light"), ("[light, dark]", "light"), ("[light, dark]", "dark")],
+)
+def test_palette_css_is_unchanged_without_a_dark_rail_under_light_only(
+    acme: Path, modes: str, rail: str
+) -> None:
+    with_look(acme, OWN_DARK, modes, rail)
+    palette = resolve("acme", acme)
+    both = rule(":root", palette["light"]) + rule(".dark", palette["dark"])
+    system = rule(":root:not([data-theme])", palette["dark"], "  ")
+    expected = {
+        "[light]": rule(":root", palette["light"]),
+        "[light, dark]": [
+            *both,
+            "@media (prefers-color-scheme: dark) {",
+            *system,
+            "}",
+        ],
+    }[modes]
+
+    folder = stage_brand(acme)
+
+    assert (folder / "palette.css").read_text() == "\n".join(expected) + "\n"
+
+
+def test_a_dark_rail_under_light_only_needs_the_palettes_dark_roles(
+    acme: Path,
+) -> None:
+    harbor = yaml.safe_load((CORE / "harbor.yml").read_text())
+    light_only = yaml.safe_dump({"light": harbor["light"]})
+    with_look(acme, light_only, "[light]", "light")
+    stage_brand(acme)
+    (acme / "stack.yml").write_text(
+        (acme / "stack.yml").read_text().replace("style: light", "style: dark")
+    )
+
+    with pytest.raises(PaletteError) as refused:
+        stage_brand(acme)
+
+    assert refused.value.refusal.code == codes.PALETTE_ROLE_MISSING
+    assert refused.value.refusal.field.startswith("dark.")
+
+
+@pytest.mark.parametrize("rail", ["light", "dark"])
+def test_a_dark_rail_under_light_only_is_held_to_the_dark_rules(
+    acme: Path, rail: str
+) -> None:
+    with_look(acme, 'extends: harbor\ndark:\n  ink-muted: "#3a3f46"\n', "[light]", rail)
+    (acme / "brand").mkdir()
+    # Drawn for the light surface, and copied as the dark one: unreadable on dark.
+    (acme / "brand/logo.svg").write_bytes(DARK_LOGO)
+    (acme / "brand/logo-dark.svg").write_bytes(DARK_LOGO)
+
+    if rail == "light":
+        stage_brand(acme)
+        return
+    with pytest.raises(BrandError) as refused:
+        stage_brand(acme)
+
+    fields = {refusal.field for refusal in refused.value.refusals}
+    assert "dark.ink-muted" in fields
+    assert "brand/logo-dark.svg (dark)" in fields

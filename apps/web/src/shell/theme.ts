@@ -16,12 +16,19 @@ const DARK_QUERY = "(prefers-color-scheme: dark)";
 let choice: ThemeChoice | undefined;
 let modes: ThemeModes = ["light", "dark"];
 let defaultMode: ThemeChoice = "system";
-/** True when the server painted a theme before startup; the brand's default_mode must not replace it. */
-let painted = false;
+/**
+ * The theme the server painted before startup, if any. The brand's
+ * default_mode must not replace it, and until the brand says which modes it
+ * offers it is the one shown: the server paints the one mode a brand offers
+ * whatever a person stored, so a stored dark never turns a light only app dark.
+ */
+let painted: Theme | undefined;
+let configured = false;
 const listeners = new Set<() => void>();
 
 export function shownTheme(): Theme {
   if (modes.length === 1) return modes[0];
+  if (!configured && painted !== undefined) return painted;
   const selected = choice ?? defaultMode;
   if (selected !== "system") return selected;
   return matchMedia(DARK_QUERY).matches ? "dark" : "light";
@@ -50,8 +57,9 @@ export function startTheme(): void {
   const stored = document.documentElement.getAttribute("data-theme");
   choice = undefined;
   modes = ["light", "dark"];
-  painted = stored === "light" || stored === "dark";
-  defaultMode = stored === "light" || stored === "dark" ? stored : "system";
+  configured = false;
+  painted = stored === "light" || stored === "dark" ? stored : undefined;
+  defaultMode = painted ?? "system";
   matchMedia(DARK_QUERY).addEventListener("change", () => {
     if ((choice ?? defaultMode) === "system") apply();
   });
@@ -84,6 +92,7 @@ export function configureTheme(
   fallback: ThemeChoice,
 ): void {
   modes = offered;
-  if (!painted) defaultMode = fallback;
+  configured = true;
+  if (painted === undefined) defaultMode = fallback;
   apply();
 }

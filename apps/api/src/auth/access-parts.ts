@@ -63,7 +63,7 @@ const BAN = icon(
 /**
  * A page outside the shell: one centred column, its look from /brand/access.css
  * and the palette. The class is why light and dark work with no script
- * (brand/access-css.ts).
+ * (brand/access-css.ts); a light only brand leaves it off (brand/page.ts).
  */
 export function accessPage(brand: Branding, title: string, main: unknown) {
   return html`<!doctype html>
@@ -71,7 +71,7 @@ export function accessPage(brand: Branding, title: string, main: unknown) {
       <head>
         ${brandHead(brand, title)}
       </head>
-      <body class="dark">
+      <body class="${brand.bodyClass}">
         <main>
           ${main}
           <footer>${brandNotes(brand)}</footer>
@@ -102,7 +102,7 @@ export function splitAccessPage(
       <head>
         ${brandHead(brand, title)}
       </head>
-      <body class="dark">
+      <body class="${brand.bodyClass}">
         <div class="split">
           <main>
             <p class="corner">

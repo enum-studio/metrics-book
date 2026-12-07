@@ -1032,7 +1032,10 @@ export function createApp(
   // The SPA's screens and assets, each behind a session it checks itself
   // (spa/spa.ts). Mounted whether or not a build is loaded, so the route
   // table the security tests walk is the one production has.
-  app.route("/", spaRoutes(deps.spa ?? NO_SPA, deps.auth, deps.logger));
+  app.route(
+    "/",
+    spaRoutes(deps.spa ?? NO_SPA, deps.auth, deps.logger, brand.modes),
+  );
   app.route("/", reportFrameRoutes(deps.auth));
   app.route(
     "/",

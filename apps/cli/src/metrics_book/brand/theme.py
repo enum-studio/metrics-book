@@ -25,6 +25,7 @@ import yaml
 
 from metrics_book.brand.accent import HEX, to_yaml
 from metrics_book.brand.edit import Brand, Change
+from metrics_book.brand.look import drawn_modes
 from metrics_book.output import codes
 from metrics_book.output.refusal import Refusal
 from metrics_book.palettes import MODES, Palette
@@ -327,7 +328,8 @@ def set_theme(primary: str, neutral: str | None, dark: str | None) -> Change:
             neutral.lower() if neutral else None,
             dark.lower() if dark else None,
         )
-        offered = tuple(mode for mode in MODES if mode in brand.colours)
+        # Every mode the screen draws, a dark rail's dark under light only too.
+        offered = drawn_modes(brand.settings)
         colours = {m: {**base_colours[m], **roles[m]} for m in offered}
         if findings := check(colours):
             fields = {"light": "primary", "dark": "--dark" if dark else "primary"}
@@ -340,7 +342,7 @@ def set_theme(primary: str, neutral: str | None, dark: str | None) -> Change:
         return replace(
             brand,
             palette=brand.project,
-            colours=colours,
+            colours={m: c for m, c in colours.items() if m in brand.colours},
             palette_files={**brand.palette_files, file: _yaml(document).encode()},
             derived={
                 "theme": derived | {"contrast": _contrasts(colours)},

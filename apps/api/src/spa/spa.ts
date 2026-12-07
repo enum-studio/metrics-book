@@ -2,6 +2,7 @@ import { getCookie } from "hono/cookie";
 import { anonymousMayReach } from "../access/anonymous.js";
 import type { Pool } from "pg";
 import type { Logger } from "../log.js";
+import type { Mode } from "../brand/load.js";
 import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import { extname, join } from "node:path";
 import { type Context, Hono } from "hono";
@@ -142,11 +143,18 @@ const THEME_HTML = new Map([
   ["dark", '<html data-theme="dark" class="dark"'],
 ]);
 
+/**
+ * The index with the theme painted on <html> before any script: the stored
+ * theme, or the one mode a brand offers whatever was stored, so a dark choice
+ * from before a project went light only never paints the page dark.
+ */
 export function indexWithTheme(
   index: Uint8Array<ArrayBuffer>,
   theme: unknown,
+  modes: readonly [Mode, ...Mode[]] = ["light", "dark"],
 ): Uint8Array<ArrayBuffer> {
-  const fixed = typeof theme === "string" ? THEME_HTML.get(theme) : undefined;
+  const shown = modes.length === 1 ? modes[0] : theme;
+  const fixed = typeof shown === "string" ? THEME_HTML.get(shown) : undefined;
   return fixed === undefined
     ? index
     : new TextEncoder().encode(
@@ -159,7 +167,9 @@ export async function personIndex(
   id: string,
   pool: Pool,
   logger: Logger,
+  modes: readonly [Mode, ...Mode[]] = ["light", "dark"],
 ): Promise<Uint8Array<ArrayBuffer>> {
+  if (modes.length === 1) return indexWithTheme(index, undefined, modes);
   let theme: unknown;
   try {
     const { rows } = await pool.query<{ theme: unknown }>(
@@ -182,7 +192,12 @@ export async function personIndex(
  * credential is never rescued by the public demo. Security headers come from
  * securityHeaders for every response, refusals included.
  */
-export function spaRoutes(spa: Spa, auth: Auth, logger: Logger): Hono {
+export function spaRoutes(
+  spa: Spa,
+  auth: Auth,
+  logger: Logger,
+  modes: readonly [Mode, ...Mode[]] = ["light", "dark"],
+): Hono {
   const routes = new Hono();
   // Each route checks the session itself: a middleware here would be mounted
   // on every path of the app, not on these alone.
@@ -221,12 +236,13 @@ export function spaRoutes(spa: Spa, auth: Auth, logger: Logger): Hono {
       if (spa.index === null) return c.json({ error: "not_found" }, 404);
       return c.body(
         "anonymous" in refused || "ended" in refused
-          ? spa.index
+          ? indexWithTheme(spa.index, undefined, modes)
           : await personIndex(
               spa.index,
               refused.person.id,
               auth.deadlinePool,
               logger,
+              modes,
             ),
         200,
         {

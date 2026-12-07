@@ -137,3 +137,22 @@ def test_a_theme_carries_the_kits_palette_rules_as_warnings_and_is_written(
         "warning",
     )
     assert warning["suggestion"].startswith("#")
+
+
+def test_a_theme_under_light_only_with_a_dark_rail_derives_and_checks_dark_too(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (project / "stack.yml").write_text(
+        (project / "stack.yml").read_text()
+        + "brand:\n  modes: [light]\n  components:\n    rail:\n      style: dark\n"
+    )
+    monkeypatch.setitem(TONES["dark"], "input", ("variant", 22))
+
+    code, result = document("brand", "theme", "#0b2545", "--dry-run")
+
+    assert code == 0
+    assert "dark.input" in {w["field"] for w in result["warnings"]}
+    assert set(result["theme"]["contrast"]) >= {"light", "dark"}
+    code, _ = document("brand", "theme", "#0b2545")
+    assert code == 0
+    assert "dark" in yaml.safe_load((project / "palettes/acme.yml").read_text())

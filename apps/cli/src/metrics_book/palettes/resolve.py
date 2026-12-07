@@ -64,6 +64,24 @@ def resolve_project(root: Path) -> tuple[str, Palette]:
     return name, resolve(name, root, modes=modes)
 
 
+def with_modes(
+    palette: Palette, name: str, root: Path | None, modes: tuple[str, ...]
+) -> Palette:
+    """palette with every mode of modes, in light then dark order: a mode it lacks,
+    such as the dark a dark rail draws under light only, is resolved from name as
+    any mode is, so a palette with no colours for it is refused as when both modes
+    are offered."""
+    missing = tuple(mode for mode in MODES if mode in modes and mode not in palette)
+    if not missing:
+        return palette
+    found = resolve(name, root, modes=missing)
+    return {
+        mode: palette[mode] if mode in palette else found[mode]
+        for mode in MODES
+        if mode in palette or mode in found
+    }
+
+
 def resolve(
     name: str,
     root: Path | None = None,

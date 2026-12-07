@@ -131,6 +131,19 @@ def modes_of(settings: Settings) -> tuple[str, ...]:
     return MODES
 
 
+def drawn_modes(settings: Settings) -> tuple[str, ...]:
+    """The modes the screen draws in, in light then dark order: those the project
+    offers and, when it offers light only but its rail is dark, dark too. That rail
+    keeps the palette's dark roles (palette.css holds them under `.dark`), so they
+    are checked as an offered mode's are."""
+    offered = modes_of(settings)
+    components: object = settings.get("components")
+    rail = components.get("rail") if isinstance(components, dict) else None
+    if offered == ("light",) and isinstance(rail, dict) and rail.get("style") == "dark":
+        return MODES
+    return offered
+
+
 def slug(family: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", family.lower()).strip("-")
 

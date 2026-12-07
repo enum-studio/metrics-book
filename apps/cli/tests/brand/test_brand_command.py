@@ -169,6 +169,54 @@ def test_check_reports_each_measurement_and_fails_on_a_bad_file(project: Path) -
     assert {c["value"] for c in result["checks"]} >= {"100 x 60"}
 
 
+def test_a_dark_rail_under_light_only_is_measured_in_dark_by_apply_and_check(
+    project: Path,
+) -> None:
+    make_project(project, stack=STACK + "palette: acme\n")
+    (project / "palettes").mkdir()
+    (project / "palettes/acme.yml").write_text(
+        'extends: harbor\ndark:\n  ink-muted: "#3a3f46"\n'
+    )
+    (project / "light.yml").write_text("modes: [light]\n")
+    (project / "rail.yml").write_text("components: {rail: {style: dark}}\n")
+
+    # Light only with a light rail draws no dark, so its dark roles are not held.
+    assert document("brand", "apply", "light.yml")["ok"]
+    assert document("brand", "check")["ok"]
+    refused = document("brand", "apply", "rail.yml")
+    (project / "stack.yml").write_text(
+        (project / "stack.yml").read_text()
+        + "  components:\n    rail:\n      style: dark\n"
+    )
+    checked = document("brand", "check")
+
+    for result in (refused, checked):
+        assert "dark.ink-muted" in {r["field"] for r in result["refusals"]}
+
+
+def test_check_warns_on_a_weak_dark_rail_colour_under_light_only(
+    project: Path,
+) -> None:
+    light_only = STACK + "palette: acme\nbrand:\n  modes: [light]\n"
+    make_project(project, stack=light_only)
+    (project / "palettes").mkdir()
+    (project / "palettes/acme.yml").write_text(
+        'extends: harbor\ndark:\n  input: "#2f353d"\n'
+    )
+
+    # A light rail draws no dark, so its weak dark input goes unremarked.
+    assert "dark.input" not in {
+        w["field"] for w in document("brand", "check")["warnings"]
+    }
+
+    (project / "stack.yml").write_text(
+        light_only + "  components:\n    rail:\n      style: dark\n"
+    )
+    warned = document("brand", "check")["warnings"]
+
+    assert "dark.input" in {w["field"] for w in warned}
+
+
 def test_apply_sets_everything_from_one_document(project: Path) -> None:
     (project / "assets").mkdir()
     (project / "assets/logo.svg").write_bytes(svg(100, 30))

@@ -23,13 +23,19 @@ from metrics_book.brand.assets import (
     safe_write,
 )
 from metrics_book.brand.check import check_brand
-from metrics_book.brand.look import merged, modes_of
+from metrics_book.brand.look import drawn_modes, merged, modes_of
 from metrics_book.brand.svg import check_svg, clean_svg
 from metrics_book.output import codes
 from metrics_book.output.refusal import Refusal
 from metrics_book.output.result import Result
-from metrics_book.palettes import Palette
-from metrics_book.palettes.resolve import PALETTES_FOLDER, resolve, resolve_project
+from metrics_book.palettes import Palette, rules
+from metrics_book.palettes.resolve import (
+    PALETTES_FOLDER,
+    PaletteError,
+    resolve,
+    resolve_project,
+    with_modes,
+)
 from metrics_book.project import (
     DEFAULT_PALETTE,
     STACK_FILE,
@@ -74,6 +80,16 @@ def load(root: Path) -> Brand:
     stack = load_project(root).stack
     return Brand(
         root, dict(stack.brand), project_files(root), stack.name, name, colours, own
+    )
+
+
+def drawn(brand: Brand) -> Palette:
+    """The brand's colours in every mode the screen draws (look.drawn_modes): the
+    offered modes', and under light only with a dark rail the palette's dark roles
+    too, which palette.css keeps under `.dark` and the checks measure. Raises
+    PaletteError when the palette cannot resolve a drawn mode."""
+    return with_modes(
+        brand.colours, brand.palette, brand.root, drawn_modes(brand.settings)
     )
 
 
@@ -161,8 +177,19 @@ def run(
             else:
                 refusals += outcome
     after = _in_modes(after)
-    checks = check_brand(after.settings, after.files, after.colours)
+    measured = after.colours
+    # A mode drawn but not offered (a dark rail under light only) is read from the
+    # project's palette, so only while this run leaves the palette as it is; mb check
+    # and mb build measure it after any change.
+    if (after.palette, after.palette_files) == (before.palette, before.palette_files):
+        try:
+            measured = drawn(after)
+        except PaletteError as error:
+            refusals.append(error.refusal)
+    checks = check_brand(after.settings, after.files, measured)
     refusals += [check.refusal() for check in checks if not check.passed]
+    context = {mode: c for mode, c in measured.items() if mode not in after.colours}
+    refusals += [finding.refusal for finding in rules.check(context)]
     text = (root / STACK_FILE).read_text()
     new_text = _with_palette(_with_block(text, after.settings), after.palette)
     if not refusals:
