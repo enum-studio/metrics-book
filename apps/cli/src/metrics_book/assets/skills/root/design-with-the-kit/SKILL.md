@@ -34,32 +34,71 @@ get the `--mb-` tokens yet; there, keep to the frame's `--anfra-` theme.
 
 ## A report's style
 
+A KPI tile reads as a label, a figure and its change. The figure is `title`
+size, not `display`: `display` is for one hero figure a view leads with.
+Tiles share the row in a grid that fills it, with a hairline border and the
+card shadow. Numbers never wrap.
+
 ```css
-.answer {
-  font: 600 var(--mb-type-display) / var(--mb-leading-display) var(--mb-font-numbers);
-  color: var(--mb-ink);
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: var(--mb-density-gap);
 }
-.card {
-  background: var(--mb-surface);
-  border-radius: var(--mb-radius-card);
-  box-shadow: var(--mb-shadow-card);
+.tile {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mb-space-1);
   padding: var(--mb-density-pad);
+  border: 1px solid var(--mb-border);
+  border-radius: var(--mb-radius-card);
+  background: var(--mb-surface);
+  box-shadow: var(--mb-shadow-card);
 }
-.label {
-  font: 500 var(--mb-type-label) / var(--mb-leading-label) var(--mb-font-labels);
+.tile-label {
+  font: 400 var(--mb-type-meta) / var(--mb-leading-meta) var(--mb-font-labels);
   text-transform: var(--mb-label-case);
   letter-spacing: var(--mb-label-tracking);
-  color: var(--mb-ink-muted);
+  color: var(--mb-ink-secondary);
 }
-.filter:focus-visible {
+.tile-value {
+  font: 600 var(--mb-type-title) / var(--mb-leading-title) var(--mb-font-numbers);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.change {
+  font: 400 var(--mb-type-meta) / var(--mb-leading-meta) var(--mb-font-text);
+  font-variant-numeric: tabular-nums;
+}
+.change.better {
+  color: var(--mb-better);
+}
+.chip {
+  padding: var(--mb-space-1) var(--mb-space-3);
+  border: 1px solid var(--mb-border);
+  border-radius: var(--mb-radius-chip);
+  font: 400 var(--mb-type-ui) / var(--mb-leading-ui) var(--mb-font-text);
+}
+.chip:focus-visible {
   outline: var(--mb-focus-width) solid var(--mb-accent);
   outline-offset: var(--mb-focus-offset);
 }
-.row:hover {
+tr:hover td {
   background: color-mix(in srgb, var(--mb-ink) var(--mb-state-hover), var(--mb-surface));
   transition: background var(--mb-motion-short) var(--mb-ease);
 }
 ```
+
+```html
+<div class="tile">
+  <div class="tile-label">Net sales</div>
+  <div class="tile-value">EUR 412,380</div>
+  <div class="change better">↑ +EUR 24,050 (+6.2%) better</div>
+</div>
+```
+
+Draw a focus ring and a hover only on their state, never at rest. Filters
+are outline chips; the accent fills only the one primary action.
 
 ## Writing on screen
 

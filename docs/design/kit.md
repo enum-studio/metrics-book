@@ -55,11 +55,17 @@ can set. `mb fmt` runs the look's own rules first, and the renderer refuses
 any radius that is not a whole number or `pill`, and any density, shadow or
 label case it does not know, so no project text reaches the CSS.
 
-**Only the kit's lines count as a look block.** The colour scan and the
-template lock skip text between look markers only when every line is one the
-kit writes: a `--mb-` declaration, one of its selectors, or a brace. Markers
-wrapped around a report's own CSS hide nothing, and a stale block, after a
-brand change or a core upgrade, stays a warning.
+**Only the kit's shapes count as a look block.** The colour scan and the
+template lock skip text between look markers only when a parser reads it as
+a block the kit writes (`palettes/render.py`, `look_shaped`): both markers
+whole, with nothing in the note that could end a `<style>`; `:root`, `.dark`
+and the reduced-motion rule, in their nesting; `--mb-` declarations that are
+not palette roles. A shadow's value is layers of offsets and one rgb colour
+each; any other value holds only numbers, a quoted face, the kit's few words
+and `clamp`, `calc`, `cubic-bezier` or `var`. No comment, `url(`, `src(` or
+`image(` anywhere. Markers wrapped around a report's own CSS hide nothing,
+and a stale block, after a brand change or a core upgrade, even one with
+tokens this core lacks, stays a warning that `mb fmt` fixes.
 `apps/cli/tests/brand/look_block_security_test.py` proves all three.
 
 ## The core's own screens

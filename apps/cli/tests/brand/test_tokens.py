@@ -83,6 +83,10 @@ def test_the_values_no_project_changes_are_the_shared_tokens() -> None:
     assert round_corners["radius-sheet"] == kit.SHEET_RADIUS
     assert light["shadow-sheet"] == kit.SHEET_SHADOW["light"]
     assert dark["shadow-sheet"] == kit.SHEET_SHADOW["dark"]
+    # A raised card is the tokens' own shadow, a soft one its contact layer.
+    assert light["shadow"] == kit.SHADOWS["light"]["raised"]
+    assert dark["shadow"] == kit.SHADOWS["dark"]["raised"]
+    assert kit.SHADOWS["dark"]["raised"].startswith(kit.SHADOWS["dark"]["soft"])
 
 
 def test_the_defaults_are_the_apps_round_corners() -> None:

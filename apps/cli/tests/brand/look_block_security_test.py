@@ -34,22 +34,33 @@ HOSTILE = [
     f"brand:\n  modes: [{ESCAPE!r}]\n",
     f"brand:\n  font: {ESCAPE!r}\n",
 ]
-# A declaration of the kit, its name alone and a run of its value with no colon or
-# brace (a long value wrapped as prettier does), a selector or at-rule line, or a
-# closing brace.
+# After a long value's lines are joined back to its name: a declaration of the kit on
+# one line, one of the kit's selectors or at-rules, a closing brace, or a marker.
 LINE = re.compile(
-    r"\s*(--mb-[a-z0-9-]+: [^;{}<>@\\]+;|--mb-[a-z0-9-]+:|[^:;{}<>@\\]+[,;]|"
+    r"\s*(--mb-[a-z0-9-]+: [^;{}<>@\\:]+;|"
     r":root \{|\.dark \{|}|"
-    r"@media \((prefers-reduced-motion: reduce|prefers-color-scheme: dark)\) \{|"
-    r":root:not\(\[data-theme\]\) \{|/\* look [a-z0-9-]+: [^*]+\*/|/\* look end \*/)"
+    r"@media \(prefers-reduced-motion: reduce\) \{|"
+    r"/\* look [a-z0-9-]+: [^*]+\*/|/\* look end \*/)"
 )
 
 
-def assert_only_the_kits_declarations(block: str) -> None:
+def unwrapped(block: str) -> list[str]:
+    """The block's lines with each value that runs on below its name joined back."""
+    lines: list[str] = []
     for line in block.splitlines():
+        # A name alone, or a value that ends in a comma, runs on below.
+        if lines and re.fullmatch(r"\s*--mb-[a-z0-9-]+:(?: [^;]*,)?", lines[-1]):
+            lines[-1] += " " + line.strip()
+        else:
+            lines.append(line)
+    return lines
+
+
+def assert_only_the_kits_declarations(block: str) -> None:
+    for line in unwrapped(block):
         assert LINE.fullmatch(line), line
     for banned in ("url(", "@import", "</", "expression(", "\\"):
-        assert banned not in block
+        assert banned not in block.lower()
 
 
 def report_in(tmp_path: Path, extra: str) -> Path:
@@ -156,6 +167,117 @@ def test_look_markers_around_a_reports_own_css_hide_nothing() -> None:
     assert [f for f in problems(stamped, "harbor", palette, look)] == []
 
 
+FORGED = {
+    "the marker line carries CSS": (
+        "      /* look x: */ .x { color: #ff0000; }\n      /* look end */\n"
+    ),
+    "a palette role in a kit-shaped span": (
+        "      /* look x: */\n      :root {\n        --mb-ink: #ff0000;\n"
+        "      }\n      /* look end */\n"
+    ),
+    "a selector on a value's next line": (
+        "      /* look x: */\n      :root {\n        --mb-shadow-card:\n"
+        "          0 1px 2px;\n      }\n      .x { color: #ff0000; }\n"
+        "      :root {\n      }\n      /* look end */\n"
+    ),
+    "a colour in a token that is not a shadow": (
+        "      /* look x: */\n      :root {\n        --mb-space-1: #ff0000;\n"
+        "      }\n      /* look end */\n"
+    ),
+    "an unclosed rule": (
+        "      /* look x: */\n      .dark {\n        --mb-space-1: 4px;\n"
+        "      /* look end */\n      .x { color: #ff0000; }\n      }\n"
+    ),
+    "a colour in a token the kit does not have": (
+        "      /* look x: */\n      :root {\n        --mb-x: #ff0000;\n"
+        "      }\n      /* look end */\n"
+    ),
+    "a URL in capitals in a shadow": (
+        "      /* look x: */\n      :root {\n"
+        "        --mb-shadow-card: URL(//x.example.com) #ff0000;\n"
+        "      }\n      /* look end */\n"
+    ),
+    "the marker note ends the style": (
+        '      /* look x: </style><p style="color:#ff0000">x</p><style> */\n'
+        "      /* look end */\n"
+    ),
+    "a named colour in a token": (
+        "      /* look x: */\n      :root {\n        --mb-space-1: red;\n"
+        "        --mb-space-2: #ff0000;\n      }\n      /* look end */\n"
+    ),
+    "a digit-led hex in a token": (
+        "      /* look x: */\n      :root {\n        --mb-space-1: #000000;\n"
+        "        --mb-space-2: #ff0000;\n      }\n      /* look end */\n"
+    ),
+    "a bare colour as a shadow": (
+        "      /* look x: */\n      :root {\n        --mb-shadow-card: #ff0000;\n"
+        "      }\n      /* look end */\n"
+    ),
+    "a shadow of two lengths, which paints as a background": (
+        "      /* look x: */\n      :root {\n"
+        "        --mb-shadow-card: 0 0 rgb(255, 0, 0);\n"
+        "      }\n      /* look end */\n      .x { color: #ff0000; }\n"
+    ),
+    "an inset shadow that fills the card": (
+        "      /* look x: */\n      :root {\n"
+        "        --mb-shadow-card: inset 0 0 0 9999px rgba(255, 0, 0, 0.5);\n"
+        "      }\n      /* look end */\n      .x { color: #ff0000; }\n"
+    ),
+    "a spread that paints the page": (
+        "      /* look x: */\n      :root {\n"
+        "        --mb-shadow-card: 0 0 0 9999px rgba(255, 0, 0, 0.5);\n"
+        "      }\n      /* look end */\n      .x { color: #ff0000; }\n"
+    ),
+    "an opaque shadow": (
+        "      /* look x: */\n      :root {\n"
+        "        --mb-shadow-card: 0 8px 24px rgb(255 0 0 / 1);\n"
+        "      }\n      /* look end */\n      .x { color: #ff0000; }\n"
+    ),
+    "ten stacked layers that add up to a solid colour": (
+        "      /* look x: */\n      :root {\n"
+        "        --mb-shadow-card: "
+        + ", ".join(["0 0 0 rgba(255, 0, 0, 0.5)"] * 10)
+        + ";\n"
+        "      }\n      /* look end */\n      .x { color: #ff0000; }\n"
+    ),
+    "a red shadow": (
+        "      /* look x: */\n      :root {\n"
+        "        --mb-shadow-card: 0 1px 2px rgba(255, 0, 0, 0.3);\n"
+        "      }\n      /* look end */\n      .x { color: #ff0000; }\n"
+    ),
+    "a comment carrying a value to the next token": (
+        "      /* look x: */\n      :root {\n        --mb-space-1: /*;\n"
+        "        --mb-shadow-card: */ #ff0000;\n      }\n      /* look end */\n"
+    ),
+    "a src in a face": (
+        "      /* look x: */\n      :root {\n"
+        '        --mb-font-text: src("//x.example.com/a.png") #ff0000;\n'
+        "      }\n      /* look end */\n"
+    ),
+}
+
+
+@pytest.mark.parametrize("forged", FORGED.values(), ids=FORGED.keys())
+def test_a_forged_look_span_is_read_as_the_reports_own_css(forged: str) -> None:
+    palette = resolve("harbor")
+    look = kit.block("harbor", {}, ("light", "dark"))
+    report = (
+        "<html><head>\n    <style>\n      body { color: var(--mb-ink); }\n"
+        "    </style>\n</head></html>\n"
+    )
+    stamped = stamp(report, "harbor", palette, look) or ""
+    text = stamped.replace("      body {", forged + "      body {")
+
+    found = problems(text, "harbor", palette, look)
+
+    assert "#ff0000" in [f.refusal.value for f in found if not f.warning]
+    assert strip_block(text) != strip_block(stamped)
+    # mb fmt leaves the forged span alone; the warning says how to end it.
+    assert stamp(text, "harbor", palette, look) is not None
+    warned = [f for f in found if f.warning]
+    assert warned and "remove the look markers" in warned[0].refusal.suggestion
+
+
 @pytest.mark.parametrize(
     "settings",
     [
@@ -200,3 +322,35 @@ def test_every_block_the_kit_writes_has_the_same_shape() -> None:
     ):
         for modes in (("light",), ("dark",), ("light", "dark")):
             assert_only_the_kits_declarations(kit.block("harbor", settings, modes))
+
+
+def test_a_block_with_a_token_this_core_lacks_is_still_replaced_by_mb_fmt() -> None:
+    palette = resolve("harbor")
+    look = kit.block("harbor", {"shadow": {"card": "raised"}}, ("light", "dark"))
+    report = "<html><head>\n    <style>\n    </style>\n</head></html>\n"
+    stamped = stamp(report, "harbor", palette, look) or ""
+    older = stamped.replace(
+        "        --mb-read-max:",
+        "        --mb-retired-token: 4px;\n        --mb-read-max:",
+    )
+
+    found = problems(older, "harbor", palette, look)
+
+    # A stale block, never a colour refusal; mb fmt writes the current one.
+    assert [f.refusal.code for f in found] == ["kit.look.stale"]
+    assert stamp(older, "harbor", palette, look) == stamped
+
+
+def test_a_block_with_the_previous_cores_shadows_is_still_replaced_by_mb_fmt() -> None:
+    palette = resolve("harbor")
+    look = kit.block("harbor", {"shadow": {"card": "soft"}}, ("light", "dark"))
+    report = "<html><head>\n    <style>\n    </style>\n</head></html>\n"
+    stamped = stamp(report, "harbor", palette, look) or ""
+    current = kit.SHADOWS["light"]["soft"]
+    older = stamped.replace(current, "0 1px 3px rgb(0 0 0 / 0.08)", 1)
+    assert older != stamped
+
+    found = problems(older, "harbor", palette, look)
+
+    assert [f.refusal.code for f in found] == ["kit.look.stale"]
+    assert stamp(older, "harbor", palette, look) == stamped

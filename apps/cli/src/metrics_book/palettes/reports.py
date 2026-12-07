@@ -141,9 +141,18 @@ def _look_problems(lines: list[str], look: str) -> list[Finding]:
         code, what, line = codes.KIT_LOOK_DUPLICATE, "has two look blocks", found[1][0]
     else:
         code, what, line = codes.KIT_LOOK_STALE, "look block is stale", found[0][0]
-    refusal = Refusal(code, "look-block", None, "one current block", "mb fmt")
+    fix = "run mb fmt"
+    # Look markers around the report's own CSS: mb fmt leaves them, so only taking
+    # the markers away ends the warning.
+    foreign = [first for first, last in found if not look_shaped(lines, first, last)]
+    if foreign:
+        what, line = "has look markers around its own CSS", foreign[0]
+        fix = "remove the look markers around the report's own CSS, then run mb fmt"
+    refusal = Refusal(
+        code, "look-block", None, "one current block", fix.removeprefix("run ")
+    )
     where = 1 + (line if line is not None else _style_line(lines))
-    return [Finding(f"{what}; run mb fmt", refusal, line=where, warning=True)]
+    return [Finding(f"{what}; {fix}", refusal, line=where, warning=True)]
 
 
 def _nearest_role(palette: Palette, colour: str) -> str | None:

@@ -67,7 +67,7 @@ def stylesheet(settings: Settings, files: Mapping[str, bytes]) -> str:
     # the first mode the project offers. Only :root: the sign-in, consent and device
     # pages load this file before a session exists, so it sets tokens and changes no
     # selector's rule (docs/security/threat_model.md). The dark shadows and reduced
-    # motion come with the kit's static stylesheet, not from here.
+    # motion come with the kit's static stylesheet (design kit, step 5), not from here.
     lines = [
         ":root {",
         *(f"  --{key}: {value};" for key, value in tokens.items()),
