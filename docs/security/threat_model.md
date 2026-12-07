@@ -710,6 +710,14 @@ file and grants no read or write operation.
   256 KiB and stage only used scripts. External script tags reuse the report
   integrity check; URL module imports are refused. Dynamic script construction
   has the report check's existing residual risk and still requires code review.
+  The host writes the project's look into a custom block's document: font
+  `<link>`s to the pinned fontsource stylesheets with their SHA-384 integrity,
+  and one `<style>` of `--mb-` tokens from brand.json's `kit`. `look.ts` holds
+  every name, value and link to one rule before writing it (no `<`, `>`, braces,
+  `;`, `@`, backslash, comment or unpaired quote or parenthesis, a function only
+  from a short list, `var()` only of another `--mb-` token), and a kit it
+  refuses fails that block alone. The sandbox, the opaque origin and the
+  `/report-frame` policy do not change.
   The `export` permission and `exporter` role change nothing today: CSV
   reads ask `query`, and every query offers a CSV. A merged report or
   compromised library still holds its rows: CDN script requests and WebRTC

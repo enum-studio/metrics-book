@@ -10,8 +10,8 @@ same numbers. The line heights, states, focus and motion are the kit's own, here
 
 from collections.abc import Mapping
 
-from metrics_book.brand import DEFAULTS, BrandError, Settings, fonts
-from metrics_book.brand.fonts import PINS
+from metrics_book.brand import DEFAULTS, BrandError, Settings
+from metrics_book.brand.fonts import PINS, link, text_family
 from metrics_book.brand.look import FAMILY_NAME, PILL, family_name, with_defaults
 from metrics_book.brand.rules import choice, verdict
 from metrics_book.output import codes
@@ -344,7 +344,7 @@ def frame(
     mode the project offers, and each font stylesheet with its integrity hash. A face
     from the project's own files is the `font` pin, as in reports."""
     looks = tokens(settings, report=True)
-    font = fonts.text_family(str(settings.get("font", DEFAULTS["font"])))
+    font = text_family(str(settings.get("font", DEFAULTS["font"])))
     return {
         "tokens": {
             mode: {
@@ -354,5 +354,5 @@ def frame(
             }
             for mode in palette
         },
-        "fonts": [fonts.link(name) for name in pinned_faces(settings)],
+        "fonts": [link(name) for name in pinned_faces(settings)],
     }

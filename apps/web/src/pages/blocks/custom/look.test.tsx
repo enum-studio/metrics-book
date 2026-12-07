@@ -1,9 +1,9 @@
 import { chromium, type Browser, type Page } from "@playwright/test";
-import { mkdirSync } from "node:fs";
 import { DEFAULT_NUMBER_BRAND } from "@metrics-book/charts";
 import { expect, it } from "vitest";
 import { startTestVite } from "../../../test-vite-server";
 import { loadDespiteNetworkChanges } from "../../../test-network";
+import emitted from "./look.emitted.json";
 import { KIT, token } from "./look.fixture";
 import { lookHead, parseLook } from "./look";
 
@@ -66,7 +66,6 @@ async function measure(page: Page, mode: "light" | "dark") {
 }
 
 it("resolves a block's --mb- tokens to the project's values in light and dark inside the frame", async () => {
-  const shots = process.env.MB_CUSTOM_LOOK_SHOTS;
   const vite = await startTestVite({
     name: "custom-look-test",
     configureServer(server) {
@@ -101,11 +100,10 @@ it("resolves a block's --mb- tokens to the project's values in light and dark in
     const { page } = await loadDespiteNetworkChanges(
       async () => {
         const opened = await launched.newPage();
-        // Offline unless shooting: the pinned font falls back to system-ui.
-        if (!shots)
-          await opened.route("https://cdn.jsdelivr.net/**", (route) =>
-            route.abort(),
-          );
+        // Offline: the pinned font falls back to system-ui.
+        await opened.route("https://cdn.jsdelivr.net/**", (route) =>
+          route.abort(),
+        );
         return opened;
       },
       async (opened) => {
@@ -124,10 +122,6 @@ it("resolves a block's --mb- tokens to the project's values in light and dark in
       shadow: true,
       motion: "200ms",
     });
-    if (shots) {
-      mkdirSync(shots, { recursive: true });
-      await page.locator("iframe").screenshot({ path: `${shots}/light.png` });
-    }
     // The theme toggle reaches the frame only through the bridge's apply.
     await page.evaluate(() => {
       (window as unknown as Mounted).mounted.setTheme("dark");
@@ -141,8 +135,6 @@ it("resolves a block's --mb- tokens to the project's values in light and dark in
       shadow: true,
       motion: "200ms",
     });
-    if (shots)
-      await page.locator("iframe").screenshot({ path: `${shots}/dark.png` });
     await page.evaluate(() => {
       (window as unknown as Mounted).mounted.setTheme("light");
     });
@@ -182,4 +174,33 @@ it("writes the first mode on :root, only what dark changes under .dark, and moti
   expect(parseLook(undefined)).toEqual({ tokens: {}, fonts: [] });
   expect(lookHead(parseLook(undefined))).toBe("");
   expect(parseLook(KIT)).toEqual(KIT);
+});
+
+it("lets a token read another kit token with var()", () => {
+  const look = {
+    tokens: {
+      light: {
+        "--mb-tooltip-ground": "var(--mb-ink)",
+        "--mb-tooltip-ink":
+          "color-mix(in srgb, var(--mb-surface) 90%, var(--mb-ink))",
+      },
+    },
+    fonts: [],
+  };
+  expect(parseLook(look)).toEqual(look);
+  expect(lookHead(look)).toContain("--mb-tooltip-ground: var(--mb-ink);");
+});
+
+it("accepts every name, value and font mb build can write into a frame", () => {
+  // look.emitted.json is every value brand.tokens.frame() writes over every
+  // pin, core palette and look choice; apps/cli/tests/dev/test_look_frame.py
+  // keeps it current, so a new token shape look.ts refuses fails here.
+  for (const [name, values] of Object.entries(emitted.tokens))
+    for (const value of values)
+      expect(() =>
+        parseLook({ tokens: { light: { [name]: value } }, fonts: [] }),
+      ).not.toThrow();
+  expect(parseLook({ tokens: {}, fonts: emitted.fonts }).fonts).toHaveLength(
+    emitted.fonts.length,
+  );
 });

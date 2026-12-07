@@ -6,8 +6,9 @@
  * Every value is held to one rule before it is written, so a brand value can
  * neither end the frame's <style> nor its own declaration, nor load anything:
  * no `<`, `>`, `{`, `}`, `;`, `@`, backslash or control character, no comment,
- * and no CSS function but the ones a colour, a size, a shadow or an easing
- * needs. A font stylesheet is linked only from its jsdelivr fontsource pin, with
+ * quotes and parentheses in pairs, no CSS function but the ones a colour, a
+ * size, a shadow or an easing needs, and `var()` only of another `--mb-` token,
+ * with no fallback. A font stylesheet is linked only from its jsdelivr fontsource pin, with
  * its sha384 integrity hash.
  */
 
@@ -25,7 +26,10 @@ export const NO_LOOK: FrameLook = { tokens: {}, fonts: [] };
 const NAME = /^--mb-[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const VALUE = /^[^<>{};@\\\u0000-\u001f\u007f]{1,200}$/u;
 const COMMENT = /\/\*|\*\//;
-const FUNCTION = /([a-z-]*)\(/giu;
+// ASCII only and no `u` flag, so a look-alike such as `ſ` never folds into a name.
+const FUNCTION = /([A-Za-z-]*)\(/g;
+// `var()` of a kit token alone: no fallback, which could hold any function.
+const TOKEN = /var\(--mb-[a-z0-9]+(?:-[a-z0-9]+)*\)/g;
 const FUNCTIONS = new Set([
   "rgb",
   "rgba",
@@ -50,15 +54,37 @@ const INTEGRITY = /^sha384-[A-Za-z0-9+/]{64}$/;
 const MODES = ["light", "dark"] as const;
 const MOTION = ["--mb-motion-short", "--mb-motion-medium"];
 
+/**
+ * Whether every quote closes and every parenthesis outside a string closes, in
+ * order, so a value can neither run into the next declaration nor swallow it.
+ */
+function paired(value: string): boolean {
+  let depth = 0;
+  for (let index = 0; index < value.length; index += 1) {
+    const char = value[index];
+    if (char === '"' || char === "'") {
+      index = value.indexOf(char, index + 1);
+      if (index === -1) return false;
+    } else if (char === "(") depth += 1;
+    else if (char === ")") {
+      depth -= 1;
+      if (depth < 0) return false;
+    }
+  }
+  return depth === 0;
+}
+
 /** The declaration of one token, refused unless name and value keep to the rule. */
 function declaration(name: string, value: string): string {
   if (!NAME.test(name)) throw new Error(`brand.json kit names ${name}`);
-  const functions = [...value.matchAll(FUNCTION)].map((found) =>
-    (found[1] ?? "").toLowerCase(),
+  // A space where each token reference was, so no two names join into one.
+  const functions = [...value.replace(TOKEN, " ").matchAll(FUNCTION)].map(
+    (found) => (found[1] ?? "").toLowerCase(),
   );
   if (
     !VALUE.test(value) ||
     COMMENT.test(value) ||
+    !paired(value) ||
     !functions.every((name) => FUNCTIONS.has(name))
   )
     throw new Error(`brand.json kit has an unsafe value for ${name}`);

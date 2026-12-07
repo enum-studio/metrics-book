@@ -11,7 +11,7 @@ import { PreviewFrame, PreviewIdentity } from "../../preview-context";
 import { blockPlugin } from "./bridge";
 import { useBlockRead } from "../../page-read";
 import { customDataQuery } from "./data";
-import { lookHead, NO_LOOK, type FrameLook } from "./look";
+import { lookHead, NO_LOOK, parseLook, type FrameLook } from "./look";
 
 export function blockDefinition(
   script: string,
@@ -126,6 +126,14 @@ export function CustomFrame({
 export default function CustomBlock(props: BlockProps) {
   const previewIdentity = useContext(PreviewIdentity);
   const { data: brand, error: brandError } = useQuery(brandQuery);
+  // A kit that breaks the rule fails this block alone, not the whole SPA.
+  const look = useMemo(() => {
+    try {
+      return parseLook(brand?.kit);
+    } catch (error) {
+      return error instanceof Error ? error : new Error(String(error));
+    }
+  }, [brand?.kit]);
   const block = props.inputs.block;
   const alerts = block === "alerts";
   const records = block === "records";
@@ -173,6 +181,7 @@ export default function CustomBlock(props: BlockProps) {
     return <BlockFailure error={new Error("Custom block script missing")} />;
   const error = content.error ?? brandError;
   if (error !== null) return <BlockFailure error={error} />;
+  if (look instanceof Error) return <BlockFailure error={look} />;
   if (content.data === undefined || brand === undefined)
     return <Loading what="the custom block" />;
   return (
@@ -182,7 +191,7 @@ export default function CustomBlock(props: BlockProps) {
       script={code.text}
       {...content.data}
       brand={brand}
-      look={brand.kit}
+      look={look}
       actions={signedIn ? (props.actions ?? []) : []}
     />
   );

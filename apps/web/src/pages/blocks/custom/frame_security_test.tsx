@@ -7,12 +7,17 @@ import { expect, it } from "vitest";
 import { startTestVite } from "../../../test-vite-server";
 import { loadDespiteNetworkChanges } from "../../../test-network";
 import { mountReport } from "../../../reports/host";
-import { blockDefinition } from ".";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import CustomBlock, { blockDefinition } from ".";
 import { blockPlugin } from "./bridge";
 import { pageFilters } from "../../filters";
-import { parseBrand } from "../../../shell/brand";
+import { brandQuery, parseBrand } from "../../../shell/brand";
 import { KIT, token } from "./look.fixture";
 import { lookHead, parseLook, type FrameLook } from "./look";
+
+Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
 function reportPolicy(): string {
   const literal = /"default-src 'none';[^"\n]+"/.exec(
@@ -166,6 +171,17 @@ it("refuses a brand value or font link that could end the style, inject markup o
     ["--mb-surface", "inherit\n}"],
     ["--mb-surface:inherit;}</style><script>x</script><style>", "inherit"],
     ["--surface", "inherit"],
+    // A fallback can hold any function, and only a kit token may be read.
+    ["--mb-surface", "var(--x, url(//x.example.com))"],
+    ["--mb-surface", "var(--mb-a, red)"],
+    ["--mb-surface", "var(--x)"],
+    ["--mb-surface", "VAR(--mb-ink)"],
+    ["--mb-surface", "ſrc(x)"],
+    ["--mb-surface", "-webkit-image-set(x)"],
+    ["--mb-surface", '"Inter Variable, system-ui'],
+    ["--mb-surface", "'Inter Variable\", system-ui"],
+    ["--mb-surface", "calc(1px + 2px"],
+    ["--mb-surface", "calc(1px))"],
   ];
   for (const [name, value] of hostile) {
     const look: FrameLook = { tokens: { light: { [name]: value } }, fonts: [] };
@@ -195,8 +211,40 @@ it("refuses a brand value or font link that could end the style, inject markup o
     expect(() => parseLook(look), font.href).toThrow();
     expect(() => lookHead(look), font.href).toThrow();
   }
-  // A hostile kit refuses the whole brand.json, like every other invalid field.
-  expect(() =>
+  // A mode named __proto__ is an own key once JSON parses it, and is refused.
+  const proto: unknown = JSON.parse(
+    `{"tokens":{"__proto__":{"--mb-surface":"inherit"}},"fonts":[]}`,
+  );
+  expect(() => parseLook(proto)).toThrow();
+  // An accepted calc() stays inside its declaration: the frame's sheet holds
+  // the look's own selectors and nothing else.
+  const calc: FrameLook = {
+    tokens: { light: { "--mb-space-9": "calc(var(--mb-space-4) * 2 + 1px)" } },
+    fonts: [],
+  };
+  expect(parseLook(calc)).toEqual(calc);
+  const style = document.head.appendChild(document.createElement("style"));
+  try {
+    style.textContent =
+      new DOMParser()
+        .parseFromString(blockDefinition("", calc), "text/html")
+        .querySelectorAll("style")[1]?.textContent ?? "";
+    expect(
+      [...(style.sheet?.cssRules ?? [])].map((rule) =>
+        rule instanceof CSSStyleRule
+          ? [rule.selectorText, rule.style.length]
+          : rule.cssText,
+      ),
+    ).toEqual([[":root", 1]]);
+  } finally {
+    style.remove();
+  }
+});
+
+it("fails only the custom block, drawing nothing, when brand.json's kit breaks the rule", async () => {
+  const escape =
+    "inherit;}</style><script>parent.postMessage('owned','*')</script>";
+  const brand = (kit: unknown) =>
     parseBrand({
       name: "Acme",
       paths: {},
@@ -213,9 +261,56 @@ it("refuses a brand value or font link that could end the style, inject markup o
         segmented: { style: "joined" },
         section_titles: { numbered: false },
       },
-      kit: { tokens: { light: { "--mb-surface": escape } }, fonts: [] },
-    }),
-  ).toThrow("kit");
+      kit,
+    });
+  const hostile = { tokens: { light: { "--mb-surface": escape } }, fonts: [] };
+  // brand.json reads, so the rest of the SPA still draws.
+  expect(brand(hostile).kit).toEqual(hostile);
+  const client = new QueryClient({
+    defaultOptions: { queries: { enabled: false } },
+  });
+  const element = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(element);
+  const render = (kit: unknown) =>
+    act(async () => {
+      client.setQueryData(brandQuery.queryKey, brand(kit));
+      root.render(
+        <QueryClientProvider client={client}>
+          <CustomBlock
+            inputs={{
+              code: { text: "document.body.dataset.probe = 'drawn';" },
+            }}
+            filters={pageFilters(
+              [],
+              {},
+              { today: "2026-12-07", weekStarts: "monday" },
+            )}
+            parameter={null}
+            width="half"
+            theme="light"
+          />
+        </QueryClientProvider>,
+      );
+      await Promise.resolve();
+    });
+  try {
+    // The project's own kit passes and the block goes on to read its data.
+    await render(KIT);
+    expect(element.querySelector("[role=alert]")).toBeNull();
+    expect(element.querySelector("[data-loading]")).not.toBeNull();
+    // A kit that breaks the rule fails the block, which draws no frame.
+    await render(hostile);
+    expect(element.querySelector("[role=alert]")).not.toBeNull();
+    expect(element.querySelector("[data-loading]")).toBeNull();
+    expect(element.querySelector("iframe")).toBeNull();
+    expect(element.innerHTML).not.toContain("owned");
+  } finally {
+    act(() => {
+      root.unmount();
+    });
+    element.remove();
+    client.clear();
+  }
   expect(blockDefinition("", KIT)).not.toContain("</style><script>");
 });
 
