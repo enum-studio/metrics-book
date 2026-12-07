@@ -5,6 +5,9 @@ from metrics_book.palettes import ROLES, Palette
 
 START = "/* palette "
 END = "/* palette end */"
+# The look block mb fmt writes after the palette block (brand.tokens).
+LOOK_START = "/* look "
+LOOK_END = "/* look end */"
 SELECTORS = {"light": ":root", "dark": ".dark"}
 BLOCK_INDENT = "      "
 
@@ -22,24 +25,35 @@ def _rules(palette: Palette, indent: str) -> list[str]:
     return lines
 
 
-def spans(lines: list[str]) -> list[tuple[int, int]]:
-    """The first and last line index of each block in lines, in order."""
+def spans(
+    lines: list[str], start_marker: str = START, end_marker: str = END
+) -> list[tuple[int, int]]:
+    """The first and last line index of each block in lines, in order: the palette
+    block's, or with the look's markers the look block's."""
     found: list[tuple[int, int]] = []
     start: int | None = None
     for index, line in enumerate(lines):
         text = line.strip()
-        if text == END and start is not None:
+        if text == end_marker and start is not None:
             found.append((start, index))
             start = None
-        elif text.startswith(START) and text != END:
+        elif text.startswith(start_marker) and text != end_marker:
             start = index
     return found
 
 
+def written(lines: list[str]) -> set[int]:
+    """The indexes of every line mb fmt writes into a report: its palette and look
+    blocks."""
+    blocks = spans(lines) + spans(lines, LOOK_START, LOOK_END)
+    return {n for first, last in blocks for n in range(first, last + 1)}
+
+
 def strip_block(text: str) -> str:
-    """text without its palette blocks, which is what the template lock hashes."""
+    """text without the blocks mb fmt writes, its palette and look blocks: what the
+    template lock hashes, so a project that changes its brand still matches."""
     lines = text.splitlines(keepends=True)
-    inside = {n for first, last in spans(lines) for n in range(first, last + 1)}
+    inside = written(lines)
     return "".join(line for n, line in enumerate(lines) if n not in inside)
 
 

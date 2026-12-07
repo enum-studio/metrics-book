@@ -12,6 +12,7 @@ from metrics_book.checks.registry import Invocation
 from metrics_book.checks.runner import Outcome, run_checks
 from metrics_book.cli import app
 from metrics_book.commands import fmt as fmt_command
+from metrics_book.brand import tokens as kit
 from metrics_book.palettes import ROLES
 from metrics_book.palettes.__main__ import main
 from metrics_book.palettes.render import block, strip_block, stylesheet
@@ -310,7 +311,12 @@ def test_json_findings_carry_the_file_the_line_and_a_refusal(
 
     assert main(["--json", "semantic/apps/flash.html"]) == 1
 
-    missing, stray = (json.loads(line) for line in capsys.readouterr().out.splitlines())
+    found = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    missing, stray = (f for f in found if f.get("severity") != "warning")
+    # No look block either, which is only a warning (design kit, K2).
+    assert [f["code"] for f in found if f.get("severity") == "warning"] == [
+        "kit.look.missing"
+    ]
     assert missing | {"file": ""} == {
         "file": "",
         "line": 4,
@@ -353,3 +359,65 @@ def test_the_runner_lifts_findings_into_the_result_and_shows_them_as_lines() -> 
     assert result.output_tail == (
         "something else\na.html:7: colour red is outside the palette block"
     )
+
+
+LOOK = kit.block("harbor", {}, ("light", "dark"))
+
+
+def look_issues(text: str) -> list[tuple[int | None, str, bool]]:
+    found = problems(text, "harbor", resolve("harbor"), LOOK)
+    return [(f.line, f.what, f.warning) for f in found]
+
+
+def test_the_look_block_follows_the_palette_block_and_is_stamped_once() -> None:
+    stamped = stamp(REPORT, "harbor", resolve("harbor"), LOOK) or ""
+
+    lines = stamped.splitlines()
+    palette_end = lines.index("      /* palette end */")
+    assert lines[palette_end + 1].startswith("      /* look harbor:")
+    assert stamped.count("/* look end */") == 1
+    assert look_issues(stamped) == []
+    assert stamp(stamped, "harbor", resolve("harbor"), LOOK) == stamped
+    assert strip_block(stamped) == REPORT
+
+
+def test_a_missing_stale_or_doubled_look_block_is_only_a_warning() -> None:
+    palette_only = stamp(REPORT, "harbor", resolve("harbor")) or ""
+    stamped = stamp(REPORT, "harbor", resolve("harbor"), LOOK) or ""
+    stale = stamped.replace("--mb-radius-card: 14px", "--mb-radius-card: 2px")
+    twice = stamped.replace("    </style>", f"{LOOK}\n    </style>")
+
+    assert look_issues(palette_only) == [(4, "has no look block; run mb fmt", True)]
+    [(line, what, warning)] = look_issues(stale)
+    assert (what, warning) == ("look block is stale; run mb fmt", True)
+    assert stale.splitlines()[line - 1].strip().startswith("/* look harbor")
+    [(line, what, warning)] = look_issues(twice)
+    assert (what, warning) == ("has two look blocks; run mb fmt", True)
+    assert stamp(twice, "harbor", resolve("harbor"), LOOK) is None
+
+
+def test_the_look_blocks_shadow_colours_are_not_stray_colours() -> None:
+    stamped = stamp(REPORT, "harbor", resolve("harbor"), LOOK) or ""
+
+    assert "rgba(23, 27, 30, 0.07)" in stamped
+    assert issues(stamped) == []
+
+
+def test_write_stamps_the_projects_look_and_a_stale_look_still_exits_0(
+    acme: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    report = acme / "semantic/apps/flash.html"
+    assert main(["--write", "stack.yml"]) == 0
+    assert "/* look acme:" in report.read_text()
+    assert "--mb-radius-card: 14px;" in report.read_text()
+
+    (acme / "stack.yml").write_text(
+        STACK + "palette: acme\nbrand:\n  radius:\n    card: 4\n"
+    )
+    capsys.readouterr()
+
+    assert main(["--json", "semantic/apps/flash.html"]) == 0
+    [finding] = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert (finding["code"], finding["severity"]) == ("kit.look.stale", "warning")
+    assert main(["--write", "stack.yml"]) == 0
+    assert "--mb-radius-card: 4px;" in report.read_text()

@@ -15,9 +15,13 @@ from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
 
+from metrics_book.brand import BrandError, tokens
+from metrics_book.brand.assets import project_files
+from metrics_book.brand.look import check_look, modes_of
 from metrics_book.checks.findings import render_finding
 from metrics_book.palettes import Finding, Palette, reports, rules
 from metrics_book.palettes.resolve import PaletteError, palette_file, resolve_project
+from metrics_book.project import STACK_FILE, ProjectError, load_project
 
 
 def check_project(root: Path, *, write: bool) -> list[Finding]:
@@ -27,23 +31,42 @@ def check_project(root: Path, *, write: bool) -> list[Finding]:
         return [Finding(str(error), error.refusal, error.file)]
     file = str(palette_file(name, root))
     found = [replace(finding, file=file) for finding in rules.check(palette)]
+    look = _look_block(root, name)
     return found + [
         finding
         for report in reports.reports_of(root)
-        for finding in _report(report, name, palette, write)
+        for finding in _report(report, name, palette, write, look)
     ]
 
 
-def _report(path: Path, name: str, palette: Palette, write: bool) -> list[Finding]:
+def _look_block(root: Path, name: str) -> str | None:
+    """The look block the project's reports hold, from its brand settings; a template,
+    with no stack.yml, takes the defaults. None when the brand cannot be read: its
+    own check says why. The look's own rules run first: a value they refuse, such as
+    a radius that is text, never reaches the CSS."""
+    try:
+        if not (root / STACK_FILE).is_file():
+            return tokens.block(name, {}, modes_of({}))
+        settings = load_project(root).stack.brand
+        if not all(check.passed for check in check_look(settings, project_files(root))):
+            return None
+        return tokens.block(name, settings, modes_of(settings))
+    except (ProjectError, BrandError):
+        return None
+
+
+def _report(
+    path: Path, name: str, palette: Palette, write: bool, look: str | None
+) -> list[Finding]:
     text = path.read_text()
     if write:
-        stamped = reports.stamp(text, name, palette)
+        stamped = reports.stamp(text, name, palette, look)
         if stamped is not None and stamped != text:
             path.write_text(stamped)
             text = stamped
     return [
         replace(finding, file=str(path))
-        for finding in reports.problems(text, name, palette)
+        for finding in reports.problems(text, name, palette, look)
     ]
 
 
@@ -70,7 +93,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             if arguments.json
             else render_finding(finding.to_json())
         )
-    return 1 if findings else 0
+    return 1 if any(not finding.warning for finding in findings) else 0
 
 
 if __name__ == "__main__":

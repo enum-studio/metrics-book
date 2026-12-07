@@ -42,8 +42,13 @@ class Finding:
     refusal: Refusal
     file: str = ""
     line: int | None = None
+    # A warning is reported and never fails the check, such as a stale look block.
+    warning: bool = False
 
     def to_json(self) -> dict[str, object]:
-        return {"file": self.file, "line": self.line, "what": self.what} | asdict(
-            self.refusal
+        found = {"file": self.file, "line": self.line, "what": self.what}
+        return (
+            found
+            | asdict(self.refusal)
+            | ({"severity": "warning"} if self.warning else {})
         )

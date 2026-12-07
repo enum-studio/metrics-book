@@ -23,6 +23,8 @@ DEFAULTS = {
 }
 # The look, which stack.yml's `brand:` block sets with nested keys; each default is
 # today's look. `fonts.text` is the flat `font` key's default, not a second copy.
+# The radii are the app's round corners (packages/tokens under data-corners="round"),
+# so mb brand show, look.css and a report's look block share one set of defaults.
 LOOK: dict[str, object] = {
     "modes": ["light", "dark"],
     "default_mode": "system",
@@ -32,7 +34,7 @@ LOOK: dict[str, object] = {
         "numbers": "text",
         "labels": {"font": "text", "case": "none", "tracking": 0},
     },
-    "radius": {"control": 5, "card": 7, "chip": 5, "nav_item": 5},
+    "radius": {"control": 10, "card": 14, "chip": "pill", "nav_item": 10},
     "shadow": {"card": "none"},
     "density": "comfortable",
     "components": {

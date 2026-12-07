@@ -1,0 +1,91 @@
+# Design kit: the tokens every report and block is written in
+
+Write every size, space, corner, shadow, face and colour as a `--mb-` token,
+never as a literal. The project's values sit in two blocks `mb fmt` writes
+into each report: the palette block (colours) and the look block (the rest).
+Change the brand to change a value, never a block (`mb help brand`).
+
+```bash
+mb brand show --json   # tokens: every --mb- token and its value, per mode
+mb fmt                 # writes the palette, font and look blocks into reports
+mb check               # a missing or stale look block is a warning
+mb brand preview --png .metrics_book/state/brand --json
+```
+
+Read the PNGs before you call a look done.
+
+## The tokens
+
+| Group | Tokens | Set by the project |
+|---|---|---|
+| Colour | the palette's roles: `--mb-page`, `--mb-surface`, `--mb-ink`, `--mb-accent`, `--mb-better`, `--mb-cat-1` and the rest | yes, by `mb brand theme`, `accent` or `palette` |
+| Type size | `--mb-type-title` 28px, `-heading` 20, `-body` 15, `-ui` 13, `-meta` 12, `-label` 11, `-display` (a KPI figure, capped) | no |
+| Line height | `--mb-leading-title` 36px, `-heading` 28, `-body` 22, `-ui` 18, `-meta` 16, `-label` 16, `-display` 1.1 | no |
+| Face | `--mb-font-text`, `-display`, `-numbers`, `-labels`, `--mb-label-case`, `--mb-label-tracking` | yes, by the look's `fonts` |
+| Space | `--mb-space-1` to `--mb-space-8`, 4 to 32px in steps of 4 | no |
+| Density | `--mb-density-row`, `-pad`, `-gap` | yes, `comfortable` or `compact` |
+| Corner | `--mb-radius-control`, `-button`, `-card`, `-chip`, `-nav-item`, `-sheet`, `-pill`, `-round` | yes, by the look's `radius`, except sheet, pill and round |
+| Shadow | `--mb-shadow-card`, `--mb-shadow-sheet` | the card's, by the look's `shadow` |
+| Measure | `--mb-read-max` 860px, the widest a line of text runs | no |
+| State | `--mb-state-hover` 8%, `-pressed` 12%, `-dragged` 16%, `-disabled` 38%, `-disabled-ground` 12% | no |
+| Focus | `--mb-focus-width` 2px, `--mb-focus-offset` 2px, drawn in `accent` | no |
+| Motion | `--mb-motion-short` 200ms, `-medium` 280ms, `--mb-ease`; both 0ms under reduced motion | no |
+
+A weight is a number from 400 to 700; small text is never thinner than 400.
+Text is never smaller than 11px, and only a label is that small.
+
+A state is the content's colour laid over its ground at that strength:
+
+```css
+.row:hover {
+  background: color-mix(in srgb, var(--mb-ink) var(--mb-state-hover), var(--mb-surface));
+}
+.button:focus-visible {
+  outline: var(--mb-focus-width) solid var(--mb-accent);
+  outline-offset: var(--mb-focus-offset);
+}
+```
+
+`--mb-font` is still the face of `brand.font`, which the font block loads.
+In a report, a face from the project's own font files is drawn in that pin
+instead, and `mb check` warns `brand.font_report_fallback`.
+
+Not yours to write: the core's own names (`--bg`, `--raised`, `--ink-2`,
+`--accent-hover`, `--type-hero`). The core's `--raised` is not the palette's
+`--mb-surface-raised`.
+
+## What each colour may colour
+
+| Roles | Use as |
+|---|---|
+| `page`, `surface`, `surface-raised`, `sunken`, `accent-soft`, `nav-highlight`, `badge`, `*-soft` | `background` |
+| `ink`, `ink-secondary`, `ink-muted` | `color`, and `fill` of SVG text |
+| `accent` | `background`, `color`, `outline`, `border`, `box-shadow` (a focus ring) |
+| `accent-ink`, `badge-ink` | `color` |
+| `border`, `input` | `border`, `outline`, `box-shadow` (an inset line), `background` (a divider) |
+| `chart-text`, `chart-grid`, `chart-axis`, `current`, `previous`, `plan`, `cat-*` | SVG `fill` and `stroke` |
+| `seq-*` | SVG `fill`, and `background` of a share bar |
+| `better`, `worse`, `warning` | `color` |
+
+The accent fills only the one primary action of a view. `better` and `worse`
+always come with an arrow and a sign, never colour alone.
+
+## Layout
+
+Lay out by the window's width: 375, 768, 1024, 1280 and 1920 pixels. From
+1024 a section is six columns; below 1024 every block is full width and a
+table becomes one card per row. A report opens with the question as its
+title, then its filters, then the answer as one figure or table. A dashboard
+opens with its KPI row.
+
+## What a brand change may touch
+
+Only `mb brand` and the look's settings change the brand. Pick colours only
+with `mb brand theme` or `mb brand accent`, never a ground, text or dark-mode
+colour by hand. See `mb help brand`.
+
+## Where it comes from
+
+The kit takes its rules from Material 3 and Apple's Human Interface
+Guidelines where they agree: [Material 3](https://m3.material.io),
+[Apple's Human Interface Guidelines](https://developer.apple.com/design/human-interface-guidelines/).

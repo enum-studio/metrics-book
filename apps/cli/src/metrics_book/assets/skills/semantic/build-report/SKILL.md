@@ -25,8 +25,10 @@ Use the [AML reference](https://amql.org/docs/reference/aml) and [AQL reference]
    owner and explicit audience of existing roles. Preserve template provenance
    for an app derived from the template. Report visibility grants no dataset
    access: check the audience can query every dataset the report uses.
-5. Follow the report decisions for palette roles, number formatting, chart
-   axes and interactions. Run `mb fmt` to generate its palette block.
+5. Style it with the `design-with-the-kit` skill: `--mb-` tokens only, each
+   colour for what it may colour. Follow the report decisions for number
+   formatting, chart axes and interactions. Run `mb fmt` to generate its
+   palette, font and look blocks.
    Do not put credentials in the app or call anfra directly from outside the
    authenticated report host. Data requests use the API's authorized service.
 

@@ -1,0 +1,282 @@
+"""The kit's vocabulary: every `--mb-` token a project's agent writes, other than the
+palette's colours, resolved from the look (docs/specs/2026-12-07-design-kit.md, K1).
+
+One renderer writes them: `look.css` for the app, and the look block `mb fmt` writes
+into each report beside the palette block (K2). The values that never change by
+project come from `@enum-studio/tokens` (packages/tokens/tokens.css); a test holds
+the two to the same numbers, so a value changes in one place.
+"""
+
+from collections.abc import Mapping
+
+from metrics_book.brand import DEFAULTS, BrandError, Settings
+from metrics_book.brand.fonts import PINS
+from metrics_book.brand.look import FAMILY_NAME, PILL, family_name, with_defaults
+from metrics_book.brand.rules import verdict
+from metrics_book.output import codes
+from metrics_book.palettes.render import LOOK_END, LOOK_START
+
+BLOCK_INDENT = "      "
+
+# packages/tokens: the six sizes, each with its own line height, and the KPI figure.
+TYPE = {
+    "title": "28px",
+    "heading": "20px",
+    "body": "15px",
+    "ui": "13px",
+    "meta": "12px",
+    "label": "11px",
+    "display": "clamp(2.2rem, 1.5rem + 2.6vw, 3.25rem)",
+}
+LEADING = {
+    "title": "36px",
+    "heading": "28px",
+    "body": "22px",
+    "ui": "18px",
+    "meta": "16px",
+    "label": "16px",
+    "display": "1.1",
+}
+SPACE = {str(step): f"{step * 4}px" for step in range(1, 9)}
+READ_MAX = "860px"
+# The app's round corners (packages/tokens under data-corners="round"); the sheet,
+# the pill and the circle are not the project's to set.
+SHEET_RADIUS = "18px"
+PILL_RADIUS = "9999px"
+ROUND_RADIUS = "50%"
+SHADOWS = {
+    "light": {
+        "none": "none",
+        "soft": "0 1px 3px rgb(0 0 0 / 0.08)",
+        "raised": "0 4px 12px rgb(0 0 0 / 0.16)",
+    },
+    # A shadow vanishes on a dark ground; in dark mode a raised thing is lighter
+    # (palette rules), and its shadow only deepens the edge.
+    "dark": {
+        "none": "none",
+        "soft": "0 1px 3px rgb(0 0 0 / 0.4)",
+        "raised": "0 4px 12px rgb(0 0 0 / 0.5)",
+    },
+}
+SHEET_SHADOW = {
+    "light": "0 0 0 1px rgba(23, 27, 30, 0.07), 0 1px 2px rgba(23, 27, 30, 0.05), "
+    "0 6px 20px rgba(23, 27, 30, 0.04)",
+    "dark": "0 0 0 1px rgba(237, 240, 242, 0.08), 0 1px 2px rgba(0, 0, 0, 0.4), "
+    "0 10px 30px rgba(0, 0, 0, 0.3)",
+}
+DENSITY = {
+    "comfortable": {"row": "auto", "pad": "16px", "gap": "28px"},
+    "compact": {"row": "32px", "pad": "12px", "gap": "16px"},
+}
+# Material's state layers, the content's colour over its ground, and its disabled
+# strengths; a component mixes them, an agent never picks a state colour.
+STATE = {
+    "hover": "8%",
+    "pressed": "12%",
+    "dragged": "16%",
+    "disabled": "38%",
+    "disabled-ground": "12%",
+}
+FOCUS = {"width": "2px", "offset": "2px"}
+MOTION = {"short": "200ms", "medium": "280ms"}
+EASE = "cubic-bezier(0.2, 0.8, 0.2, 1)"
+MODES = ("light", "dark")
+
+
+def family(entry: object) -> str:
+    """A face as a font-family value, refused when its name could end the string."""
+    name = family_name(entry)
+    if FAMILY_NAME.fullmatch(name) is None:
+        raise BrandError(
+            [
+                verdict(
+                    codes.BRAND_FONT_FAMILY,
+                    "brand.fonts.family",
+                    name,
+                    "letters, digits, spaces, hyphens and underscores, "
+                    "at most 64 characters",
+                    False,
+                    "Acme Sans",
+                ).refusal()
+            ]
+        )
+    return f'"{name}", system-ui, sans-serif'
+
+
+def text_font(settings: Settings) -> object:
+    """The text face: `fonts.text` when the project sets it, else the flat `font`."""
+    fonts = settings.get("fonts")
+    if isinstance(fonts, dict) and "text" in fonts:
+        return fonts["text"]
+    return settings.get("font", DEFAULTS["font"])
+
+
+def faces(settings: Settings, *, report: bool = False) -> dict[str, object]:
+    """The face of each role: a pinned name or a project's own font entry. In a
+    report, a face from the project's own files is the flat `font` pin instead, which
+    the font block loads: a report, written before it is deployed, cannot name the
+    api's /brand/fonts/ address yet (K2)."""
+    fonts = with_defaults(settings)["fonts"]
+    text = text_font(settings)
+    display = text if fonts["display"] == "text" else fonts["display"]
+    numbers = {"text": text, "display": display}.get(
+        str(fonts["numbers"]), fonts["numbers"]
+    )
+    labels = display if fonts["labels"]["font"] == "display" else text
+    chosen = {"text": text, "display": display, "numbers": numbers, "labels": labels}
+    if report:
+        fallback = settings.get("font", DEFAULTS["font"])
+        chosen = {
+            role: face if isinstance(face, str) else fallback
+            for role, face in chosen.items()
+        }
+    return chosen
+
+
+def own_faces(settings: Settings) -> list[str]:
+    """The roles whose face is the project's own files, which reports draw in the
+    `font` pin instead."""
+    return [role for role, face in faces(settings).items() if not isinstance(face, str)]
+
+
+def pinned_faces(settings: Settings) -> list[str]:
+    """Every pinned face a report needs, the flat `font` first, once each."""
+    names = [str(settings.get("font", DEFAULTS["font"]))]
+    names += [face for face in faces(settings, report=True).values() if face in PINS]
+    return [name for name in dict.fromkeys(names) if name in PINS]
+
+
+def _px(value: object) -> str:
+    """A radius as CSS. check_look holds radii to whole numbers or pill before this
+    runs; anything else is refused here too, so no text reaches a stylesheet."""
+    if value == PILL:
+        return PILL_RADIUS
+    if isinstance(value, int) and not isinstance(value, bool):
+        return f"{value}px"
+    raise BrandError(
+        [
+            verdict(
+                codes.BRAND_RADIUS,
+                "brand.radius",
+                str(value),
+                "a whole number of px",
+                False,
+                "10",
+            ).refusal()
+        ]
+    )
+
+
+def tokens(settings: Settings, *, report: bool = False) -> dict[str, dict[str, str]]:
+    """Every look token by mode, `--mb-` left off: `light` and `dark` hold the same
+    names, and differ only in the shadows."""
+    look = with_defaults(settings)
+    labels = look["fonts"]["labels"]
+    radius = look["radius"]
+    shared = {
+        **{f"type-{size}": value for size, value in TYPE.items()},
+        **{f"leading-{size}": value for size, value in LEADING.items()},
+        **{
+            f"font-{role}": family(face)
+            for role, face in faces(settings, report=report).items()
+        },
+        "label-case": {"none": "none", "upper": "uppercase"}[labels["case"]],
+        "label-tracking": f"{labels['tracking']:g}em",
+        **{f"space-{step}": value for step, value in SPACE.items()},
+        **{
+            f"density-{key}": value
+            for key, value in DENSITY[str(look["density"])].items()
+        },
+        "radius-control": _px(radius["control"]),
+        # A button takes the control's corners until the look sets its own (K8).
+        "radius-button": _px(radius["control"]),
+        "radius-card": _px(radius["card"]),
+        "radius-chip": _px(radius["chip"]),
+        "radius-nav-item": _px(radius["nav_item"]),
+        "radius-sheet": SHEET_RADIUS,
+        "radius-pill": PILL_RADIUS,
+        "radius-round": ROUND_RADIUS,
+        "read-max": READ_MAX,
+        **{f"state-{state}": value for state, value in STATE.items()},
+        **{f"focus-{key}": value for key, value in FOCUS.items()},
+        **{f"motion-{key}": value for key, value in MOTION.items()},
+        "ease": EASE,
+    }
+    card = str(look["shadow"]["card"])
+    return {
+        mode: {
+            **shared,
+            "shadow-card": SHADOWS[mode][card],
+            "shadow-sheet": SHEET_SHADOW[mode],
+        }
+        for mode in MODES
+    }
+
+
+def rules(
+    settings: Settings, modes: tuple[str, ...], indent: str, *, report: bool = False
+) -> list[str]:
+    """The look as CSS rules: every token on :root in the first mode offered, the
+    shadows again under `.dark` when dark is offered beside light, and motion still
+    under reduced motion. The same selectors as the palette's (palettes.render): the
+    app's stylesheet, not a report's block, also follows the system's dark setting
+    before a theme is chosen, as palette.css does."""
+    by_mode = tokens(settings, report=report)
+    first = by_mode[modes[0]]
+    lines = [f"{indent}:root {{"]
+    lines += (f"{indent}  --mb-{name}: {value};" for name, value in first.items())
+    lines.append(f"{indent}}}")
+    if modes == MODES:
+        lines.append(f"{indent}.dark {{")
+        lines += (
+            f"{indent}  --mb-{name}: {by_mode['dark'][name]};"
+            for name in ("shadow-card", "shadow-sheet")
+        )
+        lines.append(f"{indent}}}")
+        if not report:
+            lines += [
+                f"{indent}@media (prefers-color-scheme: dark) {{",
+                f"{indent}  :root:not([data-theme]) {{",
+                *(
+                    f"{indent}    --mb-{name}: {by_mode['dark'][name]};"
+                    for name in ("shadow-card", "shadow-sheet")
+                ),
+                f"{indent}  }}",
+                f"{indent}}}",
+            ]
+    lines += [
+        f"{indent}@media (prefers-reduced-motion: reduce) {{",
+        f"{indent}  :root {{",
+        *(f"{indent}    --mb-motion-{key}: 0ms;" for key in MOTION),
+        f"{indent}  }}",
+        f"{indent}}}",
+    ]
+    return lines
+
+
+def block(name: str, settings: Settings, modes: tuple[str, ...]) -> str:
+    """The look block of a report, indented to sit inside its <style> after the
+    palette block, with no final newline."""
+    note = "written by mb fmt from the project's look; change the brand, not this block"
+    return "\n".join(
+        [
+            f"{BLOCK_INDENT}{LOOK_START}{name}: {note} */",
+            *rules(settings, modes, BLOCK_INDENT, report=True),
+            f"{BLOCK_INDENT}{LOOK_END}",
+        ]
+    )
+
+
+def everything(
+    settings: Settings, palette: Mapping[str, Mapping[str, str]]
+) -> dict[str, dict[str, str]]:
+    """Every `--mb-` token with its value in each mode the project offers, the
+    palette's colours first: what `mb brand show --json` returns as `tokens`."""
+    looks = tokens(settings)
+    return {
+        mode: {
+            **{f"--mb-{role}": value for role, value in palette[mode].items()},
+            **{f"--mb-{name}": value for name, value in looks[mode].items()},
+        }
+        for mode in palette
+    }

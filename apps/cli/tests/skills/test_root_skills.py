@@ -18,7 +18,7 @@ from metrics_book.skills.areas import RepoKind
 from metrics_book.skills.install import bundled_placements, install
 from metrics_book.skills.upstream import GitHubUpstream
 
-NAMES = {"build-from-outcome", "operate"}
+NAMES = {"build-from-outcome", "design-with-the-kit", "operate"}
 GUIDE = Path("apps/docs/src/content/docs/guides/operating.md")
 
 

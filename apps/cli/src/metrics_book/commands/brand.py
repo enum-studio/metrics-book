@@ -14,6 +14,7 @@ from typing import Annotated, NoReturn
 import typer
 
 from metrics_book.brand import DEFAULTS, FONTS, LOOK, PREVIEW, ROLES, edit
+from metrics_book.brand import tokens as kit_tokens
 from metrics_book.brand.accent import set_accent, set_palette
 from metrics_book.brand.assets import effective
 from metrics_book.brand.check import check_brand
@@ -66,7 +67,9 @@ def _apply(
 @app.command("show")
 @refusing("brand show", BRAND_CODES)
 def show(json_output: JsonOption = False) -> None:
-    """The brand as resolved, with where each value comes from.
+    """The brand as resolved, with where each value comes from. With --json,
+    `tokens` holds every --mb- token a report, a custom block or a page may use, with
+    its value in each mode this project offers (mb help kit).
 
     Example: mb brand show --json
     """
@@ -103,7 +106,14 @@ def show(json_output: JsonOption = False) -> None:
     )
     emit(
         "brand show",
-        Result(details={"settings": settings, "files": files, "palette": palette}),
+        Result(
+            details={
+                "settings": settings,
+                "files": files,
+                "palette": palette,
+                "tokens": kit_tokens.everything(brand.settings, brand.colours),
+            }
+        ),
         json_output=json_output,
         text=text,
     )

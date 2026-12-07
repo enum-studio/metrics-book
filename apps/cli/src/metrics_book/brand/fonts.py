@@ -5,6 +5,7 @@ A report is one file that anfra serves, so it loads its font from a pinned jsdel
 fontsource URL, and the integrity hash makes the browser refuse a file that is not
 the one pinned. The hashes are those of `index.css` at the pinned version."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 START = "<!-- font -->"
@@ -55,23 +56,31 @@ PINS = {
 }
 
 
-def block(font: str, indent: str = "    ") -> list[str]:
-    """The lines of the font block for a typeface: its stylesheet, and the one CSS
-    property, `--mb-font`, a report sets its text in."""
+def _link(font: str) -> list[str]:
     pin = PINS[font]
     url = f"https://cdn.jsdelivr.net/npm/{pin.package}@{pin.version}/index.css"
     # Set out as prettier sets out HTML, so mb fmt and prettier agree on a report.
-    lines = [
-        START,
+    return [
         "<link",
         '  rel="stylesheet"',
         f'  href="{url}"',
         f'  integrity="{pin.integrity}"',
         '  crossorigin="anonymous"',
         "/>",
+    ]
+
+
+def block(fonts: str | Sequence[str], indent: str = "    ") -> list[str]:
+    """The lines of the font block: a stylesheet for each typeface the look names,
+    the flat `font` first, and the one CSS property, `--mb-font`, a report sets its
+    text in, which is that first face. The look block names the rest by role."""
+    faces = [fonts] if isinstance(fonts, str) else list(fonts)
+    lines = [
+        START,
+        *(line for font in faces for line in _link(font)),
         "<style>",
         "  :root {",
-        f'    --mb-font: "{pin.family}", system-ui, sans-serif;',
+        f'    --mb-font: "{PINS[faces[0]].family}", system-ui, sans-serif;',
         "  }",
         "</style>",
         END,
@@ -79,9 +88,9 @@ def block(font: str, indent: str = "    ") -> list[str]:
     return [indent + line for line in lines]
 
 
-def stamp(text: str, font: str) -> str | None:
-    """text with its font block replaced by the one for font, or None when the report
-    has no markers: a report takes the block where it marks the place."""
+def stamp(text: str, fonts: str | Sequence[str]) -> str | None:
+    """text with its font block replaced by the one for fonts, or None when the
+    report has no markers: a report takes the block where it marks the place."""
     lines = text.splitlines()
     starts = [n for n, line in enumerate(lines) if line.strip() == START]
     ends = [n for n, line in enumerate(lines) if line.strip() == END]
@@ -89,5 +98,5 @@ def stamp(text: str, font: str) -> str | None:
         return None
     opening = lines[starts[0]]
     indent = opening[: len(opening) - len(opening.lstrip())]
-    lines[starts[0] : ends[0] + 1] = block(font, indent)
+    lines[starts[0] : ends[0] + 1] = block(fonts, indent)
     return "\n".join(lines) + ("\n" if text.endswith("\n") else "")

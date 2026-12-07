@@ -92,6 +92,12 @@ PALETTE_REPORT_MISSING: Final = "palette.report.missing"
 PALETTE_REPORT_DUPLICATE: Final = "palette.report.duplicate"
 PALETTE_REPORT_STALE: Final = "palette.report.stale"
 PALETTE_REPORT_COLOUR: Final = "palette.report.colour"
+# A report's look block (design kit, K2): a warning, never a refusal.
+KIT_LOOK_MISSING: Final = "kit.look.missing"
+KIT_LOOK_DUPLICATE: Final = "kit.look.duplicate"
+KIT_LOOK_STALE: Final = "kit.look.stale"
+BRAND_FONT_REPORT_FALLBACK: Final = "brand.font_report_fallback"
+BRAND_FONT_BLOCK_FACES: Final = "brand.font_block_faces"
 BRAND_RESET_PART: Final = "brand.reset_part"
 TEMPLATE_UNKNOWN: Final = "template.unknown"
 
