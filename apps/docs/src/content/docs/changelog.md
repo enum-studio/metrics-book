@@ -9,6 +9,49 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 Nothing yet.
 
+## 0.1.1 (2026-12-07)
+
+Project format 1. To upgrade: `mb upgrade 0.1.1`. Nothing in a project has to
+change by hand.
+
+### Security
+
+- **The API refuses casts to array catalog types.** In 0.1.0 the plan wall
+  refused a cast to `regclass`, `regrole` and the other `reg*` types and to
+  `xml`, but not to their array types, such as `'{pg_class}'::_regclass`. A
+  definition that casts to one could read catalog names on Postgres. It needed
+  a definition merged through a reviewed pull request, so callers could not
+  write it themselves. The wall now refuses the array types too.
+- **`mb check` refuses model SQL that reads beyond its arguments.** A model
+  field's or dataset dimension's raw `@sql` that calls a setting, session,
+  catalog, file or sequence function, or casts to a `reg*` or `xml` type, is
+  refused as `semantic.raw_sql_reads_beyond_arguments`, before it can run in
+  the warehouse. The list is the API's plan wall list, so the two cannot
+  drift. Read such a value in a dbt model instead.
+  ([#116](https://github.com/enum-studio/metrics-book/pull/116))
+
+### Sign-in and brand
+
+- **Sign-in looks like the app.** Pill buttons, the shared tokens and the
+  project's fonts and radii, in light and dark, with a picture of a person's
+  agent answering beside a rising chart from 1024 pixels wide. The page no
+  longer shows CLI commands.
+  ([#120](https://github.com/enum-studio/metrics-book/pull/120),
+  [#121](https://github.com/enum-studio/metrics-book/pull/121))
+- **`mb brand theme` makes one coherent theme for light and dark** from one or
+  two brand colours, with Material 3 tonal palettes placed in OKLCH. Every
+  brand gets the same contrast, and a colour that fails is refused with the
+  nearest one at the same hue that passes. `mb help brand` explains it.
+  ([#120](https://github.com/enum-studio/metrics-book/pull/120))
+
+### For a project's agent
+
+- **`mb help preview`** and a new section of the project's `AGENTS.md` block
+  tell an agent to run the stack and check every screen it changed in a
+  browser, at four widths in light and dark, before calling it done.
+  `mb upgrade` writes `.claude/launch.json` for Claude Code.
+  ([#120](https://github.com/enum-studio/metrics-book/pull/120))
+
 ## 0.1.0 (2026-12-06)
 
 The first release. Project format 1.
