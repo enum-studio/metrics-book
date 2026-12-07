@@ -2,7 +2,8 @@ import {
   guideRanges,
   pageFilters,
   rangeFilter,
-  trendGrain,
+  trendComparisonName,
+  trendRanges,
   type FilterSearch,
 } from "@metrics-book/charts/page-filters";
 import {
@@ -400,15 +401,21 @@ export function createPageMarkdown(deps: Deps) {
           text = prose(inputs.text).replaceAll("{value}", cell(current));
       } else if (kind === "trend") {
         const tables: string[] = [];
-        const grain = trendGrain(inputs.grain, applied.range);
+        const trend = trendRanges(inputs, applied);
+        const { grain } = trend;
         for (const ref of named) {
           const detail = await metric(ref);
           const date = detail.values?.date;
           if (!date) continue;
           const ranges = [
-            { label: "Current", range: applied.range },
-            ...(inputs.compare !== false && applied.comparison !== null
-              ? [{ label: "Comparison", range: applied.comparison }]
+            { label: "Current", range: trend.range },
+            ...(inputs.compare !== false && trend.comparison !== null
+              ? [
+                  {
+                    label: trendComparisonName(grain, applied.compare),
+                    range: trend.comparison,
+                  },
+                ]
               : []),
           ];
           for (const { label, range } of ranges) {

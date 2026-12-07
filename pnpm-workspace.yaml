@@ -17,9 +17,10 @@ overrides:
   # the callable export @redocly's readFileFromUrl uses, for the headers of a
   # remote $ref; openapi-typescript reads apps/api/openapi.json, a local file.
   "minimatch@<11.0.8": 11.0.8
-  # GHSA-ghv9-86vm-4v8m is fixed in cross-spawn 7.1.0. @modelcontextprotocol/sdk
-  # and eslint pin ^7.0.x; 7.1.0 is inside that range.
-  "cross-spawn@<7.1.0": 7.1.0
+  # GHSA-ghv9-86vm-4v8m is fixed in cross-spawn 7.1.0 and CVE-2026-137197 in
+  # 7.1.1. @modelcontextprotocol/sdk, which the api runs, and eslint pin ^7.0.x;
+  # 7.1.1 is inside that range.
+  "cross-spawn@<7.1.1": 7.1.1
   # drizzle-kit 0.31 loads its config through @esbuild-kit, which pins esbuild
   # 0.18 and its dev-server advisory (GHSA-67mh-4wv8-2f99). drizzle-kit only
   # transforms TypeScript, which 0.25 does the same way.

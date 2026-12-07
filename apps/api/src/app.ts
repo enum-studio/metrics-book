@@ -317,13 +317,10 @@ export function createApp(
       ? deps.search
       : deps.search?.withReports(deps.reports);
   const brand = deps.brand ?? DEFAULT_BRAND;
-  // The sign-in page alone draws in the brand's fonts; the consent and device
-  // pages, where a person grants a client access, keep the system's.
-  const signInShown = pageBrand(brand, deps.auth.baseUrl, { fonts: true });
   const shown = pageBrand(brand, deps.auth.baseUrl);
   const signInHeaders = {
     ...SIGN_IN_PAGE_HEADERS,
-    "Content-Security-Policy": signInShown.contentSecurityPolicy,
+    "Content-Security-Policy": shown.contentSecurityPolicy,
   };
   const consentHeaders = {
     ...CONSENT_PAGE_HEADERS,
@@ -1085,7 +1082,7 @@ export function createApp(
         ).rows[0]?.email
       : undefined;
     return c.html(
-      signInPage(context.socialProviders, signInShown, {
+      signInPage(context.socialProviders, shown, {
         oauthQuery: signedQueryOf(c.req.url),
         returnTo: authorizeReturn(c.req.query("return")),
         refusal: error === undefined ? "" : refusalSentence(error),

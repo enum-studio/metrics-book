@@ -30,6 +30,8 @@ from metrics_book.project import (
 COPIED = {
     ".gitignore": "gitignore",
     ".claude/settings.json": "claude_settings.json",
+    # The stack for Claude Code's preview browser: mb dev up on the port it gives.
+    ".claude/launch.json": "claude_launch.json",
     "secrets.yml": "secrets.yml",
     "shell.yml": "shell.yml",
     "labels.yml": "labels.yml",

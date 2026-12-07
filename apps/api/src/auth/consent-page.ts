@@ -127,7 +127,7 @@ export function consentPage(request: ConsentRequest, brand: Branding) {
 
 /**
  * No other site may frame the page to trick a click on Allow, only the brand's
- * images and two stylesheets load (the policy comes with the brand,
+ * images, three stylesheets and fonts load (the policy comes with the brand,
  * brand/page.ts), and the page's address (a signed query) goes to no other site in a Referer.
  * Not `no-referrer`: a browser then posts the page's own form with
  * `Origin: null`, which the origin check refuses (and must). `same-origin`

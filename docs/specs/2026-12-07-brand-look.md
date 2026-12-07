@@ -44,18 +44,18 @@ the core fixes.
   - Deep Aegean (`#5489c1`) is 3.55:1 on the cream page, below 4.5:1 for
     text, so a section number in `previous` needs `#4277ae` in light mode and
     `#578cc4` in dark.
-- **D4 The sign-in page keeps its policy.** The api's own pages still load
-  nothing but the brand's files. The split layout is drawn by the core's
-  `access.css`; the sign-in page links `/brand/look.css` for the fonts, and
-  its policy gains `font-src` for `/brand/fonts/` only. The consent and device
-  pages, where a person grants a client access, link no `look.css` and keep
-  their policy without `font-src`: project font files never draw them.
+- **D4 The access pages keep their policy.** The api's own pages still load
+  nothing but the brand's files. The brand panel is drawn by the core's
+  `access.css`. Every access page (sign-in, consent, device entry, review and
+  answered) links `/brand/look.css` last, and their one policy names it in
+  `style-src` and allows `font-src` for `/brand/fonts/` only, as core main
+  already does.
 
 ## The gaps and what each becomes
 
 | # | Gap | Becomes |
 |---|---|---|
-| 1 | Sign-in page: one centred card in system fonts | look key `components.sign_in`, and the brand fonts on the api's sign-in page (core fix) |
+| 1 | Sign-in page: the core's picture, not the brand's message | look key `components.sign_in` |
 | 2 | Rail: small dense items, faint active tint, sentence-case headings, a wordmark that fills the rail | look keys `components.rail.active`, `.items`, `.logo_height`; headings follow `fonts.labels` (core fix) |
 | 3 | No gradient strip across the top | look key `components.strip.style`, palette roles `gradient-start`, `gradient-end` |
 | 4 | Section number in the numbers font and ink-muted; every dashboard section reads 01 | look keys `components.section_titles.number_font`, `.number_style`, `.number_colour`; the count (core fix) |
@@ -95,11 +95,10 @@ the core fixes.
   rounded box on `sunken`, then the development sign-in and the "No way to sign
   in is set up yet" notice, as today, and the support contact.
 
-The consent and device pages keep the centred column and the system's type,
-with their stylesheets and policy unchanged. The sign-in page alone loads the
-brand's fonts: it links `/brand/look.css`, whose `@font-face` rules name only
-`/brand/fonts/`, and its policy allows fonts from that folder alone.
-`mb brand preview` draws its sign-in card in the same fonts.
+The consent and device pages keep the centred column. All access pages draw
+in the brand's fonts: they link `/brand/look.css`, whose `@font-face` rules
+name only `/brand/fonts/`, and their policy allows fonts from that folder
+alone. `mb brand preview` draws its sign-in card in the same fonts.
 
 Privilee's eyebrow is set in Juana italic in Teal (`#7ec5c5` on `#012533`,
 8.13:1), its headline in white, its line at 74% white. The dark `ink` and

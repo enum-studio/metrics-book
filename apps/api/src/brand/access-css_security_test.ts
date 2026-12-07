@@ -177,6 +177,8 @@ const PLANTED_PATHS = [
   "/brand/planted.css",
   "/brand/access.css.map",
   "/brand/palette.css.map",
+  "/brand/look.css.map",
+  "/brand/fonts/planted.css",
 ];
 const REFUSED: Record<string, (page: string) => string> = {
   "an inline <style>": (page) =>
@@ -218,8 +220,8 @@ const DECISIONS: Record<string, readonly string[]> = {
     DEV_EMAIL,
   ],
   "/sign-in?error=access_denied": [
-    "Ask your admin to give access in People or with mb access.",
-    "Admins manage sign-in access in People or",
+    "Ask your admin to give you access.",
+    "Ask your admin to add you.",
     "Need help?",
     "intranet.acme.example/data-help",
     "Development sign-in",
@@ -316,8 +318,7 @@ describe("the access pages in Chromium", () => {
     await new Promise((resolve) => server.once("listening", resolve));
     base = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
     const baseUrl = new URL(base);
-    // look.css with a token only: the sign-in page links it, the device
-    // page must not.
+    // look.css with a token only: every access page links it last.
     const brand = loadBrand(
       bakedProject({
         "palette.css": PALETTE,
@@ -431,7 +432,7 @@ describe("the access pages in Chromium", () => {
     page.evaluate<Styled>(`({
       ground: getComputedStyle(document.body).backgroundColor,
       outline: getComputedStyle(document.body).outlineColor,
-      column: getComputedStyle(document.querySelector("main")).maxWidth,
+      column: getComputedStyle(document.querySelector(".column") ?? document.querySelector("main")).maxWidth,
     })`);
 
   const PAGES = [
@@ -549,7 +550,6 @@ describe("the access pages in Chromium", () => {
   it("signs a person in through the dev form with no script, onto a device page styled and unframeable", async () => {
     const { page, errors } = await open("/sign-in");
     expect(errors).toEqual([]);
-    // The sign-in page alone draws in the brand's look.css and fonts.
     expect(await page.locator('link[href="/brand/look.css"]').count()).toBe(1);
     await page.fill('input[name="dev_email"]', DEV_EMAIL);
     await Promise.all([
@@ -566,11 +566,11 @@ describe("the access pages in Chromium", () => {
     expect(device?.headers()["content-security-policy"]).toContain(
       "frame-ancestors 'none'",
     );
-    // A person grants a client access here: system type, no project fonts.
-    expect(device?.headers()["content-security-policy"]).not.toMatch(
-      /font-src [^,]*\/brand\/fonts\/|look\.css/,
+    // The device page takes the look and the fonts as sign-in does.
+    expect(device?.headers()["content-security-policy"]).toContain(
+      `font-src ${base}/brand/fonts/;`,
     );
-    expect(await page.locator('link[href="/brand/look.css"]').count()).toBe(0);
+    expect(await page.locator('link[href="/brand/look.css"]').count()).toBe(1);
     expect((await styled(page)).ground).toBe(PAGE_COLOUR.light);
   });
 });

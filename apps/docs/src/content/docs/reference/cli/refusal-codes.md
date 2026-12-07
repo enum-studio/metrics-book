@@ -87,6 +87,7 @@ and add a line under Changes. Do not delete the row.
 | `semantic.moves_with_form` | current |
 | `semantic.moves_with_repeated` | current |
 | `semantic.moves_with_twice` | current |
+| `semantic.raw_sql_reads_beyond_arguments` | current |
 | `semantic.read_it_by_unknown` | current |
 | `semantic.section_aliases` | current |
 | `semantic.section_comparison` | current |
@@ -920,6 +921,7 @@ Metric reading metadata refuses these forms:
 | semantic.moves_with_form | Write [[metric]]: same way, opposite way or either way, followed by a comma and a reason. |
 | semantic.moves_with_repeated | Name each metric once in a Moves with section. |
 | semantic.moves_with_twice | Keep the pair on one metric because the link counts both ways. |
+| semantic.raw_sql_reads_beyond_arguments | Read it in a dbt model and expose the result as a column the field reads with {{ #SOURCE.<column> }}. |
 | semantic.read_it_by_unknown | Name a dimension in the metric's dataset. The finding suggests the nearest name. |
 | areas.unknown_domain | Name the area file after the first part of an existing metric domain. |
 | areas.unknown_metric | List existing metric keys. The finding suggests the nearest key. |

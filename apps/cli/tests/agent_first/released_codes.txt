@@ -439,6 +439,7 @@ semantic.importance_required
 semantic.moves_with_form
 semantic.moves_with_repeated
 semantic.moves_with_twice
+semantic.raw_sql_reads_beyond_arguments
 semantic.read_it_by_unknown
 semantic.section_aliases
 semantic.section_comparison

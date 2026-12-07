@@ -1,5 +1,10 @@
 import { html } from "hono/html";
-import { brandHead, brandNotes, type Branding } from "../brand/page.js";
+import {
+  brandHead,
+  brandMark,
+  brandNotes,
+  type Branding,
+} from "../brand/page.js";
 
 /** What each scope lets the client do, in the words the person reads. */
 const SCOPE_MEANING: Record<string, string> = {
@@ -58,35 +63,102 @@ const BAN = icon(
 /**
  * A page outside the shell: one centred column, its look from /brand/access.css
  * and the palette. The class is why light and dark work with no script
- * (brand/access-css.ts). With a brand panel the page is split: the panel on
- * the left and the column on the right, where the column's header carries the
- * sign-in line, so the footer leaves it out.
+ * (brand/access-css.ts).
  */
-export function accessPage(
-  brand: Branding,
-  title: string,
-  main: unknown,
-  panel?: unknown,
-) {
-  const column = html`<main>
-    ${main}
-    <footer>${brandNotes(brand, panel === undefined)}</footer>
-  </main>`;
+export function accessPage(brand: Branding, title: string, main: unknown) {
   return html`<!doctype html>
     <html lang="en">
       <head>
         ${brandHead(brand, title)}
       </head>
-      ${
-        panel === undefined
-          ? html`<body class="dark">
-              ${column}
-            </body>`
-          : html`<body class="dark split">
-              <div class="stage">${panel}${column}</div>
-            </body>`
-      }
+      <body class="dark">
+        <main>
+          ${main}
+          <footer>${brandNotes(brand)}</footer>
+        </main>
+      </body>
     </html>`;
+}
+
+/**
+ * The sign-in page's two halves: the brand's mark and name in the top left
+ * (the name alone when the page joins the mark to a client's icon instead),
+ * the form in a column with no frame, the notes at the foot, and from 1024
+ * pixels a picture beside it: a person's agent answering a question about a
+ * metric, over a line rising past last year's to a marked today and on into a
+ * dotted plan. It is drawn from the palette's roles, its words on measured
+ * pairs only (ink on the surface, the accent's text on the accent), so it
+ * follows the brand in both modes, and it holds no figure a person could take
+ * for their own data. A brand's own panel (components.sign_in) takes the
+ * picture's place. Below 1024 pixels neither is drawn.
+ */
+export function splitAccessPage(
+  brand: Branding,
+  title: string,
+  main: unknown,
+  { cornerMark = true }: { cornerMark?: boolean } = {},
+) {
+  return html`<!doctype html>
+    <html lang="en">
+      <head>
+        ${brandHead(brand, title)}
+      </head>
+      <body class="dark">
+        <div class="split">
+          <main>
+            <p class="corner">
+              ${cornerMark ? brandMark(brand) : ""}
+              <span>${brand.name}</span>
+            </p>
+            <div class="column">${main}</div>
+            <footer>${brandNotes(brand)}</footer>
+          </main>
+          ${
+            hasPanel(brand)
+              ? brandPanel(brand)
+              : html`<div class="visual" aria-hidden="true">
+                  <div class="trend">
+                    <svg viewBox="0 0 700 360" preserveAspectRatio="none">
+                      <path class="grid" d="M0 90H700M0 180H700M0 270H700" />
+                      <path
+                        class="previous"
+                        d="M0 300C60 290 110 270 170 276S280 250 340 246S450 236 520 220S630 214 700 200"
+                      />
+                      <path
+                        class="area"
+                        d="M0 320C70 300 120 286 180 260S290 250 350 214S460 190 520 150S580 110 620 86L620 360L0 360Z"
+                      />
+                      <path
+                        class="current"
+                        d="M0 320C70 300 120 286 180 260S290 250 350 214S460 190 520 150S580 110 620 86"
+                      />
+                      <path class="plan" d="M620 86C650 70 675 60 700 52" />
+                    </svg>
+                    <span class="today"></span>
+                  </div>
+                  <figure class="agent">
+                    <p class="agent-top"><b>Your agent</b><span>MCP</span></p>
+                    <div class="agent-body">
+                      <p class="agent-ask">
+                        How is net sales trending against last year?
+                      </p>
+                      <ol class="agent-steps">
+                        <li>Reads the governed metric and its definition</li>
+                        <li>Checks what you may see</li>
+                        <li>Draws the trend, with last year and the plan</li>
+                      </ol>
+                    </div>
+                  </figure>
+                </div>`
+          }
+        </div>
+      </body>
+    </html>`;
+}
+
+/** Whether the brand sets its own sign-in panel in place of the picture. */
+function hasPanel(brand: Branding): boolean {
+  return brand.signIn.layout === "split";
 }
 
 /**

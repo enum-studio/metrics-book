@@ -119,6 +119,7 @@ def test_init_writes_the_project_layout(acme: Path) -> None:
         # Cursor must ignore the same private files as the other agent tools.
         ".cursorignore",
         ".claude/settings.json",
+        ".claude/launch.json",
         "access/service_accounts.yml",
         "access/domains.yml",
         "perf/budgets.yml",

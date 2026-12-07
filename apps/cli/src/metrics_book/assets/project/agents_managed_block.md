@@ -465,10 +465,26 @@ description, `applies_when`, examples, `mask` and `aggregates`.
 ### Rebranding
 
 Write the brand as one `brand.yml`, a key to a line: `name: Acme Metrics`,
-`accent: "#0b6e4f"`, `font: ibm-plex-sans`, `logo: assets/logo.svg`.
+`font: ibm-plex-sans`, `logo: assets/logo.svg`.
 `mb brand apply brand.yml --dry-run --json` shows the diff and each refusal
 (`code`, `field`, `rule`, `suggestion`); without `--dry-run` it writes all or
-nothing. Then `mb brand preview --png .metrics_book/state/brand`; read both PNGs.
+nothing. Make the colours from one or two brand colours with
+`mb brand theme "#0b6e4f" --json`, which derives light and dark together and
+proves their contrast; never hand-pick a page, text or dark-mode colour
+(`mb help brand`). Then `mb brand preview --png .metrics_book/state/brand`;
+read both PNGs.
+
+### Check what people see
+
+A brand, theme, page, report or screen change is done only once you have
+seen it running. Start the stack with `mb dev up --json` (in Claude Code,
+the `stack` entry of `.claude/launch.json` with the preview tools), sign in
+with the development sign-in, and open every screen the change touches at
+1920, 1280, 768 and 375 wide, in light and dark. Read the console, use the
+changed flow as a person would, and say what you checked and what you could
+not. Without a browser, read the PNGs of `mb brand preview`, made from your
+files; `mb page preview` and `mb reports preview` show only what a deployment
+rendered. In full: `mb help preview`.
 
 ### Driving `mb`
 

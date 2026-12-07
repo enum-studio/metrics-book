@@ -11,7 +11,11 @@ import type { CatalogService } from "./catalog.js";
 import type { Pool } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { and, eq, gt, sql } from "drizzle-orm";
-import { pageFilters } from "@metrics-book/charts/page-filters";
+import {
+  pageFilters,
+  trendRanges,
+  type Range,
+} from "@metrics-book/charts/page-filters";
 import { pageExport } from "../db/schema.js";
 import { randomUUID } from "node:crypto";
 import type { Authorizer } from "../access/authorize.js";
@@ -445,6 +449,28 @@ export function createPageExports(deps: {
             shown: page.filters,
           },
         );
+        // A trend reads its own window and comparison (trendRanges, docs/specs/
+        // 2026-12-07-trend-window.md), which follow from the page's reviewed
+        // definition and filters. They widen only the pinned dates of the
+        // datasets of the trend's metrics, and its notes scope starts on its
+        // own first day. The pin bounds days per dataset, not per block: any
+        // query on a dataset may read any day pinned for that dataset.
+        const trendReads = answer.sections.flatMap((section) =>
+          section.blocks.flatMap(({ trend }) => {
+            if (!trend) return [];
+            const ranges = trendRanges(trend, applied);
+            const comparison =
+              trend.compare === false ? null : ranges.comparison;
+            return [
+              {
+                metrics: trend.metrics ?? [],
+                notes: trend.annotations !== false,
+                range: ranges.range,
+                ranges: [ranges.range, ...(comparison ? [comparison] : [])],
+              },
+            ];
+          }),
+        );
         const required: object[] = [...applied.input.filters];
         if (answer.parameter !== null)
           required.push({
@@ -526,23 +552,26 @@ export function createPageExports(deps: {
         );
         if (annotation?.attach !== undefined) {
           const attach = annotation.attach;
-          const trendMetrics = new Set(
-            answer.sections.flatMap((section) =>
-              section.blocks.flatMap(({ trend }) =>
-                !trend || trend.annotations === false
-                  ? []
-                  : (trend.metrics ?? []).flatMap((ref) =>
-                      attach.metrics === "any" ||
-                      attach.metrics.some(
-                        ({ dataset, metric }) =>
-                          dataset === ref.dataset && metric === ref.metric,
-                      )
-                        ? [ref.metric]
-                        : [],
-                    ),
-              ),
-            ),
-          );
+          // Each trend asks for its notes over its own range, so every distinct
+          // range of a metric is its own exact attachment scope.
+          const noteRanges = new Map<string, Map<string, Range>>();
+          for (const read of trendReads) {
+            if (!read.notes) continue;
+            for (const ref of read.metrics) {
+              if (
+                attach.metrics !== "any" &&
+                !attach.metrics.some(
+                  ({ dataset, metric }) =>
+                    dataset === ref.dataset && metric === ref.metric,
+                )
+              )
+                continue;
+              const found =
+                noteRanges.get(ref.metric) ?? new Map<string, Range>();
+              found.set(`${read.range.start}/${read.range.end}`, read.range);
+              noteRanges.set(ref.metric, found);
+            }
+          }
           const narrow = Object.fromEntries([
             ...applied.input.filters.map(
               ({ field, values }): [string, string[]] => [
@@ -559,7 +588,7 @@ export function createPageExports(deps: {
                   ] satisfies [string, string[]],
                 ]),
           ]);
-          for (const metric of trendMetrics) {
+          for (const [metric, ranges] of noteRanges) {
             const memberships = await recordDatasets(deps.pool, annotation, {
               metric,
             });
@@ -571,15 +600,16 @@ export function createPageExports(deps: {
             attachmentSources.set(metric, memberships);
             for (const dataset of memberships)
               if (!datasets.includes(dataset)) datasets.push(dataset);
-            required.push({
-              record_type: annotation.name,
-              attachment: {
-                metric,
-                from: applied.range.start,
-                to: applied.range.end,
-                narrow,
-              },
-            });
+            for (const range of ranges.values())
+              required.push({
+                record_type: annotation.name,
+                attachment: {
+                  metric,
+                  from: range.start,
+                  to: range.end,
+                  narrow,
+                },
+              });
           }
         }
         required.push(
@@ -591,6 +621,7 @@ export function createPageExports(deps: {
               applied.range,
               ...(applied.comparison ? [applied.comparison] : []),
             ],
+            trendReads,
           )),
         );
         const metricCatalog = deps.metricCatalog;

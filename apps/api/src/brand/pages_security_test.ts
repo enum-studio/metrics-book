@@ -73,22 +73,14 @@ describe("the sign-in page with a brand", () => {
     expect(page).toContain('property="og:site_name" content="Acme Metrics"');
   });
 
-  it("sends the page's policy after the api's, which lets in images from this site's /brand/, the three stylesheets by their exact names and fonts from /brand/fonts/ only", async () => {
+  it("sends the page's policy after the api's, which lets in images from this site's /brand/, the three stylesheets by their exact names and the brand's fonts", async () => {
     const response = await app.request("/sign-in");
     expect(response.headers.get("content-security-policy")).toBe(
-      `${CONTENT_SECURITY_POLICY}, default-src 'none'; style-src https://metrics.acme.example/brand/access.css https://metrics.acme.example/brand/palette.css https://metrics.acme.example/brand/look.css; img-src https://metrics.acme.example/brand/; font-src https://metrics.acme.example/brand/fonts/; frame-ancestors 'none'`,
+      `${CONTENT_SECURITY_POLICY}, default-src 'none'; style-src https://metrics.acme.example/brand/access.css https://metrics.acme.example/brand/palette.css https://metrics.acme.example/brand/look.css; font-src https://metrics.acme.example/brand/fonts/; img-src https://metrics.acme.example/brand/; frame-ancestors 'none'`,
     );
     // The origin as PUBLIC_BASE_URL gives it, port included, and no 'self'.
-    expect(
-      pageContentSecurityPolicy(new URL("http://localhost:3000"), {
-        fonts: true,
-      }),
-    ).toBe(
-      "default-src 'none'; style-src http://localhost:3000/brand/access.css http://localhost:3000/brand/palette.css http://localhost:3000/brand/look.css; img-src http://localhost:3000/brand/; font-src http://localhost:3000/brand/fonts/; frame-ancestors 'none'",
-    );
-    // The consent and device pages' policy: no look.css and no fonts at all.
     expect(pageContentSecurityPolicy(new URL("http://localhost:3000"))).toBe(
-      "default-src 'none'; style-src http://localhost:3000/brand/access.css http://localhost:3000/brand/palette.css; img-src http://localhost:3000/brand/; frame-ancestors 'none'",
+      "default-src 'none'; style-src http://localhost:3000/brand/access.css http://localhost:3000/brand/palette.css http://localhost:3000/brand/look.css; font-src http://localhost:3000/brand/fonts/; img-src http://localhost:3000/brand/; frame-ancestors 'none'",
     );
     expect(response.headers.get("x-frame-options")).toBe("DENY");
   });
@@ -101,39 +93,21 @@ describe("the sign-in page with a brand", () => {
   });
 });
 
-describe("only the sign-in page draws in the brand's fonts", () => {
+describe("every access page draws in the brand's fonts", () => {
   const withLook = loadBrand(
     bakedProject({ "look.css": ':root { --font-text: "Acme Sans"; }\n' }),
   );
-  const lookApp = createApp({
-    pool,
-    gitSha: "3b5aa24",
-    logger,
-    auth,
-    brand: withLook,
-  });
   const sheets = (page: string) =>
     [...page.matchAll(/rel="stylesheet" href="([^"]+)"/g)].map(([, at]) => at);
 
-  it("links look.css on the sign-in page and lets in /brand/fonts/ alone", async () => {
-    const response = await lookApp.request("/sign-in");
-    const policy = response.headers.get("content-security-policy") ?? "";
-    expect(policy).toContain(
+  it("links look.css last on sign-in, consent and device, under one policy that lets in /brand/fonts/ alone", async () => {
+    const shown = pageBrand(withLook, BASE);
+    expect(shown.contentSecurityPolicy).toBe(pageContentSecurityPolicy(BASE));
+    expect(shown.contentSecurityPolicy).toContain(
       "font-src https://metrics.acme.example/brand/fonts/;",
     );
-    expect(policy).toContain("https://metrics.acme.example/brand/look.css;");
-    expect(sheets(await response.text())).toEqual([
-      "/brand/palette.css",
-      "/brand/look.css",
-      "/brand/access.css",
-    ]);
-  });
-
-  it("keeps the consent and device pages on the system's type, with no look.css and no font-src", async () => {
-    const shown = pageBrand(withLook, BASE);
-    expect(shown.contentSecurityPolicy).not.toContain("font-src");
-    expect(shown.contentSecurityPolicy).not.toContain("look.css");
     const pages = [
+      String(await signInPage([], shown)),
       String(await consentPage(request, shown)),
       String(await deviceEntryPage(person, shown)),
       String(await deviceAnsweredPage("approve", shown)),
@@ -154,7 +128,11 @@ describe("only the sign-in page draws in the brand's fonts", () => {
       ),
     ];
     for (const page of pages)
-      expect(sheets(page)).toEqual(["/brand/palette.css", "/brand/access.css"]);
+      expect(sheets(page)).toEqual([
+        "/brand/palette.css",
+        "/brand/access.css",
+        "/brand/look.css",
+      ]);
   });
 });
 
@@ -185,15 +163,19 @@ describe("the split sign-in page", () => {
     brand: split,
   });
 
-  it("draws the brand panel beside the column and keeps the dev sign-in and the notice", async () => {
+  it("draws the brand panel in the picture's place and keeps the dev sign-in and the notice", async () => {
     const page = await (await splitApp.request("/sign-in")).text();
-    expect(page).toContain('<body class="dark split">');
+    // Main's split page, with the panel where the picture and agent were.
+    expect(page).toContain('<div class="split">');
+    expect(page).not.toContain('class="visual"');
+    expect(page).not.toContain('class="agent"');
     // A decorative aside beside the one main landmark and the one h1.
     expect(page).toContain('<aside class="brand-panel dark night">');
     expect(page).not.toMatch(/<section[^>]*brand-panel/);
     expect(
       page.slice(page.indexOf("<aside"), page.indexOf("</aside>")),
     ).not.toMatch(/aria-label|role=/);
+    expect(page.indexOf("</main>")).toBeLessThan(page.indexOf("<aside"));
     expect(page.match(/<main[\s>]/g)).toHaveLength(1);
     expect(page.match(/<h1[\s>]/g)).toHaveLength(1);
     expect(page).toContain('<div class="strip"></div>');
@@ -205,18 +187,25 @@ describe("the split sign-in page", () => {
     expect(page).toContain('<p class="tagline">Every team.</p>');
     expect(page).toContain("No way to sign in is set up yet.");
     expect(page).toContain("Development sign-in");
-    // The sign-in line leads the column once, not again in the footer.
+    // The sign-in line once, in the footer, as on every split page.
     expect(page.split("Sign in with your Acme account.").length).toBe(2);
   });
 
-  it("keeps the column for a client's request, which names whom it signs in for", async () => {
+  it("draws the panel for a client's request too, beside the column that names whom it signs in for", async () => {
     const page = await (
       await splitApp.request(
         `/sign-in?return=${encodeURIComponent("/api/auth/oauth2/authorize?client_id=c1")}`,
       )
     ).text();
-    expect(page).not.toContain("brand-panel");
+    expect(page).toContain('<aside class="brand-panel dark night">');
     expect(page).toContain("An MCP client asks to connect as you.");
+  });
+
+  it("keeps the picture and the agent for a brand with no panel", async () => {
+    const page = await (await app.request("/sign-in")).text();
+    expect(page).toContain('<div class="visual" aria-hidden="true">');
+    expect(page).toContain('<figure class="agent">');
+    expect(page).not.toContain("brand-panel");
   });
 
   it("escapes the panel's text", async () => {
@@ -304,7 +293,7 @@ describe("what the sign-in page shows", () => {
   });
   const shown = async (path: string, on = app) =>
     (await (await on.request(path)).text()).replaceAll(/\s+/g, " ");
-  const REFUSAL = /Ask your admin to give access in People or with mb access\./;
+  const REFUSAL = /Ask your admin to give you access\./;
 
   it("loads the core's stylesheet after the palette, by exact name, and no inline style or script", async () => {
     const page = await shown("/sign-in");
@@ -314,6 +303,21 @@ describe("what the sign-in page shows", () => {
       ),
     ).toEqual(["/brand/palette.css", "/brand/access.css"]);
     expect(page).not.toMatch(/<style|<script|\sstyle=|\son[a-z]+=/i);
+  });
+
+  it("links a project's look.css last, after the core's stylesheet, and none when it has no look", async () => {
+    const look = { body: new Uint8Array(), type: "text/css" };
+    const withLook = {
+      ...brand,
+      files: new Map([...brand.files, ["look.css", look]]),
+    };
+    const page = String(await signInPage([], pageBrand(withLook, BASE)));
+    expect(
+      [...page.matchAll(/rel="stylesheet" href="([^"]+)"/g)].map(
+        ([, at]) => at,
+      ),
+    ).toEqual(["/brand/palette.css", "/brand/access.css", "/brand/look.css"]);
+    expect(await shown("/sign-in")).not.toContain("look.css");
   });
 
   it("links no palette the project lacks, and still its own stylesheet", async () => {

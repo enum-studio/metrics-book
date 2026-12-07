@@ -2,24 +2,21 @@ import { html } from "hono/html";
 import type { Brand, SignIn } from "./load.js";
 import { ACCESS_STYLESHEET, BRAND_PREFIX } from "./paths.js";
 
+/** The project's look (radii, fonts: mb build's look.css), read after access.css so it wins. */
+export const LOOK_STYLESHEET = "look.css";
+
 /**
  * The api's own pages load nothing but the brand's files, which is how they
- * show the mark and the favicons: images from this site's /brand/ and nowhere
- * else, and the stylesheets by their exact names. No inline style passes.
- * Only the sign-in page (`fonts`) takes look.css and the brand's fonts from
- * /brand/fonts/, which look.css names: the consent and device pages, where a
- * person grants a client access, keep the system's type and no font-src.
- * Sent after the api's policy (security-headers.ts), so it can only tighten
- * it. baseUrl is PUBLIC_BASE_URL.
+ * show the mark, the favicons and the project's look: images from this site's
+ * /brand/ and nowhere else, the three stylesheets by their exact names, and
+ * the fonts mb build checked from /brand/fonts/, as the report frame loads
+ * them (spa/report-frame.ts). No inline style passes. Sent after the api's
+ * policy (security-headers.ts), so it can only tighten it. baseUrl is
+ * PUBLIC_BASE_URL.
  */
-export function pageContentSecurityPolicy(
-  baseUrl: URL,
-  { fonts = false }: { fonts?: boolean } = {},
-): string {
+export function pageContentSecurityPolicy(baseUrl: URL): string {
   const folder = `${baseUrl.origin}${BRAND_PREFIX}`;
-  return fonts
-    ? `default-src 'none'; style-src ${folder}${ACCESS_STYLESHEET} ${folder}palette.css ${folder}look.css; img-src ${folder}; font-src ${folder}fonts/; frame-ancestors 'none'`
-    : `default-src 'none'; style-src ${folder}${ACCESS_STYLESHEET} ${folder}palette.css; img-src ${folder}; frame-ancestors 'none'`;
+  return `default-src 'none'; style-src ${folder}${ACCESS_STYLESHEET} ${folder}palette.css ${folder}${LOOK_STYLESHEET}; font-src ${folder}fonts/; img-src ${folder}; frame-ancestors 'none'`;
 }
 
 const ICONS = [
@@ -50,9 +47,10 @@ export type Branding = {
   signIn: SignIn;
   strip: boolean;
   icons: readonly (typeof ICONS)[number][];
-  /** The palette first: access.css hands its dark roles back in light mode,
-   * and, on the sign-in page, look.css's fonts and radii before access.css
-   * reads them. */
+  /**
+   * The palette first: access.css hands its dark roles back in light mode.
+   * The look last: its radii and fonts replace access.css's defaults.
+   */
   stylesheets: readonly string[];
   /** Absolute, under PUBLIC_BASE_URL: a crawler reads it from another site. */
   socialImage: string | null;
@@ -60,16 +58,8 @@ export type Branding = {
   contentSecurityPolicy: string;
 };
 
-/**
- * What a page shows of the brand, made once at start; baseUrl is
- * PUBLIC_BASE_URL. `fonts` is for the sign-in page alone: it links look.css
- * and its policy lets in /brand/fonts/.
- */
-export const pageBrand = (
-  brand: Brand,
-  baseUrl: URL,
-  { fonts = false }: { fonts?: boolean } = {},
-): Branding => ({
+/** What a page shows of the brand, made once at start; baseUrl is PUBLIC_BASE_URL. */
+export const pageBrand = (brand: Brand, baseUrl: URL): Branding => ({
   name: brand.name,
   signInLine: brand.signInLine,
   support: brand.support,
@@ -78,12 +68,12 @@ export const pageBrand = (
   logoOnDark: brand.logoOnDark,
   signIn: brand.signIn,
   strip: brand.strip,
-  contentSecurityPolicy: pageContentSecurityPolicy(baseUrl, { fonts }),
+  contentSecurityPolicy: pageContentSecurityPolicy(baseUrl),
   icons: ICONS.filter(({ file }) => brand.files.has(file)),
   stylesheets: [
     ...(brand.files.has("palette.css") ? ["palette.css"] : []),
-    ...(fonts && brand.files.has("look.css") ? ["look.css"] : []),
     ACCESS_STYLESHEET,
+    ...(brand.files.has(LOOK_STYLESHEET) ? [LOOK_STYLESHEET] : []),
   ],
   socialImage: brand.files.has("social.png")
     ? new URL(`${BRAND_PREFIX}social.png`, baseUrl).href
@@ -147,9 +137,9 @@ export function joinedMarks(brand: Branding, asking: unknown) {
       </div>`;
 }
 
-/** The sign-in line, unless the page shows it already, and the support contact, where the brand has them. */
-export function brandNotes(brand: Branding, line = true) {
-  return html`${!line || brand.signInLine === "" ? "" : html`<p>${brand.signInLine}</p>`}
+/** The sign-in line and the support contact, where the brand has them. */
+export function brandNotes(brand: Branding) {
+  return html`${brand.signInLine === "" ? "" : html`<p>${brand.signInLine}</p>`}
   ${
     brand.support === ""
       ? ""

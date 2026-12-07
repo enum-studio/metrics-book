@@ -1184,19 +1184,12 @@ file and grants no read or write operation.
   carry an `og:image` address that is absolute under `PUBLIC_BASE_URL`, while
   their favicon links are relative to this site. Their policy gains `img-src
 <PUBLIC_BASE_URL origin>/brand/` to show the mark, which is images from the
-  brand's own folder and no other path, and `style-src` naming exactly
-  `<PUBLIC_BASE_URL origin>/brand/access.css` and
-  `<PUBLIC_BASE_URL origin>/brand/palette.css`, with no `'unsafe-inline'`,
-  `'self'`, hash or prefix. The sign-in page alone also names
-  `<PUBLIC_BASE_URL origin>/brand/look.css` in `style-src`, links it, and
-  gains `font-src <PUBLIC_BASE_URL origin>/brand/fonts/`, that one folder and
-  no other path, so the brand's own font files draw its text. The consent and
-  device pages, where a person grants a client access, link no `look.css` and
-  send no `font-src`: project font files never draw them, and they keep the
-  system's type (`apps/api/src/brand/page.ts`; `pages_security_test.ts`,
-  `oauth_security_test.ts`, `device_security_test.ts` and Chromium in
-  `access-css_security_test.ts` check each page's policy and links).
-  Stylesheets from `<link>` pass both policies (the
+  brand's own folder and no other path, `style-src` naming exactly
+  `<PUBLIC_BASE_URL origin>/brand/access.css`,
+  `<PUBLIC_BASE_URL origin>/brand/palette.css` and
+  `<PUBLIC_BASE_URL origin>/brand/look.css`, read in that order, with no
+  `'unsafe-inline'`, `'self'`, hash or prefix, and
+  `font-src <PUBLIC_BASE_URL origin>/brand/fonts/`, as the report frame has. Stylesheets from `<link>` pass both policies (the
   api's has no `style-src`, so its `default-src 'self'` lets in same-origin
   files), while an inline `<style>`, a `style=""` attribute and a stylesheet at
   any other path are refused, which real Chromium proves. `palette.css` is not
@@ -1204,7 +1197,19 @@ file and grants no read or write operation.
   file planted at `brand/palette.css` is ignored, and a value that is not a hex
   colour or a key that is not a role stops the build
   (`apps/cli/tests/dev/brand_image_security_test.py`), so a commit changes
-  colours and nothing else in it. `mb build` refuses every palette rule finding,
+  colours and nothing else in it. `look.css` reaches these pages under the same
+  rule: `mb build` writes it, last, from checked settings, a file planted at
+  `brand/look.css` is ignored, and it holds only generated token values and
+  `@font-face` rules whose sources are checked font names under
+  `/brand/fonts/`. Its selectors are `:root`, and, for `shadow.card: tinted`,
+  `.dark` and `:root:not([data-theme])` inside a `prefers-color-scheme: dark`
+  rule, which set `--shadow-card` to a fixed value. So it can change corners,
+  the card shadow, the logo height and the text and display fonts, and cannot
+  hide or move anything. The
+  redirect address, client ID and checked host are drawn in the system
+  monospace, written as a literal in `access.css` rather than a token, so no
+  project font draws them. A project font can draw the client's self-declared
+  name and the page text; only the project that bakes the image chooses it. `mb build` refuses every palette rule finding,
   including `ink` equal to `page` at 1.00:1, even with `checks.off: [palettes]`.
   It returns `mb brand check`'s codes and suggestions. All access-page text sits
   on measured pairs, with two exceptions on the split sign-in page's brand
@@ -1220,8 +1225,7 @@ file and grants no read or write operation.
   that pass every rule and blank unmeasured pairs
   (`apps/api/src/brand/access-css_security_test.ts`). Focus uses `ink`; Chromium
   measures 3:1 on Allow, Deny and a field in both modes when accent equals page.
-  Scripts and frames stay closed, and fonts on every page but sign-in, which
-  takes them from `/brand/fonts/` only. Form targets do not: the api leaves
+  Scripts and frames stay closed; fonts load only from `/brand/fonts/`. Form targets do not: the api leaves
   `form-action` unset on purpose (`apps/api/src/http/security-headers.ts`), so a
   planted form or a planted `formaction` does post to another origin in real
   Chromium. That is not reachable today, because each form's action is fixed
@@ -3299,7 +3303,10 @@ Spec: `docs/specs/2026-11-28-column-policy-tags-and-masking.md`, decisions
   in FROM other than the table functions bindPlan reads (`unnest`,
   `generate_series`, `range`, `generate_subscripts`, `json_each` and its
   kin, whose arguments are checked), an XML or JSON table construct, a session value such as
-  `current_user`, or a cast to a `reg*` or `xml` type. A plan over 256 KiB,
+  `current_user`, or a cast to a `reg*` or `xml` type or to its array type
+  (`_reg*`, `_xml`; in 0.1.0 the wall refused only the element types, so
+  `::_regclass`, a `CAST` to it and `_regclass '..'` passed, fixed with the
+  scanner's matching gap). A plan over 256 KiB,
   what `query_execution` records, is refused by its size as
   `query_sql_too_large` before it is read. The wall runs on the plan
   compiled before anfra runs it whenever a row or masking proof applies,
@@ -3328,13 +3335,38 @@ Spec: `docs/specs/2026-11-28-column-policy-tags-and-masking.md`, decisions
   does not keep an old one. Residual: between an anfra redeploy and the
   next passed catalog sync, the cached definitions are the old ones, so a
   native a new metric names is checked only on the plan anfra streams.
-  Residual (security review M1, 2026-12-06): anfra's `show` carries no model
-  field definitions, so a model field's raw `@sql` that calls a native on
-  the deny list, such as `current_setting` or `setval`, is not seen before
-  anfra runs the plan. The wall refuses the answer, but only after the
-  warehouse ran it once. Such a definition reaches production only through
-  a reviewed pull request (rule 6); a build-time check of model SQL against
-  the deny list is the planned fix. Residual: a native off both lists that a
+  Refused at build time, as a lexical check (security review M1,
+  2026-12-06, rechecked by a second security review): anfra's `show`
+  carries no model field definitions, so the api cannot see a model field's
+  raw `@sql` before anfra runs a plan, and a call to a native on the deny
+  list there, such as `current_setting` or `setval`, would run in the
+  warehouse once before the wall refused the answer. `mb check` refuses it
+  in the field itself (`semantic.raw_sql_reads_beyond_arguments`,
+  `semantic_rules/raw_sql.py`): any call, `cast` or `TREAT` to, `::` to, typed
+  literal of (its string may carry an `E` or `U&` prefix), or function-style
+  call of a `reg*` or `xml` type or its array type (`_regclass`, `_xml`), and
+  any bare session value (`current_user`, `session_user`, `current_role`,
+  `current_catalog`, `current_schema`, `system_user`, `user`). It reads the
+  `@sql` of every model or dataset block, measures included, and leaves
+  metrics out, because the api reads a metric's definition before the plan
+  runs. The deny list is the wall's, never a second one:
+  `semantic_rules/plan_wall.py` is generated from `READS_BEYOND_ARGUMENTS`
+  and its name forms in `masked-plan.ts` by
+  `apps/cli/scripts/sync_plan_wall.py`, and `raw_sql_security_test.py` fails
+  when the two differ. The scan is lexical and bound to that list. It reads
+  text both ways where DuckDB and Postgres could differ (nested block
+  comments, backslashes in strings), refuses a quoted, qualified or
+  comment-spaced name, and refuses any `U&"..."` quoted identifier outright,
+  because its escapes spell a name the scan cannot read (DuckDB has no such
+  form). Residual: a table function in `FROM` that is off the deny list and
+  that only the wall's `FROM` allowlist catches still runs once in the
+  warehouse before the wall refuses the answer; a function an extension loads
+  on first use is on the list only when someone adds it by name. Residual:
+  the check runs in `mb check` and in review, not in the api, so a project
+  that skips `mb check` is held only by the reviewed pull request (rule 6)
+  and the wall's refusal of the answer. Residual: `::aclitem` casts read
+  `pg_authid` and are not on the list, a gap the api wall shares.
+  Residual: a native off both lists that a
   definition names is accepted in that dataset's plans for every caller,
   and only review of the definition decides whether it reads more than its
   arguments; the deny list is a floor, not a proof, and a function a new
@@ -8663,7 +8695,17 @@ and ignores a forged one. Another opt-out needs a security review. SDK-only
 custom datasets derive that date from authorized catalog metadata; truncated
 metadata or conflicting date settings refuse the export. The allowed range
 includes both current and comparison periods, and datasets without a
-configured date remain nontemporal. Custom blocks use the same restricted
+configured date remain nontemporal. A trend block with its own `window`, or a
+month trend, reads its own range and a comparison (a year earlier for a
+month trend or `prior_year`), both computed by `trendRanges` from the page's
+reviewed definition and filters; a malformed window falls back to the page
+range. The export adds those ranges only to the pinned dates of the datasets
+of that trend's metrics; every other dataset keeps the page range and its
+comparison. Within one dataset the pin bounds days, not blocks: any query
+the render bearer runs on that dataset may read any pinned day. Trend notes
+get one exact attachment scope per attached metric and distinct trend range,
+from that trend's first day to its last, and none for a trend with
+`annotations: false`; a request for any other `from` is refused. Custom blocks use the same restricted
 blank frame host. Paged query results carry their originating export id in
 Postgres. The API's column-scoped INSERT grant includes that provenance field;
 it cannot update result metadata or supply the database-owned creation clock.

@@ -55,11 +55,6 @@ def over(colour: str, behind: str) -> str:
 
 def contrast(first: str, second: str) -> float:
     """The WCAG contrast ratio of two solid colours."""
-
-    def luminance(colour: str) -> float:
-        r, g, b = _linear(colour)
-        return 0.2126 * r + 0.7152 * g + 0.0722 * b
-
     high, low = sorted((luminance(first), luminance(second)), reverse=True)
     return (high + 0.05) / (low + 0.05)
 
@@ -82,17 +77,29 @@ def oklch(colour: str) -> Triple:
     return lightness, math.hypot(a, b), math.atan2(b, a)
 
 
-def to_hex(lightness: float, chroma: float, hue: float) -> str:
-    """The sRGB colour at an OKLCH point, clipped into the gamut."""
+def linear_rgb(lightness: float, chroma: float, hue: float) -> Triple:
+    """Linear sRGB at an OKLCH point, not clipped: a channel outside 0 to 1 is
+    outside the gamut."""
     a, b = chroma * math.cos(hue), chroma * math.sin(hue)
     long = (lightness + 0.3963377774 * a + 0.2158037573 * b) ** 3
     medium = (lightness - 0.1055613458 * a - 0.0638541728 * b) ** 3
     short = (lightness - 0.0894841775 * a - 1.2914855480 * b) ** 3
-    linear = (
+    return (
         4.0767416621 * long - 3.3077115913 * medium + 0.2309699292 * short,
         -1.2684380046 * long + 2.6097574011 * medium - 0.3413193965 * short,
         -0.0041960863 * long - 0.7034186147 * medium + 1.7076147010 * short,
     )
+
+
+def luminance(colour: str) -> float:
+    """WCAG relative luminance of a solid colour."""
+    r, g, b = _linear(colour)
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def to_hex(lightness: float, chroma: float, hue: float) -> str:
+    """The sRGB colour at an OKLCH point, clipped into the gamut."""
+    linear = linear_rgb(lightness, chroma, hue)
 
     def encode(value: float) -> int:
         value = max(0.0, min(1.0, value))

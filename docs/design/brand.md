@@ -213,6 +213,7 @@ what it changed, takes `--json`, and refuses with the reason and the fix.
 | `mb brand logo acme.svg [--dark acme-dark.svg]` | checks and copies the full logo |
 | `mb brand mark acme-mark.svg [--dark ...]` | checks and copies the square mark |
 | `mb brand accent "#0b6e4f" [--dark "#3fb68b"]` | writes `palettes/<project>.yml` extending the current palette with this accent and `current`; without `--dark`, steps the colour lighter in OKLCH until it passes the dark checks; then runs the palette checks |
+| `mb brand theme "#0b6e4f" [--neutral "#1b2a3a"] [--dark ...]` | writes `palettes/<project>.yml` with the grounds, text, accent and sequential ramp of both modes derived from one or two brand colours (docs/design/palettes.md, A theme from brand colours); refuses a result that breaks a palette rule with the nearest colour that passes |
 | `mb brand palette fjord` | names a core or project palette |
 | `mb brand font ibm-plex-sans` | sets the typeface; `mb brand font` lists the choices |
 | `mb brand locale da-DK [--currency DKK] [--week-starts monday]` | sets how numbers read |
@@ -298,11 +299,14 @@ type scale, and in tables with tabular figures.
   collapsed), the name in the title, the favicons and the manifest. The SPA
   reads `brand.json` and `palette.css`, which the api serves (Phase 8).
 - **The api's own pages:** sign-in, consent and device approval carry the mark,
-  the name, the sign-in line, the support contact and the favicons. The
-  sign-in page alone is set in the brand's fonts: it links `/brand/look.css`,
-  and its policy lets in fonts from `/brand/fonts/` and nowhere else. Consent
-  and device approval, where a person grants a client access, keep the
-  system's type and a policy with no `font-src`.
+  the name, the sign-in line, the support contact and the favicons, in the
+  palette's colours and the project's `look.css` fonts and radii. Sign-in is a
+  split page: the mark and name top left, the form with no frame and pill
+  buttons, and from 1024 pixels a picture beside it: a person's agent
+  answering a question about a metric, over a line rising past last year's on
+  the brand's `accent-soft` to a marked today and a dotted plan. It is drawn
+  from palette roles only, its words on measured pairs and no figure a person
+  could take for their own data, so it follows any brand in both modes.
 - **Reports:** they take the palette, typeface, locale and currency. The anfra
   viewer around them keeps anfra's own name and colours: anfra 0.13.3 has no
   setting for a viewer's name or logo (checked 2026-10-27, see "What anfra lets

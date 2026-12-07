@@ -233,6 +233,13 @@
           "enum": ["day", "week", "month"],
           "default": "day"
         },
+        "window": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 60,
+          "description": "Draw this many steps of grain, ending where the page's period ends, instead of the page's period. Needs grain.",
+          "examples": [13]
+        },
         "compare": {
           "type": "boolean",
           "default": true
@@ -246,8 +253,14 @@
         }
       },
       "required": ["metrics"],
+      "dependentRequired": { "window": ["grain"] },
       "description": "Metric lines over time and their comparison.",
       "examples": [
+        {
+          "metrics": ["number_of_partners"],
+          "grain": "month",
+          "window": 13
+        },
         {
           "metrics": ["number_of_partners"]
         }
