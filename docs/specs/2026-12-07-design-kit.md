@@ -615,9 +615,10 @@ it into line with the others.
 mode `surface-raised`, so it stays lighter than what it floats over) mixed
 with transparency, under `backdrop-filter: blur(20px) saturate(1.6)`, with a
 1 px hairline in `border` and a lighter top edge. Text and icons on it are
-the usual roles; no colour comes from the glass. The kit carries it as
-`--mb-material-ground`, `--mb-material-blur` and `--mb-material-edge` in the
-look block, so the shell and `kit.css` draw one glass.
+the usual roles; no colour comes from the glass. The app carries it as
+`--mb-material-ground`, `--mb-material-blur` and `--mb-material-edge` in
+`look.css`, never in a report's look block or a custom block's frame, since
+glass is never content.
 
 **Never glass on glass.** A menu opened from the glass filter bar is drawn
 solid on `surface-raised`. Only the outermost floating thing is glass.
@@ -630,10 +631,13 @@ button on it stays solid `accent`.
 of one colour is still that colour. So the look block does not take an
 opacity from the project. `mb build` computes it per palette and mode: the
 lowest of 72, 80, 88 and 100 percent at which `ink-muted` keeps 4.5:1 on the
-ground blended over each role that can sit behind it (`page`, `surface`,
-`sunken`, `accent`, `ink` and the series colours). A palette that needs 100
+ground blended over each role that can sit behind it as a large area of one
+colour: `page`, `surface`, `sunken`, `accent` and the series colours. Not
+`ink`: text is thin strokes, which the blur averages into the ground around
+them, so it is never one colour under the glass. A palette that needs 100
 percent draws solid glass and `mb brand check` says so as a warning,
-`brand.material.opaque`, with the role that forced it. No render is needed
+`brand.material.opaque`, with the role that forced it, the contrast at 88
+percent and the nearest `ink-muted` that passes. No render is needed
 to prove it, and an agent cannot pick a tint that fails.
 
 **Settings and browsers.** Under `prefers-reduced-transparency: reduce`, and

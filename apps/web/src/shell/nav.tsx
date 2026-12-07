@@ -111,7 +111,7 @@ const SIDE_COLUMN =
 const sideWidth = (collapsed: boolean) =>
   collapsed ? "w-13" : "w-(--nav-width)";
 const PHONE_BAR =
-  "look-rail sticky top-(--viewing-bar) z-20 flex h-[calc(3.25rem+var(--safe-top))] items-center gap-1.5 border-b border-border bg-page/90 px-2 pt-[var(--safe-top)] backdrop-blur-md lg:hidden";
+  "look-rail sticky top-(--viewing-bar) z-20 flex h-[calc(3.25rem+var(--safe-top))] items-center gap-1.5 border-b border-border bg-page px-2 pt-[var(--safe-top)] lg:hidden";
 
 const sideListeners = new Set<() => void>();
 function subscribeSide(listener: () => void) {
@@ -951,7 +951,10 @@ export function PhoneBar({ brand }: { brand: Brand }) {
   }, [open]);
   return (
     <>
-      <header className={`${PHONE_BAR} ${darkRail ? "dark" : ""}`}>
+      <header
+        className={`${PHONE_BAR} ${darkRail ? "dark" : ""}`}
+        data-material-layer="bar"
+      >
         <button
           type="button"
           aria-label="Open the navigation"

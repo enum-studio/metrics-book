@@ -6,6 +6,7 @@ export const DEFAULT_LOOK = {
   default_mode: "system",
   week_starts: "monday",
   density: "comfortable",
+  material: "solid",
   components: {
     rail: { style: "light", active: "tint", items: "regular" },
     page: { inset: "normal" },
@@ -22,6 +23,9 @@ export const DEFAULT_LOOK = {
     strip: { style: "none" },
     charts: { line: "regular", tooltip: "raised" },
   },
-} satisfies Pick<Brand, "modes" | "default_mode" | "density" | "components"> & {
+} satisfies Pick<
+  Brand,
+  "modes" | "default_mode" | "density" | "material" | "components"
+> & {
   week_starts: string;
 };

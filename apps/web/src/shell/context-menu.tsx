@@ -357,6 +357,7 @@ export function ContextMenu({
       role="menu"
       aria-label={`Actions for ${name ?? title}`}
       className="context-menu"
+      data-material-layer="panel"
       onKeyDown={keys}
       onContextMenu={(event) => {
         event.preventDefault();

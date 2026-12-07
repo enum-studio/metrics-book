@@ -45,6 +45,7 @@ LOOK: dict[str, object] = {
     },
     "shadow": {"card": "none"},
     "density": "comfortable",
+    "material": "solid",
     "components": {
         "rail": {
             "style": "light",

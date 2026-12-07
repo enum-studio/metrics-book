@@ -99,10 +99,19 @@ export function Popover({
       )
         close.current();
     };
+    // A glass surface around the anchor can come or go while the panel is open,
+    // as the filter bar sticks or lets go; the panel's own glass follows it.
+    const layers = new MutationObserver(follow);
+    for (let node = anchor.current; node !== null; node = node.parentElement)
+      layers.observe(node, {
+        attributes: true,
+        attributeFilter: ["data-material-layer"],
+      });
     window.addEventListener("resize", follow);
     window.addEventListener("scroll", follow, true);
     document.addEventListener("pointerdown", outside);
     return () => {
+      layers.disconnect();
       window.removeEventListener("resize", follow);
       window.removeEventListener("scroll", follow, true);
       document.removeEventListener("pointerdown", outside);
@@ -276,4 +285,9 @@ function place(element: HTMLElement, anchor: HTMLElement | null) {
       : below;
   element.style.setProperty("--pop-left", `${String(left)}px`);
   element.style.setProperty("--pop-top", `${String(top)}px`);
+  // Only the outermost floating thing is glass (K10): a panel opened from a glass
+  // surface, such as the stuck filter bar, is solid. material.css draws the rest.
+  if (anchor.closest("[data-material-layer]") === null)
+    element.setAttribute("data-material-layer", "panel");
+  else element.removeAttribute("data-material-layer");
 }

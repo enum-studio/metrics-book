@@ -5,6 +5,7 @@ import yaml
 
 from metrics_book.brand import BrandError
 from metrics_book.dev.brand_image import stage_brand
+from metrics_book.palettes.resolve import resolve
 
 
 def test_build_stages_checked_look_and_only_configured_fonts(acme: Path) -> None:
@@ -72,6 +73,7 @@ def test_css_writer_itself_refuses_unsafe_family(family: str) -> None:
                 }
             },
             {f"fonts/{slug(family)}-400.woff2": b"wOF2" + bytes(60)},
+            resolve("harbor"),
         )
     assert refused.value.refusals[0].code == "brand.font_family"
 
@@ -90,6 +92,7 @@ def test_css_writer_accepts_the_family_names_the_check_accepts() -> None:
             }
         },
         {f"fonts/{slug('Acme_Name')}-400.woff2": b"wOF2" + bytes(60)},
+        resolve("harbor"),
     )
     assert '"Acme_Name"' in css
 
@@ -97,7 +100,7 @@ def test_css_writer_accepts_the_family_names_the_check_accepts() -> None:
 def test_a_project_without_radii_leaves_the_corners_to_the_app() -> None:
     from metrics_book.brand.look_css import stylesheet
 
-    assert "--radius" not in stylesheet({}, {})
+    assert "--radius" not in stylesheet({}, {}, resolve("harbor"))
 
 
 def test_brand_json_gives_the_custom_block_frame_the_report_values(

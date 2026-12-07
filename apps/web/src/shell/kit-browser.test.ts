@@ -33,7 +33,7 @@ function brandCss(): { palette: string; look: string } {
     "from metrics_book.palettes.render import stylesheet",
     "from metrics_book.palettes.resolve import resolve",
     "print(json.dumps({'palette': stylesheet(resolve('harbor')),",
-    "  'look': look_css.stylesheet({}, {})}))",
+    "  'look': look_css.stylesheet({}, {}, resolve('harbor'))}))",
   ].join("\n");
   const output = execFileSync("uv", ["run", "python", "-c", script], {
     cwd: repository,
