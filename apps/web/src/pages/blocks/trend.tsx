@@ -21,7 +21,12 @@ import { Loading } from "../../shell/states";
 import { readable } from "../../shell/text";
 import type { MetricRef } from "../data";
 import { partSource, useBlockRead, type PartSource } from "../page-read";
-import { trendGrain, type PageFilters } from "../filters";
+import {
+  trendComparisonName,
+  trendRanges,
+  type PageFilters,
+  type TrendRanges,
+} from "../filters";
 import {
   usePageMetricRead,
   type PageMetricRead,
@@ -41,36 +46,44 @@ import {
 import { BlockEmpty, BlockFailure } from "./state";
 import { metricRefs, type BlockProps, type Parameter } from "./types";
 
+/** The page's filters with the trend's own range and comparison (`trendRanges`), as the page read plans them. */
+const trendFilters = (
+  filters: PageFilters,
+  trend: TrendRanges,
+): PageFilters => ({
+  ...filters,
+  range: trend.range,
+  comparison: trend.comparison,
+});
+
 export const trendData = (
   metric: MetricRef,
   props: BlockProps,
-  grain = trendGrain(props.inputs.grain, props.filters.range),
+  trend = trendRanges(props.inputs, props.filters),
   descriptor?: PageMetricRead,
   source?: PartSource,
 ) =>
   trendQuery(
     metric,
-    props.filters,
+    trendFilters(props.filters, trend),
     props.parameter,
-    grain,
+    trend.grain,
     props.inputs.compare !== false,
     descriptor,
     source,
   );
 
+/** The notes on a trend's range: the page's period, or the trend's window. */
 export function trendNotesQuery(
   metric: MetricRef,
   filters: PageFilters,
   parameter: Parameter,
   viewer: SignedInPageViewer | null,
+  range = filters.range,
 ) {
-  const query = annotationsQuery(metric, filters, parameter);
+  const query = annotationsQuery(metric, { ...filters, range }, parameter);
   return { ...query, queryKey: [...query.queryKey, viewer ?? "anonymous"] };
 }
-
-/** The comparison line's name where a person reads it, by the page's comparison. */
-export const comparisonName = (compare: PageFilters["compare"]) =>
-  compare === "prior_year" ? "Last year" : "Previous period";
 
 export type TrendView = "chart" | "table";
 
@@ -159,7 +172,7 @@ function TrendLine({
   metric,
   index,
   props,
-  grain,
+  trend: ranges,
   annotate,
   view,
 }: {
@@ -167,7 +180,7 @@ function TrendLine({
   /** The metric's place in the block's list, which names its parts in the page read. */
   index: number;
   props: BlockProps;
-  grain: Grain;
+  trend: TrendRanges;
   annotate: boolean;
   view: TrendView;
 }) {
@@ -180,10 +193,11 @@ function TrendLine({
   // The page read answers the tab the trend opens on. Another tab reads on
   // its own once the reader opens it, as a table's next page does.
   const planned = trendTabPlanned(props.inputs, index);
+  const { grain } = ranges;
   const query = trendData(
     metric,
     props,
-    grain,
+    ranges,
     descriptor ?? undefined,
     planned ? partSource(read ?? undefined, partNames.trend(index)) : undefined,
   );
@@ -194,11 +208,17 @@ function TrendLine({
   );
   const viewer = !annotate || scope === "anonymous" ? null : scope;
   const notes = useQuery({
-    ...trendNotesQuery(metric, filters, parameter, viewer ?? null),
+    ...trendNotesQuery(
+      metric,
+      filters,
+      parameter,
+      viewer ?? null,
+      ranges.range,
+    ),
     enabled: viewer != null,
   });
   const visibleNotes = viewer == null ? undefined : notes.data;
-  const { start, end } = filters.range;
+  const { start, end } = ranges.range;
   const seriesScope = useMemo<SeriesScope>(
     () => ({ grain, range: { start, end } }),
     [grain, start, end],
@@ -211,6 +231,7 @@ function TrendLine({
     () => markersOn(categories, visibleNotes ?? []),
     [categories, visibleNotes],
   );
+  const comparisonLabel = trendComparisonName(grain, filters.compare);
   const lines = useMemo(
     () =>
       trend.data === undefined
@@ -224,13 +245,13 @@ function TrendLine({
               ? []
               : [
                   {
-                    name: "Comparison period",
+                    name: comparisonLabel,
                     previous: true,
                     values: trend.data.previous.map((point) => point.value),
                   },
                 ]),
           ],
-    [trend.data],
+    [trend.data, comparisonLabel],
   );
   if (scope === null && viewerFailure !== null)
     return <BlockFailure error={viewerFailure} />;
@@ -241,7 +262,6 @@ function TrendLine({
     return <Loading what="the trend" />;
   if (trend.data.current.length === 0)
     return <BlockEmpty filtered>No values in this period.</BlockEmpty>;
-  const comparisonLabel = comparisonName(filters.compare);
   const better = trend.data.direction ?? null;
   return (
     <>
@@ -300,7 +320,7 @@ export default function Trend(props: BlockProps) {
   const index = metrics[chosen] === undefined ? 0 : chosen;
   const metric = metrics[index];
   const { inputs } = props;
-  const grain = trendGrain(inputs.grain, props.filters.range);
+  const ranges = trendRanges(inputs, props.filters);
   if (metric === undefined)
     return <BlockEmpty>This block names no metric.</BlockEmpty>;
   return (
@@ -376,7 +396,7 @@ export default function Trend(props: BlockProps) {
         metric={metric}
         index={index}
         props={props}
-        grain={grain}
+        trend={ranges}
         annotate={trendAnnotations(metric, inputs)}
         view={view}
       />

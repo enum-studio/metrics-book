@@ -63,6 +63,8 @@ export type PageFilters = {
   comparison: Range | null;
   /** The dimension filters, as the query service's `input`. */
   input: QueryInput;
+  /** The brand's `week_starts`, where a week begins. */
+  weekStarts: string;
 };
 
 const DAY = 86_400_000;
@@ -250,6 +252,7 @@ export function pageFilters(
     range: { start: base.start, end: base.end },
     comparison: compare === "none" ? null : shifted(base, compare),
     input,
+    weekStarts: context.weekStarts,
   };
 }
 
@@ -277,13 +280,110 @@ export const rangeFilter = (field: string, range: Range) =>
   `${field} >= @${range.start}, ${field} <= @${range.end}`;
 
 const GRAINS = ["day", "week", "month"] as const;
+export type TrendGrain = (typeof GRAINS)[number];
 
-export function trendGrain(
-  input: unknown,
-  range: Range,
-): "day" | "week" | "month" {
+export function trendGrain(input: unknown, range: Range): TrendGrain {
   const explicit = GRAINS.find((grain) => grain === input);
   const days =
     (Date.parse(range.end) - Date.parse(range.start)) / 86_400_000 + 1;
   return explicit ?? (days > 730 ? "month" : days > 90 ? "week" : "day");
 }
+
+/** What a trend reads: its grain, its range and the range its comparison line reads, or null. */
+export type TrendRanges = {
+  grain: TrendGrain;
+  range: Range;
+  comparison: Range | null;
+};
+
+const monthStart = (value: string) => `${value.slice(0, 8)}01`;
+const monthEnd = (value: string) =>
+  addDays(addMonths(monthStart(value), 1), -1);
+/**
+ * A range a year earlier. A week steps back 52 weeks, so each of its weeks
+ * starts on the same weekday; a whole month's last day steps back to that
+ * month's last day, so February 2024 keeps its 29th.
+ */
+function yearEarlier(range: Range, grain: TrendGrain): Range {
+  if (grain === "week")
+    return { start: addDays(range.start, -364), end: addDays(range.end, -364) };
+  const end = addMonths(range.end, -12);
+  return {
+    start: addMonths(range.start, -12),
+    end:
+      grain === "month" && range.end === monthEnd(range.end)
+        ? monthEnd(end)
+        : end,
+  };
+}
+
+/**
+ * The one place a trend's ranges are decided (docs/specs/2026-12-07-trend-window.md),
+ * so the page read's planner, the Markdown export and the browser ask the
+ * same queries.
+ *
+ * - Without `window`, a trend reads the page's period at its grain
+ *   (`trendGrain`).
+ * - With `window` and `grain`, it reads that many steps of its grain. The
+ *   last step holds the page period's last day and ends on it; a week starts
+ *   on the brand's `week_starts`.
+ * - A month trend compares its own range a year earlier, whatever the page's
+ *   comparison. A windowed day or week trend compares the window a year
+ *   earlier under `prior_year`, or moved back by its own length under
+ *   `prior_period`. A day or week trend without a window compares the page's
+ *   comparison range.
+ * - With the page comparing nothing, the comparison is null. The block's own
+ *   `compare: false` is its caller's to honour.
+ */
+export function trendRanges(
+  inputs: Readonly<Record<string, unknown>>,
+  page: Pick<PageFilters, "range" | "comparison" | "compare" | "weekStarts">,
+): TrendRanges {
+  const grain = trendGrain(inputs.grain, page.range);
+  const explicit = GRAINS.some((each) => each === inputs.grain);
+  const { window } = inputs;
+  const steps =
+    explicit &&
+    typeof window === "number" &&
+    Number.isInteger(window) &&
+    window >= 2 &&
+    window <= 60
+      ? window
+      : null;
+  const { end } = page.range;
+  let range = page.range;
+  if (steps !== null) {
+    const weekStart = WEEK_DAYS.findIndex((day) => day === page.weekStarts);
+    const start =
+      grain === "day"
+        ? addDays(end, 1 - steps)
+        : grain === "week"
+          ? addDays(
+              end,
+              -((date(end).getUTCDay() - weekStart + 7) % 7) - 7 * (steps - 1),
+            )
+          : addMonths(monthStart(end), 1 - steps);
+    range = { start, end };
+  }
+  if (page.comparison === null) return { grain, range, comparison: null };
+  if (grain === "month")
+    return { grain, range, comparison: yearEarlier(range, grain) };
+  if (steps === null) return { grain, range, comparison: page.comparison };
+  if (page.compare === "prior_year")
+    return { grain, range, comparison: yearEarlier(range, grain) };
+  const length = grain === "week" ? 7 * steps : steps;
+  return {
+    grain,
+    range,
+    comparison: {
+      start: addDays(range.start, -length),
+      end: addDays(range.end, -length),
+    },
+  };
+}
+
+/** The comparison line's name where a person reads it: "Last year" when the trend compares a year earlier. */
+export const trendComparisonName = (grain: TrendGrain, compare: Compare) =>
+  grain === "month" || compare === "prior_year"
+    ? "Last year"
+    : "Previous period";

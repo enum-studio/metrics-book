@@ -16,6 +16,8 @@ import {
 import { pageFilters, rangeFilter } from "./filters";
 
 import { customDataQuery } from "./blocks/custom/data";
+import { trendData } from "./blocks/trend";
+import { seriesAql } from "@metrics-book/charts/page-queries";
 
 const COLUMNS = [
   { adhoc: true, name: "value", db_type: "DECIMAL", type: "number" },
@@ -156,6 +158,48 @@ const ENTITY = {
   dimension: "partners.partner",
   value: "ecommerce",
 };
+
+it("reads a windowed month trend over its window against last year, in the text the page read plans", async () => {
+  const bodies = answer("orders.created_on");
+  const filters = pageFilters(
+    [
+      { name: "period", kind: "period", default: "month_to_date" },
+      { name: "compare", kind: "compare", default: "prior_period" },
+    ],
+    {},
+    { today: "2026-12-05", weekStarts: "monday" },
+  );
+  await new QueryClient().query(
+    trendData(BADGE, {
+      inputs: { metrics: [BADGE], grain: "month", window: 13 },
+      filters,
+      parameter: null,
+      width: "full",
+      theme: "light",
+    }),
+  );
+  // The same ranges and text as the planner's windowed trend test
+  // (apps/api/src/services/page-asks.test.ts).
+  expect(bodies).toMatchObject([
+    {
+      aql: seriesAql(
+        "orders",
+        "orders.created_on",
+        { start: "2025-12-01", end: "2026-12-05" },
+        "month",
+      ),
+    },
+    {
+      aql: seriesAql(
+        "orders",
+        "orders.created_on",
+        { start: "2024-12-01", end: "2025-12-05" },
+        "month",
+      ),
+    },
+  ]);
+  expect(bodies).toHaveLength(2);
+});
 
 it.each(["tile", "trend", "notice"])(
   "queries %s through the service with the period, dimension and entity filters",

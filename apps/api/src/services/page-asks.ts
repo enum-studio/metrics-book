@@ -1,5 +1,9 @@
-import type { QueryInput, Range } from "@metrics-book/charts/page-filters";
-import { trendGrain } from "@metrics-book/charts/page-filters";
+import type {
+  Compare,
+  QueryInput,
+  Range,
+} from "@metrics-book/charts/page-filters";
+import { trendRanges } from "@metrics-book/charts/page-filters";
 import {
   columnsOf,
   drawnByScript,
@@ -51,7 +55,14 @@ export type PageReadContext = {
     >[];
   }[];
   /** The page's applied filters: its period, comparison and dimension filters. */
-  filters: { range: Range; comparison: Range | null; input: QueryInput };
+  filters: {
+    range: Range;
+    comparison: Range | null;
+    compare: Compare;
+    input: QueryInput;
+    /** The brand's `week_starts`, where a trend's week window starts. */
+    weekStarts: string;
+  };
   /** The ranges guide figures read (`figureRanges`). */
   figures: { range: Range; comparison: Range | null };
   parameter: { dimension: string; value: string } | null;
@@ -227,7 +238,7 @@ export async function pageAsks(
           );
       }
     } else if (kind === "trend") {
-      const grain = trendGrain(inputs.grain, range);
+      const trend = trendRanges(inputs, context.filters);
       for (const [index, ref] of refsOf(inputs.metrics).entries()) {
         if (!trendTabPlanned(inputs, index)) continue;
         const name = partNames.trend(index);
@@ -259,16 +270,22 @@ export async function pageAsks(
           continue;
         }
         asks.push(
-          series(partNames.period(name, "current"), ref, date, range, grain),
+          series(
+            partNames.period(name, "current"),
+            ref,
+            date,
+            trend.range,
+            trend.grain,
+          ),
         );
-        if (inputs.compare !== false && comparison !== null)
+        if (inputs.compare !== false && trend.comparison !== null)
           asks.push(
             series(
               partNames.period(name, "comparison"),
               ref,
               date,
-              comparison,
-              grain,
+              trend.comparison,
+              trend.grain,
             ),
           );
       }
