@@ -178,7 +178,7 @@ text, never CSS. Left out, each is today's look.
 | `charts.line` | `regular`, `bold` | `bold`: the current line at 2.5 px, the comparison at 1.5 px |
 | `charts.tooltip` | `raised`, `inverse` | `inverse`: a chart's tooltip in `surface` text on an `ink` ground with round corners, whatever `tooltip.style` is |
 | `sign_in.eyebrow` | 1 to 40 characters | the panel's eyebrow, in the display font, italic, in the dark `accent`, which must reach 4.5:1 on the dark `surface` |
-| `sign_in.headline` | 1 to 80 characters, one line break at most | the panel's headline at 52 px |
+| `sign_in.headline` | 1 to 80 characters, one line break at most | the panel's headline, 36 px in a narrow panel up to 52 px in a wide one, so two lines stay two lines |
 | `sign_in.line` | 1 to 120 characters | the panel's line under the headline |
 | `sign_in.image` | a JPEG, PNG or WebP directly under `brand/`, at most 1 MiB, 1200 x 800 to 4096 px a side | the panel's photo, filling it under a dark overlay |
 | `sign_in.video` | a silent MP4 (H.264) directly under `brand/`, at most 4 MiB and 30 s; only with `image` | a loop over the photo, which is its poster |
@@ -250,7 +250,7 @@ document, as for the logo, and copies the file to `brand/sign-in.<ext>`.
 - **Contrast.** No rule can measure text over a photo, so `mb check` measures
   each text on the overlay's darkest stop over the photo's worst pixel: the
   dark `surface` at 85% over white and over black, whichever is worse. The
-  eyebrow (`accent`) and the line (`ink-secondary`) need 4.5:1 and the 52 px
+  eyebrow (`accent`) and the line (`ink-secondary`) need 4.5:1 and the 36 to 52 px
   headline (`ink`) 3:1, as `brand.contrast`. The photo itself is not
   measured; a bright photo is safe only because the text sits on that stop.
 

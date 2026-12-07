@@ -145,6 +145,20 @@ describe("/brand/access.css", () => {
     ).toBeGreaterThan(ACCESS_CSS.indexOf(".brand-panel > .motion-toggle"));
   });
 
+  it("scales the headline with the panel's width, 36 to 52 px", () => {
+    const panel = ACCESS_CSS.slice(
+      ACCESS_CSS.indexOf(".brand-panel {"),
+      ACCESS_CSS.indexOf("}", ACCESS_CSS.indexOf(".brand-panel {")),
+    );
+    expect(panel).toContain("container-type: inline-size;");
+    const headline = ACCESS_CSS.slice(
+      ACCESS_CSS.indexOf(".brand-panel .headline {"),
+      ACCESS_CSS.indexOf("}", ACCESS_CSS.indexOf(".brand-panel .headline {")),
+    );
+    expect(headline).toContain("font-size: clamp(36px, 7.2cqi, 52px);");
+    expect(headline).not.toContain("font-size: 52px");
+  });
+
   it("keeps the hero at the panel's foot and styles no panel logo or name", () => {
     expect(ACCESS_CSS).toContain(
       ".brand-panel .hero { max-width: 34rem; margin-top: auto; }",

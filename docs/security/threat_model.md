@@ -1258,7 +1258,7 @@ file and grants no read or write operation.
   (`components.sign_in.image`) replaces the glows: the text sits at the
   panel's foot on the overlay's darkest stop, the dark `surface` at 85%, and
   `mb check` measures each text on that stop over a white and a black pixel,
-  whichever is worse (eyebrow and line 4.5:1, the 52 px headline 3:1). The
+  whichever is worse (eyebrow and line 4.5:1, the 36 to 52 px headline 3:1). The
   photo itself is not measured, and the overlay is drawn by `access.css` from
   the `surface` role with opacity and masks, so no project CSS draws it. The
   photo and video are the project's own files, reviewed in git, which `mb

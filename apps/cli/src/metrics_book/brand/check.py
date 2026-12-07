@@ -130,7 +130,7 @@ def _eyebrow(settings: Settings, palette: Palette, broken: set[str]) -> list[Che
 # A section number is text: it is held to the palette's text contrast.
 TEXT_CONTRAST = 4.5
 # The sign-in panel's texts over a photo, each with the role it is drawn in and
-# the contrast it needs: the headline is large text (52 px), so 3:1.
+# the contrast it needs: the headline is large text (36 to 52 px), so 3:1.
 PHOTO_TEXTS = {
     "eyebrow": ("accent", TEXT_CONTRAST),
     "headline": ("ink", 3.0),
