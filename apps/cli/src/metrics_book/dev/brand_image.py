@@ -96,7 +96,7 @@ def stage_brand(root: Path) -> Path:
     }
     # The api reads the sign-in panel's texts; the photo and video are paths
     # above, and the focal point is in look.css. A pause button is written only
-    # when the project leaves it out.
+    # when the project leaves it out, and an inset only when it is none.
     sign_in = look["components"]["sign_in"]
     pause_button = cast(dict[str, object], sign_in).get("pause_button")
     components = {
@@ -104,6 +104,7 @@ def stage_brand(root: Path) -> Path:
         "sign_in": {
             **{key: value for key, value in sign_in.items() if key in SIGN_IN_TEXT},
             **({"pause_button": False} if pause_button is False else {}),
+            **({"inset": "none"} if sign_in.get("inset") == "none" else {}),
         },
     }
     default_mode = look["modes"][0] if len(look["modes"]) == 1 else look["default_mode"]

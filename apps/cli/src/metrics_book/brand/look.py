@@ -83,7 +83,7 @@ KEYS = {
 COMPONENT_KEYS = {
     "rail": ("style", "active", "items", "logo_height"),
     "section_titles": ("numbered", *VARIANTS["section_titles"]),
-    "sign_in": (*SIGN_IN_TEXT, "image", "video", "position", "pause_button"),
+    "sign_in": (*SIGN_IN_TEXT, "image", "video", "position", "pause_button", "inset"),
 }
 FONTS_PATH = f"{BRAND_FOLDER}/{FONTS_FOLDER}"
 WEIGHT_END = re.compile(r"-([1-9]00|regular|bold)$")
