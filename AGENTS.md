@@ -356,10 +356,14 @@ it. Tell a maintainer, who decides whether the history must be rewritten.
 4. A person reviews; `CODEOWNERS` names the reviewer of the sensitive
    paths. Agents propose; people merge.
 5. Migrations apply themselves when the api starts.
-6. A release is a tag `v<version>`, pushed by a person.
+6. A release is an annotated tag `v<version>` on a commit of `main`.
    `.github/workflows/release.yml` runs the release check set, then builds
    and publishes the images, the wheel and the docs; why it is built that way: `docs/decisions/release.md`.
-   Agents never push a tag.
+   An agent pushes the tag only when a maintainer asks for that release,
+   on a commit whose release dry run passed and where
+   `release.py check-tag v<version>` passes. A maintainer approves the
+   `pypi` deployment or delegates it. No one moves or deletes a published
+   tag; the release tags ruleset refuses both.
 
 Docs, commits and pull requests: the point first, one idea per sentence,
 straight quotes, no em or en dashes.
