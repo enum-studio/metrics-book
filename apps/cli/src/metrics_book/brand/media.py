@@ -58,7 +58,7 @@ POSITIONS = {
     "left": "0% 50%",
     "right": "100% 50%",
 }
-PERCENTS = re.compile(r"(\d{1,3})% (\d{1,3})%")
+PERCENTS = re.compile(r"([0-9]{1,3})% ([0-9]{1,3})%")
 SIGN_IN = "brand.components.sign_in"
 # The brand files a photo may not stand in for.
 RESERVED = frozenset({*ROLES, PurePosixPath(SOCIAL).stem})
@@ -139,9 +139,9 @@ def read_media(root: Path, settings: Settings) -> dict[str, bytes]:
         except FileNotFoundError:
             continue
         except OSError as error:
-            # O_NOFOLLOW answers ELOOP for a link (EMLINK on BSD and macOS);
+            # O_NOFOLLOW answers ELOOP for a link (EMLINK on FreeBSD);
             # anything else, a permission error say, is a file that cannot be read.
-            if error.errno in (errno.ELOOP, getattr(errno, "EMLINK", errno.ELOOP)):
+            if error.errno in (errno.ELOOP, errno.EMLINK):
                 refusal = Refusal(
                     codes.SYMLINK,
                     field,
