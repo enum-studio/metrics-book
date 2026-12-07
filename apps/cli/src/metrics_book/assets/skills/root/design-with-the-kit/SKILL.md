@@ -101,6 +101,8 @@ tr:hover td {
 
 Draw a focus ring and a hover only on their state, never at rest. Filters
 are outline chips; the accent fills only the one primary action.
+Draw a tooltip on `var(--mb-tooltip-ground)` with `var(--mb-tooltip-ink)`;
+the look's `components.tooltip.style` sets them.
 
 ## Writing on screen
 
