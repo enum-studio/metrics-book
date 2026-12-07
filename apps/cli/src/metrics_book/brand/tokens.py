@@ -190,6 +190,15 @@ def _chosen(code: str, field: str, value: object, table: Mapping[str, object]) -
     return str(value)
 
 
+def _tooltip_style(components: object) -> object:
+    """The tooltip style the settings name: raised when unset (a null removes the
+    key), or whatever stands in its place, for _chosen to refuse."""
+    entry = components.get("tooltip") if isinstance(components, dict) else components
+    if isinstance(entry, dict):
+        return entry.get("style", "raised")
+    return "raised" if entry is None else entry
+
+
 def tokens(settings: Settings, *, report: bool = False) -> dict[str, dict[str, str]]:
     """Every look token by mode, `--mb-` left off: `light` and `dark` hold the same
     names, and differ only in the shadows."""
@@ -207,8 +216,7 @@ def tokens(settings: Settings, *, report: bool = False) -> dict[str, dict[str, s
     tooltip = _chosen(
         codes.BRAND_COMPONENT,
         "brand.components.tooltip.style",
-        # A null in the settings removes the key, so an unset tooltip is raised.
-        ((look.get("components") or {}).get("tooltip") or {}).get("style", "raised"),
+        _tooltip_style(look.get("components")),
         TOOLTIP,
     )
     tracking = labels["tracking"]

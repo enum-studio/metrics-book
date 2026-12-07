@@ -50,13 +50,11 @@ describe("the chart theme", () => {
       ground: "value-of-surface-raised",
       ink: "value-of-ink",
       border: "value-of-border",
-      shadow: true,
     });
     expect(light.echarts.tooltip).not.toHaveProperty("shadowBlur");
     const element = painted();
     element.classList.add("dark");
     // Unset, a chart draws as before the look had a tooltip style.
-    expect(readChartTheme(element).tooltip.shadow).toBe(true);
     expect(readChartTheme(element).echarts.tooltip).not.toHaveProperty(
       "shadowBlur",
     );
@@ -72,7 +70,6 @@ describe("the chart theme", () => {
       ground: "value-of-ink",
       ink: "value-of-surface",
       border: "value-of-ink",
-      shadow: true,
     });
     expect(theme.echarts.tooltip).toMatchObject({
       backgroundColor: "value-of-ink",

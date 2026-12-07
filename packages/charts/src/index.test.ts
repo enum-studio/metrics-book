@@ -353,15 +353,14 @@ describe("valuesOption", () => {
         ground: roles.ink,
         ink: "#ffffff",
         border: roles.ink,
-        shadow: false,
       },
     });
     expect(inverse.tooltip).toMatchObject({
       backgroundColor: roles.ink,
       borderColor: roles.ink,
       textStyle: { color: "#ffffff" },
-      shadowBlur: 0,
     });
+    expect(inverse.tooltip).not.toHaveProperty("shadowBlur");
   });
   it("formats the tooltip's numbers and takes crosshair badges from the palette", () => {
     const option = valuesOption(

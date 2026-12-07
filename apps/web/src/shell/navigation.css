@@ -21,10 +21,10 @@
 /* The look's nav_item `filled`: the current page's row on the accent, its text and
    icon in accent-ink, a pair the palette rules hold to 4.5:1. Hover keeps it. One
    row fills: a current tree row rather than its section's rail item, and never the
-   account row, which stays soft on a settings page. */
+   account row or the search field, which soft leaves unmarked too. */
 :root[data-nav-item="filled"]
   .navigation-sidebar:not(:has(.nav-row[aria-current="page"]))
-  .nav-item[aria-current="page"]:not(.nav-account),
+  .nav-item[aria-current="page"]:not(.nav-account, .nav-search),
 :root[data-nav-item="filled"]
   .navigation-sidebar
   .nav-row[aria-current="page"] {
@@ -32,16 +32,39 @@
   background-color: var(--mb-accent);
 }
 
-/* Its secondary text and icons too. */
+/* Its secondary text and icons too; a count keeps its own colours, reversed below. */
 :root[data-nav-item="filled"]
   .navigation-sidebar:not(:has(.nav-row[aria-current="page"]))
-  .nav-item[aria-current="page"]:not(.nav-account)
-  :is(span, svg),
+  .nav-item[aria-current="page"]:not(.nav-account, .nav-search)
+  :is(span, svg):not(.badge, .alerts-bell-count),
 :root[data-nav-item="filled"]
   .navigation-sidebar
   .nav-row[aria-current="page"]
-  :is(span, svg) {
+  :is(span, svg):not(.badge, .alerts-bell-count) {
   color: inherit;
+}
+
+/* A badge is drawn on the accent, so on the filled row it turns over. */
+:root[data-nav-item="filled"]
+  .navigation-sidebar
+  [aria-current="page"]:is(.nav-item, .nav-row)
+  .badge {
+  background-color: var(--mb-accent-ink);
+  color: var(--mb-accent);
+}
+
+/* A tree row's focus ring is accent, which the filled row would hide: on the filled
+   row the ring stands off by the kit's focus offset, over the column's surface. */
+:root[data-nav-item="filled"]
+  .navigation-sidebar
+  :is(
+    .nav-row[aria-current="page"]:focus-visible,
+    :focus-visible > .nav-row[aria-current="page"],
+    :focus-visible > div > .nav-row[aria-current="page"]
+  ) {
+  box-shadow:
+    0 0 0 var(--mb-focus-offset) var(--mb-surface),
+    0 0 0 calc(var(--mb-focus-offset) + var(--mb-focus-width)) var(--mb-accent);
 }
 
 /* The team picker reads as a quiet row of the column, not a form field. */

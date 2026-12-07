@@ -66,7 +66,6 @@ const theme: ChartTheme = {
     ground: "var(--mb-surface-raised)",
     ink: "var(--mb-ink)",
     border: "var(--mb-border)",
-    shadow: true,
   },
   echarts: {},
 };

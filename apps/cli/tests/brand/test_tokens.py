@@ -207,6 +207,10 @@ def test_the_tooltip_style_reaches_its_two_tokens() -> None:
     # A null removes the setting, which leaves the raised tooltip.
     assert kit.tokens({"components": {"tooltip": None}}) == raised
     assert kit.tokens({"components": None}) == raised
+    # Any other shape is refused, never a crash.
+    for wrong in ({"components": "x"}, {"components": {"tooltip": "x"}}):
+        with pytest.raises(kit.BrandError):
+            kit.tokens(wrong)
     # The rail item's style is drawn by the app alone; it adds no token.
     assert kit.tokens({"components": {"nav_item": {"style": "filled"}}}) == raised
 

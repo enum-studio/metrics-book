@@ -112,30 +112,27 @@ export const BOTTLE_ROLES: Roles = {
 
 /**
  * A tooltip's colours: the look's `components.tooltip.style` as the page shows
- * it (`--mb-tooltip-ground` and `--mb-tooltip-ink`), with its edge. `shadow`
- * false drops ECharts' own shadow.
+ * it (`--mb-tooltip-ground` and `--mb-tooltip-ink`), with its edge. ECharts draws
+ * its own shadow under every tooltip.
  */
 export type TooltipLook = {
   ground: string;
   ink: string;
   border: string;
-  shadow: boolean;
 };
 
 /** The raised tooltip, what a chart draws without a look: on surface-raised, in ink. */
-export const raisedTooltip = (roles: Roles): TooltipLook => ({
+const raisedTooltip = (roles: Roles): TooltipLook => ({
   ground: roles["surface-raised"],
   ink: roles.ink,
   border: roles.border,
-  shadow: true,
 });
 
-/** A tooltip's ECharts colours; ECharts' own shadow stays unless the look drops it. */
+/** A tooltip's ECharts colours. */
 export const tooltipColours = (look: TooltipLook) => ({
   backgroundColor: look.ground,
   borderColor: look.border,
   textStyle: { color: look.ink },
-  ...(look.shadow ? {} : { shadowBlur: 0, shadowColor: "transparent" }),
 });
 
 const COMPARISON_LABEL = {
