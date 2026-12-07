@@ -98,7 +98,7 @@ We take the shape and leave the size:
 |---|---|---|
 | Colour | roles from tonal palettes | 42 roles from tonal palettes (`mb brand theme`), already built |
 | Type | 15 styles | 6 sizes and one display size |
-| Shape | a 7-step corner scale (10 in M3 Expressive) | 4 radii a project sets, the sheet, the pill and the circle |
+| Shape | a 7-step corner scale (10 in M3 Expressive) | 4 radii a project sets, the pane, the pill and the circle |
 | Elevation | 6 levels | 2 shadows |
 | Components | about 30 | 12 |
 | Layouts | 5 window size classes | 5 page layouts, checked at 4 widths |
@@ -143,8 +143,8 @@ accessibility rules. `docs/design/kit.md` keeps the full list with links.
 | A control's edge reaches 3:1 against its ground, as text does 4.5:1 | Material's `outline` role; Android, non-text contrast | A new palette rule, a warning until the next major (Compatibility): `input` at least 3:1 on `surface`. Harbor, Fjord and Graphite tint their `input` and measure 1.53 to 1.65:1 today; Bottle and Iris pass. Step 3 moves those three to the nearest passing value |
 | Primary text aims higher than the minimum, 7:1 | Apple, dark mode | A new palette rule, a warning for good, since Apple frames 7:1 as an aim: `ink` at least 7:1 on `surface`. Every core palette passes (14.7 to 18.4) |
 | In dark mode a raised thing is lighter, not shadowed: shadows vanish on dark grounds | Material's surface containers (tone 4 to 22 in dark); Apple, dark mode | A new palette rule, a warning until the next major: in dark mode `page`, `surface` and `surface-raised` grow strictly lighter, as every core palette already does. K3: in dark mode a menu, and a tooltip of the `raised` style, sit on `surface-raised` with a hairline border and no shadow |
-| Hover, pressed and dragged are a layer of the content's colour over the ground, at fixed strengths | Material's state layers: 8%, 12% and 16% | K1: `--mb-state-hover`, `-pressed`, `-dragged`. K3: each component mixes its own content role over its own ground, so every brand gets states that read, with no state colour to pick |
-| Disabled is the content at 38% and its ground at 12%; disabled text is exempt from contrast | Material's buttons; WCAG | K1: `--mb-state-disabled`, `-disabled-ground`. K6: the contrast check skips disabled controls |
+| Hover, pressed and dragged are a layer of the content's colour over the ground, at fixed strengths | Material's state layers: 8%, 10% and 16% (material-web's latest tokens) | K1: `--mb-state-hover`, `-pressed`, `-dragged`. K3: each component mixes its own content role over its own ground, so every brand gets states that read, with no state colour to pick |
+| Disabled is the content at 38% and its container at 10%; disabled text is exempt from contrast | Material's buttons; WCAG | K1: `--mb-state-disabled`, `-disabled-container`. K6: the contrast check skips disabled controls |
 | Focus is a visible ring on keyboard focus only, never removed | Material's focus ring, on `:focus-visible` (3 px there) | K1: `--mb-focus-width` 2 px, the app's ring today, and `--mb-focus-offset` 2 px, in `accent`. K6: `kit.literal.focus` |
 | A tooltip can be the inverse of the page | Material's plain tooltip on `inverse-surface` | K8's `components.tooltip.style: inverse`, an option beside today's `raised` |
 | Offer a higher-contrast variant | Apple, colour and dark mode | K3: under `prefers-contrast: more`, `kit.css` draws `ink-muted` as `ink-secondary` and `border` as `input` |
@@ -234,17 +234,17 @@ and look tokens to the `--mb-` set the palette already uses:
 | Type face | `--mb-font-text`, `-display`, `-numbers`, `-labels`, `--mb-label-case`, `--mb-label-tracking` | yes, by the look's `fonts` |
 | Space | `--mb-space-1` to `--mb-space-8`, 4 to 32 px on the 4 px grid | no |
 | Density | `--mb-density-row`, `-pad`, `-gap` | yes, `compact` or `comfortable` |
-| Shape | `--mb-radius-control`, `-button`, `-card`, `-chip`, `-nav-item`, `-sheet`, `-pill`, `-round` (a circle) | yes, by the look's `radius`, except sheet, pill and round |
-| Elevation | `--mb-shadow-card`, `--mb-shadow-sheet` | the card's, by the look's `shadow` |
+| Shape | `--mb-radius-control`, `-button`, `-card`, `-chip`, `-nav-item`, `-pane`, `-pill`, `-circle` (a circle) | yes, by the look's `radius`, except pane, pill and circle |
+| Elevation | `--mb-shadow-card`, `--mb-shadow-pane` | the card's, by the look's `shadow` |
 | Measure | `--mb-read-max`, the widest a line of text runs (860 px) | no |
 | Line height | `--mb-leading-title` 36, `-heading` 28, `-body` 22, `-ui` 18, `-meta` 16, `-label` 16, `-display` 1.1 | no |
 | Weight | a number from 400 to 700; the app uses 400, 500, 550, 600, 650 and 700 | no |
-| State | `--mb-state-hover` 8%, `-pressed` 12%, `-dragged` 16%, `-disabled` 38%, `-disabled-ground` 12% | no |
+| State | `--mb-state-hover` 8%, `-pressed` 10%, `-dragged` 16%, `-disabled` 38%, `-disabled-container` 10% | no |
 | Focus | `--mb-focus-width` 2 px, `--mb-focus-offset` 2 px, drawn in `accent` | no |
-| Motion | `--mb-motion-short` 200 ms, `-medium` 280 ms, `--mb-ease` `cubic-bezier(0.2, 0.8, 0.2, 1)`; all 0 under `prefers-reduced-motion` | no |
+| Motion | `--mb-duration-short` 200 ms, `-medium` 280 ms, `--mb-ease` `cubic-bezier(0.2, 0.8, 0.2, 1)`; all 0 under `prefers-reduced-motion` | no |
 
 The radii a project leaves unset take the app's round corners: control and
-nav item 10 px, card 14 px, sheet 18 px and chip a pill. This holds in
+nav item 10 px, card 14 px, pane 18 px and chip a pill. This holds in
 reports as well as in the SPA, so a report has the corners of the app it
 opens in. `LOOK` in `brand/__init__.py` moves to these values, so
 `mb brand show`, `look.css` and the look block have one source of defaults.
@@ -452,7 +452,7 @@ An agent proves its work in this order and reports which layers it ran.
 | `kit.literal.font` | a `font-family` literal | `var(--mb-font-text)`, or `-numbers` for figures |
 | `kit.literal.weight` | a `font-weight` under 400 or over 700, or `lighter` and `bolder`, whose result depends on the parent; `normal` and `bold` pass | 400, or 700 |
 | `kit.literal.focus` | `outline: none` or `0` in a rule whose selector has no `:focus-visible` rule (the same selector with `:focus` or nothing replaced by `:focus-visible`) that draws an outline | the kit's focus ring, `outline: var(--mb-focus-width) solid var(--mb-accent)` on `<selector>:focus-visible` |
-| `kit.literal.motion` | a `transition` or `animation` duration that is not a motion token, or an easing that is neither a token nor left out (left out, the browser's `ease` applies and passes) | `var(--mb-motion-short)` and `var(--mb-ease)` |
+| `kit.literal.motion` | a `transition` or `animation` duration that is not a motion token, or an easing that is neither a token nor left out (left out, the browser's `ease` applies and passes) | `var(--mb-duration-short)` and `var(--mb-ease)` |
 | `kit.role.property` | a role outside its row in K1, such as `color: var(--mb-cat-3)` | the role for that property, such as `var(--mb-ink)` |
 | `kit.compose.kpi_row` | more than eight KPI tiles in one row of a dashboard, counting together the adjacent full-width KPI blocks of a section that draw no custom drawing, as the SPA merges them | a section title before the ninth tile, which starts a new row |
 | `kit.compose.glow` | more than one `mb-glow` in a page or report | the first glow kept |

@@ -96,7 +96,7 @@ def found(css: str) -> list[tuple[str, object, object]]:
             "transition: opacity 150ms ease-out;",
             "kit.literal.motion",
             "150ms",
-            "var(--mb-motion-short) and var(--mb-ease)",
+            "var(--mb-duration-short) and var(--mb-ease)",
         ),
         (
             "color: var(--mb-cat-3);",
@@ -135,8 +135,8 @@ def test_each_check_warns_a_literal_with_the_nearest_token(
         "font-weight: 550;",
         "font-weight: bold;",
         "font-weight: normal;",
-        "transition: opacity var(--mb-motion-short) var(--mb-ease);",
-        "transition: opacity var(--mb-motion-medium);",
+        "transition: opacity var(--mb-duration-short) var(--mb-ease);",
+        "transition: opacity var(--mb-duration-medium);",
         "transition: none;",
         "color: var(--mb-ink-muted);",
         "fill: var(--mb-cat-3);",
@@ -240,7 +240,7 @@ def test_outline_none_needs_a_focus_visible_rule_that_draws_one() -> None:
 
 
 def test_an_easing_left_out_passes_and_one_written_out_warns() -> None:
-    assert found("transition: color var(--mb-motion-short);") == []
+    assert found("transition: color var(--mb-duration-short);") == []
     assert [code for code, *_ in found("animation: fade 0s linear;")] == [
         "kit.literal.motion"
     ]
@@ -496,7 +496,7 @@ def test_only_a_style_attribute_is_read_as_one() -> None:
         ),
         (
             "border-radius: max(4px, 1em);",
-            "a var(--mb-radius-NAME), NAME one of control, card, sheet, pill",
+            "a var(--mb-radius-NAME), NAME one of control, card, pane, pill",
         ),
     ],
 )

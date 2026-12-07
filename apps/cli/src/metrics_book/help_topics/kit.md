@@ -28,12 +28,12 @@ Read the PNGs before you call a look done.
 | Face | `--mb-font-text`, `-display`, `-numbers`, `-labels`, `--mb-label-case`, `--mb-label-tracking` | yes, by the look's `fonts` |
 | Space | `--mb-space-1` to `--mb-space-8`, 4 to 32px in steps of 4 | no |
 | Density | `--mb-density-row`, `-pad`, `-gap` | yes, `comfortable` or `compact` |
-| Corner | `--mb-radius-control`, `-button`, `-card`, `-chip`, `-nav-item`, `-sheet`, `-pill`, `-round` | yes, by the look's `radius`, except sheet, pill and round |
-| Shadow | `--mb-shadow-card`, `--mb-shadow-sheet` | the card's, by the look's `shadow` |
+| Corner | `--mb-radius-control`, `-button`, `-card`, `-chip`, `-nav-item`, `-pane`, `-pill`, `-circle` | yes, by the look's `radius`, except pane, pill and circle |
+| Shadow | `--mb-shadow-card`, `--mb-shadow-pane` | the card's, by the look's `shadow` |
 | Measure | `--mb-read-max` 860px, the widest a line of text runs | no |
-| State | `--mb-state-hover` 8%, `-pressed` 12%, `-dragged` 16%, `-disabled` 38%, `-disabled-ground` 12% | no |
+| State | `--mb-state-hover` 8%, `-pressed` 10%, `-dragged` 16%, `-disabled` 38%, `-disabled-container` 10% | no |
 | Focus | `--mb-focus-width` 2px, `--mb-focus-offset` 2px, drawn in `accent` | no |
-| Motion | `--mb-motion-short` 200ms, `-medium` 280ms, `--mb-ease`; both 0ms under reduced motion | no |
+| Motion | `--mb-duration-short` 200ms, `-medium` 280ms, `--mb-ease`; both 0ms under reduced motion | no |
 | Tooltip ground | `--mb-tooltip-ground`: a tooltip's background, `surface-raised`, or `ink` when inverse | yes, by the look's `components.tooltip.style` |
 | Tooltip text | `--mb-tooltip-ink`: a tooltip's text, `ink`, or `surface` when inverse | yes, by the look's `components.tooltip.style` |
 
@@ -59,6 +59,37 @@ instead, and `mb check` warns `brand.font_report_fallback`.
 Not yours to write: the core's own names (`--bg`, `--raised`, `--ink-2`,
 `--accent-hover`, `--type-hero`). The core's `--raised` is not the palette's
 `--mb-surface-raised`.
+
+## If you know Material 3 or Apple's kits
+
+Our names are kept where the two kits disagree: M3's title is smaller than its
+headline, and HIG's headline is body-sized bold. A KPI value is
+`--mb-type-title`, never display.
+
+| You know it as | Here |
+|---|---|
+| M3 headline-medium; HIG Title 1 | `--mb-type-title` |
+| M3 title-large; HIG Title 3 | `--mb-type-heading` |
+| M3 body-medium or body-large; HIG Body or Subheadline | `--mb-type-body` |
+| M3 label-large (button text); HIG Footnote | `--mb-type-ui` |
+| M3 body-small; HIG Caption 1 | `--mb-type-meta` |
+| M3 label-small; HIG Caption 2 | `--mb-type-label` |
+| M3 display (a KPI value is `title`, not display) | `--mb-type-display`, one hero figure |
+| M3 on-surface, on-surface-variant; HIG label, secondaryLabel, tertiaryLabel | `ink`, `ink-secondary`, `ink-muted` |
+| M3 primary, on-primary, primary-container; HIG accentColor | `accent`, `accent-ink`, `accent-soft` |
+| M3 outline-variant, outline; HIG separator | `border`, `input` |
+| M3 surface-container-high; HIG elevated background | `surface-raised` |
+| M3 error | `worse` |
+| M3 filled button; HIG prominent, primary role | `mb-button primary` |
+| M3 outlined button; SwiftUI `.bordered` | `mb-button` |
+| HIG destructive role | `mb-button destructive` |
+| M3 main pane (not a sheet, which is a modal in both kits) | `--mb-radius-pane`, `--mb-shadow-pane` |
+| M3 connected button group, segmented button; HIG segmented control | `mb-segmented` |
+| M3 elevation level | `--mb-shadow-card` |
+| M3 corner-full; SwiftUI Capsule | `--mb-radius-pill` |
+| SwiftUI Circle | `--mb-radius-circle` |
+| M3 motion duration short and medium | `--mb-duration-short`, `--mb-duration-medium` |
+| M3 disabled container opacity | `--mb-state-disabled-container` |
 
 ## What each colour may colour
 
@@ -97,7 +128,7 @@ now; the next major version makes them refusals. Fix them anyway.
 | `kit.literal.font` | a `font-family` literal, or the family in a `font` | `var(--mb-font-text)`, or `-numbers` for figures |
 | `kit.literal.weight` | a `font-weight`, or the weight in a `font`, under 400 or over 700, `lighter` or `bolder` | 400, or 700 |
 | `kit.literal.focus` | `outline: none` or `0` with no `:focus-visible` rule of the same selector that draws one | the kit's focus ring on `<selector>:focus-visible` |
-| `kit.literal.motion` | a duration that is not a motion token, or an easing written out, outside a scroll-driven animation | `var(--mb-motion-short)` and `var(--mb-ease)` |
+| `kit.literal.motion` | a duration that is not a motion token, or an easing written out, outside a scroll-driven animation | `var(--mb-duration-short)` and `var(--mb-ease)` |
 | `kit.role.property` | a colour outside its row above, such as `color: var(--mb-cat-3)` | the role for that property, such as `var(--mb-ink)`, or where the role belongs, such as `use cat-1 in fill or stroke` |
 | `kit.file.encoding` | a report or block that is not UTF-8, so nothing in it was checked | save the file as UTF-8 |
 

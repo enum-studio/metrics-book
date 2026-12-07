@@ -52,7 +52,7 @@ async function measure(page: Page, mode: "light" | "dark") {
         ground: style.backgroundColor === project.backgroundColor,
         shadow: style.boxShadow === project.boxShadow,
         motion: getComputedStyle(document.documentElement)
-          .getPropertyValue("--mb-motion-short")
+          .getPropertyValue("--mb-duration-short")
           .trim(),
       };
       probe.remove();
@@ -164,7 +164,7 @@ it("writes the first mode on :root, only what dark changes under .dark, and moti
   expect(dark).toContain(`--mb-surface: ${token("dark", "--mb-surface")};`);
   expect(dark).not.toContain("--mb-radius-card");
   expect(head).toContain(
-    "@media (prefers-reduced-motion: reduce){:root{--mb-motion-short: 0ms;--mb-motion-medium: 0ms;}}",
+    "@media (prefers-reduced-motion: reduce){:root{--mb-duration-short: 0ms;--mb-duration-medium: 0ms;}}",
   );
   const onlyDark = lookHead({ tokens: { dark: KIT.tokens.dark }, fonts: [] });
   expect(onlyDark).toContain(

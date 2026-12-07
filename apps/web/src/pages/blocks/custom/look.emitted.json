@@ -135,6 +135,8 @@
     "--mb-density-gap": ["16px", "28px"],
     "--mb-density-pad": ["12px", "16px"],
     "--mb-density-row": ["32px", "auto"],
+    "--mb-duration-medium": ["280ms"],
+    "--mb-duration-short": ["200ms"],
     "--mb-ease": ["cubic-bezier(0.2, 0.8, 0.2, 1)"],
     "--mb-focus-offset": ["2px"],
     "--mb-focus-width": ["2px"],
@@ -228,8 +230,6 @@
     "--mb-leading-meta": ["16px"],
     "--mb-leading-title": ["36px"],
     "--mb-leading-ui": ["18px"],
-    "--mb-motion-medium": ["280ms"],
-    "--mb-motion-short": ["200ms"],
     "--mb-nav-highlight": [
       "#10302c",
       "#16263b",
@@ -279,11 +279,11 @@
     "--mb-radius-button": ["0px", "10px", "9999px"],
     "--mb-radius-card": ["0px", "10px", "9999px"],
     "--mb-radius-chip": ["9999px"],
+    "--mb-radius-circle": ["50%"],
     "--mb-radius-control": ["0px", "10px", "9999px"],
     "--mb-radius-nav-item": ["10px"],
+    "--mb-radius-pane": ["18px"],
     "--mb-radius-pill": ["9999px"],
-    "--mb-radius-round": ["50%"],
-    "--mb-radius-sheet": ["18px"],
     "--mb-read-max": ["860px"],
     "--mb-seq-1": [
       "#10302c",
@@ -372,7 +372,7 @@
       "0 1px 2px rgba(23, 27, 30, 0.06)",
       "none"
     ],
-    "--mb-shadow-sheet": [
+    "--mb-shadow-pane": [
       "0 0 0 1px rgba(23, 27, 30, 0.07), 0 1px 2px rgba(23, 27, 30, 0.05), 0 6px 20px rgba(23, 27, 30, 0.04)",
       "0 0 0 1px rgba(237, 240, 242, 0.08), 0 1px 2px rgba(0, 0, 0, 0.4), 0 10px 30px rgba(0, 0, 0, 0.3)"
     ],
@@ -385,10 +385,10 @@
     "--mb-space-7": ["28px"],
     "--mb-space-8": ["32px"],
     "--mb-state-disabled": ["38%"],
-    "--mb-state-disabled-ground": ["12%"],
+    "--mb-state-disabled-container": ["10%"],
     "--mb-state-dragged": ["16%"],
     "--mb-state-hover": ["8%"],
-    "--mb-state-pressed": ["12%"],
+    "--mb-state-pressed": ["10%"],
     "--mb-sunken": [
       "#21272b",
       "#212827",

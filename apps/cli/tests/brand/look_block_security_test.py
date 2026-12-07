@@ -357,3 +357,23 @@ def test_a_block_with_the_previous_cores_shadows_is_still_replaced_by_mb_fmt() -
 
     assert [f.refusal.code for f in found] == ["kit.look.stale"]
     assert stamp(older, "harbor", palette, look) == stamped
+
+
+def test_a_block_with_the_renamed_tokens_is_still_replaced_by_mb_fmt() -> None:
+    palette = resolve("harbor")
+    look = kit.block("harbor", {}, ("light", "dark"))
+    report = "<html><head>\n    <style>\n    </style>\n</head></html>\n"
+    stamped = stamp(report, "harbor", palette, look) or ""
+    older = (
+        stamped.replace("--mb-duration-short", "--mb-motion-short")
+        .replace("--mb-radius-circle", "--mb-radius-round")
+        .replace("--mb-state-disabled-container", "--mb-state-disabled-ground")
+        .replace("--mb-radius-pane", "--mb-radius-sheet")
+        .replace("--mb-shadow-pane", "--mb-shadow-sheet")
+    )
+    assert older != stamped
+
+    found = problems(older, "harbor", palette, look)
+
+    assert [f.refusal.code for f in found] == ["kit.look.stale"]
+    assert stamp(older, "harbor", palette, look) == stamped

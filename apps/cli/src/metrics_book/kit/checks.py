@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from metrics_book.brand.look import with_defaults
-from metrics_book.brand.tokens import PILL_RADIUS, SHEET_RADIUS, SPACE, TYPE
+from metrics_book.brand.tokens import PANE_RADIUS, PILL_RADIUS, SPACE, TYPE
 from metrics_book.kit.css import SCRIPT, STYLE_ATTRIBUTE, Declaration, declarations
 from metrics_book.output import codes
 from metrics_book.output.refusal import Refusal
@@ -54,13 +54,13 @@ _RADIUS = with_defaults({})["radius"]
 RADII = {
     "control": float(_RADIUS["control"]),
     "card": float(_RADIUS["card"]),
-    "sheet": float(SHEET_RADIUS.removesuffix("px")),
+    "pane": float(PANE_RADIUS.removesuffix("px")),
     "pill": float(PILL_RADIUS.removesuffix("px")),
 }
 # A corner this round or rounder draws a pill on anything the kit lays out.
 PILL_FROM = 100.0
 FOCUS_RING = "outline: var(--mb-focus-width) solid var(--mb-accent)"
-MOTION_TOKENS = "var(--mb-motion-short) and var(--mb-ease)"
+MOTION_TOKENS = "var(--mb-duration-short) and var(--mb-ease)"
 
 # K1: the properties each palette role may set, by property family.
 BACKGROUND = ("background",)
@@ -532,7 +532,7 @@ def _motion(d: Declaration, own: Mapping[str, list[str]]) -> Iterator[_Hit]:
         for term in _resolved(item, own):
             text = term.text.lower()
             if term.token is not None:
-                bad = not (term.token.startswith("motion-") or term.token == "ease")
+                bad = not (term.token.startswith("duration-") or term.token == "ease")
             elif DURATION.fullmatch(text):
                 bad = not ZERO.fullmatch(text)
             else:
