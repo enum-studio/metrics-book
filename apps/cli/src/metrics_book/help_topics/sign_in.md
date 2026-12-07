@@ -66,6 +66,9 @@ network waits a minute, doubling to 15, until a right password from it or a quie
 day clears it; other networks are not slowed. Thirty from all networks in an
 hour hold the address until the hour ends. Either wait refuses the right password
 too. A new link clears both, so `mb access password-link` lets a person back in.
+A link sets nothing once the person's access is removed. Removing `password`
+from the list hides the form, but password people keep their sessions until
+they expire; remove their assignments to end them.
 
 The development sign-in is never declared here. It opens only when the api runs
 with `NODE_ENV` development or test, `ALLOW_DEV_SIGN_IN=1` and a loopback

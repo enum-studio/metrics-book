@@ -95,6 +95,22 @@ clears both counts of its address, so an admin can always let a person back
 in, and existing sessions are untouched. A new password is 12 to 128 characters, typed twice,
 not the address, and not on a short built-in list of common passwords.
 
+Better Auth's per-client limit of 5 a minute counts one client address, so
+an office behind one address shares it: a sixth sign-in there in a minute
+waits. Its refusals are not in `audit_event`, because Better Auth answers
+them before the plugin runs; the plugin's own refusals, the per-address
+counts included, are.
+
+## Taking access away
+
+A link sets a password only while the address still has a live assignment
+for provider `password`: removing a person's access also ends the use of a
+link issued before. Removing `password` from `sign_in.providers` hides the
+form and the link page, but leaves password people's sessions and OAuth
+grants in place until they expire; the operator removes their assignments
+to end them at once. Used, expired and replaced links stay in
+`password_link` as digests, which prove nothing without their tokens.
+
 Stops being right: the stack starts sending email, a project needs
 self-service resets at a scale admins cannot serve, or Better Auth's own
 email and password support can keep its hash outside `account`.
