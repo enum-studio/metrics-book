@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 import testkit
 from typer.testing import CliRunner
-from upgrade_support import commit, snapshot
+from upgrade_support import CORE, commit, snapshot
 
 from metrics_book.cli import app
 from metrics_book.commands import upgrade
@@ -51,11 +51,11 @@ def test_upgrade_ignores_monitoring_textfiles(
         before += "# Project ignore edits\n"
     path.write_text(before)
     if managed:
-        write_lock(root, "0.1.0")
+        write_lock(root, CORE)
     commit(root)
     monkeypatch.chdir(root)
     saved = snapshot(root)
-    result = CliRunner().invoke(app, ["upgrade", "0.1.0", "--dry-run", "--json"])
+    result = CliRunner().invoke(app, ["upgrade", CORE, "--dry-run", "--json"])
     assert result.exit_code == 0, result.output
     document = json.loads(result.stdout)
     expected = template if managed else before if pattern else before + ignore
@@ -65,7 +65,7 @@ def test_upgrade_ignores_monitoring_textfiles(
     assert additions == ([] if pattern and not managed else ["+" + ignore.rstrip()])
     assert document["kept"] == ([] if managed else [".gitignore"])
     assert snapshot(root) == saved
-    apply_upgrade(root, plan_upgrade(root, "0.1.0"))
+    apply_upgrade(root, plan_upgrade(root, CORE))
     assert path.read_text() == expected
     assert locked(root).files[".gitignore"] == f"sha256:{sha256(template.encode())}"
     (root / ignore.rstrip() / "host.prom").write_text("sample_metric 1\n")
@@ -75,7 +75,7 @@ def test_upgrade_ignores_monitoring_textfiles(
         check=True,
     )
     commit(root)
-    result = CliRunner().invoke(app, ["upgrade", "0.1.0", "--dry-run", "--json"])
+    result = CliRunner().invoke(app, ["upgrade", CORE, "--dry-run", "--json"])
     assert result.exit_code == 0, result.output
     assert json.loads(result.stdout)["changed"] == []
     assert json.loads(result.stdout)["kept"] == ([] if managed else [".gitignore"])
@@ -111,7 +111,7 @@ def test_refresh_preserves_owned_files_and_prunes_only_tracked(
     monkeypatch.chdir(root / "access")
     before = snapshot(root)
     result = CliRunner().invoke(
-        app, ["upgrade", "0.1.0", "--json", *(["--dry-run"] if dry_run else [])]
+        app, ["upgrade", CORE, "--json", *(["--dry-run"] if dry_run else [])]
     )
     assert result.exit_code == 0, result.output
     document = json.loads(result.stdout)
@@ -142,11 +142,11 @@ def test_missing_lock_keeps_all_configs_and_adds_codeowners(tmp_path: Path) -> N
     (root / LOCK_PATH).unlink()
     (root / ".github/CODEOWNERS").unlink()
     commit(root)
-    plan = plan_upgrade(root, "0.1.0")
+    plan = plan_upgrade(root, CORE)
     outcome = apply_upgrade(root, plan)
     assert outcome.kept == locked_targets()
     assert "@your-github-handle" in (root / ".github/CODEOWNERS").read_text()
-    expected = agent_config_files("upgrade_test", "0.1.0")[".mcp.json"].encode()
+    expected = agent_config_files("upgrade_test", CORE)[".mcp.json"].encode()
     assert locked(root).files[".mcp.json"] == f"sha256:{sha256(expected)}"
 
 
@@ -154,9 +154,8 @@ def test_failed_check_leaves_changes_and_reports_findings(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     root = testkit.project(tmp_path / "project", "upgrade_test")
-    (root / "stack.yml").write_text(
-        (root / "stack.yml").read_text().replace("core: 0.1.0", "core: 0.0.1 # pinned")
-    )
+    stack = root / "stack.yml"
+    stack.write_text(stack.read_text().replace(f"core: {CORE}", "core: 0.0.1 # pinned"))
     commit(root)
     monkeypatch.chdir(root)
     monkeypatch.setattr(
@@ -165,16 +164,16 @@ def test_failed_check_leaves_changes_and_reports_findings(
     monkeypatch.setattr(
         upgrade,
         "plan_upgrade",
-        partial(plan_upgrade, changelog_text="## 0.1.0 (2026-11-03)\nChanges\n"),
+        partial(plan_upgrade, changelog_text=f"## {CORE} (2026-11-03)\nChanges\n"),
     )
-    result = CliRunner().invoke(app, ["upgrade", "0.1.0", "--json"])
+    result = CliRunner().invoke(app, ["upgrade", CORE, "--json"])
     document = json.loads(result.stdout)
     assert result.exit_code == 1
     assert document["refusals"][0]["code"] == "upgrade.check_failed"
     assert document["check"]["refusals"] == [{"code": "test.failure"}]
     assert "stack.yml" in document["changed"]
-    assert document["changelog"][0]["version"] == "0.1.0"
-    assert "core: 0.1.0 # pinned" in (root / "stack.yml").read_text()
+    assert document["changelog"][0]["version"] == CORE
+    assert f"core: {CORE} # pinned" in (root / "stack.yml").read_text()
 
 
 @pytest.mark.parametrize("target", ["AGENTS.md", ".metrics_book/standards/naming.md"])
@@ -190,7 +189,7 @@ def test_preview_refuses_links_without_writing_outside(
     path.symlink_to(outside)
     commit(root)
     monkeypatch.chdir(root)
-    result = CliRunner().invoke(app, ["upgrade", "0.1.0", "--dry-run", "--json"])
+    result = CliRunner().invoke(app, ["upgrade", CORE, "--dry-run", "--json"])
     assert result.exit_code == 1
     assert outside.read_bytes() == original
 
@@ -213,9 +212,9 @@ def test_upgrade_anchors_the_dbt_ignores_of_an_older_project(
         path.write_text(legacy + "# Project edit\nlocal.prom\n")
     else:
         # The lock holds the older file's digest, so the file is still mb's own.
-        write_lock(root, "0.1.0")
+        write_lock(root, CORE)
     commit(root)
-    apply_upgrade(root, plan_upgrade(root, "0.1.0"))
+    apply_upgrade(root, plan_upgrade(root, CORE))
     expected = template + ("# Project edit\nlocal.prom\n" if edited else "")
     assert path.read_text() == expected
 
@@ -229,7 +228,7 @@ def test_upgrade_anchors_the_dbt_ignores_of_a_file_that_is_not_utf8(
     edit = b"# caf\xe9\r\nlocal.prom\r\n"
     path.write_bytes(template.replace(ANCHORED, UNANCHORED).encode() + edit)
     commit(root)
-    apply_upgrade(root, plan_upgrade(root, "0.1.0"))
+    apply_upgrade(root, plan_upgrade(root, CORE))
     assert path.read_bytes() == template.encode() + edit
 
 

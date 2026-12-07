@@ -2,26 +2,26 @@ from pathlib import Path
 
 import pytest
 import testkit
-from upgrade_support import commit
+from upgrade_support import CORE, commit
 
 from metrics_book.assets import ASSETS
 from metrics_book.output.refusal import RefusalError
 from metrics_book.upgrade import apply_upgrade, plan_upgrade, refuse_macro_conflicts
 
 MACRO = "transform/macros/json_values.sql"
-CHANGELOG = "## 0.1.0 (2026-11-18)\nInitial release\n"
+CHANGELOG = f"## {CORE} (2026-11-18)\nInitial release\n"
 
 
 def older_project(tmp_path: Path) -> Path:
     """A project as an earlier core left it, on core 0.0.1."""
     root = testkit.project(tmp_path / "project", "upgrade_test")
     stack = root / "stack.yml"
-    stack.write_text(stack.read_text().replace("core: 0.1.0", "core: 0.0.1"))
+    stack.write_text(stack.read_text().replace(f"core: {CORE}", "core: 0.0.1"))
     return root
 
 
 def upgrade(root: Path) -> None:
-    apply_upgrade(root, plan_upgrade(root, "0.1.0", changelog_text=CHANGELOG))
+    apply_upgrade(root, plan_upgrade(root, CORE, changelog_text=CHANGELOG))
 
 
 def test_upgrade_writes_the_json_macros_a_project_lacks(tmp_path: Path) -> None:
