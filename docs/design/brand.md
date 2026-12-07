@@ -149,7 +149,7 @@ text, never CSS. Left out, each is today's look.
 | `rail.style` | `light`, `dark` | the rail in the palette's light or dark roles |
 | `rail.active` | `tint`, `pill` | `pill` fills the current row with `accent`, its text in `accent-ink`, as `nav_item.style: filled` does |
 | `rail.items` | `regular`, `large` | `large`: 16 px text in 44 px rows, 20 px icons |
-| `rail.logo_height` | 24, or 12 to 32 | the logo's height in px; a wordmark keeps its proportions |
+| `rail.logo_height` | 24, or 12 to 32 | the logo's height in px, in the menu and in the sign-in corner; a wordmark keeps its proportions. A stacked logo (your product name under your wordmark) works best at 28 to 32 |
 | `page.inset` | `normal`, `none` | `none`: no sheet; the page, home included, sits on the page colour |
 | `kpi_tiles.layout` | `cards`, `joined` | separate cards or one joined strip |
 | `kpi_tiles.change` | `pill`, `inline` | `inline`: the arrow and the signed change in `better` or `worse`, then "vs prior period" in `ink-muted` |
@@ -389,8 +389,10 @@ type scale, and in tables with tabular figures.
 - **The api's own pages:** sign-in, consent and device approval carry the mark,
   the name, the sign-in line, the support contact and the favicons, in the
   palette's colours and the project's `look.css` fonts and radii. Sign-in is a
-  split page: the logo alone top left when the project has a logo of its own (24 px
-  high, at most 320 wide, its dark variant in dark mode when both modes are offered), else the mark and name; the form with no frame and pill
+  split page: the logo alone top left when the project has a logo of its own
+  (`rail.logo_height` high, 24 px by default; at most 320 wide; its dark
+  variant in dark mode when both modes are offered), else the mark and name;
+  the form with no frame and pill
   buttons, and from 1024 pixels a picture beside it: a person's agent
   answering a question about a metric, over a line rising past last year's on
   the brand's `accent-soft` to a marked today and a dotted plan. It is drawn

@@ -3,6 +3,7 @@
 import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
+from typing import Any
 
 from brand_support import HARBOR, svg
 
@@ -102,10 +103,21 @@ WIDE = svg(240, 20, '<rect width="240" height="20" fill="#2a78d6"/>')
 DARK = svg(240, 20, '<rect width="240" height="20" fill="#9bc2f2"/>')
 
 
-def corner(files: dict[str, bytes], mode: str, *, own_logo: bool) -> list[ET.Element]:
+def corner(
+    files: dict[str, bytes],
+    mode: str,
+    *,
+    own_logo: bool,
+    brand: Any = None,
+) -> list[ET.Element]:
     shown = effective(files, HARBOR)
     svg = scene(
-        BRAND, shown, render_icons(shown, HARBOR), HARBOR, mode, own_logo=own_logo
+        brand or BRAND,
+        shown,
+        render_icons(shown, HARBOR),
+        HARBOR,
+        mode,
+        own_logo=own_logo,
     )
     group = next(
         g for g in ET.fromstring(svg).iter(f"{SVG}g") if g.get("id") == "sign-in"
@@ -126,6 +138,18 @@ def test_the_corner_shows_the_projects_logo_alone_at_its_proportion() -> None:
         assert (found[0].get("width"), found[0].get("height")) == ("288.0", "24")
     light, dark = (seen[m][0].get("href") for m in ("light", "dark"))
     assert light != dark
+
+
+def test_the_corner_logo_follows_the_rails_logo_height() -> None:
+    stacked = svg(94, 20, '<rect width="94" height="20" fill="#2a78d6"/>')
+    files = {"logo.svg": stacked, "logo-dark.svg": stacked}
+    brand = {**BRAND, "components": {"rail": {"logo_height": 32}}}
+
+    found = corner(files, "light", own_logo=True, brand=brand)
+
+    assert (found[0].get("width"), found[0].get("height")) == ("150.4", "32")
+    wide = corner({"logo.svg": WIDE}, "light", own_logo=True, brand=brand)
+    assert (wide[0].get("width"), wide[0].get("height")) == ("320.0", "32")
 
 
 def test_the_corner_keeps_the_mark_and_name_without_a_logo_of_the_projects_own() -> (

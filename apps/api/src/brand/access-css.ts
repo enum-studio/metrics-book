@@ -99,7 +99,7 @@ button svg { flex: none; }
 .split > main { max-width: none; margin: 0; padding: 20px clamp(20px, 5vw, 48px) 24px; gap: 0; }
 .corner { display: flex; align-items: center; gap: 10px; margin: 0; font-size: var(--type-body); font-weight: 600; }
 .corner img { width: 32px; height: 32px; }
-.corner.logo img { width: auto; max-width: min(320px, 100%); height: 24px; object-fit: contain; object-position: left center; }
+.corner.logo img { width: auto; max-width: min(320px, 100%); height: var(--logo-height, 24px); object-fit: contain; object-position: left center; }
 .column { display: flex; flex: 1; flex-direction: column; justify-content: center; gap: 24px; width: 100%; max-width: 22rem; margin: 0 auto; padding: 40px 0; }
 .column header { align-items: flex-start; text-align: left; }
 .column .center { text-align: left; }
