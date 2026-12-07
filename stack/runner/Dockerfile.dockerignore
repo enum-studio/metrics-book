@@ -5,7 +5,7 @@
 !pyproject.toml
 !uv.lock
 !apps/cli/pyproject.toml
-!apps/cli/README.md
+!apps/cli/PYPI.md
 !apps/cli/hatch_build.py
 !apps/cli/src
 !apps/api/openapi.json

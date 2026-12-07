@@ -48,3 +48,19 @@ def test_every_path_points_at_the_release_tag_and_exists() -> None:
             assert (ROOT / path).exists(), f"{path} is linked from the PyPI page"
     assert not re.search(r'src="(?!https://)', real)
     assert not re.search(r"\]\((?!https?://|mailto:)", real)
+
+
+def test_the_runner_image_copies_the_readme_the_wheel_reads() -> None:
+    # The image builds the CLI from its own files, so it needs the readme
+    # pyproject.toml names, or hatchling stops the build.
+    pyproject = (ROOT / "apps/cli/pyproject.toml").read_text()
+    readme = re.search(r'^readme = "([^"]+)"$', pyproject, re.MULTILINE)
+    assert readme
+    wanted = f"apps/cli/{readme.group(1)}"
+    dockerfile = (ROOT / "stack/runner/Dockerfile").read_text()
+    copied = re.search(
+        r"^COPY apps/cli/pyproject\.toml (.+) apps/cli/$", dockerfile, re.M
+    )
+    assert copied and wanted in copied.group(1).split()
+    allowed = (ROOT / "stack/runner/Dockerfile.dockerignore").read_text().splitlines()
+    assert f"!{wanted}" in allowed
