@@ -177,6 +177,8 @@ const PLANTED_PATHS = [
   "/brand/planted.css",
   "/brand/access.css.map",
   "/brand/palette.css.map",
+  "/brand/look.css.map",
+  "/brand/fonts/planted.css",
 ];
 const REFUSED: Record<string, (page: string) => string> = {
   "an inline <style>": (page) =>
@@ -424,7 +426,7 @@ describe("the access pages in Chromium", () => {
     page.evaluate<Styled>(`({
       ground: getComputedStyle(document.body).backgroundColor,
       outline: getComputedStyle(document.body).outlineColor,
-      column: getComputedStyle(document.querySelector("main")).maxWidth,
+      column: getComputedStyle(document.querySelector(".column") ?? document.querySelector("main")).maxWidth,
     })`);
 
   const PAGES = [

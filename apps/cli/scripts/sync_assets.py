@@ -65,6 +65,8 @@ API_SCHEMAS = REPOSITORY / "apps/api/src/access/schemas"
 NODE_FEATURE = "ghcr.io/devcontainers/features/node@"
 CLAUDE_SETTINGS = ".claude/settings.json"
 PROJECT_CLAUDE_SETTINGS = ASSETS / "project/claude_settings.json"
+CLAUDE_LAUNCH = ".claude/launch.json"
+PROJECT_CLAUDE_LAUNCH = ASSETS / "project/claude_launch.json"
 # The core guards mb forms, mb secrets remove in every form included; projects
 # also guard Python module invocation.
 PROJECT_WIDE_ASK = ["Bash(*metrics_book *secrets *)"]
@@ -482,6 +484,7 @@ def expected_example() -> dict[Path, str]:
         if not path.startswith(f"{STACK}/monitoring/textfiles/")
     }
     expected[EXAMPLE / CLAUDE_SETTINGS] = PROJECT_CLAUDE_SETTINGS.read_text()
+    expected[EXAMPLE / CLAUDE_LAUNCH] = PROJECT_CLAUDE_LAUNCH.read_text()
     agents = EXAMPLE / "AGENTS.md"
     expected[agents] = with_managed_block(agents.read_text())
     expected[EXAMPLE / PROJECT_RULES] = render_rules(load_budgets(EXAMPLE))

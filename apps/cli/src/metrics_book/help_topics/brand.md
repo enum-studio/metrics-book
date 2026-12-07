@@ -1,0 +1,72 @@
+# Brand colours: one theme for light and dark
+
+Ask the person for one brand colour, and a second only if the brand has one
+it wants in the greys (often a navy or a charcoal). Then let `mb brand theme`
+make every colour from them. Do not pick a page, surface, text or dark-mode
+colour by hand: a hand-picked dark theme is where a brand goes wrong, such as
+a pale accent on a saturated navy page.
+
+```bash
+mb brand theme "#0b6e4f" --dry-run --json
+mb brand theme "#0b6e4f" --neutral "#1b2a3a" --json
+mb brand preview --png .metrics_book/state/brand --json
+```
+
+Read both PNGs before you call the brand done. Then check the running app
+(`mb help preview`).
+
+## How the theme is made
+
+`mb brand theme` follows Material Design 3's tonal palettes, placed in OKLCH.
+Every role is a fixed tone (CIELAB L*, 0 black to 100 white) of one of two
+palettes:
+
+- The accent palette keeps the brand colour's hue and chroma: the buttons,
+  the selected item, focus, the current series and the sequential ramp.
+- The neutral palette keeps a hue and almost no chroma (at most 0.02 OKLCH):
+  the page, cards, borders and every text grey. A `--neutral` colour gives
+  its hue only, so the greys lean towards it and never become it.
+
+| Role | Light tone | Dark tone |
+|---|---|---|
+| page, surface | 98, 100 | 6, 10 |
+| ink, secondary, muted | 10, 32, 42 | 95, 76, 66 |
+| border, input | 91, 55 | 22, 52 |
+| accent | the brand colour if white reads on it at 4.5:1, else tone 40 | the brand colour if the page reads on it at 4.5:1, else tone 80 |
+| accent text | white | the page |
+| accent-soft, nav highlight | 93 | 22 |
+
+Contrast follows tone, so the table gives every brand the same contrast: a
+tone 40 accent carries white text at 4.5:1 or more, and a tone 80 accent
+carries the dark page's colour. A dark-mode accent is lighter than the
+light-mode one, at the same hue and as much chroma as sRGB holds there: lighter
+and still clearly the brand, never washed out.
+
+The theme also sets the current, previous and plan series (tones of the
+accent and of the greys) and the sequential ramp. The breakdown and change
+colours stay the base palette's, which are already checked for colour-blind
+separation.
+
+## The proof
+
+The result is held to the palette rules in both modes (`mb brand check`):
+every text grey 4.5:1 on the page and on cards, the accent's text 4.5:1 on
+the accent, the accent 3:1 on cards, the ink 4.5:1 on the nav highlight.
+`--json` reports each accent's tone, whether the brand colour was used as it
+is, and the measured contrast of each pair.
+
+A refusal of a colour you gave names the argument as its `field` (`primary`
+or `--dark`), the colour as its `value`, the `rule` it broke and a
+`suggestion`: the nearest colour at the same hue that passes. Offer it to the
+person, or run again without `--dark` and let the theme derive it.
+
+## Changing it later
+
+Run `mb brand theme` again: it writes `palettes/<project>.yml` whole. To set
+only the accent over a core palette, use `mb brand accent`. To go back to the
+core's colours, `mb brand palette bottle`.
+
+Sources: [Material color utilities](https://github.com/material-foundation/material-color-utilities),
+[Material 3 color roles](https://m3.material.io/styles/color/roles),
+[OKLCH in CSS](https://www.w3.org/TR/css-color-4/#ok-lab),
+[WCAG contrast](https://www.w3.org/TR/WCAG22/#contrast-minimum).

@@ -1,5 +1,10 @@
 import { html } from "hono/html";
-import { brandHead, brandNotes, type Branding } from "../brand/page.js";
+import {
+  brandHead,
+  brandMark,
+  brandNotes,
+  type Branding,
+} from "../brand/page.js";
 
 /** What each scope lets the client do, in the words the person reads. */
 const SCOPE_MEANING: Record<string, string> = {
@@ -71,6 +76,60 @@ export function accessPage(brand: Branding, title: string, main: unknown) {
           ${main}
           <footer>${brandNotes(brand)}</footer>
         </main>
+      </body>
+    </html>`;
+}
+
+/**
+ * The sign-in page's two halves: the brand's mark and name in the top left
+ * (the name alone when the page joins the mark to a client's icon instead),
+ * the form in a column with no frame, the notes at the foot, and from 1024
+ * pixels a picture of the product beside it, in the website's style: one sheet
+ * on a soft glow of the accent, where a person asks their agent about a metric
+ * and it answers from the governed numbers. The picture is drawn from the
+ * palette's roles, its words on measured pairs only (ink on the surface, the
+ * accent's text on the accent), so it follows the brand in both modes. It
+ * holds no figure a person could take for their own data. Below 1024 pixels it
+ * is not drawn.
+ */
+export function splitAccessPage(
+  brand: Branding,
+  title: string,
+  main: unknown,
+  { cornerMark = true }: { cornerMark?: boolean } = {},
+) {
+  return html`<!doctype html>
+    <html lang="en">
+      <head>
+        ${brandHead(brand, title)}
+      </head>
+      <body class="dark">
+        <div class="split">
+          <main>
+            <p class="corner">
+              ${cornerMark ? brandMark(brand) : ""}
+              <span>${brand.name}</span>
+            </p>
+            <div class="column">${main}</div>
+            <footer>${brandNotes(brand)}</footer>
+          </main>
+          <div class="visual" aria-hidden="true">
+            <figure class="sheet">
+              <p class="sheet-top"><b>Your agent</b><span>MCP</span></p>
+              <div class="sheet-body">
+                <p class="me">Which metric moved most this week?</p>
+                <ol class="steps">
+                  <li>Reads the governed metric and its definition</li>
+                  <li>Checks what you may see</li>
+                  <li>Answers with a chart and a CSV</li>
+                </ol>
+                <div class="answer">
+                  ${Array.from({ length: 12 }, () => html`<i></i>`)}
+                </div>
+              </div>
+            </figure>
+          </div>
+        </div>
       </body>
     </html>`;
 }

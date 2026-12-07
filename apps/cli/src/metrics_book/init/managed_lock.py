@@ -21,7 +21,11 @@ class ManagedLock:
 
 
 def locked_targets() -> tuple[str, ...]:
-    return tuple(sorted({".gitignore", ".claude/settings.json", *TEMPLATES}))
+    return tuple(
+        sorted(
+            {".gitignore", ".claude/settings.json", ".claude/launch.json", *TEMPLATES}
+        )
+    )
 
 
 def write_lock(root: Path, core: str) -> None:

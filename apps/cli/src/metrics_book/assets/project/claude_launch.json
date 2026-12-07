@@ -1,0 +1,14 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "stack",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "export MB_DEV_PORT=${PORT:-3100}; trap 'set -m; mb dev down >/dev/null 2>&1 & exit 0' INT TERM HUP; mb dev up --json || exit 1; while :; do sleep 60 & wait $!; done"
+      ],
+      "port": 3100
+    }
+  ]
+}

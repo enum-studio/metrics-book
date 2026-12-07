@@ -3,6 +3,7 @@ that would mislead a reader, a link where a folder belongs, and a stage it canno
 clear. A brand reaches a public path, so these hold under rule 13."""
 
 import json
+import re
 import subprocess
 from pathlib import Path
 
@@ -143,11 +144,24 @@ def test_a_stylesheet_planted_in_the_brand_folder_is_ignored(acme: Path) -> None
     (acme / "brand").mkdir(exist_ok=True)
     (acme / "brand/palette.css").write_text(PLANTED)
     (acme / "brand/access.css").write_text(PLANTED)
+    (acme / "brand/look.css").write_text("button.primary { opacity: 0; }\n")
 
     folder = stage_brand(acme)
 
     assert (folder / "palette.css").read_text() == stylesheet(resolve_project(acme)[1])
     assert not (folder / "access.css").exists()
+    look = (folder / "look.css").read_text()
+    assert "opacity" not in look
+    # The sign-in, consent and device pages load it: root tokens and font faces
+    # only, so it can change no selector's rule and fetch nothing but brand fonts.
+    assert set(re.findall(r"^(\S[^{]*)\{", look, re.MULTILINE)) <= {
+        ":root ",
+        "@font-face ",
+    }
+    assert all(
+        source.startswith("/brand/fonts/")
+        for source in re.findall(r'url\("([^"]*)"\)', look)
+    )
 
 
 @pytest.mark.parametrize(

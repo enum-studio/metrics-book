@@ -1184,10 +1184,12 @@ file and grants no read or write operation.
   carry an `og:image` address that is absolute under `PUBLIC_BASE_URL`, while
   their favicon links are relative to this site. Their policy gains `img-src
 <PUBLIC_BASE_URL origin>/brand/` to show the mark, which is images from the
-  brand's own folder and no other path, and `style-src` naming exactly
-  `<PUBLIC_BASE_URL origin>/brand/access.css` and
-  `<PUBLIC_BASE_URL origin>/brand/palette.css`, with no `'unsafe-inline'`,
-  `'self'`, hash or prefix. Stylesheets from `<link>` pass both policies (the
+  brand's own folder and no other path, `style-src` naming exactly
+  `<PUBLIC_BASE_URL origin>/brand/access.css`,
+  `<PUBLIC_BASE_URL origin>/brand/palette.css` and
+  `<PUBLIC_BASE_URL origin>/brand/look.css`, read in that order, with no
+  `'unsafe-inline'`, `'self'`, hash or prefix, and
+  `font-src <PUBLIC_BASE_URL origin>/brand/fonts/`, as the report frame has. Stylesheets from `<link>` pass both policies (the
   api's has no `style-src`, so its `default-src 'self'` lets in same-origin
   files), while an inline `<style>`, a `style=""` attribute and a stylesheet at
   any other path are refused, which real Chromium proves. `palette.css` is not
@@ -1195,7 +1197,16 @@ file and grants no read or write operation.
   file planted at `brand/palette.css` is ignored, and a value that is not a hex
   colour or a key that is not a role stops the build
   (`apps/cli/tests/dev/brand_image_security_test.py`), so a commit changes
-  colours and nothing else in it. `mb build` refuses every palette rule finding,
+  colours and nothing else in it. `look.css` reaches these pages under the same
+  rule: `mb build` writes it, last, from checked settings, a file planted at
+  `brand/look.css` is ignored, and it holds only root token values and
+  `@font-face` rules whose sources are checked font names under
+  `/brand/fonts/`. It has no selector but `:root`, so it can change corners, the card
+  shadow and the text and display fonts, and cannot hide or move anything. The
+  redirect address, client ID and checked host are drawn in the system
+  monospace, written as a literal in `access.css` rather than a token, so no
+  project font draws them. A project font can draw the client's self-declared
+  name and the page text; only the project that bakes the image chooses it. `mb build` refuses every palette rule finding,
   including `ink` equal to `page` at 1.00:1, even with `checks.off: [palettes]`.
   It returns `mb brand check`'s codes and suggestions. All access-page text sits
   on measured pairs. Chromium measures text, input values, placeholders and
@@ -1203,7 +1214,7 @@ file and grants no read or write operation.
   that pass every rule and blank unmeasured pairs
   (`apps/api/src/brand/access-css_security_test.ts`). Focus uses `ink`; Chromium
   measures 3:1 on Allow, Deny and a field in both modes when accent equals page.
-  Scripts, fonts and frames stay closed. Form targets do not: the api leaves
+  Scripts and frames stay closed; fonts load only from `/brand/fonts/`. Form targets do not: the api leaves
   `form-action` unset on purpose (`apps/api/src/http/security-headers.ts`), so a
   planted form or a planted `formaction` does post to another origin in real
   Chromium. That is not reachable today, because each form's action is fixed
