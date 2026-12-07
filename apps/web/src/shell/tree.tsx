@@ -42,7 +42,7 @@ export type Domain = {
 export const NAV_ROW =
   "flex min-h-8 items-center gap-2.5 rounded-nav-item px-2 py-1 leading-snug text-ink-secondary hover:bg-sunken hover:text-ink aria-[current=page]:bg-nav-highlight aria-[current=page]:font-medium aria-[current=page]:text-ink pointer-coarse:min-h-(--tap)";
 export const NAV_HEADING =
-  "navigation-heading px-2 pt-4 pb-1 text-meta font-medium text-ink-muted";
+  "navigation-heading look-label px-2 pt-4 pb-1 text-meta font-medium text-ink-muted";
 const INDEX_OF_TERMS = "term-index";
 const INDEX_OF_MODELS = "dbt-model-directory";
 const DBT_MODELS = "dbt-models";

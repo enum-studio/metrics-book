@@ -57,6 +57,8 @@
 @layer base {
   :root {
     --nav-width: var(--tree-width);
+    /* The rail's logo; a brand's rail.logo_height sets it in /brand/look.css. */
+    --logo-height: 1.5rem;
     --radius-chip: var(--radius-control);
     --radius-nav-item: var(--radius-control);
     --shadow-card: none;
@@ -1286,4 +1288,26 @@
 
 .page-sheet {
   --page-max: 88rem;
+}
+
+/* A brand's strip (components.strip): a band of its gradient across the top of
+   the app, over everything and taking no clicks. */
+:root[data-strip="gradient"] body::before {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 70;
+  block-size: 4px;
+  background: linear-gradient(
+    90deg,
+    var(--mb-gradient-start),
+    var(--mb-gradient-end)
+  );
+  content: "";
+  pointer-events: none;
+}
+
+@media print {
+  :root[data-strip="gradient"] body::before {
+    display: none;
+  }
 }

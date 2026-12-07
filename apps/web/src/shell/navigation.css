@@ -18,6 +18,38 @@
   font-weight: 550;
 }
 
+/* A brand's pill (rail.active): the current item filled with the accent, its
+   text and icon in accent-ink, a pair the palette holds to 4.5:1. */
+:root[data-rail-active="pill"] .navigation-sidebar nav a[aria-current="page"] {
+  color: var(--mb-accent-ink);
+  background-color: var(--mb-accent);
+}
+
+:root[data-rail-active="pill"]
+  .navigation-sidebar
+  nav
+  a[aria-current="page"]
+  svg {
+  color: currentColor;
+}
+
+/* A brand's large items (rail.items): body text in 44 px rows, 20 px icons. */
+:root[data-rail-items="large"] .navigation-sidebar .nav-item {
+  block-size: 2.75rem;
+  gap: var(--space-3);
+  padding-inline: var(--space-3);
+  font-size: var(--type-body);
+}
+
+:root[data-rail-items="large"] .navigation-sidebar .nav-item > svg {
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+}
+
+:root[data-rail-items="large"] .navigation-sidebar nav li + li {
+  margin-block-start: var(--space-1);
+}
+
 /* The team picker reads as a quiet row of the column, not a form field. */
 .navigation-sidebar .team-switcher .select-input {
   border-color: transparent;
