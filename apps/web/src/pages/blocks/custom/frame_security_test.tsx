@@ -11,7 +11,7 @@ import { blockDefinition } from ".";
 import { blockPlugin } from "./bridge";
 import { pageFilters } from "../../filters";
 import { parseBrand } from "../../../shell/brand";
-import { KIT } from "./look.fixture";
+import { KIT, token } from "./look.fixture";
 import { lookHead, parseLook, type FrameLook } from "./look";
 
 function reportPolicy(): string {
@@ -136,7 +136,7 @@ it("writes the look with no script but the block's own and no external URL but t
           .getPropertyValue("--mb-surface")
           .trim(),
       })),
-    ).toEqual({ origin: "null", surface: KIT.tokens.light["--mb-surface"] });
+    ).toEqual({ origin: "null", surface: token("light", "--mb-surface") });
     expect(outside).toEqual(pinned);
   } finally {
     mount.unmount();
@@ -152,20 +152,20 @@ it("writes the look with no script but the block's own and no external URL but t
 
 it("refuses a brand value or font link that could end the style, inject markup or load anything", () => {
   const escape =
-    "red;}</style><script>parent.postMessage('owned','*')</script>";
+    "inherit;}</style><script>parent.postMessage('owned','*')</script>";
   const hostile: [string, string][] = [
     ["--mb-surface", escape],
     ["--mb-surface", "</STYLE ><img src=x onerror=alert(1)>"],
     ["--mb-surface", "url(https://attacker.example/leak)"],
     ["--mb-surface", "image-set('https://attacker.example/x' 1x)"],
     ["--mb-surface", "expression(alert(1))"],
-    ["--mb-surface", "red} body{background:red"],
-    ["--mb-surface", "red /* swallow"],
+    ["--mb-surface", "inherit} body{background:inherit"],
+    ["--mb-surface", "inherit /* swallow"],
     ["--mb-surface", "\\3c/style\\3e"],
     ["--mb-surface", "@import 'x'"],
-    ["--mb-surface", "red\n}"],
-    ["--mb-surface:red;}</style><script>x</script><style>", "red"],
-    ["--surface", "red"],
+    ["--mb-surface", "inherit\n}"],
+    ["--mb-surface:inherit;}</style><script>x</script><style>", "inherit"],
+    ["--surface", "inherit"],
   ];
   for (const [name, value] of hostile) {
     const look: FrameLook = { tokens: { light: { [name]: value } }, fonts: [] };

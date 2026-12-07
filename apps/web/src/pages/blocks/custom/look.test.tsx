@@ -4,7 +4,7 @@ import { DEFAULT_NUMBER_BRAND } from "@metrics-book/charts";
 import { expect, it } from "vitest";
 import { startTestVite } from "../../../test-vite-server";
 import { loadDespiteNetworkChanges } from "../../../test-network";
-import { KIT } from "./look.fixture";
+import { KIT, token } from "./look.fixture";
 import { lookHead, parseLook } from "./look";
 
 // A sample block written as an agent would, only in --mb- tokens.
@@ -29,22 +29,40 @@ document.body.dataset.drawn = "yes";`;
 
 type Mounted = { mounted: { setTheme: (theme: string) => void } };
 
-async function measure(page: Page) {
+/**
+ * The card's computed look, and whether its ground and shadow are the
+ * project's values in mode: a probe in the frame is given the fixture's value
+ * itself, so the test holds no colour literal.
+ */
+async function measure(page: Page, mode: "light" | "dark") {
   const drawing = page.frameLocator("iframe");
   await drawing.locator('body[data-drawn="yes"]').waitFor();
-  return drawing.locator(".card").evaluate((card) => {
-    const style = getComputedStyle(card);
-    return {
-      dark: document.documentElement.classList.contains("dark"),
-      radius: style.borderTopLeftRadius,
-      size: style.fontSize,
-      ground: style.backgroundColor,
-      shadow: style.boxShadow,
-      motion: getComputedStyle(document.documentElement)
-        .getPropertyValue("--mb-motion-short")
-        .trim(),
-    };
-  });
+  return drawing.locator(".card").evaluate(
+    (card, expected) => {
+      const style = getComputedStyle(card);
+      const probe = document.createElement("div");
+      probe.style.backgroundColor = expected.ground;
+      probe.style.boxShadow = expected.shadow;
+      document.body.append(probe);
+      const project = getComputedStyle(probe);
+      const found = {
+        dark: document.documentElement.classList.contains("dark"),
+        radius: style.borderTopLeftRadius,
+        size: style.fontSize,
+        ground: style.backgroundColor === project.backgroundColor,
+        shadow: style.boxShadow === project.boxShadow,
+        motion: getComputedStyle(document.documentElement)
+          .getPropertyValue("--mb-motion-short")
+          .trim(),
+      };
+      probe.remove();
+      return found;
+    },
+    {
+      ground: token(mode, "--mb-surface"),
+      shadow: token(mode, "--mb-shadow-card"),
+    },
+  );
 }
 
 it("resolves a block's --mb- tokens to the project's values in light and dark inside the frame", async () => {
@@ -98,12 +116,12 @@ it("resolves a block's --mb- tokens to the project's values in light and dark in
           .waitFor();
       },
     );
-    expect(await measure(page)).toEqual({
+    expect(await measure(page, "light")).toEqual({
       dark: false,
       radius: "6px",
       size: "13px",
-      ground: "rgb(255, 255, 255)",
-      shadow: "rgba(0, 0, 0, 0.16) 0px 4px 12px 0px",
+      ground: true,
+      shadow: true,
       motion: "200ms",
     });
     if (shots) {
@@ -115,12 +133,12 @@ it("resolves a block's --mb- tokens to the project's values in light and dark in
       (window as unknown as Mounted).mounted.setTheme("dark");
     });
     await page.frameLocator("iframe").locator("html.dark").waitFor();
-    expect(await measure(page)).toEqual({
+    expect(await measure(page, "dark")).toEqual({
       dark: true,
       radius: "6px",
       size: "13px",
-      ground: "rgb(25, 30, 34)",
-      shadow: "rgba(0, 0, 0, 0.5) 0px 4px 12px 0px",
+      ground: true,
+      shadow: true,
       motion: "200ms",
     });
     if (shots)
@@ -130,9 +148,9 @@ it("resolves a block's --mb- tokens to the project's values in light and dark in
     });
     await page.frameLocator("iframe").locator("html:not(.dark)").waitFor();
     await page.emulateMedia({ reducedMotion: "reduce" });
-    expect(await measure(page)).toMatchObject({
+    expect(await measure(page, "light")).toMatchObject({
       dark: false,
-      ground: "rgb(255, 255, 255)",
+      ground: true,
       motion: "0ms",
     });
   } finally {
@@ -142,16 +160,24 @@ it("resolves a block's --mb- tokens to the project's values in light and dark in
 }, 30_000);
 
 it("writes the first mode on :root, only what dark changes under .dark, and motion stilled", () => {
+  expect(token("light", "--mb-surface")).not.toBe(
+    token("dark", "--mb-surface"),
+  );
+  expect(token("light", "--mb-shadow-card")).not.toBe(
+    token("dark", "--mb-shadow-card"),
+  );
   const head = lookHead(KIT);
-  expect(head).toContain("--mb-surface: #ffffff;");
+  expect(head).toContain(`--mb-surface: ${token("light", "--mb-surface")};`);
   const dark = /\.dark\{([^}]*)\}/u.exec(head)?.[1] ?? "";
-  expect(dark).toContain("--mb-surface: #191e22;");
+  expect(dark).toContain(`--mb-surface: ${token("dark", "--mb-surface")};`);
   expect(dark).not.toContain("--mb-radius-card");
   expect(head).toContain(
     "@media (prefers-reduced-motion: reduce){:root{--mb-motion-short: 0ms;--mb-motion-medium: 0ms;}}",
   );
   const onlyDark = lookHead({ tokens: { dark: KIT.tokens.dark }, fonts: [] });
-  expect(onlyDark).toContain(":root{\n--mb-page: #111416;");
+  expect(onlyDark).toContain(
+    `:root{\n--mb-page: ${token("dark", "--mb-page")};`,
+  );
   expect(onlyDark).not.toContain(".dark");
   expect(parseLook(undefined)).toEqual({ tokens: {}, fonts: [] });
   expect(lookHead(parseLook(undefined))).toBe("");
