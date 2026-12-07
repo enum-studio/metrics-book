@@ -217,7 +217,7 @@
       "#7d858a",
       "#ffffff29"
     ],
-    "--mb-label-case": ["none"],
+    "--mb-label-case": ["none", "uppercase"],
     "--mb-label-tracking": ["0em"],
     "--mb-leading-body": ["22px"],
     "--mb-leading-display": ["1.1"],

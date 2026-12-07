@@ -1,10 +1,11 @@
 """The custom block frame's fixtures against what mb build writes.
 
-look.fixture.json is the kit of one project, which the frame's tests draw. look.emitted.json
-is every name and value `frame()` can emit, over every font pin, core palette and look
-choice; look.test.tsx holds each to look.ts's rule. The rule is checked where it lives,
-in TypeScript, and this test keeps the list current, so a new token shape fails here
-until the list is written again, then there if look.ts would refuse it.
+look.fixture.json is the kit of one project, which the frame's tests draw.
+look.emitted.json is every name and value `frame()` can emit, over every font pin,
+core palette and look choice; look.test.tsx holds each to look.ts's rule. The rule
+is checked where it lives, in TypeScript, and this test keeps the list current, so
+a new token shape fails here until the list is written again, then there if look.ts
+would refuse it.
 
 Write both files again with `uv run python apps/cli/tests/dev/test_look_frame.py`.
 """
@@ -39,7 +40,7 @@ def emitted() -> dict[str, object]:
                 {
                     "palette": palette,
                     "font": font,
-                    "fonts": {"display": font},
+                    "fonts": {"display": font, "labels": {"case": case}},
                     "shadow": {"card": shadow},
                     "density": density,
                     "radius": {"card": radius, "control": radius},
