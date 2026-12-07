@@ -47,7 +47,6 @@ async function open(path: string): Promise<Page> {
       state: "attached",
     },
   );
-  await page.waitForTimeout(600);
   return page;
 }
 
@@ -70,7 +69,7 @@ function filled(page: Page) {
 
 it("fills the settings page's row, not the account row beside it", async () => {
   const page = await open("/settings/connections");
-  expect(await filled(page)).toEqual(["My connected apps"]);
+  await expect.poll(() => filled(page)).toEqual(["My connected apps"]);
   await page.context().close();
 });
 
@@ -101,8 +100,7 @@ it("fills a current tree row instead of its section, with its focus and count st
     }
     item?.parentElement?.after(tree);
   }, NAV_ROW);
-  await page.waitForTimeout(600);
-  expect(await filled(page)).toEqual(["Gross margin3"]);
+  await expect.poll(() => filled(page)).toEqual(["Gross margin3"]);
 
   // From the row above with Tab, so the focus is a keyboard's (:focus-visible).
   await page.locator(".nav-row", { hasText: "Net sales" }).focus();
@@ -122,6 +120,35 @@ it("fills a current tree row instead of its section, with its focus and count st
   expect(look.offset).toBe("2px");
   // The count turns over instead of vanishing into the fill.
   expect(look.badge).not.toBe(look.row);
+  await page.context().close();
+});
+
+it("shows the focus ring on a filled row whose folder item takes the focus", async () => {
+  const page = await open("/reports");
+  // A folder tree as sidebar-folders.tsx draws one: the item takes focus, its link is the row.
+  await page.evaluate((row) => {
+    const item = document.querySelector(
+      '.navigation-sidebar .nav-item[aria-current="page"]',
+    );
+    const tree = document.createElement("ul");
+    tree.setAttribute("role", "tree");
+    tree.innerHTML = `<li role="treeitem" tabindex="0" class="outline-none [&:focus-visible>div>a]:ring-2 [&:focus-visible>div>a]:ring-accent"><div><a class="${row}" href="#" aria-current="page">Weekly sales</a></div></li>`;
+    item?.parentElement?.after(tree);
+  }, NAV_ROW);
+  await expect.poll(() => filled(page)).toEqual(["Weekly sales"]);
+  const folder = page.locator('li[role="treeitem"]', {
+    hasText: "Weekly sales",
+  });
+  await folder.focus();
+  await page.keyboard.press("Shift");
+  await expect
+    .poll(() => folder.evaluate((li) => li.matches(":focus-visible")))
+    .toBe(true);
+  const look = await folder.locator("a").evaluate((link) => ({
+    outline: getComputedStyle(link).outlineStyle,
+    shadow: getComputedStyle(link).boxShadow,
+  }));
+  expect(look).toEqual({ outline: "solid", shadow: "none" });
   await page.context().close();
 });
 
