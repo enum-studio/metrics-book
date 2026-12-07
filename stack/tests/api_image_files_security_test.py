@@ -196,6 +196,8 @@ def test_api_copy_files(
                 *COPIED_FILES,
                 "catalog/datasets.json",
                 "catalog/model_domains.json",
+                "catalog/pages.json",
+                "catalog/reports.json",
             ) + (
                 ("access/assignments.yml",) if name == "access/assignments.yml" else ()
             )

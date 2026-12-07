@@ -316,20 +316,20 @@ def api_build_contexts(
     root: Path,
     catalog: str | None = None,
     *,
-    pages_catalog: str | None = None,
-    reports_catalog: str | None = None,
+    pages_catalog: str,
+    reports_catalog: str,
 ) -> dict[str, str]:
     """Stage the API image's brand, blocks and generated catalog contexts.
 
     Staging the brand reads stack.yml. The dataset catalog is the one the
-    caller built, or built here. A supplied page catalog includes its checked
-    scripts; otherwise the blocks context is empty. The dataset, page and
-    report catalogs are files of one folder, as a build argument holds at most
-    128 KiB on Linux.
+    caller built, or built here. The page and report catalogs are the caller's
+    too; the page catalog carries the checked scripts for the blocks context.
+    The dataset, page and report catalogs are files of one folder, as a build
+    argument holds at most 128 KiB on Linux.
     """
     brand = stage_brand(root)
     # The catalog checks references, file types and links before any source is copied.
-    pages = json.loads(pages_catalog) if pages_catalog is not None else {"pages": []}
+    pages = json.loads(pages_catalog)
     blocks = brand.parent / "blocks"
     if blocks.exists():
         shutil.rmtree(blocks)
@@ -344,12 +344,8 @@ def api_build_contexts(
     datasets = brand.parent / "dataset-catalog"
     content = catalog_json(root) if catalog is None else catalog
     safe_write(root, datasets / "datasets.json", content.encode())
-    pages_text = pages_catalog if pages_catalog is not None else json.dumps(pages)
-    safe_write(root, datasets / "pages.json", pages_text.encode())
-    reports_text = (
-        reports_catalog if reports_catalog is not None else report_catalog_json(root)
-    )
-    safe_write(root, datasets / "reports.json", reports_text.encode())
+    safe_write(root, datasets / "pages.json", pages_catalog.encode())
+    safe_write(root, datasets / "reports.json", reports_catalog.encode())
     return {
         "brand": str(brand),
         "blocks": str(blocks),
