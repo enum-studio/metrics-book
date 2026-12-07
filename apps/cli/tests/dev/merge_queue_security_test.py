@@ -93,6 +93,8 @@ class Rig:
         self.queue_error: str | bool = False
         self.open_error: str | bool = False
         self.expires_at = "2099-01-01T00:00:00Z"
+        # False: GitHub's answer gives every entry a null position.
+        self.positions = True
         self.extra_env: dict[str, str] = {}
 
     def write_fakes(self) -> None:
@@ -115,7 +117,9 @@ class Rig:
         )
         nodes = [
             {
-                "position": entry.get("position", index + 1),
+                "position": entry.get("position", index + 1)
+                if self.positions
+                else None,
                 "headCommit": None
                 if entry.get("null_commit")
                 else {"oid": entry["sha"]},
@@ -457,10 +461,29 @@ def test_entries_run_in_queue_order_not_in_ref_number_order(rig: Rig):
 
 
 def test_entries_without_a_position_run_in_the_order_of_the_nodes(rig: Rig):
+    rig.positions = False
     first = rig.queue(9)
     rig.queue(3)
     assert rig.run("--once").returncode == 0
     assert rig.vm_runs() == [f"full {first}"]
+
+
+def test_a_fork_among_entries_without_a_position_marks_every_entry(rig: Rig):
+    # With no positions nothing says which entries sit ahead of the fork, so
+    # every same-repository entry is remembered as behind it and never runs.
+    rig.positions = False
+    ahead = rig.queue(1)
+    fork = rig.queue(2, fork=True)
+    behind = rig.queue(3)
+    assert rig.run("--once").returncode == 0
+    assert rig.vm_runs() == []
+    assert states(rig.posts()) == ["failure"]
+    assert f"/statuses/{fork}" in rig.posts()[0]
+    for sha in (ahead, behind):
+        assert (rig.state / sha).read_text().strip() == "behind-fork"
+    rig.entries = [entry for entry in rig.entries if not entry["fork"]]
+    assert rig.run("--once").returncode == 0
+    assert rig.vm_runs() == []
 
 
 @pytest.mark.parametrize("error", [True, "http"])
