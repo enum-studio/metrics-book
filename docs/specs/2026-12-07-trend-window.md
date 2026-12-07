@@ -8,7 +8,7 @@ monthly graph should do YoY comparison if it does comparison").
 A trend reads the page's period. Under the default `month_to_date`, a trend
 with `grain: month` has one point, and a line with one point draws nothing:
 the block shows empty axes until the reader picks a longer period. The
-Privilee sales pages hit this on every monthly trend. Picking a longer
+sales pages of a first project hit this on every monthly trend. Picking a longer
 default period fixes the trends but moves the page's tiles to that period
 too, and drawing the trend by day turns a 12-month view into noise.
 
