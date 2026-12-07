@@ -1,7 +1,7 @@
 """A resolved palette as CSS custom properties, one per role, prefixed --mb-: the block
 mb fmt writes into each report, and the palette.css the web app reads."""
 
-from metrics_book.palettes import ROLES, Palette
+from metrics_book.palettes import GRADIENT_ROLES, ROLES, Palette
 
 START = "/* palette "
 END = "/* palette end */"
@@ -9,7 +9,7 @@ SELECTORS = {"light": ":root", "dark": ".dark"}
 BLOCK_INDENT = "      "
 
 
-def _rules(palette: Palette, indent: str) -> list[str]:
+def _rules(palette: Palette, indent: str, roles: tuple[str, ...] = ROLES) -> list[str]:
     lines = []
     # A palette of one mode is the whole look, so it sets :root.
     only = next(iter(palette)) if len(palette) == 1 else None
@@ -17,7 +17,11 @@ def _rules(palette: Palette, indent: str) -> list[str]:
         if mode not in palette:
             continue
         lines.append(f"{indent}{':root' if only else selector} {{")
-        lines += (f"{indent}  --mb-{role}: {palette[mode][role]};" for role in ROLES)
+        lines += (
+            f"{indent}  --mb-{role}: {palette[mode][role]};"
+            for role in roles
+            if role in palette[mode]
+        )
         lines.append(f"{indent}}}")
     return lines
 
@@ -57,11 +61,17 @@ def block(name: str, palette: Palette) -> str:
 
 
 def stylesheet(palette: Palette) -> str:
-    """The same properties as palette.css, with no markers."""
-    lines = _rules(palette, "")
+    """The same properties as palette.css, with no markers, and the gradient's
+    two ends, which only the app draws."""
+    roles = (*ROLES, *GRADIENT_ROLES)
+    lines = _rules(palette, "", roles)
     if len(palette) == 1:
         return "\n".join(lines) + "\n"
     lines += ["@media (prefers-color-scheme: dark) {", "  :root:not([data-theme]) {"]
-    lines += (f"    --mb-{role}: {palette['dark'][role]};" for role in ROLES)
+    lines += (
+        f"    --mb-{role}: {palette['dark'][role]};"
+        for role in roles
+        if role in palette["dark"]
+    )
     lines += ["  }", "}"]
     return "\n".join(lines) + "\n"

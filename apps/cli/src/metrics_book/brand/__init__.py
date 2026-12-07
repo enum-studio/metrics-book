@@ -32,15 +32,37 @@ LOOK: dict[str, object] = {
         "numbers": "text",
         "labels": {"font": "text", "case": "none", "tracking": 0},
     },
-    "radius": {"control": 5, "card": 7, "chip": 5, "nav_item": 5},
+    "radius": {
+        "control": 5,
+        "card": 7,
+        "chip": 5,
+        "nav_item": 5,
+        "button": 5,
+        "field": 5,
+    },
     "shadow": {"card": "none"},
     "density": "comfortable",
     "components": {
-        "rail": {"style": "light"},
+        "rail": {
+            "style": "light",
+            "active": "tint",
+            "items": "regular",
+            "logo_height": 24,
+        },
         "page": {"inset": "normal"},
-        "kpi_tiles": {"layout": "cards"},
+        "kpi_tiles": {"layout": "cards", "change": "pill", "label": "plain"},
         "segmented": {"style": "joined"},
-        "section_titles": {"numbered": False},
+        "section_titles": {
+            "numbered": False,
+            "number_font": "numbers",
+            "number_style": "normal",
+            "number_colour": "muted",
+        },
+        "strip": {"style": "none"},
+        "charts": {"line": "regular", "tooltip": "raised"},
+        # eyebrow, headline and line have no default: a split page without them
+        # shows the logo alone on its brand panel.
+        "sign_in": {"layout": "card"},
     },
 }
 # What `brand:` of a stack.yml holds once read: text for the flat keys, and lists

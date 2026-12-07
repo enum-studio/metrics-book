@@ -3,6 +3,7 @@
 something returns its measurement, whether it passed or not."""
 
 import difflib
+import math
 import re
 from collections.abc import Mapping
 from functools import cache
@@ -25,7 +26,7 @@ from metrics_book.brand import (
 )
 from metrics_book.brand.assets import EXTENSIONS
 from metrics_book.brand.contrast import measure
-from metrics_book.brand.look import check_look
+from metrics_book.brand.look import check_look, with_defaults
 from metrics_book.brand.png import MAX_BYTES as PNG_MAX_BYTES
 from metrics_book.brand.png import PngError, read
 from metrics_book.brand.rules import choice, nearest_name, verdict
@@ -34,6 +35,7 @@ from metrics_book.brand.svg import check_svg, clean_svg, size_of
 from metrics_book.output import codes
 from metrics_book.output.result import Check
 from metrics_book.palettes import Palette
+from metrics_book.palettes.colour import contrast
 from metrics_book.palettes.suggest import nearest_passing
 
 NAME_MAX = 40
@@ -92,6 +94,40 @@ def check_brand(
     if palette is not None:
         broken = {check.field for check in checks if not check.passed}
         checks += _contrast(files, palette, broken)
+        checks += _section_numbers(settings, palette, broken)
+    return checks
+
+
+# A section number is text: it is held to the palette's text contrast.
+TEXT_CONTRAST = 4.5
+
+
+def _section_numbers(
+    settings: Settings, palette: Palette, broken: set[str]
+) -> list[Check]:
+    """A section number set in `previous` against the page and the surface it
+    sits on, in each mode, at text contrast."""
+    field = "brand.components.section_titles.number_colour"
+    titles = with_defaults(settings)["components"]["section_titles"]
+    if field in broken or titles["number_colour"] != "previous":
+        return []
+    checks: list[Check] = []
+    for mode in palette:
+        number = palette[mode]["previous"]
+        for ground in ("page", "surface"):
+            ratio = contrast(number, palette[mode][ground])
+            checks.append(
+                verdict(
+                    codes.CONTRAST,
+                    f"{mode}.previous ({field})",
+                    f"{math.floor(ratio * 100) / 100:.2f}:1",
+                    f"at least {TEXT_CONTRAST:g}:1 on the {mode} {ground} "
+                    f"{palette[mode][ground]}, as section numbers are text",
+                    ratio >= TEXT_CONTRAST,
+                    nearest_passing(number, TEXT_CONTRAST, palette[mode][ground])
+                    or "number_colour: muted",
+                )
+            )
     return checks
 
 

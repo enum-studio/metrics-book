@@ -15,6 +15,7 @@ from metrics_book.brand.look import FAMILY_NAME
 from metrics_book.brand.preview import scene
 from metrics_book.checks.brand import is_brand_input
 from metrics_book.palettes import rules
+from metrics_book.palettes.colour import contrast
 from metrics_book.palettes.resolve import CORE, PaletteError, resolve
 from metrics_book.project import load_project
 
@@ -115,17 +116,33 @@ def test_show_gives_every_look_key_with_its_default_and_its_source(
 
     settings = json.loads(output)["settings"]
     assert settings["radius"] == {
-        "value": {"control": 5, "card": 20, "chip": 5, "nav_item": 5},
+        "value": {
+            "control": 5,
+            "card": 20,
+            "chip": 5,
+            "nav_item": 5,
+            "button": 5,
+            "field": 5,
+        },
         "source": "project",
     }
     assert settings["density"] == {"value": "comfortable", "source": "default"}
     assert settings["modes"]["value"] == ["light", "dark"]
-    assert settings["components"]["value"]["kpi_tiles"] == {"layout": "cards"}
+    assert settings["components"]["value"]["kpi_tiles"] == {
+        "layout": "cards",
+        "change": "pill",
+        "label": "plain",
+    }
+    assert settings["components"]["value"]["sign_in"] == {"layout": "card"}
 
     apply(project, "components: {kpi_tiles: {layout: joined}}\n")
     _, output = run("brand", "show", "--json")
     chosen = json.loads(output)["settings"]["components"]["value"]
-    assert chosen["kpi_tiles"] == {"layout": "joined"}
+    assert chosen["kpi_tiles"] == {
+        "layout": "joined",
+        "change": "pill",
+        "label": "plain",
+    }
 
 
 @pytest.mark.parametrize(
@@ -179,6 +196,64 @@ def test_show_gives_every_look_key_with_its_default_and_its_source(
             "brand.component",
             "brand.components.section_titles.numbered",
         ),
+        ("radius: {button: 33}", "brand.radius", "brand.radius.button"),
+        ("shadow: {card: navy}", "brand.shadow", "brand.shadow.card"),
+        (
+            "fonts: {display: {family: Acme Sans, "
+            "files: brand/fonts/acme-sans-*.woff2, fallback: script}}",
+            "brand.font_family",
+            "brand.fonts.display.fallback",
+        ),
+        (
+            "components: {rail: {active: filled}}",
+            "brand.component",
+            "brand.components.rail.active",
+        ),
+        (
+            "components: {rail: {logo_height: 40}}",
+            "brand.component",
+            "brand.components.rail.logo_height",
+        ),
+        (
+            "components: {rail: {colour: teal}}",
+            "brand.look_key",
+            "brand.components.rail.colour",
+        ),
+        (
+            "components: {strip: {style: rainbow}}",
+            "brand.component",
+            "brand.components.strip.style",
+        ),
+        (
+            "components: {section_titles: {number_colour: accent}}",
+            "brand.component",
+            "brand.components.section_titles.number_colour",
+        ),
+        (
+            "components: {kpi_tiles: {change: bar}}",
+            "brand.component",
+            "brand.components.kpi_tiles.change",
+        ),
+        (
+            "components: {charts: {tooltip: dark}}",
+            "brand.component",
+            "brand.components.charts.tooltip",
+        ),
+        (
+            "components: {sign_in: {layout: hero}}",
+            "brand.component",
+            "brand.components.sign_in.layout",
+        ),
+        (
+            "components: {sign_in: {eyebrow: " + "x" * 41 + "}}",
+            "sign_in_line_length",
+            "brand.components.sign_in.eyebrow",
+        ),
+        (
+            'components: {sign_in: {headline: "One.\\nTwo.\\nThree."}}',
+            "sign_in_line_control_character",
+            "brand.components.sign_in.headline",
+        ),
     ],
 )
 def test_each_new_rule_refuses_with_its_field_value_rule_and_a_suggestion(
@@ -201,6 +276,9 @@ def test_each_new_rule_refuses_with_its_field_value_rule_and_a_suggestion(
         ("fonts: {labels: {tracking: 0.9}}", "0.9"),
         ("shadow: {card: sofft}", "sofft"),
         ("fonts: {text: plex}", "plex"),
+        ("components: {rail: {logo_height: 8}}", "8"),
+        ("components: {strip: {style: gradiant}}", "gradiant"),
+        ("radius: {field: 99}", "99"),
     ],
 )
 def test_a_suggestion_for_a_value_is_one_that_passes(
@@ -563,3 +641,81 @@ def test_a_font_name_suggestion_keeps_the_weight_the_name_has(
 def test_a_changed_font_file_selects_the_brand_check() -> None:
     assert is_brand_input(Path("brand/fonts/acme-sans-regular.woff2"))
     assert not is_brand_input(Path("brand/fonts/notes.txt"))
+
+
+HOUSE_STYLE = """\
+fonts:
+  display: {family: Acme Sans, files: brand/fonts/acme-sans-*.woff2, fallback: serif}
+radius: {button: pill, field: pill}
+shadow: {card: tinted}
+components:
+  rail: {style: dark, active: pill, items: large, logo_height: 14}
+  strip: {style: gradient}
+  section_titles: {numbered: true, number_font: display, number_style: italic}
+  kpi_tiles: {change: inline, label: dotted}
+  charts: {line: bold, tooltip: inverse}
+  sign_in:
+    layout: split
+    eyebrow: Acme Metrics
+    headline: "One company.\\nOne source of truth."
+    line: Every team. Every metric.
+"""
+
+
+def test_a_house_style_with_every_new_component_key_passes(project: Path) -> None:
+    apply(project, HOUSE_STYLE)
+
+    brand = load_project(project).stack.brand
+    assert brand["components"]["sign_in"]["headline"] == (
+        "One company.\nOne source of truth."
+    )
+    assert brand["components"]["rail"]["logo_height"] == 14
+
+
+def test_section_numbers_in_previous_are_held_to_text_contrast(
+    project: Path,
+) -> None:
+    previous = resolve("bottle")["light"]["previous"]
+    page = resolve("bottle")["light"]["page"]
+    numbered = "components: {section_titles: {number_colour: previous}}\n"
+
+    result = apply(project, numbered, "--dry-run")
+    measured = [
+        check
+        for check in result["checks"]
+        if "section_titles.number_colour" in check["field"]
+    ]
+
+    assert measured, result["checks"]
+    passes = contrast(previous, page) >= 4.5
+    assert result["ok"] is all(check["passed"] for check in measured) or passes
+
+
+def test_a_weak_previous_refuses_section_numbers_with_a_colour_that_passes() -> None:
+    from metrics_book.brand.check import check_brand
+
+    palette = {mode: dict(c) for mode, c in resolve("bottle").items()}
+    palette["light"]["previous"] = "#5489c1"
+    settings = {"components": {"section_titles": {"number_colour": "previous"}}}
+
+    failed = [c for c in check_brand(settings, {}, palette) if not c.passed]
+
+    assert [c.refusal().code for c in failed] == ["brand.contrast"] * len(failed)
+    assert failed and failed[0].refusal().field.startswith("light.previous")
+    suggestion = str(failed[0].refusal().suggestion)
+    assert contrast(suggestion, palette["light"]["page"]) >= 4.5
+
+
+def test_the_gradient_roles_default_to_the_accent_a_palette_ends_with(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "palettes").mkdir()
+    (tmp_path / "palettes/own.yml").write_text(
+        "extends: bottle\nlight: {accent: '#0b6e4f', gradient-end: '#7ec5c5'}\n"
+    )
+
+    palette = resolve("own", tmp_path)
+
+    assert palette["light"]["gradient-start"] == "#0b6e4f"
+    assert palette["light"]["gradient-end"] == "#7ec5c5"
+    assert palette["dark"]["gradient-start"] == resolve("bottle")["dark"]["accent"]

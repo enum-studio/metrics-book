@@ -435,14 +435,16 @@
           }
         },
         "radius": {
-          "description": "Corner radius in px, 0 to 32; chip and nav_item may be pill.",
+          "description": "Corner radius in px, 0 to 32; chip, nav_item, button and field may be pill. button and field default to control.",
           "type": "object",
           "additionalProperties": false,
           "properties": {
             "control": { "type": ["integer", "string"] },
             "card": { "type": ["integer", "string"] },
             "chip": { "type": ["integer", "string"] },
-            "nav_item": { "type": ["integer", "string"] }
+            "nav_item": { "type": ["integer", "string"] },
+            "button": { "type": ["integer", "string"] },
+            "field": { "type": ["integer", "string"] }
           }
         },
         "shadow": {
@@ -461,7 +463,12 @@
             "rail": {
               "type": "object",
               "additionalProperties": false,
-              "properties": { "style": { "type": "string" } }
+              "properties": {
+                "style": { "type": "string" },
+                "active": { "type": "string" },
+                "items": { "type": "string" },
+                "logo_height": { "type": "integer" }
+              }
             },
             "page": {
               "type": "object",
@@ -471,7 +478,11 @@
             "kpi_tiles": {
               "type": "object",
               "additionalProperties": false,
-              "properties": { "layout": { "type": "string" } }
+              "properties": {
+                "layout": { "type": "string" },
+                "change": { "type": "string" },
+                "label": { "type": "string" }
+              }
             },
             "segmented": {
               "type": "object",
@@ -481,7 +492,36 @@
             "section_titles": {
               "type": "object",
               "additionalProperties": false,
-              "properties": { "numbered": { "type": "boolean" } }
+              "properties": {
+                "numbered": { "type": "boolean" },
+                "number_font": { "type": "string" },
+                "number_style": { "type": "string" },
+                "number_colour": { "type": "string" }
+              }
+            },
+            "strip": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": { "style": { "type": "string" } }
+            },
+            "charts": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "line": { "type": "string" },
+                "tooltip": { "type": "string" }
+              }
+            },
+            "sign_in": {
+              "description": "The sign-in page: layout card or split, and the split page's eyebrow, headline (one line break at most) and line.",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "layout": { "type": "string" },
+                "eyebrow": { "type": "string" },
+                "headline": { "type": "string" },
+                "line": { "type": "string" }
+              }
             }
           }
         }
@@ -552,7 +592,7 @@
   },
   "$defs": {
     "brand_font": {
-      "description": "A pinned family name, or {family, files} with files a glob under brand/fonts/.",
+      "description": "A pinned family name, or {family, files, fallback} with files a glob under brand/fonts/ and fallback sans-serif (default), serif or monospace.",
       "oneOf": [
         { "type": "string" },
         {
@@ -561,7 +601,8 @@
           "required": ["family", "files"],
           "properties": {
             "family": { "type": "string" },
-            "files": { "type": "string" }
+            "files": { "type": "string" },
+            "fallback": { "type": "string" }
           }
         }
       ]

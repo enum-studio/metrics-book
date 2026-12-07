@@ -43,7 +43,7 @@
         }
       },
       "patternProperties": {
-        "^(page|surface|surface-raised|sunken|ink|ink-secondary|ink-muted|accent|accent-ink|chart-text|chart-grid|chart-axis|nav-highlight|badge-ink|current|previous|plan|better|worse|warning)$": {
+        "^(page|surface|surface-raised|sunken|ink|ink-secondary|ink-muted|accent|accent-ink|chart-text|chart-grid|chart-axis|nav-highlight|badge-ink|current|previous|plan|better|worse|warning|gradient-start|gradient-end)$": {
           "$ref": "#/$defs/solid"
         },
         "^(border|input|accent-soft|badge|better-soft|worse-soft|warning-soft)$": {

@@ -34,26 +34,56 @@ MODES = ("light", "dark")
 DEFAULT_MODES = ("system", "light", "dark")
 LABEL_CASES = ("none", "upper")
 LABEL_FONTS = ("text", "display")
-SHADOWS = ("none", "soft", "raised")
+SHADOWS = ("none", "soft", "raised", "tinted")
 DENSITIES = ("compact", "comfortable")
+FALLBACKS = ("sans-serif", "serif", "monospace")
 RADIUS_MAX = 32
 TRACKING_MAX = 0.2
-VARIANTS = {
-    "rail": ("style", ("light", "dark")),
-    "page": ("inset", ("normal", "none")),
-    "kpi_tiles": ("layout", ("joined", "cards")),
-    "segmented": ("style", ("joined", "pills")),
+# Each component's keys that are a choice of words, with the choices.
+VARIANTS: dict[str, dict[str, tuple[str, ...]]] = {
+    "rail": {
+        "style": ("light", "dark"),
+        "active": ("tint", "pill"),
+        "items": ("regular", "large"),
+    },
+    "page": {"inset": ("normal", "none")},
+    "kpi_tiles": {
+        "layout": ("joined", "cards"),
+        "change": ("pill", "inline"),
+        "label": ("plain", "dotted"),
+    },
+    "segmented": {"style": ("joined", "pills")},
+    "section_titles": {
+        "number_font": ("numbers", "display"),
+        "number_style": ("normal", "italic"),
+        "number_colour": ("muted", "previous"),
+    },
+    "strip": {"style": ("none", "gradient")},
+    "charts": {"line": ("regular", "bold"), "tooltip": ("raised", "inverse")},
+    "sign_in": {"layout": ("card", "split")},
 }
+# Each component's keys that are a whole number of px, with the least and most.
+SIZES = {("rail", "logo_height"): (12, 32)}
+# The sign-in page's own lines: the most characters, and the line breaks allowed.
+SIGN_IN_TEXT = {"eyebrow": (40, 0), "headline": (80, 1), "line": (120, 0)}
 PILL = "pill"
+PILLS = ("chip", "nav_item", "button", "field")
 # The keys each nested object has, so a key the look does not know is named.
 KEYS = {
     "fonts": ("text", "display", "numbers", "labels"),
-    "radius": ("control", "card", "chip", "nav_item"),
+    "radius": ("control", "card", *PILLS),
     "shadow": ("card",),
-    "components": (*VARIANTS, "section_titles"),
+    "components": tuple(cast(dict[str, object], LOOK["components"])),
+}
+COMPONENT_KEYS = {
+    "rail": ("style", "active", "items", "logo_height"),
+    "section_titles": ("numbered", *VARIANTS["section_titles"]),
+    "sign_in": ("layout", *SIGN_IN_TEXT),
 }
 FONTS_PATH = f"{BRAND_FOLDER}/{FONTS_FOLDER}"
 WEIGHT_END = re.compile(r"-([1-9]00|regular|bold)$")
+# What brand/check.py refuses in a line of text: a control character.
+CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 # The family name goes into a stylesheet, so it holds nothing that could end a string.
 FAMILY_NAME = re.compile(r"[A-Za-z0-9 _-]{1,64}")
 
@@ -86,11 +116,14 @@ class Fonts(TypedDict):
 
 
 class Components(TypedDict):
-    rail: dict[str, str]
+    rail: dict[str, str | int]
     page: dict[str, str]
     kpi_tiles: dict[str, str]
     segmented: dict[str, str]
-    section_titles: dict[str, bool]
+    section_titles: dict[str, str | bool]
+    strip: dict[str, str]
+    charts: dict[str, str]
+    sign_in: dict[str, str]
 
 
 class Look(TypedDict):
@@ -144,7 +177,23 @@ def check_look(settings: Settings, files: Mapping[str, bytes]) -> list[Check]:
 
 
 def _unknown(settings: Settings) -> list[Check]:
-    return [
+    components = settings.get("components")
+    nested = [
+        verdict(
+            codes.BRAND_LOOK_KEY,
+            f"brand.components.{name}.{key}",
+            str(key),
+            f"one of {', '.join(allowed)}",
+            False,
+            nearest_name(str(key), allowed) or allowed[0],
+        )
+        for name, allowed in _component_keys().items()
+        if isinstance(components, dict)
+        and isinstance(given := components.get(name), dict)
+        for key in given
+        if key not in allowed
+    ]
+    return nested + [
         verdict(
             codes.BRAND_LOOK_KEY,
             f"brand.{key}.{name}",
@@ -158,6 +207,12 @@ def _unknown(settings: Settings) -> list[Check]:
         for name in given
         if name not in allowed
     ]
+
+
+def _component_keys() -> dict[str, tuple[str, ...]]:
+    return {
+        name: COMPONENT_KEYS.get(name, tuple(keys)) for name, keys in VARIANTS.items()
+    }
 
 
 def _modes(settings: Settings) -> list[Check]:
@@ -249,7 +304,21 @@ def _font_entry(field: str, entry: object, files: Mapping[str, bytes]) -> list[C
             )
         ]
     named = FAMILY_NAME.fullmatch(family) is not None
+    given = cast(dict[str, object], entry)
+    fallback = (
+        [
+            choice(
+                codes.BRAND_FONT_FAMILY,
+                f"{field}.fallback",
+                given["fallback"],
+                FALLBACKS,
+            )
+        ]
+        if "fallback" in given
+        else []
+    )
     checks = [
+        *fallback,
         verdict(
             codes.BRAND_FONT_FAMILY,
             f"{field}.family",
@@ -258,7 +327,7 @@ def _font_entry(field: str, entry: object, files: Mapping[str, bytes]) -> list[C
             "at most 64 characters",
             named,
             slug(family)[:64] or "family",
-        )
+        ),
     ]
     pure = PurePosixPath(pattern)
     if str(pure.parent) != FONTS_PATH:
@@ -376,7 +445,7 @@ def _radius(settings: Settings) -> list[Check]:
     for key in KEYS["radius"]:
         if key not in radius:
             continue
-        value, pill = radius[key], key in ("chip", "nav_item")
+        value, pill = radius[key], key in PILLS
         whole = isinstance(value, int) and not isinstance(value, bool)
         fits = whole and 0 <= value <= RADIUS_MAX
         rule = f"a whole number of px from 0 to {RADIUS_MAX}" + (
@@ -408,10 +477,31 @@ def _plain(settings: Settings) -> list[Check]:
     components = settings.get("components")
     if not isinstance(components, dict):
         return checks
-    for name, (key, choices) in VARIANTS.items():
-        if isinstance(entry := components.get(name), dict) and key in entry:
-            field = f"brand.components.{name}.{key}"
-            checks.append(choice(codes.BRAND_COMPONENT, field, entry[key], choices))
+    for name, keys in VARIANTS.items():
+        entry = components.get(name)
+        if not isinstance(entry, dict):
+            continue
+        for key, choices in keys.items():
+            if key in entry:
+                field = f"brand.components.{name}.{key}"
+                checks.append(choice(codes.BRAND_COMPONENT, field, entry[key], choices))
+    for (name, key), (least, most) in SIZES.items():
+        entry = components.get(name)
+        if isinstance(entry, dict) and key in entry:
+            value = entry[key]
+            whole = isinstance(value, int) and not isinstance(value, bool)
+            checks.append(
+                verdict(
+                    codes.BRAND_COMPONENT,
+                    f"brand.components.{name}.{key}",
+                    str(value),
+                    f"a whole number of px from {least} to {most}",
+                    whole and least <= value <= most,
+                    str(min(max(value, least), most) if whole else least),
+                )
+            )
+    if isinstance(sign_in := components.get("sign_in"), dict):
+        checks += _sign_in_text(sign_in)
     titles = components.get("section_titles")
     if isinstance(titles, dict) and "numbered" in titles:
         checks.append(
@@ -425,6 +515,51 @@ def _plain(settings: Settings) -> list[Check]:
             )
         )
     return checks
+
+
+def _sign_in_text(sign_in: Mapping[str, object]) -> list[Check]:
+    """The sign-in page's eyebrow, headline and line: each 1 to its most
+    characters with no control character, the headline with one line break at
+    most, which the page draws as a break."""
+    checks: list[Check] = []
+    for key, (most, breaks) in SIGN_IN_TEXT.items():
+        if key not in sign_in:
+            continue
+        field, value = f"brand.components.sign_in.{key}", sign_in[key]
+        text = value if isinstance(value, str) else ""
+        lines = text.split("\n")
+        controls = any(CONTROL.search(line) for line in lines) or (
+            len(lines) - 1 > breaks
+        )
+        checks += [
+            verdict(
+                codes.SIGN_IN_LINE_LENGTH,
+                field,
+                f"{len(text)} characters",
+                f"1 to {most} characters",
+                isinstance(value, str) and bool(text.strip()) and len(text) <= most,
+                text[:most].strip() or "write at least one character",
+            ),
+            verdict(
+                codes.SIGN_IN_LINE_CONTROL,
+                field,
+                repr(text) if controls else "none",
+                "no control characters"
+                + (f", and at most {breaks} line break" if breaks else ""),
+                not controls,
+                "\n".join(
+                    CONTROL.sub(" ", line).strip() for line in lines[: breaks + 1]
+                ),
+            ),
+        ]
+    return checks
+
+
+def fallback_of(entry: object) -> str:
+    """The generic family a text or display entry falls back to: a project's own
+    `fallback`, else sans-serif, as every pinned family is."""
+    value = entry.get("fallback") if isinstance(entry, dict) else None
+    return value if isinstance(value, str) and value in FALLBACKS else FALLBACKS[0]
 
 
 def family_name(entry: object) -> str:

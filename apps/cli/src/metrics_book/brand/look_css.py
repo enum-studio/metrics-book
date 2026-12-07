@@ -9,6 +9,7 @@ from metrics_book.brand.look import (
     FAMILY_NAME,
     FILE_NAME,
     check_look,
+    fallback_of,
     family_name,
     with_defaults,
 )
@@ -19,7 +20,18 @@ SHADOWS = {
     "none": "none",
     "soft": "0 1px 3px rgb(0 0 0 / 0.08)",
     "raised": "0 4px 12px rgb(0 0 0 / 0.16)",
+    # The light ink at 6%: a navy ink gives a navy shadow. Dark mode has its own,
+    # below, as a light ink would glow.
+    "tinted": "0 2px 8px color-mix(in srgb, var(--mb-ink) 6%, transparent)",
 }
+DARK_SHADOWS = {"tinted": "0 2px 8px rgb(0 0 0 / 0.3)"}
+# What a generic family ends the list with.
+FALLBACK_STACKS = {
+    "sans-serif": "system-ui, sans-serif",
+    "serif": "ui-serif, Georgia, serif",
+    "monospace": "ui-monospace, monospace",
+}
+
 DENSITY = {
     "comfortable": {"row": "auto", "pad": "16px", "gap": "28px"},
     "compact": {"row": "32px", "pad": "12px", "gap": "16px"},
@@ -74,10 +86,13 @@ def stylesheet(settings: Settings, files: Mapping[str, bytes]) -> str:
                     ).refusal()
                 ]
             )
-        return f'"{name}", system-ui, sans-serif'
+        return f'"{name}", {FALLBACK_STACKS[fallback_of(entry)]}'
 
     numbers = {"text": text, "display": display}.get(fonts["numbers"], fonts["numbers"])
     labels = fonts["labels"]
+    rail = look["components"]["rail"]
+    own = settings.get("components")
+    own_rail = own.get("rail") if isinstance(own, dict) else None
     tokens = {
         "font-text": family(text),
         "font-display": family(display),
@@ -96,8 +111,27 @@ def stylesheet(settings: Settings, files: Mapping[str, bytes]) -> str:
             if key in own_radii
         },
         **{f"density-{key}": value for key, value in DENSITY[look["density"]].items()},
+        # Only a logo height the project sets: left out, the rail keeps its own.
+        **(
+            {"logo-height": f"{rail['logo_height']}px"}
+            if isinstance(own_rail, dict) and "logo_height" in own_rail
+            else {}
+        ),
     }
     lines = [":root {", *(f"  --{key}: {value};" for key, value in tokens.items()), "}"]
+    if (dark := DARK_SHADOWS.get(look["shadow"]["card"])) is not None:
+        # Where palette.css sets its dark roles: the dark class, and the system's
+        # dark mode while no theme is chosen.
+        lines += [
+            ".dark {",
+            f"  --shadow-card: {dark};",
+            "}",
+            "@media (prefers-color-scheme: dark) {",
+            "  :root:not([data-theme]) {",
+            f"    --shadow-card: {dark};",
+            "  }",
+            "}",
+        ]
     for role in ("text", "display"):
         entry = fonts[role]
         if not isinstance(entry, dict):

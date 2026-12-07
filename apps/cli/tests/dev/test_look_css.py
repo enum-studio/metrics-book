@@ -48,7 +48,12 @@ def test_build_stages_checked_look_and_only_configured_fonts(acme: Path) -> None
     assert baked["modes"] == ["dark"]
     assert baked["default_mode"] == "dark"
     assert baked["density"] == "compact"
-    assert baked["components"]["rail"] == {"style": "dark"}
+    assert baked["components"]["rail"] == {
+        "style": "dark",
+        "active": "tint",
+        "items": "regular",
+        "logo_height": 24,
+    }
 
 
 @pytest.mark.parametrize("family", ['Acme"', "Acme}", "Acme;"])
@@ -93,3 +98,49 @@ def test_a_project_without_radii_leaves_the_corners_to_the_app() -> None:
     from metrics_book.brand.look_css import stylesheet
 
     assert "--radius" not in stylesheet({}, {})
+
+
+def test_build_writes_the_house_style_tokens(acme: Path) -> None:
+    import json
+
+    fonts = acme / "brand/fonts"
+    fonts.mkdir(parents=True)
+    (fonts / "acme-serif-regular.woff2").write_bytes(b"wOF2" + bytes(60))
+    brand = {
+        "fonts": {
+            "display": {
+                "family": "Acme Serif",
+                "files": "brand/fonts/acme-serif-*.woff2",
+                "fallback": "serif",
+            }
+        },
+        "radius": {"button": "pill", "field": 20},
+        "shadow": {"card": "tinted"},
+        "components": {
+            "rail": {"logo_height": 14},
+            "sign_in": {"layout": "split", "headline": "One.\nTwo."},
+        },
+    }
+    with (acme / "stack.yml").open("a") as stack:
+        stack.write(yaml.safe_dump({"brand": brand}))
+    folder = stage_brand(acme)
+    css = (folder / "look.css").read_text()
+    assert '--font-display: "Acme Serif", ui-serif, Georgia, serif;' in css
+    assert "--radius-button: 9999px;" in css and "--radius-field: 20px;" in css
+    assert "color-mix(in srgb, var(--mb-ink) 6%, transparent)" in css
+    assert ".dark {\n  --shadow-card: 0 2px 8px rgb(0 0 0 / 0.3);" in css
+    assert "--logo-height: 14px;" in css
+    palette = (folder / "palette.css").read_text()
+    assert "--mb-gradient-start:" in palette and "--mb-gradient-end:" in palette
+    baked = json.loads((folder / "brand.json").read_text())
+    assert baked["components"]["sign_in"] == {
+        "layout": "split",
+        "headline": "One.\nTwo.",
+    }
+    assert baked["components"]["strip"] == {"style": "none"}
+
+
+def test_a_project_without_the_new_keys_writes_no_new_tokens(acme: Path) -> None:
+    css = (stage_brand(acme) / "look.css").read_text()
+    assert "--logo-height" not in css and "--radius-button" not in css
+    assert ".dark" not in css
