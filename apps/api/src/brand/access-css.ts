@@ -192,5 +192,9 @@ footer { display: flex; flex-direction: column; gap: 4px; color: var(--mb-ink-mu
 .motion:focus-visible + .motion-toggle { outline: 2px solid var(--mb-ink); outline-offset: 2px; }
 .brand-panel:has(.motion:checked) video { visibility: hidden; }
 @media (prefers-reduced-motion: reduce) { .backdrop video, .brand-panel > .motion, .brand-panel > .motion-toggle { display: none; } }
-@media (min-width: 1024px) { .brand-panel { display: flex; } }
+@media (min-width: 1024px) {
+  .brand-panel { display: flex; }
+  .split:has(> .brand-panel.flush) { grid-template-columns: 1fr 1fr; }
+  .brand-panel.flush { margin: 0; border-radius: 0; }
+}
 `;

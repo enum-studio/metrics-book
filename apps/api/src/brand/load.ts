@@ -76,6 +76,8 @@ export type SignIn = {
   video: string | null;
   /** False: the video loops with no pause button (components.sign_in.pause_button). */
   pauseButton: boolean;
+  /** "none": the panel is drawn edge to edge, the page split in half (components.sign_in.inset). */
+  inset: "normal" | "none";
 };
 
 /** What the api shows of the project's brand; files is the whole of what it serves. */
@@ -125,6 +127,7 @@ export const DEFAULT_BRAND: Brand = {
     image: null,
     video: null,
     pauseButton: true,
+    inset: "normal",
   },
   strip: false,
   files: new Map(),
@@ -245,6 +248,9 @@ function componentsOf(
   const pauseButton = signIn.pause_button ?? true;
   if (typeof pauseButton !== "boolean")
     fail("components.sign_in.pause_button", "is not true or false");
+  const inset = signIn.inset ?? "normal";
+  if (inset !== "normal" && inset !== "none")
+    fail("components.sign_in.inset", "is not normal or none");
   const headline = text("headline");
   return {
     signIn: {
@@ -252,6 +258,7 @@ function componentsOf(
       headline: headline === "" ? [] : headline.split("\n"),
       line: text("line"),
       pauseButton,
+      inset,
     },
     strip: strip === "gradient",
   };

@@ -131,6 +131,20 @@ describe("/brand/access.css", () => {
     }
   });
 
+  it("holds the flush panel's rules: halves and square corners from 1024 px", () => {
+    expect(ACCESS_CSS).toContain(
+      ".split:has(> .brand-panel.flush) { grid-template-columns: 1fr 1fr; }",
+    );
+    expect(ACCESS_CSS).toContain(
+      ".brand-panel.flush { margin: 0; border-radius: 0; }",
+    );
+    const flush = ACCESS_CSS.indexOf(".brand-panel.flush {");
+    expect(flush).toBeGreaterThan(ACCESS_CSS.indexOf(".brand-panel {"));
+    expect(
+      ACCESS_CSS.lastIndexOf("@media (min-width: 1024px)", flush),
+    ).toBeGreaterThan(ACCESS_CSS.indexOf(".brand-panel > .motion-toggle"));
+  });
+
   it("opens that one name and no neighbour of it", async () => {
     for (const path of [
       "/brand/access.css/",

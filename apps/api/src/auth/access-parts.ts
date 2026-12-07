@@ -251,7 +251,10 @@ function backdrop({ image, video, pauseButton }: Branding["signIn"]) {
 export function brandPanel(brand: Branding) {
   const { eyebrow, headline, line } = brand.signIn;
   const photo = brand.signIn.image !== null;
-  return html`<aside class="brand-panel dark night${photo ? " photo" : ""}">
+  const classes = `brand-panel dark night${photo ? " photo" : ""}${
+    brand.signIn.inset === "none" ? " flush" : ""
+  }`;
+  return html`<aside class="${classes}">
     ${backdrop(brand.signIn)}
     ${brand.strip ? html`<div class="strip"></div>` : ""}
     ${

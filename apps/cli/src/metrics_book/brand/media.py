@@ -236,6 +236,18 @@ def check_sign_in_media(settings: Settings, files: Mapping[str, bytes]) -> list[
                 "true",
             )
         )
+    if "inset" in sign_in:
+        value = sign_in["inset"]
+        checks.append(
+            verdict(
+                codes.BRAND_COMPONENT,
+                f"{SIGN_IN}.inset",
+                str(value),
+                "normal or none: none draws the panel edge to edge",
+                value in ("normal", "none"),
+                "normal",
+            )
+        )
     if "image" in sign_in:
         checks += _photo(sign_in["image"], files)
     if "video" in sign_in:

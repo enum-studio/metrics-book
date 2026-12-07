@@ -489,6 +489,41 @@ def test_mb_build_bakes_a_pause_button_only_when_it_is_left_out(
     assert document["components"]["sign_in"] == baked
 
 
+@pytest.mark.parametrize("value", ["normal", "none"])
+def test_the_inset_is_normal_or_none(project: Path, value: str) -> None:
+    sign_in = json.dumps({"image": "brand/sign-in.jpg", "inset": value})
+
+    assert settle(project, sign_in, {"sign-in.jpg": PHOTO}) == []
+
+
+@pytest.mark.parametrize("value", ["wide", "None", True, 0, None, []])
+def test_any_other_inset_is_refused(project: Path, value: object) -> None:
+    sign_in = json.dumps({"image": "brand/sign-in.jpg", "inset": value})
+
+    assert settle(project, sign_in, {"sign-in.jpg": PHOTO}) == [
+        ("brand.component", "brand.components.sign_in.inset")
+    ]
+
+
+@pytest.mark.parametrize(
+    ("setting", "baked"), [("none", {"inset": "none"}), ("normal", {})]
+)
+def test_mb_build_bakes_an_inset_only_when_it_is_none(
+    project: Path, setting: str, baked: dict[str, object]
+) -> None:
+    (project / "brand").mkdir()
+    (project / "brand/sign-in.jpg").write_bytes(PHOTO)
+    (project / "stack.yml").write_text(
+        STACK
+        + "brand:\n  components:\n    sign_in: "
+        + f"{{image: brand/sign-in.jpg, inset: {setting}}}\n"
+    )
+
+    document = json.loads((stage_brand(project) / "brand.json").read_text())
+
+    assert document["components"]["sign_in"] == baked
+
+
 def test_text_over_the_photo_is_measured_on_the_overlays_darkest_stop() -> None:
     palette = {mode: dict(c) for mode, c in resolve("bottle").items()}
     settings = {

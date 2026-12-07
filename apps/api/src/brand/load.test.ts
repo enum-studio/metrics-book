@@ -78,6 +78,7 @@ test("reads the sign-in panel and the strip", () => {
     image: null,
     video: null,
     pauseButton: true,
+    inset: "normal",
   });
   expect(brand.strip).toBe(true);
   // The rail's logo height is the SPA's, from look.css: the api never reads it.
@@ -93,6 +94,7 @@ test("reads a brand.json without them as no panel, so the picture stays", () => 
     image: null,
     video: null,
     pauseButton: true,
+    inset: "normal",
   });
   expect(brand.strip).toBe(false);
 });
@@ -120,6 +122,7 @@ test.each([
     "a pause button that is not true or false",
     { sign_in: { pause_button: "no" } },
   ],
+  ["an inset that is not normal or none", { sign_in: { inset: "wide" } }],
   ["a headline of three lines", { sign_in: { headline: "a\nb\nc" } }],
   ["a control character", { sign_in: { line: "a\u0007b" } }],
   ["a bidirectional control", { sign_in: { headline: "a\u202Eb" } }],
