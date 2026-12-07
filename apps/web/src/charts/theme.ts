@@ -54,6 +54,8 @@ export function readChartTheme(
   const categorical = Array.from({ length: 8 }, (_, index) =>
     read(`mb-cat-${String(index + 1)}`),
   );
+  const radius = (name: string) =>
+    Number.parseFloat(style.getPropertyValue(name)) || 0;
   const bold = root.getAttribute("data-chart-line") === "bold";
   // An inverse tooltip is the palette's ink on its surface, turned around: the
   // same pair the palette holds to 4.5:1.
@@ -78,7 +80,7 @@ export function readChartTheme(
             renderMode: "richText",
             backgroundColor: roles.ink,
             borderColor: roles.ink,
-            borderRadius: 10,
+            borderRadius: radius("--radius-control"),
             padding: [8, 12],
             textStyle: { color: roles.surface },
           }
