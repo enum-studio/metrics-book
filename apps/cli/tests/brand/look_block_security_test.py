@@ -218,6 +218,21 @@ FORGED = {
         "        --mb-shadow-card: 0 0 rgb(255, 0, 0);\n"
         "      }\n      /* look end */\n      .x { color: #ff0000; }\n"
     ),
+    "an inset shadow that fills the card": (
+        "      /* look x: */\n      :root {\n"
+        "        --mb-shadow-card: inset 0 0 0 9999px rgba(255, 0, 0, 0.5);\n"
+        "      }\n      /* look end */\n      .x { color: #ff0000; }\n"
+    ),
+    "a spread that paints the page": (
+        "      /* look x: */\n      :root {\n"
+        "        --mb-shadow-card: 0 0 0 9999px rgba(255, 0, 0, 0.5);\n"
+        "      }\n      /* look end */\n      .x { color: #ff0000; }\n"
+    ),
+    "an opaque shadow": (
+        "      /* look x: */\n      :root {\n"
+        "        --mb-shadow-card: 0 8px 24px rgb(255 0 0 / 1);\n"
+        "      }\n      /* look end */\n      .x { color: #ff0000; }\n"
+    ),
     "a comment carrying a value to the next token": (
         "      /* look x: */\n      :root {\n        --mb-space-1: /*;\n"
         "        --mb-shadow-card: */ #ff0000;\n      }\n      /* look end */\n"

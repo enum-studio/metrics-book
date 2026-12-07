@@ -27,13 +27,18 @@ DECLARATION = re.compile(r"--mb-([a-z0-9-]+):(?: (.*))?")
 # No comment (`/*`) in a value, which could carry a value from one token to the next.
 VALUE_TEXT = re.compile(r"(?:(?!/\*|\*/)[^:;{}<>@\\])+")
 BANNED_VALUE = re.compile(r"(?:url|src|image|image-set|expression)\(", re.IGNORECASE)
-# A shadow is none or layers of offsets and one rgb or hsl colour each; any other
-# token holds no colour at all: only these words and functions, and a quoted family
-# name in a face.
-SHADOW = re.compile(
-    r"none|(?:inset )?(?:-?[\d.]+(?:px)? ){3,4}(?:rgba?|hsla?)\([\d., %/]*\)"
-    r"(?:, (?:inset )?(?:-?[\d.]+(?:px)? ){3,4}(?:rgba?|hsla?)\([\d., %/]*\))*"
+# A shadow is none or layers shaped as the kit writes them: no inset, no sideways
+# offset, a drop of at most 12px, a blur of at most 32px, a spread of at most 1px
+# and a translucent rgb colour, so a shadow token cannot paint a card or a page.
+# Any other token holds no colour at all: only these words and functions, and a
+# quoted family name in a face.
+SHADOW_LAYER = re.compile(
+    r"0 (?P<drop>\d{1,2})(?:px)? (?P<blur>\d{1,2})(?:px)?(?: (?P<spread>[01])(?:px)?)? "
+    r"(?:rgba\(\d{1,3}, \d{1,3}, \d{1,3}, |rgb\(\d{1,3} \d{1,3} \d{1,3} / )"
+    r"(?P<alpha>0?\.\d{1,3})\)"
 )
+SHADOW_LIMITS = {"drop": 12, "blur": 32}
+SHADOW_ALPHA = 0.5
 QUOTED = re.compile(r'"[^"\\]*"')
 WORD = re.compile(r"(?<![\w.-])([a-zA-Z][\w-]*)(\()?")
 LOOK_WORDS = {
@@ -138,7 +143,7 @@ def _look_value(name: str, value: str) -> bool:
     if BANNED_VALUE.search(body):
         return False
     if name.startswith("shadow-"):
-        return bool(SHADOW.fullmatch(body))
+        return _shadow(body)
     if "#" in body or (not name.startswith("font-") and '"' in body):
         return False
     bare = QUOTED.sub("", body)
@@ -148,6 +153,19 @@ def _look_value(name: str, value: str) -> bool:
         word in (LOOK_FUNCTIONS if call else LOOK_WORDS)
         for word, call in WORD.findall(bare)
     )
+
+
+def _shadow(value: str) -> bool:
+    """Whether value is none or the kit's shadow layers (SHADOW_LAYER)."""
+    if value == "none":
+        return True
+    for layer in re.split(r", (?=0 )", value):
+        found = SHADOW_LAYER.fullmatch(layer)
+        if not found or float(found["alpha"]) > SHADOW_ALPHA:
+            return False
+        if any(int(found[key]) > limit for key, limit in SHADOW_LIMITS.items()):
+            return False
+    return True
 
 
 def written(lines: list[str]) -> set[int]:
