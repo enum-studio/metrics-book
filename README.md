@@ -6,7 +6,7 @@ An all-in-one BI platform your coding agent sets up and runs. Standards, templat
 
 **[Open the live demo](https://demo.metricsbook.io/)** · [Website](https://metricsbook.io/) · [Docs](https://metricsbook.io/docs/) · [Pricing](https://metricsbook.io/pricing/)
 
-**Status: 0.1.0, the first release.** The [changelog](apps/docs/src/content/docs/changelog.md) lists what it includes and its known limits. The live demo runs the sample project on sample data, open to anyone with no sign-in. A clone of this repository runs the same stack on your machine: see [Run it from a clone](#run-it-from-a-clone).
+**Status: early.** The first release, 0.1.0, came out in December 2026. The [changelog](apps/docs/src/content/docs/changelog.md) lists what each release includes and its known limits. The live demo runs the sample project on sample data, open to anyone with no sign-in. A clone of this repository runs the same stack on your machine: see [Run it from a clone](#run-it-from-a-clone).
 
 <a href="https://demo.metricsbook.io/"><img src="apps/site/public/shots/overview-1280.webp" width="800" alt="The Management overview page in the live demo: four headline numbers, period and comparison filters, and monthly net sales against the prior year."></a>
 

@@ -141,6 +141,7 @@ def test_prepare(tmp_path, dry_run):
             ["pnpm", "--filter", "@metrics-book/web", "gen:api"],
             ["uv", "lock"],
             ["uv", "run", "python", "apps/cli/scripts/sync_assets.py"],
+            ["uv", "run", "python", "apps/cli/scripts/sync_pypi_readme.py"],
         ]
         assert all(call[1] == root for call in runner.calls)
         assert all("2.0.0" in (root / path).read_text() for path in SOURCES)

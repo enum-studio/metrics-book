@@ -2,7 +2,7 @@
 name = "metrics-book"
 version = "0.1.1"
 description = "The mb command for Metrics Book: projects, checks, secrets, templates and the local stack."
-readme = "README.md"
+readme = "PYPI.md"
 requires-python = ">=3.13.10,<3.14"
 license = "Apache-2.0"
 dependencies = [
