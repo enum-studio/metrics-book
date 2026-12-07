@@ -4,26 +4,9 @@ import fnmatch
 from collections.abc import Mapping
 from pathlib import PurePosixPath
 
-from metrics_book.brand import DEFAULTS, BrandError, Settings
-from metrics_book.brand.look import (
-    FAMILY_NAME,
-    FILE_NAME,
-    check_look,
-    family_name,
-    with_defaults,
-)
-from metrics_book.brand.rules import verdict
-from metrics_book.output import codes
-
-SHADOWS = {
-    "none": "none",
-    "soft": "0 1px 3px rgb(0 0 0 / 0.08)",
-    "raised": "0 4px 12px rgb(0 0 0 / 0.16)",
-}
-DENSITY = {
-    "comfortable": {"row": "auto", "pad": "16px", "gap": "28px"},
-    "compact": {"row": "32px", "pad": "12px", "gap": "16px"},
-}
+from metrics_book.brand import BrandError, Settings
+from metrics_book.brand import tokens as kit
+from metrics_book.brand.look import FILE_NAME, check_look, modes_of, with_defaults
 
 
 def font_files(settings: Settings, files: Mapping[str, bytes]) -> dict[str, bytes]:
@@ -48,61 +31,54 @@ def stylesheet(settings: Settings, files: Mapping[str, bytes]) -> str:
     radius = settings.get("radius")
     own_radii = set(radius) if isinstance(radius, dict) else set()
     fonts = look["fonts"]
-    text = (
-        fonts["text"]
-        if "fonts" in settings
-        and isinstance(settings["fonts"], dict)
-        and "text" in settings["fonts"]
-        else settings.get("font", DEFAULTS["font"])
-    )
-    display = text if fonts["display"] == "text" else fonts["display"]
-
-    def family(entry: object) -> str:
-        name = family_name(entry)
-        safe = FAMILY_NAME.fullmatch(name) is not None
-        if not safe:
-            raise BrandError(
-                [
-                    verdict(
-                        codes.BRAND_FONT_FAMILY,
-                        "brand.fonts.family",
-                        name,
-                        "letters, digits, spaces, hyphens and underscores, "
-                        "at most 64 characters",
-                        False,
-                        "Acme Sans",
-                    ).refusal()
-                ]
-            )
-        return f'"{name}", system-ui, sans-serif'
-
-    numbers = {"text": text, "display": display}.get(fonts["numbers"], fonts["numbers"])
-    labels = fonts["labels"]
+    by_mode = kit.tokens(settings)
+    resolved = by_mode[modes_of(settings)[0]]
+    # The app's own names keep the light values they always had; its CSS switches
+    # them for dark itself.
+    light = by_mode["light"]
+    # The app's own names, which its CSS reads: the radii only where the project sets
+    # them, so the SPA keeps its own corners for the rest.
     tokens = {
-        "font-text": family(text),
-        "font-display": family(display),
-        "font-numbers": family(numbers),
-        "font-labels": family(display if labels["font"] == "display" else text),
-        "label-case": {"none": "none", "upper": "uppercase"}[labels["case"]],
-        "label-tracking": f"{labels['tracking']:g}em",
-        "shadow-card": SHADOWS[look["shadow"]["card"]],
         **{
-            f"radius-{key.replace('_', '-')}": "9999px"
-            if value == "pill"
-            else f"{value}px"
-            for key, value in look["radius"].items()
-            # Only the radii a project sets: the rest are the app's own corners,
-            # round in the SPA and square in reports (packages/tokens).
+            key: light[key]
+            for key in (
+                "font-text",
+                "font-display",
+                "font-numbers",
+                "font-labels",
+                "label-case",
+                "label-tracking",
+                "shadow-card",
+            )
+        },
+        **{
+            f"radius-{key.replace('_', '-')}": resolved[
+                f"radius-{key.replace('_', '-')}"
+            ]
+            for key in look["radius"]
             if key in own_radii
         },
-        **{f"density-{key}": value for key, value in DENSITY[look["density"]].items()},
+        **{
+            f"density-{key}": resolved[f"density-{key}"]
+            for key in kit.DENSITY["compact"]
+        },
     }
-    lines = [":root {", *(f"  --{key}: {value};" for key, value in tokens.items()), "}"]
+    # The kit's names beside them (K1), the same set a report's look block holds, in
+    # the first mode the project offers. Only :root: the sign-in, consent and device
+    # pages load this file before a session exists, so it sets tokens and changes no
+    # selector's rule (docs/security/threat_model.md). The dark shadows and reduced
+    # motion come with the kit's static stylesheet, not from here.
+    lines = [
+        ":root {",
+        *(f"  --{key}: {value};" for key, value in tokens.items()),
+        *(f"  --mb-{key}: {value};" for key, value in resolved.items()),
+        "}",
+    ]
     for role in ("text", "display"):
         entry = fonts[role]
         if not isinstance(entry, dict):
             continue
-        name = family(entry).split(",", 1)[0]
+        name = kit.family(entry).split(",", 1)[0]
         for path in font_files({"fonts": {"text": entry}}, files):
             found = FILE_NAME.fullmatch(PurePosixPath(path).name)
             if found is None:

@@ -78,11 +78,13 @@ brand.contrast
 brand.default_mode
 brand.default_mode_one_mode
 brand.density
+brand.font_block_faces
 brand.font_family
 brand.font_files
 brand.font_name
 brand.font_no_regular
 brand.font_not_font
+brand.font_report_fallback
 brand.font_too_large
 brand.font_too_many
 brand.font_twice
@@ -225,6 +227,9 @@ image_missing
 init.code_owner_invalid
 init.name_invalid
 init.refused
+kit.look.duplicate
+kit.look.missing
+kit.look.stale
 labels.edit_unsafe
 labels.invalid
 labels.misplaced

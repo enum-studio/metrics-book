@@ -29,10 +29,6 @@ from metrics_book.palettes import Palette
 WIDTH = 1280
 SHADOWS = {"none": None, "soft": (2, 0.08), "raised": (6, 0.18)}
 ROW_HEIGHT = {"compact": 24, "comfortable": 36}
-# The app's round corners, drawn for a radius the project leaves out, as the SPA
-# draws them: packages/tokens under data-corners="round", and styles.css's chip
-# pill and nav item at the control radius.
-ROUND: dict[str, int | str] = {"control": 10, "card": 14, "chip": PILL, "nav_item": 10}
 # The icons drawn small in a row, then the two 512 px ones, then the social image.
 SMALL = (
     ("favicon.svg", 16),
@@ -371,15 +367,8 @@ def scene(
         "labels": family_name(roles[fonts["labels"]["font"]]),
     }
     text = partial(_text, family=families["text"])
-    own = brand.get("radius")
-    radius: dict[str, int | str] = {
-        **ROUND,
-        **(
-            {key: look["radius"][key] for key in own if key in look["radius"]}
-            if isinstance(own, dict)
-            else {}
-        ),
-    }
+    # The look's radii, the app's round corners for any the project leaves out.
+    radius: dict[str, int | str] = dict(look["radius"])
     name = setting("name")
     locale = setting("locale").replace("-", "_")
     number = format_decimal(Decimal("12345.67"), locale=locale)

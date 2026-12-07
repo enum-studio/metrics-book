@@ -1,0 +1,333 @@
+"""The kit's vocabulary: every --mb- look token, resolved from the look and written
+into look.css and each report's look block (design kit spec, K1 and K2)."""
+
+import json
+import re
+import subprocess
+from pathlib import Path
+
+import pytest
+from brand_support import STACK, make_project, run
+
+from metrics_book import help_topics
+from metrics_book.brand import LOOK
+from metrics_book.brand import tokens as kit
+from metrics_book.brand.__main__ import main as brand_main
+from metrics_book.brand.fonts import PINS
+from metrics_book.brand.fonts import block as font_block
+from metrics_book.brand.fonts import stamp as font_stamp
+from metrics_book.brand.look_css import stylesheet
+from metrics_book.brand.stamp_fonts import main as stamp_fonts
+from metrics_book.palettes import ROLES
+from metrics_book.palettes.render import look_shaped
+from metrics_book.palettes.reports import stamp
+from metrics_book.palettes.resolve import resolve
+from metrics_book.project import DEFAULT_PALETTE
+
+TOKENS_CSS = Path(__file__).resolve().parents[4] / "packages/tokens/tokens.css"
+# K1's groups, by the names an agent writes.
+VOCABULARY = (
+    *(f"type-{size}" for size in ("title", "heading", "body", "ui", "meta", "label")),
+    "type-display",
+    *(f"leading-{size}" for size in ("title", "heading", "body", "ui", "meta")),
+    "leading-label",
+    "leading-display",
+    *(f"font-{role}" for role in ("text", "display", "numbers", "labels")),
+    "label-case",
+    "label-tracking",
+    *(f"space-{step}" for step in range(1, 9)),
+    *(f"density-{key}" for key in ("row", "pad", "gap")),
+    *(
+        f"radius-{shape}"
+        for shape in ("control", "button", "card", "chip", "nav-item", "sheet")
+    ),
+    "radius-pill",
+    "radius-round",
+    "shadow-card",
+    "shadow-sheet",
+    "read-max",
+    *(
+        f"state-{state}"
+        for state in ("hover", "pressed", "dragged", "disabled", "disabled-ground")
+    ),
+    "focus-width",
+    "focus-offset",
+    "motion-short",
+    "motion-medium",
+    "ease",
+)
+
+
+def declared(css: str, selector: str) -> dict[str, str]:
+    """The custom properties a rule of tokens.css declares, by name."""
+    body = css.split(selector, 1)[1].split("}", 1)[0]
+    return {
+        name: " ".join(value.split())
+        for name, value in re.findall(r"--([\w-]+):\s*([^;]+);", body)
+    }
+
+
+def test_the_values_no_project_changes_are_the_shared_tokens() -> None:
+    css = re.sub(r"/\*.*?\*/", "", TOKENS_CSS.read_text(), flags=re.S)
+    light = declared(css, ":root {")
+    round_corners = declared(css, ':root:where([data-corners="round"]) {')
+    dark = declared(css, ':root[data-theme="dark"] {')
+
+    for size, value in kit.TYPE.items():
+        assert light[f"type-{size}"] == value, size
+    for step, value in kit.SPACE.items():
+        assert light[f"space-{step}"] == value, step
+    assert light["read-max"] == kit.READ_MAX
+    assert light["radius-pill"] == kit.PILL_RADIUS
+    assert light["radius-round"] == kit.ROUND_RADIUS
+    assert round_corners["radius-sheet"] == kit.SHEET_RADIUS
+    assert light["shadow-sheet"] == kit.SHEET_SHADOW["light"]
+    assert dark["shadow-sheet"] == kit.SHEET_SHADOW["dark"]
+
+
+def test_the_defaults_are_the_apps_round_corners() -> None:
+    corners = declared(TOKENS_CSS.read_text(), ':root:where([data-corners="round"]) {')
+
+    assert LOOK["radius"] == {
+        "control": int(corners["radius-control"].removesuffix("px")),
+        "card": int(corners["radius-card"].removesuffix("px")),
+        "chip": "pill",
+        "nav_item": int(corners["radius-control"].removesuffix("px")),
+    }
+    resolved = kit.tokens({})["light"]
+    assert (resolved["radius-control"], resolved["radius-card"]) == ("10px", "14px")
+    assert resolved["radius-chip"] == "9999px"
+
+
+def test_every_token_of_the_vocabulary_is_resolved_in_both_modes() -> None:
+    resolved = kit.tokens({})
+
+    assert set(resolved) == {"light", "dark"}
+    for mode in resolved:
+        assert set(resolved[mode]) == set(VOCABULARY), mode
+    # Only the shadows differ by mode.
+    differ = {k for k in VOCABULARY if resolved["light"][k] != resolved["dark"][k]}
+    assert differ == {"shadow-sheet"}
+    assert (
+        kit.tokens({"shadow": {"card": "raised"}})["dark"]["shadow-card"]
+        != (kit.tokens({"shadow": {"card": "raised"}})["light"]["shadow-card"])
+    )
+
+
+def test_the_projects_settings_reach_the_tokens() -> None:
+    resolved = kit.tokens(
+        {
+            "radius": {"control": 3, "chip": 4},
+            "density": "compact",
+            "fonts": {
+                "text": "public-sans",
+                "display": "source-sans-3",
+                "labels": {"font": "display", "case": "upper", "tracking": 0.1},
+            },
+        }
+    )["light"]
+
+    assert resolved["radius-control"] == resolved["radius-button"] == "3px"
+    assert resolved["radius-chip"] == "4px"
+    assert resolved["radius-card"] == "14px"
+    assert (resolved["density-row"], resolved["density-gap"]) == ("32px", "16px")
+    assert resolved["font-text"] == '"Public Sans Variable", system-ui, sans-serif'
+    assert resolved["font-labels"] == '"Source Sans 3 Variable", system-ui, sans-serif'
+    assert (resolved["label-case"], resolved["label-tracking"]) == (
+        "uppercase",
+        "0.1em",
+    )
+
+
+def test_a_report_draws_the_projects_own_font_files_in_the_font_pin() -> None:
+    own = {"family": "Acme Sans", "files": "brand/fonts/acme-sans-*.woff2"}
+    settings = {"font": "ibm-plex-sans", "fonts": {"text": own, "display": "text"}}
+
+    assert kit.tokens(settings)["light"]["font-text"].startswith('"Acme Sans"')
+    in_report = kit.tokens(settings, report=True)["light"]
+    assert in_report["font-text"].startswith('"IBM Plex Sans Variable"')
+    assert in_report["font-display"].startswith('"IBM Plex Sans Variable"')
+    assert kit.own_faces(settings) == ["text", "display", "numbers", "labels"]
+    assert kit.pinned_faces(settings) == ["ibm-plex-sans"]
+
+
+def test_the_font_block_loads_every_pinned_face_the_look_names() -> None:
+    settings = {"fonts": {"display": "source-sans-3", "numbers": "public-sans"}}
+
+    faces = kit.pinned_faces(settings)
+    lines = "\n".join(font_block(faces))
+
+    assert faces == ["inter", "source-sans-3", "public-sans"]
+    assert lines.count("<link") == 3
+    assert '--mb-font: "Inter Variable", system-ui, sans-serif;' in lines
+
+
+def test_the_report_block_is_marked_and_follows_the_modes_offered() -> None:
+    both = kit.block("harbor", {}, ("light", "dark")).splitlines()
+    dark_only = kit.block("harbor", {}, ("dark",))
+
+    assert both[0].startswith("      /* look harbor: written by mb fmt")
+    assert both[-1] == "      /* look end */"
+    assert "      .dark {" in both
+    # The app's system fallback is not a report's: the host sets .dark there.
+    assert "prefers-color-scheme" not in "\n".join(both)
+    assert ".dark" not in dark_only
+    # A dark-only project's :root holds the dark sheet shadow, wrapped as prettier
+    # would wrap it.
+    assert "rgba(237, 240, 242, 0.08)" in dark_only
+    assert "rgba(23, 27, 30, 0.07)" not in dark_only
+    assert "--mb-motion-short: 0ms;" in dark_only
+
+
+def test_look_css_carries_the_kits_names_beside_the_apps() -> None:
+    css = stylesheet({"radius": {"card": 20}}, {})
+
+    assert "  --radius-card: 20px;" in css
+    # The app's names hold only the radii the project sets...
+    assert "  --radius-control:" not in css
+    # ...the kit's hold all of them.
+    assert "  --mb-radius-control: 10px;" in css
+    assert "  --mb-radius-card: 20px;" in css
+    # One :root rule and font faces only: the sign-in page loads it.
+    assert css.count("{") == css.count(":root {") == 1
+
+
+def test_brand_show_returns_every_token_with_its_value_in_each_mode(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(make_project(tmp_path / "acme", {}))
+
+    code, output = run("brand", "show", "--json")
+
+    tokens = json.loads(output)["tokens"]
+    assert code == 0 and set(tokens) == {"light", "dark"}
+    palette = resolve(DEFAULT_PALETTE)
+    for mode in tokens:
+        assert tokens[mode]["--mb-type-ui"] == "13px"
+        assert tokens[mode]["--mb-radius-card"] == "14px"
+        assert {f"--mb-{name}" for name in VOCABULARY} <= set(tokens[mode])
+        assert {k for k in tokens[mode] if not k.startswith("--mb-")} == set()
+    # The palette's colours come first, then the look's.
+    assert tokens["light"]["--mb-accent"] == palette["light"]["accent"]
+    assert tokens["dark"]["--mb-ink"] == palette["dark"]["ink"]
+
+
+def test_mb_help_kit_names_every_token_and_every_colour_role() -> None:
+    topic = help_topics.read("kit").body
+    # A group names its first token in full and the rest as suffixes
+    # (`--mb-type-title` 28px, `-heading` 20, ...); space is written as a range.
+    found = {f"space-{step}" for step in range(1, 9)}
+    for line in topic.splitlines():
+        prefix = ""
+        for token in re.findall(r"`(--mb-[a-z0-9-]+|-[a-z0-9-]+)`", line):
+            if token.startswith("--mb-"):
+                found.add(token.removeprefix("--mb-"))
+                prefix = token.removeprefix("--mb-").rsplit("-", 1)[0]
+            elif prefix:
+                found.add(f"{prefix}{token}")
+    assert set(VOCABULARY) <= found
+    assert "`--mb-space-1` to `--mb-space-8`" in topic
+    for role in ROLES:
+        first, _, rest = role.partition("-")
+        assert re.search(rf"`({role}|{first}-\*|\*-{rest})`", topic), role
+
+
+FONT_REPORT = "<head>\n    <!-- font -->\n    <!-- font end -->\n</head>\n"
+
+
+def test_an_old_single_face_font_block_is_a_warning_until_mb_fmt(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = make_project(
+        tmp_path / "acme", stack=STACK + "brand:\n  fonts:\n    display: public-sans\n"
+    )
+    report = root / "semantic/apps/flash.html"
+    report.parent.mkdir(parents=True)
+    report.write_text(font_stamp(FONT_REPORT, "inter") or "")
+
+    assert stamp_fonts([str(report)]) == 0
+    [warning] = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert (warning["code"], warning["severity"]) == (
+        "brand.font_block_faces",
+        "warning",
+    )
+    assert stamp_fonts(["--write", str(report)]) == 0
+    assert PINS["public-sans"].integrity in report.read_text()
+    assert stamp_fonts([str(report)]) == 0
+    assert capsys.readouterr().out == ""
+
+
+def test_own_font_files_warn_that_reports_draw_the_pin(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    own = "fonts:\n    text: {family: Acme Sans, files: brand/fonts/acme-*.woff2}\n"
+    root = make_project(
+        tmp_path / "acme",
+        {"fonts/acme-sans-regular.woff2": b"wOF2" + bytes(60)},
+        stack=STACK + "brand:\n  " + own,
+    )
+
+    assert brand_main([str(root / "stack.yml")]) == 0
+    [warning] = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert warning["code"] == "brand.font_report_fallback"
+    assert warning["value"] == "text, display, numbers, labels"
+    assert warning["severity"] == "warning"
+
+
+PRETTY_REPORT = """\
+<!doctype html>
+<html lang="en">
+  <head>
+    <style>
+      body {
+        color: var(--mb-ink);
+      }
+    </style>
+  </head>
+  <body></body>
+</html>
+"""
+
+
+def test_mb_fmt_writes_the_look_block_as_prettier_would(
+    tmp_path: Path, repo_root: Path
+) -> None:
+    """mb fmt runs prettier before it writes the blocks; if the two laid a long
+    value out differently, each run would undo the other."""
+    family = {"family": "A Corporate Family Name Long Enough To Wrap", "files": "x"}
+    looks = [
+        {},
+        {"shadow": {"card": "raised"}, "density": "compact"},
+        {"font": "ibm-plex-sans", "fonts": {"text": family, "display": "text"}},
+    ]
+    written = []
+    for number, settings in enumerate(looks):
+        for modes in (("light",), ("dark",), ("light", "dark")):
+            look = kit.block("harbor", settings, modes)
+            lines = look.splitlines()
+            assert look_shaped(lines, 0, len(lines) - 1), look
+            report = tmp_path / f"{number}-{'-'.join(modes)}.html"
+            report.write_text(
+                stamp(PRETTY_REPORT, "harbor", resolve("harbor"), look) or ""
+            )
+            written.append(str(report))
+    # The value that needs wrapping is wrapped.
+    assert "--mb-shadow-sheet:\n" in look
+
+    checked = subprocess.run(
+        [str(repo_root / "node_modules/.bin/prettier"), "--check", *written],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert checked.returncode == 0, checked.stdout + checked.stderr
+
+
+def test_a_long_declaration_fills_its_parts_to_80_columns() -> None:
+    lines = kit.declaration("    ", "x", ", ".join(["rgba(1, 2, 3, 0.4)"] * 6))
+
+    assert lines[0] == "    --mb-x:"
+    assert all(len(line) <= 80 for line in lines)
+    assert lines[-1].endswith(";")
+    assert kit.declaration("  ", "y", "1px") == ["  --mb-y: 1px;"]

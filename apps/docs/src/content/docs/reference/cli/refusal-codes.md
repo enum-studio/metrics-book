@@ -48,7 +48,12 @@ and add a line under Changes. Do not delete the row.
 | `actions.batch_size` | current |
 | `actions.field_required` | current |
 | `actions.connection_not_yet` | current |
+| `brand.font_block_faces` | current |
+| `brand.font_report_fallback` | current |
 | `conventions.required_section_off` | current |
+| `kit.look.duplicate` | current |
+| `kit.look.missing` | current |
+| `kit.look.stale` | current |
 | `quality.documentation_missing` | current |
 | `quality.freshness_missing` | current |
 | `quality.manifest_unavailable` | current |

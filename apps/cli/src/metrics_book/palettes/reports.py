@@ -1,5 +1,6 @@
-"""A project's reports and their palette block: which project a file belongs to, what
-is wrong with a report's colours, and writing the block in."""
+"""A project's reports and the blocks mb fmt writes into them, the palette block and
+after it the look block: which project a file belongs to, what is wrong with a
+report's colours, and writing the blocks in."""
 
 import re
 from pathlib import Path
@@ -8,7 +9,14 @@ from metrics_book.output import codes
 from metrics_book.output.refusal import Refusal
 from metrics_book.palettes import ROLES, Finding, Palette
 from metrics_book.palettes.colour import over, separation
-from metrics_book.palettes.render import block, spans
+from metrics_book.palettes.render import (
+    LOOK_END,
+    LOOK_START,
+    block,
+    look_shaped,
+    spans,
+    written,
+)
 from metrics_book.palettes.resolve import PALETTES_FOLDER
 from metrics_book.project import STACK_FILE
 from metrics_book.semantic_roots import APPS_FOLDER, REPORT_SUFFIX, semantic_root_of
@@ -72,9 +80,14 @@ def reports_of(root: Path) -> list[Path]:
     return sorted(apps.rglob(f"*{REPORT_SUFFIX}"))
 
 
-def problems(text: str, name: str, palette: Palette) -> list[Finding]:
+def problems(
+    text: str, name: str, palette: Palette, look: str | None = None
+) -> list[Finding]:
     """What is wrong with a report's colours: its palette block, which must be there
-    once and be the one mb fmt writes for palette, and any colour outside it."""
+    once and be the one mb fmt writes for palette, and any colour outside the blocks.
+    With the look block a report should hold, a missing, doubled or stale one is a
+    warning: the look changes with the brand and the core, and a stale block draws
+    nothing wrong until the report reads it (design kit, K2)."""
     lines = text.splitlines()
     found = spans(lines)
     result: list[Finding] = []
@@ -92,7 +105,12 @@ def problems(text: str, name: str, palette: Palette) -> list[Finding]:
     elif "\n".join(lines[found[0][0] : found[0][1] + 1]) != block(name, palette):
         what = "palette block is stale; run mb fmt"
         block_problem(found[0][0] + 1, what, codes.PALETTE_REPORT_STALE)
-    inside = {n for first, last in found for n in range(first, last + 1)}
+    if look is not None:
+        result += _look_problems(lines, look)
+    # The scan skips the palette blocks and each look block made only of the kit's
+    # lines, current or stale: text of any other shape between look markers is the
+    # report's own CSS, and is scanned.
+    inside = written(lines)
     in_style = False
     for number, line in enumerate(lines):
         if number in inside:
@@ -111,6 +129,21 @@ def problems(text: str, name: str, palette: Palette) -> list[Finding]:
             result.append(Finding(what, refusal, line=number + 1))
         in_style = in_style and "</style>" not in line
     return result
+
+
+def _look_problems(lines: list[str], look: str) -> list[Finding]:
+    found = spans(lines, LOOK_START, LOOK_END)
+    if len(found) == 1 and "\n".join(lines[found[0][0] : found[0][1] + 1]) == look:
+        return []
+    if not found:
+        code, what, line = codes.KIT_LOOK_MISSING, "has no look block", None
+    elif len(found) > 1:
+        code, what, line = codes.KIT_LOOK_DUPLICATE, "has two look blocks", found[1][0]
+    else:
+        code, what, line = codes.KIT_LOOK_STALE, "look block is stale", found[0][0]
+    refusal = Refusal(code, "look-block", None, "one current block", "mb fmt")
+    where = 1 + (line if line is not None else _style_line(lines))
+    return [Finding(f"{what}; run mb fmt", refusal, line=where, warning=True)]
 
 
 def _nearest_role(palette: Palette, colour: str) -> str | None:
@@ -146,9 +179,14 @@ def _colours(line: str, css: list[str]) -> list[str]:
     return found
 
 
-def stamp(text: str, name: str, palette: Palette) -> str | None:
-    """text with its palette block written or replaced, or None when it cannot be:
-    a report with two blocks, or with no <style> to put one in."""
+def stamp(
+    text: str, name: str, palette: Palette, look: str | None = None
+) -> str | None:
+    """text with its palette block written or replaced, and the look block after it
+    when one is given, or None when it cannot be: a report with two palette blocks,
+    or with no <style> to put one in. Every look block of the kit's lines, however
+    many, becomes the one current block; markers around other text stay, for the
+    colour scan to read."""
     lines = text.splitlines()
     found = spans(lines)
     new = block(name, palette).splitlines()
@@ -161,4 +199,10 @@ def stamp(text: str, name: str, palette: Palette) -> str | None:
         if not lines or not lines[style].strip().startswith("<style"):
             return None
         lines[style + 1 : style + 1] = new
+    if look is not None:
+        for first, last in reversed(spans(lines, LOOK_START, LOOK_END)):
+            if look_shaped(lines, first, last):
+                del lines[first : last + 1]
+        after = spans(lines)[0][1] + 1
+        lines[after:after] = look.splitlines()
     return "\n".join(lines) + ("\n" if text.endswith("\n") else "")

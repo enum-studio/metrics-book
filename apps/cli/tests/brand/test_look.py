@@ -115,7 +115,7 @@ def test_show_gives_every_look_key_with_its_default_and_its_source(
 
     settings = json.loads(output)["settings"]
     assert settings["radius"] == {
-        "value": {"control": 5, "card": 20, "chip": 5, "nav_item": 5},
+        "value": {"control": 10, "card": 20, "chip": "pill", "nav_item": 10},
         "source": "project",
     }
     assert settings["density"] == {"value": "comfortable", "source": "default"}

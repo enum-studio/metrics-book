@@ -488,6 +488,9 @@ development alone. In full: `mb help sign_in`.
 
 ### Check what people see
 
+Building anything people see starts with `mb help kit`: every size, space,
+corner and colour is a `--mb-` token, never a literal.
+
 A brand, theme, page, report or screen change is done only once you have
 seen it running. Start the stack with `mb dev up --json` (in Claude Code,
 the `stack` entry of `.claude/launch.json` with the preview tools), sign in

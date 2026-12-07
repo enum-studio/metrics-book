@@ -1,0 +1,100 @@
+# The design kit
+
+A project's agent writes every report and custom block in one vocabulary of
+`--mb-` tokens, and the project's brand sets their values. This file records
+what the kit holds, where each value comes from, and the sources of its
+rules. The design and its delivery order: `docs/specs/2026-12-07-design-kit.md`.
+What an agent reads: `mb help kit` and the skill `design-with-the-kit`.
+
+## What exists now
+
+- **The vocabulary.** `apps/cli/src/metrics_book/brand/tokens.py` resolves
+  every look token from the project's settings over `LOOK`
+  (`brand/__init__.py`). The palette's 42 colour roles stay in the palette
+  (`docs/design/palettes.md`).
+- **`look.css`**, the SPA's stylesheet of the look, carries the `--mb-` names
+  beside its own unprefixed ones, in one `:root` rule. The sign-in, consent
+  and device pages load it before a session exists, so it sets tokens and
+  changes no selector's rule. The SPA's dark shadows and reduced motion come
+  with the kit's static stylesheet in step 5.
+- **The look block.** `mb fmt` writes it into each report after the palette
+  block, between `/* look <palette>: ... */` and `/* look end */`. A missing,
+  doubled or stale block is a warning (`kit.look.missing`,
+  `kit.look.duplicate`, `kit.look.stale`), never a refusal, so a core
+  upgrade that changes a token does not fail a project. The template lock
+  strips it with the palette block.
+- **The font block** loads every pinned face the look names. A block that
+  loads only `brand.font`, as every block did before, is a warning
+  (`brand.font_block_faces`) until `mb fmt` rewrites it.
+- **`mb brand show --json`** returns `tokens`: every `--mb-` token with its
+  value in each mode the project offers.
+
+## Where the values come from
+
+The values no project changes come from `@enum-studio/tokens`
+(`packages/tokens/tokens.css`), the look shared with Power BI Metrics Book:
+the type sizes, the spacing steps, the measure, the sheet's corner and
+shadow, the pill and the circle. `apps/cli/tests/brand/test_tokens.py` holds
+`tokens.py` to the same numbers, so a value changes in one place.
+
+The defaults a project may change are the app's round corners: control and
+nav item 10px, card 14px, chip a pill. A report has the corners of the app
+it opens in.
+
+## Two decisions in step 2
+
+**A report draws a project's own font files in the `font` pin.** A report is
+written before it is deployed, so it cannot name the api's `/brand/fonts/`
+address yet. Until a report can, each role whose face is the project's own
+files falls back to `brand.font` there, and `mb check` warns
+`brand.font_report_fallback`. The SPA draws the own files as before.
+
+**The look block is written only from a look that passes its rules.** The
+block sits inside the report's `<style>`, from settings anyone with a commit
+can set. `mb fmt` runs the look's own rules first, and the renderer refuses
+any radius that is not a whole number or `pill`, and any density, shadow or
+label case it does not know, so no project text reaches the CSS.
+
+**Only the kit's lines count as a look block.** The colour scan and the
+template lock skip text between look markers only when every line is one the
+kit writes: a `--mb-` declaration, one of its selectors, or a brace. Markers
+wrapped around a report's own CSS hide nothing, and a stale block, after a
+brand change or a core upgrade, stays a warning.
+`apps/cli/tests/brand/look_block_security_test.py` proves all three.
+
+## The core's own screens
+
+The core follows Material's canonical layouts, though they are not the kit's:
+
+- **List and detail.** An entity table opens its entity page.
+- **Supporting pane.** The metric sheet and the assistant sit beside the
+  page at about 30% when the window is wide enough, and cover it when it is
+  not.
+- **Feed.** Area and metric cards flow in an auto-filling grid with a
+  minimum card width, never a fixed column count.
+
+## Sources
+
+Read on 7 December 2026.
+
+| Rule | Source |
+|---|---|
+| Each size has its own line height | [Material 3 type scale tokens](https://github.com/material-components/material-web/tree/main/tokens/versions/v0_192), [Apple, typography](https://developer.apple.com/design/human-interface-guidelines/typography) |
+| No text below 11, body no smaller than 12 | [Apple, typography](https://developer.apple.com/design/human-interface-guidelines/typography), [Android, accessibility](https://developer.android.com/guide/topics/ui/accessibility/apps) |
+| Text grows to 200% without clipping | [Apple, accessibility](https://developer.apple.com/design/human-interface-guidelines/accessibility), [WCAG 1.4.4](https://www.w3.org/WAI/WCAG22/Understanding/resize-text) |
+| 4.5:1 for text, 3:1 for large text and a control's edge | [WCAG 1.4.3](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum), [WCAG 1.4.11](https://www.w3.org/WAI/WCAG22/Understanding/non-text-contrast) |
+| Primary text aims at 7:1 | [Apple, dark mode](https://developer.apple.com/design/human-interface-guidelines/dark-mode) |
+| A raised thing is lighter in dark mode | [Apple, dark mode](https://developer.apple.com/design/human-interface-guidelines/dark-mode), Material's surface container tokens |
+| Hover 8%, pressed 12%, dragged 16%; disabled 38% and 12% | Material's state layer tokens (material-web, above) |
+| Focus is a visible ring on keyboard focus | Material's focus ring tokens (material-web, above) |
+| A higher-contrast variant | [Apple, color](https://developer.apple.com/design/human-interface-guidelines/color) |
+| Colour never carries meaning alone | [Apple, color](https://developer.apple.com/design/human-interface-guidelines/color), [Apple, accessibility](https://developer.apple.com/design/human-interface-guidelines/accessibility) |
+| Glass only on controls that float over content | [Apple, materials](https://developer.apple.com/design/human-interface-guidelines/materials) |
+| Lay out by the window's width | [Apple, layout](https://developer.apple.com/design/human-interface-guidelines/layout), [Android, window size classes](https://developer.android.com/develop/ui/compose/layouts/adaptive/use-window-size-classes) |
+| A target of at least 44 by 44 | [Apple, buttons](https://developer.apple.com/design/human-interface-guidelines/buttons), [WCAG 2.5.5](https://www.w3.org/WAI/WCAG22/Understanding/target-size-enhanced) |
+| One or two prominent buttons, never the destructive one | [Apple, buttons](https://developer.apple.com/design/human-interface-guidelines/buttons) |
+| Motion can be skipped | [Apple, motion](https://developer.apple.com/design/human-interface-guidelines/motion) |
+| A placeholder at once, then the content | [Apple, loading](https://developer.apple.com/design/human-interface-guidelines/loading) |
+| Bars from zero, few ticks, units in the title, a text alternative | [Apple, charting data](https://developer.apple.com/design/human-interface-guidelines/charting-data), [Apple, charts](https://developer.apple.com/design/human-interface-guidelines/charts) |
+| Buttons start with a verb; errors say how to fix them; one case | [Apple, writing](https://developer.apple.com/design/human-interface-guidelines/writing) |
+| Column headings are short nouns | [Apple, lists and tables](https://developer.apple.com/design/human-interface-guidelines/lists-and-tables) |
