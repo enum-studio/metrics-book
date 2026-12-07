@@ -38,6 +38,52 @@ it("the page hides a supplied dev address when its own gate is closed", async ()
   expect(page).not.toContain('name="dev_email"');
 });
 
+const pageFor = async (
+  providers: { id: string; name: string }[],
+  state: { devSignIn: boolean },
+) =>
+  String(
+    await signInPage(
+      providers,
+      pageBrand(DEFAULT_BRAND, new URL("http://localhost:3000")),
+      { ...state, devEmail: "" },
+    ),
+  );
+
+it("with no provider, the dev sign-in is a plain form without the setup lines or a panel", async () => {
+  const page = await pageFor([], { devSignIn: true });
+  expect(page).toContain('<label for="dev-email">Email</label>');
+  expect(page).toContain('name="dev_email"');
+  expect(page).toContain('autocomplete="off"');
+  expect(page).toContain('action="/sign-in"');
+  expect(page).toContain('method="post"');
+  expect(page).toContain('<button class="primary">Sign in</button>');
+  expect(page).toContain(
+    "Development stack only: signs in by email, with no password.",
+  );
+  expect(page).not.toContain("No way to sign in");
+  expect(page).not.toContain("Ask your admin to add you");
+  expect(page).not.toContain("Open because this api runs in development");
+  expect(page).not.toContain("panel");
+  expect(page).not.toContain("Development sign-in");
+});
+
+it("with no provider and no dev sign-in, the page still says no way to sign in is set up", async () => {
+  const page = await pageFor([], { devSignIn: false });
+  expect(page).toContain("No way to sign in is set up yet.");
+  expect(page).toContain("Ask your admin to add you.");
+  expect(page).not.toContain('name="dev_email"');
+});
+
+it("with providers and the dev sign-in, the dev form stays marked as development", async () => {
+  const page = await pageFor([{ id: "google", name: "Google" }], {
+    devSignIn: true,
+  });
+  expect(page).toContain("Continue with Google");
+  expect(page).toContain("Development sign-in");
+  expect(page).toContain("panel dev");
+});
+
 // Passing alone but timing out at the 5 s default on a loaded machine: a
 // longer limit, not a retry, which could hide a real hang.
 vi.setConfig({ testTimeout: 20_000 });

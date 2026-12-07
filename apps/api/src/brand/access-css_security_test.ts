@@ -221,11 +221,11 @@ const DECISIONS: Record<string, readonly string[]> = {
   ],
   "/sign-in?error=access_denied": [
     "Ask your admin to give you access.",
-    "Ask your admin to add you.",
     "Need help?",
     "intranet.acme.example/data-help",
-    "Development sign-in",
-    "Sign in as this person",
+    "Email",
+    "Sign in",
+    "Development stack only: signs in by email, with no password.",
   ],
   [`/sign-in?return=${encodeURIComponent("/api/auth/oauth2/authorize?client_id=c1")}`]:
     ["An MCP client asks to connect as you."],
@@ -547,7 +547,7 @@ describe("the access pages in Chromium", () => {
     await page.fill('input[name="dev_email"]', DEV_EMAIL);
     await Promise.all([
       page.waitForURL(`${base}/`),
-      page.click('button:has-text("Sign in as this person")'),
+      page.click('button.primary:has-text("Sign in")'),
     ]);
     const cookies = await page.context().cookies();
     expect(

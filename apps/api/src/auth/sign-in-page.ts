@@ -195,51 +195,12 @@ export function signInPage(
           ? ""
           : html`<p role="alert" class="problem center">${refusal}</p>`
       }
-      <section class="sign-in">
-        ${
-          providers.length === 0
-            ? html`<p class="quiet center">
-                No way to sign in is set up yet. An admin finishes the setup
-                first.
-              </p>`
-            : html`<form method="post" action="/sign-in">
-                ${
-                  oauthQuery === ""
-                    ? ""
-                    : html`<input
-                        type="hidden"
-                        name="oauth_query"
-                        value="${oauthQuery}"
-                      />`
-                }
-                ${returning}
-                ${providers.map(
-                  ({ id, name }) =>
-                    html`<button name="provider" value="${id}">
-                      ${providerIcon(id)}<span>Continue with ${name}</span>
-                    </button>`,
-                )}
-              </form>`
-        }
-        <p class="meta center">Ask your admin to add you.</p>
-      </section>
       ${
-        devSignIn
-          ? html`${
-                providers.length === 0
-                  ? ""
-                  : html`<p class="divider meta" aria-hidden="true">
-                      <span>or</span>
-                    </p>`
-              }
-              <form method="post" action="/sign-in" class="panel dev">
+        providers.length === 0 && devSignIn
+          ? html`<section class="sign-in">
+              <form method="post" action="/sign-in">
                 ${returning}
-                <label for="dev-email">Development sign-in</label>
-                <p class="meta">
-                  Open because this api runs in development. It signs in a
-                  person whose role is assigned to their email, with no
-                  password.
-                </p>
+                <label for="dev-email">Email</label>
                 <input
                   id="dev-email"
                   name="dev_email"
@@ -248,9 +209,67 @@ export function signInPage(
                   autocomplete="off"
                   value="${devEmail}"
                 />
-                <button class="primary">Sign in as this person</button>
-              </form>`
-          : ""
+                <button class="primary">Sign in</button>
+                <p class="meta center">
+                  Development stack only: signs in by email, with no password.
+                </p>
+              </form>
+            </section>`
+          : html`<section class="sign-in">
+                ${
+                  providers.length === 0
+                    ? html`<p class="quiet center">
+                        No way to sign in is set up yet. An admin finishes the
+                        setup first.
+                      </p>`
+                    : html`<form method="post" action="/sign-in">
+                        ${
+                          oauthQuery === ""
+                            ? ""
+                            : html`<input
+                                type="hidden"
+                                name="oauth_query"
+                                value="${oauthQuery}"
+                              />`
+                        }
+                        ${returning}
+                        ${providers.map(
+                          ({ id, name }) =>
+                            html`<button name="provider" value="${id}">
+                              ${providerIcon(id)}<span
+                                >Continue with ${name}</span
+                              >
+                            </button>`,
+                        )}
+                      </form>`
+                }
+                <p class="meta center">Ask your admin to add you.</p>
+              </section>
+              ${
+                devSignIn
+                  ? html`<p class="divider meta" aria-hidden="true">
+                        <span>or</span>
+                      </p>
+                      <form method="post" action="/sign-in" class="panel dev">
+                        ${returning}
+                        <label for="dev-email">Development sign-in</label>
+                        <p class="meta">
+                          Open because this api runs in development. It signs in
+                          a person whose role is assigned to their email, with
+                          no password.
+                        </p>
+                        <input
+                          id="dev-email"
+                          name="dev_email"
+                          type="email"
+                          required
+                          autocomplete="off"
+                          value="${devEmail}"
+                        />
+                        <button class="primary">Sign in as this person</button>
+                      </form>`
+                  : ""
+              }`
       }`,
     { cornerMark: !forClient },
   );
