@@ -18,6 +18,12 @@ E2e runs outside `mb check` because the full release proof can exceed its delibe
 
 Stops being right when the wheel no longer carries the changelog.
 
+## The PyPI page is the README
+
+**The wheel's readme is `apps/cli/PYPI.md`, the repository README rendered for PyPI.** PyPI shows the page with no repository around it, so `apps/cli/scripts/sync_pypi_readme.py` points every relative image and link at GitHub, pinned to the release tag, and turns each `<picture>` into its light image, which PyPI keeps. `prepare` runs it after it sets the version, and a fast-suite test refuses a stale copy. The page shows the product, as the README does; `mb --help` and the docs carry the command reference.
+
+Stops being right when PyPI resolves repository paths itself, or the README and the PyPI page need different text.
+
 ## Versioned docs
 
 **Ship versioned docs as a release asset and a manifest.** `apps/site/docs-versions.json` holds a SHA-256 for each archive. Dokploy builds metricsbook.io from `main`, so the release workflow cannot write to the site's disk.

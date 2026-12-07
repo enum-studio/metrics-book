@@ -49,6 +49,7 @@ PREPARE_COMMANDS = [
     ["pnpm", "--filter", "@metrics-book/web", "gen:api"],
     ["uv", "lock"],
     ["uv", "run", "python", "apps/cli/scripts/sync_assets.py"],
+    ["uv", "run", "python", "apps/cli/scripts/sync_pypi_readme.py"],
 ]
 
 
