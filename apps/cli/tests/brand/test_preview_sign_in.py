@@ -55,20 +55,29 @@ def test_a_long_name_wraps_in_the_column_and_a_long_help_link_in_the_footer() ->
     drawn = sign_in({**BRAND, "support": LONG_HELP})
     texts = [e for e in drawn if e.tag == f"{SVG}text"]
     title = [e for e in texts if e.get("font-size") == "28"]
-    # The footer's lines, top to bottom, below the name in the corner.
+    # The footer: every 12 px line in the help line's column, top to bottom.
+    help_first = next(e for e in texts if (e.text or "") == "Need help? ")
     foot = sorted(
-        (e for e in texts if e.get("x") == "88"), key=lambda e: float(e.get("y", 0))
-    )[1:]
+        (
+            e
+            for e in texts
+            if e.get("x") == help_first.get("x") and e.get("font-size") == "12"
+        ),
+        key=lambda e: float(e.get("y", 0)),
+    )
+    help_drawn = foot[foot.index(help_first) :]
 
     assert len(title) > 1
     assert " ".join(e.text or "" for e in title) == f"Sign in to {BRAND['name']}"
     assert all(len(e.text or "") <= 352 // (28 * 0.52) for e in title)
-    # Help is the last note: its first line and every line after it.
-    start = next(n for n, e in enumerate(foot) if (e.text or "") == "Need help? ")
-    help_lines = ["".join(e.itertext()).strip() for e in foot[start:]]
+    assert all(len("".join(e.itertext())) <= 404 // (12 * 0.52) for e in foot)
+    help_lines = ["".join(e.itertext()).strip() for e in help_drawn]
     assert len(help_lines) > 1
     assert help_lines == _wrap(f"Need help? {LONG_HELP}", 404, 12)
-    assert all(len("".join(e.itertext())) <= 404 // (12 * 0.52) for e in foot)
+    # The link's further lines are the link too: ink and underlined.
+    for line in help_drawn[1:]:
+        assert line.get("fill") == HARBOR["light"]["ink"]
+        assert line.get("text-decoration") == "underline"
 
 
 def test_a_word_longer_than_a_line_is_cut_and_empty_text_is_one_line() -> None:
