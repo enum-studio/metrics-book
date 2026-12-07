@@ -82,11 +82,6 @@
   border-color: transparent;
 }
 
-/* In dark a tooltip is lighter than the page, so its hairline is its edge, not a shadow (K3). */
-.dark [data-kpi-hint] {
-  box-shadow: var(--shadow-none);
-}
-
 .kpi-link {
   position: relative;
 }

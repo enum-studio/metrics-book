@@ -34,10 +34,12 @@ layout or the components.
 Two of the variants change a state rather than a shape. Each defaults to what
 the app drew before it existed:
 - `components.nav_item.style`: `soft` draws the selected rail item in `accent`
-  on `nav-highlight`; `filled` draws it on `accent` with `accent-ink` text and
-  icon, a pair the palette rules hold to 4.5:1. Every other state is the same.
+  on `nav-highlight`; `filled` draws the current page's row, a rail item or a
+  tree row, on `accent` with `accent-ink` text and icon, a pair the palette
+  rules hold to 4.5:1. The account row stays soft. Every other state is the
+  same.
 - `components.tooltip.style`: `raised` draws a tooltip on `surface-raised` with
-  `ink` text and a `border` line, without a shadow in dark mode; `inverse` draws
+  `ink` text, a `border` line and a shadow; `inverse` draws
   it on `ink` with `surface` text, which reads wherever `ink` reads on
   `surface`. The look block carries it as `--mb-tooltip-ground` and
   `--mb-tooltip-ink`, so a report's own chart tooltips follow it. The rail's

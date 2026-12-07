@@ -112,8 +112,8 @@ export const BOTTLE_ROLES: Roles = {
 
 /**
  * A tooltip's colours: the look's `components.tooltip.style` as the page shows
- * it (`--mb-tooltip-ground` and `--mb-tooltip-ink`), with its edge. `shadow` is
- * false in dark, where a raised thing shows its edge, not a shadow.
+ * it (`--mb-tooltip-ground` and `--mb-tooltip-ink`), with its edge. `shadow`
+ * false drops ECharts' own shadow.
  */
 export type TooltipLook = {
   ground: string;

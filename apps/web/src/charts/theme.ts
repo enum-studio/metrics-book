@@ -58,8 +58,8 @@ export function readChartTheme(
     ink: optional("mb-tooltip-ink", roles.ink),
     // An inverse tooltip is its own edge; a raised one has the hairline.
     border: inverse ? ground : roles.border,
-    // In dark a raised thing shows its edge, not a shadow (design kit, K3).
-    shadow: !root.classList.contains("dark"),
+    // ECharts' own shadow, as before the look had a tooltip style.
+    shadow: true,
   };
   const axis = {
     axisLine: { lineStyle: { color: roles["chart-axis"] } },

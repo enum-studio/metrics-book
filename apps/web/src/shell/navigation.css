@@ -18,11 +18,12 @@
   font-weight: 550;
 }
 
-/* The look's nav_item `filled`: the selected rail item on the accent, its text and
-   icon in accent-ink, a pair the palette rules hold to 4.5:1. Hover keeps it. */
+/* The look's nav_item `filled`: the current page's row on the accent, its text and
+   icon in accent-ink, a pair the palette rules hold to 4.5:1. Hover keeps it. The
+   account row stays soft, so a settings page fills one row, not two. */
 :root[data-nav-item="filled"]
   .navigation-sidebar
-  .nav-item[aria-current="page"] {
+  .nav-item[aria-current="page"]:not(.nav-account) {
   color: var(--mb-accent-ink);
   background-color: var(--mb-accent);
 }
@@ -30,8 +31,8 @@
 /* Its secondary text and icons too, but not the avatar, which has its own ground. */
 :root[data-nav-item="filled"]
   .navigation-sidebar
-  .nav-item[aria-current="page"]
-  :is(span, svg):not(.nav-avatar) {
+  .nav-item[aria-current="page"]:not(.nav-account)
+  :is(span, svg) {
   color: inherit;
 }
 

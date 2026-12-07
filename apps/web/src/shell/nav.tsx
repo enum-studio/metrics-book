@@ -617,10 +617,10 @@ function Account({
           aria-label={compact ? "Settings" : undefined}
           aria-current={inSettings ? "page" : undefined}
           activeProps={{}}
-          className={`${ITEM} ${compact ? ICON_ONLY : "h-10 min-w-0 flex-1 pointer-coarse:h-(--tap)"}`}
+          className={`${ITEM} nav-account ${compact ? ICON_ONLY : "h-10 min-w-0 flex-1 pointer-coarse:h-(--tap)"}`}
         >
           {person ? (
-            <span className="nav-avatar grid size-6 shrink-0 place-items-center rounded-full bg-sunken text-meta font-medium text-ink">
+            <span className="grid size-6 shrink-0 place-items-center rounded-full bg-sunken text-meta font-medium text-ink">
               {name.slice(0, 1).toLocaleUpperCase()}
             </span>
           ) : (

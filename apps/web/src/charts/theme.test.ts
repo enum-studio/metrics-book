@@ -44,7 +44,7 @@ describe("the chart theme", () => {
     });
   });
 
-  it("draws a raised tooltip when look.css has no tooltip tokens, with a shadow only in light", () => {
+  it("draws a raised tooltip when look.css has no tooltip tokens, with its shadow in both modes", () => {
     const light = readChartTheme(painted());
     expect(light.tooltip).toEqual({
       ground: "value-of-surface-raised",
@@ -55,12 +55,11 @@ describe("the chart theme", () => {
     expect(light.echarts.tooltip).not.toHaveProperty("shadowBlur");
     const element = painted();
     element.classList.add("dark");
-    expect(readChartTheme(element).tooltip.shadow).toBe(false);
-    expect(readChartTheme(element).echarts.tooltip).toMatchObject({
-      backgroundColor: "value-of-surface-raised",
-      borderColor: "value-of-border",
-      shadowBlur: 0,
-    });
+    // Unset, a chart draws as before the look had a tooltip style.
+    expect(readChartTheme(element).tooltip.shadow).toBe(true);
+    expect(readChartTheme(element).echarts.tooltip).not.toHaveProperty(
+      "shadowBlur",
+    );
   });
 
   it("follows the look's inverse tooltip, its own edge", () => {
