@@ -118,3 +118,23 @@ def test_a_colour_that_is_not_hex_is_refused_with_the_format(project: Path) -> N
     assert code == 1
     assert result["refusals"][0]["code"] == "accent_format"
     assert result["refusals"][0]["field"] == "primary"
+
+
+def test_a_theme_keeps_the_gradient_ends_the_project_named(project: Path) -> None:
+    # The gradient is brand decoration (the strip, the sign-in panel's glows):
+    # the theme derives no gradient, so writing the file again keeps it.
+    assert document("brand", "theme", "#7bbfba")[0] == 0
+    path = project / "palettes/acme.yml"
+    palette = yaml.safe_load(path.read_text())
+    palette["light"]["gradient-start"] = "#5489c1"
+    palette["dark"]["gradient-end"] = "#7ec5c5"
+    path.write_text(yaml.safe_dump(palette))
+
+    code, _ = document("brand", "theme", "#0b2545")
+
+    again = yaml.safe_load(path.read_text())
+    assert code == 0
+    assert again["light"]["gradient-start"] == "#5489c1"
+    assert again["dark"]["gradient-end"] == "#7ec5c5"
+    assert "gradient-end" not in again["light"]
+    assert resolve("acme", project)["light"]["gradient-end"] == again["light"]["accent"]

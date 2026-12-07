@@ -62,7 +62,9 @@ person, or run again without `--dark` and let the theme derive it.
 
 ## Changing it later
 
-Run `mb brand theme` again: it writes `palettes/<project>.yml` whole. To set
+Run `mb brand theme` again: it writes `palettes/<project>.yml` whole, keeping
+only the `gradient-start` and `gradient-end` the file names (the strip and the
+sign-in panel's glows, which the theme does not derive). To set
 only the accent over a core palette, use `mb brand accent`. To go back to the
 core's colours, `mb brand palette bottle`.
 

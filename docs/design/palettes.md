@@ -166,7 +166,9 @@ Two more roles are optional, and only the app draws them:
 
 They are decoration and no rule measures them. Only the sign-in page's brand
 panel sets text over them: its headline and line sit on the dark `surface`
-under the glows, and that text is not measured over the glows.
+under the glows, and that text is not measured over the glows. `mb brand
+theme` derives neither and keeps the ones the project's palette names when it
+writes the file again.
 `palette.css` carries them; a report's palette block leaves them out, so adding
 them changes no report.
 
