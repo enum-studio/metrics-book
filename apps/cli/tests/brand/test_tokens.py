@@ -60,7 +60,8 @@ VOCABULARY = (
     "tooltip-ink",
 )
 # look.css and a report's look block for a look a project already has, as the core
-# wrote them before the K8 settings: unset, the settings may add only the tooltip's
+# wrote them before the K8 settings, under the kit's current names (the names
+# changed before any release carried them): unset, the settings may add only the tooltip's
 # two tokens, at the raised style's values (rule 16).
 BEFORE_K8 = Path(__file__).with_name("fixtures") / "look_before_k8.txt"
 EXISTING_LOOK = {
