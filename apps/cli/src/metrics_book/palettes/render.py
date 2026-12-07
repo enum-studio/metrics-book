@@ -30,13 +30,14 @@ BANNED_VALUE = re.compile(r"(?:url|src|image|image-set|expression)\(", re.IGNORE
 # A shadow is none or layers shaped as the kit writes them: no inset, no sideways
 # offset, a drop of at most 12px, a blur of at most 32px, a spread of at most 1px
 # and a translucent grey, so a shadow token cannot paint a card or a page.
-# Any other token holds no colour at all: only these words and functions, and a
+# Any other token holds no colour literal: only these words and functions, and a
 # quoted family name in a face.
 SHADOW_LAYER = re.compile(
     r"0 (?P<drop>\d{1,2})(?:px)? (?P<blur>\d{1,2})(?:px)?(?: (?P<spread>[01])(?:px)?)? "
     r"(?:rgba\((?P<r>\d{1,3}), (?P<g>\d{1,3}), (?P<b>\d{1,3}), "
     r"|rgb\((?P<r2>\d{1,3}) (?P<g2>\d{1,3}) (?P<b2>\d{1,3}) / )"
-    r"(?P<alpha>0?\.\d{1,3})\)"
+    r"(?P<alpha>0?\.\d{1,3})\)",
+    re.ASCII,
 )
 SHADOW_LIMITS = {"drop": 12, "blur": 32}
 # At most three layers, as the sheet's, each a grey (channels within 8 of each
@@ -46,7 +47,7 @@ SHADOW_LAYERS = 3
 SHADOW_GREY = 8
 SHADOW_ALPHA = 0.8
 QUOTED = re.compile(r'"[^"\\]*"')
-WORD = re.compile(r"(?<![\w.-])([a-zA-Z][\w-]*)(\()?")
+WORD = re.compile(r"(?<![\w.-])([a-zA-Z][\w-]*)(\()?", re.ASCII)
 LOOK_WORDS = {
     "none",
     "auto",
@@ -153,7 +154,7 @@ def _look_value(name: str, value: str) -> bool:
     if "#" in body or (not name.startswith("font-") and '"' in body):
         return False
     bare = QUOTED.sub("", body)
-    if '"' in bare:
+    if '"' in bare or not bare.isascii():
         return False
     return all(
         word in (LOOK_FUNCTIONS if call else LOOK_WORDS)
