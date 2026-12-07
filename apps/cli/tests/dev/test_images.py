@@ -1,3 +1,4 @@
+import json
 from dataclasses import replace
 from itertools import pairwise
 from pathlib import Path
@@ -87,8 +88,9 @@ syncs:
     assert arguments["BASE_IMAGE"] == core.api
     assert arguments["JOBS_IMAGE"] == images.jobs
     assert "DATASET_CATALOG" not in arguments
-    assert arguments["REPORT_CATALOG"] == report_catalog_json(acme)
-    assert arguments["PAGE_CATALOG"] == page_catalog_json(acme)
+    # Generated catalogs reach the image as files: a build argument is one
+    # process argument, which Linux caps at 128 KiB.
+    assert "REPORT_CATALOG" not in arguments and "PAGE_CATALOG" not in arguments
     contexts = dict(
         value.split("=", 1)
         for flag, value in pairwise(api)
@@ -98,6 +100,8 @@ syncs:
     assert (Path(contexts["brand"]) / "brand.json").is_file()
     catalog = Path(contexts["dataset_catalog"]) / "datasets.json"
     assert catalog.read_text() == catalog_json(acme)
+    assert (catalog.parent / "pages.json").read_text() == page_catalog_json(acme)
+    assert (catalog.parent / "reports.json").read_text() == report_catalog_json(acme)
     blocks = Path(contexts["blocks"])
     if has_blocks:
         assert blocks != acme / "blocks"
@@ -109,15 +113,56 @@ syncs:
 def test_api_contexts_do_not_read_access_inputs(acme: Path) -> None:
     from metrics_book.dev.images import api_build_contexts
 
+    pages, reports = page_catalog_json(acme), report_catalog_json(acme)
     accounts = acme / "access/service_accounts.yml"
     accounts.unlink()
     accounts.mkdir()
-    contexts = api_build_contexts(acme)
+    contexts = api_build_contexts(acme, pages_catalog=pages, reports_catalog=reports)
     assert set(contexts) == {"brand", "blocks", "dataset_catalog"}
     datasets = Path(contexts["dataset_catalog"]) / "datasets.json"
     assert datasets.read_text() == catalog_json(acme)
     assert (Path(contexts["brand"]) / "brand.json").is_file()
     assert Path(contexts["blocks"]).is_dir()
+
+
+def test_a_catalog_over_the_argument_limit_stays_out_of_every_build_command(
+    acme: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from metrics_book.dev import images
+    from metrics_book.dev.images import _project_layer_commands
+
+    # Linux refuses one argument or environment string over 128 KiB.
+    limit = 128 * 1024
+    pages = json.dumps({"pages": [], "padding": "x" * (limit + 1)})
+    reports = json.dumps({"reports": [], "padding": "y" * (limit + 1)})
+    monkeypatch.setattr(images, "page_catalog_json", lambda root: pages)
+    monkeypatch.setattr(images, "report_catalog_json", lambda root: reports)
+    images_ = replace(
+        project_images("acme", COMMIT), api="packaging:api", jobs="packaging:jobs"
+    )
+
+    commands = _project_layer_commands(
+        locate(acme),
+        COMMIT,
+        CoreImages("packaging:core-api", "packaging:adapter"),
+        base_images(acme / "compose.yml"),
+        images=images_,
+    )
+
+    for command in commands:
+        for argument in command:
+            assert len(argument.encode()) < limit
+            assert "xxxxxxxx" not in argument and "yyyyyyyy" not in argument
+    api = next(c for c in commands if dockerfile_name(tuple(c)) == "api.Dockerfile")
+    folder = Path(
+        next(
+            value.split("=", 1)[1]
+            for flag, value in pairwise(api)
+            if flag == "--build-context" and value.startswith("dataset_catalog=")
+        )
+    )
+    assert (folder / "pages.json").read_text() == pages
+    assert (folder / "reports.json").read_text() == reports
 
 
 def test_api_contexts_need_a_readable_stack_file(acme: Path) -> None:
@@ -127,7 +172,7 @@ def test_api_contexts_need_a_readable_stack_file(acme: Path) -> None:
     stack.unlink()
     stack.mkdir()
     with pytest.raises(ProjectError):
-        api_build_contexts(acme)
+        api_build_contexts(acme, pages_catalog="{}", reports_catalog="{}")
 
 
 def dockerfile_name(argv: tuple[str, ...]) -> str:
@@ -287,8 +332,6 @@ def test_a_project_builds_its_four_images_on_the_release_it_pins(
         "INFISICAL": "without",
         "SECRET_NAMES": " ".join(names["api"]),
         "ANONYMOUS_ACCESS": "",
-        "REPORT_CATALOG": report_catalog_json(acme),
-        "PAGE_CATALOG": page_catalog_json(acme),
         "SEARCH_PROVIDER": workspace.project.stack.search_provider,
         "SEARCH_MODEL": workspace.project.stack.search_model,
         "EXTERNAL_CHECK_URL": "",
@@ -348,7 +391,7 @@ def test_the_api_image_gets_the_datasets_tags_and_the_jobs_image_does_not(
     )
 
 
-def test_api_and_jobs_images_get_search_settings_and_api_gets_reports(
+def test_api_and_jobs_images_get_search_settings_and_no_report_catalog_argument(
     acme: Path, executor: FakeExecutor
 ) -> None:
     workspace = locate(acme)
@@ -360,10 +403,9 @@ def test_api_and_jobs_images_get_search_settings_and_api_gets_reports(
         "SEARCH_PROVIDER": workspace.project.stack.search_provider,
         "SEARCH_MODEL": workspace.project.stack.search_model,
     }
-    assert runs[1]["REPORT_CATALOG"] == report_catalog_json(acme)
     assert {key: runs[1][key] for key in search} == search
     assert {key: runs[0][key] for key in search} == search
-    assert all("REPORT_CATALOG" not in arguments for arguments in runs[:1] + runs[2:])
+    assert all("REPORT_CATALOG" not in arguments for arguments in runs)
 
 
 def test_the_api_image_gets_the_external_check_url_and_jobs_does_not(
@@ -586,7 +628,11 @@ def test_block_context_stages_only_catalog_scripts(
         from metrics_book.dev.images import api_build_contexts
 
         folder = Path(
-            api_build_contexts(acme, pages_catalog=page_catalog_json(acme))["blocks"]
+            api_build_contexts(
+                acme,
+                pages_catalog=page_catalog_json(acme),
+                reports_catalog=report_catalog_json(acme),
+            )["blocks"]
         )
     else:
         build_images(locate(acme), executor)

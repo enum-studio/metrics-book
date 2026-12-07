@@ -9,7 +9,8 @@
 #     --build-arg JOBS_IMAGE=<the project's jobs image, built first> \
 #     --build-context brand=<the folder mb build staged from the brand> \
 #     --build-context blocks=<the project's blocks folder or an empty folder> \
-#     --build-context dataset_catalog=<the generated catalog folder mb build staged> \
+#     --build-context dataset_catalog=<the generated catalogs folder mb build staged:
+#       datasets.json, pages.json and reports.json> \
 #     --build-arg GIT_SHA=<the project's commit> \
 #     --build-arg INFISICAL=<with, when stack.yml names the infisical provider> \
 #     -t <name>-api:<commit> <project>
@@ -122,27 +123,24 @@ COPY --chmod=u=rwX,go=rX <<EOF /project/secret_names/api
 ${SECRET_NAMES}
 EOF
 
-# The generated catalog can exceed a process argument's size limit.
+# The generated catalogs (datasets, pages, reports) can exceed a process
+# argument's size limit, so they are files of one named context.
 # hadolint ignore=DL3022
 COPY --from=dataset_catalog --chown=0:0 --chmod=u=rwX,go=rX /datasets.json /project/catalog/datasets.json
 
 # Root ownership keeps the checked configuration immutable to the API user.
 COPY --from=anonymous_access --chown=0:0 --chmod=u=rwX,go=rX /tmp/anonymous_access/ /project/access/
-ARG PAGE_CATALOG
-COPY --chown=0:0 --chmod=u=rwX,go=rX <<EOF /project/catalog/pages.json
-${PAGE_CATALOG}
-EOF
+# hadolint ignore=DL3022
+COPY --from=dataset_catalog --chown=0:0 --chmod=u=rwX,go=rX /pages.json /project/catalog/pages.json
 
 # blocks is the checked project folder, or an empty named context.
 # hadolint ignore=DL3022
 COPY --from=blocks --chown=0:0 --chmod=u=rwX,go=rX / /project/blocks/
 
-ARG REPORT_CATALOG
 # Report audiences are access inputs, so this build-time snapshot stays
 # root-owned and unwritable by the api user.
-COPY --chmod=u=rwX,go=rX <<EOF /project/catalog/reports.json
-${REPORT_CATALOG}
-EOF
+# hadolint ignore=DL3022
+COPY --from=dataset_catalog --chown=0:0 --chmod=u=rwX,go=rX /reports.json /project/catalog/reports.json
 
 COPY --from=jobs /usr/local/bin/sops /usr/local/bin/with_secrets.sh /usr/local/bin/
 # Every file stays root's. The base image's user only reads them, and its

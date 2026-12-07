@@ -14,6 +14,8 @@ from testkit.projects import GIT_ENVIRONMENT, IDENTITY
 
 from metrics_book.checks.access import PROJECT_FILES
 from metrics_book.dataset_catalog import catalog_json
+from metrics_book.page_catalog import page_catalog_json
+from metrics_book.report_catalog import report_catalog_json
 
 REPOSITORY = Path(__file__).resolve().parents[2]
 PREFIX = f"mb-{REPOSITORY.name}-api-files"
@@ -60,6 +62,8 @@ def planted_project(tmp_path: Path, name: str | None, shape: str) -> Path:
     catalog = root / ".metrics_book/state/dataset-catalog"
     catalog.mkdir()
     (catalog / "datasets.json").write_text(catalog_json(root))
+    (catalog / "pages.json").write_text(page_catalog_json(root))
+    (catalog / "reports.json").write_text(report_catalog_json(root))
     if name:
         path = root / name
         original = path.read_text() if path.exists() else "version: 1\n"
@@ -192,6 +196,8 @@ def test_api_copy_files(
                 *COPIED_FILES,
                 "catalog/datasets.json",
                 "catalog/model_domains.json",
+                "catalog/pages.json",
+                "catalog/reports.json",
             ) + (
                 ("access/assignments.yml",) if name == "access/assignments.yml" else ()
             )

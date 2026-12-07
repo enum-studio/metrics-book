@@ -88,8 +88,6 @@ def test_anfra_security_pins_use_signed_immutable_sources(repo_root: Path) -> No
 COPIED = {
     "api": [
         ("<<EOF", "/project/secret_names/api"),
-        ("<<EOF", "/project/catalog/pages.json"),
-        ("<<EOF", "/project/catalog/reports.json"),
         ("semantic/apps", "/project/semantic/apps"),
         ("terms", "/project/terms"),
         ("access/assignments.ym[l]", "/project/access/assignments.yml"),
@@ -312,6 +310,12 @@ def test_each_image_copies_what_the_issue_names_into_the_place_it_names(
             "COPY --from=dataset_catalog --chown=0:0 --chmod=u=rwX,go=rX "
             "/datasets.json /project/catalog/datasets.json" in text
         )
+        for name in ("pages", "reports"):
+            assert (
+                "COPY --from=dataset_catalog --chown=0:0 --chmod=u=rwX,go=rX "
+                f"/{name}.json /project/catalog/{name}.json" in text
+            )
+        assert "PAGE_CATALOG" not in text and "REPORT_CATALOG" not in text
 
 
 @pytest.mark.parametrize("path", [*FILES, *DIRECTORIES])

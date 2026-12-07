@@ -70,7 +70,8 @@ CHOICE_CALLERS = {
 }
 # Every name a `--from=` may use that is neither a stage nor a pinned image.
 NAMED_BUILD_CONTEXTS = {
-    "dataset_catalog": "the generated catalog folder mb build stages "
+    "dataset_catalog": "the generated catalogs folder (datasets, pages, reports) "
+    "mb build stages "
     "(apps/cli dev/images.py)",
     "brand": "a folder on disk that mb build stages (apps/cli dev/images.py)",
     "blocks": "the project's blocks/ folder, or an empty folder mb build stages "
