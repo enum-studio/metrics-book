@@ -1372,7 +1372,9 @@ export const BOUND_PLAN_FUNCTIONS: ReadonlySet<string> = new Set([
  *
  * Read from DuckDB 1.5's duckdb_functions() (every table function and table
  * macro, and the scalars that read the catalog, settings, variables, the
- * query or a sequence), DuckDB's core extensions' readers, and PostgreSQL
+ * query or a sequence), DuckDB's core extensions' readers (a function an
+ * extension loads on first use is not in that catalog until then, so each
+ * such name is added by hand, as the autocomplete extension's are), and PostgreSQL
  * 18's documentation and pg_proc: System Information Functions and Operators, System
  * Administration Functions, XML Functions, Sequence Manipulation Functions,
  * Large Objects, and the dblink, tablefunc, pageinspect and pgstattuple
@@ -1484,6 +1486,13 @@ export const READS_BEYOND_ARGUMENTS: ReadonlySet<string> = new Set([
   "write_log",
   "setseed",
   "sleep_ms",
+  // DuckDB: the autocomplete extension, loaded on first use, so
+  // duckdb_functions() does not list it until then. It parses SQL named by
+  // text and switches the parser.
+  "sql_auto_complete",
+  "check_peg_parser",
+  "enable_peg_parser",
+  "disable_peg_parser",
 ]);
 
 /**
@@ -1689,7 +1698,9 @@ export async function planFunctionOffList(
         const type = nameOf(
           ((inner as Obj | null)?.typeName as Obj | undefined)?.names,
         ).at(-1);
-        if (type === undefined || type.startsWith("reg") || type === "xml") {
+        // A leading underscore is the array type: _regclass, _xml.
+        const base = type?.startsWith("_") ? type.slice(1) : type;
+        if (type === undefined || base?.startsWith("reg") || base === "xml") {
           offending = `a cast to ${type ?? "an unnamed type"}`;
           return;
         }

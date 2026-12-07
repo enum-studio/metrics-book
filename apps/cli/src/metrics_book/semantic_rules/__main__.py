@@ -31,6 +31,7 @@ from metrics_book.semantic_rules.areas import check_areas
 from metrics_book.semantic_rules.goals import check_goals
 from metrics_book.semantic_rules.golden import check_golden
 from metrics_book.semantic_rules.pages import check_pages
+from metrics_book.semantic_rules.raw_sql import check_raw_sql
 from metrics_book.semantic_rules.row_permissions import validate_row_policy_sources
 from metrics_book.semantic_rules.rules import Problem, check_aml, section_warnings
 from metrics_book.semantic_rules.terms import check_terms
@@ -39,6 +40,7 @@ from metrics_book.templates import TemplateError
 
 RULE_SETS = (
     check_aml,
+    check_raw_sql,
     section_warnings,
     check_terms,
     check_apps,
