@@ -486,6 +486,7 @@ SUITE_SHARDS: dict[Path, tuple[Shard, ...]] = {
                 "tests/brand",
                 "tests/conventions",
                 "tests/dbt_rules",
+                "tests/kit",
                 "tests/labels",
                 "tests/marts",
                 "tests/metric_values",

@@ -6,7 +6,7 @@ suggestion that passes where one can be found.
 """
 
 import math
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from itertools import pairwise
 
 from metrics_book.output import codes
@@ -20,6 +20,9 @@ TEXT_ON_PAGE = ("ink", "ink-secondary", "ink-muted")
 CHANGES = ("better", "worse", "warning")
 MARKS = ("current", "previous", "plan")
 TEXT_CONTRAST, MARK_CONTRAST = 4.5, 3.0
+# The design kit's rules (K6, Compatibility): warnings until the next major version.
+INPUT_CONTRAST, INK_CONTRAST = 3.0, 7.0
+DARK_GROUNDS = ("page", "surface", "surface-raised")
 LIGHTNESS = {"light": (0.43, 0.77), "dark": (0.48, 0.67)}
 MIN_CHROMA = 0.10
 MIN_CVD_SEPARATION, MIN_SEPARATION = 8.0, 15.0
@@ -87,6 +90,62 @@ def _mode_findings(mode: str, colours: Mapping[str, str]) -> Iterator[Finding]:
     yield from pairs(MARKS, "mark", MARK_CONTRAST, "surface")
     yield from _categorical(mode, colours)
     yield from _sequential(mode, colours)
+
+
+def warnings(palette: Palette) -> list[Finding]:
+    """The design kit's palette rules, each finding a warning that never fails a
+    check until the next major version: input at 3:1 and ink at 7:1 on the surface,
+    and in dark mode the page, surface and raised surface each lighter than the
+    one before."""
+    return [
+        finding for mode in palette for finding in _kit_findings(mode, palette[mode])
+    ]
+
+
+def _kit_findings(mode: str, colours: Mapping[str, str]) -> Iterator[Finding]:
+    surface = colours["surface"]
+    for role, minimum, code in (
+        ("input", INPUT_CONTRAST, codes.PALETTE_CONTRAST_INPUT),
+        ("ink", INK_CONTRAST, codes.PALETTE_CONTRAST_INK),
+    ):
+        solid = over(colours[role], surface)
+        ratio = contrast(solid, surface)
+        if ratio < minimum:
+            shown = math.floor(ratio * 100) / 100
+            yield Finding(
+                f"{mode}: {role} is {shown:.2f}:1 on surface, below {minimum:g}:1",
+                Refusal(
+                    code,
+                    f"{mode}.{role}",
+                    shown,
+                    f">= {minimum:g}:1 on surface",
+                    nearest_passing(solid, minimum, surface),
+                ),
+                warning=True,
+            )
+    if mode != "dark":
+        return
+    for before, now in pairwise(DARK_GROUNDS):
+        below = oklch(over(colours[before], colours["page"]))[0]
+        colour = over(colours[now], colours["page"])
+        lightness = oklch(colour)[0]
+        if lightness <= below:
+            yield Finding(
+                f"{mode}: {now} (L {lightness:.3f}) is not lighter than {before} "
+                f"(L {below:.3f})",
+                Refusal(
+                    codes.PALETTE_GROUNDS_ORDER,
+                    f"{mode}.{now}",
+                    round(lightness, 3),
+                    f"OKLCH L strictly lighter than {before}",
+                    nearest(colour, "lightness", _lighter_than(below)),
+                ),
+                warning=True,
+            )
+
+
+def _lighter_than(lightness: float) -> Callable[[str], bool]:
+    return lambda colour: oklch(colour)[0] > lightness
 
 
 def _nav_highlight(mode: str, colours: Mapping[str, str]) -> Iterator[Finding]:

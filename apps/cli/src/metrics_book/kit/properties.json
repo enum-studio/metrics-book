@@ -1,0 +1,57 @@
+{
+  "about": "The CSS properties each kit.literal check reads (docs/specs/2026-12-07-design-kit.md, K6). metrics_book.kit checks a project's reports and blocks against all of them; apps/web/src/look_tokens.test.ts holds the SPA to the properties of the codes under spa, and each code joins spa as the SPA moves onto the kit.",
+  "literal": {
+    "kit.literal.size": ["font-size", "font"],
+    "kit.literal.space": [
+      "margin",
+      "margin-top",
+      "margin-right",
+      "margin-bottom",
+      "margin-left",
+      "margin-block",
+      "margin-block-start",
+      "margin-block-end",
+      "margin-inline",
+      "margin-inline-start",
+      "margin-inline-end",
+      "padding",
+      "padding-top",
+      "padding-right",
+      "padding-bottom",
+      "padding-left",
+      "padding-block",
+      "padding-block-start",
+      "padding-block-end",
+      "padding-inline",
+      "padding-inline-start",
+      "padding-inline-end",
+      "gap",
+      "row-gap",
+      "column-gap"
+    ],
+    "kit.literal.radius": [
+      "border-radius",
+      "border-top-left-radius",
+      "border-top-right-radius",
+      "border-bottom-right-radius",
+      "border-bottom-left-radius",
+      "border-start-start-radius",
+      "border-start-end-radius",
+      "border-end-start-radius",
+      "border-end-end-radius"
+    ],
+    "kit.literal.shadow": ["box-shadow"],
+    "kit.literal.font": ["font-family", "font"],
+    "kit.literal.weight": ["font-weight", "font"],
+    "kit.literal.focus": ["outline"],
+    "kit.literal.motion": [
+      "transition",
+      "transition-duration",
+      "transition-timing-function",
+      "animation",
+      "animation-duration",
+      "animation-timing-function"
+    ]
+  },
+  "spa": ["kit.literal.radius", "kit.literal.shadow", "kit.literal.font"]
+}

@@ -210,12 +210,14 @@
       "#cfcfcd"
     ],
     "--mb-input": [
-      "#15171a33",
+      "#626867",
+      "#63676b",
+      "#666666",
       "#737e86",
       "#797f96",
       "#7983a4",
       "#7d858a",
-      "#ffffff29"
+      "#949595"
     ],
     "--mb-label-case": ["none", "uppercase"],
     "--mb-label-tracking": ["0em"],

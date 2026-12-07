@@ -274,7 +274,7 @@ means, written so a check can read it:
 | Roles | May be used in CSS as |
 |---|---|
 | `page`, `surface`, `surface-raised`, `sunken`, `accent-soft`, `nav-highlight`, `badge`, `*-soft` | `background` |
-| `ink`, `ink-secondary`, `ink-muted` | `color`, and `fill` of SVG text |
+| `ink`, `ink-secondary`, `ink-muted` | `color`, `fill` of SVG text, and `border-top` or `border-bottom` (the rule above or under a total in a statement) |
 | `accent` | `background`, `color`, `outline`, `border`, `box-shadow` (a focus ring) |
 | `accent-ink`, `badge-ink` | `color` |
 | `border`, `input` | `border`, `outline`, `box-shadow` (an inset line), `background` (a divider) |

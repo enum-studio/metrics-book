@@ -47,7 +47,7 @@ AGENT_CHECKS = (
 FILE_CHECKS = (
     "conventions ruff_check ruff_format sqlfmt yamllint cerbos_compile "
     "dbt_project_layout dbt_rules project_files definition_files semantic_rules "
-    "anfra_validate anfra_config metric_values palettes brand "
+    "anfra_validate anfra_config metric_values palettes brand kit "
     "assignments_retired access_admin_guard anonymous_access preview_attributes "
     "agent_readonly_access labels domains_groups "
     "monitoring_config perf_rules sync_definitions python_packages "

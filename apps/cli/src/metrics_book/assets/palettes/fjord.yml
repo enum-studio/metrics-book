@@ -46,6 +46,7 @@ dark:
   surface-raised: "#1c2221"
   surface: "#161b1a"
   sunken: "#212827"
+  input: "#626867"
   ink: "#edf1f0"
   ink-secondary: "#c5cfcc"
   ink-muted: "#97a3a0"

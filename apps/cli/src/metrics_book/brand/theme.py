@@ -37,7 +37,7 @@ from metrics_book.palettes.colour import (
     to_hex,
 )
 from metrics_book.palettes.resolve import PaletteError, resolve
-from metrics_book.palettes.rules import TEXT_CONTRAST, check
+from metrics_book.palettes.rules import TEXT_CONTRAST, check, warnings
 from metrics_book.palettes.suggest import nearest
 from metrics_book.project import DEFAULT_PALETTE
 
@@ -342,7 +342,12 @@ def set_theme(primary: str, neutral: str | None, dark: str | None) -> Change:
             palette=brand.project,
             colours=colours,
             palette_files={**brand.palette_files, file: _yaml(document).encode()},
-            derived={"theme": derived | {"contrast": _contrasts(colours)}},
+            derived={
+                "theme": derived | {"contrast": _contrasts(colours)},
+                # The kit's palette rules warn and never refuse (design kit,
+                # Compatibility).
+                "warnings": [finding.to_json() for finding in warnings(colours)],
+            },
         )
 
     return change

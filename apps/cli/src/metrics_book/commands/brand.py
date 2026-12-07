@@ -24,6 +24,7 @@ from metrics_book.brand.preview import write_preview
 from metrics_book.brand.reset import RESET_PARTS
 from metrics_book.brand.reset import reset as reset_change
 from metrics_book.brand.theme import set_theme
+from metrics_book.checks.findings import render_finding
 from metrics_book.commands import DryRunOption, JsonOption, project_unusable
 from metrics_book.output import codes
 from metrics_book.output.refusal import Refusal, refuse
@@ -61,6 +62,9 @@ def _apply(
     lines = [f"{verb} {path}" for path in result.changed] or ["nothing to change"]
     if dry_run:
         lines.append(str(result.details["diff"]))
+    warned = result.details.get("warnings")
+    if isinstance(warned, list):
+        lines += [f"warning: {render_finding(each)}" for each in warned]
     emit(f"brand {command}", result, json_output=json_output, text="\n".join(lines))
 
 
@@ -129,14 +133,17 @@ def check(json_output: JsonOption = False) -> None:
     """
     brand = edit.load(_root())
     checks = check_brand(brand.settings, brand.files, brand.colours)
+    warned = [finding.to_json() for finding in rules.warnings(brand.colours)]
     result = Result(
         checks=tuple(checks),
         refusals=(
             *(c.refusal() for c in checks if not c.passed),
             *(finding.refusal for finding in rules.check(brand.colours)),
         ),
+        details={"warnings": warned},
     )
-    emit("brand check", result, json_output=json_output, text=f"{len(checks)} checks")
+    text = [f"{len(checks)} checks", *(f"warning: {render_finding(w)}" for w in warned)]
+    emit("brand check", result, json_output=json_output, text="\n".join(text))
 
 
 @app.command("apply")

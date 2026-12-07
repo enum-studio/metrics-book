@@ -26,18 +26,42 @@ const NAMED_COLOURS = new Set(
     /\s+/u,
   ),
 );
-const PROPERTY_TOKENS = new Map([
-  ["border-radius", "--radius-control (or --radius-card / --radius-round)"],
-  ["borderRadius", "--radius-control"],
-  ["--radius(?:-[a-z0-9-]+)?", "--radius-control"],
-  ["box-shadow", "--shadow-card (or --shadow-none)"],
-  ["boxShadow", "--shadow-card"],
-  ["--shadow(?:-[a-z0-9-]+)?", "--shadow-card"],
-  [
-    "font-family",
+// The one list of properties the kit's literal checks read, owned by the CLI,
+// which checks a project's reports and blocks against all of it. The SPA is held
+// to the codes under `spa`; each joins as the SPA moves onto the kit.
+const SHARED = JSON.parse(
+  readFileSync(
+    join(SOURCE, "../../cli/src/metrics_book/kit/properties.json"),
+    "utf8",
+  ),
+) as { literal: Record<string, string[]>; spa: string[] };
+// The SPA's own token for each kit check it is held to.
+const SPA_TOKENS: Record<string, string> = {
+  "kit.literal.radius": "--radius-control (or --radius-card / --radius-round)",
+  "kit.literal.shadow": "--shadow-card (or --shadow-none)",
+  "kit.literal.font":
     "--font-text (or --font-display / --font-numbers / --font-labels)",
-  ],
-  ["fontFamily", "--font-text"],
+};
+const camel = (property: string) =>
+  property.replace(/-([a-z])/gu, (_, letter: string) => letter.toUpperCase());
+const propertiesOf = (code: string): string[] => {
+  const properties = SHARED.literal[code];
+  if (properties === undefined || properties.length === 0)
+    throw new Error(`No properties for ${code} in properties.json`);
+  return properties;
+};
+const SHARED_TOKENS: [string, string][] = SHARED.spa.flatMap((code) => {
+  const token = SPA_TOKENS[code];
+  if (token === undefined) throw new Error(`No SPA token for ${code}`);
+  return propertiesOf(code).flatMap((property): [string, string][] => [
+    [property, token],
+    [camel(property), token],
+  ]);
+});
+const PROPERTY_TOKENS = new Map([
+  ...SHARED_TOKENS,
+  ["--radius(?:-[a-z0-9-]+)?", "--radius-control"],
+  ["--shadow(?:-[a-z0-9-]+)?", "--shadow-card"],
   ["--font-(?:text|mono|display|numbers|labels)", "--font-text"],
   ["letter-spacing", "--label-tracking"],
   ["letterSpacing", "--label-tracking"],
@@ -154,6 +178,17 @@ function sourceFiles(folder: string): string[] {
 const declaration = (property: string, value: string) =>
   `${property}: ${value};`;
 describe("look tokens", () => {
+  it("holds the SPA to the kit's own property list for each shared code", () => {
+    expect(SHARED.spa.length).toBeGreaterThan(0);
+    for (const code of SHARED.spa)
+      for (const property of propertiesOf(code)) {
+        expect(PROPERTY_TOKENS.has(property)).toBe(true);
+        expect(
+          findings("planted.css", `\n.x { ${declaration(property, "7px")} }`),
+        ).toEqual([expect.stringMatching(/^planted\.css:2: use --/u)]);
+      }
+  });
+
   it("keeps literals out of every SPA source file, including central component styles", () => {
     expect(
       sourceFiles(SOURCE).flatMap((file) =>

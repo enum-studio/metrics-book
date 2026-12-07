@@ -8,7 +8,7 @@ from metrics_book.assets import ASSETS
 from metrics_book.palettes import Palette
 from metrics_book.palettes.colour import contrast, oklch, over
 from metrics_book.palettes.resolve import resolve
-from metrics_book.palettes.rules import check, worst_adjacent
+from metrics_book.palettes.rules import check, warnings, worst_adjacent
 from metrics_book.palettes.suggest import nearest_passing
 
 # The reference validator's own example: Harbor's categorical colours.
@@ -241,3 +241,88 @@ def test_every_suggestion_passes_the_rule_it_answers(palette: Palette) -> None:
             (f.refusal.code, f.refusal.field, f.refusal.rule) for f in check(fixed)
         ]
         assert (refusal.code, refusal.field, refusal.rule) not in again, finding.what
+
+
+@pytest.mark.parametrize("name", ["bottle", "harbor", "fjord", "graphite", "iris"])
+def test_the_core_palettes_pass_the_kits_rules_too(name: str) -> None:
+    assert warnings(resolve(name)) == []
+
+
+@pytest.mark.parametrize(
+    ("name", "light", "dark"),
+    [
+        ("harbor", "#949595", "#63676b"),
+        ("fjord", "#949595", "#626867"),
+        ("graphite", "#949595", "#666666"),
+    ],
+)
+def test_the_moved_input_is_the_nearest_grey_at_3_to_1(
+    name: str, light: str, dark: str
+) -> None:
+    palette = resolve(name)
+
+    for mode, colour in (("light", light), ("dark", dark)):
+        surface = palette[mode]["surface"]
+        assert palette[mode]["input"] == colour
+        assert 3.0 <= contrast(colour, surface) < 3.1
+
+
+@pytest.mark.parametrize(
+    ("mode", "roles", "code", "field", "rule"),
+    [
+        (
+            "light",
+            {"input": "#15171a33"},
+            "palette.contrast.input",
+            "light.input",
+            ">= 3:1 on surface",
+        ),
+        (
+            "dark",
+            {"ink": "#a0a0a0"},
+            "palette.contrast.ink",
+            "dark.ink",
+            ">= 7:1 on surface",
+        ),
+        (
+            "dark",
+            {"surface-raised": "#121417"},
+            "palette.grounds.order",
+            "dark.surface-raised",
+            "OKLCH L strictly lighter than surface",
+        ),
+        (
+            "dark",
+            {"page": "#202428"},
+            "palette.grounds.order",
+            "dark.surface",
+            "OKLCH L strictly lighter than page",
+        ),
+    ],
+)
+def test_the_kits_rules_warn_and_never_refuse(
+    mode: str, roles: dict[str, str], code: str, field: str, rule: str
+) -> None:
+    palette = changed(mode, **{role.replace("-", "_"): c for role, c in roles.items()})
+
+    found = [f for f in warnings(palette) if f.refusal.code == code]
+
+    assert [(f.refusal.field, f.refusal.rule, f.warning) for f in found] == [
+        (field, rule, True)
+    ]
+    assert found[0].to_json()["severity"] == "warning"
+    assert not any(f.refusal.code == code for f in check(palette))
+
+
+def test_each_kit_warning_suggests_a_colour_that_passes() -> None:
+    palette = changed("light", input="#15171a33")
+    palette["dark"]["surface-raised"] = "#121417"
+
+    for finding in warnings(palette):
+        mode, role = finding.refusal.field.split(".")
+        fixed = {m: dict(colours) for m, colours in palette.items()}
+        assert finding.refusal.suggestion is not None
+        fixed[mode][role] = finding.refusal.suggestion
+        assert not [
+            f for f in warnings(fixed) if f.refusal.field == finding.refusal.field
+        ]

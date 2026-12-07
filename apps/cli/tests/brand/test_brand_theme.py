@@ -9,7 +9,7 @@ import pytest
 import yaml
 from brand_support import make_project, run
 
-from metrics_book.brand.theme import derive, tone_of
+from metrics_book.brand.theme import TONES, derive, tone_of
 from metrics_book.palettes.colour import oklch
 from metrics_book.palettes.resolve import resolve
 from metrics_book.palettes.rules import check
@@ -118,3 +118,22 @@ def test_a_colour_that_is_not_hex_is_refused_with_the_format(project: Path) -> N
     assert code == 1
     assert result["refusals"][0]["code"] == "accent_format"
     assert result["refusals"][0]["field"] == "primary"
+
+
+def test_a_theme_carries_the_kits_palette_rules_as_warnings_and_is_written(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A dark input this faint breaks the kit's 3:1, which warns and never refuses.
+    monkeypatch.setitem(TONES["dark"], "input", ("variant", 22))
+
+    code, result = document("brand", "theme", "#0b2545")
+
+    assert code == 0
+    assert result["changed"] == ["stack.yml", "palettes/acme.yml"]
+    [warning] = result["warnings"]
+    assert (warning["code"], warning["field"], warning["severity"]) == (
+        "palette.contrast.input",
+        "dark.input",
+        "warning",
+    )
+    assert warning["suggestion"].startswith("#")

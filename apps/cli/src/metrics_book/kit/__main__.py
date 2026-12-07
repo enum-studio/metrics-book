@@ -1,0 +1,45 @@
+"""python -m metrics_book.kit [--json] PATH...
+
+Checks each PATH that is a report or a custom block (`blocks/*.js`) against the
+kit's file checks (metrics_book.kit.checks). Prints one line for each finding,
+`file:line: what; try suggestion`, or with --json one JSON object a line with
+`"severity": "warning"` (metrics_book.checks.findings). Every finding is a warning
+until the next major version, so it exits 0; mb check lifts them into its result.
+A PATH that is neither is skipped.
+"""
+
+import argparse
+import json
+import sys
+from collections.abc import Sequence
+from pathlib import Path
+
+from metrics_book.checks.findings import render_finding
+from metrics_book.kit import is_kit_input
+from metrics_book.kit.checks import check_file
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="python -m metrics_book.kit", description=__doc__
+    )
+    parser.add_argument("--json", action="store_true", help="One JSON object a line.")
+    parser.add_argument("paths", nargs="+", type=Path)
+    arguments = parser.parse_args(argv)
+    findings = [
+        finding
+        for path in dict.fromkeys(arguments.paths)
+        if path.is_file() and is_kit_input(path)
+        for finding in check_file(path, str(path))
+    ]
+    for finding in findings:
+        print(
+            json.dumps(finding.to_json())
+            if arguments.json
+            else render_finding(finding.to_json())
+        )
+    return 1 if any(not finding.warning for finding in findings) else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
