@@ -1239,7 +1239,8 @@ file and grants no read or write operation.
   rule, which set `--shadow-card` to a fixed value. So it can change corners,
   the card shadow, the logo height, the text and display fonts and the glass tokens (fixed
   values and an opacity step computed from the checked palette,
-  `brand/material.py`), and cannot hide or move anything. The
+  `brand/material.py`), and cannot hide anything or move anything but the sign-in
+  photo's focal point. The
   redirect address, client ID and checked host are drawn in the system
   monospace, written as a literal in `access.css` rather than a token, so no
   project font draws them. A project font can draw the client's self-declared
