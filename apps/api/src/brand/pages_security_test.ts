@@ -159,7 +159,7 @@ describe("what the sign-in page shows", () => {
   });
   const shown = async (path: string, on = app) =>
     (await (await on.request(path)).text()).replaceAll(/\s+/g, " ");
-  const REFUSAL = /Ask your admin to give access in People or with mb access\./;
+  const REFUSAL = /Ask your admin to give you access\./;
 
   it("loads the core's stylesheet after the palette, by exact name, and no inline style or script", async () => {
     const page = await shown("/sign-in");

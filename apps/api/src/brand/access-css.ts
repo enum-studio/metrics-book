@@ -97,32 +97,15 @@ button svg { flex: none; }
 .divider { display: flex; align-items: center; gap: 12px; margin: 0; }
 .divider::before, .divider::after { content: ""; flex: 1; border-top: 1px solid var(--mb-border); }
 .visual { display: none; }
-.visual::before, .visual::after { content: ""; position: absolute; inset: 0; pointer-events: none; }
-.visual::before { background: radial-gradient(70% 60% at 12% 8%, var(--mb-accent), transparent 70%); opacity: 0.3; }
-.visual::after { background: radial-gradient(60% 50% at 88% 6%, var(--mb-accent), transparent 70%); opacity: 0.08; }
-.sheet { position: relative; z-index: 1; width: min(80%, 30rem); margin: 0; border-radius: 20px; background: var(--mb-surface); box-shadow: 0 0 0 1px var(--mb-border), 0 40px 70px -40px var(--mb-accent); }
-.sheet-top { display: flex; justify-content: space-between; gap: 12px; margin: 0; padding: 14px 20px; border-bottom: 1px solid var(--mb-border); color: var(--mb-ink-muted); }
-.sheet-top b { font-weight: 500; color: var(--mb-ink); }
-.sheet-top span { font: var(--type-meta) ui-monospace, monospace; }
-.sheet-body { display: flex; flex-direction: column; gap: 16px; padding: 20px; }
-.me { align-self: flex-end; max-width: 88%; margin: 0; padding: 11px 16px; border-radius: 18px 18px 6px 18px; background: var(--mb-accent); color: var(--mb-accent-ink); }
-.steps { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; color: var(--mb-ink-secondary); }
-.steps li { display: flex; align-items: baseline; gap: 12px; }
-.steps li::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: var(--radius-pill); background: var(--mb-accent); }
-.answer { display: flex; align-items: flex-end; gap: 6px; height: 112px; padding-top: 8px; border-bottom: 1px solid var(--mb-border); }
-.answer i { flex: 1; height: 40%; border-radius: 3px 3px 0 0; background: var(--mb-previous); opacity: 0.45; }
-.answer i:nth-child(n + 7) { background: var(--mb-accent); opacity: 1; }
-.answer i:nth-child(2) { height: 52%; }
-.answer i:nth-child(3) { height: 46%; }
-.answer i:nth-child(4) { height: 60%; }
-.answer i:nth-child(5) { height: 55%; }
-.answer i:nth-child(6) { height: 68%; }
-.answer i:nth-child(7) { height: 62%; }
-.answer i:nth-child(8) { height: 74%; }
-.answer i:nth-child(9) { height: 70%; }
-.answer i:nth-child(10) { height: 84%; }
-.answer i:nth-child(11) { height: 80%; }
-.answer i:nth-child(12) { height: 96%; }
+.trend { position: absolute; inset: 38% 0 0; }
+.trend svg { display: block; width: 100%; height: 100%; }
+.trend path { fill: none; vector-effect: non-scaling-stroke; }
+.trend .grid { stroke: var(--mb-accent); stroke-opacity: 0.12; stroke-width: 1; }
+.trend .previous { stroke: var(--mb-previous); stroke-width: 2; stroke-dasharray: 6 6; }
+.trend .area { fill: var(--mb-accent); fill-opacity: 0.14; }
+.trend .current { stroke: var(--mb-accent); stroke-width: 3; }
+.trend .plan { stroke: var(--mb-accent); stroke-width: 3; stroke-dasharray: 2 7; stroke-linecap: round; }
+.today { position: absolute; left: calc(620 / 700 * 100% - 7px); top: calc(86 / 360 * 100% - 7px); width: 14px; height: 14px; border-radius: var(--radius-pill); background: var(--mb-accent); box-shadow: 0 0 0 6px var(--mb-accent-soft), 0 0 0 7px var(--mb-accent); }
 .marks { display: flex; align-items: center; justify-content: center; gap: 12px; }
 .tile { display: grid; place-items: center; width: 48px; height: 48px; border: 1px solid var(--mb-border); border-radius: var(--radius-control); background: var(--mb-surface); }
 .tile img { display: block; width: 28px; height: 28px; }
@@ -150,14 +133,7 @@ footer { display: flex; flex-direction: column; gap: 4px; color: var(--mb-ink-mu
 @media (min-width: 640px) { .beside { grid-template-columns: 1fr 1fr; align-items: start; } }
 @media (min-width: 1024px) {
   .split { grid-template-columns: minmax(26rem, 5fr) 7fr; }
-  .visual { position: relative; display: grid; place-items: center; margin: 12px; overflow: hidden; border-radius: 24px; background: radial-gradient(60% 60% at 92% 96%, var(--mb-surface), transparent 70%), var(--mb-accent-soft); }
-}
-/* In dark the glow mixes the accent into the surface, as the website's does,
-   so the panel glows instead of turning into a coloured block. */
-@media (prefers-color-scheme: dark) {
-  .split .visual { background: var(--mb-surface); }
-  .visual::before { opacity: 0.32; }
-  .visual::after { background: var(--mb-accent); opacity: 0.1; }
+  .visual { position: relative; display: block; margin: 12px; overflow: hidden; border-radius: 24px; background: var(--mb-accent-soft); }
 }
 @media (pointer: coarse) { button, input { min-height: var(--tap); } }
 `;

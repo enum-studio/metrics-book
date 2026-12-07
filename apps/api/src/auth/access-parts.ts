@@ -84,13 +84,11 @@ export function accessPage(brand: Branding, title: string, main: unknown) {
  * The sign-in page's two halves: the brand's mark and name in the top left
  * (the name alone when the page joins the mark to a client's icon instead),
  * the form in a column with no frame, the notes at the foot, and from 1024
- * pixels a picture of the product beside it, in the website's style: one sheet
- * on a soft glow of the accent, where a person asks their agent about a metric
- * and it answers from the governed numbers. The picture is drawn from the
- * palette's roles, its words on measured pairs only (ink on the surface, the
- * accent's text on the accent), so it follows the brand in both modes. It
- * holds no figure a person could take for their own data. Below 1024 pixels it
- * is not drawn.
+ * pixels a picture beside it: a line rising over last year's, to today and on
+ * into a dotted plan. It is drawn from the palette's roles with no text and no
+ * figure, so it follows the brand in both modes, carries no pair to measure
+ * and holds nothing a person could take for their own data. Below 1024 pixels
+ * it is not drawn.
  */
 export function splitAccessPage(
   brand: Branding,
@@ -114,20 +112,25 @@ export function splitAccessPage(
             <footer>${brandNotes(brand)}</footer>
           </main>
           <div class="visual" aria-hidden="true">
-            <figure class="sheet">
-              <p class="sheet-top"><b>Your agent</b><span>MCP</span></p>
-              <div class="sheet-body">
-                <p class="me">Which metric moved most this week?</p>
-                <ol class="steps">
-                  <li>Reads the governed metric and its definition</li>
-                  <li>Checks what you may see</li>
-                  <li>Answers with a chart and a CSV</li>
-                </ol>
-                <div class="answer">
-                  ${Array.from({ length: 12 }, () => html`<i></i>`)}
-                </div>
-              </div>
-            </figure>
+            <div class="trend">
+              <svg viewBox="0 0 700 360" preserveAspectRatio="none">
+                <path class="grid" d="M0 90H700M0 180H700M0 270H700" />
+                <path
+                  class="previous"
+                  d="M0 300C60 290 110 270 170 276S280 250 340 246S450 236 520 220S630 214 700 200"
+                />
+                <path
+                  class="area"
+                  d="M0 320C70 300 120 286 180 260S290 250 350 214S460 190 520 150S580 110 620 86L620 360L0 360Z"
+                />
+                <path
+                  class="current"
+                  d="M0 320C70 300 120 286 180 260S290 250 350 214S460 190 520 150S580 110 620 86"
+                />
+                <path class="plan" d="M620 86C650 70 675 60 700 52" />
+              </svg>
+              <span class="today"></span>
+            </div>
           </div>
         </div>
       </body>

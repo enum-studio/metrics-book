@@ -56,7 +56,7 @@ export function authorizeReturn(value: unknown): string {
  */
 export function refusalSentence(error: string): string {
   return error === "access_denied"
-    ? "Ask your admin to give access in People or with mb access."
+    ? "Ask your admin to give you access."
     : "Sign-in did not finish. Try again, or ask one of this site's admins.";
 }
 
@@ -208,10 +208,7 @@ export function signInPage(
                 )}
               </form>`
         }
-        <p class="meta center">
-          Admins manage sign-in access in People or <code>mb access</code>. Ask
-          your admin to add you.
-        </p>
+        <p class="meta center">Ask your admin to add you.</p>
       </section>
       ${
         devSignIn

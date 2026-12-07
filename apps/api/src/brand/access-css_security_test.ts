@@ -220,8 +220,8 @@ const DECISIONS: Record<string, readonly string[]> = {
     DEV_EMAIL,
   ],
   "/sign-in?error=access_denied": [
-    "Ask your admin to give access in People or with mb access.",
-    "Admins manage sign-in access in People or",
+    "Ask your admin to give you access.",
+    "Ask your admin to add you.",
     "Need help?",
     "intranet.acme.example/data-help",
     "Development sign-in",
